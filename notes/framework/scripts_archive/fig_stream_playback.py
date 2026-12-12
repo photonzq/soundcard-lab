@@ -102,6 +102,8 @@ def minimarathon_figure(report: Path, label: str):
     rows = [s for s in r["seconds"] if s.get("position_s") is not None]
     t = [s["position_s"] / 60.0 for s in rows]
     fill = [s.get("fill_s") or 0.0 for s in rows]
+    dur = r["frames"] / r["fs"]  # the steady state, outside the prefill and the final drain
+    steady = [s.get("fill_s") or 0.0 for s in rows if 3.0 <= s["position_s"] <= dur - 7.0]
     fig = plt.figure(figsize=(4.2, 3.24 + 1.1), constrained_layout=True)
     ax1, ax2, notes = fig.subplots(3, 1, height_ratios=[1.62, 1.62, 1.1], sharex=False)
     ax1.plot(t, fill, color=c["primary"], linewidth=1.5, label="Read ahead in the ring")
@@ -121,10 +123,11 @@ def minimarathon_figure(report: Path, label: str):
     under = max((s.get("underruns") or 0) for s in r["seconds"])
     starved = max((s.get("starved_frames") or 0) for s in r["seconds"])
     lines = [
-        f"{label}: {r['minutes']:g} min, two tones at {r['level_dbfs']:g} dBFS peak, {r['fs']} Hz",
+        f"{label}: {r['minutes']:g} min, two tones at {r['level_dbfs']:g} dBFS peak, {r['fs']} Hz".replace("-", "\u2212"),
         f"Frames compared {r['compared']:,}; differing {r['mismatched']}; missed by the reader {r['missed']}",
         f"Underruns {under}; frames played as gaps {starved}; ended by itself: {'yes' if r['ended'] else 'no'}",
-        f"Read ahead while playing: least {min(fill):.2f} s, mean {sum(fill) / len(fill):.2f} s" if fill else "",
+        f"Read ahead from 3 s to 7 s before the end: least {min(steady):.2f} s, mean {sum(steady) / len(steady):.2f} s"
+        if steady else "",
     ]
     leg = notes.legend(*ax2.get_legend_handles_labels(), loc="upper left", bbox_to_anchor=(0.0, 1.0), ncol=2,
                        borderaxespad=0.0, borderpad=0.0)

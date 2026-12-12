@@ -836,7 +836,8 @@ static void stream_forget(int lead, const char* state) {
 
 // Start the group led by `lead` at `start_s` seconds of its files: the player makes and fills the ring, the engine
 // opens it (code 47) and plays it in the leading row's slot (code 40, SRK_STREAM). A group that already plays is
-// replaced (the engine fades the old source out while the new one starts). Every row of the group is switched on.
+// replaced (the engine fades the old source out while the new one starts), its muted rows staying muted; a group that
+// starts afresh has every row switched on.
 static bool stream_start(int lead, double start_s, std::string* why) {
     const std::vector<int> rows = stream_group(lead);
     if (rows.size() > kPlaybackMaxChannels) {
@@ -849,6 +850,7 @@ static bool stream_start(int lead, double start_s, std::string* why) {
         return false;
     }
     GenSource& l = g_sources[lead];
+    const bool fresh = g_runs[lead].player == nullptr;
     StreamRequest req;
     req.out_rate = static_cast<double>(so->sample_rate);
     req.rate_mode = arb_rate_mode_parse(l.stream_rate_mode);
@@ -870,8 +872,8 @@ static bool stream_start(int lead, double start_s, std::string* why) {
         }
         s.stream_label = c.label;
         c.gain = row_gain(s);
-        c.mask = gen_outputs_mask(s.channels);
-        all |= c.mask;
+        c.mask = r == lead || fresh || s.on ? gen_outputs_mask(s.channels) : 0u;
+        all |= gen_outputs_mask(s.channels);
         req.channels.push_back(c);
     }
     std::string name;
@@ -901,10 +903,10 @@ static bool stream_start(int lead, double start_s, std::string* why) {
     run.sig = stream_sig(rows);
     for (int k : rows) {
         GenSource& s = g_sources[k];
-        s.on = true;
+        if (k == lead || fresh) s.on = true;
         s.applied_db = s.gain_db;
         s.info = NAN;
-        s.message = k == lead ? std::string(r.reply) : "plays with Source " + std::to_string(lead + 1);
+        s.message = k == lead ? std::string(r.reply) : s.on ? "plays with Source " + std::to_string(lead + 1) : "muted";
     }
     g_source_playing |= int64_t(1) << lead;
     G->state_dirty = true;

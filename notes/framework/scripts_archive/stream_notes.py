@@ -161,18 +161,18 @@ and the output frames depend only on the file, not on how it was cut into chunks
 output frame takes 48 or 49 taps per channel. A file whose rate differs from the output's is resampled, played
 natively at the output's rate (faster or slower, with a note), or refused, as the leading row's setting says.
 
-The feeder thread wakes every 20 ms and writes whenever the ring has room for an eighth of it, up to 16 384 frames a
-write. A file that ends while another of the group still plays gives silence on its channels; with Loop, each file
+The feeder thread wakes every $T_w = 20$ ms and writes whenever the ring has room for an eighth of it, up to 16 384
+frames a write. A file that ends while another of the group still plays gives silence on its channels; with Loop, each file
 starts again from its first frame without a gap and without resetting its resampler. While the feeder keeps up, the
 frames read ahead $T_a$ and the stall it survives $T_s$ follow from the eighth:
 
 $$
-\frac{C - C/8}{f_s} \le T_a \le \frac{C}{f_s}, \qquad T_s \approx \frac{7C/8 - B - R}{f_s}, \tag{179}
+\frac{7C/8}{f_s} - T_w \le T_a \le \frac{C}{f_s}, \qquad T_s \approx \frac{7C/8 - B - R}{f_s}, \tag{179}
 $$
 
-which at 48 kHz, with $B = R = 480$ frames, gives $T_a$ between 4.78 s and 5.46 s and
-$T_s \approx (229\,376 - 960)/48\,000 = 4.76$ s: the disk or the network drive behind the data folder may pause for nearly five
-seconds without a gap. The position shown is $t = t_0 + (r - r_0)/f_s$, with $r$ the read count and $t_0$, $r_0$ the
+which at 48 kHz, with $B = R = 480$ frames, gives $T_a$ between $229\,376/48\,000 - 0.020 = 4.76$ s and 5.46 s and
+$T_s \approx (229\,376 - 960)/48\,000 = 4.76$ s: the disk or the network drive behind the data folder may pause for
+nearly five seconds without a gap. The position shown is $t = t_0 + (r - r_0)/f_s$, with $r$ the read count and $t_0$, $r_0$ the
 position and read count at the start or the last seek, taken modulo the first file's length while looping.
 
 **Rows that play together.** On the Generator page a row of kind "File playback" plays one channel of one file and is

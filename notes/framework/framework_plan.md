@@ -8915,18 +8915,18 @@ and the output frames depend only on the file, not on how it was cut into chunks
 output frame takes 48 or 49 taps per channel. A file whose rate differs from the output's is resampled, played
 natively at the output's rate (faster or slower, with a note), or refused, as the leading row's setting says.
 
-The feeder thread wakes every 20 ms and writes whenever the ring has room for an eighth of it, up to 16 384 frames a
-write. A file that ends while another of the group still plays gives silence on its channels; with Loop, each file
+The feeder thread wakes every $T_w = 20$ ms and writes whenever the ring has room for an eighth of it, up to 16 384
+frames a write. A file that ends while another of the group still plays gives silence on its channels; with Loop, each file
 starts again from its first frame without a gap and without resetting its resampler. While the feeder keeps up, the
 frames read ahead $T_a$ and the stall it survives $T_s$ follow from the eighth:
 
 $$
-\frac{C - C/8}{f_s} \le T_a \le \frac{C}{f_s}, \qquad T_s \approx \frac{7C/8 - B - R}{f_s}, \tag{179}
+\frac{7C/8}{f_s} - T_w \le T_a \le \frac{C}{f_s}, \qquad T_s \approx \frac{7C/8 - B - R}{f_s}, \tag{179}
 $$
 
-which at 48 kHz, with $B = R = 480$ frames, gives $T_a$ between 4.78 s and 5.46 s and
-$T_s \approx (229\,376 - 960)/48\,000 = 4.76$ s: the disk or the network drive behind the data folder may pause for nearly five
-seconds without a gap. The position shown is $t = t_0 + (r - r_0)/f_s$, with $r$ the read count and $t_0$, $r_0$ the
+which at 48 kHz, with $B = R = 480$ frames, gives $T_a$ between $229\,376/48\,000 - 0.020 = 4.76$ s and 5.46 s and
+$T_s \approx (229\,376 - 960)/48\,000 = 4.76$ s: the disk or the network drive behind the data folder may pause for
+nearly five seconds without a gap. The position shown is $t = t_0 + (r - r_0)/f_s$, with $r$ the read count and $t_0$, $r_0$ the
 position and read count at the start or the last seek, taken modulo the first file's length while looping.
 
 **Rows that play together.** On the Generator page a row of kind "File playback" plays one channel of one file and is
@@ -8959,6 +8959,30 @@ pass, a two-channel file with its second row frame for frame on both outputs, si
 paused, the frames continuing in order after play, a seek to 20 s, a gain of $-6.02$ dB (exactly half), the end ending
 both rows, two one-channel files on the same frame on every output frame, a loop wrapping from the file's last frame to
 its first, a 44.1 kHz file at 997.02 Hz and $-15.00$ dBFS after resampling, and an uploaded file frame for frame.
+
+**The minimarathon.** A file played without a break for ten minutes, as the user asked: `stream_live_check.py --pure
+--minutes 10 --level-dbfs -15` writes a float32 two-channel file of tones at 997 Hz and 1499 Hz, each at $-15$ dBFS
+peak, plays it with its second channel on a new row (outputs 1 and 2) through the engine and gateway it starts, and
+compares every frame the engine rendered with the file's, reading the output ring every 20 ms. Each second it records
+the position, the frames read ahead, the underruns and the frames compared, differing and missed, and the engine's and
+the gateway's processor use (`psutil`, in % of one core). Table 97 gives the results, Figure 138 the
+Windows run's record.
+
+*Table 97. The minimarathon: ten minutes of a two-channel file at $-15$ dBFS, every frame compared with the file.
+Read ahead: least and mean in the steady state (from 3 s to 7 s before the end, outside the prefill and the final
+drain); processor and memory: over the same seconds.*
+
+| Computer | $f_s$ (Hz) | Frames in the file | Frames compared | Differing | Missed by the reader | Underruns | Gap frames | Read ahead (s) | Engine (% of a core) | Gateway (% of a core) | Gateway memory (MB) | Ended by itself |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Windows | 48000 | 28,800,000 | 28,800,000 | 0 | 0 | 0 | 0 | 4.75 / 5.11 | 3.98 | 1.36 | 26 to 31 | yes |
+
+![Figure 138](figures/framework_stream_minimarathon.png)
+
+*Figure 138. The minimarathon on Windows: the frames read ahead in the ring (top) and the engine's and the
+gateway's processor use (bottom) against the position in the file. Drawing: `scripts_archive/fig_stream_playback.py`
+from the run's record.*
+
+On Windows (shared output, 48 kHz, the computer's speakers) every one of the 28 800 000 frames of both outputs was the file's, the reader missed none, and the ring never ran low: in the steady state it held 4.75 s to 5.46 s, where Eq. (179) gives 4.76 s to 5.46 s (the 10 ms below is a wake of the feeder later than its 20 ms). In the last 5 s the ring drained, as it must once the file's last frame was written, and the rows ended by themselves. The engine used 4.0 % of a core on average and the gateway 1.4 % (both measured once a second; the peaks of 15 % and 9 % are single seconds), and the gateway's memory stayed between 26 MB and 31 MB for the whole run.
 
 ## 49. Loudspeaker Thiele–Small parameters
 
