@@ -151,6 +151,11 @@ main.generator > .diagram-panel {
     flex: 1 1 auto;
     min-width: 0;
 }
+/* File playback's transport (generator.js, showStream): the slider takes the room, the position keeps a fixed width so
+   that its digits never move the row. */
+.stream-transport { margin-top: 6px; }
+.stream-transport > input[type="range"] { flex: 1 1 auto; min-width: 0; }
+#d-str-pos { flex: none; min-width: 16ch; text-align: right; font-variant-numeric: tabular-nums; }
 .arb-col {
     display: flex;
     flex-direction: column;

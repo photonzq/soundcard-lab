@@ -30,12 +30,17 @@
 //                     controller's actuator value, times a scale plus an offset, as an output level. The render
 //                     thread takes the newest value at each block and the source moves linearly to it over the block.
 //
-// The pass-through and the control outputs are not functions of the output index: they depend on the input.
+//   SRC_STREAM        frames a client writes ahead into a playback ring (playback.h), such as a long WAV file the
+//                     gateway reads from disk: one frame per output frame, up to 8 channels, each onto its own
+//                     outputs with its own gain (both set live by the client); a raised-cosine ramp of the source's ramp time when the client pauses, flushes for a
+//                     seek, or falls behind (then it resumes by itself once frames are there again), and the source
+//                     ends once the client's end of file has been played.
+//
+// The pass-through, the control outputs and the streams are not functions of the output index: they depend on the
+// input or on what a client writes.
 // Precision. Every source is computed in double and rounded once to the float32 output (about -150 dB of the
 // amplitude): sines come from std::sin of the 64-bit phase, tables built from spectra use the double-precision
 // inverse FFT, and the band-limiting kernel of the waves stops at about -140 dB.
-// Still to come: SRC_STREAM, frames that a client writes ahead into a playback ring (Python functions, one-liners,
-// files).
 //
 // Threading: gen_render is called by the render thread only. Sources are added before the stream starts, or by the
 // render thread through the command queue (gen_commands.h) for tones; sources that own a table (SRC_TABLE,
@@ -62,7 +67,10 @@ enum SourceKind : uint32_t {
     SRC_TABLE = 8,
     SRC_PASS = 9,
     SRC_CONTROL = 10,
+    SRC_STREAM = 11,
 };
+
+struct PlaybackView;  // playback.h
 
 enum PassRing : uint32_t { PASS_FILTERED = 0, PASS_RAW = 1 };
 
@@ -180,6 +188,19 @@ struct Source {
     double ctl_to;      // the value at its end (the newest one)
     uint32_t ctl_have;  // a value has been taken
     uint32_t ctl_held;  // the newest value was not valid, so the last one is held
+    // SRC_STREAM: the playback ring's view (owned by the engine, counted in its users), each channel's outputs and gain
+    // as the last block ended (a change the client makes is faded in over the next block), the pause ramp's length and
+    // position in frames (0 silent, play_ramp playing), whether the source holds back because the ring ran low, and
+    // the client's last flush it has carried out.
+    PlaybackView* play;
+    uint32_t play_out[8];
+    float play_gain[8];
+    uint32_t play_channels;
+    uint32_t play_starving;
+    uint32_t play_ramp;
+    uint32_t play_pos;
+    uint64_t play_flush_seen;
+    uint32_t play_low_water;  // frames the ring must hold, past a block, for a starved source to resume
 };
 
 struct Generator {
@@ -241,6 +262,13 @@ int gen_add_pass(Generator* g, uint32_t channel_mask, uint32_t input, uint32_t r
 // A control output: scale * value + offset, the value being `quantity` (ControlQuantity) of fast demodulator `demod`.
 int gen_add_control(Generator* g, uint32_t channel_mask, uint32_t quantity, uint32_t demod, double scale,
                     double offset, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
+
+// A stream (SRC_STREAM): the frames of `play`'s ring, each channel on the outputs and with the gain the ring's header
+// gives it, times `amplitude`; channel_mask is the outputs the client means to use, for the engine's bookkeeping.
+// ramp_frames is also the length of the ramps at a pause, a flush and an underrun (10 ms when it is 0, which starts
+// the stream at its first frame without a ramp). The view's users are not counted here (the caller does).
+int gen_add_stream(Generator* g, PlaybackView* play, uint32_t channel_mask, double amplitude, uint64_t start_index,
+                   uint64_t stop_index, uint32_t ramp_frames);
 
 // Gate a source on for `on` frames out of every `period` frames from its start, with its own ramps inside the on time.
 bool gen_set_burst(Generator* g, int source, uint64_t period, uint64_t on);

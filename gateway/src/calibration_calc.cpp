@@ -531,6 +531,33 @@ std::vector<double> cal_curve_db_at(const std::vector<CalCurvePoint>& points, co
     return np_interp(lf, fp, gp);
 }
 
+double cal_wrap_deg(double deg) {
+    double w = std::fmod(deg + 180.0, 360.0);
+    if (w <= 0.0) w += 360.0;  // (0, 360], so that +180 stays +180 and -180 becomes +180
+    return w - 180.0;
+}
+
+std::vector<double> cal_curve_deg_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f) {
+    if (points.empty()) return {};
+    for (const auto& p : points)
+        if (!p.has_phase || !std::isfinite(p.phase_deg)) return {};
+    std::vector<double> fp(points.size()), pp(points.size()), lf(f.size());
+    for (size_t i = 0; i < points.size(); ++i) {
+        fp[i] = std::log10(points[i].freq_hz);
+        if (i == 0) {
+            pp[i] = points[i].phase_deg;
+        } else {  // the step to the next point taken as the shortest way round, so a wrapped phase is unwrapped
+            double step = points[i].phase_deg - points[i - 1].phase_deg;
+            step -= 360.0 * std::round(step / 360.0);
+            pp[i] = pp[i - 1] + step;
+        }
+    }
+    for (size_t i = 0; i < f.size(); ++i) lf[i] = std::log10(f[i]);
+    std::vector<double> out = np_interp(lf, fp, pp);
+    for (double& v : out) v = cal_wrap_deg(v);
+    return out;
+}
+
 std::vector<double> cal_target_db(const std::vector<CalCurvePoint>& points, const std::vector<double>& f, double f_cal,
                                   const std::string& range_rule, double boost_limit_db, double taper_octaves) {
     std::vector<double> at_f = cal_curve_db_at(points, f);

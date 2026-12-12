@@ -355,7 +355,7 @@ double gf_stream_run(GfStream* s, double x) {
 }
 
 bool gf_streaming_kind(uint32_t k) {
-    return k == SRC_NOISE || k == SRC_PINK || k == SRC_SWEEP || k == SRC_PASS || k == SRC_CONTROL;
+    return k == SRC_NOISE || k == SRC_PINK || k == SRC_SWEEP || k == SRC_PASS || k == SRC_CONTROL || k == SRC_STREAM;
 }
 
 // The first index from which the source's own value is zero for good (as source_ended in gen_commands.cpp counts it).

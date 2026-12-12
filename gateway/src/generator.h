@@ -75,6 +75,16 @@ struct GenSource {
     uint32_t table_engine_pid;
     std::vector<float> table_samples;
     ArbDecoded table_raw;
+    // File playback (kind "stream", SRK_STREAM = 14; plan Section 48.2, interfaces.md Section 12.1): the row plays one
+    // channel of a file. Rows that play together form a group led by one of them (stream_with: the leading row's slot,
+    // -1 for a row that leads); the group plays as one engine source, its rows' channels starting in the same frame
+    // and sharing the pause, the seek and the loop, each row on its own outputs with its own gain.
+    std::string stream_file;       // the data folder's file name, or "upload:<n>" for a file the page sent
+    std::string stream_label;      // the file's name as the page shows it
+    std::string stream_channel;    // "1", "2", ... or "mix"
+    int64_t stream_with;           // the slot of the row it plays with, -1: it leads
+    std::string stream_rate_mode;  // "resample", "native" or "refuse" (the leading row's counts)
+    bool stream_loop;              // the leading row's counts
 };
 
 // The pass-through's settings as the engine starts with them (interfaces.md, Section 23.2), and its status. NaN in the
@@ -157,6 +167,10 @@ void gen_not_understood(const char* kind, const char* error_type, const std::str
 // Python's int() of a JSON value: false with the error's type and text for a value int() refuses.
 bool gen_py_int(yyjson_val* v, int64_t* out, std::string* err_type, std::string* err_text);
 std::string gen_py_repr(yyjson_val* v);
+
+// File playback's second row (genfilter.cpp): a source slot no row shows (-1: none), and a row shown for one.
+int genfilter_free_source_slot();
+void genfilter_show_source_row(int k);
 
 // The generator filters' state, for the rows (genfilter.cpp).
 bool genfilter_slot_filtered(const std::string& slot);

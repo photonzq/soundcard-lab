@@ -1,5 +1,7 @@
 #include "gen_commands.h"
 
+#include "playback.h"
+
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -48,7 +50,14 @@ bool gen_commands_post(GenCommandQueue* q, const GenCommand* c) {
     return true;
 }
 
+// A stream's view loses the source as a user (playback.h); called once, wherever the source's memory is handed back.
+static void drop_play(Source* s) {
+    if (s->kind == SRC_STREAM && s->play != nullptr) s->play->users.fetch_sub(1, std::memory_order_acq_rel);
+    s->play = nullptr;
+}
+
 void gen_source_release(Source* s) {
+    drop_play(s);
     std::free(s->steps);
     std::free(s->table);
     std::free(s->coef);
@@ -82,8 +91,12 @@ static bool retire_source(GenCommandQueue* q, Source* s) {
     void* own[] = {s->steps, s->table, s->coef, s->gf.steps, s->gf.stream, s->gf.fading, s->gf.next};
     uint32_t need = 0;
     for (void* p : own) need += p != nullptr;
-    if (need == 0) return true;
+    if (need == 0) {
+        drop_play(s);
+        return true;
+    }
     if (retire_room(q) < need) return false;
+    drop_play(s);
     for (void* p : own) retire_ptr(q, p);
     s->steps = nullptr;
     s->table = nullptr;
@@ -240,6 +253,7 @@ static bool source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t
     if ((c->kind == GC_FRA_SET || c->kind == GC_SOURCE_SET) && c->source.stop_index != UINT64_MAX)
         g->src[n].stop_index = index + c->source.stop_index;
     c->source.steps = nullptr;  // the generator's copy owns the memory now
+    c->source.play = nullptr;   // ... and counts as the view's user
     c->source.table = nullptr;
     c->source.coef = nullptr;
     c->source.gf.steps = nullptr;
@@ -532,6 +546,12 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
             if (n >= 0) st->src[n].from_start = 1;
         }
         if (n >= 0) *info = static_cast<double>(r->table_len) / fs;
+        break;
+    }
+    case SRK_STREAM: {
+        if (r->play == nullptr) REFUSE("no stream opened");
+        if (!level_ok) REFUSE("gain must be 0 or more");
+        n = gen_add_stream(st, r->play, mask, r->amplitude, 0, UINT64_MAX, ramp);
         break;
     }
     default:

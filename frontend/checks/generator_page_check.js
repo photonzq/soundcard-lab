@@ -2040,6 +2040,132 @@ console.log("the preview's phase trigger");
     check("preset, text and reprepare POST payloads sent (3)", postBodies.length, 3, 0);
     check("reprepare sends chosen rate_mode (1 = yes)",
           postBodies[2] && postBodies[2].mode === "reprepare" && postBodies[2].rate_mode === "native" ? 1 : 0, 1, 0);
+    // the J-tests (plan Section 48.3): offered among the presets; their reply puts the level at 0 dB (gain 1), the
+    // playback at native loop and the normalisation off, since the signal is defined by its exact values
+    check("the J-test presets, 24 and 16 bit, offered (1 = yes)",
+          ["jtest24", "jtest16"].every(v => elements["d-tbl-preset"].options.some(o => o.value === v)) ? 1 : 0, 1, 0);
+    elements["d-level"].value = "-20";
+    elements["d-tbl-norm"].checked = true;
+    run('applyArbReply({ok: true, slot: 0, name: "jtest24", len: 192, peak: 0.5, sub: 1, level_db: 0, normalize: false, ' +
+        'note: "J-test, 24 bit", preview: [-0.5, -0.5, 0.5, 0.5]})');
+    check("a J-test's reply: level 0 dB, native loop, normalisation off (1 = yes)",
+          Number(elements["d-level"].value) === 0 && elements["d-tbl-play"].value === "1" &&
+          !elements["d-tbl-norm"].checked ? 1 : 0, 1, 0);
+    elements["src-dialog"].close();
+}
+
+// ---- file playback (kind = "stream"; plan Section 48.2, interfaces.md Section 12.1) ---------------------------------
+{
+    console.log("file playback (stream)");
+    check("'File playback' in the source dialog's Kind list, not the tone dialog's (1 = yes)",
+          elements["d-kind"].options.map(o => o.value).includes("stream") &&
+          !elements["t-kind"].options.map(o => o.value).includes("stream") ? 1 : 0, 1, 0);
+    const fetched = [];
+    sandbox.fetch = (url, opts) => {
+        fetched.push({url, opts});
+        return new Promise(() => {});  // never answered: the checks give the page its files directly
+    };
+    const strState = (s0, s1, s3) => {
+        const ss = Array.from({length: 8}, (_, k) => source(k));
+        const base = {kind: "stream", channels: 1, gain_db: 0, ramp_ms: 10, stream_file: "", stream_label: "",
+                      stream_channel: "1", stream_with: -1, stream_rate_mode: "resample", stream_loop: false,
+                      stream_lead: 0, stream_state: "stopped"};
+        ss[0] = source(0, Object.assign({}, base, s0 || {}));
+        if (s1) ss[1] = source(1, Object.assign({}, base, {stream_lead: 1}, s1));
+        if (s3) ss[3] = source(3, Object.assign({}, base, {stream_lead: 3}, s3));
+        return stateMsg(stream("output", 2), ss);
+    };
+    elements["d-str-pair"].checked = true;  // the page's HTML ticks it; the stand-in elements do not read "checked"
+    deliver(strState());
+    check("a row without a file reads 'File playback (no file chosen)' (1 = yes)",
+          run("sourceSummary(state.sources[0])")[0] === "File playback (no file chosen)" ? 1 : 0, 1, 0);
+    run(`streamFiles.set("talk.wav", {label: "talk.wav", channels: 2, rate: 44100, duration_s: 600});
+         streamFiles.set("mono.wav", {label: "mono.wav", channels: 1, rate: 48000, duration_s: 5}); streamFilesLoaded = true;`);
+    deliver(strState({stream_file: "talk.wav", stream_label: "talk.wav"}, null, {stream_file: "mono.wav"}));
+    run("openDialog(1)");
+    check("the file playback box shown, the level and frequency hidden, the ramp shown (1 = yes)",
+          !elements["d-str-box"].hidden && elements["d-level"].hidden && elements["d-freq"].hidden &&
+          !elements["d-ramp"].hidden ? 1 : 0, 1, 0);
+    check("the folder's files listed with channels, rate and length (1 = yes)",
+          elements["d-str-file"].options.some(o => o.text === "talk.wav (2 ch, 44.1 kHz, 10:00.0)") ? 1 : 0, 1, 0);
+    check("a two-channel file: channels 1, 2 and the mix offered (1 = yes)",
+          elements["d-str-ch"].options.map(o => o.value).join(" ") === "1 2 mix" ? 1 : 0, 1, 0);
+    check("... and its second channel on a new row offered, ticked (1 = yes)",
+          !elements["d-str-pair"].hidden && elements["d-str-pair"].checked ? 1 : 0, 1, 0);
+    check("'Plays with' lists the other leading file row, Source 4 (1 = yes)",
+          elements["d-str-with"].options.map(o => o.value + ":" + o.text).join("|") === "-1:Its own transport|3:Source 4" ? 1 : 0,
+          1, 0);
+    let n0 = sent.length;
+    fire(elements["d-start"], "click");
+    let m = sent[sent.length - 1];
+    check("Start sends the row with on, its file, channel 1 and the second row asked for (1 = yes)",
+          sent.length === n0 + 1 && m.type === "source" && m.kind === "stream" && m.on === true &&
+          m.stream_file === "talk.wav" && m.stream_channel === "1" && m.stream_pair === true && m.stream_with === -1 ? 1 : 0,
+          1, 0);
+    elements["d-str-ch"].value = "2";
+    n0 = sent.length;
+    fire(elements["d-str-ch"], "change");
+    m = sent[sent.length - 1];
+    check("channel 2 chosen: sent at once without 'on', and no second row offered (1 = yes)",
+          sent.length === n0 + 1 && m.stream_channel === "2" && !("on" in m) && m.stream_pair === false &&
+          elements["d-str-pair"].hidden ? 1 : 0, 1, 0);
+    elements["d-str-with"].value = "3";
+    fire(elements["d-str-with"], "change");
+    check("playing with another row hides the rate and Loop, which the leading row sets (1 = yes)",
+          elements["d-str-rate"].hidden && elements["d-str-loop"].hidden && sent[sent.length - 1].stream_with === 3 ? 1 : 0,
+          1, 0);
+    elements["d-str-with"].value = "-1";
+    elements["d-str-ch"].value = "1";
+    fire(elements["d-str-with"], "change");
+    // playing: the transport, the position and the summary
+    deliver(strState({stream_file: "talk.wav", stream_label: "talk.wav", on: true, playing: true, stream_state: "playing",
+                      stream_position_s: 12.34, stream_duration_s: 600, stream_fill_s: 4.2, stream_underruns: 0,
+                      stream_format: "WAV PCM24", stream_file_rate: 44100, stream_file_channels: 2,
+                      stream_note: "resampled from 44100 Hz to 48000 Hz", stream_paused: false},
+                     {stream_file: "talk.wav", stream_label: "talk.wav", stream_channel: "2", stream_with: 0, stream_lead: 0,
+                      on: true, stream_state: "playing", stream_position_s: 12.34, stream_duration_s: 600}));
+    const sum0 = run("sourceSummary(state.sources[0])"), sum1 = run("sourceSummary(state.sources[1])");
+    check("the playing row's summary: file and channel, then gain and position (1 = yes)",
+          sum0[0] === "File talk.wav, ch 1" && sum0[1] === "Gain 0.0 dB, playing 0:12.3 / 10:00.0" ? 1 : 0, 1, 0);
+    check("the row playing with it says so (1 = yes)",
+          sum1[0] === "File talk.wav, ch 2" && sum1[1] === "Gain 0.0 dB, playing 0:12.3 / 10:00.0, with Source 1" ? 1 : 0,
+          1, 0);
+    check("the transport offers Pause while it plays (1 = yes)", elements["d-str-play"].textContent === "Pause" ? 1 : 0, 1, 0);
+    check("the position and length shown", elements["d-str-pos"].textContent === "0:12.3 / 10:00.0" ? 1 : 0, 1, 0);
+    check("the slider at the position (per mille)", Number(elements["d-str-seek"].value), 21, 0);
+    check("the info line: format, rate note and read-ahead (1 = yes)",
+          /WAV PCM24, 2 ch, 44\.1 kHz/.test(elements["d-str-info"].textContent) &&
+          /resampled from 44100/.test(elements["d-str-info"].textContent) &&
+          /4\.2 s read ahead, underruns 0/.test(elements["d-str-info"].textContent) ? 1 : 0, 1, 0);
+    n0 = sent.length;
+    fire(elements["d-str-play"], "click");
+    m = sent[sent.length - 1];
+    check("Pause sends the group's pause (1 = yes)",
+          sent.length === n0 + 1 && m.type === "stream" && m.slot === 0 && m.action === "pause" ? 1 : 0, 1, 0);
+    elements["d-str-seek"].value = "500";
+    fire(elements["d-str-seek"], "input");
+    check("dragging the slider shows where it would go, sending nothing (1 = yes)",
+          sent.length === n0 + 1 && elements["d-str-pos"].textContent === "5:00.0 / 10:00.0" ? 1 : 0, 1, 0);
+    fire(elements["d-str-seek"], "change");
+    m = sent[sent.length - 1];
+    check("releasing it seeks to 300 s (1 = yes)", m.type === "stream" && m.action === "seek" && m.position_s === 300 ? 1 : 0,
+          1, 0);
+    elements["d-str-loop"].checked = true;
+    fire(elements["d-str-loop"], "change");
+    m = sent[sent.length - 1];
+    check("Loop sends the group's loop (1 = yes)", m.type === "stream" && m.action === "loop" && m.loop === true ? 1 : 0, 1, 0);
+    deliver(strState({stream_file: "talk.wav", on: true, playing: true, stream_state: "paused", stream_paused: true,
+                      stream_position_s: 300, stream_duration_s: 600}));
+    check("paused: the transport offers Play (1 = yes)", elements["d-str-play"].textContent === "Play" ? 1 : 0, 1, 0);
+    fire(elements["d-str-play"], "click");
+    check("... which sends play (1 = yes)", sent[sent.length - 1].action === "play" ? 1 : 0, 1, 0);
+    // sending a file from this computer: posted as it is to the upload route, named in the query
+    elements["d-str-upload"].files = [{name: "my take.wav"}];
+    fire(elements["d-str-send"], "click");
+    const up = fetched.filter(c => c.url.startsWith("/api/generator/stream_upload")).pop();
+    check("Send posts the file to /api/generator/stream_upload?name=my%20take.wav (1 = yes)",
+          up && up.url === "/api/generator/stream_upload?name=my%20take.wav" && up.opts.method === "POST" &&
+          up.opts.body.name === "my take.wav" ? 1 : 0, 1, 0);
     elements["src-dialog"].close();
 }
 

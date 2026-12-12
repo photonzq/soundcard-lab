@@ -12,6 +12,8 @@ gateway:
 4. Cycle harmonic mode (mode = "preset", preset = "harm13", sub = 0, freq = 1000 Hz) plays alias-free at 1000 Hz and
    serves GET /api/generator/table/preview.
 5. Native one-shot mode (mode = "text", sub = 2) plays once and ends automatically (on becomes False, message "ended").
+6. The J-test preset (24 bit) loads at gain 1 without normalisation and plays Dunn's 192-sample cycle exactly, read
+   back from the engine's output ring.
 
 Run:
     python frontend/checks/arb_live_check.py [--port 8785] [--engine PATH] [--gateway PATH]
@@ -305,6 +307,37 @@ async def run_live(port: int, engine_path: str, gateway_path: str):
                 page.state["sources"][2].get("message") == "ended", 5.0
             )
             check("native one-shot ends automatically with message 'ended' (1 = yes)", 1 if ended else 0, 1, 0)
+
+            # 6. The J-test, 24 bit (plan Section 48.3; Dunn and Dennis 1994, Section 2.6): the preset loads Dunn's
+            #    192-sample cycle at gain 1, unnormalised, as a native loop, and the engine's output ring repeats it
+            #    exactly (C00000 C00000 400000 400000 x 24, then BFFFFF BFFFFF 3FFFFF 3FFFFF x 24, in 24-bit words).
+            async with sess.post(f"{base}/api/generator/table", json={
+                "slot": 3, "mode": "preset", "preset": "jtest24", "normalize": True,
+            }) as r:
+                d = await r.json()
+            check("J-test preset: 192 samples, native loop, level 0 dB, not normalised (1 = yes)",
+                  1 if d.get("ok") and d.get("len") == 192 and d.get("sub") == 1 and d.get("level_db") == 0.0
+                  and d.get("normalize") is False else 0, 1, 0)
+            from stream_live_check import OutputTap  # noqa: E402
+            et = Engine("arb-live-jtest").connect()
+            tap = OutputTap(et, int(page.state["output"]["slot"]))
+            await page.send({"type": "source", "slot": 3, "kind": "table", "sub": 1, "level_db": 0.0,
+                             "channels": 1, "ramp_ms": 0.0, "on": True})
+            await page.wait_for(lambda: page.state and page.state["sources"][3]["on"], 5.0)
+            _, out, missed = await tap.take(1.0, out_rate)
+            words = np.array([-4194304, -4194304, 4194304, 4194304] * 24 + [-4194305, -4194305, 4194303, 4194303] * 24,
+                             dtype=np.float64)
+            got = out[:, 0].astype(np.float64) * 2.0 ** 23
+            n0 = next((i for i in range(min(len(got), 400)) if np.array_equal(got[i:i + 192], words)), -1)
+            exact = n0 >= 0 and len(got) - n0 > 192 * 100
+            if exact:
+                k = np.arange(len(got) - n0)
+                exact = bool(np.array_equal(got[n0:], words[k % 192]))
+            check("J-test plays: over 1 s, every output frame is Dunn's 24-bit word in order (1 = yes)",
+                  1 if exact else 0, 1, 0)
+            check("J-test: frames the reader missed", missed, 0, 0)
+            await page.send({"type": "source", "slot": 3, "on": False})
+            et.close()
 
             await page.close()
     finally:

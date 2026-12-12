@@ -47,6 +47,10 @@ enum CommandCode : uint32_t {
     // Arbitrary waveform table for a source slot (gen_commands.h, ArbTableShmHeader): target is the source slot 0 .. 7,
     // iargs[0] length in samples (2 .. kMaxArbTable), iargs[1] load number (> 0), text the shared-memory mapping name.
     CMD_TABLE_LOAD = 46,
+    // A playback ring for a streaming source (playback.h; Section 48.2): target is the source slot 0 .. 7, iargs[0] the
+    // client's number for it (> 0), text the name of the mapping the client made. The slot's next SRK_STREAM source
+    // reads it. Results: the number, the capacity in frames, the channels.
+    CMD_STREAM_OPEN = 47,
     // The lock-in (Section 16.4).
     CMD_LOCKIN_SET = 50,
     CMD_LOCKIN_OFF = 51,

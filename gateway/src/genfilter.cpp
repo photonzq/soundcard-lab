@@ -586,6 +586,17 @@ static std::string gen_free(bool tone) {
 }
 
 static int slot_number(const std::string& slot) { return slot.back() - '0'; }
+
+// File playback's second row (plan Section 48.2): a source slot that no row shows (-1: none), and a row shown for one.
+int genfilter_free_source_slot() {
+    const std::string s = gen_free(false);
+    return s.empty() ? -1 : slot_number(s);
+}
+void genfilter_show_source_row(int k) {
+    const std::string s = "source" + std::to_string(k);
+    if (!contains(g_added, s)) g_added.push_back(s);
+    G->state_dirty = true;
+}
 static bool is_tone(const std::string& slot) { return slot.rfind("tone", 0) == 0; }
 
 // Stop what plays in a tone or source slot; true when it no longer plays.
