@@ -18,7 +18,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Helper library | `engine/src/shm_access.cpp`, built as `shm_access.dll` | Atomic loads, stores, fetch-and-add and compare-and-swap for the counters in shared memory; whether a client could do without it is examined in `notes/framework/interfaces.md`, Section 7.1 |
 | Check library | `frontend/scm_client/` | The Python code the checks use: `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the stream mapping's reader, Eq. 7 of the plan), `results` (the results mapping's reader), and the reference computations the checks judge results by: `processing` (scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the output preview), `input_filter` and `genfilter` (the filters' designs with SciPy), `calibration` (conversions and the equaliser), `delta`, `meters`, `fra`, `impedance` and `accent` |
 | Gateway | `gateway/`, built as `gateway.exe` and `recorder.exe` | Serves the pages, sets the engine's processing with commands and sends the pages their results over a WebSocket, computes the spectrogram rows and the measurements, runs the measurements of every page, and starts the recorder; `gateway/README.md` describes its parts and its checks |
-| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source, and the rules several pages share), each page's own stylesheet for the rules that page alone uses (`index.css`, `generator.css`, `lockin.css`, `fra.css`, `files.css`, `impedance.css`; the Calibration, Filters, Meters and Sweeps pages keep theirs in a `<style>` block), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Sweeps page `sweeps.html` with `sweeps.js` (interfaces.md, Section 26.4), the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), `genfilter.js` (the filter editor of a generator slot, shared by the generator page and the FRA page, Section 25), the Calibration page `calibration.html` with `calibration.js`, `units.js` (every page's choice of units, Section 22.6), and `fonts/` (Selawik's WOFF2 files and `scm-icons.woff2`, the fonts for systems without the Windows fonts, each with its licence; interfaces.md, Section 9) |
+| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source, and the rules several pages share), each page's own stylesheet for the rules that page alone uses (`index.css`, `generator.css`, `lockin.css`, `fra.css`, `files.css`, `impedance.css`; the Calibration, Filters, Meters and Sweeps pages keep theirs in a `<style>` block), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js` and `histogram.js` (its histogram panel), the Sweeps page `sweeps.html` with `sweeps.js` (interfaces.md, Section 26.4), the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), `genfilter.js` (the filter editor of a generator slot, shared by the generator page and the FRA page, Section 25), the Calibration page `calibration.html` with `calibration.js`, `units.js` (every page's choice of units, Section 22.6), and `fonts/` (Selawik's WOFF2 files and `scm-icons.woff2`, the fonts for systems without the Windows fonts, each with its licence; interfaces.md, Section 9) |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`); `perf_profile.py` and `perf_sampler.py`, the profiler of the pages, the gateway and the engine, `perf_matrix.py`, which runs it over pass rates and picture rates, and `persist_measure.py`, the scope's persistence measured end to end (below, Profiling); `make_icon_font.py`, which writes `web/fonts/scm-icons.woff2`, the icon font for systems without the Segoe icon fonts, and its licence, from nine SVGs of Fluent UI System Icons (`python frontend\tools\make_icon_font.py <folder with the SVGs and LICENSE> --commit <commit> [--fit]`) |
 | Checks | `frontend/checks/` | The checks of the pages (`*.js`, in Node with stand-ins), the reference checks of the check library, and the live checks that start the engine and the gateway (below); the gateway's own check programs are in `gateway/checks` |
 
@@ -337,6 +337,12 @@ and publishes one row per channel at each update interval; the gateway forwards 
   Add to trend button, remove it with the cross by its name; up to six traces on at most two axes (one per unit),
   over the last 30 s to 1 h. The browser keeps an hour of values per trace; Clear empties them and Save CSV
   downloads them.
+- **Histogram of the samples** (bottom, folding): every sample of each input channel sorted into 64 to 4096 bins over
+  full scale or a symmetric span (Fit picks the smallest that holds the mean and six deviations), counted while the
+  panel is open, until cleared or over the last second or ten seconds; counts, probability density or cumulative
+  distribution on a linear or logarithmic axis, each channel's normal curve, a table of the samples' statistics (mean,
+  deviation, RMS, smallest and largest, skewness, excess kurtosis, the samples below and above the range and at full
+  scale), Hold, Clear and Save CSV. The gateway counts (`notes/framework/interfaces.md`, Section 29).
 
 The levels are in dB relative to full scale until the toolbar's Units choice asks for physical ones (the Calibration page below). The A and C filters follow the analytic
 curves within 0.7 dB up to 12.5 kHz at 48 kHz and within 0.16 dB at 96 kHz; at 48 kHz they read 3 dB low at 16 kHz.
@@ -504,7 +510,8 @@ node frontend\checks\meters_page_check.js
 runs `plot.js` and `meters.js` in Node against a stand-in document and checks the default panels, the messages the
 page sends, each reading and unit against the meters and readout messages it is fed, adding, setting, closing and
 moving panels, the history line, the trend plot (traces, axes, limits, CSV and the hour it keeps), the layout
-restored after a reload, and the Harmonics setting and table.
+restored after a reload, the Harmonics setting and table, and the histogram panel (the message read, the counts,
+density and cumulative distribution, the normal curve, the axes, the table, Fit, Clear, Hold, Save CSV and the views).
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\meters_page_render_check.py --silent
@@ -602,6 +609,7 @@ stopped, and that no JavaScript error occurs, and saves a screenshot after each 
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\fra_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\files_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\meters_live_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\histogram_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\generator_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\all_pages_render_check.py --out DIR
 ```
@@ -609,7 +617,9 @@ stopped, and that no JavaScript error occurs, and saves a screenshot after each 
 start the engine (shared input and output) and the gateway and check, through the gateway, the FRA (a stepped and a
 swept sine through the speaker and the microphone, the impulse route, the gates and the CSV exports), the recorder and
 the Files page (a recording, its downloads, zips and WAV, a snapshot and every trace's CSV, the data folder left as it
-was), the meters against a tone, the Generator page's rows, a source and a filter read back from the output ring, and
+was), the meters against a tone, the histogram of the samples against a tone (its counting, its statistics against
+the meters' and a sine's, Hold, Clear, the range, the refusals and the gateway's processor time), the Generator page's
+rows, a source and a filter read back from the output ring, and
 every page rendered in a headless Edge (framework_plan.md, Section 36.8). The tone checks take `--dbfs` for a quiet
 room.
 

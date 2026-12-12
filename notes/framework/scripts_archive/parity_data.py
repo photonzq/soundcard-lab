@@ -24,7 +24,8 @@ The status of this program follows the engine and front end as committed up to t
 and the persistence's frame-rate work (performance_review.md): the calibration of Section 29 (volts, the microphone
 and SPL, the loopback curve), demodulation through the lock-in's amplitude and phase, analysis at chosen frequencies
 through the lock-in's demodulators and the harmonic meters, the generator's bursts, the output-to-input offset measured
-on the Lock-in page, impedance and component values on the Impedance page, the input filter. A feature built in part
+on the Lock-in page, impedance and component values on the Impedance page, the input filter, the histogram of the
+samples on the Meters page (Section 42). A feature built in part
 counts as built, with what is left named in Table 29 of the plan, as for demodulation and minimum phase.
 """
 
@@ -50,7 +51,7 @@ AREAS = [
         ("Frequency counter",                    "Y N Y Y  P P Y P N  Y P P  N P N N  P", "B"),
         ("True-RMS voltmeter",                   "Y Y Y P  Y P Y N N  N P Y  P P N P  P", "B"),
         ("Sound level meter",                    "Y Y Y Y  P P P Y N  N N P  P N N N  Y", "B"),
-        ("Histogram of the samples",             "P N Y N  Y N N N N  N N N  N N N P  Y", "T"),
+        ("Histogram of the samples",             "P N Y N  Y N N N N  N N N  N N N P  Y", "B"),
         ("AM, FM, PM demodulation",              "N N P N  P P P N N  Y N P  N N N P  Y", "B"),
         ("Order tracking, tachometer",           "N N P N  P N P N N  N N N  N N N N  Y", "T"),
     ]),

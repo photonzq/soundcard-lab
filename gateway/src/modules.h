@@ -68,6 +68,13 @@ void fra_views_added(int page, unsigned added);
 void fra_stop_output();
 bool fra_route_init();  // /fra/impulse/{run}
 
+// ---- the histogram of the samples, on the Meters page (histogram.cpp; interfaces.md, Section 29) ------------------------
+bool histogram_handle(const char* kind, const Msg* m);
+void histogram_tick(double t);         // the input's frames since the last pass, while a page shows the histogram
+void histogram_stream_attached();      // a new input stream: counted from the start again
+void histogram_stream_closed();        // before the stream is closed: the reader goes
+void histogram_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+
 // ---- the meters and their harmonics (meters.cpp) --------------------------------------------------------------------------
 void meters_init();
 bool meters_handle(const char* kind, const Msg* m);
