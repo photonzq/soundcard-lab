@@ -162,7 +162,9 @@ Readers follow these rules:
 
 Every run of the engine uses fresh mapping names, so a client finds the current ones through a mapping with a fixed
 name, `Local\scm-engine` (the prefix `scm` is a placeholder until the program has a name). The engine creates it, or
-opens the one an earlier run left behind while a client still held it, and overwrites it at start-up.
+opens the one an earlier run left behind while a client still held it, and overwrites it at start-up. When it stops it
+withdraws the entry (`engine_dir_withdraw`): if the entry still names it, it writes 0 into `engine_pid`, so that a client
+still holding the mapping reads that no engine runs, and on Linux it removes the mapping's name (Section 27.1).
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
@@ -174,8 +176,11 @@ opens the one an earlier run left behind while a client still held it, and overw
 | 32 | `control_mapping` | 96 bytes | Name of the control mapping, zero-terminated |
 | 128 | `command_mapping` | 96 bytes | Name of the command mapping, zero-terminated |
 
-The mapping is 4096 bytes long. A client reads it under the sequence count, then attaches to the two mappings it
-names and checks that the control header's process ID equals `engine_pid`.
+The mapping is 4096 bytes long. A client reads it under the sequence count, checks that a process with the number
+`engine_pid` runs (0 never does; a crashed engine's number no longer does), then attaches to the two mappings it names
+and checks that the control header's process ID equals `engine_pid`. The gateway (`gateway/src/engine_link.cpp`) and
+the client package (`scm_client/engine.py`, `process_running`) do so; both say "the engine named in the directory has
+stopped" otherwise.
 
 One engine runs per Windows session: the directory mapping's name is fixed, so a second engine that starts while one
 runs takes the directory over (or fails to open a device the first holds in exclusive mode). A client that started an
@@ -4691,11 +4696,16 @@ user's id keeps each user's engine apart. The engine creates the objects with mo
 removes them with `shm_unlink` when it stops.
 
 An object stays in `/dev/shm` until its name is removed, whoever still maps it, and this makes two rules that Windows
-does not need. The directory mapping is opened if it exists, and its name is left in place when the engine stops, as a
-client's handle keeps the mapping on Windows, so that a client holding it sees the next engine's entry. And an engine
-that ended without stopping (a crash, `SIGKILL`) leaves its objects behind: the next engine of the same user removes,
-at its start, every object named `<prefix>-<kind>-<pid>-…`, `<kind>` three letters, whose process no longer runs, and
-prints how many it removed. A mapping is refused if its object belongs to another user.
+does not need. The directory mapping is opened if it exists, and the engine removes its name when it stops, after
+writing 0 into its `engine_pid` (Section 3): a stopped engine leaves nothing in `/dev/shm`, a client still holding the
+old mapping reads that no engine runs, and a client finds the next engine by opening the name again, as it does at
+every connection. (Before, the name was left in place, as a client's handle keeps the mapping on Windows, and every
+stopped engine left `/scm-<uid>-engine` behind.) And an engine that ended without stopping (a crash, `SIGKILL`) leaves
+its objects behind, the directory naming a process that no longer runs: clients check that process (Section 3), the
+next engine overwrites the directory, and at its start it removes every object named `<prefix>-<kind>-<pid>-…`,
+`<kind>` three letters, whose process no longer runs, and prints how many it removed. A mapping is refused if its
+object belongs to another user. Checks: `platform_checks` (`check_engine_directory`), `engine_link_check`,
+`frontend/checks/engine_client_check.py`.
 
 A client opens a mapping with `shm_open(name, O_RDWR, 0)` and takes its length from `fstat`; from Python it opens the
 file `/dev/shm/<name without the leading slash>` and maps it with `mmap.mmap(fd, length)`. The rules of Section 2 hold
