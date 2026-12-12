@@ -1308,6 +1308,7 @@ static void stream_rig(StreamRig* r, uint64_t capacity, uint32_t channels, uint3
     Ring check_view;
     check("the client's header is accepted (1 = yes)", playback_attach(r->mem.p, bytes, &check_view) == nullptr, 1, 0);
     r->view.hdr = static_cast<PlaybackHeader*>(r->mem.p);
+    for (uint32_t c = 0; c < channels; ++c) playback_set_mask(r->view.hdr, c, 1u << c);  // channel c on output c + 1
     r->view.users.store(0);
     r->view.open_id = 1;
     r->view.slot = 0;
@@ -1466,7 +1467,7 @@ static void check_stream() {
               static_cast<double>(rig.view.hdr->underruns.load()), 1, 0);
 
         // the client's gain: 0.5, reached linearly over one block
-        playback_set_gain(rig.view.hdr, 0.5f);
+        playback_set_gain(rig.view.hdr, 0, 0.5f);
         std::vector<float> half;
         stream_blocks(q, &g, &n, 2, &half);
         check("gain 0.5: the second block plays 0.125", half[R + 10], 0.125, 0.0);
@@ -1491,7 +1492,8 @@ static void check_stream() {
         gen_free(&staging);
         block_free(&rig.mem);
     }
-    // two channels: channel 1 on the mask's lowest output, channel 2 on its next; with one output, channel 1 only
+    // two channels, each on the outputs its header entry gives (outputs 2 and 3), then channel 1 moved to output 1 while
+    // it plays: faded over one block, out on output 2 and in on output 1
     {
         Generator staging, g;
         gen_init(&staging, 3, fs);
@@ -1508,21 +1510,40 @@ static void check_stream() {
         }
         stream_feed(&rig);
         rig.view.hdr->eof.store(1);
+        playback_set_mask(rig.view.hdr, 0, 0b010);
+        playback_set_mask(rig.view.hdr, 1, 0b100);
         const char* why = "";
         check("a two-channel stream on outputs 2 and 3 starts (1 = yes)",
-              stream_start(q, &staging, &rig, 0b110, 1.0, -1.0, &why), 1, 0);
+              stream_start(q, &staging, &rig, 0b111, 1.0, -1.0, &why), 1, 0);
         uint64_t n = 0;
         std::vector<float> y;
-        stream_blocks(q, &g, &n, 12, &y);
-        double w1 = 0.0, w2 = 0.0, w0 = 0.0;
+        stream_blocks(q, &g, &n, 4, &y);  // frames 0 .. 1919 as routed at the start
+        playback_set_mask(rig.view.hdr, 0, 0b001);
+        stream_blocks(q, &g, &n, 8, &y);  // the 5th block fades, then channel 1 is on output 1
+        const uint64_t f0 = 4 * R, f1 = 5 * R;
+        double w1 = 0.0, w2 = 0.0, w0 = 0.0, fade = 0.0, after0 = 0.0, after1 = 0.0;
         for (uint64_t k = 0; k < frames; ++k) {
-            w0 = std::max(w0, std::fabs(double{y[3 * k]}));
-            w1 = std::max(w1, std::fabs(double{y[3 * k + 1]} - rig.src[2 * k]));
-            w2 = std::max(w2, std::fabs(double{y[3 * k + 2]} - rig.src[2 * k + 1]));
+            const double c1 = rig.src[2 * k], c2 = rig.src[2 * k + 1];
+            const double o1 = y[3 * k], o2 = y[3 * k + 1], o3 = y[3 * k + 2];
+            w2 = std::max(w2, std::fabs(o3 - c2));
+            if (k < f0) {
+                w0 = std::max(w0, std::fabs(o1));
+                w1 = std::max(w1, std::fabs(o2 - c1));
+            } else if (k < f1) {
+                const double w = static_cast<double>(k - f0 + 1) / R;
+                fade = std::max({fade, std::fabs(o1 - c1 * w), std::fabs(o2 - c1 * (1.0 - w))});
+            } else {
+                after0 = std::max(after0, std::fabs(o1 - c1));
+                after1 = std::max(after1, std::fabs(o2));
+            }
         }
-        check("output 1 stays silent", w0, 0.0, 0.0);
-        check("output 2 is channel 1 exactly (largest difference)", w1, 0.0, 0.0);
-        check("output 3 is channel 2 exactly (largest difference)", w2, 0.0, 0.0);
+        check("before the change: output 1 silent", w0, 0.0, 0.0);
+        check("before the change: output 2 is channel 1 exactly (largest difference)", w1, 0.0, 0.0);
+        check("output 3 is channel 2 exactly throughout (largest difference)", w2, 0.0, 0.0);
+        check("the change fades channel 1 in on output 1 and out on output 2 over one block (largest error)", fade,
+              0.0, 1e-7);
+        check("after the change: output 1 is channel 1 exactly", after0, 0.0, 0.0);
+        check("after the change: output 2 silent", after1, 0.0, 0.0);
         check("its view has no user once it ended", rig.view.users.load(), 0, 0);
         gen_commands_free(q);
         delete q;

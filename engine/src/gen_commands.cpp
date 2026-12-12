@@ -551,14 +551,7 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
     case SRK_STREAM: {
         if (r->play == nullptr) REFUSE("no stream opened");
         if (!level_ok) REFUSE("gain must be 0 or more");
-        uint32_t masks[2] = {mask, 0u};
-        if (r->play->ring.channels > 1) {  // channel 1 on the lowest output of the mask, channel 2 on the next
-            const uint32_t low = mask & (~mask + 1u);
-            const uint32_t rest = mask & ~low;
-            masks[0] = low;
-            masks[1] = rest & (~rest + 1u);
-        }
-        n = gen_add_stream(st, r->play, masks, r->amplitude, 0, UINT64_MAX, ramp);
+        n = gen_add_stream(st, r->play, mask, r->amplitude, 0, UINT64_MAX, ramp);
         break;
     }
     default:

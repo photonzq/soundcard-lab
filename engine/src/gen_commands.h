@@ -90,9 +90,9 @@ enum SourceRequestKind : uint32_t {
                        // (FS per unit), offset (FS)
     SRK_TABLE = 13,    // arbitrary waveform table loaded with CMD_TABLE_LOAD: sub = 0 cycle (TABLE_HARMONIC),
                        // 1 native rate looping (TABLE_NATIVE), 2 native rate once (TABLE_NATIVE, one-shot)
-    SRK_STREAM = 14,   // the playback ring opened with CMD_STREAM_OPEN (playback.h): amplitude = the gain; a one-
-                       // channel ring plays on every output of the mask, a two-channel one channel 1 on the mask's
-                       // lowest output and channel 2 on its next
+    SRK_STREAM = 14,   // the playback ring opened with CMD_STREAM_OPEN (playback.h): amplitude = an overall gain;
+                       // each channel plays on the outputs and with the gain the ring's header gives it (the mask
+                       // is the outputs the client means to use, for the engine's bookkeeping)
 };
 
 struct SourceRequest {

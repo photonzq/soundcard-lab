@@ -31,8 +31,8 @@
 //                     thread takes the newest value at each block and the source moves linearly to it over the block.
 //
 //   SRC_STREAM        frames a client writes ahead into a playback ring (playback.h), such as a long WAV file the
-//                     gateway reads from disk: one frame per output frame, one or two channels, each onto its own
-//                     outputs; a raised-cosine ramp of the source's ramp time when the client pauses, flushes for a
+//                     gateway reads from disk: one frame per output frame, up to 8 channels, each onto its own
+//                     outputs with its own gain (both set live by the client); a raised-cosine ramp of the source's ramp time when the client pauses, flushes for a
 //                     seek, or falls behind (then it resumes by itself once frames are there again), and the source
 //                     ends once the client's end of file has been played.
 //
@@ -188,17 +188,17 @@ struct Source {
     double ctl_to;      // the value at its end (the newest one)
     uint32_t ctl_have;  // a value has been taken
     uint32_t ctl_held;  // the newest value was not valid, so the last one is held
-    // SRC_STREAM: the playback ring's view (owned by the engine, counted in its users), the outputs of each of its
-    // channels, the pause ramp's length and position in frames (0 silent, play_ramp playing), the gain at the end of
-    // the last block, whether the source holds back because the ring ran low, and the client's last flush it has
-    // carried out.
+    // SRC_STREAM: the playback ring's view (owned by the engine, counted in its users), each channel's outputs and gain
+    // as the last block ended (a change the client makes is faded in over the next block), the pause ramp's length and
+    // position in frames (0 silent, play_ramp playing), whether the source holds back because the ring ran low, and
+    // the client's last flush it has carried out.
     PlaybackView* play;
-    uint32_t play_out[2];
+    uint32_t play_out[8];
+    float play_gain[8];
     uint32_t play_channels;
     uint32_t play_starving;
     uint32_t play_ramp;
     uint32_t play_pos;
-    double play_gain;
     uint64_t play_flush_seen;
     uint32_t play_low_water;  // frames the ring must hold, past a block, for a starved source to resume
 };
@@ -263,11 +263,11 @@ int gen_add_pass(Generator* g, uint32_t channel_mask, uint32_t input, uint32_t r
 int gen_add_control(Generator* g, uint32_t channel_mask, uint32_t quantity, uint32_t demod, double scale,
                     double offset, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
 
-// A stream (SRC_STREAM): the frames of `play`'s ring, channel c onto the outputs of out_masks[c] (one mask for a one-
-// channel ring), times `amplitude`; ramp_frames is also the length of the ramps at a pause, a flush and an underrun
-// (10 ms when it is 0, which starts the stream at its first frame without a ramp).
-// The view's users are not counted here (the caller does).
-int gen_add_stream(Generator* g, PlaybackView* play, const uint32_t* out_masks, double amplitude, uint64_t start_index,
+// A stream (SRC_STREAM): the frames of `play`'s ring, each channel on the outputs and with the gain the ring's header
+// gives it, times `amplitude`; channel_mask is the outputs the client means to use, for the engine's bookkeeping.
+// ramp_frames is also the length of the ramps at a pause, a flush and an underrun (10 ms when it is 0, which starts
+// the stream at its first frame without a ramp). The view's users are not counted here (the caller does).
+int gen_add_stream(Generator* g, PlaybackView* play, uint32_t channel_mask, double amplitude, uint64_t start_index,
                    uint64_t stop_index, uint32_t ramp_frames);
 
 // Gate a source on for `on` frames out of every `period` frames from its start, with its own ramps inside the on time.
