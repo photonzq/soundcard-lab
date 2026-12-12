@@ -19,6 +19,12 @@ cable):
    a header naming the columns and one row per point, agreeing with the messages.
 5. A second page subscribing to the `fra` view gets the newest result and impulse at once (Section 13: the gateway
    replays them to a new subscriber).
+6. The harmonics from the synchronised sweep (Section 13.3): the impulse kept from L ln 6 ahead of the origin, the
+   swept run's `fra_harmonics` (its windows, frequencies and levels over each harmonic's range with their noise
+   floors, the THD against the harmonics), and its 2nd and 3rd harmonics against the stepped sine's at the same level:
+   where the sweep's level stands 10 dB or more above its floor, the median difference within 6 dB (the room's
+   reflections inside the sweep's window of 92 ms are part of the one and not the other); where it is within 10 dB of
+   its floor, the reading is an upper bound, and the stepped harmonic may not pass it by more than 3 dB (median).
 
 The excitation plays at --dbfs (peak) on output 1, about 12 s of sound in all. The room enters every acoustic check,
 so those are judged with margins, each stated in its line. At the end the excitation is cancelled if still running,
@@ -92,6 +98,7 @@ class Page:
         self.statuses = []  # fra_status messages
         self.results = []  # fra_result messages
         self.impulses = []  # fra_impulse messages
+        self.harmonics = []  # fra_harmonics messages (Section 13.3)
         self.gates = {}  # fra_gate messages by revision
         self.replies = []  # fra_reply messages
 
@@ -119,6 +126,8 @@ class Page:
                     self.results.append(m)
                 elif t == "fra_impulse":
                     self.impulses.append(m)
+                elif t == "fra_harmonics":
+                    self.harmonics.append(m)
                 elif t == "fra_gate":
                     self.gates[m.get("revision")] = m
                 elif t == "fra_reply":
@@ -337,6 +346,73 @@ def gate_checks(what, gate, run, revision, rate, start_ms, end_ms, low, high):
     return f, mag
 
 
+def harmonics_checks(h, L, low, high, stepped_res):
+    """The swept run's fra_harmonics (interfaces.md, Section 13.3) and its 2nd and 3rd harmonics against the stepped
+    sine's at the same level."""
+    print(f"  fra_harmonics: highest {h.get('highest')}, L {h.get('rate_constant_s')} s, window {h.get('window_ms')} ms, "
+          f"pre {h.get('pre_ms')} ms, cut {h.get('cut')}, message {h.get('message')!r}")
+    check("harmonics: K = min(5, floor(f2/f1))", h.get("highest", -1), 5, 0)
+    check("harmonics: the rate constant L (s)", h.get("rate_constant_s", math.nan), L, 1e-12)
+    w = 0.8 * L * math.log(1.25)
+    check("harmonics: window w = 0.8 L ln(5/4) (ms)", h.get("window_ms", math.nan), 1000 * w, 1e-9)
+    check("harmonics: none cut, no message (1 = yes)", float(not h.get("cut") and h.get("message") == ""), 1.0, 0)
+    f = np.array(h.get("freq_hz") or [], dtype=float)
+    check("harmonics: frequencies, floor(24 log2(f2/f1)) + 1", f.size, math.floor(24 * math.log2(high / low)) + 1, 0)
+    thd = np.array([v if finite(v) else math.nan for v in h.get("thd_dbc") or []], dtype=float)
+    levels = {}
+    for hk in h.get("harmonics") or []:
+        k = hk["k"]
+        v = np.array([x if finite(x) else math.nan for x in hk["dbc"]], dtype=float)
+        levels[k] = v
+        inside = (f >= hk["low_hz"] * (1 - 1e-12)) & (f <= hk["high_hz"] * (1 + 1e-12))
+        check(f"harmonics: the {k}th read at every frequency of its range, {hk['low_hz']:.0f} to {hk['high_hz']:.0f} Hz "
+              "(count not read)", int(np.sum(inside & ~np.isfinite(v))), 0, 0)
+        check(f"harmonics: the {k}th read nowhere outside it (count)", int(np.sum(~inside & np.isfinite(v))), 0, 0)
+    if levels and thd.size == f.size:
+        stack = np.vstack([levels[k] for k in sorted(levels)])
+        power = np.nansum(10 ** (stack / 10), axis=0)
+        some = np.any(np.isfinite(stack), axis=0)
+        check("harmonics: THD against the root sum of squares of the harmonics read (largest difference, dB)",
+              float(np.nanmax(np.abs(thd[some] - 10 * np.log10(power[some])))) if some.any() else math.inf, 0.0, 1e-6)
+    floors = {hk["k"]: np.array([x if finite(x) else math.nan for x in (hk.get("noise_dbc") or [])], dtype=float)
+              for hk in h.get("harmonics") or []}
+    check("harmonics: the noise window found (noise_from_ms finite, 1 = yes)", float(finite(h.get("noise_from_ms"))), 1.0,
+          0)
+    check("harmonics: levels without a noise floor (count)",
+          sum(int(np.sum(np.isfinite(levels[k]) & ~np.isfinite(floors.get(k, np.full(f.size, np.nan)))))
+              for k in levels), 0, 0)
+    if stepped_res is None or len(stepped_res.get("rows") or []) < 10:
+        print("  (no stepped result with harmonic rows to compare)")
+        return
+    rows = stepped_res["rows"]
+    fs_ = np.array(rows[0], dtype=float)
+    for k, row in ((2, 7), (3, 8)):
+        if k not in levels:
+            continue
+        hd_step = np.array([x if finite(x) else math.nan for x in rows[row]], dtype=float)
+        above, near = [], []
+        print(f"  harmonic {k} (dBc): stepped, swept, the swept reading's noise floor")
+        for fi, hs in zip(fs_, hd_step):
+            if not math.isfinite(hs):
+                continue
+            j = int(np.argmin(np.abs(np.log(f / fi))))
+            if not (math.isfinite(levels[k][j]) and abs(math.log(f[j] / fi)) < math.log(2) / 24):
+                continue
+            sw, fl = levels[k][j], floors[k][j]
+            print(f"    {fi:8.1f} Hz: stepped {hs:7.2f}, swept {sw:7.2f}, floor {fl:7.2f}")
+            (above if sw >= fl + 10.0 else near).append((fi, hs, sw))
+        if len(above) >= 2:
+            med = float(np.median([abs(b - a) for _, a, b in above]))
+            check(f"harmonics: the {k}th 10 dB or more above its floor against the stepped sine's, median |difference| "
+                  f"over {len(above)} frequencies (dB)", med, 0.0, 6.0)
+        else:
+            print(f"  (the {k}th stands 10 dB above its floor at {len(above)} frequencies: no comparison of levels)")
+        if near:
+            med = float(np.median([a - b for _, a, b in near]))
+            check_at_most(f"harmonics: the {k}th near its floor, an upper bound: stepped minus swept, median over "
+                          f"{len(near)} frequencies (dB)", med, 3.0)
+
+
 async def run(args, url):
     async with ClientSession() as http:
         t0 = time.monotonic()
@@ -385,6 +461,7 @@ async def run(args, url):
             reply = await start_run(page, msg, "stepped")
             active = bool(reply.get("ok"))
             stepped = None
+            stepped_res = None
             if reply.get("ok"):
                 check("stepped: reply's total, the points asked for", reply.get("total", -1), points, 0)
                 last = await follow_run(page, reply["run"], 90, "stepped")
@@ -394,6 +471,7 @@ async def run(args, url):
                 check_run_phases("stepped", page, last, reply)
                 res = [r for r in page.results[n_res:] if r.get("run") == reply["run"]][-1]
                 stepped = stepped_checks(res, reply, args, rate, points, low, high, noise)
+                stepped_res = res
                 files = page.state.get("files") or {}
                 print(f"  state files.available: {files.get('available')}")
                 check("stepped: state files.available names fra (1 = yes)",
@@ -448,8 +526,11 @@ async def run(args, url):
                   float((imp.get("output"), imp.get("response"), imp.get("reference")) == (0, 0, -1)), 1.0, 0)
             check("swept: fra_impulse sample rate (Hz), the input's", imp.get("sample_rate", 0), rate, 0)
             first, end, peak = imp["first_frame"], imp["end_frame"], imp["peak_frame"]
-            # Section 13: one hundred milliseconds before the reference origin are retained
-            check("swept: first frame (100 ms before the origin; one frame)", first, -round(0.1 * rate), 1)
+            # Section 13.3: the synchronised sweep's impulse is kept from b = max(0.1 s, L ln(K + 1)) ahead of the
+            # origin, K = min(5, floor(f2/f1)) = 5 here, for its harmonics' responses
+            L = round(low * sweep_s / k) / low
+            check("swept: first frame, max(0.1 s, L ln 6) before the origin (one frame)", first,
+                  -max(round(0.1 * rate), math.ceil(L * math.log(6) * rate)), 1)
             check("swept: peak inside the record (1 = yes)", float(first <= peak < end), 1.0, 0)
             # the reference keeps the estimated interface latency: the peak lies after the origin, by the acoustic path
             # and what the time stamps do not cover; 200 ms bounds any shared-mode stream
@@ -491,6 +572,13 @@ async def run(args, url):
                 check("WAV: RIFF/WAVE header (1 = yes)", 0.0, 1.0, 0)
             status, _, _ = await get(http, f"{url}/fra/impulse/{run_id + 1000}")
             check("GET /fra/impulse/{another run}: HTTP status (not found)", status, 404, 0)
+
+            # ---- the harmonics from the synchronised sweep (Section 13.3) ----------------------------------------
+            await page.wait(lambda: any(m.get("run") == run_id for m in page.harmonics), 5, "swept: fra_harmonics")
+            hm = [m for m in page.harmonics if m.get("run") == run_id]
+            check("swept: fra_harmonics for the run (count)", len(hm), 1, 0)
+            if hm:
+                harmonics_checks(hm[-1], L, low, high, stepped_res)
 
             # ---- gates: the noise before the origin, then the page's first gate round the peak ------------------
             ms = 1000.0 / rate

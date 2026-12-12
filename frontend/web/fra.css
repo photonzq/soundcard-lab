@@ -38,3 +38,6 @@
 /* The impulse gate's labels on one line (ui_audit.md, FRA-15): its fields hold a few digits, so they take 100 px rather
    than the side column's 150 px, which leaves room for "Phase relative to peak" and "Taper per edge (ms)". */
 #fra-gate-form .form { grid-template-columns: 1fr 100px; }
+/* The noise floor of a synchronised sweep's harmonics in the Distortion plot (interfaces.md, Section 13.3): the
+   secondary text's grey, as its dashed line. */
+.trace-key-noise { color: var(--text2); font-weight: 600; }

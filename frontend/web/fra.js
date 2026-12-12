@@ -11,6 +11,7 @@ const message = el("message");
 let socket, deviceState, result, cursor = null;
 let lastEnginePid = null;  // kept across disconnects so an engine restart while offline still clears old results
 let steppedResult, gatedResult, impulse, impulseSamples, gateRevision = 0;
+let sweepHarmonics = null;  // the newest fra_harmonics (interfaces.md, Section 13.3); shown with the impulse of its run
 // The impulse plot shows the full record or the gate (the Zoom button); the choice is kept across reloads.
 const fullKey = "scm-ui:/fra:full-impulse";
 const recallFull = () => { try { return localStorage.getItem(fullKey) === "1"; } catch (_) { return false; } };
@@ -411,6 +412,35 @@ function showResult(data) {
     if (status.run === data.run && status.phase === "complete") showStatus(status);
 }
 
+// The sweep's harmonics for the impulse shown (interfaces.md, Section 13.3), as rows laid out as the stepped result's:
+// the frequencies in row 0, the THD in row 6 and the 2nd to the 5th harmonic in rows 7 to 10, then the noise floors of
+// the 2nd to the 5th in rows 11 to 14 and the THD's in row 15 (plan, Eq. 166), NaN where not read; null when the
+// impulse shown has none.
+function harmonicsShown() {
+    const h = sweepHarmonics;
+    if (!h || !impulse || h.run !== impulse.run) return null;
+    const rows = [h.freq_hz.map(Number)];
+    const nan = () => rows[0].map(() => NaN);
+    const num = v => (v === null || v === undefined ? NaN : v);
+    for (let r = 1; r <= 15; ++r) rows[r] = nan();
+    rows[6] = h.thd_dbc.map(num);
+    if (h.thd_noise_dbc) rows[15] = h.thd_noise_dbc.map(num);
+    for (const hk of h.harmonics) {
+        if (hk.k < 2 || hk.k > 5) continue;
+        rows[5 + hk.k] = hk.dbc.map(num);
+        if (hk.noise_dbc) rows[9 + hk.k] = hk.noise_dbc.map(num);
+    }
+    return {rows, message: h.message || "", run: h.run};
+}
+
+// The index of the frequency nearest to f on a logarithmic axis.
+function nearestIndex(frequencies, f) {
+    let best = 0;
+    for (let n = 1; n < frequencies.length; ++n)
+        if (Math.abs(Math.log(frequencies[n] / f)) < Math.abs(Math.log(frequencies[best] / f))) best = n;
+    return best;
+}
+
 // The secondary plots fold to their heading (Coherence, SNR, Distortion), each remembered in this browser, as the main
 // page's plots are (app.js): the minimize button's glyph and title say what a click does.
 const FOLDABLE = ["coherence", "snr", "distortion"];
@@ -444,11 +474,17 @@ function displayResult() {
     // the note keeps its room when it does not apply (visibility), so that the buttons below never move
     el("filtered-note").style.visibility = data && (data.filtered || data.filter_corrected) ? "" : "hidden";
     const dual = !!data && data.reference >= 0 && !swept;
-    const hasDistortion = !!data && !swept && data.rows.length >= 10 &&
-        data.rows[6].some(Number.isFinite);
+    // the stepped sine's harmonics from its rows; a synchronised sweep's from fra_harmonics (Section 13.3)
+    const harmonics = swept ? harmonicsShown() : null;
+    const hasDistortion = !!data && (swept ? !!harmonics : data.rows.length >= 10 && data.rows[6].some(Number.isFinite));
     el("legend").hidden = el("coherence-panel").hidden = !dual;
     el("snr-panel").hidden = !(snrValues(data) ?? []).some(Number.isFinite);
     el("distortion-panel").hidden = !hasDistortion;
+    el("dist-csv").hidden = !swept;
+    el("dist-noise-key").hidden = !swept;
+    el("dist-note").hidden = !swept;
+    el("dist-note").textContent = harmonics ? harmonics.message : "";
+    el("dist-note").title = el("dist-note").textContent;
     el("gate-panel").hidden = el("impulse-panel").hidden = !swept || !impulseSamples;
     el("delay-panel").hidden = !el("show-delay").checked || !data;
     el("margins-info").hidden = el("margins").value === "off" || !data;
@@ -644,6 +680,25 @@ function drawImpulse() {
         if (per > 1) c.lineTo(xpos, p.m.t + ys(b));
     }
     c.stroke();
+    // each harmonic's place, L ln k ahead of the linear response (interfaces.md, Section 13.3), where it is in the view
+    const harmonics = sweepHarmonics && sweepHarmonics.run === impulse.run ? sweepHarmonics.harmonics : [];
+    c.save();
+    c.strokeStyle = c.fillStyle = cssVar("--marker");
+    c.setLineDash([4, 3]);
+    c.font = FONT;
+    c.textAlign = "center";
+    c.textBaseline = "top";
+    for (const hk of harmonics) {
+        const frame = impulse.peak_frame + hk.offset_ms * impulse.sample_rate / 1000;
+        if (frame < from || frame >= to) continue;
+        const gx = Math.round(p.m.l + x(frame)) + 0.5;
+        c.beginPath();
+        c.moveTo(gx, p.m.t + 16);
+        c.lineTo(gx, p.m.t + p.ph);
+        c.stroke();
+        c.fillText(String(hk.k), gx, p.m.t + 2);
+    }
+    c.restore();
     p.unclip();
     p.frame(timeAxis.unit, gain.unit);
     // the peak's time in a fixed-width box (interfaces.md, Section 9; ui_audit.md, FRA-16)
@@ -814,12 +869,20 @@ function redraw() {
             p.message("No measurement yet");
             continue;
         }
-        const rows = result.rows;
-        const frequencies = rows[0];
         const swept = result.method === "impulse";
+        const distortion = item.id === "distortion";
+        // a synchronised sweep's harmonics on their own frequencies (Section 13.3); the cursor at the nearest of them
+        const src = distortion && swept ? harmonicsShown() : result;
+        if (!src) {
+            p.frame("Hz", item.unit);
+            item.readout.innerHTML = "";
+            continue;
+        }
+        const rows = src.rows;
+        const frequencies = rows[0];
+        const at = cursor === null || src === result ? cursor : nearestIndex(frequencies, result.rows[0][cursor]);
         const dual = result.reference >= 0 && !swept;
         const phase = item.id === "phase";
-        const distortion = item.id === "distortion";
         const wrapped = phase && el("wrap-phase").checked;
         const delay = item.id === "delay";
         const smooth = item.id === "magnitude" || delay ? Number(el("smooth")?.value || 0) : 0;
@@ -843,7 +906,16 @@ function redraw() {
             item.unit = timeAxis.unit;
             traces = traces.map(t => t.map(v => (Number.isFinite(v) ? v / timeAxis.scale : null)));
         }
-        const values = traces.flat().filter(Number.isFinite);
+        // a sweep's 2nd harmonic's noise floor (Eq. 166), drawn dashed with the harmonics and inside the plot's range
+        const noise = distortion && swept ? src.rows[11] : null;
+        const values = traces.flat().concat(noise || []).filter(Number.isFinite);
+        if (distortion && swept && !traces.flat().some(Number.isFinite)) {
+            p.frame("Hz", item.unit);
+            p.message(src.message || "No harmonics read in this band");
+            item.readout.innerHTML = "";
+            item.readout.title = "";
+            continue;
+        }
         const fMin = swept ? result.low_hz : frequencies[0], fMax = swept ? result.high_hz : frequencies.at(-1);
         const lo = Math.log10(fMin), hi = Math.log10(fMax);
         const xpos = f => p.pw * (Math.log10(f) - lo) / (hi - lo);
@@ -923,10 +995,25 @@ function redraw() {
                 else c.stroke();
             }
         }
+        if (noise) {
+            c.strokeStyle = cssVar("--text2");
+            c.lineWidth = 1.5;
+            c.setLineDash([5, 4]);
+            c.beginPath();
+            let open = false;
+            for (const [n, value] of noise.entries()) {
+                if (!Number.isFinite(value)) { open = false; continue; }
+                const x = p.m.l + xpos(frequencies[n]), y = p.m.t + ypos(value);
+                if (open) c.lineTo(x, y); else c.moveTo(x, y);
+                open = true;
+            }
+            c.stroke();
+            c.setLineDash([]);
+        }
         if (margins && (item.id === "magnitude" || phase))
             drawMargins(p, item, margins, xpos, ypos, domain, marginsUnity());
-        if (cursor !== null && cursor < frequencies.length) {
-            const x = p.m.l + xpos(frequencies[cursor]);
+        if (at !== null && at < frequencies.length) {
+            const x = p.m.l + xpos(frequencies[at]);
             c.strokeStyle = cssVar("--frame");
             c.lineWidth = 1;
             c.beginPath();
@@ -934,13 +1021,14 @@ function redraw() {
             c.lineTo(x, p.m.t + p.ph);
             c.stroke();
             const val = traces.map((trace, i) => {
-                const value = trace[cursor];
+                const value = trace[at];
                 const label = item.labels ? item.labels[i] : (dual && traces.length > 1 ? "H" + (i + 1) + " " : "");
                 return label + fnum(Number.isFinite(value) ? value : null, 4, 2, true);
             });
+            if (noise) val.push("noise " + fnum(Number.isFinite(noise[at]) ? noise[at] : null, 4, 2, true));
             // fixed-width fields (interfaces.md, Section 9): hertz with at least one decimal, values with two, "-" where a
             // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
-            item.readout.innerHTML = cursorHz(frequencies[cursor], Engineering.spacingAt(frequencies, cursor)) + ", " + val.join(", ") + " " + item.unit;
+            item.readout.innerHTML = cursorHz(frequencies[at], Engineering.spacingAt(frequencies, at)) + ", " + val.join(", ") + " " + item.unit;
             item.readout.title = item.readout.textContent;
         } else { item.readout.innerHTML = ""; item.readout.title = ""; }
         p.unclip();
@@ -993,6 +1081,10 @@ function connect() {
         } else if (m.type === "fra_status") showStatus(m);
         else if (m.type === "fra_result") showResult(m);
         else if (m.type === "fra_impulse") loadImpulse(m);
+        else if (m.type === "fra_harmonics") {
+            sweepHarmonics = m;
+            displayResult();
+        }
         else if (m.type === "fra_gate" && m.revision === gateRevision) {
             el("apply-gate").disabled = false;
             el("gate-message").className = m.error ? "small status-error" : "small";
@@ -1147,6 +1239,21 @@ function downloadFile(url, name) {
 // calibration's name on every row. Under full scale the file is as it was. The WAV stays in full scale, as recorded.
 const csvName = unit => unit.toLowerCase().replace(/ /g, "_").replace("/", "_per_");  // "Pa/V": pa_per_v
 const csvCalibration = () => '"' + (CalUnits.calibration()?.name || "(unsaved)").replace(/"/g, '""') + '"';
+
+// The Distortion plot's own Save CSV for a synchronised sweep's harmonics (Section 13.3), on their frequencies, which
+// are not the gated response's: the THD and the 2nd to the 5th harmonic in dBc, then their noise floors (plan,
+// Eq. 166), empty where not read.
+el("dist-csv").addEventListener("click", () => {
+    const h = harmonicsShown();
+    if (!h) return;
+    const columns = [0, 6, 7, 8, 9, 10, 15, 11, 12, 13, 14].map(r => h.rows[r]);
+    const lines = h.rows[0].map((_, n) => columns.map(c => (Number.isFinite(c[n]) ? c[n] : "")).join(","));
+    const text = ["frequency_hz,thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc,hd5_dbc,thd_noise_dbc,hd2_noise_dbc,hd3_noise_dbc," +
+                  "hd4_noise_dbc,hd5_noise_dbc", ...lines, ""].join("\r\n");
+    const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
+    downloadFile(url, "fra-run-" + h.run + "-harmonics.csv");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 
 el("wav").addEventListener("click", () => {
     if (impulseSamples) downloadFile("/fra/impulse/" + impulse.run + "?wav=1", "fra-run-" + impulse.run + "-impulse.wav");
