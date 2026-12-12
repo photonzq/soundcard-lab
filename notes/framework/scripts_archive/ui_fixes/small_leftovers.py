@@ -4,7 +4,9 @@
 - the Impedance page's set confirmations and its saved table's title say "fixture calibration set" (IMP-34), in the
   gateway, the frozen reference data impedance_service.json (14 confirmations, 8 titles) and the page's check;
 - the filter presets' old labels in the gateway's start-up state (state_defaults.inc, which no code reads for the
-  filter any more) and in the check library's input_filter.py (not read by any check) take the gateway's labels.
+  filter any more) and in the check library's input_filter.py (not read by any check) take the gateway's labels;
+- the source kind "Square, triangle or sawtooth" (about 129 px of text in a list with 128 px of room on the main
+  page) becomes "Square, triangle, sawtooth" on the main page and the Generator page (MAIN-17b).
 
 A replacement whose new text is already there is skipped, so that the script can run again.
 Run from the repository root:
@@ -38,6 +40,8 @@ EDITS = [
     ("gateway/checks/data/impedance_service.json", ", calibration set ", ", fixture calibration set ", 8),
     ("frontend/checks/impedance_page_check.js", '"Saved the calibration set bench."', '"Saved the fixture calibration set bench."', 1),
     ("frontend/web/impedance.js", '"Saved the calibration set X.")', '"Saved the fixture calibration set X.")', 1),
+    ("frontend/web/index.html", ">Square, triangle or sawtooth</option>", ">Square, triangle, sawtooth</option>", 1),
+    ("frontend/web/generator.html", ">Square, triangle or sawtooth</option>", ">Square, triangle, sawtooth</option>", 2),
 ] + [("gateway/src/state_defaults.inc", f'"{o}"', f'"{n}"', 1) for o, n in PRESETS] \
   + [("frontend/scm_client/input_filter.py", f'"label": "{o}"', f'"label": "{n}"', 1) for o, n in PRESETS]
 

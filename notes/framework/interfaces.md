@@ -613,7 +613,8 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   `POST /api/snapshot`, which answers `message` and `level`. Each page shows the answer on its line marked
   `data-snapshot-msg`, one line tall also when empty and cut with an ellipsis, the whole answer as the line's title: a
   snapshot taken reads "Took snap-20261210-162038.", its traces and folder in the title; a refusal shows in full in the
-  error colour. The line is not cleared after a time.
+  error colour. A snapshot taken clears from the line after 5 s (the user's choice); a refusal and any other answer stay
+  until the next snapshot, which also cancels a clear still pending.
 - **The lock-in history.** Whenever the engine publishes results, whether or not a page shows the lock-in, the
   gateway keeps the newest frames of the lock-in stream (Section 16.2) with their lock-in indices, for a length the
   lock-in page sets (`history_s`, 10 to 3600 s, 600 s at the start; `LOCKIN_HISTORY_S` and `LOCKIN_HISTORY_RANGE_S`
@@ -865,16 +866,17 @@ Controller off; on the Impedance page Save result CSV, Save spot CSV, Start spot
 Export set; on the Calibration page one Start tone or Stop tone per output; on the Filters page Switch off, or Switch
 off input n while one channel is chosen; removing an item is "×" with a title "Remove …", the Calibration page's curves
 "Remove input n's curve", a Generator row "Remove Tone 2", a meter panel "Remove Ch 1 · RMS", a trend trace and a filter
-block likewise; the Close glyph closes only a plot panel, and a settings button reads "Settings…"; the Lock-in page's
-demodulator buttons take two rows, Set demodulator and Demodulator off then Auto phase and Restart, and the fast
-demodulator's two, since the longer names do not fit one row of a side panel); Save CSV and Save WAV download; a
-demodulator has one colour, from its number, in every plot, with its number in that colour in the tables as the key. A
-held plot says "held" at its top right in the caution colour; the Lock-in page's Hold freezes its strip chart, X-Y plot
-and statistics. A level's label says whether it is a peak or an rms level referred to a full-scale sine, and so does a
-level the main page writes for the tone or a source ("-20.0 dBFS peak", "dBFS rms" for the noises, "dBFS peak per tone"
-for a multitone). Joined summaries are separated by " · " ("Source 3: square, -20.0 dBFS peak · Source 3: refused:
-output queue full.", "8192 points · Blackman-Harris, 7 terms"). Numbers in page text, the bubbles' plain-text formulas
-included, take the hyphen-minus; only MathML and the scale buttons' "−" keep U+2212.
+block likewise; the Close glyph closes only a plot panel, and a settings button reads "Settings…", except a meter
+panel's head, which keeps the Settings glyph (titled "Settings") so that the panel's title has its room (the user's
+choice); the Lock-in page's demodulator buttons take two rows, Set demodulator and Demodulator off then Auto phase and
+Restart, and the fast demodulator's two, since the longer names do not fit one row of a side panel); Save CSV and Save
+WAV download; a demodulator has one colour, from its number, in every plot, with its number in that colour in the tables
+as the key. A held plot says "held" at its top right in the caution colour; the Lock-in page's Hold freezes its strip
+chart, X-Y plot and statistics. A level's label says whether it is a peak or an rms level referred to a full-scale sine,
+and so does a level the main page writes for the tone or a source ("-20.0 dBFS peak", "dBFS rms" for the noises, "dBFS
+peak per tone" for a multitone). Joined summaries are separated by " · " ("Source 3: square, -20.0 dBFS peak · Source 3:
+refused: output queue full.", "8192 points · Blackman-Harris, 7 terms"). Numbers in page text, the bubbles' plain-text
+formulas included, take the hyphen-minus; only MathML and the scale buttons' "−" keep U+2212.
 
 Values can be selected and copied (usability review, Section 7): the readouts go through `showIn` (`plot.js`, the same in `lockin.js`), which leaves a readout with a selection in it alone until the selection goes and otherwise writes only the text and attributes that changed. A meter panel moves by its head only. Escape anywhere on the generator page shuts its open dialog.
 
@@ -1190,16 +1192,22 @@ ChromeClose U+E8BB (`dismiss`) and Setting U+E713 (`settings`), with the Segoe i
 every advance 2048, ascent 2048, descent 0), built by `frontend/tools/make_icon_font.py`; its `unicode-range` is those
 nine. The gateway serves `fonts/` with `Cache-Control: max-age=86400`. Controls are the browser's own (buttons, fields,
 lists, check boxes), with the accent colour given to them through the CSS `accent-color` property and no other
-decoration.
+decoration. Formulas are MathML, which the browser lays out with a math font, one with an OpenType MATH table: `math {
+font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", math; }` takes the first one
+installed, Cambria Math on Windows. The program ships no math font (the user's choice): on Linux one is suggested
+(engine/README.md, "A math font for the formulas"), and without it the browser falls back to what the system has; with
+Noto Sans Math alone the formulas are drawn in one font but their brackets and braces do not stretch (ui_audit.md,
+LCK-19, IMP-23, SHR-11).
 
 Every displayed value and all text inside the plots use a fixed-width font, on every page, so that digits keep their
-places as the values change: `"Cascadia Mono", Consolas, monospace` (Cascadia Mono is the monospaced font that
-comes with Windows 11, Consolas the older one). The list is the variable `--mono` of `style.css`; the fixed-width
-boxes (`.fw`) and the table cells that hold numbers (`td.num`) take it, as do the cursor readouts and the meters'
-values. The canvases take the same list (`FONT` in `plot.js` and `lockin.js`). Sentences, text columns, controls,
-field labels, headings and explanations keep the system font, also where a sentence holds a boxed number (usability
-review 4.5): the class `value` no longer sets the font. A new page or readout follows the same rule: a live number
-goes in a box (`fnum`, `fsci`) or a `td.num` cell, and canvas text uses `FONT`.
+places as the values change: `"Cascadia Mono", Consolas, monospace` (on Linux the system's monospaced font, DejaVu Sans
+Mono on Ubuntu, whose "0" is 2.8 % wider, kept so: the user's choice, SHR-12; Cascadia Mono is the monospaced font that
+comes with Windows 11, Consolas the older one). The list is the variable `--mono` of `style.css`; the fixed-width boxes
+(`.fw`) and the table cells that hold numbers (`td.num`) take it, as do the cursor readouts and the meters' values. The
+canvases take the same list (`FONT` in `plot.js` and `lockin.js`). Sentences, text columns, controls, field labels,
+headings and explanations keep the system font, also where a sentence holds a boxed number (usability review 4.5): the
+class `value` no longer sets the font. A new page or readout follows the same rule: a live number goes in a box (`fnum`,
+`fsci`) or a `td.num` cell, and canvas text uses `FONT`.
 
 The layout keeps its parts usable in a 1280 × 720 window (usability review, Section 4). A plot panel is at least about
 180 px tall with its padding, and the column of plots scrolls when they do not fit, so that a plot never shrinks to a
@@ -1777,8 +1785,12 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   impedance measured includes it." A refusal begins with what was not done ("The correction could not be computed: ",
   "Not measured: ", "The set was not saved/loaded/deleted/imported: ") and names a file without its folder. The spot
   panel's values after Stop stay in the disabled colour under "stopped; the last reading came at …", and read "-" under
-  "no data since …" while the gateway is lost or no reading has come for 3 s. Checks:
-  `gateway/checks/impedance_check.cpp` (Sections 2 to 4), `gateway/checks/replies_check.cpp`,
+  "no data since …" while the gateway is lost or no reading has come for 3 s. A click on a plot pins the cursor, so that
+  the values at it stay when the pointer leaves or moves and can be selected and copied; "where" then reads "(values at
+  1.000 kHz, pinned)", and another click releases it at the pointer; a new result without that frequency releases it too
+  (ui_audit.md, IMP-32). A number field left empty, or holding text it cannot read, sends nothing, since it would be
+  read as 0: it gets the gateway's value back and says why in the browser's validation bubble at the field (IMP-28).
+  Checks: `gateway/checks/impedance_check.cpp` (Sections 2 to 4), `gateway/checks/replies_check.cpp`,
   `frontend/checks/impedance_page_check.js`.
 - **The correction.** A step is used when it is measured and not skipped; the stand-ins of the plan's Table 3 take the
   place of the others, and the page shows the equation (Eq. 28 or 29) with their terms greyed. The 32 equations, the
@@ -2338,7 +2350,8 @@ about $1/(2L)$ of the $2f$ term, $-39.6$ dB at 1 kHz and 48 kHz.
   is a history of the mixed values sized for the lowest frequency that the controller's limits allow.
 - `results[0]` and `results[1]` of command 56, snapshot rows 10 and 11 and the gateway's `fast` records keep their
   fields: the code stays 1 or 2 (column 11, `poles`), and the noise bandwidth and settling time are those of the new
-  filter. The page names the two settings "one section" and "one-period mean and one section".
+  filter. The page names the two settings "One section" and "Period mean, one section", the latter titled "A mean over
+  one period of the demodulation frequency, then one section", so that both fit a 150 px list.
 
 Checks to add, each printing value, reference, error and tolerance: a line at $f_r + f_\mathrm{out}$ leaves no
 constant error with $K = 1$ and $K = 2$ (picking leaves $\lvert H(f_\mathrm{out}) \rvert$); a line whose residue folds
@@ -2812,31 +2825,32 @@ against the engine and the gateway.
 The bottom of the page holds a trend plot in a folding box: chosen readings as traces against time. A trace is added
 from the box's own controls (channel, reading, the weighting and time weighting of a sound level, unit) or with a
 panel's "Add to trend" button, and removed with the "×" beside its name, titled "Remove <trace>"; a panel is removed
-with the "×" in its head and set with its "Settings…" button. The plot takes at most six traces, in the six colours of
-Section 9 (`--ch1` to `--ch4`, `--cross` and `--marker`), on at most two vertical axes, one per unit, the first unit's
-on the left; it refuses a trace that would need a third unit, a seventh trace, or one already plotted, and says why.
-Each trace keeps the values of the last hour, stamped with the browser's clock when their message arrived: the engine's
-readings once per meters message, those from `readout` five times a second, whether or not the main page's traces have
-moved on. The plot shows the last 30 s, 1 min, 5 min, 15 min or 1 h; where several values fall in one pixel column it
-draws their lowest and highest, and a missing value leaves a gap. Clear empties the traces; Save CSV writes every value
-as a file from the browser, one row per value in time order (`time_utc`, `seconds` from the first value, the trace in
-words, `value`, `unit`). The traces and the span are kept with the panels in local storage, the values are not. With
-nothing stored, the plot shows the rms value and $L_\mathrm{AF}$ of channel 1.
+with the "×" in its head and set with the Settings glyph (U+E713, titled "Settings") beside it. The plot takes at most
+six traces, in the six colours of Section 9 (`--ch1` to `--ch4`, `--cross` and `--marker`), on at most two vertical
+axes, one per unit, the first unit's on the left; it refuses a trace that would need a third unit, a seventh trace, or
+one already plotted, and says why. Each trace keeps the values of the last hour, stamped with the browser's clock when
+their message arrived: the engine's readings once per meters message, those from `readout` five times a second, whether
+or not the main page's traces have moved on. The plot shows the last 30 s, 1 min, 5 min, 15 min or 1 h; where several
+values fall in one pixel column it draws their lowest and highest, and a missing value leaves a gap. Clear empties the
+traces; Save CSV writes every value as a file from the browser, one row per value in time order (`time_utc`, `seconds`
+from the first value, the trace in words, `value`, `unit`). The traces and the span are kept with the panels in local
+storage, the values are not. With nothing stored, the plot shows the rms value and $L_\mathrm{AF}$ of channel 1.
 
 A reading from `readout` without a value shows "-" with the reason as its number's title (connecting, the gateway not
 reachable, no measurement yet or none since a time, no spectrum or trace or channel in the main page's measurements, a
 band with too few bins or no signal, or the reading missing). The stale note counts from the page's first connection.
 The Units choice has its information icon.
 
-Reset Leq and holds and its icon form one group; the Units list is 15 em wide. Under the toolbar a status strip of two
-lines of three fixed cells holds the time Leq and Max (Fast) have run ("Leq and Max (Fast) over 12.3 s", or "no data
-since …" in the error colour), "a break in the data" (caution colour, held 5 s), the units warning, the interval or
-reset refusal, the harmonics refusal, and the Snapshot reply; each is cut, with its text as title. The input's clipping
-is the header's badge. A panel's "held" has its own slot in its head; its number's size follows the panel's width (a
-container query), up to 32 px. The harmonics table keeps its header and a row per channel, with any message in the
-channel's row, and its columns read "2nd (dBc)" to "5th (dBc)". The trend keeps room for two rows of chips; a trace
-without an axis keeps its chip in the disabled colour, the reason in its title. A sound level's lists are labelled
-Weighting and Time; Save CSV says nothing on success; the plot's margins hold its tick labels.
+Reset Leq and holds and its icon form one group; the Units list is 11 em wide, its longest option, "Pascals (dB SPL,
+Pa)", with the list's arrow and padding in a font up to 6 % wider. Under the toolbar a status strip of two lines of
+three fixed cells holds the time Leq and Max (Fast) have run ("Leq and Max (Fast) over 12.3 s", or "no data since …" in
+the error colour), "a break in the data" (caution colour, held 5 s), the units warning, the interval or reset refusal,
+the harmonics refusal, and the Snapshot reply; each is cut, with its text as title. The input's clipping is the header's
+badge. A panel's "held" has its own slot in its head; its number's size follows the panel's width (a container query),
+up to 32 px. The harmonics table keeps its header and a row per channel, with any message in the channel's row, and its
+columns read "2nd (dBc)" to "5th (dBc)". The trend keeps room for two rows of chips; a trace without an axis keeps its
+chip in the disabled colour, the reason in its title. A sound level's lists are labelled Weighting and Time; Save CSV
+says nothing on success; the plot's margins hold its tick labels.
 
 ## 20. The input filter
 
@@ -2952,9 +2966,11 @@ filter's problem on two reserved lines under it. The cursor's readout is in the 
 Hz with 1 decimal, then "applied" and "being edited" with dB, degrees and ms in boxes. The Preset list offers the
 gateway's `presets` by short labels ("AC coupling, 1 Hz", "AC coupling, 4.1 Hz", "Audio band, 20 Hz to 20 kHz"); the
 information icon on its label holds what each sets, written from `preset_settings` and `types`, and why it is there; no
-commercial instrument is named. The button beside Apply and Revert reads "Switch off", or "Switch off input n" while one
-channel is chosen, titled "Acts at once: switches the filter off without Apply"; it sends `off`, with `channels` only
-then.
+commercial instrument is named. Each type's description behind the Type label's information icon is the side's own: a
+high-pass step undershoots (35 % at order 4 for the Butterworth, 29 % for the Bessel) where a low-pass step overshoots;
+the Gaussian FIR, which has no order, hides the Order row, and the corner's row moves up (ui_audit.md, FLT-19). The
+button beside Apply and Revert reads "Switch off", or "Switch off input n" while one channel is chosen, titled "Acts at
+once: switches the filter off without Apply"; it sends `off`, with `channels` only then.
 
 ## 21. Loop margins and group delay on the FRA page
 
@@ -3176,28 +3192,30 @@ multiplied by $K_\mathrm{in} H_\mathrm{eq}(h f_r)$, the factor that the lock-in 
 them with $a = \sqrt{2}\, V/K_\mathrm{out}$; and the frequency-response page's gain in V/V (plan, Eq. 82) and the level
 sweep's axes in dBu. Exports carry both units and the calibration's name.
 
-As built: `frontend/web/units.js` fixes the Units list's width at 15em, at most its container's, and holds each page's
-choice (full scale; volts with levels in dBV or dBu; sound pressure in dB SPL and Pa) in the browser's storage under
-`scm-ui:<page>:units`, offers only what the calibration in force allows, converts with `factor` (FS to V or Pa) and
-`offset` (dBFS to dBV, dBu or dB SPL), and shows the volume warning of the kinds the page attached
-(`CalUnits.attach(select, {kinds, warn})`) in the page's own reserved line `warn`, one line cut with ellipsis and its
-full text as the title, which keeps its room while empty so that the warning moves nothing (the main page, Sweeps and
-FRA: a line across the form's grid under the Units list, class `units-line`; Lock-in: the line under the readout table;
-Meters: a cell of the status strip under the toolbar; the Generator: a line under its Units line; a page that passes no
-line gets a span after the list): a page that converts only inputs (main page, Meters, Lock-in) warns only of the
-input's volume, the Generator only of the output's, the FRA and Sweeps pages of either, with the text of both when both
-differ; from a gateway without the split fields, the combined warning; a channel without what the choice needs stays in
-full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the gateway has not set (one on
-since before the gateway started, whose input it does not know), and the snapshot carries the calibration's name as
-`calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported trace's info and, beside the
-full-scale values, columns or rows in physical units named by their unit (`ch1_V`, `ch1_Pa`, `ch1_dBV`, `ch1_dBu`,
-`ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`, `r_v`, `phase_v_rad`, `X1_V`); a
-channel without the factor gets empty values. The Calibration page explains its steps behind information icons (Section
-9.3). One more reader of the raw input is corrected: a gated response of the swept measurement's impulse is multiplied
-by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results are (`equaliser_corrected` marks it).
-The level sweep that read each block through the input's equaliser has moved from the frequency-response page to the
-Sweeps page, whose sweeper measures the raw or the filtered input, as chosen (Section 26.3). The FRA page finds the loop
-margins on the gain in V/V once both factors are known, a loop gain being a ratio of voltages.
+As built: `frontend/web/units.js` fixes the Units list's width at 11em (the longest option, "Pascals (dB SPL, Pa)", 8.57
+em of text, with its arrow and padding in a font 6 % wider), which every option fits also in the 150 px form columns, at
+most its container's, and holds each page's choice (full scale; volts with levels in dBV or dBu; sound pressure in dB
+SPL and Pa) in the browser's storage under `scm-ui:<page>:units`, offers only what the calibration in force allows,
+converts with `factor` (FS to V or Pa) and `offset` (dBFS to dBV, dBu or dB SPL), and shows the volume warning of the
+kinds the page attached (`CalUnits.attach(select, {kinds, warn})`) in the page's own reserved line `warn`, one line cut
+with ellipsis and its full text as the title, which keeps its room while empty so that the warning moves nothing (the
+main page, Sweeps and FRA: a line across the form's grid under the Units list, class `units-line`; Lock-in: the line
+under the readout table; Meters: a cell of the status strip under the toolbar; the Generator: a line under its Units
+line; a page that passes no line gets a span after the list): a page that converts only inputs (main page, Meters,
+Lock-in) warns only of the input's volume, the Generator only of the output's, the FRA and Sweeps pages of either, with
+the text of both when both differ; from a gateway without the split fields, the combined warning; a channel without what
+the choice needs stays in full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the
+gateway has not set (one on since before the gateway started, whose input it does not know), and the snapshot carries
+the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported
+trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`,
+`ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`,
+`r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps
+behind information icons (Section 9.3). One more reader of the raw input is corrected: a gated response of the swept
+measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results
+are (`equaliser_corrected` marks it). The level sweep that read each block through the input's equaliser has moved from
+the frequency-response page to the Sweeps page, whose sweeper measures the raw or the filtered input, as chosen (Section
+26.3). The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of
+voltages.
 
 Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 
