@@ -627,7 +627,14 @@ uint32_t live_poll(Live* L) {
         const bool fading = (L->persist.cfg.flags & PERSIST_SECONDS) && L->persist.records > 0 &&
                             L->persist_last_fade > 1.0 / (510.0 * 510.0);
         if (L->persist_due || ((L->persist_dirty || fading) && newest >= L->persist_last + L->persist_every)) {
+            // The pictures keep their schedule: the next is due one interval after this one was due, not after the
+            // round that published it, so that rounds coarser than the interval do not stretch it (on Windows'
+            // 15.6 ms rounds 30 a second asked for gave 22); after a setting, or a pause in the traces, the schedule
+            // starts again from now.
+            const bool on_schedule = !L->persist_due && newest < L->persist_last + 2 * L->persist_every;
+            const uint64_t due_at = L->persist_last + L->persist_every;
             publish_persist(L, newest);
+            if (on_schedule) L->persist_last = due_at;
             ++published;
         }
     }

@@ -55,6 +55,8 @@ void plat_sleep_ms(uint32_t ms) {
     }
 }
 
+void plat_sleep_ms_precise(uint32_t ms) { plat_sleep_ms(ms); }
+
 bool plat_process_alive(uint32_t pid) {
     if (pid == 0) return false;
     // kill with signal 0 only checks: EPERM means the process runs under another user.

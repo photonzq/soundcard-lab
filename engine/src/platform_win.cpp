@@ -55,6 +55,19 @@ void plat_local_time(unsigned* hour, unsigned* minute, unsigned* second) {
 
 void plat_sleep_ms(uint32_t ms) { Sleep(ms); }
 
+void plat_sleep_ms_precise(uint32_t ms) {
+    // one timer per thread that waits, for the process's life (Windows 10 1803 and later have high-resolution timers)
+    thread_local HANDLE timer =
+        CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    LARGE_INTEGER due;
+    due.QuadPart = -static_cast<LONGLONG>(ms) * 10000;  // relative, in 100 ns
+    if (timer == nullptr || !SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+        Sleep(ms);
+        return;
+    }
+    WaitForSingleObject(timer, INFINITE);
+}
+
 bool plat_process_alive(uint32_t pid) {
     HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid);
     if (h == nullptr) return false;

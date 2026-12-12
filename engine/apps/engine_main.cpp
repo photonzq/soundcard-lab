@@ -2565,7 +2565,10 @@ int main(int argc, char** argv) {
             std::printf("a stream ended (input %d, output %d)\n", in.end.load(), rend.load());
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(live_ready ? 2 : 5));
+        // 2 ms between rounds while the processing runs, kept to the millisecond also on Windows, whose Sleep would
+        // make it 15.6 ms and hold the scope's traces and the persistence's pictures to about 64 a second
+        // (performance_review.md, Faster frame rates)
+        plat_sleep_ms_precise(live_ready ? 2 : 5);
     }
 
     // ---- stop ------------------------------------------------------------------------------------------------------
