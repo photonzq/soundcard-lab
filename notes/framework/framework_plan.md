@@ -7147,9 +7147,9 @@ A periodic run plays $P + 1$ periods of $N$ frames each, $N = 2^m$ for the noise
 $m$ the sequence order (10 to 17) and $P$ the periods averaged (1 to 64). The first period, the lead-in, lets the device
 and a filter on the measurement's generator slot (Section 25) reach their steady state, and the run does not use it.
 The stimulus ramps in over 5 ms at the start of the lead-in and ramps out after the last period, so every period
-averaged is whole. The run reads periods 1 to $P$ one at a time as they arrive (`run_periodic`, `engine/src/fra_run.cpp`),
-so the rings need to hold one period and one stretch of the alignment search, not the whole train, and it sums them
-frame by frame (Figure 107):
+averaged is whole. The run reads periods 1 to $P$ one at a time as they arrive (`run_periodic`,
+`engine/src/fra_run.cpp`), so the rings need to hold one period and one stretch of the alignment search, not the whole
+train, and it sums them frame by frame (Figure 107):
 
 $$
 \bar x[n] = \frac{1}{P} \sum_{p=1}^{P} x[n_0 + pN + n], \qquad
@@ -7256,7 +7256,8 @@ $1/f$, so which leaves less noise in a given band follows from where the device'
 
 *Figure 109. The rms error of the response against the measuring time, from Table 80: the averaged periods with
 Eq. (127), the whole record of the same train divided at once, and a synchronized sweep of the same length and rms.
-Drawing: `scripts_archive/fig_periodic.py`, from `scripts_archive/engine_diagnostics/data/fra_periodic_checks_output.txt`.*
+Drawing: `scripts_archive/fig_periodic.py`, from
+`scripts_archive/engine_diagnostics/data/fra_periodic_checks_output.txt`.*
 
 ### 40.4 The stimulus level, set as the peak or as the rms
 
@@ -7306,9 +7307,17 @@ rms and the peak as played and the periods averaged.
 - The engine, the gateway and these checks build without new warnings with MSVC on Windows and GCC 13 on Linux, and the
   check programs pass on both.
 
-The run itself, its reading of the rings one period at a time and its alignment by the time stamps, was not run
-through a sound card in these checks; the live check of the frequency response (`fra_live_check.py`) covers the sweep
-only, and a run of the periodic stimuli through a loopback cable is the remaining step.
+- `fra_periodic_live_check.py` (`frontend/checks`), the run itself through a sound card: the engine and the gateway
+  built from this branch on Windows, a laptop's built-in speaker to its microphone at 48 kHz in shared mode, order 15
+  ($N = 32768$, 0.683 s), $-22$ dBFS rms. Periodic white noise averaged over 1 and over 8 periods and an MLS over 4
+  periods ran to completion with the period count rising while they measured; the rms as played was $-22.000$ dBFS,
+  the white noise's peak $-12.32$ dBFS ($20\log_{10} C = 12.69$ dB at order 15) and the MLS's $-25.01$ dBFS; each
+  impulse was one period long with its peak 5.7 ms after the origin (16 ms in an earlier run) and stood 45 to 54 dB
+  over its floor, the floor being the rms over the quarter period that lies half a period after the peak. Averaging 8
+  periods lowered that floor by 8.5 dB, against $10\log_{10} 8 = 9.0$ dB for noise alone (10.2 dB in an earlier run).
+  The page's gate round the peak gave, for the 8-period noise run and for a synchronized sweep at the same rms, gains whose difference from
+  300 Hz to 5 kHz has a median of $-0.02$ dB, with 80 % of the bins within $\pm 1.2$ dB. On Linux the test machine
+  has no loopback path (Section 37.5), so this check was run on Windows only.
 
 ### 40.7 Choices made, which the user may change
 
