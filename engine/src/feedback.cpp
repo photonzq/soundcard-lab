@@ -118,8 +118,23 @@ bool fast_set(FastLockin* f, uint32_t j, const FastConfig* c) {
     seq_write(&f->cfg_seq, [&] {
         f->pending.cfg[j] = *c;
         f->pending.cfg[j].on = true;
+        f->pending.retune[j] = false;
     });
     return true;
+}
+
+const char* fast_retune(FastLockin* f, uint32_t j, double freq) {
+    if (j >= kFastDemods) return "no such fast demodulator";
+    FastConfig c = f->pending.cfg[j];  // the command thread is the only writer of the pending settings
+    if (!c.on) return "fast demodulator is off";
+    if (c.ref != FAST_OSCILLATOR) return "reference is not an oscillator";
+    c.freq = freq;
+    if (const char* problem = fast_problem(f, j, &c)) return problem;
+    seq_write(&f->cfg_seq, [&] {
+        f->pending.cfg[j].freq = freq;
+        f->pending.retune[j] = true;
+    });
+    return nullptr;
 }
 
 void fast_off(FastLockin* f, uint32_t j) {
@@ -150,6 +165,16 @@ static void fast_take_settings(FastLockin* f) {
                              n.freq != o.freq || n.harmonic != o.harmonic || n.phase_offset != o.phase_offset ||
                              n.poles != o.poles || n.tau != o.tau;
         if (!changed) continue;
+        const bool only_freq = n.on && o.on && n.input == o.input && n.ref == o.ref && n.tone == o.tone &&
+                               n.harmonic == o.harmonic && n.phase_offset == o.phase_offset && n.poles == o.poles &&
+                               n.tau == o.tau;
+        if (got.retune[j] && only_freq) {
+            // a retune: the phase accumulator, the section and the mean go on; the step changes from this frame on
+            f->cfg[j].freq = n.freq;
+            f->osc_step[j] = nco_step(n.freq, f->fs);
+            f->frames_since_set[j] = 0;  // not valid until the section has settled at the new frequency
+            continue;
+        }
         f->cfg[j] = n;
         f->osc_phase[j] = 0;
         f->osc_step[j] = nco_step(n.freq, f->fs);

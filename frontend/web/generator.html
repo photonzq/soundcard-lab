@@ -153,6 +153,13 @@
     </section>
 </main>
 
+<dialog id="knob-dialog" class="floating knob-dialog" aria-labelledby="knob-title">
+    <h2><span id="knob-title">Frequency</span><button type="button" class="info" id="knob-about-i" data-info="knob-about" aria-label="Information">&#xE946;</button><span id="knob-about" class="info-pop" popover="manual">Click a digit to choose it, then + or − to step it; a step carries into the next digit and stops at the field's limits. The arrow keys Left and Right choose the digit, Up and Down step it; the mouse wheel over a digit steps that digit. Each step writes the field. A lock-in demodulator or fast demodulator that runs on a fixed oscillator is retuned at once: its phase goes on and its filter keeps its state, so its output moves to the new frequency's component as the filter settles. A tone that plays is retuned with a short cross-fade. Otherwise the value waits for the panel's button, as a typed value does.</span></h2>
+    <div class="knob-row"><span id="knob-digits" class="knob-digits" role="group" aria-label="Digits"></span><span id="knob-unit" class="knob-unit">Hz</span><select id="knob-form" aria-label="Unit" hidden></select></div>
+    <div class="knob-row knob-steps"><button type="button" id="knob-minus" class="knob-pm" aria-label="Step down">−</button><span id="knob-step" class="small"></span><button type="button" id="knob-plus" class="knob-pm" aria-label="Step up">+</button></div>
+    <p id="knob-note" class="small knob-note"></p>
+    <div class="buttons dialog-buttons"><button id="knob-close" type="button">Close</button></div>
+</dialog>
 <dialog id="fft-dialog" class="floating fft-dialog" aria-labelledby="fft-title">
     <h2><span id="fft-title">FFT length and window</span><button type="button" class="info" id="fft-about-i" data-info="fft-about" aria-label="Information">&#xE946;</button><span id="fft-about" class="info-pop" popover="manual">Each row is one FFT length N at the stream's sample rate fs. Bin: the spacing of the spectrum's points, fs/N. ENBW: the window's equivalent noise bandwidth, the width a noise density is read in, ENBW bins times fs/N; a longer length or a narrower window gives a smaller one. Segment: the stretch of signal one FFT takes, N/fs. New frame every: how often a new FFT frame comes with the overlap set, (1 - overlap) N/fs. A click on a row applies its length; the dialog stays open.</span></h2>
     <div class="form">
@@ -241,10 +248,10 @@
         <label for="d-tones" data-kind="multitone">Tones (Hz)</label>
         <input id="d-tones" data-kind="multitone" type="text" value="1000 3000">
         <label id="d-level-lab" for="d-level" data-kind="wave white pink sweep periodic multitone mls">Peak level (dBFS)</label>
-        <input id="d-level" data-kind="wave white pink sweep periodic multitone mls" type="number" max="0" step="0.5"
-               value="-20">
+        <span class="knob-field"><input id="d-level" data-kind="wave white pink sweep periodic multitone mls" type="number" max="0" step="any"
+               value="-20"><button type="button" class="knob-open" id="d-level-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
         <label id="d-volts-lab" for="d-volts" hidden>Level (V rms)</label>
-        <input id="d-volts" type="number" min="0" step="any" hidden>
+        <span class="knob-field"><input id="d-volts" type="number" min="0" step="any" hidden><button type="button" class="knob-open" id="d-volts-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
         <label id="d-vrms-lab" for="d-vrms" hidden>RMS<button type="button" class="info" id="d-vrms-about-i" data-info="d-vrms-about" aria-label="Information">&#xE946;</button><span id="d-vrms-about" class="info-pop" popover="manual">The rms of the wave as the engine defines it, from its level a: for a square or pulse of duty d, which runs from -2ad to 2a(1 - d), so that the field above gives its peak to peak 2a, it is 2a√(d(1 - d)); for a triangle of any symmetry and for a sawtooth a/√3; for a maximum-length sequence a. The engine band-limits the square, triangle and sawtooth (flat to 0.40 fs, -6 dB at 0.45 fs), so their rms as played is lower by the harmonics it leaves out: at 48 kHz, for a square 1 % at 1 kHz and 10 % at 10 kHz, for a pulse of duty 10 % 2.8 % and 36 %, for a sawtooth 1.4 % and 13 %, for a triangle under 0.01 % and 0.7 %. The sequence is not filtered.</span></label>
         <output id="d-vrms" class="value" hidden></output>
         <label id="d-value-lab" for="d-value" data-kind="dc">Value (FS)</label>
@@ -329,13 +336,13 @@
             <option value="dc">DC</option>
         </select>
         <label for="t-freq">Frequency (Hz)<button type="button" class="info" id="t-tone-help-i" data-info="t-tone-help" aria-label="Information">&#xE946;</button><span id="t-tone-help" class="info-pop info-math" popover="manual">A tone is <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>x</mi><mo stretchy="false">[</mo><mi>n</mi><mo stretchy="false">]</mo><mo>&#x0003D;</mo><mi>A</mi><mspace width="0.167em" /><mi>e</mi><mo stretchy="false">[</mo><mi>n</mi><mo stretchy="false">]</mo><mi>sin</mi><mi>&#x003B8;</mi><mo stretchy="false">[</mo><mi>n</mi><mo stretchy="false">]</mo></mrow></math> with the peak amplitude <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi><mo>&#x0003D;</mo><msup><mn>10</mn><mrow><mi>L</mi><mo>&#x0002F;</mo><mn>20</mn></mrow></msup></mrow></math> for the peak level <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>L</mi></mrow></math> in dBFS (a full-scale sine is 0 dBFS; its rms is <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi><mo>&#x0002F;</mo><msqrt><mrow><mn>2</mn></mrow></msqrt></mrow></math>), <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>e</mi><mo stretchy="false">[</mo><mi>n</mi><mo stretchy="false">]</mo></mrow></math> the raised-cosine ramp, and the phase counted from output frame 0, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003B8;</mi><mo stretchy="false">[</mo><mi>n</mi><mo stretchy="false">]</mo><mo>&#x0003D;</mo><mi>&#x003C6;</mi><mo>&#x0002B;</mo><mn>2</mn><mi>&#x003C0;</mi><mi>f</mi><mi>n</mi><mo>&#x0002F;</mo><msub><mi>f</mi><mi>s</mi></msub></mrow></math>, so that tones of one frequency keep their phase difference whenever each starts. The frequency is that of a 64-bit oscillator, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mi>s</mi></msub><mspace width="0.167em" /><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi></mrow><mo stretchy="false">&#x00028;</mo><msup><mn>2</mn><mrow><mn>64</mn></mrow></msup><mi>f</mi><mo>&#x0002F;</mo><msub><mi>f</mi><mi>s</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002F;</mo><msup><mn>2</mn><mrow><mn>64</mn></mrow></msup></mrow></math>. Lock to a spectrum bin plays <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>f</mi><mo>&#x0003D;</mo><mi>k</mi><msub><mi>f</mi><mi>s</mi></msub><mo>&#x0002F;</mo><mi>N</mi></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>k</mi><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi></mrow><mo stretchy="false">&#x00028;</mo><mi>f</mi><mi>N</mi><mo>&#x0002F;</mo><msub><mi>f</mi><mi>s</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math>, with <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>N</mi></mrow></math> the main page's FFT length. The engine holds <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi></mrow></math> at the level limit.</span></label>
-        <input id="t-freq" type="number" min="1" step="any" value="1000">
+        <span class="knob-field"><input id="t-freq" type="number" min="1" step="any" value="1000"><button type="button" class="knob-open" id="t-freq-knob" aria-label="Step the frequency digit by digit" title="Step the frequency digit by digit">±</button></span>
         <label for="t-lock-bin" id="t-lock-lab" title="Plays the centre of the main page's spectrum bin nearest to the frequency asked for, so that a rectangular window shows the tone without leakage. The bin follows the FFT length of the Spectrum panel on the main page, not the generator preview's.">Lock to a bin of the main page's spectrum</label>
         <input id="t-lock-bin" type="checkbox">
         <label id="t-level-lab" for="t-level" title="The peak amplitude in dB relative to full scale; a full-scale sine is 0 dBFS">Peak level (dBFS)</label>
-        <input id="t-level" type="number" max="0" step="0.5" value="-20">
+        <span class="knob-field"><input id="t-level" type="number" max="0" step="any" value="-20"><button type="button" class="knob-open" id="t-level-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
         <label id="t-volts-lab" for="t-volts" hidden>Level (V rms)</label>
-        <input id="t-volts" type="number" min="0" step="any" hidden>
+        <span class="knob-field"><input id="t-volts" type="number" min="0" step="any" hidden><button type="button" class="knob-open" id="t-volts-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
         <label for="t-phase" title="The phase at output frame 0, shared by every tone and wave: two signals of one frequency keep the difference of their phases whenever each was started">Phase (degrees)</label>
         <input id="t-phase" type="number" min="0" max="360" step="any" value="0">
     </div>
@@ -348,6 +355,7 @@
 <script src="/static/replies.js"></script>
 <script src="/static/units.js"></script>
 <script src="/static/fftdialog.js"></script>
+<script src="/static/knob.js"></script>
 <script src="/static/filterblocks.js"></script>
 <script src="/static/polezero.js"></script>
 <script src="/static/genfilter.js"></script>

@@ -3129,10 +3129,12 @@ static void check_gen_filter_changes() {
 // as prepare_sweep in fra_run.cpp builds it (-12 dBFS, 20 Hz to 20 kHz, ramps of 5 ms) and filtered as fra_start filters
 // it (the streaming filter, gf_prepare_stream), through a loopback stand-in: the input is the output, recorded for the
 // excitation and 0.5 s after it. Without a recorded reference input the run divides by the rendered output, or, with a
-// filter on the slot, by the excitation that fra_excitation_reference renders without the filter. fra_sweep_deconvolve
-// gives the impulse response; its DFT is compared, bin by bin from 100 Hz to 10 kHz, with H of the filter (Eq. 86), or
-// with 1 without a filter. Only bins where the reference holds at least 1e-4 of its largest power are compared: there
-// the deconvolution's regularisation (1e-8 of that power, fra.cpp) shrinks the response by at most 1e-4, and the
+// filter on the slot, by the excitation that fra_excitation_reference renders without the filter. For the sweeps
+// fra_sweep_deconvolve gives the impulse response from the whole record; for the periodic excitations (one lead-in
+// period and seven averaged, as run_periodic reads them) fra_periodic_deconvolve gives it from the means of periods 1
+// to 7, on the period's own bins. Its DFT is compared, bin by bin from 100 Hz to 10 kHz, with H of the filter (Eq. 86),
+// or with 1 without a filter. Only bins where the reference holds at least 1e-4 of its largest power are compared:
+// there the deconvolution's regularisation (1e-8 of that power, fra.cpp) shrinks the response by at most 1e-4, and the
 // tolerance is twice that for the float32 rounding of the reference and the response.
 static int fra_excitation(Generator* st, int method, uint64_t* length) {
     const double amplitude = std::pow(10.0, -12.0 / 20.0);
@@ -3142,19 +3144,20 @@ static int fra_excitation(Generator* st, int method, uint64_t* length) {
         n = gen_add_sweep(st, 1, kind, 20.0, 20000.0, kFs, amplitude, kFs / 50, 0, 0);  // 1 s, fades of 20 ms
         *length = st->src[n].sweep.frames;
     } else {
-        const uint32_t period = method == 2 ? 4096u : 4095u;  // order 12; 8 periods
+        const uint32_t period = method == 2 ? 4096u : 4095u;  // order 12; a lead-in period and 7 averaged
         *length = 8ull * period;
     }
     const uint32_t ramp = static_cast<uint32_t>(std::min<uint64_t>(kFs / 200, *length / 4));
-    if (method == 2)
-        n = gen_add_periodic_noise(st, 1, 4096, false, 20.0, 20000.0, 1.0, 1, 0, *length - ramp, ramp, false);
-    if (method == 3) n = gen_add_mls(st, 1, 12, amplitude, 0, *length - ramp, ramp);
+    // the periodic excitations ramp out after their last period, as prepare_sweep plays them
+    if (method == 2) n = gen_add_periodic_noise(st, 1, 4096, false, 20.0, 20000.0, 1.0, 1, 0, *length, ramp, false);
+    if (method == 3) n = gen_add_mls(st, 1, 12, amplitude, 0, *length, ramp);
     Source& s = st->src[n];
     s.ramp_frames = ramp;
     if (method == 2) {  // scaled to its peak, as prepare_sweep does
-        double peak = 0.0;
-        for (uint32_t i = 0; i < s.table_len; ++i) peak = std::max(peak, std::fabs(static_cast<double>(s.table[i])));
-        s.amplitude = amplitude / peak;
+        FraSettings cfg = {};
+        cfg.excitation = 2;
+        double peak = 0.0, rms = 0.0;
+        s.amplitude = fra_excitation_amplitude(cfg, &s, 4096, amplitude, &peak, &rms);
     }
     return n;
 }
@@ -3166,10 +3169,47 @@ struct FraMeasure {
     uint32_t bins;  // bins compared
 };
 
+// The periodic runs (run_periodic): the means of periods 1 .. 7 of `excitation` and `response` (a lead-in period
+// before them), divided on the period's bins, compared with H of `expect` (null: 1) as fra_measure compares.
+static FraMeasure fra_measure_periodic(const std::vector<float>& excitation, const std::vector<float>& response,
+                                       uint32_t N, const GenFilter* expect) {
+    const uint32_t P = 7;
+    std::vector<double> xm(N, 0.0), ym(N, 0.0), ir(N), H(N + 2), X(N + 2), work(N);
+    for (uint32_t p = 1; p <= P; ++p)
+        for (uint32_t i = 0; i < N; ++i) {
+            xm[i] += excitation[static_cast<size_t>(p) * N + i] / static_cast<double>(P);
+            ym[i] += response[static_cast<size_t>(p) * N + i] / static_cast<double>(P);
+        }
+    fra_periodic_deconvolve(xm.data(), ym.data(), N, kFs, 20.0, 20000.0, ir.data());
+    FftRealD* f = fft_reald_create(N);
+    fft_reald_forward(f, ir.data(), H.data(), work.data());
+    fft_reald_forward(f, xm.data(), X.data(), work.data());
+    fft_reald_destroy(f);
+    double xmax = 0.0;
+    for (uint32_t k = 0; k <= N / 2; ++k) xmax = std::max(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
+    FraMeasure m = {0.0, 0.0, 0.0, 0};
+    double nearest = 1e300;
+    for (uint32_t k = static_cast<uint32_t>(100.0 * N / kFs); k <= static_cast<uint32_t>(10000.0 * N / kFs); ++k) {
+        if (X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1] < 1e-4 * xmax) continue;
+        double tr = 1.0, ti = 0.0;
+        if (expect != nullptr) gf_response_bin(expect, k, N, &tr, &ti);
+        m.worst = std::max(m.worst, std::hypot(H[2 * k] - tr, H[2 * k + 1] - ti) / std::hypot(tr, ti));
+        ++m.bins;
+        const double d = std::fabs(static_cast<double>(k) * kFs / N - 1000.0);
+        if (d < nearest) {
+            nearest = d;
+            m.at_1k = std::hypot(H[2 * k], H[2 * k + 1]);
+            m.h_1k = std::hypot(tr, ti);
+        }
+    }
+    return m;
+}
+
 // Deconvolve `response` by `excitation` (its frames, then zeros, as run_sweep places them) and compare with H of
-// `expect` (null: 1).
+// `expect` (null: 1). A periodic excitation (period > 0) goes to fra_measure_periodic.
 static FraMeasure fra_measure(const std::vector<float>& excitation, const std::vector<float>& response, uint32_t record,
-                              const GenFilter* expect) {
+                              const GenFilter* expect, uint32_t period = 0) {
+    if (period > 0) return fra_measure_periodic(excitation, response, period, expect);
     uint32_t nfft = 4;
     while (nfft < 2 * record) nfft *= 2;  // as prepare_sweep chooses it
     std::vector<float> reference(record, 0.0f);
@@ -3214,6 +3254,7 @@ static void check_fra_generator_filter() {
             fra_excitation(&ref_g, method, &length);
             fra_excitation(&out_g, method, &length);
             const uint32_t record = static_cast<uint32_t>(length) + kFs / 2;
+            const uint32_t period = method == 2 ? 4096u : method == 3 ? 4095u : 0u;
             if (filtered) {  // as fra_start does for swept and periodic runs, the hold covering the recorded tail
                 gf_prepare_stream(F, &out_g.src[0], 480);
                 out_g.src[0].gf.hold = record - length;
@@ -3230,17 +3271,17 @@ static void check_fra_generator_filter() {
                               "%s: the excitation rendered for the reference against the output without a filter "
                               "(largest, FS)", names[method]);
                 check(what, d, 0.0, 0.0);
-                const FraMeasure m = fra_measure(ring, played, record, nullptr);  // as before: the output is the reference
+                const FraMeasure m = fra_measure(ring, played, record, nullptr, period);  // the output is the reference
                 std::snprintf(what, sizeof(what), "%s, no filter: measured response against 1 over %u bins (largest relative)",
                               names[method], m.bins);
                 check(what, m.worst, 0.0, 2e-4);
             } else {
-                const FraMeasure m = fra_measure(excitation, played, record, F);
+                const FraMeasure m = fra_measure(excitation, played, record, F, period);
                 std::snprintf(what, sizeof(what),
                               "%s, filter on the FRA's slot: measured response against H of the filter over %u bins "
                               "(largest relative)", names[method], m.bins);
                 check(what, m.worst, 0.0, 2e-4);
-                const FraMeasure old = fra_measure(ring, played, record, F);
+                const FraMeasure old = fra_measure(ring, played, record, F, period);
                 std::printf("  (%s: the output as the reference, as before, would measure |H| = %.6f near 1 kHz, where "
                             "the filter's is %.6f)\n", names[method], old.at_1k, old.h_1k);
                 if (method >= 2) {  // the exact, circular filtering against the same reference: not a linear filtering
@@ -3250,7 +3291,7 @@ static void check_fra_generator_filter() {
                     gf_prepare(F, &ex_g.src[0], 480);
                     const std::vector<float> exact = render(&ex_g, record);
                     gen_free(&ex_g);
-                    const FraMeasure e = fra_measure(excitation, exact, record, F);
+                    const FraMeasure e = fra_measure(excitation, exact, record, F, period);
                     std::printf("  (%s: played by the exact, circular filtering instead, the run would err by %.3g)\n",
                                 names[method], e.worst);
                 }
@@ -3347,10 +3388,12 @@ static void check_fra_replies() {
     c = swept; c.high_hz = 105.0; add("sweep: 100 to 105 Hz", c, "Stop must be 10 Hz above start.");
     c = swept; c.excitation = 7; add("sweep: excitation 7", c, "Unknown excitation.");
     c = swept; c.excitation = 4; c.order = 9; add("MLS of order 9", c, "Sequence order: 10 to 17.");
-    c = swept; c.excitation = 4; c.order = 12; c.points = 9; add("MLS played 9 times", c, "Periods played: 1 to 8.");
+    c = swept; c.excitation = 4; c.order = 12; c.points = 65; add("MLS averaged 65 times", c, "Periods averaged: 1 to 64.");
     c = swept; c.sweep_s = 0.1; add("sweep of 0.1 s", c, "Sweep: 0.25 to 8 s.");
-    c = swept; c.excitation = 4; c.order = 17; c.points = 8;
-    add("MLS of order 17 played 8 times", c, "Sweep too long at this rate.");
+    c = swept; c.excitation = 4; c.order = 17; c.points = 8;  // a period of 131071 frames, an input ring of 131072
+    add("MLS of order 17 into an input ring of 131072 frames", c, "Period too long for buffers.");
+    c = swept; c.excitation = 2; c.order = 12; c.points = 4; c.level_rms = true; c.level_dbfs = -1.0;
+    add("periodic white noise at an rms of -1 dBFS", c, "Peak above the level limit.");
     for (const Case& k : cases) check_fra_text(k.what, start(k.cfg, in.v, out.v), k.expected);
     check_fra_text("input at 44.1 kHz, output at 48 kHz", start(stepped, in44.v, out.v), "Input and output rates differ.");
     check_fra_text("search of 400000 frames and a tail of 3 s",
@@ -3425,6 +3468,174 @@ static void check_fra_replies() {
     delete q;
 }
 
+// The live retune of a fixed oscillator (command 76, LOCKIN_RETUNE; interfaces.md, Section 16.8): the bank's
+// lockin_retune and the fast demodulators' fast_retune.
+static void check_lockin_retune() {
+    std::printf("lock-in: a fixed oscillator retuned live (command 76)\n");
+    const double fs = kFs, A1 = 0.2, p1 = 0.3, f1 = 1000.0, A2 = 0.1, p2 = 1.1, f2 = 1500.0;
+    auto signal = [&](uint64_t i) {  // two tones, so that a retune from f1 to f2 reads the second one
+        const double t = static_cast<double>(i) / fs;
+        return static_cast<float>(A1 * std::cos(2.0 * kPiD * f1 * t + p1) + A2 * std::cos(2.0 * kPiD * f2 * t + p2));
+    };
+    // 1. The bank: demodulator 0 retuned from f1 to f2; demodulator 1 set at f2 at the same frame, for the phase.
+    {
+        const uint64_t n = 5 * kFs;
+        std::vector<float> x(n);
+        for (uint64_t i = 0; i < n; ++i) x[i] = signal(i);
+        LockinBank k;
+        lockin_init(&k, fs, 1);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = f1;
+        c.tau = 0.02;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        lockin_set_rate(&k, 100.0);
+        uint64_t next = 0;
+        LockinOutput last = {};
+        auto feed = [&](double seconds) {
+            const uint64_t end = std::min<uint64_t>(n, next + static_cast<uint64_t>(seconds * fs));
+            std::vector<LockinOutput> out(500);
+            for (; next < end; next += 480) {
+                const uint64_t m = std::min<uint64_t>(480, end - next);
+                const uint32_t got = lockin_feed(&k, x.data() + next, next, m, out.data(), 500);
+                if (got) last = out[got - 1];
+            }
+        };
+        feed(2.0);
+        check("before: settled at f1 (1 = yes)", lockin_settled(&k, 0), 1, 0);
+        check("before: R at f1 (FS rms)", std::hypot(last.xy[0], last.xy[1]), A1 / std::sqrt(2.0), 1e-4);
+        const Demodulator* d = &k.d[0];
+        const uint64_t n0 = k.next_index, P_before = d->osc_base + d->osc_step * n0;
+        double zr[4], zi[4];
+        std::memcpy(zr, d->zr, sizeof(zr));
+        std::memcpy(zi, d->zi, sizeof(zi));
+        const uint32_t held = d->hcount;
+        bool restarted = true;
+        const char* problem = lockin_retune(&k, 0, f2, n0, &restarted);
+        check("retune to f2: accepted (1 = yes)", problem == nullptr, 1, 0);
+        check("retune to f2: the sections' filter not started again (1 = started)", restarted, 0, 0);
+        check("the oscillator's phase at the retune frame kept exactly (1 = equal)",
+              d->osc_base + d->osc_step * n0 == P_before, 1, 0);
+        check("the oscillator's step is f2's (1 = equal)", d->osc_step == nco_step(f2, fs), 1, 0);
+        check("the sections' state kept (1 = equal)",
+              std::memcmp(zr, d->zr, sizeof(zr)) == 0 && std::memcmp(zi, d->zi, sizeof(zi)) == 0, 1, 0);
+        check("the statistics kept (outputs held)", d->hcount, held, 0);
+        check("the settled flag waits again (1 = settled)", lockin_settled(&k, 0), 0, 0);
+        c.freq = f2;
+        lockin_set_demod(&k, 1, &c, nullptr, nullptr);  // a fresh Set at f2 at the same frame: phase base 0
+        feed(2.0);
+        check("2 s after: settled at f2 (1 = yes)", lockin_settled(&k, 0), 1, 0);
+        const double r0 = std::hypot(last.xy[0], last.xy[1]), t0 = std::atan2(last.xy[1], last.xy[0]);
+        const double t1 = std::atan2(last.xy[3], last.xy[2]);
+        check("2 s after: R at f2 (FS rms)", r0, A2 / std::sqrt(2.0), 1e-4);
+        // Z = LP{x exp(-i P)}: the retuned oscillator's phase is the fresh one's plus the base, so theta is less by it
+        const double want = t1 - nco_radians(d->osc_base);
+        check("2 s after: its phase, the fresh Set's less the phase base (rad, wrapped)",
+              std::remainder(t0 - want, 2.0 * kPiD), 0.0, 1e-4);
+        check("2 s after: the fresh Set's R at f2 alike (FS rms)",
+              std::hypot(last.xy[2], last.xy[3]), A2 / std::sqrt(2.0), 1e-4);
+
+        // refusals change nothing
+        const uint64_t step = d->osc_step, base = d->osc_base;
+        const char* why = lockin_retune(&k, 5, f1, k.next_index, nullptr);
+        check("demodulator 6, off: refused as 'demodulator is off' (1 = yes)",
+              why != nullptr && std::strcmp(why, "demodulator is off") == 0, 1, 0);
+        why = lockin_retune(&k, 0, 0.0, k.next_index, nullptr);
+        check("0 Hz: refused (1 = yes)", why != nullptr && std::strcmp(why, "oscillator Hz must be above 0") == 0, 1, 0);
+        why = lockin_retune(&k, 0, 0.5 * fs, k.next_index, nullptr);
+        check("fs/2: refused (1 = yes)",
+              why != nullptr && std::strcmp(why, "h times Hz must be below fs/2") == 0, 1, 0);
+        why = lockin_retune(&k, 8, f1, k.next_index, nullptr);
+        check("demodulator 9, beyond the bank: refused (1 = yes)", why != nullptr, 1, 0);
+        DemodConfig g = demod_defaults();
+        g.ref = REF_PLL;
+        g.pll = 0;
+        lockin_set_demod(&k, 2, &g, nullptr, nullptr);
+        why = lockin_retune(&k, 2, f1, k.next_index, nullptr);
+        check("a demodulator on a PLL: refused as 'reference is not an oscillator' (1 = yes)",
+              why != nullptr && std::strcmp(why, "reference is not an oscillator") == 0, 1, 0);
+        check("the refusals left demodulator 1's oscillator alone (1 = yes)", d->osc_step == step && d->osc_base == base,
+              1, 0);
+        const char* replies[] = {"demodulator is off", "reference is not an oscillator", "oscillator Hz must be above 0",
+                                 "h times Hz must be below fs/2", "retuned, mean started again"};
+        size_t longest = 0;
+        for (const char* r : replies) longest = std::max(longest, std::strlen(r));
+        check("the replies fit CommandRecord::reply[32] (longest, characters)", static_cast<double>(longest) < 32, 1, 0);
+
+        // a Set after a retune starts from phase base 0 again
+        c.freq = f1;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        check("a Set after a retune: phase base 0 (1 = yes)", d->osc_base == 0, 1, 0);
+
+        // the synchronous mean: its length follows the new period, and it starts again
+        DemodConfig s = demod_defaults();
+        s.ref = REF_OSCILLATOR;
+        s.freq = f1;
+        s.poles = 0;
+        s.sync_periods = 2;
+        lockin_set_demod(&k, 3, &s, nullptr, nullptr);
+        check("synchronous mean of 2 periods at 1 kHz: L (frames)", static_cast<double>(k.d[3].L), 96, 0);
+        feed(0.5);
+        why = lockin_retune(&k, 3, f2, k.next_index, &restarted);
+        check("synchronous mean retuned to 1.5 kHz: accepted (1 = yes)", why == nullptr, 1, 0);
+        check("  its mean started again (1 = yes)", restarted, 1, 0);
+        check("  L at 1.5 kHz (frames)", static_cast<double>(k.d[3].L), 64, 0);
+        check("  its statistics start again (outputs held)", k.d[3].hcount, 0, 0);
+        feed(0.5);
+        check("  0.5 s after: settled again (1 = yes)", lockin_settled(&k, 3), 1, 0);
+        lockin_free(&k);
+    }
+    // 2. A fast demodulator: one section of 20 ms at f1, retuned to f2 after 0.5 s, on f2's tone alone (one section
+    //    leaves the 2f term at 1/(4 pi f2 tau) = 1/377 of R).
+    {
+        const double tau = 20e-3;
+        auto tone2 = [&](uint64_t i) {
+            return static_cast<float>(A2 * std::cos(2.0 * kPiD * f2 * static_cast<double>(i) / fs + p2));
+        };
+        FastLockin* f = new FastLockin;
+        fast_init(f, fs, nullptr);
+        FastConfig c = {true, 0, FAST_OSCILLATOR, 0, f1, 1, 0.0, 1, tau};
+        fast_set(f, 0, &c);
+        TestRing ring(1 << 16, 1);
+        fast_feed(f, &ring.r, 0);
+        std::vector<float> pkt(480);
+        uint64_t written = 0;
+        FastOut o = {};
+        auto feed = [&](uint64_t frames) {
+            for (uint64_t done = 0; done < frames; done += 480) {
+                for (uint32_t i = 0; i < 480; ++i) pkt[i] = tone2(written + i);
+                ring.write(pkt.data(), 480);
+                written += 480;
+                fast_feed(f, &ring.r, ring_write_count(&ring.r));
+            }
+            fast_latest(f, 0, &o);
+        };
+        feed(kFs / 2);
+        check("fast, before: valid (1 = yes)", o.valid, 1, 0);
+        const uint64_t phase_before = f->osc_phase[0];
+        const char* why = fast_retune(f, 0, f2);
+        check("fast retune to f2: accepted (1 = yes)", why == nullptr, 1, 0);
+        feed(480);
+        check("fast, one packet after: the phase accumulator went on at the new step (1 = yes)",
+              f->osc_phase[0] == phase_before + 480 * nco_step(f2, fs), 1, 0);
+        check("fast, one packet after: not valid while the section settles again (1 = valid)", o.valid, 0, 0);
+        feed(3 * kFs / 10);
+        check("fast, 0.3 s after: valid (1 = yes)", o.valid, 1, 0);
+        check("fast, 0.3 s after: R at f2 (FS rms)", std::hypot(o.x, o.y), A2 / std::sqrt(2.0), 5e-4);
+        why = fast_retune(f, 1, f1);
+        check("fast demodulator 2, off: refused as 'fast demodulator is off' (1 = yes)",
+              why != nullptr && std::strcmp(why, "fast demodulator is off") == 0, 1, 0);
+        why = fast_retune(f, 0, 0.5 * fs);
+        check("fast, fs/2: refused (1 = yes)", why != nullptr, 1, 0);
+        c.freq = f1;
+        fast_set(f, 0, &c);
+        feed(480);
+        check("fast, a Set after a retune: the accumulator starts at 0 again (1 = yes)",
+              f->osc_phase[0] == 480 * nco_step(f1, fs), 1, 0);
+        delete f;
+    }
+}
+
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
@@ -3441,6 +3652,7 @@ int main() {
     check_lockin();
     check_lockin_stats();
     check_lockin_restart();
+    check_lockin_retune();
     check_feedback();
     check_stats_kept();
     check_overload_hold();

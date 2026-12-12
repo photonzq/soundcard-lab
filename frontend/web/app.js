@@ -1222,9 +1222,27 @@ function sentEdits(ids) {
 
 function follow(id, value, prop = "value") {
     const el = $(id);
-    if (document.activeElement === el || el.dataset.edited) return;
+    if (document.activeElement === el || el.dataset.edited || Knob.holds(el)) return;
     if (String(el[prop]) !== String(value)) el[prop] = value;
 }
+
+// The tone generator's frequency knob (knob.js; interfaces.md, Section 8.8): a playing tone is retuned at each step as
+// a change of the field does (a short cross-fade), at most every 50 ms and the last value always sent; a tone that is
+// off keeps the value for Start tone. The largest frequency is the last millihertz below half the output's rate.
+const toneKnobSend = Knob.throttle(() => sendTone(true), 50);
+const KNOB_TONE = {
+    title: "Tone 1: frequency", input: $("freq"), unit: "Hz", decimals: 3, min: () => 1,
+    max: () => {
+        const fs = state && state.output && state.output.rate > 0 ? state.output.rate : 0;
+        return fs > 0 ? (Math.ceil(fs / 2 * 1000) - 1) / 1000 : 1e6;
+    },
+    apply() {
+        if (state && state.tone && state.tone.on) toneKnobSend();
+        else $("freq").dataset.edited = "1";
+    },
+    status: () => (state && state.tone && state.tone.on ? "Each step retunes the tone (a short cross-fade)."
+                                                         : "The tone is off: Start tone plays this frequency."),
+};
 
 // Output boxes from a channel mask; 0 means every output, as the engine reads it.
 function followMask(boxId, mask) {
@@ -1235,6 +1253,7 @@ function followMask(boxId, mask) {
 
 function followTone(t) {
     follow("freq", t.requested_freq_hz != null ? t.requested_freq_hz : t.freq_hz);
+    Knob.refresh();
     follow("level", t.dbfs);
     follow("tone-lock-bin", !!t.lock_fft_bin, "checked");
     followMask("outs", t.channels || 0);
@@ -2302,6 +2321,19 @@ for (const id of ["in-refresh", "out-refresh"]) $(id).addEventListener("click", 
     send({type: "devices", action: "refresh"});
 });
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
+$("freq-knob").addEventListener("click", () => Knob.open(KNOB_TONE, $("freq-knob")));
+// The tone generator's level knob: in dBFS to 0.01 dB, from 160 dB below full scale to 0 dBFS, sent as the frequency's.
+const KNOB_TONE_LEVEL = {
+    title: "Tone 1: peak level", input: $("level"), unit: "dBFS", decimals: 2, min: () => -160, max: () => 0,
+    alt: () => Knob.dbAlt("dBFS"),  // its absolute form, 10^(L/20) FS
+    apply() {
+        if (state && state.tone && state.tone.on) toneKnobSend();
+        else $("level").dataset.edited = "1";
+    },
+    status: () => (state && state.tone && state.tone.on ? "Each step changes the tone's level (a short cross-fade)."
+                                                         : "The tone is off: Start tone plays at this level."),
+};
+$("level-knob").addEventListener("click", () => Knob.open(KNOB_TONE_LEVEL, $("level-knob")));
 $("tone-lock-bin").addEventListener("change", () => sendTone(!!(state && state.tone.on)));
 
 // ---- drag on scope canvas to adjust trigger level --------------------------------------------------------------------

@@ -25,6 +25,8 @@ struct FraSettings {
     double trigger_level;
     uint32_t output_mask;  // the outputs the excitation plays on (0: `output` alone); `output` is its lowest channel,
                            // whose rendered samples are the reference (interfaces.md, Section 8.5)
+    bool level_rms = false;  // the impulse methods: level_dbfs is the excitation's rms, dB re a full-scale sine's rms
+                             // (AES17), not its peak; for a sine the two are the same number
 };
 
 struct FraRun {
@@ -69,6 +71,12 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
 // these are the frames the output plays from the source's first frame on, less its filter and the other sources.
 // False if out of memory.
 bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t frames, std::vector<float>& out);
+// The level of an impulse method's excitation (interfaces.md, Section 13): `level` = 10^(L/20) for the level L asked
+// for, the peak or, with cfg.level_rms, the rms re a full-scale sine's (AES17). `noise` is the periodic noise's source
+// (its table of `period` frames), or null for an MLS (cfg.excitation 4) or a sweep. Returns the amplitude to give the
+// source; *peak (FS) and *rms_aes17 (FS re a full-scale sine's rms) receive what it plays.
+double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uint32_t period, double level,
+                                double* peak, double* rms_aes17);
 void fra_cancel(FraRun& run, GenCommandQueue* queue);
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input);
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results);

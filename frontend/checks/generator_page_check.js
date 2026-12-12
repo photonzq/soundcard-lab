@@ -184,7 +184,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "replies.js", "units.js", "fftdialog.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const last = type => sent.filter(m => m.type === type).pop();
@@ -499,6 +499,30 @@ check("the length button opens the dialog, not as a modal one (1 = yes)",
     fire(elements["fft-close"], "click");
 }
 check("the trigger choices: free running and outputs 1 and 2", elements["pv-trig"].options.length, 3, 0);
+
+// ---- the tone dialog's frequency knob (knob.js; interfaces.md, Section 8.8) ----------------------------------------
+{
+    elements["knob-dialog"].show = function () { this.open = true; };
+    elements["knob-dialog"].close = function () { this.open = false; };
+    fire(buttons[0], "click");  // the tone generator's settings: the tone dialog for tone 1
+    elements["t-freq"].value = "1000";
+    fire(elements["t-freq-knob"], "click");
+    check("the tone dialog's knob button opens the knob dialog, not as a modal one (1 = yes)",
+          elements["knob-dialog"].open ? 1 : 0, 1, 0);
+    check(`its title ("${elements["knob-title"].textContent}")`,
+          elements["knob-title"].textContent === "Tone 1: frequency" ? 1 : 0, 1, 0);
+    check(`1000 Hz at a 48 kHz output: five digits above the point, three below ("${elements["knob-digits"].textContent}")`,
+          elements["knob-digits"].textContent === "01000.000" ? 1 : 0, 1, 0);
+    const n0 = sent.length;
+    fire(elements["knob-plus"], "click");
+    const m = sent[sent.length - 1];
+    check(`+: the field ("${elements["t-freq"].value}")`, elements["t-freq"].value === "1001.000" ? 1 : 0, 1, 0);
+    check("+: the tone's settings sent with 1001 Hz, for tone 1 (1 = yes)",
+          sent.length - n0 === 1 && m.type === "tone" && m.freq_hz === 1001 && m.index === undefined ? 1 : 0, 1, 0);
+    fire(elements["knob-close"], "click");
+    check("Close shuts the knob dialog (1 = open)", elements["knob-dialog"].open ? 1 : 0, 0, 0);
+    (docListeners.keydown || []).forEach(fn => fn({key: "Escape", defaultPrevented: false}));
+}
 
 // ---- no output stream --------------------------------------------------------------------------------------------------
 deliver(stateMsg(null, Array.from({length: 8}, (_, k) => source(k))));
@@ -866,8 +890,8 @@ check("and sent as the dBFS it was typed as, -10 - 5.2288", last("source").level
 deliver(unitState(2, null));
 nSent = sentOf("source");
 choose("fs");
-check("back in full scale: '-20' with the page's limits, max 0 and step 0.5, nothing sent (1 = yes)",
-      elements["d-level"].value === "-20" && elements["d-level"].max === "0" && elements["d-level"].step === "0.5" &&
+check("back in full scale: '-20' with the page's limits, max 0 and any step, nothing sent (1 = yes)",
+      elements["d-level"].value === "-20" && elements["d-level"].max === "0" && elements["d-level"].step === "any" &&
       elements["d-volts"].hidden && elements["d-units-i"].hidden && sentOf("source") === nSent ? 1 : 0, 1, 0);
 check("in full scale no rms row: the square's level stays a peak in dBFS (1 = rms and its label hidden)",
       elements["d-vrms"].hidden && elements["d-vrms-lab"].hidden ? 1 : 0, 1, 0);
@@ -876,6 +900,19 @@ fire(btnU[3], "click");
 check("source 3, on output 2 without a factor: its level stays in dBFS and its bubble says why (1 = yes)",
       elements["d-level"].value === "-20" && elements["d-level-lab"].textContent === "Peak level (dBFS)" &&
       !elements["d-units-i"].hidden && /has no calibration factor/.test(elements["d-units"].textContent) ? 1 : 0, 1, 0);
+// the source dialog's level knob, in dBFS (knob.js; interfaces.md, Section 8.8)
+{
+    run("globalThis.__setTimeout = setTimeout; setTimeout = f => { f(); return 1; }");
+    fire(elements["d-level-knob"], "click");
+    check(`source 3's level knob: unit dBFS, digits "−020.00" ("${elements["knob-unit"].textContent}", "${elements["knob-digits"].textContent}")`,
+          elements["knob-unit"].textContent === "dBFS" && elements["knob-digits"].textContent === "−020.00" ? 1 : 0, 1, 0);
+    const n0 = sentOf("source");
+    fire(elements["knob-plus"], "click");
+    check("+: source 3's settings sent with -19 dB (1 = yes)",
+          sentOf("source") === n0 + 1 && last("source").level_db === -19 ? 1 : 0, 1, 0);
+    fire(elements["knob-close"], "click");
+    run("setTimeout = globalThis.__setTimeout");
+}
 fire(btnU[4], "click");
 check("source 4's DC value in V: K x 0.25 FS", parseFloat(elements["d-value"].value), 0.5, 1e-12);
 check("a DC source has no rms row (1 = hidden)", elements["d-vrms"].hidden ? 1 : 0, 1, 0);
@@ -892,6 +929,49 @@ check("tone 1's level in dBV", parseFloat(elements["t-level"].value), -20 + DBV1
 check("its rms beside it, 2 x 0.1 / sqrt 2 V", parseFloat(elements["t-volts"].value), 0.2 / Math.SQRT2, 5e-5);
 check("and the warning under the fields, visible, that output 2 has no factor (1 = yes)",
       !elements["t-units-warn"].hidden && elements["t-units-warn"].textContent === "Output 2 has no factor." ? 1 : 0, 1, 0);
+// the tone dialog's level knobs in dBV and in volts (knob.js; interfaces.md, Section 8.8)
+{
+    run("globalThis.__setTimeout = setTimeout; setTimeout = f => { f(); return 1; }");
+    fire(elements["t-level-knob"], "click");
+    const lv0 = parseFloat(elements["t-level"].value);
+    const signedDigits = (v, ints, d) => (v < 0 ? "−" : v > 0 ? "+" : " ") + Math.abs(v).toFixed(d).padStart(ints + 1 + d, "0");
+    check(`the level knob in dBV: unit and digits ("${elements["knob-unit"].textContent}", "${elements["knob-digits"].textContent}")`,
+          elements["knob-unit"].textContent === "dBV" && elements["knob-digits"].textContent === signedDigits(lv0, 3, 2) ? 1 : 0,
+          1, 0);
+    fire(elements["knob-plus"], "click");
+    check(`+1 dB in dBV: the field ("${elements["t-level"].value}")`, parseFloat(elements["t-level"].value), lv0 + 1, 1e-9);
+    check("  sent in dBFS, less 20 log10(2/sqrt 2) dB (dBFS)", last("tone").dbfs, lv0 + 1 - DBV1, 1e-9);
+    // the Unit list: the dBV field as V rms
+    check("the dBV field offers V rms in the Unit list (1 = yes)",
+          elements["knob-form"].innerHTML === '<option value="0">dBV</option><option value="1">V rms</option>' ? 1 : 0, 1, 0);
+    elements["knob-form"].value = "1";
+    fire(elements["knob-form"], "change");
+    const x0 = Number(elements["knob-digits"].textContent);
+    check(`  in V rms: 10^(L/20) V, the 1 mV digit chosen ("${elements["knob-digits"].textContent}", "${elements["knob-step"].textContent}")`,
+          Math.abs(x0 - 10 ** (parseFloat(elements["t-level"].value) / 20)) < 5e-7 &&
+          elements["knob-step"].textContent === "Step 1 mV" ? 1 : 0, 1, 0);
+    fire(elements["knob-plus"], "click");
+    check("  +1 mV: sent as 20 log10(V) - 20 log10(2/sqrt 2) dBFS", last("tone").dbfs, 20 * Math.log10(x0 + 0.001) - DBV1, 1e-5);
+    elements["knob-form"].value = "0";
+    fire(elements["knob-form"], "change");
+    fire(elements["t-volts-knob"], "click");
+    check(`the volts knob: unit "V rms" ("${elements["knob-unit"].textContent}")`,
+          elements["knob-unit"].textContent === "V rms" ? 1 : 0, 1, 0);
+    check("the volts field offers dBV in the Unit list (1 = yes)",
+          elements["knob-form"].innerHTML === '<option value="0">V rms</option><option value="1">dBV</option>' ? 1 : 0, 1, 0);
+    run("Knob.choose(-6)");
+    check(`  the microvolt digit ("${elements["knob-step"].textContent}")`, elements["knob-step"].textContent === "Step 1 µV" ? 1 : 0,
+          1, 0);
+    const v0 = parseFloat(elements["t-volts"].value), want = Math.round((v0 + 1e-6) * 1e6) / 1e6;
+    fire(elements["knob-plus"], "click");
+    check(`  +1 uV: the field kept to the microvolt ("${elements["t-volts"].value}")`,
+          elements["t-volts"].value === want.toFixed(6) ? 1 : 0, 1, 0);
+    check("  sent as 20 log10(V / (K / sqrt 2)) dBFS", last("tone").dbfs, 20 * Math.log10(want / (2 / Math.SQRT2)), 1e-9);
+    check("  the dBV field written from it (dBV)", parseFloat(elements["t-level"].value),
+          20 * Math.log10(want / (2 / Math.SQRT2)) + DBV1, 0.005);
+    fire(elements["knob-close"], "click");
+    run("setTimeout = globalThis.__setTimeout");
+}
 elements["t-volts"].value = "0.5";
 fire(elements["t-volts"], "change");
 check("0.5 V rms typed sends 20 log10(sqrt 2 x 0.5 / 2) dBFS (Eq. 77)", last("tone").dbfs,

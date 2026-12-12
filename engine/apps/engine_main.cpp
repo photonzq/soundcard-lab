@@ -89,6 +89,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_LOCKIN_OFF: return "LOCKIN_OFF";
     case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
     case CMD_LOCKIN_RESET: return "LOCKIN_RESET";
+    case CMD_LOCKIN_RETUNE: return "LOCKIN_RETUNE";
     case CMD_LOCKIN_STATS: return "LOCKIN_STATS";
     case CMD_COUNTERS_RESET: return "COUNTERS_RESET";
     case CMD_PLL_SET: return "PLL_SET";
@@ -1891,6 +1892,48 @@ int main(int argc, char** argv) {
                 live_lockin_snapshot(&live);
                 break;
             }
+            case CMD_LOCKIN_RETUNE: {  // a fixed oscillator retuned live (interfaces.md, Section 16.8)
+                const uint32_t j = r->target;
+                const double freq = r->args[0];
+                if (r->iargs[0] == 1) {
+                    const char* problem = fast_retune(g_fast, j, freq);
+                    if (problem) {
+                        DETAIL("requested: fast demodulator %u retuned to %g Hz; half the sample rate is %g Hz", j, freq,
+                               0.5 * g_fast->fs);
+                        fail(r, &status, 3, problem);
+                        break;
+                    }
+                    r->results[0] = static_cast<double>(nco_step(freq, g_fast->fs)) / kTwoTo64 * g_fast->fs;
+                    r->results[1] = 0.0;
+                    if (live_ready && live.lockin_on) live_lockin_snapshot(&live);
+                    reply(r, 0, "retuned");
+                    break;
+                }
+                if (r->iargs[0] != 0) {
+                    fail(r, &status, 2, "kind must be 0 bank or 1 fast");
+                    break;
+                }
+                if (!live_ready || !live.lockin_on) {
+                    fail(r, &status, 1, "no lock-in");
+                    break;
+                }
+                LockinBank* k = live_lockin(&live);
+                bool restarted = false;
+                const char* problem = lockin_retune(k, j, freq, k->next_index, &restarted);
+                if (problem) {
+                    DETAIL("requested: demodulator %u retuned to %g Hz; half the sample rate is %g Hz", j, freq,
+                           0.5 * k->fs);
+                    fail(r, &status, 3, problem);
+                    break;
+                }
+                lockin_keep[j].c.freq = freq;  // a stream that starts again sets the demodulator at its new frequency
+                if (restarted) lockin_stream_follow(&host, &live, &lockin_stream_rate);
+                live_lockin_snapshot(&live);
+                r->results[0] = static_cast<double>(k->d[j].osc_step) / kTwoTo64 * k->fs;
+                r->results[1] = restarted ? 1.0 : 0.0;
+                reply(r, 0, restarted ? "retuned, mean started again" : "retuned");
+                break;
+            }
             case CMD_FAST_SET:
             case CMD_FAST_OFF: {
                 const uint32_t j = r->target;
@@ -2218,9 +2261,13 @@ int main(int argc, char** argv) {
                 // Tones and sources may play beside the excitation (interfaces.md, Section 8.5); the gateway warns when
                 // they share its outputs. iargs[1]: the output channel, and in bits 32 to 63 a mask of outputs.
                 const auto order = r->args[7] >= 10 && r->args[7] <= 17 ? static_cast<uint32_t>(r->args[7]) : 0u;
+                // Command 73's iargs[0]: the periods averaged, and bit 16 set when the level is the rms (interfaces.md,
+                // Section 13); command 70's: the point count.
+                const int64_t count = swept ? (r->iargs[0] & 0xFFFF) : r->iargs[0];
                 FraSettings cfg = {r->args[0], r->args[1], r->args[2], r->args[3], r->args[4],
-                                         r->iargs[0], r->iargs[1], r->iargs[2], r->iargs[3], r->args[5] == 1.0,
-                                         swept, r->args[3], r->args[4], excitation, order, r->args[5], 0u};
+                                         count, r->iargs[1], r->iargs[2], r->iargs[3], r->args[5] == 1.0,
+                                         swept, r->args[3], r->args[4], excitation, order, r->args[5], 0u,
+                                         swept && ((r->iargs[0] >> 16) & 1) != 0};
                 {
                     const uint64_t packed = static_cast<uint64_t>(r->iargs[1]);
                     const uint32_t mask = static_cast<uint32_t>(packed >> 32);
@@ -2253,9 +2300,10 @@ int main(int argc, char** argv) {
                         DETAIL("requested: external trigger, %g to %g Hz, timeout %g s, tail %g s, trigger level %g FS",
                                cfg.low_hz, cfg.high_hz, cfg.sweep_s, cfg.tail_s, cfg.trigger_level);
                     else if (swept)
-                        DETAIL("requested: excitation %u, %g to %g Hz, %g dBFS, sweep %g s, tail %g s, order %u, "
-                               "%lld periods", excitation, cfg.low_hz, cfg.high_hz, cfg.level_dbfs, cfg.sweep_s,
-                               cfg.tail_s, order, static_cast<long long>(cfg.points));
+                        DETAIL("requested: excitation %u, %g to %g Hz, %g dBFS %s, sweep %g s, tail %g s, order %u, "
+                               "%lld periods averaged", excitation, cfg.low_hz, cfg.high_hz, cfg.level_dbfs,
+                               cfg.level_rms ? "rms" : "peak", cfg.sweep_s, cfg.tail_s, order,
+                               static_cast<long long>(cfg.points));
                     else
                         DETAIL("requested: stepped sine, %g to %g Hz, %g dBFS, %lld points, settle %g s, dwell %g s%s",
                                cfg.low_hz, cfg.high_hz, cfg.level_dbfs, static_cast<long long>(cfg.points),

@@ -359,6 +359,36 @@ bool lockin_set_demod(LockinBank* k, uint32_t j, const DemodConfig* c, double* e
     return true;
 }
 
+const char* lockin_retune(LockinBank* k, uint32_t j, double freq, uint64_t index, bool* restarted) {
+    if (restarted) *restarted = false;
+    if (j >= kMaxDemods) return "no such demodulator";
+    Demodulator* d = &k->d[j];
+    if (!d->enabled) return "demodulator is off";
+    if (d->cfg.ref != REF_OSCILLATOR) return "reference is not an oscillator";
+    if (!(freq > 0.0)) return "oscillator Hz must be above 0";
+    if (!(freq * d->cfg.harmonic < 0.5 * k->fs)) return "h times Hz must be below fs/2";
+    const uint64_t step = nco_step(freq, k->fs);
+    // the phase at `index` is kept: base' + step' index = base + step index (64-bit, wrapping)
+    d->osc_base += (d->osc_step - step) * index;
+    d->osc_step = step;
+    d->cfg.freq = freq;
+    d->ref_hz = ref_hz(k, d);
+    if (d->cfg.poles == 0) {  // the mean's length is a whole number of the new periods: it starts again at it
+        const uint64_t L = static_cast<uint64_t>(std::llround(d->cfg.sync_periods * k->fs / d->ref_hz));
+        double* b = static_cast<double*>(std::calloc(2 * static_cast<size_t>(L < 2 ? 2 : L), sizeof(double)));
+        if (!b) return "no memory for the mean";
+        std::free(d->sbuf);
+        d->sbuf = b;
+        d->L = L < 2 ? 2 : L;
+        choose_D(k);
+        reset_demod(d, index);
+        if (restarted) *restarted = true;
+    } else {
+        d->reset_index = index;  // the settled flag waits a settling time from here; nothing else starts again
+    }
+    return nullptr;
+}
+
 void lockin_demod_off(LockinBank* k, uint32_t j) {
     if (j >= kMaxDemods) return;
     free_demod(&k->d[j]);
@@ -428,7 +458,7 @@ const char* lockin_reset_command(LockinBank* k, int32_t target, uint64_t index) 
 static bool reference_phase(const LockinBank* k, const Demodulator* d, uint64_t n, uint64_t* P) {
     const DemodConfig* c = &d->cfg;
     switch (c->ref) {
-    case REF_OSCILLATOR: *P = d->osc_step * n; return true;
+    case REF_OSCILLATOR: *P = d->osc_base + d->osc_step * n; return true;
     case REF_GENERATOR: {
         if (!k->delta_known) return false;
         const double fl = std::floor(k->delta), frac = k->delta - fl;

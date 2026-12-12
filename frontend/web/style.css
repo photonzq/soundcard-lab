@@ -534,6 +534,25 @@ dialog .form {
 /* The FFT length and window (fftdialog.js): the buttons fill their cell like the lists they replace, cut with an
    ellipsis; the resolution line spans the form and keeps its height when empty; the dialog's current row in the accent
    colour, every row a click target. */
+/* The frequency knob (knob.js; interfaces.md, Section 8.8): the field and its button share the form's cell; the
+   dialog's digits in tabular figures, the chosen one underlined in the accent colour, leading zeros grey. */
+.knob-field { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.knob-field > input { flex: 1 1 auto; min-width: 0; }
+.knob-field:has(> input[hidden]) { display: none; }  /* a field the page hides takes its button with it */
+button.knob-open { flex: none; min-width: 30px; padding-left: 6px; padding-right: 6px; }
+dialog.knob-dialog .knob-row { display: flex; align-items: center; gap: 8px; }
+dialog.knob-dialog .knob-steps { justify-content: space-between; margin-top: 8px; }
+.knob-digits { display: inline-flex; align-items: baseline; font-size: 22px; font-variant-numeric: tabular-nums; }
+button.knob-digit { min-width: 0; min-height: 0; padding: 2px 1px; margin: 0; border: none; border-radius: 0;
+                    border-bottom: 2px solid transparent; background: none; font: inherit; color: var(--text); }
+button.knob-digit.lead { color: var(--text-disabled); }
+button.knob-digit.chosen { border-bottom-color: var(--accent-dark1); color: var(--accent-dark1); }
+.knob-gap { display: inline-block; width: 0.3em; }
+.knob-sign { display: inline-block; min-width: 0.6em; text-align: center; }
+.knob-unit { font-size: 16px; }
+#knob-form { width: auto; }
+button.knob-pm { min-width: 48px; font-size: 18px; }
+.knob-note { width: 300px; height: 2.6em; margin: 6px 0 0; overflow: hidden; }  /* two lines of its own */
 button.fft-pick { width: 100%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .form > .fft-res { grid-column: 1 / -1; margin: 0; min-height: 16px; white-space: nowrap; }
 dialog.fft-dialog .form { grid-template-columns: auto 200px; }

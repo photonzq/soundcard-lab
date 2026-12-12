@@ -1,0 +1,60 @@
+checks of the impulse methods' periodic excitations
+the excitation's level, asked for as the peak or as the rms (order 14, -20 dBFS)
+  ok   periodic white noise, level as the peak: played peak (dBFS): value -19.9999999, reference -20, error 1.29e-07, tolerance 0.0001
+  ok   periodic white noise, level as the peak: reported peak against played (dB): value -20, reference -19.9999999, error 1.29e-07, tolerance 0.0001
+  ok   periodic white noise, level as the peak: reported rms against played (dB): value -28.5386517, reference -28.5386517, error 5.98e-09, tolerance 0.0001
+  ok   periodic white noise, level as the rms: played rms (dBFS): value -20, reference -20, error 3.65e-09, tolerance 0.0001
+  ok   periodic white noise, level as the rms: reported peak against played (dB): value -11.4613483, reference -11.4613483, error 1.52e-08, tolerance 0.0001
+  ok   periodic white noise, level as the rms: reported rms against played (dB): value -20, reference -20, error 3.65e-09, tolerance 0.0001
+  (periodic white noise: crest factor 11.55 dB, peak -11.46 dBFS for an rms of -20 dBFS re a full-scale sine)
+  ok   periodic pink noise, level as the peak: played peak (dBFS): value -19.9999999, reference -20, error 1.29e-07, tolerance 0.0001
+  ok   periodic pink noise, level as the peak: reported peak against played (dB): value -20, reference -19.9999999, error 1.29e-07, tolerance 0.0001
+  ok   periodic pink noise, level as the peak: reported rms against played (dB): value -28.9206081, reference -28.9206081, error 1.03e-09, tolerance 0.0001
+  ok   periodic pink noise, level as the rms: played rms (dBFS): value -20, reference -20, error 1.88e-09, tolerance 0.0001
+  ok   periodic pink noise, level as the rms: reported peak against played (dB): value -11.0793919, reference -11.0793922, error 2.88e-07, tolerance 0.0001
+  ok   periodic pink noise, level as the rms: reported rms against played (dB): value -20, reference -20, error 1.88e-09, tolerance 0.0001
+  (periodic pink noise: crest factor 11.93 dB, peak -11.08 dBFS for an rms of -20 dBFS re a full-scale sine)
+  ok   periodic speech-shaped noise, level as the peak: played peak (dBFS): value -19.9999999, reference -20, error 1.29e-07, tolerance 0.0001
+  ok   periodic speech-shaped noise, level as the peak: reported peak against played (dB): value -20, reference -19.9999999, error 1.29e-07, tolerance 0.0001
+  ok   periodic speech-shaped noise, level as the peak: reported rms against played (dB): value -28.9678531, reference -28.9678531, error 1.8e-09, tolerance 0.0001
+  ok   periodic speech-shaped noise, level as the rms: played rms (dBFS): value -20, reference -20, error 1.14e-09, tolerance 0.0001
+  ok   periodic speech-shaped noise, level as the rms: reported peak against played (dB): value -11.0321469, reference -11.0321469, error 8.88e-09, tolerance 0.0001
+  ok   periodic speech-shaped noise, level as the rms: reported rms against played (dB): value -20, reference -20, error 1.14e-09, tolerance 0.0001
+  (periodic speech-shaped noise: crest factor 11.98 dB, peak -11.03 dBFS for an rms of -20 dBFS re a full-scale sine)
+  ok   MLS, level as the peak: played peak (dBFS): value -19.9999999, reference -20, error 1.29e-07, tolerance 0.0001
+  ok   MLS, level as the peak: reported peak against played (dB): value -20, reference -19.9999999, error 1.29e-07, tolerance 0.0001
+  ok   MLS, level as the peak: reported rms against played (dB): value -16.9897, reference -16.9896999, error 1.29e-07, tolerance 0.0001
+  ok   MLS, level as the rms: played rms (dBFS): value -19.9999996, reference -20, error 4e-07, tolerance 0.0001
+  ok   MLS, level as the rms: reported peak against played (dB): value -23.0103, reference -23.0102996, error 4e-07, tolerance 0.0001
+  ok   MLS, level as the rms: reported rms against played (dB): value -20, reference -19.9999996, error 4e-07, tolerance 0.0001
+  (MLS: crest factor 0.00 dB, peak -23.01 dBFS for an rms of -20 dBFS re a full-scale sine)
+  ok   sweep, level 0.1 as the peak: amplitude (FS): value 0.1, reference 0.1, error 0, tolerance 0
+  ok   sweep, level 0.1 as the rms: amplitude (FS): value 0.1, reference 0.1, error 0, tolerance 0
+the averaged, circular deconvolution on a known device, without noise (order 14)
+  ok   periodic white noise, 1 period(s) averaged: largest relative error over 2662 bins, 200 Hz to 8 kHz: value 1.00000084e-08, reference 0, error 1e-08, tolerance 0.0001
+  ok   periodic white noise, 4 period(s) averaged: largest relative error over 2662 bins, 200 Hz to 8 kHz: value 1.00000084e-08, reference 0, error 1e-08, tolerance 0.0001
+  ok   periodic pink noise, 1 period(s) averaged: largest relative error over 2662 bins, 200 Hz to 8 kHz: value 7.79999458e-07, reference 0, error 7.8e-07, tolerance 0.0001
+  ok   periodic pink noise, 4 period(s) averaged: largest relative error over 2662 bins, 200 Hz to 8 kHz: value 7.79999458e-07, reference 0, error 7.8e-07, tolerance 0.0001
+  ok   periodic speech-shaped noise, 1 period(s) averaged: largest relative error over 2662 bins, 200 Hz to 8 kHz: value 1.52047462e-06, reference 0, error 1.52e-06, tolerance 0.0001
+  ok   periodic speech-shaped noise, 4 period(s) averaged: largest relative error over 2662 bins, 200 Hz to 8 kHz: value 1.52047462e-06, reference 0, error 1.52e-06, tolerance 0.0001
+  ok   MLS, 1 period(s) averaged: largest relative error over 2662 bins, 200 Hz to 8 kHz: value 1.00000093e-08, reference 0, error 1e-08, tolerance 0.0001
+  ok   MLS, 4 period(s) averaged: largest relative error over 2662 bins, 200 Hz to 8 kHz: value 1.00000093e-08, reference 0, error 1e-08, tolerance 0.0001
+the averaged deconvolution with noise on the response (sigma 1e-3 FS, -20 dBFS rms, order 14)
+  ok   periodic white noise, 1 period(s): rms error of H over 2662 bins against sqrt(N sigma^2 / (P |X|^2)) (ratio): value 1.00115816, reference 1, error 0.00116, tolerance 0.1
+  (table: P 1, T 0.6827 s; rms error of H, averaged / whole record / synchronized sweep: 200 Hz-1 kHz 9.305e-03 / 5.417e-02 / 3.363e-03, 1-4 kHz 9.084e-03 / 9.025e-02 / 6.958e-03, 4-8 kHz 9.057e-03 / 1.010e-01 / 1.080e-02, all 9.093e-03 / 9.307e-02 / 8.924e-03)
+  ok   periodic white noise, 2 period(s): rms error of H over 2662 bins against sqrt(N sigma^2 / (P |X|^2)) (ratio): value 1.00528013, reference 1, error 0.00528, tolerance 0.1
+  (table: P 2, T 1.0240 s; rms error of H, averaged / whole record / synchronized sweep: 200 Hz-1 kHz 6.492e-03 / 1.838e-02 / 2.826e-03, 1-4 kHz 6.447e-03 / 2.080e-02 / 5.634e-03, 4-8 kHz 6.456e-03 / 2.018e-02 / 8.767e-03, all 6.456e-03 / 2.025e-02 / 7.242e-03)
+  ok   periodic white noise, 4 period(s): rms error of H over 2662 bins against sqrt(N sigma^2 / (P |X|^2)) (ratio): value 1.00592405, reference 1, error 0.00592, tolerance 0.1
+  ok   periodic white noise: rms error with 1 period over that with 4 (sqrt P = 2): value 1.99052435, reference 2, error 0.00948, tolerance 0.3
+  (table: P 4, T 1.7067 s; rms error of H, averaged / whole record / synchronized sweep: 200 Hz-1 kHz 4.614e-03 / 1.493e-02 / 2.145e-03, 1-4 kHz 4.527e-03 / 3.352e-02 / 4.491e-03, 4-8 kHz 4.590e-03 / 2.178e-02 / 6.854e-03, all 4.568e-03 / 2.643e-02 / 5.685e-03)
+  ok   periodic white noise, 8 period(s): rms error of H over 2662 bins against sqrt(N sigma^2 / (P |X|^2)) (ratio): value 1.0002209, reference 1, error 0.000221, tolerance 0.1
+  (table: P 8, T 3.0720 s; rms error of H, averaged / whole record / synchronized sweep: 200 Hz-1 kHz 3.220e-03 / 2.171e-02 / 1.614e-03, 1-4 kHz 3.149e-03 / 2.532e-02 / 3.303e-03, 4-8 kHz 3.257e-03 / 2.530e-02 / 4.977e-03, all 3.212e-03 / 2.497e-02 / 4.143e-03)
+  ok   periodic white noise, 16 period(s): rms error of H over 2662 bins against sqrt(N sigma^2 / (P |X|^2)) (ratio): value 1.00324917, reference 1, error 0.00325, tolerance 0.1
+  ok   periodic white noise: rms error with 1 period over that with 16 (sqrt P = 4): value 3.99166302, reference 4, error 0.00834, tolerance 0.6
+  (table: P 16, T 5.8027 s; rms error of H, averaged / whole record / synchronized sweep: 200 Hz-1 kHz 2.157e-03 / 2.905e-02 / 1.122e-03, 1-4 kHz 2.307e-03 / 3.331e-02 / 2.403e-03, 4-8 kHz 2.280e-03 / 3.276e-02 / 3.757e-03, all 2.278e-03 / 3.261e-02 / 3.097e-03)
+  ok   periodic white noise, 32 period(s): rms error of H over 2662 bins against sqrt(N sigma^2 / (P |X|^2)) (ratio): value 0.983421857, reference 1, error 0.0166, tolerance 0.1
+  (table: P 32, T 11.2640 s; rms error of H, averaged / whole record / synchronized sweep: 200 Hz-1 kHz 1.599e-03 / 3.469e-02 / 8.412e-04, 1-4 kHz 1.584e-03 / 3.308e-02 / 1.731e-03, 4-8 kHz 1.571e-03 / 3.016e-02 / 2.660e-03, all 1.579e-03 / 3.179e-02 / 2.203e-03)
+  ok   MLS, 1 period(s): rms error of H over 2662 bins against sqrt(N sigma^2 / (P |X|^2)) (ratio): value 1.0012624, reference 1, error 0.00126, tolerance 0.1
+  ok   MLS, 4 period(s): rms error of H over 2662 bins against sqrt(N sigma^2 / (P |X|^2)) (ratio): value 1.01437155, reference 1, error 0.0144, tolerance 0.1
+  ok   MLS, 16 period(s): rms error of H over 2662 bins against sqrt(N sigma^2 / (P |X|^2)) (ratio): value 1.00386825, reference 1, error 0.00387, tolerance 0.1
+45 checks, 0 failed

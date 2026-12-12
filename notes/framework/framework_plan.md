@@ -7131,6 +7131,203 @@ Taking the idea up would need these parts, the first three for the direct route 
 
 Which stations, which route and which of these parts, if any, are the user's to decide when the idea comes up again.
 
+## 40. Averaged periods for the impulse method's periodic stimuli
+
+The impulse method's periodic stimuli, periodic white, pink and speech-shaped noise and the maximum-length sequence
+(MLS), are worth playing only because a periodic stimulus can be averaged: every period drives the device with the same
+samples, so the response repeats while noise that is not locked to the stimulus does not, and the mean of $P$ periods
+keeps the response and lowers that noise. The first version did not use this. It divided the whole recorded train at
+once, as a sweep is divided (Section 13), and its noise did not fall as more periods were played (Section 40.3). This
+section describes the averaged method that replaces it, the noise it leaves, the stimulus level set as the peak or as
+the rms, and what was checked.
+
+### 40.1 One lead-in period, then the periods averaged on their own bins
+
+A periodic run plays $P + 1$ periods of $N$ frames each, $N = 2^m$ for the noises and $N = 2^m - 1$ for the MLS, with
+$m$ the sequence order (10 to 17) and $P$ the periods averaged (1 to 64). The first period, the lead-in, lets the device
+and a filter on the measurement's generator slot (Section 25) reach their steady state, and the run does not use it.
+The stimulus ramps in over 5 ms at the start of the lead-in and ramps out after the last period, so every period
+averaged is whole. The run reads periods 1 to $P$ one at a time as they arrive (`run_periodic`,
+`engine/src/fra_run.cpp`), so the rings need to hold one period and one stretch of the alignment search, not the whole
+train, and it sums them frame by frame (Figure 107):
+
+$$
+\bar x[n] = \frac{1}{P} \sum_{p=1}^{P} x[n_0 + pN + n], \qquad
+\bar y[n] = \frac{1}{P} \sum_{p=1}^{P} y[n_0 + pN + n], \qquad n = 0, \dots, N - 1 . \tag{124}
+$$
+
+Here $y$ is the response input, $x$ the reference (the recorded second input, or the stimulus as the output rendered
+it), and $n_0$ the input index at which the stimulus's first frame arrives, found from the streams' time stamps as for
+the sweeps (`capture_origin`). With a filter on the measurement's slot and no reference input, $\bar x$ is one period of
+the stimulus as the generator plays it before the filter, so that the run measures the filter times the device, as the
+sweeps do (Section 25.3). The response follows from the means' discrete Fourier transforms $\bar X_k$ and $\bar Y_k$ over
+the $N$ frames, on the period's own bins $f_k = k f_s / N$, by the regularised division of the sweeps
+(`fra_periodic_deconvolve`, `engine/src/fra.cpp`):
+
+$$
+H_k = \frac{\bar Y_k\, \bar X_k^*}{|\bar X_k|^2 + \varepsilon_k}, \qquad
+\varepsilon_k = \begin{cases} 10^{-8} \max_j |\bar X_j|^2 & f_{\mathrm{lo}} \le f_k \le f_{\mathrm{hi}} \\
+\max_j |\bar X_j|^2 & \text{otherwise} , \end{cases} \tag{125}
+$$
+
+with $f_\mathrm{lo}$ and $f_\mathrm{hi}$ the band asked for. Its inverse transform is the circular impulse response, one
+period long: the response $j$ frames after the stimulus lies at frame $j$ modulo $N$. The page shows the whole period
+from $b = \min(0.1\ \mathrm{s} \cdot f_s,\, N/4)$ frames before the origin, so a delay $j$ is drawn at $j$, or at $j - N$
+for the last $b$ frames of the period. The decay tail of the sweeps is not used. A response that lasts longer than the
+period less the path's delay folds onto the start of the period (time aliasing), so the order must satisfy
+
+$$
+\tau_d + T_h \le \frac{N}{f_s} , \tag{126}
+$$
+
+with $\tau_d$ the delay of the path and $T_h$ the time in which the device's response decays below the noise. At
+48 kHz the orders 10, 14 and 17 give $N/f_s = 1024/48000 = 21.3$ ms, $16384/48000 = 341$ ms and
+$131072/48000 = 2.73$ s. Figure 108 shows the first version's whole-record division, which the averaged method
+replaces.
+
+![Figure 107](figures/framework_periodic_average.png)
+
+*Figure 107. The chosen design: one lead-in period lets the device settle; the periods that follow are read one at a
+time, averaged frame by frame with the reference, and divided on the period's own bins (Eqs. 124 and 125). Drawing:
+`scripts_archive/fig_periodic.py`.*
+
+![Figure 108](figures/framework_periodic_whole.png)
+
+*Figure 108. The replaced design: the whole recorded train, zero-padded, divided at once as a sweep is. Its noise does
+not fall with the periods played (Figure 109). Drawing: `scripts_archive/fig_periodic.py`.*
+
+### 40.2 The noise left falls as one over the square root of the periods averaged
+
+Noise on the response input of variance $\sigma^2$ per frame, white and not locked to the stimulus, adds to each bin
+of an $N$-frame transform a term of expected power $N\sigma^2$. The mean of $P$ independent periods has $1/P$ of that,
+and the division of Eq. (125), where $|\bar X_k|^2 \gg \varepsilon_k$, passes it on divided by $|\bar X_k|^2$:
+
+$$
+\mathrm{E}\,|\Delta H_k|^2 = \frac{N \sigma^2}{P\, |\bar X_k|^2} . \tag{127}
+$$
+
+For periodic white noise of rms $r$ (FS) spread evenly over $K$ bins of the band, Parseval's theorem gives
+$\sum_k |\bar X_k|^2 = N^2 r^2$ over the $2K$ bins of the two-sided spectrum that it occupies, so $|\bar X_k|^2 =
+N^2 r^2 / (2K)$ on each, and Eq. (127) becomes
+
+$$
+\mathrm{E}\,|\Delta H_k|^2 = \frac{2K \sigma^2}{P N r^2} . \tag{128}
+$$
+
+The check of Section 40.6 uses $N = 16384$ at 48 kHz, the band 100 Hz to 10 kHz, which holds $K = 3379$ bins of
+$f_s/N = 2.93$ Hz, an rms of $-20$ dBFS re a full-scale sine, $r = 0.1/\sqrt{2} = 0.0707$ FS (Eq. 129), and
+$\sigma = 10^{-3}$ FS. Eq. (128) gives
+$\sqrt{2 \times 3379 \times (10^{-3})^2 / (1 \times 16384 \times 0.0707^2)} = 9.08 \times 10^{-3}$ for one period and
+$9.08 \times 10^{-3}/\sqrt{P}$ for $P$ periods. The rms error measured over the 2662 bins from 200 Hz to 8 kHz is within
+1.7 % of Eq. (127) for every $P$ checked, from 1 to 32 for the white noise and 1, 4 and 16 for the MLS (Table 80).
+
+### 40.3 The averaged periods against the whole record and against a sweep
+
+Table 80 and Figure 109 compare, for the same device and the same noise, the rms error that each method leaves on
+the response over the bins from 200 Hz to 8 kHz. The whole-record division of the first version and a synchronized
+sweep of 100 Hz to 10 kHz of the same length and the same rms are both cut to their first $N$ frames, so the
+comparison counts their noise alone: the noisy result less the noiseless one through the same cut.
+
+*Table 80. The rms error of the response for periodic white noise of order 14 at an rms of $-20$ dBFS re a full-scale
+sine with $\sigma = 10^{-3}$ FS of white noise on the response, from `fra_periodic_checks` (Section 40.6). The
+measuring time counts the lead-in period.*
+
+| Periods averaged $P$ | Measuring time | Averaged periods | Eq. (127) | Whole record at once | Synchronized sweep, same length and rms |
+|---|---|---|---|---|---|
+| 1 | 0.68 s | $9.09 \times 10^{-3}$ | $9.08 \times 10^{-3}$ | $9.31 \times 10^{-2}$ | $8.92 \times 10^{-3}$ |
+| 2 | 1.02 s | $6.46 \times 10^{-3}$ | $6.42 \times 10^{-3}$ | $2.03 \times 10^{-2}$ | $7.24 \times 10^{-3}$ |
+| 4 | 1.71 s | $4.57 \times 10^{-3}$ | $4.54 \times 10^{-3}$ | $2.64 \times 10^{-2}$ | $5.69 \times 10^{-3}$ |
+| 8 | 3.07 s | $3.21 \times 10^{-3}$ | $3.21 \times 10^{-3}$ | $2.50 \times 10^{-2}$ | $4.14 \times 10^{-3}$ |
+| 16 | 5.80 s | $2.28 \times 10^{-3}$ | $2.27 \times 10^{-3}$ | $3.26 \times 10^{-2}$ | $3.10 \times 10^{-3}$ |
+| 32 | 11.26 s | $1.58 \times 10^{-3}$ | $1.61 \times 10^{-3}$ | $3.18 \times 10^{-2}$ | $2.20 \times 10^{-3}$ |
+
+The whole-record division leaves 3 to 20 times the noise of the averaged periods, and its noise does not fall as more
+periods are played. Its transform, zero-padded to at least twice the record, also divides on the bins between the
+period's lines, where the train's spectrum is much smaller than on the lines; the noise divided there is the likely
+reason, which this check does not separate. The averaged periods follow Eq. (127). The
+synchronized sweep of the same length and rms leaves less noise below 1 kHz, where its logarithmic rate spends more of
+its time (at $P = 16$, $1.12 \times 10^{-3}$ against $2.16 \times 10^{-3}$), about the same from 1 to 4 kHz, and more
+from 4 to 8 kHz ($3.76 \times 10^{-3}$ against $2.28 \times 10^{-3}$). Over the whole band the two leave about the
+same at $P = 1$ (the averaged periods 2 % more), and the averaged periods leave 11 % less at $P = 2$ and 20 to 28 %
+less from $P = 4$ to 32. The periodic noise spends its power evenly over its bins, the sweep in proportion to
+$1/f$, so which leaves less noise in a given band follows from where the device's band of interest lies.
+
+![Figure 109](figures/framework_periodic_noise.png)
+
+*Figure 109. The rms error of the response against the measuring time, from Table 80: the averaged periods with
+Eq. (127), the whole record of the same train divided at once, and a synchronized sweep of the same length and rms.
+Drawing: `scripts_archive/fig_periodic.py`, from
+`scripts_archive/engine_diagnostics/data/fra_periodic_checks_output.txt`.*
+
+### 40.4 The stimulus level, set as the peak or as the rms
+
+The level of a periodic stimulus can be set as its peak, the largest sample it plays, or as its rms. The rms level is
+counted relative to the rms of a full-scale sine (AES17), as the meters count it (Section 19) and as the generator
+page sets its noise sources,
+
+$$
+L_\mathrm{rms} = 20 \log_{10}\!\left(\sqrt{2}\, x_\mathrm{rms}\right) \ \mathrm{dBFS} , \tag{129}
+$$
+
+with $x_\mathrm{rms}$ in FS, so that a sine's rms level and its peak level are the same number. A sweep is a sine, so
+the choice changes nothing for it, and the page offers it for the periodic stimuli only. For a stimulus of crest factor
+$C = x_\mathrm{peak}/x_\mathrm{rms}$ the peak lies at $L_\mathrm{peak} = L_\mathrm{rms} - 3.01\ \mathrm{dB} +
+20\log_{10} C$. An MLS has $C = 1$, so its peak lies 3.01 dB below its rms level. The periodic noises of order 14 have
+$20\log_{10} C$ = 11.55 dB (white), 11.93 dB (pink) and 11.98 dB (speech-shaped), measured on their tables by
+`fra_periodic_checks`; at an rms of $-20$ dBFS the white noise's peak lies at
+$-20 - 3.01 + 11.55 = -11.46$ dBFS. The engine computes $C$ from the stimulus's own table
+(`fra_excitation_amplitude`, `engine/src/fra_run.cpp`), refuses a start whose peak would pass the level limit ("Peak
+above the level limit."), and reports both the peak and the rms as played with the result. With units other than FS
+chosen, a level set as the rms converts to dBV or dBu as a sine's does, since Eq. (129) makes them the same number.
+
+### 40.5 The interface and the page
+
+Command 73 takes the periods averaged in bits 0 to 15 of `iargs[0]` and sets bit 16 when the level is the rms. The
+gateway's `fra` message carries `repeats`, the periods averaged, and `level`, `"peak"` or `"rms"`. `ImpulseResultInfo`
+gains `rms_dbfs`, `periods` and `level_rms`, and `fra_impulse` gains `rms_dbfs`, `periods` and `level`
+(interfaces.md, Section 13). The FRA page shows "Level set as" (Peak or RMS) and "Periods averaged" for the periodic
+stimuli, each with an information icon that says what it does, and hides the decay tail, which they do not use. While a
+run measures, the message line counts the periods averaged ("Averaged 5 of 16 periods."). The result line gives the
+rms and the peak as played and the periods averaged.
+
+### 40.6 What was checked
+
+- `fra_periodic_checks` (`scripts_archive/engine_diagnostics`, no sound card): the level set as the peak and as the rms
+  against one period of what is played, for the three noises and the MLS (to $10^{-4}$ dB); the response measured on a
+  known device, a delay of 100 frames and a resonant low-pass at 2 kHz, against its exact response (largest relative
+  error at most $1.6 \times 10^{-6}$ for every stimulus, one and four periods); and the noise left against Eq. (127) for
+  $P$ = 1 to 32 (white noise) and 1, 4 and 16 (MLS), with the comparison of Table 80. 45 checks, none failed.
+- `dsp_checks`: the periodic runs through a filter on the measurement's slot now average as the run does (largest
+  relative error $1.9 \times 10^{-4}$ for the noise and $7.9 \times 10^{-5}$ for the MLS, tolerance $2 \times 10^{-4}$),
+  and the refusals "Periods averaged: 1 to 64.", "Period too long for buffers." and "Peak above the level limit.". 478
+  checks, none failed.
+- The gateway's `fra_check` (the level bit, the refusal of an unknown level and of more periods than 16 bits hold, the
+  new result fields; 103 checks) and the page's `fra_page_check.js` (the fields shown for each stimulus, the message
+  sent, the period count while measuring).
+- The engine, the gateway and these checks build without new warnings with MSVC on Windows and GCC 13 on Linux, and the
+  check programs pass on both.
+
+- `fra_periodic_live_check.py` (`frontend/checks`), the run itself through a sound card: the engine and the gateway
+  built from this branch on Windows, a laptop's built-in speaker to its microphone at 48 kHz in shared mode, order 15
+  ($N = 32768$, 0.683 s), $-22$ dBFS rms. Periodic white noise averaged over 1 and over 8 periods and an MLS over 4
+  periods ran to completion with the period count rising while they measured; the rms as played was $-22.000$ dBFS,
+  the white noise's peak $-12.32$ dBFS ($20\log_{10} C = 12.69$ dB at order 15) and the MLS's $-25.01$ dBFS; each
+  impulse was one period long with its peak 5.7 ms after the origin (16 ms in an earlier run) and stood 45 to 54 dB
+  over its floor, the floor being the rms over the quarter period that lies half a period after the peak. Averaging 8
+  periods lowered that floor by 8.5 dB, against $10\log_{10} 8 = 9.0$ dB for noise alone (10.2 dB in an earlier run).
+  The page's gate round the peak gave, for the 8-period noise run and for a synchronized sweep at the same rms,
+  gains whose difference from 300 Hz to 5 kHz has a median of $-0.02$ dB, with 80 % of the bins within $\pm 1.2$ dB.
+  On Linux the test machine has no loopback path (Section 37.5), so this check was run on Windows only.
+
+### 40.7 Choices made, which the user may change
+
+| Choice | Value | What follows from it |
+|---|---|---|
+| The lead-in | One period | A device or filter that settles within one period is in steady state for every period averaged; a slower one needs a longer period (a higher order) |
+| Periods averaged | 1 to 64 | 64 periods of order 17 at 48 kHz take $65 \times 2.73 = 177$ s; the noise falls by $10\log_{10} 64 = 18$ dB in power |
+| The impulse shown | The whole period, from $b = \min(0.1\ \mathrm{s},\, N/4)$ before the origin | A delay within the last $b$ frames of the period is drawn as a negative time |
+| The level choice | For the periodic stimuli only | A sweep's rms level and peak level are the same number (Eq. 129) |
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit

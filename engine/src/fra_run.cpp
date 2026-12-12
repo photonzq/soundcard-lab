@@ -31,6 +31,10 @@ struct StepPlan {
 struct SweepPlan {
     uint64_t frames, tail, before, record;
     uint32_t fft_length;
+    // Periodic excitations (periodic noise, MLS): the period N and the periods averaged P, after one lead-in period;
+    // 0 for the sweeps.
+    uint32_t period = 0, periods = 0;
+    double peak_dbfs = 0.0, rms_dbfs = 0.0;  // the excitation as played: its peak, and its rms re a full-scale sine's
 };
 
 bool stopped(const FraRun& run) {
@@ -392,6 +396,141 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     finish(run, FRA_COMPLETE, "Measurement complete.");
 }
 
+// A periodic excitation (periodic noise or an MLS of period N) plays P + 1 periods. The first, the lead-in, lets the
+// device, and a filter on the FRA's slot, reach their steady state and is not used. Periods 1 to P of the response,
+// and of the reference, are read one at a time as they arrive and summed frame by frame; the means over the P periods
+// are then divided on the period's own bins (fra_periodic_deconvolve), which gives the circular impulse response.
+// Averaging P periods lowers noise that is not synchronous with the excitation by 10 log10 P dB in power, while the
+// periodic response stays as it is; a response longer than N - (the device's delay) folds onto the start of the
+// period. The reference is the recorded second input, or the rendered output (without a filter on the FRA's slot,
+// the excitation as the generator plays it before the filter) placed on the capture time line by the streams' time
+// stamps, as for the sweeps.
+void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue, const StreamViews& input,
+                  const StreamViews& output, const OutputCounters& counters, uint64_t capture_start, uint64_t search,
+                  uint64_t underruns, uint64_t limited) {
+    const uint64_t start = await_output(run, queue);
+    if (start == UINT64_MAX) return;
+    const auto& info = run.impulse_info;
+    const uint32_t in_ch = input.ring.channels, out_ch = output.ring.channels;
+    const uint64_t N = plan.period;
+    const uint32_t P = plan.periods;
+    const bool recorded = info.reference_channel >= 0;
+    const bool unfiltered = !recorded && run.excitation.size() >= 2 * N;  // a filter on the FRA's slot (fra_start)
+
+    // The capture time line: the input index at which output frame `start` arrives, from the time stamps of the
+    // render of the lead-in period and of the capture since the start.
+    std::vector<float> rendered, captured;
+    std::vector<BlockRecord> blocks;
+    if (!read_window(run, output, start, N, rendered, blocks)) {
+        finish(run, FRA_FAILED, "Rendered excitation incomplete.");
+        return;
+    }
+    BlockRecord render_clock = {};
+    for (const auto& block : blocks) {
+        if (block.qpc_100ns && block.frames && !(block.flags & (BLK_TIMESTAMP_ERROR | BLK_GAP))) {
+            render_clock = block;
+            break;
+        }
+    }
+    if (!read_window(run, input, capture_start, plan.before + search, captured, blocks)) {
+        finish(run, FRA_FAILED, "Recording incomplete.");
+        return;
+    }
+    const int64_t origin_signed = render_clock.qpc_100ns ? capture_origin(blocks, render_clock, start, run.rate) : -1;
+    if (origin_signed < static_cast<int64_t>(capture_start)) {
+        finish(run, FRA_FAILED, "Could not align the excitation.");
+        return;
+    }
+    const auto origin = static_cast<uint64_t>(origin_signed);
+    run.state.store(FRA_MEASURING, std::memory_order_release);
+
+    std::vector<double> x(N, 0.0), y(N, 0.0);
+    for (uint32_t p = 1; p <= P; ++p) {
+        if (stopped(run)) {
+            finish(run, FRA_CANCELLED, "Measurement cancelled.");
+            return;
+        }
+        if (!recorded && !unfiltered) {  // the output renders ahead of the capture: read its period p first
+            if (!read_window(run, output, start + p * N, N, rendered, blocks)) {
+                finish(run, FRA_FAILED, "Rendered excitation incomplete.");
+                return;
+            }
+            for (uint64_t i = 0; i < N; ++i) x[i] += rendered[i * out_ch + info.output_channel];
+        }
+        if (!read_window(run, input, origin + p * N, N, captured, blocks)) {
+            finish(run, FRA_FAILED, "Input stream interrupted.");
+            return;
+        }
+        if (clipped(captured, in_ch, info.response_channel) ||
+            (recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel)))) {
+            finish(run, FRA_FAILED, "Input clipped: lower the level.");
+            return;
+        }
+        if (counters.underruns.load(std::memory_order_relaxed) != underruns) {
+            finish(run, FRA_FAILED, "Output stream interrupted.");
+            return;
+        }
+        if (output_clipped_on(counters, run.output_mask) != limited) {
+            finish(run, FRA_FAILED, "Output reached its level limit.");
+            return;
+        }
+        for (uint64_t i = 0; i < N; ++i) y[i] += captured[i * in_ch + info.response_channel];
+        if (recorded)
+            for (uint64_t i = 0; i < N; ++i) x[i] += captured[i * in_ch + info.reference_channel];
+        run.done.store(p, std::memory_order_relaxed);
+    }
+    // the means over the P periods; with a filter, one period of the excitation as played before it (any period after
+    // the lead-in is the same)
+    for (uint64_t i = 0; i < N; ++i) {
+        x[i] = unfiltered ? run.excitation[N + i] : x[i] / P;
+        y[i] /= P;
+    }
+    std::vector<float>().swap(run.excitation);  // not needed any more
+    const auto silent = [](const std::vector<double>& v) {
+        return std::none_of(v.begin(), v.end(), [](double value) { return std::abs(value) > 1e-6; });
+    };
+    if (silent(x)) {
+        finish(run, FRA_FAILED, "The reference was too weak.");
+        return;
+    }
+    if (silent(y)) {
+        finish(run, FRA_FAILED, "The response was too weak.");
+        return;
+    }
+    run.state.store(FRA_ANALYZING, std::memory_order_release);
+
+    std::vector<double> circular(N);
+    if (!fra_periodic_deconvolve(x.data(), y.data(), static_cast<uint32_t>(N), run.rate, info.low_hz, info.high_hz,
+                                 circular.data(), [](void* context) { return stopped(*static_cast<FraRun*>(context)); },
+                                 &run)) {
+        finish(run, FRA_FAILED, "Could not deconvolve a period.");
+        return;
+    }
+    // The whole period, from `before` frames ahead of the origin: delay j (modulo N) is shown at frame j, or at j - N
+    // for the last `before` frames of the period.
+    const auto before = static_cast<int64_t>(plan.before);
+    const auto n = static_cast<int64_t>(N);
+    run.impulse.resize(static_cast<size_t>(N));
+    double peak = 0.0;
+    for (int64_t frame = -before; frame < n - before; ++frame) {
+        const double sample = circular[static_cast<size_t>((frame + n) % n)];
+        run.impulse[static_cast<size_t>(frame + before)] = static_cast<float>(sample);
+        if (std::abs(sample) > peak) {
+            run.impulse_info.peak_frame = frame;
+            peak = std::abs(sample);
+        }
+    }
+    if (!(peak > 0.0)) {
+        finish(run, FRA_FAILED, "No finite impulse response.");
+        return;
+    }
+    run.impulse_info.first_frame = -before;
+    run.first = origin + N;
+    run.end = origin + (static_cast<uint64_t>(P) + 1) * N;
+    run.done.store(P + 1, std::memory_order_relaxed);
+    finish(run, FRA_COMPLETE, "Measurement complete.");
+}
+
 void silence(GenCommandQueue* queue) {
     if (queue == nullptr) return;
     GenCommand stop = {};
@@ -550,51 +689,106 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     return nullptr;
 }
 
+// The level of an impulse method's excitation (interfaces.md, Section 13). `level` is 10^(L/20) for the level L asked
+// for (dBFS): the peak, or with cfg.level_rms the rms in dB re a full-scale sine's rms (AES17), so that a sine's rms
+// level and its peak level are the same number. For a periodic noise of table peak t_p and table rms t_r the crest
+// factor C = t_p / t_r sets the other; an MLS's peak equals its rms (1 / sqrt 2 below a sine of that peak); a sweep is
+// a sine. Returns the amplitude to give the source (the table's or the MLS's multiplier, the sweep's peak) and the
+// peak and rms as played; the caller refuses a peak above the level limit.
+double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uint32_t period, double level,
+                                double* peak, double* rms_aes17) {
+    const double r2 = std::sqrt(2.0);
+    if (noise != nullptr) {  // periodic noise: the table's own peak and rms
+        double tp = 0.0, ss = 0.0;
+        for (uint32_t i = 0; i < period; ++i) {
+            const double v = noise->table[i];
+            tp = std::max(tp, std::abs(v));
+            ss += v * v;
+        }
+        const double tr = std::sqrt(ss / period);
+        const double rms = cfg.level_rms ? level / r2 : level * tr / tp;  // FS rms
+        *peak = rms * tp / tr;
+        *rms_aes17 = rms * r2;
+        return rms / tr;
+    }
+    if (cfg.excitation == 4) {  // MLS: +-a
+        const double a = cfg.level_rms ? level / r2 : level;
+        *peak = a;
+        *rms_aes17 = a * r2;
+        return a;
+    }
+    *peak = *rms_aes17 = level;  // a sweep: a sine of this peak
+    return level;
+}
+
 static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, const StreamViews& input,
-                                 const StreamViews& output, uint64_t search, double amplitude, SweepPlan& plan) {
+                                 const StreamViews& output, uint64_t search, double level, double limit,
+                                 SweepPlan& plan) {
     const uint32_t fs = staging.sample_rate;
-    if (!(cfg.tail_s >= 0.05 && cfg.tail_s <= 5.0)) return fit("Decay tail: 0.05 to 5 s.");
+    const bool periodic = cfg.excitation >= 2;
+    if (!periodic && !(cfg.tail_s >= 0.05 && cfg.tail_s <= 5.0)) return fit("Decay tail: 0.05 to 5 s.");
     if (cfg.high_hz - cfg.low_hz < 10.0) return fit("Stop must be 10 Hz above start.");
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
-    const bool periodic = cfg.excitation >= 2;
     if (cfg.excitation > 5) return fit("Unknown excitation.");
     if (periodic && (cfg.order < 10 || cfg.order > 17)) return fit("Sequence order: 10 to 17.");
-    if (periodic && (cfg.points < 1 || cfg.points > 8)) return fit("Periods played: 1 to 8.");
+    if (periodic && (cfg.points < 1 || cfg.points > 64)) return fit("Periods averaged: 1 to 64.");
     if (!periodic && !(cfg.sweep_s >= 0.25 && cfg.sweep_s <= 8.0)) return fit("Sweep: 0.25 to 8 s.");
     const SweepKind kind = cfg.excitation == 1 ? SWEEP_LINEAR : SWEEP_SYNCHRONIZED;
     const uint32_t period = periodic ? (1u << cfg.order) - (cfg.excitation == 4 ? 1u : 0u) : 0;
+    const uint64_t in_room = input.ring.capacity - input.hdr->largest_write_frames;
+    const uint64_t out_room = output.ring.capacity - output.hdr->largest_write_frames;
     double log_rate;
-    const uint64_t length = periodic ? period * cfg.points : gen_sweep_frames(kind, cfg.low_hz, cfg.high_hz, frames(cfg.sweep_s),
-                                              fs, &log_rate);
-    const uint64_t tail = frames(cfg.tail_s), before = frames(0.1);
-    const uint64_t record = before + search + length + tail;
-    if (record > kMaxSweepRecord) return fit("Sweep too long at this rate.");
-    if (before + search + tail > kImpulseMaxFrames) return fit("Tail too long at this rate.");
-    if (record > input.ring.capacity - input.hdr->largest_write_frames ||
-        length > output.ring.capacity - output.hdr->largest_write_frames)
-        return fit("Sweep too long for the buffers.");
+    uint64_t length, tail, before, record;
+    if (periodic) {
+        // One lead-in period, then the P periods averaged; the run reads one period at a time (run_periodic), so the
+        // rings need to hold a period, not the whole train. The impulse response is one period long, shown from
+        // `before` frames ahead of the reference origin.
+        length = static_cast<uint64_t>(period) * (static_cast<uint64_t>(cfg.points) + 1);
+        tail = 0;
+        before = std::min<uint64_t>(frames(0.1), period / 4);
+        record = before + search;
+        if (period > in_room || period > out_room || record > in_room) return fit("Period too long for buffers.");
+    } else {
+        length = gen_sweep_frames(kind, cfg.low_hz, cfg.high_hz, frames(cfg.sweep_s), fs, &log_rate);
+        tail = frames(cfg.tail_s);
+        before = frames(0.1);
+        record = before + search + length + tail;
+        if (record > kMaxSweepRecord) return fit("Sweep too long at this rate.");
+        if (before + search + tail > kImpulseMaxFrames) return fit("Tail too long at this rate.");
+        if (record > in_room || length > out_room) return fit("Sweep too long for the buffers.");
+    }
     const uint32_t mask = fra_output_mask(cfg);
     const auto ramp = static_cast<uint32_t>(std::min(frames(0.005), length / 4));
+    double peak = 0.0, rms = 0.0;
     int n;
-    if (!periodic)
-        n = gen_add_sweep(&staging, mask, kind, cfg.low_hz, cfg.high_hz,
-                          frames(cfg.sweep_s), amplitude, frames(0.02), 0, 0);
-    else if (cfg.excitation == 4)
-        n = gen_add_mls(&staging, mask, cfg.order, amplitude, 0, length - ramp, ramp);
-    else
+    if (!periodic) {
+        n = gen_add_sweep(&staging, mask, kind, cfg.low_hz, cfg.high_hz, frames(cfg.sweep_s),
+                          fra_excitation_amplitude(cfg, nullptr, 0, level, &peak, &rms), frames(0.02), 0, 0);
+    } else if (cfg.excitation == 4) {
+        // the periodic excitations ramp out after their last period, so every period averaged is whole
+        n = gen_add_mls(&staging, mask, cfg.order, fra_excitation_amplitude(cfg, nullptr, 0, level, &peak, &rms), 0, length,
+                        ramp);
+    } else {
         n = gen_add_periodic_noise(&staging, mask, period, cfg.excitation == 3, cfg.low_hz, cfg.high_hz,
-                                   1.0, 1, 0, length - ramp, ramp, cfg.excitation == 5);
+                                   1.0, 1, 0, length, ramp, cfg.excitation == 5);
+        if (n >= 0) staging.src[n].amplitude = fra_excitation_amplitude(cfg, &staging.src[n], period, level, &peak, &rms);
+    }
     if (n < 0) return fit("Could not build the excitation.");
     Source& source = staging.src[n];
     source.ramp_frames = ramp;
-    if (periodic && cfg.excitation != 4) {
-        double peak = 0;
-        for (uint32_t i = 0; i < period; ++i) peak = std::max(peak, std::abs(double(source.table[i])));
-        source.amplitude = amplitude / peak;
+    if (!(peak <= limit * (1.0 + 1e-9))) {  // the rms asked for gives a peak above the level limit
+        gen_source_release(&source);
+        source = {};
+        staging.n_sources = 0;
+        return fit("Peak above the level limit.");
     }
     uint32_t fft_length = 4;
-    while (fft_length < 2 * record) fft_length *= 2;
+    while (!periodic && fft_length < 2 * record) fft_length *= 2;
     plan = {length, tail, before, record, fft_length};
+    plan.period = period;
+    plan.periods = periodic ? static_cast<uint32_t>(cfg.points) : 0u;
+    plan.peak_dbfs = 20.0 * std::log10(peak);
+    plan.rms_dbfs = 20.0 * std::log10(rms);
     return nullptr;
 }
 
@@ -607,7 +801,9 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     if (!(cfg.high_hz > cfg.low_hz)) return fit("Stop must be above start.");
     if (!(cfg.high_hz < 0.5 * fs)) return fit("Stop must be below Nyquist.");
     if (!(cfg.level_dbfs >= -75.0)) return fit("Stimulus: -75 dBFS or more.");
-    if (!(cfg.level_dbfs <= 20.0 * std::log10(limit))) return fit("Stimulus above the level limit.");
+    // An rms asked for by an impulse method is checked against the limit by its peak (prepare_sweep).
+    if (!(cfg.swept && cfg.level_rms) && !(cfg.level_dbfs <= 20.0 * std::log10(limit)))
+        return fit("Stimulus above the level limit.");
     const uint32_t out_mask = fra_output_mask(cfg);
     const uint32_t out_ch = output.ring.channels;
     // the output channel in range before it is used as a shift
@@ -623,7 +819,7 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     const bool swept = cfg.swept;
     StepPlan steps = {};
     SweepPlan sweep = {};
-    const char* why = swept ? prepare_sweep(cfg, staging, input, output, search, amplitude, sweep)
+    const char* why = swept ? prepare_sweep(cfg, staging, input, output, search, amplitude, limit, sweep)
                              : prepare_steps(cfg, staging, input, output, search, amplitude, steps);
     if (why) return why;
     // A swept or periodic run without a recorded reference input divides the response by a reference. The output ring
@@ -633,8 +829,10 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     run.excitation.clear();
     const bool filtered = filters != nullptr && filters->filter[kGfFraSlot] != nullptr;
     const char* refused = nullptr;
+    // A periodic run needs one whole period after the lead-in: the reference renders two.
     if (swept && cfg.reference < 0 && filtered &&
-        !fra_excitation_reference(staging.src[0], fs, sweep.frames, run.excitation))
+        !fra_excitation_reference(staging.src[0], fs, sweep.period ? 2ull * sweep.period : sweep.frames,
+                                  run.excitation))
         refused = fit("No memory for the reference.");
     // The filter of the FRA's slot (interfaces.md, Section 25.1), after the level is set: the level means the level
     // before the filter. A swept or periodic run deconvolves its whole record, which holds only if what plays is the
@@ -677,21 +875,26 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
                 static_cast<double>(steps.steps.dwell) / fs, 0.0,
                 static_cast<uint32_t>(cfg.output), static_cast<uint32_t>(cfg.response),
                 static_cast<int32_t>(cfg.reference), steps.anchor >= 0 ? 1u : 0u};
-    run.impulse_info = {run.id, cfg.level_dbfs, cfg.low_hz, cfg.high_hz, static_cast<double>(sweep.frames) / fs,
+    run.impulse_info = {run.id, sweep.peak_dbfs, cfg.low_hz, cfg.high_hz, static_cast<double>(sweep.frames) / fs,
                         static_cast<double>(sweep.tail) / fs, 0, 0, static_cast<uint32_t>(cfg.output),
-                        static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), cfg.excitation};
+                        static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), cfg.excitation,
+                        sweep.rms_dbfs, sweep.periods, cfg.level_rms ? 1u : 0u};
     run.impulse.clear();
     run.first = run.end = 0;
     run.points = 0;
     run.rate = fs;
-    run.total = swept ? 3 : steps.steps.n;
+    // a periodic run counts the periods averaged, then the analysis; a sweep its three stages
+    run.total = swept ? (sweep.periods ? sweep.periods + 1 : 3) : steps.steps.n;
     run.done.store(0, std::memory_order_relaxed);
     run.stop.store(false, std::memory_order_relaxed);
     run.state.store(FRA_ALIGNING, std::memory_order_release);
     try {
         run.worker = std::thread([&, swept, steps, sweep, capture_start, search, underruns, limited, amplitude] {
             try {
-                if (swept) run_sweep(run, sweep, queue, input, output, counters, capture_start, search, underruns, limited);
+                if (swept && sweep.periods)
+                    run_periodic(run, sweep, queue, input, output, counters, capture_start, search, underruns, limited);
+                else if (swept)
+                    run_sweep(run, sweep, queue, input, output, counters, capture_start, search, underruns, limited);
                 else run_steps(run, steps, queue, input, output, counters, capture_start, search, underruns, limited,
                                amplitude);
             } catch (const std::exception&) {
@@ -728,7 +931,8 @@ const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews&
         return fit("Tail too long for the buffers.");
     ++run.id;
     run.impulse_info = {run.id, 0.0, cfg.low_hz, cfg.high_hz, 0.0, cfg.tail_s, 0, 0, 0,
-                        static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 6};
+                        static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 6,
+                        std::numeric_limits<double>::quiet_NaN(), 0, 0};
     run.impulse.clear();
     run.rate = fs;
     run.total = 3;

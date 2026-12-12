@@ -72,13 +72,16 @@ static_assert(sizeof(FraResultInfo) == 56);
 
 struct ImpulseResultInfo {
     uint64_t run_id;
-    double level_dbfs, low_hz, high_hz, sweep_s, tail_s;
+    double level_dbfs, low_hz, high_hz, sweep_s, tail_s;  // level_dbfs: the excitation's peak as played (dBFS)
     int64_t first_frame, peak_frame;  // signed offsets from the reference time origin
     uint32_t output_channel, response_channel;
     int32_t reference_channel;
     uint32_t excitation;
+    double rms_dbfs;     // the excitation's rms as played, dB re a full-scale sine's rms (AES17); NaN for external
+    uint32_t periods;    // periodic excitations: the periods averaged (after one lead-in period); 0 otherwise
+    uint32_t level_rms;  // 1: the level was asked for as the rms, 0: as the peak
 };
-static_assert(sizeof(ImpulseResultInfo) == 80);
+static_assert(sizeof(ImpulseResultInfo) == 96);  // within the 104 bytes from byte 152 of the buffer header
 
 // RES_PERSIST metadata at byte 152 of ResultBuffer.
 struct PersistResultInfo {

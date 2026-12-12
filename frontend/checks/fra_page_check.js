@@ -560,6 +560,48 @@ process.exitCode = failed.length ? 1 : 0;
     check("FRA-15: labels that fit the 60 px margin keep it, as the other plots have (px)",
           vm.runInContext("impulsePlot.m.l", sandbox), 60, 0);
 
+    // ---- the periodic stimuli: the level as the peak or the rms, the periods averaged, no decay tail -------------------
+    // (interfaces.md, Section 13; framework_plan.md, Section 40)
+    console.log("the periodic stimuli: the level as the peak or the rms, the periods averaged");
+    {
+        const socket = () => sockets[sockets.length - 1];
+        const lastStart = () => socket().sent.filter(m => m.type === "fra" && m.action === "start").at(-1);
+        deliver({type: "fra_status", run: 40, phase: "complete", done: 3, total: 3, message: ""});
+        deliver(stateMsg({pid: 300}));
+        $("method").value = "impulse";
+        $("excitation").value = "0";
+        $("excitation").dispatch("change");
+        check("logarithmic sweep: no level choice, the decay tail shown (1 = yes)",
+              $("level-kind").hidden && !$("tail").hidden && $("repeats").hidden ? 1 : 0, 1, 0);
+        $("excitation").value = "2";
+        $("excitation").dispatch("change");
+        check("periodic white noise: the level choice and the periods averaged shown, the decay tail hidden (1 = yes)",
+              !$("level-kind").hidden && !$("repeats").hidden && $("tail").hidden && $("tail").disabled ? 1 : 0, 1, 0);
+        check("periods averaged: 1 to 64", Number($("repeats").max), 64, 0);
+        $("level-kind").value = "rms";
+        $("level-kind").dispatch("change");
+        $("level").value = "-20";
+        $("level").dispatch("input");
+        $("repeats").value = "16";
+        $("start").click();
+        const m = lastStart();
+        // (the stand-in's fields have no min and max properties, so the level sent is not checked here)
+        check("start, level as the rms: sent level \"rms\", 16 periods, excitation 2 (1 = yes)",
+              m && m.level === "rms" && m.repeats === 16 && m.excitation === 2 ? 1 : 0, 1, 0);
+        deliver({type: "fra_reply", action: "start", ok: true, run: 41, total: 17, message: "Waiting for excitation.",
+                 warning: ""});
+        deliver({type: "fra_status", run: 41, phase: "measuring", done: 5, total: 17, message: "Recording the response."});
+        checkText("measuring: the periods averaged so far", $("message").textContent, "Averaged 5 of 16 periods.");
+        deliver({type: "fra_status", run: 41, phase: "complete", done: 17, total: 17, message: ""});
+        $("level-kind").value = "peak";
+        $("level-kind").dispatch("change");
+        $("start").click();
+        check("start, level as the peak: sent level \"peak\" (1 = yes)", lastStart()?.level === "peak" ? 1 : 0, 1, 0);
+        deliver({type: "fra_reply", action: "start", ok: true, run: 42, total: 17, message: "Waiting for excitation.",
+                 warning: ""});
+        deliver({type: "fra_status", run: 42, phase: "complete", done: 17, total: 17, message: ""});
+    }
+
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;
 })();

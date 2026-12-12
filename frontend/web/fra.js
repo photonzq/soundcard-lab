@@ -23,6 +23,10 @@ let pending = false;
 const measuring = () => ["aligning", "measuring", "analyzing"].includes(status.phase);
 const impulseMode = () => method.value === "impulse";
 const externalMode = () => impulseMode() && el("excitation").value === "6";
+// The impulse method's periodic stimuli (noise, MLS) and their level set as the rms (interfaces.md, Section 13); a
+// sweep is a sine, whose rms level (re a full-scale sine's) and peak level are the same number, so it has no choice
+const periodicMode = () => impulseMode() && !externalMode() && Number(el("excitation").value) >= 2;
+const levelAsRms = () => periodicMode() && el("level-kind").value === "rms";
 
 const plots = [
     {id: "magnitude", unit: "dB", rows: [1, 3]},
@@ -122,14 +126,16 @@ function outputLevelText(levelDbfs, output) {
 // is the inverse). Each field keeps its level in dBFS; a new unit or a new first output re-expresses that level, so a
 // change of units never changes what is played. The fields' limits, kept in dBFS in the page, move with the values,
 // rounded outwards to the 0.01 dB shown, and what is sent is held inside the dBFS limits. The stimulus of the impulse
-// method stays in dBFS for the noise and MLS stimuli, whose peak is not that of a sine. The external trigger's
-// level stays in FS: it is a threshold on the trigger input's samples.
+// method stays in dBFS for the noise and MLS stimuli set by their peak, which is not that of a sine; set by their rms
+// (re a full-scale sine's, AES17) they convert as a sine does, since a sine's rms level is its peak level. The
+// external trigger's level stays in FS: it is a threshold on the trigger input's samples.
 const levelFields = [
     {name: "level", fsText: "Stimulus peak", text: "Stimulus level"},
 ].map(field => {
     const input = el(field.name);
     const f = {...field, input, label: document.querySelector(`label[for="fra-${field.name}"]`), offset: 0,
-               unit: "dBFS", dbfs: Number(input.value), min: Number(input.min), max: Number(input.max),
+               unit: "dBFS", fsShown: field.fsText, dbfs: Number(input.value), min: Number(input.min),
+               max: Number(input.max),
                step: input.getAttribute("step")};
     input.addEventListener("input", () => {
         const v = Number(input.value);
@@ -142,10 +148,13 @@ function syncLevelFields() {
     const mask = outputMask() || (deviceState?.fra_out?.outputs >>> 0) || 0;
     const output = mask ? lowestOutput(mask) : null;
     const sine = !impulseMode() || ["0", "1"].includes(el("excitation").value);
+    const rms = levelAsRms();
     const converted = levelAxisOffsets(CalUnits.system(), output, null, CalUnits.offset).output;
     for (const f of levelFields) {
-        const o = f.name !== "level" || sine ? converted : {db: 0, unit: "dBFS"};
-        if (o.db === f.offset && o.unit === f.unit) continue;
+        const o = f.name !== "level" || sine || rms ? converted : {db: 0, unit: "dBFS"};
+        const fsText = rms ? "Stimulus RMS" : f.fsText;
+        if (o.db === f.offset && o.unit === f.unit && f.fsShown === fsText) continue;
+        f.fsShown = fsText;  // the label's words in dBFS: the peak, or the rms
         f.offset = o.db;
         f.unit = o.unit;
         const fs = o.unit === "dBFS";
@@ -153,7 +162,7 @@ function syncLevelFields() {
         // back in dBFS the field's own step returns, unless a level set in volts lies between its steps
         const onGrid = f.step === "any" || shown === null ||
             Number.isInteger(Math.round(1e6 * (shown - f.min) / Number(f.step)) / 1e6);
-        f.label.textContent = (fs ? f.fsText : f.text) + " (" + o.unit + ")";  // the Units bubble says what it is
+        if (f.label) f.label.textContent = (fs ? fsText : f.text) + " (" + o.unit + ")";  // the Units bubble says what
         f.input.min = fs ? f.min : Math.floor(100 * (f.min + o.db)) / 100;
         f.input.max = fs ? f.max : Math.ceil(100 * (f.max + o.db)) / 100;
         f.input.step = fs && onGrid ? f.step : "any";
@@ -275,6 +284,7 @@ function showState() {
             (item.hasAttribute("data-fra-impulse") && !swept) ||
             (item.hasAttribute("data-fra-sweep") && (periodic || external)) ||
             (item.hasAttribute("data-fra-periodic") && !periodic) ||
+            (item.hasAttribute("data-fra-aperiodic") && periodic) ||
             (item.hasAttribute("data-fra-external") && !external) ||
             (item.hasAttribute("data-fra-generated") && external) ||
             (item.hasAttribute("data-fra-single") && paired);
@@ -370,6 +380,9 @@ function showStatus(next) {
     const said = next.phase === "complete" ? "" : next.message || "";
     if (next.phase === "measuring" && !impulseMode())
         message.innerHTML = "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps.";
+    else if (next.phase === "measuring" && periodicMode() && next.total > 1)  // the periods averaged, then the analysis
+        message.innerHTML = "Averaged " + fnum(next.done, 2, 0, false) + " of " + fnum(next.total - 1, 2, 0, false) +
+            " periods.";
     else message.textContent = [said, missing ? missing + " points had insufficient signal." : ""].filter(Boolean).join(" ");
     message.className = "small" + (next.phase === "failed" ? " status-error" : missing && !said ? " status-warning" : "");
     message.title = message.textContent;
@@ -408,10 +421,18 @@ function displayResult() {
             (data.at_peak ? "peak phase reference" : reference) : data.dwell_ms.toFixed(0) + " ms/point";
         const sine = !swept || data.excitation === 0 || data.excitation === 1;  // a level of a sine converts (Eq. 76)
         const levelStr = Number.isFinite(data.level_dbfs) ? data.level_dbfs.toFixed(2) : data.level_dbfs;
+        // a periodic stimulus: its rms (re a full-scale sine's, which converts as a sine's level does) and its peak,
+        // as played, and the periods averaged
+        const periodic = swept && data.excitation >= 2 && data.excitation <= 5;
+        const level = periodic && Number.isFinite(data.rms_dbfs)
+            ? data.rms_dbfs.toFixed(2) + " dBFS rms" + outputLevelText(data.rms_dbfs, data.output) + ", peak " +
+              levelStr + " dBFS"
+            : levelStr + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "");
+        const averaged = periodic && data.periods > 0 ? " · " + data.periods + (data.periods === 1 ? " period" :
+            " periods") + " averaged" : "";
         el("result-info").textContent = "Run " + data.run + " · " + (external && data.reference < 0 ?
             "Input " + (data.response + 1) : input) + (external ? " · " : " · Output " + (data.output + 1) +
-            " at " + levelStr + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "") + " · ") +
-            duration + gainNote(gainScale(data));
+            " at " + level + " · ") + duration + averaged + gainNote(gainScale(data));
     } else el("result-info").textContent = "Run a measurement to display its response.";
     el("result-info").title = el("result-info").textContent;
     showUnitsNote(unitsNote(gainScale(data), data));
@@ -1010,6 +1031,7 @@ el("margins").addEventListener("change", redraw);
 el("show-delay").addEventListener("change", displayResult);
 el("smooth")?.addEventListener("change", redraw);
 el("excitation").addEventListener("change", showState);
+el("level-kind").addEventListener("change", showState);  // the level field's label and unit follow (syncLevelFields)
 // Run is a plain button: Enter in a field must not start a measurement, which plays the stimulus. The form only
 // checks the fields' ranges, and a submission of it (Enter, where the browser allows one) does nothing.
 form.addEventListener("submit", event => event.preventDefault());
@@ -1037,6 +1059,7 @@ start.addEventListener("click", () => {
         dbfs: levelDbfs("level"), settle_ms: get("settle"), dwell_ms: get("dwell"),
         sweep_s: externalMode() ? get("timeout") : get("sweep"), tail_s: get("tail"),
         excitation: get("excitation"), order: get("order"), repeats: get("repeats"), trigger_level: get("trigger"),
+        level: levelAsRms() ? "rms" : "peak",
         filtered: el("filtered").checked,  // interfaces.md, Section 20.4
     }));
 });

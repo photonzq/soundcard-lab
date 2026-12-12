@@ -12,6 +12,51 @@
 
 static const double kPi = 3.14159265358979323846;
 
+// The regularised division of fra_sweep_deconvolve and fra_periodic_deconvolve, bin by bin over a transform of n_fft
+// values: X becomes Y conj(X) / (|X|^2 + eps). Returns false for a silent or non-finite reference.
+static bool regularised_divide(double* X, const double* Y, uint32_t n_fft, double fs, double f_lo, double f_hi) {
+    const size_t bins = n_fft / 2 + 1;
+    double xmax = 0.0;
+    for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
+    if (!(xmax > 0.0 && std::isfinite(xmax))) return false;
+    // This solves the per-bin problem min_H |X H - Y|^2 + eps |H|^2. In the noiseless case Y = H_true X,
+    // the result is H_true times |X|^2/(|X|^2 + eps). Weak reference bins shrink toward zero, and the
+    // higher penalty outside the requested band suppresses those bins without a hard frequency cut.
+    for (size_t k = 0; k < bins; ++k) {
+        const double fk = static_cast<double>(k) * fs / n_fft;
+        const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
+        const double xr = X[2 * k], xi = X[2 * k + 1], yr = Y[2 * k], yi = Y[2 * k + 1];
+        const double den = xr * xr + xi * xi + eps;
+        // Y conj(X) / (|X|^2 + eps)
+        X[2 * k] = (yr * xr + yi * xi) / den;
+        X[2 * k + 1] = (yi * xr - yr * xi) / den;
+    }
+    return true;
+}
+
+bool fra_periodic_deconvolve(const double* x, const double* y, uint32_t n, double fs, double f_lo, double f_hi,
+                             double* ir, bool (*cancel)(void*), void* context) {
+    const auto cancelled = [&]() { return cancel && cancel(context); };
+    if (cancelled()) return false;
+    if (!x || !y || !ir || n < 4 || !(f_lo >= 0.0 && f_hi > f_lo && f_hi <= 0.5 * fs) || !std::isfinite(fs))
+        return false;
+    for (uint32_t i = 0; i < n; ++i)
+        if (!std::isfinite(x[i]) || !std::isfinite(y[i])) return false;
+    FftRealD* f = fft_reald_create(n);
+    const size_t bins = n / 2 + 1;
+    double* work = static_cast<double*>(std::malloc(n * sizeof(double)));
+    double* X = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
+    double* Y = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
+    bool ok = f && work && X && Y && !cancelled() && fft_reald_forward(f, x, X, work) == 0 &&
+              fft_reald_forward(f, y, Y, work) == 0 && !cancelled() &&
+              regularised_divide(X, Y, n, fs, f_lo, f_hi) && fft_reald_inverse(f, X, ir) == 0;
+    fft_reald_destroy(f);
+    std::free(work);
+    std::free(X);
+    std::free(Y);
+    return ok && !cancelled();
+}
+
 bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs, double f_lo, double f_hi,
                           uint32_t n_fft, double* ir, bool (*cancel)(void*), void* context) {
     const auto cancelled = [&]() { return cancel && cancel(context); };
@@ -37,24 +82,7 @@ bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs,
         ok = fft_reald_forward(f, buf, Y, work) == 0;
     } else ok = false;
     if (ok && !cancelled()) {
-        double xmax = 0.0;
-        for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
-        ok = xmax > 0.0 && std::isfinite(xmax);
-        if (ok) {
-            // This solves the per-bin problem min_H |X H - Y|^2 + eps |H|^2. In the noiseless case Y = H_true X,
-            // the result is H_true times |X|^2/(|X|^2 + eps). Weak reference bins shrink toward zero, and the
-            // higher penalty outside the requested band suppresses those bins without a hard frequency cut.
-            for (size_t k = 0; k < bins; ++k) {
-                const double fk = static_cast<double>(k) * fs / n_fft;
-                const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
-                const double xr = X[2 * k], xi = X[2 * k + 1], yr = Y[2 * k], yi = Y[2 * k + 1];
-                const double den = xr * xr + xi * xi + eps;
-                // Y conj(X) / (|X|^2 + eps)
-                X[2 * k] = (yr * xr + yi * xi) / den;
-                X[2 * k + 1] = (yi * xr - yr * xi) / den;
-            }
-            ok = !cancelled() && fft_reald_inverse(f, X, ir) == 0;
-        }
+        ok = regularised_divide(X, Y, n_fft, fs, f_lo, f_hi) && !cancelled() && fft_reald_inverse(f, X, ir) == 0;
     } else ok = false;
     fft_reald_destroy(f);
     std::free(buf);

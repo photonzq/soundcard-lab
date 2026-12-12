@@ -65,6 +65,9 @@ bool fra_impulse_from_result(const Result& r, FraImpulse* out) {
     out->response = info.response_channel;
     out->reference = info.reference_channel;
     out->excitation = info.excitation;
+    out->rms_dbfs = info.rms_dbfs;
+    out->periods = info.periods;
+    out->level_rms = info.level_rms != 0;
     out->filtered = (r.h.flags & RESF_FILTERED) != 0;
     out->has_unfilter = false;
     out->unfilter = FilterRatio{};
@@ -91,6 +94,10 @@ yyjson_mut_val* fra_impulse_json(yyjson_mut_doc* d, const FraImpulse& imp) {
     jset_int(d, o, "response", static_cast<int64_t>(imp.response));
     jset_int(d, o, "reference", static_cast<int64_t>(imp.reference));
     jset_int(d, o, "excitation", static_cast<int64_t>(imp.excitation));
+    if (std::isfinite(imp.rms_dbfs)) jset_num(d, o, "rms_dbfs", imp.rms_dbfs);
+    else jset_null(d, o, "rms_dbfs");
+    jset_int(d, o, "periods", static_cast<int64_t>(imp.periods));
+    jset_str(d, o, "level", imp.level_rms ? "rms" : "peak");
     return o;
 }
 

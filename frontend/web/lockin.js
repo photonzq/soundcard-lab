@@ -557,7 +557,7 @@ const FORMS = {
 
 function follow(id, value) {
     const el = $(id);
-    if (document.activeElement === el || el.dataset.edited) return;
+    if (document.activeElement === el || el.dataset.edited || Knob.holds(el)) return;
     if (String(el.value) !== String(value)) el.value = value;
 }
 
@@ -640,6 +640,7 @@ function fields() {
     const diff = $("li-input").value === "difference", ref = $("li-ref").value, sync = $("li-poles").value === "0";
     $("li-b").disabled = !diff;
     $("li-freq").disabled = ref !== "oscillator";
+    $("li-freq-knob").disabled = $("li-freq").disabled;
     $("li-refn").disabled = ref === "oscillator";
     // the number's bounds are the engine's: tones 1 to 4, PLLs 1 and 2, so that Set names a number beyond them
     const pll = ref === "pll";
@@ -895,6 +896,7 @@ function showState(m) {
     markOn();
     for (const form of Object.keys(FORMS)) showPending(form);
     if (document.activeElement !== $("li-rate") && !$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
+    Knob.refresh();  // an open knob dialog follows: the value, the bounds, and whether a step retunes at once
     if (document.activeElement !== $("li-means") && !$("li-means").dataset.touched && cfg.means)
         $("li-means").value = String(cfg.means);
     if (cfg.stats_window && document.activeElement !== $("li-span") && num("li-span", 30) !== cfg.stats_window) {
@@ -1585,6 +1587,71 @@ $("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_
 
 let fbLoaded = -1, ctlLoaded = false;
 const fbIndex = () => parseInt($("li-f-n").value, 10);
+
+// ---- the frequency knob (knob.js; interfaces.md, Section 8.8) ------------------------------------------------------
+// A demodulator or a fast demodulator that is on, on a fixed oscillator, with no other change of its form waiting, is
+// retuned at each step (command 76: the phase goes on and the filter keeps its state), at most one message every 50 ms
+// and the last value always sent; otherwise a step waits for the panel's button as a typed value does. The PLL's start
+// frequency always waits for Start PLL. The largest frequency is the last millihertz below half the input's rate over
+// the harmonic in the form.
+const liInputRate = () => (lastState && lastState.input && lastState.input.rate > 0 ? lastState.input.rate : 0);
+function knobTop(harmId) {
+    const fs = liInputRate(), h = harmId ? Math.max(1, Math.round(num(harmId, 1))) : 1;
+    return fs > 0 ? (Math.ceil(fs / 2 / h * 1000) - 1) / 1000 : 1e6;
+}
+const formEdited = form => FORMS[form].fields.some(id => $(id).dataset.edited);
+const retuneDemod = Knob.throttle(m => send(m, "li-msg"), 50);
+const retuneFast = Knob.throttle(m => send(m, "li-f-msg"), 50);
+const KNOB_LI = {
+    demod: {
+        title: () => `Demodulator ${demodIndex() + 1}: frequency`, input: $("li-freq"), unit: "Hz", decimals: 3,
+        min: () => 0.001, max: () => knobTop("li-harm"),
+        live() {
+            const j = demodIndex(), d = cfg && cfg.demods && cfg.demods[j];
+            return !!(d && d.on && d.ref === "oscillator" && !engineOnly(j) && !formEdited("demod"));
+        },
+        apply(v) {
+            if (this.live()) {
+                retuneDemod({type: "lockin", action: "retune", index: demodIndex(), freq_hz: v});
+            } else {
+                $("li-freq").dataset.edited = "1";
+                showPending("demod");
+            }
+        },
+        status() { return this.live() ? "Each step retunes the demodulator at once." : "Not applied: press Set demodulator."; },
+    },
+    fast: {
+        title: () => `Fast demodulator ${fbIndex() + 1}: frequency`, input: $("li-f-freq"), unit: "Hz", decimals: 3,
+        min: () => 0.001, max: () => knobTop("li-f-harm"),
+        live() {
+            const f = cfg && cfg.fast && cfg.fast[fbIndex()];
+            return !!(f && f.on && f.ref === "oscillator" && !formEdited("fast"));
+        },
+        apply(v) {
+            if (this.live()) {
+                retuneFast({type: "lockin", action: "fast_retune", index: fbIndex(), freq_hz: v});
+            } else {
+                $("li-f-freq").dataset.edited = "1";
+                showPending("fast");
+            }
+        },
+        status() {
+            return this.live() ? "Each step retunes the fast demodulator at once." : "Not applied: press Set fast demodulator.";
+        },
+    },
+    pll: {
+        title: () => `PLL ${pllIndex() + 1}: start frequency`, input: $("li-pf"), unit: "Hz", decimals: 3,
+        min: () => 0, max: () => knobTop(null),
+        apply() {
+            $("li-pf").dataset.edited = "1";
+            showPending("pll");
+        },
+        status: () => "Not applied: press Start PLL (0 Hz: the PLL finds the frequency).",
+    },
+};
+$("li-freq-knob").addEventListener("click", () => Knob.open(KNOB_LI.demod, $("li-freq-knob")));
+$("li-f-freq-knob").addEventListener("click", () => Knob.open(KNOB_LI.fast, $("li-f-freq-knob")));
+$("li-pf-knob").addEventListener("click", () => Knob.open(KNOB_LI.pll, $("li-pf-knob")));
 // Units on the page (usability review 6.1): phase in degrees throughout, for the held quantity and for the actuator,
 // although the engine works in radians; the page converts when it sends and when it shows (interfaces.md 16.6). The
 // gateway takes the setpoint in degrees already and every other number in the engine's units.
@@ -1613,6 +1680,7 @@ function fbFields() {
     const gen = $("li-f-ref").value === "generator";
     $("li-f-tone").disabled = !gen;
     $("li-f-freq").disabled = gen;
+    $("li-f-freq-knob").disabled = gen;
     const q = $("li-c-q").value, act = $("li-c-act").value, qu = Q_UNITS[q], au = ACT_UNITS[act];
     $("li-c-sp-label").textContent = `Setpoint (${qu})`;
     $("li-c-kp-label").textContent = `Proportional gain (${au} per ${qu})`;
