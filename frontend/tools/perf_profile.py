@@ -21,6 +21,10 @@ Before the pages, the HTTP round trip of a small file is timed --rtt times (medi
 all pages are opened at once, each in a window of its own, and the processes are measured over one window. The
 results go to --json and a table to the console. Nothing is played: --local opens no output stream unless --with-output.
 
+--set PAGE:ID=VALUE (repeatable) sets a control of a page after it loads and fires its change event, as a user's choice
+does, before the warm-up: --set main:persist=records:32 --set main:persist-count=sample --set main:persist-colour=map
+measures the scope's persistence (colour grading), for example.
+
     python frontend/tools/perf_profile.py --local [--fps 30] [--seconds 15] [--json FILE]
     python frontend/tools/perf_profile.py --url http://HOST:8765 --remote-cmd "ssh USER@HOST python3 -" [--json FILE]
 
@@ -78,6 +82,11 @@ INSTRUMENT = r"""
     .observe(document, {subtree: true, childList: true, characterData: true, attributes: true});
 })();
 """
+
+
+# A control of the page set to a value, with its change event, as a user's choice: "ok", or why not.
+SET_CONTROL = """(() => { const e = document.getElementById(%s); if (!e) return "no such control";
+  e.value = %s; e.dispatchEvent(new Event("change", {bubbles: true})); return "ok"; })()"""
 
 
 def browser_procs(profile):
@@ -310,6 +319,11 @@ async def profile(args, base, profile_dir, server_watch):
         print(f"HTTP round trip over {args.rtt}: " + ", ".join(f"{k} {v:.1f}" for k, v in results["http_rtt"].items()))
         for path in args.pages:
             await cdp.call("Page.navigate", url=base + path)
+            if args.settings.get(path):
+                await asyncio.sleep(1.5)  # the page connected and took its first state
+                for ident, value in args.settings[path]:
+                    done = await cdp.js(SET_CONTROL % (json.dumps(ident), json.dumps(value)))
+                    print(f"  {path}: set {ident} = {value}: {done}")
             await asyncio.sleep(args.warmup)
             r = await window(args, cdp, rec, profile_dir, server_watch)
             r["errors"] = list(cdp.errors)
@@ -382,10 +396,20 @@ def main():
     ap.add_argument("--with-output", action="store_true", help="--local: open the output stream too (nothing plays)")
     ap.add_argument("--gpu", action="store_true", help="let the browser use the GPU (the checks use --disable-gpu)")
     ap.add_argument("--no-all", action="store_true", help="skip the window with every page open at once")
+    ap.add_argument("--set", action="append", default=[], metavar="PAGE:ID=VALUE",
+                    help="set a control of a page after it loads (repeatable), e.g. main:persist=records:32")
     ap.add_argument("--json", default=None, help="write the results here")
     args = ap.parse_args()
     if not args.local and not args.url:
         ap.error("give --local or --url")
+    args.settings = {}
+    for s in args.set:
+        page, _, rest = s.partition(":")
+        ident, eq, value = rest.partition("=")
+        if not eq or not ident:
+            ap.error(f"--set {s!r}: give PAGE:ID=VALUE")
+        path = "/" if page.strip("/") in ("", "main", "index") else "/" + page.strip("/")
+        args.settings.setdefault(path, []).append((ident, value))
     if args.pages is None:
         args.pages = PAGES
     else:
@@ -428,6 +452,7 @@ def main():
             flags.insert(0, "--disable-gpu")
         browser = subprocess.Popen([str(prc.EDGE), *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         res = asyncio.run(profile(args, base, profile_dir, server_watch))
+        res.update(settings={p: [f"{i}={v}" for i, v in s] for p, s in args.settings.items()})
         res.update(mode="local" if args.local else "remote", browser_program=Path(str(prc.EDGE)).name, gpu=args.gpu,
                    machine=psutil.cpu_count(), with_output=args.with_output)
         if args.json:
