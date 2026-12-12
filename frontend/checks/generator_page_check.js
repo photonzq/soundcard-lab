@@ -449,7 +449,7 @@ check("the preview box's summary states free running (1 = yes)",
       elements["pv-sum"].textContent.includes("free running") ? 1 : 0, 1, 0);
 check(`the summary names the window as the list does, 'Blackman-Harris, 7 terms' (MAIN-19; "${elements["pv-sum"].textContent}")`,
       elements["pv-sum"].textContent.includes("; FFT 8192 points, Blackman-Harris, 7 terms, ENBW 15.42 Hz; ") ? 1 : 0, 1, 0);
-// The FFT length and window in their dialog (fftdialog.js; interfaces.md, Section 8.6): 48 kHz output, 8192 points,
+// The FFT length and window in their dialog (fftdialog.js; interfaces.md, Section 8.7): 48 kHz output, 8192 points,
 // Blackman-Harris with 7 terms (ENBW 2.6319 bins), the preview's fixed overlap of one half.
 check(`the length button reads "8192 points" ("${elements["pv-nfft-pick"].textContent}")`,
       elements["pv-nfft-pick"].textContent === "8192 points" ? 1 : 0, 1, 0);

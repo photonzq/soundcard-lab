@@ -1,5 +1,5 @@
 // The FFT length and window, chosen in a dialog that lists what each length gives at the stream's sample rate
-// (notes/framework/interfaces.md, Section 8.6): the main page's spectrum and spectrogram, and the Generator page's
+// (notes/framework/interfaces.md, Section 8.7): the main page's spectrum and spectrogram, and the Generator page's
 // preview of the output. The dialog's markup is in each page (id "fft-dialog"); this file fills and runs it. It is
 // opened with show(), never as a modal dialog, so the plots stay in use; Close or Escape shuts it.
 //
@@ -80,22 +80,33 @@ const FftDialog = (() => {
         cfg.changed(sel);
     }
 
-    // Opens the dialog for one target, next to the element it was opened from (left of it when there is room, else
-    // right), inside the window. c: {title, length, window (the hidden <select> elements), changed (sel) (sends the
-    // settings), rate () (Hz, 0 while unknown), overlap () (fraction), overlapFixed, source ("input" or "output"),
-    // frameWord ("frame" or "row")}.
+    // Opens the dialog for one target, beside the panel of the element it was opened from, inside the window: left of
+    // a narrow side panel, over the plots (place "left"), or above a wide panel's settings, over the plot above them
+    // (place "above"), so that the panel's own settings stay in view. The current length's row takes the focus (not
+    // the first control, the information icon, which would open its bubble). c: {title, length, window (the hidden
+    // <select> elements), changed (sel) (sends the settings), rate () (Hz, 0 while unknown), overlap () (fraction),
+    // overlapFixed, source ("input" or "output"), frameWord ("frame" or "row"), place}.
     function open(c, anchor) {
         cfg = c;
         render();
         const dlg = $("fft-dialog");
         if (!dlg.open) dlg.show();
         if (anchor && anchor.getBoundingClientRect && dlg.getBoundingClientRect) {
-            const a = anchor.getBoundingClientRect(), r = dlg.getBoundingClientRect();
-            const left = a.left - r.width - 12 >= 8 ? a.left - r.width - 12 : Math.min(a.right + 12,
-                                                                                         window.innerWidth - r.width - 8);
-            dlg.style.left = Math.round(Math.max(8, left)) + "px";
-            dlg.style.top = Math.round(Math.max(8, Math.min(a.top - 40, window.innerHeight - r.height - 8))) + "px";
+            const panel = (anchor.closest && anchor.closest(".panel")) || anchor;
+            const a = anchor.getBoundingClientRect(), p = panel.getBoundingClientRect(), r = dlg.getBoundingClientRect();
+            let left, top;
+            if (c.place === "above") {  // above the whole panel, so that none of its settings is covered
+                left = a.right - r.width;
+                top = p.top - r.height - 12;
+            } else {
+                left = p.left - r.width - 12;
+                top = a.top - 40;
+            }
+            dlg.style.left = Math.round(Math.max(8, Math.min(left, window.innerWidth - r.width - 8))) + "px";
+            dlg.style.top = Math.round(Math.max(8, Math.min(top, window.innerHeight - r.height - 8))) + "px";
         }
+        const cur = document.querySelector && document.querySelector("#fft-table tr.current button");
+        if (cur && cur.focus) cur.focus();
     }
 
     // A length chosen (a row's click or its button): applied at once, the dialog stays open.

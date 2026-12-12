@@ -1122,6 +1122,99 @@ message has none); `generator_page_check.js` (a tone's row shows its phase; the 
 measured in the output ring against the frame count, came out at 0.000° and 90.000° (within $2 \times 10^{-10}$ degree),
 and kept 180° after a phase change and after a restart.
 
+### 8.7 The FFT length and window, chosen in a dialog
+
+The user asked that the FFT length be chosen where its consequences can be seen: a list of lengths alone says nothing
+about the spectrum's resolution, and the same length gives a different resolution at another sample rate. The three
+spectra that take a length, the main page's spectrum and spectrogram and the Generator page's preview of the output,
+therefore open one dialog, `fft-dialog`, that lists every length the spectrum offers with what it gives at the stream's
+sample rate. The user chose the columns, the window in the dialog beside the lengths, and that a click on a row applies
+its length. The dialog is not modal (opened with `show()`), so the plots stay in use while it is open and a length can
+be tried and compared with the next one; Close and Escape shut it. The code is `frontend/web/fftdialog.js`, used by both
+pages.
+
+**The settings' store stays the pages' own lists.** Each page keeps its `<select>` elements for the length and the
+window, now hidden: `nfft` and `window` (spectrum), `sg-nfft` and `sg-window` (spectrogram), `pv-nfft` and `pv-window`
+(Generator preview). The gateway's state is followed into them as before, and the messages sent are unchanged (Sections
+8 and 8.1). In their place each panel shows two buttons, the length ("8192 points") and the window ("Flat top"), with a
+line under them giving the bin spacing and the noise bandwidth at the current rate ("bin 5.859 Hz · ENBW 22.09 Hz"):
+`nfft-pick`, `window-pick` and `spec-res` on the Spectrum panel; `sg-nfft-pick`, `sg-window-pick` and `sg-res` on the
+Spectrogram panel; `pv-nfft-pick`, `pv-window-pick` and `pv-res` on the Generator page's preview. The line keeps its
+height while it is empty (no stream yet), so that nothing below it moves. Either button opens the dialog for its panel.
+
+The dialog is opened with a target, `FftDialog.open(target, button)`, where the target names the two hidden lists, a
+title, the stream whose rate applies, the overlap, and a `changed(select)` function. A row's click or the dialog's
+window list sets the hidden list's value and calls `changed`, which sends the settings exactly as the lists' change
+events did (`sendSpectrum`, `sendSpectrogram`, or the preview's `sendPreview`) and updates the buttons. The dialog stays
+open after a click, with the row of the applied length marked (in the accent colour, and `aria-current`), and follows a
+change made elsewhere: the page calls `FftDialog.refresh()` whenever the state, the rate or the overlap changes.
+
+**The dialog's markup**, the same in `index.html` and `generator.html`: the title `fft-title`, with an information icon
+`fft-about-i` whose bubble `fft-about` explains each column; the window list `fft-window`, filled from the target's own
+window list so that the two pages' orders are kept; a line `fft-basis` that states what the numbers rest on, "At 48000
+Hz (input); Flat top, ENBW 3.77 bins; overlap 50 %." (for the preview "(output)" and "overlap 50 % (fixed)"), or "No input stream
+yet: the frequencies and times follow once it runs." while the rate is unknown; the table `fft-table`; and `fft-close`.
+
+**The table** has one row per length the panel offers: 1024 to 262144 points for the spectrum (262144 is the engine's
+largest, `kMaxNfft`), 256 to 16384 for the spectrogram, 1024 to 65536 for the preview. Its columns are given in Table
+8.7, with $N$ the length in points, $f_s$ the sample rate of the stream the spectrum is taken from (the input for the
+spectrum and the spectrogram, the output for the preview), $E$ the window's equivalent noise bandwidth in bins and $o$
+the overlap as a fraction. The length is a button in its cell, so that the keyboard reaches each row; the current row's
+button takes the focus when the dialog opens (not the information icon, which would open its bubble). A cell is "–"
+while the rate is not known.
+
+*Table 8.7. The FFT dialog's columns, at $f_s = 48000$ Hz with 8192 points, a flat-top window and 50 % overlap as the
+example.*
+
+| Column | Quantity | Formula | Example |
+|---|---|---|---|
+| Points | the FFT length | $N$ | 8192 |
+| Bin | the spacing of the spectrum's points | $\Delta f = f_s / N$ | 5.859 Hz |
+| ENBW | the equivalent noise bandwidth, the width a noise density is read in | $B_\mathrm{EN} = E \, f_s / N$ | 22.09 Hz |
+| Segment | the stretch of signal one FFT takes | $T = N / f_s$ | 171 ms |
+| New frame every (spectrum, preview), New row every (spectrogram) | how often a new FFT comes | $\mathrm{round}\!\left(N (1 - o)\right) / f_s$ | 85.3 ms |
+
+The window's noise bandwidth in bins is computed from the engine's coefficients $w_k$ (`engine/src/spectrum.cpp`) as
+$E = N \sum_k w_k^2 / \left(\sum_k w_k\right)^2$, and is the same for every length to the digits shown: Rectangular
+1.000, Hann 1.500, Blackman-Harris, 4 terms 2.004, Blackman-Harris, 7 terms 2.632, Flat top 3.770
+(`FftDialog.ENBW_BINS`, which keeps them to 16 digits). The example's ENBW is $3.7703 \times 48000/8192 = 3.7703
+\times 5.8594 = 22.09$ Hz. The hop $\mathrm{round}(N(1 - o))$ is the engine's own (at least 1 sample); the preview's
+overlap is fixed at 0.5 in the gateway (`gateway/src/preview.cpp`, `monitor_configure`), so its dialog says "(fixed)"
+and offers no overlap. Frequencies are shown with four significant digits (whole hertz from 10 kHz up) and times with
+three, in ms below 1 s.
+
+**Placement.** The dialog is placed beside the panel of the button it was opened from and kept inside the window, so
+that the panel's own settings stay in view: for the main page's side panel, to the left of the panel, over the plots
+(the target's `place` is "left"), its top 40 px above the button; for the Generator page's preview, whose settings span
+the panel's width, above the whole panel, over the plot (`place` "above"), its right edge at the button's.
+
+**The headings and summaries carry the same figures.** The spectrum's heading (`spec-info`) reads "8192 points · bin
+5.859 Hz · ENBW 22.09 Hz", and with the RTA on "1/3 octave bands · 8192 points, bin 5.859 Hz"; the spectrogram's
+(`sgram-info`), at its defaults of 2048 points, Hann and 75 % overlap, "channel 1, 2048 points · bin 23.44 Hz · ENBW
+35.16 Hz, a row every 10.7 ms, 10.0 s shown"; the preview's
+spectrum heading (`pf-info`), with its default window of 7 Blackman-Harris terms, "8192 points · bin 5.859 Hz · ENBW
+15.42 Hz, 12 FFT frames averaged". The main page's
+collapsed-panel summaries add the ENBW ("8192 points · Flat top · ENBW 22.09 Hz"), and so does the Generator page's
+preview summary ("FFT 8192 points, Blackman-Harris, 7 terms, ENBW 15.42 Hz", at the preview's default window). The headings take the length and bin spacing from the
+engine's state, so that they describe the spectrum on the plot; the buttons and the dialog describe the settings.
+
+**Checks.** `frontend/checks/page_logic_check.js`, part "FFT length and window", at 48000 Hz: the buttons read the
+length and the window, and the lines under them, the spectrum's heading and the folded box's summary give the bin and
+the ENBW (5.859 Hz and 22.09 Hz for 8192 points with the flat top; 23.44 Hz and 35.16 Hz for the spectrogram's 2048
+points with Hann); a length button opens the dialog, not as a modal one; the spectrum's table has nine rows, 1024 to
+262144 points, and its 262144 row reads bin 0.1831 Hz, ENBW 0.6904 Hz, segment 5.46 s and a new frame every 2.73 s;
+the basis line names the input's rate and the overlap; a clicked row sends the spectrum's settings with its length and
+the button follows; the dialog's window list sends the window (65536 points with Hann: bin 0.7324 Hz, ENBW 1.099 Hz);
+the spectrogram's button retargets the open dialog (seven rows, 256 to 16384, "New row every", the 2048 row current with
+a row every 10.7 ms at 75 % overlap), and a clicked row sends the spectrogram's settings; Escape shuts the dialog. The
+expected values are computed in the check from the formulas of Table 8.7, not taken from the page.
+`frontend/checks/generator_page_check.js` does the same for the preview: the buttons and the line under them, the
+preview's summary with the ENBW ("FFT 8192 points, Blackman-Harris, 7 terms, ENBW 15.42 Hz") and the spectrum's heading
+with points, bin and ENBW; seven rows, 1024 to 65536, the 8192 row marked, the 65536 row at bin 0.7324 Hz, ENBW
+1.928 Hz, segment 1.37 s and a new frame every 683 ms; the basis line with the output's rate and the fixed overlap; a
+clicked row sends the preview's settings with 16384 points and the dialog stays open with the new row marked; the window
+list sends Hann (bin 2.930 Hz, ENBW 4.395 Hz); Close shuts the dialog.
+
 ## 9. Colours and fonts of the page
 
 The page uses the light theme of Windows 11 apps and the user's own Windows accent, with no colour of its own. Every

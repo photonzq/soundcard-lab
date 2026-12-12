@@ -1575,7 +1575,7 @@ elements.vrange.value = "1"; fire("vrange");
 check("MAIN-17 (c): the spectrum heading's line carries its text as title (1 = yes)",
       elements["spec-info"].title === elements["spec-info"].textContent ? 1 : 0, 1, 0);
 
-// ---- the FFT length and window in their dialog (fftdialog.js; interfaces.md, Section 8.6) -----------------------------
+// ---- the FFT length and window in their dialog (fftdialog.js; interfaces.md, Section 8.7) -----------------------------
 console.log("FFT length and window");
 {
     // the stand-in's elements have no dialog methods: the dialog's own, as a browser gives them

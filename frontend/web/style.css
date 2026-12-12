@@ -537,7 +537,9 @@ dialog .form {
 button.fft-pick { width: 100%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .form > .fft-res { grid-column: 1 / -1; margin: 0; min-height: 16px; white-space: nowrap; }
 dialog.fft-dialog .form { grid-template-columns: auto 200px; }
-table.fft-table th { text-align: right; padding: 0 8px 2px 0; font-weight: normal; }
+table.fft-table th { text-align: right; padding: 0 0 2px 14px; font-weight: normal; white-space: nowrap; }
+table.fft-table td { padding: 1px 0 1px 14px; white-space: nowrap; }
+table.fft-table td:first-child, table.fft-table th:first-child { padding-left: 0; }
 table.fft-table tr[data-n] { cursor: pointer; }
 table.fft-table tr.current td { color: var(--accent-dark2, #385C9E); font-weight: 600; }
 table.fft-table button.fft-row { min-width: 72px; text-align: right; }

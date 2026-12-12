@@ -1400,7 +1400,7 @@ function previewFields() {
     showPvFft();
 }
 
-// The preview's FFT length and window, chosen in the dialog of fftdialog.js (interfaces.md, Section 8.6): the output's
+// The preview's FFT length and window, chosen in the dialog of fftdialog.js (interfaces.md, Section 8.7): the output's
 // rate; the preview's frames overlap by half, a fixed setting of the gateway (preview.cpp). The lists stay in the page,
 // hidden, as the settings' store.
 const outputRateKnown = () => (state && state.output && state.output.rate > 0 ? state.output.rate : 0);
@@ -1412,10 +1412,11 @@ const PV_FFT = {title: "Output spectrum: FFT length and window", length: $("pv-n
                     sendPreview();
                     requestDraw();
                 },
-                rate: outputRateKnown, overlap: () => 0.5, overlapFixed: true, source: "output", frameWord: "frame"};
+                rate: outputRateKnown, overlap: () => 0.5, overlapFixed: true, source: "output", frameWord: "frame",
+                place: "above"};
 
 function pvEnbwText() {
-    const rate = outputRateKnown(), n = parseInt($("pv-nfft").value, 10);
+    const rate = PV_FFT.rate(), n = parseInt($("pv-nfft").value, 10);
     return rate > 0 && n > 0 ? `, ENBW ${FftDialog.fmtHz(FftDialog.enbwBins($("pv-window").value) * rate / n)}` : "";
 }
 
@@ -1425,7 +1426,7 @@ function showPvFft() {
     const w = $("pv-window"), o = Array.from(w.options || []).find(x => x.value === w.value);
     $("pv-window-pick").textContent = o ? (o.text || o.textContent || w.value) : w.value;
     $("pv-window-pick").title = $("pv-window-pick").textContent;
-    $("pv-res").textContent = FftDialog.resolutionText(parseInt($("pv-nfft").value, 10), w.value, outputRateKnown());
+    $("pv-res").textContent = FftDialog.resolutionText(parseInt($("pv-nfft").value, 10), w.value, PV_FFT.rate());
     FftDialog.refresh();
 }
 

@@ -455,17 +455,17 @@ function spectrumEnbw() {
 }
 
 // The FFT length and window of the spectrum and the spectrogram, chosen in the dialog of fftdialog.js
-// (interfaces.md, Section 8.6). Their lists stay in the page, hidden, as the settings' store; changed() sends them as
+// (interfaces.md, Section 8.7). Their lists stay in the page, hidden, as the settings' store; changed() sends them as
 // the lists' change events did.
 const inputRateKnown = () => (state && state.input && state.input.rate > 0 ? state.input.rate : 0);
 const FFT_TARGETS = {
     spectrum: {title: "Spectrum: FFT length and window", length: $("nfft"), window: $("window"),
                changed: () => { sendSpectrum(); showFftPicks(); }, rate: inputRateKnown,
-               overlap: () => parseFloat($("overlap").value) || 0, source: "input", frameWord: "frame",
+               overlap: () => parseFloat($("overlap").value) || 0, source: "input", frameWord: "frame", place: "left",
                ids: ["nfft-pick", "window-pick", "spec-res"]},
     spectrogram: {title: "Spectrogram: FFT length and window", length: $("sg-nfft"), window: $("sg-window"),
                   changed: () => { sendSpectrogram(); showFftPicks(); }, rate: inputRateKnown,
-                  overlap: () => parseFloat($("sg-overlap").value) || 0, source: "input", frameWord: "row",
+                  overlap: () => parseFloat($("sg-overlap").value) || 0, source: "input", frameWord: "row", place: "left",
                   ids: ["sg-nfft-pick", "sg-window-pick", "sg-res"]},
 };
 
