@@ -6933,7 +6933,9 @@ into `%USERPROFILE%\soundcard-deps`), then `packaging\build_package_windows.cmd`
 compiler, CMake, Ninja, pkg-config and ALSA's headers, `packaging/build_deps_linux.sh` once, then
 `packaging/build_package_linux.sh` (preset `package-linux`, into `~/soundcard-package-build/linux`). The new build and
 dependency folders are in the user's folder, not in `%LOCALAPPDATA%`, where folders a program of this desktop app
-creates are visible to that app alone.
+creates are visible to that app alone. `BUILDING.md` at the repository's root gives these steps with the development
+builds and the checks that need no sound card; it and this section name the same scripts and folders, and a change to
+the scripts changes both.
 
 ### 38.6 How the package is checked
 
