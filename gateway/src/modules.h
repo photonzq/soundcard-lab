@@ -124,6 +124,8 @@ bool calibration_needs_reload();
 void files_init();
 bool files_handle(const char* kind, const Msg* m);
 void files_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+// whether the traces offered (files.available) changed since the last call; the loop then sends the state
+bool files_available_changed();
 void files_lockin_history_state(yyjson_mut_doc* d, yyjson_mut_val* lockin);
 void record_init();
 bool record_handle(const char* kind, const Msg* m);

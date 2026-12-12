@@ -646,7 +646,7 @@ private:
 // ---- the main loop ----------------------------------------------------------------------------------------------------
 
 static void pump() {
-    double t_retry = 0, t_state = 0, t_readout = 0, t_check = 0, t_sources = 0;
+    double t_retry = 0, t_state = 0, t_readout = 0, t_check = 0, t_sources = 0, t_avail = 0;
     Pacer pacer(G->period);
     while (true) {
         const double t = mono_seconds();
@@ -697,6 +697,11 @@ static void pump() {
             }
         }
         record_tick(t);
+        // the traces offered changed (a result arrived, or a restart withdrew one): the state at once
+        if (page_count() > 0 && t >= t_avail) {
+            t_avail = t + 0.2;
+            if (files_available_changed()) G->state_dirty = true;
+        }
         if (page_count() > 0 && (G->state_dirty || t >= t_state)) {
             t_state = t + 1.0;
             G->state_dirty = false;
