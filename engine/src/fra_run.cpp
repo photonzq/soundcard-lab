@@ -31,6 +31,9 @@ struct StepPlan {
 struct SweepPlan {
     uint64_t frames, tail, before, record;
     uint32_t fft_length;
+    // The frames of the impulse result ahead of the reference origin: `before`, or for the synchronised sweep enough
+    // to hold its harmonics' responses (sweep_harmonics_before; interfaces.md, Section 13.3).
+    uint64_t ir_before = 0;
     // Periodic excitations (periodic noise, MLS): the period N and the periods averaged P, after one lead-in period;
     // 0 for the sweeps.
     uint32_t period = 0, periods = 0;
@@ -414,7 +417,7 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
         finish(run, FRA_FAILED, "Could not deconvolve the sweep.");
         return;
     }
-    const auto before = static_cast<int64_t>(plan.before);
+    const auto before = static_cast<int64_t>(plan.ir_before);  // the harmonics' responses kept (Section 13.3)
     const auto after = static_cast<int64_t>(search + plan.tail);
     run.impulse.resize(static_cast<size_t>(before + after));
     double peak = 0.0;
@@ -785,6 +788,21 @@ double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uin
     return level;
 }
 
+// The frames of a synchronised sweep's impulse result ahead of the reference origin (framework_plan.md, Section 43,
+// Eq. 150): b = max(0.1 s, L ln(K + 1)) with K = min(5, floor(f2/f1)) the highest harmonic read, so that the K-th
+// harmonic's response, L ln K ahead of the linear one, and its window are kept; at least `before`, and at most what
+// fits in the impulse result (kImpulseMaxFrames) and ahead of the causal part of the circular response.
+static uint64_t sweep_harmonics_before(double L, double f1, double f2, uint32_t fs, uint64_t before, uint64_t after,
+                                       uint32_t fft_length) {
+    const double ratio = f2 / f1;
+    const int K = ratio >= 6.0 ? 5 : static_cast<int>(std::floor(ratio));
+    if (K < 2 || !(L > 0.0)) return before;
+    const auto want = static_cast<uint64_t>(std::ceil(L * std::log(static_cast<double>(K + 1)) * fs));
+    uint64_t most = kImpulseMaxFrames > after ? kImpulseMaxFrames - after : 0;
+    if (fft_length > after) most = std::min<uint64_t>(most, fft_length - after);
+    return std::max(before, std::min(want, most));
+}
+
 static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, const StreamViews& input,
                                  const StreamViews& output, uint64_t search, double level, double limit,
                                  SweepPlan& plan) {
@@ -801,7 +819,7 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     const uint32_t period = periodic ? (1u << cfg.order) - (cfg.excitation == 4 ? 1u : 0u) : 0;
     const uint64_t in_room = input.ring.capacity - input.hdr->largest_write_frames;
     const uint64_t out_room = output.ring.capacity - output.hdr->largest_write_frames;
-    double log_rate;
+    double log_rate = 0.0;  // L of the exponential sweeps (gen_sweep_frames); read for the synchronised sweep only
     uint64_t length, tail, before, record;
     if (periodic) {
         // One lead-in period, then the P periods averaged; the run reads one period at a time (run_periodic), so the
@@ -849,6 +867,9 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     uint32_t fft_length = 4;
     while (!periodic && fft_length < 2 * record) fft_length *= 2;
     plan = {length, tail, before, record, fft_length};
+    plan.ir_before = kind == SWEEP_SYNCHRONIZED && !periodic
+                         ? sweep_harmonics_before(log_rate, cfg.low_hz, cfg.high_hz, fs, before, search + tail, fft_length)
+                         : before;
     plan.period = period;
     plan.periods = periodic ? static_cast<uint32_t>(cfg.points) : 0u;
     plan.peak_dbfs = 20.0 * std::log10(peak);
