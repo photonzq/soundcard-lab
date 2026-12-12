@@ -12,7 +12,7 @@
 
 const char* const kViewNames[V_COUNT] = {"scope",   "spectrum", "spectrogram", "out_scope",   "out_spectrum",
                                          "lockin",  "fra",      "meters",      "impedance",   "filter",
-                                         "calibration", "persist", "sweep"};
+                                         "calibration", "persist", "sweep", "readout"};
 
 static const size_t kSendQueue = 64;  // messages waiting for one page, about two seconds of its traces
 
@@ -319,6 +319,8 @@ bool server_start(const char* host, int port, const char* dir, char* err, size_t
                              "10000",
                              "request_timeout_ms",
                              "30000",
+                             "tcp_nodelay",  // a small message is sent at once, not after the last one's ACK
+                             "1",
                              nullptr};
     mg_callbacks callbacks;
     std::memset(&callbacks, 0, sizeof(callbacks));

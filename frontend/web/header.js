@@ -157,24 +157,53 @@
     }
     setInterval(() => { if (lastState) show(lastState); }, 1000);  // the hold ends even without a new state
 
+    // The state comes on the page's own connection (performance_review.md: a connection of the header's own doubled
+    // every state and readout a tab received). A page registers each WebSocket it opens with
+    // (globalThis.scmSockets ||= []).push(ws), before this script runs or after (a reconnection); the header listens on
+    // the newest one for the messages that start as a state message, and parses only those. A page that registers
+    // none within a second gets a connection of the header's own, as before.
+    let own = null, pageSocket = null;
+    function lost() {
+        for (const id of ["hdr-clip-in", "hdr-clip-out"]) badgeOff($(id), true);
+        outputIcon("none", "The gateway is not reachable");
+        lastState = null;
+    }
+    function onText(data) {
+        if (typeof data !== "string" || !data.startsWith('{"type":"state"')) return;
+        show(JSON.parse(data));
+    }
+    function attach(ws) {
+        if (!ws || typeof ws.addEventListener !== "function") return;
+        pageSocket = ws;
+        ws.addEventListener("message", ev => { if (pageSocket === ws) onText(ev.data); });
+        ws.addEventListener("close", () => { if (pageSocket === ws) lost(); });
+        if (own) {  // a page registered late: its connection replaces the header's own
+            const o = own;
+            own = null;
+            o.onclose = null;
+            o.close();
+        }
+    }
     function connect() {
+        if (pageSocket) return;
         const ws = new WebSocket(`ws://${location.host}/ws`);
-        ws.onopen = () => ws.send(JSON.stringify({type: "views", scope: false, spectrum: false, spectrogram: false}));
+        own = ws;
+        ws.onopen = () => ws.send(JSON.stringify({type: "views", scope: false, spectrum: false, spectrogram: false,
+                                                  readout: false}));
         // this connection's own `page` message is left alone: the replies a page shows are those of the page's own
         // connection (replies.js)
-        ws.onmessage = ev => {
-            if (typeof ev.data !== "string") return;
-            const m = JSON.parse(ev.data);
-            if (m.type === "state") show(m);
-        };
+        ws.onmessage = ev => onText(ev.data);
         ws.onclose = () => {
-            for (const id of ["hdr-clip-in", "hdr-clip-out"]) badgeOff($(id), true);
-            outputIcon("none", "The gateway is not reachable");
-            lastState = null;
+            if (own !== ws) return;
+            own = null;
+            lost();
             setTimeout(connect, 2000);
         };
     }
-    connect();
+    const registered = Array.isArray(globalThis.scmSockets) ? globalThis.scmSockets : [];
+    globalThis.scmSockets = {push(ws) { attach(ws); return 1; }};
+    registered.forEach(attach);
+    if (!pageSocket) setTimeout(connect, 1000);
 
     // ---- the titles of the lists ------------------------------------------------------------------------------------
     // A closed list (<select>) narrower than its selected option's text cuts that text, so every list on the page shows

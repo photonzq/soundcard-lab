@@ -878,8 +878,9 @@ for (const {plot} of plots) {
 function connect() {
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     socket = new WebSocket(protocol + "//" + location.host + "/ws");
+    (globalThis.scmSockets ||= []).push(socket);  // the header listens for the state on this connection (header.js)
     socket.addEventListener("open", () => socket.send(JSON.stringify({
-        type: "views", fra: true, scope: false, spectrum: false, spectrogram: false,
+        type: "views", fra: true, scope: false, spectrum: false, spectrogram: false, readout: false,
     })));
     socket.addEventListener("message", event => {
         if (typeof event.data !== "string") return;

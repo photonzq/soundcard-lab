@@ -117,14 +117,21 @@ void monitor_resend(OutputMonitor* mon) {
 void monitor_readout(OutputMonitor* mon, yyjson_mut_doc* d, yyjson_mut_val* out) {
     const ScopeHistory& h = mon->scope.history;
     const uint64_t n = std::min<uint64_t>(h.n, static_cast<uint64_t>(kMonitorMeasureSeconds * mon->rate));
+    std::vector<double> p;
+    const bool have_p = spectrum_power(&mon->spectrum, &p);
+    // each channel's spectral peak as the frequency hint of its crossings, as the main page's readout has: without
+    // one, the frequency fell back to a 131,072-point FFT per channel five times a second (performance_review.md)
+    std::vector<double> hints(mon->channels, kNaN);
+    for (uint32_t c = 0; c < mon->channels && have_p; ++c) {
+        double f = kNaN, level = kNaN;
+        if (spectrum_peak(&mon->spectrum, p, c, 10.0, &f, &level)) hints[c] = f;
+    }
     std::vector<MeasWaveform> w;
     if (n >= 2) {
         uint64_t got = 0;
         const float* x = history_newest(&h, n, &got);
-        w = meas_waveform(x, got, mon->channels, mon->rate, nullptr, 0);
+        w = meas_waveform(x, got, mon->channels, mon->rate, hints.data(), static_cast<uint32_t>(hints.size()));
     }
-    std::vector<double> p;
-    const bool have_p = spectrum_power(&mon->spectrum, &p);
     yyjson_mut_val* chans = yyjson_mut_arr(d);
     for (uint32_t c = 0; c < mon->channels; ++c) {
         yyjson_mut_val* o;

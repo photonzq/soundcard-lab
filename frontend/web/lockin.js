@@ -1522,9 +1522,10 @@ function requestDraw(which) {
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
+    (globalThis.scmSockets ||= []).push(ws);  // the header listens for the state on this connection (header.js)
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
-        send({type: "views", scope: false, spectrum: false, spectrogram: false, lockin: true});
+        send({type: "views", scope: false, spectrum: false, spectrogram: false, lockin: true, readout: false});
     };
     ws.onmessage = ev => {
         if (typeof ev.data === "string") {
