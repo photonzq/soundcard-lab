@@ -421,6 +421,9 @@ dialog.floating, .info-pop { border: 1px solid #707070; }
 }
 .info-pop:popover-open { display: block; }
 
+/* A scale's value box while Auto holds: the range in force, in the secondary text colour (ui_audit.md, REN-6). */
+.scale .auto-range { color: var(--text2); }
+
 canvas {
     flex: 1;
     min-height: 0;

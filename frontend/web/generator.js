@@ -1619,10 +1619,11 @@ function drawTime() {
     const timeAxis = Engineering.time(span), xs = 1 / timeAxis.scale, xUnit = timeAxis.unit;
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
-    for (let i = 0; i <= 10; i++) {
-        const t = x0 + i * span / 10;
-        P.gridX(X(t), i % 2 === 0 ? fmt(t * xs, span * xs / 10) : null);
-    }
+    // grid lines at the multiples of a tenth of the span counted from the trigger (t = 0), labels on the even ones,
+    // so that 0 is labelled whatever the trigger position (ui_audit.md, REN-1)
+    const tenth = span / 10;
+    for (let k = Math.ceil(x0 / tenth - 1e-9); k <= Math.floor((x0 + span) / tenth + 1e-9); k++)
+        P.gridX(X(k * tenth), k % 2 === 0 ? fmt(k * tenth * xs, tenth * xs) : null);
     const ystep = (ymax - ymin) / 8, pu = previewUnits();
     // in V the tick values and the unit take the prefix of the range (units.js), whose own hysteresis (niceRange) keeps
     // it from changing at every frame; the range and the traces stay in V
@@ -1797,8 +1798,9 @@ function showOutReadout(m) {
     if (m.bin_hz) {
         const n = Math.round(outputRate() / m.bin_hz);
         const fi = `${n} points \u00b7 bin ${FftDialog.fmtHz(m.bin_hz)} \u00b7 ` +
-            `ENBW ${FftDialog.fmtHz(FftDialog.enbwBins($("pv-window").value) * m.bin_hz)}, ` +
-            `${fnum(m.segments, 6, 0, false)} FFT frames averaged`;
+            `ENBW ${FftDialog.fmtHz(FftDialog.enbwBins($("pv-window").value) * m.bin_hz)} \u00b7 ` +
+            // the count last, in its fixed box, so that "frames" needs no singular (ui_audit.md, REN-5)
+            `FFT frames averaged ${fnum(m.segments, 4, 0, false)}`;
         showIn($("pf-info"), fi);
         $("pf-info").title = fi;
     }

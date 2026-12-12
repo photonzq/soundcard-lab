@@ -411,7 +411,8 @@ check("the readout table has a column per output, headed Output 1 and Output 2 (
       table.includes(">Output 1<") && table.includes(">Output 2<") && table.includes("-20.00") ? 1 : 0, 1, 0);
 check("the time plot's line says triggered (1 = yes)", elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
 check(`the spectrum's line gives points, bin and ENBW (1 = yes; "${elements["pf-info"].textContent}")`,
-      /^8192 points \u00b7 bin 5\.859 Hz \u00b7 ENBW 15\.42 Hz, /.test(elements["pf-info"].textContent) ? 1 : 0, 1, 0);
+      /^8192 points \u00b7 bin 5\.859 Hz \u00b7 ENBW 15\.42 Hz \u00b7 FFT frames averaged +\d+$/.test(elements["pf-info"].textContent) ?
+      1 : 0, 1, 0);  // the count last, in its box (ui_audit.md, REN-5)
 {
     // GEN-15, GEN-16: the data stop (the connection lost): the table keeps its rows and columns with "-" in every
     // cell, and the headings drop "triggered" and the bin width, which described the last data

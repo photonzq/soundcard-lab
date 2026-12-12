@@ -366,6 +366,15 @@ function linTicks(r, n) {
     return out;
 }
 
+// Degrees at multiples of 45°, 90° or 180°, whichever gives no more than about eight lines, so that 0 is always one of
+// them (ui_audit.md, REN-2).
+function degreeTicks(r) {
+    const span = r.hi - r.lo, st = span > 720 ? 180 : span > 360 ? 90 : 45;
+    const out = [];
+    for (let v = Math.ceil(r.lo / st) * st; v <= r.hi + 1e-9; v += st) out.push({v, label: fmt(v, st)});
+    return out;
+}
+
 function wrap(d) {
     return $("f-wrap").checked && d !== null ? ((d + 180) % 360 + 360) % 360 - 180 : d;
 }
@@ -444,7 +453,7 @@ function draw() {
     drawFreqPlot(P.phase, "phase_deg", "degrees", vals => {
         if (!vals.length) return {lo: -180, hi: 180};
         return {lo: Math.floor(Math.min(...vals) / 90) * 90 - 10, hi: Math.ceil(Math.max(...vals) / 90) * 90 + 10};
-    }, wrap, r => linTicks(r, 6));
+    }, wrap, r => degreeTicks(r));
     // the delay on a logarithmic axis, its ticks labelled in s, ms and µs (ui_audit.md, FLT-20)
     drawFreqPlot(P.gd, "group_delay_s", "s, log scale", vals => {
         const pos = vals.filter(v => v > -20);

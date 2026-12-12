@@ -485,7 +485,8 @@ checkText("X and Y, 0.5 mV: the box", yBox(5e-4, "xy"), "±500 µV");
 checkText("X and Y, 1 V: the box", yBox(1, "xy"), "±1 V");
 checkText("X and Y, 2 mV, with demodulator 2 in FS rms on the same axis: the box in the axis's base units",
           yBox(0.002, "xy", [0, 1]), "±0.002");
-checkText("Auto: the box", yBox("auto", "xy"), "Auto");
+// Auto with no trace yet: a dash, not the word Auto beside the Auto button (ui_audit.md, REN-6)
+checkText("Auto, no trace yet: the box", yBox("auto", "xy"), "\u2013");
 checkText("θ: the fixed scale", yBox(0.002, "theta"), "±180°");
 page("snap = null");
 chooseIn("li-units", "spl");
