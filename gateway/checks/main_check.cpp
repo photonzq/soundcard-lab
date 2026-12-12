@@ -694,6 +694,14 @@ static void check_measure() {
         const MeasWaveform c = meas_waveform(dc.data(), dc.size(), 1, fs, nullptr, 0)[0];
         check_num("pulse of a constant: no low level (NaN = none)", c.low, kNaN, 0);
         check_num("pulse of a constant: no rise time (NaN = none)", c.rise_s, kNaN, 0);
+        // a sine spends about 41 % of its time within a tenth of the step of its levels (|x| > 0.8 A), under the half
+        // a pulse train needs: no pulse values
+        std::vector<float> sine(4800);
+        for (size_t k = 0; k < sine.size(); ++k) sine[k] = static_cast<float>(0.5 * std::sin(2.0 * 3.14159265358979 * 1000.0 * k / fs));
+        const MeasWaveform s = meas_waveform(sine.data(), sine.size(), 1, fs, nullptr, 0)[0];
+        check_num("pulse of a sine: no low level (NaN = none)", s.low, kNaN, 0);
+        check_num("pulse of a sine: no rise time (NaN = none)", s.rise_s, kNaN, 0);
+        check_num("pulse of a sine: its frequency still read (Hz)", s.freq_hz, 1000.0, 1e-6, 1e-6);
     }
     // The correlation readout's peak (Section 51): a parabola through the largest point and its neighbours finds the
     // vertex of a sampled parabola exactly; lags count from the centre index, a positive lag meaning the second input

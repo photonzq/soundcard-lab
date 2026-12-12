@@ -1369,9 +1369,10 @@ function drawPolar() {
         if (!(r > 0)) r = niceUp(1.1 * Math.max(1.2, ...all.map(q => Math.max(Math.abs(re(q)), Math.abs(im(q))))));
         const side = Math.min(p.pw, p.ph), xr = r * p.pw / side, yr = r * p.ph / side;  // equal scales
         const X = x => (x + xr) / (2 * xr) * p.pw, Y = y => (yr - y) / (2 * yr) * p.ph;
-        const st = niceStep(2 * r, 4);
-        for (let x = Math.ceil(-xr / st - 1e-9) * st; x <= xr * (1 + 1e-9); x += st) p.gridX(X(x), fmt(x, st));
-        for (let y = Math.ceil(-yr / st - 1e-9) * st; y <= yr * (1 + 1e-9); y += st) p.gridY(Y(y), fmt(y, st));
+        // a grid step of its own along each axis, the wider one with more lines
+        const sx = niceStep(2 * xr, Math.max(4, Math.round(8 * xr / Math.max(xr, yr)))), sy = niceStep(2 * yr, 4);
+        for (let x = Math.ceil(-xr / sx - 1e-9) * sx; x <= xr * (1 + 1e-9); x += sx) p.gridX(X(x), fmt(x, sx));
+        for (let y = Math.ceil(-yr / sy - 1e-9) * sy; y <= yr * (1 + 1e-9); y += sy) p.gridY(Y(y), fmt(y, sy));
         at = q => [X(re(q)), Y(im(q))];
         p.clip();
         c.strokeStyle = cssVar("--text2");
@@ -1393,8 +1394,8 @@ function drawPolar() {
         let y0 = Math.min(0, ...dbs), y1 = Math.max(0, ...dbs);
         const ys = niceStep(Math.max(10, y1 - y0), 6);
         y0 = Math.floor(y0 / ys) * ys;
-        y1 = Math.ceil(y1 / ys) * ys;
-        if (y1 <= y0) y1 = y0 + ys;
+        y1 = Math.max(Math.ceil(y1 / ys) * ys, ys);  // a step above 0 dB, so that the critical points stand clear
+        if (y0 >= 0) y0 = -ys;
         const X = d => (d - x0) / (x1 - x0) * p.pw, Y = v => (y1 - v) / (y1 - y0) * p.ph;
         for (let d = x0; d <= x1 + 1e-9; d += xs) p.gridX(X(d), fmt(d, xs));
         for (let v = y0; v <= y1 + 1e-9; v += ys) p.gridY(Y(v), fmt(v, ys));

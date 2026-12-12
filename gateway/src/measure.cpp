@@ -507,7 +507,9 @@ double meas_crossing_frequency(const double* y, uint64_t n, double fs, double f_
 // The pulse measurements of one channel's trace y (Section 51), written into w (freq_hz already set). The state
 // levels are IEEE 181's: the modes of the lower and upper halves of a 100-bin histogram of the trace. The edges are the
 // first rising crossing of 10 % of the step followed by 90 %, and the first falling one of 90 % followed by 10 %, each
-// interpolated between frames; the width runs from the first rising crossing of 50 % to the next falling one.
+// interpolated between frames; the width runs from the first rising crossing of 50 % to the next falling one. A
+// trace is a pulse train only when at least half of its samples lie within a tenth of the step from one of the two
+// levels (a square wave or pulses, not a sine or noise); otherwise every value, the levels too, is none.
 static void meas_pulse(const double* y, uint64_t n, double fs, MeasWaveform* w) {
     w->low = w->high = w->rise_s = w->fall_s = w->overshoot_pct = w->width_s = w->duty_pct = kNaN;
     if (n < 8 || !(w->pp > 0.0) || !(fs > 0)) return;
@@ -521,10 +523,14 @@ static void meas_pulse(const double* y, uint64_t n, double fs, MeasWaveform* w) 
     for (int b = 0; b < bins / 2; ++b) if (hist[b] > hist[lo]) lo = b;
     for (int b = bins / 2; b < bins; ++b) if (hist[b] > hist[hi]) hi = b;
     const double low = w->min + (lo + 0.5) * w->pp / bins, high = w->min + (hi + 0.5) * w->pp / bins;
-    w->low = low;
-    w->high = high;
     const double step = high - low;
     if (!(step > 0.1 * w->pp)) return;  // no two states: not a pulse
+    uint64_t settled = 0;
+    for (uint64_t i = 0; i < n; ++i)
+        if (std::fabs(y[i] - low) <= 0.1 * step || std::fabs(y[i] - high) <= 0.1 * step) ++settled;
+    if (2 * settled < n) return;  // mostly between the levels: not a pulse train
+    w->low = low;
+    w->high = high;
     const auto level = [&](double frac) { return low + frac * step; };
     // the time (frames, fractional) of the first crossing of level v in direction up (or down) at or after frame from
     const auto cross = [&](double v, bool up, double from) -> double {

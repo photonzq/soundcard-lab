@@ -562,7 +562,9 @@ std::string main_readout() {
         jset_bool(d, o, "complete", (h.flags & RESF_COMPLETE) != 0);
         jset_num(d, o, "data_seconds", sp.fs > 0 ? static_cast<double>(h.end_index - h.first_index) / sp.fs : 0.0);
         jset_num(d, o, "equivalent_segments", h.equivalent_segments);
-        jset_int(d, o, "rejected", static_cast<int64_t>(h.rejected_segments));  // clipped segments left out (Section 51)
+        SpectrumResultInfo sinfo;  // the spectrum's own info at byte 152: the clipped segments left out (Section 51)
+        std::memcpy(&sinfo, g_spec_res.raw_header + 152, sizeof(sinfo));
+        jset_int(d, o, "rejected", static_cast<int64_t>(sinfo.rejected_segments));
         // the correlation form's delay: the peak's lag to a fraction of a frame, its height (Section 51)
         if ((h.flags & RESF_CROSS) && (h.cross_form == 3 || h.cross_form == 4) && h.channels >= 1) {
             const MeasCorrelation mc = meas_correlation_peak(g_spec_res.f32() + static_cast<size_t>(h.channels - 1) * h.points,

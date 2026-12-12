@@ -3000,7 +3000,7 @@ function showBandPower() {
         if (r.db === null) return `<div>Ch ${r.ch + 1} -</div>`;
         const rms = CalUnits.withPrefix(Math.pow(10, r.db / 20) / Math.SQRT2 * linFactor(r.ch), linUnit(r.ch));
         return `<div>Ch ${r.ch + 1} ${fnum(r.db + lvlOffset(r.ch), 4, 2, true)} ${lvlUnit(r.ch)}, ` +
-               `${fnum(rms.value, 3, 4, false)} ${rms.unit} rms</div>`;
+               `${fnum(rms.value, 3, sigDecimals(rms.value), false)} ${rms.unit} rms</div>`;
     }).join(""));
 }
 

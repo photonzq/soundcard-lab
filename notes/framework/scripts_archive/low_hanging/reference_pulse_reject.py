@@ -15,7 +15,8 @@ The reference files are maintained, not frozen, so this script adds the new keys
    halves of a 100-bin histogram between the minimum and the maximum (IEEE 181), the edges are the first 10 %-then-90 %
    rising and 90 %-then-10 % falling crossings, interpolated between frames, the width runs from the first rising 50 %
    crossing to the next falling one, and the duty cycle is the width times the reference's own frequency estimate
-   (none beyond 100 %, where the two do not belong to one pulse train).
+   (none beyond 100 %, where the two do not belong to one pulse train). A trace with fewer than half of its samples
+   within a tenth of the step from one of the two levels is no pulse train: every value is none.
 2. main_gateway.json: "reject_overload": false in every state's spectrum record, "rejected": 0 in the readout.
 3. preview_monitor.json: the preview's out_readout carries the same pulse keys. Its samples are made inside the check
    program, so the values are taken from that program's output (a file given as the second argument: the output of
@@ -102,10 +103,13 @@ def pulse(y, fs, freq_hz):
     lo = int(np.argmax(hist[:50]))           # argmax keeps the first of equal counts, as the gateway's strict >
     hi = 50 + int(np.argmax(hist[50:]))
     low, high = mn + (lo + 0.5) * pp / 100, mn + (hi + 0.5) * pp / 100
-    out["low"], out["high"] = low, high
     step = high - low
     if not step > 0.1 * pp:
         return out
+    settled = np.count_nonzero((np.abs(y - low) <= 0.1 * step) | (np.abs(y - high) <= 0.1 * step))
+    if 2 * settled < len(y):  # mostly between the levels: not a pulse train
+        return out
+    out["low"], out["high"] = low, high
     lev = lambda f: low + f * step
     r10 = first_crossing(y, lev(0.1), True, 0.0)
     r90 = first_crossing(y, lev(0.9), True, r10) if r10 is not None else None

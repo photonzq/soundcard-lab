@@ -754,11 +754,15 @@ button.hdr-icon {
 /* The cross box's correlation against lag and the spectrogram's slices (framework_plan.md, Section 51): plots of a
    fixed height, outside the panels' flexible canvas. */
 canvas.side-plot { flex: none; height: 150px; }
-#sg-slices-box { flex: none; }
-#sg-slices-box .slices { display: flex; gap: 8px; height: 150px; }
+/* the slices take as much of the panel's height as the spectrogram, so that neither is squeezed out */
+#sg-slices-box { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+#sg-slices-box[hidden] { display: none; }
+#sg-slices-box .slices { flex: 1 1 0; min-height: 0; display: flex; gap: 8px; }
 #sg-slices-box .slices canvas { flex: 1; min-width: 0; height: 100%; }
 
 /* The FRA page's Store, Compare and Limits row (framework_plan.md, Section 51): its lines cut with an ellipsis, so
    that a longer verdict never moves the buttons. */
 .fra-tools { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .fra-tools .value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* the loop plot taller than the others: a Nyquist plot keeps equal scales on both axes */
+#fra-polar-panel { min-height: 420px; }

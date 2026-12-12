@@ -92,9 +92,10 @@ PULSE_ADD = (
     + ", each crossing interpolated between samples; the overshoot is "
     + inline(paren(sub(mi("x"), mi("max")), MINUS, HV), mo("/"), AV) + ". The pulse width runs from the first upward "
     "crossing of " + inline(LV, mo("+"), mn("0.5"), AV) + " to the next downward one, and the duty cycle is the width "
-    "times the frequency above, shown only up to 100 % (above, the two do not belong to one pulse train). Where the "
-    "two levels lie less than a tenth of the peak to peak apart the trace has no edges and the rows show \"-\"; on a "
-    "sine the levels lie near its peaks and the edges are the slopes of the sine. The edges are those of the trace "
+    "times the frequency above, shown only up to 100 % (above, the two do not belong to one pulse train). The trace "
+    "counts as a pulse train only when at least half of its samples lie within " + inline(mn("0.1"), AV) + " of "
+    "one of the two levels (a square wave or a train of pulses, not a sine or noise); otherwise every pulse row "
+    "shows \"-\". The edges are those of the trace "
     "shown: at least a few samples per edge are needed, so a rise time near one sample period is the trace's "
     "resolution, not the signal's.")
 
@@ -132,17 +133,17 @@ CORR_BOX = '''
                         </select>
                     </div>
                     <canvas id="corr-plot" class="side-plot"></canvas>
-                    <p id="corr-info" class="small value msg-line"></p>
+                    <p id="corr-info" class="small value msg-line-2"></p>
                 </div>'''
 
 REJECT = '''
-                    <label for="avg-reject">Leave out clipped FFT frames<button type="button" class="info" id="avg-reject-help-i" data-info="avg-reject-help" aria-label="Information">&#xE946;</button><span id="avg-reject-help" class="info-pop" popover="manual">An FFT frame in which any sample of the input's channels reaches 0.999 of full scale or more is not added to the average, and the count of the frames left out shows below. A frame that clipped carries the clipping's harmonics over the whole spectrum, so one such frame in a long average can raise the floor for good. The frames keep their places on the hop grid, so the frames that are added are the same as without it. The count starts again with the average.</span></label>
+                    <label for="avg-reject">Skip clipped frames<button type="button" class="info" id="avg-reject-help-i" data-info="avg-reject-help" aria-label="Information">&#xE946;</button><span id="avg-reject-help" class="info-pop" popover="manual">An FFT frame in which any sample of the input's channels reaches 0.999 of full scale or more is not added to the average, and the count of the frames left out shows below. A frame that clipped carries the clipping's harmonics over the whole spectrum, so one such frame in a long average can raise the floor for good. The frames keep their places on the hop grid, so the frames that are added are the same as without it. The count starts again with the average.</span></label>
                     <input id="avg-reject" type="checkbox">'''
 
 BAND_BOX = '''            <details id="band-box">
                 <summary><span id="band-sum">Band power: off</span><button type="button" class="info" id="band-help-i" data-info="band-help" aria-label="Information">&#xE946;</button><span id="band-help" class="info-pop info-math" popover="manual">''' + BAND_HELP + '''</span></summary>
                 <div class="form">
-                    <label for="band-on">Show the band's power</label>
+                    <label for="band-on">Measure the band</label>
                     <input id="band-on" type="checkbox" data-persist>
                     <label for="band-lo" data-band="on">From (Hz)</label>
                     <input id="band-lo" data-band="on" type="number" min="0" step="any" value="20" data-persist>
@@ -167,8 +168,10 @@ CSS = '''
 /* The cross box's correlation against lag and the spectrogram's slices (framework_plan.md, Section 51): plots of a
    fixed height, outside the panels' flexible canvas. */
 canvas.side-plot { flex: none; height: 150px; }
-#sg-slices-box { flex: none; }
-#sg-slices-box .slices { display: flex; gap: 8px; height: 150px; }
+/* the slices take as much of the panel's height as the spectrogram, so that neither is squeezed out */
+#sg-slices-box { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+#sg-slices-box[hidden] { display: none; }
+#sg-slices-box .slices { flex: 1 1 0; min-height: 0; display: flex; gap: 8px; }
 #sg-slices-box .slices canvas { flex: 1; min-width: 0; height: 100%; }
 '''
 
@@ -322,7 +325,7 @@ function showBandPower() {
         if (r.db === null) return `<div>Ch ${r.ch + 1} -</div>`;
         const rms = CalUnits.withPrefix(Math.pow(10, r.db / 20) / Math.SQRT2 * linFactor(r.ch), linUnit(r.ch));
         return `<div>Ch ${r.ch + 1} ${fnum(r.db + lvlOffset(r.ch), 4, 2, true)} ${lvlUnit(r.ch)}, ` +
-               `${fnum(rms.value, 3, 4, false)} ${rms.unit} rms</div>`;
+               `${fnum(rms.value, 3, sigDecimals(rms.value), false)} ${rms.unit} rms</div>`;
     }).join(""));
 }
 

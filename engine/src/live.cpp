@@ -285,7 +285,9 @@ static void publish_spectrum(Live* L) {
     b->cross_b = w->cross_b;
     b->hop = w->cfg.hop;
     b->equivalent_segments = welch_equivalent_segments(w);
-    b->rejected_segments = w->rejected;
+    SpectrumResultInfo sinfo = {};
+    sinfo.rejected_segments = w->rejected;
+    std::memcpy(b->pad, &sinfo, sizeof(sinfo));  // the spectrum's own info at byte 152 (Section 51)
     b->first_index = w->acc_first_index;
     b->end_index = w->acc_end_index;
     b->trigger_time = 0.0;

@@ -117,6 +117,12 @@ struct HarmonicsResultInfo {
     double delta;          // the offset Delta (frames) the tone's phase was taken with; 0 without a reference
 };
 static_assert(sizeof(HarmonicsResultInfo) == 64);
+
+// RES_SPECTRUM metadata at byte 152 of ResultBuffer (framework_plan.md, Section 51).
+struct SpectrumResultInfo {
+    uint64_t rejected_segments;  // segments left out for a clipped sample since the average started
+};
+static_assert(sizeof(SpectrumResultInfo) == 8);
 // A RES_LOCKIN result's values are 64-bit floats: `points` counts them per row, and the slot's max_points counts
 // 32-bit units (two per value). Bytes 160 to 223 of its buffer header hold the lock-in stream's mapping name.
 
@@ -196,14 +202,12 @@ struct ResultBuffer {  // 256 bytes, then the values
     uint32_t cross_b;
     uint32_t hop;               // spectrum: frames between segment starts
     double equivalent_segments; // spectrum: the equivalent count of averaged segments (2N - 1 for a settled exponential)
-    uint64_t rejected_segments; // spectrum: segments left out for a clipped sample since the average started
-    uint8_t pad[256 - 160];
+    uint8_t pad[256 - 152];     // from byte 152: the kind's own info (FraResultInfo, SpectrumResultInfo, ...)
 };
 static_assert(sizeof(ResultBuffer) == kResultBufferHeaderBytes, "result buffer size");
 static_assert(offsetof(ResultBuffer, trace_frames) == 120, "result buffer layout");
 static_assert(offsetof(ResultBuffer, equivalent_segments) == 144, "result buffer layout");
-static_assert(offsetof(ResultBuffer, rejected_segments) == 152, "result buffer layout");
-static_assert(offsetof(ResultBuffer, pad) == 160);
+static_assert(offsetof(ResultBuffer, pad) == 152);
 
 struct ResultSlotRequest {
     ResultKind kind;
