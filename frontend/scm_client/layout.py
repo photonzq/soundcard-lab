@@ -158,7 +158,8 @@ RESULT_BUFFER = _struct([
     ("x0", "<f8", 56), ("dx", "<f8", 64), ("sample_rate", "<f8", 72), ("segments", "<u8", 80), ("window", "<u4", 88),
     ("average", "<u4", 92), ("average_count", "<u4", 96), ("scaling", "<u4", 100), ("enbw_bins", "<f8", 104),
     ("nfft", "<u4", 112), ("trigger_channel", "<u4", 116), ("trace_frames", "<u8", 120), ("cross_form", "<u4", 128),
-    ("cross_a", "<u4", 132), ("cross_b", "<u4", 136), ("hop", "<u4", 140), ("equivalent_segments", "<f8", 144)], 256)
+    ("cross_a", "<u4", 132), ("cross_b", "<u4", 136), ("hop", "<u4", 140), ("equivalent_segments", "<f8", 144),
+    ("rejected_segments", "<u8", 152)], 256)
 RESULT_SEQ = 0
 RES_SCOPE, RES_SPECTRUM, RES_RESPONSE = 1, 2, 3
 RESF_MINMAX, RESF_TRIGGERED, RESF_BREAK, RESF_COMPLETE = 1 << 0, 1 << 1, 1 << 2, 1 << 3

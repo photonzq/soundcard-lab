@@ -1234,6 +1234,7 @@ int main(int argc, char** argv) {
                 const uint32_t window = static_cast<uint32_t>(r->iargs[1]);
                 const uint32_t average = r->iargs[2] & 0xFF, scaling = (r->iargs[2] >> 8) & 0xFF;
                 const bool triggered = (r->iargs[2] & (1u << 16)) != 0;
+                const bool reject = (r->iargs[2] & (1u << 17)) != 0;  // leave clipped segments out (Section 51)
                 if (c.nfft < 16 || c.nfft > kMaxNfft) {
                     DETAIL("requested: FFT length %u; allowed: 16 to %u", c.nfft, static_cast<unsigned>(kMaxNfft));
                     fail(r, &status, 3, "FFT length out of range");
@@ -1261,6 +1262,7 @@ int main(int argc, char** argv) {
                 c.detrend_mean = true;
                 c.average = static_cast<AverageMode>(average);
                 c.average_count = static_cast<uint32_t>(r->iargs[3]);
+                c.reject_overload = reject;
                 if (!live_set_spectrum(&live, &c, static_cast<SpectrumScaling>(scaling), frames_of(r->args[1], fs_in),
                                        triggered)) {
                     fail(r, &status, 3, "FFT length too long for results");
@@ -1290,7 +1292,7 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, "no input stream");
                     break;
                 }
-                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_REAL) {
+                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_CORRELATION_PHAT) {
                     fail(r, &status, 3, "cross form out of range");
                     break;
                 }

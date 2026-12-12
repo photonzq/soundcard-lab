@@ -45,7 +45,11 @@ enum WindowKind : uint32_t {
     WIN_BLACKMAN_HARRIS_7 = 4,  // 7 terms (Albrecht 2001), sidelobes below -180 dB
 };
 enum AverageMode : uint32_t { AVG_LINEAR = 0, AVG_EXPONENTIAL = 1, AVG_PEAK_HOLD = 2, AVG_NONE = 3 };
-enum CrossForm : uint32_t { CROSS_OFF = 0, CROSS_MAGNITUDE = 1, CROSS_REAL = 2 };
+// CROSS_CORRELATION and CROSS_CORRELATION_PHAT: the cross row holds the correlation of the pair against lag
+// (welch_correlation), not a spectrum (framework_plan.md, Section 51).
+enum CrossForm : uint32_t {
+    CROSS_OFF = 0, CROSS_MAGNITUDE = 1, CROSS_REAL = 2, CROSS_CORRELATION = 3, CROSS_CORRELATION_PHAT = 4
+};
 
 struct WelchConfig {
     uint32_t nfft;
@@ -56,6 +60,7 @@ struct WelchConfig {
     bool detrend_mean;
     AverageMode average;     // AVG_LINEAR when zero-initialised
     uint32_t average_count;  // N: the linear average stops at N segments (0: never); the exponential's time constant
+    bool reject_overload;    // leave out of the average a segment holding a sample at or above 0.999 FS
 };
 
 struct Welch {
@@ -77,6 +82,9 @@ struct Welch {
     uint32_t cross_a, cross_b;
     bool held;
     uint64_t segments;    // segments in the average (linear: at most average_count)
+    uint64_t rejected;    // segments left out since the average started, for a clipped sample (reject_overload)
+    double* wcorr;        // nfft: the window's circular autocorrelation over its value at lag 0, made when the
+                          // first correlation is asked for (welch_correlation)
     uint64_t next_index;  // index expected at the next call
     bool have_index;
     uint64_t seg_first_index;  // index of segment[0]
@@ -126,3 +134,10 @@ bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b);
 // The averaged cross-spectrum, one-sided, in the power scaling (density = false: FS^2, so that a sine common to both
 // channels of amplitude A reads A^2 / 2) or the density scaling (FS^2/Hz), as welch_bins (re, im) pairs.
 void welch_cross(const Welch* s, bool density, double* out);
+// The pair's correlation against lag, from the averaged cross-spectrum: welch_bins values, value i at lag
+// i - nfft / 4 frames (positive: channel b later than channel a). Plain: the inverse transform of G_ab over the square
+// root of the two channels' mean powers, a correlation coefficient. phat: the inverse transform of G_ab / |G_ab| (the
+// phase transform), 1 at the lag of a pure delay. Both are divided by the window's own correlation at each lag, which
+// the windowed segments carry into the product. Uses the Welch's transform buffers, so call it between feeds. Zero
+// before the first segment or without a cross pair.
+void welch_correlation(Welch* s, bool phat, double* out);

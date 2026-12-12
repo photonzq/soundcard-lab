@@ -190,17 +190,20 @@ struct ResultBuffer {  // 256 bytes, then the values
     uint32_t nfft;              // spectrum: segment length
     uint32_t trigger_channel;   // scope
     uint64_t trace_frames;      // scope: frames in the trace before any reduction to min-max pairs
-    uint32_t cross_form;        // spectrum: 0 no cross row, 1 |G_ab|, 2 max(Re G_ab, 0+) (CrossForm, spectrum.h)
+    uint32_t cross_form;        // spectrum: 0 no cross row, 1 |G_ab|, 2 max(Re G_ab, 0+), 3 and 4 the correlation
+                                // against lag, plain and phase-transformed (CrossForm, spectrum.h)
     uint32_t cross_a;           // spectrum: the pair's channels, G_ab = conj(X_a) X_b
     uint32_t cross_b;
     uint32_t hop;               // spectrum: frames between segment starts
     double equivalent_segments; // spectrum: the equivalent count of averaged segments (2N - 1 for a settled exponential)
-    uint8_t pad[256 - 152];
+    uint64_t rejected_segments; // spectrum: segments left out for a clipped sample since the average started
+    uint8_t pad[256 - 160];
 };
 static_assert(sizeof(ResultBuffer) == kResultBufferHeaderBytes, "result buffer size");
 static_assert(offsetof(ResultBuffer, trace_frames) == 120, "result buffer layout");
 static_assert(offsetof(ResultBuffer, equivalent_segments) == 144, "result buffer layout");
-static_assert(offsetof(ResultBuffer, pad) == 152);
+static_assert(offsetof(ResultBuffer, rejected_segments) == 152, "result buffer layout");
+static_assert(offsetof(ResultBuffer, pad) == 160);
 
 struct ResultSlotRequest {
     ResultKind kind;

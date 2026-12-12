@@ -131,7 +131,7 @@ int main() {
     F(ResultBuffer, segments); F(ResultBuffer, window); F(ResultBuffer, average); F(ResultBuffer, average_count);
     F(ResultBuffer, scaling); F(ResultBuffer, enbw_bins); F(ResultBuffer, nfft); F(ResultBuffer, trigger_channel);
     F(ResultBuffer, trace_frames); F(ResultBuffer, cross_form); F(ResultBuffer, cross_a); F(ResultBuffer, cross_b);
-    F(ResultBuffer, hop); F(ResultBuffer, equivalent_segments);
+    F(ResultBuffer, hop); F(ResultBuffer, equivalent_segments); F(ResultBuffer, rejected_segments);
     end();
     begin("PersistResultInfo", sizeof(PersistResultInfo));
     F(PersistResultInfo, width); F(PersistResultInfo, height); F(PersistResultInfo, flags);

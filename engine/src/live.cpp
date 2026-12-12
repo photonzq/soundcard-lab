@@ -257,7 +257,13 @@ static void publish_spectrum(Live* L) {
     uint32_t rows = ch, flags = welch_complete(w) ? RESF_COMPLETE : 0u;
     if (w->held) flags |= RESF_HELD;
     if (L->filtered_active) flags |= RESF_FILTERED;
-    if (w->cross_form != CROSS_OFF) {
+    if (w->cross_form == CROSS_CORRELATION || w->cross_form == CROSS_CORRELATION_PHAT) {
+        // The cross row as the pair's correlation against lag, linear, lags -nfft/4 .. nfft/4 (Section 51)
+        welch_correlation(w, w->cross_form == CROSS_CORRELATION_PHAT, L->cross);
+        for (uint32_t i = 0; i < bins; ++i) v[ch * bins + i] = static_cast<float>(L->cross[i]);
+        rows = ch + 1;
+        flags |= RESF_CROSS;
+    } else if (w->cross_form != CROSS_OFF) {
         // The cross row: |G_ab| or max(Re G_ab, 0+), in the same scaling as the channels' rows.
         const bool density = L->scaling == SCALE_DENSITY_DB;
         welch_cross(w, density, L->cross);
@@ -279,6 +285,7 @@ static void publish_spectrum(Live* L) {
     b->cross_b = w->cross_b;
     b->hop = w->cfg.hop;
     b->equivalent_segments = welch_equivalent_segments(w);
+    b->rejected_segments = w->rejected;
     b->first_index = w->acc_first_index;
     b->end_index = w->acc_end_index;
     b->trigger_time = 0.0;
