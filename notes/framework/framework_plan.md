@@ -1378,8 +1378,8 @@ its own track.
 ![Figure 17](figures/framework_feature_parity.png)
 
 *Figure 17. The 67 features of 16 established programs and of HP's dynamic signal analysers, by area, with the state
-of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work and the
-engine's directory withdrawal (performance_review.md): built and offered to the user (a feature built in part counts
+of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
+engine's directory withdrawal (performance_review.md) and the histogram of the samples (Section 41): built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1388,7 +1388,7 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 45 are built and offered to the user.
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 46 are built and offered to the user.
 The main page gives the oscilloscope with its measurements on the trace, the frequency from its crossings and its
 persistence, the averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers
 waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, bursts and a tone locked to an
@@ -1404,12 +1404,12 @@ Filters page sets a high-pass and a low-pass ahead of the measurements (Section 
 scale into volts per input and output, into pascals with a calibrator or a microphone's sensitivity and correction
 file, and compensates the interface's loopback curve (Section 29). The recorder records the input and the output from
 the page, from up to the ring's length in the past, and exports WAV or RF64 files (interface note, Section 15.5). The
-Meters page gives the true-RMS voltmeter, the sound level meter and the harmonic readings (Sections 23 and 26), and the
-lock-in's demodulators analyse the input at chosen frequencies and give the amplitude and phase against time, which
+Meters page gives the true-RMS voltmeter, the sound level meter, the harmonic readings (Sections 23 and 26) and the
+histogram of the samples with their statistics (Section 41), and the lock-in's demodulators analyse the input at chosen frequencies and give the amplitude and phase against time, which
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
 input. Another 3 exist in the engine as code but are not yet offered, because no command or page reaches them: tables
-in the generator, harmonics from a sweep, and the commands that scripts could use. The remaining 19 are still to build.
+in the generator, harmonics from a sweep, and the commands that scripts could use. The remaining 18 are still to build.
 Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
 the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
@@ -1455,7 +1455,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Frequency counter | VA [M1, oscilloscope]; Daqarta, reciprocal with interpolated crossings [M5, dw_kk00, dw_kk0f]; REW, reciprocal [M7] | Built | Interpolated crossings in `frontend/scm_client/measure.py` (interface note, Section 18) |
 | True-RMS voltmeter | VA [M1, calibration]; ARTA [M2, §§9.2–9.6]; Daqarta [M5, dw_ll0m]; partly REW, as level meters [M8, slide 12] | Built | `src/meters.cpp`, the Meters page (Section 23), in V, dBV or dBu with the calibration (Section 29) |
 | Sound level meter with A, C and Z weighting | VA [M1, level-meter]; ARTA [M2, §9.2, p. 170]; Daqarta [M5, dw_ll11]; REW [M6, splmeter.html] | Built | `src/meters.cpp`, the Meters page (Section 23), in dB SPL with the microphone's calibration (Section 29) |
-| Histogram of the samples | Daqarta [M5, dw_0vhh]; partly VA, histograms of readings [M1, uncertainty] | To build | The trace's frames in the gateway |
+| Histogram of the samples | Daqarta [M5, dw_0vhh]; partly VA, histograms of readings [M1, uncertainty] | Built | The gateway's own reader of every sample, the Meters page (Section 41) |
 | AM, FM and PM demodulation | Partly Daqarta, an envelope and a phase plotter [M5, dw_0xpp, dw_0o0p] | Built, AM and PM | The lock-in's amplitude and phase against time (Section 22); FM only as the PLL's frequency |
 | Order tracking with a tachometer | Partly Daqarta, an RPM counter and a CPM axis [M5, dw_kkrr, dw_0xcc] | To build | A tachometer channel and resampling against it |
 | **Generator** | | | |
@@ -2794,18 +2794,18 @@ alias products at least 80 dB below full scale. The 35670A was the last: Keysigh
 | 35670A | 1993, discontinued 1 December 2018 [H10; H11] | 2 or 4 channels; 102.4 kHz on one, 51.2 kHz on two, 25.6 kHz on four [H1, p. 4] | 16 bits in two 8-bit passes, 262 144 per second [H2, pp. 1-9, 8-18] | ≥ 80 dB, 90 dB typical [H2, p. 1-5] | \$16 900, and \$5 000 more for four channels, in 1993 [H10] |
 
 **The analysers lead in network analysis, the program in audio tests.** Of the 67 features of Figure 17, the
-analysers offer 31 fully and 17 in part. Of the 39 that the program offers, they offer 29 at least in part. The other
+analysers offer 31 fully and 17 in part. Of the 46 that the program offers, they offer 36 at least in part. The other
 10 are audio tests that came after them or lay outside their purpose: THD+N, the dynamic range with a $-60$ dBFS tone,
 the difference-frequency and multitone distortion figures, distortion against frequency and against level,
 maximum-length sequences and
 their responses, impulse responses from logarithmic sweeps, and fractional-octave smoothing. For those tests HP sold
-a different instrument, the 8903B audio analyser [H10]. In turn, the analysers fully offer 13 features that the
-program does not offer yet: the zoom FFT, the histogram of the samples, order tracking with a tachometer, arbitrary
-waveforms, the stepped sine with automatic resolution and level, curve fitting with pole-zero synthesis,
-calibration in volts and in sound pressure, the automation interface, math on traces, the delay
-from a cross-correlation, limit lines with pass/fail, and programmed test runs. Three of them, the arbitrary
-waveforms, the automation interface and the cross-correlation, exist in the engine already. Of the 13, math on traces is offered
-by the most of the 16 programs (Section 20). The gain and phase margin of a loop, which the analysers offer and none
+a different instrument, the 8903B audio analyser [H10]. In turn, the analysers fully offer 8 features that the
+program does not offer yet: order tracking with a tachometer, arbitrary waveforms, the stepped sine with automatic
+resolution and level, curve fitting with pole-zero synthesis, the automation interface, math on traces, limit lines
+with pass/fail, and programmed test runs. The zoom FFT is also still to add, the program analysing chosen frequencies
+with the lock-in's demodulators and the harmonic meters instead (Section 20). Two of the 8, the arbitrary waveforms and
+the automation interface, exist in the engine already. Of the 8, math on traces is offered by the most of the 16
+programs (Section 20). The gain and phase margin of a loop, which the analysers offer and none
 of the 16 programs does, is built here (Section 28).
 
 **Noise relative to full scale needs converting before it can be compared.** The analysers state their noise as a
@@ -6174,6 +6174,7 @@ for it. "Tone" means the check needs a tone heard (setup 1 or 2 above).*
 | Impedance through the gateway | A run on a known resistor, the result, its CSV and ZMA | A resistor and its wiring | Not written: no resistor in this setup |
 | `files_live_check` | Record a few seconds, list it, download raw, zip, WAV and HDF5 (501 without it); a snapshot, its files and zip; every trace CSV; the data folder left as it was | None | Pass |
 | `meters_live_check` | Every level against the room and the tone's coherent fundamental, holds and Leq across resets, the interval and the harmonic window, the CSV | Tone | Pass |
+| `histogram_live_check` | The histogram of the samples (Section 41): samples counted per second, the sums, the RMS against the meters', the kurtosis against a sine with the room's noise, a range of half the amplitude, Hold, Clear, 4096 bins, refusals, the view off, the gateway's processor time | Tone | 68 checks pass |
 | `generator_live_check` | Rows added, converted and removed, a sine and a multitone and a generator filter read back from the output ring, the inputs' rows | None | 82 checks pass |
 | `all_pages_render_check` | Every page against each gateway: loads, state filled, header, no script errors; screenshots compared side by side | None | 101 checks pass |
 
@@ -7336,6 +7337,179 @@ rms and the peak as played and the periods averaged.
 | The impulse shown | The whole period, from $b = \min(0.1\ \mathrm{s},\, N/4)$ before the origin | A delay within the last $b$ frames of the period is drawn as a negative time |
 | The level choice | For the periodic stimuli only | A sweep's rms level and peak level are the same number (Eq. 129) |
 
+## 41. A histogram of the samples
+
+A histogram of the samples shows how a signal's values are distributed: a sine's two peaks at its extremes, noise's
+bell, a converter's missing codes, an offset, a clipped edge piled into the end bins. It is a row of the feature
+comparison that the program still lacked (Table 29, "Histogram of the samples"), and the user chose it as the next
+piece of work, on the Meters page, taking the suggestions of this section as they stand. Daqarta sorts every input
+sample into 512 bins over full scale, accumulated over a set number of frames (`../research_records/daqarta_findings.md`,
+item 15, from its page dw_0vhh); HP's 35670A shows the histogram, the probability density and the cumulative
+distribution of its samples with 4 to 1024 bins (`research_records/hp_dsa_findings.md`, row 54); SIGVIEW shows a
+probability distribution and a histogram (`research_records/dsa_rows_findings.md`).
+
+**Where it is computed.** Two designs were weighed (Figure 110 and Figure 111). The gateway already reads every frame of the
+input from the ring for the spectrogram, with the reader of Section 5 that loses no frame it can still copy; a second
+reader of its own on the same stream (the filtered one when an input filter is on, as for the meters and the scope)
+sees every sample, at the cost of a few operations per sample. The page, on the other hand, receives only the scope's
+traces: at most one per pass of the gateway, each a span of the signal chosen by the trigger, so that it would count a
+part of the signal that depends on the span and the trigger (with a span of 10 ms and 30 traces a second, under a third
+of the samples, and those around the trigger's level). The engine could compute it too, but it would need a command and
+a results slot of its own and gains nothing over the gateway's reader for a measurement that needs no real-time work.
+The gateway computes it, and only while a page shows it.
+
+![Figure 110](figures/framework_histogram_gateway.png)
+
+*Figure 110. The chosen design: the gateway's own reader takes every sample of the input from the ring while the
+panel is open, sorts it into the bins and adds it to the moments in blocks of a tenth of a second, keeps the blocks
+until cleared or over the last seconds, and sends the counts and the statistics to the Meters page. Drawing:
+`scripts_archive/fig_histogram.py`.*
+
+![Figure 111](figures/framework_histogram_traces.png)
+
+*Figure 111. The design not taken: the page would count only the frames of the scope's traces it receives, a part of
+the signal that the span and the trigger select. Drawing: `scripts_archive/fig_histogram.py`.*
+
+**What it counts.** For a range from $a$ to $b$ in full scale divided into $B$ bins of width $\Delta = (b - a)/B$, a
+sample $x$ goes into bin
+
+$$
+k = \left\lfloor \frac{x - a}{\Delta} \right\rfloor, \qquad a \le x < b, \tag{130}
+$$
+
+and the last bin also takes $x = b$, so that a full-scale sample of $+1$ falls inside the full-scale range. Samples
+below $a$ and above $b$ are counted apart, and so are the samples at or beyond full scale, $|x| \ge 1$, which a float
+input can carry. With $c_k$ the count of bin $k$ and $N$ all the samples counted, in the range or not, the page shows
+the counts, the probability density and the cumulative distribution at the bin's upper edge,
+
+$$
+p_k = \frac{c_k}{N \Delta}, \qquad F_k = \frac{n_\mathrm{below} + \sum_{j \le k} c_j}{N}, \tag{131}
+$$
+
+so that the density's area over the range is the share of the samples inside it. In physical units $\Delta$, $a$ and
+$b$ take the channel's factor (Section 29), and the density is per volt or per pascal.
+
+**The statistics.** The mean $\mu$, the standard deviation $\sigma$, the skewness $\gamma_1$ and the excess kurtosis
+$\gamma_2$ are those of the samples themselves, not of the bins, so that they do not depend on the range or the bins:
+
+$$
+\mu = \frac{1}{N}\sum_n x_n, \qquad M_r = \sum_n (x_n - \mu)^r, \qquad \sigma = \sqrt{M_2/N}, \qquad
+\gamma_1 = \frac{\sqrt{N}\, M_3}{M_2^{3/2}}, \qquad \gamma_2 = \frac{N M_4}{M_2^2} - 3, \tag{132}
+$$
+
+with the RMS $\sqrt{\mu^2 + \sigma^2}$, the smallest and the largest sample. Each block keeps $N$, $\mu$ and $M_2$ to $M_4$,
+updated sample by sample in one pass; two blocks $A$ and $B$ combine exactly, with $\delta = \mu_B - \mu_A$ and
+$N = N_A + N_B$ (P. Pébay, "Formulas for robust, one-pass parallel computation of covariances and arbitrary-order
+statistical moments", Sandia report SAND2008-6212, 2008):
+
+$$
+\begin{aligned}
+\mu &= \mu_A + \delta \frac{N_B}{N}, \qquad M_2 = M_{2,A} + M_{2,B} + \delta^2 \frac{N_A N_B}{N},\\
+M_3 &= M_{3,A} + M_{3,B} + \delta^3 \frac{N_A N_B (N_A - N_B)}{N^2} + 3\delta \frac{N_A M_{2,B} - N_B M_{2,A}}{N},
+\end{aligned} \tag{133}
+$$
+
+$$
+M_4 = M_{4,A} + M_{4,B} + \delta^4 \frac{N_A N_B (N_A^2 - N_A N_B + N_B^2)}{N^3}
++ 6\delta^2 \frac{N_A^2 M_{2,B} + N_B^2 M_{2,A}}{N^2} + 4\delta \frac{N_A M_{3,B} - N_B M_{3,A}}{N}. \tag{134}
+$$
+
+The normal curve drawn over the histogram has the same mean, deviation and number of samples, in counts
+$N \Delta\, \varphi(x)$ and in density $\varphi(x)$, with
+
+$$
+\varphi(x) = \frac{1}{\sigma \sqrt{2\pi}} \exp\!\left(-\frac{(x - \mu)^2}{2\sigma^2}\right). \tag{135}
+$$
+
+Three signals of known distribution serve as checks: a sine of amplitude $A$ over whole periods has $\mu = 0$,
+$\sigma = A/\sqrt{2}$, $\gamma_1 = 0$ and $\gamma_2 = -1.5$ and piles up at $\pm A$; a square wave of $\pm A$ has
+$\sigma = A$ and $\gamma_2 = -2$; samples spread evenly over a range of width $w$ fill every bin alike and have
+$\sigma = w/\sqrt{12}$ and $\gamma_2 = -1.2$.
+
+**The settings.** Table 81 lists the choices and the one taken; the user took them all as suggested and will ask for
+changes later.
+
+*Table 81. The histogram's settings, the cases weighed and the one taken.*
+
+| Setting | Cases | Taken |
+|---|---|---|
+| Where it is computed | The gateway, from every sample; the page, from the scope's traces; the engine, with a command and a results slot | The gateway (Figures 110 and 111) |
+| Bins | 64 to 4096, powers of two (Daqarta 512, HP 4 to 1024) | 256 at first |
+| Range | Full scale, $\pm 1$ FS; symmetric spans down to $\pm 10^{-5}$ FS in steps of 1, 2 and 5; fitted to the signal, the smallest span that holds $\lvert\mu\rvert + 6\sigma$ of every channel shown | Full scale at first, with a Fit button |
+| Time | Until cleared; the last second; the last ten seconds | Until cleared at first |
+| Display | Counts, probability density or cumulative distribution (Eq. 131); a linear or a logarithmic vertical axis; the normal curve (Eq. 135) on or off | Counts, linear, with the normal curve |
+| Channels | Every input channel in its colour, or one | Every channel |
+| When it counts | While the panel is open; always | While the panel is open, so that a closed panel costs nothing |
+| Updates | Four a second; with every block | Four a second |
+
+A setting that changes the bins, the range or the time clears the histogram; Hold stops the counting and keeps what was counted;
+Clear starts again. The statistics go into a table under the plot, laid out as the measurements tables are (interface
+note, Section 9.4), and Save CSV writes the bins, the counts, the density and the cumulative distribution with the
+statistics and the calibration.
+
+**Cost.** A sample costs a comparison, a division and some twenty multiplications and additions for the moments,
+besides the reader's copy from the ring. The cost was measured on the Windows test computer with
+`frontend/checks/histogram_live_check.py`, two input channels at 48 kHz, that is $9.6 \times 10^4$ samples a second,
+with a tone playing and the meters on. The share of one core that the gateway takes is its processor time (user and
+system) $t_\mathrm{cpu}$ over a window of wall time $T$,
+
+$$
+u = \frac{t_\mathrm{cpu}(T)}{T}. \tag{136}
+$$
+
+Over $T = 20$ s it was 0.86 % with the panel closed, and 1.02 % with it open, both with 256 bins counted until cleared
+and with 4096 bins over the last ten seconds, the largest sum per update. Windows counts processor time in ticks of
+15.6 ms, so that over 20 s a step of $u$ is $15.6\ \mathrm{ms} / 20\ \mathrm{s} = 0.08$ %; a first run with $T = 10$ s
+gave 0.47 % and 0.94 %. The histogram thus takes between $1.02 - 0.86 = 0.16$ % and $0.94 - 0.47 = 0.47$ % of a core
+for $9.6 \times 10^4$ samples a second. In proportion, eight channels at 192 kHz, $1.5 \times 10^6$ samples a second or
+16 times as many, would take 16 times as much, 2.6 to 7.5 % of a core. The page reads an update and draws
+the plot and the table in 1.2 ms at 256 bins and 2.7 ms at 4096 bins (headless Edge on the same computer,
+`scripts_archive/histogram_shots.py`), so that at 3.7 updates a second it spends $1.2 \times 3.7 = 4.4$ ms and
+$2.7 \times 3.7 = 10$ ms of each second, 0.4 % and 1.0 % of its main thread. Each update carries 80 bytes of header and
+$12 + B$ numbers of 8 bytes per channel: two channels of 256 bins are $80 + 2 \times 8 \times (12 + 256) = 4368$ bytes,
+17 kB/s at four updates a second, and two channels of 4096 bins 65 808 bytes, as the live check read them; eight
+channels of 4096 bins, the most, would be 263 kB, about 1 MB/s.
+
+**Checks.** `gateway/checks/histogram_check.cpp` sorts the three signals above and Gaussian noise into bins and compares
+the counts and the statistics with their exact values and their sampling tolerances; it checks the bins' edges, the
+counts below and above the range and at full scale, the combination of blocks against one pass, the last seconds
+against the blocks they hold, and the layout of the message (60 checks pass). `frontend/checks/meters_page_check.js`,
+in its section on the histogram, checks the page: the message read, the density and the cumulative distribution
+against Eq. (131), the normal curve, the table, the status line within its 34 characters, the vertical axis ending on a
+labelled step and, for the cumulative distribution, at 1, the Fit button's span, Clear, Hold, the settings' numbers,
+the gateway's refusal, and the views asked for while the panel is open (29 checks pass).
+`frontend/checks/histogram_live_check.py` runs it through the gateway with the built-in speaker and microphone. The
+contract is in the interface note, Section 29.
+
+**Live results.** On the Windows test computer, with two input channels at 48 kHz and tone 0 at 1 kHz and $-16$ dBFS
+from the built-in speaker to the built-in microphone, the live check's 68 checks pass. The gateway counted 0.9992 s of
+samples per second of wall time over 4 s, missed no frame and sent 3.75 updates a second; every channel's bins and its
+samples below and above the range added up to its samples exactly, and the mean from the bins' centres lay within
+$10^{-3}$ of a bin of the mean counted. Over the last second, channel 1's RMS was $-25.53$ dB relative to full scale,
+and the meters over the same second read $-25.53$ dB as well (0.002 dB apart); the room alone read $-36.3$ dB. The
+excess kurtosis was $-1.266$. For a sine of power $P_s$ with the room's noise of power $P_n$ added, taken as Gaussian,
+the odd cross terms vanish and the fourth central moment is $\tfrac{3}{2}P_s^2 + 6P_sP_n + 3P_n^2$, so that
+
+$$
+\gamma_2 = \frac{\tfrac{3}{2}P_s^2 + 6P_sP_n + 3P_n^2}{(P_s + P_n)^2} - 3 = -\frac{3}{2}\,\frac{P_s^2}{(P_s + P_n)^2}. \tag{137}
+$$
+
+With $P_n = (10^{-36.3/20})^2 = 2.344 \times 10^{-4}$ and $P_s + P_n = (10^{-25.53/20})^2 = 2.799 \times 10^{-3}$ (in
+$\mathrm{FS}^2$), so that $P_s = 2.564 \times 10^{-3}$, Eq. (137) gives $-1.5 \times (2.564/2.799)^2 = -1.26$. With the range set
+to half the tone's amplitude, $\pm A/2$ with $A = \sqrt{2P_s}$, 0.327 of the samples lay above it and 0.326 below,
+against $\arccos(1/2)/\pi = 1/3$ for a sine, the room's noise moving samples across the edges. Hold kept the count
+still for 1.5 s with the held flag set and no update sent, Clear started it again, the five settings out of range were
+refused with the reply in the state, and with the panel closed no update came. Figure 112 shows the panel.
+
+![Figure 112](figures/framework_histogram_page.png)
+
+*Figure 112. The histogram panel on the Windows test computer: tone 0 at 1 kHz and $-16$ dBFS from the built-in speaker
+to the built-in microphone, both input channels, 256 bins counted until cleared (2.4 s), after Fit. Each channel shows
+the sine's two peaks at its extremes, widened by the room's noise, and its normal curve (dashed) with the same mean,
+deviation and number of samples; the table gives the statistics of the samples. Fit chose $\pm 0.5$ FS, the smallest
+span holding $\lvert\mu\rvert + 6\sigma = 0.44$ FS of channel 2, while its largest sample was 0.16 FS: a sine's largest
+value is only $\sqrt{2}\,\sigma$. Screenshot: `scripts_archive/histogram_shots.py`.*
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -7584,126 +7758,3 @@ rms and the peak as played and the periods averaged.
   pulse-width code kept and phase modulation added; §2, p. 2, legacy receivers with a crystal filter at 60 kHz and an
   envelope detector; §2.1, p. 2, antipodal binary phase-shift keying, a binary one as a 180° reversal of the
   carrier's phase. https://www.nist.gov/document/nist-enhanced-wwvb-broadcast-format-101-2013-11-06pdf
-
-## 41. A histogram of the samples
-
-A histogram of the samples shows how a signal's values are distributed: a sine's two peaks at its extremes, noise's
-bell, a converter's missing codes, an offset, a clipped edge piled into the end bins. It is a row of the feature
-comparison that the program still lacked (Table 29, "Histogram of the samples"), and the user chose it as the next
-piece of work, on the Meters page, taking the suggestions of this section as they stand. Daqarta sorts every input
-sample into 512 bins over full scale, accumulated over a set number of frames (`../research_records/daqarta_findings.md`,
-item 15, from its page dw_0vhh); HP's 35670A shows the histogram, the probability density and the cumulative
-distribution of its samples with 4 to 1024 bins (`research_records/hp_dsa_findings.md`, row 54); SIGVIEW shows a
-probability distribution and a histogram (`research_records/dsa_rows_findings.md`).
-
-**Where it is computed.** Two designs were weighed (Figures 110 and 111). The gateway already reads every frame of the
-input from the ring for the spectrogram, with the reader of Section 5 that loses no frame it can still copy; a second
-reader of its own on the same stream (the filtered one when an input filter is on, as for the meters and the scope)
-sees every sample, at the cost of a few operations per sample. The page, on the other hand, receives only the scope's
-traces: at most one per pass of the gateway, each a span of the signal chosen by the trigger, so that it would count a
-part of the signal that depends on the span and the trigger (with a span of 10 ms and 30 traces a second, under a third
-of the samples, and those around the trigger's level). The engine could compute it too, but it would need a command and
-a results slot of its own and gains nothing over the gateway's reader for a measurement that needs no real-time work.
-The gateway computes it, and only while a page shows it.
-
-![Figure 110](figures/framework_histogram_gateway.png)
-
-*Figure 110. The chosen design: the gateway's own reader takes every sample of the input from the ring while the
-panel is open, sorts it into the bins and adds it to the moments in blocks of a tenth of a second, keeps the blocks
-until cleared or over the last seconds, and sends the counts and the statistics to the Meters page. Drawing:
-`scripts_archive/fig_histogram.py`.*
-
-![Figure 111](figures/framework_histogram_traces.png)
-
-*Figure 111. The design not taken: the page would count only the frames of the scope's traces it receives, a part of
-the signal that the span and the trigger select. Drawing: `scripts_archive/fig_histogram.py`.*
-
-**What it counts.** For a range from $a$ to $b$ in full scale divided into $B$ bins of width $\Delta = (b - a)/B$, a
-sample $x$ goes into bin
-
-$$
-k = \left\lfloor \frac{x - a}{\Delta} \right\rfloor, \qquad a \le x < b, \tag{130}
-$$
-
-and the last bin also takes $x = b$, so that a full-scale sample of $+1$ falls inside the full-scale range. Samples
-below $a$ and above $b$ are counted apart, and so are the samples at or beyond full scale, $|x| \ge 1$, which a float
-input can carry. With $c_k$ the count of bin $k$ and $N$ all the samples counted, in the range or not, the page shows
-the counts, the probability density and the cumulative distribution at the bin's upper edge,
-
-$$
-p_k = \frac{c_k}{N \Delta}, \qquad F_k = \frac{n_\mathrm{below} + \sum_{j \le k} c_j}{N}, \tag{131}
-$$
-
-so that the density's area over the range is the share of the samples inside it. In physical units $\Delta$, $a$ and
-$b$ take the channel's factor (Section 29), and the density is per volt or per pascal.
-
-**The statistics.** The mean $\mu$, the standard deviation $\sigma$, the skewness $\gamma_1$ and the excess kurtosis
-$\gamma_2$ are those of the samples themselves, not of the bins, so that they do not depend on the range or the bins:
-
-$$
-\mu = \frac{1}{N}\sum_n x_n, \qquad M_r = \sum_n (x_n - \mu)^r, \qquad \sigma = \sqrt{M_2/N}, \qquad
-\gamma_1 = \frac{\sqrt{N}\, M_3}{M_2^{3/2}}, \qquad \gamma_2 = \frac{N M_4}{M_2^2} - 3, \tag{132}
-$$
-
-with the RMS $\sqrt{\mu^2 + \sigma^2}$, the smallest and the largest sample. Each block keeps $N$, $\mu$ and $M_2$ to $M_4$,
-updated sample by sample in one pass; two blocks $A$ and $B$ combine exactly, with $\delta = \mu_B - \mu_A$ and
-$N = N_A + N_B$ (P. Pébay, "Formulas for robust, one-pass parallel computation of covariances and arbitrary-order
-statistical moments", Sandia report SAND2008-6212, 2008):
-
-$$
-\begin{aligned}
-\mu &= \mu_A + \delta \frac{N_B}{N}, \qquad M_2 = M_{2,A} + M_{2,B} + \delta^2 \frac{N_A N_B}{N},\\
-M_3 &= M_{3,A} + M_{3,B} + \delta^3 \frac{N_A N_B (N_A - N_B)}{N^2} + 3\delta \frac{N_A M_{2,B} - N_B M_{2,A}}{N},
-\end{aligned} \tag{133}
-$$
-
-$$
-M_4 = M_{4,A} + M_{4,B} + \delta^4 \frac{N_A N_B (N_A^2 - N_A N_B + N_B^2)}{N^3}
-+ 6\delta^2 \frac{N_A^2 M_{2,B} + N_B^2 M_{2,A}}{N^2} + 4\delta \frac{N_A M_{3,B} - N_B M_{3,A}}{N}. \tag{134}
-$$
-
-The normal curve drawn over the histogram has the same mean, deviation and number of samples, in counts
-$N \Delta\, \varphi(x)$ and in density $\varphi(x)$, with
-
-$$
-\varphi(x) = \frac{1}{\sigma \sqrt{2\pi}} \exp\!\left(-\frac{(x - \mu)^2}{2\sigma^2}\right). \tag{135}
-$$
-
-Three signals of known distribution serve as checks: a sine of amplitude $A$ over whole periods has $\mu = 0$,
-$\sigma = A/\sqrt{2}$, $\gamma_1 = 0$ and $\gamma_2 = -1.5$ and piles up at $\pm A$; a square wave of $\pm A$ has
-$\sigma = A$ and $\gamma_2 = -2$; samples spread evenly over a range of width $w$ fill every bin alike and have
-$\sigma = w/\sqrt{12}$ and $\gamma_2 = -1.2$.
-
-**The settings.** Table 81 lists the choices and the one taken; the user took them all as suggested and will ask for
-changes later.
-
-*Table 81. The histogram's settings, the cases weighed and the one taken.*
-
-| Setting | Cases | Taken |
-|---|---|---|
-| Where it is computed | The gateway, from every sample; the page, from the scope's traces; the engine, with a command and a results slot | The gateway (Figures 110 and 111) |
-| Bins | 64 to 4096, powers of two (Daqarta 512, HP 4 to 1024) | 256 at first |
-| Range | Full scale, $\pm 1$ FS; symmetric spans down to $\pm 10^{-5}$ FS in steps of 1, 2 and 5; fitted to the signal, the smallest span that holds $\lvert\mu\rvert + 6\sigma$ of every channel shown | Full scale at first, with a Fit button |
-| Time | Until cleared; the last second; the last ten seconds | Until cleared at first |
-| Display | Counts, probability density or cumulative distribution (Eq. 131); a linear or a logarithmic vertical axis; the normal curve (Eq. 135) on or off | Counts, linear, with the normal curve |
-| Channels | Every input channel in its colour, or one | Every channel |
-| When it counts | While the panel is open; always | While the panel is open, so that a closed panel costs nothing |
-| Updates | Four a second; with every block | Four a second |
-
-A setting that changes the bins or the range clears the histogram; Hold stops the counting and keeps what was counted;
-Clear starts again. The statistics go into a table under the plot, laid out as the measurements tables are (interface
-note, Section 9.4), and Save CSV writes the bins, the counts, the density and the cumulative distribution with the
-statistics and the calibration.
-
-**Cost.** A sample costs a comparison, a division and some twenty multiplications and additions for the moments: at
-192 kHz and eight channels, $1.5 \times 10^6$ samples a second, about $3 \times 10^7$ operations a second, a percent or
-two of a core (an estimate, measured in Section 41's checks). Each update carries $12 + B$ numbers of 8 bytes per channel:
-two channels of 256 bins are 4.3 kB, 17 kB/s at four updates a second; eight channels of 4096 bins, the most, are
-263 kB, about 1 MB/s.
-
-**Checks.** `gateway/checks/histogram_check.cpp` sorts the three signals above and Gaussian noise into bins and compares
-the counts and the statistics with their exact values and their sampling tolerances; it checks the bins' edges, the
-counts below and above the range and at full scale, the combination of blocks against one pass, the last seconds
-against the blocks they hold, and the layout of the message. `frontend/checks/histogram_page_check.js` checks the page:
-the message read, the density and the cumulative distribution against Eq. (131), the normal curve, the table, the Fit
-button's span, and the views asked for while the panel is open. The contract is in the interface note, Section 29.

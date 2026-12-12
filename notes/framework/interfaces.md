@@ -5034,8 +5034,9 @@ channel, sample by sample, in blocks of `round(0.1 rate)` frames, which combine 
 cleared, every finished block goes into the total; over the last seconds, the newest 10 or 100 finished blocks are
 kept and summed with the block being filled. Frames the reader missed are counted apart.
 
-**Gateway to page.** Binary messages of kind 8 to the pages that ask for the view `histogram`, at most four a second
-and only when something was counted since the last: the 32-byte header of Section 8 (`kind` 8, `channels` $C$,
+**Gateway to page.** Binary messages of kind 8 to the pages that ask for the view `histogram`, at most four a second;
+counting until cleared, only when something was counted since the last, and over the last seconds every time, the
+window moving on: the 32-byte header of Section 8 (`kind` 8, `channels` $C$,
 `points` $B$, `flags` bit 0 while held, `x0` = `lo`, `dx` $= \Delta$ = (`hi` $-$ `lo`)/$B$), then six 64-bit floats
 (`seq`, the seconds counted, the sample rate, `window_s`, the frames the reader missed, 0), then for each channel
 twelve 64-bit floats (the samples counted $N$, the mean $\mu$, the deviation $\sigma$, the RMS, the smallest and the
@@ -5062,9 +5063,14 @@ distribution, after header rows with the settings, the statistics and the calibr
 each; a sine over whole periods, a square wave and Gaussian noise give the plan's statistics within their sampling
 tolerance; samples at the range's edges, below it, above it and at full scale are counted where this section says;
 blocks combined equal one pass to $10^{-12}$ relative; the last second holds the newest ten blocks; the message's
-layout. `frontend/checks/histogram_page_check.js`: the page reads a message, draws the counts, the density and the
-cumulative distribution, the normal curve and the table, picks the Fit span, and asks for the view while the panel is
-open.
+layout. `frontend/checks/meters_page_check.js`, its section on the histogram: the page reads a message, draws the
+counts, the density and the cumulative distribution, the normal curve and the table, keeps its status line within its
+34 characters and the vertical axis on labelled steps (from 0 to 1 for the cumulative distribution), picks the Fit
+span, and asks for the view while the panel is open. `frontend/checks/histogram_live_check.py`, through the gateway
+with a tone from the built-in speaker to the microphone: the messages' layout and rate, the samples counted per second
+of wall time, the sums, the RMS against the meters' over the same second, the excess kurtosis against a sine with the
+room's noise, a range of half the tone's amplitude holding a third of the samples above and a third below, Hold,
+Clear, 4096 bins, the refusals, no message with the view off, and the gateway's processor time (plan, Section 41).
 
 ## References
 

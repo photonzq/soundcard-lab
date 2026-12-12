@@ -16,7 +16,8 @@ CHECKS = ["end_to_end_check.py", "counters_reset_check.py", "tone_bin_lock_check
           "lockin_end_to_end_check.py", "feedback_end_to_end_check.py", "input_filter_end_to_end_check.py",
           "input_processing_check.py", "calibration_end_to_end_check.py", "sweeper_live_check.py",
           "page_render_check.py", "lockin_page_render_check.py", "persistence_render_check.py", "fra_live_check.py",
-          "files_live_check.py", "meters_live_check.py", "generator_live_check.py", "all_pages_render_check.py"]
+          "files_live_check.py", "meters_live_check.py", "histogram_live_check.py", "generator_live_check.py",
+          "all_pages_render_check.py"]
 
 
 def engine_running():

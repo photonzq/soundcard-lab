@@ -558,6 +558,7 @@ function showState(m) {
     const hm = shownRefusal("mt-harm-msg", m, "meters_harmonics.message", m.meters_harmonics && m.meters_harmonics.message);
     if ($("mt-harm-msg").textContent !== hm) { $("mt-harm-msg").textContent = hm; $("mt-harm-msg").title = hm; }
     showHarmonics();
+    globalThis.ScmHistogram?.state(m.histogram);
     // the calibration in force: units.js offers what it allows and calls unitsChanged when the units shown change
     CalUnits.update(m);
 }
@@ -575,6 +576,7 @@ function unitsChanged() {
     renderTraceList();
     scheduleTrend();
     showHarmonics();
+    globalThis.ScmHistogram?.redraw();
 }
 
 function showMeters(m) {
@@ -682,21 +684,31 @@ function refillChannels() {
     for (let c = 0; c < channels; c++) tc.add(new Option(`Channel ${c + 1}`, `${c}`));
     if (tkeep && parseInt(tkeep, 10) < channels) tc.value = tkeep;
     panels.forEach(fillSettings);
+    globalThis.ScmHistogram?.channels(channels);
+}
+
+// The views this page asks for: the meters and the readout, and the histogram while its panel is open (histogram.js;
+// interfaces.md, Section 29).
+function sendViews() {
+    send({type: "views", scope: false, spectrum: false, spectrogram: false, meters: true, readout: true,
+          histogram: !!globalThis.ScmHistogram?.wanted()});
 }
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
     (globalThis.scmSockets ||= []).push(ws);  // the header listens for the state on this connection (header.js)
+    ws.binaryType = "arraybuffer";  // the histogram's messages (kind 8)
     ws.onopen = () => {
         // the stale clock starts at the first connection, so that a page to which no meters message ever comes says
         // so after a few intervals instead of nothing (ui_audit.md, MTR-21)
         if (!lastMetersAt) lastMetersAt = Date.now();
-        send({type: "views", scope: false, spectrum: false, spectrogram: false, meters: true, readout: true});
+        sendViews();
         send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
         send({type: "meters", harmonics: harmSetting()});  // the setting kept in this browser (Section 26.6)
+        globalThis.ScmHistogram?.connected();  // the histogram's settings, last (histogram.js)
     };
     ws.onmessage = ev => {
-        if (typeof ev.data !== "string") return;
+        if (typeof ev.data !== "string") { globalThis.ScmHistogram?.frame(ev.data); return; }
         const m = JSON.parse(ev.data);
         if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
         else if (m.type === "state") showState(m);
