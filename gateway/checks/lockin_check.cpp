@@ -1,5 +1,5 @@
 // Checks of the lock-in part (lockin.cpp, delta.cpp, delta_est.cpp) against the Python code, from the reference values
-// gateway/tools/lockin_reference.py writes into gateway/checks/data/lockin_*.json:
+// notes/framework/scripts_archive/gateway_port/reference_tools/lockin_reference.py wrote into gateway/checks/data/lockin_*.json:
 //   - the offset's estimation (scm_client/delta.py): cross-correlation with the fraction of a frame, the phase slope,
 //     the coarse offset and the output queue from block records, the loop estimate, the newest records of a ring;
 //   - the snapshot decoding (scm_client/lockin.py, read_snapshot) and the calibration's factors (lockin_cal);

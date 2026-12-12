@@ -1,5 +1,5 @@
 // Checks of the Generator page's preview (preview.cpp) against the Python code it ports (reference values from
-// gateway/tools/preview_reference.py in gateway/checks/data/preview_*.json):
+// notes/framework/scripts_archive/gateway_port/reference_tools/preview_reference.py in gateway/checks/data/preview_*.json):
 //
 // - the output monitor (scm_client/monitor.py) and the gateway's sending of it (gateway.py, _send_preview, _out_readout
 //   and the preview field of _state_message): a synthetic output ring in shared memory, filled block by block with the

@@ -1,5 +1,5 @@
 // The Files part (files.cpp, files_data.cpp, calexport.cpp) against the Python FilesService, datafiles and calexport
-// (reference values from gateway/tools/files_reference.py in gateway/checks/data/files_*.json):
+// (reference values from notes/framework/scripts_archive/gateway_port/reference_tools/files_reference.py in gateway/checks/data/files_*.json):
 //
 //   1. every trace's CSV download (/api/trace/{key}.csv) for the same inputs, built through the same stand-ins the
 //      other parts' checks use (a results mapping and streams in shared memory, the parts' own functions), with the

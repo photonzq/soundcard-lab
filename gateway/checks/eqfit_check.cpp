@@ -1,6 +1,6 @@
 // The calibration's equaliser fit (calibration_calc.h, cal_design_equaliser) and its least-squares solver (lsq_trf.h)
 // against Python: design_equaliser (frontend/scm_client/calibration.py) and scipy.optimize.least_squares, whose
-// results gateway/tools/eqfit_reference.py writes into gateway/checks/data/eqfit_reference.json.
+// results notes/framework/scripts_archive/gateway_port/reference_tools/eqfit_reference.py writes into gateway/checks/data/eqfit_reference.json.
 //
 //   1. the singular value decomposition against numpy.linalg.svd, and its own accuracy;
 //   2. the solver on problems whose residuals NumPy and C++ round alike (Rosenbrock's function and a rational model,

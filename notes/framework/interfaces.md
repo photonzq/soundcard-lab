@@ -419,7 +419,8 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 
 The gateway was ported from a Python gateway (`frontend/gateway.py` with the services of `frontend/scm_client`),
 retired once both had passed the end-to-end test (plan Sections 36.8 and 36.9). Where a later section names a Python
-module or function as the gateway's, `gateway/PORTING.md` names the C++ file that ports it; the differences the port
+module or function as the gateway's, the port's note (archived as
+`notes/framework/scripts_archive/gateway_port/PORTING.md`) names the C++ file that ports it; the differences the port
 made on purpose are in the plan's Section 36.7. The live checks of `frontend/checks` start `gateway.exe` from its preset
 build, or the one the variable `SCM_GATEWAY_BIN` names.
 

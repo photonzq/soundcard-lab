@@ -5906,7 +5906,8 @@ process of its own, as the Python recorder is.
 
 The compiled gateway lives in `gateway/` on the branch `cpp-gateway`. On the development computer the branch is
 checked out in its own work tree, beside the main checkout, so that the main checkout stays usable while the port
-proceeds. `gateway/PORTING.md` states the rules each part follows; this section records what was built, how it was
+proceeds. The port's note (`gateway/PORTING.md`, archived as `scripts_archive/gateway_port/PORTING.md`; the gateway's
+current description is `gateway/README.md`) states the rules each part follows; this section records what was built, how it was
 checked, and what remains.
 
 **The structure.** The gateway is one process, `gateway.exe`, with the recorder beside it as `recorder.exe`. It
@@ -6220,7 +6221,7 @@ build the compiled gateway with presets as the engine is built, and to start bot
 and the 16 checks that tested those directly (the 13 that loaded `gateway.py`, the export, recordings and sweep
 stand-in checks). Their behaviour is checked by the compiled gateway's check programs (Table 75) and the live checks of
 Table 76. In all 33 files and 12 540 lines went; the repository's history keeps them up to commit `eed46f5`, and
-`gateway/PORTING.md` names the C++ file that ports each module.
+The port's note, archived as `scripts_archive/gateway_port/PORTING.md`, names the C++ file that ports each module.
 
 **What stays in Python.** `frontend/scm_client` keeps 17 modules, 4 133 lines: the engine access (`layout`,
 `atomics`, `shm`, `engine`, `reader`, `results`) and the reference computations the checks judge results by
@@ -6232,7 +6233,8 @@ itself does not.
 gateway (ten in `gateway/tools`) moved to `scripts_archive/gateway_port/reference_tools/`, and the data they wrote
 stays in `gateway/checks/data` as it is. A deliberate change of the gateway's behaviour now changes its reference data
 with it, by hand or through a check of its own, and says why. The two scripts that use only the check library
-(`calibration_reference.py`, `eqfit_reference.py`) still run.
+(`calibration_reference.py`, `eqfit_reference.py`) moved there as well later, with the port's note; the gateway's
+current description is `gateway/README.md`.
 
 **Building and starting.** `gateway/CMakePresets.json` builds into `%LOCALAPPDATA%\soundcard-gateway-build\<preset>`
 (`msvc-release`, `msvc-debug`), beside the engine's `soundcard-engine-build`. The checks find `gateway.exe` there, or
@@ -6242,7 +6244,7 @@ gateway answers, and stops both on Ctrl+C or when the window closes; an engine a
 
 **The contract and the notes.** `interfaces.md` names the compiled gateway as the gateway (Sections 1 and 8) and
 `recorder.exe` as the recorder (Section 15.5); later sections that name a Python module of the gateway are left as
-written, with Section 8 pointing to `gateway/PORTING.md` for the C++ file. The recording guide moved to
+written, with Section 8 pointing to the port's note (now archived) for the C++ file. The recording guide moved to
 `gateway/recorder/recording_guide.md`. `frontend/README.md` describes the pages, the check library, building and
 starting, and the checks that remain.
 

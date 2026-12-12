@@ -14,12 +14,19 @@ Starting
   soundcardlab.exe --shared               the input and the output in shared mode, so that other programs keep using the
                                           devices (by default the engine opens both exclusively)
   soundcardlab.exe --port 8766            another port for the page
+  soundcardlab.exe --host 0.0.0.0         the page open to other devices on the network (see below)
   soundcardlab.exe --no-browser           does not open the page
   soundcardlab.exe --engine-arg --help    passes an option to the engine (bin\engine.exe --help lists them)
   soundcardlab.exe --help                 all options
 
-  The page can also be opened from another computer or a phone on the same network with --host 0.0.0.0; Windows then
-  asks once whether to let the gateway through its firewall.
+Opening the page from another device
+  soundcardlab.exe --host 0.0.0.0 lets other computers and phones on the network open the page at
+  http://<this computer's address>:8765/; Windows then asks once whether to let the gateway through its firewall.
+  The gateway asks for no password, so everyone on that network can then control the instrument and what it plays:
+  use it on a trusted network only. Where this computer runs an SSH server, a tunnel is safer and needs no --host:
+  on the other computer run
+    ssh -L 8765:127.0.0.1:8765 <user>@<this computer>
+  and open http://127.0.0.1:8765/ there.
 
 Stopping
   Press Ctrl+C in the window, or close it. The engine ramps its output down and puts back any audio setting it changed,

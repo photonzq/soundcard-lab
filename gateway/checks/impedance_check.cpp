@@ -1,6 +1,6 @@
 // Checks of the impedance page (src/impedance_calc.cpp, src/impedance.cpp) against the Python code it ports
-// (frontend/scm_client/impedance.py and impedanceweb.py), with the reference values that gateway/tools/
-// impedance_reference.py writes into checks/data:
+// (frontend/scm_client/impedance.py and impedanceweb.py), with the reference values that
+// notes/framework/scripts_archive/gateway_port/reference_tools/impedance_reference.py wrote into checks/data:
 //
 //   1. Every formula of impedance.py on the same inputs: element impedances, raw impedance, coordinate, the parameters
 //      of both modes in every branch, the corrected impedance, Eq. (5), the interpolation, the whole correction for
@@ -1168,7 +1168,7 @@ static bool load(const char* name, std::string* text, yyjson_doc** doc) {
     std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/" + name;
     std::ifstream in(path, std::ios::binary);
     if (!in) {
-        std::printf("FAIL cannot read %s (run gateway/tools/impedance_reference.py)\n", name);
+        std::printf("FAIL cannot read %s (frozen reference data: restore it from the repository; gateway/README.md, Checks)\n", name);
         return false;
     }
     std::ostringstream ss;

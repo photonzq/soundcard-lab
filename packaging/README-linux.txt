@@ -38,9 +38,18 @@ Starting
                                         that other programs keep using the sound card (by default the engine opens the
                                         card itself, exclusively)
   ./soundcardlab --port 8766            another port for the page
+  ./soundcardlab --host 0.0.0.0         the page open to other devices on the network (see below)
   ./soundcardlab --no-browser           does not open the page
   ./soundcardlab --engine-arg --help    passes an option to the engine (bin/engine --help lists them)
   ./soundcardlab --help                 all options
+
+Opening the page from another device
+  With --host 0.0.0.0 other computers and phones on the network open the page at
+  http://<this computer's address>:8765/ (a firewall may need port 8765 opened). The gateway asks for no password, so
+  everyone on that network can then control the instrument and what it plays: use it on a trusted network only. An
+  SSH tunnel is safer and needs no --host: on the other computer run
+    ssh -L 8765:127.0.0.1:8765 <user>@<this computer>
+  and open http://127.0.0.1:8765/ there.
 
 Stopping
   Press Ctrl+C in the terminal, or close it. The engine ramps its output down and the gateway closes its pages. If

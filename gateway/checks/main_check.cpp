@@ -1,4 +1,4 @@
-// Checks of the main page's part against the Python code it ports (reference values from gateway/tools/main_reference.py
+// Checks of the main page's part against the Python code it ports (reference values from notes/framework/scripts_archive/gateway_port/reference_tools/main_reference.py
 // in gateway/checks/data/main_*.json):
 //
 // - processing.h against scm_client/processing.py: the helpers, the spectrogram's rows, the scope's traces, the
