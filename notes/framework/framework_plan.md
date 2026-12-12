@@ -1402,7 +1402,7 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 50 are built and offered to the user.
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 51 are built and offered to the user.
 The main page gives the oscilloscope with its measurements on the trace, the frequency from its crossings and its
 persistence, the averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers
 waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, short arbitrary waveforms from
@@ -1427,7 +1427,7 @@ histogram of the samples with their statistics (Section 42), and the lock-in's d
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
 input. Another 1 exists in the engine as code but is not yet offered, because no command or page reaches it: the
-automation interface that scripts could use. The remaining 16 are still to build.
+automation interface that scripts could use. The remaining 15 are still to build.
 Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
 the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
