@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Check library | `frontend/scm_client/` | The Python code the checks use: `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the stream mapping's reader, Eq. 7 of the plan), `results` (the results mapping's reader), and the reference computations the checks judge results by: `processing` (scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the output preview), `input_filter` and `genfilter` (the filters' designs with SciPy), `calibration` (conversions and the equaliser), `delta`, `meters`, `fra`, `impedance` and `accent` |
 | Gateway | `gateway/`, built as `gateway.exe` and `recorder.exe` | Serves the pages, sets the engine's processing with commands and sends the pages their results over a WebSocket, computes the spectrogram rows and the measurements, runs the measurements of every page, and starts the recorder; `gateway/PORTING.md` describes its parts and its checks |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source, and the rules several pages share), each page's own stylesheet for the rules that page alone uses (`index.css`, `generator.css`, `lockin.css`, `fra.css`, `files.css`, `impedance.css`; the Calibration, Filters, Meters and Sweeps pages keep theirs in a `<style>` block), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Sweeps page `sweeps.html` with `sweeps.js` (interfaces.md, Section 26.4), the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), `genfilter.js` (the filter editor of a generator slot, shared by the generator page and the FRA page, Section 25), the Calibration page `calibration.html` with `calibration.js`, `units.js` (every page's choice of units, Section 22.6), and `fonts/` (Selawik's WOFF2 files and `scm-icons.woff2`, the fonts for systems without the Windows fonts, each with its licence; interfaces.md, Section 9) |
-| Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`); `make_icon_font.py`, which writes `web/fonts/scm-icons.woff2`, the icon font for systems without the Segoe icon fonts, and its licence, from nine SVGs of Fluent UI System Icons (`python frontend\tools\make_icon_font.py <folder with the SVGs and LICENSE> --commit <commit> [--fit]`) |
+| Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`); `perf_profile.py` and `perf_sampler.py`, the profiler of the pages, the gateway and the engine (below, Profiling); `make_icon_font.py`, which writes `web/fonts/scm-icons.woff2`, the icon font for systems without the Segoe icon fonts, and its licence, from nine SVGs of Fluent UI System Icons (`python frontend\tools\make_icon_font.py <folder with the SVGs and LICENSE> --commit <commit> [--fit]`) |
 | Checks | `frontend/checks/` | The checks of the pages (`*.js`, in Node with stand-ins), the reference checks of the check library, and the live checks that start the engine and the gateway (below); the gateway's own check programs are in `gateway/checks` |
 
 ## Building and starting
@@ -605,3 +605,42 @@ room.
 
 runs every live check through the gateway one after the other, each with its own engine, and prints a line per check
 with the failed lines; `--only NAME ...` runs some of them.
+
+## Profiling
+
+`frontend/tools/perf_profile.py` measures what the pages cost, in a headless browser (Edge on Windows, Chrome or
+Chromium elsewhere) driven over the DevTools protocol. For each page, over a window after a warm-up, it counts the
+WebSocket messages the page receives per kind (the text messages by their `type`, the binary ones by the kind in their
+header) with their rate, bytes per second and arrival intervals; the animation frames in which a canvas was drawn,
+against all animation frames (the refresh rate one sees); canvas calls, DOM mutations and long tasks; the renderer's
+main-thread time in script, layout and style, and its JS heap; the CPU and memory of the browser's processes and of the
+engine and the gateway. It also times the HTTP round trip to the gateway, and measures once with every page open at
+once. Nothing is played. The results go to a JSON file and a table.
+
+With the engine and the gateway started by the profiler on this computer:
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\tools\perf_profile.py --local --json perf-local.json
+```
+
+With the engine and the gateway running on another computer, reached over a cable or Wi-Fi: start them there, the
+gateway with `--host` set to that computer's address on the network you trust, then point the profiler at it.
+`--remote-cmd` is a command that runs Python on that computer with a script on its standard input; the profiler sends it
+`frontend/tools/perf_sampler.py` for each window, which reports the engine's and the gateway's CPU and memory there (it
+needs psutil). The gateway asks for no password: on a network you do not trust, leave it on 127.0.0.1 and reach it
+through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 USER@HOST`, then `--url http://127.0.0.1:8765`).
+
+```bash
+~/soundcard-engine-build/linux-release/engine --capture-shared --no-render &
+~/soundcard-gateway-build/linux-release/gateway --host ADDRESS --port 8765 &
+```
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\tools\perf_profile.py --url http://ADDRESS:8765 --remote-cmd "ssh USER@ADDRESS python3 -" --json perf-remote.json
+```
+
+`--pages main lockin` limits the pages (by name: main, generator, lockin, fra, sweeps, impedance, meters, files, filters, calibration), `--seconds` sets the window (15 s; a longer one shows the rare stalls of a
+wireless link), `--fps` the gateway's frame rate with `--local`, `--with-output` opens the output stream with `--local`,
+and `--gpu` lets the browser draw on the GPU; without it the canvases are drawn on the CPU, as in the checks, which
+costs more than in a desktop browser. `python frontend/tools/perf_sampler.py 15` on the gateway's computer prints the
+engine's and the gateway's CPU and memory over 15 s by itself.
