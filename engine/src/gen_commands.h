@@ -32,6 +32,19 @@ constexpr uint32_t kFraSourceSlot = kMaxSourceSlots;  // reserved for the FRA jo
 constexpr uint32_t kGenQueue = 64;       // a power of two
 constexpr uint32_t kRetireQueue = 64;    // a power of two
 
+// Arbitrary waveform table shared-memory transfer (CMD_TABLE_LOAD = 46).
+constexpr char kMagicArbTable[8] = {'S', 'C', 'M', 'T', 'B', 'L', '0', '1'};
+constexpr uint32_t kArbTableVersion = 1;
+constexpr uint32_t kMaxArbTable = 262144;         // ~5.46 s at 48 kHz (1 MB of float32)
+constexpr uint32_t kMaxArbHarmonicTable = 4096;   // cycle mode (TABLE_HARMONIC): at most 2047 harmonics
+
+struct ArbTableShmHeader {
+    char magic[8];
+    uint32_t version;
+    uint32_t length;
+};
+static_assert(sizeof(ArbTableShmHeader) == 16, "ArbTableShmHeader is 16 bytes");
+
 enum GenCommandKind : uint32_t {
     GC_NONE = 0,
     GC_TONE_SET = 1,
@@ -75,6 +88,8 @@ enum SourceRequestKind : uint32_t {
     SRK_PASS = 11,     // the pass-through (passthrough.h): sub = PassRing, input = the input channel, amplitude = gain
     SRK_CONTROL = 12,  // a control output: sub = ControlQuantity, input = the fast demodulator, amplitude = the scale
                        // (FS per unit), offset (FS)
+    SRK_TABLE = 13,    // arbitrary waveform table loaded with CMD_TABLE_LOAD: sub = 0 cycle (TABLE_HARMONIC),
+                       // 1 native rate looping (TABLE_NATIVE), 2 native rate once (TABLE_NATIVE, one-shot)
 };
 
 struct SourceRequest {
@@ -98,6 +113,8 @@ struct SourceRequest {
     double offset;          // control output: FS added after the scale
     double tone_freq[4];    // multitone
     double tone_amp[4];     // multitone: peak amplitudes
+    const float* table_data;  // SRK_TABLE: borrowed on command thread
+    uint32_t table_len;       // SRK_TABLE: sample count
 };
 
 struct ToneReference {

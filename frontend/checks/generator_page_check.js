@@ -1880,5 +1880,133 @@ console.log("the preview's phase trigger");
     choose("free");
 }
 
+// ---- arbitrary waveform (kind = "table") ---------------------------------------------------------------------------
+{
+    console.log("arbitrary waveform (table)");
+    const dKindOpts = elements["d-kind"].options.map(o => o.value);
+    const tKindOpts = elements["t-kind"].options.map(o => o.value);
+    check("table option in Source and Tone Kind lists (1 = yes)",
+          dKindOpts.includes("table") && tKindOpts.includes("table") ? 1 : 0, 1, 0);
+
+    // Mock fetch + canvas 2d context for d-tbl-wave
+    const wcv = elements["d-tbl-wave"];
+    wcv.width = 320;
+    wcv.height = 54;
+    wcv.getContext = () => (wcv.ctx = wcv.ctx || mockContext(wcv));
+    const fetchCalls = [];
+    sandbox.fetch = (url, opts) => {
+        fetchCalls.push({url, opts});
+        if (url === "/api/generator/files") {
+            return Promise.resolve({json: () => Promise.resolve({
+                ok: true, folder: "/tmp",
+                files: [{name: "rec_in.json", label: "rec_in (recording, 48000 Hz, 2 ch)", kind: "recording"},
+                        {name: "tone.wav", label: "tone.wav", kind: "wav"}]
+            })});
+        }
+        if (url.startsWith("/api/generator/table/preview")) {
+            return Promise.resolve({json: () => Promise.resolve({ok: true, samples: [0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5]})});
+        }
+        const body = opts && opts.body ? JSON.parse(opts.body) : {};
+        if (body.mode === "folder" && body.rate_mode === "refuse") {
+            return Promise.resolve({json: () => Promise.resolve({ok: false, error: "file rate 44100 Hz does not match output 48000 Hz"})});
+        }
+        return Promise.resolve({json: () => Promise.resolve({
+            ok: true, slot: body.slot, name: body.preset || body.file || "pasted samples", len: 256, peak: 1.0,
+            sub: body.mode === "folder" ? 1 : 0,
+            note: body.mode === "reprepare" ? `mode ${body.rate_mode}, norm ${body.normalize}` : "",
+            preview: [0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5],
+        })});
+    };
+
+    const arbState = (s0) => {
+        const ss = Array.from({length: 8}, (_, k) => source(k));
+        ss[0] = source(0, Object.assign({
+            kind: "table", sub: 0, freq: 1000, level_db: -20, phase_deg: 0, channels: 1, on: false, playing: false,
+            table_name: "", table_format: "", table_source: "", table_rate_mode: "resample", table_channel: 0,
+            table_normalize: true, table_len: 0, table_source_rate: 0, table_play_rate: 48000, table_peak: 0,
+            table_raw_peak: 0, table_rms: 0, table_crest: 0, table_resampled: false, table_note: "",
+        }, s0 || {}));
+        return stateMsg(stream("output", 2), ss);
+    };
+
+    // Diagram summary when no waveform is loaded
+    deliver(arbState());
+    const sumNone = run("sourceSummary(state.sources[0])");
+    check("summary with no table loaded (1 = yes)", sumNone[0] === "Arbitrary waveform (none loaded)" ? 1 : 0, 1, 0);
+
+    // Loaded cycle waveform: summary + phase trigger offered
+    deliver(arbState({
+        table_name: "half_sine", table_format: "preset", table_len: 256, table_peak: 1, table_rms: 0.707,
+        table_crest: 1.414, table_normalize: true, table_note: "resampled 44100 Hz to 48000 Hz", sub: 0, freq: 500,
+    }));
+    const sumCyc = run("sourceSummary(state.sources[0])");
+    check("summary cycle table includes name and freq (1 = yes)",
+          sumCyc[0] === "Arb (half_sine), 500 Hz" ? 1 : 0, 1, 0);
+    const trigCyc = elements["pv-trig"].options.map(o => o.value);
+    check("phase trigger offered for cycle table (1 = yes)", trigCyc.includes("gen:source:0") ? 1 : 0, 1, 0);
+
+    // Open Source 1 dialog and check fields visibility in cycle vs native mode
+    run("openDialog(1)");
+    check("table box shown in Source dialog (1 = yes)", !elements["d-tbl-box"].hidden ? 1 : 0, 1, 0);
+    check("freq and phase shown in cycle mode (1 = yes)",
+          !elements["d-freq"].hidden && !elements["d-phase"].hidden ? 1 : 0, 1, 0);
+    check("d-tbl-info shows name, length, crest and note (1 = yes)",
+          /half_sine/.test(elements["d-tbl-info"].textContent) &&
+          /256 samples/.test(elements["d-tbl-info"].textContent) &&
+          /crest 1\.41/.test(elements["d-tbl-info"].textContent) &&
+          /resampled 44100/.test(elements["d-tbl-info"].textContent) ? 1 : 0, 1, 0);
+
+    // Switch playback to native loop (sub=1): freq and phase hidden, message sent
+    elements["d-tbl-play"].value = "1";
+    fire(elements["d-tbl-play"], "change");
+    check("freq and phase hidden in native loop mode (1 = yes)",
+          elements["d-freq"].hidden && elements["d-phase"].hidden ? 1 : 0, 1, 0);
+    const lastSrc = sent.filter(x => x.type === "source").pop();
+    check("source message sent with kind=table, sub=1 (1 = yes)",
+          lastSrc && lastSrc.kind === "table" && lastSrc.sub === 1 ? 1 : 0, 1, 0);
+
+    // Native loop and once summaries + phase trigger removed for native mode
+    deliver(arbState({table_name: "clip.wav", table_len: 4800, sub: 1}));
+    check("summary native loop (1 = yes)", run("sourceSummary(state.sources[0])")[0] === "Arb (clip.wav), loop" ? 1 : 0, 1, 0);
+    check("phase trigger NOT offered for native table (1 = yes)",
+          !elements["pv-trig"].options.map(o => o.value).includes("gen:source:0") ? 1 : 0, 1, 0);
+    deliver(arbState({table_name: "clip.wav", table_len: 4800, sub: 2}));
+    check("summary native once (1 = yes)", run("sourceSummary(state.sources[0])")[0] === "Arb (clip.wav), once" ? 1 : 0, 1, 0);
+
+    // Source selector toggles upload / folder / preset / text + fetches folder list
+    elements["d-tbl-src"].value = "folder";
+    fire(elements["d-tbl-src"], "change");
+    check("folder mode fetches /api/generator/files (1 = yes)",
+          fetchCalls.some(c => c.url === "/api/generator/files") ? 1 : 0, 1, 0);
+    check("rate_mode shown in folder mode (1 = yes)", !elements["d-tbl-rate"].hidden ? 1 : 0, 1, 0);
+    elements["d-tbl-src"].value = "preset";
+    fire(elements["d-tbl-src"], "change");
+    check("rate_mode hidden in preset mode (1 = yes)", elements["d-tbl-rate"].hidden ? 1 : 0, 1, 0);
+
+    // Apply reply draws waveform on miniature canvas and handles error replies
+    wcv.ctx = null;
+    run('applyArbReply({ok: true, name: "sinc", len: 512, peak: 1, sub: 0, preview: [0, 0.5, 1, 0.5, 0]})');
+    check("applyArbReply draws miniature waveform canvas (1 = yes)",
+          wcv.ctx && wcv.ctx.calls.stroke >= 2 ? 1 : 0, 1, 0);
+    run('applyArbReply({ok: false, error: "file rate 44100 Hz does not match output 48000 Hz"})');
+    check("applyArbReply error shown with status-error (1 = yes)",
+          /44100 Hz/.test(elements["d-tbl-msg"].textContent) &&
+          elements["d-tbl-msg"].className.includes("status-error") ? 1 : 0, 1, 0);
+
+    // Preset / text / reprepare POST calls
+    const nFetch = fetchCalls.length;
+    elements["d-tbl-preset"].value = "sinc";
+    fire(elements["d-tbl-preset-btn"], "click");
+    elements["d-tbl-text"].value = "0, 1, 0, -1";
+    fire(elements["d-tbl-text-btn"], "click");
+    elements["d-tbl-rate"].value = "native";
+    fire(elements["d-tbl-rate"], "change");
+    const postBodies = fetchCalls.slice(nFetch).filter(c => c.url === "/api/generator/table").map(c => JSON.parse(c.opts.body));
+    check("preset, text and reprepare POST payloads sent (3)", postBodies.length, 3, 0);
+    check("reprepare sends chosen rate_mode (1 = yes)",
+          postBodies[2] && postBodies[2].mode === "reprepare" && postBodies[2].rate_mode === "native" ? 1 : 0, 1, 0);
+    elements["src-dialog"].close();
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

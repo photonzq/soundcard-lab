@@ -1392,7 +1392,8 @@ its own track.
 *Figure 17. The 67 features of 16 established programs and of HP's dynamic signal analysers, by area, with the state
 of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
 engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42), the harmonics from a
-synchronised sweep (Section 46) and room-acoustic parameters from an impulse response (Section 47): built and offered to the user (a feature built in part counts
+synchronised sweep (Section 46), room-acoustic parameters from an impulse response (Section 47) and short arbitrary
+waveforms (Section 48): built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1401,10 +1402,11 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 48 are built and offered to the user.
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 49 are built and offered to the user.
 The main page gives the oscilloscope with its measurements on the trace, the frequency from its crossings and its
 persistence, the averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers
-waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, bursts and a tone locked to an
+waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, short arbitrary waveforms from
+files, recordings, text or presets (Section 48), bursts and a tone locked to an
 FFT bin. The gateway's measurements give THD and harmonic levels, THD+N, SNR, SINAD and ENOB, the dynamic range with a
 $-60$ dBFS tone, intermodulation by the modulation and difference-frequency methods, multitone distortion and noise,
 and the crosstalk between channels (interface note, Section 18). The frequency-response page measures stepped-sine
@@ -1423,8 +1425,8 @@ Meters page gives the true-RMS voltmeter, the sound level meter, the harmonic re
 histogram of the samples with their statistics (Section 42), and the lock-in's demodulators analyse the input at chosen frequencies and give the amplitude and phase against time, which
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
-input. Another 2 exist in the engine as code but are not yet offered, because no command or page reaches them: tables
-in the generator and the commands that scripts could use. The remaining 17 are still to build.
+input. Another 1 exists in the engine as code but is not yet offered, because no command or page reaches it: the
+automation interface that scripts could use. The remaining 17 are still to build.
 Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
 the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
@@ -1437,8 +1439,9 @@ the loss at its sample index, as this program's capture does.
 features still to build lead with math on traces and user functions (13.5 of 16, all four programs surveyed in full),
 then long-term logging with alarms (9.5), limit lines with pass or fail (7.0), the dither, J-test and jitter signals
 (6.5, three and a half of the four surveyed in full), the decay views of a response (6.5) and automated test runs with
-reports (6.0). Of the features in the engine, the automation interface (10.0) and the arbitrary waveform (9.0) need
-commands and pages. Math on traces and limit lines need no change to the engine or
+reports (6.0). Of the features in the engine, the automation interface (10.0) needs
+commands and pages; short arbitrary waveforms are built (Section 48), with the streaming playback ring for long files
+planned in Section 48.2. Math on traces and limit lines need no change to the engine or
 the gateway: a stored reference trace, the difference or ratio of the live trace and the reference, and arithmetic
 between channels can all be done in the page, on the traces it already receives. The J-test and dither signals are a
 new kind of source in the generator. The remaining parts of rows counted as built are a zoom FFT, AM and FM in the
@@ -1478,7 +1481,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Sweeps | VA [M1, generator]; ARTA [M2, §5, p. 83]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | Built | The generator page |
 | Multitone and periodic noise | VA [M1, generator]; ARTA [M2, §2.7, p. 45]; partly Daqarta, as a stimulus of any spectrum [M5, dw_0akk]; REW [M6, siggen.html] | Built | The generator page |
 | Maximum-length sequence | ARTA [M2, §5, p. 86] | Built | The generator page |
-| Arbitrary waveform from a file or a table | VA [M1, generator]; Daqarta [M5, dw_0gii] | In the engine | Tables in `src/generator.cpp`; the playback ring is to come |
+| Arbitrary waveform from a file or a table | VA [M1, generator]; Daqarta [M5, dw_0gii] | Built, short tables | Section 48: `CMD_TABLE_LOAD`, `SRK_TABLE` (harmonic cycle, native loop and one-shot, WAV/RF64/CSV/recordings); streaming playback ring for long files planned in Section 48.2 |
 | Modulation and bursts | Partly VA, amplitude modulation [M1, generator]; Daqarta [M5, dw_0gii]; partly REW, tone bursts [M6, siggen.html] | Built, bursts | The generator page's bursts (interface note, `source` with `burst`); AM and FM to build |
 | Tone locked to an FFT bin | Partly VA, in the impedance meter [M1, zrlc]; Daqarta [M5, dw_0d0t]; REW [M6, siggen.html] | Built | The tone's lock to the spectrum's bins, main and generator pages |
 | Dither and test signals (J-test, jitter) | VA, dither [M1, generator]; ARTA, dither and a jitter signal [M2, §2, pp. 26–27]; partly Daqarta, fewer output bits [M5, dw_0gbb]; REW, J-test [M6, siggen.html] | To build | `src/generator.cpp` |
@@ -8691,6 +8694,128 @@ the five octave bands 250 Hz to 4 kHz (63 Hz, 125 Hz and 8 kHz have edges outsid
   12.8 and 2.9 ms (close-mic direct sound dominates the laptop speaker-to-microphone path). Octave-band INRs lie between
   30.3 and 34.5 dB (crossings 80–138 ms), so $T_{20}$ and $T_{30}$ are withheld with the INR note; a louder sweep, a
   longer sweep or a dedicated microphone raises the INR above 35–45 dB for full $T_{20}$ and $T_{30}$ estimates.
+
+## 48. Arbitrary waveforms: short tables and planned streaming playback
+
+Arbitrary playback in an audio measurement program covers two distinct jobs with different real-time requirements:
+
+1. **Short arbitrary stimuli (`SRC_TABLE`, built).** Single-cycle wavetables played at any pitch without aliasing,
+   custom test pulses, CSV/text waveforms, and short clips up to a few seconds. These are small enough to live in RAM,
+   deterministic as functions of the output index, and integrate directly with the Generator page's source slots,
+   generator filters (Section 31), bursts and phase-triggered output preview.
+2. **Long WAV / streaming playback (`SRC_STREAM` + playback ring, planned).** Multi-minute or multi-gigabyte mono and
+   stereo WAV/RF64 files played from disk like an audio player (with play/pause, seek, loop, elapsed time and stereo
+   routing), as well as real-time arbitrary streams generated by Python clients or replayed from the Files page's
+   recordings. Holding an entire 10-minute stereo 48 kHz WAV in RAM would take ~230 MB (~920 MB at 192 kHz) and still
+   provide no seek, pause or stereo channel mapping.
+
+Phase 1 (short tables) is built and verified below; Phase 2 (streaming playback ring) is designed in Section 48.2 so it
+can be built cleanly without changing the short-table contract.
+
+### 48.1 Short arbitrary tables (`CMD_TABLE_LOAD` and `SRK_TABLE`)
+
+**Engine transfer and playback.** Because command records in `command_ring.h` are fixed 256-byte slots, chunking a
+262 144-sample table across command records would take thousands of round trips. Instead, the client writes a
+`ArbTableShmHeader` (magic `"SCMTBL01"`, version 1, sample count) followed by `length` float32 samples into a temporary
+named shared-memory mapping (`shm_create`), and sends `CMD_TABLE_LOAD = 46` naming that mapping in `CommandRecord::text`
+with `iargs[0] = length` ($2 \le L \le 262\,144$, ~5.46 s at 48 kHz) and `iargs[1] = load_id`. The engine's command
+thread opens the mapping, verifies the header and finiteness of every sample, copies the samples into per-slot staging
+storage, closes the mapping (without bumping `kLayoutVersion`), and replies `"table loaded"`.
+
+`CMD_SOURCE_SET` (`40`) then accepts `SRK_TABLE = 13` with `iargs[2] = load_id` and three playback modes (`sub`):
+
+- `sub = 0` (**Cycle, alias-free harmonic**, `TABLE_HARMONIC`, $3 \le L \le 4096$): synthesises one cycle at `freq` Hz
+  and starting `phase_rad` (counted from output frame 0) in double precision using harmonics below $0.45\,f_s$, and
+  publishes its phase reference (`publish_source`) so the Generator preview can phase-trigger on it. The cap of 4096
+  samples bounds worst-case render-thread harmonic count while keeping alias rejection near $-175$ dB.
+- `sub = 1` (**Native rate, loop**, `TABLE_NATIVE`, $2 \le L \le 262\,144$): plays sample-for-sample at the output
+  stream's rate starting from sample 0 (`from_start = 1`) and repeating modulo $L$.
+- `sub = 2` (**Native rate, once**, `TABLE_NATIVE`, $2 \le L \le 262\,144$): plays once from sample 0 with effective
+  ramp $\min(\text{ramp}, \lfloor L/2 \rfloor)$ and `stop_index = L - eff_ramp`, then ends cleanly and clears
+  `slot_playing` (which the gateway's poll reports as `on = false`, `message = "ended"`).
+
+`GfBank` keeps an owned copy of each started `SRK_TABLE` (`arb_table[f]`) so live generator filter changes
+(`gf_bank_apply` / `gf_bank_off`) rebuild filtered tables cleanly on the command thread without dangling references.
+
+**Gateway loader, resampling and UI.** `gateway/src/arb_table.cpp` decodes:
+
+- **WAV and RF64** (PCM 8/16/24/32-bit, IEEE float 32/64-bit, `WAVE_FORMAT_EXTENSIBLE`), extracting a chosen channel
+  `0 .. N-1` or mono mix (`-1`),
+- **CSV / plain text** (single-column, inline space/comma-separated, or two-column monotonic `time, value` such as
+  exported scope or impulse CSVs),
+- **Recorded streams** (`.json` sidecar + `.f32` directly from `record_folder()` without needing a prior WAV export),
+- **Built-in presets** (`half_sine`, `harm13`, `sinc`, `damped_sine`, `chirp_burst`).
+
+When a file's sample rate differs from the output stream's rate, the user chooses among three `rate_mode` options:
+**Resample** (Kaiser-windowed sinc resampler, $\beta = 9$, half-width 24 input taps scaled when downsampling, > 80 dB
+alias rejection), **Play natively** (sample-for-sample at the output rate with a status note), or **Refuse** (HTTP 400
+naming both rates). An optional **Normalise peak** tick scales the table to peak 1.0 so `Peak level (dBFS)` sets the
+exact output peak; unticked, raw amplitudes are preserved and scaled by the level.
+
+Three HTTP routes (`GET /api/generator/files`, `POST /api/generator/table`, `GET /api/generator/table/preview`) serve
+both browser file uploads and zero-copy selection from the data folder, plus live `reprepare` when rate mode or
+normalisation changes. On the Generator page, choosing **Arbitrary waveform** in a source dialog exposes all four input
+methods, playback mode, channel, rate-mismatch policy, peak normalisation, a miniature waveform canvas and a metadata
+line.
+
+**Checks and live results.** `command_checks.cpp` (`check_arb_table`) verifies cycle phase, phase reference, live filter
+rebuild, native loop, native one-shot completion and refusals; `gateway/checks/arb_table_check.cpp` runs 59 checks
+covering all WAV/RF64 bit depths, CSV formats, recording sidecars, Kaiser-sinc upsampling (44.1 → 48 kHz interior error
+$< 10^{-4}$) and anti-aliased downsampling (96 → 48 kHz 35 kHz tone rejected $> 80$ dB), all three rate modes,
+normalisation, presets and code 40 arguments; `frontend/checks/generator_page_check.js` adds 19 UI/interaction checks;
+and `frontend/checks/arb_live_check.py` runs 27 live end-to-end checks through the engine and gateway on 48 kHz
+speakers: a 44.1 kHz stereo WAV resampled from the data folder measures 500.000 Hz and $-20.0002$ dBFS (AES17), a
+recorded `.f32` sidecar measures 800.000 Hz, a raw binary upload of ch 2 measures 1500.000 Hz, `harm13` cycle harmonic
+measures 1000.000 Hz, `rate_mode = "refuse"` returns HTTP 400, `reprepare` switches to native length cleanly, and a
+0.1 s one-shot ends automatically with `"ended"`.
+
+### 48.2 Planned design: streaming playback ring (`SRC_STREAM`) for long WAV files and clients
+
+To play long multi-channel WAV/RF64 files from disk like an audio player — and let Python clients or offline analyses
+stream arbitrary real-time signals into the DAC — Phase 2 adds a dedicated **`SRC_STREAM`** source backed by a
+lock-free single-producer, single-consumer **playback ring** in shared memory (reusing `engine/src/ring.h`). Table 91
+compares the architectures considered.
+
+*Table 91. Streaming playback of long audio files and client signals: architectures weighed and the recommended design.*
+
+| Option | How it works | Trade-offs | Recommendation |
+|---|---|---|---|
+| **A. Client-fed SHM playback ring (`SRC_STREAM`)** | Engine creates or opens a lock-free SPSC `Ring` (e.g. 262 144 interleaved float32 frames, ~5.5 s at 48 kHz, 1–2+ channels) and reads frames in `gen_render`. Gateway runs a background feeder thread that decodes WAV/RF64/`.f32` chunks from disk, resamples continuously across chunk boundaries, and pushes frames ahead of the play head. | Render thread stays 100% real-time, lock-free, zero-I/O and zero-allocation; level limiter, preview, filters and recording work unchanged; **Python clients and the Files page get live streaming / recording replay for free** through the exact same ring. | **Recommended** (matches Section 18 and `generator.h`) |
+| B. Engine-side disk reader thread | Engine opens a file path on a private worker thread and fills an internal ring. | Keeps SHM untouched for local files, but pushes file-format decoding and resampling into the real-time engine, cannot handle browser uploads without gateway spooling, and provides no streaming path for Python clients. | Not taken |
+| C. Raise `SRC_TABLE` RAM cap | Load whole long WAVs into `SRC_TABLE`. | 10 min stereo 48 kHz = 230 MB (920 MB at 192 kHz); mono only; no seek, pause or live progress; stalls while resampling the whole file upfront. | Not taken |
+
+**Recommended engine contract (`SRC_STREAM`):**
+
+1. **Shared-memory playback ring (`PlaybackMapping`):** One per streaming slot (or one dedicated playback stream slot
+   first, e.g. `scm-play-<pid>-<gen>`), holding a `PlaybackHeader` (magic `"SCMPLY01"`, version 1, `channels`,
+   `sample_rate`, `capacity`, `atomic<uint64_t> generation`, `atomic<uint32_t> state` [stopped / playing / paused /
+   draining], `atomic<uint64_t> underruns`, `atomic<uint64_t> frames_played`) plus a `RingCounts` and interleaved
+   `float32` frame ring (`capacity = 262144` frames, ~2 MB stereo).
+2. **Real-time render behaviour (`SRC_STREAM` in `generator.cpp`):**
+   - Sums channel `c` of each playback frame onto output channel `map[c]` (default identity: Ch 1 → Out 1, Ch 2 → Out 2,
+     or mono-to-mask when the stream has 1 channel), scaled by `amplitude` (linear gain).
+   - Smooth raised-cosine ramp (`ramp_frames`, default 10 ms) on play, pause, seek flush, EOF drain, and underrun (if
+     `write_count - read_count < frames`, ramp to zero over the available frames, increment `underruns`, and resume with
+     a ramp-in once the feeder refills above a low-water mark such as 50 ms).
+   - Marked as a streaming filter kind (`gf_streaming_kind`) so per-slot IIR/FIR generator filters apply continuously.
+3. **Click-free seek and pause:** On seek, the gateway increments `generation` (or posts `CMD_STREAM_SEEK`), waits for
+   the engine's 10 ms ramp-out to finish (one render block + ramp), resets `read_count = write_count = 0`, seeks the
+   file reader, refills ~200 ms of frames, and sets `state = playing` so the render thread ramps cleanly into the new
+   position without blocking or clicking.
+
+**Recommended gateway feeder & UI design:**
+
+1. **Dual file sources (matching Phase 1 options):**
+   - **Data folder / Files page:** Opens `.wav`, `.rf64`, or recorded `.json` + `.f32` directly from disk with zero copy
+     (multi-GB RF64 files start in milliseconds), plus a **Play** shortcut from the Files page's recording table.
+   - **Browser upload:** Streams large uploads straight to a temporary file on the gateway (`mg_read` loop writing to
+     disk instead of buffering the entire upload in `std::string`) and deletes the temp file when closed or replaced.
+2. **Streaming resampler with all three rate policies:** Replace the single-buffer resampler with a stateful chunked
+   Kaiser-sinc / polyphase resampler that preserves the 48-tap overlap tail across chunk boundaries, keeping the same
+   three user options (`resample`, `native`, `refuse`).
+3. **Transport UI on the Generator page (or dedicated Player row):** Play / Pause / Stop buttons, seek scrubber with
+   `mm:ss / mm:ss` readout, Loop toggle, channel mapping selector (Stereo 1→1, 2→2 vs Mono mix), rate-mismatch option,
+   level/dBFS control, and a compact ring buffer fill & underrun indicator.
 
 ## References
 

@@ -25,8 +25,9 @@ and the persistence's frame-rate work (performance_review.md): the calibration o
 and SPL, the loopback curve), demodulation through the lock-in's amplitude and phase, analysis at chosen frequencies
 through the lock-in's demodulators and the harmonic meters, the generator's bursts, the output-to-input offset measured
 on the Lock-in page, impedance and component values on the Impedance page, the input filter, the histogram of the
-samples on the Meters page (Section 42), the harmonics from a synchronised sweep on the FRA page (Section 46), and
-ISO 3382 room-acoustic parameters on the FRA page (Section 47). A
+samples on the Meters page (Section 42), the harmonics from a synchronised sweep on the FRA page (Section 46),
+ISO 3382 room-acoustic parameters on the FRA page (Section 47), and short arbitrary waveforms on the Generator page
+(Section 48). A
 feature built in part
 counts as built, with what is left named in Table 29 of the plan, as for demodulation and minimum phase.
 """
@@ -62,7 +63,7 @@ AREAS = [
         ("Sweeps",                               "Y Y Y Y  Y Y Y Y Y  P Y Y  Y Y Y Y  Y", "B"),
         ("Multitone, periodic noise",            "Y Y P Y  N Y Y P Y  P P Y  N N N Y  Y", "B"),
         ("Maximum-length sequence",              "N Y N N  N N Y N N  N N N  Y N N Y  N", "B"),
-        ("Arbitrary waveform",                   "Y N Y N  P Y Y Y N  Y P Y  N N N Y  Y", "E"),
+        ("Arbitrary waveform",                   "Y N Y N  P Y Y Y N  Y P Y  N N N Y  Y", "B"),
         ("Modulation and bursts",                "P N Y P  N Y Y N N  Y P P  P P N P  P", "B"),
         ("Tone locked to an FFT bin",            "P N Y Y  N N Y P N  N N Y  N N N Y  P", "B"),
         ("Dither, J-test, jitter signal",        "Y Y P Y  N P Y N P  N N Y  N N N N  N", "T"),

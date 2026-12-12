@@ -683,7 +683,7 @@ static RowReply gen_remove(yyjson_mut_doc* d, yyjson_val* sv) {
 }
 
 static const char* const kConvertKinds[] = {"white", "pink", "wave", "dc", "sweep", "periodic", "multitone", "mls",
-                                            "pass", "control"};
+                                            "pass", "control", "table"};
 
 // A row moved between a tone slot and a source slot in one step: the old slot stopped if it played, the settings that
 // apply carried over (frequency, level, phase, outputs), the filter moved (applied to the new slot, switched off in the

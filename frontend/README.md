@@ -88,6 +88,8 @@ has the commands.
 
 ## Frequency response
 
+**Arbitrary waveforms (short table)** are available on the [Generator](http://127.0.0.1:8765/generator) page by setting a source row's **Kind** to **Arbitrary waveform**. Tables up to 262 144 samples (~5.5 s at 48 kHz) can be loaded by uploading a `.wav`/`.rf64`/`.csv`/`.txt` file, choosing an existing WAV, CSV or recorded stream from the data folder, picking a built-in preset, or pasting numeric samples, with selectable channel / mono mix, peak normalisation, and rate-mismatch handling (**Resample**, **Play natively**, or **Refuse**). Playback supports **Cycle (alias-free harmonic)** (up to 4096 samples at any frequency, with phase trigger), **Native rate (loop)**, and **Native rate (once)**.
+
 **Stop output** is available from every page. It acts independently of the ordinary command queue, immediately
 silences all generator tones and sources on the next render buffer, and cancels any active FRA run while leaving live
 scope, spectrum and lock-in running. Audio already buffered by Windows or the device can finish playing. No resume step

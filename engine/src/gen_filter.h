@@ -187,6 +187,7 @@ struct GfBank {
     GfStage* stage;               // kGfSlots, std::malloc
     GenFilter* filter[kGfSlots];  // null: none; owned
     SourceRequest* request;       // kGfSlots (only the source slots are used), std::malloc
+    float* arb_table[kGfSlots];   // owned copy of a started SRK_TABLE's samples for filter rebuilds
     uint32_t active[kGfSlots];    // a source was started in the slot and not switched off since
     uint64_t posted[kGfSlots];    // the queue's head just after that start was posted
     uint64_t burst_period[kGfSlots], burst_on[kGfSlots];
