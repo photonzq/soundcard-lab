@@ -487,7 +487,7 @@ int main() {
                    j.find("\"rms_dbfs\":-0.5") != std::string::npos && j.find("\"periods\":6") != std::string::npos &&
                        j.find("\"level\":\"rms\"") != std::string::npos, true);
     }
-    check_num("poll: sent 3 messages (result, impulse, status)", static_cast<double>(g_sent.size()), 3.0, 0.0);
+    check_num("poll: sent 4 messages (result, impulse, room, status)", static_cast<double>(g_sent.size()), 4.0, 0.0);
     check_bool("poll: a complete result has no partial field (Section 13.2)",
                fra_result_json().find("\"partial\"") == std::string::npos, true);
 

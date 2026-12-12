@@ -192,6 +192,15 @@ int main() {
         FraImpulse partial = imp;
         partial.partial = true;
         check("a partial impulse: not computed (1 = none)", room_acoustics(partial).ok ? 0 : 1, 1, 0);
+        FraImpulse zero = imp;
+        std::fill(zero.samples.begin(), zero.samples.end(), 0.0f);
+        const RoomResult rz = room_acoustics(zero);
+        check("an all-zero impulse: ok with no bands and a message (1 = yes)",
+              rz.ok && rz.bands.empty() && !rz.message.empty() ? 1 : 0, 1, 0);
+        // a short decay whose crossing lies under 80 ms still gives D50, Ts and C50
+        const RoomBand short_b = room_band(squared(decaying_noise(0.08, 0.5, 1e-3, 7)), kFs, kFs / 2.0, 5.0);
+        check("short decay (< 80 ms crossing): D50, Ts and C50 still finite (1 = yes)",
+              std::isfinite(short_b.d50) && std::isfinite(short_b.ts_ms) && std::isfinite(short_b.c50_db) ? 1 : 0, 1, 0);
     }
 
     std::printf("eight independent rooms: each octave's mean T30 against T (a filter's bias would survive the mean)\n");

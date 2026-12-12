@@ -242,9 +242,9 @@ RoomBand room_band(const std::vector<double>& e, double fs, double bandwidth_hz,
         if (i < n50) early50 += e[i];
         if (i < n80) early80 += e[i];
     }
-    if (total > early80 && total > early50) {
-        b.c50_db = 10.0 * std::log10(early50 / (total - early50));
-        b.c80_db = 10.0 * std::log10(early80 / (total - early80));
+    if (total > 0.0) {
+        if (early50 > 0.0 && total > early50) b.c50_db = 10.0 * std::log10(early50 / (total - early50));
+        if (early80 > 0.0 && total > early80) b.c80_db = 10.0 * std::log10(early80 / (total - early80));
         b.d50 = early50 / total;
         b.ts_ms = 1000.0 * moment / total;
     }
@@ -262,17 +262,34 @@ RoomResult room_acoustics(const FraImpulse& imp) {
     R.sample_rate = imp.sample_rate;
     R.decay_step_ms = kDecayStepMs;
     // the start (ISO 3382-1): the first sample within 0.1 s before the peak that reaches 20 dB below it
+    const int64_t end_avail = imp.first_frame + static_cast<int64_t>(imp.samples.size());
     const auto at = [&](int64_t f) { return static_cast<double>(imp.samples[static_cast<size_t>(f - imp.first_frame)]); };
-    const double peak = std::fabs(at(imp.peak_frame));
-    int64_t start = imp.peak_frame;
-    const int64_t look = std::max<int64_t>(imp.first_frame, imp.peak_frame - static_cast<int64_t>(0.1 * fs));
-    for (int64_t f = look; f <= imp.peak_frame; ++f)
+    int64_t peak_frame = imp.peak_frame;
+    if (peak_frame < imp.first_frame || peak_frame >= end_avail) {
+        peak_frame = imp.first_frame;
+        double best = 0.0;
+        for (int64_t f = imp.first_frame; f < end_avail; ++f) {
+            const double v = std::fabs(at(f));
+            if (v > best) {
+                best = v;
+                peak_frame = f;
+            }
+        }
+    }
+    const double peak = std::fabs(at(peak_frame));
+    if (!(peak > 0.0)) {
+        R.message = "No room parameters: the impulse response is zero.";
+        return R;
+    }
+    int64_t start = peak_frame;
+    const int64_t look = std::max<int64_t>(imp.first_frame, peak_frame - static_cast<int64_t>(0.1 * fs));
+    for (int64_t f = look; f <= peak_frame; ++f)
         if (std::fabs(at(f)) >= 0.1 * peak) {
             start = f;
             break;
         }
     // the end: a sweep's response is covered at every frequency up to the tail's end after the origin (Section 46)
-    int64_t end = imp.end_frame;
+    int64_t end = std::min(imp.end_frame, end_avail);
     if ((imp.excitation == 0 || imp.excitation == 1) && imp.tail_s > 0)
         end = std::min(end, static_cast<int64_t>(std::llround(imp.tail_s * fs)));
     R.start_ms = 1000.0 * static_cast<double>(start) / fs;

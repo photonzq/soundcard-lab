@@ -225,7 +225,7 @@ void poll_fra_body() {
             g_has_impulse = true;
             g_gated_json.clear();
             g_harmonics_json.clear();
-        g_room_json.clear();
+            g_room_json.clear();
             yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
             std::string msg = json_text(d, fra_impulse_json(d, g_impulse));
             yyjson_mut_doc_free(d);
