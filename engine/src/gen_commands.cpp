@@ -23,6 +23,11 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
         r->index0 = r->phase0 = r->step = 0;
     }
     for (int& slot : q->slot_source) slot = -1;
+    for (ToneReference& r : q->source_ref) {
+        r.seq.store(0, std::memory_order_relaxed);
+        r.playing = 0;
+        r.index0 = r.phase0 = r.step = 0;
+    }
     for (GenFilter*& f : q->filter) f = nullptr;
     q->applied_index.store(0, std::memory_order_relaxed);
     q->slot_playing.store(0, std::memory_order_relaxed);
@@ -302,6 +307,25 @@ static void publish_tone(GenCommandQueue* q, Generator* g, uint32_t t, uint64_t 
     r->seq.store(s0 + 2, std::memory_order_release);
 }
 
+// Source slot k's phase reference, as publish_tone does for a tone: only a sine or waveform source keeps a phase.
+static void publish_source(GenCommandQueue* q, Generator* g, uint32_t k, uint64_t index) {
+    ToneReference* r = &q->source_ref[k];
+    const uint64_t s0 = r->seq.load(std::memory_order_relaxed);
+    r->seq.store(s0 + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    const int s = q->slot_source[k];
+    if (s < 0 || (g->src[s].kind != SRC_TONE && g->src[s].kind != SRC_WAVE)) {
+        r->playing = 0;
+    } else {
+        const ToneState* ts = &g->src[s].tone;
+        r->playing = 1;
+        r->index0 = index;
+        r->phase0 = gen_tone_phase(g, s, index);
+        r->step = (ts->pending && index >= ts->pending_index) ? ts->pending_step : ts->step;
+    }
+    r->seq.store(s0 + 2, std::memory_order_release);
+}
+
 void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
     const uint64_t first = q->tail.load(std::memory_order_relaxed);
     uint64_t tail = first;
@@ -369,6 +393,7 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
             if (latest[t].kind == GC_TONE_OFF) tone_off(q, g, t, index);
             publish_tone(q, g, t, index);
         }
+        for (uint32_t k = 0; k < kMaxSourceSlots; ++k) publish_source(q, g, k, index);
         q->applied_index.store(index, std::memory_order_release);
     }
     uint32_t playing = 0;
@@ -390,6 +415,7 @@ void gen_commands_stop(GenCommandQueue* q, Generator* g, uint64_t index, uint64_
         q->source[t] = -1;
         publish_tone(q, g, t, index);
     }
+    for (uint32_t k = 0; k < kMaxSourceSlots; ++k) publish_source(q, g, k, index);
     collect(q, g, index);
     q->slot_playing.store(0, std::memory_order_relaxed);
     q->stop_seen.store(generation, std::memory_order_release);
@@ -510,6 +536,25 @@ uint32_t gen_commands_reclaim(GenCommandQueue* q) {
 bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step) {
     if (t >= kMaxTones) return false;
     ToneReference* r = &q->tone_ref[t];
+    for (int tries = 0; tries < 1000; ++tries) {
+        const uint64_t s1 = r->seq.load(std::memory_order_acquire);
+        if (s1 & 1) continue;
+        const uint32_t playing = r->playing;
+        const uint64_t a = r->index0, b = r->phase0, c = r->step;
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (r->seq.load(std::memory_order_relaxed) != s1) continue;
+        if (!playing) return false;
+        *index0 = a;
+        *phase0 = b;
+        *step = c;
+        return true;
+    }
+    return false;
+}
+
+bool gen_commands_source_reference(GenCommandQueue* q, uint32_t k, uint64_t* index0, uint64_t* phase0, uint64_t* step) {
+    if (k >= kMaxSourceSlots) return false;
+    ToneReference* r = &q->source_ref[k];
     for (int tries = 0; tries < 1000; ++tries) {
         const uint64_t s1 = r->seq.load(std::memory_order_acquire);
         if (s1 & 1) continue;

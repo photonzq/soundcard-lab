@@ -1,4 +1,4 @@
-// Checks of the histogram of the samples (histogram.h; interfaces.md, Section 29; framework plan, Section 41): the bins'
+// Checks of the histogram of the samples (histogram.h; interfaces.md, Section 29; framework plan, Section 42): the bins'
 // edges worked out by hand, a ramp spread evenly over the range, a sine over whole periods (its statistics exact and its
 // counts against the arcsine distribution), a square wave, Gaussian noise within its sampling tolerance, the samples
 // below and above the range and at full scale, blocks combined against one pass, the last second, the message's layout

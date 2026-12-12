@@ -215,3 +215,7 @@ that start the engine (`page_render_check.py`, `pages_header_check.py`, `meters_
 - The dependency folders (`soundcard-deps`) depend only on the zlib and HDF5 versions in the `build_deps_*` scripts and
   can be cached between runs under a key made from those scripts.
 - The Linux package's oldest supported glibc is the build computer's; build on the oldest distribution to be supported.
+- The engine, its diagnostics and the gateway build without a warning, with MSVC at `/W4` (Visual Studio 18) and with gcc
+  13 at `-Wall -Wextra` (Ubuntu 24.04), so a warning in a build log is new and worth a look. The check programs leave
+  out gcc's `-Wmissing-field-initializers`: they fill commands and settings as aggregates that name their first fields
+  only, the rest zero by design.

@@ -177,8 +177,8 @@ std::vector<MainCmd> main_persist_commands(yyjson_mut_val* c, const std::vector<
         out.push_back({CMD_PERSIST_SET, {0.0, g_persist_rate, 0.0, 0.0, tag}, {0, 0, 0, 0}});
         return out;
     }
-    const int64_t flags = PERSIST_ON | (jstr(c, "count", "record") == "sample" ? PERSIST_PER_SAMPLE : 0) |
-                          (jstr(c, "length_by", "records") == "seconds" ? PERSIST_SECONDS : 0);
+    const int64_t flags = PERSIST_ON | (jstr(c, "count", "record") == "sample" ? static_cast<int64_t>(PERSIST_PER_SAMPLE) : 0) |
+                          (jstr(c, "length_by", "records") == "seconds" ? static_cast<int64_t>(PERSIST_SECONDS) : 0);
     const double length = jstr(c, "length_by", "records") == "infinite" ? 0.0 : jnum(c, "length", 32.0);
     // One command per distinct level range, in the order the channels first use it, with the channels' mask.
     std::vector<PersistRange> keys;

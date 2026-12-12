@@ -915,7 +915,7 @@ the sections above in five points.
 devices from 0.1 Ω to 1 MΩ to below $10^{-9}$ in both modes, with every element of Figure 6, for all 32 combinations of
 skipped steps on fixtures whose skipped elements equal their stand-ins; it checks a skipped short's error against its
 prediction, the interpolation, Eq. (27), the swap check, the flags and the files. `gateway/checks/impedance_check.cpp`
-checks the compiled gateway against the reference data the Python code wrote, now frozen
+checks the compiled gateway against the reference data the Python code first wrote, maintained since with the gateway
 (`gateway/checks/data/impedance_formulas.json` and `impedance_service.json`): every formula on the same inputs; the
 service without the engine (the commands, the steps from simulated stepped sines, the refusal of a swapped step, the
 sets saved, loaded and imported, the files and the spot mode); that a run in progress is not replaced; and each panel's

@@ -866,7 +866,7 @@ int main() {
     yyjson_doc* dd = read_file(dir + "gen_design.json");
     yyjson_doc* mdoc = read_file(dir + "gen_messages.json");
     if (dd == nullptr || mdoc == nullptr) {
-        std::printf("FAIL  reference files: gateway/checks/data/gen_design.json and gen_messages.json are missing; they are frozen (restore them from "
+        std::printf("FAIL  reference files: gateway/checks/data/gen_design.json and gen_messages.json are missing (restore them from "
                     "the repository; gateway/README.md, Checks)\n");
         return 1;
     }

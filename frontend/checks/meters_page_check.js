@@ -1273,7 +1273,7 @@ console.log("the histogram of the samples");
     check("the table's mean in channel 1, 0.0100 FS (1 = shown)", /<th>Mean<\/th><td[^>]*><span class="fw" style="width:10ch">0\.0100<\/span>/.test(table) ? 1 : 0, 1, 0);
     check("the table's widths in characters (1 = a colgroup of 15ch and 10 + 1 + 2 + 1 ch)",
           table.includes('<col style="width:15ch">') && table.includes('<col style="width:14ch">') ? 1 : 0, 1, 0);
-    // Eq. (131): bin 10 of channel 1 holds 10; density 10 / (N dx) with N = 2116 and dx = 2/64; cumulative
+    // Eq. (136): bin 10 of channel 1 holds 10; density 10 / (N dx) with N = 2116 and dx = 2/64; cumulative
     // (100 + 0 + 1 + ... + 10) / N
     const rows = H.ev("ScmHistogram.csv()").split("\r\n");
     const head = rows.find(r => r.startsWith("bin,")).split(",");

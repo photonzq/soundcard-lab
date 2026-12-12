@@ -43,7 +43,6 @@ void append_u32_le(std::string* s, uint32_t v) {
     s->append(b, 4);
 }
 
-void append_i32_le(std::string* s, int32_t v) { append_u32_le(s, static_cast<uint32_t>(v)); }
 
 }  // namespace
 

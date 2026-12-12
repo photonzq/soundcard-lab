@@ -1,5 +1,5 @@
 """Live check of the histogram of the samples through a gateway (notes/framework/interfaces.md, Section 29; framework
-plan, Section 41), with the built-in speaker and microphone and no cable. It starts the engine (both streams in shared
+plan, Section 42), with the built-in speaker and microphone and no cable. It starts the engine (both streams in shared
 mode) and the gateway, connects to the gateway's WebSocket as frontend/web/meters.js does with the histogram panel open
 (the views message with meters and histogram on, the meters interval, the histogram's settings), and checks:
 

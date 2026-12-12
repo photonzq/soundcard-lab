@@ -17,6 +17,7 @@
 #include "input_filter.h"
 #include "lockin.h"
 #include "modules.h"
+#include "preview.h"
 #include "record_web.h"
 #include "sweeper.h"
 
@@ -113,6 +114,9 @@ void gw_wire_parts() {
     gen_set_delta_source_hook(delta_source);
     gen_set_fra_phase_hook(fra_phase);
     gen_set_sweep_hooks(sweep_uses_tone0, sweep_uses_source);
+    // The Generator page's preview asks for its phase trigger's reference again after every tone or source command
+    // (interfaces.md, Section 8.10).
+    gen_set_output_command_hook(preview_generator_command);
     static const ImpedanceHooks kImpHooks = {fra_phase, gen_fra_warning};
     impedance_set_hooks(kImpHooks);
     fra_set_sweep_running_hook(sweep_running);

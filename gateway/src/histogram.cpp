@@ -1,4 +1,4 @@
-// The histogram of the samples (histogram.h; interfaces.md, Section 29; framework plan, Section 41).
+// The histogram of the samples (histogram.h; interfaces.md, Section 29; framework plan, Section 42).
 #include "histogram.h"
 
 #include <algorithm>
@@ -35,7 +35,7 @@ void hist_moments_merge(HistMoments* a, const HistMoments& b) {
         *a = b;
         return;
     }
-    // the plan's Eqs. (133) and (134), every term from the two parts' values before the merge
+    // the plan's Eqs. (138) and (139), every term from the two parts' values before the merge
     const double na = a->n, nb = b.n, n = na + nb, d = b.mean - a->mean, d2 = d * d;
     const double m2 = a->m2 + b.m2 + d2 * na * nb / n;
     const double m3 = a->m3 + b.m3 + d2 * d * na * nb * (na - nb) / (n * n) + 3.0 * d * (na * b.m2 - nb * a->m2) / n;
@@ -174,7 +174,7 @@ HistStats hist_stats(const HistBlock& b, uint32_t ch) {
     s.rms = std::sqrt(m.mean * m.mean + m.m2 / m.n);
     s.min = m.min;
     s.max = m.max;
-    if (m.m2 > 0) {  // plan, Eq. (132)
+    if (m.m2 > 0) {  // plan, Eq. (137)
         s.skew = std::sqrt(m.n) * m.m3 / std::pow(m.m2, 1.5);
         s.exkurt = m.n * m.m4 / (m.m2 * m.m2) - 3.0;
     } else {

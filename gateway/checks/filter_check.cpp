@@ -833,18 +833,42 @@ static void message_checks(yyjson_val* ref) {
     gw_set_command_hook(nullptr);
 }
 
+// cdiv by a zero divisor as NumPy's complex division gives it (np.complex128(a) / 0): each part divided by +0, an
+// infinity of the part's sign and NaN for a zero part. The references are NumPy's results.
+static std::string part_text(double v) { return std::isnan(v) ? "nan" : std::isinf(v) ? (v > 0 ? "inf" : "-inf") : "finite"; }
+
+static void zero_division_checks() {
+    std::printf("complex division by zero, against NumPy\n");
+    struct Case {
+        cplx a;
+        const char* re;
+        const char* im;
+    };
+    const Case cases[] = {{cplx(1.0, 2.0), "inf", "inf"}, {cplx(-1.0, 0.0), "-inf", "nan"}, {cplx(0.0, -3.0), "nan", "-inf"},
+                          {cplx(0.0, 0.0), "nan", "nan"}};
+    for (const Case& c : cases) {
+        const cplx q = cdiv(c.a, cplx(0.0, 0.0));
+        char name[96];
+        std::snprintf(name, sizeof(name), "(%g%+gj) / 0", c.a.real(), c.a.imag());
+        check_text(std::string(name) + ", real part", part_text(q.real()), c.re);
+        check_text(std::string(name) + ", imaginary part", part_text(q.imag()), c.im);
+    }
+    check_text("(1+2j) / -0 (a negative zero divisor too)", part_text(cdiv(cplx(1.0, 2.0), cplx(-0.0, 0.0)).real()), "inf");
+}
+
 int main() {
     yyjson_doc* dd = load("filter_design.json");
     yyjson_doc* da = load("filter_analysis.json");
     yyjson_doc* dm = load("filter_messages.json");
     if (dd == nullptr || da == nullptr || dm == nullptr) {
-        std::printf("failed: the reference files are missing; they are frozen in gateway/checks/data (restore them from the repository; gateway/README.md, Checks)\n");
+        std::printf("failed: the reference files in gateway/checks/data are missing (restore them from the repository; gateway/README.md, Checks)\n");
         return 1;
     }
     scipy_checks(get(yyjson_doc_get_root(dd), "scipy"));
     design_checks(get(yyjson_doc_get_root(dd), "designs"));
     analysis_checks(yyjson_doc_get_root(da));
     message_checks(yyjson_doc_get_root(dm));
+    zero_division_checks();
     std::this_thread::sleep_for(std::chrono::milliseconds(500));  // a preview task may still be finishing
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

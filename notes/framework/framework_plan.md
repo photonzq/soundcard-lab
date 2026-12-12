@@ -1379,7 +1379,7 @@ its own track.
 
 *Figure 17. The 67 features of 16 established programs and of HP's dynamic signal analysers, by area, with the state
 of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
-engine's directory withdrawal (performance_review.md) and the histogram of the samples (Section 41): built and offered to the user (a feature built in part counts
+engine's directory withdrawal (performance_review.md) and the histogram of the samples (Section 42): built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1405,7 +1405,7 @@ scale into volts per input and output, into pascals with a calibrator or a micro
 file, and compensates the interface's loopback curve (Section 29). The recorder records the input and the output from
 the page, from up to the ring's length in the past, and exports WAV or RF64 files (interface note, Section 15.5). The
 Meters page gives the true-RMS voltmeter, the sound level meter, the harmonic readings (Sections 23 and 26) and the
-histogram of the samples with their statistics (Section 41), and the lock-in's demodulators analyse the input at chosen frequencies and give the amplitude and phase against time, which
+histogram of the samples with their statistics (Section 42), and the lock-in's demodulators analyse the input at chosen frequencies and give the amplitude and phase against time, which
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
 input. Another 3 exist in the engine as code but are not yet offered, because no command or page reaches them: tables
@@ -1455,7 +1455,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Frequency counter | VA [M1, oscilloscope]; Daqarta, reciprocal with interpolated crossings [M5, dw_kk00, dw_kk0f]; REW, reciprocal [M7] | Built | Interpolated crossings in `frontend/scm_client/measure.py` (interface note, Section 18) |
 | True-RMS voltmeter | VA [M1, calibration]; ARTA [M2, §§9.2–9.6]; Daqarta [M5, dw_ll0m]; partly REW, as level meters [M8, slide 12] | Built | `src/meters.cpp`, the Meters page (Section 23), in V, dBV or dBu with the calibration (Section 29) |
 | Sound level meter with A, C and Z weighting | VA [M1, level-meter]; ARTA [M2, §9.2, p. 170]; Daqarta [M5, dw_ll11]; REW [M6, splmeter.html] | Built | `src/meters.cpp`, the Meters page (Section 23), in dB SPL with the microphone's calibration (Section 29) |
-| Histogram of the samples | Daqarta [M5, dw_0vhh]; partly VA, histograms of readings [M1, uncertainty] | Built | The gateway's own reader of every sample, the Meters page (Section 41) |
+| Histogram of the samples | Daqarta [M5, dw_0vhh]; partly VA, histograms of readings [M1, uncertainty] | Built | The gateway's own reader of every sample, the Meters page (Section 42) |
 | AM, FM and PM demodulation | Partly Daqarta, an envelope and a phase plotter [M5, dw_0xpp, dw_0o0p] | Built, AM and PM | The lock-in's amplitude and phase against time (Section 22); FM only as the PLL's frequency |
 | Order tracking with a tachometer | Partly Daqarta, an RPM counter and a CPM axis [M5, dw_kkrr, dw_0xcc] | To build | A tachometer channel and resampling against it |
 | **Generator** | | | |
@@ -6174,7 +6174,7 @@ for it. "Tone" means the check needs a tone heard (setup 1 or 2 above).*
 | Impedance through the gateway | A run on a known resistor, the result, its CSV and ZMA | A resistor and its wiring | Not written: no resistor in this setup |
 | `files_live_check` | Record a few seconds, list it, download raw, zip, WAV and HDF5 (501 without it); a snapshot, its files and zip; every trace CSV; the data folder left as it was | None | Pass |
 | `meters_live_check` | Every level against the room and the tone's coherent fundamental, holds and Leq across resets, the interval and the harmonic window, the CSV | Tone | Pass |
-| `histogram_live_check` | The histogram of the samples (Section 41): samples counted per second, the sums, the RMS against the meters', the kurtosis against a sine with the room's noise, a range of half the amplitude, Hold, Clear, 4096 bins, refusals, the view off, the gateway's processor time | Tone | 68 checks pass |
+| `histogram_live_check` | The histogram of the samples (Section 42): samples counted per second, the sums, the RMS against the meters', the kurtosis against a sine with the room's noise, a range of half the amplitude, Hold, Clear, 4096 bins, refusals, the view off, the gateway's processor time | Tone | 68 checks pass |
 | `generator_live_check` | Rows added, converted and removed, a sine and a multitone and a generator filter read back from the output ring, the inputs' rows | None | 82 checks pass |
 | `all_pages_render_check` | Every page against each gateway: loads, state filled, header, no script errors; screenshots compared side by side | None | 101 checks pass |
 
@@ -6236,10 +6236,11 @@ The port's note, archived as `scripts_archive/gateway_port/PORTING.md`, names th
 `impedance`, `accent`). The live checks, the reference checks and the page checks' stand-ins use them; the program
 itself does not.
 
-**The reference data frozen.** The scripts that wrote the compiled gateway's reference data by running the Python
-gateway (ten in `gateway/tools`) moved to `scripts_archive/gateway_port/reference_tools/`, and the data they wrote
-stays in `gateway/checks/data` as it is. A deliberate change of the gateway's behaviour now changes its reference data
-with it, by hand or through a check of its own, and says why. The two scripts that use only the check library
+**The reference data maintained.** The scripts that wrote the compiled gateway's reference data by running the
+Python gateway (ten in `gateway/tools`) moved to `scripts_archive/gateway_port/reference_tools/`, and the data they
+wrote stays in `gateway/checks/data`, maintained with the gateway: a deliberate change of its behaviour updates its
+reference data in the same change, by hand or with a script archived with it, and says why. The data is never kept
+unchanged at the cost of a wanted change (the user's decision). The two scripts that use only the check library
 (`calibration_reference.py`, `eqfit_reference.py`) moved there as well later, with the port's note; the gateway's
 current description is `gateway/README.md`.
 
@@ -7337,7 +7338,107 @@ rms and the peak as played and the periods averaged.
 | The impulse shown | The whole period, from $b = \min(0.1\ \mathrm{s},\, N/4)$ before the origin | A delay within the last $b$ frames of the period is drawn as a negative time |
 | The level choice | For the periodic stimuli only | A sweep's rms level and peak level are the same number (Eq. 129) |
 
-## 41. A histogram of the samples
+## 41. A recording of three hours on Linux
+
+The recorder (interfaces.md, Section 15.5) has run in checks of a few seconds only. A measurement that is left running,
+a night of a detector's pulses or an afternoon of a drifting oscillator, depends on what a short check cannot show: that
+no frame is lost or repeated over hours, that the files grow to their full size without the recorder's memory or the
+programs' memory growing with them, that the queue to the disk stays empty, and that a file of nearly 4 GiB exports. This
+section plans one recording of three hours of the input and the output together on the Linux test machine, through the
+same path the Record panel takes, and records its result.
+
+### 41.1 The set-up
+
+The machine is the Linux test machine of Section 37 (one Intel HDA card, a headset in its jack, no loopback cable).
+Nothing else runs on it during the test.
+
+- **The engine** as it starts by default: the card opened exclusively through ALSA (`hw:`), at the rate it opens with,
+  with real-time priority for its audio threads. The rate $f_s$ is read from the sidecars; the numbers below take
+  $f_s = 48$ kHz.
+- **The gateway** as it starts by default, listening on the network (interfaces.md, Section 8.9), so that the page can
+  be looked at during the run. No page is kept open.
+- **The output** plays the tone generator's sine at $f_0 = 997$ Hz and $-60$ dBFS on output 1 only (the `tone` message:
+  `on`, `freq_hz` 997, `dbfs` −60, `channels` 1), so that output 2 stays exactly zero. The level is too low to be heard
+  from the headset; the output stream records what the engine renders, whatever the headset makes of it. 997 Hz is
+  prime and no divisor of the rate, so the tone's period is no whole number of frames, and every frame's phase is new.
+- **The input** records what the headset's microphone hears: room noise, an unknown signal.
+- **The recording** is started with the Record panel's `record` message (`streams` `input,output`, `seconds` 10 800,
+  `pre` 0, the default folder `~/soundcard-recordings`, `export` `none`, `action` `start`, `name`
+  `marathon-<date>-<time>`), so that the gateway starts the recorder as the page does, detached from the gateway.
+
+The recording's size follows from Section 15.5. Each stream holds
+
+$$N = T f_s = 10\,800\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}} = 518\,400\,000\ \text{frames}, \tag{130}$$
+
+and its sample file
+
+$$B = 4\,n\,N = 4 \times 2 \times 518\,400\,000 = 4\,147\,200\,000\ \mathrm{B} \approx 3.86\ \mathrm{GiB}, \tag{131}$$
+
+with $n = 2$ channels of 4-byte samples, so the two streams write about 8.3 GB with their block records. The WAV
+export holds up to $2^{32} = 4\,294\,967\,296$ bytes of samples (Section 15.5), so a stream of three hours fills
+
+$$\frac{B}{2^{32}\ \mathrm{B}} = \frac{4\,147\,200\,000}{4\,294\,967\,296} = 0.966 \tag{132}$$
+
+of it: `--format auto` still writes a WAV, 3.4 % below the size at which it changes to RF64. The test exports both
+streams and so checks a WAV close to its limit.
+
+### 41.2 What is watched during the run
+
+A watcher on the machine records every 30 s, into a CSV file: the recorder's status (`frames`, `next_index`,
+`frames_missed` and `queue_seconds` of each stream, Section 15.5), the resident memory and the processor time of the
+engine, the gateway and the recorder (from `/proc`), the free space of the recording's disk and the machine's load. It
+ends three minutes after the recording should have ended, switches the tone off, stops the gateway and the engine as
+Ctrl+C does, and starts the analysis of Section 41.3.
+
+### 41.3 What is checked afterwards, and when it passes
+
+**A lost or repeated frame in the output.** The output stream is what the engine rendered, so the tone in it has a
+known frequency and a phase that advances by exactly
+
+$$\Delta\varphi = 2\pi\,\frac{f_0}{f_s} = 2\pi \times \frac{997}{48\,000} = 0.1305\ \mathrm{rad} = 7.48^\circ \tag{133}$$
+
+per frame, with $f_0$ the tone's frequency and $f_s$ the rate. The analysis cuts output 1 into blocks of one second and
+finds each block's amplitude $\hat A_m$ and phase $\hat\varphi_m$ at $f_0$, the projection
+
+$$\hat A_m e^{\,i\hat\varphi_m} = \frac{2}{L} \sum_{k=0}^{L-1} x[mL + k]\, e^{-i\,2\pi f_0 (mL+k)/f_s}, \tag{134}$$
+
+with $L = f_s$ frames in a block and $x$ the samples of output 1. With every frame in its place, consecutive blocks'
+phases differ by the same amount $\delta$, zero when the engine plays exactly $f_0$ and otherwise $2\pi\,\delta f$
+times one second for a small error $\delta f$ in the frequency it plays (the projection already removes the advance of
+Eq. (133)); a frame lost or repeated anywhere in block $m$ changes $\hat\varphi_{m+1} - \hat\varphi_m$ by
+$\Delta\varphi$, 0.13 rad, against the median difference. Since $L f_0 / f_s =
+997$ whole cycles fit in one block, the projection is free of the tone's own leakage, and with no noise in a rendered
+signal the phases agree to the float32 rounding of the samples, about $10^{-7}$ rad. The threshold of 0.01 rad is
+$13\times$ below a frame's step and $10^5\times$ above the rounding.
+
+*Table 81. The checks after the recording and their pass criteria.*
+
+| What | Where it is read | Passes when |
+|---|---|---|
+| The recording's end | Each sidecar's `ended`, `error` | `complete`, no error, for both streams |
+| Frames | `frames`, `last_index - first_index` (`last_index` is the index after the last frame) | Both equal $N$ of Eq. (130) |
+| Frames lost | `frames_missed`, `missed`, `block_records_lost` | 0, empty, 0 |
+| The block records | `.blocks` | Contiguous: each record's `first_index` is the last one's plus its `frames`; their sum is $N$; no record carries `BLK_GAP`, `BLK_DISCONTINUITY`, `BLK_SILENT` or `BLK_SESSION_START` after the first |
+| The output's tone | Output 1, Eq. (134) | Every difference of consecutive blocks' phases within 0.01 rad of their median, every amplitude within $10^{-5}$ of $10^{-3}$ relative; the median difference reported as the frequency's error |
+| The silent output | Output 2 | Every sample exactly zero |
+| The input | Input 1 and 2 | No run of 480 or more exact zeros (10 ms), which the recorder writes only for missed frames; the rms of each minute listed |
+| The clock | The input's block records: `qpc_100ns` against `first_index` | The card's rate against the machine's clock in parts per million, and the spread of the packets' arrival about that line (information, no criterion) |
+| Memory | The watcher's resident memory | No program's memory grows by more than 5 MB from the tenth minute to the end |
+| The queue to the disk | `queue_seconds` | Below 1 s throughout |
+| The exports | `recorder --export … --format auto` | A WAV of each stream, whose header gives the rate, the channels and $B$ bytes of data, and whose samples at 10 000 positions drawn at random equal the raw file's |
+| The listing | The gateway's `GET /api/files` | The recording listed with its files and their sizes |
+
+### 41.4 Choices made, which the user may change
+
+| Choice | Value | What follows from it |
+|---|---|---|
+| The length | 3 h | The WAV export at 96.6 % of its limit (Eq. 132); at 48 kHz stereo a WAV becomes RF64 after 3.1 h |
+| The streams | Input and output | The output's deterministic tone finds a lost frame (Eq. 133); the input tests the capture path, which has the card's clock |
+| The tone | 997 Hz, −60 dBFS, output 1 | Inaudible in the headset; output 2 silent, which tests a channel that must stay zero |
+| The engine's mode | Exclusive, the default | The card's own clock and ALSA's `hw:` path; shared mode through PipeWire is not tested here |
+| The folder | `~/soundcard-recordings`, on the machine's SSD | The default; about 8.3 GB, kept after the test until the user deletes them |
+
+## 42. A histogram of the samples
 
 A histogram of the samples shows how a signal's values are distributed: a sine's two peaks at its extremes, noise's
 bell, a converter's missing codes, an offset, a clipped edge piled into the end bins. It is a row of the feature
@@ -7374,7 +7475,7 @@ the signal that the span and the trigger select. Drawing: `scripts_archive/fig_h
 sample $x$ goes into bin
 
 $$
-k = \left\lfloor \frac{x - a}{\Delta} \right\rfloor, \qquad a \le x < b, \tag{130}
+k = \left\lfloor \frac{x - a}{\Delta} \right\rfloor, \qquad a \le x < b, \tag{135}
 $$
 
 and the last bin also takes $x = b$, so that a full-scale sample of $+1$ falls inside the full-scale range. Samples
@@ -7383,7 +7484,7 @@ input can carry. With $c_k$ the count of bin $k$ and $N$ all the samples counted
 the counts, the probability density and the cumulative distribution at the bin's upper edge,
 
 $$
-p_k = \frac{c_k}{N \Delta}, \qquad F_k = \frac{n_\mathrm{below} + \sum_{j \le k} c_j}{N}, \tag{131}
+p_k = \frac{c_k}{N \Delta}, \qquad F_k = \frac{n_\mathrm{below} + \sum_{j \le k} c_j}{N}, \tag{136}
 $$
 
 so that the density's area over the range is the share of the samples inside it. In physical units $\Delta$, $a$ and
@@ -7394,7 +7495,7 @@ $\gamma_2$ are those of the samples themselves, not of the bins, so that they do
 
 $$
 \mu = \frac{1}{N}\sum_n x_n, \qquad M_r = \sum_n (x_n - \mu)^r, \qquad \sigma = \sqrt{M_2/N}, \qquad
-\gamma_1 = \frac{\sqrt{N}\, M_3}{M_2^{3/2}}, \qquad \gamma_2 = \frac{N M_4}{M_2^2} - 3, \tag{132}
+\gamma_1 = \frac{\sqrt{N}\, M_3}{M_2^{3/2}}, \qquad \gamma_2 = \frac{N M_4}{M_2^2} - 3, \tag{137}
 $$
 
 with the RMS $\sqrt{\mu^2 + \sigma^2}$, the smallest and the largest sample. Each block keeps $N$, $\mu$ and $M_2$ to $M_4$,
@@ -7406,19 +7507,19 @@ $$
 \begin{aligned}
 \mu &= \mu_A + \delta \frac{N_B}{N}, \qquad M_2 = M_{2,A} + M_{2,B} + \delta^2 \frac{N_A N_B}{N},\\
 M_3 &= M_{3,A} + M_{3,B} + \delta^3 \frac{N_A N_B (N_A - N_B)}{N^2} + 3\delta \frac{N_A M_{2,B} - N_B M_{2,A}}{N},
-\end{aligned} \tag{133}
+\end{aligned} \tag{138}
 $$
 
 $$
 M_4 = M_{4,A} + M_{4,B} + \delta^4 \frac{N_A N_B (N_A^2 - N_A N_B + N_B^2)}{N^3}
-+ 6\delta^2 \frac{N_A^2 M_{2,B} + N_B^2 M_{2,A}}{N^2} + 4\delta \frac{N_A M_{3,B} - N_B M_{3,A}}{N}. \tag{134}
++ 6\delta^2 \frac{N_A^2 M_{2,B} + N_B^2 M_{2,A}}{N^2} + 4\delta \frac{N_A M_{3,B} - N_B M_{3,A}}{N}. \tag{139}
 $$
 
 The normal curve drawn over the histogram has the same mean, deviation and number of samples, in counts
 $N \Delta\, \varphi(x)$ and in density $\varphi(x)$, with
 
 $$
-\varphi(x) = \frac{1}{\sigma \sqrt{2\pi}} \exp\!\left(-\frac{(x - \mu)^2}{2\sigma^2}\right). \tag{135}
+\varphi(x) = \frac{1}{\sigma \sqrt{2\pi}} \exp\!\left(-\frac{(x - \mu)^2}{2\sigma^2}\right). \tag{140}
 $$
 
 Three signals of known distribution serve as checks: a sine of amplitude $A$ over whole periods has $\mu = 0$,
@@ -7426,10 +7527,10 @@ $\sigma = A/\sqrt{2}$, $\gamma_1 = 0$ and $\gamma_2 = -1.5$ and piles up at $\pm
 $\sigma = A$ and $\gamma_2 = -2$; samples spread evenly over a range of width $w$ fill every bin alike and have
 $\sigma = w/\sqrt{12}$ and $\gamma_2 = -1.2$.
 
-**The settings.** Table 81 lists the choices and the one taken; the user took them all as suggested and will ask for
+**The settings.** Table 82 lists the choices and the one taken; the user took them all as suggested and will ask for
 changes later.
 
-*Table 81. The histogram's settings, the cases weighed and the one taken.*
+*Table 82. The histogram's settings, the cases weighed and the one taken.*
 
 | Setting | Cases | Taken |
 |---|---|---|
@@ -7437,7 +7538,7 @@ changes later.
 | Bins | 64 to 4096, powers of two (Daqarta 512, HP 4 to 1024) | 256 at first |
 | Range | Full scale, $\pm 1$ FS; symmetric spans down to $\pm 10^{-5}$ FS in steps of 1, 2 and 5; fitted to the signal, the smallest span that holds $\lvert\mu\rvert + 6\sigma$ of every channel shown | Full scale at first, with a Fit button |
 | Time | Until cleared; the last second; the last ten seconds | Until cleared at first |
-| Display | Counts, probability density or cumulative distribution (Eq. 131); a linear or a logarithmic vertical axis; the normal curve (Eq. 135) on or off | Counts, linear, with the normal curve |
+| Display | Counts, probability density or cumulative distribution (Eq. 136); a linear or a logarithmic vertical axis; the normal curve (Eq. 140) on or off | Counts, linear, with the normal curve |
 | Channels | Every input channel in its colour, or one | Every channel |
 | When it counts | While the panel is open; always | While the panel is open, so that a closed panel costs nothing |
 | Updates | Four a second; with every block | Four a second |
@@ -7454,7 +7555,7 @@ with a tone playing and the meters on. The share of one core that the gateway ta
 system) $t_\mathrm{cpu}$ over a window of wall time $T$,
 
 $$
-u = \frac{t_\mathrm{cpu}(T)}{T}. \tag{136}
+u = \frac{t_\mathrm{cpu}(T)}{T}. \tag{141}
 $$
 
 Over $T = 20$ s it was 0.86 % with the panel closed, and 1.02 % with it open, both with 256 bins counted until cleared
@@ -7475,7 +7576,7 @@ the counts and the statistics with their exact values and their sampling toleran
 counts below and above the range and at full scale, the combination of blocks against one pass, the last seconds
 against the blocks they hold, and the layout of the message (60 checks pass). `frontend/checks/meters_page_check.js`,
 in its section on the histogram, checks the page: the message read, the density and the cumulative distribution
-against Eq. (131), the normal curve, the table, the status line within its 34 characters, the vertical axis ending on a
+against Eq. (136), the normal curve, the table, the status line within its 34 characters, the vertical axis ending on a
 labelled step and, for the cumulative distribution, at 1, the Fit button's span, Clear, Hold, the settings' numbers,
 the gateway's refusal, and the views asked for while the panel is open (29 checks pass).
 `frontend/checks/histogram_live_check.py` runs it through the gateway with the built-in speaker and microphone. The
@@ -7491,11 +7592,11 @@ excess kurtosis was $-1.266$. For a sine of power $P_s$ with the room's noise of
 the odd cross terms vanish and the fourth central moment is $\tfrac{3}{2}P_s^2 + 6P_sP_n + 3P_n^2$, so that
 
 $$
-\gamma_2 = \frac{\tfrac{3}{2}P_s^2 + 6P_sP_n + 3P_n^2}{(P_s + P_n)^2} - 3 = -\frac{3}{2}\,\frac{P_s^2}{(P_s + P_n)^2}. \tag{137}
+\gamma_2 = \frac{\tfrac{3}{2}P_s^2 + 6P_sP_n + 3P_n^2}{(P_s + P_n)^2} - 3 = -\frac{3}{2}\,\frac{P_s^2}{(P_s + P_n)^2}. \tag{142}
 $$
 
 With $P_n = (10^{-36.3/20})^2 = 2.344 \times 10^{-4}$ and $P_s + P_n = (10^{-25.53/20})^2 = 2.799 \times 10^{-3}$ (in
-$\mathrm{FS}^2$), so that $P_s = 2.564 \times 10^{-3}$, Eq. (137) gives $-1.5 \times (2.564/2.799)^2 = -1.26$. With the range set
+$\mathrm{FS}^2$), so that $P_s = 2.564 \times 10^{-3}$, Eq. (142) gives $-1.5 \times (2.564/2.799)^2 = -1.26$. With the range set
 to half the tone's amplitude, $\pm A/2$ with $A = \sqrt{2P_s}$, 0.327 of the samples lay above it and 0.326 below,
 against $\arccos(1/2)/\pi = 1/3$ for a sine, the room's noise moving samples across the edges. Hold kept the count
 still for 1.5 s with the held flag set and no update sent, Clear started it again, the five settings out of range were

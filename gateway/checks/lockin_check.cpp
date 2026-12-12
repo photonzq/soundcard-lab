@@ -396,7 +396,7 @@ static void check_snapshots(yyjson_val* cases) {
     yyjson_val* c;
     yyjson_arr_foreach(cases, i, n, c) {
         Result r;
-        std::memset(&r.h, 0, sizeof(r.h));
+        std::memset(static_cast<void*>(&r.h), 0, sizeof(r.h));
         std::memset(r.raw_header, 0, sizeof(r.raw_header));
         const std::string name = yyjson_get_str(get(c, "name"));
         std::memcpy(r.raw_header + 160, name.data(), name.size());
@@ -421,7 +421,7 @@ static void check_snapshots(yyjson_val* cases) {
     }
     // fewer than 10 rows: no snapshot (the Python code would fail on the missing rows)
     Result r;
-    std::memset(&r.h, 0, sizeof(r.h));
+    std::memset(static_cast<void*>(&r.h), 0, sizeof(r.h));
     std::memset(r.raw_header, 0, sizeof(r.raw_header));
     r.values.assign(9 * 16 * 8, 0);
     LockinSnapshot s;

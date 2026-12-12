@@ -1704,25 +1704,6 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
 
 // ---- HTTP routes ----------------------------------------------------------------------------------------------------
 
-std::string url_decode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size()) {
-            char hex[3] = {s[i + 1], s[i + 2], 0};
-            char* end = nullptr;
-            const long v = std::strtol(hex, &end, 16);
-            if (end == hex + 2) {
-                out.push_back(static_cast<char>(v));
-                i += 2;
-                continue;
-            }
-        }
-        out.push_back(s[i]);
-    }
-    return out;
-}
-
 int r_cal_page(mg_connection* c, void*) {
     http_send_file(c, web_dir() + "/calibration.html", "Cache-Control: no-store\r\n");
     return 200;

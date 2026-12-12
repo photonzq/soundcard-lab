@@ -154,10 +154,11 @@ folder are not served.
   tolerance, and at the end the number that failed; it exits 1 if any failed. No assertion framework. The programs find
   their data through the source folder compiled into them, so they run from any folder, and none needs the engine or a
   sound card (`recorder_check` uses a synthetic shared-memory engine of its own).
-- Numerical code and message handling are checked against reference values in `checks/data/`. These were written once
-  from the earlier Python implementation and are frozen; the scripts that wrote them are archived in
-  `notes/framework/scripts_archive/gateway_port/reference_tools/`. A deliberate change of the gateway's behaviour
-  changes the reference data with it, by hand or through a check of its own, and says why in the commit.
+- Numerical code and message handling are checked against reference values in `checks/data/`. They were first written
+  from the earlier Python implementation (the scripts that wrote them are archived in
+  `notes/framework/scripts_archive/gateway_port/reference_tools/`) and are maintained with the gateway: a deliberate
+  change of its behaviour updates the reference data in the same change, by hand or with a script archived with it,
+  and the commit says why. The data is never kept unchanged at the cost of a wanted change.
 - Message handling is checked by calling `gw_handle(kind, &msg)` with a stand-in engine where needed
   (`gw_set_command_hook`), comparing the resulting state fields or the commands sent with the reference.
 - The live checks against a running engine are separate (`frontend/README.md`, "Checks"; `tools/live_suite.py`).

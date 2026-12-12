@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 static const double kPi = 3.14159265358979323846;
 static const double kEps = 2.220446049250313e-16;
@@ -16,12 +17,19 @@ static cplx cmul(cplx a, cplx b) {
     return cplx(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real());
 }
 
+// x / +0.0 as IEEE 754 defines it, without a division the compiler can see is one by zero (MSVC's C4723): an infinity
+// of x's sign, and NaN for a zero or NaN x.
+static double over_zero(double x) {
+    if (x == 0.0 || std::isnan(x)) return std::numeric_limits<double>::quiet_NaN();
+    return std::copysign(std::numeric_limits<double>::infinity(), x);
+}
+
 cplx cdiv(cplx a, cplx b) {
     // NumPy's complex division (Smith's method): no overflow for large divisors, and a real divisor b gives a * (1 / b).
     const double ar = a.real(), ai = a.imag(), br = b.real(), bi = b.imag();
     const double abr = std::fabs(br), abi = std::fabs(bi);
     if (abr >= abi) {
-        if (abr == 0.0 && abi == 0.0) return cplx(ar / abr, ai / abi);
+        if (abr == 0.0 && abi == 0.0) return cplx(over_zero(ar), over_zero(ai));  // ar / abr, ai / abi with both +0
         const double rat = bi / br;
         const double scl = 1.0 / (br + bi * rat);
         return cplx((ar + ai * rat) * scl, (ai - ar * rat) * scl);
@@ -97,7 +105,7 @@ static void bessel_coeffs(int n, double* c) {
 
 // y_n and its derivative at a complex x, in double precision (for the Aberth iterations).
 static void bessel_y(int n, cplx x, cplx* f, cplx* fp) {
-    double c[17];
+    double c[17] = {};
     bessel_coeffs(n, c);
     cplx p(c[n], 0.0), d(0.0, 0.0);
     for (int j = n - 1; j >= 0; --j) {
@@ -135,7 +143,7 @@ static DD dd_mul(DD a, double b) {
 }
 
 static cplx bessel_y_dd(int n, cplx x) {
-    double c[17];
+    double c[17] = {};
     bessel_coeffs(n, c);
     DD pr = {c[n], 0.0}, pi = {0.0, 0.0};
     const double xr = x.real(), xi = x.imag();

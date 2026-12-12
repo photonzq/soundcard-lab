@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <utility>
 
@@ -194,28 +195,70 @@ void scope_init(Scope* s, double rate, uint32_t channels) {
     s->untriggered = 0;
     s->triggered = false;
     scope_reset_chain(s);
+    s->has_ref = false;
+    s->ref_index0 = s->ref_phase0 = s->ref_step = s->ref_phase = 0;
+    s->gen_held = false;
+    s->next_trace_s = std::numeric_limits<double>::quiet_NaN();
 }
 
 static double clampd(double v, double lo, double hi) { return std::min(std::max(v, lo), hi); }
 
 void scope_configure(Scope* s, double span, int mode, double level, double channel, int slope, double position,
                      double holdoff) {
-    const double old_level = s->level, old_holdoff = s->holdoff;
-    const int old_channel = s->channel, old_slope = s->slope;
+    const double old_level = s->level, old_holdoff = s->holdoff, old_span = s->span, old_position = s->position;
+    const int old_channel = s->channel, old_slope = s->slope, old_mode = s->mode;
     if (!std::isnan(span)) s->span = clampd(span, 1e-4, 1.0);
-    if (mode >= 0 && mode <= 2) s->mode = mode;
+    if (mode >= 0 && mode <= 3) s->mode = mode;
+    // The level trigger's chain is not kept up while the generator mode is on: it starts again on a change to or from
+    // that mode, as at a change of its settings.
+    const bool gen_change = s->mode != old_mode && (s->mode == SCOPE_GENERATOR || old_mode == SCOPE_GENERATOR);
     if (!std::isnan(level)) s->level = clampd(level, -1.0, 1.0);
     if (!std::isnan(channel)) s->channel = static_cast<int>(clampd(channel, 0.0, static_cast<double>(s->channels) - 1.0));
     if (slope == 0 || slope == 1) s->slope = slope;
     if (!std::isnan(position)) s->position = clampd(position, 0.0, 1.0);
     if (!std::isnan(holdoff)) s->holdoff = clampd(holdoff, 0.0, 1.0);
-    if (s->level != old_level || s->channel != old_channel || s->slope != old_slope || s->holdoff != old_holdoff) {
+    // A slow tone's held trace has the old span and pre-trigger frames: a change of either lets it go, so that the
+    // trace shown always has the present ones.
+    if (s->span != old_span || s->position != old_position) s->gen_held = false;
+    if (s->level != old_level || s->channel != old_channel || s->slope != old_slope || s->holdoff != old_holdoff ||
+        gen_change) {
         bool has_arm = s->has_arm;
         int64_t arm = s->arm_index;
         scope_reset_chain(s);  // the accepted triggers depend on these settings
         s->has_arm = has_arm;
         s->arm_index = arm;
     }
+}
+
+void scope_set_reference(Scope* s, bool has, uint64_t index0, uint64_t phase0, uint64_t step, uint64_t phase) {
+    // The same reference: the same step and chosen phase, and the new (index0, phase0) on the old phase line, as the
+    // once-a-second reading of an unchanged tone gives it (uint64 arithmetic, modulo 2^64). Anything else is a new
+    // reference, and the trace held for the old one is let go.
+    const bool has_new = has && step != 0;
+    if (has_new || s->has_ref) {
+        const bool same = has_new && s->has_ref && step == s->ref_step && phase == s->ref_phase &&
+                          s->ref_phase0 + (index0 - s->ref_index0) * step == phase0;
+        if (!same) s->gen_held = false;
+    }
+    s->has_ref = has_new;
+    s->ref_index0 = has ? index0 : 0;
+    s->ref_phase0 = has ? phase0 : 0;
+    s->ref_step = has ? step : 0;
+    s->ref_phase = phase;
+}
+
+// The arithmetic of trig_generator_next (engine/src/trigger.cpp) with ref_delta = 0: one trigger time from the
+// reference, then the multiple of the period that brings it to t or just after.
+double scope_generator_next(uint64_t index0, uint64_t phase0, uint64_t step, uint64_t phase, double t) {
+    if (step == 0) return -1.0;
+    const double two64 = 18446744073709551616.0;  // 2^64
+    const double period = two64 / static_cast<double>(step);  // frames per cycle
+    const double a = static_cast<double>(phase - phase0) / static_cast<double>(step);  // the difference wraps mod 2^64
+    const double base = static_cast<double>(index0) + a;  // one trigger time
+    const double m = std::ceil((t - base) / period);
+    double tt = base + m * period;
+    if (tt < t) tt += period;  // rounding
+    return tt;
 }
 
 void scope_run(Scope* s) {
@@ -264,6 +307,7 @@ static void scope_scan(Scope* s, const float* y, int64_t n, int64_t base) {
 const RefScopeTrace* scope_trace(Scope* s, uint32_t pixels) {
     const RefScopeTrace* prev = s->has_last ? &s->last : nullptr;
     if (s->run_state == SCOPE_STOPPED) return prev;
+    s->next_trace_s = std::numeric_limits<double>::quiet_NaN();  // set below while the phase trigger waits
     ScopeHistory* h = &s->history;
     if (h->epoch != s->epoch) {  // a break: the triggers found before it no longer apply
         bool has_arm = s->has_arm;
@@ -289,6 +333,50 @@ const RefScopeTrace* scope_trace(Scope* s, uint32_t pixels) {
             if (s0 + n_span > end) return prev;
         } else {
             s0 = end - n_span;
+        }
+    } else if (s->mode == SCOPE_GENERATOR) {
+        // The phase trigger: the trace starts at floor(t_m) + 1 - n_pre, which lies at or after base for t_m >= lo, and
+        // ends within the history for t_m < lim. Running, the newest t_m below lim; with Single armed, the first at or
+        // after the arming (its frame after the trigger then follows the arming, as for the level trigger).
+        bool found = false;
+        double tm = -1.0;
+        if (s->has_ref) {
+            const double lo = static_cast<double>(base + n_pre - 1), lim = static_cast<double>(end - n_span + n_pre);
+            const double period = 18446744073709551616.0 / static_cast<double>(s->ref_step);
+            if (s->run_state == SCOPE_ARMED) {
+                tm = scope_generator_next(s->ref_index0, s->ref_phase0, s->ref_step, s->ref_phase,
+                                          std::max(lo, static_cast<double>(s->arm_index)));
+            } else {
+                tm = scope_generator_next(s->ref_index0, s->ref_phase0, s->ref_step, s->ref_phase, lim - period);
+                if (tm >= lim) tm -= period;
+            }
+            if (tm >= lo && tm < lim) {
+                s0 = static_cast<int64_t>(std::floor(tm)) + 1 - n_pre;
+                found = s0 >= base && s0 + n_span <= end;  // also against the rounding of the doubles
+            }
+        }
+        s->triggered = found;
+        if (found) {
+            x0 = (static_cast<double>(s0) - tm) / s->rate;
+            s->untriggered = 0;
+            s->gen_held = true;  // a phase-triggered trace for the present reference
+        } else {
+            if (s->has_ref) {
+                // The next trace: the first t_m at or after lim; its trace ends at floor(t_m) + 1 - n_pre + n_span,
+                // which the history reaches that many frames after its present end.
+                const double lim = static_cast<double>(end - n_span + n_pre);
+                const double tn = scope_generator_next(s->ref_index0, s->ref_phase0, s->ref_step, s->ref_phase, lim);
+                const double done = std::floor(tn) + 1.0 - static_cast<double>(n_pre) + static_cast<double>(n_span);
+                s->next_trace_s = std::max(0.0, done - static_cast<double>(end)) / s->rate;
+            }
+            // A slow tone (a period longer than the history less the span): once a phase-triggered trace was taken for
+            // the present reference, it stays until the next t_m gives a full trace, rather than running free.
+            if (s->gen_held && prev != nullptr) return prev;
+            if (s->run_state == SCOPE_ARMED) return prev;
+            s->untriggered += 1;
+            if (s->untriggered < 10) return prev;  // as auto: keep the last trace for a third of a second
+            s0 = end - n_span;
+            x0 = -static_cast<double>(n_pre) / s->rate;
         }
     } else {
         scope_scan(s, y, n, base);

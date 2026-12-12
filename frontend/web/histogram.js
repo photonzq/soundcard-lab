@@ -1,7 +1,7 @@
-// The histogram of the samples on the Meters page (interfaces.md, Section 29; framework plan, Section 41): the panel
+// The histogram of the samples on the Meters page (interfaces.md, Section 29; framework plan, Section 42): the panel
 // under the trend plot asks for the view `histogram` while it is open, reads the gateway's messages of kind 8 (the
 // counts and each channel's statistics, in full scale), and draws the counts, the probability density or the
-// cumulative distribution (plan, Eq. 131) with the normal curve of the same mean and deviation (Eq. 135), and the
+// cumulative distribution (plan, Eq. 136) with the normal curve of the same mean and deviation (Eq. 140), and the
 // statistics in a table laid out as Section 9.4 says. Under physical units the axis, the statistics and the density
 // take each channel's factor where every channel shown has one in the same unit (units.js). meters.js passes the
 // binary messages, the state and the units' changes here, and asks wanted() for the views.
@@ -130,7 +130,7 @@
         return {unit: "FS", k: new Map(chans.map(c => [c, 1]))};
     }
 
-    // Values per bin: counts, density per unit of the axis, or the cumulative share at the bin's upper edge (Eq. 131).
+    // Values per bin: counts, density per unit of the axis, or the cumulative share at the bin's upper edge (Eq. 136).
     function values(f, c, show, k) {
         const counts = f.counts[c], st = f.stats[c], n = st.n || 0, out = new Float64Array(f.bins);
         if (show === "density") {
@@ -144,7 +144,7 @@
         return out;
     }
 
-    // The normal curve's value at x (in the axis's unit) for channel statistics in full scale and factor k (Eq. 135).
+    // The normal curve's value at x (in the axis's unit) for channel statistics in full scale and factor k (Eq. 140).
     function normalAt(x, st, k, show, dx) {
         const mu = st.mean * k, s = st.sd * k;
         if (!(s > 0)) return NaN;

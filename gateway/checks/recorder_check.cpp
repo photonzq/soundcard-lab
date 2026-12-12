@@ -1,6 +1,7 @@
 // Offline recorder and gateway check. A synthetic engine publishes only zero frames and never opens an audio device.
 #include <chrono>
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -85,7 +86,10 @@ struct StandIn {
             s.sample_rate = 1000;
             s.channels = 2;
             std::snprintf(s.device_name, sizeof(s.device_name), "synthetic silence");
-            std::snprintf(s.stream_mapping, sizeof(s.stream_mapping), "%s", i ? output.map.shm.name : input.map.shm.name);
+            const char* nm = i ? output.map.shm.name : input.map.shm.name;  // short: "<prefix>-rchk-..."
+            const size_t len = std::min(std::strlen(nm), sizeof(s.stream_mapping) - 1);
+            std::memcpy(s.stream_mapping, nm, len);
+            s.stream_mapping[len] = 0;
         }
         state_write(ctl.state, &state);
         // Creating the fixed mapping fails if a real engine owns it. Its contents are never replaced.

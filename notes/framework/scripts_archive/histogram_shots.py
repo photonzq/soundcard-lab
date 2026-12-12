@@ -1,4 +1,4 @@
-"""Screenshots and drawing times of the Meters page's histogram panel (framework plan, Section 41), live, in a headless
+"""Screenshots and drawing times of the Meters page's histogram panel (framework plan, Section 42), live, in a headless
 Microsoft Edge with a fresh temporary profile. It starts the engine (both streams in shared mode), the gateway named
 by SCM_GATEWAY_BIN (else the preset build) serving this checkout's pages, and Edge; opens /meters with the panel open,
 plays tone 0 through a WebSocket of its own, and saves the panel in each display:

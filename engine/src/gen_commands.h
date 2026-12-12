@@ -129,6 +129,9 @@ struct GenCommandQueue {
     std::atomic<uint64_t> fra_ticket;      // release-publishes fra_start for this job
     std::atomic<uint64_t> fra_start;       // exact render index, or UINT64_MAX if the source was refused
     ToneReference tone_ref[kMaxTones];
+    // The phase references of the source slots whose source keeps a phase (SRC_TONE, SRC_WAVE), published after every
+    // batch of commands; playing is 0 for an empty slot and for a source without a phase (noise, sweep, pass-through).
+    ToneReference source_ref[kMaxSourceSlots];
     // Memory of removed sources, from the render thread (writes retire_head) to the command thread (retire_tail).
     void* retire[kRetireQueue];
     std::atomic<uint64_t> retire_head;
@@ -159,6 +162,9 @@ uint32_t gen_commands_reclaim(GenCommandQueue* q);
 
 // Command thread: tone t's phase reference; false if the tone does not play.
 bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step);
+
+// Command thread: source slot k's phase reference; false if the slot is empty or its source keeps no phase.
+bool gen_commands_source_reference(GenCommandQueue* q, uint32_t k, uint64_t* index0, uint64_t* phase0, uint64_t* step);
 
 // After the render thread has stopped: free the memory of source changes that were never applied, and of retired
 // sources not yet reclaimed.

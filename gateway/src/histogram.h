@@ -1,7 +1,7 @@
-// The histogram of the samples (interfaces.md, Section 29; framework plan, Section 41): every sample of each input
+// The histogram of the samples (interfaces.md, Section 29; framework plan, Section 42): every sample of each input
 // channel sorted into bins over a range in full scale, with the channel's mean, deviation, skewness and excess
-// kurtosis from its central moments, kept in blocks of a tenth of a second that combine exactly (plan, Eqs. 130 to
-// 134), until cleared or over the last seconds. The accumulator below is plain code without the gateway's state, so
+// kurtosis from its central moments, kept in blocks of a tenth of a second that combine exactly (plan, Eqs. 135 to
+// 139), until cleared or over the last seconds. The accumulator below is plain code without the gateway's state, so
 // that gateway/checks/histogram_check.cpp can feed it known signals; the module's part (the reader, the settings, the
 // messages to the pages) is declared in modules.h.
 #pragma once
@@ -19,7 +19,7 @@ struct HistMoments {
     double min = INFINITY, max = -INFINITY;
 };
 void hist_moments_add(HistMoments* m, double x);              // one sample, in one pass (Pébay's update)
-void hist_moments_merge(HistMoments* a, const HistMoments& b);  // a and b combined into a (plan, Eqs. 133 and 134)
+void hist_moments_merge(HistMoments* a, const HistMoments& b);  // a and b combined into a (plan, Eqs. 138 and 139)
 
 // The counts and moments of some frames: channels x bins counts, and per channel the samples below and above the
 // range, those at or beyond full scale and the moments.
@@ -34,7 +34,7 @@ void hist_block_init(HistBlock* b, uint32_t channels, uint32_t bins);
 void hist_block_clear(HistBlock* b);
 void hist_block_merge(HistBlock* a, const HistBlock& b);  // b added to a (same channels and bins)
 
-// The bin of x for a range lo .. hi of `bins` bins (plan, Eq. 130): its index, with *where -1 below the range, 1 above
+// The bin of x for a range lo .. hi of `bins` bins (plan, Eq. 135): its index, with *where -1 below the range, 1 above
 // it and 0 inside; the last bin also takes x = hi.
 uint32_t hist_bin(double x, double lo, double hi, uint32_t bins, int* where);
 

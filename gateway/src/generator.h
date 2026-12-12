@@ -84,6 +84,9 @@ void gen_set_fra_outputs_mask(uint32_t mask);
 void gen_set_sweep_hooks(bool (*uses_tone0)(), bool (*uses_source)(int k));
 void gen_set_fra_phase_hook(const char* (*fra_phase)());
 void gen_set_delta_source_hook(const char* (*delta_source)());
+// Called after the generator sends a tone or source command (set, off or bursts), answered or not: the Generator page's
+// preview asks for its phase trigger's reference again (interfaces.md, Section 8.10). Null: nobody is told.
+void gen_set_output_command_hook(void (*sent)());
 bool gen_fra_playing();  // the FRA's excitation plays (aligning or measuring)
 
 // ---- page messages that other parts send too (gateway.py, _tone, _extra_tone, _source) ---------------------------------

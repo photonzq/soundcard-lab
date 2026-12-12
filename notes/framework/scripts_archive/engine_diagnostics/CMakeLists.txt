@@ -1,4 +1,9 @@
 # The archive subdirectory is excluded from the routine build in engine/CMakeLists.txt.
+# The checks fill commands and settings as aggregates that name their first fields only, the rest zero by design.
+if(NOT MSVC)
+    add_compile_options(-Wno-missing-field-initializers)
+endif()
+
 function(add_engine_diagnostic name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE ${ARGN})

@@ -1,4 +1,4 @@
-"""Figures of the plan's section on the histogram of the samples (framework_plan.md, Section 41).
+"""Figures of the plan's section on the histogram of the samples (framework_plan.md, Section 42).
   framework_histogram_gateway: the gateway reads every sample of the input from the ring, sorts it into its bins and
       adds it to the moments in blocks of 0.1 s, keeps them until cleared or over the last seconds, and sends the
       counts and the statistics to the Meters page four times a second (chosen).

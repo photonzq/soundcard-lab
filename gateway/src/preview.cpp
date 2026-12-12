@@ -10,6 +10,7 @@
 #include "preview.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -65,9 +66,20 @@ void monitor_close(OutputMonitor* mon) {
     mon->scope.has_last_raw = false;
 }
 
-void monitor_configure(OutputMonitor* mon, const PreviewCfg& cfg) {
-    scope_configure(&mon->scope, cfg.span, cfg.trigger == "free" ? SCOPE_FREE : SCOPE_AUTO, cfg.level, cfg.channel,
-                    SCOPE_RISING, 0.1, 0.0);
+uint64_t preview_phase_units(double deg) {
+    double ph = std::fmod(deg, 360.0);  // 360 degrees are 0
+    if (!(ph >= 0.0)) ph = ph < 0.0 ? ph + 360.0 : 0.0;
+    const double two64 = 18446744073709551616.0;  // 2^64
+    const double u = std::nearbyint(ph / 360.0 * two64);
+    return u >= two64 ? 0 : static_cast<uint64_t>(u);  // a phase just below 360 degrees may round up to a full cycle
+}
+
+void monitor_configure(OutputMonitor* mon, const PreviewCfg& cfg, const PreviewPhaseRef* ref) {
+    const bool gen = cfg.trigger == "generator" && ref != nullptr && ref->step != 0;
+    const int mode = cfg.trigger == "free" ? SCOPE_FREE : gen ? SCOPE_GENERATOR : SCOPE_AUTO;
+    scope_set_reference(&mon->scope, gen, gen ? ref->index0 : 0, gen ? ref->phase0 : 0, gen ? ref->step : 0,
+                        preview_phase_units(cfg.gen_phase_deg));
+    scope_configure(&mon->scope, cfg.span, mode, cfg.level, cfg.channel, SCOPE_RISING, 0.1, 0.0);
     const int64_t n = static_cast<int64_t>(cfg.average);
     spectrum_configure(&mon->spectrum, cfg.nfft, window_code(cfg.window.c_str()), n > 0 ? SPEC_EXPONENTIAL : SPEC_NONE,
                        LEN_COUNT, static_cast<double>(std::max<int64_t>(n, 1)), kNaN, XS_OFF, false, kNaN, kNaN, 0.5);
@@ -165,6 +177,24 @@ static std::string g_key;  // mapping name and generation of the output slot the
 static uint32_t g_key_gen = 0;
 static double g_t_out = 0.0;  // the next out_readout (the pump's t_out)
 
+// The phase reference of the generator trigger as code 77 last answered it (interfaces.md, Section 8.10), for the tone
+// or source it was asked for, kept between the asks. An answer for another tone or source than the one chosen does not
+// count: the preview then triggers on the level until the new answer comes.
+enum RefStatus { REF_NONE = 0, REF_OK = 1, REF_REFUSED = 2, REF_NO_ANSWER = 3 };
+struct RefAnswer {
+    int status;  // RefStatus
+    int kind;    // 0 a tone, 1 a source slot; -1 before the first answer
+    int number;
+    PreviewPhaseRef ref;  // with REF_OK
+    int code;             // with REF_REFUSED, the engine's result code, and its reply
+    std::string reply;
+};
+static RefAnswer g_ans = {REF_NONE, -1, 0, {0, 0, 0}, 0, ""};
+static std::atomic<int> g_ref_tasks{0};  // requests running: at most one at a time
+static bool g_ref_again = false;          // asked for again while a request ran
+static uint64_t g_ref_generation = 0;     // counts the resets of the part: an answer that arrives after one is dropped
+static double g_t_ref = 0.0;              // the next once-a-second request
+
 static yyjson_mut_val* S() { return store_obj(&G->store, "preview"); }
 
 yyjson_mut_val* preview_settings() { return S(); }
@@ -180,10 +210,127 @@ PreviewCfg preview_cfg() {
     p.window = jstr(c, "window", "blackmanharris7");
     p.average = jnum(c, "average", 0);
     p.pixels = jnum(c, "pixels", 1000);
+    p.gen_ref = jstr(c, "gen_ref", "tone");
+    p.gen_number = jnum(c, "gen_number", 0);
+    p.gen_phase_deg = jnum(c, "gen_phase_deg", 0.0);
     return p;
 }
 
 OutputMonitor* preview_monitor() { return g_open ? &g_mon : nullptr; }
+
+// ---- the phase trigger's reference (interfaces.md, Section 8.10) ---------------------------------------------------------
+
+static int ref_kind(const PreviewCfg& c) { return c.gen_ref == "source" ? 1 : 0; }
+static int ref_number(const PreviewCfg& c) { return static_cast<int>(c.gen_number); }
+
+// "Tone 2" or "source 3": the page's names of the tones 1 to 4 and of the source rows, which count from 1.
+static std::string ref_name(const PreviewCfg& c, bool capital) {
+    const char* word = ref_kind(c) == 1 ? (capital ? "Source " : "source ") : (capital ? "Tone " : "tone ");
+    return word + std::to_string(ref_number(c) + 1);
+}
+
+// The reference to trigger on for the current choice, or null (no phase trigger chosen, or no answer for it).
+static const PreviewPhaseRef* current_ref(const PreviewCfg& c) {
+    if (c.trigger != "generator") return nullptr;
+    if (g_ans.status != REF_OK || g_ans.kind != ref_kind(c) || g_ans.number != ref_number(c)) return nullptr;
+    return &g_ans.ref;
+}
+
+// The monitor follows the settings and the reference; with resend, it sends its trace and spectrum again.
+static void configure_monitor(bool resend) {
+    if (!g_open) return;
+    const PreviewCfg c = preview_cfg();
+    monitor_configure(&g_mon, c, current_ref(c));
+    if (resend) monitor_resend(&g_mon);
+}
+
+// The trigger in use ("generator", "level" or "free") and, when it is not the one chosen, the sentence that says why
+// and what the preview does instead; empty with the trigger chosen.
+static void trigger_in_use(std::string* used, std::string* note) {
+    const PreviewCfg c = preview_cfg();
+    note->clear();
+    if (c.trigger == "free") {
+        *used = "free";
+        return;
+    }
+    if (c.trigger != "generator" || current_ref(c) != nullptr) {
+        *used = c.trigger == "generator" ? "generator" : "level";
+        return;
+    }
+    *used = "level";
+    // the output the level trigger watches: the scope's, which keeps the channel within the stream's
+    const int ch = g_open ? g_mon.scope.channel : static_cast<int>(c.channel);
+    const std::string fallback = ": level trigger on output " + std::to_string(ch + 1) + ".";
+    const bool answered = g_ans.kind == ref_kind(c) && g_ans.number == ref_number(c) && g_ans.status != REF_NONE;
+    if (!answered) {
+        *note = "The phase of " + ref_name(c, false) + " has not been read from the engine yet" + fallback;
+    } else if (g_ans.status == REF_REFUSED && g_ans.code == 3) {
+        *note = ref_name(c, true) + (ref_kind(c) == 1 ? " keeps no phase or does not play" : " does not play") + fallback;
+    } else if (g_ans.status == REF_REFUSED) {
+        *note = "The engine refused the phase request for " + ref_name(c, false) + " (" + g_ans.reply + ")" + fallback;
+    } else {
+        *note = "The engine did not answer the phase request" + fallback;
+    }
+}
+
+// Code 77's answer as the part keeps it: the reference with its phase put together from its two halves and its step
+// rounded to an integer; a refusal with its code and reply; or no answer (the command not sent, abandoned or timed out).
+static RefAnswer answer_of(const CmdResult& r, int kind, int number) {
+    RefAnswer a = {REF_NO_ANSWER, kind, number, {0, 0, 0}, 0, ""};
+    const double two64 = 18446744073709551616.0;  // 2^64
+    if (r.status == CS_DONE && r.result_code == 0) {
+        const double i0 = r.results[0], hi = r.results[1], lo = r.results[2], st = std::nearbyint(r.results[3]);
+        if (i0 >= 0.0 && i0 < two64 && hi >= 0.0 && hi < 4294967296.0 && lo >= 0.0 && lo < 4294967296.0 && st >= 1.0 &&
+            st < two64) {
+            a.status = REF_OK;
+            a.ref.index0 = static_cast<uint64_t>(i0);
+            a.ref.phase0 = (static_cast<uint64_t>(hi) << 32) | static_cast<uint64_t>(lo);
+            a.ref.step = static_cast<uint64_t>(st);
+        } else {  // a reference no phase can be had from counts as the engine's "no phase"
+            a.status = REF_REFUSED;
+            a.code = 3;
+            a.reply = "no phase";
+        }
+    } else if (r.status == CS_DONE || r.status == CS_FAILED) {
+        a.status = REF_REFUSED;
+        a.code = r.result_code;
+        a.reply = r.reply;
+    }
+    return a;
+}
+
+// Ask code 77 for the chosen tone's or source's reference, in a task of its own (gw_cmd waits for the engine). One
+// request runs at a time; a request asked for meanwhile runs after it, with the settings as they are then.
+static void ask_reference() {
+    if (preview_cfg().trigger != "generator") return;
+    if (g_ref_tasks.load() > 0) {
+        g_ref_again = true;
+        return;
+    }
+    ++g_ref_tasks;
+    const uint64_t generation = g_ref_generation;
+    gw_spawn([generation]() {
+        for (int round = 0; round < 3; ++round) {  // a few rounds at most; the once-a-second request catches up
+            g_ref_again = false;
+            const PreviewCfg c = preview_cfg();
+            if (generation != g_ref_generation || c.trigger != "generator") break;
+            const int kind = ref_kind(c), number = ref_number(c);
+            const CmdResult r = gw_cmd(CMD_GEN_REFERENCE, 0, {}, {kind, number}, "", 1.0);
+            // gw_cmd released the lock while it waited: the part may have been reset and the choice changed since, so
+            // the answer is kept for the tone or source it was asked for, and the settings are read again
+            if (generation != g_ref_generation) break;
+            g_ans = answer_of(r, kind, number);
+            configure_monitor(false);
+            G->state_dirty = true;
+            if (!g_ref_again) break;
+        }
+        --g_ref_tasks;
+    });
+}
+
+void preview_generator_command() { ask_reference(); }
+
+int preview_tasks() { return g_ref_tasks.load(); }
 
 // gateway.py, _close_monitor.
 static void close_monitor() {
@@ -201,7 +348,8 @@ bool preview_open(const char* name, uint32_t generation) {
     g_open = true;
     g_key = name;
     g_key_gen = generation;
-    monitor_configure(&g_mon, preview_cfg());
+    configure_monitor(false);
+    g_t_ref = 0.0;  // with a phase trigger chosen, its reference is asked for at the next tick
     G->state_dirty = true;
     return true;
 }
@@ -213,6 +361,10 @@ void preview_init() {
     yyjson_mut_obj_remove_key(c, "open");
     close_monitor();
     g_t_out = 0.0;
+    g_ans = RefAnswer{REF_NONE, -1, 0, {0, 0, 0}, 0, ""};
+    g_ref_again = false;
+    ++g_ref_generation;
+    g_t_ref = 0.0;
 }
 
 // gateway.py, _check_output: open the output monitor while a page shows the preview and the engine has an output
@@ -266,9 +418,14 @@ std::string preview_readout_text() {
 }
 
 // The monitor's part of the main loop (gateway.py, pump): poll the ring, send what is new, and five times a second the
-// readout to the pages that show out_scope or out_spectrum.
+// readout to the pages that show out_scope or out_spectrum. With a phase trigger chosen, its reference is asked for
+// once a second (in a task: the loop does not wait for the engine).
 void preview_tick(double t) {
     if (!g_open) return;
+    if (t >= g_t_ref) {
+        g_t_ref = t + 1.0;
+        ask_reference();
+    }
     monitor_poll(&g_mon);
     send_preview();
     if (t >= g_t_out) {
@@ -289,9 +446,23 @@ void preview_tick(double t) {
 static void preview_message(const Msg* m) {
     yyjson_mut_doc* d = G->store.doc;
     yyjson_mut_val* c = S();
+    const PreviewCfg before = preview_cfg();
     if (mhas(m, "span")) jset_num(d, c, "span", std::min(std::max(mnum(m, "span", jnum(c, "span", 0.005)), 1e-4), 1.0));
-    static const char* const kTriggers[] = {"auto", "free"};
-    if (mstr_in(m, "trigger", kTriggers, 2)) jset_str(d, c, "trigger", mstr(m, "trigger", "auto"));
+    static const char* const kTriggers[] = {"auto", "free", "generator"};
+    if (mstr_in(m, "trigger", kTriggers, 3)) jset_str(d, c, "trigger", mstr(m, "trigger", "auto"));
+    // The phase trigger's tone or source (interfaces.md, Section 8.10): an unknown gen_ref is ignored, gen_number is
+    // kept within 0 to 3 for a tone and 0 to 7 for a source slot (also when only gen_ref changes), and gen_phase_deg
+    // within 0 to 360 degrees.
+    static const char* const kGenRefs[] = {"tone", "source"};
+    if (mstr_in(m, "gen_ref", kGenRefs, 2)) jset_str(d, c, "gen_ref", mstr(m, "gen_ref", "tone"));
+    if (mhas(m, "gen_number") || mhas(m, "gen_ref")) {
+        const double top = jstr(c, "gen_ref", "tone") == "source" ? 7.0 : 3.0;
+        jset_int(d, c, "gen_number",
+                 static_cast<int64_t>(std::min(std::max(mnum(m, "gen_number", jnum(c, "gen_number", 0)), 0.0), top)));
+    }
+    if (mhas(m, "gen_phase_deg"))
+        jset_num(d, c, "gen_phase_deg",
+                 std::min(std::max(mnum(m, "gen_phase_deg", jnum(c, "gen_phase_deg", 0.0)), 0.0), 360.0));
     if (mhas(m, "channel"))
         jset_int(d, c, "channel",
                  static_cast<int64_t>(std::min(std::max(mnum(m, "channel", jnum(c, "channel", 0)), 0.0), 63.0)));
@@ -312,10 +483,12 @@ static void preview_message(const Msg* m) {
     if (mhas(m, "pixels"))
         jset_int(d, c, "pixels",
                  static_cast<int64_t>(std::min(std::max(mnum(m, "pixels", jnum(c, "pixels", 1000)), 100.0), 4000.0)));
-    if (g_open) {
-        monitor_configure(&g_mon, preview_cfg());
-        monitor_resend(&g_mon);
-    }
+    configure_monitor(true);
+    // A new trigger choice (the trigger, or the phase trigger's tone or source) asks for its reference at once.
+    const PreviewCfg after = preview_cfg();
+    if (after.trigger == "generator" && (after.trigger != before.trigger || after.gen_ref != before.gen_ref ||
+                                         after.gen_number != before.gen_number))
+        ask_reference();
 }
 
 bool preview_handle(const char* kind, const Msg* m) {
@@ -324,9 +497,23 @@ bool preview_handle(const char* kind, const Msg* m) {
     return true;
 }
 
-// The preview field of the state message: the settings, with open, and rate and bin_hz while the monitor is open.
+// The preview field of the state message: the settings (the phase trigger's with their defaults until a page sets
+// them), with open, rate and bin_hz while the monitor is open, and the trigger in use with its note and, while the phase
+// trigger waits for a full trace, next_trace_s (Section 8.10).
 void preview_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     yyjson_mut_val* p = jcopy(d, S());
+    const PreviewCfg c = preview_cfg();
+    if (yyjson_mut_obj_get(p, "gen_ref") == nullptr) jset_str(d, p, "gen_ref", c.gen_ref.c_str());
+    if (yyjson_mut_obj_get(p, "gen_number") == nullptr) jset_int(d, p, "gen_number", static_cast<int64_t>(c.gen_number));
+    if (yyjson_mut_obj_get(p, "gen_phase_deg") == nullptr) jset_num(d, p, "gen_phase_deg", c.gen_phase_deg);
+    std::string used, note;
+    trigger_in_use(&used, &note);
+    jset_str(d, p, "trigger_used", used.c_str());
+    jset_str(d, p, "trigger_note", note.c_str());
+    // While the phase trigger is in use and waits for a t_m with a full trace (a slow tone), the seconds until the
+    // output has it; null otherwise.
+    jset_num_or_null(d, p, "next_trace_s",
+                     g_open && used == "generator" ? g_mon.scope.next_trace_s : std::numeric_limits<double>::quiet_NaN());
     if (g_open) {
         jset_bool(d, p, "open", true);
         jset_int(d, p, "rate", static_cast<int64_t>(g_mon.stream->rate));
@@ -337,5 +524,11 @@ void preview_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, m, "preview", p);
 }
 
-// gateway.py, _disconnect: the monitor closes with the engine.
-void preview_engine_lost() { close_monitor(); }
+// gateway.py, _disconnect: the monitor closes with the engine, and the phase reference, which was that engine's, is
+// forgotten.
+void preview_engine_lost() {
+    close_monitor();
+    g_ans = RefAnswer{REF_NONE, -1, 0, {0, 0, 0}, 0, ""};
+    g_ref_again = false;
+    ++g_ref_generation;
+}

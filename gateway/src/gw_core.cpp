@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <string>
 #include <cstring>
 #include <ctime>
 #include <thread>
@@ -138,9 +139,11 @@ CmdResult gw_cmd_v(uint32_t code, uint32_t target, const std::vector<double>& ar
                    static_cast<int>(iargs.size()), text, timeout_s, &r);
     gw_lock();
     if (r.status == -1 && r.reply[0] != 0 && std::strncmp(r.reply, "command failed", 14) != 0) {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "command failed: %s", r.reply);
-        std::snprintf(r.reply, sizeof(r.reply), "%s", buf);
+        // cut to the reply's room, as before; a copy, since the text is put in front of the reply itself
+        const std::string failed = std::string("command failed: ") + r.reply;
+        const size_t n = failed.size() < sizeof(r.reply) ? failed.size() : sizeof(r.reply) - 1;
+        std::memcpy(r.reply, failed.data(), n);
+        r.reply[n] = 0;
     }
     return r;
 }
