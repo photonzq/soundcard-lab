@@ -7337,6 +7337,106 @@ rms and the peak as played and the periods averaged.
 | The impulse shown | The whole period, from $b = \min(0.1\ \mathrm{s},\, N/4)$ before the origin | A delay within the last $b$ frames of the period is drawn as a negative time |
 | The level choice | For the periodic stimuli only | A sweep's rms level and peak level are the same number (Eq. 129) |
 
+## 41. A recording of three hours on Linux
+
+The recorder (interfaces.md, Section 15.5) has run in checks of a few seconds only. A measurement that is left running,
+a night of a detector's pulses or an afternoon of a drifting oscillator, depends on what a short check cannot show: that
+no frame is lost or repeated over hours, that the files grow to their full size without the recorder's memory or the
+programs' memory growing with them, that the queue to the disk stays empty, and that a file of nearly 4 GiB exports. This
+section plans one recording of three hours of the input and the output together on the Linux test machine, through the
+same path the Record panel takes, and records its result.
+
+### 41.1 The set-up
+
+The machine is the Linux test machine of Section 37 (one Intel HDA card, a headset in its jack, no loopback cable).
+Nothing else runs on it during the test.
+
+- **The engine** as it starts by default: the card opened exclusively through ALSA (`hw:`), at the rate it opens with,
+  with real-time priority for its audio threads. The rate $f_s$ is read from the sidecars; the numbers below take
+  $f_s = 48$ kHz.
+- **The gateway** as it starts by default, listening on the network (interfaces.md, Section 8.9), so that the page can
+  be looked at during the run. No page is kept open.
+- **The output** plays the tone generator's sine at $f_0 = 997$ Hz and $-60$ dBFS on output 1 only (the `tone` message:
+  `on`, `freq_hz` 997, `dbfs` −60, `channels` 1), so that output 2 stays exactly zero. The level is too low to be heard
+  from the headset; the output stream records what the engine renders, whatever the headset makes of it. 997 Hz is
+  prime and no divisor of the rate, so the tone's period is no whole number of frames, and every frame's phase is new.
+- **The input** records what the headset's microphone hears: room noise, an unknown signal.
+- **The recording** is started with the Record panel's `record` message (`streams` `input,output`, `seconds` 10 800,
+  `pre` 0, the default folder `~/soundcard-recordings`, `export` `none`, `action` `start`, `name`
+  `marathon-<date>-<time>`), so that the gateway starts the recorder as the page does, detached from the gateway.
+
+The recording's size follows from Section 15.5. Each stream holds
+
+$$N = T f_s = 10\,800\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}} = 518\,400\,000\ \text{frames}, \tag{130}$$
+
+and its sample file
+
+$$B = 4\,n\,N = 4 \times 2 \times 518\,400\,000 = 4\,147\,200\,000\ \mathrm{B} \approx 3.86\ \mathrm{GiB}, \tag{131}$$
+
+with $n = 2$ channels of 4-byte samples, so the two streams write about 8.3 GB with their block records. The WAV
+export holds up to $2^{32} = 4\,294\,967\,296$ bytes of samples (Section 15.5), so a stream of three hours fills
+
+$$\frac{B}{2^{32}\ \mathrm{B}} = \frac{4\,147\,200\,000}{4\,294\,967\,296} = 0.966 \tag{132}$$
+
+of it: `--format auto` still writes a WAV, 3.4 % below the size at which it changes to RF64. The test exports both
+streams and so checks a WAV close to its limit.
+
+### 41.2 What is watched during the run
+
+A watcher on the machine records every 30 s, into a CSV file: the recorder's status (`frames`, `next_index`,
+`frames_missed` and `queue_seconds` of each stream, Section 15.5), the resident memory and the processor time of the
+engine, the gateway and the recorder (from `/proc`), the free space of the recording's disk and the machine's load. It
+ends three minutes after the recording should have ended, switches the tone off, stops the gateway and the engine as
+Ctrl+C does, and starts the analysis of Section 41.3.
+
+### 41.3 What is checked afterwards, and when it passes
+
+**A lost or repeated frame in the output.** The output stream is what the engine rendered, so the tone in it has a
+known frequency and a phase that advances by exactly
+
+$$\Delta\varphi = 2\pi\,\frac{f_0}{f_s} = 2\pi \times \frac{997}{48\,000} = 0.1305\ \mathrm{rad} = 7.48^\circ \tag{133}$$
+
+per frame, with $f_0$ the tone's frequency and $f_s$ the rate. The analysis cuts output 1 into blocks of one second and
+finds each block's amplitude $\hat A_m$ and phase $\hat\varphi_m$ at $f_0$, the projection
+
+$$\hat A_m e^{\,i\hat\varphi_m} = \frac{2}{L} \sum_{k=0}^{L-1} x[mL + k]\, e^{-i\,2\pi f_0 (mL+k)/f_s}, \tag{134}$$
+
+with $L = f_s$ frames in a block and $x$ the samples of output 1. With every frame in its place, consecutive blocks'
+phases differ by the same amount $\delta$, zero when the engine plays exactly $f_0$ and otherwise $2\pi\,\delta f$
+times one second for a small error $\delta f$ in the frequency it plays (the projection already removes the advance of
+Eq. (133)); a frame lost or repeated anywhere in block $m$ changes $\hat\varphi_{m+1} - \hat\varphi_m$ by
+$\Delta\varphi$, 0.13 rad, against the median difference. Since $L f_0 / f_s =
+997$ whole cycles fit in one block, the projection is free of the tone's own leakage, and with no noise in a rendered
+signal the phases agree to the float32 rounding of the samples, about $10^{-7}$ rad. The threshold of 0.01 rad is
+$13\times$ below a frame's step and $10^5\times$ above the rounding.
+
+**Table 81. The checks after the recording and their pass criteria.**
+
+| What | Where it is read | Passes when |
+|---|---|---|
+| The recording's end | Each sidecar's `ended`, `error` | `complete`, no error, for both streams |
+| Frames | `frames`, `last_index - first_index` (`last_index` is the index after the last frame) | Both equal $N$ of Eq. (130) |
+| Frames lost | `frames_missed`, `missed`, `block_records_lost` | 0, empty, 0 |
+| The block records | `.blocks` | Contiguous: each record's `first_index` is the last one's plus its `frames`; their sum is $N$; no record carries `BLK_GAP`, `BLK_DISCONTINUITY`, `BLK_SILENT` or `BLK_SESSION_START` after the first |
+| The output's tone | Output 1, Eq. (134) | Every difference of consecutive blocks' phases within 0.01 rad of their median, every amplitude within $10^{-5}$ of $10^{-3}$ relative; the median difference reported as the frequency's error |
+| The silent output | Output 2 | Every sample exactly zero |
+| The input | Input 1 and 2 | No run of 480 or more exact zeros (10 ms), which the recorder writes only for missed frames; the rms of each minute listed |
+| The clock | The input's block records: `qpc_100ns` against `first_index` | The card's rate against the machine's clock in parts per million, and the spread of the packets' arrival about that line (information, no criterion) |
+| Memory | The watcher's resident memory | No program's memory grows by more than 5 MB from the tenth minute to the end |
+| The queue to the disk | `queue_seconds` | Below 1 s throughout |
+| The exports | `recorder --export … --format auto` | A WAV of each stream, whose header gives the rate, the channels and $B$ bytes of data, and whose samples at 10 000 positions drawn at random equal the raw file's |
+| The listing | The gateway's `GET /api/files` | The recording listed with its files and their sizes |
+
+### 41.4 Choices made, which the user may change
+
+| Choice | Value | What follows from it |
+|---|---|---|
+| The length | 3 h | The WAV export at 96.6 % of its limit (Eq. 132); at 48 kHz stereo a WAV becomes RF64 after 3.1 h |
+| The streams | Input and output | The output's deterministic tone finds a lost frame (Eq. 133); the input tests the capture path, which has the card's clock |
+| The tone | 997 Hz, −60 dBFS, output 1 | Inaudible in the headset; output 2 silent, which tests a channel that must stay zero |
+| The engine's mode | Exclusive, the default | The card's own clock and ALSA's `hw:` path; shared mode through PipeWire is not tested here |
+| The folder | `~/soundcard-recordings`, on the machine's SSD | The default; about 8.3 GB, kept after the test until the user deletes them |
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
