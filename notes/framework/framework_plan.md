@@ -6698,7 +6698,14 @@ In Linux shared mode, opening the input, changing the source or route, or pressi
 linear route volume $v = \min(1, v_0 \cdot 10^{G/20})$, with base volume $v_0$ and $G$ the sum in dB of the
 measured non-digital mixer gains on the active path, including controls of unknown kind. `wpctl` takes
 the cube root of $v$ on its user scale. PipeWire distributes the requested gain among the card's controls.
-The dialog displays the mixer readbacks. The engine reports known digital gains on the active path and
+The dialog separates the combined PipeWire route gain from the mixer readbacks. The route is active but
+excluded from the mixer sum. Digital verification covers only identified active stages. The Gain and microphone information box reports digital verification and unknown active stages.
+The Scope input panel shows peak, sine-referenced RMS and peak headroom from the latest 250 ms of
+mapped capture before filtering, independently of the trigger and hold. The capture writer counts selected
+samples at either int16 rail or at absolute amplitude ≥ 0.99999 FS for other formats, until a counter reset
+or stream reopen. These counts indicate digital overload risk and cannot detect upstream analog compression.
+The generator suppresses frequency and spectral peak estimates on constant output. Floating dialogs stay
+within the viewport when their contents or the window change size. The engine reports known digital gains on the active path and
 reported PipeWire software gains when their unity setting cannot be confirmed. A manual route-gain request must read back as requested and keep the
 known digital and reported software gains at unity. If either check fails, the engine rejects the request
 and attempts to restore the previous volume of the same route (Figure 95).

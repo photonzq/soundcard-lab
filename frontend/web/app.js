@@ -1745,7 +1745,29 @@ function showSummaries(m) {
     unknownPlays();  // while the gateway is not reachable, what played last is not claimed (MAIN-12)
 }
 
+// These readings follow capture even while Scope holds an older trace.
+let levelTimeout;
+function showInputLevels(input) {
+    const box = $("input-levels");
+    if (!box) return;
+    clearTimeout(levelTimeout);
+    if (input?.state !== "running" || !input.levels?.length) {
+        box.textContent = "Input levels unavailable";
+        return;
+    }
+    levelTimeout = setTimeout(() => showInputLevels(null), 3000);
+    const db = value => value === 0 ? "−∞" : (20 * Math.log10(value)).toFixed(1);
+    const rows = input.levels.map(({peak, rms}, i) => {
+        const room = peak === 0 ? "∞" : (-20 * Math.log10(peak)).toFixed(1);
+        return `<tr><th>${i + 1}</th><td>${db(peak)}</td><td>${db(Math.SQRT2 * rms)}</td><td>${room}</td></tr>`;
+    });
+    const clips = input.counters?.clipped_samples;
+    box.innerHTML = `<table class="counters"><tr><th>Ch</th><th>Peak</th><th>RMS</th><th>Headroom</th></tr>${rows.join("")}</table>` +
+        `Raw · 250 ms · dBFS · headroom in dB<br><span class="${clips ? "status-error" : ""}">Clipped samples ${clips ?? "-"}</span>`;
+}
+
 function showState(m) {
+    showInputLevels(m.input);
     state = m;
     if (staleSince) checkStale();  // a state message: the gateway is reachable again (the summaries, MAIN-12)
     CalUnits.update(m);  // the calibration in force; a change redraws (unitsChanged)
@@ -2206,6 +2228,7 @@ function connect() {
         }
     };
     ws.onclose = () => {
+        showInputLevels(null);
         if (!notSentShown) globalThis.ScmHeader?.retrying();  // "…; the last change was not sent" stays (MAIN-11)
         setTimeout(connect, 1000);
     };

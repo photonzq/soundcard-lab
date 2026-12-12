@@ -194,7 +194,8 @@ void incontrols_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     yyjson_mut_val* controls = yyjson_mut_arr(d);
     for (uint32_t i = 0; i < count; ++i) {
         yyjson_mut_arr_append(controls, control_json(d, i, recs[i]));
-        if (recs[i].in_path && recs[i].db_known && std::isfinite(recs[i].value_db)) {
+        // PipeWire represents the same gain as the underlying mixer stages.
+        if (recs[i].place != PLACE_PIPEWIRE && recs[i].in_path && recs[i].db_known && std::isfinite(recs[i].value_db)) {
             total += recs[i].value_db;
             any = true;
         }

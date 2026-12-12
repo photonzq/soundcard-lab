@@ -77,7 +77,7 @@ struct StreamStatus {
     uint64_t repeated_packets;      // dropped as repeats of the previous packet
     uint64_t position_corrections;  // positions off by no more than the tolerance, treated as jitter
     uint64_t largest_correction;    // frames
-    uint64_t clipped_samples;       // render: samples held at the level limit
+    uint64_t clipped_samples;       // capture: near full scale; render: samples held at the level limit
     uint64_t time_mismatches;       // capture: packets dropped by the time rule
     uint64_t write_count;           // frames in the stream mapping's ring so far
     double measured_rate_hz;        // frames per performance-counter second over the session

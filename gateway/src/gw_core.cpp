@@ -260,6 +260,8 @@ static void read_accent() {
 // ---- the engine connection --------------------------------------------------------------------------------------------
 
 static void close_stream() {
+    if (G->level_stream) stream_close(G->level_stream);
+    G->level_stream = nullptr;
     if (G->stream != nullptr) {
         if (G->reader_on) reader_free(&G->reader);
         G->reader_on = false;
@@ -372,6 +374,7 @@ static void check_stream() {
                G->stream->name.find("-flt-") != std::string::npos ? ", filtered stream" : "");
         filter_stream_attached(static_cast<double>(G->stream->rate));
     }
+    if (!G->level_stream) G->level_stream = stream_open(key.c_str());
     std::string rname = field_text(G->state.results_mapping, sizeof(G->state.results_mapping));
     if (rname != G->results_name) {
         close_results();
@@ -446,6 +449,30 @@ static yyjson_mut_val* effect_names(yyjson_mut_doc* d, uint32_t bits) {
         if (bits & (1u << k)) yyjson_mut_arr_append(a, yyjson_mut_str(d, kEffectNames[k]));
     if (bits & (1u << 31)) yyjson_mut_arr_append(a, yyjson_mut_str(d, "another effect"));
     return a;
+}
+
+// Read the newest quarter second independently of triggering, hold and the display filter.
+static void input_levels(yyjson_mut_doc* d, yyjson_mut_val* input, StreamMap* stream) {
+    if (!stream || !stream->rate || !stream->channels) return;
+    const uint64_t end = stream->v.ring.counts->write_count.load(std::memory_order_acquire);
+    const uint64_t frames = stream->rate / 4;
+    std::vector<float> samples;
+    if (end < frames || !stream_copy_range(stream, end - frames, end, &samples)) return;
+    auto* levels = yyjson_mut_arr(d);
+    for (uint32_t c = 0; c < stream->channels; ++c) {
+        double peak = 0, squares = 0;
+        for (size_t i = c; i < samples.size(); i += stream->channels) {
+            const double x = samples[i];
+            if (!std::isfinite(x)) return;
+            if (std::abs(x) > peak) peak = std::abs(x);
+            squares += x * x;
+        }
+        auto* row = yyjson_mut_obj(d);
+        jset_num(d, row, "peak", peak);
+        jset_num(d, row, "rms", std::sqrt(squares / frames));
+        yyjson_mut_arr_append(levels, row);
+    }
+    jset_val(d, input, "levels", levels);
 }
 
 static yyjson_mut_val* stream_info(yyjson_mut_doc* d, int slot, const StreamStatus& s) {
@@ -575,7 +602,13 @@ static std::string state_message() {
     }
     if (G->have_state) {
         int i = gw_input_slot();
-        if (i >= 0) jset_val(d, m, "input", stream_info(d, i, G->state.streams[i]));
+        if (i >= 0) {
+            const auto& capture = G->state.streams[i];
+            auto* input = stream_info(d, i, capture);
+            if (capture.stream_state == ST_RUNNING && capture.generation == G->stream_key_gen)
+                input_levels(d, input, G->level_stream);
+            jset_val(d, m, "input", input);
+        }
         int o = gw_output_slot();
         if (o >= 0) jset_val(d, m, "output", stream_info(d, o, G->state.streams[o]));
         if (G->state.last_error) jset_str(d, m, "last_error", field_text(G->state.last_error_text, sizeof(G->state.last_error_text)));

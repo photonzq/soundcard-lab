@@ -282,6 +282,7 @@ void host_publish_state(EngineHost* h) {
             st->packets = c->packets.load(std::memory_order_relaxed);
             st->gap_events = c->gap_events.load(std::memory_order_relaxed);
             st->gap_frames = c->gap_frames.load(std::memory_order_relaxed);
+            st->clipped_samples = c->clipped_samples.load(std::memory_order_relaxed);
             st->refused_packets = c->refused_packets.load(std::memory_order_relaxed);
             st->discontinuities = c->discontinuities.load(std::memory_order_relaxed);
             st->timestamp_errors = c->timestamp_errors.load(std::memory_order_relaxed);

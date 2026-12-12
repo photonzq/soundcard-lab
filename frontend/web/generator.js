@@ -1696,7 +1696,7 @@ function outTable(ch, stale) {
     const row = (name, f) => `<tr><td>${name}</td>` + cols.map((x, c) => `<td class="num">${f(x, c)}</td>`).join("") +
         "</tr>";
     showIn($("pv-table"), head +
-        row(`RMS (${pu.unit})`, (x, c) => cell(plus(x.rms_dbfs, pu.off(c)), 2)) +
+        row(`RMS (${pu.unit})`, (x, c) => x.peak === 0 ? "−∞" : cell(plus(x.rms_dbfs, pu.off(c)), 2)) +
         row(`Peak (${pre.unit})`, (x, c) => cell(lin(x.peak, c), pre.dec)) +
         row("Crest factor", x => cell(x.crest, 3)) +
         row(`DC (${pre.unit})`, (x, c) => cell(lin(x.mean, c), pre.dec + 1)) +

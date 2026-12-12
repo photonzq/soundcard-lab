@@ -307,6 +307,21 @@
         }, true);
     }
 
+    // A floating editor can change size as settings appear, or outlive a window resize.
+    if (typeof ResizeObserver !== "undefined") {
+        const fitDialog = dialog => {
+            if (!dialog.open) return;
+            const r = dialog.getBoundingClientRect();
+            const left = Math.max(8, Math.min(r.left, innerWidth - r.width - 8));
+            const top = Math.max(8, Math.min(r.top, innerHeight - r.height - 8));
+            if (left !== r.left) dialog.style.left = left + "px";
+            if (top !== r.top) dialog.style.top = top + "px";
+        };
+        const observer = new ResizeObserver(entries => entries.forEach(e => fitDialog(e.target)));
+        document.querySelectorAll("dialog.floating").forEach(dialog => observer.observe(dialog));
+        window.addEventListener("resize", () => document.querySelectorAll("dialog.floating[open]").forEach(fitDialog));
+    }
+
     // ---- clipped text shown whole on hover --------------------------------------------------------------------------
     // Wherever a text is cut (an ellipsis, a clipped box, a clamp of lines, a text field narrower than its value),
     // resting the pointer on it shows the whole text as a tooltip (interfaces.md, Section 9.6). Done when the pointer

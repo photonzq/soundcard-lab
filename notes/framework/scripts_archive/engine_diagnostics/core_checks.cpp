@@ -126,6 +126,7 @@ static void check_ingest() {
     for (uint64_t i = 0; i < c.frames; ++i) (out[i] == 0.0f ? zeros : ones) += 1;
     check("zero frames in the ring", zeros, 50, 0);
     check("data frames in the ring", ones, 400, 0);
+    check("full-scale input samples exclude gap fill", double(in.counters.clipped_samples.load()), 400, 0);
     BlockRecord recs[16];
     bool complete = false;
     uint64_t n = blocks_copy_since(&t.v.blocks, 0, recs, 16, &complete);
@@ -188,6 +189,7 @@ static void check_ingest() {
     check("reset asked: the counts stay until the next packet (gap events)", in.counters.gap_events.load() > 0, 1, 0);
     ingest_packet(&in, packet.data(), 100, p + 200, 0, 0);
     check("reset at the next packet: gap events", static_cast<double>(in.counters.gap_events.load()), 0, 0);
+    check("reset counts only the newest full-scale packet", double(in.counters.clipped_samples.load()), 100, 0);
     check("reset: gap frames", static_cast<double>(in.counters.gap_frames.load()), 0, 0);
     check("reset: refused packets", static_cast<double>(in.counters.refused_packets.load()), 0, 0);
     check("reset: long gaps", static_cast<double>(in.counters.long_gaps.load()), 0, 0);

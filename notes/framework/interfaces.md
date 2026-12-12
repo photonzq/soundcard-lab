@@ -1026,7 +1026,7 @@ with its positions, so one of each per session is not a break.
 | Meters: Leq, the largest Fast levels, peak, largest and smallest holds | processing thread (meters) | code 81, `meters` `action` `reset` | Meters page: Reset Leq and holds |
 | Lock-in statistics: mean and standard deviation of $X$ and $Y$ over the window | processing thread (lock-in bank) | code 65 with bit 0, `lockin` `stats` `reset` (Section 16.4); also a `set` | Lock-in page, strip chart: Clear (the window is the chart's time span) |
 | Lock-in filters (their state, and so the settling) | processing thread | code 53, `lockin` `reset` | Lock-in page: Restart |
-| Input stream counters: packets, gap events and frames, refused packets, discontinuities, time-stamp errors, silent packets, steps back, long gaps, repeats dropped, position corrections, the largest correction, packets dropped by the time rule | capture thread (ingest) | code 66 bit 0, `counters` `reset` `input`; the first repeat after it is reported again | Main page, Engine panel: Reset counters |
+| Input stream counters: packets, clipped samples, gap events and frames, refused packets, discontinuities, time-stamp errors, silent packets, steps back, long gaps, repeats dropped, position corrections, the largest correction, packets dropped by the time rule | capture thread (ingest) | code 66 bit 0, `counters` `reset` `input`; the first repeat after it is reported again | Main page, Engine panel: Reset counters |
 | Output stream counters: packets, underruns, frames skipped, clipped samples | render thread (output) | code 66 bit 1, `counters` `reset` `output`; the first clip after it is reported again | Generator page, output box: Reset counters |
 
 Some figures are not reset because they are not accumulated statistics: the frames written, the sessions and the ring's
@@ -4979,7 +4979,7 @@ code 67 (which reapplies the digital-gain policy), and periodically with the vol
   and leaves the analog and unknown ones as it found them. Digital settings are read back on every capture channel.
 - **PipeWire's shared input (Linux, shared).** The engine resolves the source linked to its own capture stream,
   reads that card's ALSA controls, and lists the source device's available microphone routes. PipeWire owns the
-  individual mixer controls. The dialog offers their combined route gain through "PipeWire volume" (place 2),
+  individual mixer controls. The route itself has `in_path` set when active. The dialog offers their combined route gain through "PipeWire volume" (place 2),
   $20 \log_{10}(v / v_0)$ for route volume $v$ and base volume $v_0$. At open, route change or refresh the engine
   targets $v_0 \cdot 10^{G/20}$, where $G$ is the sum of analog and unknown gains on the path. It verifies the
   resulting digital settings using the ALSA readback and any software volumes reported by PipeWire. A requested
@@ -5043,7 +5043,7 @@ The state's `input_controls` is `null` when the engine gives no mapping, and oth
 
 - `mode`: `"none"`, `"card"`, `"pipewire"` or `"endpoint"`; `card`, `microphone`; `channel_map`: `"LR"`, `"LL"`,
   `"RR"` or `"RL"`; `base_volume` and `route_volume` (numbers or `null`); `updates`;
-- `total_db`: the sum of `value_db` over the controls with `in_path` and a known value, `null` when there is none;
+- `total_db`: the sum of known active stage gains, excluding the combined PipeWire route to avoid counting the same gain twice. With no known active stage the value is `null`;
 - `controls`: for each, `index`, `name`, `kind` (`"analog"`, `"digital"`, `"unknown"`), `place` (`"card"`,
   `"endpoint"`, `"pipewire"`), `writable`, `in_path`, `set_by_engine` (booleans), `min_db`, `max_db`, `value_db`
   (`null` when not known), `steps` (the list of dB values, possibly empty), `value_step` (`null` without steps),
@@ -5062,11 +5062,18 @@ whose fields are missing or out of range with a message naming the field, and se
 The Input fold of the side panel carries a line `#ic-line` with the input's total gain and the microphone in use, and
 a button `#ic-open`, "Gain and microphone…", which opens the non-modal dialog `#ic-dialog` (Escape and Close shut
 it). The dialog holds an information icon explaining the kinds; one line for each outside source whose status is not
-ok or not used (`#ic-src-pipewire`, `#ic-src-codec`, `#ic-src-mixer`, each with its room kept so that nothing moves); a
+ok or not used (`#ic-src-pipewire`, `#ic-src-codec`, `#ic-src-mixer`, sharing one reserved line and expanding for warnings); a
 table `#ic-table` of the controls (name, kind, value, and a choice of positions or a number for a writable analog or
 unknown control; the confirmed unity or nearest-step status for a digital one); the microphone `#ic-route` (a choice among the available routes in
 shared mode, the microphone in use as text otherwise); the channels `#ic-channels`; the reply `#ic-reply`; and the
-buttons `#ic-refresh` and `#ic-close`. The fold's summary adds the total gain.
+buttons `#ic-refresh` and `#ic-close`. The fold's summary adds the total gain. The information box reports active digital status and excludes the
+combined route and inactive controls. Unclassified stages are identified separately.
+
+The input panel keeps live levels visible while folded. When available, `state.input.levels` gives one
+`{peak, rms}` pair in linear FS per mapped channel over the newest 250 ms before filtering. Peak is the
+largest absolute sample. The display converts RMS to sine-referenced dBFS and shows headroom as negative
+peak dBFS. The cumulative clip counter uses both int16 rails or absolute amplitude ≥ 0.99999 FS for other formats.
+The generator preview gives null frequency, largest-tone frequency and largest-tone level for constant samples.
 
 ### 28.8 Checks
 

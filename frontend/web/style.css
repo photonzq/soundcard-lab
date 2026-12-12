@@ -398,7 +398,11 @@ button.info:focus-visible {
 .info-pop.info-math { max-width: 460px; }
 .info-math math[display="block"] { margin: 6px 0; font-size: 14px; }
 
+dialog.floating, .info-pop { border: 1px solid #707070; }
 .info-pop {
+    max-height: calc(100vh - 16px);
+    overflow: auto;
+    box-sizing: border-box;
     display: none;
     position: fixed;
     inset: auto;
@@ -624,6 +628,7 @@ a {
 
 /* The generator page's settings dialogs are not modal and float where the script places them. */
 dialog.floating {
+    max-width: calc(100vw - 16px);
     position: fixed;
     margin: 0;
     max-height: calc(100vh - 16px);
@@ -669,6 +674,9 @@ table.fft-table tr.current td { color: var(--accent-dark2, #385C9E); font-weight
 table.fft-table button.fft-row { min-width: 72px; text-align: right; }
 
 .dialog-buttons {
+    position: sticky;
+    bottom: 0;
+    background: Canvas;
     justify-content: flex-end;
     margin-top: 12px;
 }

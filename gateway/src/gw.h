@@ -42,6 +42,7 @@ struct Gateway {
 
     // The input stream (the filtered one when the engine has it) and its reader.
     StreamMap* stream;
+    StreamMap* level_stream = nullptr;  // own mapping of the unfiltered input
     std::string stream_key;  // mapping name and generation of the input slot
     uint32_t stream_key_gen;
     StreamReader reader;

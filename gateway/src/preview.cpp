@@ -148,13 +148,15 @@ void monitor_readout(OutputMonitor* mon, yyjson_mut_doc* d, yyjson_mut_val* out)
     for (uint32_t c = 0; c < mon->channels; ++c) {
         yyjson_mut_val* o;
         if (!w.empty()) {
+            // A silent or constant trace has no frequency, even if the averaged FFT remembers a tone.
+            if (w[c].max == w[c].min) w[c].freq_hz = kNaN;
             o = meas_waveform_json(d, &w[c]);
             jset_num(d, o, "peak", std::max(std::fabs(w[c].max), std::fabs(w[c].min)));
         } else {
             o = yyjson_mut_obj(d);
         }
         double f = kNaN, level = kNaN;
-        if (!(have_p && spectrum_peak(&mon->spectrum, p, c, 10.0, &f, &level))) f = level = kNaN;
+        if (!(have_p && !w.empty() && w[c].max != w[c].min && spectrum_peak(&mon->spectrum, p, c, 10.0, &f, &level))) f = level = kNaN;
         jset_num_or_null(d, o, "tone_hz", f);
         jset_num_or_null(d, o, "tone_dbfs", level);
         yyjson_mut_arr_append(chans, o);

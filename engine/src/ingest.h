@@ -39,6 +39,7 @@ struct IngestCounters {
     std::atomic<uint64_t> gap_events;
     std::atomic<uint64_t> gap_frames;
     std::atomic<uint64_t> refused_packets;
+    std::atomic<uint64_t> clipped_samples;
     std::atomic<uint64_t> discontinuities;
     std::atomic<uint64_t> timestamp_errors;
     std::atomic<uint64_t> silent_packets;
