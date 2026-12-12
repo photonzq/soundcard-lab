@@ -126,11 +126,15 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
         pw.resize(nfft / 2 + 1);
         for (size_t b = 0; b < pw.size(); ++b) pw[b] = spec[2 * b] * spec[2 * b] + spec[2 * b + 1] * spec[2 * b + 1];
     }
-    // The noise window (Eq. 151): the last n frames of the impulse result, the end of the decay tail, where neither
-    // the response nor a harmonic lies; none when it would reach back into the linear response's window.
+    // The noise window (Eq. 151): the last n frames of the decay tail, ending tail_s after the origin, where neither
+    // the response nor a harmonic lies. Noise at nu reaches the response at tau from tau + L ln(nu/f1) after the
+    // origin, and the capture covers the sweep and the tail after it for certain: up to tail_s every frequency of the
+    // band has its noise, past it (the search's slack) the capture may have ended. None when the window would reach
+    // back into the linear response's window.
     std::vector<double> noise;
     h.noise_from_ms = kNaN;
-    const int64_t noise_start = imp.end_frame - n;
+    const int64_t noise_end = std::min<int64_t>(imp.end_frame, std::llround(imp.tail_s * fs));
+    const int64_t noise_start = noise_end - n;
     if (noise_start >= t1 - np + n) {
         std::fill(x.begin(), x.end(), 0.0);
         const auto off = static_cast<size_t>(noise_start - imp.first_frame);

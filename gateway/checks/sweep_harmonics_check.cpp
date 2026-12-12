@@ -119,13 +119,13 @@ static Sim simulate(double seconds) {
     return s;
 }
 
-// The response of y to x by the engine's regularised division, kept from `before_s` ahead of the origin (or L ln 6 by
-// default) to 0.6 s after it, as an impulse result of the run `run` (excitation 0, complete).
+// The response of y to x by the engine's regularised division, with a decay tail of 1 s as the FRA page's default,
+// kept from `before_s` ahead of the origin (or L ln 6 by default) to 1.1 s after it, as an impulse result of the run `run` (excitation 0, complete).
 // With noise_sigma > 0, white Gaussian noise of that standard deviation (FS) is added over the whole record, as a
 // room's noise is.
 static FraImpulse deconvolve(const Sim& s, const std::vector<double>& y, int64_t delay, double before_s = -1.0,
                              double noise_sigma = 0.0) {
-    const auto before = static_cast<int64_t>(std::llround(0.1 * kFs)), tail = static_cast<int64_t>(std::llround(0.5 * kFs));
+    const auto before = static_cast<int64_t>(std::llround(0.1 * kFs)), tail = static_cast<int64_t>(std::llround(1.0 * kFs));
     const int64_t record = before + delay + static_cast<int64_t>(s.x.size()) + tail;
     uint32_t nfft = 4;
     while (nfft < 2 * record) nfft *= 2;
@@ -157,14 +157,14 @@ static FraImpulse deconvolve(const Sim& s, const std::vector<double>& y, int64_t
     fft_reald_destroy(f);
     const int64_t keep = before_s >= 0.0 ? static_cast<int64_t>(std::ceil(before_s * kFs))
                                          : static_cast<int64_t>(std::ceil(s.L * std::log(6.0) * kFs));
-    const auto after = static_cast<int64_t>(std::llround(0.6 * kFs));
+    const auto after = static_cast<int64_t>(std::llround(1.1 * kFs));
     FraImpulse imp = {};
     imp.run = 9;
     imp.level_dbfs = 20.0 * std::log10(kA);
     imp.low_hz = kF1;
     imp.high_hz = kF2;
     imp.sweep_s = static_cast<double>(s.x.size()) / kFs;
-    imp.tail_s = 0.5;
+    imp.tail_s = 1.0;
     imp.first_frame = -keep;
     imp.end_frame = after;
     imp.sample_rate = static_cast<int32_t>(kFs);
@@ -397,8 +397,9 @@ int main() {
     std::printf("the noise floor (Eq. 151) and the window's cap (Eq. 146)\n");
     {
         check("the noise window found at the end of the tail (1 = yes)", std::isfinite(h.noise_from_ms) ? 1 : 0, 1, 0);
-        check("  it starts n = w + p before the impulse's end (ms)", h.noise_from_ms,
-              1000.0 * static_cast<double>(imp.end_frame - std::llround(w * kFs) - std::llround(p * kFs)) / kFs, 1e-9);
+        check("  it ends where the tail does, tail_s = 1 s after the origin, and starts n = w + p before (ms)",
+              h.noise_from_ms, 1000.0 * static_cast<double>(std::llround(1.0 * kFs) - std::llround(w * kFs) -
+                                                            std::llround(p * kFs)) / kFs, 1e-9);
         double highest = -1e9;
         for (const SweepHarmonic& hk : h.harmonics)
             for (double v : hk.noise_dbc)
