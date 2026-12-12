@@ -411,6 +411,29 @@ function showResult(data) {
     if (status.run === data.run && status.phase === "complete") showStatus(status);
 }
 
+// The secondary plots fold to their heading (Coherence, SNR, Distortion), each remembered in this browser, as the main
+// page's plots are (app.js): the minimize button's glyph and title say what a click does.
+const FOLDABLE = ["coherence", "snr", "distortion"];
+const foldKey = v => "scm-ui:/fra:minimized-" + v;
+function setFolded(v, on, draw = true) {  // draw: false while the page loads, before the plots exist
+    el(v + "-panel").classList.toggle("minimized", on);
+    try { localStorage.setItem(foldKey(v), on ? "1" : "0"); } catch (_) {}
+    const b = el(v + "-min");
+    if (b) {
+        b.textContent = on ? "\uE923" : "\uE921";  // Restore, Minimize (Segoe Fluent Icons)
+        b.title = on ? "Restore" : "Minimize";
+        b.setAttribute("aria-label", b.title);
+    }
+    if (draw) redraw();
+}
+for (const v of FOLDABLE) {
+    const b = el(v + "-min");
+    if (b) b.addEventListener("click", () => setFolded(v, !el(v + "-panel").classList.contains("minimized")));
+    let saved = null;
+    try { saved = localStorage.getItem(foldKey(v)); } catch (_) {}
+    if (saved === "1") setFolded(v, true, false);
+}
+
 // The SNR of a result in dB, one value per frequency, or null where it has none: row 10 of a stepped result, snr_db of a
 // gated impulse response that had a noise impulse (framework_plan.md, Section 45).
 const snrValues = data => (data ? (data.method === "impulse" ? data.snr_db : data.rows[10]) ?? null : null);
@@ -826,6 +849,17 @@ function redraw() {
         const xpos = f => p.pw * (Math.log10(f) - lo) / (hi - lo);
         let domain = wrapped ? [-180, 180] : item.limits;
         let dy = wrapped ? 90 : 0.25;
+        if (item.id === "snr") {
+            // The SNR's own scale (the user's choice), so that runs compare: 0 dB at the bottom, where the response
+            // equals its noise, lower only for points below it (down to the -30 dB of "no response above the noise",
+            // which then sits a step above the bottom); the top the next multiple of 10 dB above the highest point, at
+            // least 40 dB; a grid every 10 dB, every 20 dB past a span of 100 dB.
+            const low = values.length ? Math.min(...values) : 0, high = values.length ? Math.max(...values) : 0;
+            const bottom = low >= 0 ? 0 : 10 * Math.floor((low - 1e-3) / 10);
+            const top = Math.max(40, 10 * Math.floor(high / 10) + 10);
+            domain = [bottom, top];
+            dy = top - bottom > 100 ? 20 : 10;
+        }
         if (!domain) {
             const bottom = values.length ? Math.min(...values) : -10;
             const top = values.length ? Math.max(...values) : 0;

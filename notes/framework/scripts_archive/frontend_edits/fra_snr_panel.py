@@ -102,7 +102,8 @@ panel = (
     '            <div class="plot-head"><h2>SNR</h2><button type="button" class="info" id="fra-snr-help-i" '
     'data-info="fra-snr-help" aria-label="Information">&#xE946;</button><div id="fra-snr-help" '
     f'class="info-pop info-math" popover="manual">{bubble}</div><span id="fra-snr-cursor" '
-    'class="cursor-readout small value"></span></div>\n'
+    'class="cursor-readout small value"></span><span class="caption" data-panel="snr"><button type="button" '
+    'id="fra-snr-min" data-act="min" title="Minimize" aria-label="Minimize">&#xE921;</button></span></div>\n'
     '            <canvas id="fra-snr" aria-label="Signal-to-noise ratio against frequency"></canvas>\n'
     '        </div>\n'
 )
