@@ -310,10 +310,19 @@ function valueBox(v, unit, digits) {
     return fnum(v, int, digits, signed);
 }
 
-// The width in characters of the box valueBox gives (fnum in plot.js), for the panel's fitted size (MTR-9).
-function valueChars(v, unit, digits) {
+// The width in characters of the box valueBox gives (fnum in plot.js), for the panel's fitted size (MTR-9): the box's
+// own width, which fnum keeps whatever the value (a longer value is fitted in it; ui_audit.md, LAY-1), so that the
+// digits keep their size as the values change.
+function valueChars(unit, digits) {
     const [int, signed] = UNIT_WIDTH[unit] || [4, true];
-    return Math.max((signed ? 1 : 0) + int + (digits > 0 ? digits + 1 : 0), fixedText(v, digits).length);
+    return Math.max(5, (signed ? 1 : 0) + int + (digits > 0 ? digits + 1 : 0));  // fnum's least box for a fitted value
+}
+
+// The width in characters of the unit for the panel's fitted size: the longest the setting can show, a prefix counted
+// on volts and pascals (mV, mPa), so that a change of prefix does not change the digits' size (LAY-2).
+function unitChars(p, shown) {
+    if (p.unit === "ratio") return 0;
+    return shown.length + (shown === "V" || shown === "Pa" ? 1 : 0);
 }
 
 // The SI prefix a panel's value is written with (units.js, CalUnits.prefix): {scale, unit}, the unit prefixed for V
@@ -495,12 +504,12 @@ function render(p) {
     const mark = p.el.querySelector(".meter-held");
     mark.classList.toggle("slot-hidden", !held);
     mark.title = held ? unitNote(p, true) : "";
-    const chars = `${valueChars(scaled, shown, p.digits)} ${unitText.length}`;
+    const numCh = valueChars(shown, p.digits), unitCh = unitChars(p, shown), chars = `${numCh} ${unitCh}`;
     if (p.chars !== chars) {
         p.chars = chars;
         const box = p.el.querySelector(".meter-value");
-        box.style.setProperty("--num-ch", String(valueChars(scaled, shown, p.digits)));
-        box.style.setProperty("--unit-ch", String(unitText.length));
+        box.style.setProperty("--num-ch", String(numCh));
+        box.style.setProperty("--unit-ch", String(unitCh));
     }
     drawHistory(p);
 }
@@ -618,7 +627,18 @@ function showHarmonics() {
     const table = $("mt-harm-table");
     const offInEngine = Boolean(lastState && lastState.meters_harmonics && lastState.meters_harmonics.on === false);
     const tone = `tone ${parseInt($("mt-harm-tone").value, 10) + 1}`;
-    let html = "<tr><th>Channel</th><th class=\"num\">f (Hz)</th><th class=\"num\">Fundamental</th>" +
+    // the fixed layout (interfaces.md, Section 9.4; ui_audit.md, LAY-3): each column as wide as its cells' number box
+    // (fnum keeps its width) and a character of space, in characters of the monospaced font; the fundamental's unit in
+    // its heading where every channel shares it, else in a slot after each value as wide as the longest unit
+    const n = Math.max(1, chans.length || channels);
+    const units = Array.from({length: n}, (_, ch) => CalUnits.offset(ch, "input") === null ? "dBFS" :
+        CalUnits.levelUnit(ch, "input"));
+    const shared = new Set(units).size === 1, slot = shared ? 0 : Math.max(...units.map(u => u.length)) + 1;
+    const widths = [6, 9, 8 + slot, 8, 8, 8, 7, 7, 7, 7];
+    table.style.width = `${widths.reduce((a, b) => a + b, 0)}ch`;
+    const cols = "<colgroup>" + widths.map(w => `<col style="width: ${w}ch">`).join("") + "</colgroup>";
+    const fund = shared ? `Fundamental (${units[0]})` : "Fundamental";
+    let html = cols + "<tr><th>Channel</th><th class=\"num\">f (Hz)</th><th class=\"num\">" + fund + "</th>" +
         "<th class=\"num\">Phase (°)</th><th class=\"num\">THD (dB)</th><th class=\"num\">THD (%)</th>" +
         "<th class=\"num\">2nd (dBc)</th><th class=\"num\">3rd (dBc)</th><th class=\"num\">4th (dBc)</th>" +
         "<th class=\"num\">5th (dBc)</th></tr>";
@@ -644,7 +664,8 @@ function showHarmonics() {
         const unit = off === null ? "dBFS" : CalUnits.levelUnit(ch, "input");
         const lv = h.level_dbfs === null ? null : h.level_dbfs + (off || 0);
         html += `<tr><td>Ch ${ch + 1}</td><td class="num">${fnum(h.freq_hz, 5, 2, false)}</td>` +
-            `<td class="num">${fnum(lv, 3, 2, true)} ${unit}</td><td class="num">${fnum(h.phase_deg, 3, 2, true)}</td>` +
+            `<td class="num">${fnum(lv, 3, 2, true)}${shared ? "" : `<span class="mt-harm-unit">${unit}</span>`}</td>` +
+            `<td class="num">${fnum(h.phase_deg, 3, 2, true)}</td>` +
             `<td class="num">${fnum(h.thd_db, 3, 2, true)}</td><td class="num">${fnum(h.thd_pct, 2, 4, false)}</td>` +
             h.hd_dbc.map(v => `<td class="num">${fnum(v, 3, 1, true)}</td>`).join("") + "</tr>";
     });
