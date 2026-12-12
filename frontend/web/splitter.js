@@ -1,0 +1,123 @@
+// Movable separators between a page's plots and its side bars (notes/framework/interfaces.md, Section 9.5). The user
+// asked for them, provided they cost no performance: while the separator is dragged only a thin guide line moves, and
+// the side bar takes its new width once, when the button is released, so the plots are laid out and drawn again once,
+// as after a change of the window's size. The width is kept per page and side bar in the browser's storage
+// (scm-ui:<page>:side-width-<n>, as header.js keeps the folding boxes); a double click on the separator, or Home while
+// it has the focus, gives the side bar its usual width again; the arrow keys move it by 16 px. A side bar keeps at
+// least 80 % of its usual width (its forms are laid out for it) and the plots at least PLOTS_MIN px, and a side bar
+// takes at most 60 % of the window's row. Where a page stacks its side bar above the plots (a narrow window: the
+// layout is not a row any more), the separator hides and the side bar takes the page's own width.
+(() => {
+    "use strict";
+    const main = document.querySelector("body > main") || document.querySelector("main");
+    if (!main) return;
+    const plots = [...main.children].find(e => e.classList.contains("plots"));
+    if (!plots) return;
+    const asides = [...main.children].filter(e => e.tagName === "ASIDE");
+    if (!asides.length) return;
+    const here = location.pathname.replace(/\/+$/, "") || "/";
+    const store = (() => { try { return window.localStorage; } catch { return null; } })();
+    const PLOTS_MIN = 400, STEP = 16;
+    const row = () => getComputedStyle(main).display === "flex" && getComputedStyle(main).flexDirection !== "column";
+
+    asides.forEach((aside, n) => {
+        // a side bar before the plots is on the left: its separator follows it; one after them is on the right
+        const left = !!(aside.compareDocumentPosition(plots) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const sep = document.createElement("div");
+        sep.className = "splitter";
+        sep.setAttribute("role", "separator");
+        sep.setAttribute("aria-orientation", "vertical");
+        sep.setAttribute("aria-label", "Side panel width");
+        sep.tabIndex = 0;
+        sep.title = "Drag to change the side panel's width; double-click for its usual width";
+        if (left) aside.after(sep); else aside.before(sep);
+        const storeKey = `scm-ui:${here}:side-width-${n}`;
+        let wanted = null;  // the width chosen (px), null for the page's own
+
+        // The side bar's usual width: the page's own rule, measured without the width chosen.
+        const usual = () => {
+            const w = aside.style.width;
+            aside.style.width = "";
+            const u = aside.getBoundingClientRect().width;
+            aside.style.width = w;
+            return u;
+        };
+        const limits = () => {
+            const u = usual();
+            const others = asides.filter(a => a !== aside).reduce((s, a) => s + a.getBoundingClientRect().width, 0);
+            const room = main.clientWidth - others - plots.getBoundingClientRect().width -
+                aside.getBoundingClientRect().width;  // the padding and gaps of the row
+            const free = main.clientWidth - others - room - PLOTS_MIN;
+            const min = Math.round(0.8 * u);
+            return {min, max: Math.max(min, Math.round(Math.min(free, 0.6 * main.clientWidth)))};
+        };
+        const clamp = (w, lim) => Math.min(lim.max, Math.max(lim.min, w));
+        // The width in force: the one chosen, held within the limits of the window as it is, or the page's own.
+        const apply = () => {
+            if (!row()) { sep.hidden = true; aside.style.width = ""; return; }
+            sep.hidden = false;
+            aside.style.width = wanted === null ? "" : `${clamp(wanted, limits())}px`;
+            sep.setAttribute("aria-valuenow", String(Math.round(aside.getBoundingClientRect().width)));
+        };
+        const choose = w => {
+            wanted = w === null ? null : Math.round(w);
+            if (store) {
+                if (wanted === null) store.removeItem(storeKey); else store.setItem(storeKey, String(wanted));
+            }
+            apply();
+        };
+        const saved = store ? Number(store.getItem(storeKey)) : 0;
+        if (saved > 0) wanted = saved;
+        apply();
+        window.addEventListener("resize", apply);
+
+        sep.addEventListener("pointerdown", e => {
+            if (e.button !== 0 || !row()) return;
+            e.preventDefault();
+            sep.setPointerCapture(e.pointerId);
+            sep.focus();
+            const lim = limits(), box = aside.getBoundingClientRect(), area = main.getBoundingClientRect();
+            const edge = w => left ? box.left + w : box.right - w;  // the separator's position for a width w
+            const guide = document.createElement("div");
+            guide.className = "splitter-guide";
+            guide.style.top = `${area.top}px`;
+            guide.style.height = `${area.height}px`;
+            guide.style.left = "0px";
+            let width = box.width;
+            const place = () => { guide.style.transform = `translateX(${Math.round(edge(width)) - 1}px)`; };
+            place();
+            document.body.appendChild(guide);
+            document.body.classList.add("splitter-dragging");
+            const move = ev => {
+                width = clamp(left ? ev.clientX - box.left : box.right - ev.clientX, lim);
+                place();
+            };
+            const end = (keep) => {
+                sep.removeEventListener("pointermove", move);
+                sep.removeEventListener("pointerup", up);
+                sep.removeEventListener("pointercancel", cancel);
+                guide.remove();
+                document.body.classList.remove("splitter-dragging");
+                if (keep && Math.abs(width - box.width) >= 1) choose(width);
+            };
+            const up = () => end(true), cancel = () => end(false);
+            sep.addEventListener("pointermove", move);
+            sep.addEventListener("pointerup", up);
+            sep.addEventListener("pointercancel", cancel);
+        });
+        sep.addEventListener("dblclick", () => choose(null));
+        sep.addEventListener("keydown", e => {
+            if (!row()) return;
+            const w = aside.getBoundingClientRect().width;
+            // the arrows move the separator: on a right-hand side bar, right narrows it; on a left-hand one, widens it
+            const towards = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+            if (towards) {
+                e.preventDefault();
+                choose(clamp(w + (left ? towards : -towards) * STEP, limits()));
+            } else if (e.key === "Home") {
+                e.preventDefault();
+                choose(null);
+            }
+        });
+    });
+})();

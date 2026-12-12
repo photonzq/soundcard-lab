@@ -241,6 +241,37 @@ aside {
     scrollbar-gutter: stable;
 }
 
+/* The movable separator between the plots and a side bar (splitter.js; interfaces.md, Section 9.5): it lies in the 6 px
+   gap of the row (its negative margins give the gap back), shows the resize cursor, and a 2 px line in the accent
+   colour while it is hovered or has the keyboard's focus. While it is dragged only the guide line moves; the side bar
+   takes its width when the button is released. */
+.splitter {
+    flex: none;
+    width: 6px;
+    margin: 0 -6px;
+    position: relative;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+}
+.splitter::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 2px;
+}
+.splitter:hover::after, .splitter:focus-visible::after { background: var(--accent-dark1); }
+.splitter-guide {
+    position: fixed;
+    width: 2px;
+    background: var(--accent-dark1);
+    pointer-events: none;
+    z-index: 1000;
+}
+body.splitter-dragging { cursor: col-resize; user-select: none; }
+
 /* Reserved message lines (ui_audit.md): keep height fixed so status, reply and warning text never shifts controls. */
 .msg-line {
     min-height: 16px;
