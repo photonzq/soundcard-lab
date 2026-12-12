@@ -1443,7 +1443,7 @@ The pages use 62 characters outside ASCII: 9 icons of the private use area, all 
 and 53 others (Latin-1 signs, Greek letters, dashes and spaces, arrows, mathematical operators and brackets), of which
 the shipped text font, Selawik, lacks 41 (Ω, √, −, the Greek letters, the operators). The browser takes those from the
 system's fonts. On the Linux test machine (Ubuntu 24.04) every one of the 53 is in at least three installed fonts:
-DejaVu Sans Mono, the values' font there, holds 52 (not ∥, which only a formula uses), Noto Sans, the system's text
+DejaVu Sans Mono, the values' font there, holds 51 (not ∥ and ⏟, which only formulas use), Noto Sans, the system's text
 font, the Latin-1 signs, Greek and punctuation, and Noto Sans Math every symbol of the formulas, ⏟ and ∥ included. A
 render there in Chrome with the page's stylesheet drew all of them, in the text font and in the value cells, the icons
 and the formulas, without a missing glyph. With Noto Sans Math as the only math font a formula's brackets and braces
