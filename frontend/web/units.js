@@ -14,6 +14,56 @@
 //   a density in FS/sqrt(Hz) scales as a value; in dB re 1 FS^2/Hz it takes 20 log10(factor).
 // Both read the input's entry for kind "input" and the output's for kind "output" (an output has no dB SPL).
 
+// Display only. Callers keep samples, limits, cursor positions and commands in their original units.
+const Engineering = (() => {
+    const prefixes = [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"],
+                      [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"], [1e-15, "f"]];
+    function prefixFor(mag, lastScale) {
+        if (!(mag > 0) || !Number.isFinite(mag)) return [1, ""];
+        const last = lastScale && prefixes.find(([s]) => s === lastScale);
+        if (last && mag >= 0.9 * lastScale && mag < 999.5 * lastScale) return last;
+        return prefixes.find(([s]) => mag >= s * 0.9995) || prefixes.at(-1);
+    }
+
+    // Account for fractional steps such as 0.25 and 0.0025, including binary rounding of the step.
+    function tick(value, step) {
+        if (!(step > 0) || !Number.isFinite(step)) return String(value);
+        let d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+        for (let i = 0; i < 6; ++i) {
+            const n = step * 10 ** d;
+            if (Math.abs(n - Math.round(n)) < 1e-8) break;
+            ++d;
+        }
+        const text = value.toFixed(Math.min(100, d));
+        return Number(text) === 0 ? text.replace(/^-/, "") : text;
+    }
+
+    function time(seconds) {
+        const [scale, pre] = prefixFor(Math.min(1, Math.abs(seconds)));
+        return {scale, unit: pre + "s"};
+    }
+
+    function frequency(hz, digits = 4, padded = false) {
+        if (!Number.isFinite(hz)) return "-";
+        const scale = Math.abs(hz) >= 1000 ? 1000 : 1;
+        const value = (hz / scale).toPrecision(digits);
+        return (padded ? value : Number(value)) + (scale === 1 ? " Hz" : " kHz");
+    }
+    function frequencyDecimals(spacing) {
+        return spacing > 0 ? Math.min(12, Math.max(1, Math.ceil(-Math.log10(spacing)))) : 1;
+    }
+
+    function cursorFrequency(hz, spacing) {
+        return Number.isFinite(hz) ? hz.toFixed(frequencyDecimals(spacing)) + " Hz" : "-";
+    }
+
+    function spacingAt(values, i) {
+        const delta = j => Math.abs(values[i] - values[j]) || Infinity;
+        return Math.min(delta(i - 1), delta(i + 1));
+    }
+    return {prefixes, prefixFor, tick, time, frequency, frequencyDecimals, cursorFrequency, spacingAt};
+})();
+
 const CalUnits = (() => {
     const P0 = 20e-6;  // Pa, 0 dB SPL
     const DBU = -20 * Math.log10(Math.sqrt(0.6));  // dBu - dBV: 0 dBu is sqrt(0.6) V = 0.7746 V, so +2.2185 dB
@@ -187,15 +237,13 @@ const CalUnits = (() => {
     // that scale is kept while the magnitude stays from 0.9 of it up to the next prefix, so that a value falling just
     // below a decade does not switch between mV and µV at every update; a value reaching the next prefix takes it at
     // once, so a number never shows four integer digits (a fixed-width box keeps its width).
-    const PREFIXES = [[1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]];
-    const PREFIXABLE = /^(V|Pa)(\/| |$)/;
     function prefix(mag, unit, lastScale) {
-        if (!PREFIXABLE.test(unit) || !(mag > 0) || !Number.isFinite(mag)) return {scale: 1, unit};
-        if (lastScale && PREFIXES.some(([s]) => s === lastScale) && mag >= 0.9 * lastScale &&
-            mag < 0.9995e3 * lastScale)
-            return {scale: lastScale, unit: PREFIXES.find(([s]) => s === lastScale)[1] + unit};
-        const [s, p] = PREFIXES.find(([s]) => mag >= s * 0.9995) || PREFIXES[PREFIXES.length - 1];
-        return {scale: s, unit: p + unit};
+        // Only prefix known linear units. A squared density scales as the square of its amplitude unit.
+        const squared = /^(V|Pa)²\/Hz$/.test(unit);
+        if (!squared && !/^(V|Pa)(\/| |$)/.test(unit)) return {scale: 1, unit};
+        const [s, pre] = Engineering.prefixFor(squared ? Math.sqrt(mag) : mag,
+            squared ? Math.sqrt(lastScale) : lastScale);
+        return {scale: squared ? s * s : s, unit: pre + unit};
     }
 
     // One value with its prefixed unit: {value, unit, scale}; null passes as null.
@@ -212,7 +260,7 @@ const CalUnits = (() => {
             (vol ? `; ${vol}` : "");
     }
 
-    return {P0, DBU, SYSTEMS, PREFIXES, prefix, withPrefix, attach, update, onChange, system, offered, factor, offset,
+    return {P0, DBU, SYSTEMS, PREFIXES: Engineering.prefixes, prefix, withPrefix, attach, update, onChange, system, offered, factor, offset,
             levelUnit, linearUnit, common,
             dbfsFromLevel, describe, calibration: () => cal};
 })();

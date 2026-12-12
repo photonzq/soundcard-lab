@@ -51,16 +51,21 @@
 }
 
 /* The main page's dialog of the input's controls (inputcontrols.js; interfaces.md, Section 28.7): layout only. The
-   outside sources' lines share a box of fixed height, five lines, that scrolls when their messages need more, and the
-   reply keeps its line, so that a message appearing or going moves nothing. */
+   diagnostic lines share a compact scrolling area. */
 dialog.ic-dialog {
     width: 600px;
     max-width: calc(100vw - 16px);
     box-sizing: border-box;
 }
 
+#input-levels { font-variant-numeric: tabular-nums; margin-top: 4px; }
+#input-levels table { width: 100%; }
+#input-levels :is(td, th) { text-align: right; }
+#input-levels th:first-child { text-align: left; }
+.ic-sources p:empty { position: absolute; }
 .ic-sources {
-    height: 80px;
+    min-height: 16px;
+    max-height: 80px;
     overflow-y: auto;
     margin-bottom: 6px;
 }
@@ -69,6 +74,8 @@ dialog.ic-dialog {
     min-height: 16px;
     margin: 0 0 2px 0;
 }
+
+#ic-digital:not(:empty) { display: block; margin-top: 6px; font-weight: 600; }
 
 #ic-table {
     margin-bottom: 8px;

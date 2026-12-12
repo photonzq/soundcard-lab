@@ -580,10 +580,13 @@ function drawImpulse() {
     p.m.l = labelMargin(p.ctx, yLabels.map(([, text]) => text));
     const y = value => p.ph * (high - value) / (high - low);  // a value in the units shown
     const ys = sample => y(k * sample);                         // a stored sample, in full scale
+    // Gate coordinates stay in ms even when the visible labels switch to µs or s.
+    const timeAxis = Engineering.time(Math.max(Math.abs(from), Math.abs(to)) / impulse.sample_rate);
+    const displayMs = timeAxis.scale * 1000;
     const dt = niceStep((to - from) * scale, p.pw < 360 ? 5 : 9);
     p.begin();
     for (let t = Math.ceil(from * scale / dt) * dt; t <= to * scale; t += dt)
-        p.gridX(x(t / scale), fmt(t, dt));
+        p.gridX(x(t / scale), fmt(t / displayMs, dt / displayMs));
     for (const [v, text] of yLabels) p.gridY(y(v), text);
     p.clip();
     const c = p.ctx;
@@ -619,7 +622,7 @@ function drawImpulse() {
     }
     c.stroke();
     p.unclip();
-    p.frame("ms", gain.unit);
+    p.frame(timeAxis.unit, gain.unit);
     // the peak's time in a fixed-width box (interfaces.md, Section 9; ui_audit.md, FRA-16)
     el("impulse-info").innerHTML = "Peak " + fnum(impulse.peak_frame * scale, 5, 2, true) + " ms";
     el("impulse-info").title = el("impulse-info").textContent;
@@ -813,9 +816,9 @@ function redraw() {
         });
         if (delay) {
             const largest = traces.flat().reduce((a, v) => (Number.isFinite(v) ? Math.max(a, Math.abs(v)) : a), 0);
-            const micro = largest < 1e-3;
-            item.unit = micro ? "µs" : "ms";
-            traces = traces.map(t => t.map(v => (Number.isFinite(v) ? v * (micro ? 1e6 : 1e3) : null)));
+            const timeAxis = Engineering.time(largest || 1e-6);
+            item.unit = timeAxis.unit;
+            traces = traces.map(t => t.map(v => (Number.isFinite(v) ? v / timeAxis.scale : null)));
         }
         const values = traces.flat().filter(Number.isFinite);
         const fMin = swept ? result.low_hz : frequencies[0], fMax = swept ? result.high_hz : frequencies.at(-1);
@@ -835,7 +838,7 @@ function redraw() {
             for (const multiple of [1, 2, 5]) {
                 const f = multiple * 10 ** decade;
                 if (f >= fMin && f <= fMax) {
-                    const label = multiple === 1 || hi - lo < 1.2 ? (f >= 1000 ? f / 1000 + "k" : String(f)) : null;
+                    const label = logFrequencyLabel(f, p.pw / (hi - lo));
                     p.gridX(xpos(f), label);
                 }
             }
@@ -901,9 +904,9 @@ function redraw() {
                 const label = item.labels ? item.labels[i] : (dual && traces.length > 1 ? "H" + (i + 1) + " " : "");
                 return label + fnum(Number.isFinite(value) ? value : null, 4, 2, true);
             });
-            // fixed-width fields (interfaces.md, Section 9): hertz with one decimal, values with two, "-" where a
+            // fixed-width fields (interfaces.md, Section 9): hertz with at least one decimal, values with two, "-" where a
             // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
-            item.readout.innerHTML = fnum(frequencies[cursor], 5, 1, false) + " Hz, " + val.join(", ") + " " + item.unit;
+            item.readout.innerHTML = cursorHz(frequencies[cursor], Engineering.spacingAt(frequencies, cursor)) + ", " + val.join(", ") + " " + item.unit;
             item.readout.title = item.readout.textContent;
         } else { item.readout.innerHTML = ""; item.readout.title = ""; }
         p.unclip();

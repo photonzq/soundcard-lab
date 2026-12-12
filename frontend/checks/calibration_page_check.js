@@ -131,7 +131,7 @@ const sandbox = {
     localStorage: {getItem: () => null, setItem() {}},
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "replies.js", "calibration.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "replies.js", "units.js", "calibration.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 
 const deliver = m => page.socket.emit("message", {data: JSON.stringify(m)});
 const last = () => page.sent[page.sent.length - 1];

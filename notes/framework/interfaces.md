@@ -465,7 +465,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone`, `mls`, or `pass` and `control` with the fields of Section 23.5), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
 | `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` and `histogram` (Section 29) are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once. While its tab is hidden (`document.hidden`) the main page asks for no `scope`, `spectrum` or `persist`, whose newest frame is all it would draw, and for them again when the tab shows; the spectrogram's rows and the readout keep coming (Section 24.5) |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
-| `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
+| `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`, `file_seconds` (the seconds of that stream until its sample file reaches the folder's file-size limit, null when the file system has none) and `wav_seconds` (until it passes the WAV export's limit, after which the export writes RF64); `free_bytes` of the folder's disk; `file_limit_bytes` (the largest file the folder's file system holds, $2^{32} - 1$ on FAT, or null) and `file_system` (its name where known: `FAT32` and the other FAT names on Windows, `FAT` or `exFAT` on Linux, or null); `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
@@ -722,9 +722,10 @@ WAV downloads, a recording's stream and an impulse response alike, are sent as `
 
 Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`, `sweeps.html`, `impedance.html`, `meters.html`,
 `files.html`, `filters.html`, `calibration.html`) has the same header and loads `web/header.js` last. The header has two
-rows whose height never follows what they show: row 1 the title, the links, the output icon and Stop output, which wraps
-whole items only when the window is too narrow for it; row 2 (`div.header-line`, 20 px high) the status line, the input
-and output clipping badges and Stop output's reply, each in room of its own, so that no message moves anything else:
+rows. The current link identifies the page visually and the heading remains available to screen readers.
+The second row shows the input rate and mode, input gaps and output underruns, alongside status and clipping.
+During recording the Files link shows the longest reported stream duration. Stop recording targets the single
+active recorder by PID. With several recordings, the link shows a count and Files offers individual stops.
 
 1. **Links to the pages.** Scope and spectrum, Generator, Lock-in, FRA, Sweeps, Impedance, Meters, Files, Filters and
    Calibration, in that order, each opening in a window of its own (`target` `scm-main`, `scm-generator`, `scm-lockin`,
@@ -733,10 +734,8 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    text. Each page's heading and window title are its link's name ("Scope and spectrum", "Generator", "Lock-in", "FRA",
    "Sweeps", "Impedance", "Meters", "Files", "Filters", "Calibration").
 2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows for 5 s at the
-   right end of row 2, under the button, in a slot 40em wide at its 12 px type, which gives way down to 16em in a narrow
-   window but never follows its text, one line tall also when empty, cut with an ellipsis, with the full text as its
-   title; a page request the gateway could not read (usability review 2.8) shows there too, and a Stop without a gateway
-   says "The gateway is not reachable."
+   right end of row 2, under the button, using at most 45% of the row. Its title gives the full reply.
+
 3. **Indicators** before it. Right beside it, always shown, an icon of whether anything sends output, which the user
    asked for: the speaker glyph of the Windows icon font (U+E767) in the success colour while a tone, a source or a
    frequency-response sweep plays (the state's `tone.on` and `tones[k].on`, the sources' `on` or `playing`, and
@@ -747,8 +746,7 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    reachable", and "Connecting to the gateway" before the header's connection opens. In row 2, before the Stop reply,
    "Input clipping" and "Output clipping" in the error colour while the stream's `clipped_samples` count has risen
    within the last 5 s, so that a short overload is still seen, with the count since the stream opened in the tooltip. A
-   falling count (a reopened stream) is not a rise. Off, each keeps its room (the class `off`, `visibility: hidden`),
-   never the `hidden` attribute.
+   falling count (a reopened stream) is not a rise. Off, each gives its room back to the status line.
 4. **The status line**, at the left of row 2, taking the room the badges and the reply leave, on one line cut with an
    ellipsis, its full text as its title. It shows trouble only: the gateway's `status` while its `level` is `warning` or
    `error`, in that level's colour, with `status_detail` in brackets in the title; and the page's own words about its
@@ -1026,7 +1024,7 @@ with its positions, so one of each per session is not a break.
 | Meters: Leq, the largest Fast levels, peak, largest and smallest holds | processing thread (meters) | code 81, `meters` `action` `reset` | Meters page: Reset Leq and holds |
 | Lock-in statistics: mean and standard deviation of $X$ and $Y$ over the window | processing thread (lock-in bank) | code 65 with bit 0, `lockin` `stats` `reset` (Section 16.4); also a `set` | Lock-in page, strip chart: Clear (the window is the chart's time span) |
 | Lock-in filters (their state, and so the settling) | processing thread | code 53, `lockin` `reset` | Lock-in page: Restart |
-| Input stream counters: packets, gap events and frames, refused packets, discontinuities, time-stamp errors, silent packets, steps back, long gaps, repeats dropped, position corrections, the largest correction, packets dropped by the time rule | capture thread (ingest) | code 66 bit 0, `counters` `reset` `input`; the first repeat after it is reported again | Main page, Engine panel: Reset counters |
+| Input stream counters: packets, clipped samples, gap events and frames, refused packets, discontinuities, time-stamp errors, silent packets, steps back, long gaps, repeats dropped, position corrections, the largest correction, packets dropped by the time rule | capture thread (ingest) | code 66 bit 0, `counters` `reset` `input`; the first repeat after it is reported again | Main page, Engine panel: Reset counters |
 | Output stream counters: packets, underruns, frames skipped, clipped samples | render thread (output) | code 66 bit 1, `counters` `reset` `output`; the first clip after it is reported again | Generator page, output box: Reset counters |
 
 Some figures are not reset because they are not accumulated statistics: the frames written, the sessions and the ring's
@@ -1222,8 +1220,8 @@ $E = N \sum_k w_k^2 / \left(\sum_k w_k\right)^2$, and is the same for every leng
 (`FftDialog.ENBW_BINS`, which keeps them to 16 digits). The example's ENBW is $3.7703 \times 48000/8192 = 3.7703
 \times 5.8594 = 22.09$ Hz. The hop $\mathrm{round}(N(1 - o))$ is the engine's own (at least 1 sample); the preview's
 overlap is fixed at 0.5 in the gateway (`gateway/src/preview.cpp`, `monitor_configure`), so its dialog says "(fixed)"
-and offers no overlap. Frequencies are shown with four significant digits (whole hertz from 10 kHz up) and times with
-three, in ms below 1 s.
+and offers no overlap. Frequencies are shown with four significant digits in Hz or kHz and times with
+three, using the time prefix for the interval.
 
 **Placement.** The dialog is placed beside the panel of the button it was opened from and kept inside the window, so
 that the panel's own settings stay in view: for the main page's side panel, to the left of the panel, over the plots
@@ -1585,7 +1583,7 @@ programs), ASCII wherever possible, and for the trigger level decimals that foll
   | Lock-in table | R, X, Y in `sciText` in FS rms or as a ratio; in V or Pa as plain decimals of five significant digits with the row's SI prefix (Section 22.6); dB and degrees with 2 decimals; reference and ENBW in Hz with 4 |
   | Lock-in PLL line | Hz with 4 decimals; phase error with 4; amplitude in dBFS with 2; then the state at the end, "locked for" the time with 1 decimal, or "not locked" |
   | Fast demodulators and controller | the state on a line of its own above the numbers; `fsci` for R, X, Y and the controller's values, "FS rms" once after R; dB and degrees with 2 |
-  | Frequency-response cursor | Hz with 1 decimal; each value with 2 decimals, signed, `-` where a point has none; the unit once, after the last value |
+  | Frequency-response cursor | Hz with at least 1 decimal, increasing precision for closely spaced points; each value with 2 decimals, signed, `-` where a point has none; the unit once, after the last value |
   | Lock-in readouts' heading | output rate in Sa/s with 1 decimal |
   | Frequency-response impulse | the peak in ms with 2 decimals, signed; the gate's length in ms with 2 and its resolution 1/T in Hz with 1 |
   | Sweeps result line | the steps measured, the steps skipped by stop rules and the total, in boxes as wide as the total's digits |
@@ -1641,6 +1639,16 @@ setting is shown only while it is used or applicable. Every part of the page fol
 4. **Remembered.** Whether a box is open is kept for the page's session, and opening a box never changes a setting.
 
 ### 9.2 Scale controls in the plot headings, and the spacing
+
+The shared display rules in `units.js` and `plot.js` keep the axis coordinates in base units. A linear spectrum
+uses one unit for its entire frequency axis, usually kHz. Sub-hertz tick spacing keeps Hz. Logarithmic axes
+label decades with compact engineering notation (100, 1k, 10k). Wider plots also label 2 and 5 within decades.
+Linear ticks use the decimal places required by the labelled interval, including fractional steps such as 0.25.
+Frequency cursors use absolute Hz with at least one decimal and additional places for closely spaced bins.
+
+Time axes choose one unit for the visible range. The impulse gate fields remain in ms at any zoom.
+The Filters cursor shares one time unit for the applied and edited delays. Live voltage and pressure readouts
+use the prefix rules in Section 22.6. These choices only affect the displayed text.
 
 The user asked for controls that set a plot's x and y scale in the free space of its heading, beside the window
 buttons, stepping 1, 2, 5, and for a tighter layout. The controls are on the plots with a time axis only: the main
@@ -2540,7 +2548,7 @@ console window.
 little-endian; frame $k$ is engine index first $+\,k$; missed frames are zeros), `.blocks` (the stream's 32-byte block
 records of the span, as in Section 2) and `.json` (the sidecar: `phase` `recording` or `ended`, `started_utc`,
 `stream` with `slot`, `direction`, `device`, `share_mode`, `wait_mode`, `session`, `generation`, `stream_mapping` and
-`pre_seconds`, then `sample_rate`, `channels`, `sample_format`, `first_index`, `stop_index`, `files`, and at the end
+`pre_seconds`, then `sample_rate`, `channels`, `sample_format`, `first_index`, `stop_index`, `files`, `time` (below, "Its absolute time"), and at the end
 `ended`, `frames`, `last_index`, `frames_missed`, `missed` as pairs of first index and length, `block_records_lost`,
 `events` as the dictionaries of the engine's events, and `error`). `recorder.exe --export SIDECAR [--format
 auto|wav|rf64] [--out OUT]` writes a WAV or RF64 file of the samples beside them.
@@ -2557,6 +2565,32 @@ and filtered streams.
 For stereo capture, bits 10–12 of a block's `flags` encode the map. Code 0 means unavailable. Codes 1–4
 mean LR, LL, RR, and RL, respectively. These bits carry through to the filtered block log. The block record
 size and discontinuity flags retain their existing meaning.
+
+**Its absolute time.** `started_utc` is the recorder's wall clock, to the second, when it opened the files, and no
+sample's time; the sidecar's `time` gives that. The block records' `qpc_100ns` are on the engine's packet clock
+(`CLOCK_MONOTONIC` on Linux, the performance counter on Windows, in 100-ns units; `engine/src/platform_*.cpp`,
+`plat_monotonic_100ns`), which counts from the machine's start and has no date. `time` holds `clock` (that clock's
+name), `units` (`100 ns`), `utc_epoch` (`1601-01-01T00:00:00Z`: UTC is counted in 100-ns units from then, as a Windows
+FILETIME and the engine's `plat_utc_100ns`), `synchronized` (whether the system keeps its clock synchronized, from
+`adjtimex` on Linux; null on Windows, where it is not known), `anchors`, and the first frame's time:
+`first_frame_clock_100ns` (on the packet clock), `first_frame_utc_100ns` and `first_frame_utc` (text to the
+microsecond), and `first_frame_packets` (how many packets gave it).
+
+- An anchor is `[clock, utc, half_gap]`: the packet clock and UTC read together, the clock's value the middle of two
+  reads around the UTC read, and half the time between those two, the anchor's uncertainty; the best of five tries.
+  The recorder takes one at the start, one every 60 s and one at the end, about 60 bytes of the sidecar each, 180 in
+  three hours. One costs 0.3 µs on the Linux test machine and 0.4 to 1.8 µs on the Windows test computer
+  (`gateway/checks/recorder_check.cpp`). On Linux the time service steers UTC and `CLOCK_MONOTONIC` alike, so their
+  difference changes only when the clock is stepped, which the anchors show; on Windows the performance counter is
+  never steered while UTC is, and the anchors follow the drift between them.
+- The first frame's packet-clock time is the mean, over the first 100 packets that carry a time, of each packet's time
+  less its frames from the first frame at the nominal rate: a hundred packets divide the packets' scatter by ten, while
+  a rate 19 ppm off adds about 10 µs over that second. Its UTC is the nearest anchor's UTC plus the packet clock's
+  difference from it. Any other frame's time follows from its index, with the block records near it or the rate.
+- What it does not hold: the time between the sound at the converter and the packet's time, a few milliseconds and the
+  device's own, which only a loopback measurement can find; and UTC itself is only as good as the time service, within
+  a few milliseconds on the Linux test machine (plan Section 41.5). The integers of 100-ns UTC pass $2^{53}$, so a
+  JavaScript reader takes `first_frame_utc`.
 
 **Its status.** Once a second, `DIR/NAME.status.json`, and `PID.json` in the folder `soundcard-recorder` under
 `%LOCALAPPDATA%`, hold `pid`, `name`, `dir` and, for each stream, `file`, `frames`, `next_index`, `frames_missed`,
@@ -2579,6 +2613,22 @@ file keeps the whole frames that reached it, cut back to the last whole frame, a
 works as of any other. A stream of the same recorder that has not failed goes on, the process exits when its last
 stream has ended, and the engine, the gateway and other recorders are not affected (plan Section 41.6). A WAV is not
 written during a recording, only by an export afterwards, which chooses RF64 past the WAV's limit.
+
+**The file-size limit, before a recording.** The gateway finds the folder's file-size limit from the folder or its
+nearest existing parent: on Windows from the volume's file system name (FAT, FAT12, FAT16 and FAT32 hold at most
+$2^{32} - 1$ bytes; Windows also reports Google Drive's virtual drive as FAT32, and it counts as FAT32), on Linux from
+`pathconf(_PC_FILESIZEBITS)` (32 bits on vfat, 64 on ext4, btrfs, ZFS, exFAT and NTFS). The state gives it in the
+estimate (Section 8, `record`), with each stream's time to it,
+
+$$t_\mathrm{file} = \frac{\lfloor (2^{32} - 1) / (4\,n) \rfloor}{f_s},$$
+
+for $n$ channels at the rate $f_s$, 11 185 s = 3.1 h for a stereo stream at 48 kHz. A recording with a length or a
+size limit whose sample file would pass it, counting its start in the past, is refused at `start` before any folder is
+made, with the stream, the size it would write and the limit named; one without a length starts and stops there with a
+write error. The Record panel shows it on the estimate's third line, whose room is always kept: the stream whose file
+reaches the limit first, in the caution colour, with the time to it, or for a recording that would be refused, "Too
+long … not started". With the WAV export chosen and no such limit, the same line notes when the export becomes RF64,
+past $\lfloor (2^{32} - 1 - 50)/(4\,n) \rfloor / f_s$ (the 50 bytes of the WAV's header), not in the caution colour.
 
 **Length, buffers and space.** A recording has no length limit of its own: without `--seconds` it runs until it is
 stopped, and its memory does not grow with its length, because the recorder writes what it copies. Two buffers lie in
@@ -3600,7 +3650,7 @@ message to the gateway. The response must not move by $180^\circ$ or more betwee
   crossing, the phase margin on the phase plot and the gain margin on the magnitude plot.
 - **Group delay**, a check box in the Phase plot's head, kept: a plot below the phase of
   $-(1/360^\circ)\, d\varphi/df$ for each estimator shown, by central differences with each phase step modulo
-  $360^\circ$, smoothed with the magnitude's smoothing selection, in ms, or in µs when its largest value is below 1 ms.
+  $360^\circ$, smoothed with the magnitude's smoothing selection, with one time unit chosen from the largest absolute delay.
   The cursor reads it.
 - The CSV is unchanged.
 
@@ -3827,7 +3877,7 @@ the frequency-response page to the Sweeps page, whose sweeper measures the raw o
 26.3). The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of
 voltages.
 
-Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
+Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS and ratios take none. Frequency readouts use Hz or kHz according to context (Section 9.2). Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 
 ### 22.7 Checks
 
@@ -4989,7 +5039,7 @@ code 67 (which reapplies the digital-gain policy), and periodically with the vol
   and leaves the analog and unknown ones as it found them. Digital settings are read back on every capture channel.
 - **PipeWire's shared input (Linux, shared).** The engine resolves the source linked to its own capture stream,
   reads that card's ALSA controls, and lists the source device's available microphone routes. PipeWire owns the
-  individual mixer controls. The dialog offers their combined route gain through "PipeWire volume" (place 2),
+  individual mixer controls. The route itself has `in_path` set when active. The dialog offers their combined route gain through "PipeWire volume" (place 2),
   $20 \log_{10}(v / v_0)$ for route volume $v$ and base volume $v_0$. At open, route change or refresh the engine
   targets $v_0 \cdot 10^{G/20}$, where $G$ is the sum of analog and unknown gains on the path. It verifies the
   resulting digital settings using the ALSA readback and any software volumes reported by PipeWire. A requested
@@ -5053,7 +5103,7 @@ The state's `input_controls` is `null` when the engine gives no mapping, and oth
 
 - `mode`: `"none"`, `"card"`, `"pipewire"` or `"endpoint"`; `card`, `microphone`; `channel_map`: `"LR"`, `"LL"`,
   `"RR"` or `"RL"`; `base_volume` and `route_volume` (numbers or `null`); `updates`;
-- `total_db`: the sum of `value_db` over the controls with `in_path` and a known value, `null` when there is none;
+- `total_db`: the sum of known active stage gains, excluding the combined PipeWire route to avoid counting the same gain twice. With no known active stage the value is `null`;
 - `controls`: for each, `index`, `name`, `kind` (`"analog"`, `"digital"`, `"unknown"`), `place` (`"card"`,
   `"endpoint"`, `"pipewire"`), `writable`, `in_path`, `set_by_engine` (booleans), `min_db`, `max_db`, `value_db`
   (`null` when not known), `steps` (the list of dB values, possibly empty), `value_step` (`null` without steps),
@@ -5072,11 +5122,18 @@ whose fields are missing or out of range with a message naming the field, and se
 The Input fold of the side panel carries a line `#ic-line` with the input's total gain and the microphone in use, and
 a button `#ic-open`, "Gain and microphone…", which opens the non-modal dialog `#ic-dialog` (Escape and Close shut
 it). The dialog holds an information icon explaining the kinds; one line for each outside source whose status is not
-ok or not used (`#ic-src-pipewire`, `#ic-src-codec`, `#ic-src-mixer`, each with its room kept so that nothing moves); a
+ok or not used (`#ic-src-pipewire`, `#ic-src-codec`, `#ic-src-mixer`, sharing one reserved line and expanding for warnings); a
 table `#ic-table` of the controls (name, kind, value, and a choice of positions or a number for a writable analog or
 unknown control; the confirmed unity or nearest-step status for a digital one); the microphone `#ic-route` (a choice among the available routes in
 shared mode, the microphone in use as text otherwise); the channels `#ic-channels`; the reply `#ic-reply`; and the
-buttons `#ic-refresh` and `#ic-close`. The fold's summary adds the total gain.
+buttons `#ic-refresh` and `#ic-close`. The fold's summary adds the total gain. The information box reports active digital status and excludes the
+combined route and inactive controls. Unclassified stages are identified separately.
+
+The input panel keeps live levels visible while folded. When available, `state.input.levels` gives one
+`{peak, rms}` pair in linear FS per mapped channel over the newest 250 ms before filtering. Peak is the
+largest absolute sample. The display converts RMS to sine-referenced dBFS and shows headroom as negative
+peak dBFS. The cumulative clip counter uses both int16 rails or absolute amplitude ≥ 0.99999 FS for other formats.
+The generator preview gives null frequency, largest-tone frequency and largest-tone level for constant samples.
 
 ### 28.8 Checks
 

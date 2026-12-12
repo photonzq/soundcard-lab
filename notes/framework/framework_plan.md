@@ -2152,6 +2152,12 @@ lock-in page.
 
 ## 23. The meters
 
+**Input monitoring.** The optional Monitor inputs 1 + 2 preset replaces the current panels after confirmation.
+Each channel has RMS and peak in dBFS and DC in FS. The live peak label flags clipping in the current meter
+interval. The shared header holds short clip events for five seconds and shows acquisition counters and recording
+status across pages (interfaces, Section 8.3). The default panel layout stays available.
+
+
 A meter tells how large a signal is over time: the true rms value of every sample, the sound level with a frequency
 and a time weighting, the equivalent level over a measurement, and the largest values since a reset. The established
 programs offer this as a true-RMS voltmeter (9 of the 16 programs of Section 20, a partial offer counted as half) and
@@ -4007,6 +4013,12 @@ loads unchanged.
 | Curves | `frequency_hz`, `gain_db`, optional `phase_deg` | Separated by commas, semicolons, tabs or spaces; only lines that begin with a number are read; frequencies rising, at least two points; a line "Sensitivity $x$ dBFS" or "Sens Factor $=x$ dB" read as the microphone's sensitivity [M6, calfiles.html] |
 
 ### 29.6 Where the units appear
+
+The shared formatter in `frontend/web/units.js` selects engineering prefixes from femto through tera.
+Linear frequency and time axes use a common unit across ticks. Log frequency axes use compact labels.
+Cursor precision follows the spacing of nearby frequencies where available. The display rules in
+`interfaces.md`, Sections 9.2 and 22.6, preserve the units of editable settings, commands and exports.
+For a squared voltage or pressure density the display scale is the square of the amplitude prefix.
 
 Table 55 lists what each page shows once a calibration exists. On the frequency-response page, a single-channel
 response $H_\mathrm{FS}$, input over generator in full-scale units, becomes the device's gain in V/V with the two
@@ -6698,7 +6710,14 @@ In Linux shared mode, opening the input, changing the source or route, or pressi
 linear route volume $v = \min(1, v_0 \cdot 10^{G/20})$, with base volume $v_0$ and $G$ the sum in dB of the
 measured non-digital mixer gains on the active path, including controls of unknown kind. `wpctl` takes
 the cube root of $v$ on its user scale. PipeWire distributes the requested gain among the card's controls.
-The dialog displays the mixer readbacks. The engine reports known digital gains on the active path and
+The dialog separates the combined PipeWire route gain from the mixer readbacks. The route is active but
+excluded from the mixer sum. Digital verification covers only identified active stages. The Gain and microphone information box reports digital verification and unknown active stages.
+The Scope input panel shows peak, sine-referenced RMS and peak headroom from the latest 250 ms of
+mapped capture before filtering, independently of the trigger and hold. The capture writer counts selected
+samples at either int16 rail or at absolute amplitude ≥ 0.99999 FS for other formats, until a counter reset
+or stream reopen. These counts indicate digital overload risk and cannot detect upstream analog compression.
+The generator suppresses frequency and spectral peak estimates on constant output. Floating dialogs stay
+within the viewport when their contents or the window change size. The engine reports known digital gains on the active path and
 reported PipeWire software gains when their unity setting cannot be confirmed. A manual route-gain request must read back as requested and keep the
 known digital and reported software gains at unity. If either check fails, the engine rejects the request
 and attempts to restore the previous volume of the same route (Figure 95).
@@ -7486,10 +7505,27 @@ $1\,248\,618$ in units of $2^{-16}$ ppm, that is
 
 $$\frac{1\,248\,618}{65\,536} = 19.05\ \mathrm{ppm},$$
 
-the size of the card's offset. The machine's timer is sped up by 19.05 ppm to keep time, and the card, left as it is,
-then appears 19.06 ppm slow: both run from the same crystal, which is about 19 ppm slow. For a recording this means
-that its sample index is the card's time, and converting it to the machine's clock takes the rate fitted over the span
-in question, which here moved by a few parts per million between the service's polls.
+the size of the card's offset.
+
+The measurement is a ratio: the card's frames counted against the seconds of `CLOCK_MONOTONIC`, and by itself it
+cannot say which of the two runs off. What decides it is that `CLOCK_MONOTONIC` is not the machine's crystal as it is:
+the kernel runs it from the uncorrected clock, `CLOCK_MONOTONIC_RAW`, sped up by the frequency correction $f$ that the
+time service sets so that it keeps UTC. Over the run the service held it to UTC within a few milliseconds (its last
+poll reported a jitter of 2.9 ms), so the mean rate over the $T = 10\,800$ s is known to about
+
+$$\frac{2 \times 2.9\ \mathrm{ms}}{10\,800\ \mathrm{s}} = 0.5\ \mathrm{ppm},$$
+
+taking an offset error of 2.9 ms at each end, and the card ran $-19.1 \pm 0.5$ ppm against UTC: it is slow, not the
+machine's clock. Against the uncorrected clock, $\mathrm{MONOTONIC} = \mathrm{RAW} \times (1 + f)$ with $f = 19.05$
+ppm, the card would read
+
+$$-19.06\ \mathrm{ppm} + 19.05\ \mathrm{ppm} = -0.01\ \mathrm{ppm},$$
+
+the same rate as the machine's own crystal. That points to one crystal, about 19 ppm slow, driving both the card's
+sample clock and the machine's timer. It is an inference: $f$ was read once, after the run, and the card was not timed
+against `CLOCK_MONOTONIC_RAW` directly. For a recording, the sample index is the card's time; converting it to the
+machine's clock takes the rate fitted over the span in question, which here moved by a few parts per million between
+the service's polls, and converting it to true time takes the card's own offset, here 19 ppm, 1.6 s a day.
 
 ![Figure 112](figures/framework_marathon_clock.png)
 
@@ -7536,6 +7572,33 @@ the write that failed had put part of its 30 ms of frames into the file before t
 also have ended inside a frame. The recorder now cuts the sample file back to its last whole frame after a failed
 write and counts exactly the frames it holds (`gateway/recorder/recorder_core.cpp`, `write_loop`), and the second run
 above is of that version. The behaviour is the contract's (interfaces.md, Section 15.5, "A write that fails").
+
+The Record panel now says so before a recording starts (interfaces.md, Section 15.5, "The file-size limit, before a
+recording"; the user's choices: a warning on a third estimate line, a recording with a length past the limit refused,
+Google Drive's drive treated as the FAT32 it reports, and a note when the WAV export becomes RF64). Its live check
+(`scripts_archive/recorder_limit/file_limit_live_check.py`) passed 11 of 11 on each system: on Windows against a folder on
+Google Drive (reported FAT32) and one on C: (NTFS), on Linux against `/boot/efi` (vfat) and the home folder (ZFS); in each,
+the limit and each stream's time to it, 11 185 s for a stereo stream at 48 kHz, and a recording of 3.5 h on the FAT
+folder refused with no folder made.
+
+### 41.7 The absolute time of a recording
+
+A recording said when it began only by `started_utc`, the recorder's wall clock to the second, taken when it opened
+its files: its first frame can lie hundreds of milliseconds from it (the device's buffer, up to 200 ms here, and the
+30 ms copy), and up to 10.6 s before it with a start in the past. The packets' times in the block records are precise,
+but on a clock that counts from the machine's start. The sidecar now pairs that clock with UTC and gives the first
+frame's UTC (interfaces.md, Section 15.5, "Its absolute time"; the recording guide, Section 11), at the user's
+condition that the cost be low: an anchor costs 0.26 µs on the Linux test machine and 0.4 to 1.8 µs on the Windows
+test computer, one a minute, and about 60 bytes of the sidecar; nothing changes in the engine.
+
+`recorder_check` checks the fields against its synthetic engine, whose packets carry exactly 10 000 times their first
+index, and finds the first frame's time exactly. `scripts_archive/recorder_limit/time_live_check.py` records the input
+and the output for 130 s with the engine and passed 14 of 14 on each system: four anchors, each read within 0.1 µs;
+UTC and the packet clock advancing alike between them to 0.01 ppm; the first frame's time against a straight line
+through every packet of the block file within 54 µs (input) and 151 µs (output) on Linux, whose packets scatter by 606
+µs and 67 µs rms, and within 0.3 µs and 2.4 µs on Windows, whose input packets scatter by 7.3 µs rms; and its UTC 0.27
+to 0.93 s after `started_utc`'s whole second. What it leaves open is the delay inside the device, between the sound at
+the converter and the packet's time.
 
 ## 42. A histogram of the samples
 

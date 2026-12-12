@@ -228,13 +228,13 @@ deliver(stateMsg(stream("output", 2), srcs));
 
 const d = elements.diagram;
 const all = descendants(d);
-const junctions = all.filter(e => e.className === "junction");
+const junctions = all.filter(e => e.className?.split(" ").includes("junction"));
 check("diagram for two outputs: 13 rows (tone 1, 8 sources, tones 2 to 4, FRA) x 2 crossings", junctions.length, 26, 0);
 const junc = (i, j) => junctions[i * 2 + j];
 check("source 3 routed to output 2 only (1 = boxes off, on)", !junc(3, 0).checked && junc(3, 1).checked ? 1 : 0, 1, 0);
 check("source 5 with mask 0 shown on both outputs (1 = yes)", junc(5, 0).checked && junc(5, 1).checked ? 1 : 0, 1, 0);
 check("the tone, mask 0, shown on both outputs (1 = yes)", junc(0, 0).checked && junc(0, 1).checked ? 1 : 0, 1, 0);
-const onBoxes = all.filter(e => e.tagName === "INPUT" && e.type === "checkbox" && e.className !== "junction");
+const onBoxes = all.filter(e => e.tagName === "INPUT" && e.type === "checkbox" && !e.className?.split(" ").includes("junction"));
 check("one On box per row", onBoxes.length, 13, 0);
 check("On boxes ticked for the playing sources 3 and 5 only (1 = yes)",
       onBoxes.map((b, i) => b.checked === (i === 3 || i === 5)).every(x => x) ? 1 : 0, 1, 0);
@@ -257,7 +257,7 @@ check("the output device's state first, then its format (1 = yes, the title the 
       1 : 0, 1, 0);
 // The geometry before any layout is measured (the stand-in has none): blocks 230 px wide and 70 px high, rows 78 px
 // apart from the first row's top at 66 px, the filter boxes 20 px right of the blocks.
-const blocks0 = all.filter(e => e.className === "block" && e.children.some(k => k.className === "block-head"));
+const blocks0 = all.filter(e => e.className?.split(" ").includes("block") && e.children.some(k => k.className === "block-head"));
 check("the blocks' width without a layout to measure, G.bwMin (px)", parseFloat(blocks0[0].style.width), 230, 0);
 check("the blocks' height, a head and two summary lines (px)", parseFloat(blocks0[0].style.height), 70, 0);
 check("the rows' pitch: the second row's top less the first's (px)",
@@ -528,7 +528,7 @@ check("the trigger choices: free running and outputs 1 and 2, before the phase c
 // ---- no output stream --------------------------------------------------------------------------------------------------
 deliver(stateMsg(null, Array.from({length: 8}, (_, k) => source(k))));
 const all2 = descendants(d);
-check("no output stream: no crossings", all2.filter(e => e.className === "junction").length, 0, 0);
+check("no output stream: no crossings", all2.filter(e => e.className?.split(" ").includes("junction")).length, 0, 0);
 check("no output stream: the sum block says so (1 = 'no output', tooltip 'No output stream')",
       all2.some(e => e.className === "block sum-block" && e.title === "No output stream" &&
                      e.children.some(k => /sum-clipped/.test(k.className) && k.textContent === "no output")) ?
@@ -645,12 +645,14 @@ fraState.tones = [{on: false, freq_hz: 2000, dbfs: -20, channels: 0, applied_dbf
 fraState.fra_out = {outputs: 1, playing: true, shared: {"1": ["source 5"]}};  // source 5 plays on every output
 deliver(JSON.stringify(fraState));
 const allF = descendants(d);
-const onF = allF.filter(e => e.tagName === "INPUT" && e.type === "checkbox" && e.className !== "junction");
-const juncF = allF.filter(e => e.className === "junction");
+const onF = allF.filter(e => e.tagName === "INPUT" && e.type === "checkbox" && !e.className?.split(" ").includes("junction"));
+const juncF = allF.filter(e => e.className?.split(" ").includes("junction"));
 check("the FRA row's On box shows the measurement playing and cannot be switched (1 = yes)",
       onF[12].checked && onF[12].disabled ? 1 : 0, 1, 0);
 check("the sources' On boxes stay usable during the measurement (1 = yes)", !onF[1].disabled && !onF[3].disabled ? 1 : 0, 1, 0);
 check("the FRA row is routed to output 1 only (1 = yes)", juncF[24].checked && !juncF[25].checked ? 1 : 0, 1, 0);
+check("the active FRA route is highlighted", juncF[24].className.includes("playing") &&
+      !juncF[25].className.includes("playing") ? 1 : 0, 1, 0);
 const textsF = allF.filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
 check("while the measurement plays, source 5's row, which shares output 1, in the caution colour, its summary as " +
       "before (1 = yes)", lineOf(textsF, 5).join("|") === "Pink noise|-30.0 dBFS" &&
@@ -1322,7 +1324,7 @@ check("a microphone symbol and number per input at the left edge, input 1 above 
       inLabels().map(e => e.title + ":" + e.textContent).join("|") === "Input 1:\uE7201|Input 2:\uE7202" &&
       inLabels().every(e => e.style.left === "2px") &&
       parseFloat(inLabels()[0].style.top) < parseFloat(inLabels()[1].style.top) ? 1 : 0, 1, 0);
-const rowBlocks = () => dg().filter(e => e.className === "block" && (e.children || []).some(k => k.className === "block-head"));
+const rowBlocks = () => dg().filter(e => e.className?.split(" ").includes("block") && (e.children || []).some(k => k.className === "block-head"));
 // the blocks start right of the inputs' labelled lines (G.inLeft)
 check("the rows' blocks moved right of the inputs' lines (left edge in px)",
       parseFloat(rowBlocks()[0].style.left), 42, 0);
@@ -1362,12 +1364,12 @@ deliver(JSON.stringify(inState(ROWS_IN, true)));
 check("Input 1 playing on output 1: wires in the accent colour (input 1 + row 1 + output 2)",
       svgLines().filter(e => e.attrs.class === "wire live").length, 4, 0);
 check("Input 1's crossings: output 1 ticked, output 2 not (1 = yes)",
-      (() => { const j = dg().filter(e => e.className === "junction"); return j[0].checked && !j[1].checked; })() ? 1 : 0, 1, 0);
+      (() => { const j = dg().filter(e => e.className?.split(" ").includes("junction")); return j[0].checked && !j[1].checked; })() ? 1 : 0, 1, 0);
 // an input's row: the diagram shows its input, so its lines say only filtered or raw, and its gain (GEN-4)
 check("Input 1 reads 'Filtered' over 'Gain 0.0 dB' (1 = yes)",
       lineOf(dg().filter(e => /block-text/.test(e.className)), 0).join("|") === "Filtered|Gain 0.0 dB" ? 1 : 0, 1, 0);
 let nI = sent.length;
-const inOn = dg().filter(e => e.tagName === "INPUT" && e.type === "checkbox" && e.className !== "junction")[1];
+const inOn = dg().filter(e => e.tagName === "INPUT" && e.type === "checkbox" && !e.className?.split(" ").includes("junction"))[1];
 inOn.checked = true;
 fire(inOn, "change");
 let mI = sent[sent.length - 1];

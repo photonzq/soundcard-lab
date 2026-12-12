@@ -157,6 +157,45 @@ for (const [s, text] of [[119.6, "2 min 0 s"], [3599.6, "1.0 h"], [59.96, "1 min
                                  bytes: null, limit_seconds: null}}));
     check(`${s} s of free space reads "${text}" (1 = yes)`, est().free.endsWith(`about ${text}`) ? 1 : 0, 1, 0);
 }
+// The third estimate line (interfaces.md, Section 15.5, the folder's file-size limit): its room always kept; the stream
+// whose file reaches the folder's limit first, in the caution colour, without a length and with a length past it (not
+// started); nothing for a length within it; on a disk without a limit, the WAV export's change to RF64, not a caution.
+const fileLine = () => ({text: plain($("rec-est-file")), el: $("rec-est-file")});
+check("the file-size line: a third one-line estimate line before Record (1 = yes)",
+      $("rec-est-file") && /msg-line/.test($("rec-est-file").className) &&
+      root.innerHTML.indexOf('id="rec-est-free"') < root.innerHTML.indexOf('id="rec-est-file"') &&
+      root.innerHTML.indexOf('id="rec-est-file"') < root.innerHTML.indexOf('id="rec-start"') ? 1 : 0, 1, 0);
+const stereo = {rate: 48000, channels: 2, bytes_per_s: 387200, file_seconds: 11184.81, wav_seconds: 11184.81};
+const ntfsIn = {rate: 48000, channels: 2, bytes_per_s: 387200, file_seconds: null, wav_seconds: 11184.81};
+for (const [what, est, settings, text, caution] of [
+    ["FAT32, no length", {streams: {input: stereo}, file_limit_bytes: 4294967295, file_system: "FAT32", seconds: null},
+     {export: "none"}, "FAT32 stops a file at 4.29 GB: the input stops after 3.1 h", true],
+    ["FAT32, 3.5 h", {streams: {input: stereo}, file_limit_bytes: 4294967295, file_system: "FAT32", seconds: 12600},
+     {export: "none"}, "Too long: FAT32 stops the input file at 4.29 GB (3.1 h); not started", true],
+    ["FAT32, 1 h", {streams: {input: stereo}, file_limit_bytes: 4294967295, file_system: "FAT32", seconds: 3600},
+     {export: "none"}, "", false],
+    ["a FAT file system of no known name, no length", {streams: {output: stereo}, file_limit_bytes: 4294967295,
+     file_system: null, seconds: null}, {export: "none"},
+     "The folder's file system stops a file at 4.29 GB: the output stops after 3.1 h", true],
+    ["NTFS, WAV export, no length", {streams: {input: ntfsIn}, file_limit_bytes: null, file_system: "NTFS",
+     seconds: null}, {export: "wav"}, "The WAV export becomes RF64 past 3.1 h", false],
+    ["NTFS, WAV export, 4 h", {streams: {input: ntfsIn}, file_limit_bytes: null, file_system: "NTFS", seconds: 14400},
+     {export: "wav"}, "Exported as RF64: the input passes WAV's 4.29 GB at 3.1 h", false],
+    ["NTFS, WAV export, 1 h", {streams: {input: ntfsIn}, file_limit_bytes: null, file_system: "NTFS", seconds: 3600},
+     {export: "wav"}, "", false],
+    ["NTFS, no export, no length", {streams: {input: ntfsIn}, file_limit_bytes: null, file_system: "NTFS",
+     seconds: null}, {export: "none"}, "", false]]) {
+    deliver(stateMsg({estimate: Object.assign({bytes_per_s: 387200, free_bytes: 1.2e11, free_seconds: 3e5, bytes: null,
+                                               limit_seconds: null}, est),
+                      settings: Object.assign({}, settingsIn, settings)}));
+    const f = fileLine();
+    check(`the file-size line, ${what} ("${f.text}") (1 = '${text}', ${caution ? "" : "not "}in the caution colour)`,
+          f.text === text && f.el.title === text && /status-warning/.test(f.el.className) === caution &&
+          /msg-line/.test(f.el.className) ? 1 : 0, 1, 0);
+}
+check("the bubble names the file-size limit and RF64 (1 = yes)",
+      /id="rec-about" class="info-pop"[^>]*>[^<]*file system limits a file's size[^<]*RF64/.test(root.innerHTML) ? 1 : 0,
+      1, 0);
 $("rec-limit").value = "none";
 $("rec-limit").fire("change");
 $("rec-export").value = "none";

@@ -543,3 +543,32 @@ which it happened), `session`, and two arguments `arg0` and `arg1` whose meaning
 holds the most recent events only, so a burst of more events in one second than the ring holds can lose the oldest of
 them. Changes of the generator (a tone set or stopped) are not events yet; they are requested of the engine in
 `interfaces.md`, Section 15.1, so a recording of the input cannot yet say from its own files what was played.
+
+## 11. The absolute time of a sample
+
+`started_utc` says only to the second when the recorder began; the sidecar's `time` gives each sample's UTC
+(`interfaces.md`, Section 15.5, "Its absolute time"). Frame $k$ of the file is engine index `first_index` $+ k$, and its
+UTC, in 100-ns units since 1601, is about
+
+$$u_k = u_0 + \frac{k}{f_s} \times 10^7,$$
+
+with $u_0$ the sidecar's `first_frame_utc_100ns` and $f_s$ the `sample_rate`. Over a long recording the card's own
+clock runs a few to tens of parts per million off (19 ppm slow on the Linux test machine, plan Section 41.5), so for a
+frame far from the start take the packet clock's time from the block record that holds it, and the anchor nearest to
+that time: UTC $=$ the anchor's UTC $+$ (the packet clock's time $-$ the anchor's clock). In Python:
+
+```python
+import json, datetime
+side = json.load(open("NAME_input.json"))
+t = side["time"]
+u0, fs = t["first_frame_utc_100ns"], side["sample_rate"]
+def utc_of_frame(k):  # k: the frame's position in the file
+    u = u0 + k * 1e7 / fs
+    return datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(microseconds=u / 10)
+print(t["first_frame_utc"], utc_of_frame(48000))
+```
+
+The time is that of the packet that carried the sample to the engine, not of the sound at the microphone: the
+converter and the driver add a delay of their own, a few milliseconds, which only a loopback measurement finds. The
+sidecar says whether the system's clock was synchronized (`synchronized`, on Linux); unsynchronized, UTC drifts with
+the machine's crystal.

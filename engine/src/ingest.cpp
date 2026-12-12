@@ -47,7 +47,7 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
                                     &c->gap_frames,      &c->refused_packets, &c->discontinuities,
                                     &c->timestamp_errors, &c->silent_packets, &c->sessions,
                                     &c->position_back,   &c->long_gaps,       &c->repeats_dropped,
-                                    &c->position_corrections, &c->largest_correction, &c->time_mismatches};
+                                    &c->position_corrections, &c->largest_correction, &c->time_mismatches, &c->clipped_samples};
     for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
     c->reset_request.store(0, std::memory_order_relaxed);
     c->reset_done.store(0, std::memory_order_relaxed);
@@ -116,6 +116,12 @@ static void write_frames(Ingest* in, const uint8_t* src, uint64_t n, uint32_t ma
             if (src != nullptr) {
                 convert_to_samples(in->format, src, dst, span * in->channels);
                 if (map != 0) map_channels(dst, span, map);
+                // Count the selected channels before filtering. The positive int16 rail is below 1 FS.
+                const float rail = in->format == FMT_I16 ? 32767.0f / 32768.0f : 0.99999f;
+                uint64_t clips = 0;
+                for (uint64_t i = 0; i < span * in->channels; ++i)
+                    clips += dst[i] >= rail || dst[i] <= (in->format == FMT_I16 ? -1.0f : -rail);
+                if (clips) bump(&in->counters.clipped_samples, clips);
             } else
                 std::memset(dst, 0, static_cast<size_t>(span * in->channels) * sizeof(sample_t));
             if (src != nullptr) src += span * frame_bytes;
@@ -148,7 +154,7 @@ static void apply_counter_reset(Ingest* in) {
     std::atomic<uint64_t>* reset[] = {&c->packets, &c->gap_events, &c->gap_frames, &c->refused_packets,
                                       &c->discontinuities, &c->timestamp_errors, &c->silent_packets, &c->position_back,
                                       &c->long_gaps, &c->repeats_dropped, &c->position_corrections,
-                                      &c->largest_correction, &c->time_mismatches};
+                                      &c->largest_correction, &c->time_mismatches, &c->clipped_samples};
     for (std::atomic<uint64_t>* a : reset) a->store(0, std::memory_order_relaxed);
     in->repeat_reported = false;
     c->reset_done.store(rq, std::memory_order_release);

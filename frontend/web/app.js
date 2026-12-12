@@ -261,8 +261,8 @@ function drawScope() {
     const {ymin, ymax} = scopeYBounds(scopeFrame);
     const yp = scopeAxisPrefix(ymin, ymax);  // the axis's labels in mV for a range of +-2 mV
     const ystep = (ymax - ymin) / 8;
-    const yLabels = Array.from({length: 9}, (_, i) =>
-        i % 2 === 0 ? fmt((ymin + i * ystep) / yp.scale, ystep / yp.scale) : null);
+    const tick = yTickText(ymin, ystep, yp.scale);
+    const yLabels = Array.from({length: 9}, (_, i) => i % 2 === 0 ? tick(i) : null);
     // the left margin holds the widest label, at least the usual 60 px ("-0.00010" is wider; MAIN-17 (d))
     P.m.l = labelMargin(P, yLabels, 60);
     P.begin();
@@ -275,7 +275,7 @@ function drawScope() {
     // grid stand still. Taken from the trace, the axis would cancel the fraction and the t = 0 line would wander by up
     // to one frame instead.
     const x0 = -parseFloat($("tpos").value) * span;
-    const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
+    const timeAxis = Engineering.time(span), xs = 1 / timeAxis.scale, xUnit = timeAxis.unit;
     scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp};
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
@@ -577,7 +577,7 @@ function drawSpectrum() {
     specMap = {ax, top, bottom, rows: sc.rows};
     const X = f => ax.frac(f) * P.pw;
     const Y = db => (top - db) / (top - bottom) * P.ph;
-    for (const t of ax.ticks) P.gridX(X(t.f), t.label);
+    frequencyGrid(P, ax);
     const dy = (top - bottom) > 100 ? 20 : 10;
     for (let db = top; db >= bottom; db -= dy) P.gridY(Y(db), fmt(db, dy));
     P.clip();
@@ -615,7 +615,7 @@ function drawSpectrum() {
     if (!specFrame) P.message("no data");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
-    P.frame("Hz", sharedUnit(sc.rows));
+    P.frame(ax.unit, sharedUnit(sc.rows));
 }
 
 // ---- spectrogram ------------------------------------------------------------------------------------------------------
@@ -781,13 +781,13 @@ function drawSpectrogram() {
         c.restore();
     }
     // Grid of the frequency axis and the time axis (seconds before the newest row).
-    const tst = niceStep(span, 5);
+    const tst = niceStep(span, 5), timeAxis = Engineering.time(span);
     if (waterfall) {
-        for (const t of ax.ticks) P.gridX(ax.frac(t.f) * P.pw, t.label);
-        for (let t = 0; t <= span + 1e-9; t += tst) P.gridY(t / span * P.ph, fmt(-t, tst));
+        frequencyGrid(P, ax);
+        for (let t = 0; t <= span + 1e-9; t += tst) P.gridY(t / span * P.ph, fmt(-t / timeAxis.scale, tst / timeAxis.scale));
     } else {
-        for (const t of ax.ticks) P.gridY((1 - ax.frac(t.f)) * P.ph, t.label);
-        for (let t = 0; t <= span + 1e-9; t += tst) P.gridX((1 - t / span) * P.pw, fmt(-t, tst));
+        frequencyGrid(P, ax, true);
+        for (let t = 0; t <= span + 1e-9; t += tst) P.gridX((1 - t / span) * P.pw, fmt(-t / timeAxis.scale, tst / timeAxis.scale));
     }
     // Breaks in the data: a short tick on the time axis before each row that does not follow on.
     c.strokeStyle = cssVar("--marker");
@@ -805,8 +805,8 @@ function drawSpectrogram() {
     if (sg.count === 0) P.message("no data");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
-    if (waterfall) P.frame("Hz", "s");
-    else P.frame("s", "Hz");
+    if (waterfall) P.frame(ax.unit, timeAxis.unit);
+    else P.frame(timeAxis.unit, ax.unit);
     drawColourBar(P);
     if (sg.cap) {
         const sgN = state && state.spectrogram ? state.spectrogram.nfft : Math.round(inputRate() / sg.dx);
@@ -1745,7 +1745,29 @@ function showSummaries(m) {
     unknownPlays();  // while the gateway is not reachable, what played last is not claimed (MAIN-12)
 }
 
+// These readings follow capture even while Scope holds an older trace.
+let levelTimeout;
+function showInputLevels(input) {
+    const box = $("input-levels");
+    if (!box) return;
+    clearTimeout(levelTimeout);
+    if (input?.state !== "running" || !input.levels?.length) {
+        box.textContent = "Input levels unavailable";
+        return;
+    }
+    levelTimeout = setTimeout(() => showInputLevels(null), 3000);
+    const db = value => value === 0 ? "−∞" : (20 * Math.log10(value)).toFixed(1);
+    const rows = input.levels.map(({peak, rms}, i) => {
+        const room = peak === 0 ? "∞" : (-20 * Math.log10(peak)).toFixed(1);
+        return `<tr><th>${i + 1}</th><td>${db(peak)}</td><td>${db(Math.SQRT2 * rms)}</td><td>${room}</td></tr>`;
+    });
+    const clips = input.counters?.clipped_samples;
+    box.innerHTML = `<table class="counters"><tr><th>Ch</th><th>Peak</th><th>RMS</th><th>Headroom</th></tr>${rows.join("")}</table>` +
+        `Raw · 250 ms · dBFS · headroom in dB<br><span class="${clips ? "status-error" : ""}">Clipped samples ${clips ?? "-"}</span>`;
+}
+
 function showState(m) {
+    showInputLevels(m.input);
     state = m;
     if (staleSince) checkStale();  // a state message: the gateway is reachable again (the summaries, MAIN-12)
     CalUnits.update(m);  // the calibration in force; a change redraws (unitsChanged)
@@ -2206,6 +2228,7 @@ function connect() {
         }
     };
     ws.onclose = () => {
+        showInputLevels(null);
         if (!notSentShown) globalThis.ScmHeader?.retrying();  // "…; the last change was not sent" stays (MAIN-11)
         setTimeout(connect, 1000);
     };
@@ -2581,11 +2604,10 @@ scopePlot.canvas.addEventListener("pointercancel", endTriggerDrag);
 // trace's value there. The draw functions record their axis mapping (scopeMap, specMap, sgMap), so that the readout
 // reads the axes exactly as they were drawn.
 let hover = null;  // {plot: "scope" | "spectrum" | "spectrogram", x, y}, in CSS pixels of the canvas
-// Each number sits in a fixed-width box (fnum), frequencies always in hertz with one decimal, levels in dBFS (or the
+// Each number sits in a fixed-width box (fnum), frequencies in Hz with at least one decimal, levels in dBFS (or the
 // level unit chosen, interfaces.md, Section 22.6) with one decimal, so the readout holds still while the pointer
 // moves; fields are separated by commas. Where the channels of a plot do not share a unit, the axis's value goes
 // without one and each channel's value names its own.
-const hzField = f => fnum(f, 5, 1, false) + " Hz";
 
 function crosshair(P) {
     const c = P.ctx;
@@ -2644,7 +2666,7 @@ function specCursor() {
     crosshair(P);
     const fr = ax.at((hover.x - P.m.l) / P.pw), db = top - (hover.y - P.m.t) / P.ph * (top - bottom);
     const axisUnit = commonUnit(rows);
-    const parts = [hzField(fr), fnum(db, 3, 1, true) + (axisUnit ? " " + axisUnit : "")];
+    const parts = [cursorHz(fr, specFrame?.dx), fnum(db, 3, 1, true) + (axisUnit ? " " + axisUnit : "")];
     const f = specFrame;
     if (f) {
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;
@@ -2666,7 +2688,8 @@ function sgCursor() {
     crosshair(P);
     const u = waterfall ? (hover.x - P.m.l) / P.pw : 1 - (hover.y - P.m.t) / P.ph;
     const age = (waterfall ? (hover.y - P.m.t) / P.ph : 1 - (hover.x - P.m.l) / P.pw) * span;
-    const fr = ax.at(u), parts = [hzField(fr), fnum(-age, 3, 2, true) + " s"];
+    const timeAxis = Engineering.time(span);
+    const fr = ax.at(u), parts = [cursorHz(fr, sg.dx), fnum(-age / timeAxis.scale, 3, 2, true) + " " + timeAxis.unit];
     const k = Math.floor(age / sg.rowInterval);
     if (sg.count > 0 && k >= 0 && k < sg.count) {
         const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
