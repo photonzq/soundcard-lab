@@ -410,6 +410,11 @@ button.info:focus-visible {
     font-weight: normal;
     white-space: normal;
     text-align: left;
+    /* a long bubble (equations, several methods) stays small and scrolls inside, the plots it explains left in view;
+       the scroll does not pass on to the page */
+    max-height: min(400px, calc(100vh - 16px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 .info-pop:popover-open { display: block; }
 

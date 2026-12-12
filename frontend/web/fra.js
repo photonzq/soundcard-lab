@@ -34,6 +34,9 @@ const plots = [
     // from the phase rows; its unit (ms or µs) is set by its values
     {id: "delay", unit: "ms", rows: [2, 4]},
     {id: "coherence", unit: "γ²", rows: [5], limits: [0, 1]},
+    // the signal-to-noise ratio of the measured response (framework_plan.md, Section 43): row 10 of a stepped result,
+    // snr_db of a gated one (snrValues)
+    {id: "snr", unit: "dB", rows: [10]},
     // the harmonics by number, not "H2": H1 and H2 name the estimators of the response on this page
     {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "2nd ", "3rd ", "4th "]},
 ].map(config => ({
@@ -408,6 +411,10 @@ function showResult(data) {
     if (status.run === data.run && status.phase === "complete") showStatus(status);
 }
 
+// The SNR of a result in dB, one value per frequency, or null where it has none: row 10 of a stepped result, snr_db of a
+// gated impulse response that had a noise impulse (framework_plan.md, Section 43).
+const snrValues = data => (data ? (data.method === "impulse" ? data.snr_db : data.rows[10]) ?? null : null);
+
 function displayResult() {
     const swept = impulseMode();
     const data = result = swept ? gatedResult : steppedResult;
@@ -417,6 +424,7 @@ function displayResult() {
     const hasDistortion = !!data && !swept && data.rows.length >= 10 &&
         data.rows[6].some(Number.isFinite);
     el("legend").hidden = el("coherence-panel").hidden = !dual;
+    el("snr-panel").hidden = !(snrValues(data) ?? []).some(Number.isFinite);
     el("distortion-panel").hidden = !hasDistortion;
     el("gate-panel").hidden = el("impulse-panel").hidden = !swept || !impulseSamples;
     el("delay-panel").hidden = !el("show-delay").checked || !data;
@@ -792,6 +800,7 @@ function redraw() {
         const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
         const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
         let traces = rowIndices.map(row => {
+            if (item.id === "snr") return snrValues(result) ?? [];
             if (delay) {  // seconds, from the phase (fra_math.js); smoothed as the magnitude is
                 const tau = groupDelay(frequencies, rows[row]);
                 return smooth > 0 ? smoothFractionalOctaveLinear(frequencies, tau, smooth) : tau;
@@ -1115,6 +1124,11 @@ el("export").addEventListener("click", () => {
     if (hasDist) {
         headers += ",thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc";  // hd: harmonics, as the gateway's CSV names them
         rows.push(...result.rows.slice(6, 10));
+    }
+    const snr = snrValues(result);  // the SNR in dB where the result has one (framework_plan.md, Section 43)
+    if (snr && snr.some(Number.isFinite)) {
+        headers += ",snr_db";
+        rows.push(snr);
     }
     // the gain in physical units after the full-scale columns, H1 and H2 alike; a normalized gain has none
     const scale = gainScale(result);

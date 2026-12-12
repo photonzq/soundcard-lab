@@ -256,7 +256,10 @@
     function showInfo(btn, pop) {
         clearTimeout(hideTimer);
         if (openPop !== pop) hideInfo();
-        if (!isOpen(pop)) pop.showPopover();
+        if (!isOpen(pop)) {
+            pop.showPopover();
+            pop.scrollTop = 0;  // a long bubble scrolls inside (style.css) and opens at its start
+        }
         openPop = pop;
         const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
         let top = r.bottom + 4;

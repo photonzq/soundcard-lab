@@ -7794,7 +7794,14 @@ two-term least-squares fit), so the tone does not leak into the scatter; an offs
 Hann window's sidelobes at four cycles or more by less than $-45$ dB of their own level. The estimate of Eq. (146) has
 $2(M - 1)$ degrees of freedom, so it scatters by about $+2.0/-3.7$ dB (one standard deviation of $\hat v$) for $M = 4$
 and $+1.0/-1.3$ dB for $M = 16$. A point with no response above the noise has an estimate at or below zero; the
-engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise".
+engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise". Figure 116 shows the
+design.
+
+![Figure 116](figures/framework_snr_stepped.png)
+
+*Figure 116. The chosen design for the stepped sine: the measuring window gives the plotted point by one fit, and the
+same fit on each of $M$ segments gives the scatter from which the SNR row follows (Eqs. 145 and 146). Drawing:
+`scripts_archive/fig_fra_snr.py`.*
 
 ### 43.3 The periodic excitations: the alternating sum of the periods
 
@@ -7819,7 +7826,13 @@ with $D_{y,k}$ and $D_{x,k}$ the transforms of $d_y$ and $d_x$ over the $N$ fram
 impulse response: an impulse response of the noise alone, with the same statistics as the noise in the measured one,
 which the run stores beside it on the same frames. A run of one period ($P = 1$) has no second period to compare and no
 SNR. A response that changes from period to period, a device still warming up, shows as noise, which is what it is to
-the averaged result.
+the averaged result. Figure 117 shows the design.
+
+![Figure 117](figures/framework_snr_periodic.png)
+
+*Figure 117. The chosen design for the periodic excitations: beside the mean of the periods and its division, the
+periods summed with alternating signs and divided to first order (Eqs. 148 and 149) give the noise impulse, which the
+gateway gates as it gates the impulse. Drawing: `scripts_archive/fig_fra_snr.py`.*
 
 ### 43.4 The sweeps: the noise after the impulse, from a longer record
 
@@ -7851,8 +7864,20 @@ default settings, a 2 s sweep with a 1 s tail and a search of about 0.53 s at 48
 the run takes about 1.7 s longer, 3.6 s becoming 5.3 s. A record that would then pass the engine's limit for a sweep
 (`kMaxSweepRecord`, $2^{20}$ frames) gives no SNR rather than a refusal. Two designs were rejected. The noise in the
 impulse response's own tail, past the frames kept, without a longer record, lacks the noise of the sweep's last
-frequencies there (Eq. 150), so it would make the end of the band look cleaner than it is. The input of the moments
-before the run, which the ring still holds, costs no time but holds whatever the user played before pressing Start.
+frequencies there (Eq. 150), so it would make the end of the band look cleaner than it is (Figure 119; Section 43.8
+measures it at 0.14 of the true noise from 2 to 9 kHz). The input of the moments before the run, which the ring still
+holds, costs no time but holds whatever the user played before pressing Start. Figure 118 shows the chosen design.
+
+![Figure 118](figures/framework_snr_sweep.png)
+
+*Figure 118. The chosen design for the sweeps: the record goes on in silence for $E$ frames (Eq. 151), the longer
+record is divided as a whole, and the frames right after the impulse are the noise impulse. Drawing:
+`scripts_archive/fig_fra_snr.py`.*
+
+![Figure 119](figures/framework_snr_sweep_tail.png)
+
+*Figure 119. The rejected design: the same frames from the record as it was lack the noise of the sweep's last
+frequencies, so the top of the band would look cleaner than it is. Drawing: `scripts_archive/fig_fra_snr.py`.*
 
 ### 43.5 The external trigger: the frames before the trigger
 
@@ -7880,7 +7905,9 @@ is missing. The impulse slot holds two channels where it held one: the impulse r
 same frames; `channels` = 1 where the run has no noise estimate. Both slots grow, so the results mapping's layout
 version becomes 4. The gateway passes row 10 on in `fra_result`, adds `snr_db` to `fra_gate`, and adds an `snr_db`
 column to both CSV files. The FRA page shows an SNR panel, against frequency in dB, with an information bubble, for
-every method that has an estimate. Table 83 lists the estimators.
+every method that has an estimate; its information bubble gives the definition, Eq. (144) with its three cases, and
+each method's estimator with its equations. The bubble is long, so every information bubble now stops at 400 px high
+and scrolls inside (the user's choice; interfaces.md, Section 9.3). Table 83 lists the estimators.
 
 *Table 83. The noise estimate of each method, its cost and when it is missing.*
 
@@ -7891,7 +7918,40 @@ every method that has an estimate. Table 83 lists the estimators.
 | Synchronised and linear sweeps | Frames $[a, a+L)$ of the division of a longer record (Eqs. 150, 151) | $E$ frames, about $L$ plus the latency | Longer record passes $2^{20}$ frames |
 | External trigger | The $L$ frames before the trigger | None | Ring no longer holds them |
 
-### 43.8 Choices made, which the user may change
+### 43.8 What was checked
+
+The check program `engine_diagnostics/fra_snr_checks.cpp` compares each estimator with the error that Gaussian white
+noise of known level actually leaves on the response, over many trials with fixed seeds, through the engine's own
+functions; Table 84 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
+$|\hat H - H|^2$ of the whole window's fit over 4000 trials, at an SNR near 30 dB; the error itself agrees with the
+Hann window's $6\sigma^2/(W A^2)$ within 2 %. For the periodic excitation (white, order 13, a delay and a two-tap filter)
+the reference is the response's error power over the bins of 200 Hz to 8 kHz in 20 trials. For the synchronised sweep
+(1 s, 100 Hz to 10 kHz, the record of Eq. 151 with $b = 0.1$ s, a search of 0.2 s, a tail of 0.2 s and a latency of
+0.05 s) the reference is the error of the impulse on $[-b, a)$ against a noiseless run, in three bands, over 4 trials.
+The gateway's `fra_check` adds a unit impulse with a noise impulse of $\sigma = 10^{-3}$ on 4096 frames: the noise power
+read back from the SNR of Eq. (152) is 1.006 times $\sigma^2 n$, the expected power of every bin, and the gain is the
+same with and without the noise impulse. The page's `fra_page_check.js` checks that the panel shows for a result with an
+SNR and hides without one, for the stepped and the gated results, and the value at the cursor. Not yet checked: a run on
+the sound card, since another session's engine held the engine directory when this was built, and the external
+trigger's noise, which needs an outside pulse.
+
+*Table 84. Each estimator's mean against the error that the noise actually leaves (ratio; 1 is exact).*
+
+| Case | Ratio | Tolerance |
+|---|---|---|
+| Stepped sine, one input, 1 kHz, window 0.24 s, $M = 16$ | 1.020 | 0.06 |
+| Stepped sine, one input, 100 Hz, window 0.24 s, $M = 6$ | 1.010 | 0.06 |
+| Stepped sine, one input, 100 Hz, window 0.16 s, $M = 4$ | 1.014 | 0.08 |
+| Stepped sine, two inputs, noise on both, 1 kHz | 0.992 | 0.06 |
+| Periodic white noise, 4 periods, reference from the output | 1.012 | 0.05 |
+| Periodic white noise, 5 periods (4 used for the noise) | 0.999 | 0.05 |
+| Periodic white noise, 4 periods, recorded reference with noise | 0.994 | 0.05 |
+| Sweep, longer record, 150 to 500 Hz | 1.076 | 0.15 |
+| Sweep, longer record, 500 Hz to 2 kHz | 1.012 | 0.15 |
+| Sweep, longer record, 2 to 9 kHz | 1.018 | 0.15 |
+| Sweep, rejected design (no longer record), 150 to 500 Hz / 0.5 to 2 kHz / 2 to 9 kHz | 0.939 / 0.771 / 0.139 | under 0.5 at the top |
+
+### 43.9 Choices made, which the user may change
 
 - The segment count of the stepped sine, $M = \min(16, \max(4, \lfloor c/4 \rfloor))$: more segments give a steadier
   estimate but fewer cycles per segment.

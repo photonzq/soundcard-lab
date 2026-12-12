@@ -497,7 +497,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `fra_status` | when the measurement's status changes, to pages that show the `fra` view | `run`, `phase` (`idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; a run ends in one of the last three, which the engine keeps until the next start), `done`, `total`, `message` |
 | `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms`, `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized`, `filtered`, `rows` (the ten rows of Section 13, null where the engine has no value) |
 | `fra_impulse` | after a swept measurement, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs` (the peak as played), `low_hz`, `high_hz`, `sweep_s` (the length played, Section 13), `tail_s`, `first_frame`, `end_frame`, `peak_frame`, `sample_rate`, `output`, `response`, `reference`, `excitation`, `rms_dbfs` (the rms as played re a full-scale sine's, or null), `periods` (the periods averaged, 0 for a sweep), `level` (`peak` or `rms`, as asked); the samples come from `GET /fra/impulse/{run}` |
-| `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg` and `revision`; or `error` and `revision` |
+| `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg`, `snr_db` (the SNR in dB on the same frequencies, only when the impulse came with a noise impulse, Section 13) and `revision`; or `error` and `revision` |
 
 With the engine's results, the scope and spectrum messages carry the engine's values unchanged (Section 10: the
 pairs flag, `x0`, `dx`, the cross row with flag bit 1 of the page's header for flag bit 5 of the result), and a
@@ -680,7 +680,7 @@ The HTTP routes, all answering 404 for a name that is not there:
 | Route | Answer |
 |---|---|
 | `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`, `wav`, true when the WAV export exists, is newer than the sidecar and is at least the samples' length plus its 58-byte header, `wav_exporting` and `h5_exporting`, true while the gateway exports the stream to WAV or HDF5 (a link's export or the Record panel's); `wav_done` and `h5_done`, the share of the samples' length that the export's temporary file (OUT.PID.SERIAL.tmp, renamed when complete) holds while it runs, 1 once the file is written, or null), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
-| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with ten named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, the names of the FRA page's Export CSV), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for, `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links |
+| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with eleven named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, `snr_db`, the names of the FRA page's Export CSV; a result of ten rows has no `snr_db`), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for (with an `snr_db` column when it has one), `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links |
 | `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
 | `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
 | `GET /api/h5/NAME_STREAM.json` | A finished recording's stream as HDF5 (Section 15.5), exported beside the recording first if it has not been; a second request while an export of the same stream to that format runs is answered 409 |
@@ -1693,7 +1693,10 @@ panels show settings, values and messages and a description is read only when wa
    inside the window. It shows while the pointer rests on the icon or on the bubble, and while the icon has the
    keyboard focus; it goes 300 ms after the pointer leaves both, so that the pointer can move onto it and its text can
    be selected. A click on the icon pins it until a click elsewhere, a second click on the icon, or Escape. One bubble
-   shows at a time. A click on an icon or a bubble inside a summary does not fold or unfold the box.
+   shows at a time. A click on an icon or a bubble inside a summary does not fold or unfold the box. A bubble is at
+   most 400 px high (or the window's height less 16 px) and scrolls inside beyond that, without passing the scroll on
+   to the page, so that a long description leaves the plots it explains in view (the user's choice); it opens at its
+   start.
 3. **What goes behind an icon.** Descriptions: what a panel or box does and how its result is meant (the Files page's
    snapshots and CSV links, the FRA's reference, what the generator's preview shows, the lock-in page's output rate,
    output-to-input offset and feedback). In a live line the values stay in view and the explanation or the breakdown
@@ -1872,7 +1875,7 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 3 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6) |
+| 8 | `layout_version` | 32-bit unsigned | 4 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13) |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
@@ -2125,9 +2128,11 @@ Cancel ramps the stimulus down at the next render block; the result so far stays
 | 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. Every FRA refusal and status reply fits the 31 characters of `CommandRecord.reply` and names one cause; refused starts print the full request to the engine console. |
 | 73, impulse response | `args`: lower and upper frequency (Hz), level (dBFS: the peak, or with bit 16 of `iargs[0]` the rms re a full-scale sine's, Eq. 129 of the plan), sweep length or external-trigger timeout (s), decay tail (s; not used by the periodic excitations), signed trigger level (FS), excitation code, sequence order. `iargs`: the periods averaged (bits 0 to 15; 1 to 64 for the periodic excitations) plus 65536 when the level is the rms, then the three channel selectors used by command 70. |
 
-The `fra` slot of kind 3 stores ten float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase (degrees),
-H2 gain, H2 phase, coherence, THD (dB) and the 2nd, 3rd and 4th harmonics (dBc). In two-channel mode the first gain
-and phase are H1; with one input, H2 and the coherence are missing. A missing value is NaN in the mapping and `null` in
+The `fra` slot of kind 3 stores eleven float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase
+(degrees), H2 gain, H2 phase, coherence, THD (dB), the 2nd, 3rd and 4th harmonics (dBc), and the signal-to-noise
+ratio of the point (dB; framework_plan.md, Section 43.2: the response over the variance of its own estimate, from
+the scatter of the measuring window's segments, -30 dB where no response stands above the noise). In two-channel
+mode the first gain and phase are H1; with one input, H2 and the coherence are missing. A missing value is NaN in the mapping and `null` in
 the JSON. A run's status ends in `complete`, `cancelled` or `failed`, and the engine keeps it until the next start.
 
 The coherence is the magnitude-squared coherence of the stepped sine with two inputs (`fra_stepped_pair` in
@@ -2175,7 +2180,12 @@ interface latency. The capture and sweep must fit in the configured rings. The w
 the record length. It uses the regularized division in `fra_sweep_deconvolve`, saves the linear response and reports
 the strongest sample in the retained interval. One hundred milliseconds before the reference origin are retained.
 
-The `impulse` slot of kind 5 stores one float32 row in time order. `ImpulseResultInfo` at buffer byte 152 (96 bytes)
+The `impulse` slot of kind 5 stores one float32 row in time order, the impulse response, and after it, when the
+run has a noise estimate, a second row of the same length on the same frames, the noise impulse
+(framework_plan.md, Sections 43.3 to 43.5: the alternating sum of the periods for the periodic excitations, the
+frames after the impulse from a record longer by $E$ frames for the sweeps, the frames before the trigger for the
+external trigger); `channels` is 2 then, 1 otherwise. The gateway gates the noise impulse with the impulse's gate
+and sends the SNR of Eq. (152) of the plan in `fra_gate` as `snr_db`. `ImpulseResultInfo` at buffer byte 152 (96 bytes)
 holds the ID, the level (the peak as played, dBFS), the band, the length played and the tail, the signed first frame
 and signed peak frame, the channel settings and the excitation, then `rms_dbfs` (the rms as played, dB re a full-scale
 sine's; NaN for the external trigger), `periods` (the periods averaged; 0 for the sweeps) and `level_rms` (1 when the
