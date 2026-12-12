@@ -12,7 +12,7 @@
 
 const char* const kViewNames[V_COUNT] = {"scope",   "spectrum", "spectrogram", "out_scope",   "out_spectrum",
                                          "lockin",  "fra",      "meters",      "impedance",   "filter",
-                                         "calibration", "persist", "sweep", "readout"};
+                                         "calibration", "persist", "sweep", "readout", "histogram"};
 
 static const size_t kSendQueue = 64;  // messages waiting for one page, about two seconds of its traces
 

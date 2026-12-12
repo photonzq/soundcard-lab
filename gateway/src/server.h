@@ -17,7 +17,7 @@ struct mg_connection;
 // off by the pages that do not show it (performance_review.md).
 enum View {
     V_SCOPE = 0, V_SPECTRUM, V_SPECTROGRAM, V_OUT_SCOPE, V_OUT_SPECTRUM, V_LOCKIN, V_FRA, V_METERS, V_IMPEDANCE,
-    V_FILTER, V_CALIBRATION, V_PERSIST, V_SWEEP, V_READOUT, V_COUNT
+    V_FILTER, V_CALIBRATION, V_PERSIST, V_SWEEP, V_READOUT, V_HISTOGRAM, V_COUNT
 };
 extern const char* const kViewNames[V_COUNT];
 constexpr unsigned kDefaultViews = (1u << V_SCOPE) | (1u << V_SPECTRUM) | (1u << V_SPECTROGRAM) | (1u << V_READOUT);

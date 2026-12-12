@@ -462,7 +462,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 to 50) |
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone`, `mls`, or `pass` and `control` with the fields of Section 23.5), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
-| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters` and `impedance` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once. While its tab is hidden (`document.hidden`) the main page asks for no `scope`, `spectrum` or `persist`, whose newest frame is all it would draw, and for them again when the tab shows; the spectrogram's rows and the readout keep coming (Section 24.5) |
+| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` and `histogram` (Section 29) are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once. While its tab is hidden (`document.hidden`) the main page asks for no `scope`, `spectrum` or `persist`, whose newest frame is all it would draw, and for them again when the tab shows; the spectrogram's rows and the readout keep coming (Section 24.5) |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
@@ -512,7 +512,7 @@ header, little-endian:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1) |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1), 7 the scope's persistence picture (Section 24.5), 8 the histogram of the samples (Section 29) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
 | 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5) |
@@ -5012,6 +5012,59 @@ commands, refusals included. `input_controls_page_check.js` checks the dialog's 
 engine checks include resolving the linked PipeWire source and comparing the four capture channel maps against the
 published samples. Hardware checks read back the digital controls and an analog position with the ALSA card opened
 directly, and verify the microphone route and combined gain readback after switching to shared capture.
+
+## 29. The histogram of the samples
+
+The Meters page shows a histogram of the input's samples (framework plan, Section 41): how the values of each channel are
+distributed over a range, with their statistics. The gateway computes it, from every sample, while a page asks for it.
+
+**Page to gateway.** `{"type": "histogram", "bins", "lo", "hi", "window_s", "hold", "seq"}` sets it: `bins` from 64 to
+4096, a power of two; `lo` and `hi` the range in full scale, $-1 \le$ `lo` $<$ `hi` $\le 1$; `window_s` 0 to count until
+cleared, or 1 or 10 to count over the last seconds; `hold` true to stop counting and keep what was counted; `seq` the
+page's number for the settings, which the messages carry back. A change of `bins`, `lo`, `hi` or `window_s` starts the
+histogram again; so does `{"type": "histogram", "action": "clear"}`. Settings out of range are refused, and the reply
+says why in the state's `histogram.message`. The page asks for the view `histogram` while its panel is open.
+
+**Counting.** The gateway reads the input stream the scope and the meters read (the filtered one when an input filter is
+on, Section 27) with a reader of its own (Section 5), started when a page first asks for the view and stopped when none
+does, so that no sample is counted while nobody looks. Each sample of each channel goes into its bin by Eq. (130) of
+the plan, the last bin also taking `hi`; samples below `lo` and above `hi` are counted apart, and so are the samples at or
+beyond full scale, $|x| \ge 1$. The mean, the deviation and the third and fourth central moments are kept for every
+channel, sample by sample, in blocks of `round(0.1 rate)` frames, which combine exactly (plan, Eqs. 132 to 134). Until
+cleared, every finished block goes into the total; over the last seconds, the newest 10 or 100 finished blocks are
+kept and summed with the block being filled. Frames the reader missed are counted apart.
+
+**Gateway to page.** Binary messages of kind 8 to the pages that ask for the view `histogram`, at most four a second
+and only when something was counted since the last: the 32-byte header of Section 8 (`kind` 8, `channels` $C$,
+`points` $B$, `flags` bit 0 while held, `x0` = `lo`, `dx` $= \Delta$ = (`hi` $-$ `lo`)/$B$), then six 64-bit floats
+(`seq`, the seconds counted, the sample rate, `window_s`, the frames the reader missed, 0), then for each channel
+twelve 64-bit floats (the samples counted $N$, the mean $\mu$, the deviation $\sigma$, the RMS, the smallest and the
+largest sample, the skewness $\gamma_1$, the excess kurtosis $\gamma_2$, the samples below and above the range, the
+samples at or beyond full scale, 0), all in full scale, then the $C \times B$ counts as 64-bit floats, channel by
+channel. A statistic that the samples do not define (a deviation of 0 for the skewness and the kurtosis) is NaN.
+
+**State.** `histogram`: `bins`, `lo`, `hi`, `window_s`, `hold`, `seq` and `message` (the reply to the last setting, kept
+with its tag as Section 8.3 says).
+
+**Page.** The Meters page has a panel "Histogram of the samples" under the trend plot, closed at first, which asks for
+the view only while open. It offers the channels (every input channel in its colour, or one), the range (full scale,
+symmetric spans down to $\pm 10^{-5}$ FS in steps of 1, 2 and 5, and Fit, which picks the smallest span that holds
+$|\mu| + 6\sigma$ of every channel shown), the bins, the time (until cleared, the last second, the last ten seconds),
+the display (counts, probability density or cumulative distribution by Eq. (131) of the plan, on a linear or a
+logarithmic axis), the normal curve of Eq. (135), Hold, Clear and Save CSV. Under physical units (Section 22) the
+horizontal axis, the statistics and the density take each channel's factor where every channel shown has one in the
+same unit, and stay in full scale otherwise. The statistics table follows Section 9.4: fixed column widths in
+characters, a row per statistic and a column per channel, each value with a unit slot. Save CSV writes, per bin, its
+edges and centre in full scale and in the units shown, and per channel the count, the density and the cumulative
+distribution, after header rows with the settings, the statistics and the calibration.
+
+**Checks.** `gateway/checks/histogram_check.cpp`: the bins of a ramp spread evenly over the range hold the same count
+each; a sine over whole periods, a square wave and Gaussian noise give the plan's statistics within their sampling
+tolerance; samples at the range's edges, below it, above it and at full scale are counted where this section says;
+blocks combined equal one pass to $10^{-12}$ relative; the last second holds the newest ten blocks; the message's
+layout. `frontend/checks/histogram_page_check.js`: the page reads a message, draws the counts, the density and the
+cumulative distribution, the normal curve and the table, picks the Fit span, and asks for the view while the panel is
+open.
 
 ## References
 

@@ -1,0 +1,68 @@
+// The histogram of the samples (interfaces.md, Section 29; framework plan, Section 41): every sample of each input
+// channel sorted into bins over a range in full scale, with the channel's mean, deviation, skewness and excess
+// kurtosis from its central moments, kept in blocks of a tenth of a second that combine exactly (plan, Eqs. 130 to
+// 134), until cleared or over the last seconds. The accumulator below is plain code without the gateway's state, so
+// that gateway/checks/histogram_check.cpp can feed it known signals; the module's part (the reader, the settings, the
+// messages to the pages) is declared in modules.h.
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "sample.h"
+
+// One channel's count, mean and central moment sums M2 to M4, and its smallest and largest sample.
+struct HistMoments {
+    double n = 0, mean = 0, m2 = 0, m3 = 0, m4 = 0;
+    double min = INFINITY, max = -INFINITY;
+};
+void hist_moments_add(HistMoments* m, double x);              // one sample, in one pass (Pébay's update)
+void hist_moments_merge(HistMoments* a, const HistMoments& b);  // a and b combined into a (plan, Eqs. 133 and 134)
+
+// The counts and moments of some frames: channels x bins counts, and per channel the samples below and above the
+// range, those at or beyond full scale and the moments.
+struct HistBlock {
+    uint32_t channels = 0, bins = 0;
+    std::vector<double> counts;
+    std::vector<double> below, above, full_scale;
+    std::vector<HistMoments> mom;
+    uint64_t frames = 0;
+};
+void hist_block_init(HistBlock* b, uint32_t channels, uint32_t bins);
+void hist_block_clear(HistBlock* b);
+void hist_block_merge(HistBlock* a, const HistBlock& b);  // b added to a (same channels and bins)
+
+// The bin of x for a range lo .. hi of `bins` bins (plan, Eq. 130): its index, with *where -1 below the range, 1 above
+// it and 0 inside; the last bin also takes x = hi.
+uint32_t hist_bin(double x, double lo, double hi, uint32_t bins, int* where);
+
+struct HistAccum {
+    uint32_t channels = 0, bins = 0;
+    double lo = -1, hi = 1, window_s = 0, rate = 0;
+    uint64_t block_frames = 0;  // round(0.1 rate), at least 1
+    HistBlock total;            // until cleared: every finished block
+    std::vector<HistBlock> ring;  // over the last seconds: the newest finished blocks
+    size_t ring_next = 0, ring_count = 0;
+    HistBlock current;  // the block being filled
+    double missed = 0;  // frames the reader missed since the last clear
+};
+// Settings out of range (bins not a power of two from 64 to 4096, not -1 <= lo < hi <= 1, window_s not 0, 1 or 10, no
+// channels or rate) are refused with false and nothing changed.
+bool hist_init(HistAccum* h, uint32_t channels, uint32_t bins, double lo, double hi, double window_s, double rate);
+void hist_clear(HistAccum* h);
+// n frames of `stride` interleaved channels, of which the first h->channels are counted.
+void hist_add(HistAccum* h, const sample_t* frames, uint64_t n, uint32_t stride);
+// What has been counted, in *out: the total or the newest blocks, with the block being filled.
+void hist_snapshot(const HistAccum* h, HistBlock* out);
+
+struct HistStats {
+    double n, mean, sd, rms, min, max, skew, exkurt, below, above, full_scale;
+};
+HistStats hist_stats(const HistBlock& b, uint32_t ch);  // a statistic the samples do not define is NaN
+
+// The binary message of kind 8 (interfaces.md, Section 29).
+std::string hist_message(const HistAccum* h, const HistBlock& snap, double seq, bool held);
+
+// The module's part (the reader, the settings, the state and the messages) is declared in modules.h.

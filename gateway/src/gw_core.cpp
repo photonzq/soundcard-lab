@@ -260,6 +260,7 @@ static void close_stream() {
     if (G->stream != nullptr) {
         if (G->reader_on) reader_free(&G->reader);
         G->reader_on = false;
+        histogram_stream_closed();  // its reader reads this stream's mapping
         stream_close(G->stream);
         main_stream_closed();
     }
@@ -360,6 +361,7 @@ static void check_stream() {
         G->stream_key_gen = s.generation;
         G->reader_on = reader_init(&G->reader, &G->stream->v, G->stream->rate);
         main_stream_attached();
+        histogram_stream_attached();
         lockin_stream_attached();
         G->state_dirty = true;
         gw_log("input stream attached: %s (%u Hz, %u ch)%s",
@@ -582,6 +584,7 @@ static std::string state_message() {
     lockin_state(d, m);
     fra_state(d, m);
     meters_state(d, m);
+    histogram_state(d, m);
     filter_state(d, m);
     incontrols_state(d, m);
     genfilter_state(d, m);
@@ -710,6 +713,7 @@ static void pump() {
                     }
                 }
                 if (G->engine) preview_tick(t);
+                if (G->engine && G->stream != nullptr) histogram_tick(t);  // only while a page shows it
             }
         }
         record_tick(t);
@@ -762,6 +766,7 @@ static void handle(const char* kind, const Msg* m) {
                meters_handle(kind, m) || filter_handle(kind, m) || incontrols_handle(kind, m) ||
                genfilter_handle(kind, m) || fra_handle(kind, m) ||
                sweep_handle(kind, m) || impedance_handle(kind, m) || calibration_handle(kind, m) ||
+               histogram_handle(kind, m) ||
                files_handle(kind, m) || record_handle(kind, m)) {
     }
     G->state_dirty = true;
