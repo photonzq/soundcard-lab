@@ -44,6 +44,20 @@ std::string field_text(const char* p, size_t n) {
 
 static void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
+// Whether a process of this number runs (on Linux one that belongs to another user counts too).
+static bool process_runs(uint32_t pid) {
+#ifdef _WIN32
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+    if (h == nullptr) return false;
+    DWORD code = 0;
+    const BOOL ok = GetExitCodeProcess(h, &code);
+    CloseHandle(h);
+    return ok && code == STILL_ACTIVE;
+#else
+    return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+#endif
+}
+
 // The directory entry under its sequence count (interfaces.md, Section 3); false while a writer keeps it busy.
 static bool read_directory(const SharedMapping* dir, EngineDirectory* copy) {
     EngineDirectory* d = static_cast<EngineDirectory*>(dir->base);
@@ -89,6 +103,13 @@ EngineLink* engine_connect(const char* client_name, char* err, size_t errlen) {
         return nullptr;
     }
     e->pid = copy.engine_pid;
+    // On Linux a killed engine leaves its mappings and the directory behind (interfaces.md, Section 27.1): they are
+    // not an engine to attach to.
+    if (!process_runs(e->pid)) {
+        std::snprintf(err, errlen, "the engine named in the directory has stopped");
+        engine_close(e);
+        return nullptr;
+    }
     std::string ctl_name = field_text(copy.control_mapping, sizeof(copy.control_mapping));
     e->control_name = ctl_name;
     std::string cmd_name = field_text(copy.command_mapping, sizeof(copy.command_mapping));
@@ -159,7 +180,7 @@ bool engine_same_runs(EngineLink* e) {
 #ifdef _WIN32
     if (e->process == nullptr || WaitForSingleObject(static_cast<HANDLE>(e->process), 0) != WAIT_TIMEOUT) return false;
 #else
-    if (kill(static_cast<pid_t>(e->pid), 0) != 0 && errno != EPERM) return false;
+    if (!process_runs(e->pid)) return false;
 #endif
     EngineDirectory copy;
     if (!read_directory(&e->dir, &copy)) return true;  // a writer busy with it this moment: looked at again next pass

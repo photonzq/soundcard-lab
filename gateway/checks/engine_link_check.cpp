@@ -2,9 +2,10 @@
 // 100 ms and a command mapping, in this process): the link attaches; a heartbeat that beats keeps it alive; a
 // heartbeat that stops counts as lapsed after three intervals while engine_same_runs still says that the same engine
 // runs, so that the gateway keeps the link and its settings (interfaces.md, Section 8); the beats coming back make it
-// alive again; and engine_same_runs says no once the directory names another engine, or for an engine whose process
-// does not exist. Each check prints ok or FAIL, its name, value, reference and tolerance. A real engine must not run:
-// the stand-in takes the directory's fixed name.
+// alive again; engine_same_runs says no once the directory names another engine, or once the engine's process ends
+// (a child process stands in for it and is killed); and the link refuses an engine whose process does not run, as a
+// killed engine's leftover mappings on Linux. Each check prints ok or FAIL, its name, value, reference and tolerance.
+// A real engine must not run: the stand-in takes the directory's fixed name.
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -19,8 +20,15 @@
 #include "shm.h"
 #include "shm_layout.h"
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <csignal>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -107,6 +115,45 @@ struct StandIn {
 
 static void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
+// A child process that waits a minute, standing in for the engine's process, and its end.
+#ifdef _WIN32
+struct Child {
+    PROCESS_INFORMATION pi{};
+    uint32_t pid = 0;
+    bool start() {
+        STARTUPINFOA si{};
+        si.cb = sizeof(si);
+        char cmd[] = "ping.exe -n 60 127.0.0.1";
+        if (!CreateProcessA(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+            return false;
+        pid = pi.dwProcessId;
+        return true;
+    }
+    void stop() {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+};
+#else
+struct Child {
+    pid_t pid = 0;
+    bool start() {
+        pid = fork();
+        if (pid == 0) {
+            sleep(60);
+            _exit(0);
+        }
+        return pid > 0;
+    }
+    void stop() {  // killed and reaped: a process not yet reaped still answers kill 0
+        kill(pid, SIGKILL);
+        waitpid(pid, nullptr, 0);
+    }
+};
+#endif
+
 // On Linux the names outlive their mappings (shm.h): the stand-in's own names go before each stand-in and at the end,
 // and the directory's name too when no live engine owns it (a stopped engine leaves it behind).
 static void clear_names() {
@@ -173,8 +220,32 @@ int main() {
         engine_close(e);
     }
 
-    // An engine whose process does not exist: a pid no process has (on Windows process numbers are multiples of 4
-    // and this one is not; on Linux it lies above the largest pid the kernel gives by default, 4 194 304).
+    // The engine's process ends while the link holds it, as an engine killed during a pause: a child process stands in.
+    std::printf("a stand-in engine whose process (a child of this one) is killed\n");
+    clear_names();
+    {
+        Child c;
+        StandIn s;
+        if (!c.start() || !s.init(static_cast<uint32_t>(c.pid))) {
+            check("child process and stand-in engine created", 0, 1, 0);
+        } else {
+            char err[160] = {};
+            EngineLink* e = engine_connect("linkcheck", err, sizeof(err));
+            check(std::string("the link attaches (1 = yes)") + (e ? "" : std::string("; ") + err), e ? 1 : 0, 1, 0);
+            if (e) {
+                check("while the child runs: the same engine runs (1 = yes)", engine_same_runs(e) ? 1 : 0, 1, 0);
+                c.stop();
+                check("the child killed: the same engine runs (0 = no)", engine_same_runs(e) ? 1 : 0, 0, 0);
+                engine_close(e);
+            } else {
+                c.stop();
+            }
+        }
+    }
+
+    // An engine whose process does not exist, as the mappings a killed engine leaves on Linux: a pid no process has (on
+    // Windows process numbers are multiples of 4 and this one is not; on Linux it lies above the largest pid the kernel
+    // gives by default, 4 194 304).
     const uint32_t none = 4194307;
     std::printf("a stand-in engine whose pid %u names no process\n", none);
     clear_names();
@@ -185,11 +256,11 @@ int main() {
         } else {
             char err[160] = {};
             EngineLink* e = engine_connect("linkcheck", err, sizeof(err));
-            check(std::string("the link attaches (1 = yes)") + (e ? "" : std::string("; ") + err), e ? 1 : 0, 1, 0);
-            if (e) {
-                check("its process does not run: the same engine runs (0 = no)", engine_same_runs(e) ? 1 : 0, 0, 0);
-                engine_close(e);
-            }
+            check(std::string("the link refuses it (1 = refused") + (e ? ")" : std::string(": ") + err + ")"),
+                  e ? 0 : 1, 1, 0);
+            check("  saying the engine has stopped (1 = yes)",
+                  std::strcmp(err, "the engine named in the directory has stopped") == 0 ? 1 : 0, 1, 0);
+            if (e) engine_close(e);
         }
     }
     clear_names();
