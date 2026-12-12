@@ -2155,6 +2155,7 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 - `GET /api/generator/files` lists `.wav`/`.rf64`, `.csv`/`.txt`, and recording stream sidecars (`.json` + `.f32`) in the active recordings/data folder.
 - `POST /api/generator/table` accepts either a raw file upload (`Content-Type: application/octet-stream`, query parameters `slot`, `name`, `channel`, `rate_mode`, `normalize`) or JSON (`mode`: `"folder"`, `"preset"`, `"text"`, or `"reprepare"`). WAV/RF64 supports PCM 8/16/24/32, IEEE float 32/64 and `WAVE_FORMAT_EXTENSIBLE`, with channel selection (`0..N-1` or `-1` mono mix). When a file's sample rate differs from the output stream's rate, `rate_mode` chooses `"resample"` (Kaiser-windowed sinc, $\beta = 9$), `"native"` (no resampling), or `"refuse"` (HTTP 400). `normalize` scales peak magnitude to 1.0 so `level_db` sets the exact peak dBFS.
 - `GET /api/generator/table/preview?slot=k` returns up to 256 decimated samples for the miniature waveform preview in the Source dialog.
+- The presets `jtest24` and `jtest16` (`mode: "preset"`) are the J-test of the plan's Section 48.3: 192 samples at the output's rate, loaded without normalisation whatever `normalize` says; the reply adds `level_db: 0` and `sub: 1`, so that the page plays the words unchanged as a native loop.
 
 ### 12.1 File playback from disk
 

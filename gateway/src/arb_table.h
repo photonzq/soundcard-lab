@@ -57,7 +57,8 @@ bool arb_resample(const std::vector<float>& in, double fs_in, double fs_out, uin
 bool arb_prepare(const ArbDecoded& dec, double device_fs, ArbRateMode rate_mode, bool normalize, uint32_t max_len,
                  ArbPrepared* out);
 
-// Built-in test presets ("half_sine", "sinc", "harm13", "damped_sine", "chirp_burst", "dim30", "dim100").
+// Built-in test presets ("half_sine", "sinc", "harm13", "damped_sine", "chirp_burst", "dim30", "dim100", "jtest16",
+// "jtest24"). The J-tests are 192-sample tables at fs (native), exact at their word length (plan Section 48.3).
 // When `fs` is a positive multiple of 150 Hz, "dim30" and "dim100" generate an exact native-rate one-cycle table
 // (sample_rate = fs) for O(1) playback; otherwise they fall back to a 2560-sample 150 Hz cycle table (sample_rate = 0).
 bool arb_preset(const std::string& name, ArbDecoded* out, double fs = 0.0);

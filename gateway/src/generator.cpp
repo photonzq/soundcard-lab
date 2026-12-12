@@ -1163,7 +1163,19 @@ void gen_source_message(const Msg* m) {
                 ArbPrepared prep;
                 const bool is_dim_preset = s.table_source == "preset" &&
                                            (s.table_name == "dim30" || s.table_name == "dim100");
-                if (is_dim_preset) {
+                const bool is_jtest_preset = s.table_source == "preset" &&
+                                             (s.table_name == "jtest16" || s.table_name == "jtest24");
+                if (is_jtest_preset) {  // 192 samples at the new rate, unchanged (plan Section 48.3)
+                    ArbDecoded fresh;
+                    if (!arb_preset(s.table_name, &fresh, out_fs) ||
+                        !arb_prepare(fresh, out_fs, ARB_RATE_NATIVE, false, kMaxArbTable, &prep)) {
+                        s.message = "refused: " + (fresh.error.empty() ? prep.error : fresh.error);
+                        return;
+                    }
+                    s.table_raw = std::move(fresh);
+                    s.sub = 1;
+                    prep.note = s.table_name == "jtest16" ? "J-test, 16 bit: fs/4 at -3.01 dBFS + fs/192 at 1 LSB; bit-exact in exclusive mode at 16 bit" : "J-test, 24 bit: fs/4 at -3.01 dBFS + fs/192 at 1 LSB; bit-exact in exclusive mode at 24 bit";
+                } else if (is_dim_preset) {
                     ArbDecoded fresh;
                     if (!arb_preset(s.table_name, &fresh, out_fs) ||
                         !arb_prepare(fresh, out_fs, ARB_RATE_NATIVE, s.table_normalize, kMaxArbTable, &prep)) {
@@ -2164,6 +2176,9 @@ int r_gen_table(mg_connection* conn, void*) {
         if (name.empty()) name = "uploaded waveform";
     }
 
+    // the J-tests (plan Section 48.3) play their samples unchanged: no normalisation, which would scale the LSB
+    const bool is_jtest = mode == "preset" && (preset_param == "jtest16" || preset_param == "jtest24");
+    if (is_jtest) normalize = false;
     ArbPrepared prep;
     if (!arb_prepare(dec, device_fs, rate_mode, normalize, kMaxArbTable, &prep)) {
         send_json_error(conn, 400, prep.error);
@@ -2198,6 +2213,11 @@ int r_gen_table(mg_connection* conn, void*) {
             preset_freq = 150.0;
         }
     }
+    if (is_jtest) {  // native loop at gain 1: every sample as the preset made it
+        s.sub = 1;
+        s.level_db = 0.0;
+        s.phase_deg = 0.0;
+    }
     s.table_name = name;
     s.table_format = dec.format;
     s.table_source = source_tag;
@@ -2213,6 +2233,7 @@ int r_gen_table(mg_connection* conn, void*) {
     s.table_crest = prep.crest;
     s.table_resampled = prep.resampled;
     s.table_note = prep.note;
+    if (is_jtest) s.table_note = preset_param == "jtest16" ? "J-test, 16 bit: fs/4 at -3.01 dBFS + fs/192 at 1 LSB; bit-exact in exclusive mode at 16 bit" : "J-test, 24 bit: fs/4 at -3.01 dBFS + fs/192 at 1 LSB; bit-exact in exclusive mode at 24 bit";
     if (is_dim && s.table_note.empty())
         s.table_note = preset_param == "dim30" ? "3.15 kHz square (30 kHz pole) + 15 kHz sine, 4:1"
                                                : "3.15 kHz square (100 kHz pole) + 15 kHz sine, 4:1";
@@ -2277,6 +2298,7 @@ int r_gen_table(mg_connection* conn, void*) {
     jset_str(d, o, "note", out_note);
     jset_int(d, o, "sub", cur_sub);
     if (have_preset_freq) jset_num(d, o, "freq", preset_freq);
+    if (is_jtest) jset_num(d, o, "level_db", 0.0);  // the page sets its level field to 0 dB (gain 1)
     if (!engine_warn.empty()) jset_str(d, o, "warning", engine_warn);
     yyjson_mut_val* arr = yyjson_mut_arr(d);
     for (double v : preview) yyjson_mut_arr_append(arr, yyjson_mut_real(d, v));

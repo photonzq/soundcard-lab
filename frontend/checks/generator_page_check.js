@@ -2040,6 +2040,17 @@ console.log("the preview's phase trigger");
     check("preset, text and reprepare POST payloads sent (3)", postBodies.length, 3, 0);
     check("reprepare sends chosen rate_mode (1 = yes)",
           postBodies[2] && postBodies[2].mode === "reprepare" && postBodies[2].rate_mode === "native" ? 1 : 0, 1, 0);
+    // the J-tests (plan Section 48.3): offered among the presets; their reply puts the level at 0 dB (gain 1), the
+    // playback at native loop and the normalisation off, since the signal is defined by its exact values
+    check("the J-test presets, 24 and 16 bit, offered (1 = yes)",
+          ["jtest24", "jtest16"].every(v => elements["d-tbl-preset"].options.some(o => o.value === v)) ? 1 : 0, 1, 0);
+    elements["d-level"].value = "-20";
+    elements["d-tbl-norm"].checked = true;
+    run('applyArbReply({ok: true, slot: 0, name: "jtest24", len: 192, peak: 0.5, sub: 1, level_db: 0, normalize: false, ' +
+        'note: "J-test, 24 bit", preview: [-0.5, -0.5, 0.5, 0.5]})');
+    check("a J-test's reply: level 0 dB, native loop, normalisation off (1 = yes)",
+          Number(elements["d-level"].value) === 0 && elements["d-tbl-play"].value === "1" &&
+          !elements["d-tbl-norm"].checked ? 1 : 0, 1, 0);
     elements["src-dialog"].close();
 }
 

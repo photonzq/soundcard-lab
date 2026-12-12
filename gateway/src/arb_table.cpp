@@ -607,6 +607,27 @@ bool arb_preset(const std::string& name, ArbDecoded* out, double fs) {
         }
         return true;
     }
+    if (name == "jtest16" || name == "jtest24") {
+        // The J-test (Dunn and Dennis, AES preprint 3868, 1994, Section 2.6, printed page 4; plan Section 48.3): a square
+        // wave of period 4 samples, C00000 C00000 400000 400000 in 24-bit words, i.e. -A, -A, +A, +A with A half of full
+        // scale (2^(bits-2) LSB), whose samples are those of a sine at fs/4 of peak A sqrt 2, -3.01 dBFS; plus a square
+        // wave of one LSB of the word length at fs/192, 0 for 96 samples and -1 for the next 96, so that the second half
+        // reads BFFFFF BFFFFF 3FFFFF 3FFFFF and the 22 low bits of every word change together at fs/192. One period is 192
+        // samples at any rate, so it plays natively (sample_rate = fs). Each value is exact in float32 (0.5 - 2^-23 needs 24
+        // significant bits), so a device of that word length receives it bit for bit.
+        const int bits = name == "jtest16" ? 16 : 24;
+        const double lsb = std::ldexp(1.0, -(bits - 1));
+        const size_t N = 192;
+        out->samples.resize(N);
+        for (size_t i = 0; i < N; ++i) {
+            const double high = (i % 4) < 2 ? -0.5 : 0.5;
+            const double low = i < N / 2 ? 0.0 : -lsb;
+            out->samples[i] = static_cast<float>(high + low);
+        }
+        out->sample_rate = fs > 0.0 ? fs : 48000.0;
+        out->format = bits == 16 ? "preset (J-test, 16 bit)" : "preset (J-test, 24 bit)";
+        return true;
+    }
     out->error = "unknown preset: " + name;
     return false;
 }

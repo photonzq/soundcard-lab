@@ -1268,6 +1268,11 @@ function applyArbReply(res) {
         $("d-freq").value = String(res.freq);
         delete $("d-freq").dataset.edited;
     }
+    if (res.level_db !== undefined) {  // a preset that plays at gain 1 (the J-tests, Section 48.3), unnormalised
+        writeField("d-level", res.level_db, levelConv(dlgUnits));
+        delete $("d-level").dataset.edited;
+        if ($("d-tbl-norm")) $("d-tbl-norm").checked = !!res.normalize;
+    }
     if (res.warning) setArbMsg(res.warning, "status-warning");
     else setArbMsg(res.note || `Loaded ${res.name} (${res.len} samples).`, "");
     keepInside($("src-dialog"));

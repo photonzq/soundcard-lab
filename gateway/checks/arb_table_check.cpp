@@ -3,6 +3,7 @@
 // CSV/text parsing (1-column, inline, 2-column monotonic, comments/headers), recording sidecar decoding,
 // Kaiser-sinc resampling (upsampling and anti-aliased downsampling), rate-mismatch modes (resample, native, refuse),
 // peak normalisation, presets, and code 40 command building for SRK_TABLE.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -291,6 +292,52 @@ void check_resampling_and_prepare() {
               (4.0 / (kPi * 9.0)) / std::sqrt(1.0 + r30_9 * r30_9), 1e-5);
         check("dim100 bin 189 (28.35 kHz, 100 kHz pole)", bin_amp(d100_192.samples, 189),
               (4.0 / (kPi * 9.0)) / std::sqrt(1.0 + r100_9 * r100_9), 1e-5);
+    }
+
+    // The J-test (Dunn and Dennis 1994, AES preprint 3868, Section 2.6, printed page 4; plan Section 48.3): 192 samples
+    // at the output's rate, C00000 C00000 400000 400000 (x 24) then BFFFFF BFFFFF 3FFFFF 3FFFFF (x 24) in 24-bit words.
+    std::printf("The J-test presets\n");
+    for (const int bits : {24, 16}) {
+        const std::string name = bits == 24 ? "jtest24" : "jtest16";
+        ArbDecoded jt;
+        const bool ok = arb_preset(name, &jt, 44100.0);
+        check(name + ": 192 samples at the output's rate (1 = yes)",
+              ok && jt.samples.size() == 192 && jt.sample_rate == 44100.0 ? 1 : 0, 1, 0);
+        if (!ok || jt.samples.size() != 192) continue;
+        const double full = std::ldexp(1.0, bits - 1), half = std::ldexp(1.0, bits - 2);
+        const double word[2][4] = {{-half, -half, half, half}, {-half - 1, -half - 1, half - 1, half - 1}};
+        double worst = 0.0;
+        for (size_t n = 0; n < 192; ++n)
+            worst = std::max(worst, std::fabs(static_cast<double>(jt.samples[n]) * full - word[n / 96][n % 4]));
+        check(name + ": every sample is Dunn's word exactly (largest difference, LSB)", worst, 0.0, 0.0);
+        // the spectrum of one period: line k is at k fs / 192, its amplitude 2|X_k|/N (a sine's peak, full scale 1)
+        const auto line = [&](int k) {
+            double c = 0.0, sn = 0.0;
+            for (size_t n = 0; n < 192; ++n) {
+                c += jt.samples[n] * std::cos(2.0 * kPi * k * n / 192.0);
+                sn -= jt.samples[n] * std::sin(2.0 * kPi * k * n / 192.0);
+            }
+            return 2.0 * std::hypot(c, sn) / 192.0;
+        };
+        check(name + ": the fs/4 line (k = 48), dBFS as a sine's peak", 20.0 * std::log10(line(48)), -3.0103, 1e-4);
+        // the LSB square wave's odd harmonics: 4a / (P sin(pi k / P)) with a = 1/2 LSB, P = 192
+        const double a = 0.5 / full;
+        for (const int k : {1, 33, 63}) {
+            const double want = 20.0 * std::log10(4.0 * a / (192.0 * std::sin(kPi * k / 192.0)));
+            check(name + ": the LSB square wave's harmonic k = " + std::to_string(k) + " (dBFS)",
+                  20.0 * std::log10(line(k)), want, 0.01);
+        }
+        double even = 0.0;
+        for (int k = 2; k < 96; k += 2)
+            if (k != 48) even = std::max(even, line(k));
+        check(name + ": no even line besides fs/4 (largest, relative to full scale)", even, 0.0, 1e-12);
+        double mean = 0.0;
+        for (float v : jt.samples) mean += v;
+        check(name + ": its mean is -1/2 LSB (LSB)", mean / 192.0 * full, -0.5, 1e-9);
+        ArbPrepared jp;
+        check(name + ": prepared without normalisation, unchanged (1 = yes)",
+              arb_prepare(jt, 44100.0, ARB_RATE_NATIVE, false, kMaxArbTable, &jp) && jp.samples == jt.samples ? 1 : 0,
+              1, 0);
     }
 
     // gen_source_command for kind = "table"
