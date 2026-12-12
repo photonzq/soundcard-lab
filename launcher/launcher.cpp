@@ -133,7 +133,7 @@ static std::string page_host(const Options& o) {
 }
 
 #ifdef _WIN32
-// ---- Windows ---------------------------------------------------------------------------------------------------------
+// ---- Windows --------------------------------------------------------------------------------------------------------
 
 static HANDLE g_stop_event = nullptr;  // set by the console handler
 
@@ -212,7 +212,8 @@ static HANDLE start(const std::wstring& exe, const std::vector<std::wstring>& ar
     si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     for (HANDLE h : {si.hStdInput, si.hStdOutput, si.hStdError})
-        if (h != nullptr && h != INVALID_HANDLE_VALUE) SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        if (h != nullptr && h != INVALID_HANDLE_VALUE)
+            SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
     PROCESS_INFORMATION pi = {};
     // No CREATE_NEW_PROCESS_GROUP and no new console: the program shares this console, its Ctrl+C and its closing.
     if (!CreateProcessW(exe.c_str(), &cmd[0], nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
@@ -309,8 +310,8 @@ int main(int argc, char** argv) {
         // The page opens once the gateway answers (at most kBrowserSeconds), unless asked not to.
         bool up = false;
         for (int i = 0; i < kBrowserSeconds * 10 && !up; ++i) {
-            if (WaitForSingleObject(gateway, 0) == WAIT_OBJECT_0 || WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0)
-                break;
+            if (WaitForSingleObject(gateway, 0) == WAIT_OBJECT_0) break;
+            if (WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0) break;
             up = page_answers(page_host(o), o.port);
             if (!up) Sleep(100);
         }
@@ -329,7 +330,10 @@ int main(int argc, char** argv) {
             HANDLE ended = waits[w - WAIT_OBJECT_0];
             const bool other_ours = ended == engine ? gateway != nullptr : engine != nullptr;
             code = static_cast<int>(exit_code(ended));
-            say(other_ours ? "The %s ended (exit code %s); stopping the other program." : "The %s ended (exit code %s).",
+            // Also the usual order when the window is closed: Windows gives the console's programs the close event
+            // one after another, so one may have stopped before the launcher's turn.
+            say(other_ours ? "The %s has stopped (exit code %s); stopping the other program too."
+                           : "The %s has stopped (exit code %s).",
                 ended == engine ? "engine" : "gateway", std::to_string(code).c_str());
             if (other_ours) GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
         }
@@ -351,7 +355,7 @@ int main(int argc, char** argv) {
 }
 
 #else
-// ---- Linux -----------------------------------------------------------------------------------------------------------
+// ---- Linux ----------------------------------------------------------------------------------------------------------
 
 static std::string exe_folder() {
     char buf[4096];
@@ -482,7 +486,8 @@ int main(int argc, char** argv) {
             if (!stopping) {
                 code = c;
                 const bool other_ours = is_engine ? gateway > 0 : engine > 0;
-                say(other_ours ? "The %s ended (exit code %s); stopping the other program." : "The %s ended (exit code %s).",
+                say(other_ours ? "The %s has stopped (exit code %s); stopping the other program too."
+                               : "The %s has stopped (exit code %s).",
                     is_engine ? "engine" : "gateway", std::to_string(c).c_str());
                 stopping = true;
             }

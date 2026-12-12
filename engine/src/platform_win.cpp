@@ -17,8 +17,8 @@ static BOOL WINAPI on_ctrl(DWORD event) {
     if (g_stop_flag != nullptr) g_stop_flag->store(1);
     // Closing the console window, logging off or shutting down ends the process as soon as this handler returns, before
     // the engine has ramped its output down and put back the endpoints' settings. The handler waits instead: main's
-    // return ends the process, and this thread with it, once the engine has stopped as on Ctrl+C (Windows ends it anyway
-    // after its time-out of about 5 s).
+    // return ends the process, and this thread with it, once the engine has stopped as on Ctrl+C (Windows ends it
+    // anyway after its time-out of about 5 s).
     if (event == CTRL_CLOSE_EVENT || event == CTRL_LOGOFF_EVENT || event == CTRL_SHUTDOWN_EVENT) Sleep(INFINITE);
     return TRUE;
 }

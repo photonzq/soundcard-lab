@@ -1,0 +1,178 @@
+"""Check of a Windows package (notes/framework/framework_plan.md, Section 38): the archive unpacked into a folder whose
+path has spaces and letters beyond ASCII, its layout and licences, the launcher starting the engine and the gateway
+with the pages beside them, and the three ways of stopping, each of which must stop both programs as on their own
+Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end the launcher:
+
+  1. Ctrl+C in the launcher's console;
+  2. the console window closed;
+  3. the gateway ended outright (Task Manager): the launcher stops the engine.
+
+The launcher runs in a hidden console of its own, its output (and its programs', which share its handles) in a file.
+It plays nothing; the engine opens the default devices in shared mode. No other engine may run. Each check prints its
+value and reference.
+
+    python packaging/package_check_windows.py <soundcard-...-windows-x64.zip> [--port 8899]
+"""
+import argparse
+import ctypes
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import zipfile
+from ctypes import wintypes
+from pathlib import Path
+
+FAILED = []
+
+
+def check(name, ok, detail=""):
+    print(f"  {'ok  ' if ok else 'FAIL'} {name}" + (f": {detail}" if detail else ""))
+    if not ok:
+        FAILED.append(name)
+
+
+# The helper that sends a console event to the launcher's console: run as a separate process, it attaches to that
+# console (a process can hold one console only), and either sends Ctrl+C to it or closes its window.
+HELPER = r'''
+import ctypes, sys, time
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+u = ctypes.WinDLL("user32", use_last_error=True)
+k.FreeConsole()
+if not k.AttachConsole(int(sys.argv[1])):
+    sys.exit(2)
+if sys.argv[2] == "ctrl-c":
+    k.SetConsoleCtrlHandler(None, True)  # this helper ignores the Ctrl+C it sends
+    ok = k.GenerateConsoleCtrlEvent(0, 0)
+else:
+    k.GetConsoleWindow.restype = ctypes.c_void_p
+    hwnd = k.GetConsoleWindow()
+    ok = bool(hwnd) and u.PostMessageW(ctypes.c_void_p(hwnd), 0x0010, 0, 0)  # WM_CLOSE
+time.sleep(0.5)
+sys.exit(0 if ok else 3)
+'''
+
+
+def processes_named(name, under):
+    """The ids of the running processes of this executable name whose path lies under the folder `under`."""
+    out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                          f"Get-Process -Name {name} -ErrorAction SilentlyContinue | "
+                          "ForEach-Object { \"$($_.Id)`t$($_.Path)\" }"],
+                         capture_output=True, text=True, encoding="utf-8").stdout
+    ids = []
+    for line in out.splitlines():
+        pid, _, path = line.partition("\t")
+        if path and Path(path).resolve().is_relative_to(Path(under).resolve()):
+            ids.append(int(pid))
+    return ids
+
+
+def page_answers(port):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except OSError:
+        return None, ""
+
+
+def start_launcher(exe, port, log_path):
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0  # SW_HIDE: a console of its own, not shown
+    log = open(log_path, "wb")
+    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--port", str(port)], stdout=log,
+                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
+    return p, log
+
+
+def run_case(title, exe, root, port, log_path, how):
+    print(title)
+    p, log = start_launcher(exe, port, log_path)
+    t0 = time.monotonic()
+    status, body = None, ""
+    while time.monotonic() - t0 < 15 and status is None and p.poll() is None:
+        status, body = page_answers(port)
+        if status is None:
+            time.sleep(0.2)
+    check("the page answers within 15 s (HTTP status)", status == 200, str(status))
+    check("the page is the package's web/index.html", "<html" in body.lower() and len(body) > 200,
+          f"{len(body)} characters")
+    engines = processes_named("engine", root)
+    gateways = processes_named("gateway", root)
+    check("one engine runs from the package's bin", len(engines) == 1, str(engines))
+    check("one gateway runs from the package's bin", len(gateways) == 1, str(gateways))
+    time.sleep(1.0)
+    if how == "kill-gateway":
+        for g in gateways:
+            subprocess.run(["taskkill", "/PID", str(g), "/F"], capture_output=True)
+    else:
+        r = subprocess.run([sys.executable, "-c", HELPER, str(p.pid), how], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        # Closing the window also ends the helper, which shares that console: STATUS_CONTROL_C_EXIT (0xC000013A)
+        delivered = r.returncode == 0 or (how == "close" and r.returncode == 0xC000013A)
+        check(f"the {how} event was delivered (helper's exit code)", delivered, hex(r.returncode))
+    try:
+        p.wait(timeout=20)
+        ended = True
+    except subprocess.TimeoutExpired:
+        ended = False
+        p.kill()
+    log.close()
+    took = time.monotonic() - t0
+    text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    check("the launcher ended within 20 s", ended, f"{took:.1f} s after its start")
+    left = processes_named("engine", root) + processes_named("gateway", root)
+    check("no engine or gateway of the package is left running", not left, str(left))
+    check("the engine stopped as on Ctrl+C (it printed 'stopped')",
+          any(line.strip().endswith("stopped") and "gateway" not in line for line in text.splitlines()))
+    if how != "kill-gateway":
+        check("the gateway stopped as on Ctrl+C (it logged 'gateway stopped')", "gateway stopped" in text)
+    else:
+        check("the launcher said it stops the engine", "stopping the other program too" in text)
+    check("nothing was ended outright by the launcher", "it is ended" not in text)
+    return text
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("archive")
+    ap.add_argument("--port", type=int, default=8899)
+    a = ap.parse_args()
+    if subprocess.run(["tasklist", "/FI", "IMAGENAME eq engine.exe"], capture_output=True,
+                      text=True).stdout.count("engine.exe"):
+        sys.exit("an engine runs already: stop it first")
+
+    base = Path(tempfile.mkdtemp(prefix="scm-package-")) / "Paket prüfung ü"
+    base.mkdir(parents=True)
+    with zipfile.ZipFile(a.archive) as z:
+        z.extractall(base)
+    tops = [d for d in base.iterdir() if d.is_dir()]
+    print("1. The archive's layout")
+    check("the archive unpacks into one folder", len(tops) == 1, ", ".join(d.name for d in tops))
+    root = tops[0]
+    for rel in ("soundcard.exe", "bin/engine.exe", "bin/gateway.exe", "bin/recorder.exe", "web/index.html",
+                "README.txt", "VERSION", "licenses/README.txt", "licenses/HDF5-COPYING.txt",
+                "licenses/CivetWeb-LICENSE.md", "licenses/SciPy-LICENSE.txt"):
+        check(f"{rel} is there", (root / rel).is_file())
+    check("the program's own licence is there (licenses/soundcard-LICENSE.txt)",
+          (root / "licenses" / "soundcard-LICENSE.txt").is_file())
+    v = subprocess.run([str(root / "soundcard.exe"), "--version"], capture_output=True, text=True).stdout.strip()
+    check("soundcard.exe --version names the package's version", v == (root / "VERSION").read_text().strip(), v)
+
+    log_dir = Path(tempfile.mkdtemp(prefix="scm-package-logs-"))
+    run_case("2. Stopping by Ctrl+C", root / "soundcard.exe", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")
+    run_case("3. Stopping by closing the window", root / "soundcard.exe", root, a.port, log_dir / "close.txt", "close")
+    run_case("4. The gateway ended outright", root / "soundcard.exe", root, a.port, log_dir / "kill.txt",
+             "kill-gateway")
+    print(f"logs in {log_dir}")
+    shutil.rmtree(base.parent, ignore_errors=True)
+    print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")
+    sys.exit(1 if FAILED else 0)
+
+
+if __name__ == "__main__":
+    main()

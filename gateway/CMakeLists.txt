@@ -158,5 +158,8 @@ foreach(check_src ${GATEWAY_CHECKS})
     get_filename_component(check_name "${check_src}" NAME_WE)
     add_executable(${check_name} "${check_src}")
     target_link_libraries(${check_name} PRIVATE gateway_lib)
+    if(NOT GATEWAY_SOURCE_WEB)  # the checks serve the source tree's pages; they are never part of a package
+        target_compile_definitions(${check_name} PRIVATE GATEWAY_DEFAULT_WEB="${WEB_DIR}")
+    endif()
 endforeach()
 add_dependencies(recorder_check recorder)
