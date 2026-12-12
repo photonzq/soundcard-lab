@@ -694,6 +694,85 @@ process.exitCode = failed.length ? 1 : 0;
         $("method").dispatch("change");
     }
 
+    // ---- room acoustics from the impulse response (interfaces.md, Section 13.4) ----------------------------------------
+    console.log("room acoustics from the impulse response (Section 13.4)");
+    {
+        check("before fra_room arrives for run 22: Room acoustics panel hidden (1 = hidden)",
+              $("room-panel").hidden ? 1 : 0, 1, 0);
+        const roomMsg = (run, bands, message = "") => ({
+            type: "fra_room", run, sample_rate: 48000, start_ms: 10.0, end_ms: 1000.0, decay_step_ms: 5.0,
+            bands, message,
+        });
+        const sampleBands = [
+            {label: "broadband", centre_hz: 0, low_hz: 100, high_hz: 10000, edt_s: 0.78, t20_s: 0.80, t30_s: 0.81,
+             r_edt: -0.998, r_t20: -0.9995, r_t30: -0.9997, curvature_pct: 1.25, c50_db: 1.4, c80_db: 4.7, d50: 0.58,
+             ts_ms: 57.9, inr_db: 60.2, crossing_ms: 15.0, note: "", decay_db: [0, -10, -20, -30, -40]},
+            {label: "500", centre_hz: 500, low_hz: 354, high_hz: 707, edt_s: 0.75, t20_s: 0.79, t30_s: null,
+             r_edt: -0.995, r_t20: -0.999, r_t30: null, curvature_pct: null, c50_db: 1.1, c80_db: 4.5, d50: 0.56,
+             ts_ms: 59.1, inr_db: 38.4, crossing_ms: 12.0, note: "INR under 45 dB: no T30", decay_db: [0, -12, -24, -36]},
+            {label: "1k", centre_hz: 1000, low_hz: 707.9, high_hz: 1412.5, edt_s: 0.792, t20_s: 0.799, t30_s: 0.802,
+             r_edt: -0.999, r_t20: -0.9996, r_t30: -0.9998, curvature_pct: 0.375, c50_db: 1.21, c80_db: 4.65, d50: 0.569,
+             ts_ms: 58.9, inr_db: 59.7, crossing_ms: 10.0, note: "", decay_db: [0, -15, -30, -45, -60]},
+        ];
+        const ctx = elements["fra-room-decay"].getContext("2d");
+        ctx.texts.length = 0;
+        deliver(roomMsg(22, sampleBands));
+        check("fra_room for run 22: Room acoustics panel shown (1 = shown)", $("room-panel").hidden ? 0 : 1, 1, 0);
+        check("  3 band rows rendered", $("room-rows").children.length, 3, 0);
+        checkText("  default band selected is 1k", $("room-band").value, "1k");
+        const row500 = $("room-rows").children[1];
+        const row1k = $("room-rows").children[2];
+        checkText("  1k row label and T30", row1k.children[0].textContent + "|" + row1k.children[3].textContent, "1 kHz|0.802");
+        checkText("  1k row D50 in percent", row1k.children[7].textContent, "56.9");
+        checkText("  500 Hz row missing T30 shows '-' and warning note",
+                  row500.children[3].textContent + "|" + row500.children[10].textContent,
+                  "-|INR under 45 dB: no T30");
+        check("  decay plot draws Lundeby crossing label (1 = yes)", ctx.texts.includes("crossing") ? 1 : 0, 1, 0);
+        // cursor hover on decay curve
+        elements["fra-room-decay"].dispatch("pointermove", {offsetX: 60});
+        const cur = $("room-cursor").textContent.replace(/\s+/g, " ");
+        check(`  decay cursor readout at t = 0 ("${cur}")`, /^1 kHz: 0\.0 ms, 0\.00 dB$/.test(cur) ? 1 : 0, 1, 0);
+        elements["fra-room-decay"].dispatch("pointerleave", {});
+        checkText("  decay cursor clears on pointerleave", $("room-cursor").textContent, "");
+        // clicking Broadband row selects it
+        $("room-rows").children[0].click();
+        checkText("  clicking Broadband row selects broadband in dropdown", $("room-band").value, "broadband");
+        check("  Broadband row has selected class (1 = yes)",
+              $("room-rows").children[0].classList.contains("selected") ? 1 : 0, 1, 0);
+        // folding Room acoustics panel
+        $("room-min").dispatch("click");
+        check("  Room acoustics panel folds on minimize click (1 = yes)",
+              $("room-panel").classList.contains("minimized") ? 1 : 0, 1, 0);
+        checkText("  fold state remembered", String(store["scm-ui:/fra:minimized-room"]), "1");
+        $("room-min").dispatch("click");
+        check("  second click restores panel (1 = yes)",
+              $("room-panel").classList.contains("minimized") ? 0 : 1, 1, 0);
+        // CSV export
+        let roomBlob = null;
+        sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
+        sandbox.URL = {createObjectURL: b => { roomBlob = b; return "blob:room"; }, revokeObjectURL() {}};
+        $("room-csv").click();
+        const rlines = roomBlob ? roomBlob.text.split("\r\n") : [];
+        checkText("  room CSV header", rlines[0] || "",
+                  "band,centre_hz,low_hz,high_hz,edt_s,t20_s,t30_s,r_edt,r_t20,r_t30,curvature_pct,c50_db,c80_db,d50,ts_ms,inr_db,crossing_ms,note");
+        check("  room CSV row count (header + 3 bands + trailing CRLF = 5)", rlines.length, 5, 0);
+        check("  room CSV 500 Hz row has empty t30_s and note (1 = yes)",
+              rlines[2].startsWith("500,500,354,707,0.75,0.79,,-0.995,-0.999,,,") &&
+              rlines[2].endsWith(",INR under 45 dB: no T30") ? 1 : 0, 1, 0);
+        // message shown in warning style when present
+        deliver(roomMsg(22, sampleBands.slice(0, 1), "No octave band lies inside the band measured; widen the sweep's band."));
+        checkText("  room message displayed on note line", $("room-note").textContent,
+                  "No octave band lies inside the band measured; widen the sweep's band.");
+        check("  room message uses warning class (1 = yes)", /status-warning/.test($("room-note").className) ? 1 : 0, 1, 0);
+        // stepped mode hides the Room acoustics panel
+        $("method").value = "stepped";
+        $("method").dispatch("change");
+        check("  stepped mode hides Room acoustics panel (1 = hidden)", $("room-panel").hidden ? 1 : 0, 1, 0);
+        $("method").value = "impulse";
+        $("method").dispatch("change");
+        check("  impulse mode shows Room acoustics panel again (1 = shown)", $("room-panel").hidden ? 0 : 1, 1, 0);
+    }
+
     // ---- the periodic stimuli: the level as the peak or the rms, the periods averaged, no decay tail -------------------
     // (interfaces.md, Section 13; framework_plan.md, Section 40)
     console.log("the periodic stimuli: the level as the peak or the rms, the periods averaged");

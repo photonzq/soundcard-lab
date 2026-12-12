@@ -1379,7 +1379,8 @@ its own track.
 
 *Figure 17. The 67 features of 16 established programs and of HP's dynamic signal analysers, by area, with the state
 of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
-engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42) and the harmonics from a synchronised sweep (Section 46): built and offered to the user (a feature built in part counts
+engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42), the harmonics from a
+synchronised sweep (Section 46) and room-acoustic parameters from an impulse response (Section 47): built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1388,7 +1389,7 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 47 are built and offered to the user.
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 48 are built and offered to the user.
 The main page gives the oscilloscope with its measurements on the trace, the frequency from its crossings and its
 persistence, the averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers
 waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, bursts and a tone locked to an
@@ -1397,7 +1398,8 @@ $-60$ dBFS tone, intermodulation by the modulation and difference-frequency meth
 and the crosstalk between channels (interface note, Section 18). The frequency-response page measures stepped-sine
 responses with distortion against frequency, and impulse responses from sweeps, periodic noise and maximum-length
 sequences, against a second channel with its coherence, with the harmonics' levels against frequency from a
-synchronised sweep (Section 46); it gates the impulse response, shows the phase, smooths the
+synchronised sweep (Section 46) and ISO 3382 room-acoustic parameters and Schroeder decay curves from any complete
+impulse response (Section 47); it gates the impulse response, shows the phase, smooths the
 magnitude in fractional octaves, and exports CSV and WAV files; it also reads a loop's gain and phase margins and the
 group delay off a response, and sweeps the test tone's level for distortion against level (Section 28). The Impedance
 page measures an impedance against a reference resistor, with the series and parallel component values, and the
@@ -1410,7 +1412,7 @@ histogram of the samples with their statistics (Section 42), and the lock-in's d
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
 input. Another 2 exist in the engine as code but are not yet offered, because no command or page reaches them: tables
-in the generator and the commands that scripts could use. The remaining 18 are still to build.
+in the generator and the commands that scripts could use. The remaining 17 are still to build.
 Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
 the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
@@ -1501,7 +1503,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Loudspeaker Thiele–Small parameters | LIMP [M4, pp. 33–36]; REW [M6, thielesmall.html] | To build | The impedance |
 | **Acoustics** | | | |
 | Microphone correction and SPL calibration | VA [M1, calibration]; ARTA [M2, pp. 21–22]; Daqarta [M5, dw_00uu]; REW [M6, calfiles.html] | Built | Section 29: the calibrator or the sensitivity, the correction file's equaliser |
-| Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | To build | Impulse responses |
+| Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | Built | Section 47: octave bands, Lundeby truncation, Schroeder decay, EDT, T20, T30, C50, C80, D50, Ts |
 | Speech intelligibility (STI) | ARTA [M2, §8]; partly REW, Pro only [M6, sti.html] | To build | Impulse responses |
 | Equaliser design | VA [M1, equalization]; REW [M6, eqwindow.html] | To build | Frequency responses |
 | Directivity and polar plots | ARTA [M2, §9.1] | To build | Frequency responses |
@@ -8555,6 +8557,129 @@ stepped sine reads 12 to 18 dB lower. Screenshot: `scripts_archive/sweepharm_sho
 the 2nd to the 5th harmonic marked at $-L\ln k$ ahead of the linear response's peak, the gate shaded around it.
 Screenshot: `scripts_archive/sweepharm_shots.py`.*
 
+## 47. Room-acoustic parameters from an impulse response
+
+The frequency-response page already measures impulse responses by sweeps, periodic noise, maximum-length sequences and
+external triggers, and ARTA and REW turn those responses directly into the room-acoustic parameters of ISO 3382
+[M2, §7; M6, graph_rt60.html; AC1; AC2]: the reverberation times $\mathrm{EDT}$, $T_{20}$ and $T_{30}$, the speech and
+music clarities $C_{50}$ and $C_{80}$, the definition $D_{50}$, the centre time $T_s$ and the Schroeder decay curve per
+octave band. In Table 29 this is the row "Room parameters (ISO 3382)". As with the sweep harmonics of Section 46, the
+engine needs no change: the gateway computes the parameters once when a complete impulse response arrives, broadcasts
+them in a `fra_room` message, and the FRA page displays the band table, the Schroeder decay plot and a CSV download.
+
+**Start and end of the response.** ISO 3382-1 defines the arrival time $t_0$ of the impulse response $h(t)$ as the first
+sample that reaches 20 dB below the response's peak magnitude [AC1]: the gateway searches backwards at most 0.1 s from
+`peak_frame` and takes the first frame $f$ with $\lvert h[f]\rvert \ge 0.1\,\lvert h[f_\mathrm{peak}]\rvert$. For
+swept-sine excitations (`excitation` 0 or 1), the impulse response is covered at every frequency of the sweep up to the
+end of the decay tail $T_\mathrm{tail}$ after the origin (Section 46), so the analysed record stops at
+$\min(\text{end\_frame},\, \mathrm{round}(T_\mathrm{tail}\,f_s))$; for periodic noise, MLS and external triggers it
+runs to `end_frame`. An all-zero impulse or a record shorter than 50 ms after $t_0$ returns no bands and a message
+explaining why.
+
+**Octave bands and time-reversed filtering.** The gateway analyses the broadband response first, then every base-10
+octave band [GF2] from nominal 63 Hz to 8 kHz whose band edges lie inside the measured band $[f_\mathrm{lo},\,
+\min(f_\mathrm{hi},\, 0.45\,f_s)]$:
+
+$$
+f_m = 1000 \times 10^{0.3 m}, \qquad f_1 = f_m\,10^{-0.15}, \qquad f_2 = f_m\,10^{0.15}, \qquad m \in \{-4,\dots,3\}. \tag{168}
+$$
+
+Each band-pass filter is a 3rd-order Butterworth prototype transformed to a six-pole band-pass (`lp2bp`) with bilinear
+prewarping of $f_1$ and $f_2$ and applied as second-order sections (`sosfilt`). As recommended by ISO 3382-2 [AC2], the
+gateway filters the time-reversed impulse response $x[n - 1 - i]$ and reverses the output back before squaring, so that
+the filter's own ringing falls ahead of $t_0$ rather than lengthening the measured decay. When a band's bandwidth-time
+product satisfies $(f_2 - f_1)\,T < 4$ (using $T_{20}$ or, if unavailable, $\mathrm{EDT}$), the filter still limits the
+shortest measurable decay and the band's `note` flags `"bandwidth times T under 4: the filter shortens the decay"`.
+
+**Lundeby truncation and tail compensation.** Integrating a noisy squared response $e[i] = y[i]^2$ backwards to the end
+of the record adds the noise floor's integral to the whole curve and bends the late decay upward. The gateway follows
+Lundeby's iterative truncation and compensation [AC4]:
+
+1. Average $e[i]$ in 10 ms blocks (`envelope`), find the peak level $L_\mathrm{start}$, estimate the initial noise floor
+   $L_n$ from the mean of $e[i]$ over the last tenth of the record, fit a straight line $a + b t$ in dB from the peak
+   down to $L_n + 10$ dB, and take their intersection $t_c = (L_n - a)/b$ as the initial crossing.
+2. Iterate up to five times: choose block length $\Delta t = (10 / (-b)) / 5$ (five blocks per 10 dB of decay),
+   re-estimate $L_n$ from the time where the line drops to $L_n - 10$ dB (clamped to at least the last tenth), fit the
+   late decay between $L_n + 25$ dB and $L_n + 5$ dB, and update $t_c = (L_n - a)/b$ until $t_c$ moves by less than one
+   block.
+3. Check whether the record actually reached the noise floor by comparing the first and second halves of the last tenth:
+   if the mean square drops by more than $\max\!\left(1\ \mathrm{dB},\; 3\sqrt{2}\cdot 4.34 / \sqrt{B T_h}\right)$, where
+   $B = \min(\Delta f,\, f_s/2)$ and $T_h$ is half the last tenth, the tail is still decaying and the band's `note`
+   reports `"the decay does not reach the noise inside the record"`.
+4. Replace the energy past the crossing $n_c = \lfloor t_c f_s \rfloor$ with the analytical integral and first moment of
+   the late-decay exponential $e(t) = 10^{(a + b t)/10}$, decay constant $k = -b\ln 10 / 10$:
+
+$$
+C = f_s \frac{e(t_c)}{k}, \qquad M_C = C\left(t_c + \frac{1}{k}\right). \tag{169}
+$$
+
+**Schroeder integration and reverberation times.** With the tail compensation $C$, Schroeder's backward-integrated decay
+curve [AC3] is
+
+$$
+E[i] = C + \sum_{j=i}^{n_c - 1} e[j], \qquad D[i] = 10\log_{10}\frac{E[i]}{E[0]}, \qquad 0 \le i < n_c. \tag{170}
+$$
+
+Least-squares lines are fitted to $D(t)$ over the ISO 3382-1 ranges [AC1]: $0$ to $-10$ dB for $\mathrm{EDT}$, $-5$ to
+$-25$ dB for $T_{20}$ and $-5$ to $-35$ dB for $T_{30}$, yielding $T = -60 / b$ and the Pearson correlation coefficient
+$r$. The impulse-to-noise ratio $\mathrm{INR} = L_\mathrm{start} - L_n$ gates each estimate so that the bottom of its
+evaluation range lies at least 10 dB above the noise floor: $\mathrm{INR} \ge 20$ dB for $\mathrm{EDT}$, $\ge 35$ dB
+for $T_{20}$ and $\ge 45$ dB for $T_{30}$; bands below a threshold omit the affected parameter (`null`) and record the
+reason in `note`. When both $T_{20}$ and $T_{30}$ are finite, the curvature $100\,(T_{30}/T_{20} - 1)$ (%) quantifies
+two-slope decay.
+
+**Clarity, definition and centre time.** Including the compensated tail energy $C$ and moment $M_C$, with $n_{50} =
+\min(n_c, \mathrm{round}(0.050\,f_s))$ and $n_{80} = \min(n_c, \mathrm{round}(0.080\,f_s))$:
+
+$$
+C_{50} = 10\log_{10}\frac{E_{50}}{E_\mathrm{tot} - E_{50}}, \qquad
+C_{80} = 10\log_{10}\frac{E_{80}}{E_\mathrm{tot} - E_{80}}, \qquad
+D_{50} = \frac{E_{50}}{E_\mathrm{tot}}, \qquad
+T_s = 1000\,\frac{M_C + \sum_{i=0}^{n_c - 1} t_i\,e[i]}{E_\mathrm{tot}}\ \mathrm{ms}, \tag{171}
+$$
+
+where $E_\mathrm{tot} = C + \sum_{i=0}^{n_c - 1} e[i]$ and $E_\tau = \sum_{i=0}^{n_\tau - 1} e[i]$. $C_{50}$ and $C_{80}$
+are left `null` if the early or late energy is zero.
+
+**Design choices.** Table 90 lists the choices taken; the message contract is in the interface note, Section 13.4.
+
+*Table 90. Room-acoustic parameters from an impulse response: the choices, their cases and the one taken.*
+
+| Setting | Cases | Taken |
+|---|---|---|
+| Where computed | The gateway, from the saved impulse; the page, from fetched samples; the engine | The gateway (`gateway/src/room_acoustics.cpp`), off the event loop, replayed to joining clients |
+| Excitations | All complete impulse responses (sweeps, periodic noise, MLS, external trigger); sweeps only | All complete impulse responses |
+| Bands | Broadband plus base-10 octaves 63 Hz to 8 kHz inside the measured band; third-octaves | Broadband plus base-10 octaves 63 Hz to 8 kHz inside $[f_\mathrm{lo}, \min(f_\mathrm{hi}, 0.45 f_s)]$ |
+| Octave filter | Time-reversed 3rd-order Butterworth (six-pole band-pass); forward IIR; FFT window | Time-reversed 3rd-order Butterworth (`lp2bp` + bilinear + `sosfilt`), with $BT < 4$ warning |
+| Noise truncation | Lundeby iterative crossing with exponential tail compensation; fixed threshold; none | Lundeby with analytical tail compensation $C$ and moment $M_C$ |
+| Dynamic-range gates | Require INR $\ge 20$ / $35$ / $45$ dB for EDT / $T_{20}$ / $T_{30}$; always report | Gated by INR, missing values `null` with `note` |
+| Decay curve transport | Downsampled every 5 ms, rounded to 0.01 dB, up to Lundeby crossing; full rate | Every 5 ms (`decay_step_ms = 5.0`), up to the crossing |
+| Where shown | Collapsible **Room acoustics** panel on the FRA page (table, Schroeder decay plot, CSV); separate page | Collapsible panel on the FRA page, hidden in stepped mode, with **Save CSV** (`fra-run-<run>-room.csv`) |
+
+**Checks.** `gateway/checks/room_acoustics_check.cpp` tests synthetic exponential decays (0.8 s, 0.25 s and 1.2 s) in
+broadband and octave bands against closed-form EDT, $T_{20}$, $T_{30}$, $C_{50}$, $C_{80}$, $D_{50}$ and $T_s$; verifies
+Lundeby truncation and compensation in white noise at several SNRs (checking the 20 / 35 / 45 dB INR gates and the
+still-decaying-tail note); checks the time-reversed filter's $BT < 4$ warning, start-time detection, two-slope
+curvature, all-zero and too-short guards, and `fra_room` JSON formatting (54 checks pass, and all 23 gateway check
+executables pass). `frontend/checks/fra_page_check.js` checks the Room acoustics panel: table rows, band selection,
+row click syncing, Schroeder decay canvas rendering, hover readout, note display, empty/message states, folding state,
+stepped-mode hiding and CSV export (18 new checks pass, all 21 frontend Node checks pass).
+`frontend/checks/fra_live_check.py` runs a live sweep through the engine and gateway and checks `fra_room` delivery,
+expected octave bands, monotonic non-increasing decay curves starting at 0 dB, INR gates, physical parameter bounds and
+replay to a second joining page (9 new checks, 126 live checks total pass).
+
+**Live results.** On the Windows test computer (Surface Omnisonic Speakers to Surface Stereo Microphones at 48 kHz) with
+the FRA page's default 2 s sweep from 100 Hz to 10 kHz at $-16$ dBFS and a 1 s tail, `fra_room` reports broadband and
+the five octave bands 250 Hz to 4 kHz (63 Hz, 125 Hz and 8 kHz have edges outside $[100, 10\,000]$ Hz):
+
+- Broadband: $\mathrm{EDT} = 0.039$ s, $T_{20} = 0.264$ s, $C_{80} = 26.2$ dB, $D_{50} = 0.99$, $T_s = 2.9$ ms,
+  $\mathrm{INR} = 35.9$ dB, Lundeby crossing 107 ms ($T_{30}$ omitted: $\mathrm{INR} < 45$ dB).
+- 250 Hz to 4 kHz octaves: $\mathrm{EDT}$ drops from 0.240 s at 250 Hz to 0.131 s (500 Hz), 0.119 s (1 kHz), 0.110 s
+  (2 kHz) and 0.049 s (4 kHz); $C_{80}$ lies between 19.2 and 29.7 dB, $D_{50}$ between 0.95 and 0.99 and $T_s$ between
+  12.8 and 2.9 ms (close-mic direct sound dominates the laptop speaker-to-microphone path). Octave-band INRs lie between
+  30.3 and 34.5 dB (crossings 80–138 ms), so $T_{20}$ and $T_{30}$ are withheld with the INR note; a louder sweep, a
+  longer sweep or a dedicated microphone raises the INR above 35–45 dB for full $T_{20}$ and $T_{30}$ estimates.
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -8813,3 +8938,12 @@ Screenshot: `scripts_archive/sweepharm_shots.py`.*
   the system clock with NTP sources?" (the `hwtimestamp` directive; with hardware timestamping, good switches and short
   polling, sub-microsecond accuracy and stability of a few tens of nanoseconds might be possible).
   https://chrony-project.org/faq.html
+- [AC1] ISO 3382-1:2009, Acoustics — Measurement of room acoustic parameters — Part 1: Performance spaces (impulse
+  response start at −20 dB, EDT, $T_{20}$, $T_{30}$, $C_{50}$, $C_{80}$, $D_{50}$, $T_s$, curvature and dynamic-range
+  requirements; the standard's text was not read).
+- [AC2] ISO 3382-2:2008, Acoustics — Measurement of room acoustic parameters — Part 2: Reverberation time in ordinary
+  rooms (time-reversed octave-band filtering and $BT \ge 4$; the standard's text was not read).
+- [AC3] M. R. Schroeder, "New Method of Measuring Reverberation Time", J. Acoust. Soc. Am. 37(3), 409–412 (1965).
+  doi:10.1121/1.1909343
+- [AC4] A. Lundeby, T. E. Vigran, H. Bietz, M. Vorländer, "Uncertainties of Measurements in Room Acoustics", Acustica
+  81(4), 344–355 (1995).
