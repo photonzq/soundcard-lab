@@ -1,0 +1,79 @@
+Recording marathon-20261212-0243 in ~/soundcard-recordings, 10800.0 s asked for (framework_plan.md, Section 41)
+The sidecars
+  info input: rate, channels, device: 48000 Hz, 2, HDA Intel PCH, ALC283 Analog
+  ok   input: ended (1 = complete): value 1, reference 1, error 0, tolerance 0
+  ok   input: error (1 = none): value 1, reference 1, error 0, tolerance 0
+  ok   input: frames against T fs (Eq. 130): value 518400000, reference 518400000, error 0, tolerance 0
+  ok   input: last_index - first_index: value 518400000, reference 518400000, error 0, tolerance 0
+  ok   input: frames_missed: value 0, reference 0, error 0, tolerance 0
+  ok   input: missed spans: value 0, reference 0, error 0, tolerance 0
+  ok   input: block_records_lost: value 0, reference 0, error 0, tolerance 0
+  info input: the engine's events in the span: []
+  ok   input: sample file's bytes against 4 n N (Eq. 131): value 4147200000, reference 4147200000, error 0, tolerance 0
+  info output: rate, channels, device: 48000 Hz, 2, HDA Intel PCH, ALC283 Analog
+  ok   output: ended (1 = complete): value 1, reference 1, error 0, tolerance 0
+  ok   output: error (1 = none): value 1, reference 1, error 0, tolerance 0
+  ok   output: frames against T fs (Eq. 130): value 518400000, reference 518400000, error 0, tolerance 0
+  ok   output: last_index - first_index: value 518400000, reference 518400000, error 0, tolerance 0
+  ok   output: frames_missed: value 0, reference 0, error 0, tolerance 0
+  ok   output: missed spans: value 0, reference 0, error 0, tolerance 0
+  ok   output: block_records_lost: value 0, reference 0, error 0, tolerance 0
+  info output: the engine's events in the span: []
+  ok   output: sample file's bytes against 4 n N (Eq. 131): value 4147200000, reference 4147200000, error 0, tolerance 0
+The block records
+  info input: records (with frames, all): 5153510, 5153510
+  ok   input: joins where a record does not begin where the last ended: value 0, reference 0, error 0, tolerance 0
+  ok   input: first record begins at or before first_index (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   input: last record ends at or after last_index (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   input: records flagged gap: value 0, reference 0, error 0, tolerance 0
+  ok   input: records flagged discontinuity: value 0, reference 0, error 0, tolerance 0
+  ok   input: records flagged silent: value 0, reference 0, error 0, tolerance 0
+  ok   input: records flagged session_start after the first: value 0, reference 0, error 0, tolerance 0
+  info input: the card's rate against the machine's clock: 48000 Hz nominal, 47999.0853 Hz measured, -19.06 ppm
+  info input: packets' arrival about the line (rms, largest): 1126.7 us, 2256.5 us
+  info output: records (with frames, all): 5123467, 5123467
+  ok   output: joins where a record does not begin where the last ended: value 0, reference 0, error 0, tolerance 0
+  ok   output: first record begins at or before first_index (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   output: last record ends at or after last_index (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   output: records flagged gap: value 0, reference 0, error 0, tolerance 0
+  ok   output: records flagged discontinuity: value 0, reference 0, error 0, tolerance 0
+  ok   output: records flagged silent: value 0, reference 0, error 0, tolerance 0
+  ok   output: records flagged session_start after the first: value 0, reference 0, error 0, tolerance 0
+The output's tone (Eq. 134) and the silent output 2
+  ok   output 1: largest departure of a block-to-block phase difference from the median (rad): value 8.070211166000263e-12, reference 0.0, error 8.07021e-12, tolerance 0.01
+  info output 1: the median phase difference per second (rad) and the frequency error it means: -4.885e-15 rad, -7.775e-16 Hz
+  ok   output 1: largest relative amplitude error against 10^(-60/20): value 4.2986314507942325e-10, reference 0.0, error 4.29863e-10, tolerance 1e-05
+  ok   output 2: samples not exactly zero: value 0, reference 0, error 0, tolerance 0
+The input: runs of exact zeros and the rms of each minute
+  ok   input: runs of 480 or more frames of exact zeros (10 ms at 48 kHz): value 0, reference 0, error 0, tolerance 0
+  info input: the longest run of exact zeros (frames): 1
+  info input: rms of each minute, dBFS rms (channel 1: lowest, median, highest): -30.9, -30.2, -27.2
+The watcher: memory, the queue to the disk, processor time
+  ok   engine: resident memory's growth from the tenth minute (MB): value 0.01, reference 0.0, error 0.01, tolerance 5.0
+  info engine: processor time over the run (% of one core): 5.44 %
+  ok   gateway: resident memory's growth from the tenth minute (MB): value 0.0, reference 0.0, error 0, tolerance 5.0
+  info gateway: processor time over the run (% of one core): 0.60 %
+  ok   recorder: resident memory's growth from the tenth minute (MB): value 0.01, reference 0.0, error 0.01, tolerance 5.0
+  info recorder: processor time over the run (% of one core): 0.64 %
+  ok   recorder: largest queue to the disk (s): value 0.03375, reference 0.0, error 0.03375, tolerance 1.0
+The exports (recorder --export --format auto) and the listing
+  info input: export's output: wrote ~/soundcard-recordings/marathon-20261212-0243_input.wav (wav, 518400000 frames)
+  ok   input: export exit code: value 0, reference 0, error 0, tolerance 0
+  ok   input: export is a WAV (1 = RIFF): value 1, reference 1, error 0, tolerance 0
+  ok   input: export's channels: value 2, reference 2, error 0, tolerance 0
+  ok   input: export's rate: value 48000, reference 48000, error 0, tolerance 0
+  ok   input: export's data bytes against 4 n N: value 4147200000, reference 4147200000, error 0, tolerance 0
+  ok   input: export's samples at 10 000 random frames differing from the raw file: value 0, reference 0, error 0, tolerance 0
+  info input: the export removed after the check: marathon-20261212-0243_input.wav
+  info output: export's output: wrote ~/soundcard-recordings/marathon-20261212-0243_output.wav (wav, 518400000 frames)
+  ok   output: export exit code: value 0, reference 0, error 0, tolerance 0
+  ok   output: export is a WAV (1 = RIFF): value 1, reference 1, error 0, tolerance 0
+  ok   output: export's channels: value 2, reference 2, error 0, tolerance 0
+  ok   output: export's rate: value 48000, reference 48000, error 0, tolerance 0
+  ok   output: export's data bytes against 4 n N: value 4147200000, reference 4147200000, error 0, tolerance 0
+  ok   output: export's samples at 10 000 random frames differing from the raw file: value 0, reference 0, error 0, tolerance 0
+  info output: the export removed after the check: marathon-20261212-0243_output.wav
+  ok   GET /api/files: status: value 200, reference 200, error 0, tolerance 0
+  ok   GET /api/files: the recording listed (1 = yes): value 1, reference 1, error 0, tolerance 0
+  info GET /api/files: its entry: {"name": "marathon-20261212-0243", "mtime": 1797072199.1280382, "running": false, "files": [{"file": "marathon-20261212-0243.log", "bytes": 547}, {"file": "marathon-20261212-0243.status.json", "bytes": 497}, {"file": "marathon-20261212-0243_input.blocks", "bytes": 164912320}, {"file": "marathon-20261212-0243_input.f32", "bytes": 4147200000}, {"file": "marathon-20261212-0243_input.json", "bytes": 1003}, {"file": "marathon-20261212-0243_output.blocks", "bytes": 163950944}, {"file": "marathon-20261212-0243_output.f32", "bytes": 4147200000}, {"file": "marathon-20261212-0243_output.json", "bytes": 
+52 checks, 0 failed

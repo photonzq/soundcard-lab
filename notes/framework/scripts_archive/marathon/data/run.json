@@ -1,0 +1,34 @@
+{
+ "name": "marathon-20261212-0243",
+ "dir": "~/soundcard-recordings",
+ "seconds": 10800.0,
+ "port": 8765,
+ "repo": "~/scm-linux",
+ "engine_pid": 137450,
+ "gateway_pid": 137465,
+ "recorder_pid": 137547,
+ "started_unix": 1797061400.0846326,
+ "tone_hz": 997.0,
+ "tone_dbfs": -60.0,
+ "estimate": {
+  "streams": {
+   "input": {
+    "rate": 48000,
+    "channels": 2,
+    "bytes_per_s": 387200
+   },
+   "output": {
+    "rate": 48000,
+    "channels": 2,
+    "bytes_per_s": 387200
+   }
+  },
+  "bytes_per_s": 774400.0,
+  "seconds": 10800.0,
+  "limit_seconds": null,
+  "bytes": 8363520000.0,
+  "free_seconds": 245560.44694214876,
+  "free_bytes": 190162010112
+ },
+ "message": "Recording marathon-20261212-0243 (process 137547) to ~/soundcard-recordings."
+}

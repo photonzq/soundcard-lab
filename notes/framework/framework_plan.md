@@ -7411,22 +7411,22 @@ $\Delta\varphi$, 0.13 rad, against the median difference. Since $L f_0 / f_s =
 signal the phases agree to the float32 rounding of the samples, about $10^{-7}$ rad. The threshold of 0.01 rad is
 $13\times$ below a frame's step and $10^5\times$ above the rounding.
 
-*Table 81. The checks after the recording and their pass criteria.*
+*Table 81. The checks after the recording, their pass criteria and the three-hour run's results (Section 41.5).*
 
-| What | Where it is read | Passes when |
-|---|---|---|
-| The recording's end | Each sidecar's `ended`, `error` | `complete`, no error, for both streams |
-| Frames | `frames`, `last_index - first_index` (`last_index` is the index after the last frame) | Both equal $N$ of Eq. (130) |
-| Frames lost | `frames_missed`, `missed`, `block_records_lost` | 0, empty, 0 |
-| The block records | `.blocks` | Contiguous: each record's `first_index` is the last one's plus its `frames`; their sum is $N$; no record carries `BLK_GAP`, `BLK_DISCONTINUITY`, `BLK_SILENT` or `BLK_SESSION_START` after the first |
-| The output's tone | Output 1, Eq. (134) | Every difference of consecutive blocks' phases within 0.01 rad of their median, every amplitude within $10^{-5}$ of $10^{-3}$ relative; the median difference reported as the frequency's error |
-| The silent output | Output 2 | Every sample exactly zero |
-| The input | Input 1 and 2 | No run of 480 or more exact zeros (10 ms), which the recorder writes only for missed frames; the rms of each minute listed |
-| The clock | The input's block records: `qpc_100ns` against `first_index` | The card's rate against the machine's clock in parts per million, and the spread of the packets' arrival about that line (information, no criterion) |
-| Memory | The watcher's resident memory | No program's memory grows by more than 5 MB from the tenth minute to the end |
-| The queue to the disk | `queue_seconds` | Below 1 s throughout |
-| The exports | `recorder --export … --format auto` | A WAV of each stream, whose header gives the rate, the channels and $B$ bytes of data, and whose samples at 10 000 positions drawn at random equal the raw file's |
-| The listing | The gateway's `GET /api/files` | The recording listed with its files and their sizes |
+| What | Where it is read | Passes when | Result |
+|---|---|---|---|
+| The recording's end | Each sidecar's `ended`, `error` | `complete`, no error, for both streams | Both `complete`, no error |
+| Frames | `frames`, `last_index - first_index` (`last_index` is the index after the last frame) | Both equal $N$ of Eq. (130) | 518 400 000 for each stream |
+| Frames lost | `frames_missed`, `missed`, `block_records_lost` | 0, empty, 0 | 0, empty, 0 for each stream |
+| The block records | `.blocks` | Contiguous: each record's `first_index` is the last one's plus its `frames`; their sum is $N$; no record carries `BLK_GAP`, `BLK_DISCONTINUITY`, `BLK_SILENT` or `BLK_SESSION_START` after the first | 5 153 510 records of the input and 5 123 467 of the output, contiguous, none flagged |
+| The output's tone | Output 1, Eq. (134) | Every difference of consecutive blocks' phases within 0.01 rad of their median, every amplitude within $10^{-5}$ of $10^{-3}$ relative; the median difference reported as the frequency's error | Largest departure $8.1 \times 10^{-12}$ rad (Figure 110), largest amplitude error $4.3 \times 10^{-10}$; median difference $-4.9 \times 10^{-15}$ rad, a frequency error of $-7.8 \times 10^{-16}$ Hz |
+| The silent output | Output 2 | Every sample exactly zero | No sample other than zero |
+| The input | Input 1 and 2 | No run of 480 or more exact zeros (10 ms), which the recorder writes only for missed frames; the rms of each minute listed | Longest run of exact zeros 1 frame; the minutes' rms from $-30.9$ to $-27.2$ dBFS, median $-30.2$ dBFS |
+| The clock | The input's block records: `qpc_100ns` against `first_index` | The card's rate against the machine's clock in parts per million, and the spread of the packets' arrival about that line (information, no criterion) | $-19.06$ ppm; spread 1.13 ms rms, 2.24 ms at most, from the time service's corrections |
+| Memory | The watcher's resident memory | No program's memory grows by more than 5 MB from the tenth minute to the end | 0.01 MB (engine), 0.00 MB (gateway), 0.01 MB (recorder) |
+| The queue to the disk | `queue_seconds` | Below 1 s throughout | 0.034 s at most |
+| The exports | `recorder --export … --format auto` | A WAV of each stream, whose header gives the rate, the channels and $B$ bytes of data, and whose samples at 10 000 positions drawn at random equal the raw file's | Two WAVs of 4 147 200 000 bytes of data, 48 kHz, 2 channels; no sample differs |
+| The listing | The gateway's `GET /api/files` | The recording listed with its files and their sizes | Listed, with its eight files |
 
 ### 41.4 Choices made, which the user may change
 
@@ -7437,6 +7437,71 @@ $13\times$ below a frame's step and $10^5\times$ above the rounding.
 | The tone | 997 Hz, −60 dBFS, output 1 | Inaudible in the headset; output 2 silent, which tests a channel that must stay zero |
 | The engine's mode | Exclusive, the default | The card's own clock and ALSA's `hw:` path; shared mode through PipeWire is not tested here |
 | The folder | `~/soundcard-recordings`, on the machine's SSD | The default; about 8.3 GB, kept after the test until the user deletes them |
+
+### 41.5 What the three-hour run showed
+
+The run recorded from 02:43 to 05:43 on the machine's clock, with nothing else running on the machine, from the build
+of `main` at 888c3bc. All 52 checks of Table 81 passed; the report, the watcher's log and the numbers behind the
+figures are in `scripts_archive/marathon/data/`. Five findings follow.
+
+**No frame was lost or repeated.** Both streams hold exactly the $N = 518\,400\,000$ frames of Eq. (130), their block
+records join without a gap, and none is flagged. The output's tone shows it most directly (Figure 110): over 10 799
+pairs of consecutive seconds, the largest departure of a phase difference from the median was $8.1 \times 10^{-12}$
+rad, $1.6 \times 10^{10}$ times below the 0.13 rad that one frame lost or repeated would add (Eq. 133). What remains is
+the rounding of the double-precision sums of Eq. (134), not the signal.
+
+![Figure 110](figures/framework_marathon_phase.png)
+
+*Figure 110. The output's tone over the three hours: for each pair of consecutive one-second blocks, the departure of
+their phase difference from the median of all such differences (Eq. 134), on a logarithmic axis, against the step one
+lost or repeated frame would cause (Eq. 133) and the pass threshold of Table 81. The 137 differences that were exactly
+zero are drawn at $10^{-16}$ rad.*
+
+**Nothing grew.** From the tenth minute to the end, the engine's resident memory changed by 0.01 MB (at 37.5 MB), the
+gateway's by 0.00 MB (at 33.7 MB) and the recorder's by 0.01 MB (at 13.6 MB) (Figure 111), as Section 15.5 expects of
+a recorder that writes what it copies. The queue to the disk held at most 0.034 s, about one 30 ms copy, so the disk
+never fell behind. The programs used 5.4 % (engine), 0.60 % (gateway) and 0.64 % (recorder) of one processor core.
+
+![Figure 111](figures/framework_marathon_memory.png)
+
+*Figure 111. The resident memory of the engine, the gateway and the recorder, sampled every 30 s, less each one's
+value at the tenth minute (dashed line). The rise while the programs start lies below the axis.*
+
+**The exports at 96.6 % of the WAV's limit worked.** `--format auto` wrote a WAV for each stream, as Eq. (132) has it,
+each with 4 147 200 000 bytes of data, and their samples equal the raw files'. The WAVs were removed after the check;
+the raw recording (two sample files of 4.15 GB and two block files of 0.16 GB) stays in `~/soundcard-recordings` on the
+test machine until the user deletes it.
+
+**The card and the machine's timer run from one crystal, which the time service corrects for the timer only.** Against
+the machine's clock the card ran $-19.06$ ppm slow, and the packets' arrival times scatter about the straight line by
+1.13 ms rms (Figure 112). The scatter is no jitter of the card: it is made of curved segments whose kinks lie
+2048 s apart, the polling interval of the machine's time service (systemd-timesyncd, `PollIntervalUSec=34min 8s`);
+its last poll at 05:33:26 puts the earlier ones at 03:16, 03:51, 04:25 and 04:59, on the kinks at 0.55, 1.12, 1.70
+and 2.27 h into the recording. At each poll the service steers the clock that the engine's packet times use
+(`CLOCK_MONOTONIC`, `engine/src/alsa_stream.cpp`). The kernel's frequency correction, read after the run, is
+$1\,248\,618$ in units of $2^{-16}$ ppm, that is
+
+$$\frac{1\,248\,618}{65\,536} = 19.05\ \mathrm{ppm},$$
+
+the size of the card's offset. The machine's timer is sped up by 19.05 ppm to keep time, and the card, left as it is,
+then appears 19.06 ppm slow: both run from the same crystal, which is about 19 ppm slow. For a recording this means
+that its sample index is the card's time, and converting it to the machine's clock takes the rate fitted over the span
+in question, which here moved by a few parts per million between the service's polls.
+
+![Figure 112](figures/framework_marathon_clock.png)
+
+*Figure 112. The input's packets against the card's clock: each packet's arrival time on the machine's clock less the
+straight line fitted through all 5 153 510 of them, whose slope gives $-19.06$ ppm; every 257th packet drawn. The
+kinks lie 2048 s apart, at the polls of the machine's time service.*
+
+**The input's level is the analog path's slow wander.** The headset's microphone gave $-30.2$ dBFS rms in the median
+minute. In ten-second spectra at the 5th, 90th and 170th minute, 76 to 95 % of the power lies below 100 Hz, with the
+largest lines between 0 and 3 Hz and at the 60 Hz mains, and the two channels carry the same microphone (correlation
+0.992). The longest run of exact zeros was one frame. The level comes from the microphone and the codec, not from the
+recorder.
+
+**What this run does not cover.** Shared mode through PipeWire, Windows, an HDF5 export, a disk that stalls, and a page
+kept open during the recording were not part of it.
 
 ## 42. A histogram of the samples
 
@@ -7449,7 +7514,7 @@ item 15, from its page dw_0vhh); HP's 35670A shows the histogram, the probabilit
 distribution of its samples with 4 to 1024 bins (`research_records/hp_dsa_findings.md`, row 54); SIGVIEW shows a
 probability distribution and a histogram (`research_records/dsa_rows_findings.md`).
 
-**Where it is computed.** Two designs were weighed (Figure 110 and Figure 111). The gateway already reads every frame of the
+**Where it is computed.** Two designs were weighed (Figure 113 and Figure 114). The gateway already reads every frame of the
 input from the ring for the spectrogram, with the reader of Section 5 that loses no frame it can still copy; a second
 reader of its own on the same stream (the filtered one when an input filter is on, as for the meters and the scope)
 sees every sample, at the cost of a few operations per sample. The page, on the other hand, receives only the scope's
@@ -7459,16 +7524,16 @@ of the samples, and those around the trigger's level). The engine could compute 
 a results slot of its own and gains nothing over the gateway's reader for a measurement that needs no real-time work.
 The gateway computes it, and only while a page shows it.
 
-![Figure 110](figures/framework_histogram_gateway.png)
+![Figure 113](figures/framework_histogram_gateway.png)
 
-*Figure 110. The chosen design: the gateway's own reader takes every sample of the input from the ring while the
+*Figure 113. The chosen design: the gateway's own reader takes every sample of the input from the ring while the
 panel is open, sorts it into the bins and adds it to the moments in blocks of a tenth of a second, keeps the blocks
 until cleared or over the last seconds, and sends the counts and the statistics to the Meters page. Drawing:
 `scripts_archive/fig_histogram.py`.*
 
-![Figure 111](figures/framework_histogram_traces.png)
+![Figure 114](figures/framework_histogram_traces.png)
 
-*Figure 111. The design not taken: the page would count only the frames of the scope's traces it receives, a part of
+*Figure 114. The design not taken: the page would count only the frames of the scope's traces it receives, a part of
 the signal that the span and the trigger select. Drawing: `scripts_archive/fig_histogram.py`.*
 
 **What it counts.** For a range from $a$ to $b$ in full scale divided into $B$ bins of width $\Delta = (b - a)/B$, a
@@ -7600,11 +7665,11 @@ $\mathrm{FS}^2$), so that $P_s = 2.564 \times 10^{-3}$, Eq. (142) gives $-1.5 \t
 to half the tone's amplitude, $\pm A/2$ with $A = \sqrt{2P_s}$, 0.327 of the samples lay above it and 0.326 below,
 against $\arccos(1/2)/\pi = 1/3$ for a sine, the room's noise moving samples across the edges. Hold kept the count
 still for 1.5 s with the held flag set and no update sent, Clear started it again, the five settings out of range were
-refused with the reply in the state, and with the panel closed no update came. Figure 112 shows the panel.
+refused with the reply in the state, and with the panel closed no update came. Figure 115 shows the panel.
 
-![Figure 112](figures/framework_histogram_page.png)
+![Figure 115](figures/framework_histogram_page.png)
 
-*Figure 112. The histogram panel on the Windows test computer: tone 0 at 1 kHz and $-16$ dBFS from the built-in speaker
+*Figure 115. The histogram panel on the Windows test computer: tone 0 at 1 kHz and $-16$ dBFS from the built-in speaker
 to the built-in microphone, both input channels, 256 bins counted until cleared (2.4 s), after Fit. Each channel shows
 the sine's two peaks at its extremes, widened by the room's noise, and its normal curve (dashed) with the same mean,
 deviation and number of samples; the table gives the statistics of the samples. Fit chose $\pm 0.5$ FS, the smallest
