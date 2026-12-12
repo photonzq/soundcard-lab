@@ -30,6 +30,7 @@ struct Gateway {
     bool quit;
 
     std::shared_ptr<EngineLink> engine;  // null while no engine is found
+    double engine_quiet_since = 0.0;     // when the engine's heartbeat lapsed while its process ran on; 0 while it beats
     StateFields state;                   // the engine's state record as read last
     bool have_state;
     std::string status, level;

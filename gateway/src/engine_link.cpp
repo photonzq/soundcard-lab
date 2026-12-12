@@ -12,6 +12,8 @@
 #include <windows.h>
 static uint32_t own_pid() { return static_cast<uint32_t>(GetCurrentProcessId()); }
 #else
+#include <cerrno>
+#include <csignal>
 #include <unistd.h>
 static uint32_t own_pid() { return static_cast<uint32_t>(getpid()); }
 #endif
@@ -42,6 +44,18 @@ std::string field_text(const char* p, size_t n) {
 
 static void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
+// The directory entry under its sequence count (interfaces.md, Section 3); false while a writer keeps it busy.
+static bool read_directory(const SharedMapping* dir, EngineDirectory* copy) {
+    EngineDirectory* d = static_cast<EngineDirectory*>(dir->base);
+    for (int attempt = 0; attempt < 1000; ++attempt) {
+        uint64_t b = seq_read_begin(&d->sequence);
+        if (b & 1) continue;
+        std::memcpy(static_cast<void*>(copy), d, sizeof(*copy));
+        if (seq_read_valid(&d->sequence, b)) return true;
+    }
+    return false;
+}
+
 static void beat_loop(EngineLink* e) {
     while (!e->beat_stop.load(std::memory_order_acquire)) {
         command_client_beat(&e->cmdv, e->client);
@@ -55,6 +69,7 @@ EngineLink* engine_connect(const char* client_name, char* err, size_t errlen) {
     std::memset(&e->ctl, 0, sizeof(e->ctl));
     std::memset(&e->cmd, 0, sizeof(e->cmd));
     e->client = -1;
+    e->process = nullptr;
     e->beat_stop.store(false);
     char why[160];
     if (!shm_open_existing(&e->dir, directory_name(), why, sizeof(why))) {
@@ -62,17 +77,8 @@ EngineLink* engine_connect(const char* client_name, char* err, size_t errlen) {
         delete e;
         return nullptr;
     }
-    // The directory entry under its sequence count (interfaces.md, Section 3).
-    EngineDirectory* d = static_cast<EngineDirectory*>(e->dir.base);
     EngineDirectory copy;
-    bool got = false;
-    for (int attempt = 0; attempt < 1000 && !got; ++attempt) {
-        uint64_t b = seq_read_begin(&d->sequence);
-        if (b & 1) continue;
-        std::memcpy(static_cast<void*>(&copy), d, sizeof(copy));
-        got = seq_read_valid(&d->sequence, b);
-    }
-    if (!got) {
+    if (!read_directory(&e->dir, &copy)) {
         std::snprintf(err, errlen, "directory busy");
         engine_close(e);
         return nullptr;
@@ -84,6 +90,7 @@ EngineLink* engine_connect(const char* client_name, char* err, size_t errlen) {
     }
     e->pid = copy.engine_pid;
     std::string ctl_name = field_text(copy.control_mapping, sizeof(copy.control_mapping));
+    e->control_name = ctl_name;
     std::string cmd_name = field_text(copy.command_mapping, sizeof(copy.command_mapping));
     if (!shm_open_existing(&e->ctl, ctl_name.c_str(), why, sizeof(why)) ||
         !shm_open_existing(&e->cmd, cmd_name.c_str(), why, sizeof(why))) {
@@ -107,6 +114,10 @@ EngineLink* engine_connect(const char* client_name, char* err, size_t errlen) {
         return nullptr;
     }
     e->heartbeat_ms = e->cv.hdr->heartbeat_interval_ms;
+#ifdef _WIN32
+    // A handle keeps telling this process's end even after its number is given to another process.
+    e->process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(e->pid));
+#endif
     e->client = command_claim_client(&e->cmdv, own_pid(), client_name);
     if (e->client < 0) {
         std::snprintf(err, errlen, "no free client slot");
@@ -127,6 +138,9 @@ void engine_close(EngineLink* e) {
     shm_close(&e->cmd);
     shm_close(&e->ctl);
     shm_close(&e->dir);
+#ifdef _WIN32
+    if (e->process != nullptr) CloseHandle(static_cast<HANDLE>(e->process));
+#endif
     delete e;
 }
 
@@ -139,6 +153,18 @@ bool engine_alive(EngineLink* e) {
         return true;
     }
     return now - e->last_beat_time < 3.0 * static_cast<double>(e->heartbeat_ms) / 1000.0;
+}
+
+bool engine_same_runs(EngineLink* e) {
+#ifdef _WIN32
+    if (e->process == nullptr || WaitForSingleObject(static_cast<HANDLE>(e->process), 0) != WAIT_TIMEOUT) return false;
+#else
+    if (kill(static_cast<pid_t>(e->pid), 0) != 0 && errno != EPERM) return false;
+#endif
+    EngineDirectory copy;
+    if (!read_directory(&e->dir, &copy)) return true;  // a writer busy with it this moment: looked at again next pass
+    return copy.engine_pid == e->pid &&
+           field_text(copy.control_mapping, sizeof(copy.control_mapping)) == e->control_name;
 }
 
 bool engine_state(EngineLink* e, StateFields* out) { return state_read(e->cv.state, out); }

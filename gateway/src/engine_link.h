@@ -35,6 +35,8 @@ struct EngineLink {
     CommandViews cmdv;
     int client;
     uint32_t pid;
+    std::string control_name;  // the control mapping the directory named when this link attached
+    void* process;             // Windows: a handle on the engine's process, to see whether that process ended
     uint64_t heartbeat_ms;
     uint64_t last_beat;     // the engine's heartbeat count last seen
     double last_beat_time;  // monotonic seconds when it last changed
@@ -51,6 +53,10 @@ void engine_close(EngineLink* e);
 
 // False once the engine's heartbeat has not changed for three heartbeat intervals.
 bool engine_alive(EngineLink* e);
+// True while the engine process this link attached to still runs and the directory still names its control mapping:
+// a heartbeat that lapses then belongs to an engine that is busy or paused, not to one that stopped or was replaced,
+// and the gateway keeps the link and its settings (interfaces.md, Section 8).
+bool engine_same_runs(EngineLink* e);
 bool engine_state(EngineLink* e, StateFields* out);
 uint64_t engine_event_count(EngineLink* e);
 // Events numbered from `first` up to now that are complete and still in the ring; returns the count to ask from next.

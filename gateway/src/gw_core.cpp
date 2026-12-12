@@ -92,6 +92,7 @@ void gw_unlock() { G->mu.unlock(); }
 void gw_set_engine(std::shared_ptr<EngineLink> engine) {
     g_stop_engine.store(engine, std::memory_order_release);
     G->engine = std::move(engine);
+    G->engine_quiet_since = 0.0;
 }
 
 void gw_spawn(std::function<void()> fn) {
@@ -663,8 +664,22 @@ static void pump() {
         }
         if (G->engine) {
             if (!engine_alive(G->engine.get())) {
-                disconnect_engine("the engine stopped (its heartbeat stopped)");
+                // A heartbeat that lapses while the same engine process still runs and the directory still names it
+                // belongs to an engine that is busy or paused, not gone: the gateway keeps the link and the settings
+                // the engine holds, and waits. Only an engine that stopped or was replaced is let go; the next one
+                // found gets every setting again (interfaces.md, Section 8).
+                if (!engine_same_runs(G->engine.get())) {
+                    disconnect_engine("the engine stopped (its heartbeat stopped)");
+                } else if (G->engine_quiet_since == 0.0) {
+                    G->engine_quiet_since = t;
+                    gw_set_status("the engine is not answering; waiting for it, settings kept", "warning");
+                }
             } else {
+                if (G->engine_quiet_since != 0.0) {  // the status follows the stream again at the next check
+                    gw_log("the engine answers again after %.1f s; its settings kept", t - G->engine_quiet_since);
+                    G->engine_quiet_since = 0.0;
+                    t_check = 0.0;
+                }
                 if (t >= t_check) {
                     t_check = t + 0.25;
                     check_stream();
