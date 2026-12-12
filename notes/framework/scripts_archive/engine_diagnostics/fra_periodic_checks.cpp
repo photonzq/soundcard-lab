@@ -209,16 +209,84 @@ static void check_noiseless(const Biquad& b) {
     }
 }
 
+// For context, not a check: the noise left on H, over the same bins, by the averaged periods (as measured above), by
+// the division of the whole record of the same train at once (how the periodic runs were divided before averaging:
+// fra_sweep_deconvolve over the train and a tail of 0.5 s), and by a synchronized sweep of 100 Hz to 10 kHz of the
+// same length and the same rms (a sine: its peak is its rms re a full-scale sine's). Both whole-record divisions take
+// the first N frames of their impulse responses, which leaves a bias of their own (the band-limited response's tail);
+// their noise alone is the noisy result less the noiseless one through the same cut. One line per P, in three bands
+// and over all the bins compared, read by scripts_archive/fig_periodic.py.
+static void context_line(const Biquad& b, const Played& p, const std::vector<std::complex<double>>& H, uint32_t P) {
+    const double sigma = 1e-3;
+    const uint32_t N = p.period;
+    const uint64_t frames = static_cast<uint64_t>(N) * (P + 1);
+    std::mt19937_64 rng(0xc0ffee + P);
+    std::normal_distribution<double> noise(0.0, sigma);
+    // the noise part of H from a whole record x (float) and the device's response to it
+    const auto whole_record_noise = [&](const std::vector<float>& xs) {
+        const uint32_t record = static_cast<uint32_t>(xs.size());
+        const std::vector<double> clean = device(b, xs);
+        std::vector<double> noisy = clean;
+        for (double& v : noisy) v += noise(rng);
+        uint32_t nfft = 4;
+        while (nfft < 2 * record) nfft *= 2;
+        const auto cut_H = [&](const std::vector<double>& ys) {
+            std::vector<float> yf(ys.size());
+            for (size_t i = 0; i < ys.size(); ++i) yf[i] = static_cast<float>(ys[i]);
+            std::vector<double> ir(nfft), Hs(2 * (N / 2 + 1)), work(N), cut(N);
+            fra_sweep_deconvolve(xs.data(), yf.data(), record, kFs, 100.0, 10000.0, nfft, ir.data());
+            for (uint32_t i = 0; i < N; ++i) cut[i] = ir[i];
+            FftRealD* f = fft_reald_create(N);
+            fft_reald_forward(f, cut.data(), Hs.data(), work.data());
+            fft_reald_destroy(f);
+            return Hs;
+        };
+        const std::vector<double> Hn = cut_H(noisy), Hc = cut_H(clean);
+        std::vector<std::complex<double>> d(N / 2 + 1);
+        for (uint32_t k = 0; k <= N / 2; ++k) d[k] = {Hn[2 * k] - Hc[2 * k], Hn[2 * k + 1] - Hc[2 * k + 1]};
+        return d;
+    };
+    std::vector<float> train = p.x;  // the same train, then 0.5 s of silence
+    train.resize(train.size() + kFs / 2, 0.0f);
+    const auto old = whole_record_noise(train);
+    Generator g;
+    gen_init(&g, 1, kFs);
+    double L = 0.0;
+    const uint64_t played = gen_sweep_frames(SWEEP_SYNCHRONIZED, 100.0, 10000.0, frames, kFs, &L);
+    gen_add_sweep(&g, 1, SWEEP_SYNCHRONIZED, 100.0, 10000.0, frames, 0.1, kFs / 50, 0, 0);
+    std::vector<float> xs(played + kFs / 2);
+    gen_render(&g, 0, static_cast<uint32_t>(xs.size()), xs.data());
+    gen_free(&g);
+    const auto sweep = whole_record_noise(xs);
+    double a[4] = {0, 0, 0, 0}, o[4] = {0, 0, 0, 0}, w[4] = {0, 0, 0, 0}, n[4] = {0, 0, 0, 0};
+    for (uint32_t k = 0; k <= N / 2; ++k) {
+        const double fk = static_cast<double>(k) * kFs / N;
+        if (fk < 200.0 || fk > 8000.0) continue;
+        const int j = fk < 1000.0 ? 0 : fk < 4000.0 ? 1 : 2;
+        for (int q : {j, 3}) {
+            a[q] += std::norm(H[k] - device_response(b, fk));
+            o[q] += std::norm(old[k]);
+            w[q] += std::norm(sweep[k]);
+            n[q] += 1;
+        }
+    }
+    const auto r = [&](const double* v, int q) { return std::sqrt(v[q] / n[q]); };
+    std::printf("  (table: P %u, T %.4f s; rms error of H, averaged / whole record / synchronized sweep: "
+                "200 Hz-1 kHz %.3e / %.3e / %.3e, 1-4 kHz %.3e / %.3e / %.3e, 4-8 kHz %.3e / %.3e / %.3e, "
+                "all %.3e / %.3e / %.3e)\n", P, static_cast<double>(frames) / kFs, r(a, 0), r(o, 0), r(w, 0), r(a, 1),
+                r(o, 1), r(w, 1), r(a, 2), r(o, 2), r(w, 2), r(a, 3), r(o, 3), r(w, 3));
+}
+
 // With white noise of sigma = 1e-3 FS added to the response: the error left on bin k has the expected power
 // E|dH_k|^2 = N sigma^2 / (P |X_k|^2), with X_k the mean period's spectrum, so its rms over the bins compared falls as
-// 1 / sqrt(P). The measured rms against that prediction, for P = 1, 4 and 16; and, for context, a logarithmic sweep of
-// the same length and the same rms through the same device and noise (not a check).
+// 1 / sqrt(P). The measured rms against that prediction, for P = 1 to 32 (white noise) and 1, 4 and 16 (MLS); and,
+// for context, context_line.
 static void check_noise(const Biquad& b) {
     std::printf("the averaged deconvolution with noise on the response (sigma 1e-3 FS, -20 dBFS rms, order 14)\n");
     const double sigma = 1e-3;
     double first = 0.0;
     for (uint32_t excitation : {2u, 4u}) {
-        for (uint32_t P : {1u, 4u, 16u}) {
+        for (uint32_t P : excitation == 2 ? std::vector<uint32_t>{1, 2, 4, 8, 16, 32} : std::vector<uint32_t>{1, 4, 16}) {
             const Played p = play(excitation, 14, P, -20.0, true, 0);
             std::vector<double> y = device(b, p.x);
             std::mt19937_64 rng(0x5eed + P);
@@ -240,58 +308,11 @@ static void check_noise(const Biquad& b) {
                       std::to_string(bins) + " bins against sqrt(N sigma^2 / (P |X|^2)) (ratio)",
                   measured / predicted, 1.0, 0.1);
             if (excitation == 2 && P == 1) first = measured;
-            if (excitation == 2 && P > 1)
+            if (excitation == 2 && (P == 4 || P == 16))
                 check("periodic white noise: rms error with 1 period over that with " + std::to_string(P) +
                           " (sqrt P = " + std::to_string(static_cast<int>(std::lround(std::sqrt(P)))) + ")",
                       first / measured, std::sqrt(static_cast<double>(P)), 0.15 * std::sqrt(static_cast<double>(P)));
-            if (excitation == 2) {
-                // the same length, rms and noise as a synchronized sweep of 100 Hz to 10 kHz (a sine: peak = rms)
-                const uint32_t N = p.period;
-                const uint64_t frames = static_cast<uint64_t>(N) * (P + 1);
-                Generator g;
-                gen_init(&g, 1, kFs);
-                double L = 0.0;
-                const uint64_t played = gen_sweep_frames(SWEEP_SYNCHRONIZED, 100.0, 10000.0, frames, kFs, &L);
-                gen_add_sweep(&g, 1, SWEEP_SYNCHRONIZED, 100.0, 10000.0, frames, 0.1, kFs / 50, 0, 0);
-                const uint32_t record = static_cast<uint32_t>(played) + kFs / 2;
-                std::vector<float> xs(record);
-                gen_render(&g, 0, record, xs.data());
-                gen_free(&g);
-                // The sweep's response is cut to one period (frames 0 .. N - 1 of its impulse response), which leaves
-                // a bias of its own at low frequencies; the noise's part alone is the noisy result less the noiseless
-                // one, through the same cut, so the two methods are compared on noise only.
-                const std::vector<double> clean = device(b, xs);
-                std::vector<double> noisy = clean;
-                for (double& v : noisy) v += noise(rng);
-                uint32_t nfft = 4;
-                while (nfft < 2 * record) nfft *= 2;
-                const auto sweep_H = [&](const std::vector<double>& ys) {
-                    std::vector<float> yf(ys.size());
-                    for (size_t i = 0; i < ys.size(); ++i) yf[i] = static_cast<float>(ys[i]);
-                    std::vector<double> ir(nfft), Hs(2 * (N / 2 + 1)), work(N), cut(N);
-                    fra_sweep_deconvolve(xs.data(), yf.data(), record, kFs, 100.0, 10000.0, nfft, ir.data());
-                    for (uint32_t i = 0; i < N; ++i) cut[i] = ir[i];
-                    FftRealD* f = fft_reald_create(N);
-                    fft_reald_forward(f, cut.data(), Hs.data(), work.data());
-                    fft_reald_destroy(f);
-                    return Hs;
-                };
-                const std::vector<double> Hn = sweep_H(noisy), Hc = sweep_H(clean);
-                double band[3] = {0, 0, 0}, nb[3] = {0, 0, 0}, pband[3] = {0, 0, 0};
-                for (uint32_t k = 0; k <= N / 2; ++k) {
-                    const double fk = static_cast<double>(k) * kFs / N;
-                    if (fk < 200.0 || fk > 8000.0) continue;
-                    const int j = fk < 1000.0 ? 0 : fk < 4000.0 ? 1 : 2;
-                    band[j] += std::norm(std::complex<double>(Hn[2 * k] - Hc[2 * k], Hn[2 * k + 1] - Hc[2 * k + 1]));
-                    pband[j] += std::norm(H[k] - device_response(b, fk));
-                    nb[j] += 1;
-                }
-                std::printf("  (%u period(s), %.2f s in all: rms error of H, periodic white noise / synchronized sweep, "
-                            "200 Hz-1 kHz %.2e / %.2e, 1-4 kHz %.2e / %.2e, 4-8 kHz %.2e / %.2e)\n", P,
-                            static_cast<double>(frames) / kFs, std::sqrt(pband[0] / nb[0]), std::sqrt(band[0] / nb[0]),
-                            std::sqrt(pband[1] / nb[1]), std::sqrt(band[1] / nb[1]), std::sqrt(pband[2] / nb[2]),
-                            std::sqrt(band[2] / nb[2]));
-            }
+            if (excitation == 2) context_line(b, p, H, P);
         }
     }
 }

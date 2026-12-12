@@ -451,7 +451,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset. Section 19 |
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
 | `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line` or `instrument`), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 to 127), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role`; `spot_start` (with the settings) and `spot_stop`; `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
-| `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order` and `repeats`; a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer) |
+| `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order`, `repeats` (the periods averaged, 1 to 64) and `level` (`peak`, the default, or `rms`: the level as the stimulus's rms re a full-scale sine's; any other value is refused); a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer) |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
 
@@ -469,7 +469,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `fra_reply` | to the page that sent a `fra` `start` or `cancel` | `action`, `ok`, `message` (the engine's reply), `warning` (other signals on the driven outputs, Section 8.5), and after an accepted start `run` and `total` (the steps or stages), else null |
 | `fra_status` | when the measurement's status changes, to pages that show the `fra` view | `run`, `phase` (`idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; a run ends in one of the last three, which the engine keeps until the next start), `done`, `total`, `message` |
 | `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms`, `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized`, `filtered`, `rows` (the ten rows of Section 13, null where the engine has no value) |
-| `fra_impulse` | after a swept measurement, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `low_hz`, `high_hz`, `sweep_s` (the length played, Section 13), `tail_s`, `first_frame`, `end_frame`, `peak_frame`, `sample_rate`, `output`, `response`, `reference`, `excitation`; the samples come from `GET /fra/impulse/{run}` |
+| `fra_impulse` | after a swept measurement, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs` (the peak as played), `low_hz`, `high_hz`, `sweep_s` (the length played, Section 13), `tail_s`, `first_frame`, `end_frame`, `peak_frame`, `sample_rate`, `output`, `response`, `reference`, `excitation`, `rms_dbfs` (the rms as played re a full-scale sine's, or null), `periods` (the periods averaged, 0 for a sweep), `level` (`peak` or `rms`, as asked); the samples come from `GET /fra/impulse/{run}` |
 | `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg` and `revision`; or `error` and `revision` |
 
 With the engine's results, the scope and spectrum messages carry the engine's values unchanged (Section 10: the
@@ -1772,7 +1772,7 @@ and keeps the preceding completed result.
 | 70, start | `args`: start and stop frequency (Hz), level (dBFS), settle and minimum dwell (s), normalize (0 or 1). `iargs`: logarithmic point count, zero-based output, response and reference channels (reference −1 uses the generator). Returns run ID and actual step count. |
 | 71, cancel | Requests cancellation of the active run. |
 | 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. Every FRA refusal and status reply fits the 31 characters of `CommandRecord.reply` and names one cause; refused starts print the full request to the engine console. |
-| 73, impulse response | `args`: lower and upper frequency (Hz), peak level (dBFS), sweep length or external-trigger timeout (s), decay tail (s), signed trigger level (FS), excitation code, sequence order. `iargs`: number of periods, then the three channel selectors used by command 70. |
+| 73, impulse response | `args`: lower and upper frequency (Hz), level (dBFS: the peak, or with bit 16 of `iargs[0]` the rms re a full-scale sine's, Eq. 129 of the plan), sweep length or external-trigger timeout (s), decay tail (s; not used by the periodic excitations), signed trigger level (FS), excitation code, sequence order. `iargs`: the periods averaged (bits 0 to 15; 1 to 64 for the periodic excitations) plus 65536 when the level is the rms, then the three channel selectors used by command 70. |
 
 The `fra` slot of kind 3 stores ten float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase (degrees),
 H2 gain, H2 phase, coherence, THD (dB) and the 2nd, 3rd and 4th harmonics (dBc). In two-channel mode the first gain
@@ -1804,20 +1804,31 @@ offset, channel selections and normalization flag. The gateway sends `fra_status
 to sockets subscribed to the `fra` view and replays the latest result to a new subscriber.
 
 Excitation codes are 0 synchronized logarithmic sweep, 1 linear sweep, 2 periodic white noise, 3 periodic pink
-noise, 4 MLS, 5 periodic speech-shaped noise and 6 external trigger. The periodic modes play a finite train plus the
-decay tail, with a period of $2^m$ samples for the noise modes or $2^m-1$ samples for MLS, where $m$ is the order.
+noise, 4 MLS, 5 periodic speech-shaped noise and 6 external trigger. The periodic modes (2 to 5) have a period of
+$N = 2^m$ samples for the noise modes or $2^m-1$ samples for MLS, where $m$ is the order (10 to 17), and play $P + 1$
+periods: one lead-in period, not used, and the $P$ periods averaged (1 to 64), ramped in over 5 ms at the start and out
+after the last period. The run reads periods 1 to $P$ one at a time, averages the response and the reference frame by
+frame, and divides the means on the period's own bins (framework_plan.md, Section 40, Eqs. 124 and 125); the impulse
+response is one period long, from $\min(0.1\ \mathrm{s}, N/4)$ before the origin, and a response longer than the
+period less the path's delay folds onto its start. The rings must hold one period (refusal "Period too long for
+buffers."). The level of a periodic mode may be set as its peak or as its rms re a full-scale sine; the engine takes
+the crest factor from the stimulus's own table and refuses an rms whose peak would pass the level limit ("Peak above
+the level limit."). A sweep is a sine, whose rms level and peak level are the same number.
 External mode uses the recorded reference as the trigger input in two-channel mode and the response input in
 single-channel mode. It stores the triggered waveform directly for a single-channel external pulse measurement.
 
-For generated excitation and its decay tail, with two inputs, the reference is
+For a generated sweep and its decay tail, with two inputs, the reference is
 the simultaneously recorded second channel. With a single input, the reference is the actual render-ring waveform
 positioned on the capture timeline using the nearest valid stream timestamps. The latter retains the estimated
 interface latency. The capture and sweep must fit in the configured rings. The worker's FFT size is at least twice
 the record length. It uses the regularized division in `fra_sweep_deconvolve`, saves the linear response and reports
 the strongest sample in the retained interval. One hundred milliseconds before the reference origin are retained.
 
-The `impulse` slot of kind 5 stores one float32 row in time order. `ImpulseResultInfo` at buffer byte 152 holds
-the ID, excitation and channel settings, signed first frame and signed peak frame. The gateway announces it with
+The `impulse` slot of kind 5 stores one float32 row in time order. `ImpulseResultInfo` at buffer byte 152 (96 bytes)
+holds the ID, the level (the peak as played, dBFS), the band, the length played and the tail, the signed first frame
+and signed peak frame, the channel settings and the excitation, then `rms_dbfs` (the rms as played, dB re a full-scale
+sine's; NaN for the external trigger), `periods` (the periods averaged; 0 for the sweeps) and `level_rms` (1 when the
+level was asked for as the rms). The gateway announces it with
 `fra_impulse`, whose `sweep_s` is the length played, not the one asked for: the synchronized sweep (excitation 0)
 takes $L = \max(1, \mathrm{round}(f_1 T / \ln(f_2/f_1)))/f_1$ for the length $T$ asked for and the band $f_1$ to $f_2$,
 so that $f_1 L$ is a whole number, and plays $\mathrm{round}(L \ln(f_2/f_1) f_s)$ frames
