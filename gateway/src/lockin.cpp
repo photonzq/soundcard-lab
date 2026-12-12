@@ -595,7 +595,8 @@ static std::string panel_text(const char* what, int j, const std::string& text) 
 // Page message {type: "lockin", action, index, settings}: action set, off, autophase or reset for demodulator `index`,
 // pll_set or pll_off for PLL `index` (commands 50 to 55), fast_set or fast_off for fast demodulator `index`, ctl_set or
 // ctl_off for the controller (commands 56 to 59), stats with `window` (s) and `reset` for every demodulator's
-// statistics (command 65).
+// statistics (command 65), retune or fast_retune with `freq_hz` for a demodulator's or a fast demodulator's fixed
+// oscillator, retuned live (command 76; interfaces.md, Section 16.8).
 void lockin_message(const Msg* m) {
     const std::string act = mstr(m, "action", "");
     const int64_t j64 = as_int(mnum(m, "index", 0));
@@ -705,6 +706,33 @@ void lockin_message(const Msg* m) {
             CmdResult r = send(CMD_FAST_OFF, j, nullptr);
             if (cmd_ok(&r)) jset_bool(G->store.doc, cfg_rec("fast", j), "on", false);
             say("fast", panel_text("fast demodulator", j, gw_said(r)));
+        }
+    } else if ((act == "retune" && j >= 0 && j < kLockinDemods) || (act == "fast_retune" && j >= 0 && j < kLockinFast)) {
+        // a fixed oscillator retuned live: the phase goes on and the filter keeps its state; the settings stored are
+        // the frequency asked for, so that the state reports it and the page's field follows
+        const bool fast = act == "fast_retune";
+        const char* panel = fast ? "fast" : "demod";
+        const char* what = fast ? "fast demodulator" : "demodulator";
+        const double f = mnum(m, "freq_hz", NAN);
+        if (!std::isfinite(f)) {
+            say(panel, panel_text(what, j, "refused: no frequency given; the settings in force stay"));
+        } else {
+            LockinArgs a = {};
+            a.args[0] = f;
+            a.nargs = 1;
+            a.iargs[0] = fast ? 1 : 0;
+            a.niargs = 1;
+            CmdResult r = send(CMD_LOCKIN_RETUNE, j, &a);
+            if (cmd_ok(&r)) {
+                yyjson_mut_val* d = cfg_rec(fast ? "fast" : "demods", j);
+                if (d != nullptr) jset_num(G->store.doc, d, "freq_hz", f);
+                char buf[160];
+                std::snprintf(buf, sizeof(buf), "retuned to %.3f Hz%s", f,
+                              r.results[1] > 0.5 ? ", the synchronous mean started again" : "");
+                say(panel, panel_text(what, j, buf));
+            } else {
+                say(panel, panel_text(what, j, refused(r, true)));
+            }
         }
     } else if (act == "ctl_set" || act == "ctl_off") {
         if (act == "ctl_set") {
