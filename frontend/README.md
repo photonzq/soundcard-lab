@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Check library | `frontend/scm_client/` | The Python code the checks use: `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the stream mapping's reader, Eq. 7 of the plan), `results` (the results mapping's reader), and the reference computations the checks judge results by: `processing` (scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the output preview), `input_filter` and `genfilter` (the filters' designs with SciPy), `calibration` (conversions and the equaliser), `delta`, `meters`, `fra`, `impedance` and `accent` |
 | Gateway | `gateway/`, built as `gateway.exe` and `recorder.exe` | Serves the pages, sets the engine's processing with commands and sends the pages their results over a WebSocket, computes the spectrogram rows and the measurements, runs the measurements of every page, and starts the recorder; `gateway/README.md` describes its parts and its checks |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source, and the rules several pages share), each page's own stylesheet for the rules that page alone uses (`index.css`, `generator.css`, `lockin.css`, `fra.css`, `files.css`, `impedance.css`; the Calibration, Filters, Meters and Sweeps pages keep theirs in a `<style>` block), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Sweeps page `sweeps.html` with `sweeps.js` (interfaces.md, Section 26.4), the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), `genfilter.js` (the filter editor of a generator slot, shared by the generator page and the FRA page, Section 25), the Calibration page `calibration.html` with `calibration.js`, `units.js` (every page's choice of units, Section 22.6), and `fonts/` (Selawik's WOFF2 files and `scm-icons.woff2`, the fonts for systems without the Windows fonts, each with its licence; interfaces.md, Section 9) |
-| Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`); `perf_profile.py` and `perf_sampler.py`, the profiler of the pages, the gateway and the engine (below, Profiling); `make_icon_font.py`, which writes `web/fonts/scm-icons.woff2`, the icon font for systems without the Segoe icon fonts, and its licence, from nine SVGs of Fluent UI System Icons (`python frontend\tools\make_icon_font.py <folder with the SVGs and LICENSE> --commit <commit> [--fit]`) |
+| Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`); `perf_profile.py` and `perf_sampler.py`, the profiler of the pages, the gateway and the engine, and `persist_measure.py`, the scope's persistence measured end to end (below, Profiling); `make_icon_font.py`, which writes `web/fonts/scm-icons.woff2`, the icon font for systems without the Segoe icon fonts, and its licence, from nine SVGs of Fluent UI System Icons (`python frontend\tools\make_icon_font.py <folder with the SVGs and LICENSE> --commit <commit> [--fit]`) |
 | Checks | `frontend/checks/` | The checks of the pages (`*.js`, in Node with stand-ins), the reference checks of the check library, and the live checks that start the engine and the gateway (below); the gateway's own check programs are in `gateway/checks` |
 
 ## Building and starting
@@ -647,3 +647,18 @@ persistence here; repeat it for more controls), and `--gpu` lets the browser dra
 are drawn on the CPU, as in the checks, which costs more than in a desktop browser. `python
 frontend/tools/perf_sampler.py 15` on the gateway's computer prints the engine's and the gateway's CPU and memory over
 15 s by itself.
+
+`frontend/tools/persist_measure.py` measures the scope's persistence (interfaces.md, Section 24) on this computer: it
+starts the engine (both streams in shared mode), the gateway and a headless Edge, plays a 1 kHz tone at -20 dBFS through
+the default output, sets the generator trigger, and for each of four settings compares the traces the engine counts per
+second of capture with what the trigger allows, and reads the skipped and dropped counts, the pictures published and
+received and their size on the connection:
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\tools\persist_measure.py --page-timing --hidden --json persist.json
+```
+
+`--page-timing` also times the page's drawing of the scope and of the picture, `--hidden` then measures what a page
+that reports itself hidden still receives and the time to its first picture when it shows again, and
+`--save-pictures DIR` keeps a few pictures of each setting for measuring how they compress. Set `SCM_GATEWAY_BIN` to
+measure another gateway build.

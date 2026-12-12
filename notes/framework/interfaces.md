@@ -442,7 +442,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 to 50) |
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone`, `mls`, or `pass` and `control` with the fields of Section 23.5), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
-| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters` and `impedance` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
+| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters` and `impedance` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once. While its tab is hidden (`document.hidden`) the main page asks for no `scope`, `spectrum` or `persist`, whose newest frame is all it would draw, and for them again when the tab shows; the spectrogram's rows and the readout keep coming (Section 24.5) |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
@@ -540,7 +540,11 @@ leave a gap in that page's history. On the lock-in page a missed `lockin` snapsh
 missed batch of kind-4 frames leaves a short gap in the strip chart: the page clears its buffer only when `x0` goes
 back (a new lock-in stream), so a forward jump draws on. A page that takes more than 5 s to take one message is given up and its connection
 closed (aborted if the close is not taken within a second), so a frozen tab or a stalled connection holds up neither
-the gateway's loop nor the other pages. Check: `frontend/checks/gateway_send_check.py`.
+the gateway's loop nor the other pages. Check: `frontend/checks/gateway_send_check.py`. A frame of a view of which a
+page shows only the newest (`scope`, `spectrum`, `persist`, `out_scope`, `out_spectrum`) takes the place of a frame of
+the same view still waiting in that page's queue (`gateway/src/server.cpp`, `send_view_latest`), so that a slow
+connection gets the newest trace or picture next instead of a backlog of old ones; spectrogram rows, lock-in frames and
+text messages wait their turn.
 
 ### 8.1 The generator page
 
@@ -3609,13 +3613,30 @@ setting from an earlier gateway.
 **Gateway to page.** Binary messages of kind 7 to the pages that ask for the view `persist` (the main page asks for it
 with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points` $= W H$, `flags`, `x0`, `dx`), then
 32 bytes (width, height, generation and flags as 32-bit unsigned integers; the traces counted and the page's `seq` as
-64-bit floats), then the bytes. The gateway forwards only pictures that carry its latest tag. The state message has
+64-bit floats), then the bytes. When the header's `flags` has bit 8 (256) set, the bytes are zero-run coded
+(`gateway/src/zero_runs.h`): tokens of the number of zero bytes and the number of literal bytes that follow, both
+unsigned LEB128 (7 bits per byte, least significant first, the high bit set on every byte but the last), then the
+literal bytes, until the picture's $C\,W\,H$ bytes ($C$ = `channels`) are filled; a literal may hold gaps of up to two zeros, which a token of their
+own would make longer. The other bits of `flags` are the engine's result flags. The gateway codes each picture once for
+every page, in one pass (0.11 ms for a picture of $1168 \times 219$ pixels and two channels on the Windows computer,
+0.14 ms on the Linux one), and sends it uncoded, without the bit, when the coding would be longer (a picture lit almost
+everywhere). In the live measurements a picture of 511 584 bytes coded to 32 to 84 kB with a tone and 32 traces
+(6 to 16 times smaller), 53 to 180 kB with infinite persistence and 9 to 25 kB with the input's noise alone
+(performance_review.md, The persistence after its fixes). The gateway forwards only pictures that carry its latest tag. The state message has
 `persist`: the settings, `message` (the engine's reply) and the latest picture's `records`, `skipped` and `dropped`.
 
 **Page.** The main page draws a picture only while it carries the page's latest `seq`, scaled to the plot from `x0` over
 $W\,dx$, in place of the newest trace. In the channel's colour a pixel's opacity is $b/255 = \sqrt{F h /
 h_\mathrm{max}}$; with the colour map (the spectrogram's) the share $s = (b/255)^2$ picks the colour and the opacity is
-$\min(1, s/0.2)$, so that pixels below a fifth of the brightest fade into the background. The controls sit in the
+$\min(1, s/0.2)$, so that pixels below a fifth of the brightest fade into the background. The page colours a picture
+when it first draws it (of several pictures between two frames of the display only the newest), straight from the
+zero-run coding so that the runs of zeros are never visited, each byte through a table of its 256 colours, onto one
+canvas for all channels, which it keeps while the picture's size stays; where two channels light the same pixel, the
+later channel's colour goes over the earlier one's (source-over without premultiplying, with $c_1$, $\alpha_1$ the
+earlier channel's colour component and opacity and $c_2$, $\alpha_2$ the later one's:
+$\alpha = \alpha_2 + \alpha_1 (1 - \alpha_2)$ and each component $(c_2 \alpha_2 + c_1 \alpha_1 (1 - \alpha_2))/\alpha$, rounded), as one channel's
+layer drawn over the other's. While a picture is shown, a scope frame alone does not redraw the scope, since its trace
+is not drawn; the pictures redraw it, at most about 10 times a second. The controls sit in the
 scope's side panel, explained behind an information icon: Persistence (Off, 8, 32 or 128 traces, 0.5, 2 or 10 s,
 Infinite), Counts (once per trace, per sample), Colouring (channel colour, colour map) and the button Clear persistence.
 The scope's heading counts the traces in a box of its own beside the run state while persistence is on.
@@ -3641,6 +3662,17 @@ buffers. `frontend/checks/layout_check.py` compares `PERSIST_INFO` with the comp
 page in a headless Edge: with the generator trigger and a span of 2 ms the page receives pictures of the plot's size,
 498.5 traces are counted per second against the 500 of the rule, the per-sample and seconds settings are flagged, the
 picture has faded to 0 two seconds after the scope stopped, and the page raises no JavaScript error.
+`gateway/checks/zero_runs_check.cpp`: codings worked out by hand byte by byte (3 zeros, 5 6 0 7, 3 zeros, 9 codes to
+`03 04 05 06 00 07 03 01 09`; a run of 20 000 zeros takes the three-byte count `a0 9c 01`), round trips of pictures of
+$1168 \times 219$ pixels and two channels (a tone's band; noise lit everywhere, which codes to $N + 4$ bytes for the $N$ bytes of the picture; and
+an all-dark picture, 4 bytes), the decoder refusing a coding cut short, filling too few or too many bytes, or a count that
+never ends, and the time to code a picture (at most 1 ms). `frontend/checks/page_logic_check.js` (persistence
+pictures): the page's decoding of the same hand-worked codings, a coded and an uncoded picture fed through the
+connection with every pixel against the formulas above (channel colour and colour map, channel 2 over channel 1), the
+canvas kept for a second picture of the same size and replaced for another size, a scope frame drawing nothing while a
+picture is shown, and the views asked for while the tab is hidden and shown again. Measured live,
+`frontend/tools/persist_measure.py` compares the traces counted per second of capture with the trigger's rule and
+reads the skipped and dropped counts and the pictures published and received (performance_review.md).
 
 ## 25. A filter on each generator source
 
