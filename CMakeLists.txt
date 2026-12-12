@@ -1,0 +1,99 @@
+cmake_minimum_required(VERSION 3.25)
+project(soundcard VERSION 0.1.0 LANGUAGES C CXX)
+
+# The whole program as one build, for a package to redistribute (notes/framework/framework_plan.md, Section 38): the
+# engine, the gateway with its recorder, the launcher, the pages and the licences, installed into one folder that runs
+# wherever it is unpacked and needs nothing installed beside it. The engine and the gateway keep their own builds
+# (engine/, gateway/) for development; this one adds them as they are.
+#
+#   cmake --preset package-windows          (or package-linux)
+#   cmake --build --preset package-windows
+#   cmake --build --preset package-windows --target package    -> soundcard-<version>-<system>.zip (.tar.gz)
+
+# ---- the version: the project's, with the commit it was built from ---------------------------------------------------
+set(SCM_VERSION "${PROJECT_VERSION}")
+find_package(Git QUIET)
+if(GIT_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" describe --always --dirty --abbrev=7
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE scm_describe
+                    OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE scm_describe_result ERROR_QUIET)
+    if(scm_describe_result EQUAL 0 AND scm_describe)
+        set(SCM_VERSION "${PROJECT_VERSION}+${scm_describe}")
+    endif()
+endif()
+message(STATUS "Package version ${SCM_VERSION}")
+
+# ---- runtimes linked into the programs, so that the package needs nothing installed ----------------------------------
+if(MSVC)
+    # The static C and C++ runtime (/MT): no Visual C++ Redistributable on the user's computer. A static HDF5 linked
+    # into the gateway must be built with the same runtime (notes/framework/framework_plan.md, Section 38.3).
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The C++ runtime linked in, so that the programs run beside an older or newer libstdc++; glibc and ALSA's
+    # libasound stay shared, as every distribution has them (glibc: the oldest the package supports is the one it was
+    # built on).
+    string(APPEND CMAKE_EXE_LINKER_FLAGS " -static-libstdc++ -static-libgcc")
+endif()
+
+# No path of the build computer in the programs: the gateway finds the pages beside itself (gateway/src/main.cpp).
+set(GATEWAY_SOURCE_WEB OFF)
+
+add_subdirectory(engine)
+add_subdirectory(gateway)
+add_subdirectory(launcher)
+
+# ---- the package's folder --------------------------------------------------------------------------------------------
+#   soundcard            the launcher (soundcard.exe on Windows)
+#   bin/                 engine, gateway, recorder
+#   web/                 the pages
+#   licenses/            the program's licence and every component's
+#   README.txt, VERSION
+install(TARGETS launcher RUNTIME DESTINATION .)
+install(TARGETS engine gateway recorder RUNTIME DESTINATION bin)
+install(DIRECTORY frontend/web/ DESTINATION web)
+
+set(SCM_LICENSES "${CMAKE_CURRENT_SOURCE_DIR}/licenses")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+    install(FILES LICENSE DESTINATION licenses RENAME soundcard-LICENSE.txt)
+else()
+    message(WARNING "There is no LICENSE file at the repository's root: the package carries no licence of its own, "
+                    "and nobody may redistribute it until it has one.")
+endif()
+install(FILES
+    "${SCM_LICENSES}/README.txt"
+    "${SCM_LICENSES}/SciPy-LICENSE.txt"
+    "${SCM_LICENSES}/NumPy-LICENSE.txt"
+    DESTINATION licenses)
+install(FILES gateway/third_party/civetweb/LICENSE.md DESTINATION licenses RENAME CivetWeb-LICENSE.md)
+install(FILES gateway/third_party/yyjson/LICENSE DESTINATION licenses RENAME yyjson-LICENSE.txt)
+install(FILES engine/third_party/pocketfft/LICENSE.md DESTINATION licenses RENAME pocketfft-LICENSE.md)
+install(FILES frontend/web/fonts/Selawik-LICENSE.txt frontend/web/fonts/scm-icons-LICENSE.txt DESTINATION licenses)
+# HDF5 and zlib, when the gateway links them statically (gateway/CMakeLists.txt, GATEWAY_HDF5_STATIC)
+if(GATEWAY_HDF5 AND GATEWAY_HDF5_STATIC)
+    install(FILES "${SCM_LICENSES}/HDF5-COPYING.txt" "${SCM_LICENSES}/HDF5-COPYING_LBNL.txt"
+                  "${SCM_LICENSES}/zlib-LICENSE.txt" DESTINATION licenses)
+endif()
+
+configure_file(packaging/VERSION.in "${CMAKE_CURRENT_BINARY_DIR}/VERSION" @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VERSION" DESTINATION .)
+if(WIN32)
+    install(FILES packaging/README-windows.txt DESTINATION . RENAME README.txt)
+else()
+    install(FILES packaging/README-linux.txt DESTINATION . RENAME README.txt)
+endif()
+
+# ---- the archive -----------------------------------------------------------------------------------------------------
+set(CPACK_PACKAGE_NAME "soundcard")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+if(WIN32)
+    set(scm_system "windows-x64")
+    set(CPACK_GENERATOR "ZIP")
+else()
+    string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" scm_system)
+    set(CPACK_GENERATOR "TGZ")
+endif()
+string(REPLACE "+" "-" scm_file_version "${SCM_VERSION}")
+set(CPACK_PACKAGE_FILE_NAME "soundcard-${scm_file_version}-${scm_system}")
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)  # the archive unpacks into one folder of that name
+set(CPACK_STRIP_FILES ON)
+include(CPack)

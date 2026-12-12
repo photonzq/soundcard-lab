@@ -10,10 +10,14 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-static BOOL WINAPI on_console(DWORD) {
+static BOOL WINAPI on_console(DWORD event) {
     gw_lock();
     G->quit = true;
     gw_unlock();
+    // Closing the console window, logging off or shutting down ends the process as soon as this handler returns, before
+    // the gateway has stopped. The handler waits instead: main's return ends the process, and this thread with it, once
+    // the gateway has stopped as on Ctrl+C (Windows ends it anyway after its time-out of about 5 s).
+    if (event == CTRL_CLOSE_EVENT || event == CTRL_LOGOFF_EVENT || event == CTRL_SHUTDOWN_EVENT) Sleep(INFINITE);
     return TRUE;
 }
 #else
@@ -21,6 +25,7 @@ static BOOL WINAPI on_console(DWORD) {
 #include <pthread.h>
 #include <signal.h>
 #include <thread>
+#include <unistd.h>
 // SIGINT and SIGTERM are blocked in every thread and taken by a thread of their own, which may lock the gateway's
 // state as a signal handler may not. SIGPIPE, from a page that went away while the server wrote to it, is ignored.
 static void stop_on_signals() {
@@ -40,12 +45,63 @@ static void stop_on_signals() {
 }
 #endif
 
+// The source tree's frontend/web, compiled in by a developer's build (gateway/CMakeLists.txt, GATEWAY_SOURCE_WEB); a
+// packaged build leaves it empty, so that no path of the computer it was built on is in the program.
 #ifndef GATEWAY_DEFAULT_WEB
-#define GATEWAY_DEFAULT_WEB "web"
+#define GATEWAY_DEFAULT_WEB ""
 #endif
 
+// The folder of this program's executable, in UTF-8; empty if it cannot be found.
+static std::string exe_folder() {
+#ifdef _WIN32
+    wchar_t w[32768];
+    const DWORD n = GetModuleFileNameW(nullptr, w, 32768);
+    if (n == 0 || n >= 32768) return "";
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(n), nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<size_t>(bytes), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(n), &s[0], bytes, nullptr, nullptr);
+    const size_t cut = s.find_last_of("\\/");
+#else
+    char buf[4096];
+    const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n <= 0) return "";
+    std::string s(buf, static_cast<size_t>(n));
+    const size_t cut = s.find_last_of('/');
+#endif
+    return cut == std::string::npos ? std::string() : s.substr(0, cut);
+}
+
+// Whether dir (UTF-8) holds the pages: its index.html exists.
+static bool is_web_folder(const std::string& dir) {
+    if (dir.empty()) return false;
+    const std::string file = dir + "/index.html";
+#ifdef _WIN32
+    // the wide name, so that a package unpacked under a folder that is not ASCII (a user's name) is found
+    const int n = MultiByteToWideChar(CP_UTF8, 0, file.c_str(), -1, nullptr, 0);
+    if (n <= 0) return false;
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, file.c_str(), -1, &w[0], n);
+    const DWORD a = GetFileAttributesW(w.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) == 0;
+#else
+    return access(file.c_str(), R_OK) == 0;
+#endif
+}
+
+// The pages when --web is not given: web/ beside the program, then web/ one folder up (a package: bin/gateway beside
+// web/), then the source tree's frontend/web of a developer's build; "web" in the working folder if none has them.
+static std::string default_web() {
+    const std::string here = exe_folder();
+    if (!here.empty()) {
+        if (is_web_folder(here + "/web")) return here + "/web";
+        if (is_web_folder(here + "/../web")) return here + "/../web";
+    }
+    if (is_web_folder(GATEWAY_DEFAULT_WEB)) return GATEWAY_DEFAULT_WEB;
+    return "web";
+}
+
 int main(int argc, char** argv) {
-    std::string host = "127.0.0.1", web = GATEWAY_DEFAULT_WEB;
+    std::string host = "127.0.0.1", web;
     int port = 8765;
     double fps = 30.0;
     for (int i = 1; i < argc; ++i) {
@@ -56,10 +112,12 @@ int main(int argc, char** argv) {
         else if (a == "--web" && i + 1 < argc) web = argv[++i];
         else {
             std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
-                        "Section 8).\n\nusage: gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]\n");
+                        "Section 8).\n\nusage: gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]\n"
+                        "Without --web the pages are taken from web/ beside the program or one folder up.\n");
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
+    if (web.empty()) web = default_web();
 #ifndef _WIN32
     stop_on_signals();  // before the server starts its threads, which inherit the mask
 #endif

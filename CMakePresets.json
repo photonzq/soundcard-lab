@@ -1,0 +1,58 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "package-windows",
+      "displayName": "Package for Windows (MSVC, release, static runtime, static HDF5)",
+      "generator": "Ninja",
+      "binaryDir": "$env{USERPROFILE}/soundcard-package-build/windows",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "GATEWAY_HDF5": "ON",
+        "GATEWAY_HDF5_STATIC": "ON",
+        "GATEWAY_ZLIB_STATIC": "ON",
+        "HDF5_ROOT": "$env{USERPROFILE}/soundcard-deps/install/hdf5",
+        "ZLIB_ROOT": "$env{USERPROFILE}/soundcard-deps/install/zlib"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "package-linux",
+      "displayName": "Package for Linux (release, static libstdc++, static HDF5)",
+      "generator": "Ninja",
+      "binaryDir": "$env{HOME}/soundcard-package-build/linux",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "GATEWAY_HDF5": "ON",
+        "GATEWAY_HDF5_STATIC": "ON",
+        "GATEWAY_ZLIB_STATIC": "ON",
+        "HDF5_ROOT": "$env{HOME}/soundcard-deps/install/hdf5",
+        "ZLIB_ROOT": "$env{HOME}/soundcard-deps/install/zlib"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "package-windows",
+      "configurePreset": "package-windows"
+    },
+    {
+      "name": "package-linux",
+      "configurePreset": "package-linux"
+    }
+  ]
+}

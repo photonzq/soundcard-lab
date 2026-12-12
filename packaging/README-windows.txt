@@ -1,0 +1,42 @@
+Sound-card measurement program for Windows
+
+A spectrum analyser, oscilloscope, signal generator, lock-in amplifier, frequency-response analyser and meters that use
+a PC audio interface as the digitiser. The program runs as two processes, the engine (the sound card's streams and the
+signal processing) and the gateway (the pages), and shows its pages in a web browser.
+
+Requirements
+  Windows 10 or 11, 64-bit. Nothing else needs to be installed.
+
+Starting
+  Double-click soundcard.exe, or run it from a console. It starts the engine and the gateway in its own window, where
+  both write their messages, and opens the page (http://127.0.0.1:8765/) in the default browser.
+
+  soundcard.exe --shared               the input and the output in shared mode, so that other programs keep using the
+                                       devices (by default the engine opens both exclusively)
+  soundcard.exe --port 8766            another port for the page
+  soundcard.exe --no-browser           does not open the page
+  soundcard.exe --engine-arg --help    passes an option to the engine (bin\engine.exe --help lists them)
+  soundcard.exe --help                 all options
+
+  The page can also be opened from another computer or a phone on the same network with --host 0.0.0.0; Windows then
+  asks once whether to let the gateway through its firewall.
+
+Stopping
+  Press Ctrl+C in the window, or close it. The engine ramps its output down and puts back any audio setting it changed,
+  and the gateway closes its pages. If either program stops by itself, the other is stopped too.
+
+Your data
+  Recordings, snapshots and calibration files are saved in the folder soundcard-recordings in your user folder
+  (%USERPROFILE%\soundcard-recordings). Outside it the program keeps only small files in %LOCALAPPDATA%: the
+  recorder's status files (soundcard-recorder) and the engine's note of the Windows audio settings it has changed, so
+  that it can put them back after a crash (soundcard-engine).
+
+If Windows warns about the program
+  The programs are not signed, so Windows may show "Windows protected your PC" the first time. Choose "More info" and
+  "Run anyway" if you trust where the package came from.
+
+Folders
+  soundcard.exe   the launcher
+  bin\            engine.exe, gateway.exe, recorder.exe (each can also be started by hand; --help lists its options)
+  web\            the pages
+  licenses\       the program's licence and those of the components it contains

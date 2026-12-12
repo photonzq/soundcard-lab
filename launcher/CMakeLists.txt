@@ -1,0 +1,10 @@
+# The launcher of a package (launcher.cpp; notes/framework/framework_plan.md, Section 38): soundcard(.exe), which starts
+# the engine and the gateway and stops them together. It finds a running engine through the engine's own directory
+# mapping code (engine/src: engine_dir, shm, platform).
+add_executable(launcher launcher.cpp)
+set_target_properties(launcher PROPERTIES OUTPUT_NAME soundcard)
+target_link_libraries(launcher PRIVATE engine_platform)
+target_compile_definitions(launcher PRIVATE SCM_VERSION="${SCM_VERSION}")
+if(WIN32)
+    target_link_libraries(launcher PRIVATE ws2_32 shell32)
+endif()

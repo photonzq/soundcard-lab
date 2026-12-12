@@ -120,8 +120,14 @@ if(GATEWAY_HDF5)
 else()
     message(STATUS "Gateway HDF5 exports: disabled (GATEWAY_HDF5=OFF)")
 endif()
-target_compile_definitions(gateway_lib PUBLIC GATEWAY_DEFAULT_WEB="${WEB_DIR}"
-                           GATEWAY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+# A developer's build finds the pages in the source tree when no web/ lies beside the program (main.cpp); a package
+# (the root CMakeLists.txt) turns this off, so that no path of the build computer is compiled into the program.
+option(GATEWAY_SOURCE_WEB "Compile in the source tree's frontend/web as the last place to look for the pages" ON)
+if(GATEWAY_SOURCE_WEB)
+    target_compile_definitions(gateway_lib PUBLIC GATEWAY_DEFAULT_WEB="${WEB_DIR}")
+endif()
+# The checks' reference data (checks/data); only the check programs use it.
+target_compile_definitions(gateway_lib PUBLIC GATEWAY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 if(MSVC)
     target_compile_options(gateway_lib PUBLIC /W4 /permissive- /utf-8 /EHsc /wd4324)
     target_compile_definitions(gateway_lib PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
