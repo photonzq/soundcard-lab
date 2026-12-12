@@ -133,7 +133,51 @@ main.generator > .diagram-panel {
     overflow: hidden;
     text-overflow: ellipsis;
 }
-#d-msg, #t-msg, #out-counters-msg { min-height: 16px; }
+#d-msg, #t-msg, #out-counters-msg, #d-tbl-msg { min-height: 16px; }
+/* Arbitrary waveform loader inside the source dialog. */
+.arb-box {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--frame);
+}
+.arb-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+}
+.arb-row > input[type="file"], .arb-row > select {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.arb-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: flex-start;
+}
+.arb-col > textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: var(--mono);
+    font-size: 12px;
+}
+.arb-wave {
+    display: block;
+    width: 100%;
+    height: 54px;
+    margin-top: 6px;
+    background: var(--plot);
+    border: 1px solid var(--frame);
+    box-sizing: border-box;
+}
+#d-tbl-info {
+    margin: 4px 0 0;
+    min-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 /* A dialog's state line: two reserved lines, the rest cut, its full text in its title (ui_audit.md, GEN-10). */
 #d-state, #t-state {
     height: 32px;

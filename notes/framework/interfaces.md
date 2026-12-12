@@ -267,6 +267,7 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 42 | `SOURCE_BURST` | source number | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | none | Gates the source (not a sweep, Section 1) |
 | 44 | `PASS_SET` | none | the pass-through's margin, latency and gain limit (Section 23.2) | none | Sets the pass-through and measures its offset again |
 | 45 | `PASS_STATUS` | 0 or 1 | none | the state, the offset, the latency, the missing frames; the least offset, the headroom and the drift (Section 23.2) | Reads the pass-through's status |
+| 46 | `TABLE_LOAD` | source number 0 to 7 | `iargs[0]` length in samples (2 to 262 144), `iargs[1]` load number ($> 0$), `text` shared-memory mapping name (`ArbTableShmHeader` + `length` float32 samples; Section 12) | `results[0]`: load number, `results[1]`: sample count | Copies a finite float32 waveform table into the command thread's staging buffer for source slot `target` |
 | 43 | `SOURCE_STATUS` | none | none | `results[0]`: bit $k$ set while source number $k$ plays, `results[1]`: source changes dropped because the generator was full | The command path's query, so that a client sees a sweep played once end by itself |
 | 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). Leaving an endpoint whose enhancements the engine switched off puts them back first |
 | 61 | `SYSFX_DISABLE` | none (the engine's input) | `iargs[0]` = 1: the user agreed to this change (Section 17.3) | `results[0]`: the endpoint's value afterwards (1 disabled, 0 enabled, $-1$ not set) | Switches the device's enhancements off and reopens the input; puts them back at once if the reopened stream still lists an effect (`result_code` 9). Refused without consent (7) or when the write is refused (8) |
@@ -478,6 +479,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset. Section 19 |
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
 | `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line` or `instrument`), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 to 127), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role`; `spot_start` (with the settings) and `spot_stop`; `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
+| `impedance_ts` | loudspeaker Thiele–Small extraction on the impedance page (Section 13.1; `framework_plan.md`, Section 49), `action`: `capture_free`, `capture_loaded`, `clear_free`, `clear_loaded`, `clear_all`, `hello`, or `settings` (`method`: `free`, `mass` or `box`; `fit_mode`: `model` or `three_point`; optional positive numbers or null `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`) |
 | `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order`, `repeats` (the periods averaged, 1 to 64) and `level` (`peak`, the default, or `rms`: the level as the stimulus's rms re a full-scale sine's; any other value is refused); a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer) |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
@@ -490,6 +492,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `impedance_result` | after a sweep of the device, a change of a setting or of a step, and to a page that newly shows the `impedance` view | `run`, `measured_at`, `mode`, `r`, `std`, `used`, `skipped`, `set_name`, `f`, `z_re`, `z_im` (the corrected impedance), `raw_re`, `raw_im` (Eq. 1 or 2 of impedance_plan.md with $R$ as entered), `h_re`, `h_im` (the measured ratio), `coherence`, `flags` (bits, `flag_names` names them), `rep` (the quantities of the plan's Eq. 27: `abs`, `phase_deg`, `rs`, `xs`, `cs`, `ls`, `gp`, `bp`, `cp`, `lp`, `rp`, `q`, `d`), `params` (real and imaginary parts of `r_eff`, `y`, `z_l`, `h_thru` per frequency); `f` is empty without a sweep |
 | `impedance_status` | when the FRA's status changes, to pages that show the `impedance` view | the fields of `fra_status` and `role`, the step or the device the run measures for this page (null for a run of the FRA page) |
 | `impedance_spot` | with each lock-in snapshot while the spot mode runs | `freq_hz`, `settled`, `overload`, `ref_missing`, `now` and `mean` (the quantities of Eq. 27 from the latest ratio and from its mean over the statistics window), `z_re`, `z_im`, `spread_ohm` (the ratio's standard deviation carried to $Z$ to first order), `window_s`, `flags`, `used`, `time` |
+| `impedance_ts` | after any `impedance_ts` action and to a page that newly shows the `impedance` view | `cfg` (`method`, `fit_mode`, `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`), `free` and `loaded` (null or `{run, measured_at, points, f_lo, f_hi}`), `result` (null or extracted T/S parameters: `ok`, `tier`, `method_used`, `fit_used`, `re_source`, `used_lr2`, `rms_error_pct`, `re_ohm`, `fs_hz`, `zmax_ohm`, `r0`, `f1_hz`, `f2_hz`, `qms`, `qes`, `qts`, `le_mh`, `le_1k_mh`, `le_10k_mh`, `r2_ohm`, `l2_mh`, `ebp_hz`, loaded resonance fields, `compliance_shift_pct`, `sd_cm2`, `mms_g`, `cms_mm_per_n`, `rms_kg_per_s`, `vas_l`, `bl_tm`, `eta0_pct`, `spl_1w_db`, `spl_283v_db`, `warnings`, and overlay arrays `fit_f`, `fit_abs`, `fit_phase_deg` plus `fit_loaded_*`), `message`, `level` |
 | `meters` | when the engine has published a newer result, at most at the gateway's update rate, to pages that show the `meters` view; with an interval shorter than the gateway's update period, only the newest interval is sent | `first_index`, `end_index` (the interval's capture indices), `sample_rate`, `interval_s`, `channels` (per input channel, from the row of Section 19.2: `rms`, `mean`, `ac_rms`, `peak`, `max`, `min`, `pkpk` (FS), `crest`, `peak_hold`, `max_hold`, `min_hold` (FS), `leq_seconds`, `interval_s`, `levels` with `zf`, `zs`, `af`, `as`, `cf`, `cs`, `zeq`, `aeq`, `ceq`, `zfmax`, `afmax`, `cfmax` (dB re a full-scale sine; `null` for a mean square of zero), `valid`, `break`, `clipped`) |
 | `out_readout` | five times a second, to pages that show `out_scope` or `out_spectrum` | `channels` (per output channel: the waveform measurements of Section 18 over the newest `seconds` of output, `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz` (from the crossings, with the preview spectrum's strongest line as the hint, as the main page's readout has it), with `peak`, the largest magnitude; and from the preview's spectrum `tone_hz` and `tone_dbfs`, the strongest line above 10 Hz as for `peaks` below), `seconds` (0.5 once that much output has been read), `triggered`, `segments` (FFT frames in the average), `missed_frames` (output frames the gateway's reader lost), `bin_hz`, `enbw_bins`. The preview's settings travel in `state`, field `preview`: the fields of the `preview` message, with `open` (true while the gateway reads the output ring for a page), `rate` and `bin_hz` while it is open |
 | `readout` | five times a second, to the connections that show the view `readout`, and built only while one does | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `noise_a_dbfs`, `snr_a_db`, `dynamic_range_db`, `dynamic_range_a_db`, `intermod` (None, or `method`, `f_low_hz`, `f_high_hz`, `level_low_dbfs`, `level_high_dbfs`, `imd_pct`, `imd_db`, `d2_pct`, `d3_pct`, `products` [`freq_hz`, `order`, `dbc`]), `band_hz`; Section 18) |
@@ -1887,6 +1890,27 @@ from disk: each element that can cut its text, with a text far too long for it, 
 hover; a text field longer than it shows, its value; a text that fits again loses the title; and a title of the page's
 own is kept.
 
+### 9.7 Display settings shared by the pages
+
+The gear beside the output indicator opens a non-modal **Display** dialog. The settings apply immediately.
+Close, Escape or the gear closes it. They apply to the pages of the same browser origin (protocol, host
+and port). `display.js` reads `scm-display` in local storage and listens for changes from other tabs. If
+storage is unavailable, the current page can still use the settings.
+
+| Control | Stored value | Effect |
+|---|---|---|
+| Plot redraws | `redraw`, 0 (Automatic), 30, 20, 15 or 10 | Automatic draws changed plots on the next animation frame. A number limits the page's plot frames per second. |
+| Low-power drawing | `lowPower`, false by default | Limits each canvas to one pixel per CSS pixel. At a device pixel ratio of two this quarters the pixel count. |
+
+The limit applies to drawing. A message can still add a row to the spectrogram, samples to the lock-in
+history or a value to a meter trend. The scope's `pixels` setting follows the native width, independent of
+low-power drawing. Neither control changes sampling, recording or the engine's analysis settings.
+
+The Generator page suspends its output preview while hidden and requests it again on return. The Meters
+page requests the readout only when a panel or trend uses it. It keeps its meters and any open histogram
+active while hidden. The Lock-in page continues accepting frames while hidden, subject to Hold and the
+usual history limits. A return to the page refreshes the readouts from the newest snapshot.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared
@@ -2121,9 +2145,16 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 
 | Code | Name | Arguments | Effect |
 |---|---|---|---|
-| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence, 11 pass-through and 12 control output with the arguments of Section 23.1) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$) or order, `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs, or through a table written beforehand (later) | Starts the source with a ramp, or replaces it with a cross-fade |
+| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence, 11 pass-through and 12 control output with the arguments of Section 23.1, 13 arbitrary table `SRK_TABLE`) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases; table: 0 cycle harmonic up to 4096 samples, 1 native rate loop up to 262 144 samples, 2 native rate one-shot), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$), order, or table load number (kind 13), `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs | Starts the source with a ramp, or replaces it with a cross-fade |
 | 41 | `SOURCE_OFF` | none | Ramps the source out |
 | 42 | `SOURCE_BURST` | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | Gates the source |
+| 46 | `TABLE_LOAD` | `iargs[0]` length (2 to 262 144), `iargs[1]` load number ($> 0$), `text` name of a shared-memory mapping holding `ArbTableShmHeader` (magic `"SCMTBL01"`, `uint32` version 1, `uint32` length) followed by `length` `float32` samples | Stages an arbitrary waveform table for `SOURCE_SET` kind 13 on source slot `target` |
+
+**Gateway arbitrary waveform routes (`kind = "table"`).** The Generator page loads short arbitrary tables (up to 262 144 samples, ~5.5 s at 48 kHz) into source slots 0 to 5 via three HTTP routes before starting them with WebSocket `source` (`kind: "table"`, `sub: 0` cycle harmonic, `1` native loop, `2` native once):
+
+- `GET /api/generator/files` lists `.wav`/`.rf64`, `.csv`/`.txt`, and recording stream sidecars (`.json` + `.f32`) in the active recordings/data folder.
+- `POST /api/generator/table` accepts either a raw file upload (`Content-Type: application/octet-stream`, query parameters `slot`, `name`, `channel`, `rate_mode`, `normalize`) or JSON (`mode`: `"folder"`, `"preset"`, `"text"`, or `"reprepare"`). WAV/RF64 supports PCM 8/16/24/32, IEEE float 32/64 and `WAVE_FORMAT_EXTENSIBLE`, with channel selection (`0..N-1` or `-1` mono mix). When a file's sample rate differs from the output stream's rate, `rate_mode` chooses `"resample"` (Kaiser-windowed sinc, $\beta = 9$), `"native"` (no resampling), or `"refuse"` (HTTP 400). `normalize` scales peak magnitude to 1.0 so `level_db` sets the exact peak dBFS.
+- `GET /api/generator/table/preview?slot=k` returns up to 256 decimated samples for the miniature waveform preview in the Source dialog.
 
 Sources that own memory (periodic noise, multitone, maximum-length sequence, table, stepped sine) must be built
 outside the render thread: the command thread calls the `gen_add_*` function on a staging generator, hands the
@@ -2310,9 +2341,17 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   letters, digits, spaces, dots, dashes and underscores, up to 60 characters.
 - **Routes.** `GET /impedance` (the page), `/impedance/result.csv` (the corrected sweep with every quantity of Eq. 27,
   the coherence, the flags and $H_m$, after comment lines naming the run, the mode, $R$, the standard, the set and the
-  skipped steps), `/impedance/result.zma` (frequency, $|Z|$ and phase), `/impedance/sets/{name}.json` (a saved set)
+  skipped steps), `/impedance/result.zma` (frequency, $|Z|$ and phase), `/impedance/ts.csv` (extracted loudspeaker
+  Thiele–Small parameters and diagnostics, 404 without a valid T/S fit), `/impedance/sets/{name}.json` (a saved set)
   and `/impedance/set/current.json` (the present steps as a set). The Files page's snapshots carry the corrected sweep
   as the trace `impedance`, its title naming the set and the skipped steps.
+- **Loudspeaker Thiele–Small parameters (`gateway/src/ts_params.{h,cpp}`).** A collapsible **Loudspeaker Thiele–Small**
+  panel on `/impedance` sends `impedance_ts` messages to capture calibrated device sweeps as **Free-air** and (for
+  **Added mass** or **Closed box**) **Loaded**, select **Complex model fit** (LR-2 voice-coil impedance model fitted via
+  `lsq_trf`) or **3-point algebraic** extraction, enter optional $R_e$, cone diameter $D_d$ or area $S_d$, added mass
+  $M_\mathrm{add}$ or test box volume $V_b$, overlay the fitted curve on $|Z|$ and Phase, and save `/impedance/ts.csv`.
+  T/S state travels in view-scoped `impedance_ts` messages rather than `state.impedance`. Checks:
+  `gateway/checks/ts_params_check.cpp` (78 checks) and `frontend/checks/impedance_page_check.js`.
 - **Flags.** The bits are 1 ratio ($|Z|/R$ outside 0.01 to 100, the owner's choice), 2 no signal, 4 coherence
   ($\gamma^2$ below 0.9, the owner's choice), 8 suppression ($Q$ or $D$ above 10: the representation's values, not
   $|Z|$), 16 strong compensation ($|Z - Z_m|/|Z|$ above 0.5), 32 near a standard ($|Z|$ below 10 times the short's
@@ -2449,6 +2488,53 @@ the noise floor with and without white noise, the window's cap, the message's fi
 (`fra_impulse`, then `fra_harmonics`). `frontend/checks/fra_page_check.js`: the plot, the readout with the floor, the
 marks and the CSV. `frontend/checks/fra_live_check.py`, its part 6: a sweep through the built-in speaker and microphone,
 its harmonics with their floors against the stepped sine's at the same level.
+
+### 13.4 Room-acoustic parameters from the impulse response
+
+ISO 3382 room-acoustic parameters computed from any complete impulse response of the FRA page (sweeps, periodic noise,
+MLS, or external trigger), as `framework_plan.md`, Section 47, derives them.
+
+**What the gateway computes.** When a complete impulse result arrives (`!imp.partial`), the gateway computes the room
+parameters once (`gateway/src/room_acoustics.cpp`) and keeps them with the impulse: a new impulse replaces them, a
+partial impulse has none, and forgetting the impulse forgets them. The analysis starts at the first sample within 0.1 s
+before the impulse's peak that reaches $-20$ dB ($0.1\times$ peak), and ends at the end of the kept impulse, capped at
+`tail_s` after the origin for sweeps (excitations 0 and 1). If the impulse is zero or less than 50 ms remains after the
+start, `bands` is empty and `message` states why. Otherwise, it analyses broadband over `[low_hz, min(high_hz, 0.45 fs)]`
+(defaulting to `[20, 0.45 fs]` when no band is stated, as for external trigger) and each base-10 octave band with
+midband $f_m = 1000\cdot 10^{0.3m}$ Hz ($m = -4,\dots,3$; nominal labels `"63"` to `"8k"`) whose edges
+$f_m \cdot 10^{\pm 0.15}$ lie inside that band. Each octave band is filtered by a 3rd-order Butterworth band-pass (six
+poles, bilinear with prewarped edges) run on the time-reversed response so the filter's own decay falls before the
+start. In each band, Lundeby's iteration estimates the noise floor from the tail, fits the late decay (5 to 25 dB above
+the noise), places the truncation crossing $t_c$, and adds the late exponential's remaining energy $E_c$ and first
+moment to Schroeder's backward integral. Fits to $10\log_{10}(E(t)/E(0))$ give EDT (0 to $-10$ dB, requiring
+$\mathrm{INR} \ge 20$ dB), $T_{20}$ ($-5$ to $-25$ dB, $\mathrm{INR} \ge 35$ dB) and $T_{30}$ ($-5$ to $-35$ dB,
+$\mathrm{INR} \ge 45$ dB), each with its correlation coefficient $r$, plus curvature $100(T_{30}/T_{20} - 1)$, $C_{50}$,
+$C_{80}$, $D_{50}$ and centre time $T_s$. A band whose last tenth still decays significantly notes that the decay did not
+reach the noise inside the record; an octave band with $(f_2 - f_1)T < 4$ notes that the filter shortens the decay.
+
+**The message.** `fra_room` goes to sockets subscribed to the `fra` view after `fra_impulse` (and after `fra_harmonics`
+when present), and is replayed in the same order to a new subscriber:
+
+| Field | Meaning |
+|---|---|
+| `run`, `sample_rate` | The run of the impulse and its sample rate (Hz) |
+| `start_ms`, `end_ms` | Start and end of the analysed window relative to the origin (ms) |
+| `decay_step_ms` | Time step of each band's `decay_db` curve (5 ms) |
+| `bands` | Broadband first, then the octaves inside the measured band; each entry holds `label`, `centre_hz` (0 for broadband), `low_hz`, `high_hz`, `edt_s`, `t20_s`, `t30_s`, `r_edt`, `r_t20`, `r_t30`, `curvature_pct`, `c50_db`, `c80_db`, `d50`, `ts_ms`, `inr_db`, `crossing_ms` (`null` when unavailable), `note`, and `decay_db` (dB every `decay_step_ms` from 0 up to truncation) |
+| `message` | Empty, or why no room parameters or no octave bands were computed |
+
+**The page.** With the impulse method, the FRA page's foldable **Room acoustics** panel (`#fra-room-panel`) shows the
+per-band ISO 3382 parameter table (clicking a row or changing the band list selects its band), a plot of the selected
+band's Schroeder decay curve against time with a dashed marker at Lundeby's crossing and a cursor readout, the panel's
+message/window line, and its own **Save CSV** (`fra-run-<run>-room.csv`, one row per band). In stepped mode the panel is
+hidden. The parameters are ratios of energies and do not change with physical units.
+
+**Checks.** `gateway/checks/room_acoustics_check.cpp`: exponential decay without noise, over a $-60$ dB noise floor
+(Lundeby vs naive integral), low-INR omissions, short record, zero impulse, short crossing (< 80 ms), full impulse with
+direct sound and eight octaves (single room and eight-room mean), sweep tail cap, narrow band, JSON fields, and gateway
+poll order/replay. `frontend/checks/fra_page_check.js`: table rows, missing values, decay curve and crossing marker,
+cursor readout, row selection, folding, CSV export, and stepped-mode hiding. `frontend/checks/fra_live_check.py`: live
+`fra_room` arrival, band list, decay monotonicity, INR rules, and second-page replay.
 
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
@@ -4244,15 +4330,16 @@ taken its trace. Bytes 152 to 215 of the buffer header hold `PersistResultInfo` 
 
 The engine publishes a picture at its next poll after a setting or a clear, and then at most at the rate of code 39,
 counted in seconds of capture, while traces are counted, and, with a length in seconds, while the picture still fades
-(until its brightest pixel lies below half a step). The encoding costs a square root per pixel: $1600 \times 800$
+(until its brightest pixel lies below half a step). The worst case costs a square root per pixel: $1600 \times 800$
 pixels of 8 channels at 10 pictures a second would be $10^8$ a second, so the gateway asks for the plot's size rather
 than the largest. Each picture is due one interval $1/r$ after the last one was due, $r$ being the rate of code 39, not
 one interval after the poll that published it, so that polls coarser than the interval do not stretch it; after a
 setting, a clear or a pause in the traces the schedule starts again from the next poll. The engine's main loop polls
 every 2 ms, kept to the millisecond on Windows by a high-resolution waitable timer (`plat_sleep_ms_precise`): a plain
 sleep there ends on the system timer's 15.625 ms tick, which held the scope's traces to about 64 a second and, with the
-schedule restarted at every picture, 30 pictures a second to 22. The encoding reads each channel's buffer of hits twice
-(8 bytes per pixel); for $1168 \times 219$ pixels and two channels it cost the engine about 4 to 7 % of a core at 30
+schedule restarted at every picture, 30 pictures a second to 22. The engine updates the channel peak and touched rows while adding
+hits. Uniform rescaling preserves the peak order. Encoding takes a single pass over that row range, zeroes
+untouched margins and skips empty groups of 16 pixels. The earlier two-pass encoder read 8 bytes per pixel twice; for $1168 \times 219$ pixels and two channels it cost the engine about 4 to 7 % of a core at 30
 pictures a second, 9 to 12 % at 60 and 21 % at 100 on the Windows computer.
 
 ### 24.5 The gateway and the page

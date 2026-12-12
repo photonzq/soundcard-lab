@@ -178,6 +178,7 @@ static void fast_take_settings(FastLockin* f) {
         f->cfg[j] = n;
         f->osc_phase[j] = 0;
         f->osc_step[j] = nco_step(n.freq, f->fs);
+        nco_rotator_reset(&f->nco[j]);
         // theta = h P - (quarter cycle for a sine reference) + phi_0, as the lock-in bank (lockin.cpp)
         f->offset_phase[j] = kQuarter - phase_of_rad(n.phase_offset);
         f->alpha[j] = 1.0 - std::exp(-1.0 / (f->fs * n.tau));
@@ -201,8 +202,11 @@ static void mean_sum(FastLockin* f, uint32_t j) {
     const double* b = f->mbuf + 2 * static_cast<size_t>(j) * f->mcap;
     const uint64_t L = f->mL[j], n = f->mfill[j] < L ? f->mfill[j] : L;
     double r = 0.0, i = 0.0;
-    for (uint64_t q = 1; q <= n; ++q) {
-        const uint64_t s = (f->mpos[j] + f->mcap - q) % f->mcap;
+    // At most one wrap: n <= mcap. Keep the same newest-to-oldest addition order.
+    uint64_t s = f->mpos[j];
+    for (uint64_t q = 0; q < n; ++q) {
+        if (s == 0) s = f->mcap;
+        --s;
         r += b[2 * s];
         i += b[2 * s + 1];
     }
@@ -213,6 +217,8 @@ static void mean_sum(FastLockin* f, uint32_t j) {
 
 void fast_feed(FastLockin* f, const Ring* ring, uint64_t end) {
     fast_take_settings(f);
+    if (end < f->next || end - f->next > ring->capacity)
+        for (auto& r : f->nco) nco_rotator_reset(&r);
     if (f->next == UINT64_MAX || end < f->next) {  // first call, or the ring started again
         f->next = end;
         return;
@@ -243,12 +249,13 @@ void fast_feed(FastLockin* f, const Ring* ring, uint64_t end) {
                     if (have) P += static_cast<uint64_t>((nd - static_cast<double>(ni)) * static_cast<double>(step));
                 }
             }
+            if (!have && !f->ref_missing[j]) nco_rotator_reset(&f->nco[j]);
             f->ref_missing[j] = !have;
             double ur = 0.0, ui = 0.0;
             if (have) {
                 const uint64_t theta = P * c.harmonic - f->offset_phase[j];
                 double cs, sn;
-                nco_cos_sin_exact(theta, &cs, &sn);
+                nco_cos_sin_rotating(&f->nco[j], theta, &cs, &sn);  // exact whenever the step changes (nco.h)
                 ur = kSqrt2 * x * cs;
                 ui = -kSqrt2 * x * sn;
             }
@@ -267,13 +274,13 @@ void fast_feed(FastLockin* f, const Ring* ring, uint64_t end) {
                 const uint64_t L = f->mL[j], pos = f->mpos[j];
                 double old_r = 0.0, old_i = 0.0;  // the value that leaves the mean (none while it fills)
                 if (f->mfill[j] >= L) {
-                    const uint64_t q = (pos + f->mcap - L) % f->mcap;
+                    const uint64_t q = pos >= L ? pos - L : pos + f->mcap - L;
                     old_r = b[2 * q];
                     old_i = b[2 * q + 1];
                 }
                 b[2 * pos] = ur;
                 b[2 * pos + 1] = ui;
-                f->mpos[j] = (pos + 1) % f->mcap;
+                f->mpos[j] = pos + 1 == f->mcap ? 0 : pos + 1;
                 if (f->mfill[j] < f->mcap) ++f->mfill[j];
                 f->msum_r[j] += ur - old_r;
                 f->msum_i[j] += ui - old_i;

@@ -74,41 +74,83 @@ const Knob = (() => {
         return `${p >= 0 ? 10 ** p : (10 ** p).toFixed(-p)} ${u}`;
     }
 
+    // A property or an attribute of an element written only when it differs: refresh() renders at every state message
+    // of the page while the dialog is open, and a write of the same text or class still makes the browser work out the
+    // element's style again.
+    const put = (el, prop, v) => { if (el[prop] !== v) el[prop] = v; };
+    const putAttr = (el, name, v) => {
+        if (v === null) {
+            if (el.getAttribute(name) !== null) el.removeAttribute(name);
+        } else if (el.getAttribute(name) !== v) el.setAttribute(name, v);
+    };
+
+    // The digit row as built (render): its layout, a sign or none and the digits above and below the point, and its
+    // elements, the sign's and a button per digit from the highest. While the layout stays, and the row still holds
+    // those elements (its first), render() writes only the text and attributes that changed in these same elements, so
+    // that the digit that has the keyboard's focus keeps it; another layout builds the row anew.
+    let row = null;  // {layout, first, sign, buttons}
+
     // The digits: one button each, grouped by three above the point; leading zeros grey; the chosen one marked.
     function render() {
         if (!cfg) return;
         const d = decimals(), n = intDigits();
         place = Math.min(Math.max(place, -d), n - 1);
         const c = count(), digits = String(Math.abs(c)).padStart(n + d, "0");
-        let html = signed() ? `<span class="knob-sign">${c < 0 ? "−" : c > 0 ? "+" : "\u2007"}</span>` : "", lead = true;
+        const sign = signed() ? (c < 0 ? "−" : c > 0 ? "+" : "\u2007") : null;
+        const cells = [];
+        let lead = true;
         for (let i = 0; i < n + d; ++i) {
             const p = n - 1 - i, ch = digits[i];
-            if (p === -1) html += '<span class="knob-point">.</span>';
-            else if (i > 0 && p >= 0 && (p + 1) % 3 === 0) html += '<span class="knob-gap"></span>';
             if (ch !== "0" || p <= 0) lead = false;
-            const cls = "knob-digit" + (p === place ? " chosen" : "") + (lead ? " lead" : "");
-            html += `<button type="button" class="${cls}" data-p="${p}" tabindex="${p === place ? 0 : -1}"` +
-                    `${p === place ? ' aria-current="true"' : ""} aria-label="${stepText(p)} digit, ${ch}">${ch}</button>`;
+            cells.push({p, ch, cls: "knob-digit" + (p === place ? " chosen" : "") + (lead ? " lead" : ""),
+                        label: `${stepText(p)} digit, ${ch}`});
         }
-        $("knob-digits").innerHTML = html;
-        $("knob-unit").textContent = unit();
+        const box = $("knob-digits"), layout = `${sign !== null} ${n} ${d}`;
+        if (row && row.layout === layout && box.firstChild === row.first) {
+            if (row.sign) put(row.sign, "textContent", sign);
+            cells.forEach((x, i) => {
+                const b = row.buttons[i];
+                put(b, "textContent", x.ch);
+                put(b, "className", x.cls);
+                putAttr(b, "tabindex", x.p === place ? "0" : "-1");
+                putAttr(b, "aria-current", x.p === place ? "true" : null);
+                putAttr(b, "aria-label", x.label);
+            });
+        } else {
+            let html = sign !== null ? `<span class="knob-sign">${sign}</span>` : "";
+            cells.forEach((x, i) => {
+                if (x.p === -1) html += '<span class="knob-point">.</span>';
+                else if (i > 0 && x.p >= 0 && (x.p + 1) % 3 === 0) html += '<span class="knob-gap"></span>';
+                html += `<button type="button" class="${x.cls}" data-p="${x.p}" tabindex="${x.p === place ? 0 : -1}"` +
+                        `${x.p === place ? ' aria-current="true"' : ""} aria-label="${x.label}">${x.ch}</button>`;
+            });
+            box.innerHTML = html;
+            // the elements just built, where the document gives them (a check's stand-in may not): kept for the next
+            // render; without them the next render builds the row again
+            const kids = Array.from(box.children || []);
+            const buttons = kids.filter(k => k.dataset && k.dataset.p !== undefined);
+            const signEl = kids.find(k => k.classList && k.classList.contains("knob-sign")) || null;
+            row = buttons.length === cells.length && (sign === null) === (signEl === null) ?
+                {layout, first: box.firstChild, sign: signEl, buttons} : null;
+        }
+        put($("knob-unit"), "textContent", unit());
         // a level offers its other form in the Unit list in place of the unit's text
         const a = altOf(), sel = $("knob-form");
-        $("knob-unit").hidden = !!a;
-        sel.hidden = !a;
+        put($("knob-unit"), "hidden", !!a);
+        put(sel, "hidden", !a);
         if (a) {
             const names = [baseUnit(), a.unit];
             if (sel.dataset.names !== names.join("|")) {
                 sel.innerHTML = names.map((u, i) => `<option value="${i}">${u}</option>`).join("");
                 sel.dataset.names = names.join("|");
             }
-            sel.value = form() ? "1" : "0";
+            put(sel, "value", form() ? "1" : "0");
         }
-        $("knob-title").textContent = typeof cfg.title === "function" ? cfg.title() : cfg.title;
-        $("knob-step").textContent = `Step ${stepText(place)}`;
+        put($("knob-title"), "textContent", typeof cfg.title === "function" ? cfg.title() : cfg.title);
+        put($("knob-step"), "textContent", `Step ${stepText(place)}`);
         const note = limitNote || (cfg.status ? cfg.status() : "");
-        $("knob-note").textContent = note;
-        $("knob-note").title = note;
+        put($("knob-note"), "textContent", note);
+        put($("knob-note"), "title", note);
     }
 
     function focusChosen() {

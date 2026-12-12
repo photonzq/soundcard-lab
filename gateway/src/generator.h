@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "arb_table.h"
 #include "json.h"
 #include "reply.h"
 
@@ -54,6 +55,26 @@ struct GenSource {
     double applied_db;
     double info;
     GwReply message;
+    // Arbitrary waveform table (kind == "table", CMD_TABLE_LOAD = 46, SRK_TABLE = 13).
+    std::string table_name;
+    std::string table_format;
+    std::string table_source;     // "upload", "folder", "text", "preset", or ""
+    std::string table_rate_mode;  // "resample", "native", "refuse"
+    int64_t table_channel;        // 0-based channel, or -1 for mono mix
+    bool table_normalize;
+    int64_t table_len;
+    double table_source_rate;
+    double table_play_rate;
+    double table_peak;
+    double table_raw_peak;
+    double table_rms;
+    double table_crest;
+    bool table_resampled;
+    std::string table_note;
+    int64_t table_load_id;
+    uint32_t table_engine_pid;
+    std::vector<float> table_samples;
+    ArbDecoded table_raw;
 };
 
 // The pass-through's settings as the engine starts with them (interfaces.md, Section 23.2), and its status. NaN in the

@@ -208,7 +208,7 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8");
-const scripts = ["plot.js", "replies.js", "units.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const scripts = ["display.js", "plot.js", "replies.js", "units.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 const sweepsJs = scripts.find(([f]) => f === "sweeps.js")[1];
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
@@ -782,8 +782,8 @@ yes("SWP-12: a failed sweep without points: the plot says \"No points\", not the
 const stub = "({measureText: t => ({width: 7 * t.length})})";
 const textIs = (name, value, reference) => yes(`${name} ("${value}")`, value === reference);
 textIs("SWP-12: a text wider than the plot is cut to fit, by the canvas's measure",
-          E.ev(`fitText(${stub}, "abcdefghij", 50)`), "abcdef…");
-textIs("SWP-12: a text that fits stays whole", E.ev(`fitText(${stub}, "No points", 63)`), "No points");
+          E.ev(`fitSweepText(${stub}, "abcdefghij", 50)`), "abcdef…");
+textIs("SWP-12: a text that fits stays whole", E.ev(`fitSweepText(${stub}, "No points", 63)`), "No points");
 
 console.log("the header's status line");
 const S = openPage({});

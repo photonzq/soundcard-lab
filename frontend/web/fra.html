@@ -211,8 +211,37 @@
             <p id="fra-dist-note" class="small msg-line" role="status" hidden></p>
             <canvas id="fra-distortion" aria-label="Harmonic distortion against frequency"></canvas>
         </div>
+        <div id="fra-room-panel" class="panel plot fra-room-panel" hidden>
+            <div class="plot-head">
+                <h2>Room acoustics</h2><button type="button" class="info" id="fra-room-help-i" data-info="fra-room-help" aria-label="Information">&#xE946;</button><div id="fra-room-help" class="info-pop info-math" popover="manual">ISO 3382 room parameters from the measured impulse response, broadband and in octave bands (base-10 midbands 63 Hz to 8 kHz inside the band measured, 3rd-order Butterworth filtered time-reversed so the filter's own decay falls before the start). The start is the first rise to −20 dB within 0.1 s before the peak; a sweep ends at the decay tail. In each band Lundeby's iteration estimates the noise floor, places the truncation point <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>t</mi><mi>c</mi></msub></mrow></math> where the late decay meets it, and adds the exponential tail <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>E</mi><mi>c</mi></msub></mrow></math> past it to Schroeder's backward integral, <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>E</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><msubsup><mo>&#x222B;</mo><mi>t</mi><msub><mi>t</mi><mi>c</mi></msub></msubsup><msup><mi>h</mi><mn>2</mn></msup><mo stretchy="false">(</mo><mi>&#x03C4;</mi><mo stretchy="false">)</mo><mspace width="0.167em"/><mi>d</mi><mi>&#x03C4;</mi><mo>+</mo><msub><mi>E</mi><mi>c</mi></msub><mo>.</mo></mrow></math> Lines fitted to <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>10</mn><msub><mi>log</mi><mn>10</mn></msub><mo stretchy="false">(</mo><mi>E</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>/</mo><mi>E</mi><mo stretchy="false">(</mo><mn>0</mn><mo stretchy="false">)</mo><mo stretchy="false">)</mo></mrow></math> give EDT (0 to −10 dB, requiring INR &#x2265; 20 dB), T20 (−5 to −25 dB, INR &#x2265; 35 dB) and T30 (−5 to −35 dB, INR &#x2265; 45 dB), and curvature <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>100</mn><mo stretchy="false">(</mo><msub><mi>T</mi><mn>30</mn></msub><mo>/</mo><msub><mi>T</mi><mn>20</mn></msub><mo>&#x2212;</mo><mn>1</mn><mo stretchy="false">)</mo></mrow></math>. C50 and C80 are the early-to-late energy ratios at 50 and 80 ms, D50 is the 50 ms early fraction (%), Ts is the energy centre time, and INR is the impulse-to-noise ratio. A band with bandwidth times T under 4 warns that the filter shortens the decay.</div>
+                <span id="fra-room-cursor" class="cursor-readout small value"></span>
+                <label class="small fra-room-pick">Decay curve <select id="fra-room-band" aria-label="Band of the Schroeder decay curve"></select></label>
+                <button type="button" id="fra-room-csv" title="The ISO 3382 room parameters per band as a CSV file">Save CSV</button>
+                <span class="caption" data-panel="room"><button type="button" id="fra-room-min" data-act="min" title="Minimize" aria-label="Minimize">&#xE921;</button></span>
+            </div>
+            <p id="fra-room-note" class="small msg-line" role="status"></p>
+            <div class="fra-room-body">
+                <div class="fra-room-table-wrap">
+                    <table id="fra-room-table" class="counters small fra-room-table">
+                        <colgroup>
+                            <col style="width: 6.5em"><col style="width: 6.5ch"><col style="width: 6.5ch"><col style="width: 6.5ch">
+                            <col style="width: 6.5ch"><col style="width: 6.5ch"><col style="width: 6.5ch"><col style="width: 6ch">
+                            <col style="width: 6.5ch"><col style="width: 6ch"><col>
+                        </colgroup>
+                        <thead><tr>
+                            <th>Band</th><th class="num">EDT (s)</th><th class="num">T20 (s)</th><th class="num">T30 (s)</th>
+                            <th class="num">Curv. (%)</th><th class="num">C50 (dB)</th><th class="num">C80 (dB)</th>
+                            <th class="num">D50 (%)</th><th class="num">Ts (ms)</th><th class="num">INR (dB)</th><th>Note</th>
+                        </tr></thead>
+                        <tbody id="fra-room-rows"></tbody>
+                    </table>
+                </div>
+                <canvas id="fra-room-decay" aria-label="Schroeder decay curve against time"></canvas>
+            </div>
+        </div>
     </section>
 </main>
+<script src="/static/display.js"></script>
 <script src="/static/plot.js"></script>
 <script src="/static/replies.js"></script>
 <script src="/static/units.js"></script>

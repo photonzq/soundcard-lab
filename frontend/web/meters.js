@@ -57,7 +57,8 @@ const SPANS = {30: "30 s", 60: "1 min", 300: "5 min", 900: "15 min", 3600: "1 h"
 const DEFAULT_TRACES = [{reading: "rms", ch: 0, unit: "dBFS"},
                         {reading: "level", ch: 0, weighting: "a", time: "f", unit: "dBFS"}];
 const trend = {span: 60, traces: [], nextId: 1};
-let trendPlot = null, trendPending = false;
+const trendBox = $("mt-trend-box");
+let trendPlot = null;
 const nowS = () => Date.now() / 1000;
 const traceSpec = t => ({reading: t.reading, ch: t.ch, unit: t.unit, weighting: t.weighting, time: t.time});
 const sameTrace = (a, b) => a.reading === b.reading && a.ch === b.ch && a.unit === b.unit &&
@@ -67,6 +68,46 @@ const feeds = (reading, source) => {
     const src = READINGS[reading].src;
     return source === "meters" ? (src === "meters" || src === "level") : (src === "spectrum" || src === "waveform");
 };
+
+// ---- drawing on weak computers (interfaces.md, Section 9.7) ---------------------------------------------------------
+// Every canvas of the page is drawn through one scheduler (display.js): the history lines that changed, the trend and
+// the histogram are drawn together in one animation frame, at most as often as the display settings allow, and never in
+// the handler of a message. On a computer without a GPU each canvas drawn again is copied to the compositor and
+// composited on the processor (performance_review.md, The pages on weak computers), so a canvas is drawn only when what
+// it shows changed, and the messages' handlers read no layout: they write only the texts that changed. plot.js calls
+// requestDraw() after a change of the light or dark theme, which marks everything.
+const requestDraw = ScmDisplay.scheduler(["history", "trend", "histogram"], set => {
+    if (set.has("history")) drawHistories();
+    if (set.has("trend")) drawTrend();
+    if (set.has("histogram")) globalThis.ScmHistogram?.paint();
+});
+
+// The text of an element that holds one text node, written by changing that node and only when it differs; an element
+// without one (empty, or the checks' stand-ins) takes the text as its textContent.
+function putText(el, text) {
+    const n = el.firstChild;
+    if (n && n.nodeType === 3 && !n.nextSibling) { if (n.data !== text) n.data = text; }
+    else if (el.textContent !== text) el.textContent = text;
+}
+
+// fnum's box (plot.js) as its parts: the text, the box's width in characters and its title, "" unless the value had to
+// be fitted. writeBox puts them into a box element (span.fw), each only when it differs from `last`, what was written
+// there before, so that a value written many times a second parses no markup and changes only what changed. A box with
+// no title has none at all: an empty title would hide the title of the element around it (the reason for a dash).
+function boxParts(v, int, dec, signed) {
+    const w = (signed ? 1 : 0) + int + (dec > 0 ? dec + 1 : 0), full = fixedText(v, dec);
+    const text = full.length <= w ? full : fitText(v, dec, w);
+    return {text, width: Math.max(w, text.length), title: text !== full && Number.isFinite(v) ? String(+v.toPrecision(10)) : ""};
+}
+
+function writeBox(fw, last, parts) {
+    if (last.text !== parts.text) { putText(fw, parts.text); last.text = parts.text; }
+    if (last.width !== parts.width) { fw.style.width = `${parts.width}ch`; last.width = parts.width; }
+    if (last.title !== parts.title) {
+        if (parts.title) fw.title = parts.title; else fw.removeAttribute("title");
+        last.title = parts.title;
+    }
+}
 
 // ---- data that stopped coming, and readings that are frozen (usability review 3.1) ---------------------------------
 // A reading is "live", "held" (its source still answers but does not change: the main page's spectrum average held or
@@ -93,23 +134,46 @@ function sourceState(src) {
 }
 
 // Once a second: the panels again (a value that stopped coming becomes "-"), the toolbar's note, and the break's note
-// once its 5 s are over.
+// once its 5 s are over. Nothing while the tab is hidden: the readings still arrive, and
+// the tab coming back does this pass at once (showAgain).
 function checkStale() {
-    panels.forEach(render);
+    if (document.hidden) return;
+    panels.forEach(p => render(p));
     const was = staleSince;
     const stale = sourceState("meters") === "stale";
     if (stale && !staleSince) staleSince = lastMetersAt || Date.now();
     if (!stale) staleSince = null;
-    if (staleSince) {
-        $("mt-info").textContent = staleText();
-        $("mt-info").title = $("mt-info").textContent;
-        $("mt-info").className = "small status-error";
-    }
+    if (staleSince) infoText(staleText(), "small status-error");
     showBreak();
     if (staleSince !== was) {
         showHarmonics();
         scheduleTrend();
     }
+}
+
+// The toolbar's info line: how long Leq and Max (Fast) have run (showLeq, at every meters message), or the note that
+// data stopped coming (infoText). The first is made once from markup and then written in place, its number's box only
+// (writeBox), so that no markup is parsed per message; the note replaces it, after which the markup is made again.
+let leqBox = null;  // {fw, last} while the info line holds the markup
+function showLeq(m) {
+    const el = $("mt-info"), secs = m.channels.length ? m.channels[0].leq_seconds : 0, parts = boxParts(secs, 5, 1, false);
+    if (el.className !== "small value") el.className = "small value";
+    if (!leqBox) {
+        showIn(el, `Leq and Max (Fast) over ${fnum(secs, 5, 1, false)} s`);  // a selection stays (review 7)
+        const fw = el.querySelector(".fw");
+        leqBox = fw ? {fw, last: parts} : null;
+    } else if (!selectionIn(el)) {
+        writeBox(leqBox.fw, leqBox.last, parts);
+    }
+    const title = leqBox ? `Leq and Max (Fast) over ${leqBox.last.text} s` : el.title;
+    if (el.title !== title) el.title = title;
+}
+
+function infoText(text, cls) {
+    const el = $("mt-info");
+    if (el.textContent !== text) { el.textContent = text; leqBox = null; }
+    if (el.title !== text) el.title = text;
+    if (el.className !== cls) el.className = cls;
 }
 
 // A break in the engine's data (a channel's `break` in a meters message): its own cell of the status strip, in the
@@ -121,9 +185,9 @@ let lastBreakAt = 0;
 function showBreak() {
     const on = lastBreakAt > 0 && Date.now() - lastBreakAt < BREAK_HOLD_MS && !staleSince;
     const text = on ? "a break in the data" : "";
-    const el = $("mt-break");
+    const el = $("mt-break"), title = on ? `a break in the data, the last at ${new Date(lastBreakAt).toTimeString().slice(0, 8)}` : "";
     if (el.textContent !== text) el.textContent = text;
-    el.title = on ? `a break in the data, the last at ${new Date(lastBreakAt).toTimeString().slice(0, 8)}` : "";
+    if (el.title !== title) el.title = title;
 }
 
 function send(obj) {
@@ -136,9 +200,9 @@ function send(obj) {
 }
 
 function save() {
-    // the layout only: not the element, the history line, the SI prefix shown last or the value's width in characters
-    // (render), which belong to the view
-    const keep = panels.map(({id, el, hist, lastPrefix, chars, ...p}) => p);  // eslint-disable-line no-unused-vars
+    // the layout only: not the element, the history line, the SI prefix shown last, the value's width in characters or
+    // what was written in the panel (render), which belong to the view
+    const keep = panels.map(({id, el, hist, lastPrefix, chars, view, ...p}) => p);  // eslint-disable-line no-unused-vars
     localStorage.setItem(STORE, JSON.stringify({interval: $("mt-interval").value, panels: keep,
                                                 harmonics: harmSetting(),
                                                 trend: {span: trend.span, traces: trend.traces.map(traceSpec)}}));
@@ -176,7 +240,7 @@ function longTitle(p) {
 }
 
 // The value of a panel's reading from the latest messages, in its unit in full-scale terms (dBFS, FS, a ratio, Hz,
-// %), or null. valueOf below gives it in the units shown.
+// %), or null. toShown below gives it in the units shown.
 function valueFs(p) {
     const r = READINGS[p.reading];
     let v = null;
@@ -267,11 +331,6 @@ function converter(unit, ch, reading) {
 
 const toShown = (v, unit, ch, reading) => (v === null ? null : converter(unit, ch, reading)(v));
 
-// The value of a panel's reading in the units shown, or null.
-function valueOf(p) {
-    return toShown(valueFs(p), p.unit, p.ch, p.reading);
-}
-
 // Whether a reading of channel `ch` kept as `unit` stays in full scale although physical units are chosen: the same
 // test as the unit's own in units.js (levelUnit, linearUnit).
 function staysFs(unit, ch) {
@@ -307,7 +366,7 @@ const UNIT_WIDTH = {dBFS: [3, true], dB: [3, true], FS: [1, true], ratio: [3, fa
                     dBV: [3, true], dBu: [3, true], "dB SPL": [3, true], V: [3, true], Pa: [3, true]};
 function valueBox(v, unit, digits) {
     const [int, signed] = UNIT_WIDTH[unit] || [4, true];
-    return fnum(v, int, digits, signed);
+    return boxParts(v, int, digits, signed);  // fnum's box as its parts, written in place by render
 }
 
 // The width in characters of the box valueBox gives (fnum in plot.js), for the panel's fitted size (MTR-9): the box's
@@ -356,7 +415,7 @@ function addPanel(p, store = true) {
             <span class="meter-held small status-warning slot-hidden">held</span>
             <span class="meter-buttons"><button type="button" class="meter-set" title="Settings" aria-label="Settings">&#xE713;</button><button type="button" class="meter-close" title="Remove" aria-label="Remove">×</button></span>
         </div>
-        <div class="meter-value"><span class="num">-</span><span class="unit small"></span></div>
+        <div class="meter-value"><span class="num"><span class="fw">-</span></span><span class="unit small"></span></div>
         <canvas hidden></canvas>
         <div class="meter-settings small" hidden>
             <label>Channel</label><select data-f="ch"></select>
@@ -368,14 +427,26 @@ function addPanel(p, store = true) {
             <label>Trend</label><button type="button" data-act="trend">Add to trend</button>
         </div>`;
     panel.el = el;
-    panel.hist = [];
+    panel.hist = new Ring(HISTORY);
+    // the panel's parts and what render wrote in them last, as the markup above has them, so that render compares
+    // with these instead of reading the page
+    const cv = el.querySelector("canvas");
+    panel.view = {value: el.querySelector(".meter-value"), num: el.querySelector(".meter-value .num"),
+                  fw: el.querySelector(".meter-value .num .fw"), unit: el.querySelector(".meter-value .unit"),
+                  mark: el.querySelector(".meter-held"), cv,
+                  box: {text: "-", width: undefined, title: ""}, unitText: "", unitTitle: "", why: "", held: false,
+                  markTitle: "", clipped: false};
     panels.push(panel);
     $("mt-grid").appendChild(el);
+    historyCanvas.set(cv, panel);
+    historySizes.observe(cv);
     fillSettings(panel);
     el.querySelector(".meter-close").addEventListener("click", () => {
         panels = panels.filter(q => q !== panel);
+        forgetPanel(panel);
         el.remove();
         save();
+        viewsChanged();
     });
     el.querySelector('[data-act="trend"]').addEventListener("click", () => {
         $("mt-trend-box").open = true;  // the trend's answer (added, or why not) is written inside that box
@@ -388,7 +459,8 @@ function addPanel(p, store = true) {
     el.querySelectorAll(".meter-settings [data-f]").forEach(c => c.addEventListener("change", () => {
         const f = c.dataset.f;
         panel[f] = c.type === "checkbox" ? c.checked : (f === "ch" || f === "digits" ? parseInt(c.value, 10) : c.value);
-        panel.hist = [];
+        panel.hist.clear();
+        markHistory(panel);  // drawn empty now, as the new settings' line starts
         panel.lastPrefix = null;  // the prefix is chosen afresh for the new settings' value
         fillSettings(panel);
         render(panel);
@@ -413,6 +485,7 @@ function addPanel(p, store = true) {
     });
     render(panel);
     if (store) save();
+    viewsChanged();  // a reading of the readout may be new on the page
 }
 
 function fillSettings(p) {
@@ -435,37 +508,148 @@ function fillSettings(p) {
     const rm = el.querySelector(".meter-close");  // "Remove" and what it removes (SHR-18)
     rm.title = `Remove ${title(p)}`;
     rm.setAttribute("aria-label", rm.title);
-    el.querySelector(".meter-value .unit").textContent = p.unit === "ratio" ? "" : shownUnit(p.unit, p.ch, p.reading);
-    el.querySelector("canvas").hidden = !p.history;
+    setUnitText(p, p.unit === "ratio" ? "" : shownUnit(p.unit, p.ch, p.reading));
+    p.view.cv.hidden = !p.history;
+}
+
+function setUnitText(p, text) {
+    if (p.view.unitText !== text) { putText(p.view.unit, text); p.view.unitText = text; }
+}
+
+// ---- the panels' history lines ----------------------------------------------------------------------------------------
+// A panel's history line: its newest HISTORY values in a ring of doubles, NaN for a missing value, oldest first by at(i),
+// with the smallest and largest value kept as values arrive. A value leaving the ring that was the smallest or the
+// largest makes range() find them again the next time the line is drawn, a walk over at most HISTORY values.
+class Ring {
+    constructor(size) { this.buf = new Float64Array(size); this.clear(); }
+    clear() { this.n = 0; this.head = 0; this.finite = 0; this.lo = Infinity; this.hi = -Infinity; this.stale = false; }
+    get length() { return this.n; }
+    at(i) {
+        if (i < 0) i += this.n;
+        return i >= 0 && i < this.n ? this.buf[(this.head + i) % this.buf.length] : undefined;
+    }
+    push(x) {
+        const size = this.buf.length;
+        if (x === null || x === undefined) x = NaN;
+        if (this.n === size) {
+            const old = this.buf[this.head];
+            if (old === old) {
+                this.finite--;
+                if (old <= this.lo || old >= this.hi) this.stale = true;
+            }
+            this.buf[this.head] = x;
+            this.head = (this.head + 1) % size;
+        } else {
+            this.buf[(this.head + this.n++) % size] = x;
+        }
+        if (x === x) {
+            this.finite++;
+            if (x < this.lo) this.lo = x;
+            if (x > this.hi) this.hi = x;
+        }
+    }
+    range() {
+        if (this.stale) {
+            let lo = Infinity, hi = -Infinity;
+            for (let i = 0; i < this.n; i++) {
+                const x = this.buf[i];
+                if (x < lo) lo = x;
+                if (x > hi) hi = x;
+            }
+            this.lo = lo; this.hi = hi; this.stale = false;
+        }
+        return this;
+    }
+}
+
+// The size of each history line's canvas, from a ResizeObserver: the observer is told the size after the browser's
+// layout, so that no message reads a size and forces a layout of its own (the panels' grid reflows with the window and
+// with the panels added or closed). A canvas hidden (History off) reports no size and keeps its last.
+const historyCanvas = new Map();  // canvas -> panel
+const historyDirty = new Set();   // panels whose line is drawn in the next frame
+const historySizes = new ResizeObserver(entries => {
+    for (const e of entries) {
+        const p = historyCanvas.get(e.target);
+        if (p && sizeHistory(p, e.contentRect.width, e.contentRect.height)) drawHistory(p);  // before the frame's paint
+    }
+});
+
+function markHistory(p) {
+    historyDirty.add(p);
+    requestDraw("history");
+}
+
+function forgetPanel(p) {
+    historySizes.unobserve(p.view.cv);
+    historyCanvas.delete(p.view.cv);
+    historyDirty.delete(p);
+}
+
+// Sets the canvas of panel p to w x h CSS pixels at the pixel ratio of the display settings (display.js) and fills it
+// with the colour behind it; true when the canvas changed and has to be drawn again. The canvas is opaque, as plot.js's
+// plots: its colour behind (backdropOf in display.js) is found once per size, and again after a change of the light or
+// dark theme, instead of at every drawing.
+function sizeHistory(p, w, h, again = false) {
+    const v = p.view, dpr = ScmDisplay.pixelRatio();
+    if (!(w > 0 && h > 0)) return false;
+    const W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (!again && v.g && v.W === W && v.H === H) return false;
+    if (!v.g) v.g = v.cv.getContext("2d", {alpha: false});
+    v.cv.width = W;
+    v.cv.height = H;
+    Object.assign(v, {w, h, W, H, dpr});
+    v.g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    v.backdrop = ScmDisplay.backdropOf(v.cv);
+    v.g.fillStyle = v.backdrop;  // a new size empties the canvas, black when opaque: never shown so
+    v.g.fillRect(0, 0, w, h);
+    return true;
+}
+
+function drawHistories() {
+    for (const p of historyDirty) drawHistory(p);
+    historyDirty.clear();
 }
 
 function drawHistory(p) {
-    const cv = p.el.querySelector("canvas");
-    if (cv.hidden) return;
-    const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
-        cv.width = Math.round(w * dpr);
-        cv.height = Math.round(h * dpr);
-    }
-    const g = cv.getContext("2d");
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
-    const v = p.hist.filter(x => x !== null);
-    if (v.length < 2) return;
-    let lo = Math.min(...v), hi = Math.max(...v);
+    historyDirty.delete(p);
+    const v = p.view;
+    if (!p.history || !historyCanvas.has(v.cv)) return;
+    // a canvas the observer has not yet sized (just shown): measured once here
+    if (!v.g && !sizeHistory(p, v.cv.clientWidth, v.cv.clientHeight)) return;
+    const g = v.g, w = v.w, h = v.h, r = p.hist.range();
+    if (!v.backdrop) v.backdrop = ScmDisplay.backdropOf(v.cv);
+    g.fillStyle = v.backdrop;
+    g.fillRect(0, 0, w, h);
+    if (r.finite < 2) return;
+    let lo = r.lo, hi = r.hi;
     if (hi - lo < 1e-12) { lo -= 0.5; hi += 0.5; }
     g.strokeStyle = cssVar(TRACES[p.ch % TRACES.length]) || "currentColor";
     g.lineWidth = 1.5;
     g.beginPath();
     let started = false;
-    p.hist.forEach((x, i) => {
-        if (x === null) { started = false; return; }
+    const n = r.n, size = r.buf.length;
+    for (let i = 0; i < n; i++) {
+        const x = r.buf[(r.head + i) % size];
+        if (x !== x) { started = false; continue; }
         // the newest value at the right edge, older ones to its left, as on a strip chart
-        const X = ((HISTORY - p.hist.length + i) / (HISTORY - 1)) * w, Y = h - 2 - ((x - lo) / (hi - lo)) * (h - 4);
+        const X = ((HISTORY - n + i) / (HISTORY - 1)) * w, Y = h - 2 - ((x - lo) / (hi - lo)) * (h - 4);
         if (started) g.lineTo(X, Y); else { g.moveTo(X, Y); started = true; }
-    });
+    }
     g.stroke();
 }
+
+// The light or dark theme changed: the colour behind each line is found again (plot.js redraws the plots).
+if (typeof matchMedia === "function")
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+        for (const p of panels) { p.view.backdrop = null; historyDirty.add(p); }
+        requestDraw("history");
+    });
+// New display settings (display.js): the lines at the new pixel ratio.
+ScmDisplay.onChange(() => {
+    for (const p of panels) if (p.view.g && p.view.dpr !== ScmDisplay.pixelRatio() &&
+                                  sizeHistory(p, p.view.w, p.view.h, true)) historyDirty.add(p);
+    requestDraw("history");
+});
 
 // Why a reading taken from the main page's measurements (Section 18 of interfaces.md: peak frequency, frequency, THD,
 // THD+N, SNR) shows "-", for its number's title (ui_audit.md, MTR-28); "" while it has a value, and for the engine's
@@ -490,44 +674,53 @@ function missingWhy(p) {
 
 // A panel's value, its unit and its "held" (ui_audit.md, MTR-9): "held" in room of its own in the panel's head, shown by
 // its visibility, never added to the unit; the number's size fitted to the panel by the stylesheet's container query
-// (meters.html) from the widths of its box and its unit in characters, set here when they change.
-function render(p) {
-    p.el.classList.toggle("meter-clipped", p.reading === "peak" && sourceState("meters") === "live" &&
-        !!lastMeters?.channels[p.ch]?.clipped);
-    const v = valueOf(p), shown = shownUnit(p.unit, p.ch, p.reading), pre = panelPrefix(p, v, shown);
-    const num = p.el.querySelector(".meter-value .num"), scaled = v === null ? null : v / pre.scale;
-    showIn(num, valueBox(scaled, shown, p.digits));  // a selection stays (review 7)
+// (meters.html) from the widths of its box and its unit in characters, set here when they change. Each part is written
+// only when it differs from what was written last (p.view), the number into its box's text node (writeBox), and nothing
+// is read from the page but the selection: the number and the unit are left as they are while the user has text
+// selected in them (review 7). `vfs` is the value in full-scale terms when the caller has it already.
+function render(p, vfs = valueFs(p)) {
+    const view = p.view;
+    const clipped = p.reading === "peak" && sourceState("meters") === "live" && !!lastMeters?.channels[p.ch]?.clipped;
+    if (view.clipped !== clipped) { p.el.classList.toggle("meter-clipped", clipped); view.clipped = clipped; }
+    const v = toShown(vfs, p.unit, p.ch, p.reading), shown = shownUnit(p.unit, p.ch, p.reading), pre = panelPrefix(p, v, shown);
+    const box = valueBox(v === null ? null : v / pre.scale, shown, p.digits);
+    const unitText = p.unit === "ratio" ? "" : pre.unit, last = view.box;
+    if ((box.text !== last.text || box.width !== last.width || box.title !== last.title || unitText !== view.unitText) &&
+        !selectionIn(view.value)) {
+        writeBox(view.fw, last, box);
+        setUnitText(p, unitText);
+    }
     const why = v === null ? missingWhy(p) : "";
-    if (num.title !== why) num.title = why;
+    if (view.why !== why) { view.num.title = why; view.why = why; }
     const held = v !== null && sourceState(READINGS[p.reading].src) === "held";
-    const unit = p.el.querySelector(".meter-value .unit"), unitText = p.unit === "ratio" ? "" : pre.unit;
-    setText(unit, unitText);
-    unit.title = unitNote(p, false);
-    const mark = p.el.querySelector(".meter-held");
-    mark.classList.toggle("slot-hidden", !held);
-    mark.title = held ? unitNote(p, true) : "";
+    const unitTitle = unitNote(p, false), markTitle = held ? unitNote(p, true) : "";
+    if (view.unitTitle !== unitTitle) { view.unit.title = unitTitle; view.unitTitle = unitTitle; }
+    if (view.held !== held) { view.mark.classList.toggle("slot-hidden", !held); view.held = held; }
+    if (view.markTitle !== markTitle) { view.mark.title = markTitle; view.markTitle = markTitle; }
     const numCh = valueChars(shown, p.digits), unitCh = unitChars(p, shown), chars = `${numCh} ${unitCh}`;
     if (p.chars !== chars) {
         p.chars = chars;
-        const box = p.el.querySelector(".meter-value");
-        box.style.setProperty("--num-ch", String(numCh));
-        box.style.setProperty("--unit-ch", String(unitCh));
+        view.value.style.setProperty("--num-ch", String(numCh));
+        view.value.style.setProperty("--unit-ch", String(unitCh));
     }
-    drawHistory(p);
 }
 
+// A message from `source` ("meters" or "readout"): the history lines take its values and are drawn in the next frame,
+// the panels show them, and the trend takes them. While the tab is hidden the panels are not written: the tab coming
+// back writes them from the newest values (showAgain).
 function onUpdate(source) {
-    panels.forEach(p => {
-        if (!feeds(p.reading, source)) return;
+    const hidden = document.hidden;
+    for (const p of panels) {
+        if (!feeds(p.reading, source)) continue;
         // The history line keeps full-scale values: its range follows its values, so that a factor or an offset
         // would draw the same line, and a new choice of units leaves it as it is.
         const v = valueFs(p);
         if (p.history) {
             p.hist.push(v);
-            if (p.hist.length > HISTORY) p.hist.shift();
+            markHistory(p);
         }
-        render(p);
-    });
+        if (!hidden) render(p, v);
+    }
     trendSample(source);
 }
 
@@ -548,10 +741,11 @@ function showState(m) {
     // the engine's reply to this page's own interval or reset (replies.js), a refusal only, in the error colour
     // (usability review 2.4): "Leq and holds started again" is a plain confirmation and not shown, and a refusal for
     // want of meters ("interval refused: no meters") goes once meters arrive again (ui_audit.md, MTR-2)
-    const msg = shownRefusal("mt-msg", m, "meters_message", m.meters_message);
-    $("mt-msg").textContent = msg;
-    $("mt-msg").title = msg;
-    $("mt-msg").className = "small" + (msg ? " status-error" : "");
+    const msg = shownRefusal("mt-msg", m, "meters_message", m.meters_message), msgEl = $("mt-msg");
+    const cls = "small" + (msg ? " status-error" : "");
+    if (msgEl.textContent !== msg) msgEl.textContent = msg;
+    if (msgEl.title !== msg) msgEl.title = msg;
+    if (msgEl.className !== cls) msgEl.className = cls;
     // the interval in force, also after a refusal or a change from another Meters page
     const sel = $("mt-interval"), v = m.meters_interval != null ? String(m.meters_interval) : null;
     if (v && document.activeElement !== sel && sel.value !== v && [...sel.options].some(o => o.value === v))
@@ -585,21 +779,19 @@ function showMeters(m) {
     lastMeters = m;
     lastMetersAt = Date.now();
     staleSince = null;
-    $("mt-info").className = "small value";
     if (m.channels.length !== channels) {
         channels = m.channels.length;
         refillChannels();
         fillTrendUnits();  // the new trace's channel may have changed, and with it the units it is named in
     }
+    if (m.channels.some(x => x.break)) lastBreakAt = Date.now();
+    onUpdate("meters");
+    if (document.hidden) return;  // the toolbar and the table are written when the tab shows again (showAgain)
     // what the toolbar's lists do not say: how long Leq and Max (Fast) have run since the reset (ui_audit.md, MTR-19);
     // the channels and the interval are in the lists, a break has its own cell (showBreak), and the input's clipping
     // is the header's badge (MTR-1)
-    showIn($("mt-info"), "Leq and Max (Fast) over " +
-        `${fnum(m.channels.length ? m.channels[0].leq_seconds : 0, 5, 1, false)} s`);
-    $("mt-info").title = $("mt-info").textContent;
-    if (m.channels.some(x => x.break)) lastBreakAt = Date.now();
+    showLeq(m);
     showBreak();
-    onUpdate("meters");
     showHarmonics();
 }
 
@@ -624,8 +816,8 @@ function sendHarmonics() {
 // Each harmonic's column names its unit.
 function showHarmonics() {
     const on = $("mt-harm-on").checked;
-    $("mt-harm-tone").disabled = $("mt-harm-window").disabled = !on;
-    $("mt-harm").hidden = !on;
+    for (const el of [$("mt-harm-tone"), $("mt-harm-window")]) if (el.disabled !== !on) el.disabled = !on;
+    if ($("mt-harm").hidden !== !on) $("mt-harm").hidden = !on;
     if (!on) return;
     const chans = lastMeters ? lastMeters.channels : [];
     const table = $("mt-harm-table");
@@ -689,11 +881,47 @@ function refillChannels() {
     globalThis.ScmHistogram?.channels(channels);
 }
 
-// The views this page asks for: the meters and the readout, and the histogram while its panel is open (histogram.js;
-// interfaces.md, Section 29).
+// ---- the views this page asks for (interfaces.md, Section 8, "views") -------------------------------------------------
+// The meters; the readout only while a panel or a trend trace shows a reading taken from it (READINGS: the sources
+// "spectrum" and "waveform"), since building it costs the gateway a copy of the scope's span and a power per spectrum
+// bin five times a second; the histogram while its panel is open (histogram.js; Section 29). A views message names every
+// field: one left out would take the gateway's default, the readout on.
+// Keep receiving the sources used by the panels and trend when this tab is in the
+// background. Their history and CSV must not gain a gap when the user switches pages.
+const READOUT_SOURCES = ["spectrum", "waveform"];
+const needsReadout = x => READOUT_SOURCES.includes(READINGS[x.reading].src);
+let viewsSent = null;
+function wantedViews() {
+    return {type: "views", scope: false, spectrum: false, spectrogram: false, meters: true,
+            readout: panels.some(needsReadout) || trend.traces.some(needsReadout),
+            histogram: !!globalThis.ScmHistogram?.wanted()};
+}
+
 function sendViews() {
-    send({type: "views", scope: false, spectrum: false, spectrogram: false, meters: true, readout: true,
-          histogram: !!globalThis.ScmHistogram?.wanted()});
+    viewsSent = wantedViews();
+    if (!viewsSent.readout) lastReadout = null;
+    send(viewsSent);
+}
+
+// The panels or the traces changed: the views again where they now differ. Not before the connection is open, which
+// sends them anyway.
+function viewsChanged() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const v = wantedViews();
+    if (!viewsSent || Object.keys(v).some(k => v[k] !== viewsSent[k])) sendViews();
+}
+
+// Update all visible values together when the page returns to the foreground.
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) showAgain();
+});
+
+function showAgain() {
+    if (lastMeters) showLeq(lastMeters);
+    checkStale();  // the panels, the stale note and the break's note
+    showHarmonics();
+    for (const p of panels) if (p.history) historyDirty.add(p);
+    requestDraw();
 }
 
 function connect() {
@@ -704,6 +932,7 @@ function connect() {
         // the stale clock starts at the first connection, so that a page to which no meters message ever comes says
         // so after a few intervals instead of nothing (ui_audit.md, MTR-21)
         if (!lastMetersAt) lastMetersAt = Date.now();
+        viewsSent = null;  // a new connection knows none of this page's views
         sendViews();
         send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
         send({type: "meters", harmonics: harmSetting()});  // the setting kept in this browser (Section 26.6)
@@ -746,13 +975,18 @@ function addTrace(spec, store = true) {
     const used = new Set(trend.traces.map(x => x.color));
     t.color = TREND_COLORS.find(c => !used.has(c));
     t.id = trend.nextId++;
-    t.ts = [];
-    t.vs = [];
+    t.data = new Series();
+    // the times and the values kept, oldest first: views of the series, as arrays are read
+    Object.defineProperties(t, {
+        ts: {get() { return this.data.t.subarray(this.data.a, this.data.b); }},
+        vs: {get() { return this.data.v.subarray(this.data.a, this.data.b); }},
+    });
     trend.traces.push(t);
     trendSay("");
     renderTraceList();
     if (store) save();
     scheduleTrend();
+    viewsChanged();  // its reading may come from the readout
     return true;
 }
 
@@ -762,6 +996,37 @@ function removeTrace(id) {
     renderTraceList();
     save();
     scheduleTrend();
+    viewsChanged();
+}
+
+// A trace's values: up to an hour of them (73,200 at 50 ms), each stamped with the time it arrived, in two typed arrays
+// used from `a` to `b`, oldest first, NaN for a missing value, so that a value added allocates nothing and a drawing
+// walks plain numbers. Old values leave from the front (trendSample); when the arrays
+// are full the values kept move to their front, or into arrays twice the size when they fill more than half.
+class Series {
+    constructor() { this.t = new Float64Array(1024); this.v = new Float64Array(1024); this.a = 0; this.b = 0; }
+    get length() { return this.b - this.a; }
+    push(t, v) {
+        if (this.b === this.t.length) {
+            const n = this.b - this.a;
+            if (2 * n > this.t.length) {
+                const t2 = new Float64Array(2 * this.t.length), v2 = new Float64Array(2 * this.t.length);
+                t2.set(this.t.subarray(this.a, this.b));
+                v2.set(this.v.subarray(this.a, this.b));
+                this.t = t2;
+                this.v = v2;
+            } else {
+                this.t.copyWithin(0, this.a, this.b);
+                this.v.copyWithin(0, this.a, this.b);
+            }
+            this.a = 0;
+            this.b = n;
+        }
+        this.t[this.b] = t;
+        this.v[this.b++] = v;
+    }
+    dropBefore(t) { this.a = firstAt(this.t, t, this.a, this.b); }
+    clear() { this.a = this.b = 0; }
 }
 
 function trendSay(text) {
@@ -805,26 +1070,50 @@ function trendSample(source) {
     for (const tr of trend.traces) {
         if (!feeds(tr.reading, source)) continue;
         if (sourceState(READINGS[tr.reading].src) !== "live") continue;  // no frozen value stamped as a new sample
-        tr.ts.push(now);
-        tr.vs.push(valueFs(tr));  // in full-scale terms: converted when drawn or saved
-        if (tr.ts[0] < now - TREND_KEEP_S - 60) {  // values older than an hour leave in batches
-            const k = tr.ts.findIndex(x => x >= now - TREND_KEEP_S);
-            tr.ts.splice(0, k);
-            tr.vs.splice(0, k);
-        }
+        const v = valueFs(tr), d = tr.data;  // in full-scale terms: converted when drawn or saved
+        d.push(now, v === null ? NaN : v);
+        if (d.t[d.a] < now - TREND_KEEP_S) d.dropBefore(now - TREND_KEEP_S);
+        if (v !== null) trendValue(tr, v);
     }
-    scheduleTrend();
+    trendTick();
 }
+
+// ---- when the trend is drawn ----------------------------------------------------------------------------------------
+// The plot changes only when the time has moved on by a pixel column, span / pw seconds (a value's column is counted
+// from the right edge, now), when an axis changes, or when the traces, the span, the units or the plot's size change
+// (those call scheduleTrend). trendTick, at every value and once a second, asks for a drawing when a column is due; a
+// value asks at once only when its axis would change (trendValue), and otherwise shows at the next column, at most
+// span / pw seconds later: 75 ms for a minute on 800 pixels, 4.5 s for an hour. Nothing is asked for while the tab is
+// hidden or the trend's box is closed; showing either draws it (showAgain, the box's toggle).
+let trendDrawn = null;  // the last drawing: its column of now, its span, each trace's axis and conversion
 
 function scheduleTrend() {
-    if (trendPending) return;
-    trendPending = true;
-    requestAnimationFrame(() => { trendPending = false; drawTrend(); });
+    requestDraw("trend");
 }
 
-// The first index whose time is at or after t (times ascending).
-function firstAt(ts, t) {
-    let lo = 0, hi = ts.length;
+function trendTick() {
+    if (document.hidden || !trendBox.open) return;
+    const d = trendDrawn;
+    if (!d || d.span !== trend.span || Math.floor(nowS() / trend.span * trendPlot.pw) !== d.col) scheduleTrend();
+}
+
+// A trace's new value v (full scale) against the range its axis was drawn with: the axis changes when niceRange, given
+// the data's range with v, no longer keeps the range drawn (a value beyond it, or a flat trace that starts to vary).
+// The data's range grows with the values since the drawing and is not narrowed by those that have left the span
+// since, less than a column of time.
+function trendValue(tr, v) {
+    const d = trendDrawn, a = d && d.axisOf.get(tr);
+    if (!a || document.hidden || !trendBox.open) return;
+    const w = d.convOf.get(tr)(v);
+    if (w >= a.lo && w <= a.hi) return;  // within the data drawn: the axis stays
+    a.lo = Math.min(a.lo, w);
+    a.hi = Math.max(a.hi, w);
+    const prev = trendAuto.get(a.unit), r = niceRange(a.lo, a.hi, 5, prev);
+    if (!prev || r.ymin !== prev.ymin || r.ymax !== prev.ymax) scheduleTrend();
+}
+
+// The first index from lo to hi whose time is at or after t (times ascending).
+function firstAt(ts, t, lo = 0, hi = ts.length) {
     while (lo < hi) {
         const mid = (lo + hi) >> 1;
         if (ts[mid] < t) lo = mid + 1; else hi = mid;
@@ -832,43 +1121,73 @@ function firstAt(ts, t) {
     return lo;
 }
 
-// One trace's path: where several values fall in one pixel column, the column's lowest and highest value; a value of
-// null leaves a gap.
-function tracePath(P, X, Y, tr, i0) {
-    const c = P.ctx;
-    c.beginPath();
-    let col = null, lo = 0, hi = 0, started = false;
-    const flush = () => {
-        if (col === null) return;
-        const x = P.m.l + col + 0.5;
-        if (!started) { c.moveTo(x, P.m.t + Y(hi)); started = true; } else c.lineTo(x, P.m.t + Y(hi));
-        if (lo !== hi) c.lineTo(x, P.m.t + Y(lo));
+// One trace's path at a plot width of pw pixels, in a single pass over its values in the span and the one before it:
+// where several values fall in one pixel column, the column's lowest and highest value, a stroke; a missing value
+// leaves a gap, the next stroke starting afresh. The strokes go into tr.sk, four numbers each (the column, the lowest
+// and the highest value in full scale, 1 where the path starts afresh), tr.nsk of them, reused from drawing to drawing;
+// the pass returns the lowest and highest value in the span, for the axes.
+function traceStrokes(tr, t0, span, pw) {
+    const d = tr.data, T = d.t, V = d.v, first = firstAt(T, t0, d.a, d.b);
+    let n = 0, col = NaN, lo = 0, hi = 0, pen = 1, rlo = Infinity, rhi = -Infinity;
+    const emit = () => {
+        if (!tr.sk || tr.sk.length < 4 * (n + 1)) {
+            const s = new Float64Array(Math.max(1024, 8 * (n + 1)));
+            if (tr.sk) s.set(tr.sk);
+            tr.sk = s;
+        }
+        const s = tr.sk, k = 4 * n++;
+        s[k] = col; s[k + 1] = lo; s[k + 2] = hi; s[k + 3] = pen;
+        pen = 0;
     };
-    for (let i = i0; i < tr.ts.length; i++) {
-        const v = tr.vs[i];
-        if (v === null) { flush(); col = null; started = false; continue; }
-        const xc = Math.floor(X(tr.ts[i]));
-        if (xc !== col) { flush(); col = xc; lo = hi = v; } else { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    for (let i = Math.max(d.a, first - 1); i < d.b; i++) {
+        const v = V[i];
+        if (v !== v) {
+            if (col === col) emit();
+            col = NaN;
+            pen = 1;
+            continue;
+        }
+        if (i >= first) {
+            if (v < rlo) rlo = v;
+            if (v > rhi) rhi = v;
+        }
+        const xc = Math.floor((T[i] - t0) / span * pw);
+        if (xc !== col) {
+            if (col === col) emit();
+            col = xc;
+            lo = hi = v;
+        } else {
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+        }
     }
-    flush();
+    if (col === col) emit();
+    tr.nsk = n;
+    return [rlo, rhi];
 }
 
 const trendAuto = new Map();  // unit shown -> the automatic range last drawn; emptied when the units change
 
 function drawTrend() {
     const P = trendPlot;
-    if (!P || !P.visible) return;
+    if (!P || !trendBox.open) { trendDrawn = null; return; }  // the box closed: its toggle draws it again
     const now = nowS(), span = trend.span, t0 = now - span;
     const axes = trendAxes().map(unit => ({unit, lo: Infinity, hi: -Infinity}));
-    // each trace's axis, or -1 for one in a third unit, and its conversion to the units shown (Section 22.6)
-    const axisOf = new Map(trend.traces.map(t => [t, axes.findIndex(a => a.unit === unitLabel(t.unit, t.ch, t.reading))]));
+    // each trace's axis, none for one in a third unit, and its conversion to the units shown (Section 22.6)
+    const axisOf = new Map(trend.traces.map(t => [t, axes.find(a => a.unit === unitLabel(t.unit, t.ch, t.reading))]));
     const convOf = new Map(trend.traces.map(t => [t, converter(t.unit, t.ch, t.reading)]));
+    // one pass over each trace's values in the span, at the width the margins drawn last leave: its strokes and its
+    // range. The conversion is monotonic (an offset, a factor, 10^(L/20) times a factor), so the converted range is
+    // that of the converted ends.
+    let pw = P.pw;
     for (const tr of trend.traces) {
-        const a = axes[axisOf.get(tr)], conv = convOf.get(tr);
+        const a = axisOf.get(tr), conv = convOf.get(tr);
         if (!a) continue;
-        for (let i = firstAt(tr.ts, t0); i < tr.ts.length; i++) {
-            const v = tr.vs[i];
-            if (v !== null) { const w = conv(v); a.lo = Math.min(a.lo, w); a.hi = Math.max(a.hi, w); }
+        const [lo, hi] = traceStrokes(tr, t0, span, pw);
+        if (lo <= hi) {
+            const x = conv(lo), y = conv(hi);
+            a.lo = Math.min(a.lo, x, y);
+            a.hi = Math.max(a.hi, x, y);
         }
     }
     // each unit's axis in 5 nice steps, kept while its traces still fit (niceRange in plot.js). An axis in V or Pa
@@ -894,6 +1213,10 @@ function drawTrend() {
     const labelsOf = s => (s ? ticks(s).map(v => tickText(s, v)) : []);
     P.m.l = labelMargin(P, labelsOf(scales[0]), 60);
     P.m.r = axes.length > 1 ? labelMargin(P, labelsOf(scales[1]), 64) : 16;
+    if (P.pw !== pw) {  // new margins: the strokes again at the new width (the ranges do not depend on it)
+        pw = P.pw;
+        for (const tr of trend.traces) if (axisOf.get(tr)) traceStrokes(tr, t0, span, pw);
+    }
     P.begin();
     const c = P.ctx;
     // time before now, in seconds, or in minutes for spans of five minutes and more
@@ -914,18 +1237,26 @@ function drawTrend() {
     }
     P.clip();
     for (const tr of trend.traces) {
-        const s = scales[axisOf.get(tr)], conv = convOf.get(tr);
+        const s = scales[axes.indexOf(axisOf.get(tr))], conv = convOf.get(tr);
         if (!s) continue;
         c.strokeStyle = cssVar(tr.color);
         c.lineWidth = 1.5;
-        // the column's lowest and highest kept values, converted: an offset or a positive factor keeps their order
-        tracePath(P, X, v => s.Y(conv(v)), tr, Math.max(0, firstAt(tr.ts, t0) - 1));
+        // each stroke from the column's highest to its lowest kept value, converted: an offset or a positive factor
+        // keeps their order
+        const sk = tr.sk, x0 = P.m.l + 0.5, y0 = P.m.t;
+        c.beginPath();
+        for (let k = 0; k < 4 * tr.nsk; k += 4) {
+            const x = x0 + sk[k], lo = sk[k + 1], hi = sk[k + 2];
+            if (sk[k + 3]) c.moveTo(x, y0 + s.Y(conv(hi))); else c.lineTo(x, y0 + s.Y(conv(hi)));
+            if (lo !== hi) c.lineTo(x, y0 + s.Y(conv(lo)));
+        }
         c.stroke();
     }
     P.unclip();
     if (!trend.traces.length) P.message("No traces: choose a channel and a reading above, then Add trace");
     else if (scales.every(s => !s)) P.message("Waiting for values");
     // no data: said once, on the toolbar's line (mt-info), not again over the plot (ui_audit.md, REN-18)
+    trendDrawn = {col: Math.floor(now / span * P.pw), span, axisOf, convOf};
 }
 
 // Every trace's values, one row per value in time order: the time in UTC, the seconds from the first value, the
@@ -935,7 +1266,10 @@ function drawTrend() {
 // 22.6: exports carry both units and the calibration's name); in full scale the file keeps its five columns.
 function trendCsv() {
     const all = [];
-    for (const tr of trend.traces) for (let i = 0; i < tr.ts.length; i++) all.push([tr.ts[i], tr, tr.vs[i]]);
+    for (const tr of trend.traces) {
+        const ts = tr.ts, vs = tr.vs;
+        for (let i = 0; i < ts.length; i++) all.push([ts[i], tr, vs[i] === vs[i] ? vs[i] : null]);  // NaN: no value
+    }
     all.sort((a, b) => a[0] - b[0]);
     const first = all.length ? all[0][0] : 0;
     const physical = CalUnits.system() !== "fs";
@@ -991,15 +1325,16 @@ $("mt-interval").addEventListener("change", () => {
 $("mt-reset").addEventListener("click", () => {
     if (!confirm("Reset Leq, Max (Fast) and the peak hold in the engine, and clear every panel's history line " +
                  "(of all readings, also those the engine does not reset)?")) return;
-    if (send({type: "meters", action: "reset"})) panels.forEach(p => { p.hist = []; });
+    if (send({type: "meters", action: "reset"})) panels.forEach(p => p.hist.clear());  // drawn with the next value
 });
 function replacePanels(preset, description) {
     if (!confirm(`Replace the ${panels.length} panels on this page, with their settings and history lines, by the ` +
                  description + "?")) return;
-    panels.forEach(p => p.el.remove());
+    panels.forEach(p => { forgetPanel(p); p.el.remove(); });
     panels = [];
     preset.forEach(p => addPanel(p, false));
     save();
+    viewsChanged();
 }
 $("mt-default").addEventListener("click", () => replacePanels(DEFAULTS, "default panels"));
 $("mt-monitor").addEventListener("click", () => replacePanels([0, 1].flatMap(ch => [
@@ -1007,7 +1342,6 @@ $("mt-monitor").addEventListener("click", () => replacePanels([0, 1].flatMap(ch 
     {reading: "peak", ch, unit: "dBFS", digits: 2, history: true},
     {reading: "mean", ch, unit: "FS", digits: 4, history: false},
 ]), "RMS, peak and DC panels for inputs 1 and 2"));
-window.addEventListener("resize", () => panels.forEach(drawHistory));
 Object.entries(READINGS).forEach(([k, r]) => $("mt-tr-reading").add(new Option(r.label, k)));
 Object.entries(WEIGHTINGS).forEach(([k, w]) => $("mt-tr-weighting").add(new Option(w, k)));
 Object.entries(TIMES).forEach(([k, w]) => $("mt-tr-time").add(new Option(w, k)));
@@ -1032,15 +1366,15 @@ $("mt-tr-clear").addEventListener("click", () => {
     const n = trend.traces.reduce((s, t) => s + t.ts.length, 0);
     if (n && !confirm(`Clear the ${n} values of the trend? The traces stay and collect again; the trend's Save CSV ` +
                       "keeps the values first.")) return;
-    trend.traces.forEach(t => { t.ts = []; t.vs = []; });
+    trend.traces.forEach(t => t.data.clear());
     trendSay("");
     scheduleTrend();
 });
 $("mt-tr-csv").addEventListener("click", saveCsv);
 ["mt-harm-on", "mt-harm-tone", "mt-harm-window"].forEach(id => $(id).addEventListener("change", sendHarmonics));
-$("mt-trend-box").addEventListener("toggle", scheduleTrend);
+trendBox.addEventListener("toggle", scheduleTrend);
 trendPlot = new Plot($("mt-tr-plot"), 16, scheduleTrend);
-setInterval(scheduleTrend, 1000);  // the time axis moves on while no values arrive
+setInterval(trendTick, 1000);  // the time axis moves on while no values arrive
 setInterval(checkStale, 1000);
 // The units of the readings (interfaces.md, Section 22.6): full scale until the user picks others here; the choice
 // takes effect once a state message brings a calibration that allows it, and unitsChanged redraws the page then.

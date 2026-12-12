@@ -16,7 +16,6 @@ let sourcesFollowed = false;  // the source fields filled from the state at leas
 let state = null;
 let scopeFrame = null, specFrame = null;
 let persistFrame = null;  // the newest persistence picture (interfaces.md, Section 24.4)
-let drawPending = false;
 let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (cursor readouts)
 
 // ---- plots ----------------------------------------------------------------------------------------------------------
@@ -746,13 +745,37 @@ function sgAddRows(buf) {
     if (!painted) sg.key = "";
 }
 
+// The colour bar's 256 colours are drawn once into a small canvas of their own, kept until the colour map, the height
+// or the pixel ratio changes, and copied at every draw: 256 rectangles with a colour each, at every spectrogram row,
+// were the second costliest script of the main page on a slow computer.
+const colourBar = {key: "", canvas: null};
 function drawColourBar(P) {
     const c = P.ctx, x = P.m.l + P.pw + 10, w = 12, y0 = P.m.t, h = P.ph;
-    const lut = sgLut();  // the colour map chosen now, even before any row has been painted with it
-    for (let i = 0; i < 256; i++) {  // i = 255 at the top
-        c.fillStyle = `rgb(${lut[4 * i]}, ${lut[4 * i + 1]}, ${lut[4 * i + 2]})`;
-        const ya = y0 + h * (255 - i) / 256;
-        c.fillRect(x, Math.floor(ya), w, Math.ceil(h / 256) + 1);
+    const key = `${$("sg-cmap").value}|${w}|${h}|${P.dpr}`;
+    if (colourBar.key !== key && typeof document.createElement === "function") {
+        const bar = document.createElement("canvas");
+        bar.width = Math.max(1, Math.round(w * P.dpr));
+        bar.height = Math.max(1, Math.round(h * P.dpr));
+        const b = bar.getContext ? bar.getContext("2d") : null;
+        if (b) {
+            b.setTransform(P.dpr, 0, 0, P.dpr, 0, 0);
+            const lut = sgLut();  // the colour map chosen now, even before any row has been painted with it
+            for (let i = 0; i < 256; i++) {  // i = 255 at the top
+                b.fillStyle = `rgb(${lut[4 * i]}, ${lut[4 * i + 1]}, ${lut[4 * i + 2]})`;
+                const ya = h * (255 - i) / 256;
+                b.fillRect(0, Math.floor(ya), w, Math.ceil(h / 256) + 1);
+            }
+            colourBar.canvas = bar;
+            colourBar.key = key;
+        }
+    }
+    if (colourBar.key === key && colourBar.canvas) c.drawImage(colourBar.canvas, x, y0, w, h);
+    else {  // no canvas of its own to be had (the checks' stand-ins): drawn as it is
+        const lut = sgLut();
+        for (let i = 0; i < 256; i++) {
+            c.fillStyle = `rgb(${lut[4 * i]}, ${lut[4 * i + 1]}, ${lut[4 * i + 2]})`;
+            c.fillRect(x, Math.floor(y0 + h * (255 - i) / 256), w, Math.ceil(h / 256) + 1);
+        }
     }
     c.strokeStyle = cssVar("--frame");
     c.lineWidth = 1;
@@ -828,29 +851,28 @@ function drawSpectrogram() {
 // The plots to draw in the next animation frame. A new trace, spectrum or spectrogram row marks only its own plot, a
 // pointer move only the plot under it (and the one it left); settings, state and resizing mark all three. A call
 // without a plot name, or with something else such as an event, marks all.
+// The plots marked are drawn together, at most as often as the display setting allows (display.js): on a slow computer
+// one frame with all three costs less than three frames with one each.
 const ALL_PLOTS = ["scope", "spectrum", "spectrogram"];
-const dirtyPlots = new Set();
+const drawMarked = ScmDisplay.scheduler(ALL_PLOTS, d => {
+    if (d.has("scope")) drawScope();
+    if (d.has("spectrum")) drawSpectrum();
+    if (d.has("spectrogram")) drawSpectrogram();
+});
 
 function requestDraw(which) {
-    for (const p of typeof which === "string" ? [which] : Array.isArray(which) ? which : ALL_PLOTS) dirtyPlots.add(p);
-    if (drawPending) return;
-    drawPending = true;
-    requestAnimationFrame(() => {
-        drawPending = false;
-        const d = new Set(dirtyPlots);
-        dirtyPlots.clear();
-        if (d.has("scope")) drawScope();
-        if (d.has("spectrum")) drawSpectrum();
-        if (d.has("spectrogram")) drawSpectrogram();
-    });
+    drawMarked(which);
 }
 
+// A browser-only display change must not resend trigger settings or change the scope
+// envelope requested from the gateway. Use the native width for that request.
 // A resize redraws; it sends the scope's settings only when the scope's width in device pixels changed, which sets
 // how the engine reduces a trace (usability review 4.2), not at every change of another panel's size.
+const scopePixels = () => Math.max(100, Math.round(scopePlot.pw * (window.devicePixelRatio || 1)));
 let sentScopePixels = 0;
 function onResize() {
     requestDraw();
-    const px = Math.max(100, Math.round(scopePlot.pw * scopePlot.dpr));
+    const px = scopePixels();
     if (synced && px !== sentScopePixels) sendScope();
 }
 
@@ -1084,7 +1106,7 @@ function sendScope(action) {
                width_min: num("tpmin", had("width_min", 1, 1000)) / 1000,
                width_max: num("tpmax", had("width_max", 2, 1000)) / 1000,
                gen_tone: parseInt($("tgtone").value, 10) || 0, gen_phase_deg: num("tgphase", had("gen_phase_deg", 0)),
-               pixels: Math.max(100, Math.round(scopePlot.pw * scopePlot.dpr))};
+               pixels: scopePixels()};
     sentScopePixels = m.pixels;
     if (action) m.action = action;
     send(m);
@@ -1907,8 +1929,16 @@ function showState(m) {
     $("spec-triggered").checked = !!m.spectrum.triggered;
     updateSpecInfo();
     unitLabels();  // the input's channels set which of them convert
-    requestDraw();
+    // The plots again only when a part of the state they draw changed: the state comes about twice a second, and the
+    // plots are drawn anyway as their data come (a change of units or calibration redraws through unitsChanged).
+    const drawnKey = JSON.stringify([m.scope, m.spectrum, m.spectrogram, m.running, m.input && m.input.rate,
+                                     m.input && m.input.channels, m.output && m.output.channels]);
+    if (drawnKey !== lastDrawnStateKey) {
+        lastDrawnStateKey = drawnKey;
+        requestDraw();
+    }
 }
+let lastDrawnStateKey = "";
 
 // ---- units on the page (interfaces.md, Section 22.6) -------------------------------------------------------------
 // The side panel's scale lists keep their full-scale values (header.js keeps them across reloads); their texts say
@@ -2161,7 +2191,8 @@ function showMeasurements(m, stale) {
     // Pa/sqrt(Hz), the plan's Table 55, with the row's prefix (nV/√Hz) and four significant figures; a channel left
     // in full scale shows FS/sqrt(Hz) there, in scientific notation as before.
     for (const [group, has] of [["dynamic", x => x.dynamic_range_db != null], ["intermod", x => x.intermod],
-                                ["multitone", x => x.multitone], ["crosstalk", x => x.crosstalk]])
+                                ["dim", x => x.dim], ["multitone", x => x.multitone],
+                                ["crosstalk", x => x.crosstalk]])
         if (sp.some(x => x && has(x))) keptGroups.add(group);
     const densValue = (x, c) => x.noise_density_db == null ? null :
         linFactor(c) * Math.pow(10, x.noise_density_db / 20);
@@ -2178,6 +2209,7 @@ function showMeasurements(m, stale) {
         });
     };
     const mt = k => x => x.multitone ? x.multitone[k] : null;
+    const dm = k => x => x.dim ? x.dim[k] : null;
     showIn($("m-spec"), sp.length ? head +
         row("Fundamental", sp, num("Hz", 3, key("f1_hz"))) + lrow("Level", sp, "level_dbfs", 2) +
         row("THD", sp, num("%", 4, key("thd_pct"))) + row("THD", sp, num("dB", 1, key("thd_db"))) +
@@ -2195,6 +2227,31 @@ function showMeasurements(m, stale) {
             row("Dynamic range, A-weighted", sp, num("dB", 1, key("dynamic_range_a_db"))) : "") +
         harmonicRows +
         (keptGroups.has("intermod") ? intermodRows(row, num, sp) : "") +
+        (keptGroups.has("dim") ?
+            row("DIM", sp, (x, c) => {
+                const cell = num("%", 4, dm("dim_pct"))(x, c);
+                cell.title = "Dynamic IM: RMS of 9 products (0.75-13.35 kHz) over 15 kHz sine" +
+                    (Number.isFinite(cell.v) ? ` (${+cell.v.toPrecision(10)} %)` : "");
+                return cell;
+            }) +
+            row("DIM", sp, (x, c) => {
+                const cell = num("dB", 1, dm("dim_db"))(x, c);
+                cell.title = "Dynamic IM in dB relative to the 15 kHz sine" +
+                    (Number.isFinite(cell.v) ? ` (${+cell.v.toPrecision(10)} dB)` : "");
+                return cell;
+            }) +
+            row("DIM d2", sp, (x, c) => {
+                const cell = num("%", 4, dm("d2_pct"))(x, c);
+                cell.title = "Even-order DIM (5 odd-square-harmonic beats with 15 kHz)" +
+                    (Number.isFinite(cell.v) ? ` (${+cell.v.toPrecision(10)} %)` : "");
+                return cell;
+            }) +
+            row("DIM d3", sp, (x, c) => {
+                const cell = num("%", 4, dm("d3_pct"))(x, c);
+                cell.title = "Odd-order DIM (4 even-difference square beats with 15 kHz)" +
+                    (Number.isFinite(cell.v) ? ` (${+cell.v.toPrecision(10)} %)` : "");
+                return cell;
+            }) : "") +
         (keptGroups.has("multitone") ?
             row("Multitone tones", sp, num("", 0, mt("tones"))) +
             row("Multitone TD+N", sp, num("%", 4, mt("tdn_pct"))) +

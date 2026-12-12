@@ -106,6 +106,54 @@
         }
     }
 
+    // ---- display settings (display.js; interfaces.md, Section 9.7) --------------------------------------------------
+    // The Settings glyph left of the output indicator opens a dialog of the settings that make the pages cheaper on a
+    // slow computer: how often the plots are redrawn at most, and low-power drawing. They hold for every page of the
+    // gateway in this browser, and a change reaches the other open pages at once. Not modal: Close, Escape or the
+    // glyph again shuts it. Built before the information icons below are wired, so that its icon is one of them.
+    const D = globalThis.ScmDisplay;
+    if (D && document.querySelector && document.body && typeof document.body.insertAdjacentHTML === "function") {
+        document.querySelector(".header-end")?.insertAdjacentHTML("afterbegin",
+            '<button type="button" id="hdr-display-open" class="hdr-icon" title="Display" ' +
+            'aria-label="Display settings">&#xE713;</button>');
+        const choice = v => `<option value="${v}">${v ? `${v} frames/s` : "Automatic"}</option>`;
+        document.body.insertAdjacentHTML("beforeend",
+            '<dialog id="hdr-display" class="floating" aria-labelledby="hdr-display-title">' +
+            '<h2><span id="hdr-display-title">Display</span><button type="button" class="info" id="hdr-display-i" ' +
+            'data-info="hdr-display-about" aria-label="Information">&#xE946;</button><span id="hdr-display-about" ' +
+            'class="info-pop" popover="manual">Limit plot redraws to reduce CPU use. Measurements and saved data ' +
+            'keep their original rates. Low-power drawing limits each canvas to one pixel per CSS pixel. On a ' +
+            'high-density screen this makes plot lines and text less sharp. These settings apply to all pages ' +
+            'of this gateway in this browser.</span></h2>' +
+            '<div class="form"><label for="hdr-redraw">Plot redraws</label><select id="hdr-redraw" autofocus>' +
+            D.REDRAW_CHOICES.map(choice).join("") + '</select>' +
+            '<label for="hdr-lowpower">Low-power drawing</label><input type="checkbox" id="hdr-lowpower"></div>' +
+            '<div class="buttons dialog-buttons"><button id="hdr-display-close" type="button">Close</button></div>' +
+            '</dialog>');
+        const dlg = $("hdr-display"), redraw = $("hdr-redraw"), low = $("hdr-lowpower"), open = $("hdr-display-open");
+        if (dlg && redraw && low && open) {
+            const showDisplay = () => {
+                if (redraw.value !== String(D.settings.redraw)) redraw.value = String(D.settings.redraw);
+                if (low.checked !== D.settings.lowPower) low.checked = D.settings.lowPower;
+            };
+            showDisplay();
+            D.onChange(showDisplay);
+            redraw.addEventListener("change", () => D.set({redraw: parseInt(redraw.value, 10) || 0}));
+            low.addEventListener("change", () => D.set({lowPower: low.checked}));
+            open.addEventListener("click", () => {
+                if (dlg.open) { dlg.close(); return; }
+                dlg.show();
+                const b = open.getBoundingClientRect(), r = dlg.getBoundingClientRect();
+                dlg.style.left = Math.round(Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8))) + "px";
+                dlg.style.top = Math.round(Math.max(8, Math.min(b.bottom + 6, innerHeight - r.height - 8))) + "px";
+            });
+            $("hdr-display-close")?.addEventListener("click", () => dlg.close());
+            document.addEventListener("keydown", e => {
+                if (e.key === "Escape" && !e.defaultPrevented && dlg.open) dlg.close();
+            });
+        }
+    }
+
     // ---- output and clipping indicators -----------------------------------------------------------------------------
     // A clip badge shows while the stream's count of clipped samples has risen in the last HOLD_MS, so that a short
     // overload is still seen; its tooltip gives the count since the stream opened. Off, it keeps its room (the class
@@ -120,8 +168,12 @@
         if (c.last !== null && n > c.last) c.at = now;
         c.last = n;
         badgeOff(badge, now - c.at > HOLD_MS);
-        badge.title = `${n} clipped samples since the ${dir} stream opened or its counters were reset`;
+        const title = `${n} clipped samples since the ${dir} stream opened or its counters were reset`;
+        if (badge.title !== title) badge.title = title;
     }
+    // The header is written again every second and at every state: only what changed is written, so that an unchanged
+    // header costs the page no style or layout work.
+    const put = (el, prop, v) => { if (el && el[prop] !== v) el[prop] = v; };
     // The output indicator beside Stop output: the speaker glyph (U+E767) in the success colour while anything sends
     // output; the mute glyph (U+E74F) while the output is open and silent, and greyed without an output stream or a
     // connection to the gateway. The tooltip says which.
@@ -129,10 +181,10 @@
         const out = $("hdr-output");
         const glyph = kind === "sending" ? "\uE767" : "\uE74F";
         if (out.textContent !== glyph) out.textContent = glyph;
-        out.className = "output-icon" + (kind === "sending" ? " status-ok" : kind === "none" ? " output-none" : "");
-        out.title = text;
-        out.setAttribute("aria-label", text);
-        out.hidden = false;  // always shown
+        put(out, "className", "output-icon" + (kind === "sending" ? " status-ok" : kind === "none" ? " output-none" : ""));
+        put(out, "title", text);
+        if (!out.getAttribute || out.getAttribute("aria-label") !== text) out.setAttribute("aria-label", text);
+        put(out, "hidden", false);  // always shown
     }
     // A page request the gateway could not understand (the state's request_message) is not said here: the page that
     // sent it shows it under the panel that sent it (interfaces.md, Section 8.3; ui_audit.md, SHR-6).
@@ -156,9 +208,10 @@
         const summary = input ? [input.rate && input.rate / 1000 + " kHz", input.share_mode,
             gaps != null && "Gaps " + gaps] : [m ? "No input" : ""];
         if (underruns != null) summary.push("Underruns " + underruns);
-        health.textContent = summary.filter(Boolean).join(" · ");
-        health.title = health.textContent + (input ? " · Input buffer " + input.buffer_frames + " frames" : "");
-        health.classList.toggle("status-warning", !!(gaps || underruns));
+        const text = summary.filter(Boolean).join(" · ");
+        put(health, "textContent", text);
+        put(health, "title", text + (input ? " · Input buffer " + input.buffer_frames + " frames" : ""));
+        health.classList.toggle("status-warning", !!(gaps || underruns));  // (a toggle to the same state writes nothing)
 
         const active = (m?.record?.running || []).filter(r => r.alive &&
             (!r.streams.length || r.streams.some(s => !s.ended)));
@@ -166,14 +219,14 @@
         const count = active.length + starting;
         const single = count === 1 && active[0];
         recordingPid = single ? single.pid : null;
-        recStop.hidden = !single;
-        recLink.hidden = !count;
-        recLink.title = active.map(r => r.name).join(", ") + " (Files)";
+        put(recStop, "hidden", !single);
+        put(recLink, "hidden", !count);
+        put(recLink, "title", active.map(r => r.name).join(", ") + " (Files)");
         // Use the longest reported stream duration, never a tab-local stopwatch.
         const seconds = single && Math.floor(Math.max(...single.streams.map(s => s.seconds).filter(Number.isFinite)));
-        recLink.textContent = count > 1 ? "REC × " + count : Number.isFinite(seconds)
+        put(recLink, "textContent", count > 1 ? "REC × " + count : Number.isFinite(seconds)
             ? "REC " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
-            : "REC starting";
+            : "REC starting");
     }
     function show(m) {
         showAcquisition(m);
@@ -194,7 +247,8 @@
         clipBadge("input", m.input, $("hdr-clip-in"), now);
         clipBadge("output", m.output, $("hdr-clip-out"), now);
     }
-    setInterval(() => { if (lastState) show(lastState); }, 1000);  // the hold ends even without a new state
+    // the hold ends even without a new state; nothing to write while the tab is hidden
+    setInterval(() => { if (lastState && !document.hidden) show(lastState); }, 1000);
 
     // The state comes on the page's own connection (performance_review.md: a connection of the header's own doubled
     // every state and readout a tab received). A page registers each WebSocket it opens with
@@ -269,7 +323,7 @@
         for (const sel of document.querySelectorAll("select")) listTitle(sel);
     }
     listTitles();
-    setInterval(listTitles, 1000);
+    setInterval(() => { if (!document.hidden) listTitles(); }, 1000);
     if (document.addEventListener) {
         document.addEventListener("change", ev => {
             const t = ev.target;

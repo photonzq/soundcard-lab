@@ -544,6 +544,18 @@ A single result already needs a stretch of data: a spectrum with a resolution $\
 samples, 100 ms for $\Delta f = 10$ Hz. Polling every few milliseconds therefore adds little to the latency, and the
 other two cases remain for clients that need less.
 
+### 8.1 Browser drawing on slower computers
+
+The browser collects data independently of drawing. Each page groups its pending plots into one animation
+frame. The display settings in the header can limit those frames to 30, 20, 15 or 10 per second and limit
+canvas resolution to one pixel per CSS pixel. Both limits are off by default. The gateway still receives the
+scope width at native resolution, so switching display modes cannot reconfigure the trigger.
+
+The lock-in and meter histories keep receiving data when another tab is in front. Only a view whose newest
+frame suffices, such as the generator preview, can be suspended until its tab returns. The browser uses
+extrema within pixel columns to draw dense strip charts and trends. The data used for export keep their
+original resolution. See `interfaces.md` Section 9.7 and `performance_review.md` for the checks.
+
 ## 9. Errors and recovery
 
 A measurement program that runs for hours meets every rare error eventually, and the important property is that each
@@ -632,7 +644,7 @@ Table 14 lists the files, those that exist and those planned.
 | `src/engine_host.cpp`, `.h` | Exists | The control mapping with up to eight stream slots, a stream mapping per slot, the set-up of a capture ingest or a render output in a slot, heartbeat and state record |
 | `src/wasapi_devices.cpp`, `.h` | Exists | Endpoints, mix format, device periods, formats accepted in exclusive mode |
 | `src/wasapi_stream.cpp`, `.h` | Exists | Opening a capture or render stream in exclusive or shared mode, event- or timer-driven; the capture loop, and the render loop with the detection of a late render thread (Section 18) |
-| `src/nco.h` | Exists | 64-bit integer oscillator and the interpolated cosine table |
+| `src/nco.h` | Exists | 64-bit integer oscillator, interpolated cosine table and periodically corrected lock-in rotator |
 | `src/generator.cpp`, `.h` | Exists | Output signals as functions of the output index: tones by direct digital synthesis, stepped sine and noise, with ramps; the kinds still to come are reserved (Section 18) |
 | `src/output.cpp`, `.h` | Exists | The output side of a stream: frames from the generator, the level limit, the output ring and its block records, and the skip after a late render thread |
 | `src/demod.cpp`, `.h` | Exists | Demodulation of a stretch of input against an exact reference phase, with a Hann window |
@@ -1379,7 +1391,9 @@ its own track.
 
 *Figure 17. The 67 features of 16 established programs and of HP's dynamic signal analysers, by area, with the state
 of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
-engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42) and the harmonics from a synchronised sweep (Section 46): built and offered to the user (a feature built in part counts
+engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42), the harmonics from a
+synchronised sweep (Section 46), room-acoustic parameters from an impulse response (Section 47), short arbitrary
+waveforms (Section 48) and loudspeaker Thiele–Small parameters (Section 49): built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1388,19 +1402,22 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 47 are built and offered to the user.
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 51 are built and offered to the user.
 The main page gives the oscilloscope with its measurements on the trace, the frequency from its crossings and its
 persistence, the averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers
-waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, bursts and a tone locked to an
+waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, short arbitrary waveforms from
+files, recordings, text or presets (Section 48), bursts and a tone locked to an
 FFT bin. The gateway's measurements give THD and harmonic levels, THD+N, SNR, SINAD and ENOB, the dynamic range with a
 $-60$ dBFS tone, intermodulation by the modulation and difference-frequency methods, multitone distortion and noise,
 and the crosstalk between channels (interface note, Section 18). The frequency-response page measures stepped-sine
 responses with distortion against frequency, and impulse responses from sweeps, periodic noise and maximum-length
 sequences, against a second channel with its coherence, with the harmonics' levels against frequency from a
-synchronised sweep (Section 46); it gates the impulse response, shows the phase, smooths the
+synchronised sweep (Section 46) and ISO 3382 room-acoustic parameters and Schroeder decay curves from any complete
+impulse response (Section 47); it gates the impulse response, shows the phase, smooths the
 magnitude in fractional octaves, and exports CSV and WAV files; it also reads a loop's gain and phase margins and the
 group delay off a response, and sweeps the test tone's level for distortion against level (Section 28). The Impedance
-page measures an impedance against a reference resistor, with the series and parallel component values, and the
+page measures an impedance against a reference resistor, with the series and parallel component values and loudspeaker
+Thiele–Small parameter extraction (Section 49), and the
 Filters page sets a high-pass and a low-pass ahead of the measurements (Section 27). The Calibration page turns full
 scale into volts per input and output, into pascals with a calibrator or a microphone's sensitivity and correction
 file, and compensates the interface's loopback curve (Section 29). The recorder records the input and the output from
@@ -1409,8 +1426,8 @@ Meters page gives the true-RMS voltmeter, the sound level meter, the harmonic re
 histogram of the samples with their statistics (Section 42), and the lock-in's demodulators analyse the input at chosen frequencies and give the amplitude and phase against time, which
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
-input. Another 2 exist in the engine as code but are not yet offered, because no command or page reaches them: tables
-in the generator and the commands that scripts could use. The remaining 18 are still to build.
+input. Another 1 exists in the engine as code but is not yet offered, because no command or page reaches it: the
+automation interface that scripts could use. The remaining 15 are still to build.
 Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
 the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
@@ -1423,8 +1440,9 @@ the loss at its sample index, as this program's capture does.
 features still to build lead with math on traces and user functions (13.5 of 16, all four programs surveyed in full),
 then long-term logging with alarms (9.5), limit lines with pass or fail (7.0), the dither, J-test and jitter signals
 (6.5, three and a half of the four surveyed in full), the decay views of a response (6.5) and automated test runs with
-reports (6.0). Of the features in the engine, the automation interface (10.0) and the arbitrary waveform (9.0) need
-commands and pages. Math on traces and limit lines need no change to the engine or
+reports (6.0). Of the features in the engine, the automation interface (10.0) needs
+commands and pages; short arbitrary waveforms are built (Section 48), with the streaming playback ring for long files
+planned in Section 48.2. Math on traces and limit lines need no change to the engine or
 the gateway: a stored reference trace, the difference or ratio of the live trace and the reference, and arithmetic
 between channels can all be done in the page, on the traces it already receives. The J-test and dither signals are a
 new kind of source in the generator. The remaining parts of rows counted as built are a zoom FFT, AM and FM in the
@@ -1464,7 +1482,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Sweeps | VA [M1, generator]; ARTA [M2, §5, p. 83]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | Built | The generator page |
 | Multitone and periodic noise | VA [M1, generator]; ARTA [M2, §2.7, p. 45]; partly Daqarta, as a stimulus of any spectrum [M5, dw_0akk]; REW [M6, siggen.html] | Built | The generator page |
 | Maximum-length sequence | ARTA [M2, §5, p. 86] | Built | The generator page |
-| Arbitrary waveform from a file or a table | VA [M1, generator]; Daqarta [M5, dw_0gii] | In the engine | Tables in `src/generator.cpp`; the playback ring is to come |
+| Arbitrary waveform from a file or a table | VA [M1, generator]; Daqarta [M5, dw_0gii] | Built, short tables | Section 48: `CMD_TABLE_LOAD`, `SRK_TABLE` (harmonic cycle, native loop and one-shot, WAV/RF64/CSV/recordings); streaming playback ring for long files planned in Section 48.2 |
 | Modulation and bursts | Partly VA, amplitude modulation [M1, generator]; Daqarta [M5, dw_0gii]; partly REW, tone bursts [M6, siggen.html] | Built, bursts | The generator page's bursts (interface note, `source` with `burst`); AM and FM to build |
 | Tone locked to an FFT bin | Partly VA, in the impedance meter [M1, zrlc]; Daqarta [M5, dw_0d0t]; REW [M6, siggen.html] | Built | The tone's lock to the spectrum's bins, main and generator pages |
 | Dither and test signals (J-test, jitter) | VA, dither [M1, generator]; ARTA, dither and a jitter signal [M2, §2, pp. 26–27]; partly Daqarta, fewer output bits [M5, dw_0gbb]; REW, J-test [M6, siggen.html] | To build | `src/generator.cpp` |
@@ -1498,10 +1516,10 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | **Impedance** | | | |
 | Impedance with a reference resistor and calibration | VA [M1, zrlc]; LIMP [M4, §2.1, p. 4; §4.7, pp. 27–28]; Daqarta [M5, dw_0o0z]; REW [M6, impedancemeasurement.html] | Built | The Impedance page, `frontend/scm_client/impedance.py`, on the stepped sine |
 | Component values (L, C, Q, D) | VA [M1, zrlc]; partly LIMP [M4, §6, p. 44]; Daqarta [M5, dw_0o0z]; partly REW, model fits [M6, impedancemeasurement.html] | Built | The Impedance page's series and parallel values, `frontend/scm_client/impedance.py` |
-| Loudspeaker Thiele–Small parameters | LIMP [M4, pp. 33–36]; REW [M6, thielesmall.html] | To build | The impedance |
+| Loudspeaker Thiele–Small parameters | LIMP [M4, pp. 33–36]; REW [M6, thielesmall.html] | Built | Section 49: free-air, added-mass and closed-box T/S extraction (LR-2 complex model fit and 3-point) on `/impedance`, `gateway/src/ts_params.cpp` |
 | **Acoustics** | | | |
 | Microphone correction and SPL calibration | VA [M1, calibration]; ARTA [M2, pp. 21–22]; Daqarta [M5, dw_00uu]; REW [M6, calfiles.html] | Built | Section 29: the calibrator or the sensitivity, the correction file's equaliser |
-| Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | To build | Impulse responses |
+| Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | Built | Section 47: octave bands, Lundeby truncation, Schroeder decay, EDT, T20, T30, C50, C80, D50, Ts |
 | Speech intelligibility (STI) | ARTA [M2, §8]; partly REW, Pro only [M6, sti.html] | To build | Impulse responses |
 | Equaliser design | VA [M1, equalization]; REW [M6, eqwindow.html] | To build | Frequency responses |
 | Directivity and polar plots | ARTA [M2, §9.1] | To build | Frequency responses |
@@ -1919,8 +1937,11 @@ with LP the low-pass filter described below. For an input $x = A\cos(h\varphi + 
 $(A/2)\,e^{i(\theta - \varphi_0)} + (A/2)\,e^{-i(2h\varphi + \theta + \varphi_0)}$; the filter removes the second term,
 at twice the reference frequency, and the factor $\sqrt{2}$ makes $|Z| = A/\sqrt{2}$ the component's root-mean-square
 amplitude, as commercial lock-ins report it. $R = |Z|$ and the phase $\arg Z$ follow. The reference phase is a 64-bit
-phase whose sine and cosine are computed exactly in double precision, as for the generator's tones (Section 19), so
-the demodulator adds no error that a 24-bit converter could show.
+integer. For oscillator and generator references the bank computes the phase and increment once per packet,
+including the harmonic, fractional latency and offset. Between frames the phasor advances by a complex product
+in double precision. A changed increment, a reset or 1024 frames since the last correction brings the phasor
+back to the sine and cosine of the integer phase. The fast feedback mixers use the same recurrence. The PLL
+reference still takes its sine and cosine directly for each frame. Section 19's stimulus generation is unchanged.
 
 **The reference has four sources.** Table 36 lists them, and Figure 29 shows the demodulator with its inputs and
 reference sources.
@@ -2026,10 +2047,11 @@ lower, and reports the rate it uses.
 
 **Several demodulators run at once.** A bank of up to 8 demodulators on one capture stream serves a multitone stimulus
 (one demodulator per tone), harmonics of one reference ($h = 2, 3$ for distortion), several external sources at
-different frequencies, and the pairs the ratio needs. Each costs per input frame one sine and cosine in double
-precision, two multiplications and $n$ complex filter steps, about 25 ns by estimate; 8 demodulators at 192 kHz then
-take $8 \times 192\,000\ \mathrm{s^{-1}} \times 25\ \mathrm{ns} = 38$ ms per second, 3.8 % of one core, which the first
-build is to measure.
+different frequencies, and the pairs the ratio needs. The optional `simd_checks --time` diagnostic measures the whole bank
+separately from the oscillator. With eight demodulators, a cost of $t$ ns per input frame for **one** oscillator
+at 192 kHz uses $8 \times 192\,000 \times t \times 10^{-9}$ of a core. Thus 15.3 ns corresponds to 2.35 %
+and 2.5 ns to 0.384 %. The filter sections, decimation, statistics and delivery have separate costs.
+See `performance_review.md` for measurements of the processing loop.
 
 **A phase-locked loop follows an external reference.** Figure 31 shows the loop. Its oscillator's phase advances
 each frame by $\delta_0 + k_p e + k_i \sum e$ cycles, where $e$ is the phase error in radians, the angle of the
@@ -8551,6 +8573,526 @@ stepped sine reads 12 to 18 dB lower. Screenshot: `scripts_archive/sweepharm_sho
 the 2nd to the 5th harmonic marked at $-L\ln k$ ahead of the linear response's peak, the gate shaded around it.
 Screenshot: `scripts_archive/sweepharm_shots.py`.*
 
+## 47. Room-acoustic parameters from an impulse response
+
+The frequency-response page already measures impulse responses by sweeps, periodic noise, maximum-length sequences and
+external triggers, and ARTA and REW turn those responses directly into the room-acoustic parameters of ISO 3382
+[M2, §7; M6, graph_rt60.html; AC1; AC2]: the reverberation times $\mathrm{EDT}$, $T_{20}$ and $T_{30}$, the speech and
+music clarities $C_{50}$ and $C_{80}$, the definition $D_{50}$, the centre time $T_s$ and the Schroeder decay curve per
+octave band. In Table 29 this is the row "Room parameters (ISO 3382)". As with the sweep harmonics of Section 46, the
+engine needs no change: the gateway computes the parameters once when a complete impulse response arrives, broadcasts
+them in a `fra_room` message, and the FRA page displays the band table, the Schroeder decay plot and a CSV download.
+
+**Start and end of the response.** ISO 3382-1 defines the arrival time $t_0$ of the impulse response $h(t)$ as the first
+sample that reaches 20 dB below the response's peak magnitude [AC1]: the gateway searches backwards at most 0.1 s from
+`peak_frame` and takes the first frame $f$ with $\lvert h[f]\rvert \ge 0.1\,\lvert h[f_\mathrm{peak}]\rvert$. For
+swept-sine excitations (`excitation` 0 or 1), the impulse response is covered at every frequency of the sweep up to the
+end of the decay tail $T_\mathrm{tail}$ after the origin (Section 46), so the analysed record stops at
+$\min(\text{end\_frame},\, \mathrm{round}(T_\mathrm{tail}\,f_s))$; for periodic noise, MLS and external triggers it
+runs to `end_frame`. An all-zero impulse or a record shorter than 50 ms after $t_0$ returns no bands and a message
+explaining why.
+
+**Octave bands and time-reversed filtering.** The gateway analyses the broadband response first, then every base-10
+octave band [GF2] from nominal 63 Hz to 8 kHz whose band edges lie inside the measured band $[f_\mathrm{lo},\,
+\min(f_\mathrm{hi},\, 0.45\,f_s)]$:
+
+$$
+f_m = 1000 \times 10^{0.3 m}, \qquad f_1 = f_m\,10^{-0.15}, \qquad f_2 = f_m\,10^{0.15}, \qquad m \in \{-4,\dots,3\}. \tag{168}
+$$
+
+Each band-pass filter is a 3rd-order Butterworth prototype transformed to a six-pole band-pass (`lp2bp`) with bilinear
+prewarping of $f_1$ and $f_2$ and applied as second-order sections (`sosfilt`). As recommended by ISO 3382-2 [AC2], the
+gateway filters the time-reversed impulse response $x[n - 1 - i]$ and reverses the output back before squaring, so that
+the filter's own ringing falls ahead of $t_0$ rather than lengthening the measured decay. When a band's bandwidth-time
+product satisfies $(f_2 - f_1)\,T < 4$ (using $T_{20}$ or, if unavailable, $\mathrm{EDT}$), the filter still limits the
+shortest measurable decay and the band's `note` flags `"bandwidth times T under 4: the filter shortens the decay"`.
+
+**Lundeby truncation and tail compensation.** Integrating a noisy squared response $e[i] = y[i]^2$ backwards to the end
+of the record adds the noise floor's integral to the whole curve and bends the late decay upward. The gateway follows
+Lundeby's iterative truncation and compensation [AC4]:
+
+1. Average $e[i]$ in 10 ms blocks (`envelope`), find the peak level $L_\mathrm{start}$, estimate the initial noise floor
+   $L_n$ from the mean of $e[i]$ over the last tenth of the record, fit a straight line $a + b t$ in dB from the peak
+   down to $L_n + 10$ dB, and take their intersection $t_c = (L_n - a)/b$ as the initial crossing.
+2. Iterate up to five times: choose block length $\Delta t = (10 / (-b)) / 5$ (five blocks per 10 dB of decay),
+   re-estimate $L_n$ from the time where the line drops to $L_n - 10$ dB (clamped to at least the last tenth), fit the
+   late decay between $L_n + 25$ dB and $L_n + 5$ dB, and update $t_c = (L_n - a)/b$ until $t_c$ moves by less than one
+   block.
+3. Check whether the record actually reached the noise floor by comparing the first and second halves of the last tenth:
+   if the mean square drops by more than $\max\!\left(1\ \mathrm{dB},\; 3\sqrt{2}\cdot 4.34 / \sqrt{B T_h}\right)$, where
+   $B = \min(\Delta f,\, f_s/2)$ and $T_h$ is half the last tenth, the tail is still decaying and the band's `note`
+   reports `"the decay does not reach the noise inside the record"`.
+4. Replace the energy past the crossing $n_c = \lfloor t_c f_s \rfloor$ with the analytical integral and first moment of
+   the late-decay exponential $e(t) = 10^{(a + b t)/10}$, decay constant $k = -b\ln 10 / 10$:
+
+$$
+C = f_s \frac{e(t_c)}{k}, \qquad M_C = C\left(t_c + \frac{1}{k}\right). \tag{169}
+$$
+
+**Schroeder integration and reverberation times.** With the tail compensation $C$, Schroeder's backward-integrated decay
+curve [AC3] is
+
+$$
+E[i] = C + \sum_{j=i}^{n_c - 1} e[j], \qquad D[i] = 10\log_{10}\frac{E[i]}{E[0]}, \qquad 0 \le i < n_c. \tag{170}
+$$
+
+Least-squares lines are fitted to $D(t)$ over the ISO 3382-1 ranges [AC1]: $0$ to $-10$ dB for $\mathrm{EDT}$, $-5$ to
+$-25$ dB for $T_{20}$ and $-5$ to $-35$ dB for $T_{30}$, yielding $T = -60 / b$ and the Pearson correlation coefficient
+$r$. The impulse-to-noise ratio $\mathrm{INR} = L_\mathrm{start} - L_n$ gates each estimate so that the bottom of its
+evaluation range lies at least 10 dB above the noise floor: $\mathrm{INR} \ge 20$ dB for $\mathrm{EDT}$, $\ge 35$ dB
+for $T_{20}$ and $\ge 45$ dB for $T_{30}$; bands below a threshold omit the affected parameter (`null`) and record the
+reason in `note`. When both $T_{20}$ and $T_{30}$ are finite, the curvature $100\,(T_{30}/T_{20} - 1)$ (%) quantifies
+two-slope decay.
+
+**Clarity, definition and centre time.** Including the compensated tail energy $C$ and moment $M_C$, with $n_{50} =
+\min(n_c, \mathrm{round}(0.050\,f_s))$ and $n_{80} = \min(n_c, \mathrm{round}(0.080\,f_s))$:
+
+$$
+C_{50} = 10\log_{10}\frac{E_{50}}{E_\mathrm{tot} - E_{50}}, \qquad
+C_{80} = 10\log_{10}\frac{E_{80}}{E_\mathrm{tot} - E_{80}}, \qquad
+D_{50} = \frac{E_{50}}{E_\mathrm{tot}}, \qquad
+T_s = 1000\,\frac{M_C + \sum_{i=0}^{n_c - 1} t_i\,e[i]}{E_\mathrm{tot}}\ \mathrm{ms}, \tag{171}
+$$
+
+where $E_\mathrm{tot} = C + \sum_{i=0}^{n_c - 1} e[i]$ and $E_\tau = \sum_{i=0}^{n_\tau - 1} e[i]$. $C_{50}$ and $C_{80}$
+are left `null` if the early or late energy is zero.
+
+**Design choices.** Table 90 lists the choices taken; the message contract is in the interface note, Section 13.4.
+
+*Table 90. Room-acoustic parameters from an impulse response: the choices, their cases and the one taken.*
+
+| Setting | Cases | Taken |
+|---|---|---|
+| Where computed | The gateway, from the saved impulse; the page, from fetched samples; the engine | The gateway (`gateway/src/room_acoustics.cpp`), off the event loop, replayed to joining clients |
+| Excitations | All complete impulse responses (sweeps, periodic noise, MLS, external trigger); sweeps only | All complete impulse responses |
+| Bands | Broadband plus base-10 octaves 63 Hz to 8 kHz inside the measured band; third-octaves | Broadband plus base-10 octaves 63 Hz to 8 kHz inside $[f_\mathrm{lo}, \min(f_\mathrm{hi}, 0.45 f_s)]$ |
+| Octave filter | Time-reversed 3rd-order Butterworth (six-pole band-pass); forward IIR; FFT window | Time-reversed 3rd-order Butterworth (`lp2bp` + bilinear + `sosfilt`), with $BT < 4$ warning |
+| Noise truncation | Lundeby iterative crossing with exponential tail compensation; fixed threshold; none | Lundeby with analytical tail compensation $C$ and moment $M_C$ |
+| Dynamic-range gates | Require INR $\ge 20$ / $35$ / $45$ dB for EDT / $T_{20}$ / $T_{30}$; always report | Gated by INR, missing values `null` with `note` |
+| Decay curve transport | Downsampled every 5 ms, rounded to 0.01 dB, up to Lundeby crossing; full rate | Every 5 ms (`decay_step_ms = 5.0`), up to the crossing |
+| Where shown | Collapsible **Room acoustics** panel on the FRA page (table, Schroeder decay plot, CSV); separate page | Collapsible panel on the FRA page, hidden in stepped mode, with **Save CSV** (`fra-run-<run>-room.csv`) |
+
+**Checks.** `gateway/checks/room_acoustics_check.cpp` tests synthetic exponential decays (0.8 s, 0.25 s and 1.2 s) in
+broadband and octave bands against closed-form EDT, $T_{20}$, $T_{30}$, $C_{50}$, $C_{80}$, $D_{50}$ and $T_s$; verifies
+Lundeby truncation and compensation in white noise at several SNRs (checking the 20 / 35 / 45 dB INR gates and the
+still-decaying-tail note); checks the time-reversed filter's $BT < 4$ warning, start-time detection, two-slope
+curvature, all-zero and too-short guards, and `fra_room` JSON formatting (54 checks pass, and all 23 gateway check
+executables pass). `frontend/checks/fra_page_check.js` checks the Room acoustics panel: table rows, band selection,
+row click syncing, Schroeder decay canvas rendering, hover readout, note display, empty/message states, folding state,
+stepped-mode hiding and CSV export (18 new checks pass, all 21 frontend Node checks pass).
+`frontend/checks/fra_live_check.py` runs a live sweep through the engine and gateway and checks `fra_room` delivery,
+expected octave bands, monotonic non-increasing decay curves starting at 0 dB, INR gates, physical parameter bounds and
+replay to a second joining page (9 new checks, 126 live checks total pass).
+
+**Live results.** On the Windows test computer (Surface Omnisonic Speakers to Surface Stereo Microphones at 48 kHz) with
+the FRA page's default 2 s sweep from 100 Hz to 10 kHz at $-16$ dBFS and a 1 s tail, `fra_room` reports broadband and
+the five octave bands 250 Hz to 4 kHz (63 Hz, 125 Hz and 8 kHz have edges outside $[100, 10\,000]$ Hz):
+
+- Broadband: $\mathrm{EDT} = 0.039$ s, $T_{20} = 0.264$ s, $C_{80} = 26.2$ dB, $D_{50} = 0.99$, $T_s = 2.9$ ms,
+  $\mathrm{INR} = 35.9$ dB, Lundeby crossing 107 ms ($T_{30}$ omitted: $\mathrm{INR} < 45$ dB).
+- 250 Hz to 4 kHz octaves: $\mathrm{EDT}$ drops from 0.240 s at 250 Hz to 0.131 s (500 Hz), 0.119 s (1 kHz), 0.110 s
+  (2 kHz) and 0.049 s (4 kHz); $C_{80}$ lies between 19.2 and 29.7 dB, $D_{50}$ between 0.95 and 0.99 and $T_s$ between
+  12.8 and 2.9 ms (close-mic direct sound dominates the laptop speaker-to-microphone path). Octave-band INRs lie between
+  30.3 and 34.5 dB (crossings 80–138 ms), so $T_{20}$ and $T_{30}$ are withheld with the INR note; a louder sweep, a
+  longer sweep or a dedicated microphone raises the INR above 35–45 dB for full $T_{20}$ and $T_{30}$ estimates.
+
+## 48. Arbitrary waveforms: short tables and planned streaming playback
+
+Arbitrary playback in an audio measurement program covers two distinct jobs with different real-time requirements:
+
+1. **Short arbitrary stimuli (`SRC_TABLE`, built).** Single-cycle wavetables played at any pitch without aliasing,
+   custom test pulses, CSV/text waveforms, and short clips up to a few seconds. These are small enough to live in RAM,
+   deterministic as functions of the output index, and integrate directly with the Generator page's source slots,
+   generator filters (Section 31), bursts and phase-triggered output preview.
+2. **Long WAV / streaming playback (`SRC_STREAM` + playback ring, planned).** Multi-minute or multi-gigabyte mono and
+   stereo WAV/RF64 files played from disk like an audio player (with play/pause, seek, loop, elapsed time and stereo
+   routing), as well as real-time arbitrary streams generated by Python clients or replayed from the Files page's
+   recordings. Holding an entire 10-minute stereo 48 kHz WAV in RAM would take ~230 MB (~920 MB at 192 kHz) and still
+   provide no seek, pause or stereo channel mapping.
+
+Phase 1 (short tables) is built and verified below; Phase 2 (streaming playback ring) is designed in Section 48.2 so it
+can be built cleanly without changing the short-table contract.
+
+### 48.1 Short arbitrary tables (`CMD_TABLE_LOAD` and `SRK_TABLE`)
+
+**Engine transfer and playback.** Because command records in `command_ring.h` are fixed 256-byte slots, chunking a
+262 144-sample table across command records would take thousands of round trips. Instead, the client writes a
+`ArbTableShmHeader` (magic `"SCMTBL01"`, version 1, sample count) followed by `length` float32 samples into a temporary
+named shared-memory mapping (`shm_create`), and sends `CMD_TABLE_LOAD = 46` naming that mapping in `CommandRecord::text`
+with `iargs[0] = length` ($2 \le L \le 262\,144$, ~5.46 s at 48 kHz) and `iargs[1] = load_id`. The engine's command
+thread opens the mapping, verifies the header and finiteness of every sample, copies the samples into per-slot staging
+storage, closes the mapping (without bumping `kLayoutVersion`), and replies `"table loaded"`.
+
+`CMD_SOURCE_SET` (`40`) then accepts `SRK_TABLE = 13` with `iargs[2] = load_id` and three playback modes (`sub`):
+
+- `sub = 0` (**Cycle, alias-free harmonic**, `TABLE_HARMONIC`, $3 \le L \le 4096$): synthesises one cycle at `freq` Hz
+  and starting `phase_rad` (counted from output frame 0) in double precision using harmonics below $0.45\,f_s$, and
+  publishes its phase reference (`publish_source`) so the Generator preview can phase-trigger on it. The cap of 4096
+  samples bounds worst-case render-thread harmonic count while keeping alias rejection near $-175$ dB.
+- `sub = 1` (**Native rate, loop**, `TABLE_NATIVE`, $2 \le L \le 262\,144$): plays sample-for-sample at the output
+  stream's rate starting from sample 0 (`from_start = 1`) and repeating modulo $L$.
+- `sub = 2` (**Native rate, once**, `TABLE_NATIVE`, $2 \le L \le 262\,144$): plays once from sample 0 with effective
+  ramp $\min(\text{ramp}, \lfloor L/2 \rfloor)$ and `stop_index = L - eff_ramp`, then ends cleanly and clears
+  `slot_playing` (which the gateway's poll reports as `on = false`, `message = "ended"`).
+
+`GfBank` keeps an owned copy of each started `SRK_TABLE` (`arb_table[f]`) so live generator filter changes
+(`gf_bank_apply` / `gf_bank_off`) rebuild filtered tables cleanly on the command thread without dangling references.
+
+**Gateway loader, resampling and UI.** `gateway/src/arb_table.cpp` decodes:
+
+- **WAV and RF64** (PCM 8/16/24/32-bit, IEEE float 32/64-bit, `WAVE_FORMAT_EXTENSIBLE`), extracting a chosen channel
+  `0 .. N-1` or mono mix (`-1`),
+- **CSV / plain text** (single-column, inline space/comma-separated, or two-column monotonic `time, value` such as
+  exported scope or impulse CSVs),
+- **Recorded streams** (`.json` sidecar + `.f32` directly from `record_folder()` without needing a prior WAV export),
+- **Built-in presets** (`half_sine`, `harm13`, `sinc`, `damped_sine`, `chirp_burst`).
+
+When a file's sample rate differs from the output stream's rate, the user chooses among three `rate_mode` options:
+**Resample** (Kaiser-windowed sinc resampler, $\beta = 9$, half-width 24 input taps scaled when downsampling, > 80 dB
+alias rejection), **Play natively** (sample-for-sample at the output rate with a status note), or **Refuse** (HTTP 400
+naming both rates). An optional **Normalise peak** tick scales the table to peak 1.0 so `Peak level (dBFS)` sets the
+exact output peak; unticked, raw amplitudes are preserved and scaled by the level.
+
+Three HTTP routes (`GET /api/generator/files`, `POST /api/generator/table`, `GET /api/generator/table/preview`) serve
+both browser file uploads and zero-copy selection from the data folder, plus live `reprepare` when rate mode or
+normalisation changes. On the Generator page, choosing **Arbitrary waveform** in a source dialog exposes all four input
+methods, playback mode, channel, rate-mismatch policy, peak normalisation, a miniature waveform canvas and a metadata
+line.
+
+**Checks and live results.** `command_checks.cpp` (`check_arb_table`) verifies cycle phase, phase reference, live filter
+rebuild, native loop, native one-shot completion and refusals; `gateway/checks/arb_table_check.cpp` runs 59 checks
+covering all WAV/RF64 bit depths, CSV formats, recording sidecars, Kaiser-sinc upsampling (44.1 → 48 kHz interior error
+$< 10^{-4}$) and anti-aliased downsampling (96 → 48 kHz 35 kHz tone rejected $> 80$ dB), all three rate modes,
+normalisation, presets and code 40 arguments; `frontend/checks/generator_page_check.js` adds 19 UI/interaction checks;
+and `frontend/checks/arb_live_check.py` runs 27 live end-to-end checks through the engine and gateway on 48 kHz
+speakers: a 44.1 kHz stereo WAV resampled from the data folder measures 500.000 Hz and $-20.0002$ dBFS (AES17), a
+recorded `.f32` sidecar measures 800.000 Hz, a raw binary upload of ch 2 measures 1500.000 Hz, `harm13` cycle harmonic
+measures 1000.000 Hz, `rate_mode = "refuse"` returns HTTP 400, `reprepare` switches to native length cleanly, and a
+0.1 s one-shot ends automatically with `"ended"`.
+
+### 48.2 Planned design: streaming playback ring (`SRC_STREAM`) for long WAV files and clients
+
+To play long multi-channel WAV/RF64 files from disk like an audio player — and let Python clients or offline analyses
+stream arbitrary real-time signals into the DAC — Phase 2 adds a dedicated **`SRC_STREAM`** source backed by a
+lock-free single-producer, single-consumer **playback ring** in shared memory (reusing `engine/src/ring.h`). Table 91
+compares the architectures considered.
+
+*Table 91. Streaming playback of long audio files and client signals: architectures weighed and the recommended design.*
+
+| Option | How it works | Trade-offs | Recommendation |
+|---|---|---|---|
+| **A. Client-fed SHM playback ring (`SRC_STREAM`)** | Engine creates or opens a lock-free SPSC `Ring` (e.g. 262 144 interleaved float32 frames, ~5.5 s at 48 kHz, 1–2+ channels) and reads frames in `gen_render`. Gateway runs a background feeder thread that decodes WAV/RF64/`.f32` chunks from disk, resamples continuously across chunk boundaries, and pushes frames ahead of the play head. | Render thread stays 100% real-time, lock-free, zero-I/O and zero-allocation; level limiter, preview, filters and recording work unchanged; **Python clients and the Files page get live streaming / recording replay for free** through the exact same ring. | **Recommended** (matches Section 18 and `generator.h`) |
+| B. Engine-side disk reader thread | Engine opens a file path on a private worker thread and fills an internal ring. | Keeps SHM untouched for local files, but pushes file-format decoding and resampling into the real-time engine, cannot handle browser uploads without gateway spooling, and provides no streaming path for Python clients. | Not taken |
+| C. Raise `SRC_TABLE` RAM cap | Load whole long WAVs into `SRC_TABLE`. | 10 min stereo 48 kHz = 230 MB (920 MB at 192 kHz); mono only; no seek, pause or live progress; stalls while resampling the whole file upfront. | Not taken |
+
+**Recommended engine contract (`SRC_STREAM`):**
+
+1. **Shared-memory playback ring (`PlaybackMapping`):** One per streaming slot (or one dedicated playback stream slot
+   first, e.g. `scm-play-<pid>-<gen>`), holding a `PlaybackHeader` (magic `"SCMPLY01"`, version 1, `channels`,
+   `sample_rate`, `capacity`, `atomic<uint64_t> generation`, `atomic<uint32_t> state` [stopped / playing / paused /
+   draining], `atomic<uint64_t> underruns`, `atomic<uint64_t> frames_played`) plus a `RingCounts` and interleaved
+   `float32` frame ring (`capacity = 262144` frames, ~2 MB stereo).
+2. **Real-time render behaviour (`SRC_STREAM` in `generator.cpp`):**
+   - Sums channel `c` of each playback frame onto output channel `map[c]` (default identity: Ch 1 → Out 1, Ch 2 → Out 2,
+     or mono-to-mask when the stream has 1 channel), scaled by `amplitude` (linear gain).
+   - Smooth raised-cosine ramp (`ramp_frames`, default 10 ms) on play, pause, seek flush, EOF drain, and underrun (if
+     `write_count - read_count < frames`, ramp to zero over the available frames, increment `underruns`, and resume with
+     a ramp-in once the feeder refills above a low-water mark such as 50 ms).
+   - Marked as a streaming filter kind (`gf_streaming_kind`) so per-slot IIR/FIR generator filters apply continuously.
+3. **Click-free seek and pause:** On seek, the gateway increments `generation` (or posts `CMD_STREAM_SEEK`), waits for
+   the engine's 10 ms ramp-out to finish (one render block + ramp), resets `read_count = write_count = 0`, seeks the
+   file reader, refills ~200 ms of frames, and sets `state = playing` so the render thread ramps cleanly into the new
+   position without blocking or clicking.
+
+**Recommended gateway feeder & UI design:**
+
+1. **Dual file sources (matching Phase 1 options):**
+   - **Data folder / Files page:** Opens `.wav`, `.rf64`, or recorded `.json` + `.f32` directly from disk with zero copy
+     (multi-GB RF64 files start in milliseconds), plus a **Play** shortcut from the Files page's recording table.
+   - **Browser upload:** Streams large uploads straight to a temporary file on the gateway (`mg_read` loop writing to
+     disk instead of buffering the entire upload in `std::string`) and deletes the temp file when closed or replaced.
+2. **Streaming resampler with all three rate policies:** Replace the single-buffer resampler with a stateful chunked
+   Kaiser-sinc / polyphase resampler that preserves the 48-tap overlap tail across chunk boundaries, keeping the same
+   three user options (`resample`, `native`, `refuse`).
+3. **Transport UI on the Generator page (or dedicated Player row):** Play / Pause / Stop buttons, seek scrubber with
+   `mm:ss / mm:ss` readout, Loop toggle, channel mapping selector (Stereo 1→1, 2→2 vs Mono mix), rate-mismatch option,
+   level/dBFS control, and a compact ring buffer fill & underrun indicator.
+
+## 49. Loudspeaker Thiele–Small parameters
+
+Loudspeaker Thiele–Small (T/S) parameter extraction is implemented as pure gateway post-processing on calibrated complex
+impedance sweeps $Z(f)$ from the Impedance page (`/impedance`), requiring zero engine changes (`gateway/src/ts_params.h`,
+`gateway/src/ts_params.cpp`).
+
+**Single-sweep extraction (Tier 1: free-air sweep).** Valid non-`NO_SIGNAL` points are filtered and sorted by frequency.
+Mechanical resonance $f_s$ is located among interior local maxima of $|Z(f)|$ whose phase falls across the peak
+(preventing a high-frequency voice-coil inductive rise $|Z(20\,\mathrm{kHz})| > Z_\mathrm{max}(f_s)$ from being mistaken
+for $f_s$), with log-frequency quadratic peak refinement and crossings $f_1 < f_s < f_2$ at $R_0 = \sqrt{R_e Z_\mathrm{max}}$.
+Two extraction modes are offered:
+
+- **Complex model fit (default).** Reuses the gateway's bounded Trust-Region Reflective solver (`lsq_trf`,
+  `gateway/src/lsq_trf.h`) to minimise relative complex residuals $|Z_\mathrm{mod}(j\omega) - Z_\mathrm{meas}(j\omega)|/|Z_\mathrm{meas}(j\omega)|$
+  against the standard LR-2 voice-coil impedance model:
+  $$Z(j\omega) = R_e + j\omega L_e + \frac{j\omega L_2 R_2}{R_2 + j\omega L_2} + \frac{R_{es}}{1 + j Q_{ms}\left(\frac{f}{f_s} - \frac{f_s}{f}\right)},$$
+  where $Q_{es} = Q_{ms} R_e / R_{es}$ and $Q_{ts} = Q_{ms} Q_{es}/(Q_{ms} + Q_{es})$. A two-stage fit first solves the
+  pure-$L_e$ model and then warm-starts the LR-2 eddy-current branch ($R_2 \parallel L_2$) when high-frequency coverage
+  extends past $5 f_s$ ($\ge 10$ points), accepting LR-2 only when it reduces cost and contributes $L_2 > 1\,\mu\mathrm{H}$.
+  Entering a DC multimeter $R_e$ holds $R_e$ fixed; leaving $R_e$ blank fits $R_e$ directly from the sweep. This removes
+  the high-frequency $L_e$ skew and coarse log-grid peak bias of the 3-point method.
+- **3-point algebraic.** Computes $r_0 = Z_\mathrm{max}/R_e$, $Q_{ms} = f_s\sqrt{r_0}/(f_2 - f_1)$,
+  $Q_{es} = Q_{ms}/(r_0 - 1)$, $Q_{ts}$, and $L_e(1\,\mathrm{kHz}), L_e(10\,\mathrm{kHz}) = \operatorname{Im}(Z)/(2\pi f)$.
+
+Both modes also report EBP $= f_s / Q_{es}$, the relative complex RMS fit residual (%), and a dense fitted curve for
+optional overlay on the $|Z|$ and Phase plots.
+
+**Two-sweep mechanical and motor extraction (Tier 2).** When a second loaded sweep is captured (holding $R_e$ locked to
+the free-air value), either of the two classic methods computes the remaining mechanical, motor and acoustic parameters
+(dry air at 20 °C: $\rho_0 = 1.204\,\mathrm{kg/m}^3$, $c_0 = 343.2\,\mathrm{m/s}$, $p_\mathrm{ref} = 20\,\mu\mathrm{Pa}$):
+
+- **Added mass ($M_\mathrm{add}$ in g, $f_s' < f_s$):**
+  $$M_{ms} = \frac{M_\mathrm{add}}{(f_s/f_s')^2 - 1}, \quad C_{ms} = \frac{1}{(2\pi f_s)^2 M_{ms}}, \quad R_{ms} = \frac{2\pi f_s M_{ms}}{Q_{ms}}, \quad Bl = \sqrt{\frac{2\pi f_s M_{ms} R_e}{Q_{es}}},$$
+  with a suspension compliance-shift diagnostic $\Delta C_{ms} = 100\,(f_s' Q_{es}' / (f_s Q_{es}) - 1)$% warning when
+  $|\Delta C_{ms}| > 15\%$. Given cone diameter $D_d$ or effective area $S_d$, $V_{as} = \rho_0 c_0^2 S_d^2 C_{ms}$,
+  $\eta_0 = 4\pi^2 f_s^3 V_{as}/(c_0^3 Q_{es})$, $\mathrm{SPL}_{1\mathrm{W},1\mathrm{m}} = 10\log_{10}(\rho_0 c_0 \eta_0 / (2\pi p_\mathrm{ref}^2))$,
+  and $\mathrm{SPL}_{2.83\mathrm{V},1\mathrm{m}} = \mathrm{SPL}_{1\mathrm{W},1\mathrm{m}} + 10\log_{10}(8 / R_e)$.
+- **Closed box ($V_b$ in L, $f_c > f_s$):**
+  $$V_{as} = V_b\left(\frac{f_c Q_{ec}}{f_s Q_{es}} - 1\right),$$
+  which cancels the unknown air-load mass shift in the test enclosure, immediately giving $V_{as}$, $\eta_0$ and
+  sensitivity even before $S_d$ is entered, and yielding $C_{ms}, M_{ms}, R_{ms}, Bl$ once $D_d$ or $S_d$ is given.
+
+**Protocol, UI and checks.** The gateway exposes view-scoped `impedance_ts` WebSocket messages (`capture_free`,
+`capture_loaded`, `clear_free`, `clear_loaded`, `settings`) and `GET /impedance/ts.csv` (`gateway/src/impedance.cpp`),
+leaving `state.impedance` unchanged. On `/impedance`, a collapsible **Loudspeaker Thiele–Small** `<details>` panel
+(state persisted in `localStorage`) provides method/fit selection, optional $R_e$/$D_d$/$S_d$/$M_\mathrm{add}$/$V_b$
+entries, sweep capture/clear controls, fitted-curve overlay on $|Z|$ and Phase, a fixed-width readout table, and CSV
+export. `gateway/checks/ts_params_check.cpp` runs 78 checks covering pure-$L_e$ free-air (including $|Z(20\,\mathrm{kHz})| > Z_\mathrm{max}$),
+auto-$R_e$, 3-point, added-mass, closed-box with air-load mass, LR-2 eddy-current recovery, coarse 31-point noisy sweeps,
+edge-case refusals, and gateway WebSocket/CSV integration; `frontend/checks/impedance_page_check.js` adds 13 UI checks.
+
+## 50. Control by programs, as an instrument is controlled (planned)
+
+A bench instrument is driven by programs as often as by hand: a production test steps through settings and reads
+results, a long characterisation runs overnight, and a laboratory's Python, MATLAB or LabVIEW code expects either SCPI
+commands over a network socket or, in the newer audio analysers, an HTTP interface such as the QA40x's or REW's. This
+section reads the gateway's code for what such control would build on, weighs the ways to offer it, and recommends one;
+nothing of it is built.
+
+### 50.1 The gateway is already the instrument's firmware
+
+Everything a page can do passes through one function. The gateway keeps one lock for all its work (`gateway/src/gw.h`);
+a page's message, a JSON object whose `type` names it, is handed to `handle` in `gw_core.cpp`, which offers it to the
+fifteen parts in turn (the main page, the preview, the generator, the lock-in, the meters, the filters, the input's
+controls, the generator filters, the FRA, the sweeps, the impedance, the calibration, the histogram, the files and the
+recorder) until one takes it. A part that needs the engine calls `gw_cmd`, which releases the lock while the engine
+answers. The parts' results reach the pages as the state message, sent once a second and at once after a change, and as
+binary messages with the traces. Each reply a part stores is tagged with the page connection that asked (`reply.h`),
+and an HTTP route already has a tag of its own, `kGwRouteOrigin`, so that a request without a page has a place for its
+answer.
+
+Three findings decide the design. First, the measurements live in the gateway, not in the engine: the FRA's analysis,
+the filters' design, the calibration, the recorder's management and every page's settings are the parts' code, so a
+program that drives the engine's command ring directly would bypass all of them. Second, some of the gateway's work runs
+only while a page asks for it: the readout and the histogram are built only while a page shows them, the meters'
+window only while a page shows the meters, and the output preview only while a page shows it (`gw_core.cpp`,
+`meters.cpp`, `preview.cpp`), so a program must be able to ask for views as a page does. Third, every engine result
+carries the span of input it was computed from, `first_index` and `end_index` (`main_page.cpp`), so "a result measured
+after my last setting" can be stated exactly. Table 92 lists the ways in that exist today.
+
+*Table 92. The ways into the program that exist today.*
+
+| Way in | What it carries | Who uses it |
+|---|---|---|
+| The WebSocket `/ws` | Page messages in; the state message, replies and binary traces out (interfaces.md, Section 8) | The pages, and the live checks, which drive the gateway as a page does |
+| HTTP routes | `/api/files`, `/api/download/...`, `/api/wav/...`, `/api/h5/...`, `/api/zip/...`, `/api/trace/KEY.csv`, `/api/snapshot`, `/impedance/result.csv`, `/fra/impulse/...` | The Files page and downloads |
+| The engine's command ring and results, in shared memory | Command codes and raw results | The gateway, and the check library `scm_client` |
+
+The gateway listens on the network by default and asks no password (interfaces.md, Section 8.9), so whatever a program
+can do over the network, a page on the same network can already do.
+
+### 50.2 One remote layer, under a REST and an SCPI front end
+
+The recommended design (Figure 130) adds one layer to the gateway, the remote layer, and puts two front ends on it: a
+REST interface on the HTTP server the gateway already runs, and an SCPI interface on a TCP socket. A program's session
+is a page to the gateway, so its commands go through the same handlers, with the same refusals and replies, and the
+pages show what the program set. Four other designs were weighed. Publishing the pages' own WebSocket protocol as the
+interface (Figure 131) needs no code, since the live checks already work this way, but it ties programs to messages
+made for the pages, which change with them, and gives a program results only as they are pushed, not when it asks.
+Driving the engine's command ring (Figure 132) is rejected, because the measurements live in the gateway. HiSLIP with
+network discovery (Figure 133) is for later, on the same layer, for users of VISA who need its service requests and
+locks. VXI-11 (Figure 134) is rejected: its remote procedure calls go through a port mapper, a system service the
+program does not own (Section 50.6).
+
+![Figure 130](figures/framework_remote_layer.png)
+
+*Figure 130. The chosen design: a REST client and an SCPI client reach the gateway through its HTTP routes and a TCP
+listener; the remote layer makes each session a page, waits for completion and for fresh results, and hands the
+commands to the same handlers as the pages'; the pages see the same state, and that a program rules.*
+
+![Figure 131](figures/framework_remote_pages.png)
+
+*Figure 131. The pages' WebSocket protocol published as it is. Limited: it works today, as the live checks show, but it
+is tied to the pages, and a program reads completion from the state it is sent.*
+
+![Figure 132](figures/framework_remote_engine.png)
+
+*Figure 132. A program on the engine's command ring. Rejected: the analysis, the settings and the pages' view of them
+are in the gateway.*
+
+![Figure 133](figures/framework_remote_hislip.png)
+
+*Figure 133. HiSLIP and network discovery on the same remote layer. For later: for users of VISA who need device
+clear, service requests and locks.*
+
+![Figure 134](figures/framework_remote_vxi11.png)
+
+*Figure 134. VXI-11. Rejected: remote procedure calls through a system port mapper.*
+
+### 50.3 The remote layer turns commands into page messages and waits for their results
+
+**A session is a page.** Each REST client or SCPI connection gets a number from the same counter as the page
+connections. It asks for views as a page does, so that the parts that work only for a shown view work for it; its
+replies are tagged with its number (`reply.h`), so it reads its own answers and no page shows them; and it has no
+WebSocket queue, since a program asks for results rather than being sent them.
+
+**A command is a page message.** The remote layer builds the same message a page would send and hands it to `handle`.
+Nothing in the parts changes for that, and a refusal reads the same to a program as to a page.
+
+**Completion is what instruments call operation complete.** A command is complete when every engine command it caused
+has been answered, and, for the parts that run something (an FRA run, a sweep, an impedance sweep, a recording, a
+calibration step), when that run has reached an end state (`complete`, `cancelled` or `failed` for the FRA, interfaces.md
+Section 8, `fra_status`). The remote layer needs from each such part one question, whether a run of this session is still going; the
+REST front end answers a request when it is complete if asked to wait, and the SCPI front end answers `*OPC?` then.
+
+**A fresh result is one measured after the command.** After a setting changes at time $t_c$, the first spectrum that
+contains only signal from after the change ends no earlier than
+
+$$t_\mathrm{fresh} = t_c + d + \frac{N}{f_s}, \tag{172}$$
+
+with $d$ the delay from the output to the input of the setup (the offset the state record carries, interfaces.md,
+Section 15.2), $N$ the spectrum's FFT length and $f_s$ the rate. For $N = 65\,536$ at $f_s = 48$ kHz the frame alone
+lasts $65\,536 / 48\,000 = 1.365$ s, before the delay is added. Since each engine result carries `first_index` and
+`end_index`, the remote layer can wait for the first result whose `first_index` lies after the engine index at which
+the setting took effect, rather than for a time; this is what SCPI's `INITiate` and `FETCh?` mean, and `READ?` is the
+two together.
+
+**Data goes as numbers and as arrays of 32-bit floats.** A single value is a JSON number or an SCPI number. An array (a
+trace, a spectrum, a response) goes as raw little-endian 32-bit floats, over REST as `application/octet-stream` or, in
+JSON, as base64 text, as REW sends 32-bit floats and the QA40x sends doubles [RC1], [RC2]; over SCPI as a definite-length
+block of IEEE 754 numbers of 32 bits, SCPI's `FORMat:DATA REAL,32` [RC4]. Such a block begins with `#`, one digit $n$,
+then $n$ digits that give the byte count, then the bytes (the IEEE 488.2 convention that PyVISA reads by default [RC10];
+the IEEE 488.2 text itself was not read here). A spectrum of $N/2 + 1$ points of 4 bytes, for $N = 65\,536$, is
+
+$$B = 4\left(\frac{N}{2} + 1\right) = 4 \times 32\,769 = 131\,076\ \mathrm{bytes}, \tag{173}$$
+
+six digits, so its block begins `#6131076` and adds 8 bytes to the data.
+
+**A program can take the instrument.** An instrument under remote control shows it and can lock its front panel. Here
+every page's header would show that a program holds the instrument, and from where, and a session may take an
+exclusive lock that makes the pages read-only until it ends (HiSLIP's exclusive lock maps onto the same lock,
+Section 50.6). Whether a lock is offered, and whether pages may break it, are choices (Section 50.8).
+
+### 50.4 The REST front end follows REW's design more than the QA40x's
+
+Two audio analysers offer an HTTP interface. The QA40x application serves its REST interface at port 9402 on the
+computer it runs on; its commands carry their values in the path, such as `PUT /Settings/AudioGen/Gen1/On/1000/-10`,
+a `POST /Acquisition` starts a capture and, in the timing log the page shows,
+answers when the capture is done, and data come back as base64 text of doubles; its documentation names no OpenAPI
+description and no SCPI interface [RC1]. REW serves its interface at port 4735, "accessible over http at localhost",
+and it "cannot be accessed outside the machine REW is running on"; it describes itself to Swagger UI, with the
+description at `/doc.json` and `/doc.yaml`, takes JSON bodies on resources such as `/measurements/:id/frequency-response`,
+has a blocking mode in which "the API will not respond until the requested action is completed", offers subscriptions
+and a result address for asynchronous results, and sends arrays as base64 of 32-bit floats; automated sweep
+measurements need its Pro licence [RC2].
+
+The REST front end here takes REW's shape: resources with JSON bodies under `/api/v1/` on the gateway's own port (the
+`/api/files` routes stay as they are), a description in OpenAPI at `/api/v1/openapi.json`, a choice per request to wait
+for completion, and subscriptions through the WebSocket the pages already use. Table 93 drafts the resources.
+
+*Table 93. A draft of the REST front end's resources.*
+
+| Resource | Methods | What it does |
+|---|---|---|
+| `/api/v1/identity` | GET | The program, its version, the engine and its devices |
+| `/api/v1/sessions` | POST, DELETE | Opens a session (its number, the views it asks for) and closes it; takes or releases the lock |
+| `/api/v1/state` | GET | The state message, as the pages get it |
+| `/api/v1/generator/tones/{n}`, `/api/v1/generator/sources/{n}` | GET, PUT | A tone's or a source's settings, as the Generator page sets them |
+| `/api/v1/spectrum/settings`, `/api/v1/scope/settings` | GET, PUT | The FFT length, window and averaging; the scope's span and trigger |
+| `/api/v1/traces/{view}` | GET | The newest trace of a view, or with `after=INDEX` the first whose `first_index` is later; JSON or 32-bit floats |
+| `/api/v1/measurements` | GET | The measurements of the main page (levels, THD, THD+N, SINAD, intermodulation) on the newest spectrum |
+| `/api/v1/fra/runs` | POST, GET | Starts an FRA run with its settings (`wait=true` answers when it ends); its status and result |
+| `/api/v1/recordings` | POST, GET, DELETE | Starts, lists and stops recordings; the files stay at `/api/files` and `/api/download/...` |
+
+### 50.5 The SCPI front end speaks on a raw socket
+
+The SCPI front end listens on TCP port 5025, the port the LXI Consortium lists for "scpi-raw" [RC6]; a VISA library
+opens it as `TCPIP::host::5025::SOCKET` [RC10], and any language can open it as a plain socket. Each command ends with a
+newline. An SCPI instrument must implement the thirteen common commands of IEEE 488.2 that SCPI-99 lists as mandated:
+`*CLS`, `*ESE`, `*ESE?`, `*ESR?`, `*IDN?`, `*OPC`, `*OPC?`, `*RST`, `*SRE`, `*SRE?`, `*STB?`, `*TST?` and `*WAI`
+[RC3]. Here `*IDN?` names the program and its version, `*RST` returns the settings to their defaults, `*OPC?` waits for
+the remote layer's completion, and `SYSTem:ERRor?` reads a queue of the refusals. The commands themselves would follow
+SCPI's tree; Table 94 drafts its first branches.
+
+*Table 94. A draft of the SCPI command tree's first branches.*
+
+| Command | What it does |
+|---|---|
+| `SOURce:TONE<n>:FREQuency <Hz>`, `:LEVel <dBFS>`, `:STATe ON\|OFF`, `:CHANnel <mask>` | A tone, as the Generator page sets it |
+| `SENSe:SPECtrum:POINts <N>`, `:WINDow <name>`, `:AVERage:COUNt <n>` | The spectrum's FFT length, window and averaging |
+| `INITiate`, `FETCh:SPECtrum?`, `READ:SPECtrum?` | Wait for a fresh spectrum (Eq. 172); the newest; both |
+| `MEASure:THD?`, `MEASure:THDN?`, `MEASure:SINAD?`, `MEASure:LEVel?` | One measurement of the main page, on a fresh spectrum |
+| `SENSe:FRA:STARt <Hz>`, `:STOP <Hz>`, `:POINts <n>`, `INITiate:FRA`, `FETCh:FRA?` | An FRA run and its response |
+| `FORMat:DATA REAL,32` | Arrays as blocks of 32-bit floats [RC4] |
+| `SYSTem:ERRor?`, `SYSTem:LOCK ON\|OFF` | The error queue; the lock of Section 50.3 |
+
+A parser can be taken or written. The C library `scpi-parser` parses SCPI on the instrument's side, is published under
+the BSD 2-Clause licence, aims at SCPI-99 "as much as possible", handles short and long forms, compound commands,
+numeric suffixes and arbitrary blocks, and calls its own examples "not production ready" [RC9]; a parser of the subset
+in Table 94 is also small. Over a raw socket there is no second channel: device clear, service requests and locks have
+no out-of-band path, which is what HiSLIP's second connection carries (Section 50.6).
+
+### 50.6 HiSLIP and discovery can follow; VXI-11 and LXI certification are not pursued
+
+HiSLIP (IVI-6.1, revision 2.0 of 23 April 2020) uses port 4880 by default [RC5, §2.2, p. 8]. A HiSLIP connection is
+two TCP connections, a synchronous one for commands and an asynchronous one for device clear and service requests,
+with overlapped and synchronized modes and shared and exclusive locks [RC8]; VISA names a HiSLIP device with a name that
+begins with "hislip", by default `hislip0`, and the two-character vendor identification it carries is assigned free of
+charge by the IVI Foundation [RC5, p. 33]. It would sit on the same remote layer as the raw socket, so it is for later,
+when a user of VISA needs service requests or locks. Discovery by multicast DNS (port 5353, which the LXI Consortium
+lists for service discovery [RC6]) would let VISA find the program on the network; the service names to announce were
+not confirmed in this reading.
+
+VXI-11 "builds upon Sun-RPC and port-mapper" and uses port 111 [RC6], where the port mapper is a system service of the
+computer rather than the program's, so it is not pursued. LXI itself is a certification: conformance starts with
+membership of the LXI Consortium, whose yearly dues are 2500, 5000 or 7500 US dollars by membership class (500 for a
+university), and testing at a PlugFest or a test house; "all LXI devices include an IVI driver", and the letters "LXI" may not be used on an
+instrument that has not passed [RC7]. The Consortium's pages do not say whether a program on a PC can be an LXI device.
+The program can speak the protocols VISA uses, a raw socket and later HiSLIP, without the name.
+
+### 50.7 The recommended order
+
+1. **The remote layer and the REST front end.** It serves every language with an HTTP client, needs no new server,
+   since the gateway already runs one, and makes the remote layer's sessions, completion and fresh results concrete.
+2. **The SCPI front end on port 5025**, on the same layer: a TCP listener, a parser and the command tree's mapping onto
+   page messages, for users of VISA, LabVIEW and MATLAB's instrument tools.
+3. **HiSLIP and discovery**, when a user needs service requests or locks over VISA.
+
+The parts change in one way only: each part that runs something answers whether a run of a given session is still
+going. The pages gain the header's note that a program holds the instrument.
+
+### 50.8 Choices to make when it is built
+
+*Table 95. The open choices of remote control.*
+
+| Choice | Cases | What follows from them |
+|---|---|---|
+| Who may control | As the pages (the network, no password, Section 8.9); the program interfaces on this computer only; a token for programs | The first adds nothing a page cannot already do; the second matches REW; the third lets programs on the network in and keeps strangers out |
+| The lock | None; a session may lock the pages; the pages may break a lock | Without one, a page and a program can change the same setting; with one, a test run is safe from a hand at the pages |
+| Arrays over REST | 32-bit floats as `application/octet-stream`; base64 in JSON, as REW; both, chosen per request | Raw is the smallest and fastest; base64 fits clients that read JSON only |
+| The REST shape | Resources with JSON bodies, as REW; values in the path, as the QA40x | JSON bodies version and describe well in OpenAPI; path values are quick to type in a browser |
+| The SCPI parser | `scpi-parser`, vendored; one written for the subset needed | The library covers SCPI's syntax; an own parser covers exactly the command tree, with no outside code |
+| Ports | 5025 and 4880, the conventions; others set by option | The conventions are what VISA tools expect |
+| Versions | `/api/v1/` frozen once published, changes as `/api/v2/`; SCPI commands only added | Programs written once keep working |
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -8809,3 +9351,40 @@ Screenshot: `scripts_archive/sweepharm_shots.py`.*
   the system clock with NTP sources?" (the `hwtimestamp` directive; with hardware timestamping, good switches and short
   polling, sub-microsecond accuracy and stability of a few tens of nanoseconds might be possible).
   https://chrony-project.org/faq.html
+- [AC1] ISO 3382-1:2009, Acoustics — Measurement of room acoustic parameters — Part 1: Performance spaces (impulse
+  response start at −20 dB, EDT, $T_{20}$, $T_{30}$, $C_{50}$, $C_{80}$, $D_{50}$, $T_s$, curvature and dynamic-range
+  requirements; the standard's text was not read).
+- [AC2] ISO 3382-2:2008, Acoustics — Measurement of room acoustic parameters — Part 2: Reverberation time in ordinary
+  rooms (time-reversed octave-band filtering and $BT \ge 4$; the standard's text was not read).
+- [AC3] M. R. Schroeder, "New Method of Measuring Reverberation Time", J. Acoust. Soc. Am. 37(3), 409–412 (1965).
+  doi:10.1121/1.1909343
+- [AC4] A. Lundeby, T. E. Vigran, H. Bietz, M. Vorländer, "Uncertainties of Measurements in Room Acoustics", Acustica
+  81(4), 344–355 (1995).
+- [RC1] QuantAsylum, "QA40x API", GitHub wiki of the QA402 repository, last edited 3 September 2021 (port 9402 on
+  localhost; `/Status/Version`, `/Settings/...`, `POST /Acquisition`, `/Data/Time/Input` with base64 doubles; the timing
+  log). https://github.com/QuantAsylum/QA402/wiki/QA40x-API (read 12 December 2026)
+- [RC2] J. Mulcahy, REW help, "API" (port 4735 at localhost, not reachable from other machines; Swagger UI and
+  `/doc.json`, `/doc.yaml`; blocking mode; subscriptions and result addresses; base64 of 32-bit floats; the Pro licence
+  for automated sweeps). https://www.roomeqwizard.com/help/help_en-GB/html/api.html (read 12 December 2026)
+- [RC3] SCPI Consortium, Standard Commands for Programmable Instruments, Volume 1: Syntax and Style, version 1999.0,
+  May 1999, §4.1.1 "IEEE Mandated Commands", p. 4-1. https://www.ivifoundation.org/downloads/SCPI/scpi-99.pdf
+- [RC4] The same, Volume 2: Command Reference, §9.2 `FORMat[:DATA]`, p. 9-2 (REAL: IEEE 754 numbers of 32 or 64 bits
+  in a definite length block).
+- [RC5] IVI Foundation, IVI-6.1: IVI High-Speed LAN Instrument Protocol (HiSLIP), revision 2.0, 23 April 2020: §2.2
+  "HiSLIP Port Assignment", p. 8 (port 4880); p. 33 (the VISA device name beginning with "hislip", default "hislip0";
+  vendor identifications assigned free of charge).
+  https://www.ivifoundation.org/downloads/Protocol%20Specifications/IVI-6.1_HiSLIP-2.0-2020-04-23.pdf
+- [RC6] LXI Consortium, "LXI Protocols" (the table of ports: mDNS 5353, HiSLIP 4880, VXI-11 111 "Builds upon Sun-RPC
+  and port-mapper", scpi-raw 5025). https://lxistandard.org/lxi-protocols/ (read 12 December 2026)
+- [RC7] LXI Consortium, "LXI Core Features" (every LXI device includes an IVI driver), "LXI Conformance" (membership
+  first, PlugFests and test houses, the use of the name) and "How to Join" (yearly dues by class).
+  https://lxistandard.org/lxi-core-features/, https://lxistandard.org/lxi-conformance/,
+  https://lxistandard.org/about-lxi/how-to-join/ (read 12 December 2026)
+- [RC8] Wikipedia, "High Speed LAN Instrument Protocol", sections "Features" and "Benefits" (two connections to port
+  4880, overlapped and synchronized modes, device clear and service requests on the asynchronous channel, shared and
+  exclusive locks); a secondary source. https://en.wikipedia.org/wiki/High_Speed_LAN_Instrument_Protocol
+- [RC9] J. Breuer, scpi-parser, README (instrument-side SCPI parser, BSD 2-Clause licence, SCPI-99 "as much as
+  possible", examples "not production ready"). https://github.com/j123b567/scpi-parser (read 12 December 2026)
+- [RC10] PyVISA documentation, "VISA resource names" (`TCPIP::host::port::SOCKET`) and "Reading and writing values"
+  (binary blocks in the IEEE convention by default). https://pyvisa.readthedocs.io/en/latest/introduction/names.html,
+  https://pyvisa.readthedocs.io/en/latest/introduction/rvalues.html

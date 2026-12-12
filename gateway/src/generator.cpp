@@ -5,17 +5,24 @@
 // gateway's default state (defaults.h) and are kept here as plain structures; the state message carries them as the
 // Python gateway's dictionaries. The Generator page's rows and the filters on each source are in genfilter.cpp.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 
+#include "arb_table.h"
+#include "civetweb.h"
 #include "command_ring.h"
 #include "defaults.h"
 #include "gen_commands.h"
 #include "generator.h"
 #include "gw.h"
 #include "modules.h"
+#include "record_files.h"
+#include "server.h"
+#include "shm.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -24,10 +31,11 @@
 
 // Code 40: the kind of source (+ 256 x the sub-kind), the engine's SourceRequestKind (gen_commands.h).
 static const char* const kSourceKindNames[] = {"white", "pink", "wave", "dc", "sweep", "periodic", "multitone", "mls",
-                                               "pass", "control"};
-static const uint32_t kSourceKindCodes[] = {SRK_WHITE_NOISE,    SRK_PINK_NOISE, SRK_WAVE, SRK_DC,   SRK_SWEEP,
-                                            SRK_PERIODIC_NOISE, SRK_MULTITONE,  SRK_MLS,  SRK_PASS, SRK_CONTROL};
-static const int kSourceKindCount = 10;
+                                               "pass", "control", "table"};
+static const uint32_t kSourceKindCodes[] = {SRK_WHITE_NOISE,    SRK_PINK_NOISE, SRK_WAVE, SRK_DC,      SRK_SWEEP,
+                                            SRK_PERIODIC_NOISE, SRK_MULTITONE,  SRK_MLS,  SRK_PASS,    SRK_CONTROL,
+                                            SRK_TABLE};
+static const int kSourceKindCount = 11;
 // The pass-through's states (code 45, target 0; the engine's PassStateCode).
 static const char* const kPassStates[] = {"off", "measuring", "playing", "refused", "no input", "rates differ"};
 // The output's modes of code 64 and the input's of code 60.
@@ -277,6 +285,25 @@ static void source_from(yyjson_val* o, GenSource* s) {
     s->applied_db = dnum(o, "applied_db", NAN);
     s->info = dnum(o, "info", NAN);
     s->message = dstr(o, "message", "");
+    s->table_name = dstr(o, "table_name", "");
+    s->table_format = dstr(o, "table_format", "");
+    s->table_source = dstr(o, "table_source", "");
+    s->table_rate_mode = dstr(o, "table_rate_mode", "resample");
+    s->table_channel = dint(o, "table_channel", 0);
+    s->table_normalize = dbool(o, "table_normalize", true);
+    s->table_len = dint(o, "table_len", 0);
+    s->table_source_rate = dnum(o, "table_source_rate", 0.0);
+    s->table_play_rate = dnum(o, "table_play_rate", 0.0);
+    s->table_peak = dnum(o, "table_peak", 0.0);
+    s->table_raw_peak = dnum(o, "table_raw_peak", 0.0);
+    s->table_rms = dnum(o, "table_rms", 0.0);
+    s->table_crest = dnum(o, "table_crest", 0.0);
+    s->table_resampled = dbool(o, "table_resampled", false);
+    s->table_note = dstr(o, "table_note", "");
+    s->table_load_id = 0;
+    s->table_engine_pid = 0;
+    s->table_samples.clear();
+    s->table_raw = ArbDecoded{};
 }
 
 static void pass_from(yyjson_val* o, GenPass* p) {
@@ -369,6 +396,8 @@ GenCommandArgs gen_source_command(const GenSource& s) {
         i2 = s.period, i3 = s.tones.size() < 4 ? static_cast<int64_t>(s.tones.size()) : 4;
     } else if (kind == "mls") {
         i2 = s.order;
+    } else if (kind == "table") {
+        i2 = s.table_load_id;
     }
     double f1 = s.freq;
     double fade = (kind == "sweep" ? s.fade_ms : s.ramp_ms) / 1000.0;
@@ -653,6 +682,57 @@ void gen_tone_nfft_changed() {
     if (g_tone.on && G->engine) handle_with("{\"on\": true}", gen_tone_message);
 }
 
+// ---- arbitrary table upload to the engine (CMD_TABLE_LOAD = 46) ---------------------------------------------------------
+
+static std::atomic<int64_t> g_table_load_seq{1};
+
+// Upload g_sources[k].table_samples into the engine's staging slot k via a temporary named shared-memory mapping.
+// Caller holds gw_lock().
+static bool upload_table_to_engine(int k, std::string* err) {
+    if (k < 0 || k >= kGenSourceSlots) {
+        if (err) *err = "source slot out of range";
+        return false;
+    }
+    GenSource& s = g_sources[k];
+    if (s.table_samples.size() < 2) {
+        if (err) *err = "no waveform loaded";
+        return false;
+    }
+    if (!G->engine) {
+        if (err) *err = "no engine";
+        return false;
+    }
+    const std::vector<float> samples = s.table_samples;  // copy before releasing lock inside gw_cmd
+    const uint32_t len = static_cast<uint32_t>(samples.size());
+    const int64_t load_id = g_table_load_seq.fetch_add(1);
+    const uint32_t engine_pid = G->engine->pid;
+    char shm_name[64];
+    std::snprintf(shm_name, sizeof(shm_name), "scm-arb-%u-%lld", own_process_id(), static_cast<long long>(load_id));
+    const uint64_t bytes = sizeof(ArbTableShmHeader) + static_cast<uint64_t>(len) * sizeof(float);
+    SharedMapping m = {};
+    char serr[128] = {};
+    if (!shm_create(&m, shm_name, bytes, serr, sizeof(serr))) {
+        if (err) *err = std::string("could not create table mapping: ") + serr;
+        return false;
+    }
+    ArbTableShmHeader* hdr = static_cast<ArbTableShmHeader*>(m.base);
+    std::memcpy(hdr->magic, kMagicArbTable, sizeof(kMagicArbTable));
+    hdr->version = kArbTableVersion;
+    hdr->length = len;
+    std::memcpy(static_cast<char*>(m.base) + sizeof(ArbTableShmHeader), samples.data(),
+                static_cast<size_t>(len) * sizeof(float));
+    CmdResult r = gw_cmd(CMD_TABLE_LOAD, static_cast<uint32_t>(k), {}, {static_cast<int64_t>(len), load_id}, shm_name,
+                         5.0);
+    shm_close(&m);
+    if (!cmd_ok(&r)) {
+        if (err) *err = gw_said(r);
+        return false;
+    }
+    g_sources[k].table_load_id = load_id;
+    g_sources[k].table_engine_pid = engine_pid;
+    return true;
+}
+
 // ---- sources (gateway.py, _source) ---------------------------------------------------------------------------------------
 
 void gen_source_message(const Msg* m) {
@@ -748,6 +828,59 @@ void gen_source_message(const Msg* m) {
     bool on_true = onv != nullptr && yyjson_is_bool(onv) && yyjson_get_bool(onv);
     bool on_none = onv == nullptr || yyjson_is_null(onv);
     if (on_true || (s.on && on_none)) {
+        if (s.kind == "table") {
+            if (s.table_samples.size() < 2) {
+                s.message = "refused: no waveform loaded";
+                return;
+            }
+            const StreamStatus* so = output_status();
+            const double out_fs = so && so->sample_rate > 0 ? static_cast<double>(so->sample_rate) : 0.0;
+            // Re-prepare if output sample rate changed since loading (e.g. device reopened at another rate).
+            if (out_fs > 0.0 && s.table_raw.samples.size() >= 2 && s.table_raw.sample_rate > 0.0 &&
+                std::fabs(out_fs - s.table_play_rate) > 0.5) {
+                ArbPrepared prep;
+                const bool is_dim_preset = s.table_source == "preset" &&
+                                           (s.table_name == "dim30" || s.table_name == "dim100");
+                if (is_dim_preset) {
+                    ArbDecoded fresh;
+                    if (!arb_preset(s.table_name, &fresh, out_fs) ||
+                        !arb_prepare(fresh, out_fs, ARB_RATE_NATIVE, s.table_normalize, kMaxArbTable, &prep)) {
+                        s.message = "refused: " + (fresh.error.empty() ? prep.error : fresh.error);
+                        return;
+                    }
+                    s.table_raw = std::move(fresh);
+                    if (s.table_raw.sample_rate > 0.0) {
+                        s.sub = 1;
+                    } else {
+                        s.sub = 0;
+                        s.freq = 150.0;
+                    }
+                    prep.note = s.table_name == "dim30" ? "3.15 kHz square (30 kHz pole) + 15 kHz sine, 4:1"
+                                                        : "3.15 kHz square (100 kHz pole) + 15 kHz sine, 4:1";
+                } else if (!arb_prepare(s.table_raw, out_fs, arb_rate_mode_parse(s.table_rate_mode),
+                                        s.table_normalize, kMaxArbTable, &prep)) {
+                    s.message = "refused: " + prep.error;
+                    return;
+                }
+                s.table_samples = std::move(prep.samples);
+                s.table_len = static_cast<int64_t>(s.table_samples.size());
+                s.table_play_rate = prep.play_rate;
+                s.table_peak = prep.peak;
+                s.table_raw_peak = prep.raw_peak;
+                s.table_rms = prep.rms;
+                s.table_crest = prep.crest;
+                s.table_resampled = prep.resampled;
+                s.table_note = prep.note;
+                s.table_load_id = 0;
+            }
+            if (s.table_load_id == 0 || s.table_engine_pid != G->engine->pid) {
+                std::string uerr;
+                if (!upload_table_to_engine(k, &uerr)) {
+                    s.message = uerr;
+                    return;
+                }
+            }
+        }
         GenCommandArgs a = gen_source_command(s);
         CmdResult r = gw_cmd_v(CMD_SOURCE_SET, static_cast<uint32_t>(k), a.args, a.iargs, a.text.c_str(), 2.0);
         if (cmd_ok(&r)) {
@@ -1110,6 +1243,23 @@ static yyjson_mut_val* source_json(yyjson_mut_doc* d, const GenSource& s, bool p
     set_opt(d, o, "info", s.info);
     jset_reply(d, o, "message", s.message, path + ".message");
     jset_bool(d, o, "playing", playing);
+    if (s.kind == "table" || s.table_len > 0) {
+        jset_str(d, o, "table_name", s.table_name);
+        jset_str(d, o, "table_format", s.table_format);
+        jset_str(d, o, "table_source", s.table_source);
+        jset_str(d, o, "table_rate_mode", s.table_rate_mode);
+        jset_int(d, o, "table_channel", s.table_channel);
+        jset_bool(d, o, "table_normalize", s.table_normalize);
+        jset_int(d, o, "table_len", s.table_len);
+        set_opt(d, o, "table_source_rate", s.table_source_rate);
+        set_opt(d, o, "table_play_rate", s.table_play_rate);
+        set_opt(d, o, "table_peak", s.table_peak);
+        set_opt(d, o, "table_raw_peak", s.table_raw_peak);
+        set_opt(d, o, "table_rms", s.table_rms);
+        set_opt(d, o, "table_crest", s.table_crest);
+        jset_bool(d, o, "table_resampled", s.table_resampled);
+        jset_str(d, o, "table_note", s.table_note);
+    }
     return o;
 }
 
@@ -1201,7 +1351,13 @@ void gen_poll() {
 void gen_check() { genfilter_check(); }
 
 // The generator's part of _disconnect: nothing plays any more (the filters are kept, genfilter_engine_lost).
-void gen_engine_lost() { outputs_off(true); }
+void gen_engine_lost() {
+    outputs_off(true);
+    for (GenSource& s : g_sources) {
+        s.table_load_id = 0;
+        s.table_engine_pid = 0;
+    }
+}
 
 // The pass-through's settings, which a page changed from the engine's defaults, sent to an engine just found.
 void gen_engine_setup() {
@@ -1234,4 +1390,454 @@ bool gen_slot_plays(const char* slot) {
     if (s.rfind("tone", 0) == 0) return k >= 1 && k <= 3 && g_tones[k - 1].on;
     if (k < 0 || k >= kGenSourceSlots) return false;
     return g_sources[k].on || (g_source_playing >> k & 1);
+}
+
+// ---- HTTP routes for arbitrary waveform loading and data-folder listing -------------------------------------------------
+
+namespace {
+
+std::vector<double> table_preview_points(const std::vector<float>& samples, size_t max_pts = 256) {
+    std::vector<double> out;
+    if (samples.empty()) return out;
+    if (samples.size() <= max_pts) {
+        out.reserve(samples.size());
+        for (float v : samples) out.push_back(static_cast<double>(v));
+        return out;
+    }
+    // Min/max envelope pairs so narrow pulses stay visible in the miniature plot.
+    const size_t buckets = max_pts / 2;
+    out.reserve(buckets * 2);
+    for (size_t b = 0; b < buckets; ++b) {
+        const size_t i0 = b * samples.size() / buckets;
+        const size_t i1 = std::max(i0 + 1, (b + 1) * samples.size() / buckets);
+        float lo = samples[i0], hi = samples[i0];
+        for (size_t i = i0 + 1; i < i1 && i < samples.size(); ++i) {
+            if (samples[i] < lo) lo = samples[i];
+            if (samples[i] > hi) hi = samples[i];
+        }
+        out.push_back(static_cast<double>(lo));
+        out.push_back(static_cast<double>(hi));
+    }
+    return out;
+}
+
+std::string lower_ext(const std::string& name) {
+    const size_t dot = name.rfind('.');
+    if (dot == std::string::npos) return "";
+    std::string e = name.substr(dot);
+    for (char& c : e)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return e;
+}
+
+bool looks_like_wav(const std::string& bytes, const std::string& name) {
+    if (bytes.size() >= 12 &&
+        (std::memcmp(bytes.data(), "RIFF", 4) == 0 || std::memcmp(bytes.data(), "RF64", 4) == 0) &&
+        std::memcmp(bytes.data() + 8, "WAVE", 4) == 0)
+        return true;
+    const std::string e = lower_ext(name);
+    return e == ".wav" || e == ".rf64";
+}
+
+void send_json_reply(mg_connection* conn, int status, yyjson_mut_doc* d, yyjson_mut_val* root) {
+    http_send(conn, status, "application/json; charset=utf-8", json_text(d, root), "Cache-Control: no-store\r\n");
+    yyjson_mut_doc_free(d);
+}
+
+void send_json_error(mg_connection* conn, int status, const std::string& err) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_bool(d, o, "ok", false);
+    jset_str(d, o, "error", err);
+    send_json_reply(conn, status, d, o);
+}
+
+int r_gen_files(mg_connection* conn, void*) {
+    if (std::strcmp(mg_get_request_info(conn)->request_method, "GET") != 0) {
+        http_not_found(conn);
+        return 404;
+    }
+    gw_lock();
+    const std::string folder = record_folder();
+    gw_unlock();
+
+    namespace fs = std::filesystem;
+    struct Entry {
+        std::string name, label, kind;
+        uint64_t size = 0;
+        double rate = 0.0;
+        uint64_t channels = 0;
+        fs::file_time_type mtime{};
+    };
+    std::vector<Entry> list;
+    std::error_code ec;
+    for (fs::directory_iterator it(fs_path(folder), ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (it->is_symlink(e2) || !it->is_regular_file(e2) || e2) continue;
+        const std::string fname = fs_text(it->path().filename());
+        if (fname.ends_with(".tmp")) continue;
+        const std::string ext = lower_ext(fname);
+        const uint64_t fsz = it->file_size(e2);
+        if (e2) continue;
+        const auto mtime = it->last_write_time(e2);
+        if (e2) continue;
+
+        if (ext == ".wav" || ext == ".rf64") {
+            list.push_back(Entry{fname, fname, "wav", fsz, 0.0, 0, mtime});
+        } else if (ext == ".csv" || ext == ".txt") {
+            list.push_back(Entry{fname, fname, "csv", fsz, 0.0, 0, mtime});
+        } else if (ext == ".json") {
+            // Check if this JSON is a recording stream sidecar whose .f32 sample file exists.
+            const auto doc = rec_read_json(fs_text(it->path()));
+            yyjson_val* root = doc ? yyjson_doc_get_root(doc.get()) : nullptr;
+            if (!root || !yyjson_is_obj(root)) continue;
+            const double rate = yyjson_get_num(yyjson_obj_get(root, "rate"));
+            const uint64_t ch = yyjson_get_uint(yyjson_obj_get(root, "channels"));
+            yyjson_val* files = yyjson_obj_get(root, "files");
+            const char* sname = files ? yyjson_get_str(yyjson_obj_get(files, "samples")) : nullptr;
+            if (!(rate > 0.0) || ch == 0 || !sname || sname[0] == 0) continue;
+            const std::string spath = rec_local_file(folder, sname);
+            if (spath.empty() || !path_is_file(spath)) continue;
+            std::error_code e3;
+            const uint64_t raw_sz = fs::file_size(fs_path(spath), e3);
+            if (e3) continue;
+            char lbuf[256];
+            std::snprintf(lbuf, sizeof(lbuf), "%s (recording, %.0f Hz, %llu ch)", path_stem(fname).c_str(), rate,
+                          static_cast<unsigned long long>(ch));
+            list.push_back(Entry{fname, lbuf, "recording", raw_sz, rate, ch, mtime});
+        }
+    }
+    std::sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
+        if (a.mtime != b.mtime) return a.mtime > b.mtime;
+        return a.name < b.name;
+    });
+
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* root = yyjson_mut_obj(d);
+    jset_bool(d, root, "ok", true);
+    jset_str(d, root, "folder", folder);
+    yyjson_mut_val* arr = yyjson_mut_arr(d);
+    for (const Entry& e : list) {
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_str(d, o, "name", e.name);
+        jset_str(d, o, "label", e.label);
+        jset_str(d, o, "kind", e.kind);
+        jset_int(d, o, "size", static_cast<int64_t>(e.size));
+        if (e.rate > 0.0)
+            jset_num(d, o, "rate", e.rate);
+        else
+            jset_null(d, o, "rate");
+        if (e.channels > 0)
+            jset_int(d, o, "channels", static_cast<int64_t>(e.channels));
+        else
+            jset_null(d, o, "channels");
+        yyjson_mut_arr_append(arr, o);
+    }
+    jset_val(d, root, "files", arr);
+    send_json_reply(conn, 200, d, root);
+    return 200;
+}
+
+int r_gen_table_preview(mg_connection* conn, void*) {
+    if (std::strcmp(mg_get_request_info(conn)->request_method, "GET") != 0) {
+        http_not_found(conn);
+        return 404;
+    }
+    const std::string sq = http_query(conn, "slot");
+    const int slot = sq.empty() ? -1 : std::atoi(sq.c_str());
+    if (slot < 0 || slot >= kGenInputSlot0) {
+        send_json_error(conn, 400, "source slot out of range");
+        return 400;
+    }
+    gw_lock();
+    const std::string name = g_sources[slot].table_name;
+    const int64_t len = g_sources[slot].table_len;
+    const std::vector<double> pts = table_preview_points(g_sources[slot].table_samples);
+    gw_unlock();
+
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_bool(d, o, "ok", true);
+    jset_int(d, o, "slot", slot);
+    jset_str(d, o, "name", name);
+    jset_int(d, o, "len", len);
+    yyjson_mut_val* arr = yyjson_mut_arr(d);
+    for (double v : pts) yyjson_mut_arr_append(arr, yyjson_mut_real(d, v));
+    jset_val(d, o, "samples", arr);
+    send_json_reply(conn, 200, d, o);
+    return 200;
+}
+
+int r_gen_table(mg_connection* conn, void*) {
+    const mg_request_info* ri = mg_get_request_info(conn);
+    if (std::strcmp(ri->request_method, "POST") != 0) {
+        http_not_found(conn);
+        return 404;
+    }
+    const char* ctype = mg_get_header(conn, "Content-Type");
+    const bool is_json = ctype != nullptr && std::strstr(ctype, "application/json") != nullptr;
+    const std::string body = http_body(conn);
+
+    int slot = -1;
+    std::string mode = "upload";
+    std::string name, file_param, text_param, preset_param;
+    int channel = 0;
+    std::string rate_mode_str = "resample";
+    bool normalize = true;
+
+    if (is_json) {
+        Msg m;
+        if (!msg_parse(body.data(), body.size(), &m)) {
+            send_json_error(conn, 400, "invalid JSON body");
+            return 400;
+        }
+        slot = static_cast<int>(trunc64(mnum(&m, "slot", -1)));
+        mode = mstr(&m, "mode", "text");
+        name = mstr(&m, "name", "");
+        file_param = mstr(&m, "file", "");
+        text_param = mstr(&m, "text", "");
+        preset_param = mstr(&m, "preset", "");
+        channel = static_cast<int>(trunc64(mnum(&m, "channel", 0)));
+        rate_mode_str = mstr(&m, "rate_mode", "resample");
+        normalize = mbool(&m, "normalize", true);
+        msg_free(&m);
+    } else {
+        const std::string sq = http_query(conn, "slot");
+        slot = sq.empty() ? -1 : std::atoi(sq.c_str());
+        name = http_query(conn, "name");
+        const std::string cq = http_query(conn, "channel");
+        channel = cq.empty() ? 0 : std::atoi(cq.c_str());
+        const std::string rq = http_query(conn, "rate_mode");
+        if (!rq.empty()) rate_mode_str = rq;
+        const std::string nq = http_query(conn, "normalize");
+        if (!nq.empty()) normalize = (nq != "0" && nq != "false");
+    }
+
+    if (slot < 0 || slot >= kGenInputSlot0) {
+        send_json_error(conn, 400, "source slot out of range");
+        return 400;
+    }
+    bool rm_ok = false;
+    const ArbRateMode rate_mode = arb_rate_mode_parse(rate_mode_str, &rm_ok);
+    if (!rm_ok) {
+        send_json_error(conn, 400, "rate_mode must be resample, native, or refuse");
+        return 400;
+    }
+
+    gw_lock();
+    const StreamStatus* so = output_status();
+    const double device_fs = so && so->sample_rate > 0 ? static_cast<double>(so->sample_rate) : 48000.0;
+    const std::string folder = record_folder();
+    ArbDecoded existing_raw;
+    std::string existing_name, existing_source;
+    int existing_channel = 0;
+    if (mode == "reprepare") {
+        existing_raw = g_sources[slot].table_raw;
+        existing_name = g_sources[slot].table_name;
+        existing_source = g_sources[slot].table_source;
+        existing_channel = static_cast<int>(g_sources[slot].table_channel);
+    }
+    gw_unlock();
+
+    ArbDecoded dec;
+    std::string source_tag = mode;
+    if (mode == "reprepare") {
+        if (existing_raw.samples.size() < 2) {
+            send_json_error(conn, 400, "no waveform loaded in this slot");
+            return 400;
+        }
+        dec = std::move(existing_raw);
+        name = existing_name;
+        source_tag = existing_source;
+        channel = existing_channel;
+    } else if (mode == "preset") {
+        if (!arb_preset(preset_param, &dec, device_fs)) {
+            send_json_error(conn, 400, dec.error);
+            return 400;
+        }
+        if (name.empty()) name = preset_param;
+    } else if (mode == "text") {
+        if (!arb_decode_csv(text_param, &dec)) {
+            send_json_error(conn, 400, dec.error);
+            return 400;
+        }
+        if (name.empty()) name = "pasted samples";
+    } else if (mode == "folder") {
+        const std::string full = rec_local_file(folder, file_param);
+        if (full.empty() || !path_is_file(full)) {
+            send_json_error(conn, 404, "file not found in data folder");
+            return 404;
+        }
+        const std::string ext = lower_ext(file_param);
+        if (ext == ".json") {
+            if (!arb_decode_recording(full, channel, &dec)) {
+                send_json_error(conn, 400, dec.error);
+                return 400;
+            }
+            name = path_stem(file_param);
+        } else {
+            std::string raw_bytes;
+            if (!read_file(full, &raw_bytes)) {
+                send_json_error(conn, 400, "could not read file");
+                return 400;
+            }
+            if (looks_like_wav(raw_bytes, file_param)) {
+                if (!arb_decode_wav(reinterpret_cast<const uint8_t*>(raw_bytes.data()), raw_bytes.size(), channel, &dec)) {
+                    send_json_error(conn, 400, dec.error);
+                    return 400;
+                }
+            } else {
+                if (!arb_decode_csv(raw_bytes, &dec)) {
+                    send_json_error(conn, 400, dec.error);
+                    return 400;
+                }
+            }
+            name = file_param;
+        }
+    } else {  // raw upload
+        if (body.empty()) {
+            send_json_error(conn, 400, "uploaded file is empty");
+            return 400;
+        }
+        if (looks_like_wav(body, name)) {
+            if (!arb_decode_wav(reinterpret_cast<const uint8_t*>(body.data()), body.size(), channel, &dec)) {
+                send_json_error(conn, 400, dec.error);
+                return 400;
+            }
+        } else {
+            if (!arb_decode_csv(body, &dec)) {
+                send_json_error(conn, 400, dec.error);
+                return 400;
+            }
+        }
+        if (name.empty()) name = "uploaded waveform";
+    }
+
+    ArbPrepared prep;
+    if (!arb_prepare(dec, device_fs, rate_mode, normalize, kMaxArbTable, &prep)) {
+        send_json_error(conn, 400, prep.error);
+        return 400;
+    }
+
+    const std::vector<double> preview = table_preview_points(prep.samples);
+
+    gw_lock();
+    GenSource& s = g_sources[slot];
+    if (g_hooks.sweep_uses_source && g_hooks.sweep_uses_source(slot)) {
+        gw_unlock();
+        send_json_error(conn, 409, "in use by the sweep on the Sweeps page");
+        return 409;
+    }
+    s.kind = "table";
+    // If a long WAV/recording exceeds the cycle harmonic limit (4096 samples) while sub==0, default to native loop.
+    if (s.sub == 0 && prep.samples.size() > kMaxArbHarmonicTable) s.sub = 1;
+    const bool is_dim = mode == "preset" && (preset_param == "dim30" || preset_param == "dim100");
+    bool have_preset_freq = false;
+    double preset_freq = 0.0;
+    if (is_dim) {
+        s.phase_deg = 0.0;
+        if (dec.sample_rate > 0.0) {
+            // Exact native-rate 150 Hz cycle table: play sample-for-sample in a loop (O(1) per frame, zero CPU load).
+            s.sub = 1;
+            s.freq = 150.0;
+        } else {
+            s.sub = 0;
+            s.freq = 150.0;
+            have_preset_freq = true;
+            preset_freq = 150.0;
+        }
+    }
+    s.table_name = name;
+    s.table_format = dec.format;
+    s.table_source = source_tag;
+    s.table_rate_mode = arb_rate_mode_name(rate_mode);
+    s.table_channel = channel;
+    s.table_normalize = prep.normalized;
+    s.table_len = static_cast<int64_t>(prep.samples.size());
+    s.table_source_rate = prep.source_rate;
+    s.table_play_rate = prep.play_rate;
+    s.table_peak = prep.peak;
+    s.table_raw_peak = prep.raw_peak;
+    s.table_rms = prep.rms;
+    s.table_crest = prep.crest;
+    s.table_resampled = prep.resampled;
+    s.table_note = prep.note;
+    if (is_dim && s.table_note.empty())
+        s.table_note = preset_param == "dim30" ? "3.15 kHz square (30 kHz pole) + 15 kHz sine, 4:1"
+                                               : "3.15 kHz square (100 kHz pole) + 15 kHz sine, 4:1";
+    s.table_samples = std::move(prep.samples);
+    s.table_raw = std::move(dec);
+    s.table_load_id = 0;
+    s.table_engine_pid = 0;
+
+    std::string engine_warn;
+    if (G->engine) {
+        if (!upload_table_to_engine(slot, &engine_warn)) {
+            s.message = engine_warn;
+        } else if (s.on) {
+            GenCommandArgs a = gen_source_command(s);
+            CmdResult r = gw_cmd_v(CMD_SOURCE_SET, static_cast<uint32_t>(slot), a.args, a.iargs, a.text.c_str(), 2.0);
+            if (cmd_ok(&r)) {
+                double amp = r.results[1];
+                s.applied_db = amp > 0 ? 20.0 * std::log10(amp) : NAN;
+                s.info = r.results[2];
+                g_source_playing |= int64_t(1) << slot;
+            }
+            s.message = gw_said(r);
+            output_command_sent();
+        }
+    }
+    if (engine_warn.empty() && is_dim && device_fs > 0.0) {
+        if (preset_param == "dim30" && device_fs < 88200.0)
+            engine_warn = "Output is under 96 kHz; DIM 30 needs 96 kHz+ for full 30 kHz square bandwidth.";
+        else if (preset_param == "dim100" && device_fs < 176400.0)
+            engine_warn = "Output is under 192 kHz; DIM 100 needs 192 kHz+ for full 100 kHz square bandwidth.";
+    }
+    G->state_dirty = true;
+    const int64_t cur_sub = s.sub;
+    const double dur_s = s.table_play_rate > 0.0 ? static_cast<double>(s.table_len) / s.table_play_rate : 0.0;
+    const int64_t out_len = s.table_len;
+    const std::string out_fmt = s.table_format;
+    const double out_sr = s.table_source_rate, out_pr = s.table_play_rate;
+    const double out_pk = s.table_peak, out_rpk = s.table_raw_peak, out_rms = s.table_rms, out_cr = s.table_crest;
+    const bool out_norm = s.table_normalize, out_resamp = s.table_resampled;
+    const std::string out_note = s.table_note;
+    gw_unlock();
+
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_bool(d, o, "ok", true);
+    jset_int(d, o, "slot", slot);
+    jset_str(d, o, "name", name);
+    jset_str(d, o, "format", out_fmt);
+    jset_str(d, o, "source", source_tag);
+    jset_str(d, o, "rate_mode", arb_rate_mode_name(rate_mode));
+    jset_int(d, o, "channel", channel);
+    jset_bool(d, o, "normalize", out_norm);
+    jset_int(d, o, "len", out_len);
+    jset_num(d, o, "source_rate", out_sr);
+    jset_num(d, o, "play_rate", out_pr);
+    jset_num(d, o, "duration_s", dur_s);
+    jset_num(d, o, "peak", out_pk);
+    jset_num(d, o, "raw_peak", out_rpk);
+    jset_num(d, o, "rms", out_rms);
+    jset_num(d, o, "crest", out_cr);
+    jset_bool(d, o, "resampled", out_resamp);
+    jset_str(d, o, "note", out_note);
+    jset_int(d, o, "sub", cur_sub);
+    if (have_preset_freq) jset_num(d, o, "freq", preset_freq);
+    if (!engine_warn.empty()) jset_str(d, o, "warning", engine_warn);
+    yyjson_mut_val* arr = yyjson_mut_arr(d);
+    for (double v : preview) yyjson_mut_arr_append(arr, yyjson_mut_real(d, v));
+    jset_val(d, o, "preview", arr);
+    send_json_reply(conn, 200, d, o);
+    return 200;
+}
+
+}  // namespace
+
+void gen_route_init() {
+    server_route("/api/generator/files$", r_gen_files);
+    server_route("/api/generator/table$", r_gen_table);
+    server_route("/api/generator/table/preview$", r_gen_table_preview);
 }

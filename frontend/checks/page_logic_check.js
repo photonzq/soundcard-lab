@@ -147,7 +147,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const docEvent = (type, ev) => (docListeners[type] || []).forEach(fn => fn(Object.assign({key: "x"}, ev || {})));
 const deliver = data => run("ws").onmessage({data});
@@ -900,12 +900,19 @@ deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_fram
         {f1_hz: 1000, level_dbfs: -6, harmonics: [], thd_pct: 0, thd_db: -120, thdn_pct: 0.01, thdn_db: -80,
          sinad_db: 80, snr_db: 80, enob: 13, noise_dbfs: -86, noise_density_db: -129, noise_a_dbfs: -88,
          snr_a_db: 82, dynamic_range_db: null, dynamic_range_a_db: null, intermod: null,
+         dim: {fq_hz: 3150, fs_hz: 15000, level_q_dbfs: -4, level_s_dbfs: -18,
+               products: [], d2_pct: 0.0123, d3_pct: 0.0045, dim_pct: 0.0131, dim_db: -77.7},
          multitone: {tones: 4, total_dbfs: -6, tdn_pct: 0.0316, tdn_db: -70.0}, crosstalk: null, band_hz: [20, 20000]},
         {f1_hz: 1000, level_dbfs: -86, harmonics: [], thd_pct: 0, thd_db: -120, thdn_pct: 0.1, thdn_db: -60,
          sinad_db: 60, snr_db: 60, enob: 10, noise_dbfs: -96, noise_density_db: -139, noise_a_dbfs: -98,
-         snr_a_db: 12, dynamic_range_db: null, dynamic_range_a_db: null, intermod: null,
+         snr_a_db: 12, dynamic_range_db: null, dynamic_range_a_db: null, intermod: null, dim: null,
          multitone: null, crosstalk: {from_channel: 0, freq_hz: 1000, db: -80.0}, band_hz: [20, 20000]}
     ]}}));
+check("spectrum table shows DIM rows when present (1 = yes)",
+      /<td class="mt-label">DIM \(%\)<\/td><td class="num"[^>]*><span class="mt-n">0\.0131<\/span>/
+          .test(elements["m-spec"].innerHTML) &&
+      /<td class="mt-label">DIM \(dB\)<\/td><td class="num"[^>]*><span class="mt-n">-77\.7<\/span>/
+          .test(elements["m-spec"].innerHTML) ? 1 : 0, 1, 0);
 check("spectrum table shows Multitone TD+N row when present (1 = yes)",
       /<td class="mt-label">Multitone TD\+N \(dB\)<\/td><td class="num"[^>]*><span class="mt-n">-70.0<\/span>/
           .test(elements["m-spec"].innerHTML) ? 1 : 0, 1, 0);
@@ -918,6 +925,20 @@ check("MAIN-6: the intermodulation and dynamic-range rows, shown before, stay wi
       /<td class="mt-label">Dynamic range, tone at -60 dBFS \(dB\)<\/td><td class="num"><span class="mt-n">-<\/span>/
           .test(elements["m-spec"].innerHTML)
       ? 1 : 0, 1, 0);
+// Subsequent non-DIM readout: DIM rows stay with '-' (MAIN-6).
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 4, target: 0,
+    complete: false, hold: false, data_seconds: 1.0, source: "engine", run_state: "running",
+    measurements: {waveform: [], spectrum: [
+        {f1_hz: 1000, level_dbfs: -6, harmonics: [], thd_pct: 0, thd_db: -120, thdn_pct: 0.01, thdn_db: -80,
+         sinad_db: 80, snr_db: 80, enob: 13, noise_dbfs: -86, noise_density_db: -129, noise_a_dbfs: -88,
+         snr_a_db: 82, dynamic_range_db: null, dynamic_range_a_db: null, intermod: null, dim: null,
+         multitone: null, crosstalk: null, band_hz: [20, 20000]}
+    ]}}));
+check("MAIN-6: DIM rows stay with '-' after a non-DIM readout (1 = yes)",
+      /<td class="mt-label">DIM \(%\)<\/td><td class="num"[^>]*><span class="mt-n">-<\/span>/
+          .test(elements["m-spec"].innerHTML) &&
+      /<td class="mt-label">DIM \(dB\)<\/td><td class="num"[^>]*><span class="mt-n">-<\/span>/
+          .test(elements["m-spec"].innerHTML) ? 1 : 0, 1, 0);
 
 // ---- Reset counters in the Engine panel (command 66 through the gateway's counters message) ---------------------------
 fire("counters-reset");

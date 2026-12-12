@@ -12,6 +12,8 @@ let socket, deviceState, result, cursor = null;
 let lastEnginePid = null;  // kept across disconnects so an engine restart while offline still clears old results
 let steppedResult, gatedResult, impulse, impulseSamples, gateRevision = 0;
 let sweepHarmonics = null;  // the newest fra_harmonics (interfaces.md, Section 13.3); shown with the impulse of its run
+let roomResult = null;      // the newest fra_room (interfaces.md, Section 13.4); shown with the impulse of its run
+let roomCursor = null;      // sample index into the selected band's Schroeder decay curve
 // The impulse plot shows the full record or the gate (the Zoom button); the choice is kept across reloads.
 const fullKey = "scm-ui:/fra:full-impulse";
 const recallFull = () => { try { return localStorage.getItem(fullKey) === "1"; } catch (_) { return false; } };
@@ -42,10 +44,42 @@ const plots = [
     {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "2nd ", "3rd ", "4th "]},
 ].map(config => ({
     ...config,
-    plot: new Plot(el(config.id), 18, () => redraw(), {boxedAxes: true}),
+    plot: new Plot(el(config.id), 18, () => requestDraw(config.id), {boxedAxes: true}),
     readout: el(config.id + "-cursor"),
 }));
-const impulsePlot = new Plot(el("impulse"), 20, () => drawImpulse(), {boxedAxes: true});
+const roomPlot = new Plot(el("room-decay"), 18, () => requestDraw("room"), {boxedAxes: true});
+const impulsePlot = new Plot(el("impulse"), 20, () => requestDraw("impulse"), {boxedAxes: true});
+
+// Coalesce changes to the response and the gate. A gate drag only needs the impulse canvas.
+const RESPONSE_PLOTS = plots.map(item => item.id);
+const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room"], due => {
+    if (due.has("room")) drawRoomDecay();
+    if (due.has("impulse")) drawImpulse();
+    if (RESPONSE_PLOTS.some(id => due.has(id))) drawResponse(due);
+});
+function redraw() { requestDraw(RESPONSE_PLOTS); }
+
+// What the page writes, written only when it changes: every write of a text, a class, a title or a state makes the
+// browser work out the page's style and layout again, which on a slow processor is much of what a status message costs
+// (notes/framework/performance_review.md, The pages on weak computers). put sets a property; putHtml and putText set
+// the content of an element that holds markup at times (the message line, the readouts), keeping the markup last
+// written (htmlShown), since the browser's own serialisation of it need not be the same string.
+function put(e, key, value) {
+    if (e[key] !== value) e[key] = value;
+}
+const htmlShown = new WeakMap();
+function putHtml(e, html) {
+    if (htmlShown.get(e) === html) return false;
+    e.innerHTML = html;
+    htmlShown.set(e, html);
+    return true;
+}
+function putText(e, text) {
+    if (!htmlShown.has(e) && e.textContent === text) return false;
+    e.textContent = text;
+    htmlShown.delete(e);
+    return true;
+}
 
 // Physical units (interfaces.md, Section 22.6; units.js). The page shows full-scale units until the user picks volts or
 // sound pressure in its Units list. The gateway has already divided an FRA result by the inputs' equalisers (Section
@@ -113,8 +147,8 @@ function unitsNote(scale, data) {
 function showUnitsNote(text) {
     const pop = el("units-note");
     if (!text && typeof pop.matches === "function" && pop.matches(":popover-open")) pop.hidePopover();
-    pop.textContent = text;
-    el("units-note-i").hidden = !text;
+    put(pop, "textContent", text);
+    put(el("units-note-i"), "hidden", !text);
 }
 
 // A level in dBFS at an output, as the units chosen give it at the connector, for the result bar: "" where it stays in
@@ -213,8 +247,8 @@ function outputBoxes(count) {
     }
     const shared = deviceState?.fra_out?.outputs ?? 1;
     for (const cb of box.querySelectorAll("input")) {
-        if (document.activeElement !== cb) cb.checked = (shared >> Number(cb.value) & 1) === 1;
-        cb.disabled = measuring() || pending;
+        if (document.activeElement !== cb) put(cb, "checked", (shared >> Number(cb.value) & 1) === 1);
+        put(cb, "disabled", measuring() || pending);
     }
 }
 
@@ -236,10 +270,10 @@ function showShared() {
     const note = el("shared"), text = el("shared-text");
     // the line keeps its room while there is nothing to say (visibility), so that the gate panel below never moves
     const none = externalMode() || entries.length === 0;
-    note.style.visibility = none ? "hidden" : "";
+    put(note.style, "visibility", none ? "hidden" : "");
     if (none) {
         setText(text, "");
-        note.title = "";
+        put(note, "title", "");
         return;
     }
     // the rows by the generator's names for them, the pass-through rows as their inputs, not the gateway's slot names
@@ -265,10 +299,19 @@ function showShared() {
     const it = new Set(entries.flatMap(([, names]) => names)).size > 1 ? "them" : "it";
     setText(text, clauses.join("; ") +
         (fo.playing ? `: the response contains ${it}.` : `: a run's response would contain ${it}.`));
-    note.title = text.textContent + " Generator page";
+    put(note, "title", text.textContent + " Generator page");
 }
 
+// The setup, its buttons and lines from the state, the run's status and the fields chosen; every value written only
+// when it changes. Nothing is written while the tab is hidden (hiddenNow).
+let rowsShown = null;  // the inputs the setup's rows were last shown for (their key)
+function hiddenNow() { return document.hidden === true; }
+document.addEventListener("visibilitychange", () => {
+    if (!hiddenNow()) { showState(); displayResult(); }
+});
+
 function showState() {
+    if (hiddenNow()) return;
     const ins = deviceState?.input;
     const outs = deviceState?.output;
     const external = externalMode();
@@ -281,38 +324,46 @@ function showState() {
     channelOptions(el("reference"), ins?.channels ?? 0, 0);
     outputBoxes(Math.min(outs?.channels ?? 0, 32));
     showShared();
-    for (const item of document.querySelectorAll("[data-fra-pair]")) item.hidden = !paired;
-    for (const item of document.querySelectorAll(
-        "[data-fra-step], [data-fra-impulse], [data-fra-generated]")) {
-        item.hidden = (item.hasAttribute("data-fra-step") && swept) ||
-            (item.hasAttribute("data-fra-impulse") && !swept) ||
-            (item.hasAttribute("data-fra-sweep") && (periodic || external)) ||
-            (item.hasAttribute("data-fra-periodic") && !periodic) ||
-            (item.hasAttribute("data-fra-aperiodic") && periodic) ||
-            (item.hasAttribute("data-fra-external") && !external) ||
-            (item.hasAttribute("data-fra-generated") && external) ||
-            (item.hasAttribute("data-fra-single") && paired);
-        if (item.matches("input, select")) item.disabled = item.hidden;
+    // the setup's rows follow the inputs, the method and the stimulus: set again only when one of these changes, not at
+    // every state and status of the gateway
+    const rows = `${paired}|${swept}|${periodic}|${external}`;
+    if (rows !== rowsShown) {
+        rowsShown = rows;
+        for (const item of document.querySelectorAll("[data-fra-pair]")) put(item, "hidden", !paired);
+        for (const item of document.querySelectorAll(
+            "[data-fra-step], [data-fra-impulse], [data-fra-generated]")) {
+            const hidden = (item.hasAttribute("data-fra-step") && swept) ||
+                (item.hasAttribute("data-fra-impulse") && !swept) ||
+                (item.hasAttribute("data-fra-sweep") && (periodic || external)) ||
+                (item.hasAttribute("data-fra-periodic") && !periodic) ||
+                (item.hasAttribute("data-fra-aperiodic") && periodic) ||
+                (item.hasAttribute("data-fra-external") && !external) ||
+                (item.hasAttribute("data-fra-generated") && external) ||
+                (item.hasAttribute("data-fra-single") && paired);
+            put(item, "hidden", hidden);
+            if (item.matches("input, select")) put(item, "disabled", hidden);
+        }
     }
     const incompatible = available && !external && ins.rate !== outs.rate;
     const insufficient = paired && (ins?.channels ?? 0) < 2;
-    el("settings").disabled = !available || active || pending;
-    start.disabled = !available || active || pending || incompatible || insufficient;
-    cancel.disabled = !available || !active || pending;
-    progress.max = status.total || 1;
-    progress.value = status.done;
+    put(el("settings"), "disabled", !available || active || pending);
+    put(start, "disabled", !available || active || pending || incompatible || insufficient);
+    put(cancel, "disabled", !available || !active || pending);
+    put(progress, "max", status.total || 1);
+    put(progress, "value", status.done);
     // The header's status line gives the gateway's warnings and errors as on every page (breaks in the input among
     // them), after "measuring" while this page's run aligns, measures or analyzes (header.js); the setup panel says
     // what the FRA has, or what it lacks (usability review 2.7). Before the first state it says it is connecting.
     globalThis.ScmHeader?.connection(socket, deviceState, active ? "measuring" : "");
     const devices = el("devices");
+    let devicesText;
     if (available) {
         const inputMode = ins.processing.mode === "exclusive" ? "exclusive" :
             ins.processing.raw_active ? "shared raw" : "shared processed";
         // the devices, with their rate while they share one; the mismatch is on the warning line above Run (FRA-8)
-        devices.textContent = (external ? "" : outs.device + " → ") + ins.device + " (" + inputMode + ")" +
+        devicesText = (external ? "" : outs.device + " → ") + ins.device + " (" + inputMode + ")" +
             (incompatible ? "" : `, ${ins.rate} Hz`);
-        devices.className = "small";
+        put(devices, "className", "small");
     } else {
         const inRun = ins?.state === "running", outRun = external || outs?.state === "running";
         const missing = deviceState?.engine && !deviceState.fra_available ? "This engine offers no FRA." :
@@ -320,10 +371,11 @@ function showState() {
             !inRun ? "No input stream running: open it from Scope and spectrum." :
             "No output stream running: open it from Scope and spectrum.";
         // a lost connection is said once, by the header's status line (interfaces.md, Section 8.3; FRA-18)
-        devices.textContent = socket?.readyState !== WebSocket.OPEN ? "" : missing;
-        devices.className = "small status-error";
+        devicesText = socket?.readyState !== WebSocket.OPEN ? "" : missing;
+        put(devices, "className", "small status-error");
     }
-    devices.title = devices.textContent;
+    put(devices, "textContent", devicesText);
+    put(devices, "title", devicesText);
     // The reasons Run is disabled, on one reserved line above it (ui_audit.md, FRA-10, FRA-8): too few capture channels
     // for two inputs, in the error colour, and the rates' mismatch, in the caution colour, which the device line no
     // longer carries. Written only when it changes.
@@ -331,12 +383,12 @@ function showState() {
     const reasons = [insufficient ? "Two capture channels are required." : "",
                      incompatible ? `Rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` : ""];
     const warnText = reasons.filter(Boolean).join(" ");
-    if (warn.textContent !== warnText) warn.textContent = warnText;
-    warn.title = warnText;
-    warn.className = "small " + (insufficient ? "status-error" : "status-warning");
+    put(warn, "textContent", warnText);
+    put(warn, "title", warnText);
+    put(warn, "className", "small " + (insufficient ? "status-error" : "status-warning"));
     // what the reference is: in the setup title's information bubble, written only when its text changes, so that a
     // pinned bubble keeps a selection in it (FRA-19); a missing channel stays in view
-    el("reference-help-i").hidden = insufficient;
+    put(el("reference-help-i"), "hidden", insufficient);
     const helpText = insufficient ? "" :
         external ? "Trigger on the " + (paired ? "recorded reference" : "response input") +
             ". Positive levels trigger on a rising crossing, negative levels on a falling crossing." :
@@ -365,9 +417,9 @@ function fieldCheck() {
     const p = fieldProblem();
     if (message.textContent !== fieldError.text) fieldError = null;  // the line says something else now
     else if (!p || p.key !== fieldError.key) {
-        message.textContent = "";
-        message.title = "";
-        message.className = "small";
+        putText(message, "");
+        put(message, "title", "");
+        put(message, "className", "small");
         fieldError = null;
     }
 }
@@ -386,20 +438,23 @@ function showStatus(next) {
         showState();
         return;
     }
-    const missing = result?.run === next.run ? result.rows[1].filter(value => value === null).length : 0;
+    const missing = result?.run === next.run ? result.rows[1].reduce((n, value) => n + (value === null ? 1 : 0), 0) : 0;
     // the step counts of a stepped run in fixed-width boxes (interfaces.md, Section 9), keyed on the phase and the
     // method, not on the engine's words; the impulse methods count phases, not steps, and their messages stay text.
     // The method cannot change during a run: the settings are disabled while it measures.
     // At the end of a run the engine's "Measurement complete." repeats the result bar and is not shown (interfaces.md,
     // Section 8.3; ui_audit.md, FRA-3); the points with too little signal stay, in the caution colour.
+    // The message line is written whether or not the tab shows: it holds the run's last words, which nothing else keeps,
+    // and costs one write when they change.
     const said = next.phase === "complete" ? "" : next.message || "";
     if (next.phase === "measuring" && !impulseMode())
         // the 1 kHz reference of a normalized run is a step more than the points asked for: said (ui_audit.md, ACT-3)
-        message.innerHTML = "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps" +
-            (el("normalize").checked && next.total === Number(el("points").value) + 1 ? ": the points asked for and the 1 kHz reference." : ".");
+        putHtml(message, "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps" +
+            (el("normalize").checked && next.total === Number(el("points").value) + 1 ?
+                ": the points asked for and the 1 kHz reference." : "."));
     else if (next.phase === "measuring" && periodicMode() && next.total > 1)  // the periods averaged, then the analysis
-        message.innerHTML = "Averaged " + fnum(next.done, 2, 0, false) + " of " + fnum(next.total - 1, 2, 0, false) +
-            " periods.";
+        putHtml(message, "Averaged " + fnum(next.done, 2, 0, false) + " of " + fnum(next.total - 1, 2, 0, false) +
+            " periods.");
     else {
         // a run cut short keeps what it measured (the user's choice; interfaces.md, Section 13.2)
         const kept = result?.partial && result.run === next.run && (next.phase === "cancelled" || next.phase === "failed")
@@ -407,11 +462,12 @@ function showStatus(next) {
                    "The average of the " + result.periods + " periods measured is kept.") :
                result.rows[0].length === 1 ? "The point measured is kept." :
                "The " + result.rows[0].length + " points measured are kept.") : "";
-        message.textContent = [said, kept, missing ? missing + " points had insufficient signal." : ""]
-            .filter(Boolean).join(" ");
+        putText(message, [said, kept, missing ? missing + " points had insufficient signal." : ""]
+            .filter(Boolean).join(" "));
     }
-    message.className = "small" + (next.phase === "failed" ? " status-error" : missing && !said ? " status-warning" : "");
-    message.title = message.textContent;
+    put(message, "className", "small" + (next.phase === "failed" ? " status-error" :
+        missing && !said ? " status-warning" : ""));
+    put(message, "title", message.textContent);
     showState();
     // the result bar says "measuring" or "incomplete" for a partial result of this run
     if (phaseChanged && result?.partial && result.run === next.run) displayResult();
@@ -455,9 +511,9 @@ function nearestIndex(frequencies, f) {
     return best;
 }
 
-// The secondary plots fold to their heading (Coherence, SNR, Distortion), each remembered in this browser, as the main
-// page's plots are (app.js): the minimize button's glyph and title say what a click does.
-const FOLDABLE = ["coherence", "snr", "distortion"];
+// The secondary plots fold to their heading (Coherence, SNR, Distortion, Room acoustics), each remembered in this
+// browser, as the main page's plots are (app.js): the minimize button's glyph and title say what a click does.
+const FOLDABLE = ["coherence", "snr", "distortion", "room"];
 const foldKey = v => "scm-ui:/fra:minimized-" + v;
 function setFolded(v, on, draw = true) {  // draw: false while the page loads, before the plots exist
     el(v + "-panel").classList.toggle("minimized", on);
@@ -468,7 +524,10 @@ function setFolded(v, on, draw = true) {  // draw: false while the page loads, b
         b.title = on ? "Restore" : "Minimize";
         b.setAttribute("aria-label", b.title);
     }
-    if (draw) redraw();
+    if (draw) {
+        if (v === "room") requestDraw("room");
+        else redraw();
+    }
 }
 for (const v of FOLDABLE) {
     const b = el(v + "-min");
@@ -495,27 +554,32 @@ function freqSpan(r, swept) {
 // gated impulse response that had a noise impulse (framework_plan.md, Section 45).
 const snrValues = data => (data ? (data.method === "impulse" ? data.snr_db : data.rows[10]) ?? null : null);
 
+// The result of the method chosen becomes the one shown; the panels, the result bar and the plots follow, written only
+// where they change, and not while the tab is hidden (hiddenNow): the result is still taken then.
 function displayResult() {
     const swept = impulseMode();
-    const data = result = swept ? gatedResult : steppedResult;
+    const data = swept ? gatedResult : steppedResult;
+    if (result !== data) cursor = null;
+    result = data;
+    if (hiddenNow()) return;
     // the note keeps its room when it does not apply (visibility), so that the buttons below never move
-    el("filtered-note").style.visibility = data && (data.filtered || data.filter_corrected) ? "" : "hidden";
+    put(el("filtered-note").style, "visibility", data && (data.filtered || data.filter_corrected) ? "" : "hidden");
     const dual = !!data && data.reference >= 0 && !swept;
-    // the stepped sine's harmonics from its rows; a synchronised sweep's from fra_harmonics (Section 13.3)
     const harmonics = swept ? harmonicsShown() : null;
     const hasDistortion = !!data && (swept ? !!harmonics : data.rows.length >= 10 && data.rows[6].some(Number.isFinite));
-    el("legend").hidden = el("coherence-panel").hidden = !dual;
-    el("snr-panel").hidden = !(snrValues(data) ?? []).some(Number.isFinite);
-    el("distortion-panel").hidden = !hasDistortion;
-    el("dist-csv").hidden = !swept;
-    el("dist-noise-key").hidden = !swept;
-    el("dist-note").hidden = !swept;
-    el("dist-note").textContent = harmonics ? harmonics.message : "";
-    el("dist-note").title = el("dist-note").textContent;
-    el("gate-panel").hidden = el("impulse-panel").hidden = !swept || !impulseSamples;
-    el("delay-panel").hidden = !el("show-delay").checked || !data;
-    el("margins-info").hidden = el("margins").value === "off" || !data;
-    el("export").disabled = !data;
+    put(el("legend"), "hidden", !dual);
+    put(el("coherence-panel"), "hidden", !dual);
+    put(el("snr-panel"), "hidden", !(snrValues(data) ?? []).some(Number.isFinite));
+    put(el("distortion-panel"), "hidden", !hasDistortion);
+    for (const id of ["dist-csv", "dist-noise-key", "dist-note"]) put(el(id), "hidden", !swept);
+    put(el("dist-note"), "textContent", harmonics?.message || "");
+    put(el("dist-note"), "title", el("dist-note").textContent);
+    put(el("gate-panel"), "hidden", !swept || !impulseSamples);
+    put(el("impulse-panel"), "hidden", !swept || !impulseSamples);
+    put(el("delay-panel"), "hidden", !el("show-delay").checked || !data);
+    put(el("margins-info"), "hidden", el("margins").value === "off" || !data);
+    put(el("export"), "disabled", !data);
+    let info;
     if (data) {
         // a result so far (interfaces.md, Section 13.2): while its run measures, or after it ended early
         const ended = data.partial && !(status.run === data.run && measuring());
@@ -544,14 +608,175 @@ function displayResult() {
             : levelStr + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "");
         const averaged = periodic && data.periods > 0 ? " · " + data.periods + (data.periods === 1 ? " period" :
             " periods") + " averaged" : "";
-        el("result-info").textContent = "Run " + data.run + " · " + (external && data.reference < 0 ?
+        info = "Run " + data.run + " · " + (external && data.reference < 0 ?
             "Input " + (data.response + 1) : input) + (external ? " · " : " · Output " + (data.output + 1) +
             " at " + level + " · ") + duration + averaged + partialNote + gainNote(gainScale(data));
-    } else el("result-info").textContent = "Run a measurement to display its response.";
-    el("result-info").title = el("result-info").textContent;
+    } else info = "Run a measurement to display its response.";
+    put(el("result-info"), "textContent", info);
+    put(el("result-info"), "title", info);
     showUnitsNote(unitsNote(gainScale(data), data));
-    redraw();
-    drawImpulse();
+    requestDraw([...RESPONSE_PLOTS, "impulse"]);
+    showRoom();
+}
+
+// ---- room acoustics (interfaces.md, Section 13.4) -------------------------------------------------------------------
+function roomShown() {
+    if (!roomResult || !impulse || roomResult.run !== impulse.run) return null;
+    return roomResult;
+}
+
+function roomBandLabel(b) {
+    if (b.label === "broadband") return "Broadband";
+    return b.label.endsWith("k") ? b.label.slice(0, -1) + " kHz" : b.label + " Hz";
+}
+
+function roomBandSelected(r) {
+    if (!r || !r.bands || !r.bands.length) return null;
+    const val = el("room-band").value;
+    return r.bands.find(b => b.label === val) || r.bands[0];
+}
+
+function showRoom() {
+    const r = impulseMode() ? roomShown() : null;
+    el("room-panel").hidden = !r;
+    if (!r) {
+        roomCursor = null;
+        el("room-cursor").textContent = "";
+        el("room-cursor").title = "";
+        return;
+    }
+    const bands = r.bands || [];
+    const note = el("room-note");
+    if (r.message) {
+        note.textContent = r.message;
+        note.className = "small msg-line status-warning";
+    } else {
+        note.textContent = "Analysis " + r.start_ms.toFixed(1) + " to " + r.end_ms.toFixed(1) + " ms (" +
+            Math.max(0, r.end_ms - r.start_ms).toFixed(0) + " ms); decay step " + r.decay_step_ms + " ms";
+        note.className = "small msg-line";
+    }
+    note.title = note.textContent;
+    const sel = el("room-band");
+    const sig = bands.map(b => b.label).join(",");
+    if (sel.dataset.sig !== sig) {
+        const keep = sel.value;
+        sel.dataset.sig = sig;
+        sel.replaceChildren(...bands.map(b => new Option(roomBandLabel(b), b.label)));
+        if (bands.some(b => b.label === keep)) sel.value = keep;
+        else if (bands.some(b => b.label === "1k")) sel.value = "1k";
+        else if (bands.length) sel.value = bands[0].label;
+        roomCursor = null;
+    }
+    el("room-csv").disabled = !bands.length;
+    const chosen = roomBandSelected(r);
+    const fmtVal = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v.toFixed(d) : "-");
+    const rTip = v => (typeof v === "number" && Number.isFinite(v) ? "r = " + v.toFixed(4) : "");
+    const rows = bands.map(b => {
+        const tr = document.createElement("tr");
+        if (chosen && b.label === chosen.label) tr.className = "selected";
+        tr.addEventListener("click", () => {
+            el("room-band").value = b.label;
+            roomCursor = null;
+            showRoom();
+        });
+        const add = (text, cls = "", tip = "") => {
+            const td = document.createElement("td");
+            td.textContent = text;
+            if (cls) td.className = cls;
+            if (tip) td.title = tip;
+            tr.append(td);
+        };
+        const rangeTip = b.low_hz > 0 && b.high_hz > 0 ?
+            b.low_hz.toFixed(1) + " to " + b.high_hz.toFixed(1) + " Hz" : "";
+        add(roomBandLabel(b), "", rangeTip);
+        add(fmtVal(b.edt_s, 3), "num", rTip(b.r_edt));
+        add(fmtVal(b.t20_s, 3), "num", rTip(b.r_t20));
+        add(fmtVal(b.t30_s, 3), "num", rTip(b.r_t30));
+        add(fmtVal(b.curvature_pct, 1), "num");
+        add(fmtVal(b.c50_db, 2), "num");
+        add(fmtVal(b.c80_db, 2), "num");
+        add(typeof b.d50 === "number" && Number.isFinite(b.d50) ? (100 * b.d50).toFixed(1) : "-", "num");
+        add(fmtVal(b.ts_ms, 1), "num");
+        add(fmtVal(b.inr_db, 1), "num", typeof b.crossing_ms === "number" && Number.isFinite(b.crossing_ms) ?
+            "Lundeby crossing at " + b.crossing_ms.toFixed(0) + " ms" : "");
+        add(b.note || "", b.note ? "status-warning" : "", b.note || "");
+        return tr;
+    });
+    el("room-rows").replaceChildren(...rows);
+    requestDraw("room");
+}
+
+function drawRoomDecay() {
+    if (!roomPlot.visible) return;
+    const p = roomPlot;
+    p.begin();
+    const r = impulseMode() ? roomShown() : null;
+    const b = roomBandSelected(r);
+    const curve = b && Array.isArray(b.decay_db) ? b.decay_db : [];
+    const stepMs = r && r.decay_step_ms > 0 ? r.decay_step_ms : 5;
+    if (!curve.length) {
+        p.frame("ms", "dB");
+        p.message(r?.message || "No decay curve");
+        el("room-cursor").textContent = "";
+        el("room-cursor").title = "";
+        return;
+    }
+    const tMax = Math.max(stepMs, (curve.length - 1) * stepMs);
+    const minVal = curve.reduce((a, v) => (Number.isFinite(v) ? Math.min(a, v) : a), 0);
+    const yMin = Math.min(-60, 10 * Math.floor(Math.max(-90, minVal) / 10));
+    const dy = -yMin > 80 ? 20 : 10;
+    const xpos = t => p.pw * t / tMax;
+    const ypos = v => p.ph * (0 - v) / (0 - yMin);
+    const dt = niceStep(tMax, p.pw < 360 ? 5 : 9);
+    for (let t = 0; t <= tMax + dt * 1e-6; t += dt) p.gridX(xpos(t), fmt(t, dt));
+    for (let v = yMin; v <= 1e-6; v += dy) p.gridY(ypos(v), fmt(v, dy));
+    p.clip();
+    const c = p.ctx;
+    if (typeof b.crossing_ms === "number" && Number.isFinite(b.crossing_ms) && b.crossing_ms > 0 && b.crossing_ms <= tMax) {
+        const cx = Math.round(p.m.l + xpos(b.crossing_ms)) + 0.5;
+        c.save();
+        c.strokeStyle = cssVar("--marker");
+        c.fillStyle = cssVar("--marker");
+        c.lineWidth = 1;
+        c.setLineDash([4, 4]);
+        c.beginPath(); c.moveTo(cx, p.m.t); c.lineTo(cx, p.m.t + p.ph); c.stroke();
+        c.setLineDash([]);
+        c.font = FONT;
+        c.textBaseline = "top";
+        const lab = "crossing";
+        const w = c.measureText(lab).width;
+        const right = cx + 4 + w > p.m.l + p.pw;
+        c.textAlign = right ? "right" : "left";
+        c.fillText(lab, right ? cx - 4 : cx + 4, p.m.t + 4);
+        c.restore();
+    }
+    c.strokeStyle = cssVar(TRACES[0]);
+    c.lineWidth = 1.5;
+    c.beginPath();
+    let pen = false;
+    for (let i = 0; i < curve.length; ++i) {
+        const v = curve[i];
+        if (!Number.isFinite(v)) { pen = false; continue; }
+        const x = p.m.l + xpos(i * stepMs), y = p.m.t + ypos(Math.max(yMin, Math.min(0, v)));
+        if (pen) c.lineTo(x, y); else c.moveTo(x, y);
+        pen = true;
+    }
+    c.stroke();
+    if (roomCursor !== null && roomCursor >= 0 && roomCursor < curve.length) {
+        const t = roomCursor * stepMs, v = curve[roomCursor];
+        const x = Math.round(p.m.l + xpos(t)) + 0.5;
+        c.strokeStyle = cssVar("--frame");
+        c.lineWidth = 1;
+        c.beginPath(); c.moveTo(x, p.m.t); c.lineTo(x, p.m.t + p.ph); c.stroke();
+        el("room-cursor").innerHTML = roomBandLabel(b) + ": " + fnum(t, 5, 1, false) + " ms, " +
+            fnum(Number.isFinite(v) ? v : null, 4, 2, true) + " dB";
+        el("room-cursor").title = el("room-cursor").textContent;
+    } else {
+        el("room-cursor").textContent = "";
+        el("room-cursor").title = "";
+    }
+    p.unclip();
+    p.frame("ms", "dB");
 }
 
 // Returns whether the gate went to the gateway.
@@ -593,7 +818,7 @@ async function loadImpulse(data) {
         gatedResult = undefined;
         displayResult();
         if (impulseMode()) {
-            message.textContent = error.message;
+            putText(message, error.message);
             message.title = error.message;
             message.className = "small status-error";
         }
@@ -665,7 +890,7 @@ function drawImpulse() {
     // edge (ui_audit.md, FRA-15); first, since the plot area's width follows from it
     const yLabels = [];
     for (let v = low; v <= high + step / 100; v += step) yLabels.push([v, fmt(v, step)]);
-    p.m.l = labelMargin(p.ctx, yLabels.map(([, text]) => text));
+    p.m.l = fraLabelMargin(p.ctx, yLabels.map(([, text]) => text));
     const y = value => p.ph * (high - value) / (high - low);  // a value in the units shown
     const ys = sample => y(k * sample);                         // a stored sample, in full scale
     // Gate coordinates stay in ms even when the visible labels switch to µs or s.
@@ -740,7 +965,7 @@ function drawImpulse() {
 // The left margin a plot needs for its y labels (ui_audit.md, FRA-15): the widest label as the canvas measures it in the
 // plots' font, the 6 px between a label and the axis and 4 px to the canvas's edge; at least `least`, the 60 px of the
 // plots of plot.js, so that a plot whose labels fit lines up with the others.
-function labelMargin(ctx, labels, least = 60) {
+function fraLabelMargin(ctx, labels, least = 60) {
     ctx.font = FONT;
     let widest = 0;
     for (const text of labels) widest = Math.max(widest, ctx.measureText(text).width || 0);
@@ -882,7 +1107,7 @@ function drawMargins(p, item, margins, xpos, ypos, domain, unityDb) {
     c.restore();
 }
 
-function redraw() {
+function drawResponse(due) {
     const margins = marginsNow();
     // The gain in the units chosen (Section 22.6; Eq. 82): 20 log10(ratio) added to the gain rows, H1 and H2 alike,
     // the phase unchanged. Its unit names what it is in, "dB re FS/FS" where a factor is missing.
@@ -890,12 +1115,15 @@ function redraw() {
     plots.find(item => item.id === "magnitude").unit = scale.dbUnit;
     showMarginsInfo(margins);
     for (const item of plots) {
+        if (!due.has(item.id)) continue;
         const p = item.plot;
         if (!p.visible) continue;
         p.begin();
         if (!result) {
             p.frame("Hz", item.unit);
             p.message("No measurement yet");
+            putText(item.readout, "");
+            put(item.readout, "title", "");
             continue;
         }
         const swept = result.method === "impulse";
@@ -904,7 +1132,8 @@ function redraw() {
         const src = distortion && swept ? harmonicsShown() : result;
         if (!src) {
             p.frame("Hz", item.unit);
-            item.readout.innerHTML = "";
+            putText(item.readout, "");
+            put(item.readout, "title", "");
             continue;
         }
         const rows = src.rows;
@@ -941,8 +1170,8 @@ function redraw() {
         if (distortion && swept && !traces.flat().some(Number.isFinite)) {
             p.frame("Hz", item.unit);
             p.message(src.message || "No harmonics read in this band");
-            item.readout.innerHTML = "";
-            item.readout.title = "";
+            putText(item.readout, "");
+            put(item.readout, "title", "");
             continue;
         }
         const [fMin, fMax] = freqSpan(result, swept);
@@ -1057,9 +1286,10 @@ function redraw() {
             if (noise) val.push("noise " + fnum(Number.isFinite(noise[at]) ? noise[at] : null, 4, 2, true));
             // fixed-width fields (interfaces.md, Section 9): hertz with at least one decimal, values with two, "-" where a
             // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
-            item.readout.innerHTML = cursorHz(frequencies[at], Engineering.spacingAt(frequencies, at)) + ", " + val.join(", ") + " " + item.unit;
-            item.readout.title = item.readout.textContent;
-        } else { item.readout.innerHTML = ""; item.readout.title = ""; }
+            putHtml(item.readout, cursorHz(frequencies[at], Engineering.spacingAt(frequencies, at)) +
+                    ", " + val.join(", ") + " " + item.unit);
+            put(item.readout, "title", item.readout.textContent);
+        } else { putText(item.readout, ""); put(item.readout, "title", ""); }
         p.unclip();
         p.frame("Hz", item.unit);
     }
@@ -1073,8 +1303,10 @@ for (const {plot} of plots) {
         const [fLo, fHi] = freqSpan(result, result.method === "impulse");
         const lo = Math.log10(fLo), hi = Math.log10(fHi);
         const target = lo + fraction * (hi - lo);
-        cursor = frequencies.reduce((best, f, n) => Math.abs(Math.log10(f) - target) <
+        const next = frequencies.reduce((best, f, n) => Math.abs(Math.log10(f) - target) <
             Math.abs(Math.log10(frequencies[best]) - target) ? n : best, 0);
+        if (next === cursor) return;
+        cursor = next;
         redraw();
     });
     plot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
@@ -1098,7 +1330,7 @@ function connect() {
             const pid = m.engine?.pid ?? null;
             if (pid !== null && lastEnginePid !== null && pid !== lastEnginePid) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
-                impulse = impulseSamples = gatedResult = steppedResult = loadingImpulse = null;
+                impulse = impulseSamples = gatedResult = steppedResult = loadingImpulse = sweepHarmonics = roomResult = null;
                 displayResult();
             } else if (pid === null && deviceState?.engine?.pid != null) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
@@ -1113,6 +1345,10 @@ function connect() {
         else if (m.type === "fra_impulse") loadImpulse(m);
         else if (m.type === "fra_harmonics") {
             sweepHarmonics = m;
+            displayResult();
+        }
+        else if (m.type === "fra_room") {
+            roomResult = m;
             displayResult();
         }
         else if (m.type === "fra_gate" && m.revision === gateRevision) {
@@ -1132,10 +1368,10 @@ function connect() {
                 showStatus({run: m.run, phase: "aligning", done: 0, total: m.total, message: m.message});
             else if (m.ok && m.action === "cancel") {
                 // "Cancellation requested." is a plain confirmation (FRA-3): the line is left for the run's end
-                message.textContent = "";
+                putText(message, "");
                 message.className = "small";
             } else if (!m.ok) {
-                message.textContent = m.message;
+                putText(message, m.message);
                 message.className = "small status-error";
             }
             showState();
@@ -1167,7 +1403,7 @@ el("gate-form").addEventListener("submit", event => { event.preventDefault(); re
 el("zoom").addEventListener("click", () => {
     fullImpulse = !fullImpulse;
     try { localStorage.setItem(fullKey, fullImpulse ? "1" : "0"); } catch (_) {}
-    drawImpulse();
+    requestDraw("impulse");
 });
 
 // Dragging an edge of the gate on the impulse plot sets the Start or End field; releasing it applies the gate.
@@ -1189,7 +1425,7 @@ impulsePlot.canvas.addEventListener("pointerdown", e => {
     gateDrag = gateEdgeAt(canvasX(e));
     if (!gateDrag) return;
     impulsePlot.canvas.setPointerCapture(e.pointerId);
-    drawImpulse();
+    requestDraw("impulse");
 });
 impulsePlot.canvas.addEventListener("pointermove", e => {
     const x = canvasX(e);
@@ -1202,14 +1438,14 @@ impulsePlot.canvas.addEventListener("pointermove", e => {
     let ms = Math.max(lo, Math.min(hi, msAt(x)));
     if (gateDrag === "start") left.value = Math.min(ms, Number(right.value) - gap).toFixed(3);
     else right.value = Math.max(ms, Number(left.value) + gap).toFixed(3);
-    drawImpulse();
+    requestDraw("impulse");
 });
 const endGateDrag = e => {
     if (!gateDrag) return;
     gateDrag = null;
     try { impulsePlot.canvas.releasePointerCapture(e.pointerId); } catch (_) {}
     requestGate();
-    drawImpulse();
+    requestDraw("impulse");
 };
 impulsePlot.canvas.addEventListener("pointerup", endGateDrag);
 impulsePlot.canvas.addEventListener("pointercancel", endGateDrag);
@@ -1232,7 +1468,7 @@ start.addEventListener("click", () => {
     const ref = mode.value === "pair" ? get("reference") : -1;
     const problem = fieldProblem();
     if (problem) {
-        message.textContent = problem.text;
+        putText(message, problem.text);
         message.title = problem.text;
         message.className = "small status-error";
         fieldError = problem;  // until the fields no longer give it (fieldCheck)
@@ -1282,6 +1518,33 @@ el("dist-csv").addEventListener("click", () => {
                   "hd4_noise_dbc,hd5_noise_dbc", ...lines, ""].join("\r\n");
     const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
     downloadFile(url, "fra-run-" + h.run + "-harmonics.csv");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+el("room-band").addEventListener("change", () => { roomCursor = null; showRoom(); });
+roomPlot.canvas.addEventListener("pointermove", event => {
+    const r = impulseMode() ? roomShown() : null;
+    const b = roomBandSelected(r);
+    if (!b || !b.decay_db || !b.decay_db.length) return;
+    const frac = Math.max(0, Math.min(1, (event.offsetX - roomPlot.m.l) / roomPlot.pw));
+    roomCursor = Math.round(frac * (b.decay_db.length - 1));
+    requestDraw("room");
+});
+roomPlot.canvas.addEventListener("pointerleave", () => { roomCursor = null; requestDraw("room"); });
+el("room-csv").addEventListener("click", () => {
+    const r = roomShown();
+    if (!r || !r.bands || !r.bands.length) return;
+    const num = v => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
+    const textCell = s => (!s ? "" : /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
+    const cols = ["band", "centre_hz", "low_hz", "high_hz", "edt_s", "t20_s", "t30_s", "r_edt", "r_t20", "r_t30",
+                  "curvature_pct", "c50_db", "c80_db", "d50", "ts_ms", "inr_db", "crossing_ms", "note"];
+    const lines = r.bands.map(b => [
+        b.label, num(b.centre_hz), num(b.low_hz), num(b.high_hz), num(b.edt_s), num(b.t20_s), num(b.t30_s),
+        num(b.r_edt), num(b.r_t20), num(b.r_t30), num(b.curvature_pct), num(b.c50_db), num(b.c80_db),
+        num(b.d50), num(b.ts_ms), num(b.inr_db), num(b.crossing_ms), textCell(b.note || ""),
+    ].join(","));
+    const url = URL.createObjectURL(new Blob([[cols.join(","), ...lines, ""].join("\r\n")], {type: "text/csv"}));
+    downloadFile(url, "fra-run-" + r.run + "-room.csv");
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 

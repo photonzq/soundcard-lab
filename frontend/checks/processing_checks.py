@@ -472,6 +472,55 @@ def check_intermod_and_weighting():
     m, _ = _measured(0.5 * np.sin(2 * np.pi * 997.0 * t) + sigma * rng.standard_normal(n), rate)
     check("dynamic range is None for a tone far from -60 dBFS (1 = yes)", float(m["dynamic_range_db"] is None), 1.0, 0.0)
 
+    # Dynamic intermodulation (DIM 30 at 96 kHz): 3.15 kHz square through 30 kHz pole + 15 kHz sine (4:1).
+    rate_d, n_d, os_d = 96000, 32768, 4
+    n_os = n_d * os_d
+    td = np.arange(n_os) / (rate_d * os_d)
+    aq, as_ = 0.6, 0.15
+    df_d = rate_d / n_d
+    kq, ks = round(3150 / df_d), round(15000 / df_d)
+    fq_d, fs_d = kq * df_d, ks * df_d
+    x_d = np.zeros(n_os)
+    c_sq, Q = [], []
+    for h in range(1, 30, 2):
+        f = h * fq_d
+        if f >= rate_d / 2:
+            break
+        cm = aq * (4.0 / (math.pi * h)) / math.sqrt(1.0 + (f / 30000.0) ** 2)
+        ph = -math.atan(f / 30000.0)
+        c_sq.append(cm)
+        qp = cm * complex(math.cos(ph), math.sin(ph)) / 2j
+        Q.extend([(h, qp), (-h, qp.conjugate())])
+        x_d += cm * np.sin(2 * math.pi * f * td + ph)
+    x_d += as_ * np.sin(2 * math.pi * fs_d * td)
+    y_d = x_d + a2 * x_d ** 2 + a3 * x_d ** 3
+    Y_d = np.abs(np.fft.rfft(y_d))[: n_d // 2 + 1] / n_os
+    p_d = 2.0 * Y_d ** 2
+    p_d[0] = Y_d[0] ** 2
+    dm = measure.dim(p_d, rate_d, n_d, 1.0, 1)
+    p2_ref = sum(0.5 * (a2 * c_sq[i] * as_) ** 2 for i in range(5))
+    p3_ref = sum(0.5 * (3.0 * a3 * as_ * abs(sum(qa * qb for ha, qa in Q for hb, qb in Q if ha + hb == nev))) ** 2
+                 for nev in (2, 4, 6, 8))
+    as_eff = as_ * (1.0 + 0.75 * a3 * as_ ** 2 + 1.5 * a3 * sum(c * c for c in c_sq))
+    ps_ref = 0.5 * as_eff ** 2
+    check("DIM 30: detected (1 = yes)", float(dm is not None), 1.0, 0.0)
+    check("DIM 30: d2_pct vs analytic (%)", dm["d2_pct"], 100 * math.sqrt(p2_ref / ps_ref), 1e-4)
+    check("DIM 30: d3_pct vs analytic (%)", dm["d3_pct"], 100 * math.sqrt(p3_ref / ps_ref), 1e-4)
+    check("DIM 30: dim_pct vs analytic (%)", dm["dim_pct"], 100 * math.sqrt((p2_ref + p3_ref) / ps_ref), 1e-4)
+    check("DIM 30: dim_db vs analytic (dB)", dm["dim_db"], 10 * math.log10((p2_ref + p3_ref) / ps_ref), 1e-3)
+    check("DIM 30: 9 products read", float(len(dm["products"])), 9.0, 0.0)
+    # Off-bin windowed Spectrum (BH7, nfft=16384 at 96 kHz): DIM detected and conflicting intermod suppressed.
+    y_bh = y_d[::os_d].astype(np.float32)[:, None]
+    sp_d = Spectrum(rate_d, 1)
+    sp_d.configure(nfft=16384, window_kind="blackmanharris7", overlap=0.5)
+    sp_d.feed(0, y_bh, [(0, len(y_bh), False)])
+    m_d = measure.spectrum(sp_d.power()[0], rate_d, 16384, sp_d.enbw_bins, 7)
+    check("DIM 30 BH7 off-bin: dim detected (1 = yes)", float(m_d["dim"] is not None), 1.0, 0.0)
+    check("DIM 30 BH7 off-bin: intermod suppressed (1 = yes)", float(m_d["intermod"] is None), 1.0, 0.0)
+    check("DIM 30 BH7 off-bin: dim_pct vs analytic (%)", m_d["dim"]["dim_pct"],
+          100 * math.sqrt((p2_ref + p3_ref) / ps_ref), 2e-3)
+    check("DIM: single tone is None (1 = yes)", float(m["dim"] is None), 1.0, 0.0)
+
 
 class FakeStream:
     """An in-process stand-in for StreamMapping: the reader only needs these attributes and methods."""

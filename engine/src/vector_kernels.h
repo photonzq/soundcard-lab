@@ -1,0 +1,24 @@
+// Loops of the engine written with the processor's vector instructions, for the computers it runs on: SSE2, which every
+// x86-64 processor has; AVX, chosen at run time where the processor and the system have it; NEON, which every 64-bit
+// ARM processor has (a Raspberry Pi, a Banana Pi with a 64-bit system); and the plain loop for anything else and as
+// the reference the checks compare with. Intrinsics rather than assembly: the same source builds with MSVC, GCC and
+// Clang (MSVC has no inline assembly on x64), and the compiler keeps the register allocation and the scheduling.
+// The optional simd_checks target compares each supported implementation with the original scalar formula.
+#pragma once
+
+#include <cstdint>
+
+enum VectorKind { VK_SCALAR = 0, VK_SSE2 = 1, VK_AVX = 2, VK_NEON = 3 };
+
+// The persistence picture's bytes (persistence.cpp, persist_encode): out[i] = 255 sqrt(s) + 0.5 truncated, with
+// s = buf[i] * scale held between 0 and 1, for i < n. Each kind gives the plain double loop's
+// bytes, including at half-code boundaries (the AVX path checks before using a float result).
+void vk_sqrt_u8(const double* buf, uint64_t n, double scale, uint8_t* out);
+
+// The same with the given kind, for the checks and the benchmark: false, with out untouched, when this processor or
+// this build has no such kind.
+bool vk_sqrt_u8_kind(VectorKind kind, const double* buf, uint64_t n, double scale, uint8_t* out);
+
+// The kind vk_sqrt_u8 uses on this processor, and a kind's name.
+VectorKind vk_best();
+const char* vk_name(VectorKind kind);

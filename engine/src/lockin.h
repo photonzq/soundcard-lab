@@ -34,6 +34,7 @@
 
 #include <cstdint>
 
+#include "nco.h"
 #include "pll.h"
 
 constexpr uint32_t kMaxDemods = 8;
@@ -84,6 +85,7 @@ struct Demodulator {
     uint64_t overload_last;   // 1 + the capture index of the last such sample, 0 for none since the filter started
     double overload_hold;     // frames the flag holds after it: 7 tau for sections, T + K (D - 1) for the mean
     bool ref_missing;
+    NcoRotator nco;           // the reference's cosine and sine from frame to frame (nco.h)
     double X, Y;              // the latest output
     uint64_t out_index;
     double* hist;             // stats_window of outputs (re, im)

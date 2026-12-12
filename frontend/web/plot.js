@@ -16,33 +16,41 @@ function cssVar(name) {
     }
     return v;
 }
+const allPlots = [];
 if (typeof matchMedia === "function")
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
         cssCache.clear();
+        for (const P of allPlots) P.backdrop = ScmDisplay.backdropOf(P.canvas);
         if (typeof requestDraw === "function") requestDraw();
     });
 const TRACES = ["--ch1", "--ch2", "--ch3", "--ch4"];
 const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot text in a fixed-width font (style.css)
 
 class Plot {
-    // onResize: called after the canvas changes size (the page redraws).
+    // onResize: called after the canvas changes size (the page redraws), and after the display settings change
+    // (display.js: the pixel ratio of low-power drawing).
     constructor(canvas, marginRight, onResize, {boxedAxes = false} = {}) {
         this.canvas = canvas;
-        this.ctx = canvas.getContext("2d");
+        this.ctx = canvas.getContext("2d", {alpha: false});
         this.boxedAxes = boxedAxes;
         this.m = {l: 60, r: marginRight, t: 18, b: 30};  // the unit of y above the plot area, clear of the tick labels
+        allPlots.push(this);
         new ResizeObserver(() => { this.resize(); if (onResize) onResize(); }).observe(canvas);
+        ScmDisplay.onChange(() => { if (this.dpr === ScmDisplay.pixelRatio()) return; this.resize(); if (onResize) onResize(); });
         this.resize();
     }
 
     resize() {
         const r = this.canvas.getBoundingClientRect();
-        this.dpr = window.devicePixelRatio || 1;
+        this.dpr = ScmDisplay.pixelRatio();
         this.w = Math.max(1, r.width);
         this.h = Math.max(1, r.height);
         this.canvas.width = Math.round(this.w * this.dpr);
         this.canvas.height = Math.round(this.h * this.dpr);
         this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        this.backdrop = ScmDisplay.backdropOf(this.canvas);
+        this.ctx.fillStyle = this.backdrop;  // a new size empties the canvas, black when opaque: never shown so
+        this.ctx.fillRect(0, 0, this.w, this.h);
     }
 
     get pw() { return Math.max(1, this.w - this.m.l - this.m.r); }
@@ -52,7 +60,8 @@ class Plot {
     begin() {
         const c = this.ctx;
         this.lastLabelY = this.lastLabelXEnd = undefined;  // label thinning starts afresh (roomX, roomY)
-        c.clearRect(0, 0, this.w, this.h);
+        c.fillStyle = this.backdrop;  // the canvas is opaque: the colour behind it instead of clearing
+        c.fillRect(0, 0, this.w, this.h);
         c.fillStyle = cssVar("--plot");
         c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
         c.font = FONT;
@@ -180,7 +189,21 @@ class Plot {
 // selected text in is left as it is until the selection goes, and otherwise only the text and attributes that changed
 // are written: the elements stay, and a cell whose text has not changed keeps a selection made in it. (The same code is
 // in lockin.js.)
+// Whether the page holds a selection at all, kept from the browser's selectionchange events, so that the many readouts
+// written each second need not ask for the selection while there is none (on a slow computer asking took a third of
+// the readouts' time). Where the event does not exist (the checks' stand-ins) the selection is asked for every time.
+let selectionKnown = false, selectionAny = false;
+if (typeof document !== "undefined" && document && typeof document.addEventListener === "function"
+        && "onselectionchange" in document) {
+    selectionKnown = true;
+    document.addEventListener("selectionchange", () => {
+        const s = getSelection();
+        selectionAny = !!(s && !s.isCollapsed && s.rangeCount);
+    });
+}
+
 function selectionIn(el) {
+    if (selectionKnown && !selectionAny) return false;
     const s = typeof getSelection === "function" ? getSelection() : null;
     if (!s || s.isCollapsed || !s.rangeCount || typeof el.contains !== "function") return false;
     return el.contains(s.anchorNode) || el.contains(s.focusNode);
@@ -194,19 +217,32 @@ function morphNodes(a, b) {
         if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y.cloneNode(true), x); continue; }
         if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
         if (x.nodeType !== 1) continue;
-        for (const at of Array.from(y.attributes)) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
-        for (const at of Array.from(x.attributes)) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+        const xa = x.attributes, ya = y.attributes;
+        for (let k = 0; k < ya.length; k++) {
+            const at = ya[k];
+            if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+        }
+        // x now has every attribute of y: only with more of them has it any that y lacks
+        if (xa.length > ya.length)
+            for (let k = xa.length - 1; k >= 0; k--) if (!y.hasAttribute(xa[k].name)) x.removeAttribute(xa[k].name);
         morphNodes(x, y);
     }
 }
 
-// The content of el becomes `html`, a string of HTML; setText does the same for plain text.
+// The content of el becomes `html`, a string of HTML; setText does the same for plain text. The same HTML as last time
+// is not parsed again (most readouts repeat between messages); the element's first node and count of nodes, kept with
+// it, show whether anything else wrote to the element meanwhile.
+const shownHtml = new WeakMap();
 function showIn(el, html) {
+    const last = shownHtml.get(el);
+    if (last && last.html === html && last.first === el.firstChild && last.n === (el.childNodes ? el.childNodes.length : 0))
+        return;
     if (selectionIn(el)) return;
     const t = el.childNodes && typeof el.replaceChildren === "function" ? document.createElement("template") : null;
     if (!t || !t.content) { el.innerHTML = html; return; }  // (the checks' stand-in elements)
     t.innerHTML = html;
     morphNodes(el, t.content);
+    shownHtml.set(el, {html, first: el.firstChild, n: el.childNodes.length});
 }
 
 function setText(el, text) {

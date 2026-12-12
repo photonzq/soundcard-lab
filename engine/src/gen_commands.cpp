@@ -224,7 +224,7 @@ static int insert_source(GenCommandQueue* q, Generator* g, const Source* s, uint
         d->tone.pending = false;
         if (coherent) count_from_origin(&d->tone);  // ... or at output frame 0 (Section 8.6)
     }
-    d->coherent = coherent ? 1u : 0u;
+    d->coherent = (coherent && !s->from_start) ? 1u : 0u;
     return static_cast<int>(g->n_sources++);
 }
 
@@ -237,7 +237,7 @@ static bool source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t
         q->dropped.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
-    if (c->kind == GC_FRA_SET && c->source.stop_index != UINT64_MAX)
+    if ((c->kind == GC_FRA_SET || c->kind == GC_SOURCE_SET) && c->source.stop_index != UINT64_MAX)
         g->src[n].stop_index = index + c->source.stop_index;
     c->source.steps = nullptr;  // the generator's copy owns the memory now
     c->source.table = nullptr;
@@ -314,7 +314,8 @@ static void publish_source(GenCommandQueue* q, Generator* g, uint32_t k, uint64_
     r->seq.store(s0 + 1, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
     const int s = q->slot_source[k];
-    if (s < 0 || (g->src[s].kind != SRC_TONE && g->src[s].kind != SRC_WAVE)) {
+    if (s < 0 || (g->src[s].kind != SRC_TONE && g->src[s].kind != SRC_WAVE &&
+                  !(g->src[s].kind == SRC_TABLE && g->src[s].table_play != TABLE_NATIVE))) {
         r->playing = 0;
     } else {
         const ToneState* ts = &g->src[s].tone;
@@ -508,6 +509,31 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
         if (!(std::isfinite(r->amplitude) && std::isfinite(r->offset))) REFUSE("scale or offset not a number");
         n = gen_add_control(st, mask, r->sub, r->input, r->amplitude, r->offset, 0, UINT64_MAX, ramp);
         break;
+    case SRK_TABLE: {
+        if (r->sub > 2) REFUSE("table play mode out of range");
+        if (r->table_data == nullptr || r->table_len < 2 || r->table_len > kMaxArbTable)
+            REFUSE("no table loaded");
+        if (!level_ok) REFUSE("level must be 0 or more");
+        if (r->sub == 0) {
+            if (r->table_len < 3 || r->table_len > kMaxArbHarmonicTable)
+                REFUSE("cycle table: 3 to 4096 samples");
+            if (!(r->freq > 0.0 && r->freq < nyq)) REFUSE("frequency not in 0 to fs/2");
+            n = gen_add_table(st, mask, r->table_data, r->table_len, TABLE_HARMONIC, r->freq, r->amplitude, 0,
+                              UINT64_MAX, ramp, r->phase_rad);
+        } else if (r->sub == 1) {
+            n = gen_add_table(st, mask, r->table_data, r->table_len, TABLE_NATIVE, 0.0, r->amplitude, 0, UINT64_MAX,
+                              ramp);
+            if (n >= 0) st->src[n].from_start = 1;
+        } else {
+            const uint32_t eff_ramp = ramp < r->table_len / 2 ? ramp : r->table_len / 2;
+            const uint64_t stop = static_cast<uint64_t>(r->table_len - eff_ramp);
+            n = gen_add_table(st, mask, r->table_data, r->table_len, TABLE_NATIVE, 0.0, r->amplitude, 0, stop,
+                              eff_ramp);
+            if (n >= 0) st->src[n].from_start = 1;
+        }
+        if (n >= 0) *info = static_cast<double>(r->table_len) / fs;
+        break;
+    }
     default:
         *why = "unknown source kind";
         return false;

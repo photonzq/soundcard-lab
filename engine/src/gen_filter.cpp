@@ -655,6 +655,10 @@ void gf_bank_free(GfBank* b) {
         std::free(f);
         f = nullptr;
     }
+    for (float*& t : b->arb_table) {
+        std::free(t);
+        t = nullptr;
+    }
     std::free(b->stage);
     std::free(b->request);
     b->stage = nullptr;
@@ -665,6 +669,10 @@ void gf_bank_reset(GfBank* b, double fs, uint32_t ramp) {
     for (GenFilter*& f : b->filter) {
         std::free(f);
         f = nullptr;
+    }
+    for (float*& t : b->arb_table) {
+        std::free(t);
+        t = nullptr;
     }
     for (uint32_t f = 0; f < kGfSlots; ++f) {
         if (b->stage != nullptr) stage_clear(&b->stage[f]);
@@ -717,7 +725,7 @@ static uint32_t playing_kind(const GfBank* b, const GenCommandQueue* q, uint32_t
 }
 
 static bool rebuilt_kind(uint32_t k) {
-    return k == SRK_WAVE || k == SRK_PERIODIC_NOISE || k == SRK_MULTITONE || k == SRK_MLS;
+    return k == SRK_WAVE || k == SRK_PERIODIC_NOISE || k == SRK_MULTITONE || k == SRK_MLS || k == SRK_TABLE;
 }
 
 static bool streamed_kind(uint32_t k) {
@@ -851,7 +859,20 @@ const char* gf_bank_prepare_stream(const GfBank* b, uint32_t f, Source* s) {
 
 void gf_bank_started(GfBank* b, uint32_t f, const SourceRequest* r, const GenCommandQueue* q) {
     if (f >= kGfSlots) return;
+    std::free(b->arb_table[f]);
+    b->arb_table[f] = nullptr;
     b->request[f] = *r;
+    if (r->kind == SRK_TABLE && r->table_data != nullptr && r->table_len > 0) {
+        float* copy = static_cast<float*>(std::malloc(static_cast<size_t>(r->table_len) * sizeof(float)));
+        if (copy != nullptr) {
+            std::memcpy(copy, r->table_data, static_cast<size_t>(r->table_len) * sizeof(float));
+            b->arb_table[f] = copy;
+            b->request[f].table_data = copy;
+        } else {
+            b->request[f].table_data = nullptr;
+            b->request[f].table_len = 0;
+        }
+    }
     b->active[f] = 1;
     b->posted[f] = q->head.load(std::memory_order_relaxed);
     b->burst_period[f] = b->burst_on[f] = 0;
@@ -864,5 +885,13 @@ void gf_bank_burst(GfBank* b, uint32_t f, uint64_t period, uint64_t on) {
 }
 
 void gf_bank_stopped(GfBank* b, uint32_t f) {
-    if (f < kGfSlots) b->active[f] = 0;
+    if (f < kGfSlots) {
+        b->active[f] = 0;
+        std::free(b->arb_table[f]);
+        b->arb_table[f] = nullptr;
+        if (b->request != nullptr) {
+            b->request[f].table_data = nullptr;
+            b->request[f].table_len = 0;
+        }
+    }
 }

@@ -165,17 +165,19 @@ const CalUnits = (() => {
                 select.replaceChildren(...off.map(s => new Option(SYSTEMS[s].label, s)));
                 lastOffered = sig;
             }
-            select.value = sys;
-            select.title = off.length > 1 ? `Calibration ${cal?.name || "(unsaved)"}` :
+            // written only when changed: render runs at every state, about twice a second on every page
+            if (select.value !== sys) select.value = sys;
+            let title = off.length > 1 ? `Calibration ${cal?.name || "(unsaved)"}` :
                 "No calibration with factors yet (the Calibration page)";
-            if (wanted !== sys) select.title += `; ${SYSTEMS[wanted].label} needs a calibration that has it`;
+            if (wanted !== sys) title += `; ${SYSTEMS[wanted].label} needs a calibration that has it`;
+            if (select.title !== title) select.title = title;
         }
         if (warn) {
             const text = sys !== "fs" ? volumeWarning() : "";
             const t = text ? text + "." : "";
-            if (warnReserved) warn.title = t;  // a reserved line keeps its room while empty and is cut with ellipsis
-            else warn.hidden = !text;
-            warn.textContent = t;
+            if (warnReserved) { if (warn.title !== t) warn.title = t; }  // a reserved line keeps its room, cut with ellipsis
+            else if (warn.hidden !== !text) warn.hidden = !text;
+            if (warn.textContent !== t) warn.textContent = t;
         }
     }
 
@@ -215,17 +217,23 @@ const CalUnits = (() => {
             wanted = sel.value;
             try { localStorage.setItem(storeKey, wanted); } catch (e) { /* private mode: not kept */ }
             render();
+            lastKey = null;  // the next state compares with the units chosen now
             listeners.forEach(fn => fn());
         });
         render();
     }
 
+    // What the units depend on, kept from the last state (or the user's last choice) rather than made twice at every
+    // state: the listeners run when it changed.
+    let lastKey = null;
+    const unitsKey = () => JSON.stringify([system(), cal && cal.name, cal && cal.inputs, cal && cal.outputs]);
     function update(state) {
-        const before = JSON.stringify([system(), cal && cal.name, cal && cal.inputs, cal && cal.outputs]);
+        if (lastKey === null) lastKey = unitsKey();
         cal = state?.calibration ?? cal;
         render();
-        if (JSON.stringify([system(), cal && cal.name, cal && cal.inputs, cal && cal.outputs]) !== before)
-            listeners.forEach(fn => fn());
+        const key = unitsKey();
+        if (key !== lastKey) listeners.forEach(fn => fn());
+        lastKey = key;
     }
 
     function onChange(fn) { listeners.push(fn); }

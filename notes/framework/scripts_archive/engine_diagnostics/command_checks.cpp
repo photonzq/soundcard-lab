@@ -1138,6 +1138,156 @@ static void check_harmonics_command() {
           meters_harmonics_problem(0, 9, 9, true, false, &c82) == nullptr, 1, 0);
 }
 
+static void check_arb_table() {
+    std::printf("SRK_TABLE: cycle harmonic, native loop, native one-shot, filter rebuild\n");
+    const uint32_t fs = 48000, R = 480;
+    Generator staging, g;
+    gen_init(&staging, 1, fs);
+    gen_init(&g, 1, fs);
+    GenCommandQueue* q = new GenCommandQueue;
+    gen_commands_init(q, R);
+    GfBank b;
+    gf_bank_init(&b);
+    gf_bank_reset(&b, fs, R);
+
+    // Validation checks
+    {
+        SourceRequest r = {};
+        r.kind = SRK_TABLE;
+        r.sub = 0;
+        r.channel_mask = 1;
+        r.freq = 1000.0;
+        r.amplitude = 0.5;
+        Source s = {};
+        double info = 0.0;
+        const char* why = "";
+        check("SRK_TABLE without data refused (1 = yes)",
+              !gen_commands_build(&staging, &r, R, &s, &info, &why) && said(why, "no table loaded"), 1, 0);
+        std::vector<float> big(5000, 0.1f);
+        r.table_data = big.data();
+        r.table_len = static_cast<uint32_t>(big.size());
+        check("SRK_TABLE cycle > 4096 samples refused (1 = yes)",
+              !gen_commands_build(&staging, &r, R, &s, &info, &why) && said(why, "cycle table: 3 to 4096 samples"), 1, 0);
+        r.sub = 3;
+        check("SRK_TABLE sub=3 refused (1 = yes)",
+              !gen_commands_build(&staging, &r, R, &s, &info, &why) && said(why, "table play mode out of range"), 1, 0);
+    }
+
+    // Cycle mode (sub=0, TABLE_HARMONIC) with phase pi/2: sine table becomes cosine; publishes phase reference;
+    // survives a live filter change via GfBank's owned table copy.
+    {
+        const uint32_t L = 64;
+        std::vector<float> tbl(L);
+        for (uint32_t i = 0; i < L; ++i) tbl[i] = static_cast<float>(std::sin(2.0 * kPiD * i / L));
+        SourceRequest r = {};
+        r.kind = SRK_TABLE;
+        r.sub = 0;
+        r.channel_mask = 1;
+        r.freq = 1000.0;
+        r.amplitude = 0.5;
+        r.fade_s = -1.0;  // no ramp
+        r.phase_rad = 0.5 * kPiD;
+        r.table_data = tbl.data();
+        r.table_len = L;
+        Source s = {};
+        double info = 0.0;
+        const char* why = "";
+        check("SRK_TABLE cycle build succeeds (1 = yes)", gen_commands_build(&staging, &r, R, &s, &info, &why), 1, 0);
+        GenCommand c = {};
+        c.kind = GC_SOURCE_SET;
+        c.tone = 0;
+        c.source = s;
+        gen_commands_post(q, &c);
+        gf_bank_started(&b, kGfSourceSlot0 + 0, &r, q);
+        // Overwrite caller's vector to confirm GfBank owns its own copy.
+        std::fill(tbl.begin(), tbl.end(), 0.0f);
+        uint64_t n = 0;
+        std::vector<float> y;
+        gf_render(q, &g, &n, 1, &y);
+        // Frame 0: 0.5 * sin(0 + pi/2) = 0.5; Frame 12 (quarter cycle at 1 kHz / 48 kHz): 0.0.
+        check("SRK_TABLE cycle phase pi/2 at frame 0", y[0], 0.5, 1e-5);
+        check("SRK_TABLE cycle phase pi/2 at frame 12", y[12], 0.0, 1e-5);
+        uint64_t idx0 = 0, ph0 = 0, step = 0;
+        check("SRK_TABLE cycle publishes phase reference (1 = yes)",
+              gen_commands_source_reference(q, 0, &idx0, &ph0, &step) && step > 0, 1, 0);
+        // Apply a 0.5 gain section via gf_bank_apply and verify rebuild uses GfBank's copy.
+        double half[5] = {0.5, 0.0, 0.0, 0.0, 0.0};
+        int code = 0;
+        gf_bank_load_section(&b, kGfSourceSlot0 + 0, 0, 1, half);
+        check("SRK_TABLE filter applied (1 = yes)",
+              gf_bank_apply(&b, q, &staging, kGfSourceSlot0 + 0, fs, 1, 1, 0, 0, false, true, &code) == nullptr, 1, 0);
+        gf_render(q, &g, &n, 4, &y);
+        // After cross-fade (4 * 480 frames), peak should be ~0.25 (half of 0.5).
+        check("SRK_TABLE filtered peak is 0.25", peak(y, y.size() - 480, y.size()), 0.25, 1e-4);
+        // Switch off source and filter.
+        GenCommand off = {};
+        off.kind = GC_SOURCE_OFF;
+        off.tone = 0;
+        gen_commands_post(q, &off);
+        gf_bank_stopped(&b, kGfSourceSlot0 + 0);
+        gf_bank_off(&b, q, &staging, kGfSourceSlot0 + 0, false, true, &code);
+        gf_render(q, &g, &n, 3, &y);
+    }
+
+    // Native loop (sub=1) and one-shot (sub=2) start from sample 0 even at a non-zero output frame.
+    {
+        const uint32_t L = 200;
+        std::vector<float> ramp_tbl(L);
+        for (uint32_t i = 0; i < L; ++i) ramp_tbl[i] = static_cast<float>(i + 1) / static_cast<float>(L);
+        uint64_t n = 12345;  // non-zero start index
+        // Native loop
+        SourceRequest r = {};
+        r.kind = SRK_TABLE;
+        r.sub = 1;
+        r.channel_mask = 1;
+        r.amplitude = 0.5;
+        r.fade_s = -1.0;
+        r.table_data = ramp_tbl.data();
+        r.table_len = L;
+        Source s = {};
+        double info = 0.0;
+        const char* why = "";
+        check("SRK_TABLE native loop build succeeds (1 = yes)", gen_commands_build(&staging, &r, R, &s, &info, &why), 1, 0);
+        GenCommand c = {};
+        c.kind = GC_SOURCE_SET;
+        c.tone = 1;
+        c.source = s;
+        gen_commands_post(q, &c);
+        std::vector<float> y;
+        gf_render(q, &g, &n, 1, &y);  // 480 frames
+        check("SRK_TABLE native loop starts at sample 0", y[0], 0.5 * ramp_tbl[0], 1e-6);
+        check("SRK_TABLE native loop wraps at L", y[L], 0.5 * ramp_tbl[0], 1e-6);
+        check("SRK_TABLE native loop sample L-1", y[L - 1], 0.5 * ramp_tbl[L - 1], 1e-6);
+        GenCommand off = {};
+        off.kind = GC_SOURCE_OFF;
+        off.tone = 1;
+        gen_commands_post(q, &off);
+        gf_render(q, &g, &n, 2, &y);
+
+        // Native one-shot (sub=2): plays L samples from sample 0, then silence and clears slot_playing.
+        r.sub = 2;
+        check("SRK_TABLE native one-shot build succeeds (1 = yes)",
+              gen_commands_build(&staging, &r, R, &s, &info, &why), 1, 0);
+        c.tone = 2;
+        c.source = s;
+        gen_commands_post(q, &c);
+        y.clear();
+        gf_render(q, &g, &n, 1, &y);  // 480 frames (> L=200)
+        check("SRK_TABLE one-shot sample 0", y[0], 0.5 * ramp_tbl[0], 1e-6);
+        check("SRK_TABLE one-shot sample L-1", y[L - 1], 0.5 * ramp_tbl[L - 1], 1e-6);
+        check("SRK_TABLE one-shot silent after L", peak(y, L, y.size()), 0.0, 0.0);
+        gf_render(q, &g, &n, 1, &y);  // collect removes the ended source
+        check("SRK_TABLE one-shot clears slot_playing (1 = yes)",
+              (q->slot_playing.load() & (1u << 2)) == 0, 1, 0);
+    }
+
+    gen_commands_free(q);
+    delete q;
+    gen_free(&g);
+    gen_free(&staging);
+    gf_bank_free(&b);
+}
+
 int main() {
     std::printf("checks of the command path\n");
     check_layout();
@@ -1150,6 +1300,7 @@ int main() {
     check_coherence();
     check_gen_filter_commands();
     check_harmonics_command();
+    check_arb_table();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

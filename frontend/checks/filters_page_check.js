@@ -89,6 +89,7 @@ const sandbox = {
     location: {host: "127.0.0.1:8765"},
     document: {getElementById: id => elements[id] || element(id, {}), documentElement: {}},
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
+    requestAnimationFrame: cb => cb(),
     ResizeObserver: class { observe() {} },
     performance: {now: () => (clock += 1000)},  // every preview is past the 100 ms between two
     setTimeout: () => 0,
@@ -97,7 +98,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "replies.js", "units.js", "filters.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "filters.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = m => run("ws").onmessage({data: JSON.stringify(m)});
 const fire = (id, type) => ((listeners[id] || {})[type] || []).forEach(fn => fn({}));

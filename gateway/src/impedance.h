@@ -51,7 +51,9 @@ void impedance_set_clock(double (*now)());          // the wall clock (time.time
 void impedance_set_folder(const std::string& dir);  // the data folder in place of record_folder(), "" for it
 void impedance_set_spot_on(bool on);                // the spot mode on or off without the tone and the lock-in
 std::string impedance_result_text();                // the impedance_result message as sent last
+std::string impedance_ts_text();                    // the impedance_ts message as sent last
 bool impedance_csv(std::string* text);              // /impedance/result.csv's body; false without a sweep
+bool impedance_ts_csv(std::string* text);           // /impedance/ts.csv's body; false without a valid T/S result
 bool impedance_zma(std::string* text);              // /impedance/result.zma's body
 std::string impedance_current_set_text();           // /impedance/set/current.json's body
 std::string impedance_spot_text();                  // the last impedance_spot message, "" if none

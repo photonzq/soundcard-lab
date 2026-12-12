@@ -496,11 +496,9 @@ other 18 gateway checks pass.
 
 ### What is left
 
-The engine's part: for each picture it reads each channel's buffer of hits twice (8 bytes per pixel, 4 MB for this
-picture's size), once for the brightest pixel and once to encode the bytes. The brightest pixel only grows between two
-rescalings of the weights, so it could be kept up to date as traces are added, saving one of the two passes. Deflate
-(above), and the queues' limit by bytes, their reported drops and the 5 s give-up (Other findings of the review, item 3)
-are not built either.
+The two-pass persistence encoding measured here was subsequently replaced (The engine on weak computers,
+below). Deflate (above), the queues' byte limit, reported drops and the 5 s give-up (Other findings of the
+review, item 3) remain open.
 
 ## Faster frame rates
 
@@ -616,9 +614,65 @@ than on Windows since the page received fewer frames. The engine used about 3.3 
 to 9.4 % at 60 or 100 pictures a second, the gateway 1.3 to 3.9 %. The spectrogram's intervals spread 3.5 to 17 ms, more
 than the 4 ms of the earlier cable runs; that is not explained yet.
 
-What is left on the engine's
-side is the same as for the persistence (What is left, above): keeping the brightest pixel up to date as traces are
-added would save one of the two passes over the hits per picture, which matters more at high picture rates.
+The engine now keeps the channel peak during accumulation. The following measurements cover the replacement.
+
+## The engine on weak computers
+
+The changes are confined to the persistence picture and the lock-in and feedback mixers. The FFT and the
+engine's floating-point validation keep their existing compiler settings. In particular, finite settings are still
+checked with `std::isfinite`.
+
+**Persistence.** Each channel keeps its largest hit and the range of rows touched since the last clear. A hit
+can only increase until the whole channel is multiplied by one nonnegative factor, which preserves the order.
+The encoder can therefore clear the untouched margins and read just the remaining rows once. It skips a group
+of 16 empty pixels with a zero store. The x and y scratch arrays grow on demand and are reused across traces.
+
+`vector_kernels.cpp` selects SSE2 on x86-64, AVX when the processor and OS support its registers, NEON on
+AArch64, or scalar code elsewhere. The AVX path needs no AVX2. All normalize hits in double precision before
+any narrowing, since the exponential weights can reach exp(600). AVX tries the square root in float and checks
+the distance to a byte boundary. Within 2^-13 of a boundary it recomputes the group in double precision.
+The final multiply and add in the reference path have separate rounding. The tests include all 255 boundaries,
+large weights, both accumulation modes, both decay clocks, multiple rescalings, unaligned buffers and short tails.
+
+**Lock-in.** The bank computes fixed phase increments once per packet. The mixer multiplies by a unit phasor
+at each step and recomputes from the 64-bit phase at most 1024 frames apart (plan Section 22).
+A phase jump or a change in step takes the exact path. The PLL keeps its sample-by-sample projection.
+The largest absolute complex error over 1.2 million test phases was 1.64e-13. This bounds the observed
+phasor error in that test only. A relative error for a demodulated sum near zero could be much larger.
+
+**Reproduction.** Build the optional `simd_checks` target from the engine build directory and run
+`simd_checks --time`. It is excluded from a normal build. Each time below is the median of seven batches
+after warm-up, with the same deterministic data on both machines. The full picture is one 1024 by 512
+channel with a dense middle band and sparse hits elsewhere. The other picture encodes a quarter-scale
+sinusoid occupying 128 rows, including clearing the rest. Both time the encoding alone.
+
+| Release build | Full picture SSE2 | Full picture AVX | 128 rows AVX | Rotation and mix, one frame | Eight two-pole demodulators, one input frame |
+|---|---:|---:|---:|---:|---:|
+| Windows, MSVC, i7-1185G7 | 0.216 ms | 0.162 ms | 0.024 ms | 3.02 ns | 44.5 ns |
+| Linux, GCC 13.3, i7-7567U | 0.352 ms | 0.269 ms | 0.029 ms | 2.80 ns | 65.8 ns |
+
+The final column times `lockin_feed` on 1024-frame packets, 10 ms time constant and 100 Sa/s requested,
+including the minimum-rate adjustment. At 192 kHz that is about 0.85% and 1.26% of a core respectively.
+The bank timings exclude device I/O, the gateway and drawing. They are synthetic processing times.
+The ARM64 kernel passed the byte and phase checks under QEMU. There is no physical ARM timing here.
+
+## The pages on weak computers
+
+The Display dialog (interfaces, Section 9.7) controls how often the browser draws and how many pixels
+it paints. Each page schedules the plots that changed together. Opaque canvases paint their panel
+background, the spectrogram reuses its colour bar, and the generator, lock-in and meter readouts update
+existing cells. The lock-in strip and the meter trend keep the extrema of dense columns for drawing.
+The Sweeps page reuses plot geometry when only the cursor changes.
+
+In a two-tab Edge check with software drawing and a device pixel ratio of two, changing low-power drawing
+in Meters reduced the Scope canvas width from 1,888 pixels to 944 without sending a scope command.
+At the 10 frames/s setting, continuous redraw requests produced 13 scope drawings in 1.3 seconds.
+These checks cover resolution, frame pacing and shared settings. They do not measure CPU savings on
+an embedded processor.
+
+`node frontend/checks/display_check.js` checks the frame clock, requests arriving during a wait,
+changes from another tab and missing or invalid local storage. The page checks cover the history
+buffers, missing samples and numerical readouts.
 
 ## Repeating the measurements
 

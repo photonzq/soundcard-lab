@@ -10,6 +10,17 @@ what the engine gives the output device in time and in frequency. The interfaces
 the pages are specified in `notes/framework/interfaces.md`; the design is in `notes/framework/framework_plan.md`
 (Sections 7, 10 and 14).
 
+## Display settings
+
+The gear beside the output indicator opens **Display**. For a slower computer, try **15 frames/s** under
+**Plot redraws**. On a high-density screen, **Low-power drawing** also reduces the number of pixels the
+browser paints. Plot text and lines may look coarser. Choose **Automatic** and turn low-power drawing off
+to restore the defaults.
+
+The settings apply to all open tabs at the same gateway address and persist in this browser. They change
+how often the plots are drawn and the resolution of the canvases. Sampling, FFT length, lock-in output rate,
+readings and recorded data keep their own settings.
+
 ## What runs where
 
 | Part | File | Role |
@@ -77,6 +88,10 @@ has the commands.
 
 ## Frequency response
 
+**Arbitrary waveforms (short table)** are available on the [Generator](http://127.0.0.1:8765/generator) page by setting a source row's **Kind** to **Arbitrary waveform**. Tables up to 262 144 samples (~5.5 s at 48 kHz) can be loaded by uploading a `.wav`/`.rf64`/`.csv`/`.txt` file, choosing an existing WAV, CSV or recorded stream from the data folder, picking a built-in preset, or pasting numeric samples, with selectable channel / mono mix, peak normalisation, and rate-mismatch handling (**Resample**, **Play natively**, or **Refuse**). Playback supports **Cycle (alias-free harmonic)** (up to 4096 samples at any frequency, with phase trigger), **Native rate (loop)**, and **Native rate (once)**.
+
+**Loudspeaker Thiele–Small parameters** are available in the collapsible **Loudspeaker Thiele–Small** panel on the [Impedance](http://127.0.0.1:8765/impedance) page. Capture a calibrated free-air sweep for $R_e$, $f_s$, $Z_\mathrm{max}$, $Q_{ms}$, $Q_{es}$, $Q_{ts}$, $L_e$ and EBP using either the **Complex model fit** (LR-2 voice-coil impedance model) or the classic **3-point algebraic** method, optionally add a second **Added mass** or **Closed box** sweep plus cone diameter $D_d$ (or area $S_d$) for $M_{ms}$, $C_{ms}$, $R_{ms}$, $V_{as}$, $Bl$, $\eta_0$ and sensitivity (1 W / 2.83 V at 1 m), overlay the fitted curve on $|Z|$ and Phase, and save `/impedance/ts.csv`.
+
 **Stop output** is available from every page. It acts independently of the ordinary command queue, immediately
 silences all generator tones and sources on the next render buffer, and cancels any active FRA run while leaving live
 scope, spectrum and lock-in running. Audio already buffered by Windows or the device can finish playing. No resume step
@@ -119,6 +134,11 @@ level near its floor is the measurement's noise, not distortion. The impulse plo
 plot's own **Save CSV** writes the levels and floors. The harmonics need a quiet path: through a laptop's own speaker
 and microphone they read their floor, and the stepped sine reads the harmonics 12 to 18 dB lower
 (`notes/framework/framework_plan.md`, Section 46; `notes/framework/interfaces.md`, Section 13.3).
+
+For any complete impulse measurement, the foldable **Room acoustics** panel shows ISO 3382 parameters broadband and in
+octave bands (63 Hz to 8 kHz inside the measured band): EDT, T20, T30, curvature, C50, C80, D50, Ts, and INR from
+Lundeby-truncated Schroeder backward integration, together with the selected band's Schroeder decay curve and **Save CSV**
+(`notes/framework/framework_plan.md`, Section 47; `notes/framework/interfaces.md`, Section 13.4).
 
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.

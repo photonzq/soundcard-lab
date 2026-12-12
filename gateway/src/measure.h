@@ -48,6 +48,13 @@ struct MeasMultitone {
     double total_dbfs, tdn_pct, tdn_db;
 };
 
+struct MeasDim {
+    bool valid;
+    double fq_hz, fs_hz, level_q_dbfs, level_s_dbfs;
+    std::vector<MeasProduct> products;  // 9 products from 0.75 to 13.35 kHz
+    double d2_pct, d3_pct, dim_pct, dim_db;
+};
+
 struct MeasCrosstalk {
     bool valid;
     int from_channel;
@@ -67,6 +74,7 @@ struct MeasSpectrum {
         snr_a_db, dynamic_range_db, dynamic_range_a_db;
     MeasIntermod intermod;
     MeasMultitone multitone;
+    MeasDim dim;
     double band_lo_hz, band_hi_hz;
     bool has_crosstalk;  // the gateway's readout adds the crosstalk to a channel's measurements
     MeasCrosstalk crosstalk;
@@ -84,6 +92,11 @@ MeasIntermod meas_intermod(const double* p, uint32_t n_bins, double fs, double n
 MeasMultitone meas_multitone_tdn(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
                                  double f_lo = 20.0, double f_hi = 20000.0, double within_db = 12.0, int min_tones = 3,
                                  int max_tones = 64);
+// Dynamic intermodulation (DIM 30 / DIM 100): 3.15 kHz square wave plus 15 kHz sine (4:1). Detects the square
+// fundamental (~3150 Hz) with its 3rd/5th harmonics and the 15 kHz sine, reads the nine products from 0.75 to
+// 13.35 kHz (5 fq - fs .. 9 fq - fs and fs - 4 fq .. fs - fq), and returns their root-sum-square over the 15 kHz sine.
+MeasDim meas_dim(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
+                 double f_lo = 20.0, double f_hi = 20000.0);
 // Inter-channel crosstalk from the loudest driven channel to each quieter channel at the driven tone's frequency: one
 // entry per channel of p (channels x n_bins).
 std::vector<MeasCrosstalk> meas_crosstalk(const double* p, uint32_t channels, uint32_t n_bins, double fs, double nfft,
@@ -105,6 +118,7 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
 // The results as JSON values in d, as measure.py's dictionaries (None as null; an invalid result is null).
 yyjson_mut_val* meas_intermod_json(yyjson_mut_doc* d, const MeasIntermod* m);
 yyjson_mut_val* meas_multitone_json(yyjson_mut_doc* d, const MeasMultitone* m);
+yyjson_mut_val* meas_dim_json(yyjson_mut_doc* d, const MeasDim* m);
 yyjson_mut_val* meas_crosstalk_json(yyjson_mut_doc* d, const MeasCrosstalk* m);
 yyjson_mut_val* meas_spectrum_json(yyjson_mut_doc* d, const MeasSpectrum* m);
 yyjson_mut_val* meas_waveform_json(yyjson_mut_doc* d, const MeasWaveform* m);

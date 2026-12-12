@@ -21,9 +21,11 @@ function cssVar(name) {
     }
     return v;
 }
+const allPlots = [];  // the page's plots (Plot), whose backdrops follow the light or dark setting
 if (typeof matchMedia === "function")
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
         cssCache.clear();
+        for (const P of allPlots) P.backdrop = ScmDisplay.backdropOf(P.canvas);
         if (typeof requestDraw === "function") requestDraw();
     });
 const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot text in a fixed-width font (style.css)
@@ -36,17 +38,20 @@ const INPUT_TEXT = {single: "", difference: "-"};
 let ws = null;
 let delta = null, outChannels = 0;  // the gateway's offset record (state field delta) and the output's channels
 let lastState = null;  // the state message last shown, for its replies' origin (replies.js)
-let snap = null, cfg = null, loaded = -1, pllLoaded = -1, lastPhase = null, holding = false, drawPending = false;
+let snap = null, cfg = null, loaded = -1, pllLoaded = -1, lastPhase = null, holding = false;
 // The plots' history: a ring buffer of typed arrays, so that a new frame allocates nothing and dropping the oldest moves
 // nothing. t holds the lock-in time (s) of each slot, v the frame's ch values (X and Y of each demodulator) at
 // slot * ch; n frames are held, the newest just before head. The capacity starts small and doubles as the kept length
-// needs it, up to LI_MAX_FRAMES.
-const chart = {rate: 0, ch: 0, cap: 0, head: 0, n: 0, t: new Float64Array(0), v: new Float32Array(0)};
+// needs it, up to LI_MAX_FRAMES. total counts the frames taken since the history last started afresh, so that frame i
+// (0 the oldest held) is the history's frame number total - n + i whatever slot it is in, and gen counts the fresh
+// starts (Clear, a new stream, another rate or layout): the X-Y plot keeps results per block of frames by these two
+// (xyExtent).
+const chart = {rate: 0, ch: 0, cap: 0, head: 0, n: 0, total: 0, gen: 0, t: new Float64Array(0), v: new Float32Array(0)};
 const slotOf = i => (chart.head - chart.n + i + chart.cap) % chart.cap;  // i: 0 the oldest frame held, n - 1 the newest
 const histT = i => chart.t[slotOf(i)];
 const histV = (i, c) => chart.v[slotOf(i) * chart.ch + c];
 
-function histClear() { chart.n = 0; chart.head = 0; }
+function histClear() { chart.n = 0; chart.head = 0; chart.total = 0; chart.gen++; }
 
 // Room for `need` frames: a larger buffer with the held frames copied over in order, the oldest at slot 0.
 function histGrow(need) {
@@ -73,23 +78,49 @@ function histFirstAt(t0) {
 
 // ---- plot helpers ---------------------------------------------------------------------------------------------------
 
+// Text widths in the plots' font, measured once each: every text on the canvases is written in FONT, so a width
+// depends on the text alone, and measureText for every label of every frame drawn was a cost of its own on a slow
+// computer. The texts come from a small set (tick labels, units, the angles), but a stale line carries the time of
+// day, so the table is emptied when it has grown large; the font is set before a text is measured, so that a width
+// is never taken in another one.
+const textWidths = new Map();
+function textWidth(ctx, text) {
+    let w = textWidths.get(text);
+    if (w === undefined) {
+        if (textWidths.size >= 4096) textWidths.clear();
+        ctx.font = FONT;
+        const tm = ctx.measureText(text);
+        w = tm && tm.width ? tm.width : 0;
+        textWidths.set(text, w);
+    }
+    return w;
+}
+
 class Plot {
+    // The canvas is opaque and painted with the colour behind it (backdropOf), and its pixels per CSS pixel follow the
+    // display settings (display.js: one in low-power drawing), whose change resizes it and draws it again, as plot.js
+    // does.
     constructor(canvas, marginRight) {
         this.canvas = canvas;
-        this.ctx = canvas.getContext("2d");
+        this.ctx = canvas.getContext("2d", {alpha: false});
         this.m = {l: 60, r: marginRight, t: 20, b: 30};  // the unit of y above the plot area
+        allPlots.push(this);
         new ResizeObserver(() => { this.resize(); requestDraw(); }).observe(canvas);
+        ScmDisplay.onChange(() => { if (this.dpr === ScmDisplay.pixelRatio()) return; this.resize(); requestDraw(); });
         this.resize();
     }
 
     resize() {
         const r = this.canvas.getBoundingClientRect();
-        this.dpr = window.devicePixelRatio || 1;
+        this.dpr = ScmDisplay.pixelRatio();
         this.w = Math.max(1, r.width);
         this.h = Math.max(1, r.height);
         this.canvas.width = Math.round(this.w * this.dpr);
         this.canvas.height = Math.round(this.h * this.dpr);
         this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        this.backdrop = ScmDisplay.backdropOf(this.canvas);
+        this.ctx.fillStyle = this.backdrop;  // a new size empties the canvas, black when opaque: never shown so
+        this.ctx.fillRect(0, 0, this.w, this.h);
     }
 
     get pw() { return Math.max(1, this.w - this.m.l - this.m.r); }
@@ -98,7 +129,8 @@ class Plot {
     begin() {
         const c = this.ctx;
         this.lastLabelY = this.lastLabelXEnd = undefined;  // label thinning starts afresh (roomX, roomY)
-        c.clearRect(0, 0, this.w, this.h);
+        c.fillStyle = this.backdrop;  // the canvas is opaque: the colour behind it instead of clearing
+        c.fillRect(0, 0, this.w, this.h);
         c.fillStyle = cssVar("--plot");
         c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
         c.font = FONT;
@@ -131,7 +163,7 @@ class Plot {
     }
 
     roomX(X, label) {
-        const tm = this.ctx.measureText(label), w = tm && tm.width ? tm.width : 7 * String(label).length;
+        const w = textWidth(this.ctx, label) || 7 * String(label).length;
         if (this.lastLabelXEnd !== undefined && Math.abs(X - this.lastLabelX) < (w + this.lastLabelW) / 2 + 6)
             return false;
         this.lastLabelX = X; this.lastLabelW = w; this.lastLabelXEnd = X + w / 2;
@@ -168,7 +200,7 @@ class Plot {
     held(text = "held") {
         const c = this.ctx;
         c.font = FONT;
-        const tm = c.measureText(text), w = (tm && tm.width ? tm.width : 7 * text.length) + 12;
+        const w = (textWidth(c, text) || 7 * text.length) + 12;
         const x = this.m.l + this.pw - w - 4;
         c.fillStyle = cssVar("--plot");
         c.fillRect(x, this.m.t + 2, w, 18);
@@ -184,7 +216,7 @@ class Plot {
     stale(...texts) {
         const c = this.ctx;
         c.font = FONT;
-        const width = t => { const tm = c.measureText(t); return (tm && tm.width ? tm.width : 7 * t.length) + 12; };
+        const width = t => (textWidth(c, t) || 7 * t.length) + 12;
         const text = texts.find(t => width(t) <= this.w - 4) ?? texts[texts.length - 1];
         const w = width(text);
         const x = Math.min(Math.max(this.m.l + this.pw / 2, w / 2 + 2), this.w - w / 2 - 2);
@@ -299,39 +331,92 @@ function niceRange(lo, hi, div, prev) {
     return {ymin: lo, ymax: hi};
 }
 
-// ---- copying values (usability review 7; the same code as in plot.js) ----------------------------------------------
+// ---- copying values (usability review 7) -------------------------------------------------------------------------
 // The snapshot comes ten times a second. So that a value can be selected and copied, a readout the user has selected
 // text in is left as it is until the selection goes, and otherwise only the text and attributes that changed are
-// written: the readouts are built apart and then laid over the page's elements, which stay.
+// written, in the page's own elements, which stay.
+//
+// Whether the document holds a selection at all is kept from the selectionchange event, so that the common case, no
+// selection, costs no call of getSelection for every readout of every snapshot (it was a measurable share of the page's
+// work; performance_review.md, The pages on weak computers). A selection only arises with that event, so the flag is
+// set there and cleared by the first check that finds none; without the event every check asks.
+let selectionAny = typeof document.addEventListener !== "function";
+if (!selectionAny) document.addEventListener("selectionchange", () => { selectionAny = true; });
 function selectionIn(el) {
+    if (!selectionAny) return false;
     const s = typeof getSelection === "function" ? getSelection() : null;
-    if (!s || s.isCollapsed || !s.rangeCount || typeof el.contains !== "function") return false;
+    if (!s || s.isCollapsed || !s.rangeCount) {
+        if (typeof document.addEventListener === "function") selectionAny = false;
+        return false;
+    }
+    if (typeof el.contains !== "function") return false;
     return el.contains(s.anchorNode) || el.contains(s.focusNode);
 }
 
-function morphNodes(a, b) {
-    const an = a.childNodes, bn = b.childNodes;
-    if (an.length !== bn.length) { a.replaceChildren(...Array.from(bn, n => n.cloneNode(true))); return; }
-    for (let i = 0; i < an.length; i++) {
-        const x = an[i], y = bn[i];
-        if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y.cloneNode(true), x); continue; }
-        if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
-        if (x.nodeType !== 1) continue;
-        for (const at of Array.from(y.attributes)) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
-        for (const at of Array.from(x.attributes)) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
-        morphNodes(x, y);
+// Writes that change nothing are not made: the state comes about twice a second and the snapshot ten times, and a
+// write of the same text, class or flag still makes the browser check styles and layout again. setText changes the
+// text of an element holding one text node in place, as the morphing it replaced did; setHtml keeps the HTML it last
+// wrote, so that unchanged numbers in boxes are not parsed again.
+function setText(el, text) {
+    if (el.textContent === text) return;
+    const n = el.firstChild;
+    if (n && n.nodeType === 3 && !n.nextSibling) n.data = text; else el.textContent = text;
+}
+function setProp(el, prop, v) {
+    if (el[prop] !== v) el[prop] = v;
+}
+function setValue(el, v) {
+    if (String(el.value) !== String(v)) el.value = v;
+}
+function setHtml(el, html) {
+    if (el.scmHtml === html) return;
+    el.innerHTML = html;
+    el.scmHtml = html;
+}
+
+// A table written in place (the readout and statistics tables): its rows are laid out anew only when `key`, which
+// names the rows (the demodulators that are on), changes, or when the table does not hold the rows laid out last;
+// otherwise each cell [text, class, title] of `rows` is written where it differs from what was written there before.
+// js: the demodulator of each row, whose colour its number takes (tableRow); build: how a row is laid out. A table the
+// user has selected text in is left as it is, asked once per table and snapshot.
+function showTable(t, key, rows, js, build = tableRow) {
+    if (selectionIn(t.el)) return;
+    const kids = t.el.childNodes;
+    if (key !== t.key || kids.length !== t.trs.length || (t.trs.length && kids[0] !== t.trs[0])) {
+        t.trs = rows.map((cells, r) => build(cells, js[r]));
+        t.el.replaceChildren(...t.trs);
+        t.cells = rows.map((cells, r) => cells.map(([text = "", cls = "", title = ""], i) =>
+            ({td: t.trs[r].childNodes[i], text, cls, title})));
+        t.key = key;
+        return;
     }
+    for (let r = 0; r < rows.length; r++)
+        for (let i = 0; i < rows[r].length; i++) {
+            const [text = "", cls = "", title = ""] = rows[r][i], c = t.cells[r][i];
+            if (c.text !== text) { setText(c.td, text); c.text = text; }
+            if (c.cls !== cls) { c.td.className = cls; c.cls = cls; }
+            if (c.title !== title) { c.td.title = title; c.title = title; }
+        }
 }
 
-// el takes the children of `built`, an element made apart (document.createElement) and filled as el would be.
-function showNodes(el, built) {
-    if (!selectionIn(el)) morphNodes(el, built);
-}
-
-function showIn(el, html) {
-    const t = document.createElement("template");
-    t.innerHTML = html;
-    showNodes(el, t.content);
+// Lines of a readout written in place (the PLLs', the fast demodulators' and the controller's): laid out anew by
+// build(k), k from 0 to count - 1, only when `key` changes (which lines there are) or the element does not hold the
+// nodes laid out last; build returns the line's nodes ({nodes: [...]}) and the parts the caller writes, which
+// liveLines returns. s keeps what was laid out: {key, nodes, parts}.
+function liveLines(el, s, key, count, build) {
+    const kids = el.childNodes;
+    if (key !== s.key || kids.length !== s.nodes.length || (s.nodes.length && kids[0] !== s.nodes[0])) {
+        s.parts = [];
+        s.nodes = [];
+        for (let k = 0; k < count; k++) {
+            const p = build(k);
+            s.parts.push(p);
+            s.nodes.push(...p.nodes);
+        }
+        el.replaceChildren(...s.nodes);
+        s.key = key;
+    }
+    return s.parts;
 }
 
 // The colour of demodulator j wherever it is drawn or listed, whatever else is on (usability review 6.7).
@@ -406,10 +491,11 @@ function setField(el, v) {
     if (typeof Event === "function" && el.dispatchEvent) el.dispatchEvent(new Event("change"));
 }
 
-// A text cut with an ellipsis to fit `width` pixels in the canvas's present font, as measured there (as sweeps.js has
-// it; ui_audit.md, LCK-21).
-function fitText(ctx, text, width) {
-    const fits = t => ctx.measureText(t).width <= width;
+// A text cut with an ellipsis to fit `width` pixels in the plots' font, as the canvas measures it (as sweeps.js has it;
+// ui_audit.md, LCK-21); the widths from textWidth, so that the search measures each candidate once a session. Named
+// apart from fitText above, which fits a number to its box of characters.
+function fitCanvasText(ctx, text, width) {
+    const fits = t => textWidth(ctx, t) <= width;
     if (fits(text)) return text;
     let lo = 0, hi = text.length;  // the longest start of the text that fits with the ellipsis
     while (lo < hi) {
@@ -421,23 +507,22 @@ function fitText(ctx, text, width) {
 
 // The left margin a plot needs for its y labels (ui_audit.md, LCK-21): the widest label as the canvas measures it in
 // the plots' font, the 6 px between a label and the axis and 4 px to the canvas's edge; at least the 60 px the plots
-// have always had, so that a plot whose labels fit stays as it was.
+// have always had, so that a plot whose labels fit stays as it was. The margin is kept per canvas until its labels
+// change, which they do only when the range does.
+const margins = new WeakMap();  // per canvas context: {labels, least, margin} of the last call
 function labelMargin(ctx, labels, least = 60) {
-    ctx.font = FONT;
+    const last = margins.get(ctx);
+    if (last && last.least === least && last.labels.length === labels.length &&
+        last.labels.every((text, i) => text === labels[i])) return last.margin;
     let widest = 0;
-    for (const text of labels) widest = Math.max(widest, ctx.measureText(text).width || 0);
-    return Math.max(least, Math.ceil(widest) + 10);
+    for (const text of labels) widest = Math.max(widest, textWidth(ctx, text));
+    const margin = Math.max(least, Math.ceil(widest) + 10);
+    margins.set(ctx, {labels: labels.slice(), least, margin});
+    return margin;
 }
 
 // Numbers as a list in words: "3", "3 and 5", "3, 5 and 6".
 const andList = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-
-// HTML (numbers in fixed-width boxes) as a node to append to a line built from text and status tags.
-function htmlSpan(html) {
-    const sp = document.createElement("span");
-    sp.innerHTML = html;
-    return sp;
-}
 
 
 function num(id, d) {
@@ -495,7 +580,8 @@ let lastSnapAt = 0, staleSince = null, staleWhy = "", engineSeen = true;
 function staleReason() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return "the gateway is not reachable";
     if (!engineSeen) return "no engine";
-    if (lastSnapAt && Date.now() - lastSnapAt > 2000) return "nothing from the engine";
+    const now = Date.now();
+    if (lastSnapAt && now - lastSnapAt > 2000) return "nothing from the engine";
     return "";
 }
 
@@ -508,7 +594,9 @@ const staleTexts = () => [staleText(), `no data since ${clock(staleSince)}`, "no
 // lines keep their rows, with "-" for every value and the state "no data" (its title says since when and why), so that
 // nothing changes height (ui_audit.md, LCK-7); the plots say it over their last picture. A PLL line is there only for a
 // PLL that was on. Data that come again are shown by showSnapshot; a held statistics table gets its values back here.
+// Check for stale data again when a hidden tab returns to the foreground.
 function checkStale() {
+    if (tabHidden()) return;
     const why = staleReason();
     if (why && (!staleSince || why !== staleWhy)) {
         staleSince = staleSince || lastSnapAt || Date.now();
@@ -604,9 +692,12 @@ for (const [form, f] of Object.entries(FORMS))
         });
     }
 
-// The selectors say which numbers are on: "3 (on)".
+// The selectors say which numbers are on: "3 (on)"; an option is written only when that changes.
 function markOn() {
-    const opt = (sel, j, on) => { const o = $(sel).options[j]; if (o) o.text = `${j + 1}${on ? " (on)" : ""}`; };
+    const opt = (sel, j, on) => {
+        const o = $(sel).options[j], text = `${j + 1}${on ? " (on)" : ""}`;
+        if (o && o.text !== text) o.text = text;
+    };
     cfg.demods.forEach((d, j) => opt("li-demod", j, d.on));
     cfg.plls.forEach((p, j) => opt("li-pll", j, p.on));
     if (cfg.fast) cfg.fast.forEach((f, j) => opt("li-f-n", j, f.on));
@@ -630,11 +721,11 @@ function loadDemod(j, fresh) {
         // that it was set before this gateway started, and that its input and reference are not known here, its row
         // of the table says (describe); this line says only what the form holds (ui_audit.md, LCK-14)
         if (!noteHeld("li-msg")) {
-            $("li-msg").textContent = `The form shows the engine's reference frequency (${g(e.ref_hz, 8)} Hz, as ` +
-                "harmonic 1), filter and time constant; check the input, reference kind, harmonic and phase before " +
-                "Set demodulator.";
-            $("li-msg").title = $("li-msg").textContent;
-            $("li-msg").className = "small";
+            const note = `The form shows the engine's reference frequency (${g(e.ref_hz, 8)} Hz, as harmonic 1), ` +
+                "filter and time constant; check the input, reference kind, harmonic and phase before Set demodulator.";
+            setText($("li-msg"), note);
+            setProp($("li-msg"), "title", note);
+            setProp($("li-msg"), "className", "small");
         }
     } else {
         follow("li-freq", d.freq_hz); follow("li-harm", d.harmonic); follow("li-poles", d.poles); follow("li-tau", d.tau);
@@ -653,21 +744,22 @@ function loadPll(p, fresh) {
     pllLoaded = p;
 }
 
-// Fields that do not apply to the choices made are disabled.
+// Fields that do not apply to the choices made are disabled. Called at every state message (loadDemod), so each
+// flag, bound and text is written only when it changes.
 function fields() {
     const diff = $("li-input").value === "difference", ref = $("li-ref").value, sync = $("li-poles").value === "0";
-    $("li-b").disabled = !diff;
-    $("li-freq").disabled = ref !== "oscillator";
-    $("li-freq-knob").disabled = $("li-freq").disabled;
-    $("li-refn").disabled = ref === "oscillator";
+    setProp($("li-b"), "disabled", !diff);
+    setProp($("li-freq"), "disabled", ref !== "oscillator");
+    setProp($("li-freq-knob"), "disabled", $("li-freq").disabled);
+    setProp($("li-refn"), "disabled", ref === "oscillator");
     // the number's bounds are the engine's: tones 1 to 4, PLLs 1 and 2, so that Set names a number beyond them
     const pll = ref === "pll";
-    $("li-refn").max = String(pll ? LI_PLLS : LI_TONES);
-    $("li-refn-label").textContent = pll ? "PLL number" : "Tone (1: the tone generator)";
-    $("li-refn-label").title = pll ? `PLL 1 or ${LI_PLLS}, started in the PLL panel` :
-        `Tone 1 is the tone generator of the main and generator pages; tones 2 to ${LI_TONES} are set on the generator page`;
-    $("li-tau").disabled = sync;
-    $("li-periods").disabled = !sync;
+    setProp($("li-refn"), "max", String(pll ? LI_PLLS : LI_TONES));
+    setText($("li-refn-label"), pll ? "PLL number" : "Tone (1: the tone generator)");
+    setProp($("li-refn-label"), "title", pll ? `PLL 1 or ${LI_PLLS}, started in the PLL panel` :
+        `Tone 1 is the tone generator of the main and generator pages; tones 2 to ${LI_TONES} are set on the generator page`);
+    setProp($("li-tau"), "disabled", sync);
+    setProp($("li-periods"), "disabled", !sync);
 }
 
 // A demodulator the engine runs but the gateway holds no settings for: set before this gateway started (the gateway
@@ -851,9 +943,10 @@ function describe(j) {
 // and, in V or Pa, with its own SI prefix (statsValues).
 // statsSnap keeps the snapshot shown, so that a held table can be shown again in other units.
 let statsSnap = null;
+const statsTable = {el: $("li-stats"), key: null, trs: [], cells: []};  // written in place (showTable)
 function showStats(m) {
     statsSnap = m;
-    const tb = document.createElement("tbody");
+    const rows = [], js = [];
     let rotated = false;
     for (let j = 0; j < LI_DEMODS; j++) {
         const d = m.demods[j];
@@ -862,12 +955,13 @@ function showStats(m) {
         if (Math.abs(u.im) > 1e-9 * Math.abs(u.re)) rotated = true;
         // no data: the row stays, its values "-" (LCK-7)
         const val = t => (staleSince ? "-" : t);
-        tb.appendChild(tableRow([[`${j + 1}`, ""], [val(v.mx), "num"], [val(v.sx), "num"], [val(v.my), "num"],
-                                 [val(v.sy), "num"], [v.unit, ""]], j));
+        rows.push([[`${j + 1}`, ""], [val(v.mx), "num"], [val(v.sx), "num"], [val(v.my), "num"], [val(v.sy), "num"],
+                   [v.unit, ""]]);
+        js.push(j);
     }
-    showNodes($("li-stats"), tb);
+    showTable(statsTable, js.join(","), rows, js);
     // the table only while there is something in it: no empty heading under the chart (usability review 4.8)
-    $("li-stats").parentElement.hidden = tb.children.length === 0;
+    setProp($("li-stats").parentElement, "hidden", rows.length === 0);
     // the heading cell: the unit and the window; what the window is, in its bubble (LCK-15)
     const w = +(cfg && cfg.stats_window ? cfg.stats_window : num("li-span", 30)).toFixed(3);
     const head = `Unit (${w} s)`;
@@ -913,10 +1007,10 @@ function showState(m) {
     loadPll(pllIndex(), pllLoaded !== pllIndex());
     markOn();
     for (const form of Object.keys(FORMS)) showPending(form);
-    if (document.activeElement !== $("li-rate") && !$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
+    if (document.activeElement !== $("li-rate") && !$("li-rate").dataset.touched) setValue($("li-rate"), cfg.rate);
     Knob.refresh();  // an open knob dialog follows: the value, the bounds, and whether a step retunes at once
     if (document.activeElement !== $("li-means") && !$("li-means").dataset.touched && cfg.means)
-        $("li-means").value = String(cfg.means);
+        setValue($("li-means"), String(cfg.means));
     if (cfg.stats_window && document.activeElement !== $("li-span") && num("li-span", 30) !== cfg.stats_window) {
         $("li-span").value = cfg.stats_window;
         requestDraw();
@@ -973,10 +1067,10 @@ function fieldNote(id, bad) {
 const isRefusal = t => /\brefused: /.test(t || "");
 function reply(id, text, hint) {
     if (noteHeld(id)) return;  // the page's own note about a field stays a while
-    const bad = isRefusal(text);
-    $(id).textContent = bad ? text + (hint ? ` (${hint})` : "") : "";
-    $(id).title = $(id).textContent;
-    $(id).className = "small" + (bad ? " status-error" : "");
+    const bad = isRefusal(text), shown = bad ? text + (hint ? ` (${hint})` : "") : "";
+    setText($(id), shown);
+    setProp($(id), "title", shown);
+    setProp($(id), "className", "small" + (bad ? " status-error" : ""));
 }
 
 function showReplies() {
@@ -995,11 +1089,14 @@ function showReplies() {
     const d = cfg.demods[j];
     const info = d.on && d.enbw > 0 ?
         `As set: ENBW ${fixedText(d.enbw, 4)} Hz, settles to 99 % in ${fixedText(d.settle_s, 2)} s` : "As set: -";
-    if ($("li-filter-info").textContent !== info) $("li-filter-info").textContent = info;
-    $("li-filter-info").title = info;
+    setText($("li-filter-info"), info);
+    setProp($("li-filter-info"), "title", info);
 }
 
 // The offset: value in frames and milliseconds, where it came from, and whether it belongs to the present streams.
+// It is shown at every state message, so each text, flag and value is written only when it changes, and the state's
+// line is laid anew only when its words do (deltaStatShown).
+let deltaStatShown = null;
 function showDelta() {
     const sum = $("li-d-sum"), stat = $("li-d-stat");
     const sel = $("li-d-out");
@@ -1011,12 +1108,13 @@ function showDelta() {
         sel.value = [...sel.options].some(o => o.value === keep) ? keep : "0";
     }
     if (!delta) {
-        sum.textContent = "Output-to-input offset: not offered by this gateway";
-        $("li-d-measure").disabled = $("li-d-set").disabled = true;
+        setText(sum, "Output-to-input offset: not offered by this gateway");
+        setProp($("li-d-measure"), "disabled", true);
+        setProp($("li-d-set"), "disabled", true);
         return;
     }
-    $("li-d-measure").disabled = !!delta.measuring;
-    $("li-d-set").disabled = false;
+    setProp($("li-d-measure"), "disabled", !!delta.measuring);
+    setProp($("li-d-set"), "disabled", false);
     const ms = delta.rate > 0 ? ` = ${(1e3 * delta.frames / delta.rate).toFixed(3)} ms` : "";
     const val = `${delta.frames.toFixed(3)} frames${ms}`;
     let state, cls;
@@ -1025,38 +1123,42 @@ function showDelta() {
     else if (delta.stale) { state = "stale: the streams were reopened"; cls = "status-error"; }
     else { state = delta.source === "measured" ? "measured for these streams" : "set by hand for these streams";
            cls = "status-ok"; }
-    sum.textContent = delta.source === "none" ? "Output-to-input offset: not set" : `Output-to-input offset: ${val}`;
-    sum.title = sum.textContent;
-    stat.textContent = "";
-    const tag = document.createElement("span");
-    tag.textContent = state;
-    tag.className = cls;
-    stat.append(tag);
-    if (delta.source === "measured" && delta.ratio != null)
-        stat.append(`; peak ${g(delta.ratio, 3)} times the next, quality ${g(delta.quality, 3)}`);
-    stat.hidden = state === "not set";  // the summary already says "not set"
+    const summary = delta.source === "none" ? "Output-to-input offset: not set" : `Output-to-input offset: ${val}`;
+    setText(sum, summary);
+    setProp(sum, "title", summary);
+    const found = delta.source === "measured" && delta.ratio != null ?
+        `; peak ${g(delta.ratio, 3)} times the next, quality ${g(delta.quality, 3)}` : "";
+    const statKey = `${cls}\n${state}\n${found}`;
+    if (statKey !== deltaStatShown || !stat.childNodes.length) {
+        deltaStatShown = statKey;
+        const tag = document.createElement("span");
+        tag.textContent = state;
+        tag.className = cls;
+        if (found) stat.replaceChildren(tag, found); else stat.replaceChildren(tag);
+    }
+    setProp(stat, "hidden", state === "not set");  // the summary already says "not set"
     // the loop through the interface (plan Eqs. 41 and 42): what a feedback loop through this output could follow
     // the values in view, in the Feedback box's wording (loopText; LCK-16), what the loop is made of and what the
     // crossover is in the information bubble
     const loop = delta.loop_ms != null;
-    $("li-d-loop").textContent = loop ? loopText() : "";
-    $("li-d-loop-about").textContent = loop ? `The loop is the output queue (${delta.queue_ms.toFixed(1)} ms), the ` +
+    setText($("li-d-loop"), loop ? loopText() : "");
+    setText($("li-d-loop-about"), loop ? `The loop is the output queue (${delta.queue_ms.toFixed(1)} ms), the ` +
         `time beyond the time stamps (${delta.outside_ms.toFixed(1)} ms) and the gateway's polls (4 ms). The ` +
-        "crossover is the highest frequency a feedback loop with this delay can follow at a 45° phase margin." : "";
-    $("li-d-loop-about-i").hidden = !loop;
+        "crossover is the highest frequency a feedback loop with this delay can follow at a 45° phase margin." : "");
+    setProp($("li-d-loop-about-i"), "hidden", !loop);
     if (!noteHeld("li-d-msg")) {  // the page's own note about Measure or Set stays a while (fieldNote, send)
         // the reply to this page's own Measure or Set, a refusal or a failure only (ui_audit.md, LCK-2): the plain
         // "offset set by hand: …", "measuring: a noise burst plays" (the state says "measuring") and "measured …
         // frames (… ms); … ms beyond the time stamps" (the summary gives the value) are not shown (delta.cpp)
         const said = delta.message && ScmReplies.mine(lastState, "delta.message") ? delta.message : "";
         const shown = said && !/^(offset set by hand|measuring: |measured )/.test(said) ? said : "";
-        $("li-d-msg").textContent = shown;
-        $("li-d-msg").title = shown;
-        $("li-d-msg").className = "small" + (shown ? " status-error" : "");
+        setText($("li-d-msg"), shown);
+        setProp($("li-d-msg"), "title", shown);
+        setProp($("li-d-msg"), "className", "small" + (shown ? " status-error" : ""));
     }
     for (const [id, key] of [["li-d-level", "level_db"], ["li-d-sec", "seconds"]])
-        if (document.activeElement !== $(id) && delta[key] != null) $(id).value = delta[key];
-    if (document.activeElement !== $("li-d-in") && delta.input != null) $("li-d-in").value = delta.input + 1;
+        if (document.activeElement !== $(id) && delta[key] != null) setValue($(id), delta[key]);
+    if (document.activeElement !== $("li-d-in") && delta.input != null) setValue($("li-d-in"), delta.input + 1);
 }
 
 let histShown = null;  // the history line as last written (showHistory)
@@ -1065,13 +1167,13 @@ let histShown = null;  // the history line as last written (showHistory)
 function showHistory() {
     const h = cfg ? cfg.history_s : undefined;
     if (h === undefined || h === null) {
-        $("li-hist-sum").textContent = "History for Save CSV: not offered by this gateway";
-        $("li-hist").disabled = true;
+        setText($("li-hist-sum"), "History for Save CSV: not offered by this gateway");
+        setProp($("li-hist"), "disabled", true);
         return;
     }
-    $("li-hist").disabled = false;
-    if (document.activeElement !== $("li-hist")) $("li-hist").value = h;
-    $("li-hist-sum").textContent = `History for Save CSV: ${g(h, 4)} s`;
+    setProp($("li-hist"), "disabled", false);
+    if (document.activeElement !== $("li-hist")) setValue($("li-hist"), h);
+    setText($("li-hist-sum"), `History for Save CSV: ${g(h, 4)} s`);
     // history_frames: what the length holds at the stream's rate (0 until the rate is known); history_kept: frames held
     // so far; history_capped: the gateway's frame limit shortens the history
     const frames = cfg.history_frames, kept = cfg.history_kept;
@@ -1095,8 +1197,8 @@ function showHistory() {
 
 // ---- readouts -------------------------------------------------------------------------------------------------------
 
-function showSnapshot(m) {
-    lastSnapAt = Date.now();
+function showSnapshot(m, received = Date.now()) {
+    lastSnapAt = received;
     if (staleSince) checkStale();
     snap = m;
     showFeedbackSnapshot(m);
@@ -1121,39 +1223,41 @@ function showSnapshot(m) {
     // redraws all three plots, also while they are held (a new factor comes with the snapshot, up to 0.1 s after the
     // state message that changed the calibration). The factors are compared to 4 digits, so that a PLL reference
     // whose frequency wanders does not redraw everything at every snapshot.
-    const calKey = d => d.enabled && Array.isArray(d.cal) ? d.cal.map(v => +Number(v).toPrecision(4)) : null;
-    const onKey = enabled().join(",") + "|" + JSON.stringify(m.demods.map(calKey));
+    let onKey = "";
+    for (const d of m.demods)
+        onKey += d.enabled && Array.isArray(d.cal) ? `${+Number(d.cal[0]).toPrecision(4)},${+Number(d.cal[1]).toPrecision(4)};` :
+            d.enabled ? "on;" : "-;";
     requestDraw(onKey === lastOnKey ? "phasor" : undefined);
     lastOnKey = onKey;
 }
 let lastOnKey = "";
 
 // A line per PLL that is on: its numbers in boxes, then its state at the end, "locked for 12.3 s" or "not locked", so
-// that a change of state moves no number (ui_audit.md, LCK-13); while no data come, "-" and "no data" (LCK-7).
+// that a change of state moves no number (ui_audit.md, LCK-13); while no data come, "-" and "no data" (LCK-7). The
+// lines are laid out once for the PLLs that are on, then written in place (liveLines).
+const pllLines = {key: null, nodes: [], parts: []};
 function showPlls(m) {
-    const pl = document.createElement("div");
-    for (let p = 0; p < LI_PLLS; p++) {
-        const q = m.plls[p];
-        if (!q || !q.enabled) continue;
-        const line = document.createElement("p"), tag = document.createElement("span");
-        const v = x => (staleSince ? null : x);
-        if (staleSince) {
-            tag.textContent = "no data";
-            tag.className = "status-error";
-            tag.title = staleText();
-        } else if (q.locked) {
-            tag.className = "status-ok";
-            tag.append(htmlSpan(`locked for ${fnum(q.locked_s, 6, 1, false)} s`));
-        } else {
-            tag.textContent = "not locked";
-            tag.className = "status-warning";
-        }
-        line.append(`PLL ${p + 1} on input ${q.channel + 1}: `, htmlSpan(
-                    `${fnum(v(q.freq_hz), 5, 4, false)} Hz, phase error ${fnum(v(q.phase_err), 1, 4, false)} rad rms, ` +
-                    `amplitude ${fnum(v(dbOf(q.amplitude)), 3, 2, true)} dBFS; `), tag);
-        pl.appendChild(line);
-    }
-    showNodes($("li-pll-read"), pl);
+    const el = $("li-pll-read");
+    if (selectionIn(el)) return;
+    const on = [];
+    for (let p = 0; p < LI_PLLS; p++) if (m.plls[p] && m.plls[p].enabled) on.push(p);
+    const parts = liveLines(el, pllLines, on.map(p => `${p}:${m.plls[p].channel}`).join(","), on.length, k => {
+        const line = document.createElement("p"), nums = document.createElement("span"), tag = document.createElement("span");
+        line.append(`PLL ${on[k] + 1} on input ${m.plls[on[k]].channel + 1}: `, nums, tag);
+        return {nodes: [line], nums, tag};
+    });
+    const v = x => (staleSince ? null : x);
+    on.forEach((p, k) => {
+        const q = m.plls[p], {nums, tag} = parts[k];
+        setHtml(nums, `${fnum(v(q.freq_hz), 5, 4, false)} Hz, phase error ${fnum(v(q.phase_err), 1, 4, false)} rad ` +
+                      `rms, amplitude ${fnum(v(dbOf(q.amplitude)), 3, 2, true)} dBFS; `);
+        const [html, cls, title] = staleSince ? ["no data", "status-error", staleText()] :
+            q.locked ? [`locked for ${fnum(q.locked_s, 6, 1, false)} s`, "status-ok", ""] :
+            ["not locked", "status-warning", ""];
+        setHtml(tag, html);
+        setProp(tag, "className", cls);
+        setProp(tag, "title", title);
+    });
 }
 
 // A value kept to `max` characters, its column's width less its space (interfaces.md, Section 9.4): its decimals,
@@ -1168,14 +1272,37 @@ function lockinFit(v, dec, max) {
 
 // The readout table: one row per demodulator that is on, in the units chosen where its factor allows (demodUnits;
 // interfaces.md, Section 22.6), its unit with the row's SI prefix in the Unit column; and the output rate, with the
-// calibration whose factors are in use, in the panel's heading.
+// calibration whose factors are in use, in the panel's heading. The rows are laid out once for the demodulators that
+// are on and then written cell by cell (showTable).
+const readTable = {el: $("li-read"), key: null, trs: [], cells: []};
+// A window under 1300 px: each demodulator's "Input, reference" and state on a line of their own (lockin.css, REN-9).
+const narrowReadout = () => typeof matchMedia === "function" && matchMedia("(max-width: 1300px)").matches;
+// That line: an empty cell under the number, the description across six columns, the state across two.
+function readSubRow(cells) {
+    const tr = document.createElement("tr");
+    tr.className = "li-sub small";
+    [1, 6, 2].forEach((span, i) => {
+        const [text = "", cls = "", title = ""] = cells[i], td = document.createElement("td");
+        td.textContent = text;
+        if (cls) td.className = cls;
+        if (title) td.title = title;
+        td.colSpan = span;
+        tr.appendChild(td);
+    });
+    return tr;
+}
+// the row while nothing is on: one cell across the table's 11 columns
+function noneRow([[text, cls]]) {
+    const tr = document.createElement("tr"), td = document.createElement("td");
+    td.colSpan = 11; td.className = cls; td.textContent = text;
+    tr.appendChild(td);
+    return tr;
+}
 function showReadouts(m) {
-    const tb = document.createElement("tbody");  // built apart, then laid over the table (showNodes)
-    let any = false;
+    const rows = [], js = [];
     for (let j = 0; j < LI_DEMODS; j++) {
         const d = m.demods[j];
         if (!d.enabled) continue;
-        any = true;
         // no data: the row stays, every value "-" and the state "no data", since when and why in its title (LCK-7)
         const st = staleSince ? ["no data", "status-error", staleText()] : d.ref_missing ? ["no reference", "status-error"] :
             d.overload ? ["overload", "status-error"] : d.settled ? ["settled", "status-ok"] : ["settling", "status-warning"];
@@ -1193,31 +1320,21 @@ function showReadouts(m) {
                        fit(d.ref_hz, 4, 10), fit(d.enbw, 4, 9),
                        [v.unit, "", v.unit],
                        [desc, engineOnly(j) || deltaProblem(j) ? "status-warning" : "", desc], st];
-        tb.appendChild(tableRow(cells, j));
+        rows.push(cells);
+        js.push(j);
         // In a narrow window "Input, reference" and the state go on a line of their own under the values (lockin.css,
-        // REN-9): an empty cell under the number, then the two texts across the value columns.
-        if (typeof matchMedia === "function" && matchMedia("(max-width: 1300px)").matches) {
-            const sub = document.createElement("tr");
-            sub.className = "li-sub small";
-            const [descText, descCls, descTitle] = cells[9], [stText, stCls, stTitle] = cells[10];
-            const cellOf = (text, cls, title, span) => {
-                const td = document.createElement("td");
-                td.textContent = text;
-                if (cls) td.className = cls;
-                if (title) td.title = title;
-                if (span) td.colSpan = span;
-                return td;
-            };
-            sub.append(cellOf("", "", "", 0), cellOf(descText, descCls, descTitle, 6), cellOf(stText, stCls, stTitle, 2));
-            tb.appendChild(sub);
+        // REN-9): an empty cell under the number, then the two texts across the value columns (readSubRow).
+        if (narrowReadout()) {
+            const sub = [["", ""], cells[9], cells[10]];
+            sub.sub = true;
+            rows.push(sub);
+            js.push(j);
         }
     }
-    if (!any) {
-        const tr = document.createElement("tr"), td = document.createElement("td");
-        td.colSpan = 11; td.className = "small"; td.textContent = "No demodulator is on: set one in the panel on the right.";
-        tr.appendChild(td); tb.appendChild(tr);
-    }
-    showNodes($("li-read"), tb);
+    if (rows.length) showTable(readTable, js.join(",") + (narrowReadout() ? ":narrow" : ""), rows, js,
+                               (cells, j) => (cells.sub ? readSubRow(cells) : tableRow(cells, j)));
+    else showTable(readTable, "none", [[["No demodulator is on: set one in the panel on the right.", "small"]]], [-1],
+                   noneRow);
     // the output rate with one decimal (interfaces.md, Section 9), in the heading's free room (shrink), so that the
     // Save CSV link after it stays where it is when the text comes or changes (LCK-23)
     const on = m.demods.find(d => d.enabled);
@@ -1254,6 +1371,7 @@ function addFrames(buf) {
         chart.head = (s0 + 1) % chart.cap;
         if (chart.n < chart.cap) chart.n++;  // a full buffer: the newest frame took the oldest one's slot
     }
+    chart.total += n;
     if (chart.n > keep) chart.n = keep;  // the oldest frames beyond what the plots need are dropped
     requestDraw(["strip", "polar"]);
 }
@@ -1262,6 +1380,76 @@ function enabled() {
     const on = [];
     for (let j = 0; j < LI_DEMODS; j++) if (snap && snap.demods[j].enabled) on.push(j);
     return on;
+}
+
+// The strip chart's lines reduced to what the canvas's pixels can show, as plot.js's spectrumPath does for a spectrum:
+// of the frames that fall in one column of pixels only the lowest and the highest are drawn, in the order they came,
+// so that a line has at most two points per column however long the history (up to LI_MAX_FRAMES frames for each of
+// up to 16 lines), where it had one point per frame. Each point drawn is a frame of the history at its own place, and
+// a column's lowest and highest frames span all of the line in that column, so the line looks as it did. The columns
+// divide the whole canvas's width in device pixels: the plot area's own width follows from its left margin, which
+// follows from the range found here, and is narrower, so that a column is never wider than one of its pixels. A line
+// breaks where frames were missed, and θ where it wraps at ±180°, as before, each piece drawn from its first frame to
+// its last. The same pass gives the lowest and highest value of all lines, for the automatic y range.
+// fns: per line [c, f], c the channel of its demodulator's X (Y follows it) and f(x, y) its value from them.
+// stripPts holds the points, [time, value, 1 where a piece starts] each, kept from draw to draw.
+let stripPts = new Float64Array(3 * 8192);
+function stripReduce(fns, i0, nh, t0, t1, cols, theta) {
+    const T = chart.t, V = chart.v, ch = chart.ch, cap = chart.cap, gap = 1.5 / chart.rate, k = cols / (t1 - t0);
+    let n = 0, lo = Infinity, hi = -Infinity, lastAt = NaN;  // lastAt: the time of the point put last
+    const put = (t, v, start) => {
+        if (3 * n + 3 > stripPts.length) {
+            const a = new Float64Array(2 * stripPts.length);
+            a.set(stripPts);
+            stripPts = a;
+        }
+        stripPts[3 * n] = t; stripPts[3 * n + 1] = v; stripPts[3 * n + 2] = start;
+        n++;
+        lastAt = t;
+    };
+    const starts = [];
+    for (const [c0, f] of fns) {
+        starts.push(n);
+        lastAt = NaN;
+        // tp, vp: the frame before, as the line had it; broken: a frame without a value broke the line
+        let started = false, broken = false, open = false, tp = 0, vp = 0, endT = 0, endV = 0;
+        let col = -1, have = false, minT = 0, minV = 0, maxT = 0, maxV = 0;
+        const flush = () => {  // the column's lowest and highest frame, in the order they came
+            if (!have) return;
+            if (minT <= maxT) { if (minT !== lastAt) put(minT, minV, 0); if (maxT !== lastAt) put(maxT, maxV, 0); }
+            else { if (maxT !== lastAt) put(maxT, maxV, 0); if (minT !== lastAt) put(minT, minV, 0); }
+            have = false;
+        };
+        for (let i = i0, s = (chart.head - chart.n + i0 + cap) % cap; i < nh; i++, s = s + 1 === cap ? 0 : s + 1) {
+            const ti = T[s], v = f(V[s * ch + c0], V[s * ch + c0 + 1]);
+            // frames further apart than gap lie on either side of missed frames; θ jumps by a turn where it wraps at
+            // ±180°: the line breaks there instead of crossing the plot
+            const brk = !started || ti - tp > gap || (theta && Math.abs(v - vp) > 180);
+            started = true; tp = ti; vp = v;
+            if (!Number.isFinite(v)) { broken = true; continue; }  // a frame without a value is not drawn
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+            const b = Math.floor((ti - t0) * k);
+            if (brk || broken) {  // the piece before ends at its last frame, the new one starts at this frame
+                broken = false;
+                flush();
+                if (open && endT !== lastAt) put(endT, endV, 0);
+                put(ti, v, 1);
+                col = b; have = true; minT = maxT = ti; minV = maxV = v;
+            } else if (b !== col) {
+                flush();
+                col = b; have = true; minT = maxT = ti; minV = maxV = v;
+            } else {
+                if (v < minV) { minV = v; minT = ti; }
+                if (v > maxV) { maxV = v; maxT = ti; }
+            }
+            open = true; endT = ti; endV = v;
+        }
+        flush();
+        if (open && endT !== lastAt) put(endT, endV, 0);
+    }
+    starts.push(n);
+    return {starts, lo, hi};
 }
 
 function drawStrip() {
@@ -1279,20 +1467,20 @@ function drawStrip() {
     for (const j of on) { lines.push([j, 0]); if (show === "xy") lines.push([j, 1]); }
     // the history is in FS rms (or a ratio); each frame is shown in the units of its demodulator's factor in force
     // (demodUnits; interfaces.md, Section 22.6), so that theta gains arg c and R becomes |c| R
-    const units = [];
-    for (const j of on) units[j] = demodUnits(j);
-    const value = (i, j, w) => {
-        const u = units[j], x0 = histV(i, 2 * j), y0 = histV(i, 2 * j + 1), x = u.x(x0, y0), y = u.y(x0, y0);
-        if (show === "xy") return w ? y : x;
-        return show === "theta" ? Math.atan2(y, x) * 180 / Math.PI : Math.hypot(x, y);
-    };
+    const fns = lines.map(([j, w]) => {
+        const u = demodUnits(j);
+        const f = show === "xy" ? (w ? (x, y) => u.y(x, y) : (x, y) => u.x(x, y)) :
+            show === "theta" ? (x, y) => Math.atan2(u.y(x, y), u.x(x, y)) * 180 / Math.PI :
+            (x, y) => Math.hypot(u.x(x, y), u.y(x, y));
+        return [2 * j, f];
+    });
     const t1 = histT(nh - 1), t0 = t1 - num("li-span", 30), i0 = histFirstAt(t0);
+    const red = stripReduce(fns, i0, nh, t0, t1, Math.max(1, Math.ceil(P.w * P.dpr)), show === "theta");
     let lo = Infinity, hi = -Infinity;
     if (show === "theta") { lo = -180; hi = 180; } else if (stripScale !== "auto") {
         lo = show === "r" ? 0 : -stripScale; hi = stripScale;  // the scale from the heading; a trace beyond it is cut
     } else {
-        for (let i = i0; i < nh; i++)
-            for (const [j, w] of lines) { const y = value(i, j, w); if (y < lo) lo = y; if (y > hi) hi = y; }
+        lo = red.lo; hi = red.hi;  // every frame of every line in the span (stripReduce)
         if (!Number.isFinite(lo)) { lo = 0; hi = 0; }
         const key = show + lines.map(([j, w]) => `${j}${w}`).join(",") + plotUnit(on);
         if (!stripAuto || stripAuto.key !== key) stripAuto = null;  // other quantities or units: a fresh range
@@ -1315,19 +1503,15 @@ function drawStrip() {
     P.clip();
     const c = P.ctx;
     // Each demodulator in its own colour, whatever else is on (usability review 6.7); with X and Y shown, Y is dashed.
-    lines.forEach(([j, w]) => {
+    // The points are those stripReduce kept, a new piece where the line breaks.
+    lines.forEach(([j, w], li) => {
         c.strokeStyle = cssVar(colourOf(j));
         c.setLineDash(w ? [5, 4] : []);
         c.lineWidth = 1.25;
         c.beginPath();
-        let started = false, tp = 0, vp = 0;
-        const gap = 1.5 / chart.rate;  // frames further apart than this lie on either side of missed frames
-        for (let i = i0; i < nh; i++) {
-            const ti = histT(i), v = value(i, j, w), px = P.m.l + X(ti), py = P.m.t + Y(v);
-            // θ jumps by a turn where it wraps at ±180°: the line breaks there instead of crossing the plot
-            const wrap = show === "theta" && Math.abs(v - vp) > 180;
-            if (started && ti - tp <= gap && !wrap) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
-            tp = ti; vp = v;
+        for (let p = 3 * red.starts[li], e = 3 * red.starts[li + 1]; p < e; p += 3) {
+            const px = P.m.l + X(stripPts[p]), py = P.m.t + Y(stripPts[p + 1]);
+            if (stripPts[p + 2]) c.moveTo(px, py); else c.lineTo(px, py);
         }
         c.stroke();
     });
@@ -1360,7 +1544,8 @@ function square(P) {
     const side = Math.max(1, Math.min(P.pw, P.ph));
     const sq = {side, ox: P.m.l + (P.pw - side) / 2, oy: P.m.t + (P.ph - side) / 2};
     const c = P.ctx;
-    c.clearRect(0, 0, P.w, P.h);
+    c.fillStyle = P.backdrop;  // the canvas is opaque: the colour behind it instead of clearing (Plot)
+    c.fillRect(0, 0, P.w, P.h);
     c.fillStyle = cssVar("--plot");
     c.fillRect(sq.ox, sq.oy, side, side);
     c.font = FONT;
@@ -1402,6 +1587,45 @@ function trailAlpha(age, persist, fade) {
     return Math.max(0, 1 - age / persist);
 }
 
+// The largest |X| and |Y| of the demodulators `on` in their units (units) over frames i0 to nh - 1, which sets the X-Y
+// plot's scale. A long history ("all since Clear": up to LI_MAX_FRAMES frames of each of 8 demodulators) was read
+// through for it at every frame drawn. Now the result of each whole block of XY_BLOCK frames is kept by the block's
+// number in the history (chart.total and chart.gen give each frame a number that stays while the frame is held), as long
+// as the demodulators and their units' factors stay the same; each time only the frames at the two ends that fill no
+// block are read. The result is that of reading every frame.
+const XY_BLOCK = 1024;
+const xyBlocks = {key: "", max: new Map()};
+function xyExtent(on, units, i0, nh) {
+    const key = `${chart.gen}|${on.map(j => `${j}:${units[j].re},${units[j].im}`).join(";")}`;
+    if (key !== xyBlocks.key) { xyBlocks.key = key; xyBlocks.max.clear(); }
+    const base = chart.total - chart.n;  // the number of the oldest frame held
+    const read = (a, b) => {  // the frames numbered a to b - 1
+        const V = chart.v, ch = chart.ch, cap = chart.cap;
+        let r = 0;
+        for (let i = a - base, s = slotOf(a - base); i < b - base; i++, s = s + 1 === cap ? 0 : s + 1)
+            for (let k = 0; k < on.length; k++) {
+                const j = on[k], x0 = V[s * ch + 2 * j], y0 = V[s * ch + 2 * j + 1], u = units[j];
+                if (Number.isFinite(x0) && Number.isFinite(y0))
+                    r = Math.max(r, Math.abs(u.x(x0, y0)), Math.abs(u.y(x0, y0)));
+            }
+        return r;
+    };
+    const a0 = base + i0, a1 = base + nh, b0 = Math.ceil(a0 / XY_BLOCK), b1 = Math.floor(a1 / XY_BLOCK);
+    if (b0 >= b1) return read(a0, a1);
+    let r = Math.max(read(a0, b0 * XY_BLOCK), read(b1 * XY_BLOCK, a1));
+    for (let b = b0; b < b1; b++) {
+        let m = xyBlocks.max.get(b);
+        if (m === undefined) {
+            m = read(b * XY_BLOCK, (b + 1) * XY_BLOCK);
+            xyBlocks.max.set(b, m);
+        }
+        r = Math.max(r, m);
+    }
+    if (xyBlocks.max.size > b1 - b0 + 8)  // blocks of frames no longer in the range are dropped
+        for (const b of xyBlocks.max.keys()) if (b < b0) xyBlocks.max.delete(b);
+    return r;
+}
+
 function drawPolar() {
     const P = polar, nh = chart.n, on = enabled(), c = P.ctx;
     P.m.l = 60;
@@ -1416,11 +1640,7 @@ function drawPolar() {
     // X and Y in the units of each demodulator's factor in force, as in the strip chart (interfaces.md, Section 22.6)
     const units = [];
     for (const j of on) units[j] = demodUnits(j);
-    const xAt = (i, j) => units[j].x(histV(i, 2 * j), histV(i, 2 * j + 1));
-    const yAt = (i, j) => units[j].y(histV(i, 2 * j), histV(i, 2 * j + 1));
-    let r = 0;
-    for (let i = i0; i < nh; i++)
-        for (const j of on) r = Math.max(r, Math.abs(xAt(i, j)), Math.abs(yAt(i, j)));
+    let r = xyExtent(on, units, i0, nh);
     // fewer labels on a narrow plot, so that they do not touch: by the square's side with the least margin, which the
     // labels widen by a few pixels at most
     const div = Math.min(P.pw, P.ph) < 260 ? 2 : 4;
@@ -1443,7 +1663,7 @@ function drawPolar() {
         // the bottom labels centred on their grid lines, but kept inside the canvas; the first starts at the square's
         // corner and the last ends at the other, so that the first does not sit under the left axis's lowest label
         // (ui_audit.md, ACT-9)
-        const half = c.measureText(lab).width / 2 + 2;
+        const half = textWidth(c, lab) / 2 + 2;
         c.textBaseline = "top";
         if (i === 0) { c.textAlign = "left"; c.fillText(lab, sq.ox, sq.oy + sq.side + 6); }
         else if (i === grid.length - 1) { c.textAlign = "right"; c.fillText(lab, sq.ox + sq.side, sq.oy + sq.side + 6); }
@@ -1451,36 +1671,69 @@ function drawPolar() {
         c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(lab, sq.ox - 6, py);
     });
     c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip();
+    // The bands of opacity, the same for every demodulator: [first frame, frame after the last, band]. The opacity
+    // falls with age (trailAlpha), so the band grows from the oldest frame to the newest, and where each band ends is
+    // found by bisection instead of from the opacity of every frame.
+    const bandOf = i => Math.min(FADE_STEPS - 1, Math.floor(trailAlpha(tNow - histT(i), persist, fade) * FADE_STEPS));
+    const segs = [];
+    for (let i = i0; i < nh;) {
+        const b = bandOf(i);
+        let lo = i + 1, hi = nh;  // the first frame of a later band, or nh
+        if (lo < hi && bandOf(hi - 1) > b)
+            while (lo < hi) { const mid = (lo + hi) >> 1; if (bandOf(mid) > b) hi = mid; else lo = mid + 1; }
+        else lo = hi;
+        segs.push([i, lo, b]);
+        i = lo;
+    }
+    const T = chart.t, V = chart.v, ch = chart.ch, cap = chart.cap, gap = 1.5 / chart.rate, d = P.dpr;
     on.forEach(j => {
+        const u = units[j];
         c.strokeStyle = demodColour(j);
-        const gap = 1.5 / chart.rate;
-        // one path per band of opacity: a new band starts at the point where the age crosses into it
-        let band = -1, px0 = 0, py0 = 0, have = false, tp = 0;
-        for (let i = i0; i < nh; i++) {
-            const ti = histT(i), px = X(xAt(i, j)), py = Y(yAt(i, j));
-            const b = Math.min(FADE_STEPS - 1, Math.floor(trailAlpha(tNow - ti, persist, fade) * FADE_STEPS));
-            const joined = have && ti - tp <= gap;
-            tp = ti;
-            if (b !== band) {
-                if (band >= 0) c.stroke();
-                band = b;
-                c.globalAlpha = (b + 1) / FADE_STEPS;
-                c.beginPath();
-                if (joined) { c.moveTo(px0, py0); c.lineTo(px, py); } else c.moveTo(px, py);
-            } else if (joined) c.lineTo(px, py); else c.moveTo(px, py);
-            px0 = px; py0 = py; have = true;
-        }
-        if (band >= 0) c.stroke();
+        // One path per band of opacity: a new band starts at the frame where the age crosses into it, joined to the
+        // frame before. A frame that lands in the same device pixel as the point drawn last in its band is not drawn
+        // (on a slow or steady trail most frames do, and the line through them looks the same); a frame left out is
+        // drawn after all where a piece or a band ends, so that each ends where it did.
+        let band = -1, px0 = 0, py0 = 0, have = false, tp = 0, qx = NaN, qy = NaN, skipped = false;
+        for (const [first, end, b] of segs)
+            for (let i = first, s = slotOf(first); i < end; i++, s = s + 1 === cap ? 0 : s + 1) {
+                const ti = T[s], x0 = V[s * ch + 2 * j], y0 = V[s * ch + 2 * j + 1];
+                if (!Number.isFinite(x0) || !Number.isFinite(y0)) {
+                    if (skipped) c.lineTo(px0, py0);
+                    have = skipped = false;
+                    continue;
+                }
+                const px = X(u.x(x0, y0)), py = Y(u.y(x0, y0)), cx = Math.floor(px * d), cy = Math.floor(py * d);
+                const joined = have && ti - tp <= gap;
+                tp = ti;
+                if (b !== band) {
+                    if (band >= 0) { if (skipped) c.lineTo(px0, py0); c.stroke(); }
+                    band = b;
+                    c.globalAlpha = (b + 1) / FADE_STEPS;
+                    c.beginPath();
+                    if (joined) { c.moveTo(px0, py0); c.lineTo(px, py); } else c.moveTo(px, py);
+                    skipped = false;
+                } else if (!joined) {
+                    if (skipped) c.lineTo(px0, py0);
+                    c.moveTo(px, py);
+                    skipped = false;
+                } else if (cx === qx && cy === qy) skipped = true;
+                else { c.lineTo(px, py); skipped = false; }
+                qx = cx; qy = cy; px0 = px; py0 = py; have = true;
+            }
+        if (band >= 0) { if (skipped) c.lineTo(px0, py0); c.stroke(); }
         c.globalAlpha = 1;
         c.fillStyle = c.strokeStyle;
-        c.beginPath(); c.arc(X(xAt(nh - 1, j)), Y(yAt(nh - 1, j)), 3, 0, 2 * Math.PI); c.fill();
+        const xn = histV(nh - 1, 2 * j), yn = histV(nh - 1, 2 * j + 1);
+        if (Number.isFinite(xn) && Number.isFinite(yn)) {
+            c.beginPath(); c.arc(X(u.x(xn, yn)), Y(u.y(xn, yn)), 3, 0, 2 * Math.PI); c.fill();
+        }
     });
     c.restore();
     squareFrame(P, sq);
     c.fillStyle = cssVar("--text2"); c.textBaseline = "top";
     // the unit cut to the canvas's width where several units share the axis (LCK-21)
     c.textAlign = "left";
-    c.fillText(fitText(c, `Y (${plotUnit(on, ps)})`, P.w - sq.ox - 2), sq.ox, Math.max(2, sq.oy - 18));
+    c.fillText(fitCanvasText(c, `Y (${plotUnit(on, ps)})`, P.w - sq.ox - 2), sq.ox, Math.max(2, sq.oy - 18));
     c.textAlign = "right"; c.fillText("X", sq.ox + sq.side, sq.oy + sq.side + 18);
     if (holding) P.held();
     if (staleSince) P.stale(...staleTexts());
@@ -1494,7 +1747,7 @@ function drawPhasor() {
     const cx = sq.ox + sq.side / 2, cy = sq.oy + sq.side / 2;
     // room for the angles outside the circle, from their widths as measured, so that "180°" and "0°" stay inside the
     // canvas (LCK-21): 22 px as before where they fit
-    const tw = t => c.measureText(t).width || 0;
+    const tw = t => textWidth(c, t);
     const rad = Math.max(10, Math.min(sq.side / 2 - 22, cx - 6 - tw("180°"), P.w - 6 - tw("0°") - cx, cy - 18,
                                       P.h - cy - 18));
     if (!on.length) {  // nothing to show: the outer circle and the note, no scale for nothing (usability review 4.8)
@@ -1557,45 +1810,60 @@ function drawPhasor() {
     c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "top";
     // the unit at the top right, cut where it would reach the "90°" above the circle (LCK-21)
     const unitRoom = sq.ox + sq.side - (cx + tw("90°") / 2 + 6);
-    c.fillText(fitText(c, `R (${plotUnit(on, ps)})`, unitRoom), sq.ox + sq.side, sq.oy + 4);
+    c.fillText(fitCanvasText(c, `R (${plotUnit(on, ps)})`, unitRoom), sq.ox + sq.side, sq.oy + 4);
     if (staleSince) P.stale(...staleTexts());
 }
 
-// The plots to draw in the next animation frame: new lock-in frames mark the strip chart and the X-Y plot, a snapshot
-// the phasor diagram (and all three when the set of demodulators that are on changed); settings and resizing mark
-// all. A call without a plot name, or with something else such as an event, marks all.
+// The plots to draw: new lock-in frames mark the strip chart and the X-Y plot, a snapshot the phasor diagram (and all
+// three when the set of demodulators that are on changed); settings and resizing mark all. A call without a plot name,
+// or with something else such as an event, marks all. The plots marked are drawn together in one animation frame, at
+// most as often as the display setting allows (display.js, Section 9.7 of interfaces.md): on a computer that composites
+// on its processor every canvas drawn again costs a copy and a composite of its own, so fewer and coalesced redraws
+// are most of what the page can save.
 const ALL_PLOTS = ["strip", "polar", "phasor"];
-const dirtyPlots = new Set();
+const drawMarked = ScmDisplay.scheduler(ALL_PLOTS, d => {
+    if (d.has("strip")) drawStrip();
+    if (d.has("polar")) drawPolar();
+    if (d.has("phasor")) drawPhasor();
+});
 
 function requestDraw(which) {
-    for (const p of typeof which === "string" ? [which] : Array.isArray(which) ? which : ALL_PLOTS) dirtyPlots.add(p);
-    if (drawPending) return;
-    drawPending = true;
-    requestAnimationFrame(() => {
-        drawPending = false;
-        const d = new Set(dirtyPlots);
-        dirtyPlots.clear();
-        if (d.has("strip")) drawStrip();
-        if (d.has("polar")) drawPolar();
-        if (d.has("phasor")) drawPhasor();
-    });
+    drawMarked(which);
 }
 
 // ---- connection -----------------------------------------------------------------------------------------------------
+
+// A lock-in plot is a history. Keep taking every binary frame even when the user switches
+// tabs. Defer DOM updates and keep the latest snapshot with its actual arrival time.
+let hiddenState = null, hiddenSnapshot = null;
+const tabHidden = () => document.hidden === true;
+function sendViews() {
+    ws.send(JSON.stringify({type: "views", scope: false, spectrum: false, spectrogram: false, lockin: true, readout: false}));
+}
+document.addEventListener("visibilitychange", () => {
+    if (tabHidden()) return;
+    if (hiddenState) showState(hiddenState);
+    if (hiddenSnapshot) showSnapshot(hiddenSnapshot.data, hiddenSnapshot.at);
+    hiddenState = hiddenSnapshot = null;
+    checkStale();
+    requestDraw();
+});
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
     (globalThis.scmSockets ||= []).push(ws);  // the header listens for the state on this connection (header.js)
     ws.binaryType = "arraybuffer";
-    ws.onopen = () => {
-        send({type: "views", scope: false, spectrum: false, spectrogram: false, lockin: true, readout: false});
-    };
+    ws.onopen = sendViews;
     ws.onmessage = ev => {
         if (typeof ev.data === "string") {
             const m = JSON.parse(ev.data);
             if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
-            else if (m.type === "state") showState(m);
-            else if (m.type === "lockin") showSnapshot(m);
+            else if (m.type === "state") {
+                if (tabHidden()) hiddenState = m; else showState(m);
+            } else if (m.type === "lockin") {
+                if (tabHidden()) hiddenSnapshot = {data: m, at: Date.now()};
+                else showSnapshot(m);
+            }
         } else if (new DataView(ev.data).getUint32(0, true) === KIND_LOCKIN) {
             addFrames(ev.data);
         }
@@ -1737,21 +2005,22 @@ function actuatorLimits() {
     showPending("ctl");
 }
 
+// Called at every state message (loadFast, loadCtl), so each flag, label and bound is written only when it changes.
 function fbFields() {
     const gen = $("li-f-ref").value === "generator";
-    $("li-f-tone").disabled = !gen;
-    $("li-f-freq").disabled = gen;
-    $("li-f-freq-knob").disabled = gen;
+    setProp($("li-f-tone"), "disabled", !gen);
+    setProp($("li-f-freq"), "disabled", gen);
+    setProp($("li-f-freq-knob"), "disabled", gen);
     const q = $("li-c-q").value, act = $("li-c-act").value, qu = Q_UNITS[q], au = ACT_UNITS[act];
-    $("li-c-sp-label").textContent = `Setpoint (${qu})`;
-    $("li-c-kp-label").textContent = `Proportional gain (${au} per ${qu})`;
-    $("li-c-ki-label").textContent = `Integral gain (${au} per ${qu} per s)`;
-    $("li-c-min-label").textContent = `Actuator minimum (${au})`;
-    $("li-c-max-label").textContent = `Actuator maximum (${au})`;
-    $("li-c-slew-label").textContent = `Slew limit (${au} per s, 0: none)`;
+    setText($("li-c-sp-label"), `Setpoint (${qu})`);
+    setText($("li-c-kp-label"), `Proportional gain (${au} per ${qu})`);
+    setText($("li-c-ki-label"), `Integral gain (${au} per ${qu} per s)`);
+    setText($("li-c-min-label"), `Actuator minimum (${au})`);
+    setText($("li-c-max-label"), `Actuator maximum (${au})`);
+    setText($("li-c-slew-label"), `Slew limit (${au} per s, 0: none)`);
     // the fields' bounds follow the actuator shown, also when it comes from the gateway's settings
     const [, , min, max] = ACT_LIMITS[act];
-    for (const id of ["li-c-min", "li-c-max"]) { $(id).min = min; $(id).max = max; }
+    for (const id of ["li-c-min", "li-c-max"]) { setProp($(id), "min", String(min)); setProp($(id), "max", String(max)); }
 }
 
 function loadFast(j, fresh) {
@@ -1823,24 +2092,33 @@ function feedbackSync(c) {
 // settings and the engine (after an engine restart) is said on a line of its own (feedbackSync).
 function feedbackSummary() {
     const sum = $("li-fb-sum");
-    sum.textContent = "";
-    const add = (text, cls) => {
-        const sp = document.createElement("span");
-        sp.textContent = text;
-        if (cls) sp.className = cls;
-        sum.append(sp);
+    // Keep the same spans while the status is unchanged, even when the snapshot
+    // arrives ten times a second. Remove old trailing states on disconnect.
+    let n = 0;
+    const add = (text, cls = "") => {
+        let sp = sum.childNodes[n++];
+        if (!sp || sp.nodeType !== 1) {
+            sp = document.createElement("span");
+            if (sum.childNodes[n - 1]) sum.replaceChild(sp, sum.childNodes[n - 1]);
+            else sum.append(sp);
+        }
+        setText(sp, text);
+        setProp(sp, "className", cls);
+    };
+    const finish = controller => {
+        if (sum.childNodes.length > n) sum.replaceChildren(...Array.from(sum.childNodes).slice(0, n));
+        setProp(sum, "title", sum.textContent);
+        feedbackSync(controller);
     };
     add("Feedback: ");
     if (staleSince) {
         add(staleText(), "status-error");
-        sum.title = sum.textContent;
-        feedbackSync(null);
+        finish(null);
         return;
     }
     if (!snap || !snap.fast || !snap.ctl) {
         add("no engine report yet");
-        sum.title = sum.textContent;
-        feedbackSync(null);
+        finish(null);
         return;
     }
     const fast = snap.fast.map((f, j) => f.enabled ? `${j + 1} ${f.valid ? "valid" : "settling"}` : null).filter(x => x);
@@ -1855,68 +2133,67 @@ function feedbackSummary() {
         add(what);
         add(txt, cls);
     }
-    sum.title = sum.textContent;
-    feedbackSync(c);
+    finish(c);
+}
+
+const fastLines = {key: null, nodes: [], parts: []};
+const controlLines = {key: null, nodes: [], parts: []};
+function feedbackLine(label) {
+    const head = document.createElement("div"), tag = document.createElement("span");
+    if (label) head.append(label);
+    else head.className = "li-state-line";
+    head.append(tag);
+    const line = document.createElement("div"), nums = document.createElement("span");
+    line.append(nums);
+    return {nodes: [head, line], head, tag, nums};
 }
 
 function showFeedbackSnapshot(m) {
     if (cfg && cfg.fast) feedbackSummary();
-    // Each fast demodulator that is on: its state on a line of its own, then its numbers, all in fixed-width boxes and
-    // with "FS rms" once, so that a change of state moves no number and the lines wrap at the same places whatever the
-    // values (ui_audit.md, LCK-12); while no data come, "no data" and "-" (LCK-7).
-    const fr = document.createElement("div");
-    const v = x => (staleSince ? null : x);
-    (m.fast || []).forEach((f, j) => {
-        if (!f.enabled) return;
-        const head = document.createElement("div"), tag = document.createElement("span");
-        [tag.textContent, tag.className] = staleSince ? ["no data", "status-error"] :
-            f.valid ? ["valid", "status-ok"] : ["settling", "status-warning"];
-        if (staleSince) tag.title = staleText();
-        head.append(`Fast ${j + 1}: `, tag);
-        // in FS rms whatever the page's units: the controller works on these numbers, and its set point is in FS rms
-        // (interfaces.md, Section 22.6 converts only the bank's demodulators)
-        const nums = document.createElement("div");
-        nums.append(htmlSpan(`R ${fsci(v(f.r))} FS rms (${fnum(v(dbOf(f.r)), 3, 2, true)} dBFS), ` +
-                    `θ ${fnum(v(deg(f.phase)), 3, 2, true)}°, X ${fsci(v(f.x))}, Y ${fsci(v(f.y))}, ` +
-                    `ENBW ${fnum(v(f.enbw), 3, 4, false)} Hz`));
-        fr.append(head, nums);
-    });
-    showNodes($("li-f-read"), fr);
-    if (!m.fast) return;
-    const cr = document.createElement("div");
-    ctlRead(m.ctl, cr);
-    showNodes($("li-c-read"), cr);
+    const fast = $("li-f-read"), ctl = $("li-c-read");
+    if (!selectionIn(fast)) {
+        const on = [];
+        (m.fast || []).forEach((f, j) => { if (f.enabled) on.push(j); });
+        const lines = liveLines(fast, fastLines, on.join(","), on.length, k => feedbackLine("Fast " + (on[k] + 1) + ": "));
+        const v = x => staleSince ? null : x;
+        on.forEach((j, k) => {
+            const f = m.fast[j], {tag, nums} = lines[k];
+            setText(tag, staleSince ? "no data" : f.valid ? "valid" : "settling");
+            setProp(tag, "className", staleSince ? "status-error" : f.valid ? "status-ok" : "status-warning");
+            setProp(tag, "title", staleSince ? staleText() : "");
+            // The controller and its set point are always in FS rms (Section 22.6).
+            setHtml(nums, `R ${fsci(v(f.r))} FS rms (${fnum(v(dbOf(f.r)), 3, 2, true)} dBFS), ` +
+                `θ ${fnum(v(deg(f.phase)), 3, 2, true)}°, X ${fsci(v(f.x))}, Y ${fsci(v(f.y))}, ` +
+                `ENBW ${fnum(v(f.enbw), 3, 4, false)} Hz`);
+        });
+    }
+    if (selectionIn(ctl)) return;
+    const on = !!m.ctl?.on;
+    const parts = liveLines(ctl, controlLines, on, on ? 1 : 0, () => feedbackLine(""));
+    if (on) ctlRead(m.ctl, parts[0]);
 }
 
-// The controller while it is on: its state on a line of its own (one line, the full text as its title), then its
-// numbers in fixed-width boxes, so that a change of state moves no number (ui_audit.md, LCK-11); while no data come,
-// "no data" and "-" (LCK-7).
-function ctlRead(c, cr) {
-    if (!c || !c.on) return;
-    const head = document.createElement("div"), tag = document.createElement("span");
-    head.className = "li-state-line";
-    head.append(tag);
-    const nums = document.createElement("div");
-    cr.append(head, nums);
+// Keep the state separate from the numeric fields so a warning never moves a value.
+function ctlRead(c, {head, tag, nums}) {
     const as = actScale(c.actuator), v = x => (staleSince ? null : x);
     if (!staleSince && c.outside) {  // not started: clamping to the limits would step the output, so the engine does not act
-        tag.textContent = "not started: the tone's present value lies outside the limits";
-        tag.className = "status-error";
-        head.title = tag.textContent;
-        nums.append(htmlSpan(`${c.actuator} now ${fsci(c.output / as)} ${ACT_UNITS[c.actuator]}, limits ` +
+        setText(tag, "not started: the tone's present value lies outside the limits");
+        setProp(tag, "className", "status-error");
+        setProp(head, "title", tag.textContent);
+        setHtml(nums, `${c.actuator} now ${fsci(c.output / as)} ${ACT_UNITS[c.actuator]}, limits ` +
                     `${fsci(c.out_min / as)} to ${fsci(c.out_max / as)}; widen them or change the tone, then press ` +
-                    "Set controller"));
+                    "Set controller");
         return;
     }
     const [txt, cls] = staleSince ? ["no data", "status-error"] : c.no_tone ? ["no tone to act on", "status-error"] :
         c.held ? ["held: no valid fast output", "status-warning"] : c.limited ? ["at a limit", "status-warning"] :
         ["acting", "status-ok"];
-    tag.textContent = txt;
-    tag.className = cls;
-    head.title = staleSince ? staleText() : txt;
+    setText(tag, txt);
+    setProp(tag, "className", cls);
+    setProp(head, "title", staleSince ? staleText() : txt);
     const unit = Q_UNITS[c.quantity], qs = qScale(c.quantity);
-    nums.append(htmlSpan(`measured ${fsci(v(c.measured / qs))}, error ${fsci(v(c.error / qs))} ${unit}; ` +
-                `${c.actuator} ${fsci(v(c.output / as))} ${ACT_UNITS[c.actuator]}`));
+    setHtml(nums, `measured ${fsci(v(c.measured / qs))}, error ${fsci(v(c.error / qs))} ${unit}; ` +
+                `${c.actuator} ${fsci(v(c.output / as))} ${ACT_UNITS[c.actuator]}`);
 }
 
 $("li-f-n").addEventListener("change", () => { loadFast(fbIndex(), true); if (cfg) showReplies(); });

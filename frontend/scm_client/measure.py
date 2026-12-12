@@ -151,6 +151,104 @@ def intermod(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, within_db=20
     return out
 
 
+def dim(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0):
+    """Dynamic intermodulation (DIM 30 / DIM 100): 3.15 kHz square wave plus 15 kHz sine (4:1). Detects the square
+    fundamental (~3150 Hz) with its 3rd/5th harmonics and the 15 kHz sine, reads the nine products from 0.75 to
+    13.35 kHz (5 fq - fs .. 9 fq - fs and fs - 4 fq .. fs - fq), and returns their root-sum-square over the 15 kHz sine."""
+    p = np.asarray(p, dtype=np.float64)
+    df = fs / nfft
+    k_lo = max(1, int(math.ceil(f_lo / df)))
+    k_hi = min(len(p) - 1, int(math.floor(min(f_hi, fs / 2) / df)))
+    h = int(lobe)
+    f_top = min(f_hi, 0.5 * fs)
+    if k_hi - k_lo < 6 * h + 6 or f_lo > 3150.0 - h * df or f_top < 15000.0 + h * df or (2 * h + 1) * df >= 750.0:
+        return None
+    band = p[k_lo:k_hi + 1]
+    p_band_max = float(band.max())
+    if p_band_max <= 0:
+        return None
+    med = float(np.median(band))
+
+    def peak_in(fa, fb):
+        ka = max(k_lo, int(math.floor(fa / df)))
+        kb = min(k_hi, int(math.ceil(fb / df)))
+        return None if ka > kb else ka + int(np.argmax(p[ka:kb + 1]))
+
+    kq, ks = peak_in(3050.0, 3250.0), peak_in(14700.0, 15300.0)
+    if kq is None or ks is None or abs(ks - kq) <= 2 * h:
+        return None
+    if med > 0 and (p[kq] < 100.0 * med or p[ks] < 100.0 * med):
+        return None
+    pq = _lobe_power(p, kq, h, k_lo, k_hi, enbw_bins)
+    ps = _lobe_power(p, ks, h, k_lo, k_hi, enbw_bins)
+    if not pq or not ps:
+        return None
+
+    def centre(k):
+        seg = p[k - h:k + h + 1]
+        s = float(seg.sum())
+        return float(np.sum(np.arange(k - h, k + h + 1) * seg) / s * df) if s > 0 else k * df
+
+    fq, fs_tone = centre(kq), centre(ks)
+    if abs(fq - 3150.0) > max(30.0, 2.0 * df) or abs(fs_tone - 15000.0) > max(80.0, 2.0 * df):
+        return None
+    if p[kq] < 0.25 * p_band_max:
+        return None
+    s_rel = _db(ps / pq)
+    if s_rel is None or not (-28.0 <= s_rel <= 3.0):
+        return None
+    k3 = int(round(3.0 * fq / df))
+    p3 = _lobe_power(p, k3, h, k_lo, k_hi, enbw_bins)
+    if not p3 or (med > 0 and p[k3] < 100.0 * med):
+        return None
+    h3_rel = _db(p3 / pq)
+    if h3_rel is None or not (-22.0 <= h3_rel <= -3.0):
+        return None
+    if 5.0 * fq <= f_top - h * df:
+        k5 = int(round(5.0 * fq / df))
+        if abs(k5 - ks) <= 2 * h:
+            return None
+        p5 = _lobe_power(p, k5, h, k_lo, k_hi, enbw_bins)
+        if not p5 or (med > 0 and p[k5] < 100.0 * med):
+            return None
+        h5_rel = _db(p5 / pq)
+        if h5_rel is None or not (-28.0 <= h5_rel <= -6.0):
+            return None
+
+    block = {kq, int(round(2.0 * fq / df)), k3, int(round(4.0 * fq / df)), int(round(5.0 * fq / df)), ks}
+
+    def product(f):
+        k = int(round(f / df))
+        if any(abs(k - kb) <= 2 * h for kb in block):
+            return None
+        return _lobe_power(p, k, h, k_lo, k_hi, enbw_bins)
+
+    specs = (
+        (5.0 * fq - fs_tone, 2), (fs_tone - 4.0 * fq, 3), (6.0 * fq - fs_tone, 3),
+        (fs_tone - 3.0 * fq, 2), (7.0 * fq - fs_tone, 2), (fs_tone - 2.0 * fq, 3),
+        (8.0 * fq - fs_tone, 3), (fs_tone - fq, 2), (9.0 * fq - fs_tone, 2),
+    )
+    products, tot2, tot3 = [], 0.0, 0.0
+    for f, order in specs:
+        pw = product(f)
+        products.append({"freq_hz": f, "order": order, "dbc": _db(pw / ps) if pw else None})
+        if pw:
+            if order == 2:
+                tot2 += pw
+            else:
+                tot3 += pw
+    tot = tot2 + tot3
+    return {
+        "fq_hz": fq, "fs_hz": fs_tone,
+        "level_q_dbfs": _db(2.0 * pq), "level_s_dbfs": _db(2.0 * ps),
+        "products": products,
+        "d2_pct": 100.0 * math.sqrt(tot2 / ps),
+        "d3_pct": 100.0 * math.sqrt(tot3 / ps),
+        "dim_pct": 100.0 * math.sqrt(tot / ps),
+        "dim_db": _db(tot / ps),
+    }
+
+
 def multitone_tdn(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, within_db=12.0, min_tones=3, max_tones=64):
     """Total distortion + noise (TD+N) of a multitone signal in the band f_lo .. f_hi, or None when fewer than
     `min_tones` strong tones are present.
@@ -411,6 +509,7 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
     near_60 = level is not None and -61.0 <= level <= -59.0  # AES17: a tone at -60 dBFS
     dyn = {"dynamic_range_db": sinad_fs if near_60 else None,
            "dynamic_range_a_db": _db(0.5 / p_rest_a) if near_60 and p_rest_a > 0 else None}
+    dm = dim(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi)
     return {
         "f1_hz": f1, "level_dbfs": _db(2.0 * p1), "harmonics": hs,
         "thd_pct": 100.0 * math.sqrt(p_h / p1), "thd_db": _db(p_h / p1),
@@ -424,7 +523,8 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
         "noise_a_dbfs": _db(2.0 * p_noise_a) if p_noise_a > 0 else None,
         "snr_a_db": _db(p1 * float(a_weighting_power(f1)) / p_noise_a) if p_noise_a > 0 else None,
         **dyn,
-        "intermod": intermod(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
+        "intermod": None if dm is not None else intermod(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
         "multitone": multitone_tdn(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
+        "dim": dm,
         "band_hz": [k_lo * df, k_hi * df],
     }

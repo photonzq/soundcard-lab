@@ -298,6 +298,7 @@ static void reset_demod(Demodulator* d, uint64_t index) {
     d->hpos = d->hcount = 0;
     d->overload = false;
     d->overload_last = 0;
+    nco_rotator_reset(&d->nco);
 }
 
 static uint64_t phase_of_rad(double rad) {
@@ -482,15 +483,35 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
     const uint32_t ch = k->channels;
     uint32_t count = 0;
     const double r2 = std::sqrt(2.0);
+    if (!n) return 0;
+    // Oscillator and generator references are affine within one packet. Apply fractional
+    // latency, harmonic and offset once here. Unsigned addition reproduces the absolute
+    // phase at each index exactly, even across wrap, packet boundaries and retunes.
+    uint64_t theta[kMaxDemods], increment[kMaxDemods];
+    Demodulator* active[kMaxDemods];
+    uint32_t enabled = 0;
+    for (auto& d : k->d) {
+        if (!d.enabled) continue;
+        const auto& c = d.cfg;
+        active[enabled] = &d;
+        if (c.ref != REF_PLL) {
+            uint64_t phase = 0;
+            d.ref_missing = !reference_phase(k, &d, first, &phase);
+            theta[enabled] = phase * c.harmonic - d.offset_phase;
+            increment[enabled] = (c.ref == REF_OSCILLATOR ? d.osc_step : c.gen_step) * c.harmonic;
+            if (d.ref_missing) nco_rotator_reset(&d.nco);
+        }
+        ++enabled;
+    }
+    uint32_t r = static_cast<uint32_t>(first % k->D);
     for (uint64_t i = 0; i < n; ++i) {
         const uint64_t idx = first + i;
         const float* fr = frames + i * ch;
-        const uint64_t r = idx % k->D;
         const bool emit = r == 0;
         const double pos = emit ? static_cast<double>(k->D - 1) : static_cast<double>(r - 1);  // in its block of D
-        for (uint32_t j = 0; j < kMaxDemods; ++j) {
-            Demodulator* d = &k->d[j];
-            if (!d->enabled) continue;
+        if (++r == k->D) r = 0;
+        for (uint32_t j = 0; j < enabled; ++j) {
+            Demodulator* d = active[j];
             const DemodConfig* c = &d->cfg;
             double x = fr[c->a];
             if (std::fabs(x) >= 0.999) d->overload_last = idx + 1;
@@ -498,16 +519,18 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                 if (std::fabs(fr[c->b]) >= 0.999) d->overload_last = idx + 1;
                 x -= fr[c->b];
             }
-            uint64_t P;
-            d->ref_missing = !reference_phase(k, d, idx, &P);
-            double ur = 0.0, ui = 0.0;
-            if (!d->ref_missing) {
-                const uint64_t theta = P * c->harmonic - d->offset_phase;
-                double cs, sn;
-                nco_cos_sin_exact(theta, &cs, &sn);
-                ur = r2 * x * cs;
-                ui = -r2 * x * sn;
+            double cs = 0.0, sn = 0.0;
+            if (c->ref == REF_PLL) {
+                // The loop updates after this sample. Its phase need not have a constant step.
+                uint64_t phase;
+                d->ref_missing = !reference_phase(k, d, idx, &phase);
+                if (!d->ref_missing) nco_cos_sin_exact(phase * c->harmonic - d->offset_phase, &cs, &sn);
+            } else if (!d->ref_missing) {
+                nco_cos_sin_rotating(&d->nco, theta[j], &cs, &sn);
+                theta[j] += increment[j];
             }
+            const double input = d->ref_missing ? 0.0 : r2 * x;
+            const double ur = input * cs, ui = -input * sn;
             double yr, yi;
             if (c->poles == 0) {  // the mean over L frames
                 double* b = d->sbuf + 2 * d->spos;

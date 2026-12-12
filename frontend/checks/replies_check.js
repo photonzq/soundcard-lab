@@ -79,7 +79,7 @@ console.log("the ten pages");
 const pages = fs.readdirSync(WEB).filter(f => f.endsWith(".html")).sort();
 check("pages in web/", pages.length, 10, 0);
 // each page's own scripts: those after replies.js other than the shared ones
-const SHARED = new Set(["colormaps.js", "plot.js", "units.js", "save.js", "header.js", "replies.js"]);
+const SHARED = new Set(["display.js", "colormaps.js", "plot.js", "units.js", "save.js", "header.js", "replies.js"]);
 for (const page of pages) {
     const html = fs.readFileSync(path.join(WEB, page), "utf8");
     const scripts = [...html.matchAll(/<script src="\/static\/([\w.]+)"><\/script>/g)].map(m => m[1]);

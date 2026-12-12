@@ -278,7 +278,7 @@ function connect() {
         const m = JSON.parse(ev.data);
         if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
         else if (m.type === "state") showState(m);
-        else if (m.type === "filter_view") { view = m; viewsReceived++; showDiff(); draw(); }
+        else if (m.type === "filter_view") { view = m; viewsReceived++; showDiff(); requestDraw(); }
     };
     ws.onclose = () => {
         globalThis.ScmHeader?.retrying();
@@ -287,9 +287,9 @@ function connect() {
 }
 
 // ---- plots ------------------------------------------------------------------------------------------------------------
-const P = {mag: new Plot($("f-mag"), 16, () => draw()), phase: new Plot($("f-phase"), 16, () => draw()),
-           gd: new Plot($("f-gd"), 16, () => draw()), imp: new Plot($("f-imp"), 16, () => draw()),
-           step: new Plot($("f-step"), 16, () => draw())};
+const P = {mag: new Plot($("f-mag"), 16, () => requestDraw()), phase: new Plot($("f-phase"), 16, () => requestDraw()),
+           gd: new Plot($("f-gd"), 16, () => requestDraw()), imp: new Plot($("f-imp"), 16, () => requestDraw()),
+           step: new Plot($("f-step"), 16, () => requestDraw())};
 
 function traces() {
     const out = [];
@@ -454,6 +454,7 @@ function samplesAxis(Pl, X, t0, t1, log, yUnit) {
     c.fillText(yUnit, Pl.m.l, Pl.m.t - 18);
 }
 
+const requestDraw = ScmDisplay.scheduler(["filters"], draw);
 function draw() {
     $("f-gd-panel").hidden = !$("f-show-gd").checked;
     $("f-imp-panel").hidden = !$("f-show-impulse").checked;
@@ -586,9 +587,9 @@ for (const key of ["mag", "phase", "gd"]) {
             $("f-preset").value = "";
             schedulePreview();
         }
-        draw();
+        requestDraw();
     });
-    Pl.canvas.addEventListener("mouseleave", () => { hoverF = null; hoverPlot = null; draw(); });
+    Pl.canvas.addEventListener("mouseleave", () => { hoverF = null; hoverPlot = null; requestDraw(); });
 }
 P.mag.canvas.addEventListener("mousedown", ev => {
     const ax = freqAxis(), r = P.mag.canvas.getBoundingClientRect();
@@ -639,7 +640,7 @@ $("f-preset").addEventListener("change", () => {
     schedulePreview();
 });
 for (const id of ["f-show-gd", "f-show-impulse", "f-show-step"])
-    $(id).addEventListener("change", () => { draw(); if (id !== "f-show-gd") schedulePreview(); });
+    $(id).addEventListener("change", () => { requestDraw(); if (id !== "f-show-gd") schedulePreview(); });
 $("f-wrap").addEventListener("change", draw);
 $("f-apply").addEventListener("click", () => {
     if (cornersOk()) send({type: "filter", action: "apply", time: timeWanted(), ...settings()});

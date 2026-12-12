@@ -1,0 +1,63 @@
+// Short arbitrary waveform decoding, resampling and preparation for SRC_TABLE (CMD_TABLE_LOAD = 46, SRK_TABLE = 13).
+// Pure functions with no gateway lock or engine handle so gateway/checks/arb_table_check.cpp tests every format and
+// rate-handling mode directly.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+enum ArbRateMode : int {
+    ARB_RATE_RESAMPLE = 0,  // resample WAV/recording to the output stream's sample rate
+    ARB_RATE_NATIVE = 1,    // play sample-for-sample at the output stream's rate (no resampling)
+    ARB_RATE_REFUSE = 2,    // refuse when the file's rate differs from the output stream's rate
+};
+
+ArbRateMode arb_rate_mode_parse(const std::string& s, bool* ok = nullptr);
+const char* arb_rate_mode_name(ArbRateMode m);
+
+struct ArbDecoded {
+    std::vector<float> samples;
+    double sample_rate = 0.0;  // Hz, or 0 for rate-less text/CSV/preset tables
+    uint32_t channels = 1;     // channel count of the source file
+    std::string format;        // e.g. "WAV PCM16", "WAV float32", "CSV", "recording float32"
+    std::string error;         // non-empty on failure
+};
+
+struct ArbPrepared {
+    std::vector<float> samples;
+    double source_rate = 0.0;
+    double play_rate = 0.0;
+    double peak = 0.0;      // peak magnitude of the prepared samples (1.0 when normalised and non-zero)
+    double raw_peak = 0.0;  // peak magnitude before normalisation
+    double rms = 0.0;       // rms of the prepared samples
+    double crest = 0.0;     // peak / rms (0 when silent)
+    bool normalized = false;
+    bool resampled = false;
+    std::string note;   // informational note (e.g. resampling or native rate mismatch)
+    std::string error;  // non-empty on failure
+};
+
+// Decode a WAV or RF64 byte buffer (PCM 8/16/24/32, IEEE float 32/64, WAVE_FORMAT_EXTENSIBLE).
+// channel: 0-based channel index, or -1 to mix all channels to mono.
+bool arb_decode_wav(const uint8_t* data, size_t len, int channel, ArbDecoded* out);
+
+// Decode a CSV or plain-text sample list (single-column, space/comma-separated line, or two-column time,value).
+bool arb_decode_csv(const std::string& text, ArbDecoded* out);
+
+// Decode a recorded stream from its sidecar JSON path in the recordings folder (channel: 0-based or -1 for mono mix).
+bool arb_decode_recording(const std::string& sidecar_path, int channel, ArbDecoded* out);
+
+// Kaiser-windowed sinc resampler (beta = 9, 24-tap half-width). Fails if the output would exceed max_out samples.
+bool arb_resample(const std::vector<float>& in, double fs_in, double fs_out, uint32_t max_out, std::vector<float>* out,
+                  std::string* err);
+
+// Apply rate_mode, length check (2 .. max_len), optional peak normalisation, and compute peak/rms/crest statistics.
+bool arb_prepare(const ArbDecoded& dec, double device_fs, ArbRateMode rate_mode, bool normalize, uint32_t max_len,
+                 ArbPrepared* out);
+
+// Built-in test presets ("half_sine", "sinc", "harm13", "damped_sine", "chirp_burst", "dim30", "dim100").
+// When `fs` is a positive multiple of 150 Hz, "dim30" and "dim100" generate an exact native-rate one-cycle table
+// (sample_rate = fs) for O(1) playback; otherwise they fall back to a 2560-sample 150 Hz cycle table (sample_rate = 0).
+bool arb_preset(const std::string& name, ArbDecoded* out, double fs = 0.0);
