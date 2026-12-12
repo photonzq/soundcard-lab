@@ -4383,7 +4383,11 @@ FIR blocks' taps. A design that exceeds a limit of Section 25.1 is refused with 
 **Page to gateway**: a message of type `genfilter` with `slot` (`tone0` to `tone3`, `source0` to `source7`, `fra`),
 `action` (`preview`, `apply`, `off`) and `blocks`. A preview is designed and answered to that page alone as
 `genfilter_view`: `slot`, `fs`, the design's `summary`, `sections`, `taps`, `delay_ms` (the FIR's, plan Eq. 95),
-`problems`, the plots `f`, `mag_db`, `phase_deg`, `gd_ms` on a log grid from 10 Hz to $0.45 f_s$, and `roots`, the
+`problems`, the plots `f`, `mag_db`, `phase_deg`, `gd_ms` on a log grid of 600 points from 10 Hz to $0.45 f_s$ with
+the frequency of every complex zero and pole of the sections, and of the parallel group's poles, added from its angle
+in the $z$-plane (a notch's null, or a narrow peak or cut, lies between the log grid's points, 1.29 % apart, and shows
+in full only at its own frequency; at a point on a section's zero `mag_db` is −300, the floor, and `phase_deg` and
+`gd_ms` are null, the phase being unwrapped over the other points), and `roots`, the
 poles and zeros for the editor's map (plan, Section 32.6): `poles` and `zeros` as $[\mathrm{Re}\,z, \mathrm{Im}\,z,
 \mathrm{block}]$, each serial section's from its own numerator and denominator and the parallel group's poles from its
 sections' denominators; `parallel_zeros`, true when the parallel group's zeros are left out (they are not computed,
@@ -4456,7 +4460,8 @@ not know ("Filter of an earlier session", with "Off or Apply replaces it." in it
 ellipsis where the box is too narrow, and the box always has a title: the gateway's full summary (with "(not loaded)"),
 or what the box says. At its right end a box with an active filter draws the applied filter's magnitude, small and
 without axes: 48 × 36 px, three times the limiter's symbol, the frequency on a log axis over the preview's span (10 Hz
-to 0.45 $f_s$) and the level from +12 dB at the top to −60 dB at the bottom, clipped. Each pixel column holds the
+to 0.45 $f_s$) and the level from +12 dB at the top to −60 dB at the bottom, clipped; a notch's null is a point of
+the preview's grid (Section 25.4), so a notch of any width reaches the bottom. Each pixel column holds the
 lowest and the highest level of the points it covers, so that a notch narrower than a pixel shows, and the curve is
 dimmed while the engine does not have the filter. The page asks for the curve as a `genfilter` preview of the applied
 blocks (Section 25.4) and keeps an answer only when its summary is the applied filter's. The gateway keeps one waiting
@@ -4532,7 +4537,12 @@ lists of unequal length and 100 000 points, all drawn inside, and no line from f
 `generator_render_check.py` (three filters' curves drawn in a real page from the stand-in's SciPy previews, each
 48 × 36 px inside its box and right of its text; every element of the diagram's panel and the plots, the boxes' text
 lines but for their width, where it is without the curves; a line drawn far outside its box clipped, with nothing
-resized or scrolled). Live:
+resized or scrolled; the stand-in answers with `scm_client/genfilter.py`'s plots, and a notch at 50 Hz with $Q = 30$
+reaches the curve's bottom). The plots' grid: `gateway/checks/gen_check.cpp` against `gen_design.json` and
+`gen_messages.json`, whose plots `regen_plot_references.py` (`notes/framework/scripts_archive/notch_grid`) computed
+again with the roots' frequencies, the rest of both files kept. Live: `genfilter_curves_live_check.py` applies a
+high-pass and a notch at 50 Hz with $Q = 30$ through the gateway, asks for a preview of the applied blocks as a box
+does, and compares the summary, the sections and the rate, and the notch's null on the grid at the floor. Live:
 a filtered tone, wave, periodic noise and white noise played and read back from the output ring against the same filter
 applied offline.
 
