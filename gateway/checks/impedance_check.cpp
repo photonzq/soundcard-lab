@@ -878,7 +878,13 @@ static void service(yyjson_val* root) {
                                  std::ios::binary);
                 std::ostringstream ss;
                 ss << in.rdbuf();
-                check_layout(nm + ": the saved set's file " + fname, ss.str(), vstring(get(sf, "text")), tol);
+                // the gateway writes the file with the platform's line ends; the reference was written on Windows
+                std::string ref_text = vstring(get(sf, "text"));
+#ifndef _WIN32
+                for (size_t p = ref_text.find("\r\n"); p != std::string::npos; p = ref_text.find("\r\n", p))
+                    ref_text.erase(p, 1);
+#endif
+                check_layout(nm + ": the saved set's file " + fname, ss.str(), ref_text, tol);
             }
         }
     }

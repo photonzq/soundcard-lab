@@ -117,8 +117,8 @@ async def run(args, out):
                  abs(r - 500.0) <= 50.0, f"{r:.1f} per second")
         PR.check("the picture is lit, its brightest pixel at 255", p["lit"] > 0 and p["top"] == 255,
                  f"{p['lit']} lit bytes, brightest {p['top']}")
-        info = await cdp.js("document.getElementById('scope-info').textContent")
-        PR.check("the scope's line counts the traces", "persistence of" in info, info)
+        info = await cdp.js("document.getElementById('scope-persist').textContent")
+        PR.check("the heading's persistence box counts the traces (#scope-persist, MAIN-3)", "persistence of" in info, info)
         await cdp.shot(out / "1_persist_32_traces.png")
 
         # Per sample, with the colour map: the settings change starts the picture again.
