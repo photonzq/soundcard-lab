@@ -16,15 +16,38 @@ const Knob = (() => {
     let place = 0;         // the chosen digit's power of ten: 0 the hertz, -3 the millihertz
     let limitNote = "";    // "At the largest value" and the like, until the next step or choice
     const stepped = new Map();  // field id -> time of the knob's last step there (ms)
+    const otherForm = new Map();  // field id -> true while its level is stepped in its other form (dB or absolute)
 
-    const decimals = () => (cfg && Number.isInteger(cfg.decimals) ? cfg.decimals : 3);
-    const unit = () => (cfg && (typeof cfg.unit === "function" ? cfg.unit() : cfg.unit)) || "Hz";
+    // A level's other form, which the dialog's Unit list offers (the user's choice: on every level knob): a level in dB
+    // stepped as its absolute value, 10^(L/20) of the field's own quantity in FS, or in V rms from dBV and dBu
+    // (0 dBu = sqrt(0.6) V), to 1 uFS or 1 uV; and a level in volts stepped in dBV, to 0.01 dB. to() takes the field's
+    // number to the form's, from() back; the field is written with fieldDecimals.
+    function dbAlt(dbUnit) {
+        const ref = {dBFS: [1, "FS"], dBV: [1, "V rms"], dBu: [Math.sqrt(0.6), "V rms"]}[dbUnit];
+        if (!ref) return null;
+        return {unit: ref[1], decimals: 6, place: -3, fieldDecimals: 6,
+                to: L => ref[0] * 10 ** (L / 20), from: x => 20 * Math.log10(x / ref[0])};
+    }
+    const voltsAlt = () => ({unit: "dBV", decimals: 2, place: 0, fieldDecimals: 9,
+                             to: x => 20 * Math.log10(x), from: L => 10 ** (L / 20)});
+    const altOf = () => (cfg ? (typeof cfg.alt === "function" ? cfg.alt() : cfg.alt) || null : null);
+    const form = () => { const a = altOf(); return a && otherForm.get(cfg.input.id) ? a : null; };
+
+    const decimals = () => {
+        const f = form();
+        if (f) return f.decimals;
+        return cfg && Number.isInteger(cfg.decimals) ? cfg.decimals : 3;
+    };
+    const baseUnit = () => (cfg && (typeof cfg.unit === "function" ? cfg.unit() : cfg.unit)) || "Hz";
+    const unit = () => { const f = form(); return f ? f.unit : baseUnit(); };
     const scale = () => 10 ** decimals();
-    // The value as a whole number of the finest digit, within the bounds.
-    const lo = () => Math.ceil(cfg.min() * scale() - 1e-6);
-    const hi = () => Math.floor(cfg.max() * scale() + 1e-6);
+    // The field's number in the form stepped (its own, or the other form's).
+    const inForm = v => { const f = form(); return f ? f.to(v) : v; };
+    // The value as a whole number of the finest digit, within the bounds (both forms rise with the level).
+    const lo = () => Math.ceil(inForm(cfg.min()) * scale() - 1e-6);
+    const hi = () => Math.floor(inForm(cfg.max()) * scale() + 1e-6);
     function count() {
-        const v = parseFloat(cfg.input.value);
+        const v = inForm(parseFloat(cfg.input.value));
         const n = Number.isFinite(v) ? Math.round(v * scale()) : lo();
         return Math.min(Math.max(n, lo()), hi());
     }
@@ -69,6 +92,18 @@ const Knob = (() => {
         }
         $("knob-digits").innerHTML = html;
         $("knob-unit").textContent = unit();
+        // a level offers its other form in the Unit list in place of the unit's text
+        const a = altOf(), sel = $("knob-form");
+        $("knob-unit").hidden = !!a;
+        sel.hidden = !a;
+        if (a) {
+            const names = [baseUnit(), a.unit];
+            if (sel.dataset.names !== names.join("|")) {
+                sel.innerHTML = names.map((u, i) => `<option value="${i}">${u}</option>`).join("");
+                sel.dataset.names = names.join("|");
+            }
+            sel.value = form() ? "1" : "0";
+        }
         $("knob-title").textContent = typeof cfg.title === "function" ? cfg.title() : cfg.title;
         $("knob-step").textContent = `Step ${stepText(place)}`;
         const note = limitNote || (cfg.status ? cfg.status() : "");
@@ -102,9 +137,12 @@ const Knob = (() => {
             limitNote = `At the smallest value, ${text(n)} ${unit()}.`;
         }
         if (n !== n0) {
-            cfg.input.value = text(n);
+            const f = form();
+            // in the other form the field is written in its own unit, with digits enough to hold the step
+            const v = f ? +f.from(n / scale()).toFixed(f.fieldDecimals) : n / scale();
+            cfg.input.value = f ? String(v) : text(n);
             stepped.set(cfg.input.id, Date.now());
-            cfg.apply(n / scale());
+            cfg.apply(v);
         }
         render();
         focusChosen();
@@ -115,8 +153,9 @@ const Knob = (() => {
     // decimals (the finest digit: 3 for 1 mHz, 2 for 0.01 dB, 6 for 1 uV), unit (text, or a function giving it), apply
     // (value) (the page's: send, retune or leave pending), status () (the line under the digits: what a step does now)}.
     function open(c, anchor) {
-        if (cfg !== c) place = 0;
+        const fresh = cfg !== c;
         cfg = c;
+        if (fresh) place = form() ? form().place : 0;
         limitNote = "";
         render();
         const dlg = $("knob-dialog");
@@ -182,6 +221,14 @@ const Knob = (() => {
             step(e.deltaY < 0 ? 1 : -1);
         }, {passive: false});
         $("knob-plus").addEventListener("click", () => step(1));
+        // the Unit list: the level in its own unit or in its other form; the finest useful digit chosen for it
+        $("knob-form").addEventListener("change", () => {
+            if (!cfg || !altOf()) return;
+            otherForm.set(cfg.input.id, $("knob-form").value === "1");
+            place = form() ? form().place : 0;
+            limitNote = "";
+            render();
+        });
         $("knob-minus").addEventListener("click", () => step(-1));
         $("knob-close").addEventListener("click", () => $("knob-dialog").close());
         // Left and Right choose the digit, Up and Down step it, while the focus is in the dialog
@@ -204,5 +251,6 @@ const Knob = (() => {
             });
     }
 
-    return {open, refresh, step, choose, holds, throttle, isOpen, target, chosen, stepText};
+    const inOtherForm = () => !!form();
+    return {open, refresh, step, choose, holds, throttle, isOpen, target, chosen, stepText, dbAlt, voltsAlt, inOtherForm};
 })();

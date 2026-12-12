@@ -270,7 +270,7 @@ const clampTo = (fs, within, lo, hi) => !within ? fs : Math.min(hi, Math.max(lo,
 // back as CalUnits.dbfsFromLevel does, level minus offset, but with the offset the field was shown in (u.off), not the
 // one in force when it is read: a value typed before a new calibration arrived keeps the level it was typed as.
 function levelConv(u) {
-    if (!u.volts) return {key: "dBFS", show: L => L, back: v => v, text: String, min: "", max: "0", step: "0.5"};
+    if (!u.volts) return {key: "dBFS", show: L => L, back: v => v, text: String, min: "", max: "0", step: "any"};
     const max = Math.ceil((0 + u.off) * 100 - 1e-6) / 100;
     return {key: `${u.unit}:${u.ch}:${u.off}`, show: L => L + u.off, text: dec2, min: "", max: String(max), step: "any",
             back: v => clampTo(v - u.off, v <= max, -Infinity, 0)};
@@ -1851,7 +1851,9 @@ function levelKnob(id, labId, owner, apply, status) {
     const top = () => { const v = parseFloat($(id).max); return Number.isFinite(v) ? v : (volts ? 10 : 0); };
     return {title: () => `${owner()}: ${nameOfLabel(labId).toLowerCase()}`, input: $(id),
             unit: () => unitOfLabel(labId, volts ? "V" : "dBFS"), decimals: volts ? 6 : 2,
-            min: () => (volts ? 1e-6 : top() - 160), max: top, apply, status};
+            min: () => (volts ? 1e-6 : top() - 160), max: top, apply, status,
+            // the other form in the dialog's Unit list: dBV for a field in volts; FS or V rms for one in dB
+            alt: () => (volts ? Knob.voltsAlt() : Knob.dbAlt(unitOfLabel(labId, "dBFS")))};
 }
 const toneLevelSend = Knob.throttle(() => send(toneMessage()), 50);
 const sourceLevelSend = Knob.throttle(() => { if (dialogOk()) { send(dialogMessage()); sentDialog(); } }, 50);

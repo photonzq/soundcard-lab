@@ -1139,6 +1139,7 @@ console.log("the page run whole: the frequency knob");
     check("the demodulator's knob button opens the dialog, not as a modal one (1 = yes)", dlg.open ? 1 : 0, 1, 0);
     checkText("the dialog's title", text("knob-title"), "Demodulator 1: frequency");
     checkText("1000 Hz at 48 kHz: five digits above the point, three below", text("knob-digits"), "01000.000");
+    check("a frequency: no Unit list (1 = hidden)", pageEls["knob-form"].hidden ? 1 : 0, 1, 0);
     checkText("the hertz digit chosen first", text("knob-step"), "Step 1 Hz");
     checkText("on a fixed oscillator, nothing else waiting: a step retunes at once", text("knob-note"),
               "Each step retunes the demodulator at once.");

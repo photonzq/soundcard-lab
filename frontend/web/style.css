@@ -550,6 +550,7 @@ button.knob-digit.chosen { border-bottom-color: var(--accent-dark1); color: var(
 .knob-gap { display: inline-block; width: 0.3em; }
 .knob-sign { display: inline-block; min-width: 0.6em; text-align: center; }
 .knob-unit { font-size: 16px; }
+#knob-form { width: auto; }
 button.knob-pm { min-width: 48px; font-size: 18px; }
 .knob-note { width: 300px; height: 2.6em; margin: 6px 0 0; overflow: hidden; }  /* two lines of its own */
 button.fft-pick { width: 100%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

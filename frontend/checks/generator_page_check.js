@@ -890,8 +890,8 @@ check("and sent as the dBFS it was typed as, -10 - 5.2288", last("source").level
 deliver(unitState(2, null));
 nSent = sentOf("source");
 choose("fs");
-check("back in full scale: '-20' with the page's limits, max 0 and step 0.5, nothing sent (1 = yes)",
-      elements["d-level"].value === "-20" && elements["d-level"].max === "0" && elements["d-level"].step === "0.5" &&
+check("back in full scale: '-20' with the page's limits, max 0 and any step, nothing sent (1 = yes)",
+      elements["d-level"].value === "-20" && elements["d-level"].max === "0" && elements["d-level"].step === "any" &&
       elements["d-volts"].hidden && elements["d-units-i"].hidden && sentOf("source") === nSent ? 1 : 0, 1, 0);
 check("in full scale no rms row: the square's level stays a peak in dBFS (1 = rms and its label hidden)",
       elements["d-vrms"].hidden && elements["d-vrms-lab"].hidden ? 1 : 0, 1, 0);
@@ -941,9 +941,24 @@ check("and the warning under the fields, visible, that output 2 has no factor (1
     fire(elements["knob-plus"], "click");
     check(`+1 dB in dBV: the field ("${elements["t-level"].value}")`, parseFloat(elements["t-level"].value), lv0 + 1, 1e-9);
     check("  sent in dBFS, less 20 log10(2/sqrt 2) dB (dBFS)", last("tone").dbfs, lv0 + 1 - DBV1, 1e-9);
+    // the Unit list: the dBV field as V rms
+    check("the dBV field offers V rms in the Unit list (1 = yes)",
+          elements["knob-form"].innerHTML === '<option value="0">dBV</option><option value="1">V rms</option>' ? 1 : 0, 1, 0);
+    elements["knob-form"].value = "1";
+    fire(elements["knob-form"], "change");
+    const x0 = Number(elements["knob-digits"].textContent);
+    check(`  in V rms: 10^(L/20) V, the 1 mV digit chosen ("${elements["knob-digits"].textContent}", "${elements["knob-step"].textContent}")`,
+          Math.abs(x0 - 10 ** (parseFloat(elements["t-level"].value) / 20)) < 5e-7 &&
+          elements["knob-step"].textContent === "Step 1 mV" ? 1 : 0, 1, 0);
+    fire(elements["knob-plus"], "click");
+    check("  +1 mV: sent as 20 log10(V) - 20 log10(2/sqrt 2) dBFS", last("tone").dbfs, 20 * Math.log10(x0 + 0.001) - DBV1, 1e-5);
+    elements["knob-form"].value = "0";
+    fire(elements["knob-form"], "change");
     fire(elements["t-volts-knob"], "click");
     check(`the volts knob: unit "V rms" ("${elements["knob-unit"].textContent}")`,
           elements["knob-unit"].textContent === "V rms" ? 1 : 0, 1, 0);
+    check("the volts field offers dBV in the Unit list (1 = yes)",
+          elements["knob-form"].innerHTML === '<option value="0">V rms</option><option value="1">dBV</option>' ? 1 : 0, 1, 0);
     run("Knob.choose(-6)");
     check(`  the microvolt digit ("${elements["knob-step"].textContent}")`, elements["knob-step"].textContent === "Step 1 µV" ? 1 : 0,
           1, 0);

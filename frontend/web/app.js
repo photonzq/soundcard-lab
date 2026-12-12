@@ -2235,6 +2235,7 @@ $("freq-knob").addEventListener("click", () => Knob.open(KNOB_TONE, $("freq-knob
 // The tone generator's level knob: in dBFS to 0.01 dB, from 160 dB below full scale to 0 dBFS, sent as the frequency's.
 const KNOB_TONE_LEVEL = {
     title: "Tone 1: peak level", input: $("level"), unit: "dBFS", decimals: 2, min: () => -160, max: () => 0,
+    alt: () => Knob.dbAlt("dBFS"),  // its absolute form, 10^(L/20) FS
     apply() {
         if (state && state.tone && state.tone.on) toneKnobSend();
         else $("level").dataset.edited = "1";

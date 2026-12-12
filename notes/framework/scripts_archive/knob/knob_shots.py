@@ -79,6 +79,11 @@ async def run():
         await shot(cdp, OUT / "knob_2_main_frequency.png", "knob-dialog", 4)
         await cdp.js("Knob.open(KNOB_TONE_LEVEL, document.getElementById('level-knob')); Knob.choose(-1); true")
         await asyncio.sleep(0.4)
+        await said(cdp, "main page, level in dBFS")
+        await shot(cdp, OUT / "knob_3a_main_level_db.png", "knob-dialog", 4)
+        await cdp.js("const f = document.getElementById('knob-form'); f.value = '1'; "
+                     "f.dispatchEvent(new Event('change')); true")
+        await asyncio.sleep(0.4)
         await said(cdp, "main page, level")
         await shot(cdp, OUT / "knob_3_main_level.png", "knob-dialog", 4)
         print("  main page JavaScript errors:", cdp.errors or "none")
