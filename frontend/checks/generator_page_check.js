@@ -1165,8 +1165,18 @@ for (const id of ["src-dialog", "tone-dialog"]) if (elements[id].open) elements[
 deliver(JSON.stringify(rowsState(["tone0", "fra"])));
 const dg = () => descendants(elements.diagram);
 const rowNames = () => dg().filter(e => e.className.split(" ").includes("block-name")).map(e => e.textContent.trim());
-const boxes = () => dg().filter(e => e.className === "block filter-box");
-const boxLines = k => boxes()[k].children.map(c => [c.textContent, c.className]);
+const boxes = () => dg().filter(e => e.tagName === "BUTTON" && e.className.split(" ").includes("filter-box"));
+const boxLines = k => boxes()[k].children.filter(c => c.tagName === "DIV").map(c => [c.textContent, c.className]);
+// a box's curve (the svg at its right end) and the points of its line
+const curveOf = k => boxes()[k].children.find(c => c.tagName === "SVG");
+const pointsOf = k => curveOf(k).children[0].attrs.points;
+const xyOf = k => pointsOf(k).split(" ").filter(p => p).map(p => p.split(",").map(Number));
+const boxAsks = () => sent.filter(x => x.type === "genfilter" && x.action === "preview");
+// a genfilter_view as the gateway answers it: the preview's grid, 600 points from 10 Hz to 0.45 fs at 48 kHz
+const fGrid = Array.from({length: 600}, (_, k) => 10 * Math.pow(21600 / 10, k / 599));
+const curveView = (slot, summary, mag) => ({type: "genfilter_view", slot, fs: 48000, output: true, ok: true, summary,
+    sections: 2, parallel: 0, taps: 0, delay_ms: 0, streaming_ok: true, problems: [], f: fGrid, mag_db: mag,
+    phase_deg: fGrid.map(() => 0), gd_ms: fGrid.map(() => 0), roots: {poles: [], zeros: [], blocks: []}});
 const settingsOf = name => dg().filter(e => e.tagName === "BUTTON" && e.attrs["aria-label"] === `${name} settings`)[0];
 const removeOf = name => dg().filter(e => e.className === "row-remove" && e.attrs["aria-label"] === `Remove ${name}`)[0];
 check("one row at first: the tone generator, and the FRA stimulus below (1 = those two rows)",
@@ -1208,6 +1218,7 @@ const filt = {source0: {blocks: [{kind: "highpass", bypass: false, type: "butter
                       streaming_ok: true, message: "", loaded: false},
               fra: {blocks: [{kind: "notch", bypass: true, freq_hz: 50, q: 5}], summary: "all blocks bypassed",
                     sections: 0, parallel: 0, taps: 0, delay_ms: 0, streaming_ok: true, message: "", loaded: true}};
+const nAsk0 = boxAsks().length;
 deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"], {filters: filt})));
 check("Add again: Source 1 shown below Tone 2, and its settings open (1 = yes)",
       rowNames().join("|") === "Tone generator|Tone 2|Source 1|FRA stimulus" && elements["src-dialog"].open &&
@@ -1223,12 +1234,79 @@ check("every filter box has a title (1 = yes)", boxes().every(b => b.title !== "
 check("the stimulus's box: every block bypassed, said dimmed (1 = yes)",
       boxLines(3)[0][0] === "All blocks bypassed" && /\bnone\b/.test(boxLines(3)[0][1]) && boxLines(3)[1][0] === "1 block" ?
       1 : 0, 1, 0);
+
+// the boxes' curves (interfaces.md, Section 25.5): asked for as previews of the applied blocks, one slot at a time
+console.log("filter curves in the boxes");
+let asks = boxAsks().slice(nAsk0);
+check("with filters applied, the boxes ask for one preview: Source 1's applied blocks (1 = yes)",
+      asks.length === 1 && asks[0].slot === "source0" &&
+      JSON.stringify(asks[0].blocks) === JSON.stringify(filt.source0.blocks) ? 1 : 0, 1, 0);
+const hasCurve = k => boxes()[k].className.split(" ").includes("has-curve");
+check("boxes with an active filter keep the curve's room, the empty and the all-bypassed ones not (1 = yes)",
+      hasCurve(1) && hasCurve(2) && !hasCurve(0) && !hasCurve(3) ? 1 : 0, 1, 0);
+check("Tone 2's curve is dimmed, its filter not loaded; Source 1's not (1 = yes)",
+      curveOf(1).classList.contains("none") && !curveOf(2).classList.contains("none") ? 1 : 0, 1, 0);
+check("no line before the answer (1 = yes)", pointsOf(2) === "" ? 1 : 0, 1, 0);
+// a high-pass at 20 Hz, a +6 dB peak at 1 kHz, and one level sent as null (no output at all)
+const magS = fGrid.map(f => -10 * Math.log10(1 + Math.pow(20 / f, 4)) + 6 * Math.exp(-Math.pow(Math.log2(f / 1000), 2)));
+magS[300] = null;
+deliver(JSON.stringify(curveView("source0", filt.source0.summary, magS)));
+let xy = xyOf(2);
+check(`the answer draws Source 1's curve, ${xy.length} points within 48 x 36 px (1 = more than 20, all inside)`,
+      xy.length > 20 && xy.every(([x, y]) => x >= 1 && x <= 47 && y >= 1 && y <= 35) ? 1 : 0, 1, 0);
+check("the null level reaches the bottom (largest y, px)", Math.max(...xy.map(p => p[1])), 35, 0.05);
+check("the +6 dB peak: 1 + 34 x (12 - 6)/72 = 3.83 px from the top (smallest y, px)",
+      Math.min(...xy.map(p => p[1])), 1 + 34 * 6 / 72, 0.1);
+asks = boxAsks().slice(nAsk0);
+check("then Tone 2's filter is asked for (1 = yes)", asks.length === 2 && asks[1].slot === "tone1" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(curveView("tone1", "another filter's summary", fGrid.map(() => 0))));
+asks = boxAsks().slice(nAsk0);
+check("an answer that is not the applied filter's is not drawn, and Tone 2 is asked for once more (1 = yes)",
+      pointsOf(1) === "" && asks.length === 3 && asks[2].slot === "tone1" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(curveView("tone1", "another filter's summary", fGrid.map(() => 0))));
+deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"], {filters: filt})));
+check("after a second miss Tone 2 is left without a curve and not asked for again; a new state asks nothing (count)",
+      boxAsks().length - nAsk0, 3, 0);
+check("Source 1's curve stays through the new state (1 = yes)", xyOf(2).length === xy.length ? 1 : 0, 1, 0);
+// the line stays 1 px inside its 48 x 36 px whatever an answer holds (generator.js, curvePoints)
+const cp = run("curvePoints");
+const inside = s => s.split(" ").filter(p => p).map(p => p.split(",").map(Number))
+    .every(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && x >= 1 && x <= 47 && y >= 1 && y <= 35);
+const fBad = fGrid.slice(), mBad = magS.slice();
+Object.assign(fBad, {0: 0, 5: -100, 10: NaN, 15: Infinity, 20: null, 25: "1000"});
+Object.assign(mBad, {30: Infinity, 31: -Infinity, 32: NaN, 33: "x", 34: 1e308, 35: -1e308, 36: undefined});
+const big = Array.from({length: 100000}, (_, k) => 1 + k), bigM = big.map(() => (Math.random() - 0.5) * 1000);
+for (const [name, f, mg] of [["zero, negative, NaN, infinite and text frequencies; infinite, NaN, text and huge levels",
+                              fBad, mBad],
+                             ["a grid in falling order", fGrid.slice().reverse(), magS.slice().reverse()],
+                             ["fewer levels than frequencies", fGrid, magS.slice(0, 100)],
+                             ["100 000 random levels within +-500 dB", big, bigM]]) {
+    const s = cp(f, mg);
+    check(`${name}: every point inside, 1 px from the edges (1 = yes; ${s.split(" ").filter(p => p).length} points)`,
+          s !== "" && inside(s) ? 1 : 0, 1, 0);
+}
+check("no line from one point, empty lists, equal frequencies or no lists at all (1 = yes)",
+      cp([1000], [0]) === "" && cp([], []) === "" && cp([5, 5, 5], [0, 0, 0]) === "" && cp(null, null) === "" &&
+      cp("f", "m") === "" ? 1 : 0, 1, 0);
+
 fire(boxes()[2], "click");
 let gm = sent.filter(x => x.type === "genfilter").pop();
 check("a click on Source 1's box opens the filter editor, not modal, for slot source0, titled Filter: Source 1 (1 = yes)",
       run("GenFilter.isOpen()") && !run("GenFilter.dialog").modal && gm && gm.slot === "source0" &&
       gm.action === "preview" && gm.blocks.length === 2 &&
       descendants(run("GenFilter.dialog")).find(e => e.id === "gf-title").textContent === "Filter: Source 1" ? 1 : 0, 1, 0);
+// another page applies new blocks to Source 1 while its editor is open: the box asks nothing (the editor's previews
+// would replace its request), and the editor's preview of the applied blocks gives the box its curve
+const filtB = JSON.parse(JSON.stringify(filt));
+filtB.source0.blocks[1].gain_db = 3;
+filtB.source0.summary = "high-pass 20 Hz (Butterworth, order 2); peaking 1 kHz, +3 dB, Q 1";
+deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"], {filters: filtB})));
+check("new blocks applied while the editor is open: the old curve goes, no box request waits (1 = yes)",
+      pointsOf(2) === "" && run("GenFilter.debug().thumbBusy") === null ? 1 : 0, 1, 0);
+deliver(JSON.stringify(curveView("source0", filtB.source0.summary, magS.map(v => v === null ? null : v - 3))));
+check("the editor's preview of the applied blocks gives Source 1's box its curve (1 = yes)",
+      xyOf(2).length > 20 ? 1 : 0, 1, 0);
+deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"], {filters: filt})));
 const esc = {key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }};
 (docListeners.keydown || []).forEach(fn => fn(esc));  // one event for every listener, as the browser has
 check("Escape shuts the editor first, the source dialog stays (1 = yes)",

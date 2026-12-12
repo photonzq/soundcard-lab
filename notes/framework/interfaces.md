@@ -4397,7 +4397,18 @@ the engine does not have the filter ("Not loaded · 2 sections, 255 taps, 2.66 m
 warning; the box says so when every block is bypassed, and warns of a filter the engine reports that the gateway does
 not know ("Filter of an earlier session", with "Off or Apply replaces it." in its title). Each line is cut with an
 ellipsis where the box is too narrow, and the box always has a title: the gateway's full summary (with "(not loaded)"),
-or what the box says. A click on the box opens the filter editor for that slot beside it, a non-modal dialog: the block
+or what the box says. At its right end a box with an active filter draws the applied filter's magnitude, small and
+without axes: 48 × 36 px, three times the limiter's symbol, the frequency on a log axis over the preview's span (10 Hz
+to 0.45 $f_s$) and the level from +12 dB at the top to −60 dB at the bottom, clipped. Each pixel column holds the
+lowest and the highest level of the points it covers, so that a notch narrower than a pixel shows, and the curve is
+dimmed while the engine does not have the filter. The page asks for the curve as a `genfilter` preview of the applied
+blocks (Section 25.4) and keeps an answer only when its summary is the applied filter's. The gateway keeps one waiting
+preview per page, so the page asks for one slot at a time and only while the editor is shut; with the editor open, its
+slot's curve comes from the editor's own preview once that shows the applied blocks. An answer that misses, or does
+not come within 3 s, is asked for once more, and after a second miss the box stays without a curve. The box keeps the
+curve's room from the moment the filter is applied, and its text gives way to it with its ellipsis; the curve has a
+fixed size, clips what it draws and lies outside the box's flow, and every point of its line lies 1 px inside its
+edges whatever an answer holds, so that it never moves or widens the box, the diagram or anything beside it. A click on the box opens the filter editor for that slot beside it, a non-modal dialog: the block
 list (add a block of any kind, its fields, bypass, move up or down, remove), the response of the blocks being edited
 (magnitude, phase and group delay, from previews), the map of their poles and zeros with each block's roots listed under
 it, and Apply, Off and Close. The editor is `frontend/web/genfilter.js`, with the block list of `filterblocks.js` and
@@ -4455,7 +4466,16 @@ and refusals, and the gateway's messages through a stand-in for the engine. `gen
 Remove and Convert, a `source` message that cannot change their kind or input), `generator_page_check.js`
 (their order, the input buses and the blocks moved right of them, the wires, the dialog without Kind and Input,
 the gain sent at once, a row shown for a channel the input stream has or for playing, Add) and
-`generator_render_check.py` (the same in a headless Edge with a fresh profile). Live:
+`generator_render_check.py` (the same in a headless Edge with a fresh profile). The boxes' curves:
+`generator_page_check.js` (one preview asked for at a time, of the applied blocks; the room kept for an active filter
+only; dimmed when not loaded; the line inside 48 × 36 px, a null level at the bottom and a +6 dB peak where the scale
+puts it; an answer with another summary not drawn and asked for once more, then no more; the editor's preview taken
+while it is open; hostile answers, with zero, negative, NaN, infinite and text frequencies and levels, a falling grid,
+lists of unequal length and 100 000 points, all drawn inside, and no line from fewer than two frequencies), and
+`generator_render_check.py` (three filters' curves drawn in a real page from the stand-in's SciPy previews, each
+48 × 36 px inside its box and right of its text; every element of the diagram's panel and the plots, the boxes' text
+lines but for their width, where it is without the curves; a line drawn far outside its box clipped, with nothing
+resized or scrolled). Live:
 a filtered tone, wave, periodic noise and white noise played and read back from the output ring against the same filter
 applied offline.
 

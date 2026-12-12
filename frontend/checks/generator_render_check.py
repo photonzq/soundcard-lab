@@ -3,7 +3,8 @@ the preview can be looked at and JavaScript errors are caught. No engine is star
 
 The stand-in serves the real page files (frontend/web) and the accent colours as the gateway does, and talks to the
 page over a WebSocket with synthetic messages: a state in which source 3 plays a square wave on output 2 and source 5
-pink noise on both outputs, the preview frames (kinds 5 and 6) that scm_client.monitor computes from one second of
+pink noise on both outputs, with filters applied on source 3, source 5 and input 1 whose previews it answers when the
+filter boxes ask for their curves (interfaces.md, Section 25.5), the preview frames (kinds 5 and 6) that scm_client.monitor computes from one second of
 such output, and the output readout. Edge runs with a fresh temporary profile and its debugging port; the check reads
 the positions of the routing boxes against the wires they sit on, the texts of the blocks and filter boxes that the
 ellipsis cuts, the rows' buttons against their blocks' edges and the three lines under the diagram (ui_audit.md, GEN-1
@@ -25,6 +26,7 @@ from pathlib import Path
 
 import numpy as np
 from aiohttp import ClientSession, WSMsgType, web
+from scipy import signal
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
@@ -86,6 +88,40 @@ def preview_messages():
     return scope, spec, readout
 
 
+# Applied filters of the stand-in state (interfaces.md, Section 25.5): per slot the blocks, the summary and the
+# sections, with the filter as SciPy sections at the stand-in's rate, from which the stand-in answers a box's preview
+# on the gateway's grid (600 points from 10 Hz to 0.45 fs), as the gateway's genfilter_view.
+FILTERS = {
+    "source2": ([{"kind": "highpass", "bypass": False, "type": "butterworth", "order": 2, "corner_hz": 20}],
+                "high-pass 20 Hz (Butterworth, order 2)", 1,
+                lambda: signal.butter(2, 20, "highpass", fs=RATE, output="sos")),
+    "source4": ([{"kind": "lowpass", "bypass": False, "type": "butterworth", "order": 8, "corner_hz": 5000}],
+                "low-pass 5 kHz (Butterworth, order 8)", 4,
+                lambda: signal.butter(8, 5000, "lowpass", fs=RATE, output="sos")),
+    "source6": ([{"kind": "notch", "bypass": False, "freq_hz": 50, "q": 5}], "notch 50 Hz, Q 5", 1,
+                lambda: signal.tf2sos(*signal.iirnotch(50, 5, fs=RATE))),
+}
+
+
+def filters_state():
+    return {s: {"blocks": b, "summary": t, "sections": n, "parallel": 0, "taps": 0, "delay_ms": 0.0,
+                "streaming_ok": True, "message": "", "loaded": True, "fs": float(RATE)}
+            for s, (b, t, n, _) in FILTERS.items()}
+
+
+def filter_view(slot):
+    """The gateway's answer to a preview of a slot's applied blocks: its summary and its magnitude in dB."""
+    blocks, summary, n, sos = FILTERS[slot]
+    f = np.logspace(1, np.log10(0.45 * RATE), 600)
+    _, h = signal.sosfreqz(sos(), worN=f, fs=RATE)
+    mag = [round(float(v), 4) if np.isfinite(v) else None for v in 20 * np.log10(np.maximum(np.abs(h), 1e-300))]
+    return json.dumps({"type": "genfilter_view", "slot": slot, "fs": float(RATE), "output": True, "ok": True,
+                       "summary": summary, "sections": n, "parallel": 0, "taps": 0, "delay_ms": 0.0,
+                       "streaming_ok": True, "problems": [], "f": [float(x) for x in f], "mag_db": mag,
+                       "phase_deg": [0.0] * len(f), "gd_ms": [0.0] * len(f),
+                       "roots": {"poles": [], "zeros": [], "blocks": []}})
+
+
 def state_message():
     counters = {k: 0 for k in ("packets", "gap_events", "gap_frames", "refused_packets", "discontinuities",
                                "timestamp_errors", "silent_packets", "repeated_packets", "position_corrections",
@@ -124,7 +160,7 @@ def state_message():
         # every row shown (interfaces.md, Section 25.5): the inputs' rows first, as the gateway lists them
         "generator": {"rows": inputs + ["tone0"] + [f"source{k}" for k in range(6)] + ["tone1", "tone2", "tone3", "fra"],
                       "inputs": inputs, "added": [f"source{k}" for k in range(6)] + ["tone1", "tone2", "tone3"],
-                      "filters": {}, "filter_messages": {}, "engine_slots": []},
+                      "filters": filters_state(), "filter_messages": {}, "engine_slots": []},
         "preview": {"span": 0.005, "trigger": "auto", "channel": 1, "level": 0.0, "nfft": 8192,
                     "window": "blackmanharris7", "average": 8, "pixels": 1000, "open": True, "rate": RATE,
                     "bin_hz": RATE / 8192}})
@@ -158,7 +194,11 @@ def make_app(received):
         task = asyncio.create_task(feed())
         async for msg in ws:
             if msg.type == WSMsgType.TEXT:
-                received.append(json.loads(msg.data))
+                m = json.loads(msg.data)
+                received.append(m)
+                # a filter box's preview of its slot's applied blocks (the editor stays shut in this check)
+                if m.get("type") == "genfilter" and m.get("action") == "preview" and m.get("slot") in FILTERS:
+                    await ws.send_str(filter_view(m["slot"]))
         task.cancel()
         return ws
 
@@ -190,6 +230,55 @@ GEOMETRY = """(function () {
     b.getBoundingClientRect().right > b.closest('.block-head').getBoundingClientRect().right + 0.5)
     .map(b => b.getAttribute('aria-label') || b.textContent);
   return {boxes, lines, blocks, cut, past};
+})()"""
+
+
+# Each filter box: whether it keeps room for a curve, the points of its line, the curve's size and whether it lies
+# inside the box, and the gap between the box's text and the curve.
+CURVES = """(function () {
+  return [...document.querySelectorAll('#diagram .filter-box')].map(b => {
+    const r = b.getBoundingClientRect(), s = b.querySelector('.filter-curve'), c = s.getBoundingClientRect();
+    const pts = (s.querySelector('polyline').getAttribute('points') || '').split(' ').filter(p => p).length;
+    const right = Math.max(...[...b.querySelectorAll('.filter-text')].map(e => e.getBoundingClientRect().right));
+    return {label: b.getAttribute('aria-label'), has: b.classList.contains('has-curve'), n: pts, w: c.width,
+            h: c.height, inside: c.left >= r.left && c.right <= r.right && c.top >= r.top && c.bottom <= r.bottom,
+            gap: c.left - right};
+  });
+})()"""
+
+
+# The layout with the curves against the same page with them taken away (no box keeping their room, no line): the
+# position and size of every element of the diagram's panel and of the plots beside it, but the curves themselves; of
+# the boxes' text lines, which give way to a curve by design, all but the width. Returns how many elements were
+# compared and how many moved.
+LAYOUT = """(function () {
+  const els = () => [...document.querySelectorAll('#diagram-panel *, .plots, .plots *')].filter(e =>
+    !e.closest('.filter-curve'));
+  const snap = () => els().map(e => { const r = e.getBoundingClientRect();
+    const v = e.classList.contains('filter-text') ? [r.left, r.top, r.height] : [r.left, r.top, r.width, r.height];
+    return v.map(x => Math.round(x * 100) / 100).join(); });
+  const boxes = [...document.querySelectorAll('#diagram .filter-box')];
+  const saved = boxes.map(b => [b.className, b.querySelector('polyline').getAttribute('points')]);
+  const withCurves = snap();
+  boxes.forEach(b => { b.classList.remove('has-curve'); b.querySelector('polyline').setAttribute('points', ''); });
+  const without = snap();
+  boxes.forEach((b, k) => { b.className = saved[k][0]; b.querySelector('polyline').setAttribute('points', saved[k][1]); });
+  let moved = 0;
+  for (let k = 0; k < Math.min(withCurves.length, without.length); k++) if (withCurves[k] !== without[k]) moved++;
+  return {n: withCurves.length, m: without.length, moved};
+})()"""
+
+# A line drawn far outside its curve's 48 x 36 px (as no answer can make it): the curve keeps its size, the box its
+# size and position, and the box scrolls nowhere; the line is put back afterwards.
+CLIP = """(function () {
+  const b = document.querySelector('#diagram .filter-box.has-curve'), s = b.querySelector('.filter-curve');
+  const pl = s.querySelector('polyline'), was = pl.getAttribute('points');
+  const rect = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); };
+  const before = [rect(b), rect(s), b.scrollWidth, b.scrollHeight];
+  pl.setAttribute('points', '-500,-500 900,40 -300,900 4000,-2000');
+  const after = [rect(b), rect(s), b.scrollWidth, b.scrollHeight];
+  pl.setAttribute('points', was);
+  return {same: before.join('|') === after.join('|'), before, after, w: b.clientWidth, h: b.clientHeight};
 })()"""
 
 
@@ -272,6 +361,29 @@ async def run(args, out, received):
               "; ".join(x for x in ("blocks " + ", ".join(over) if over else "",
                                      "cut: " + " | ".join(g["cut"]) if g["cut"] else "",
                                      "buttons past their block: " + ", ".join(g["past"]) if g["past"] else "") if x))
+        # The filter boxes' curves (interfaces.md, Section 25.5): the boxes of the three slots with a filter ask for
+        # their previews one after another and draw them, 48 x 36 px inside the box and clear of its text.
+        cv = await cdp.js(CURVES)
+        drawn = sorted(c["label"] for c in cv if c["has"] and c["n"] > 20)
+        bare = [c["label"] for c in cv if not c["has"] and c["n"] == 0]
+        check("the three boxes with a filter draw its curve, the other ten none",
+              drawn == ["Input 1: filter", "Source 3: filter", "Source 5: filter"] and len(bare) == len(cv) - 3,
+              f"drawn {drawn}, {len(bare)} without")
+        sized = [c for c in cv if c["has"]]
+        check("each curve 48 x 36 px, inside its box, at least 4 px right of the box's text (smallest gap, px)",
+              bool(sized) and all(abs(c["w"] - 48) < 0.5 and abs(c["h"] - 36) < 0.5 and c["inside"] and c["gap"] >= 4
+                                  for c in sized),
+              ", ".join(f"{c['label']} {c['w']:.0f}x{c['h']:.0f} gap {c['gap']:.1f}" for c in sized))
+        asked = [m.get("slot") for m in received if m.get("type") == "genfilter"]
+        check("one preview asked for per filter, one after another", sorted(asked) == sorted(FILTERS), str(asked))
+        lay = await cdp.js(LAYOUT)
+        check("the curves move or resize nothing: every element of the diagram's panel and the plots where it is "
+              "without them (elements moved)", lay["n"] == lay["m"] and lay["n"] > 100 and lay["moved"] == 0,
+              f"{lay['moved']} of {lay['n']} moved ({lay['m']} without the curves)")
+        clip = await cdp.js(CLIP)
+        check("a line far outside its 48 x 36 px is clipped: the curve, its box and the box's scroll size unchanged",
+              clip["same"] and clip["after"][2] <= clip["w"] and clip["after"][3] <= clip["h"],
+              f"before {clip['before']}, after {clip['after']}, box {clip['w']}x{clip['h']}")
         # The three lines under the diagram (GEN-1): each one line, 16 px, tall, also the empty refusals and warnings.
         diag = await cdp.js("['diag-playing', 'diag-refusals', 'diag-warnings'].map(id => {"
                             " const e = document.getElementById(id); return [e.getBoundingClientRect().height,"

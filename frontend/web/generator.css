@@ -256,6 +256,23 @@ dialog.gf-dialog .form {
     color: var(--text-disabled);
 }
 
+/* The applied filter's magnitude at the box's right end, three times the limiter's symbol (generator.js, curvePoints),
+   drawn like it; the box's text gives way to it in a box with an active filter, and keeps its ellipsis. The curve has a
+   fixed size and clips what it draws, and it is placed out of the box's flow, so that it never moves or widens the box,
+   its text or the diagram (generator_render_check.py compares the layout with and without the curves). */
+.filter-box.has-curve .filter-text { margin-right: 54px; }
+.diagram .filter-curve {
+    left: auto;
+    top: 16px;
+    right: 7px;
+    width: 48px;
+    height: 36px;
+    overflow: hidden;
+    pointer-events: none;
+}
+.filter-curve polyline { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.filter-curve.none { color: var(--text-disabled); }
+
 .row-add {
     position: absolute;
     display: flex;

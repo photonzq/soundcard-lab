@@ -564,6 +564,10 @@ function buildDiagram(C, list, refit = true) {
         place(box, FX, rowY(i), G.fw, G.bh);
         box.setAttribute("aria-label", `${rowName(i)}: filter`);
         const fl = [el("div", "small filter-text", box), el("div", "small filter-text", box)];
+        // the applied filter's magnitude, small (curvePoints), at the box's right end
+        const curve = svgEl("svg", {class: "filter-curve", width: CURVE.w, height: CURVE.h,
+                                    viewBox: `0 0 ${CURVE.w} ${CURVE.h}`, "aria-hidden": "true"}, box);
+        const cline = svgEl("polyline", {points: ""}, curve);
         box.addEventListener("click", () => GenFilter.open(slotOf(i), rowName(i), box));
         const junctions = [];
         for (let j = 0; j < C; j++) {
@@ -576,7 +580,7 @@ function buildDiagram(C, list, refit = true) {
             cb.addEventListener("change", () => route(i, j, cb));
             junctions.push(cb);
         }
-        rows[i] = {block: b, head, on, lab, btns, text, junctions, box, fl};
+        rows[i] = {block: b, head, on, lab, btns, text, junctions, box, fl, curve, cline, curveF: null};
     }
     for (let j = 0; j < C; j++) {  // each output's symbol at the top of its bus
         const s = el("span", "small bus-label io-symbol", d);
@@ -787,14 +791,65 @@ function openPending() {
     }
 }
 
-// A row's filter box: the filter's short summary and its sections, taps and delay, or "No filter" (genfilter.js).
+// The magnitude of an applied filter in its box (interfaces.md, Section 25.5), three times the limiter's symbol
+// (16 x 12 px): the frequency on a log axis across the preview's span (10 Hz to 0.45 fs), the level from +12 dB at the
+// top to -60 dB at the bottom, clipped. A pixel column holds the lowest and highest level of the points it covers, so
+// that a notch narrower than a pixel still shows; a level the gateway sends as null (no output at all) is at the bottom.
+// Every point lies within the curve's box, 1 px inside its edges, whatever the answer holds: the span is that of the
+// positive finite frequencies, a frequency that is not one is left out, the columns and levels are clamped, and a level
+// that is not a number counts as the bottom. The svg also clips (generator.css), so the box never grows or scrolls.
+const CURVE = {w: 48, h: 36, top: 12, bottom: -60};
+function curvePoints(f, mag) {
+    if (!Array.isArray(f) || !Array.isArray(mag)) return "";
+    const n = Math.min(f.length, mag.length), W = CURVE.w - 2, H = CURVE.h - 2;
+    const ok = v => typeof v === "number" && Number.isFinite(v) && v > 0;
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    let l0 = Infinity, l1 = -Infinity;
+    for (let k = 0; k < n; k++) {
+        if (!ok(f[k])) continue;
+        const l = Math.log10(f[k]);
+        l0 = Math.min(l0, l);
+        l1 = Math.max(l1, l);
+    }
+    if (!(l1 > l0)) return "";
+    const y = db => (1 + H * (CURVE.top - clamp(db, CURVE.bottom, CURVE.top)) / (CURVE.top - CURVE.bottom)).toFixed(1);
+    const cols = new Map();
+    for (let k = 0; k < n; k++) {
+        if (!ok(f[k])) continue;
+        const db = typeof mag[k] === "number" && !Number.isNaN(mag[k]) ? mag[k] : CURVE.bottom;  // +-Infinity clamped
+        const c = clamp(Math.round(W * (Math.log10(f[k]) - l0) / (l1 - l0)), 0, W);
+        const e = cols.get(c);
+        if (e) { e.lo = Math.min(e.lo, db); e.hi = Math.max(e.hi, db); e.last = db; }
+        else cols.set(c, {first: db, lo: db, hi: db, last: db});
+    }
+    const pts = [];
+    for (const c of [...cols.keys()].sort((a, b) => a - b)) {
+        const e = cols.get(c), x = 1 + c;
+        for (const v of [e.first, e.hi, e.lo, e.last]) {
+            const p = `${x},${y(v)}`;
+            if (pts[pts.length - 1] !== p) pts.push(p);
+        }
+    }
+    return pts.join(" ");
+}
+
+// A row's filter box: the filter's short summary and its sections, taps and delay, or "No filter" (genfilter.js), and
+// at its right end the applied filter's curve; a box with an active filter keeps that room while the curve is asked
+// for, and its curve is dimmed while the engine does not have the filter.
 function showFilterBox(i) {
-    const r = rows[i], b = GenFilter.box(slotOf(i));
+    const r = rows[i], s = slotOf(i), b = GenFilter.box(s);
     r.fl.forEach((e, k) => {
         setText(e, b.lines[k].text);
         e.className = "small filter-text" + (b.lines[k].cls ? " " + b.lines[k].cls : "");
     });
     r.box.title = b.title;
+    r.box.classList.toggle("has-curve", !!b.curve);
+    r.curve.classList.toggle("none", !!b.dim);
+    const t = b.curve ? GenFilter.thumb(s) : null;
+    if ((t ? t.f : null) !== r.curveF) {
+        r.curveF = t ? t.f : null;
+        r.cline.setAttribute("points", t ? curvePoints(t.f, t.mag) : "");
+    }
 }
 
 // Dialogs of rows that are no longer shown (removed or moved, here or on another page) shut.
@@ -1992,7 +2047,8 @@ $("t-volts").addEventListener("change", () => {
 $("t-start").addEventListener("click", () => send(toneMessage({on: !curTone().on})));
 $("t-close").addEventListener("click", () => $("tone-dialog").close());
 // The filter editor (genfilter.js) sends through this page's connection; the filter boxes open it.
-GenFilter.init({send});
+// A slot's curve came or went: its row's filter box is drawn again.
+GenFilter.init({send, thumb: s => rows.forEach((r, i) => { if (r && slotOf(i) === s) showFilterBox(i); })});
 ["pv-span", "pv-trig", "pv-gphase", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
     previewFields();
     timeFrame = null;

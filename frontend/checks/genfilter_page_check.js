@@ -404,9 +404,12 @@ yes(`the filter box: the active blocks in short ('${bx.lines[0].text}')`, bx.lin
     "FIR from 3 points" && bx.lines[0].cls === "" && bx.title === state.generator.filters.tone1.summary);
 yes(`  then sections, taps and delay ('${bx.lines[1].text}')`, bx.lines[1].text === "9 sections, 1023 taps, 10.7 ms" &&
     bx.lines[1].cls === "");
+yes("  with room for its curve, not dimmed, and no curve before the gateway's answer",
+    bx.curve === true && bx.dim === false && GF.thumb("tone1") === null);
 bx = GF.box("source5");
 yes("a slot without a filter: 'No filter', dimmed (class none), no second line, 'No filter' as its title",
     bx.lines[0].text === "No filter" && bx.lines[0].cls === "none" && bx.lines[1].text === "" && bx.title === "No filter");
+yes("  and no room for a curve", !bx.curve && GF.thumb("source5") === null);
 state.generator.filters.tone1.loaded = false;
 GF.update(state);
 bx = GF.box("tone1");
@@ -415,6 +418,7 @@ yes(`a filter the engine does not have: 'Not loaded' first on line 2, as a warni
     bx.lines[1].text === "Not loaded · 9 sections, 1023 taps, 10.7 ms" && bx.lines[1].cls === "status-warning");
 yes("  and its title says so after the summary",
     bx.title === state.generator.filters.tone1.summary + " (not loaded)");
+yes("  and its curve is dimmed", bx.curve === true && bx.dim === true);
 state.generator.filters.tone1.loaded = true;
 state.generator.filters.source7 = {blocks: [{kind: "notch", bypass: true, freq_hz: 50, q: 5},
                                             {kind: "peaking", bypass: true, freq_hz: 1000, q: 1, gain_db: 3}],
@@ -423,8 +427,9 @@ state.generator.filters.source7 = {blocks: [{kind: "notch", bypass: true, freq_h
 state.generator.engine_slots = ["tone3"];
 GF.update(state);
 bx = GF.box("source7");
-yes("every block bypassed: said dimmed, with the number of blocks", bx.lines[0].text === "All blocks bypassed" &&
-    bx.lines[0].cls === "none" && bx.lines[1].text === "2 blocks");
+yes("every block bypassed: said dimmed, with the number of blocks, and no room for a curve",
+    bx.lines[0].text === "All blocks bypassed" && bx.lines[0].cls === "none" && bx.lines[1].text === "2 blocks" &&
+    !bx.curve);
 bx = GF.box("tone3");
 yes("a filter the engine has but the gateway does not know: a warning, no second line, what to do in its title",
     bx.lines[0].text === "Filter of an earlier session" && bx.lines[0].cls === "status-warning" &&
