@@ -5,17 +5,30 @@ a PC audio interface as the digitiser. The program runs as two processes, the en
 signal processing) and the gateway (the pages), and shows its pages in a web browser.
 
 Requirements
-  A 64-bit Linux with ALSA (every desktop distribution) and a glibc at least as new as the one the package was built
-  with. Optional, for the input's controls and for naming the devices that PipeWire uses:
-    pw-dump (package pipewire-bin on Debian and Ubuntu, pipewire elsewhere), wpctl (wireplumber), amixer (alsa-utils).
-  The engine says plainly which of these is missing and what is lost without it.
+  A 64-bit Linux with ALSA's library libasound.so.2 (package libasound2 on Debian and Ubuntu, alsa-lib elsewhere; every
+  desktop distribution has it) and a glibc at least as new as the one the package was built with (2.38 for a build on
+  Ubuntu 24.04). The engine also runs PipeWire's tools, which are not part of the package, for the input's controls and
+  for naming the source that PipeWire records in shared mode:
+    pw-dump and pw-cli   package pipewire-bin on Ubuntu and Debian, pipewire-utils on Fedora, pipewire on Arch,
+                         pipewire-tools on openSUSE
+    wpctl                package wireplumber
+  Without them the program still measures; the engine names the missing tool, its package and what is lost.
 
-Real-time priority (once per computer)
-  The engine's audio threads ask for real-time priority, which Linux gives only to users allowed it. Without it the
-  program works, but the sound may drop out under load. To allow it for the members of the group audio:
-    printf '@audio - rtprio 95\n@audio - memlock unlimited\n' | sudo tee /etc/security/limits.d/95-audio-rt.conf
+The group audio (once per computer)
+  The engine's audio threads ask for real-time priority, which Linux gives only to users allowed it; without it the
+  program works, but the sound may drop out under load. The same group also gives access to the sound card itself
+  where no desktop session grants it (for example over SSH), which the default exclusive mode needs. To join the group
+  and let it use real-time priority:
     sudo usermod -aG audio "$USER"
-  then log out and in again. The engine prints at start whether its threads got real-time priority.
+    printf '@audio - rtprio 95\n@audio - memlock unlimited\n' | sudo tee /etc/security/limits.d/95-audio-rt.conf
+  then log out and in again (a new SSH session counts). The engine prints at start whether its threads got real-time
+  priority.
+
+A headset's microphone that is not recorded
+  On some machines the BIOS declares a headset jack's output but not its microphone, so Linux keeps recording the
+  built-in microphones with a headset plugged in. This is a fault of the machine, fixed once per machine with a
+  setting of the sound driver; the source's engine/README.md (Linux set-up, step 4) shows how to check for it and the
+  setting.
 
 Starting
   Run ./soundcard in a terminal. It starts the engine and the gateway, whose messages show in the terminal, and opens
