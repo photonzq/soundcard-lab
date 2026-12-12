@@ -112,6 +112,19 @@ dialog.ic-dialog {
 /* The vertical range's box keeps its 9 characters; a longer text ("±0.002 V or FS") is cut there, its text in its
    title, rather than run over the + button (MAIN-20). */
 #scope-y-val { overflow: hidden; text-overflow: ellipsis; }
+
+/* Give cursor readings the summary's space while the pointer is over a trace. */
+.plot-head:has(.spectral-scales) > .cursor-readout:empty { display: none; }
+.plot-head:has(.cursor-readout:not(:empty)) > :is(#spec-info, #sgram-info) { display: none; }
+
+/* On narrow panels the scales form a second row below the title and window buttons. */
+.plots > .plot { container-type: inline-size; }
+@container (max-width: 720px) {
+    .plot-head { flex-wrap: wrap; }
+    .plot-head > .scales { order: 1; flex: 0 0 100%; flex-wrap: wrap; }
+    .plot-head > :is(#spec-info, #sgram-info, #scope-info, #scope-persist) { flex: 1 1 0; }
+    .plot-head > .cursor-readout:empty { display: none; }
+}
 /* The averaging's and the cross-spectrum's summaries: one line of fixed width, cut with an ellipsis, their text in
    their titles, so that their information icon stays where it is as the numbers change (MAIN-5). */
 #avg-sum, #cross-sum { display: inline-block; width: calc(100% - 40px); vertical-align: bottom; white-space: nowrap;

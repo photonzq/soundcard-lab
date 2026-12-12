@@ -4014,6 +4014,10 @@ loads unchanged.
 
 ### 29.6 Where the units appear
 
+Spectrum and Spectrogram provide independent FFT length and upper and lower display limits in their headings
+(interfaces, Section 9.2). FFT length changes use the same settings as the FFT dialog. Display limits are local
+to the page and leave the acquisition, averaging and recorded samples unchanged.
+
 The shared formatter in `frontend/web/units.js` selects engineering prefixes from femto through tera.
 Linear frequency and time axes use a common unit across ticks. Log frequency axes use compact labels.
 Cursor precision follows the spacing of nearby frequencies where available. The display rules in
