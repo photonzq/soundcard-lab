@@ -4115,8 +4115,9 @@ reloads nothing and answers only the page that asked; its equaliser is the one t
 `run` pin; `response_db` 0 dB at $f_\mathrm{cal}$ and null outside the curve's range; `compensated_db` within the
 largest error over the range; the phase of a pure delay unwrapped and wrapped back), `calibration_page_check.js` (the
 preview line, Apply and Discard, a new preview on a change of the row's rule or limit, the thumbnails' scale, the Show
-list and its stored choice), and the rendered page with stand-in messages in headless Edge (no element moves when a
-preview opens or closes).
+list and its stored choice), and the rendered page with stand-in messages in headless Edge
+(`notes/framework/scripts_archive/cal_preview/cal_preview_shots.py`: no element moves when a preview opens, turns into
+a caution or closes; the small curves stay 64 × 20 px).
 
 ## 23. The pass-through and the control outputs
 
