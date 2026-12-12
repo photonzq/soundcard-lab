@@ -298,7 +298,8 @@ static void connect_engine() {
     gw_set_status("engine found", "ok");
 }
 
-static void disconnect_engine(const std::string& why) {
+// level: "error" when the engine was lost, "ok" for the gateway's own stop, which is no fault.
+static void disconnect_engine(const std::string& why, const char* level = "error") {
     close_stream();
     close_results();
     close_devices();
@@ -308,7 +309,7 @@ static void disconnect_engine(const std::string& why) {
     gen_engine_lost();
     genfilter_engine_lost();
     incontrols_engine_lost();
-    gw_set_status(why, "error");
+    gw_set_status(why, level);
 }
 
 static void read_devices() {
@@ -872,7 +873,7 @@ void gw_shutdown() {
         gen_shutdown();
         meters_shutdown();
     }
-    disconnect_engine("gateway stopped");
+    disconnect_engine("gateway stopped", "ok");
     gw_unlock();
 }
 
