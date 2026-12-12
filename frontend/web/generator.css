@@ -5,7 +5,7 @@
 /* The generator page: the block diagram beside the preview of the output. */
 main.generator > .diagram-panel {
     flex: none;
-    max-width: 60%;  /* the whole diagram at 1280 px, without scrolling */
+    max-width: 68%;  /* the whole diagram at 1280 px, without scrolling */
     overflow: auto;
     scrollbar-gutter: stable;  /* the vertical scrollbar's room always kept; generator.js adds it to the width */
 }
@@ -62,6 +62,12 @@ main.generator > .diagram-panel {
 }
 
 /* A routing box sits on the crossing of a block's wire and an output's bus. */
+.block.playing {
+    border-color: var(--accent-dark1);
+    background: color-mix(in srgb, var(--accent-dark1) 9%, white);
+}
+.junction.playing { outline: 2px solid var(--accent-dark1); outline-offset: 1px; }
+
 .junction {
     position: absolute;
     margin: 0;

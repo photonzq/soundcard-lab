@@ -25,7 +25,7 @@ function check(name, value, reference, tolerance) {
 function node(props) {
     const listeners = {};
     return Object.assign({
-        hidden: false, textContent: "", title: "", className: "", attrs: {},
+        insertAdjacentHTML() {}, hidden: false, textContent: "", title: "", className: "", attrs: {},
         setAttribute(k, v) { this.attrs[k] = v; },
         addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
         fire(t, ev) { for (const fn of listeners[t] || []) fn(ev || {}); },
@@ -46,7 +46,8 @@ function node(props) {
 }
 const links = ["/", "/generator", "/lockin", "/fra"].map(h => node({href: h}));
 const badge = () => node({className: "small status-error clip-badge off"});  // as in the pages' markup
-const ids = {"hdr-output": node({}), "hdr-clip-in": badge(), "hdr-clip-out": badge(),
+const ids = {"hdr-health": node({}), "hdr-rec": node({}), "hdr-rec-stop": node({}),
+             "hdr-output": node({}), "hdr-clip-in": badge(), "hdr-clip-out": badge(),
              "status": node({textContent: "connecting to the gateway", className: ""})};
 const stopButton = node({}), stopMessage = node({});
 const off = id => ids[id].classList.contains("off") && !ids[id].hidden;  // off by its class, never by hidden
@@ -108,13 +109,25 @@ const stream = n => ({counters: {clipped_samples: n}});
 const state = (extra) => Object.assign({type: "state", tone: {on: false}, sources: [], fra_phase: "idle",
                                         input: stream(0), output: stream(0)}, extra);
 const deliver = m => ws.onmessage({data: JSON.stringify(m)});
+ws.readyState = 1;
+const activeRecorder = {alive: true, pid: 101, name: "sample", streams: [{seconds: 64.7}]};
+deliver(state({record: {running: [activeRecorder]}}));
+check("elapsed recording time in every tab", ids["hdr-rec"].textContent === "REC 1:04" ? 1 : 0, 1, 0);
+ids["hdr-rec-stop"].fire("click");
+const stopRecording = ws.sent.pop();
+check("stop targets only the active recorder", stopRecording.type === "record" &&
+      stopRecording.action === "stop" && stopRecording.pid === 101 ? 1 : 0, 1, 0);
+deliver(state({record: {running: [activeRecorder, {...activeRecorder, pid: 102}]}}));
+check("multiple recordings require a choice in Files", ids["hdr-rec-stop"].hidden &&
+      ids["hdr-rec"].textContent === "REC × 2" ? 1 : 0, 1, 0);
 deliver(state({}));
+check("no recording hides the indicator", ids["hdr-rec"].hidden ? 1 : 0, 1, 0);
 const icon = ids["hdr-output"];
 const SPEAKER = "\uE767", MUTE = "\uE74F";
 check("nothing plays, output open: the mute glyph in the text colour (1 = yes)",
       icon.textContent === MUTE && icon.className === "output-icon" && !icon.hidden ? 1 : 0, 1, 0);
 check(`  its tooltip ("${icon.title}") (1 = says nothing is sending)`, icon.title.includes("nothing is sending") ? 1 : 0, 1, 0);
-check("no clipping: input badge off by its class, its room kept (1 = yes)", off("hdr-clip-in") ? 1 : 0, 1, 0);
+check("no clipping: input badge off by its class (1 = yes)", off("hdr-clip-in") ? 1 : 0, 1, 0);
 deliver(state({tone: {on: true}, sources: [{on: true}, {playing: true}, {}]}));
 check("tone and two sources: the speaker glyph in the success colour (1 = yes)",
       icon.textContent === SPEAKER && icon.className === "output-icon status-ok" ? 1 : 0, 1, 0);
@@ -328,8 +341,8 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     check("style.css: the status takes the room left, one line with an ellipsis (1 = yes)",
           ["flex: 1 1 0", "min-width: 0", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis"]
               .every(d => rule(".header-line > #status").includes(d)) ? 1 : 0, 1, 0);
-    check("style.css: the Stop reply in a slot of 40em giving way to 16em, one line tall, with an ellipsis (1 = yes)",
-          ["flex: 0 1 40em", "min-width: 16em", "height: 16px", "text-overflow: ellipsis"]
+    check("style.css: the Stop reply uses up to 45% of the row, one line tall, with an ellipsis (1 = yes)",
+          ["max-width: 45%", "min-width: 0", "height: 16px", "text-overflow: ellipsis"]
               .every(d => rule(".header-line > .stop-message").includes(d)) ? 1 : 0, 1, 0);
     const fraCss = fs.readFileSync(path.join(WEB, "fra.css"), "utf8");
     check("style.css and fra.css: no .fra-header rule left (count)", ((css + fraCss).match(/\.fra-header\b/g) || [])

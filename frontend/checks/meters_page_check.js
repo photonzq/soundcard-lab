@@ -640,7 +640,14 @@ B.answer = false;
 const nBefore = B.panels().length;
 B.byId("mt-default").fire("click");
 check("Default panels asks first, and a No keeps the panels (panels)", B.panels().length, nBefore, 0);
+B.byId("mt-monitor").fire("click");
+check("declining input monitoring preserves panels", B.panels().length, nBefore, 0);
 B.answer = true;
+B.byId("mt-monitor").fire("click");
+B.deliver(metersMsg({}, {clipped: true}));
+check("two channels with RMS, peak and DC", B.panels().length, 6, 0);
+check("only channel 2 peak flags clipping", B.panels().filter(p => p.classList.contains("meter-clipped"))
+      .map(titleOf).join() === "Ch 2 · Peak" ? 1 : 0, 1, 0);
 B.byId("mt-default").fire("click");
 check("Default panels brings back the four", B.panels().length, 4, 0);
 

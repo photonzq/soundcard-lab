@@ -882,6 +882,7 @@ function showDiagram(m) {
         const r = rows[i], rc = record(i), on = plays(i);
         showFilterBox(i);
         r.on.checked = on;
+        r.block.classList.toggle("playing", on);
         r.lab.classList.toggle("accent-text", on);
         const lines = i === 0 ? toneSummary(rc) : i <= SOURCES ? sourceSummary(rc, unitsOf(rc), inputOf(i) >= 0) :
             i === FRA_ROW ? fraSummary(m) : xtoneSummary(rc);
@@ -905,7 +906,10 @@ function showDiagram(m) {
             e.className = "small block-text" + (caution ? " status-warning" : "");
         });
         const mask = maskOf(rc);
-        r.junctions.forEach((cb, j) => { cb.checked = (mask >> j & 1) === 1; });
+        r.junctions.forEach((cb, j) => {
+            cb.checked = (mask >> j & 1) === 1;
+            cb.classList.toggle("playing", on && cb.checked);
+        });
     }
     if (m.output) {
         const o = m.output, clipped = o.counters.clipped_samples;

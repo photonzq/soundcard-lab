@@ -492,6 +492,8 @@ function missingWhy(p) {
 // its visibility, never added to the unit; the number's size fitted to the panel by the stylesheet's container query
 // (meters.html) from the widths of its box and its unit in characters, set here when they change.
 function render(p) {
+    p.el.classList.toggle("meter-clipped", p.reading === "peak" && sourceState("meters") === "live" &&
+        !!lastMeters?.channels[p.ch]?.clipped);
     const v = valueOf(p), shown = shownUnit(p.unit, p.ch, p.reading), pre = panelPrefix(p, v, shown);
     const num = p.el.querySelector(".meter-value .num"), scaled = v === null ? null : v / pre.scale;
     showIn(num, valueBox(scaled, shown, p.digits));  // a selection stays (review 7)
@@ -990,14 +992,20 @@ $("mt-reset").addEventListener("click", () => {
                  "(of all readings, also those the engine does not reset)?")) return;
     if (send({type: "meters", action: "reset"})) panels.forEach(p => { p.hist = []; });
 });
-$("mt-default").addEventListener("click", () => {
+function replacePanels(preset, description) {
     if (!confirm(`Replace the ${panels.length} panels on this page, with their settings and history lines, by the ` +
-                 "default panels?")) return;
+                 description + "?")) return;
     panels.forEach(p => p.el.remove());
     panels = [];
-    DEFAULTS.forEach(p => addPanel(p, false));
+    preset.forEach(p => addPanel(p, false));
     save();
-});
+}
+$("mt-default").addEventListener("click", () => replacePanels(DEFAULTS, "default panels"));
+$("mt-monitor").addEventListener("click", () => replacePanels([0, 1].flatMap(ch => [
+    {reading: "rms", ch, unit: "dBFS", digits: 2, history: true},
+    {reading: "peak", ch, unit: "dBFS", digits: 2, history: true},
+    {reading: "mean", ch, unit: "FS", digits: 4, history: false},
+]), "RMS, peak and DC panels for inputs 1 and 2"));
 window.addEventListener("resize", () => panels.forEach(drawHistory));
 Object.entries(READINGS).forEach(([k, r]) => $("mt-tr-reading").add(new Option(r.label, k)));
 Object.entries(WEIGHTINGS).forEach(([k, w]) => $("mt-tr-weighting").add(new Option(w, k)));

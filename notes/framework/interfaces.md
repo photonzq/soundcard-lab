@@ -722,9 +722,10 @@ WAV downloads, a recording's stream and an impulse response alike, are sent as `
 
 Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`, `sweeps.html`, `impedance.html`, `meters.html`,
 `files.html`, `filters.html`, `calibration.html`) has the same header and loads `web/header.js` last. The header has two
-rows whose height never follows what they show: row 1 the title, the links, the output icon and Stop output, which wraps
-whole items only when the window is too narrow for it; row 2 (`div.header-line`, 20 px high) the status line, the input
-and output clipping badges and Stop output's reply, each in room of its own, so that no message moves anything else:
+rows. The current link identifies the page visually and the heading remains available to screen readers.
+The second row shows the input rate and mode, input gaps and output underruns, alongside status and clipping.
+During recording the Files link shows the longest reported stream duration. Stop recording targets the single
+active recorder by PID. With several recordings, the link shows a count and Files offers individual stops.
 
 1. **Links to the pages.** Scope and spectrum, Generator, Lock-in, FRA, Sweeps, Impedance, Meters, Files, Filters and
    Calibration, in that order, each opening in a window of its own (`target` `scm-main`, `scm-generator`, `scm-lockin`,
@@ -733,10 +734,8 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    text. Each page's heading and window title are its link's name ("Scope and spectrum", "Generator", "Lock-in", "FRA",
    "Sweeps", "Impedance", "Meters", "Files", "Filters", "Calibration").
 2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows for 5 s at the
-   right end of row 2, under the button, in a slot 40em wide at its 12 px type, which gives way down to 16em in a narrow
-   window but never follows its text, one line tall also when empty, cut with an ellipsis, with the full text as its
-   title; a page request the gateway could not read (usability review 2.8) shows there too, and a Stop without a gateway
-   says "The gateway is not reachable."
+   right end of row 2, under the button, using at most 45% of the row. Its title gives the full reply.
+
 3. **Indicators** before it. Right beside it, always shown, an icon of whether anything sends output, which the user
    asked for: the speaker glyph of the Windows icon font (U+E767) in the success colour while a tone, a source or a
    frequency-response sweep plays (the state's `tone.on` and `tones[k].on`, the sources' `on` or `playing`, and
@@ -747,8 +746,7 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    reachable", and "Connecting to the gateway" before the header's connection opens. In row 2, before the Stop reply,
    "Input clipping" and "Output clipping" in the error colour while the stream's `clipped_samples` count has risen
    within the last 5 s, so that a short overload is still seen, with the count since the stream opened in the tooltip. A
-   falling count (a reopened stream) is not a rise. Off, each keeps its room (the class `off`, `visibility: hidden`),
-   never the `hidden` attribute.
+   falling count (a reopened stream) is not a rise. Off, each gives its room back to the status line.
 4. **The status line**, at the left of row 2, taking the room the badges and the reply leave, on one line cut with an
    ellipsis, its full text as its title. It shows trouble only: the gateway's `status` while its `level` is `warning` or
    `error`, in that level's colour, with `status_detail` in brackets in the title; and the page's own words about its

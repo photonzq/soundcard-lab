@@ -2152,6 +2152,12 @@ lock-in page.
 
 ## 23. The meters
 
+**Input monitoring.** The optional Monitor inputs 1 + 2 preset replaces the current panels after confirmation.
+Each channel has RMS and peak in dBFS and DC in FS. The live peak label flags clipping in the current meter
+interval. The shared header holds short clip events for five seconds and shows acquisition counters and recording
+status across pages (interfaces, Section 8.3). The default panel layout stays available.
+
+
 A meter tells how large a signal is over time: the true rms value of every sample, the sound level with a frequency
 and a time weighting, the equivalent level over a measurement, and the largest values since a reset. The established
 programs offer this as a true-RMS voltmeter (9 of the 16 programs of Section 20, a partial offer counted as half) and
