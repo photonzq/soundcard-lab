@@ -476,6 +476,18 @@ a tone of about 25 s at -30 dBFS, at most -14 dBFS); without an accepted offset 
 a fixed oscillator at the tone's frequency.
 
 ```powershell
+python frontend\checks\retune_live_check.py
+```
+
+starts the engine and the gateway, plays a tone of 1500 Hz at -30 dBFS for about 30 s and checks the lock-in's live
+retune (interfaces.md, Section 16.8): a demodulator retuned by 0.1 Hz keeps its filter (R does not collapse, as it does
+after a Set), its phase against an untouched twin turns at -36 °/s and crosses the filter's phase at the retune moment
+(no jump), a fast demodulator and a synchronous mean retuned, and the refusals; then, in a headless Edge with a fresh
+profile, the Lock-in page's knob (three quick presses sending the last value) and the main page's tone level stepped by
+0.01 dB and by 1e-6 FS (Section 8.8). Its default port is 8779 (port 8769 is held by Windows' own HTTP service on the
+test computer).
+
+```powershell
 python frontend\checks\counters_reset_check.py
 ```
 

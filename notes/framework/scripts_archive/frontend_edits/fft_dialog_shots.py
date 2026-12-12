@@ -115,6 +115,8 @@ async def run_static():
 
 
 def main():
+    global CDP
+    CDP = prc.free_port(CDP)  # never a browser left from an earlier run
     OUT.mkdir(parents=True, exist_ok=True)
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-"))
     glog = open(OUT / "gateway_fft_shots.txt", "w")
@@ -133,6 +135,7 @@ def main():
             edge.wait(10)
         except subprocess.TimeoutExpired:
             edge.kill()
+        prc.stop_edge(profile)  # the launcher hands over to a browser process of its own
         if gw:
             gw.terminate()
             try:

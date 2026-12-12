@@ -1272,7 +1272,8 @@ minus, a plus, or a figure space at 0). A step of the digit of $10^p$ adds $\pm 
 into the digits above; a step past a bound stops at the bound and says so. A digit is chosen by a click, by the arrow
 keys Left and Right, or by the wheel over it; + and −, the arrow keys Up and Down and the wheel (up raises) step it.
 Each step writes the field with $d$ decimals and calls the page's `apply`, which does what a typed change of the field
-does (Table 8.8). The dialog starts on the units digit ($p = 0$) for each field and keeps the digit chosen while it
+does (Table 8.8). A value between the grid's points is first taken to the nearest one: a step of 1 mHz from 1000.0004
+Hz gives 1000.001 Hz, and a step of $10^{-6}$ FS from −29.99 dBFS (0.0316592 FS) gives 0.031660 FS. The dialog starts on the units digit ($p = 0$) for each field and keeps the digit chosen while it
 stays on that field.
 
 **Sending.** The messages of a run of steps go out at most one per 50 ms: the first at once, then the latest value
@@ -1338,6 +1339,10 @@ by 1 µV, kept to the microvolt and sent as $20\log_{10}\!\left(V/(K/\sqrt{2})\r
 field's Unit list offering V rms, a step of 1 mV there sent as $20\log_{10}V - 3.0103$ dBFS, and the volts field's
 offering dBV. `lockin_units_check.js`: no Unit list for a frequency. The
 screenshots of `scripts_archive/knob/knob_shots.py` (pages served as files, no gateway, no engine) were looked at by eye.
+Live, in `frontend/checks/retune_live_check.py` (Section 16.8): the Lock-in page's knob in a headless Edge, three quick
+presses giving the last value; the main page's tone level stepped by 0.01 dB, accepted by the browser's own field
+check and played at −29.99 dBFS, and by $10^{-6}$ FS in its absolute form, played at
+$20\log_{10}(0.031659 + 10^{-6})$ dBFS to $2 \times 10^{-7}$ dB.
 
 ## 9. Colours and fonts of the page
 
@@ -2715,6 +2720,25 @@ step (not from 0, as after a Set), invalid one packet after and valid with $R = 
 through the stand-in for the engine: the command, its target and `iargs[0]` for both kinds, the stored frequency, the
 panel's lines for a retune, a synchronous mean, a refusal (the stored frequency kept) and a message without
 `freq_hz`, and nothing sent for a demodulator beyond the bank.
+
+Live, `frontend/checks/retune_live_check.py`, with the engine and the gateway in shared mode on the Windows test
+computer and a tone of 1500 Hz at −30 dBFS from its speakers to its microphones (R about 0.0043 FS rms, −47.4 dBFS):
+three demodulators on fixed oscillators at 1500 Hz (four sections of 50 ms, 100 Sa/s) settled, the first was retuned
+to 1500.1 Hz and the third was given a Set to 1500.1 Hz for comparison. In three runs the retuned demodulator's
+smallest R in the 0.6 s after the retune was 0.995 to 1.000 of its R before, the Set one's 0.000 (it starts again from
+0); the phase difference between the retuned demodulator and its untouched twin, which cancels the room's phase wander
+and the two clocks' drift, turned at −36.003, −35.984 and −35.999 °/s against $-360\,\delta = -36$ °/s, with an rms
+residual of 0.01 to 0.03°; and its line crossed the filter's phase at the new offset,
+$4\arctan(2\pi \cdot 0.1 \cdot 0.05) + 360 \cdot 0.1 \cdot 479/48000 = 7.557°$, between the capture times at which
+the retune was sent and answered (within 0.06 s of the send), so the oscillator's phase did not jump. The ratio of the
+retuned demodulator's R to its twin's was 0.9974 and 0.9980 against $|H(-\delta)| = 0.99803$. The snapshot showed the
+retuned demodulator not settled and then settled again, and its reference frequency 1500.1 Hz. A fast demodulator (a
+one-period mean and one section of 100 ms) retuned the same way was reported not valid and then valid, its R after
+0.93 and 0.99 of its R before (the latest output, not averaged, in the room's noise); a synchronous mean of 10 periods
+retuned started again with its reply; the refusals at half the rate and for a demodulator that is off kept the stored
+frequency. The pages in a headless Edge: three quick presses of + on the 0.1 Hz digit of the Lock-in page's knob left
+1500.4 Hz stored and as the snapshot's reference (the first press sent at once, the last after 50 ms), and the field
+showed it once the state had followed.
 
 ## 17. Windows' processing on a shared-mode input
 

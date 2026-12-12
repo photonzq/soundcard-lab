@@ -138,6 +138,8 @@ async def run_static():
 
 
 def main():
+    global CDP
+    CDP = prc.free_port(CDP)  # never a browser left from an earlier run
     OUT.mkdir(parents=True, exist_ok=True)
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-"))
     edge = subprocess.Popen([str(prc.EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
@@ -152,6 +154,7 @@ def main():
             edge.wait(10)
         except subprocess.TimeoutExpired:
             edge.kill()
+        prc.stop_edge(profile)  # the launcher hands over to a browser process of its own
         shutil.rmtree(profile, ignore_errors=True)
 
 
