@@ -13,6 +13,9 @@ Requirements
                          pipewire-tools on openSUSE
     wpctl                package wireplumber
   Without them the program still measures; the engine names the missing tool, its package and what is lost.
+  Suggested: a math font for the formulas in the pages' explanations (fonts-lmodern on Ubuntu and Debian, stix-fonts
+  on Fedora, otf-latinmodern-math on Arch). Without one the browser draws them with the system's fonts, and their
+  brackets do not stretch.
 
 The group audio (once per computer)
   The engine's audio threads ask for real-time priority, which Linux gives only to users allowed it; without it the
@@ -50,6 +53,19 @@ Opening the page from another device
   SSH tunnel is safer and needs no --host: on the other computer run
     ssh -L 8765:127.0.0.1:8765 <user>@<this computer>
   and open http://127.0.0.1:8765/ there.
+
+  Over Wi-Fi, a wireless card that saves power sleeps between packets, so a page waits up to a few hundred
+  milliseconds whenever little is being sent (measured idle: 69 ms on average and 303 ms at worst with power saving
+  on, 7 ms and 71 ms with it off, 2 ms over a cable). The live traces keep the card awake, but a click on a quiet page
+  waits for it. On a computer on mains power, switch it off for every Wi-Fi connection (NetworkManager, as on Ubuntu,
+  Debian, Fedora and most desktops):
+    printf '[connection]\nwifi.powersave = 2\n' | sudo tee /etc/NetworkManager/conf.d/wifi-powersave-off.conf
+    sudo systemctl restart NetworkManager
+  or for one connection only (nmcli connection show lists the names; 2 means off, 3 on):
+    sudo nmcli connection modify "<connection name>" 802-11-wireless.powersave 2
+    sudo nmcli connection up "<connection name>"
+  The device that opens the page may save power too: on a laptop on mains power, set its wireless adapter to maximum
+  performance.
 
 Stopping
   Press Ctrl+C in the terminal, or close it. The engine ramps its output down and the gateway closes its pages. If
