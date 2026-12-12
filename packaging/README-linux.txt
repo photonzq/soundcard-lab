@@ -15,7 +15,8 @@ Requirements
   Without them the program still measures; the engine names the missing tool, its package and what is lost.
   Suggested: a math font for the formulas in the pages' explanations (fonts-lmodern on Ubuntu and Debian, stix-fonts
   on Fedora, otf-latinmodern-math on Arch). Without one the browser draws them with the system's fonts, and their
-  brackets do not stretch.
+  brackets do not stretch. The font is needed on the computer whose browser shows the pages: opened from another
+  computer, the pages take that computer's fonts (Cambria Math on Windows).
 
 The group audio (once per computer)
   The engine's audio threads ask for real-time priority, which Linux gives only to users allowed it; without it the

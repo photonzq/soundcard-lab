@@ -66,7 +66,10 @@ Linux"). The page is `http://127.0.0.1:8765/`.
 The gateway listens on 127.0.0.1 unless `--host` says otherwise. With `--host 0.0.0.0` every device on the network can
 open the pages and control the instrument: the gateway asks for no password. Use it on a trusted network only, or reach
 a gateway on 127.0.0.1 from another computer through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`,
-then open `http://127.0.0.1:8765/` there). Over Wi-Fi, switch off the wireless card's power saving on the computer that runs the gateway (the package READMEs and `engine/README.md`, Linux set-up step 6, show how): with it on, a quiet page waited up to 300 ms for the card to wake.
+then open `http://127.0.0.1:8765/` there). The pages then take the fonts of the computer whose browser shows them: on
+a Linux computer that shows them, a full math font is suggested for the formulas (`engine/README.md`, Linux set-up
+step 5; on Ubuntu and Debian `sudo apt install -y fonts-lmodern`), and a Windows computer has one, Cambria Math. Over
+Wi-Fi, switch off the wireless card's power saving on the computer that runs the gateway (the package READMEs and `engine/README.md`, Linux set-up step 6, show how): with it on, a quiet page waited up to 300 ms for the card to wake.
 
 ## A package to redistribute
 

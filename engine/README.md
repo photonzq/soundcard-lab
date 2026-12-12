@@ -255,7 +255,9 @@ brackets, braces and radicals a formula needs. Windows has one, Cambria Math. A 
 Math, with which the browser draws the formulas but does not stretch their brackets and braces to their contents, so a
 correction equation reads poorly. Installing a full math font is suggested, not required: the pages name Cambria Math,
 STIX Two Math, Latin Modern Math and Noto Sans Math in that order and use the first one installed, and the browser's own
-choice when none is. The program ships no math font.
+choice when none is. The program ships no math font. The font is needed on the computer whose browser shows the pages:
+opened from another computer (over an SSH tunnel or with `--host`), the pages take that computer's fonts, Cambria Math
+on Windows, and the Linux machine running the program needs none.
 
 Ubuntu and Debian (Latin Modern Math):
 

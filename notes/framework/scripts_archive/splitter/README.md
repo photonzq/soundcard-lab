@@ -12,6 +12,7 @@ with a fresh profile on the pages served from disk (no gateway, no engine), thro
 | `layout_shots.py` | Screenshots of the tables the layout review changed (the Generator readout, the Impedance spot readings, the Filters readouts, the Files recordings, the Meters harmonics), each with an ordinary row and one of values far too long, filled through the page's own functions; prints the cells whose content overflows (none). `python layout_shots.py <repository root> <out dir>` |
 | `linux_font_coverage.sh` | On a Linux machine: for each code point (hex, one per line on stdin, LF endings), how many installed font families hold it, and whether Noto Sans, DejaVu Sans Mono and Noto Sans Math do (interfaces.md, Section 9) |
 | `make_glyph_page.js` | Builds a test page of every non-ASCII character the pages use, in the text font, the value cells' font and the icon font, with real formulas from the pages, for a render in Chrome on Linux. `node make_glyph_page.js <web dir> <code point file> <out html> <stylesheet url>` |
+| `edit_math_font_docs.py` | The installation instructions (engine/README.md step 5, packaging/README-linux.txt, BUILDING.md): the math font is for the computer whose browser shows the pages |
 | `edit_splitter_pages.py` | `splitter.js` loaded on every page; the separator's rules in `style.css` |
 | `edit_splitter_contract.py` | `interfaces.md`, Section 9.5 |
 | `edit_clip_titles.py` | The hover rule for clipped text in `header.js` |
