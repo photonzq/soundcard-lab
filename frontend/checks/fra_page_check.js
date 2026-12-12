@@ -602,7 +602,7 @@ process.exitCode = failed.length ? 1 : 0;
         deliver({type: "fra_status", run: 42, phase: "complete", done: 17, total: 17, message: ""});
     }
 
-    // ---- results so far (interfaces.md, Section 13.6) ----------------------------------------------------------------
+    // ---- results so far (interfaces.md, Section 13.2) ----------------------------------------------------------------
     console.log("results so far: a stepped run measuring, then cancelled");
     {
         $("method").value = "stepped";

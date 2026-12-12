@@ -430,10 +430,10 @@ int main() {
                        j.find("\"level\":\"rms\"") != std::string::npos, true);
     }
     check_num("poll: sent 3 messages (result, impulse, status)", static_cast<double>(g_sent.size()), 3.0, 0.0);
-    check_bool("poll: a complete result has no partial field (Section 13.6)",
+    check_bool("poll: a complete result has no partial field (Section 13.2)",
                fra_result_json().find("\"partial\"") == std::string::npos, true);
 
-    // Results so far (interfaces.md, Section 13.6): RESF_PARTIAL on the stepped result and on the impulse.
+    // Results so far (interfaces.md, Section 13.2): RESF_PARTIAL on the stepped result and on the impulse.
     {
         Result& part_fra = syn_fra;  // (a Result is not copied; the synthetic ones are not used after this)
         Result& part_imp = syn_imp;

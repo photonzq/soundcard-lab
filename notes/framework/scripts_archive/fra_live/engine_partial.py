@@ -49,7 +49,7 @@ patch("engine/src/fra_run.h", [
 patch("engine/src/fra_run.cpp", [
     # the publishing, shared by the complete result and the partial ones
     ("""void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,""",
-     """// The run's result into its slot (interfaces.md, Section 13.6): the stepped table (run.rows, run.points columns, with
+     """// The run's result into its slot (interfaces.md, Section 13.2): the stepped table (run.rows, run.points columns, with
 // `info`) or the impulse (run.impulse, with run.impulse_info), flagged RESF_COMPLETE by the command thread after the
 // run, or RESF_PARTIAL by the worker while it measures.
 void publish_result(FraRun& run, bool impulse, uint32_t flags, const FraResultInfo& info) {
@@ -293,7 +293,7 @@ patch("engine/apps/engine_main.cpp", [
                 const char* why;
                 if (external) why = fra_start_external(fra, cfg, fra_in);""",
      """                fra.stop_generation = seen_stop;
-                fra.results = host.results;  // the worker publishes the result so far into the run's slot (Section 13.6)
+                fra.results = host.results;  // the worker publishes the result so far into the run's slot (Section 13.2)
                 fra.filtered_input = use_filtered;  // before the worker starts: its partial results carry the flag
                 const char* why;
                 if (external) why = fra_start_external(fra, cfg, fra_in);"""),

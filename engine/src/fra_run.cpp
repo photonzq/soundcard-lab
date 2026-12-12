@@ -125,7 +125,7 @@ uint64_t await_output(FraRun& run, const GenCommandQueue& queue) {
     return start;
 }
 
-// The run's result into its slot (interfaces.md, Section 13.6): the stepped table (run.rows, run.points columns, with
+// The run's result into its slot (interfaces.md, Section 13.2): the stepped table (run.rows, run.points columns, with
 // `info`) or the impulse (run.impulse, with run.impulse_info), flagged RESF_COMPLETE by the command thread after the
 // run, or RESF_PARTIAL by the worker while it measures.
 void publish_result(FraRun& run, bool impulse, uint32_t flags, const FraResultInfo& info) {

@@ -1,4 +1,4 @@
-"""fra_page_check.js: the FRA page with partial results (interfaces.md, Section 13.6): a stepped run's points so far
+"""fra_page_check.js: the FRA page with partial results (interfaces.md, Section 13.2): a stepped run's points so far
 shown as measuring, not yet normalized until its 1 kHz point (then normalized); after a cancel the status line says
 the points measured are kept and the result bar calls the result incomplete; a run cancelled before its 1 kHz point
 says that it was not normalized; a complete result has no such note.
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 P = Path(sys.argv[1]) / "frontend/checks/fra_page_check.js"
-BLOCK = r'''    // ---- results so far (interfaces.md, Section 13.6) ----------------------------------------------------------------
+BLOCK = r'''    // ---- results so far (interfaces.md, Section 13.2) ----------------------------------------------------------------
     console.log("results so far: a stepped run measuring, then cancelled");
     {
         $("method").value = "stepped";

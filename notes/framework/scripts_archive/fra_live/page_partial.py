@@ -1,4 +1,4 @@
-"""The FRA page with partial results (interfaces.md, Section 13.6): the result bar says that the curve is the result so
+"""The FRA page with partial results (interfaces.md, Section 13.2): the result bar says that the curve is the result so
 far while the run measures, and that it is incomplete once the run ended early; a stepped single-channel curve not yet
 normalized says when it will be (or that it was not, its 1 kHz point not measured); after a cancelled or failed run
 the status line says what was kept (the points measured, or the average of the periods measured); the result bar
@@ -35,7 +35,7 @@ patch("frontend/web/fra.js", [
     status = next;"""),
     ("""    else message.textContent = [said, missing ? missing + " points had insufficient signal." : ""].filter(Boolean).join(" ");""",
      """    else {
-        // a run cut short keeps what it measured (the user's choice; interfaces.md, Section 13.6)
+        // a run cut short keeps what it measured (the user's choice; interfaces.md, Section 13.2)
         const kept = result?.partial && result.run === next.run && (next.phase === "cancelled" || next.phase === "failed")
             ? (result.method === "impulse" ? "The average of the " + result.periods + " periods measured is kept." :
                "The " + result.rows[0].length + " points measured are kept.") : "";
@@ -58,7 +58,7 @@ function showResult(data) {"""),
         const input = data.reference >= 0 ? "Input " + (data.response + 1) + " / Input " + (data.reference + 1) :
             "Input " + (data.response + 1) + (data.normalized ? " · normalized at 1 kHz" : " / stimulus");""",
      """    if (data) {
-        // a result so far (interfaces.md, Section 13.6): while its run measures, or after it ended early
+        // a result so far (interfaces.md, Section 13.2): while its run measures, or after it ended early
         const ended = data.partial && !(status.run === data.run && measuring());
         const partialNote = !data.partial ? "" :
             ended ? " · incomplete: what was measured before the run ended" : " · measuring: the result so far";

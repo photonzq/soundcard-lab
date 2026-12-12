@@ -24,7 +24,7 @@ struct FraImpulse {
     uint32_t periods;     // periodic excitations: the periods averaged; 0 otherwise
     bool level_rms;       // the level was asked for as the rms
     bool filtered;        // RESF_FILTERED on the impulse result
-    bool partial;         // RESF_PARTIAL: the impulse of the periods averaged so far (Section 13.6)
+    bool partial;         // RESF_PARTIAL: the impulse of the periods averaged so far (Section 13.2)
     bool has_unfilter;    // unfilter holds the input filter's H_response / H_reference as set during this run
     FilterRatio unfilter;
     std::vector<float> samples;

@@ -1,4 +1,4 @@
-"""The compiled gateway's side of the FRA's partial results (interfaces.md, Section 13.6): a result flagged RESF_PARTIAL
+"""The compiled gateway's side of the FRA's partial results (interfaces.md, Section 13.2): a result flagged RESF_PARTIAL
 goes to the page with "partial": true (fra_result, fra_impulse and so the gated fra_gate), the field left out of a
 complete result so that complete results stay as they were; the Impedance page takes complete results only; the
 Calibration page's curve from the FRA refuses an incomplete newest result and says why; the Files part's titles say
@@ -30,7 +30,7 @@ patch("gateway/src/fra.cpp", [
         const bool normalized = info.normalized != 0;""",
      """        const bool filtered = (res->h.flags & RESF_FILTERED) != 0;
         const bool normalized = info.normalized != 0;
-        // the points measured so far, while the run measures or after it was cancelled or failed (Section 13.6)
+        // the points measured so far, while the run measures or after it was cancelled or failed (Section 13.2)
         const bool partial = (res->h.flags & RESF_PARTIAL) != 0;"""),
     ("""        jset_bool(d, o, "filtered", filtered);
         g_result_json = json_text(d, o);
@@ -53,7 +53,7 @@ patch("gateway/src/fra.cpp", [
 patch("gateway/src/fra_calc.h", [
     ("""    bool filtered;        // RESF_FILTERED on the impulse result""",
      """    bool filtered;        // RESF_FILTERED on the impulse result
-    bool partial;         // RESF_PARTIAL: the impulse of the periods averaged so far (Section 13.6)"""),
+    bool partial;         // RESF_PARTIAL: the impulse of the periods averaged so far (Section 13.2)"""),
 ])
 patch("gateway/src/fra_calc.cpp", [
     ("""    out->filtered = (r.h.flags & RESF_FILTERED) != 0;""",
@@ -79,7 +79,7 @@ patch("gateway/src/calibration.cpp", [
     ("""    const Cand& d = cands[best];
     if (d.reference >= 0) {""",
      """    const Cand& d = cands[best];
-    if (d.partial) {  // the points of a run still measuring, or cut short (Section 13.6)
+    if (d.partial) {  // the points of a run still measuring, or cut short (Section 13.2)
         *err = "the latest FRA result is incomplete; measure the loopback to the end";
         return false;
     }
@@ -100,5 +100,5 @@ patch("gateway/src/files.cpp", [
 patch("frontend/scm_client/layout.py", [
     ("""RESF_FILTERED = 1 << 7  # computed from the filtered input (interfaces.md, Section 20.4)""",
      """RESF_FILTERED = 1 << 7  # computed from the filtered input (interfaces.md, Section 20.4)
-RESF_PARTIAL = 1 << 8  # FRA, impulse: the result so far of a run measuring, cancelled or failed (Section 13.6)"""),
+RESF_PARTIAL = 1 << 8  # FRA, impulse: the result so far of a run measuring, cancelled or failed (Section 13.2)"""),
 ])

@@ -1164,7 +1164,7 @@ bool do_curve_from_fra(int ch, std::string* say_out, std::string* err) {
     for (size_t i = 1; i < cands.size(); ++i)
         if (cands[i].run > cands[best].run) best = i;
     const Cand& d = cands[best];
-    if (d.partial) {  // the points of a run still measuring, or cut short (Section 13.6)
+    if (d.partial) {  // the points of a run still measuring, or cut short (Section 13.2)
         *err = "the latest FRA result is incomplete; measure the loopback to the end";
         return false;
     }

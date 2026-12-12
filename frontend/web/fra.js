@@ -385,7 +385,7 @@ function showStatus(next) {
         message.innerHTML = "Averaged " + fnum(next.done, 2, 0, false) + " of " + fnum(next.total - 1, 2, 0, false) +
             " periods.";
     else {
-        // a run cut short keeps what it measured (the user's choice; interfaces.md, Section 13.6)
+        // a run cut short keeps what it measured (the user's choice; interfaces.md, Section 13.2)
         const kept = result?.partial && result.run === next.run && (next.phase === "cancelled" || next.phase === "failed")
             ? (result.method === "impulse" ? (result.periods === 1 ? "The period measured is kept." :
                    "The average of the " + result.periods + " periods measured is kept.") :
@@ -423,7 +423,7 @@ function displayResult() {
     el("margins-info").hidden = el("margins").value === "off" || !data;
     el("export").disabled = !data;
     if (data) {
-        // a result so far (interfaces.md, Section 13.6): while its run measures, or after it ended early
+        // a result so far (interfaces.md, Section 13.2): while its run measures, or after it ended early
         const ended = data.partial && !(status.run === data.run && measuring());
         const partialNote = !data.partial ? "" :
             ended ? " · incomplete: what was measured before the run ended" : " · measuring: the result so far";

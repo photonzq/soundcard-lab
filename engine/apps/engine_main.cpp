@@ -2286,7 +2286,7 @@ int main(int argc, char** argv) {
                 const bool use_filtered = ((static_cast<uint64_t>(r->iargs[1]) >> 16) & 1u) && capture.has_filter;
                 StreamViews& fra_in = use_filtered ? capture.fviews : capture.views;
                 fra.stop_generation = seen_stop;
-                fra.results = host.results;  // the worker publishes the result so far into the run's slot (Section 13.6)
+                fra.results = host.results;  // the worker publishes the result so far into the run's slot (Section 13.2)
                 fra.filtered_input = use_filtered;  // before the worker starts: its partial results carry the flag
                 const char* why;
                 if (external) why = fra_start_external(fra, cfg, fra_in);

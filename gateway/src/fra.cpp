@@ -147,7 +147,7 @@ void poll_fra_body() {
         const std::vector<std::vector<double>> measured = rows;
         const bool filtered = (res->h.flags & RESF_FILTERED) != 0;
         const bool normalized = info.normalized != 0;
-        // the points measured so far, while the run measures or after it was cancelled or failed (Section 13.6)
+        // the points measured so far, while the run measures or after it was cancelled or failed (Section 13.2)
         const bool partial = (res->h.flags & RESF_PARTIAL) != 0;
         if (filtered) fra_unfilter(&rows, static_cast<int>(info.response_channel), info.reference_channel, normalized);
         bool cal_changed = false;
