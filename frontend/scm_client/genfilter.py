@@ -476,20 +476,55 @@ def _sig(x, digits=6):
     return [float(f"{v:.{digits}g}") if np.isfinite(v) else None for v in np.asarray(x, dtype=float)]
 
 
-def plots(d, points=PLOT_POINTS):
-    """{f, mag_db, phase_deg, gd_ms} on a log grid from 10 Hz to 0.45 fs. The FIR's constant delay, (L - 1)/(2 fs), is
-    taken out of the phase, which would otherwise turn by 360 degrees every 1/delay hertz and hide the rest; it stays
-    in the group delay, which is the sections' (from their derivatives) plus that delay."""
+def _root_freqs(d):
+    """The frequencies of the sections' complex zeros and poles (and of the parallel group's poles), from their angles
+    in the z-plane, within the plots' span, 10 Hz to 0.45 fs. A notch's null, or a narrow peak or cut, lies between the
+    log grid's points, 1.29 % apart at 600 points, and would show only partly; at its own frequency it shows in full
+    (interfaces.md, Section 25.4). A real root lies at 0 or fs/2, outside the span."""
     fs = d["fs"]
-    f = np.logspace(math.log10(PLOT_F_MIN), math.log10(MAX_FREQ_FS * fs), points)
+    lo, hi = PLOT_F_MIN, MAX_FREQ_FS * fs
+    polys = [(row[0], row[1], row[2]) for row in d["sos"]] + \
+        [(1.0, row[4], row[5]) for row in list(d["sos"]) + list(d["par"])]
+    out = []
+    for c0, c1, c2 in polys:  # c0 z^2 + c1 z + c2 = 0, from c0 + c1 z^-1 + c2 z^-2
+        disc = c1 * c1 - 4.0 * c0 * c2
+        if c0 == 0.0 or disc >= 0.0:
+            continue
+        f = math.atan2(math.sqrt(-disc) / (2.0 * abs(c0)), -c1 / (2.0 * c0)) * fs / (2.0 * math.pi)
+        if lo < f < hi:
+            out.append(f)
+    return out
+
+
+def plot_grid(d, points=PLOT_POINTS):
+    """The plots' frequencies: a log grid from 10 Hz to 0.45 fs with the frequencies of the roots added (_root_freqs),
+    in rising order, a point closer than 1e-9 of its frequency to the one below it left out."""
+    fs = d["fs"]
+    f = np.sort(np.concatenate([np.logspace(math.log10(PLOT_F_MIN), math.log10(MAX_FREQ_FS * fs), points),
+                                np.asarray(_root_freqs(d), dtype=float)]))
+    return f[np.concatenate([[True], np.diff(f) > 1e-9 * f[1:]])]
+
+
+def plots(d, points=PLOT_POINTS):
+    """{f, mag_db, phase_deg, gd_ms} on the log grid from 10 Hz to 0.45 fs with the roots' frequencies (plot_grid). The
+    FIR's constant delay, (L - 1)/(2 fs), is taken out of the phase, which would otherwise turn by 360 degrees every
+    1/delay hertz and hide the rest; it stays in the group delay, which is the sections' (from their derivatives) plus
+    that delay. At a point on a section's zero (its numerator within 1e-9 of its coefficients' sum of magnitudes, a
+    notch's null) the level is the floor, -300 dB, and the phase and the group delay are not defined (None); the phase
+    is unwrapped over the other points."""
+    fs = d["fs"]
+    f = plot_grid(d, points)
     z1 = np.exp(-2j * np.pi * f / fs)
     h = np.ones(f.shape, dtype=complex)
     gd = np.zeros(f.shape)  # samples
+    null = np.zeros(f.shape, dtype=bool)
     with np.errstate(divide="ignore", invalid="ignore"):
         for row in d["sos"]:
             B, A, dB, dA = _section_terms(row, z1)
+            on = np.abs(B) <= 1e-9 * (abs(row[0]) + abs(row[1]) + abs(row[2]))
+            null |= on
             h = h * B / A
-            gd = gd - np.imag(dB / B - dA / A)
+            gd = gd - np.imag(np.where(on, 0.0, dB / B) - dA / A)
         if len(d["par"]):
             hp = np.zeros(f.shape, dtype=complex)
             dhp = np.zeros(f.shape, dtype=complex)
@@ -506,8 +541,12 @@ def plots(d, points=PLOT_POINTS):
             h = h * amp
             gd = gd + c
         mag = 20.0 * np.log10(np.maximum(np.abs(h), 1e-15))
-    ph = np.unwrap(np.angle(h))
+    mag[null] = 20.0 * math.log10(1e-15)
+    gd[null] = np.nan
+    ph = np.full(f.shape, np.nan)
+    keep = ~null
+    ph[keep] = np.unwrap(np.angle(h[keep]))
     # the branch that puts the passband (the largest gain on the grid) within +-180 degrees
-    i_ref = int(np.argmax(np.abs(h)))
+    i_ref = int(np.argmax(np.where(keep, np.abs(h), -1.0)))
     ph = ph - 2.0 * np.pi * np.round(ph[i_ref] / (2.0 * np.pi))
     return {"f": _sig(f), "mag_db": _sig(mag), "phase_deg": _sig(np.degrees(ph)), "gd_ms": _sig(gd / fs * 1000.0)}

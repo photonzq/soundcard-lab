@@ -1574,23 +1574,62 @@ static void unwrap(std::vector<double>* p) {
     }
 }
 
-// {f, mag_db, phase_deg, gd_ms} on a log grid from 10 Hz to 0.45 fs. The FIR's constant delay, (L - 1)/(2 fs), is taken
-// out of the phase, which would otherwise turn by 360 degrees every 1/delay hertz and hide the rest; it stays in the
-// group delay, which is the sections' (from their derivatives) plus that delay.
+// The frequencies of the sections' complex zeros and poles (and of the parallel group's poles), from their angles in
+// the z-plane, within the plots' span, 10 Hz to 0.45 fs (genfilter._root_freqs). A notch's null, or a narrow peak or
+// cut, lies between the log grid's points, 1.29 % apart at 600 points, and would show only partly; at its own frequency
+// it shows in full (interfaces.md, Section 25.4). A real root lies at 0 or fs/2, outside the span.
+static std::vector<double> root_freqs(const GfDesign& d) {
+    double fs = d.fs, lo = kPlotFMin, hi = kMaxFreqFs * fs;
+    std::vector<std::array<double, 3>> polys;
+    for (const GfRow& r : d.sos) polys.push_back({r[0], r[1], r[2]});
+    for (const GfRow& r : d.sos) polys.push_back({1.0, r[4], r[5]});
+    for (const GfRow& r : d.par) polys.push_back({1.0, r[4], r[5]});
+    std::vector<double> out;
+    for (const auto& c : polys) {  // c0 z^2 + c1 z + c2 = 0, from c0 + c1 z^-1 + c2 z^-2
+        double disc = c[1] * c[1] - 4.0 * c[0] * c[2];
+        if (c[0] == 0.0 || disc >= 0.0) continue;
+        double f = std::atan2(std::sqrt(-disc) / (2.0 * std::fabs(c[0])), -c[1] / (2.0 * c[0])) * fs / (2.0 * kPi);
+        if (f > lo && f < hi) out.push_back(f);
+    }
+    return out;
+}
+
+// The plots' frequencies (genfilter.plot_grid): the log grid from 10 Hz to 0.45 fs with the roots' frequencies added,
+// in rising order, a point closer than 1e-9 of its frequency to the one below it left out.
+static std::vector<double> plot_grid(const GfDesign& d, int points) {
+    std::vector<double> f = logspace(std::log10(kPlotFMin), std::log10(kMaxFreqFs * d.fs), points);
+    std::vector<double> extra = root_freqs(d);
+    f.insert(f.end(), extra.begin(), extra.end());
+    std::sort(f.begin(), f.end());
+    std::vector<double> g;
+    for (size_t i = 0; i < f.size(); ++i)
+        if (i == 0 || f[i] - f[i - 1] > 1e-9 * f[i]) g.push_back(f[i]);
+    return g;
+}
+
+// {f, mag_db, phase_deg, gd_ms} on the log grid from 10 Hz to 0.45 fs with the roots' frequencies (plot_grid). The
+// FIR's constant delay, (L - 1)/(2 fs), is taken out of the phase, which would otherwise turn by 360 degrees every
+// 1/delay hertz and hide the rest; it stays in the group delay, which is the sections' (from their derivatives) plus
+// that delay. At a point on a section's zero (its numerator within 1e-9 of its coefficients' sum of magnitudes, a
+// notch's null) the level is the floor, -300 dB, and the phase and the group delay are not defined (NaN, null in the
+// JSON); the phase is unwrapped over the other points.
 void gfd_plots(const GfDesign& d, GfPlots* out, int points) {
     double fs = d.fs;
-    std::vector<double> f = logspace(std::log10(kPlotFMin), std::log10(kMaxFreqFs * fs), points);
+    std::vector<double> f = plot_grid(d, points);
     size_t np = f.size();
     std::vector<GfComplex> h(np, GfComplex(1.0, 0.0));
     std::vector<double> gd(np, 0.0);  // samples
+    std::vector<char> null(np, 0);
     double c = d.length ? (d.length - 1) / 2.0 : 0.0;
     for (size_t i = 0; i < np; ++i) {
         GfComplex z1 = std::exp(GfComplex(0.0, -2 * kPi * f[i] / fs));
         GfComplex B, A, dB, dA;
         for (const GfRow& row : d.sos) {
             section_terms(row, z1, &B, &A, &dB, &dA);
+            bool on = std::abs(B) <= 1e-9 * (std::fabs(row[0]) + std::fabs(row[1]) + std::fabs(row[2]));
+            if (on) null[i] = 1;
             h[i] = h[i] * B / A;
-            gd[i] = gd[i] - (dB / B - dA / A).imag();
+            gd[i] = gd[i] - ((on ? GfComplex(0.0, 0.0) : dB / B) - dA / A).imag();
         }
         if (!d.par.empty()) {
             GfComplex hp(0.0, 0.0), dhp(0.0, 0.0);
@@ -1611,20 +1650,27 @@ void gfd_plots(const GfDesign& d, GfPlots* out, int points) {
             gd[i] = gd[i] + c;
         }
     }
-    std::vector<double> mag(np), ph(np);
+    std::vector<double> mag(np), ph(np, NAN), kept;  // kept: the phases off the nulls, unwrapped together
     size_t i_ref = 0;
     double best = -1.0;
     for (size_t i = 0; i < np; ++i) {
         double a = std::abs(h[i]);
         mag[i] = 20.0 * std::log10(std::max(a, 1e-15));
         if (std::isnan(a)) mag[i] = NAN;
-        ph[i] = std::arg(h[i]);
+        if (null[i]) {
+            mag[i] = 20.0 * std::log10(1e-15);
+            gd[i] = NAN;
+            continue;
+        }
+        kept.push_back(std::arg(h[i]));
         if (a > best) {
             best = a;
             i_ref = i;
         }
     }
-    unwrap(&ph);
+    unwrap(&kept);
+    for (size_t i = 0, k = 0; i < np; ++i)
+        if (!null[i]) ph[i] = kept[k++];
     // the branch that puts the passband (the largest gain on the grid) within +-180 degrees
     double turns = std::nearbyint(ph[i_ref] / (2.0 * kPi));
     for (double& v : ph) v = v - 2.0 * kPi * turns;

@@ -462,7 +462,19 @@ the dialogs or on the FRA page).
 
 renders the generator page in a headless Microsoft Edge with a fresh temporary profile against a stand-in gateway that
 sends synthetic messages (no engine, nothing played), checks that every routing box sits on its crossing and that no
-block's text overflows, opens a dialog, and saves screenshots.
+block's text overflows, checks the filter boxes' curves (drawn from the stand-in's previews, which come from
+`scm_client/genfilter.py`; inside their boxes; a narrow notch reaching the bottom; nothing in the page moved by them;
+a line far out of range clipped), opens a dialog, and saves screenshots.
+
+```powershell
+python frontend\checks\genfilter_curves_live_check.py
+```
+
+starts the engine (shared mode, nothing played) and the gateway, applies a high-pass and a notch at 50 Hz with Q 30
+to Source 4 and asks for a preview of the applied blocks as a filter box does (interfaces.md, Section 25.5): the
+preview's summary, sections and rate are the applied filter's, its grid is the 600 log points with the roots'
+frequencies (the notch's null among them, at -300 dB without phase or group delay), and every point equals
+`scm_client/genfilter.py`'s plots of the same blocks. Its default port is 8782.
 
 ```powershell
 node frontend\checks\record_page_check.js
