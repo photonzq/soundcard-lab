@@ -1462,8 +1462,10 @@ programs), ASCII wherever possible, and for the trigger level decimals that foll
 - **The width comes from a box, not from characters.** `fw(text, width)` in `plot.js` (copied in `lockin.js`) puts the
   text in a `span` of class `fw`, an inline block `width` characters of the monospaced font wide, with the text
   right-aligned. `fnum(v, int, dec, signed)` gives `v` with `dec` decimals in a box wide enough for `int` integer digits
-  and, if `signed`, a sign; a value that needs more room widens its box rather than being cut. Copying the value copies
-  only the number.
+  and, if `signed`, a sign. The box keeps its width whatever the value (the user's choice, ui_audit.md, LAY-1): a value
+  that needs more room is fitted in it by `fitText`, with fewer decimals while it is too long and then in scientific
+  notation, and the box's title holds the full value; only a box of fewer than 5 characters, which cannot hold
+  scientific notation, widens for such a value. Copying the value copies only the number.
 - **ASCII only in numbers.** The minus is the hyphen-minus `-` (no U+2212), a missing value is `-`, an infinite one
   `inf` or `-inf` (`fixedText`), and `-0.00` is shown as `0.00`. Separators between fields in a readout are commas.
 - **Values that span many decades** (the lock-in's R, X, Y, their means and deviations, the controller's measured value,
@@ -1683,6 +1685,19 @@ units): `mtFit`'s results, the shared columns, columns unchanged by values a mil
 slots with channels in different units (13, 24 and 24). `measure_table_shots.py` (`scripts_archive/measure_table`)
 renders the side column in a headless Edge with two channels, values a million times larger, eight channels scrolled
 and the intermodulation rows, and reports the widths and any cell whose content overflows (none).
+
+The other tables of values follow the same rule (ui_audit.md, LAY-2 to LAY-9). A shared class, `table.fixed-values` in
+`style.css`, gives a table the fixed layout in characters of the monospaced font, names and headings in the system
+font and value cells that clip as the last resort; the page sets the columns' widths. The Generator page's output
+readout table has a names column of 16 characters and one of 10 + 1 per output, its values fitted; the stream counters
+tables (the main page's engine panel, the Generator's output) give each count 12 + 1 characters. The Meters page's
+harmonics table takes its widths from the cells' number boxes, the fundamental's unit in its heading where the channels
+share it; a meter's digits are sized from its box's fixed width and from the longest unit its setting can show (a
+prefix counted on V and Pa), so they keep their size as the value or its prefix changes. The Impedance page's spot and
+cursor tables are sized in characters of the monospaced font for values of up to 12 characters. The Filters page's
+readouts carry their units in the rows' names and fit each value to the 10 characters a column holds in the side bar.
+The Files page's tables keep within their panel, a long name cut with an ellipsis and shown whole on hover (the user's
+choice).
 
 The Lock-in page's readout and statistics tables follow the same rule. They had fixed widths already, but in
 characters of the system font, while the numbers are drawn in the wider monospaced font, less 8 px of padding, so a
