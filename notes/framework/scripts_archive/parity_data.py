@@ -75,7 +75,7 @@ AREAS = [
         ("Dynamic range at -60 dBFS",            "N N N N  N N N N Y  N N N  N N N N  N", "B"),
         ("IMD: SMPTE and DIN",                   "Y Y Y Y  N P Y N P  N N Y  N N N P  P", "B"),
         ("IMD: CCIF, DFD, MD",                   "P Y Y Y  N N Y N P  P N Y  N N N P  N", "B"),
-        ("Dynamic IM (DIM)",                     "N Y N Y  N N Y N N  N N N  N N N N  N", "T"),
+        ("Dynamic IM (DIM)",                     "N Y N Y  N N Y N N  N N N  N N N N  N", "B"),
         ("Multitone TD+N",                       "N Y N Y  N N Y N N  N N N  N N N Y  N", "B"),
         ("Distortion vs frequency, stepped",     "Y Y N Y  N Y Y N Y  N N Y  N N N N  N", "B"),
         ("Harmonics from a sweep",               "N Y N Y  N N N N N  N N P  N N N Y  P", "B"),

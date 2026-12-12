@@ -571,6 +571,28 @@ bool arb_preset(const std::string& name, ArbDecoded* out) {
         }
         return true;
     }
+    if (name == "dim30" || name == "dim100") {
+        // 3.15 kHz square wave through a single-pole low-pass at 30 kHz (DIM 30) or 100 kHz (DIM 100), plus a 15 kHz
+        // sine at 1/4 amplitude. gcd(3150, 15000) = 150 Hz, so one 150 Hz cycle holds 21 square cycles and 100 sine
+        // cycles; N = 2560 samples corresponds to 150 Hz at 384 kHz, and harmonic playback at 150 Hz synthesises up
+        // to 0.45 fs at any sample rate without aliasing.
+        const size_t N = 2560;
+        const double fc = (name == "dim30") ? 30000.0 : 100000.0;
+        const int kq = 21, ks = 100;
+        std::vector<double> acc(N, 0.0);
+        for (int h = 1; static_cast<size_t>(h * kq) <= (N - 1) / 2; h += 2) {
+            const double f = 3150.0 * h;
+            const double r = f / fc;
+            const double mag = 1.0 / std::sqrt(1.0 + r * r);
+            const double ph = -std::atan(r);
+            const double amp = (4.0 / (kPi * h)) * mag;
+            for (size_t i = 0; i < N; ++i) acc[i] += amp * std::sin(2.0 * kPi * h * kq * i / N + ph);
+        }
+        out->samples.resize(N);
+        for (size_t i = 0; i < N; ++i)
+            out->samples[i] = static_cast<float>(acc[i] + 0.25 * std::sin(2.0 * kPi * ks * i / N));
+        return true;
+    }
     out->error = "unknown preset: " + name;
     return false;
 }

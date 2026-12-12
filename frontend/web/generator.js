@@ -1239,6 +1239,10 @@ function applyArbReply(res) {
         delete $("d-tbl-play").dataset.edited;
         tablePlayFields();
     }
+    if (res.freq !== undefined && $("d-freq")) {
+        $("d-freq").value = String(res.freq);
+        delete $("d-freq").dataset.edited;
+    }
     if (res.warning) setArbMsg(res.warning, "status-warning");
     else setArbMsg(res.note || `Loaded ${res.name} (${res.len} samples).`, "");
     keepInside($("src-dialog"));

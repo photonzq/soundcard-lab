@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "fft.h"
 #include "gw.h"
 #include "main_page.h"
 #include "measure.h"
@@ -656,6 +657,59 @@ static void check_measure() {
     yyjson_arr_foreach(J(R, "a_weighting"), i, n, v) {
         const double f = yyjson_get_num(yyjson_arr_get(v, 0));
         check_num("a_weighting_power(" + num_text(f) + ")", a_weighting_power(f), yyjson_get_num(yyjson_arr_get(v, 1)), 1e-300, 1e-13);
+    }
+    // Dynamic intermodulation (DIM 30) on y = x + a2 x^2 + a3 x^3, oversampled 4x at fs = 192 kHz so products above
+    // Nyquist do not alias, analysed with nfft = 12800 (df = 15 Hz, rectangular window: every tone and product on a bin).
+    {
+        const double fs_dim = 192000.0, fc = 30000.0, aq = 0.6, as = 0.15, a2 = 1e-3, a3 = 1e-3;
+        const uint32_t nfft = 12800, os = 4, nos = nfft * os;
+        const double df = fs_dim / nfft;
+        std::vector<double> x(nos, 0.0), y(nos, 0.0), X(nos + 2, 0.0), work(nos, 0.0);
+        std::vector<double> c_sq;
+        double xq_sq_sum = 0.0;
+        for (int h = 1; h * 3150.0 < 0.5 * fs_dim; h += 2) {
+            const double f = 3150.0 * h, r = f / fc;
+            const double cm = aq * (4.0 / (3.14159265358979323846 * h)) / std::sqrt(1.0 + r * r);
+            const double ph = -std::atan(r);
+            c_sq.push_back(cm);
+            xq_sq_sum += 0.5 * cm * cm;  // E[x_q^2] = sum_m C_m^2 / 2
+            const double w = 2.0 * 3.14159265358979323846 * f / (fs_dim * os);
+            for (uint32_t t = 0; t < nos; ++t) x[t] += cm * std::sin(w * t + ph);
+        }
+        const double ws = 2.0 * 3.14159265358979323846 * 15000.0 / (fs_dim * os);
+        for (uint32_t t = 0; t < nos; ++t) {
+            x[t] += as * std::sin(ws * t);
+            y[t] = x[t] + a2 * x[t] * x[t] + a3 * x[t] * x[t] * x[t];
+        }
+        FftRealD* fp = fft_reald_create(nos);
+        fft_reald_forward(fp, y.data(), X.data(), work.data());
+        fft_reald_destroy(fp);
+        std::vector<double> p(nfft / 2 + 1, 0.0);
+        for (uint32_t k = 1; k <= nfft / 2; ++k) {
+            const double re = X[2 * k] / nos, im = X[2 * k + 1] / nos;
+            p[k] = 2.0 * (re * re + im * im);
+        }
+        // Expected 2nd-order products at (5, 3, 7, 1, 9) fq +- fs have amplitude a2 * C_m * as.
+        double p2_ref = 0.0;
+        for (int idx : {0, 1, 2, 3, 4}) {  // m = 1, 3, 5, 7, 9
+            const double a = a2 * c_sq[idx] * as;
+            p2_ref += 0.5 * a * a;
+        }
+        const double as_eff = as * (1.0 + 0.75 * a3 * as * as + 3.0 * a3 * xq_sq_sum);
+        const double ps_ref = 0.5 * as_eff * as_eff;
+        const MeasDim dm = meas_dim(p.data(), static_cast<uint32_t>(p.size()), fs_dim, nfft, 1.0, 1);
+        check_int("dim30: detected (1 = yes)", dm.valid ? 1 : 0, 1);
+        check_num("dim30: fq_hz", dm.fq_hz, 3150.0, 1e-6);
+        check_num("dim30: fs_hz", dm.fs_hz, 15000.0, 1e-6);
+        check_num("dim30: d2_pct vs analytic", dm.d2_pct, 100.0 * std::sqrt(p2_ref / ps_ref), 1e-6);
+        check_int("dim30: 9 products", static_cast<int64_t>(dm.products.size()), 9);
+        check_int("dim30: dim_pct > d2_pct (d3 present)", dm.dim_pct > dm.d2_pct && dm.d3_pct > 0.0 ? 1 : 0, 1);
+        // Twin sine at 3150 + 15000 Hz without square harmonics must not trigger DIM.
+        std::vector<double> p_twin(nfft / 2 + 1, 0.0);
+        p_twin[static_cast<size_t>(std::llround(3150.0 / df))] = 0.18;
+        p_twin[static_cast<size_t>(std::llround(15000.0 / df))] = 0.01125;
+        check_int("dim: pure 3.15+15 kHz twin sine rejected (0 = no)",
+                  meas_dim(p_twin.data(), static_cast<uint32_t>(p_twin.size()), fs_dim, nfft, 1.0, 1).valid ? 1 : 0, 0);
     }
     yyjson_mut_doc_free(d);
     yyjson_doc_free(doc);

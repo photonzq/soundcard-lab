@@ -1992,6 +1992,8 @@ console.log("the preview's phase trigger");
     check("applyArbReply error shown with status-error (1 = yes)",
           /44100 Hz/.test(elements["d-tbl-msg"].textContent) &&
           elements["d-tbl-msg"].className.includes("status-error") ? 1 : 0, 1, 0);
+    run('applyArbReply({ok: true, slot: 0, name: "dim30", len: 2560, peak: 1.0, sub: 0, freq: 150, note: "150 Hz cycle", preview: [0, 1, 0, -1]})');
+    check("applyArbReply sets recommended preset cycle freq (150 Hz)", Number(elements["d-freq"].value), 150, 0);
 
     // Preset / text / reprepare POST calls
     const nFetch = fetchCalls.length;
