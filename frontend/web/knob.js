@@ -1,0 +1,208 @@
+// A frequency or a level stepped digit by digit, as with a knob (notes/framework/interfaces.md, Section 8.8): a small
+// button beside the field opens this dialog, which shows the field's value digit by digit in the field's unit (down to
+// 1 mHz for a frequency, 0.01 dB for a level in dB, 1 uV for a level in volts). A digit is
+// chosen with a click, with the arrow keys Left and Right, or under the mouse wheel; + and -, the arrow keys Up and
+// Down, or the wheel step it, carrying into the next digit, and the value stops at the field's bounds. Each step writes
+// the field and calls the page's apply(value), which retunes at once where that can be done live (the lock-in's fixed
+// oscillators, a tone that plays) and otherwise leaves the change pending for the panel's button, as typing does. The
+// dialog's markup is in each page (id "knob-dialog"); this file fills and runs it. It is opened with show(), never as a
+// modal dialog; Close or Escape shuts it.
+"use strict";
+
+const Knob = (() => {
+    const $ = id => document.getElementById(id);
+    const HOLD_MS = 1500;  // the page's state does not overwrite a field for this long after a step (holds)
+    let cfg = null;        // the target while the dialog is open (open())
+    let place = 0;         // the chosen digit's power of ten: 0 the hertz, -3 the millihertz
+    let limitNote = "";    // "At the largest value" and the like, until the next step or choice
+    const stepped = new Map();  // field id -> time of the knob's last step there (ms)
+
+    const decimals = () => (cfg && Number.isInteger(cfg.decimals) ? cfg.decimals : 3);
+    const unit = () => (cfg && (typeof cfg.unit === "function" ? cfg.unit() : cfg.unit)) || "Hz";
+    const scale = () => 10 ** decimals();
+    // The value as a whole number of the finest digit, within the bounds.
+    const lo = () => Math.ceil(cfg.min() * scale() - 1e-6);
+    const hi = () => Math.floor(cfg.max() * scale() + 1e-6);
+    function count() {
+        const v = parseFloat(cfg.input.value);
+        const n = Number.isFinite(v) ? Math.round(v * scale()) : lo();
+        return Math.min(Math.max(n, lo()), hi());
+    }
+    // The digits shown above the point: as many as the bound of larger magnitude has, at least one; a sign before them
+    // where the range reaches below 0.
+    const intDigits = () => String(Math.max(1, Math.floor(Math.max(Math.abs(hi()), Math.abs(lo())) / scale()))).length;
+    const signed = () => lo() < 0;
+    const text = n => (n / scale()).toFixed(decimals());
+
+    // The step of the chosen digit in words: 1 kHz, 100 Hz, 10 mHz for a frequency; 1 V, 1 mV, 10 uV for volts; and in
+    // the unit itself otherwise: 10 dBFS, 0.01 dBV.
+    function stepText(p) {
+        const u = unit();
+        if (u === "Hz") {
+            if (p >= 3) return `${10 ** (p - 3)} kHz`;
+            if (p >= 0) return `${10 ** p} Hz`;
+            return `${10 ** (p + 3)} mHz`;
+        }
+        if (u[0] === "V") {
+            if (p >= 0) return `${10 ** p} V`;
+            if (p >= -3) return `${10 ** (p + 3)} mV`;
+            return `${10 ** (p + 6)} µV`;
+        }
+        return `${p >= 0 ? 10 ** p : (10 ** p).toFixed(-p)} ${u}`;
+    }
+
+    // The digits: one button each, grouped by three above the point; leading zeros grey; the chosen one marked.
+    function render() {
+        if (!cfg) return;
+        const d = decimals(), n = intDigits();
+        place = Math.min(Math.max(place, -d), n - 1);
+        const c = count(), digits = String(Math.abs(c)).padStart(n + d, "0");
+        let html = signed() ? `<span class="knob-sign">${c < 0 ? "−" : c > 0 ? "+" : "\u2007"}</span>` : "", lead = true;
+        for (let i = 0; i < n + d; ++i) {
+            const p = n - 1 - i, ch = digits[i];
+            if (p === -1) html += '<span class="knob-point">.</span>';
+            else if (i > 0 && p >= 0 && (p + 1) % 3 === 0) html += '<span class="knob-gap"></span>';
+            if (ch !== "0" || p <= 0) lead = false;
+            const cls = "knob-digit" + (p === place ? " chosen" : "") + (lead ? " lead" : "");
+            html += `<button type="button" class="${cls}" data-p="${p}" tabindex="${p === place ? 0 : -1}"` +
+                    `${p === place ? ' aria-current="true"' : ""} aria-label="${stepText(p)} digit, ${ch}">${ch}</button>`;
+        }
+        $("knob-digits").innerHTML = html;
+        $("knob-unit").textContent = unit();
+        $("knob-title").textContent = typeof cfg.title === "function" ? cfg.title() : cfg.title;
+        $("knob-step").textContent = `Step ${stepText(place)}`;
+        const note = limitNote || (cfg.status ? cfg.status() : "");
+        $("knob-note").textContent = note;
+        $("knob-note").title = note;
+    }
+
+    function focusChosen() {
+        const b = document.querySelector && document.querySelector("#knob-digits .knob-digit.chosen");
+        if (b && b.focus) b.focus();
+    }
+
+    function choose(p) {
+        place = p;
+        limitNote = "";
+        render();
+        focusChosen();
+    }
+
+    // One step of the chosen digit up (+1) or down (-1), carried into the next digit, stopped at the bounds.
+    function step(sign) {
+        if (!cfg || cfg.input.disabled) return;
+        const n0 = count();
+        let n = n0 + sign * 10 ** (place + decimals());
+        limitNote = "";
+        if (n > hi()) {
+            n = hi();
+            limitNote = `At the largest value, ${text(n)} ${unit()}.`;
+        } else if (n < lo()) {
+            n = lo();
+            limitNote = `At the smallest value, ${text(n)} ${unit()}.`;
+        }
+        if (n !== n0) {
+            cfg.input.value = text(n);
+            stepped.set(cfg.input.id, Date.now());
+            cfg.apply(n / scale());
+        }
+        render();
+        focusChosen();
+    }
+
+    // Opens the dialog for one target beside the panel (or dialog) that holds the field, inside the window, so that the
+    // field and its panel stay in view. c: {title, input (the field), min (), max () (the bounds, in the field's unit),
+    // decimals (the finest digit: 3 for 1 mHz, 2 for 0.01 dB, 6 for 1 uV), unit (text, or a function giving it), apply
+    // (value) (the page's: send, retune or leave pending), status () (the line under the digits: what a step does now)}.
+    function open(c, anchor) {
+        if (cfg !== c) place = 0;
+        cfg = c;
+        limitNote = "";
+        render();
+        const dlg = $("knob-dialog");
+        if (!dlg.open) dlg.show();
+        if (anchor && anchor.getBoundingClientRect && dlg.getBoundingClientRect) {
+            const box = (anchor.closest && (anchor.closest(".panel") || anchor.closest("dialog"))) || anchor;
+            const a = anchor.getBoundingClientRect(), p = box.getBoundingClientRect(), r = dlg.getBoundingClientRect();
+            let left = p.left - r.width - 12;
+            if (left < 8) left = p.right + 12;  // no room on the left: on the right of the panel
+            dlg.style.left = Math.round(Math.max(8, Math.min(left, window.innerWidth - r.width - 8))) + "px";
+            dlg.style.top = Math.round(Math.max(8, Math.min(a.top - 40, window.innerHeight - r.height - 8))) + "px";
+        }
+        focusChosen();
+    }
+
+    // The page calls this when the field, its bounds or what a step does may have changed (the state followed).
+    function refresh() {
+        if (cfg && $("knob-dialog") && $("knob-dialog").open) render();
+    }
+
+    // Whether the page's state should leave the field alone: the knob stepped it within the last HOLD_MS, so that the
+    // field does not jump back to the value before a step whose answer has not come yet.
+    const holds = el => !!el && stepped.has(el.id) && Date.now() - stepped.get(el.id) < HOLD_MS;
+
+    // At most one call of fn per ms: the first at once, the latest of those in between when the time is up, so that a
+    // quick run of steps sends its last value without sending each.
+    function throttle(fn, ms) {
+        let last = -Infinity, waiting = false, pending;
+        return v => {
+            pending = v;
+            const t = Date.now();
+            if (waiting) return;
+            if (t - last >= ms) {
+                last = t;
+                fn(v);
+                return;
+            }
+            waiting = true;
+            setTimeout(() => {
+                waiting = false;
+                last = Date.now();
+                fn(pending);
+            }, ms - (t - last));
+        };
+    }
+
+    const isOpen = () => !!($("knob-dialog") && $("knob-dialog").open);
+    const target = () => cfg;
+    const chosen = () => place;
+
+    // The dialog's own controls, wired once.
+    if ($("knob-dialog")) {
+        $("knob-digits").addEventListener("click", e => {
+            const b = e.target && e.target.closest ? e.target.closest("[data-p]") : e.target;
+            if (b && b.dataset && b.dataset.p !== undefined) choose(parseInt(b.dataset.p, 10));
+        });
+        // the wheel over a digit chooses it and steps it: up raises the value
+        $("knob-digits").addEventListener("wheel", e => {
+            const b = e.target && e.target.closest ? e.target.closest("[data-p]") : e.target;
+            if (!b || !b.dataset || b.dataset.p === undefined || !e.deltaY) return;
+            e.preventDefault();
+            place = parseInt(b.dataset.p, 10);
+            step(e.deltaY < 0 ? 1 : -1);
+        }, {passive: false});
+        $("knob-plus").addEventListener("click", () => step(1));
+        $("knob-minus").addEventListener("click", () => step(-1));
+        $("knob-close").addEventListener("click", () => $("knob-dialog").close());
+        // Left and Right choose the digit, Up and Down step it, while the focus is in the dialog
+        $("knob-dialog").addEventListener("keydown", e => {
+            if (!cfg) return;
+            const n = intDigits();
+            if (e.key === "ArrowLeft") choose(Math.min(place + 1, n - 1));
+            else if (e.key === "ArrowRight") choose(Math.max(place - 1, -decimals()));
+            else if (e.key === "ArrowUp") step(1);
+            else if (e.key === "ArrowDown") step(-1);
+            else return;
+            e.preventDefault();
+        });
+        // A dialog that is not modal has no Escape of its own: Escape anywhere on the page shuts it, unless a field or
+        // a dropdown list used it first.
+        if (document.addEventListener)
+            document.addEventListener("keydown", e => {
+                if (e.key !== "Escape" || e.defaultPrevented) return;
+                if ($("knob-dialog").open) $("knob-dialog").close();
+            });
+    }
+
+    return {open, refresh, step, choose, holds, throttle, isOpen, target, chosen, stepText};
+})();

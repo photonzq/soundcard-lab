@@ -328,7 +328,7 @@ function readField(id, d) {
 // change, and is shown again in the new units at once.
 function followField(id, value, c) {
     const el = $(id), w = unitFields.get(id);
-    if (document.activeElement === el || el.dataset.edited) {
+    if (document.activeElement === el || el.dataset.edited || Knob.holds(el)) {
         if (w && w.conv.key !== c.key) {
             const v = readField(id, NaN);
             if (isFinite(v)) writeField(id, v, c); else setLimits(id, c);
@@ -975,7 +975,7 @@ const CQ_NAMES = ["X", "Y", "R", "Phase", "Controller output"];
 // values another page has changed since. Opening a dialog drops the edits of the one before.
 function follow(id, value, prop = "value") {
     const el = $(id);
-    if (document.activeElement === el || el.dataset.edited) return;
+    if (document.activeElement === el || el.dataset.edited || Knob.holds(el)) return;
     if (String(el[prop]) !== String(value)) el[prop] = value;
 }
 
@@ -1229,6 +1229,7 @@ function followTone() {
     const t = curTone();
     toneUnits = unitsOf(t);
     follow("t-freq", t.requested_freq_hz != null ? t.requested_freq_hz : t.freq_hz);
+    Knob.refresh();
     followField("t-level", t.dbfs, levelConv(toneUnits));
     if (toneUnits.volts) followField("t-volts", t.dbfs, voltsConv(toneUnits, "sine"));
     if (toneIndex === 0) follow("t-lock-bin", !!t.lock_fft_bin, "checked");
@@ -1817,6 +1818,71 @@ document.addEventListener("keydown", e => {
 });
 $("src-dialog").addEventListener("close", () => { editing = null; });
 ["t-freq", "t-level", "t-lock-bin", "t-phase"].forEach(id => $(id).addEventListener("change", () => send(toneMessage())));
+// The tone dialog's frequency knob (knob.js; interfaces.md, Section 8.8): each step sends the tone's settings as a change
+// of the field does (a playing tone cross-fades), at most every 50 ms and the last value always sent. The largest
+// frequency is the last millihertz below half the output's rate.
+const toneKnobSend = Knob.throttle(() => send(toneMessage()), 50);
+const KNOB_TONE = {
+    title: () => `Tone ${toneIndex + 1}: frequency`, input: $("t-freq"), unit: "Hz", decimals: 3, min: () => 1,
+    max: () => {
+        const fs = outputRateKnown();
+        return fs > 0 ? (Math.ceil(fs / 2 * 1000) - 1) / 1000 : 1e6;
+    },
+    apply() { toneKnobSend(); },
+    status: () => (state && curTone() && curTone().on ? "Each step retunes the tone (a short cross-fade)."
+                                                      : "The tone is off: each step sets the frequency it starts at."),
+};
+$("t-freq-knob").addEventListener("click", () => Knob.open(KNOB_TONE, $("t-freq-knob")));
+
+// The level knobs of the tone and source dialogs (knob.js; interfaces.md, Section 8.8): the number the field shows, in
+// the unit its label gives (dBFS, dBV, dBu; V rms, V peak or peak to peak), to 0.01 dB or 1 uV; a dB field from 160 dB
+// below its largest value, a field in volts from 1 uV. Each step goes the way a typed change goes, at most every 50 ms,
+// and the other field of the pair is written from it. A step in volts writes the dB field only (levelFromVolts would
+// write the volts field again with four significant figures and undo a step of 1 uV).
+function dbFromKnobVolts(vId, lId) {
+    const fs = readField(vId, NaN), w = unitFields.get(lId);
+    if (isFinite(fs) && w) writeField(lId, fs, w.conv);
+    return isFinite(fs);
+}
+const unitOfLabel = (labId, d) => { const m = /\(([^)]*)\)\s*$/.exec($(labId).textContent); return m ? m[1] : d; };
+const nameOfLabel = labId => $(labId).textContent.replace(/\s*\([^)]*\)\s*$/, "");
+function levelKnob(id, labId, owner, apply, status) {
+    const volts = id.endsWith("volts");
+    const top = () => { const v = parseFloat($(id).max); return Number.isFinite(v) ? v : (volts ? 10 : 0); };
+    return {title: () => `${owner()}: ${nameOfLabel(labId).toLowerCase()}`, input: $(id),
+            unit: () => unitOfLabel(labId, volts ? "V" : "dBFS"), decimals: volts ? 6 : 2,
+            min: () => (volts ? 1e-6 : top() - 160), max: top, apply, status};
+}
+const toneLevelSend = Knob.throttle(() => send(toneMessage()), 50);
+const sourceLevelSend = Knob.throttle(() => { if (dialogOk()) { send(dialogMessage()); sentDialog(); } }, 50);
+const toneLevelStatus = () => (state && curTone() && curTone().on ? "Each step changes the tone's level (a short cross-fade)."
+                                                                 : "The tone is off: each step sets the level it starts at.");
+function sourceLevelStatus() {
+    const s = state && editing !== null ? state.sources[editing] : null;
+    return s && (s.on || s.playing) ? "Each step changes the source's level (a short cross-fade)."
+                                    : "The source is off: each step sets the level it starts at.";
+}
+const toneName = () => `Tone ${toneIndex + 1}`, sourceName = () => $("d-title").textContent;
+const KNOB_LEVELS = {
+    "t-level": levelKnob("t-level", "t-level-lab", toneName, () => {
+        voltsFromLevel("t-level", "t-volts");
+        toneLevelSend();
+    }, toneLevelStatus),
+    "t-volts": levelKnob("t-volts", "t-volts-lab", toneName, () => {
+        if (dbFromKnobVolts("t-volts", "t-level")) toneLevelSend();
+    }, toneLevelStatus),
+    "d-level": levelKnob("d-level", "d-level-lab", sourceName, () => {
+        voltsFromLevel("d-level", "d-volts");
+        sourceLevelSend();
+        sourceRmsText();
+    }, sourceLevelStatus),
+    "d-volts": levelKnob("d-volts", "d-volts-lab", sourceName, () => {
+        if (dbFromKnobVolts("d-volts", "d-level")) sourceLevelSend();
+        sourceRmsText();
+    }, sourceLevelStatus),
+};
+for (const [id, t] of Object.entries(KNOB_LEVELS))
+    $(id + "-knob").addEventListener("click", () => Knob.open(t, $(id + "-knob")));
 $("t-level").addEventListener("change", () => voltsFromLevel("t-level", "t-volts"));
 $("t-volts").addEventListener("change", () => {
     if (levelFromVolts("t-volts", "t-level", "t-msg")) send(toneMessage());

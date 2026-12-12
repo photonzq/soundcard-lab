@@ -459,11 +459,11 @@
             <summary><h2>Tone generator</h2> <span class="small">(tone 1)</span> <span id="sum-tone" class="small"></span></summary>
             <div class="form">
                 <label for="freq">Frequency (Hz)</label>
-                <input id="freq" type="number" min="1" step="any" value="1000">
+                <span class="knob-field"><input id="freq" type="number" min="1" step="any" value="1000"><button type="button" class="knob-open" id="freq-knob" aria-label="Step the frequency digit by digit" title="Step the frequency digit by digit">±</button></span>
                 <label for="tone-lock-bin" title="Plays the centre of the main page's spectrum bin nearest to the frequency asked for, so that a rectangular window shows the tone without leakage. The bin follows the FFT length of the Spectrum panel on the main page, not the generator preview's.">Lock to a spectrum bin</label>
                 <input id="tone-lock-bin" type="checkbox">
                 <label for="level" title="The peak amplitude in dB relative to full scale; a full-scale sine is 0 dBFS">Peak level (dBFS)</label>
-                <input id="level" type="number" max="0" step="0.5" value="-20">
+                <span class="knob-field"><input id="level" type="number" max="0" step="0.5" value="-20"><button type="button" class="knob-open" id="level-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
                 <span>Outputs</span>
                 <span id="outs" class="small">no output stream</span>
             </div>
@@ -598,6 +598,13 @@
         </div>
     </aside>
 </main>
+<dialog id="knob-dialog" class="floating knob-dialog" aria-labelledby="knob-title">
+    <h2><span id="knob-title">Frequency</span><button type="button" class="info" id="knob-about-i" data-info="knob-about" aria-label="Information">&#xE946;</button><span id="knob-about" class="info-pop" popover="manual">Click a digit to choose it, then + or − to step it; a step carries into the next digit and stops at the field's limits. The arrow keys Left and Right choose the digit, Up and Down step it; the mouse wheel over a digit steps that digit. Each step writes the field. A lock-in demodulator or fast demodulator that runs on a fixed oscillator is retuned at once: its phase goes on and its filter keeps its state, so its output moves to the new frequency's component as the filter settles. A tone that plays is retuned with a short cross-fade. Otherwise the value waits for the panel's button, as a typed value does.</span></h2>
+    <div class="knob-row"><span id="knob-digits" class="knob-digits" role="group" aria-label="Digits"></span><span id="knob-unit" class="knob-unit">Hz</span></div>
+    <div class="knob-row knob-steps"><button type="button" id="knob-minus" class="knob-pm" aria-label="Step down">−</button><span id="knob-step" class="small"></span><button type="button" id="knob-plus" class="knob-pm" aria-label="Step up">+</button></div>
+    <p id="knob-note" class="small knob-note"></p>
+    <div class="buttons dialog-buttons"><button id="knob-close" type="button">Close</button></div>
+</dialog>
 <dialog id="fft-dialog" class="floating fft-dialog" aria-labelledby="fft-title">
     <h2><span id="fft-title">FFT length and window</span><button type="button" class="info" id="fft-about-i" data-info="fft-about" aria-label="Information">&#xE946;</button><span id="fft-about" class="info-pop" popover="manual">Each row is one FFT length N at the stream's sample rate fs. Bin: the spacing of the spectrum's points, fs/N. ENBW: the window's equivalent noise bandwidth, the width a noise density is read in, ENBW bins times fs/N; a longer length or a narrower window gives a smaller one. Segment: the stretch of signal one FFT takes, N/fs. New frame every: how often a new FFT frame comes with the overlap set, (1 - overlap) N/fs. A click on a row applies its length; the dialog stays open.</span></h2>
     <div class="form">
@@ -635,6 +642,7 @@
 <script src="/static/replies.js"></script>
 <script src="/static/units.js"></script>
 <script src="/static/fftdialog.js"></script>
+<script src="/static/knob.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/inputcontrols.js"></script>
 <script src="/static/save.js"></script>

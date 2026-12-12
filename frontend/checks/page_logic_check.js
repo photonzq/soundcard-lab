@@ -147,7 +147,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const docEvent = (type, ev) => (docListeners[type] || []).forEach(fn => fn(Object.assign({key: "x"}, ev || {})));
 const deliver = data => run("ws").onmessage({data});
@@ -1637,6 +1637,89 @@ console.log("FFT length and window");
           sent.length === n0 + 1 && gm.nfft === 4096 && elements["sg-nfft"].value === "4096" ? 1 : 0, 1, 0);
     docEvent("keydown", {key: "Escape"});
     check("Escape shuts the dialog (1 = yes)", elements["fft-dialog"].open ? 0 : 1, 1, 0);
+}
+
+// ---- the tone generator's frequency knob (knob.js; interfaces.md, Section 8.8) ---------------------------------------
+console.log("the tone generator's frequency knob");
+{
+    elements["knob-dialog"].show = function () { this.open = true; };
+    elements["knob-dialog"].close = function () { this.open = false; };
+    deliver(JSON.stringify(state0));  // the tone off at 1000 Hz; a 48 kHz output
+    elements["freq"].dataset = {};
+    elements["freq"].value = "1000";
+    fire("freq-knob");
+    check("the tone's knob button opens the dialog, not as a modal one (1 = yes)", elements["knob-dialog"].open ? 1 : 0, 1, 0);
+    check(`the dialog's title ("${elements["knob-title"].textContent}")`,
+          elements["knob-title"].textContent === "Tone 1: frequency" ? 1 : 0, 1, 0);
+    check(`1000 Hz at a 48 kHz output: five digits above the point, three below ("${elements["knob-digits"].textContent}")`,
+          elements["knob-digits"].textContent === "01000.000" ? 1 : 0, 1, 0);
+    check(`the tone off: the dialog says Start tone plays it ("${elements["knob-note"].textContent}")`,
+          elements["knob-note"].textContent === "The tone is off: Start tone plays this frequency." ? 1 : 0, 1, 0);
+    let n0 = sent.length;
+    fire("knob-plus");
+    check(`the tone off, +: the field ("${elements["freq"].value}")`, elements["freq"].value === "1001.000" ? 1 : 0, 1, 0);
+    check("the tone off, +: nothing sent (messages)", sent.length - n0, 0, 0);
+    check("the tone off, +: the field kept for Start tone, marked as edited (1 = yes)",
+          elements["freq"].dataset.edited ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(Object.assign({}, state0, {tone: {on: true, freq_hz: 1001, dbfs: -20, channels: 1,
+                                                             applied_dbfs: -20, message: ""}})));
+    check(`the tone playing: the dialog says a step retunes it ("${elements["knob-note"].textContent}")`,
+          elements["knob-note"].textContent === "Each step retunes the tone (a short cross-fade)." ? 1 : 0, 1, 0);
+    queryAll["#outs input"] = [{checked: true}, {checked: false}];
+    run("Knob.choose(-1)");
+    check(`the 100 mHz digit chosen ("${elements["knob-step"].textContent}")`,
+          elements["knob-step"].textContent === "Step 100 mHz" ? 1 : 0, 1, 0);
+    n0 = sent.length;
+    fire("knob-plus");
+    const m = sent[sent.length - 1];
+    check("the tone playing, +: one tone message with 1001.1 Hz, on (1 = yes)",
+          sent.length - n0 === 1 && m.type === "tone" && m.on === true && m.freq_hz === 1001.1 ? 1 : 0, 1, 0);
+    delete queryAll["#outs input"];
+    fire("knob-close");
+    check("Close shuts the dialog (1 = open)", elements["knob-dialog"].open ? 1 : 0, 0, 0);
+}
+
+// ---- the tone generator's level knob (knob.js; interfaces.md, Section 8.8) -------------------------------------------
+console.log("the tone generator's level knob");
+{
+    run("globalThis.__setTimeout = setTimeout; setTimeout = f => { f(); return 1; }");
+    deliver(JSON.stringify(state0));  // the tone off at -20 dBFS
+    elements["level"].dataset = {};
+    elements["level"].value = "-20";
+    fire("level-knob");
+    const kt = id => elements[id].textContent;
+    check(`the level's dialog: title, unit, digits with their sign ("${kt("knob-title")}", "${kt("knob-unit")}", "${kt("knob-digits")}")`,
+          kt("knob-title") === "Tone 1: peak level" && kt("knob-unit") === "dBFS" && kt("knob-digits") === "−020.00" ? 1 : 0,
+          1, 0);
+    check(`the step's words in the unit ("${kt("knob-step")}")`, kt("knob-step") === "Step 1 dBFS" ? 1 : 0, 1, 0);
+    let n0 = sent.length;
+    fire("knob-plus");
+    check(`the tone off, +: -19.00 kept for Start tone, nothing sent, marked as edited ("${elements["level"].value}")`,
+          elements["level"].value === "-19.00" && sent.length === n0 && elements["level"].dataset.edited ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(Object.assign({}, state0, {tone: {on: true, freq_hz: 1000, dbfs: -19, channels: 1,
+                                                             applied_dbfs: -19, message: ""}})));
+    queryAll["#outs input"] = [{checked: true}, {checked: false}];
+    n0 = sent.length;
+    fire("knob-plus");
+    let m = sent[sent.length - 1];
+    check("the tone playing, +: the tone message with -18 dBFS (1 = yes)",
+          sent.length - n0 === 1 && m.type === "tone" && m.dbfs === -18 ? 1 : 0, 1, 0);
+    run("Knob.choose(2)");
+    fire("knob-minus");
+    fire("knob-minus");
+    m = sent[sent.length - 1];
+    check(`the 100 dB digit down twice from -18: stops at -160 dBFS and says so ("${kt("knob-note")}")`,
+          elements["level"].value === "-160.00" && m.dbfs === -160 &&
+          kt("knob-note") === "At the smallest value, -160.00 dBFS." ? 1 : 0, 1, 0);
+    elements["level"].value = "-0.5";
+    run("Knob.choose(0)");
+    fire("knob-plus");
+    check(`from -0.5 dBFS, +1 dB: stops at 0 dBFS, its sign blank ("${kt("knob-digits")}")`,
+          elements["level"].value === "0.00" && kt("knob-digits") === " 000.00" &&
+          kt("knob-note") === "At the largest value, 0.00 dBFS." ? 1 : 0, 1, 0);
+    delete queryAll["#outs input"];
+    fire("knob-close");
+    run("setTimeout = globalThis.__setTimeout");
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
