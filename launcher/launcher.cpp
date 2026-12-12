@@ -59,7 +59,7 @@ static const int kBrowserSeconds = 10;  // how long the page may take to answer 
 
 struct Options {
     int port = 8765;
-    std::string host = "127.0.0.1";
+    std::string host = "0.0.0.0";  // every network interface; --local-only: this computer only (interfaces.md, 8.9)
     bool shared = false;
     bool browser = true;
     std::vector<std::string> engine_args;
@@ -76,9 +76,12 @@ static void usage() {
     std::printf(
         "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
         "in the default browser. Ctrl+C, or closing this window, stops both.\n\n"
-        "usage: soundcardlab [--port 8765] [--host 127.0.0.1] [--shared] [--no-browser] [--engine-arg ARG ...]\n\n"
-        "  --port N          the gateway's port; the page is http://127.0.0.1:N/\n"
-        "  --host H          the address the gateway listens on (0.0.0.0: other devices too)\n"
+        "usage: soundcardlab [--port 8765] [--local-only | --host 0.0.0.0] [--shared] [--no-browser]\n"
+        "                    [--engine-arg ARG ...]\n\n"
+        "  --port N          the gateway's port; the page is http://127.0.0.1:N/ on this computer\n"
+        "  --local-only      the page on this computer only (--host 127.0.0.1); by default every device on this\n"
+        "                    computer's networks can open it and control the instrument, without a password\n"
+        "  --host H          the address the gateway listens on (0.0.0.0, the default: every network interface)\n"
         "  --shared          the input and the output in shared mode, so that other programs keep using them\n"
         "  --no-browser      do not open the page\n"
         "  --engine-arg ARG  one more option for the engine (repeat it; `bin/engine --help` lists them)\n"
@@ -96,6 +99,8 @@ static int parse(int argc, char** argv, Options* o) {
             }
         } else if (a == "--host" && i + 1 < argc) {
             o->host = argv[++i];
+        } else if (a == "--local-only") {
+            o->host = "127.0.0.1";
         } else if (a == "--shared") {
             o->shared = true;
         } else if (a == "--no-browser") {

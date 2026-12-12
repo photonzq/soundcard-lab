@@ -59,7 +59,8 @@ def page_answers(port):
 def run_case(title, exe, root, port, log_path, how):
     print(title)
     log = open(log_path, "wb")
-    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--port", str(port)], stdout=log,
+    # --local-only: the page on this computer, and no firewall question about the freshly unpacked gateway
+    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--local-only", "--port", str(port)], stdout=log,
                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
     t0 = time.monotonic()
     status, body = None, ""

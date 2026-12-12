@@ -8,10 +8,16 @@ The engine (engine.exe) and the gateway (gateway.exe) are taken from their prese
 to build them). Both run in this window, so their messages show here and Ctrl+C, or closing the window, reaches both:
 each then stops as it does on its own Ctrl+C (the engine ramps its output down, the gateway closes its pages). An
 engine that already runs, started elsewhere, is used as it is and left running at the end. The page opens in the
-default browser once the gateway answers.
+default browser once the gateway answers. The gateway listens on every network interface, so other computers and
+phones open the page at this computer's address (the gateway prints them); it asks no password, and -LocalOnly keeps
+the page to this computer.
 
 .PARAMETER Port
-The gateway's port (default 8765); the page is http://127.0.0.1:<Port>/.
+The gateway's port (default 8765); the page is http://127.0.0.1:<Port>/ on this computer.
+
+.PARAMETER LocalOnly
+The page on this computer only (the gateway's --local-only); without it every device on this computer's networks can
+open the page and control the instrument.
 
 .PARAMETER Shared
 Opens the input and the output in shared mode, so that other programs keep using the devices (the engine's
@@ -32,6 +38,7 @@ Does not open the page.
 param(
     [int]$Port = 8765,
     [switch]$Shared,
+    [switch]$LocalOnly,
     [string[]]$EngineArgs = @(),
     [string]$Preset = "msvc-release",
     [switch]$NoBrowser
@@ -60,7 +67,9 @@ if ($other) {
 
 # The pages beside this script, whichever checkout the gateway was built from.
 $web = Join-Path $PSScriptRoot "frontend\web"
-$gateway = Start-Process -FilePath $gatewayExe -ArgumentList "--port", "$Port", "--web", "`"$web`"" -NoNewWindow -PassThru
+$gatewayArgs = @("--port", "$Port", "--web", "`"$web`"")
+if ($LocalOnly) { $gatewayArgs += "--local-only" }
+$gateway = Start-Process -FilePath $gatewayExe -ArgumentList $gatewayArgs -NoNewWindow -PassThru
 $page = "http://127.0.0.1:$Port/"
 if (-not $NoBrowser) {
     # The page opens once the gateway answers (at most 10 s).
