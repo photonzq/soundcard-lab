@@ -1422,8 +1422,11 @@ the loss at its sample index, as this program's capture does.
 features still to build lead with math on traces and user functions (13.5 of 16, all four programs surveyed in full),
 then long-term logging with alarms (9.5), limit lines with pass or fail (7.0), the dither, J-test and jitter signals
 (6.5, three and a half of the four surveyed in full), the decay views of a response (6.5) and automated test runs with
-reports (6.0). Of the features in the engine, the automation interface (10.0), the arbitrary waveform (9.0) and the
-harmonics from a sweep (3.5) need commands and pages. Math on traces and limit lines need no change to the engine or
+reports (6.0). Of the features in the engine, the automation interface (10.0) and the arbitrary waveform (9.0) need
+commands and pages. The harmonics from a sweep (3.5) need more: the FRA's swept sine deconvolves the whole sweep, the
+harmonics' responses included, but keeps only a window around the linear response, so that cutting out each
+harmonic's response and turning it into a level against frequency are to write as well as the result and the page.
+Math on traces and limit lines need no change to the engine or
 the gateway: a stored reference trace, the difference or ratio of the live trace and the reference, and arithmetic
 between channels can all be done in the page, on the traces it already receives. The J-test and dither signals are a
 new kind of source in the generator. The remaining parts of rows counted as built are a zoom FFT, AM and FM in the
@@ -1477,7 +1480,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Dynamic intermodulation (DIM) | ARTA [M2, p. 50]; REW, 5.40 beta [M6, spectrum.html] | To build | Section 21 |
 | Multitone TD+N | ARTA [M2, pp. 50–53]; REW [M6, spectrum.html] | Built | `meas_multitone_tdn` in `gateway/src/measure.cpp` (interface note, Section 18) |
 | Distortion against frequency, stepped | VA, THD sweeps [M1, distortion]; STEPS [M3, p. 6]; REW [M6, spectrum.html] | Built | The frequency-response page's distortion plot, with `fra_stepped_point` |
-| Harmonic responses from a sweep | ARTA [M2, §6.1.8, pp. 104–107]; REW [M6, graph_distortion.html] | In the engine | `fra_sweep_deconvolve`, harmonic positions |
+| Harmonic responses from a sweep | ARTA [M2, §6.1.8, pp. 104–107]; REW [M6, graph_distortion.html] | In the engine, in part | `fra_sweep_deconvolve` computes the harmonics' responses with the linear one, and `fra_harmonic_delay` gives their places, but the FRA's swept sine keeps only the window around the linear response; cutting out each harmonic's response, its level against frequency, the result and the page are to build. The sweeper's harmonics are stepped (the rows on distortion against frequency and level) |
 | Distortion against level | STEPS [M3, §3.4, pp. 44–45]; REW [M6, spectrum.html] | Built | The frequency-response page's level sweep, `frontend/scm_client/levelsweep.py` (Section 28) |
 | Crosstalk between channels | None of the four | Built | `meas_crosstalk` in `gateway/src/measure.cpp` (interface note, Section 18) |
 | **Frequency and impulse response** | | | |
