@@ -24,14 +24,14 @@ The Python gateway, `frontend/gateway.py` with the services of `frontend/scm_cli
 gateway had passed the end-to-end test (plan Sections 36.8 and 36.9); the repository's history keeps them up to commit
 `eed46f5`.
 
-The command path and the front end are edited by one line of work, which owns these files: the engine executable and
-the render-time queue, the gateway (`frontend/gateway.py`), the client package (`frontend/scm_client/`), the pages
-(`frontend/web/index.html`, `app.js`, `style.css`, the generator page `generator.html` and `generator.js`, and
-`plot.js`, the drawing both pages share, the Files page `files.html` and `files.js`, the Record panel `record.js`
-and the Snapshot buttons' `save.js`) and the front end's checks. Another line of work that needs a change
-in one of them, such as the layout rules of Section 9.1 applied to a panel, waits until the owner has committed its
-edits, makes its change in its own commit, and says here what it changed; the two never edit the same file at the same
-time.
+The command path and the front end are edited by one line of work, which owns these files: the engine executable and the
+render-time queue, the gateway (`frontend/gateway.py`), the client package (`frontend/scm_client/`), the pages
+(`frontend/web/index.html`, `app.js`, `style.css` with the rules several pages share and each page's own stylesheet or
+`<style>` block for the rest (ui_audit.md, SHR-21), the generator page `generator.html` and `generator.js`, and
+`plot.js`, the drawing both pages share, the Files page `files.html` and `files.js`, the Record panel `record.js` and
+the Snapshot buttons' `save.js`) and the front end's checks. Another line of work that needs a change in one of them,
+such as the layout rules of Section 9.1 applied to a panel, waits until the owner has committed its edits, makes its
+change in its own commit, and says here what it changed; the two never edit the same file at the same time.
 
 Changes made under this rule by another line of work: Section 9.1 applied to the spectrum's panel (the averaging and
 the cross-spectrum in folded boxes whose summaries state what is in force, the frame count, the duration, the channel
