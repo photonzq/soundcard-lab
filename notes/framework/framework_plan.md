@@ -7436,7 +7436,7 @@ $13\times$ below a frame's step and $10^5\times$ above the rounding.
 | The streams | Input and output | The output's deterministic tone finds a lost frame (Eq. 133); the input tests the capture path, which has the card's clock |
 | The tone | 997 Hz, −60 dBFS, output 1 | Inaudible in the headset; output 2 silent, which tests a channel that must stay zero |
 | The engine's mode | Exclusive, the default | The card's own clock and ALSA's `hw:` path; shared mode through PipeWire is not tested here |
-| The folder | `~/soundcard-recordings`, on the machine's SSD | The default; about 8.3 GB, kept after the test until the user deletes them |
+| The folder | `~/soundcard-recordings`, on the machine's SSD | The default; about 8.3 GB, deleted after the analysis |
 
 ### 41.5 What the three-hour run showed
 
@@ -7468,9 +7468,9 @@ never fell behind. The programs used 5.4 % (engine), 0.60 % (gateway) and 0.64 %
 value at the tenth minute (dashed line). The rise while the programs start lies below the axis.*
 
 **The exports at 96.6 % of the WAV's limit worked.** `--format auto` wrote a WAV for each stream, as Eq. (132) has it,
-each with 4 147 200 000 bytes of data, and their samples equal the raw files'. The WAVs were removed after the check;
-the raw recording (two sample files of 4.15 GB and two block files of 0.16 GB) stays in `~/soundcard-recordings` on the
-test machine until the user deletes it.
+each with 4 147 200 000 bytes of data, and their samples equal the raw files'. The WAVs were removed after the check,
+and the raw recording (two sample files of 4.15 GB and two block files of 0.16 GB) after the analysis, at the user's
+request; the numbers behind the figures are in `scripts_archive/marathon/data/`.
 
 **The card and the machine's timer run from one crystal, which the time service corrects for the timer only.** Against
 the machine's clock the card ran $-19.06$ ppm slow, and the packets' arrival times scatter about the straight line by
