@@ -30,7 +30,7 @@ open (the counts are in the section after the decisions).
 
 The first status was read from the code on main at 4840a72 (nothing rendered), after the bug fixes and the reserved
 message lines; each fix merged since adds its line to the finding, and the counts are taken again from those lines
-(`scripts_archive/ui_fixes/mark_audit_fixes.py`). The audit has 288 findings; IMP-24 was never used. The six still open
+(`scripts_archive/ui_fixes/mark_audit_fixes.py`). The audit has 288 findings; IMP-24 was never used. The rendered pass at the end (REN-1 to REN-18) is counted apart; all its findings are open. The six still open
 are kept as they are by the user's choice: SWP-20, CAL-26, MTR-24, GEN-7 and MAIN-15 (the names section) and SHR-12.
 
 | Page | Fixed | Partly fixed | Open |
@@ -1511,3 +1511,73 @@ CAL-26, MTR-24 and MAIN-15, GEN-7, SWP-20).
 | MTR-24, MAIN-15 | Modal `confirm()` questions (Meters' Reset, Default panels and trend Clear; the main page's output, input reopen, enhancements off, closing the spectrogram) | Keep, or a non-modal question in the page beside the button |
 | GEN-7 | The sum strip's clipped count grows by a digit and moves Σ and the limiter curve | Keep, or a fixed box for six digits, which widens the strip past the buses with two outputs |
 | SWP-20 | Curve colours repeat after six inner sweeps | Keep, or a point marker per cycle of six |
+
+## The rendered pass
+
+The audit above read the code. This pass looked at the pages themselves, at the user's request: the engine (both
+streams in shared mode, nothing played) and the gateway built from main at a29060a, every page in a headless Microsoft
+Edge with a fresh profile, at 1536 x 864 (a 1920 x 1080 screen at 125 %) and at 1100 x 760, as each page opens and
+with every folded box open (`scripts_archive/ui_audit_render/render_pages.py`). The computer was the Windows test
+computer, its built-in microphones on the input and its speakers on the output. No measurement was run, so the
+results' panels were seen empty; the findings below are about what a user sees before and around a measurement. Each
+names the pages and window sizes where it was seen, what was seen, the cause where the code shows it, and a proposal.
+None is fixed yet: the user decides which to take.
+
+- **REN-1, a regression.** The time axes of the main page's scope (span 10 ms) and the Generator's output in time
+  (5 ms) are labelled -1, 1, 3, 5, 7, 9 ms and -0.5, 0.5 … 4.5 ms, at both sizes: the trigger's 0 has a grid line but
+  no label. Cause: since 4951957 (the axis drawn from the trigger position) the grid starts at the left edge,
+  $x_0 = -0.1 \cdot \mathrm{span}$, and every second line is labelled (`app.js:282-285`, `generator.js:1622-1625`).
+  Proposal: grid lines at the multiples of span/10 counted from the trigger, labels on the even ones (0, 2, 4 … ms),
+  whatever the trigger position.
+- **REN-2.** The Filters page's phase plot is labelled 150, 50, -50, -150 degrees, without 0, at both sizes. Proposal:
+  multiples of 90° (or of 45° for a small range), with 0 always labelled.
+- **REN-3.** In both runs the input gave no usable samples, and four pages said so four ways, none of them why: the main
+  page's levels -∞ and its spectrum and spectrogram "no data"; the header "running, with breaks in the input" at
+  1100 px and nothing at 1536 px; the Meters page "no data since 13:21:50: nothing from the engine" (in red, twice:
+  REN-18); the histogram 0 samples. The cause was not established; Windows' microphone access switched off for desktop
+  programs would give exactly this. Proposal: one header status for an input that has given nothing or only zeros for
+  2 s ("Input: silent, all samples zero; Windows' microphone access may be off"), and the plots saying "input silent"
+  rather than "no data".
+- **REN-4.** The Generator's Preview settings cut their values at both sizes: "Blackman-Harris, 7 t…", "None (latest
+  FFT fram…", "Output 1, rising edg…"; at 1100 px the preview's pane also scrolls sideways. Proposal: the settings
+  column as wide as its longest value (about 200 px), or shorter option texts.
+- **REN-5.** The Generator's output spectrum heading reads "ENBW 15.42 Hz,   1 FFT frames averaged": "frames" with 1,
+  and a comma before a wide gap (`generator.js:1801`). Proposal: "1 FFT frame averaged", the parts joined by " · " as
+  in the main page's spectrum heading.
+- **REN-6.** The y scale of the Generator's output in time and of the Lock-in's strip chart reads "y − Auto + Auto": the
+  value box says Auto and so does the button beside it. The main page's scope shows the range in force ("±1 FS") and
+  the button Auto. Proposal: the box shows the range in force, greyed while it follows the trace.
+- **REN-7.** At 1100 px an information icon touches the text after it: "Output in time ⓘx" (Generator) and "Strip
+  chart ⓘSave CSV" (Lock-in). Proposal: the heading's usual gap after the icon.
+- **REN-8.** The Lock-in's Demodulators table and its table of means under the strip chart show only their headings
+  while no demodulator is set. Proposal: one line in the empty table, "No demodulator set: set one at the right."
+- **REN-9.** At 1100 px the Lock-in's Demodulators table scrolls sideways with its "Input, reference" and "State"
+  columns out of view, and "no lock-in output yet" spills out of the X-Y plot's square and the phasor's circle.
+  Proposal: the table's widest columns wrap at this width; the empty plots' text in two lines or shorter ("no output
+  yet").
+- **REN-10.** At 1100 px the Impedance page falls to one column whose fields sit at the far right, about 900 px from
+  their labels, and its plots start below the first screen; at both sizes the reference resistor's "alone" list falls
+  to a line of its own under the field. Proposal: in one column the form keeps its width (fields beside their labels);
+  the list beside the Ω.
+- **REN-11.** At 1536 px the Impedance page's fixture calibration squeezes its legend ("where …") into a narrow column:
+  each definition wraps to three or four lines and the list runs past the window; at the bottom of the left column
+  "Start spot" and "Stop spot" are half cut. Proposal: the legend's two columns over the panel's whole width, or the
+  legend behind its information icon.
+- **REN-12.** At 1100 px the Calibration page's Response curves table scrolls sideways: "Outside its range" is cut and
+  the Boost limit, Apply and × are out of view; the target plot is cut at the right. Proposal: the curve's file and
+  "From FRA" on a second line of the row at this width.
+- **REN-13.** At 1100 px the Sweeps page's Run bar covers the last row of the settings column: the "Into (Ω)" field
+  shows through behind Run, Cancel and Save CSV. Proposal: the bar with the panel's background and the column ending
+  above it.
+- **REN-14.** The Files page's snapshot links lose their underscores in the underline: "lockin_stream.csv" reads
+  "lockin stream.csv". Proposal: `text-underline-offset` of 2 px on links, so the underscore shows.
+- **REN-15.** The Record panel's Folder and Name boxes cut their values at both sizes ("C:\Users\…\soundcar", the
+  placeholder "rec-yyyymmdd-hhmms…"). Proposal: these two boxes on the panel's whole width with the label above, and
+  the whole value as the title.
+- **REN-16.** On the FRA page "Normalize at 1 kHz"'s tick box sits in the middle of the field column, while the
+  Stimulus outputs' boxes start at its left edge. Proposal: every tick box at the field column's left edge.
+- **REN-17.** The Filters page's Readouts wrap their labels at 1536 px, and "Low-pass rise, 10 to 90 % (ms)" splits
+  "%" from its number. Proposal: non-breaking spaces in "10 to 90 %" and "-3 dB", or a wider label column.
+- **REN-18.** The Meters page repeats one message in two places: "no data since 13:21:50: nothing from the engine"
+  under the toolbar and inside the trend plot. The user's rule is one place for each message. Proposal: only under the
+  toolbar, the plot keeping "Waiting for values".
