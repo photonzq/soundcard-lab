@@ -10,7 +10,7 @@ Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end
 The launcher runs in a session of its own, its output (and its programs', which share its descriptors) in a file. It
 plays nothing; the engine opens the shared device (--shared). No other engine may run. Each check prints its value.
 
-    python3 packaging/package_check_linux.py <soundcard-...-linux-x86_64.tar.gz> [--port 8899]
+    python3 packaging/package_check_linux.py <soundcardlab-...-linux-x86_64.tar.gz> [--port 8899]
 """
 import argparse
 import os
@@ -121,25 +121,25 @@ def main():
     print("1. The archive's layout")
     check("the archive unpacks into one folder", len(tops) == 1, ", ".join(d.name for d in tops))
     root = tops[0]
-    for rel in ("soundcard", "bin/engine", "bin/gateway", "bin/recorder", "web/index.html", "README.txt", "VERSION",
+    for rel in ("soundcardlab", "bin/engine", "bin/gateway", "bin/recorder", "web/index.html", "README.txt", "VERSION",
                 "licenses/README.txt", "licenses/HDF5-COPYING.txt", "licenses/CivetWeb-LICENSE.md",
                 "licenses/SciPy-LICENSE.txt"):
         check(f"{rel} is there", (root / rel).is_file())
-    for rel in ("soundcard", "bin/engine", "bin/gateway", "bin/recorder"):
+    for rel in ("soundcardlab", "bin/engine", "bin/gateway", "bin/recorder"):
         check(f"{rel} is executable", os.access(root / rel, os.X_OK))
-    check("the program's own licence is there (licenses/soundcard-LICENSE.txt)",
-          (root / "licenses" / "soundcard-LICENSE.txt").is_file())
-    v = subprocess.run([str(root / "soundcard"), "--version"], capture_output=True, text=True).stdout.strip()
-    check("soundcard --version names the package's version", v == (root / "VERSION").read_text().strip(), v)
-    for rel in ("bin/engine", "bin/gateway", "bin/recorder", "soundcard"):
+    check("the program's own licence is there (licenses/soundcardlab-LICENSE.txt)",
+          (root / "licenses" / "soundcardlab-LICENSE.txt").is_file())
+    v = subprocess.run([str(root / "soundcardlab"), "--version"], capture_output=True, text=True).stdout.strip()
+    check("soundcardlab --version names the package's version", v == (root / "VERSION").read_text().strip(), v)
+    for rel in ("bin/engine", "bin/gateway", "bin/recorder", "soundcardlab"):
         deps = subprocess.run(["ldd", str(root / rel)], capture_output=True, text=True).stdout
         bad = [l.split()[0] for l in deps.splitlines() if "libstdc++" in l or "libhdf5" in l or "libz.so" in l]
         check(f"{rel} needs no libstdc++, HDF5 or zlib library on the system", not bad, ", ".join(bad))
 
     log_dir = Path(tempfile.mkdtemp(prefix="scm-package-logs-"))
-    run_case("2. Stopping by Ctrl+C", root / "soundcard", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")
-    run_case("3. Stopping by closing the terminal", root / "soundcard", root, a.port, log_dir / "hangup.txt", "hangup")
-    run_case("4. The gateway ended outright", root / "soundcard", root, a.port, log_dir / "kill.txt", "kill-gateway")
+    run_case("2. Stopping by Ctrl+C", root / "soundcardlab", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")
+    run_case("3. Stopping by closing the terminal", root / "soundcardlab", root, a.port, log_dir / "hangup.txt", "hangup")
+    run_case("4. The gateway ended outright", root / "soundcardlab", root, a.port, log_dir / "kill.txt", "kill-gateway")
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)
     print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")

@@ -6796,7 +6796,7 @@ statically.
 ### 38.1 What the package holds
 
 The package is one folder, packed as a zip archive on Windows and a gzipped tar archive on Linux, named
-`soundcard-<version>-<system>`. The version is the project's (0.1.0) followed by the commit it was built from, as
+`soundcardlab-<version>-<system>`. The version is the project's (0.1.0) followed by the commit it was built from, as
 `git describe` gives it, so that a report can be traced to its source. Table 78 lists the folder.
 
 *Table 78. The package's folder, with the sizes of the build of the commit 45992cb (Windows: MSVC 14.52; Linux: GCC
@@ -6804,7 +6804,7 @@ The package is one folder, packed as a zip archive on Windows and a gzipped tar 
 
 | Path | What it is | Windows | Linux |
 |---|---|---|---|
-| `soundcard` (`.exe`) | The launcher (Section 38.2) | 0.21 MB | 0.23 MB |
+| `soundcardlab` (`.exe`) | The launcher (Section 38.2) | 0.21 MB | 0.23 MB |
 | `bin/engine` | The engine | 0.78 MB | 1.09 MB |
 | `bin/gateway` | The gateway, with HDF5 and zlib linked in | 5.44 MB | 8.39 MB |
 | `bin/recorder` | The recorder, which the gateway starts | 0.64 MB | 2.02 MB |
@@ -6820,7 +6820,7 @@ CMake's packager (CPack) packs it. The engine and the gateway keep their own bui
 
 The engine and the gateway are two processes on purpose (Section 36.4), so a package needs something that starts both,
 opens the page, and stops both together. Three designs were weighed. The chosen design (Figure 102) is a small
-launcher program, `soundcard`, that does what `start.ps1` does. The limited design (Figure 103) keeps scripts only: a
+launcher program, `soundcardlab`, that does what `start.ps1` does. The limited design (Figure 103) keeps scripts only: a
 command file calling `start.ps1` on Windows and a shell script on Linux; it needs no new code, but PowerShell's
 execution policy can refuse the script on a managed computer, and a script cannot pass the console's events on as
 reliably. The rejected design (Figure 104) lets the gateway start the engine as its child; it gives one program to
@@ -6955,8 +6955,9 @@ on the package build, with its static runtime and static HDF5.
    the README says how to pass it. An Authenticode signature removes it.
 4. **Installers.** A `.deb` package from the same install rules, an installer for Windows, and an arm64 build for
    small boards, as the user needs them.
-5. **The names.** The launcher and the archives are called `soundcard`; the product's name is the user's to choose,
-   and a few lines of the root `CMakeLists.txt` and `launcher/CMakeLists.txt` change it.
+5. **The name.** The user named the program soundcardlab: the launcher, the archives and the licence file carry it.
+   The folders the programs keep their data and status in (`soundcard-recordings`, `soundcard-recorder`,
+   `soundcard-engine`) keep their names, so that users' data stays where it is.
 
 ## References
 
