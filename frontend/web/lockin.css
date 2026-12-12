@@ -50,9 +50,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
-table.li-read-table, table.li-stats-table { table-layout: fixed; }
-table.li-read-table { min-width: 780px; }
-table.li-stats-table { min-width: 460px; }
+/* The readout and statistics tables in a fixed layout that holds their values (interfaces.md, Section 9.4): the column
+   widths of lockin.html are in characters of the monospaced font, in which the numbers are drawn, each value column
+   as wide as its widest format (11 characters for -1.2345e-06) and one character of space; the headings and the text
+   cells keep the system font. A value cell never spills into its neighbour (lockinFit keeps the values to their
+   columns; overflow is clipped as a last resort). */
+table.li-read-table, table.li-stats-table { table-layout: fixed; font-family: var(--mono); }
+table.li-read-table th, table.li-stats-table th,
+table.li-read-table td:not(.num), table.li-stats-table td:not(.num) { font-family: var(--sans); }
+table.li-read-table td, table.li-read-table th, table.li-stats-table td, table.li-stats-table th { padding: 0 1ch 0 0; }
+table.li-read-table td.num, table.li-stats-table td.num { white-space: nowrap; overflow: hidden; }
+table.li-read-table td:nth-child(9) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Each table is as wide as its columns (the sum of lockin.html's colgroup), not the panel's width, so no column
+   stretches over the free room: the readout table 2.2em + 74ch + 8em + 20em + 7.5em, the statistics table
+   2.2em + 48ch + 8em. */
+table.li-read-table { width: calc(37.7em + 74ch); }
+table.li-stats-table { width: calc(10.2em + 48ch); }
 table.li-read-table td:nth-child(10), table.li-read-table th:nth-child(10) {
     white-space: nowrap;
     overflow: hidden;

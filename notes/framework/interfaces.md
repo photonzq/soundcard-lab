@@ -1684,6 +1684,21 @@ slots with channels in different units (13, 24 and 24). `measure_table_shots.py`
 renders the side column in a headless Edge with two channels, values a million times larger, eight channels scrolled
 and the intermodulation rows, and reports the widths and any cell whose content overflows (none).
 
+The Lock-in page's readout and statistics tables follow the same rule. They had fixed widths already, but in
+characters of the system font, while the numbers are drawn in the wider monospaced font, less 8 px of padding, so a
+value in scientific notation ran into its neighbour. Both tables now take their widths in characters of the
+monospaced font (the headings and the text cells keep the system font), each value column as wide as its widest
+format and one character of space: R 11, R in dB 9, the phase 9, X and Y 12 (`-1.2345e-06` is 11 characters), the
+reference 11 and the ENBW 10; in the statistics table the means and deviations 12 each. The values without a fixed
+width are fitted to their columns as the measurements are (`lockinFit` in `lockin.js`: R in dB and the phase to 8
+characters, the reference to 10, the ENBW to 9), the full value in the cell's tooltip; the Unit column cuts a long
+unit with an ellipsis, its text in the tooltip. Each table is only as wide as its columns, not the panel's width (the
+user: the readout table's "Input, reference" column stretched over the free room before "State"): "Input, reference"
+is 20em wide, cut with an ellipsis and its full text in the tooltip, "State" follows it, and the readout table is
+2.2em + 74ch + 8em + 20em + 7.5em, about 1135 px; the statistics table, its Unit column 8em, about 537 px. `lockin_units_check.js` checks `lockinFit`; `lockin_table_shots.py`
+(`scripts_archive/measure_table`) renders both tables with the values of a laptop's microphone and with values too
+long for their columns, and reports any cell whose content overflows (none).
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared
@@ -1933,9 +1948,9 @@ wave, DC, sweep) can be added by the render thread directly, as tones are.
 The stepped-sine page at `/fra` uses the engine's capture and render streams. The FRA job owns the selected output
 while it runs. Start requires matching nominal sample rates; other signals may play beside it (Section 8.5). Scope, spectrum, generator preview
 and lock-in views continue to receive data in their own sockets. The worker correlates a short captured noise burst
-against the render-ring stimulus to locate the measuring windows. It checks those windows for gaps and clipping
-and publishes a completed result from the command thread. Cancel ramps the stimulus down at the next render block
-and keeps the preceding completed result.
+against the render-ring stimulus to locate the measuring windows. It checks those windows for gaps and clipping,
+publishes the result so far after each step (Section 13.2), and the command thread publishes the completed result.
+Cancel ramps the stimulus down at the next render block; the result so far stays, marked as incomplete (Section 13.2).
 
 - **Single channel** uses the generated sine as the amplitude and phase reference after removing the pilot's estimated
   delay. Normalization, enabled by default, divides the complex response by the measured value at 1 kHz. The engine
@@ -2102,6 +2117,63 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   0.1), 128 band edge (below 20 Hz or above 0.4 of the sample rate), 256 outside the calibration, 512 negative
   resistance. Every limit but the first two is a starting setting that the owner has not decided (`LIMITS` in
   `impedance.py`).
+
+### 13.2 Results while the measurement runs
+
+The user asked to see a frequency response while it is measured, not only when the run ends. The user's choices: the
+stepped sine and the periodic excitations (periodic noise and the MLS) show their result so far; the single swept sine
+and the external trigger do not (their deconvolution needs the whole recording; a preview of the frequencies swept so
+far was offered and not chosen); a run cut short, cancelled or failed, keeps what it showed, marked as incomplete; and
+a stepped single-channel curve stays unnormalized until its 1 kHz point is measured, the order of the steps unchanged.
+
+**In the engine.** A result of a run that has not completed carries `RESF_PARTIAL` (bit 8 of the result's flags), in
+the FRA's slot (`fra`) and in the impulse slot (`impulse`). The run's worker publishes these into the run's slot
+(`FraRun::results`, set before the worker starts); the command thread publishes the complete result, flagged
+`RESF_COMPLETE`, after joining the worker. Each slot has one writer at a time, so the two never meet
+(`publish_result`, `engine/src/fra_run.cpp`).
+
+- *Stepped sine:* after each point, the table of the points measured so far in their order (the hidden 1 kHz point,
+  outside the range, is not a column). Each point's values are final when its dwell ends: $H_1$, $H_2$ and the
+  coherence, the THD and harmonics. The result's `normalized` is 1 once the 1 kHz point has been measured and was
+  usable, and the gains are then relative to it; before, they are relative to the stimulus, as in an unnormalized run.
+  With 1 kHz outside the range it is measured last, so the results so far stay unnormalized until the complete one.
+- *Periodic noise and MLS:* after each period $p$ but the last, the impulse response of the means so far,
+  $\bar{x}_p[i] = \frac{1}{p}\sum_{q=1}^{p} x_q[i]$ and $\bar{y}_p[i] = \frac{1}{p}\sum_{q=1}^{p} y_q[i]$ for
+  $i = 0 \ldots N - 1$, by the deconvolution of the complete result, with `periods` $= p$ and its first and end
+  indices origin $+ N$ and origin $+ (p + 1)N$. The noise in it falls as $1/\sqrt{p}$, so the curve settles as the
+  periods come. The deconvolution of $N$ frames runs in the worker while the next period, $N/f_s$ long
+  (0.34 s for $N = 2^{14}$ at 48 kHz), is recorded. A period whose mean is still silent, or that cannot be deconvolved,
+  is skipped.
+- A run cancelled or failed publishes nothing more: its last result so far stays in the slot. The `FRA_STATUS` reply
+  is unchanged, so its phase (`cancelled`, `failed`) tells a cut-short result from a running one.
+
+**In the gateway.** A partial stepped result goes to the pages as `fra_result` with `"partial": true`, and a partial
+impulse as `fra_impulse` with `"partial": true`, which the gated reply `fra_gate` carries as well; the field is left
+out of a complete result, which is unchanged. The Impedance page's step takes complete results only. The Calibration
+page's curve from the FRA refuses a newest result that is partial ("the latest FRA result is incomplete; measure the
+loopback to the end"). The Files part keeps the flag in a saved result's information, and its title says "partial".
+
+**On the FRA page.** The curve is drawn as each result comes, and the result bar says "measuring: the result so far"
+while the run measures and "incomplete: what was measured before the run ended" once it has ended early; a stepped
+single-channel curve not yet normalized says "normalized at 1 kHz once that point is measured", or after an early end
+"not normalized: its 1 kHz point was not measured". After a cancel or a failure the status line says what was kept:
+"Measurement cancelled. The 3 points measured are kept." (one point: "The point measured is kept."; a periodic run:
+"The average of the 5 periods measured is kept."). Save CSV names a partial result's file `fra-run-N-partial.csv`.
+
+**Checks.** `frontend/checks/fra_page_check.js`, part "results so far": two points of a stepped run shown as measuring
+and not yet normalized, then normalized once the 1 kHz point is measured; after the cancel the status line and the
+result bar; a run cancelled before its 1 kHz point; a complete result without the note. `gateway/checks/fra_check.cpp`:
+a complete result without the field, and a stepped result and an impulse flagged `RESF_PARTIAL` going out with
+`"partial": true`. The engine's `dsp_checks` and `command_checks` pass unchanged.
+
+Live, `frontend/checks/fra_partial_live_check.py`, with the engine and the gateway in shared mode on the Windows test
+computer, from its speakers to its microphones at −16 dBFS peak: a stepped sine of 9 points from 200 Hz to 5 kHz
+normalized at 1 kHz came as partial results of 3, 4, 5, 6, 7 and 8 points, each normalized exactly when its 1 kHz
+point was in it, every normalized point equal to the complete result's (to the last bit), and one complete result
+without the field; a periodic white noise of 6 periods of $2^{14}$ frames came as partial impulses of 2, 3, 4 and 5
+periods, then the complete one of 6; a stepped sine of 12 points cancelled after a few points ended cancelled at 4 of
+12, every result of it partial (2, 3 and 4 points). The gateway reads the results slot every 0.25 s, so a point or a
+period that ends within the same read as the next one comes with it: here the first two points and the first period.
 
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
