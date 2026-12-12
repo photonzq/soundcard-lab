@@ -90,6 +90,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
     case CMD_LOCKIN_RESET: return "LOCKIN_RESET";
     case CMD_LOCKIN_RETUNE: return "LOCKIN_RETUNE";
+    case CMD_GEN_REFERENCE: return "GEN_REFERENCE";
     case CMD_LOCKIN_STATS: return "LOCKIN_STATS";
     case CMD_COUNTERS_RESET: return "COUNTERS_RESET";
     case CMD_PLL_SET: return "PLL_SET";
@@ -1890,6 +1891,31 @@ int main(int argc, char** argv) {
                 reply(r, 0, reset ? (window > 0.0 ? "statistics window set and started again" : "statistics started again")
                                   : "statistics window set");
                 live_lockin_snapshot(&live);
+                break;
+            }
+            case CMD_GEN_REFERENCE: {  // a tone's or source's phase reference (interfaces.md, Section 8.9)
+                const int64_t kind = r->iargs[0], which = r->iargs[1];
+                if (queue == nullptr) {
+                    fail(r, &status, 1, "no output");
+                    break;
+                }
+                if (!((kind == 0 && which >= 0 && which < kMaxTones) ||
+                      (kind == 1 && which >= 0 && which < kMaxSourceSlots))) {
+                    fail(r, &status, 2, kind == 0 ? "no such tone" : "no such source");
+                    break;
+                }
+                uint64_t i0 = 0, p0 = 0, st = 0;
+                const bool has = kind == 0 ? gen_commands_tone_reference(queue, static_cast<uint32_t>(which), &i0, &p0, &st)
+                                           : gen_commands_source_reference(queue, static_cast<uint32_t>(which), &i0, &p0, &st);
+                if (!has || st == 0) {
+                    fail(r, &status, 3, "no phase: not playing");
+                    break;
+                }
+                r->results[0] = static_cast<double>(i0);
+                r->results[1] = static_cast<double>(p0 >> 32);
+                r->results[2] = static_cast<double>(p0 & 0xffffffffull);
+                r->results[3] = static_cast<double>(st);
+                reply(r, 0, "phase reference");
                 break;
             }
             case CMD_LOCKIN_RETUNE: {  // a fixed oscillator retuned live (interfaces.md, Section 16.8)

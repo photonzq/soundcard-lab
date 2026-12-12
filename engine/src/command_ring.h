@@ -54,6 +54,10 @@ enum CommandCode : uint32_t {
     // A fixed oscillator retuned live (Section 16.8): target the demodulator, iargs[0] 0 the bank's, 1 a fast one;
     // args[0] the frequency (Hz). The phase goes on and the filter keeps its state (a synchronous mean starts again).
     CMD_LOCKIN_RETUNE = 76,
+    // A tone's or source's phase reference (interfaces.md, Section 8.9): iargs[0] 0 a tone, 1 a source slot;
+    // iargs[1] its number. results: [0] the output index at which the phase holds, [1] and [2] the phase's high and
+    // low 32 bits (2^64 = one cycle), [3] the phase step per frame (as a double).
+    CMD_GEN_REFERENCE = 77,
     // The statistics of every demodulator: args[0] the window (s; 0 keeps it), iargs[0] bit 0 starts them again.
     // The filters keep running; a window that changes keeps the newest outputs that fit.
     CMD_LOCKIN_STATS = 65,

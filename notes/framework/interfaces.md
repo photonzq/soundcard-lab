@@ -272,6 +272,7 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 68 | `INPUT_CONTROL_SET` | none (the engine's input) | `iargs[0]`: the control's index in the list; `args[0]`: the gain in dB, the nearest position taken | `results[0]`: the value read back, dB | Sets one control (Section 28.4) |
 | 69 | `INPUT_ROUTE_SET` | none (the engine's input) | `text`: PipeWire's route name | none | Chooses the microphone in shared mode (Section 28.4) |
 | 75 | `INPUT_CHANNELS_SET` | none (the engine's input) | `iargs[0]`: 0 In 1 left and In 2 right, 1 left on both, 2 right on both, 3 swapped | none | Maps the input's channels to In 1 and In 2 (Section 28.5) |
+| 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot; `iargs[1]`: its number | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.9); result code 3 when it does not play or keeps no phase |
 | 99 | `SHUTDOWN` | none | none | none | Stops the streams and ends the engine |
 
 Amplitudes above the output's level limit are held at the limit, and the reply says so; for code 40 this applies to
@@ -461,7 +462,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
-| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
+| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.9, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
 `lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8) |
@@ -1355,6 +1356,50 @@ Live, in `frontend/checks/retune_live_check.py` (Section 16.8): the Lock-in page
 presses giving the last value; the main page's tone level stepped by 0.01 dB, accepted by the browser's own field
 check and played at −29.99 dBFS, and by $10^{-6}$ FS in its absolute form, played at
 $20\log_{10}(0.031659 + 10^{-6})$ dBFS to $2 \times 10^{-7}$ dB.
+
+### 8.9 The preview triggered on the generator's phase
+
+The preview's level trigger looks for a crossing on one output; with that output switched off, silent or missing, it
+finds none and the trace runs free. The generator knows the phase of what it plays, so the preview can trigger on it
+instead, whatever the outputs carry. The level trigger stays, as a choice of its own and as the fallback, for what has
+no generator phase: a pass-through or loopback of an input, noise, a sweep.
+
+**The choices.** The preview's Trigger list offers "Free running"; "Output N, rising edge" for each output channel (the
+level trigger, as before); "Tone k, phase" for the tones 1 to 4; and "Source n, phase" for each source row of the
+generator page whose source keeps a phase, a sine or a waveform (square, triangle, sawtooth). With a phase choice the
+field "Trigger phase (degrees)" sets the phase at t = 0: 0 is a sine's rising zero crossing and a waveform's start of
+cycle. The phase choices are offered whether or not the tone or source plays; one that does not play falls back.
+
+**The preview's settings.** The `preview` message (Section 8, the message table) takes `trigger`: `free`, `auto` (the
+level trigger) or `generator`; with `generator`, `gen_ref` (`tone` or `source`), `gen_number` (0 to 3 for a tone, 0 to 7
+for a source slot) and `gen_phase_deg` (0 to 360). `channel` and `level` keep their meaning and are the fallback's.
+
+**The phase reference (code 77).** `GEN_REFERENCE` with `iargs[0]` 0 for a tone or 1 for a source slot and `iargs[1]`
+its number returns the output index $n_0$ at which the phase $\phi_0$ holds (`results[0]`), $\phi_0$ in 1/2^64 of a
+cycle as its high and low 32 bits (`results[1]`, `results[2]`), and the phase step $s$ per frame (`results[3]`, a
+double). It refuses with result code 3 ("no phase: not playing") a tone that does not play and a slot that is empty or
+holds a source without a phase. The render thread publishes the sources' references after every batch of commands, as
+it does the tones' (`gen_commands.h`).
+
+**The trigger times.** The preview reads the output stream, whose frame indices are the generator's, so the trigger
+times are those of the engine's generator trigger with no output-to-input offset (`trig_generator_next`,
+`trigger.cpp`): for the chosen phase $\phi$ (in 1/2^64 of a cycle),
+
+$$t_m = n_0 + \frac{(\phi - \phi_0) \bmod 2^{64}}{s} + m \frac{2^{64}}{s}, \qquad m \in \mathbb{Z}.$$
+
+The preview's scope takes the newest $t_m$ with its pre-trigger frames and a full span after it in the stream, starts
+the trace at $\lfloor t_m \rfloor + 1 - P$ and gives it $x_0$ to the fraction of a frame, as the level trigger does. No
+sample is examined. The gateway asks code 77 when the preview's trigger choice changes, after it sends a tone or source
+command, and once a second while the preview shows a phase trigger, and keeps the last answer between.
+
+**The fallback.** When code 77 refuses, or the engine does not answer it, the preview triggers on the rising edge of
+output `channel` at `level`, as the level choice does, and says so. The state's `preview` record gains `trigger_used`
+(`generator`, `level` or `free`) and `trigger_note`, empty with the trigger chosen and otherwise a sentence such as "Tone
+2 does not play: level trigger on output 1." The page shows the note in the preview's status line, whose room is kept.
+
+**Checks.** `preview_check` (gateway): the trigger times from a stand-in reference, the trace's first frame and $x_0$
+against the formula, the fallback when code 77 refuses, and the settings' validation. `generator_page_check.js`: the
+Trigger list's entries, the phase field shown for a phase choice, the messages sent and the fallback note.
 
 ## 9. Colours and fonts of the page
 
