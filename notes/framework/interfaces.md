@@ -2383,8 +2383,10 @@ is too short. Shorten the tail or the sweep." when some are cut; "No harmonics: 
 when no frequency meets the limits.
 
 **The page.** With the impulse method and a synchronized sweep, the FRA page's Distortion plot shows the THD and the
-2nd to the 5th harmonic against frequency from `fra_harmonics`, in dBc, with a cursor readout as for the stepped
-sine; its own Save CSV writes `frequency_hz`, `thd_dbc` and `hd2_dbc` to `hd5_dbc` (empty where not read). The impulse
+2nd to the 4th harmonic against frequency from `fra_harmonics`, in dBc, as for the stepped sine, whose plot draws the
+same four (the 5th is in the THD); the cursor readout gives them at the harmonics' frequency nearest to the cursor, and
+a line under the plot's title gives the message. Its own Save CSV writes `frequency_hz`, `thd_dbc` and `hd2_dbc` to
+`hd5_dbc` (empty where not read), since these frequencies are not the gated response's. The impulse
 plot marks each harmonic's place, $t_1$ plus `offset_ms`, with a dashed line labelled by its order where it lies in the
 view. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
 
