@@ -941,8 +941,9 @@ static void stream_pair(int lead) {
     for (int k = 0; k < kGenInputSlot0; ++k)
         if (k != lead && g_sources[k].kind == "stream" && stream_lead(k) == lead && g_sources[k].stream_file == l.stream_file)
             return;
+    genfilter_show_source_row(lead);  // the leading row is shown first, so that the free slot is another
     const int j = genfilter_free_source_slot();
-    if (j < 0 || j >= kGenInputSlot0) {
+    if (j < 0 || j >= kGenInputSlot0 || j == lead) {
         l.message = "no free row for the file's second channel; it plays its first";
         return;
     }
@@ -1414,7 +1415,9 @@ static void poll_sources() {
         g_source_playing = playing;
         for (int k = 0; k < kGenSourceSlots; ++k) {
             GenSource& s = g_sources[k];
-            if (s.on && !(playing >> k & 1)) {
+            // a file playback row that plays with another plays in that row's engine source, not in its own slot
+            const bool member = s.kind == "stream" && stream_lead(k) != k && g_runs[stream_lead(k)].player != nullptr;
+            if (s.on && !(playing >> k & 1) && !member) {
                 s.on = false;  // a sweep played once has ended
                 s.message = "ended";
             }
