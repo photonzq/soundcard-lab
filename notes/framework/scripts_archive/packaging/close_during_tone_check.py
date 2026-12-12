@@ -5,7 +5,7 @@ is switched on through the gateway's WebSocket and confirmed by the engine's log
 to the console window, from a helper that attaches to that console). Prints each check's value. No other engine may
 run.
 
-    python close_during_tone_check.py <soundcard-...-windows-x64.zip> [--port 8898]
+    python close_during_tone_check.py <soundcardlab-...-windows-x64.zip> [--port 8898]
 """
 import argparse
 import asyncio
@@ -63,7 +63,7 @@ def main():
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     si.wShowWindow = 0
     log = open(log_path, "wb")
-    p = subprocess.Popen([str(root / "soundcard.exe"), "--no-browser", "--shared", "--port", str(a.port)], stdout=log,
+    p = subprocess.Popen([str(root / "soundcardlab.exe"), "--no-browser", "--shared", "--port", str(a.port)], stdout=log,
                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                          creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
     t0 = time.monotonic()
