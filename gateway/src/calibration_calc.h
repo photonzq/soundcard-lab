@@ -76,6 +76,11 @@ std::string cal_write_spl(const std::vector<CalSplRow>& rows);
 // ---- equaliser target, Audio EQ Cookbook biquads, and IIR equaliser design (plan, Eq. 80; Section 22.2) ------------
 
 std::vector<double> cal_curve_db_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f);
+// The curve's phase at the frequencies f (interfaces.md, Section 22.4, response_deg): the points' phase unwrapped,
+// interpolated linearly in log f as the gain is, wrapped to (-180, 180]. Empty when a point has no phase.
+std::vector<double> cal_curve_deg_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f);
+// An angle in degrees wrapped to (-180, 180].
+double cal_wrap_deg(double deg);
 // boost_limit_db = NaN for no boost limit.
 std::vector<double> cal_target_db(const std::vector<CalCurvePoint>& points, const std::vector<double>& f, double f_cal,
                                   const std::string& range_rule = "taper", double boost_limit_db = 0.0 / 0.0,

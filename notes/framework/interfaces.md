@@ -3979,7 +3979,10 @@ the grid `f`:
 - `realised_deg`: the equaliser's phase, $\arg H_\mathrm{eq}(f)$ in degrees, null without an equaliser;
 - `compensated_db` and `compensated_deg`: the input as the compensation leaves it, `response_db` + `realised_db` and
   `response_deg` + `realised_deg` (wrapped), null where either part is null. Within the curve's range
-  `compensated_db` lies within the equaliser's largest error of 0 dB, wherever the boost limit does not cut the target.
+  `compensated_db` is the fit's residual. The equaliser's largest error (`max_error_db`) is counted at the design's
+  own 160 frequencies, so between them, near a corner of a curve given at few points, the residual can be larger:
+  0.18 dB against a largest error of 0.071 dB for REW's example file at 48 kHz. Where the boost limit cuts the target,
+  the residual is the part left uncorrected.
 
 `calibration_preview` goes only to the page that sent `curve_preview`: `input`, `source` (`loopback`, `csv` or
 `mic`), `file`, `run` (the FRA run, null for a file), `points`, `f_lo`, `f_hi`, `range_rule`, `boost_limit_db`,
