@@ -12,6 +12,7 @@
 #include "civetweb.h"
 #include "defaults.h"
 #include "generator.h"
+#include "room_acoustics.h"
 #include "sweep_harmonics.h"
 #include "gw.h"
 #include "impedance.h"
@@ -38,6 +39,7 @@ uint64_t g_impulse_number = 0;
 bool g_has_impulse = false;
 FraImpulse g_impulse = {};
 std::string g_gated_json;
+std::string g_room_json;  // fra_room of the impulse kept (Section 13.4)
 std::string g_harmonics_json;  // fra_harmonics of the impulse kept, empty when it has none (Section 13.3)
 
 // Hooks
@@ -223,6 +225,7 @@ void poll_fra_body() {
             g_has_impulse = true;
             g_gated_json.clear();
             g_harmonics_json.clear();
+            g_room_json.clear();
             yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
             std::string msg = json_text(d, fra_impulse_json(d, g_impulse));
             yyjson_mut_doc_free(d);
@@ -235,6 +238,15 @@ void poll_fra_body() {
                 g_harmonics_json = json_text(hd, sweep_harmonics_json(hd, harm));
                 yyjson_mut_doc_free(hd);
                 emit_view(g_harmonics_json);
+            }
+            // The room-acoustic parameters, once per run, after the impulse (interfaces.md, Section 13.4): eight
+            // octave filters and the decay fits, milliseconds.
+            const RoomResult room = room_acoustics(g_impulse);
+            if (room.ok) {
+                yyjson_mut_doc* rd = yyjson_mut_doc_new(nullptr);
+                g_room_json = json_text(rd, room_acoustics_json(rd, room));
+                yyjson_mut_doc_free(rd);
+                emit_view(g_room_json);
             }
         }
     }
@@ -291,6 +303,7 @@ const std::string& fra_result_json() { return g_result_json; }
 const FraImpulse* fra_impulse() { return g_has_impulse ? &g_impulse : nullptr; }
 const std::string& fra_gated_json() { return g_gated_json; }
 const std::string& fra_harmonics_json() { return g_harmonics_json; }
+const std::string& fra_room_json() { return g_room_json; }
 
 void fra_set_sweep_running_hook(bool (*running)()) { g_sweep_running = running; }
 void fra_set_calibration_hooks(const FraCalibrationHooks* hooks) { g_cal = hooks; }
@@ -310,11 +323,13 @@ void fra_set_impulse_for_check(const FraImpulse* imp) {
         g_has_impulse = true;
         g_gated_json.clear();
         g_harmonics_json.clear();
+        g_room_json.clear();
     } else {
         g_has_impulse = false;
         g_impulse = FraImpulse{};
         g_gated_json.clear();
         g_harmonics_json.clear();
+        g_room_json.clear();
     }
 }
 
@@ -348,6 +363,7 @@ void fra_init() {
     g_impulse = FraImpulse{};
     g_gated_json.clear();
     g_harmonics_json.clear();
+    g_room_json.clear();
     g_test_mode = false;
     g_test_fra = nullptr;
     g_test_imp = nullptr;
@@ -371,6 +387,7 @@ void fra_results_closed() {
     g_impulse = FraImpulse{};
     g_gated_json.clear();
     g_harmonics_json.clear();
+    g_room_json.clear();
     g_status_json.clear();
     // No FRA runs without the engine: the phase goes back to idle with the results, so that the pages' headers stop
     // showing a run and the sweeper and impedance are free again, and the pages hear of it (gateway.py,
@@ -389,6 +406,7 @@ void fra_views_added(int page, unsigned added) {
         yyjson_mut_doc_free(d);
         emit_page(page, msg);
         if (!g_harmonics_json.empty()) emit_page(page, g_harmonics_json);
+        if (!g_room_json.empty()) emit_page(page, g_room_json);
     }
 }
 

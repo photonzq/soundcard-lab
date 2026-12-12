@@ -122,6 +122,11 @@ plot's own **Save CSV** writes the levels and floors. The harmonics need a quiet
 and microphone they read their floor, and the stepped sine reads the harmonics 12 to 18 dB lower
 (`notes/framework/framework_plan.md`, Section 46; `notes/framework/interfaces.md`, Section 13.3).
 
+For any complete impulse measurement, the foldable **Room acoustics** panel shows ISO 3382 parameters broadband and in
+octave bands (63 Hz to 8 kHz inside the measured band): EDT, T20, T30, curvature, C50, C80, D50, Ts, and INR from
+Lundeby-truncated Schroeder backward integration, together with the selected band's Schroeder decay curve and **Save CSV**
+(`notes/framework/framework_plan.md`, Section 47; `notes/framework/interfaces.md`, Section 13.4).
+
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.
 

@@ -19,6 +19,7 @@
 
 #include "gen_commands.h"
 #include "generator.h"
+#include "nco.h"
 #include "ring.h"
 
 constexpr uint32_t kFastDemods = 2;
@@ -96,6 +97,7 @@ struct FastLockin {
     double sec_settle[kFastDemods];  // frames for the section to settle to 99 %
     uint64_t frames_since_set[kFastDemods];
     bool ref_missing[kFastDemods];
+    NcoRotator nco[kFastDemods];  // each reference's cosine and sine from frame to frame (nco.h)
     uint64_t next;  // next input index to process; UINT64_MAX: start at the next packet
     const RefHistory* refs;  // kMaxTones histories (the controller's), or null
     // output (sequence lock)

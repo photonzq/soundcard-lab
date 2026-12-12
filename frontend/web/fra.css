@@ -29,7 +29,7 @@
 .caption button { font-family: var(--icons); font-size: 10px; line-height: 16px; min-width: 28px; }
 .plot.minimized { min-height: 0; }
 .panel.minimized { flex: none; }
-.panel.minimized canvas { display: none; }
+.panel.minimized canvas, .panel.minimized .fra-room-body, .panel.minimized #fra-room-note, .panel.minimized #fra-dist-note { display: none; }
 .fra-zoom { margin-left: auto; white-space: nowrap; }
 .fra-phase-mode { margin-left: auto; white-space: nowrap; }
 .fra-phase-mode input { vertical-align: middle; margin: 0 4px 0 0; }
@@ -41,3 +41,13 @@
 /* The noise floor of a synchronised sweep's harmonics in the Distortion plot (interfaces.md, Section 13.3): the
    secondary text's grey, as its dashed line. */
 .trace-key-noise { color: var(--text2); font-weight: 600; }
+/* Room acoustics (interfaces.md, Section 13.4): parameter table per band and the selected band's Schroeder decay. */
+.fra-room-panel { flex: none; min-height: 0; }
+.fra-room-pick { white-space: nowrap; flex: none; }
+.fra-room-body { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.fra-room-table-wrap { overflow-x: auto; }
+.fra-room-table { table-layout: fixed; min-width: 660px; }
+.fra-room-table tbody tr { cursor: pointer; }
+.fra-room-table tbody tr.selected { background: color-mix(in srgb, var(--accent-dark1, #385C9E) 12%, transparent); }
+.fra-room-table td:last-child, .fra-room-table th:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#fra-room-decay { flex: none; height: 170px; width: 100%; }

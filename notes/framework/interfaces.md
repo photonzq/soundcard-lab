@@ -2444,6 +2444,53 @@ the noise floor with and without white noise, the window's cap, the message's fi
 marks and the CSV. `frontend/checks/fra_live_check.py`, its part 6: a sweep through the built-in speaker and microphone,
 its harmonics with their floors against the stepped sine's at the same level.
 
+### 13.4 Room-acoustic parameters from the impulse response
+
+ISO 3382 room-acoustic parameters computed from any complete impulse response of the FRA page (sweeps, periodic noise,
+MLS, or external trigger), as `framework_plan.md`, Section 47, derives them.
+
+**What the gateway computes.** When a complete impulse result arrives (`!imp.partial`), the gateway computes the room
+parameters once (`gateway/src/room_acoustics.cpp`) and keeps them with the impulse: a new impulse replaces them, a
+partial impulse has none, and forgetting the impulse forgets them. The analysis starts at the first sample within 0.1 s
+before the impulse's peak that reaches $-20$ dB ($0.1\times$ peak), and ends at the end of the kept impulse, capped at
+`tail_s` after the origin for sweeps (excitations 0 and 1). If the impulse is zero or less than 50 ms remains after the
+start, `bands` is empty and `message` states why. Otherwise, it analyses broadband over `[low_hz, min(high_hz, 0.45 fs)]`
+(defaulting to `[20, 0.45 fs]` when no band is stated, as for external trigger) and each base-10 octave band with
+midband $f_m = 1000\cdot 10^{0.3m}$ Hz ($m = -4,\dots,3$; nominal labels `"63"` to `"8k"`) whose edges
+$f_m \cdot 10^{\pm 0.15}$ lie inside that band. Each octave band is filtered by a 3rd-order Butterworth band-pass (six
+poles, bilinear with prewarped edges) run on the time-reversed response so the filter's own decay falls before the
+start. In each band, Lundeby's iteration estimates the noise floor from the tail, fits the late decay (5 to 25 dB above
+the noise), places the truncation crossing $t_c$, and adds the late exponential's remaining energy $E_c$ and first
+moment to Schroeder's backward integral. Fits to $10\log_{10}(E(t)/E(0))$ give EDT (0 to $-10$ dB, requiring
+$\mathrm{INR} \ge 20$ dB), $T_{20}$ ($-5$ to $-25$ dB, $\mathrm{INR} \ge 35$ dB) and $T_{30}$ ($-5$ to $-35$ dB,
+$\mathrm{INR} \ge 45$ dB), each with its correlation coefficient $r$, plus curvature $100(T_{30}/T_{20} - 1)$, $C_{50}$,
+$C_{80}$, $D_{50}$ and centre time $T_s$. A band whose last tenth still decays significantly notes that the decay did not
+reach the noise inside the record; an octave band with $(f_2 - f_1)T < 4$ notes that the filter shortens the decay.
+
+**The message.** `fra_room` goes to sockets subscribed to the `fra` view after `fra_impulse` (and after `fra_harmonics`
+when present), and is replayed in the same order to a new subscriber:
+
+| Field | Meaning |
+|---|---|
+| `run`, `sample_rate` | The run of the impulse and its sample rate (Hz) |
+| `start_ms`, `end_ms` | Start and end of the analysed window relative to the origin (ms) |
+| `decay_step_ms` | Time step of each band's `decay_db` curve (5 ms) |
+| `bands` | Broadband first, then the octaves inside the measured band; each entry holds `label`, `centre_hz` (0 for broadband), `low_hz`, `high_hz`, `edt_s`, `t20_s`, `t30_s`, `r_edt`, `r_t20`, `r_t30`, `curvature_pct`, `c50_db`, `c80_db`, `d50`, `ts_ms`, `inr_db`, `crossing_ms` (`null` when unavailable), `note`, and `decay_db` (dB every `decay_step_ms` from 0 up to truncation) |
+| `message` | Empty, or why no room parameters or no octave bands were computed |
+
+**The page.** With the impulse method, the FRA page's foldable **Room acoustics** panel (`#fra-room-panel`) shows the
+per-band ISO 3382 parameter table (clicking a row or changing the band list selects its band), a plot of the selected
+band's Schroeder decay curve against time with a dashed marker at Lundeby's crossing and a cursor readout, the panel's
+message/window line, and its own **Save CSV** (`fra-run-<run>-room.csv`, one row per band). In stepped mode the panel is
+hidden. The parameters are ratios of energies and do not change with physical units.
+
+**Checks.** `gateway/checks/room_acoustics_check.cpp`: exponential decay without noise, over a $-60$ dB noise floor
+(Lundeby vs naive integral), low-INR omissions, short record, zero impulse, short crossing (< 80 ms), full impulse with
+direct sound and eight octaves (single room and eight-room mean), sweep tail cap, narrow band, JSON fields, and gateway
+poll order/replay. `frontend/checks/fra_page_check.js`: table rows, missing values, decay curve and crossing marker,
+cursor readout, row selection, folding, CSV export, and stepped-mode hiding. `frontend/checks/fra_live_check.py`: live
+`fra_room` arrival, band list, decay monotonicity, INR rules, and second-page replay.
+
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
 The page offers the averages of Section 11.2 with a length set as a number of segments, as a duration, or open until
@@ -4238,15 +4285,16 @@ taken its trace. Bytes 152 to 215 of the buffer header hold `PersistResultInfo` 
 
 The engine publishes a picture at its next poll after a setting or a clear, and then at most at the rate of code 39,
 counted in seconds of capture, while traces are counted, and, with a length in seconds, while the picture still fades
-(until its brightest pixel lies below half a step). The encoding costs a square root per pixel: $1600 \times 800$
+(until its brightest pixel lies below half a step). The worst case costs a square root per pixel: $1600 \times 800$
 pixels of 8 channels at 10 pictures a second would be $10^8$ a second, so the gateway asks for the plot's size rather
 than the largest. Each picture is due one interval $1/r$ after the last one was due, $r$ being the rate of code 39, not
 one interval after the poll that published it, so that polls coarser than the interval do not stretch it; after a
 setting, a clear or a pause in the traces the schedule starts again from the next poll. The engine's main loop polls
 every 2 ms, kept to the millisecond on Windows by a high-resolution waitable timer (`plat_sleep_ms_precise`): a plain
 sleep there ends on the system timer's 15.625 ms tick, which held the scope's traces to about 64 a second and, with the
-schedule restarted at every picture, 30 pictures a second to 22. The encoding reads each channel's buffer of hits twice
-(8 bytes per pixel); for $1168 \times 219$ pixels and two channels it cost the engine about 4 to 7 % of a core at 30
+schedule restarted at every picture, 30 pictures a second to 22. The engine updates the channel peak and touched rows while adding
+hits. Uniform rescaling preserves the peak order. Encoding takes a single pass over that row range, zeroes
+untouched margins and skips empty groups of 16 pixels. The earlier two-pass encoder read 8 bytes per pixel twice; for $1168 \times 219$ pixels and two channels it cost the engine about 4 to 7 % of a core at 30
 pictures a second, 9 to 12 % at 60 and 21 % at 100 on the Windows computer.
 
 ### 24.5 The gateway and the page

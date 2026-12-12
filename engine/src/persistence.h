@@ -41,11 +41,20 @@ struct PersistConfig {
     float y_max[kPersistMaxChannels];
 };
 
+// Half-open row range touched since the last clear. Decay cannot create hits in empty rows.
+struct PersistExtent {
+    double peak;
+    uint32_t first, end;
+};
+
 struct Persist {
     PersistConfig cfg;
     uint32_t channels;    // channels accumulated: the stream's, at most kPersistMaxChannels
     uint64_t capacity;    // values the hit buffer holds, all channels
     double* hits;         // channels * height * width weighted hits, channel by channel, row by row
+    PersistExtent extent[kPersistMaxChannels];
+    double* coords;       // reusable x and y arrays for one trace
+    uint64_t coord_frames;
     int32_t* lo;          // per column of one trace: the lowest and highest row its line crossed
     int32_t* hi;
     double lambda;        // ln 255 / length, per record or per second (0: infinite)

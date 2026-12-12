@@ -25,6 +25,8 @@ const FraImpulse* fra_impulse();
 const std::string& fra_gated_json();
 // fra_harmonics of the impulse kept (interfaces.md, Section 13.3), empty when it has none.
 const std::string& fra_harmonics_json();
+// fra_room of the impulse kept (interfaces.md, Section 13.4), empty when it has none.
+const std::string& fra_room_json();
 
 // ---- hooks registered by other parts (wiring.cpp) ----------------------------------------------------------------------
 

@@ -72,10 +72,16 @@ add_library(engine_core STATIC
     src/meters.cpp
     src/passthrough.cpp
     src/persistence.cpp
+    src/vector_kernels.cpp
     src/input_filter.cpp
     src/codec_parse.cpp
     src/pw_parse.cpp
     src/tool_message.cpp)
+# The byte conversion has two separate rounding steps. Fusing 255*sqrt(s)+0.5 can
+# change pixels at a half-code boundary on processors with FMA (including AArch64).
+if(NOT MSVC)
+    set_source_files_properties(src/vector_kernels.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 target_include_directories(engine_core PUBLIC src)
 # yyjson (MIT licence), the gateway's copy (gateway/third_party/yyjson): reads PipeWire's pw-dump output for the
 # input's controls (interfaces.md, Section 28).
