@@ -1493,7 +1493,10 @@ function drawTime() {
     P.begin();
     const {ymin, ymax} = previewYBounds(timeFrame);
     const span = parseFloat($("pv-span").value);
-    const x0 = timeFrame ? timeFrame.x0 : -0.1 * span;
+    // The axis starts at the preview's trigger position (a tenth of the span before the trigger, preview.cpp), not at
+    // the trace's first frame, so that the trace, drawn at its own fractional x0, keeps its crossing on t = 0 and the
+    // axis stands still (as on the main page's scope).
+    const x0 = -0.1 * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
