@@ -1651,9 +1651,14 @@ The Filters cursor shares one time unit for the applied and edited delays. Live 
 use the prefix rules in Section 22.6. These choices only affect the displayed text.
 
 The user asked for controls that set a plot's x and y scale in the free space of its heading, beside the window
-buttons, stepping 1, 2, 5, and for a tighter layout. The controls are on the plots with a time axis only: the main
-page's scope, the generator page's output in time, and the lock-in page's strip chart. The spectra, the spectrogram,
-the frequency response, the X-Y plot and the meters' trend keep their own axes.
+buttons, stepping 1, 2, 5, and for a tighter layout. The time-axis controls below apply to the main
+page's scope, the generator page's output in time and the lock-in page's strip chart.
+
+On the main page, Spectrum and Spectrogram each have FFT, Top and Bottom buttons. FFT steps through that plot's
+available lengths. Doubling the length halves the bin spacing at a fixed sample rate and doubles the segment time.
+Top and Bottom independently step the vertical limits or colour limits by 20 dB. These limits follow the side
+panel's units. The spectrum's top can be lowered by 20 or 40 dB from its default, leaving at least 20 dB above
+the highest available bottom. On narrow plots the controls sit below the title and window buttons.
 
 1. **Form.** Each axis has its letter, a "−" button, the value in force in a fixed-width box and a "+" button; a y axis
    also has Auto. The buttons are the browser's own; only their size is set, as for the window buttons. "−" makes the

@@ -541,6 +541,7 @@ function showFftPicks() {
         $(resId).textContent = FftDialog.resolutionText(parseInt(t.length.value, 10), t.window.value, t.rate());
     }
     FftDialog.refresh();
+    refreshSpectralScales();
 }
 
 function updateSpecInfo() {
@@ -573,7 +574,7 @@ function drawSpectrum() {
     P.begin();
     const rate = inputRate();
     const ax = freqAxis(rate, specFrame ? specFrame.dx : rate / 8192);
-    const sc = specScale(), top = sc.top, bottom = top + parseFloat($("ybottom").value);  // specScale
+    const sc = specScale(), top = sc.top + Number($("ytop").value), bottom = sc.top + Number($("ybottom").value);
     specMap = {ax, top, bottom, rows: sc.rows};
     const X = f => ax.frac(f) * P.pw;
     const Y = db => (top - db) / (top - bottom) * P.ph;
@@ -809,12 +810,12 @@ function drawSpectrogram() {
     else P.frame(timeAxis.unit, ax.unit);
     drawColourBar(P);
     if (sg.cap) {
-        const sgN = state && state.spectrogram ? state.spectrogram.nfft : Math.round(inputRate() / sg.dx);
+        const sgN = Math.round(inputRate() / sg.dx);
         const sgWin = state && state.spectrogram ? state.spectrogram.window : $("sg-window").value;
-        $("sgram-info").textContent = `channel ${sg.channel + 1}, ${sgN} points \u00b7 bin ${FftDialog.fmtHz(sg.dx)} ` +
-            `\u00b7 ENBW ${FftDialog.fmtHz(FftDialog.enbwBins(sgWin) * sg.dx)}, a row every ` +
+        $("sgram-info").textContent = `Ch ${sg.channel + 1} \u00b7 bin ${FftDialog.fmtHz(sg.dx)} ` +
+            `\u00b7 ENBW ${FftDialog.fmtHz(FftDialog.enbwBins(sgWin) * sg.dx)}, row ` +
             `${(sg.rowInterval * 1e3).toFixed(1)} ms, ${span.toFixed(1)} s shown`;
-        $("sgram-info").title = $("sgram-info").textContent;
+        $("sgram-info").title = sgN + " points, " + $("sgram-info").textContent;
     }
 }
 
@@ -1922,9 +1923,10 @@ function unitLabels() {
         return `±${Number((r / p.scale).toPrecision(3))} ${p.unit || su}`;
     });
     const sp = specScale(), spu = unitChoices(sp.rows);
-    relabel("ybottom", v => `${v + sp.top} ${spu}`);
+    for (const id of ["ytop", "ybottom"]) relabel(id, v => `${v + sp.top} ${spu}`);
     const sgs = sgScale();
     for (const id of ["sg-top", "sg-bottom"]) relabel(id, v => `${v + sgs.shift} ${sgs.unit}`);
+    refreshSpectralScales();
 }
 
 // A change of the units chosen or of the calibration redraws at once: the plots, the scale lists' texts and the
@@ -2281,7 +2283,42 @@ refreshScopeY = scaleControl("scope-y", {values: () => VRANGE_VALUES,
     // Auto's range is drawn in the axis's units; the steps go through the list's values (scopeListOf)
     auto: () => scopeAuto ? scopeListOf(Math.max(Math.abs(scopeAuto.ymin), Math.abs(scopeAuto.ymax))) : null});
 $("xaxis").addEventListener("change", requestDraw);
-$("ybottom").addEventListener("change", requestDraw);
+// Use the side-panel options as the only source of limits. scaleControl steps positive values,
+// so step through one-based positions in ascending order, including for negative dB levels.
+const spectralScales = [];
+function refreshSpectralScales() {
+    for (const refresh of spectralScales) refresh();
+}
+function spectralScale(id, field, fft) {
+    const select = $(field), val = $(id + "-val");
+    const options = Array.from(select.options).sort((a, b) => Number(a.value) - Number(b.value));
+    const positions = options.map((_, i) => i + 1);
+    const refresh = scaleControl(id, {
+        values: () => positions,
+        get: () => options.findIndex(o => o.value === select.value) + 1,
+        set: pos => {
+            if (fft) {
+                select.value = options[pos - 1].value;
+                fft.changed();  // same command and dialog refresh as picking an FFT table row
+            } else setField(select, options[pos - 1].value);
+        },
+        text: pos => {
+            const option = options[pos - 1];
+            if (!option) return "-";
+            const label = fft ? option.value + " points" : option.text || option.value;
+            if (val.title !== label) val.title = label;
+            return label.split(" ")[0];
+        }
+    });
+    spectralScales.push(refresh);
+    if (!fft) select.addEventListener("change", () => { refresh(); requestDraw(); });
+}
+spectralScale("spec-fft", "nfft", FFT_TARGETS.spectrum);
+spectralScale("sg-fft", "sg-nfft", FFT_TARGETS.spectrogram);
+spectralScale("spec-top", "ytop");
+spectralScale("spec-bottom", "ybottom");
+spectralScale("sg-top", "sg-top");
+spectralScale("sg-bottom", "sg-bottom");
 $("nfft-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrum, $("nfft-pick")));
 $("window-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrum, $("window-pick")));
 $("sg-nfft-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrogram, $("sg-nfft-pick")));
@@ -2302,7 +2339,7 @@ $("sg-history").addEventListener("change", () => {
     if (sg.bins) sgReset(sg.bins, sg.dx, sg.rowInterval, sg.channel);  // a new length starts empty
     requestDraw();
 });
-["sg-orient", "sg-cmap", "sg-top", "sg-bottom"].forEach(id => $(id).addEventListener("change", requestDraw));
+["sg-orient", "sg-cmap"].forEach(id => $(id).addEventListener("change", requestDraw));
 // ---- window controls of the plot panels ------------------------------------------------------------------------------
 //
 // Minimize keeps a panel subscribed, so its data keep arriving (the spectrogram stores its rows and paints them on

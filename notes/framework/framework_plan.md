@@ -4014,6 +4014,10 @@ loads unchanged.
 
 ### 29.6 Where the units appear
 
+Spectrum and Spectrogram provide independent FFT length and upper and lower display limits in their headings
+(interfaces, Section 9.2). FFT length changes use the same settings as the FFT dialog. Display limits are local
+to the page and leave the acquisition, averaging and recorded samples unchanged.
+
 The shared formatter in `frontend/web/units.js` selects engineering prefixes from femto through tera.
 Linear frequency and time axes use a common unit across ticks. Log frequency axes use compact labels.
 Cursor precision follows the spacing of nearby frequencies where available. The display rules in
@@ -7777,6 +7781,152 @@ the sine's two peaks at its extremes, widened by the room's noise, and its norma
 deviation and number of samples; the table gives the statistics of the samples. Fit chose $\pm 0.5$ FS, the smallest
 span holding $\lvert\mu\rvert + 6\sigma = 0.44$ FS of channel 2, while its largest sample was 0.16 FS: a sine's largest
 value is only $\sqrt{2}\,\sigma$. Screenshot: `scripts_archive/histogram_shots.py`.*
+
+## 43. Optimising the release package
+
+A release goes to computers the program has not been built on, often over a slower link than the developer's, so it
+is worth asking whether the package should be made smaller or faster when it is packed: whether the pages' scripts
+should be minified, as web sites minify theirs, and what else the build could do. The answer found here is that
+minifying would save little where it counts and add a tool to the pipeline, while three other changes would save more:
+pages that the browser keeps and asks for again only when they change, a compressed download of the pages over the
+network, and a better-compressed archive. Section 43.1 states what the package and the pages weigh and how they are
+served now, Section 43.2 what minifying would save and cost, Section 43.3 what would help more, and Section 43.4 lists
+the decisions, which are the user's. Nothing of it is built. The numbers come from
+`scripts_archive/web_release_numbers.py`, `web_parse_time.js` and `fig_release_web.py`.
+
+### 43.1 What the package and the pages weigh
+
+The binaries make up most of the archive (Table 83). The pages' scripts are 8 % of it and the rest of the pages 4 %:
+whatever is done to the scripts, the archive can shrink by at most that 8 %.
+
+*Table 83. The Windows package built with the preset `package-windows` from the commit 43f1b85 with changes not yet
+committed (its name ends in `dirty`), by part: the size unpacked and the compressed size of the part's entries in the
+zip.*
+
+| Part | Unpacked | In the zip | Share of the zip |
+|---|---|---|---|
+| `bin/`: the engine, the gateway (with HDF5 and zlib), the recorder | 6696.5 KiB | 2947.1 KiB | 85 % |
+| `web/*.js`: the pages' scripts | 890.8 KiB | 268.4 KiB | 8 % |
+| The rest of `web/`: HTML, style sheets, fonts | 399.5 KiB | 125.6 KiB | 4 % |
+| The launcher, `README.txt`, `VERSION` | 203.5 KiB | 100.8 KiB | 3 % |
+| `licenses/` | 34.4 KiB | 13.8 KiB | 0.4 % |
+| All | 8224.7 KiB | 3455.7 KiB | |
+
+A page loads its HTML, its scripts and its style sheets, and the fonts once (Figure 116): the main page 14 files and
+403.8 KiB, the Generator page 335.7 KiB, the smallest, the Files page, 125.4 KiB, on main d86fdab. The scripts, 999.3 KiB
+in all, are 35 % comments and indentation. The gateway serves every page file as it is on disk, read at each request, uncompressed, and with `Cache-Control: no-store`
+(`gateway/src/server.cpp`, `static_handler`), so that an edited page is never shown from a cache; only the fonts, 50.9 KiB
+in six WOFF2 files, are cached for a day. Every page load and every switch between pages therefore fetches the page's
+files again.
+
+![Figure 116](figures/framework_release_web.png)
+
+*Figure 116. The bytes each page loads (its HTML, its scripts and its style sheets; the fonts come once and are cached
+a day), as they are, compressed by gzip at level 6, with the scripts' comments and indentation taken out, and both.
+Data: `scripts_archive/web_release_numbers.py` on main d86fdab; drawing: `scripts_archive/fig_release_web.py`.*
+
+### 43.2 Minifying would save little where it counts
+
+A minifier takes out comments and indentation, renames local variables to short names and rewrites the code more
+compactly. Its safe first part, comments and indentation out with every name kept, was measured: a small tokenizer
+that knows strings, template literals and regular expressions took them out of the 27 scripts, and every result still
+parses (`node --check`).
+
+**The download.** Stripping takes 36 % off the scripts' compressed size, so the archive would lose
+
+$$
+\Delta A = f\,S_\mathrm{js} = 0.36 \times 268.4\ \mathrm{KiB} = 96.6\ \mathrm{KiB}, \qquad
+\frac{\Delta A}{A} = \frac{96.6}{3455.7} = 2.8\ \%, \tag{143}
+$$
+
+with $f$ the share stripping takes off the compressed scripts, $S_\mathrm{js}$ their compressed size in the archive
+and $A$ the archive's (Table 83). A full minifier, renaming and rewriting as well, would take off more of the scripts,
+but never more than their 8 % of the archive.
+
+**Loading a page.** A page of $B$ bytes takes
+
+$$
+t = \frac{8B}{R} \tag{144}
+$$
+
+to transfer over a link of $R$ bits per second: the main page, $B = 403.8$ KiB $= 413\,491$ bytes, takes
+$8 \times 413\,491 / (100 \times 10^{6}\ \mathrm{s^{-1}}) = 33$ ms over 100 Mbit/s and 0.33 s over 10 Mbit/s; on the computer
+the gateway runs on, it does not cross a network at all. Once loaded, the main page receives its live data at about
+1 MB/s (the performance review, `performance_review.md`), so its whole load is less than half a second of what it then
+receives every second. Stripping would bring the main page to 297.3 KiB, 24 ms over 100 Mbit/s.
+
+**Compiling the scripts.** V8, the engine of Chrome and Edge, run in Node, compiled all 27 scripts in 18.3 ms as they
+are and in 17.7 ms stripped (median of 20 compilations each; in a second run, with other programs busy, 28.0 and 23.5
+ms). The main page loads 291.3 KiB of the 999.3 KiB of scripts, so stripping saves at most a few milliseconds of
+its start.
+
+**What it costs.** The pipeline is CMake and C++ with Python and Node for the checks; minifying adds a JavaScript
+toolchain (a minifier from npm, with its own dependencies) to every release build. The package would then ship
+scripts other than those the checks run, which load `frontend/web` as it is, so the page checks would have to run on
+the minified files as well. An error a user reports would point into a line of minified code, unless source maps are
+built and kept. And the package's scripts are readable now: a user of an MIT program can read and change what runs
+in their browser. Minifying is therefore not worth its cost while the pages are served from the user's own computer
+or network.
+
+### 43.3 What would help more
+
+1. **Pages that the browser keeps until they change.** In a package the pages change only with a release, so the
+   gateway could send `Cache-Control: no-cache` with an `ETag` made from the release's version and the file's size and
+   time in place of `no-store`. The browser then asks again at every load, as now, and receives a short
+   `304 Not Modified` with no body while the file is unchanged: a page switch or a reload after the first load costs
+   about one round trip per file instead of the whole page (Figure 116), and a page is never shown stale. A developer's
+   build, which serves the source tree, keeps `no-store`.
+2. **Compressed pages over the network.** The gateway already links zlib, statically, for HDF5's deflate filter. It
+   could deflate each page file once, keep the result in memory against the file's size and time, and send it with
+   `Content-Encoding: gzip` to a browser that asks for it: the main page would cross the network as 120.7 KiB instead
+   of 403.8 KiB (Figure 116), 70 % less, which matters on Wi-Fi and slower links and not on the same computer.
+3. **A better-compressed archive.** The same files packed as a tar compressed by xz at its highest level take 2.39 MB
+   against the zip's 3.56 MB, a third less, for the Windows package, measured by repacking its contents; most of the
+   saving is in the binaries, which zip's deflate compresses less well. A `.tar.xz` suits Linux, where tar and xz are
+   at hand; on Windows the zip opens without any other program, and an archive of another kind asks some users for
+   one.
+4. **The binaries, 85 % of the archive.** The package builds with CMake's Release flags: `/O2 /Ob2` and
+   `/INCREMENTAL:NO` with MSVC, `-O3` with GCC, and no link-time optimisation. MSVC's `/O2` already compiles each
+   function into a section of its own (`/Gy`), and its linker drops unreferenced ones (`/OPT:REF`) and merges equal
+   ones (`/OPT:ICF`), on by default when no debug information is linked; GCC does neither unless asked, so on Linux
+   `-ffunction-sections -fdata-sections` with `-Wl,--gc-sections` could drop the unused parts of HDF5 and CivetWeb from
+   the 8.4 MB gateway. Link-time optimisation (`/GL` with `/LTCG`, `-flto`) can make the code smaller and faster across
+   files at the price of a longer build; what it gains in the engine's processing should be measured with the
+   existing profilers (`perf_profile.py`) before it is adopted.
+5. **Symbols kept, not shipped.** The package carries no debug information. Building it with `/Zi` and `/DEBUG` (with
+   `/OPT:REF` and `/OPT:ICF` then given explicitly, since `/DEBUG` turns them off) or with `-g`, and keeping the PDB
+   files or the separated debug files beside each release outside the archive, would let a crash dump that a user sends
+   be read, at no cost to the package's size.
+
+Two optimisations are not advised. Instructions of newer processors (`/arch:AVX2`, `-march=native`) would make the
+programs stop at once on computers without them, for gains only in loops the compiler can vectorise. Fast
+floating-point modes (`/fp:fast`, `-ffast-math`) let the compiler reorder arithmetic and drop the tests for NaN and
+infinity, so results change in the last digits that the checks compare to $10^{-9}$ to $10^{-12}$, and guards against
+NaN can silently vanish.
+
+### 43.4 Decisions left to the user
+
+Table 84 lists the decisions with their cases and consequences; none is made.
+
+*Table 84. The decisions of optimising the release package, with their cases.*
+
+| Decision | Cases | Consequence |
+|---|---|---|
+| Minifying the scripts | Not done | Readable scripts in the package, the same files the checks run; 2.8 % more archive (Eq. 143) |
+| | Comments and indentation out | 96.6 KiB less archive; the page checks run on the stripped files too |
+| | A full minifier with source maps | Up to 8 % less archive; a JavaScript toolchain in the release build; errors read through the maps |
+| Caching of the page files | `no-store`, as now | Every load and page switch fetches the page again |
+| | `no-cache` with an `ETag` in a package, `no-store` in a developer's build | One round trip per file after the first load; never stale |
+| Compression of the page files | None, as now | No cost on the same computer; 3.3 times the bytes on a network |
+| | gzip on request, deflated once per file and kept | 70 % fewer bytes on a network; a little memory in the gateway |
+| The archive | zip on Windows, gzipped tar on Linux, as now | Opens anywhere without another program |
+| | xz-compressed tar on Linux, zip on Windows | A third less on Linux (as measured for the Windows files); Windows unchanged |
+| | xz or 7-Zip on both | A third less on both; some Windows users need another program |
+| Linking | As now | |
+| | Unused sections dropped on Linux | A smaller Linux gateway, by an amount to measure |
+| | Link-time optimisation on both | Smaller and possibly faster programs, a longer build; gains to measure |
+| Debug symbols | None, as now | A crash dump cannot be read |
+| | Built, kept beside each release, not shipped | A crash dump can be read; the package unchanged |
 
 ## References
 
