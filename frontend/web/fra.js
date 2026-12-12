@@ -12,6 +12,8 @@ let socket, deviceState, result, cursor = null;
 let lastEnginePid = null;  // kept across disconnects so an engine restart while offline still clears old results
 let steppedResult, gatedResult, impulse, impulseSamples, gateRevision = 0;
 let sweepHarmonics = null;  // the newest fra_harmonics (interfaces.md, Section 13.3); shown with the impulse of its run
+let roomResult = null;      // the newest fra_room (interfaces.md, Section 13.4); shown with the impulse of its run
+let roomCursor = null;      // sample index into the selected band's Schroeder decay curve
 // The impulse plot shows the full record or the gate (the Zoom button); the choice is kept across reloads.
 const fullKey = "scm-ui:/fra:full-impulse";
 const recallFull = () => { try { return localStorage.getItem(fullKey) === "1"; } catch (_) { return false; } };
@@ -46,6 +48,7 @@ const plots = [
     readout: el(config.id + "-cursor"),
 }));
 const impulsePlot = new Plot(el("impulse"), 20, () => drawImpulse(), {boxedAxes: true});
+const roomPlot = new Plot(el("room-decay"), 18, () => drawRoomDecay(), {boxedAxes: true});
 
 // Physical units (interfaces.md, Section 22.6; units.js). The page shows full-scale units until the user picks volts or
 // sound pressure in its Units list. The gateway has already divided an FRA result by the inputs' equalisers (Section
@@ -441,9 +444,9 @@ function nearestIndex(frequencies, f) {
     return best;
 }
 
-// The secondary plots fold to their heading (Coherence, SNR, Distortion), each remembered in this browser, as the main
-// page's plots are (app.js): the minimize button's glyph and title say what a click does.
-const FOLDABLE = ["coherence", "snr", "distortion"];
+// The secondary plots fold to their heading (Coherence, SNR, Distortion, Room acoustics), each remembered in this
+// browser, as the main page's plots are (app.js): the minimize button's glyph and title say what a click does.
+const FOLDABLE = ["coherence", "snr", "distortion", "room"];
 const foldKey = v => "scm-ui:/fra:minimized-" + v;
 function setFolded(v, on, draw = true) {  // draw: false while the page loads, before the plots exist
     el(v + "-panel").classList.toggle("minimized", on);
@@ -454,7 +457,10 @@ function setFolded(v, on, draw = true) {  // draw: false while the page loads, b
         b.title = on ? "Restore" : "Minimize";
         b.setAttribute("aria-label", b.title);
     }
-    if (draw) redraw();
+    if (draw) {
+        if (v === "room") drawRoomDecay();
+        else redraw();
+    }
 }
 for (const v of FOLDABLE) {
     const b = el(v + "-min");
@@ -525,6 +531,167 @@ function displayResult() {
     showUnitsNote(unitsNote(gainScale(data), data));
     redraw();
     drawImpulse();
+    showRoom();
+}
+
+// ---- room acoustics (interfaces.md, Section 13.4) -------------------------------------------------------------------
+function roomShown() {
+    if (!roomResult || !impulse || roomResult.run !== impulse.run) return null;
+    return roomResult;
+}
+
+function roomBandLabel(b) {
+    if (b.label === "broadband") return "Broadband";
+    return b.label.endsWith("k") ? b.label.slice(0, -1) + " kHz" : b.label + " Hz";
+}
+
+function roomBandSelected(r) {
+    if (!r || !r.bands || !r.bands.length) return null;
+    const val = el("room-band").value;
+    return r.bands.find(b => b.label === val) || r.bands[0];
+}
+
+function showRoom() {
+    const r = impulseMode() ? roomShown() : null;
+    el("room-panel").hidden = !r;
+    if (!r) {
+        roomCursor = null;
+        el("room-cursor").textContent = "";
+        el("room-cursor").title = "";
+        return;
+    }
+    const bands = r.bands || [];
+    const note = el("room-note");
+    if (r.message) {
+        note.textContent = r.message;
+        note.className = "small msg-line status-warning";
+    } else {
+        note.textContent = "Analysis " + r.start_ms.toFixed(1) + " to " + r.end_ms.toFixed(1) + " ms (" +
+            Math.max(0, r.end_ms - r.start_ms).toFixed(0) + " ms); decay step " + r.decay_step_ms + " ms";
+        note.className = "small msg-line";
+    }
+    note.title = note.textContent;
+    const sel = el("room-band");
+    const sig = bands.map(b => b.label).join(",");
+    if (sel.dataset.sig !== sig) {
+        const keep = sel.value;
+        sel.dataset.sig = sig;
+        sel.replaceChildren(...bands.map(b => new Option(roomBandLabel(b), b.label)));
+        if (bands.some(b => b.label === keep)) sel.value = keep;
+        else if (bands.some(b => b.label === "1k")) sel.value = "1k";
+        else if (bands.length) sel.value = bands[0].label;
+        roomCursor = null;
+    }
+    el("room-csv").disabled = !bands.length;
+    const chosen = roomBandSelected(r);
+    const fmtVal = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v.toFixed(d) : "-");
+    const rTip = v => (typeof v === "number" && Number.isFinite(v) ? "r = " + v.toFixed(4) : "");
+    const rows = bands.map(b => {
+        const tr = document.createElement("tr");
+        if (chosen && b.label === chosen.label) tr.className = "selected";
+        tr.addEventListener("click", () => {
+            el("room-band").value = b.label;
+            roomCursor = null;
+            showRoom();
+        });
+        const add = (text, cls = "", tip = "") => {
+            const td = document.createElement("td");
+            td.textContent = text;
+            if (cls) td.className = cls;
+            if (tip) td.title = tip;
+            tr.append(td);
+        };
+        const rangeTip = b.low_hz > 0 && b.high_hz > 0 ?
+            b.low_hz.toFixed(1) + " to " + b.high_hz.toFixed(1) + " Hz" : "";
+        add(roomBandLabel(b), "", rangeTip);
+        add(fmtVal(b.edt_s, 3), "num", rTip(b.r_edt));
+        add(fmtVal(b.t20_s, 3), "num", rTip(b.r_t20));
+        add(fmtVal(b.t30_s, 3), "num", rTip(b.r_t30));
+        add(fmtVal(b.curvature_pct, 1), "num");
+        add(fmtVal(b.c50_db, 2), "num");
+        add(fmtVal(b.c80_db, 2), "num");
+        add(typeof b.d50 === "number" && Number.isFinite(b.d50) ? (100 * b.d50).toFixed(1) : "-", "num");
+        add(fmtVal(b.ts_ms, 1), "num");
+        add(fmtVal(b.inr_db, 1), "num", typeof b.crossing_ms === "number" && Number.isFinite(b.crossing_ms) ?
+            "Lundeby crossing at " + b.crossing_ms.toFixed(0) + " ms" : "");
+        add(b.note || "", b.note ? "status-warning" : "", b.note || "");
+        return tr;
+    });
+    el("room-rows").replaceChildren(...rows);
+    drawRoomDecay();
+}
+
+function drawRoomDecay() {
+    if (!roomPlot.visible) return;
+    const p = roomPlot;
+    p.begin();
+    const r = impulseMode() ? roomShown() : null;
+    const b = roomBandSelected(r);
+    const curve = b && Array.isArray(b.decay_db) ? b.decay_db : [];
+    const stepMs = r && r.decay_step_ms > 0 ? r.decay_step_ms : 5;
+    if (!curve.length) {
+        p.frame("ms", "dB");
+        p.message(r?.message || "No decay curve");
+        el("room-cursor").textContent = "";
+        el("room-cursor").title = "";
+        return;
+    }
+    const tMax = Math.max(stepMs, (curve.length - 1) * stepMs);
+    const minVal = curve.reduce((a, v) => (Number.isFinite(v) ? Math.min(a, v) : a), 0);
+    const yMin = Math.min(-60, 10 * Math.floor(Math.max(-90, minVal) / 10));
+    const dy = -yMin > 80 ? 20 : 10;
+    const xpos = t => p.pw * t / tMax;
+    const ypos = v => p.ph * (0 - v) / (0 - yMin);
+    const dt = niceStep(tMax, p.pw < 360 ? 5 : 9);
+    for (let t = 0; t <= tMax + dt * 1e-6; t += dt) p.gridX(xpos(t), fmt(t, dt));
+    for (let v = yMin; v <= 1e-6; v += dy) p.gridY(ypos(v), fmt(v, dy));
+    p.clip();
+    const c = p.ctx;
+    if (typeof b.crossing_ms === "number" && Number.isFinite(b.crossing_ms) && b.crossing_ms > 0 && b.crossing_ms <= tMax) {
+        const cx = Math.round(p.m.l + xpos(b.crossing_ms)) + 0.5;
+        c.save();
+        c.strokeStyle = cssVar("--marker");
+        c.fillStyle = cssVar("--marker");
+        c.lineWidth = 1;
+        c.setLineDash([4, 4]);
+        c.beginPath(); c.moveTo(cx, p.m.t); c.lineTo(cx, p.m.t + p.ph); c.stroke();
+        c.setLineDash([]);
+        c.font = FONT;
+        c.textBaseline = "top";
+        const lab = "crossing";
+        const w = c.measureText(lab).width;
+        const right = cx + 4 + w > p.m.l + p.pw;
+        c.textAlign = right ? "right" : "left";
+        c.fillText(lab, right ? cx - 4 : cx + 4, p.m.t + 4);
+        c.restore();
+    }
+    c.strokeStyle = cssVar(TRACES[0]);
+    c.lineWidth = 1.5;
+    c.beginPath();
+    let pen = false;
+    for (let i = 0; i < curve.length; ++i) {
+        const v = curve[i];
+        if (!Number.isFinite(v)) { pen = false; continue; }
+        const x = p.m.l + xpos(i * stepMs), y = p.m.t + ypos(Math.max(yMin, Math.min(0, v)));
+        if (pen) c.lineTo(x, y); else c.moveTo(x, y);
+        pen = true;
+    }
+    c.stroke();
+    if (roomCursor !== null && roomCursor >= 0 && roomCursor < curve.length) {
+        const t = roomCursor * stepMs, v = curve[roomCursor];
+        const x = Math.round(p.m.l + xpos(t)) + 0.5;
+        c.strokeStyle = cssVar("--frame");
+        c.lineWidth = 1;
+        c.beginPath(); c.moveTo(x, p.m.t); c.lineTo(x, p.m.t + p.ph); c.stroke();
+        el("room-cursor").innerHTML = roomBandLabel(b) + ": " + fnum(t, 5, 1, false) + " ms, " +
+            fnum(Number.isFinite(v) ? v : null, 4, 2, true) + " dB";
+        el("room-cursor").title = el("room-cursor").textContent;
+    } else {
+        el("room-cursor").textContent = "";
+        el("room-cursor").title = "";
+    }
+    p.unclip();
+    p.frame("ms", "dB");
 }
 
 // Returns whether the gate went to the gateway.
@@ -1068,7 +1235,7 @@ function connect() {
             const pid = m.engine?.pid ?? null;
             if (pid !== null && lastEnginePid !== null && pid !== lastEnginePid) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
-                impulse = impulseSamples = gatedResult = steppedResult = loadingImpulse = null;
+                impulse = impulseSamples = gatedResult = steppedResult = loadingImpulse = sweepHarmonics = roomResult = null;
                 displayResult();
             } else if (pid === null && deviceState?.engine?.pid != null) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
@@ -1083,6 +1250,10 @@ function connect() {
         else if (m.type === "fra_impulse") loadImpulse(m);
         else if (m.type === "fra_harmonics") {
             sweepHarmonics = m;
+            displayResult();
+        }
+        else if (m.type === "fra_room") {
+            roomResult = m;
             displayResult();
         }
         else if (m.type === "fra_gate" && m.revision === gateRevision) {
@@ -1252,6 +1423,33 @@ el("dist-csv").addEventListener("click", () => {
                   "hd4_noise_dbc,hd5_noise_dbc", ...lines, ""].join("\r\n");
     const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
     downloadFile(url, "fra-run-" + h.run + "-harmonics.csv");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+el("room-band").addEventListener("change", () => { roomCursor = null; showRoom(); });
+roomPlot.canvas.addEventListener("pointermove", event => {
+    const r = impulseMode() ? roomShown() : null;
+    const b = roomBandSelected(r);
+    if (!b || !b.decay_db || !b.decay_db.length) return;
+    const frac = Math.max(0, Math.min(1, (event.offsetX - roomPlot.m.l) / roomPlot.pw));
+    roomCursor = Math.round(frac * (b.decay_db.length - 1));
+    drawRoomDecay();
+});
+roomPlot.canvas.addEventListener("pointerleave", () => { roomCursor = null; drawRoomDecay(); });
+el("room-csv").addEventListener("click", () => {
+    const r = roomShown();
+    if (!r || !r.bands || !r.bands.length) return;
+    const num = v => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
+    const textCell = s => (!s ? "" : /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
+    const cols = ["band", "centre_hz", "low_hz", "high_hz", "edt_s", "t20_s", "t30_s", "r_edt", "r_t20", "r_t30",
+                  "curvature_pct", "c50_db", "c80_db", "d50", "ts_ms", "inr_db", "crossing_ms", "note"];
+    const lines = r.bands.map(b => [
+        b.label, num(b.centre_hz), num(b.low_hz), num(b.high_hz), num(b.edt_s), num(b.t20_s), num(b.t30_s),
+        num(b.r_edt), num(b.r_t20), num(b.r_t30), num(b.curvature_pct), num(b.c50_db), num(b.c80_db),
+        num(b.d50), num(b.ts_ms), num(b.inr_db), num(b.crossing_ms), textCell(b.note || ""),
+    ].join(","));
+    const url = URL.createObjectURL(new Blob([[cols.join(","), ...lines, ""].join("\r\n")], {type: "text/csv"}));
+    downloadFile(url, "fra-run-" + r.run + "-room.csv");
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
