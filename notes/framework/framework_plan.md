@@ -7544,6 +7544,14 @@ also have ended inside a frame. The recorder now cuts the sample file back to it
 write and counts exactly the frames it holds (`gateway/recorder/recorder_core.cpp`, `write_loop`), and the second run
 above is of that version. The behaviour is the contract's (interfaces.md, Section 15.5, "A write that fails").
 
+The Record panel now says so before a recording starts (interfaces.md, Section 15.5, "The file-size limit, before a
+recording"; the user's choices: a warning on a third estimate line, a recording with a length past the limit refused,
+Google Drive's drive treated as the FAT32 it reports, and a note when the WAV export becomes RF64). Its live check
+(`scripts_archive/recorder_limit/file_limit_live_check.py`) passed 11 of 11 on each system: on Windows against a folder on
+Google Drive (reported FAT32) and one on C: (NTFS), on Linux against `/boot/efi` (vfat) and the home folder (ZFS); in each,
+the limit and each stream's time to it, 11 185 s for a stereo stream at 48 kHz, and a recording of 3.5 h on the FAT
+folder refused with no folder made.
+
 ## 42. A histogram of the samples
 
 A histogram of the samples shows how a signal's values are distributed: a sine's two peaks at its extremes, noise's

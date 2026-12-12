@@ -17,7 +17,7 @@
     // The explanations sit behind the panel's information icon, not in the options and labels (interfaces.md, Section
     // 9.3; ui_audit.md, FIL-13), and the estimate's rules with them (FIL-3).
     root.innerHTML = `
-        <h2>Record<button type="button" class="info" id="rec-about-i" data-info="rec-about" aria-label="Information">&#xE946;</button><span id="rec-about" class="info-pop" popover="manual">Records the streams chosen into the folder as the engine delivers them: the 32-bit float samples (.f32), the block records (.blocks) and a sidecar (.json), always. When it ends the gateway can also save it as WAV, 32-bit float (RF64 past 4 GB), or as HDF5, one file with the samples, the block records and the sidecar; either needs about the recording's size again. A start in the past takes frames the engine's ring still holds, as far back as the recorder reaches (with the engine's default ring, about 10.6 s at 48 kHz). Size is what the recording writes, for its length or per hour, at the rate shown; a size limit stops it when it reaches that size. Free is the free space on the folder's disk and how long it lasts at that rate. A recording with a length or a size limit that would not fit, with its export, is not started. An empty folder is the default folder, ~/ the home folder; an empty name is rec- with the date and time.</span></h2>
+        <h2>Record<button type="button" class="info" id="rec-about-i" data-info="rec-about" aria-label="Information">&#xE946;</button><span id="rec-about" class="info-pop" popover="manual">Records the streams chosen into the folder as the engine delivers them: the 32-bit float samples (.f32), the block records (.blocks) and a sidecar (.json), always. When it ends the gateway can also save it as WAV, 32-bit float (RF64 past 4 GB), or as HDF5, one file with the samples, the block records and the sidecar; either needs about the recording's size again. A start in the past takes frames the engine's ring still holds, as far back as the recorder reaches (with the engine's default ring, about 10.6 s at 48 kHz). Size is what the recording writes, for its length or per hour, at the rate shown; a size limit stops it when it reaches that size. Free is the free space on the folder's disk and how long it lasts at that rate. A recording with a length or a size limit that would not fit, with its export, is not started. The third line warns when the folder's file system limits a file's size (FAT32: 4.29 GB, which Windows also reports for Google Drive's drive): a recording with a length or a size limit whose file would pass it is not started, and one without stops there with a write error. With the WAV export, a file past WAV's 4.29 GB is saved as RF64, which the third line notes. An empty folder is the default folder, ~/ the home folder; an empty name is rec- with the date and time.</span></h2>
         <details id="rec-box">
             <summary id="rec-sum" class="summary-line">Recording: input, until stopped</summary>
             <div class="form">
@@ -58,7 +58,7 @@
                 <input id="rec-name" type="text" placeholder="rec-yyyymmdd-hhmmss">
             </div>
         </details>
-        <div id="rec-est"><p id="rec-est-size" class="small msg-line">Size: -</p><p id="rec-est-free" class="small msg-line">Free: -</p></div>
+        <div id="rec-est"><p id="rec-est-size" class="small msg-line">Size: -</p><p id="rec-est-free" class="small msg-line">Free: -</p><p id="rec-est-file" class="small msg-line"></p></div>
         <div class="buttons"><button id="rec-start">Record</button></div>
         <p id="rec-msg" class="small"></p>
         <p id="rec-export-msg" class="small"></p>
@@ -382,6 +382,31 @@
         }
         estimateLine($r("rec-est-size"), esc(size), "small msg-line");
         estimateLine($r("rec-est-free"), fits ? free : esc(free), "small msg-line" + (fits ? "" : " status-warning"));
+        // The third line, its room always kept: the stream whose file reaches the folder's file-size limit first, in
+        // the caution colour, or that the WAV export becomes RF64; empty when neither applies.
+        let file = "", warn = false;
+        const streams = e && e.streams ? Object.entries(e.streams) : [];
+        const first = key => streams.filter(([, s]) => s[key]).sort((a, b) => a[1][key] - b[1][key])[0];
+        const span = e && e.seconds ? e.seconds + (Number(rec.settings.pre) || 0) : null;
+        const name = k => k === "filtered" ? "filtered input" : k;
+        const lim = e && e.file_limit_bytes ? first("file_seconds") : null;
+        if (lim) {
+            const fsName = e.file_system || "The folder's file system";
+            if (span === null) {
+                file = `${fsName} stops a file at ${bytes(e.file_limit_bytes)}: the ${name(lim[0])} stops after ` +
+                       dur(lim[1].file_seconds);
+                warn = true;
+            } else if (span > lim[1].file_seconds) {
+                file = `Too long: ${fsName} stops the ${name(lim[0])} file at ${bytes(e.file_limit_bytes)} ` +
+                       `(${dur(lim[1].file_seconds)}); not started`;
+                warn = true;
+            }
+        }
+        const wav = !warn && rec.settings.export === "wav" ? first("wav_seconds") : null;
+        if (wav && (span === null || span > wav[1].wav_seconds))
+            file = span === null ? `The WAV export becomes RF64 past ${dur(wav[1].wav_seconds)}` :
+                `Exported as RF64: the ${name(wav[0])} passes WAV's 4.29 GB at ${dur(wav[1].wav_seconds)}`;
+        estimateLine($r("rec-est-file"), esc(file), "small msg-line" + (warn ? " status-warning" : ""));
     }
 
     function showRecord(rec) {
