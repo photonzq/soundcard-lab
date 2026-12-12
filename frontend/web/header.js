@@ -137,7 +137,46 @@
     // A page request the gateway could not understand (the state's request_message) is not said here: the page that
     // sent it shows it under the panel that sent it (interfaces.md, Section 8.3; ui_audit.md, SHR-6).
     let lastState = null;
+    const line = document.querySelector(".header-line");
+    line?.insertAdjacentHTML("afterbegin",
+        '<span id="hdr-health" class="small"></span>' +
+        '<a id="hdr-rec" href="/files" target="scm-files" hidden></a>' +
+        '<button id="hdr-rec-stop" type="button" hidden>Stop recording</button>');
+    const health = $("hdr-health"), recLink = $("hdr-rec"), recStop = $("hdr-rec-stop");
+    let recordingPid = null;
+    recStop?.addEventListener("click", () => {
+        const socket = pageSocket || own;
+        if (recordingPid !== null && socket?.readyState === 1)
+            socket.send(JSON.stringify({type: "record", action: "stop", pid: recordingPid}));
+    });
+
+    function showAcquisition(m) {
+        if (!health) return;
+        const input = m?.input, gaps = input?.counters?.gap_events, underruns = m?.output?.counters?.gap_events;
+        const summary = input ? [input.rate && input.rate / 1000 + " kHz", input.share_mode,
+            gaps != null && "Gaps " + gaps] : [m ? "No input" : ""];
+        if (underruns != null) summary.push("Underruns " + underruns);
+        health.textContent = summary.filter(Boolean).join(" · ");
+        health.title = health.textContent + (input ? " · Input buffer " + input.buffer_frames + " frames" : "");
+        health.classList.toggle("status-warning", !!(gaps || underruns));
+
+        const active = (m?.record?.running || []).filter(r => r.alive &&
+            (!r.streams.length || r.streams.some(s => !s.ended)));
+        const starting = m?.record?.starting?.length || 0;
+        const count = active.length + starting;
+        const single = count === 1 && active[0];
+        recordingPid = single ? single.pid : null;
+        recStop.hidden = !single;
+        recLink.hidden = !count;
+        recLink.title = active.map(r => r.name).join(", ") + " (Files)";
+        // Use the longest reported stream duration, never a tab-local stopwatch.
+        const seconds = single && Math.floor(Math.max(...single.streams.map(s => s.seconds).filter(Number.isFinite)));
+        recLink.textContent = count > 1 ? "REC × " + count : Number.isFinite(seconds)
+            ? "REC " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+            : "REC starting";
+    }
     function show(m) {
+        showAcquisition(m);
         lastState = m;
         const now = Date.now();
         // what sends output: the tones by their numbers on the generator page, sources, the FRA, and a sweep of the
@@ -164,6 +203,7 @@
     // none within a second gets a connection of the header's own, as before.
     let own = null, pageSocket = null;
     function lost() {
+        showAcquisition(null);
         for (const id of ["hdr-clip-in", "hdr-clip-out"]) badgeOff($(id), true);
         outputIcon("none", "The gateway is not reachable");
         lastState = null;

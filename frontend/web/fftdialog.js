@@ -23,11 +23,12 @@ const FftDialog = (() => {
     // 5.46 s.
     function fmtHz(v) {
         if (!(v > 0) || !isFinite(v)) return "–";
-        return `${v >= 10000 ? v.toFixed(0) : v.toPrecision(4)} Hz`;
+        return Engineering.frequency(v, 4, true);
     }
     function fmtTime(s) {
         if (!(s > 0) || !isFinite(s)) return "–";
-        return s < 1 ? `${(s * 1000).toPrecision(3)} ms` : `${s.toPrecision(3)} s`;
+        const axis = Engineering.time(s);
+        return (s / axis.scale).toPrecision(3) + " " + axis.unit;
     }
 
     // The line under a page's two buttons and in the plots' headings: bin spacing and noise bandwidth at this rate.

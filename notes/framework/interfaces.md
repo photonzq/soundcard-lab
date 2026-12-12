@@ -722,9 +722,10 @@ WAV downloads, a recording's stream and an impulse response alike, are sent as `
 
 Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`, `sweeps.html`, `impedance.html`, `meters.html`,
 `files.html`, `filters.html`, `calibration.html`) has the same header and loads `web/header.js` last. The header has two
-rows whose height never follows what they show: row 1 the title, the links, the output icon and Stop output, which wraps
-whole items only when the window is too narrow for it; row 2 (`div.header-line`, 20 px high) the status line, the input
-and output clipping badges and Stop output's reply, each in room of its own, so that no message moves anything else:
+rows. The current link identifies the page visually and the heading remains available to screen readers.
+The second row shows the input rate and mode, input gaps and output underruns, alongside status and clipping.
+During recording the Files link shows the longest reported stream duration. Stop recording targets the single
+active recorder by PID. With several recordings, the link shows a count and Files offers individual stops.
 
 1. **Links to the pages.** Scope and spectrum, Generator, Lock-in, FRA, Sweeps, Impedance, Meters, Files, Filters and
    Calibration, in that order, each opening in a window of its own (`target` `scm-main`, `scm-generator`, `scm-lockin`,
@@ -733,10 +734,8 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    text. Each page's heading and window title are its link's name ("Scope and spectrum", "Generator", "Lock-in", "FRA",
    "Sweeps", "Impedance", "Meters", "Files", "Filters", "Calibration").
 2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows for 5 s at the
-   right end of row 2, under the button, in a slot 40em wide at its 12 px type, which gives way down to 16em in a narrow
-   window but never follows its text, one line tall also when empty, cut with an ellipsis, with the full text as its
-   title; a page request the gateway could not read (usability review 2.8) shows there too, and a Stop without a gateway
-   says "The gateway is not reachable."
+   right end of row 2, under the button, using at most 45% of the row. Its title gives the full reply.
+
 3. **Indicators** before it. Right beside it, always shown, an icon of whether anything sends output, which the user
    asked for: the speaker glyph of the Windows icon font (U+E767) in the success colour while a tone, a source or a
    frequency-response sweep plays (the state's `tone.on` and `tones[k].on`, the sources' `on` or `playing`, and
@@ -747,8 +746,7 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    reachable", and "Connecting to the gateway" before the header's connection opens. In row 2, before the Stop reply,
    "Input clipping" and "Output clipping" in the error colour while the stream's `clipped_samples` count has risen
    within the last 5 s, so that a short overload is still seen, with the count since the stream opened in the tooltip. A
-   falling count (a reopened stream) is not a rise. Off, each keeps its room (the class `off`, `visibility: hidden`),
-   never the `hidden` attribute.
+   falling count (a reopened stream) is not a rise. Off, each gives its room back to the status line.
 4. **The status line**, at the left of row 2, taking the room the badges and the reply leave, on one line cut with an
    ellipsis, its full text as its title. It shows trouble only: the gateway's `status` while its `level` is `warning` or
    `error`, in that level's colour, with `status_detail` in brackets in the title; and the page's own words about its
@@ -1222,8 +1220,8 @@ $E = N \sum_k w_k^2 / \left(\sum_k w_k\right)^2$, and is the same for every leng
 (`FftDialog.ENBW_BINS`, which keeps them to 16 digits). The example's ENBW is $3.7703 \times 48000/8192 = 3.7703
 \times 5.8594 = 22.09$ Hz. The hop $\mathrm{round}(N(1 - o))$ is the engine's own (at least 1 sample); the preview's
 overlap is fixed at 0.5 in the gateway (`gateway/src/preview.cpp`, `monitor_configure`), so its dialog says "(fixed)"
-and offers no overlap. Frequencies are shown with four significant digits (whole hertz from 10 kHz up) and times with
-three, in ms below 1 s.
+and offers no overlap. Frequencies are shown with four significant digits in Hz or kHz and times with
+three, using the time prefix for the interval.
 
 **Placement.** The dialog is placed beside the panel of the button it was opened from and kept inside the window, so
 that the panel's own settings stay in view: for the main page's side panel, to the left of the panel, over the plots
@@ -1585,7 +1583,7 @@ programs), ASCII wherever possible, and for the trigger level decimals that foll
   | Lock-in table | R, X, Y in `sciText` in FS rms or as a ratio; in V or Pa as plain decimals of five significant digits with the row's SI prefix (Section 22.6); dB and degrees with 2 decimals; reference and ENBW in Hz with 4 |
   | Lock-in PLL line | Hz with 4 decimals; phase error with 4; amplitude in dBFS with 2; then the state at the end, "locked for" the time with 1 decimal, or "not locked" |
   | Fast demodulators and controller | the state on a line of its own above the numbers; `fsci` for R, X, Y and the controller's values, "FS rms" once after R; dB and degrees with 2 |
-  | Frequency-response cursor | Hz with 1 decimal; each value with 2 decimals, signed, `-` where a point has none; the unit once, after the last value |
+  | Frequency-response cursor | Hz with at least 1 decimal, increasing precision for closely spaced points; each value with 2 decimals, signed, `-` where a point has none; the unit once, after the last value |
   | Lock-in readouts' heading | output rate in Sa/s with 1 decimal |
   | Frequency-response impulse | the peak in ms with 2 decimals, signed; the gate's length in ms with 2 and its resolution 1/T in Hz with 1 |
   | Sweeps result line | the steps measured, the steps skipped by stop rules and the total, in boxes as wide as the total's digits |
@@ -1641,6 +1639,16 @@ setting is shown only while it is used or applicable. Every part of the page fol
 4. **Remembered.** Whether a box is open is kept for the page's session, and opening a box never changes a setting.
 
 ### 9.2 Scale controls in the plot headings, and the spacing
+
+The shared display rules in `units.js` and `plot.js` keep the axis coordinates in base units. A linear spectrum
+uses one unit for its entire frequency axis, usually kHz. Sub-hertz tick spacing keeps Hz. Logarithmic axes
+label decades with compact engineering notation (100, 1k, 10k). Wider plots also label 2 and 5 within decades.
+Linear ticks use the decimal places required by the labelled interval, including fractional steps such as 0.25.
+Frequency cursors use absolute Hz with at least one decimal and additional places for closely spaced bins.
+
+Time axes choose one unit for the visible range. The impulse gate fields remain in ms at any zoom.
+The Filters cursor shares one time unit for the applied and edited delays. Live voltage and pressure readouts
+use the prefix rules in Section 22.6. These choices only affect the displayed text.
 
 The user asked for controls that set a plot's x and y scale in the free space of its heading, beside the window
 buttons, stepping 1, 2, 5, and for a tighter layout. The controls are on the plots with a time axis only: the main
@@ -2530,7 +2538,7 @@ console window.
 little-endian; frame $k$ is engine index first $+\,k$; missed frames are zeros), `.blocks` (the stream's 32-byte block
 records of the span, as in Section 2) and `.json` (the sidecar: `phase` `recording` or `ended`, `started_utc`,
 `stream` with `slot`, `direction`, `device`, `share_mode`, `wait_mode`, `session`, `generation`, `stream_mapping` and
-`pre_seconds`, then `sample_rate`, `channels`, `sample_format`, `first_index`, `stop_index`, `files`, and at the end
+`pre_seconds`, then `sample_rate`, `channels`, `sample_format`, `first_index`, `stop_index`, `files`, `time` (below, "Its absolute time"), and at the end
 `ended`, `frames`, `last_index`, `frames_missed`, `missed` as pairs of first index and length, `block_records_lost`,
 `events` as the dictionaries of the engine's events, and `error`). `recorder.exe --export SIDECAR [--format
 auto|wav|rf64] [--out OUT]` writes a WAV or RF64 file of the samples beside them.
@@ -2547,6 +2555,32 @@ and filtered streams.
 For stereo capture, bits 10–12 of a block's `flags` encode the map. Code 0 means unavailable. Codes 1–4
 mean LR, LL, RR, and RL, respectively. These bits carry through to the filtered block log. The block record
 size and discontinuity flags retain their existing meaning.
+
+**Its absolute time.** `started_utc` is the recorder's wall clock, to the second, when it opened the files, and no
+sample's time; the sidecar's `time` gives that. The block records' `qpc_100ns` are on the engine's packet clock
+(`CLOCK_MONOTONIC` on Linux, the performance counter on Windows, in 100-ns units; `engine/src/platform_*.cpp`,
+`plat_monotonic_100ns`), which counts from the machine's start and has no date. `time` holds `clock` (that clock's
+name), `units` (`100 ns`), `utc_epoch` (`1601-01-01T00:00:00Z`: UTC is counted in 100-ns units from then, as a Windows
+FILETIME and the engine's `plat_utc_100ns`), `synchronized` (whether the system keeps its clock synchronized, from
+`adjtimex` on Linux; null on Windows, where it is not known), `anchors`, and the first frame's time:
+`first_frame_clock_100ns` (on the packet clock), `first_frame_utc_100ns` and `first_frame_utc` (text to the
+microsecond), and `first_frame_packets` (how many packets gave it).
+
+- An anchor is `[clock, utc, half_gap]`: the packet clock and UTC read together, the clock's value the middle of two
+  reads around the UTC read, and half the time between those two, the anchor's uncertainty; the best of five tries.
+  The recorder takes one at the start, one every 60 s and one at the end, about 60 bytes of the sidecar each, 180 in
+  three hours. One costs 0.3 µs on the Linux test machine and 0.4 to 1.8 µs on the Windows test computer
+  (`gateway/checks/recorder_check.cpp`). On Linux the time service steers UTC and `CLOCK_MONOTONIC` alike, so their
+  difference changes only when the clock is stepped, which the anchors show; on Windows the performance counter is
+  never steered while UTC is, and the anchors follow the drift between them.
+- The first frame's packet-clock time is the mean, over the first 100 packets that carry a time, of each packet's time
+  less its frames from the first frame at the nominal rate: a hundred packets divide the packets' scatter by ten, while
+  a rate 19 ppm off adds about 10 µs over that second. Its UTC is the nearest anchor's UTC plus the packet clock's
+  difference from it. Any other frame's time follows from its index, with the block records near it or the rate.
+- What it does not hold: the time between the sound at the converter and the packet's time, a few milliseconds and the
+  device's own, which only a loopback measurement can find; and UTC itself is only as good as the time service, within
+  a few milliseconds on the Linux test machine (plan Section 41.5). The integers of 100-ns UTC pass $2^{53}$, so a
+  JavaScript reader takes `first_frame_utc`.
 
 **Its status.** Once a second, `DIR/NAME.status.json`, and `PID.json` in the folder `soundcard-recorder` under
 `%LOCALAPPDATA%`, hold `pid`, `name`, `dir` and, for each stream, `file`, `frames`, `next_index`, `frames_missed`,
@@ -3606,7 +3640,7 @@ message to the gateway. The response must not move by $180^\circ$ or more betwee
   crossing, the phase margin on the phase plot and the gain margin on the magnitude plot.
 - **Group delay**, a check box in the Phase plot's head, kept: a plot below the phase of
   $-(1/360^\circ)\, d\varphi/df$ for each estimator shown, by central differences with each phase step modulo
-  $360^\circ$, smoothed with the magnitude's smoothing selection, in ms, or in µs when its largest value is below 1 ms.
+  $360^\circ$, smoothed with the magnitude's smoothing selection, with one time unit chosen from the largest absolute delay.
   The cursor reads it.
 - The CSV is unchanged.
 
@@ -3833,7 +3867,7 @@ the frequency-response page to the Sweeps page, whose sweeper measures the raw o
 26.3). The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of
 voltages.
 
-Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
+Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS and ratios take none. Frequency readouts use Hz or kHz according to context (Section 9.2). Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 
 ### 22.7 Checks
 

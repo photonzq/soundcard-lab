@@ -56,7 +56,8 @@ button {
     padding: 2px 6px;
 }
 
-.button-primary {
+.button-primary,
+:is(#f-apply, #li-set, #imp-measure, #rec-start, #tone-toggle, #src-start, #imp-spot-start, #t-start, #d-start) {
     --button-stroke: var(--accent-dark1, #385C9E);
     --button-fill: color-mix(in srgb, var(--button-stroke) 20%, white);
 }
@@ -193,9 +194,7 @@ h2 {
     color: var(--text2);
 }
 
-/* The header in two rows whose height never follows what they show (interfaces.md, Section 8.3): row 1 the title, the
-   links, the output icon and Stop output, which wraps whole items only when the window is too narrow for it; row 2
-   (.header-line, below) the status, both clipping badges and the Stop reply, each in room of its own. */
+/* Navigation and output controls above a single line of acquisition and page status. */
 header {
     display: flex;
     align-items: baseline;
@@ -592,9 +591,25 @@ a {
     color: var(--accent-dark2);
 }
 
-/* The header shared by the pages (header.js). Row 1: the links after the title, the current page as plain text; the
+/* The header shared by the pages (header.js). Row 1: the links, the current page as plain text; the
    output indicator and Stop output at the right end. */
-.page-links { display: flex; gap: 12px; }
+header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.page-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+#hdr-health { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#hdr-rec { color: var(--error); font-weight: 600; font-variant-numeric: tabular-nums; }
+#hdr-rec, #hdr-rec-stop { white-space: nowrap; flex: none; }
+#hdr-rec-stop { padding: 0 5px; height: 20px; font-size: 12px; }
+.header-line > .stop-message:empty, .header-line .clip-badge.off { display: none; }
+header .header-line > #status:not(:empty) { flex-basis: auto; }
+.meter-clipped .meter-title::after { content: " CLIP"; color: var(--error); font-weight: 600; }
+
+.buttons:has(> :is(#fra-start, #sw-start, #f-apply, #imp-measure, #li-set, #rec-start, #tone-toggle, #src-start, #imp-spot-start)) {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--panel);
+    padding-block: 3px;
+}
 .page-links a[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: none; }
 .header-end { margin-left: auto; display: flex; align-items: baseline; gap: 12px; }
 /* Row 2, a line of fixed height. The status takes the room the others leave, on one line cut with an ellipsis (its
@@ -604,9 +619,7 @@ a {
 .header-line > #status { flex: 1 1 0; min-width: 0; height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .clip-badge { flex: none; font-weight: 600; white-space: nowrap; }
 .clip-badge.off { visibility: hidden; }
-/* The Stop reply: 40em of its 12 px type, giving way down to 16em in a narrow window, never to its text; one line
-   tall also when empty, cut with an ellipsis, its full text in its title (header.js). */
-.header-line > .stop-message { flex: 0 1 40em; min-width: 16em; height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.header-line > .stop-message { flex: 0 1 auto; min-width: 0; max-width: 45%; height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 /* The output indicator beside Stop output (interfaces.md, Section 8.3): a speaker glyph of the Windows icon font, in
    the success colour while anything sends output (status-ok), the text colour while the output is open and silent,
    and the disabled text colour without an output stream or a gateway. */

@@ -391,7 +391,7 @@ const GenFilter = (() => {
         const X = f => ax.frac(f) * Pl.pw;
         const r = RANGES[key](p ? p[key].filter(v => v !== null && isFinite(v)) : []);
         const Y = v => (1 - (v - r.lo) / (r.hi - r.lo)) * Pl.ph;
-        for (const t of ax.ticks) Pl.gridX(X(t.f), t.label);
+        frequencyGrid(Pl, ax);
         for (const t of linTicks(r, key === "mag_db" ? 4 : 3)) Pl.gridY(Y(t.v), t.label);
         Pl.clip();
         if (p) trace(Pl, p.f, p[key], X, Y);

@@ -191,7 +191,7 @@ function setup(m) {
 
 // The Preset list's bubble: what each preset sets, from the gateway's settings, and why it is there (FLT-13).
 function presetBubble(f) {
-    const hz = v => (v >= 1000 ? `${+(v / 1000).toPrecision(4)} kHz` : `${+Number(v).toPrecision(4)} Hz`);
+    const hz = v => Engineering.frequency(Number(v));
     const side = (name, c) => (c && c.on ? `${name} ${f.types[c.type] || c.type}, order ${c.order}, at ${hz(c.corner_hz)}` :
         `${name} off`);
     const parts = ["A preset fills in the settings; Apply loads them."];
@@ -337,7 +337,7 @@ function drawFreqPlot(Pl, key, yUnit, range, transform, yTicks) {
     const vals = tr.flatMap(t => t.p[key].map(transform)).filter(v => v !== null && isFinite(v));
     const r = range(vals);
     const Y = v => (1 - (v - r.lo) / (r.hi - r.lo)) * Pl.ph;
-    for (const t of ax.ticks) Pl.gridX(X(t.f), t.label);
+    frequencyGrid(Pl, ax);
     for (const t of yTicks(r)) Pl.gridY(Y(t.v), t.label);
     Pl.clip();
     for (const t of tr) line(Pl, t.p.f, t.p[key].map(transform), X, Y, t.color, t.dash);
@@ -384,6 +384,7 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
     }
     const pad = 0.08 * (hi - lo || 1);
     const r = {lo: lo - pad, hi: hi + pad};
+    const timeAxis = Engineering.time(t1);
     const X = log ? (s => (Math.log10(Math.max(s, t0)) - Math.log10(t0)) / (Math.log10(t1) - Math.log10(t0)) * Pl.pw)
                   : (s => s / t1 * Pl.pw);
     const Y = v => (1 - (v - r.lo) / (r.hi - r.lo)) * Pl.ph;
@@ -393,14 +394,14 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
             Pl.gridX(X(s), s >= 1 ? `${s} s` : s >= 1e-3 ? `${s * 1e3} ms` : `${+(s * 1e6).toPrecision(3)} µs`);
         }
     } else {
-        const st = niceStep(t1 * 1e3, 6);
-        for (let ms = 0; ms <= t1 * 1e3 + 1e-9; ms += st) Pl.gridX(X(ms / 1e3), fmt(ms, st));
+        const st = niceStep(t1, 6);
+        for (let t = 0; t <= t1 + st / 100; t += st) Pl.gridX(X(t), fmt(t / timeAxis.scale, st / timeAxis.scale));
     }
     for (const t of linTicks(r, 5)) Pl.gridY(Y(t.v), t.label);
     Pl.clip();
     for (const t of tr) line(Pl, t.p[tKey], t.p[yKey], X, Y, t.color, t.dash);
     Pl.unclip();
-    Pl.frame(log ? "" : "ms", "");
+    Pl.frame(log ? "" : timeAxis.unit, "");
     samplesAxis(Pl, X, t0, t1, log, yUnit);
 }
 
@@ -522,14 +523,17 @@ const CURSOR_IDS = {mag: "f-cursor", phase: "f-cursor-phase", gd: "f-cursor-gd"}
 function cursorReadout() {
     let html = "";
     if (hoverF !== null) {
-        const parts = traces().map((t, k) => {
+        const curves = traces();
+        const delays = curves.map(t => interpAt(t.p, "group_delay_s", hoverF));
+        const time = Engineering.time(Math.max(...delays.map(v => Math.abs(v || 0)), 0) || 1e-3);
+        const parts = curves.map((t, k) => {
             const m = interpAt(t.p, "mag_db", hoverF), ph = interpAt(t.p, "phase_deg", hoverF);
-            const gd = interpAt(t.p, "group_delay_s", hoverF);
+            const gd = delays[k];
             if (m === null) return "";
             return `${k ? "being edited" : "applied"} ${fnum(m, 3, 2, true)} dB, ` +
-                   `${fnum(ph === null ? null : wrap(ph), 3, 1, true)}°, ${fnum(gd === null ? null : gd * 1e3, 4, 3, false)} ms`;
+                   `${fnum(ph === null ? null : wrap(ph), 3, 1, true)}°, ${fnum(gd === null ? null : gd / time.scale, 4, 3, false)} ${time.unit}`;
         }).filter(Boolean);
-        html = parts.length ? `${fnum(hoverF, 5, 1, false)} Hz: ${parts.join("; ")}` : "";
+        html = parts.length ? `${cursorHz(hoverF)}: ${parts.join("; ")}` : "";
     }
     for (const [key, id] of Object.entries(CURSOR_IDS)) {
         const el = $(id), mine = key === hoverPlot ? html : "", text = mine.replace(/<[^>]*>/g, "");
