@@ -1328,7 +1328,7 @@ function spectrumTop(pu) {
     return 10 * Math.ceil(m / 10 - 1e-9) || 0;
 }
 
-// The Trigger list's values (Section 8.9): "free"; "auto:N", the rising edge of output N; "gen:tone:k" and
+// The Trigger list's values (Section 8.10): "free"; "auto:N", the rising edge of output N; "gen:tone:k" and
 // "gen:source:k", the phase of tone k (0 to 3) or of source slot k (0 to 7). A phase choice falls back to the level
 // trigger on the output of the last "auto:" choice (output 1 if none), at the trigger level (lastAuto).
 const trigKind = v => v === "free" ? "free" : /^gen:/.test(v) ? "gen" : "auto";
@@ -1386,7 +1386,7 @@ function previewUnitTexts() {
 const vrangeValues = () => Array.from($("pv-vrange").options).filter(o => !o.hidden).map(o => parseFloat(o.value))
     .filter(v => v > 0).sort((a, b) => a - b);
 
-// The source kinds that keep a phase (Section 8.9): a sine and a waveform (square, triangle, sawtooth). The others,
+// The source kinds that keep a phase (Section 8.10): a sine and a waveform (square, triangle, sawtooth). The others,
 // the noises, the sweep, the multitone, the sequence, DC, a pass-through and a control output, offer no phase choice.
 const PHASE_KINDS = ["sine", "wave"];
 
@@ -1485,7 +1485,7 @@ function showPvFft() {
 }
 
 // The trigger level goes to the gateway in FS whatever the units shown (Section 22.6).
-// A phase choice (Section 8.9) sends trigger "generator" with gen_ref, gen_number and gen_phase_deg, and channel and
+// A phase choice (Section 8.10) sends trigger "generator" with gen_ref, gen_number and gen_phase_deg, and channel and
 // level for its fallback: the output of the last "auto:" choice, at the trigger level.
 function sendPreview() {
     const trig = $("pv-trig").value, kind = trigKind(trig);
@@ -1717,7 +1717,7 @@ function staleHeadings() {
 // The time plot's status line (#pt-info, one line in the heading that takes the room left and cuts its text with an
 // ellipsis, style.css: text that comes or goes moves nothing): free running, triggered (on a tone's or source's phase
 // while the phase trigger is in use) or waiting for a trigger, the frames the gateway missed, and the gateway's
-// trigger_note when it falls back (Section 8.9), "Tone 2 does not play: level trigger on output 1.", after the wait
+// trigger_note when it falls back (Section 8.10), "Tone 2 does not play: level trigger on output 1.", after the wait
 // for the next phase crossing (next_trace_s) when there is one.
 function trigStatus(m) {
     const trig = $("pv-trig").value, p = state && state.preview ? state.preview : {};

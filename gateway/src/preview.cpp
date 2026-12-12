@@ -177,7 +177,7 @@ static std::string g_key;  // mapping name and generation of the output slot the
 static uint32_t g_key_gen = 0;
 static double g_t_out = 0.0;  // the next out_readout (the pump's t_out)
 
-// The phase reference of the generator trigger as code 77 last answered it (interfaces.md, Section 8.9), for the tone
+// The phase reference of the generator trigger as code 77 last answered it (interfaces.md, Section 8.10), for the tone
 // or source it was asked for, kept between the asks. An answer for another tone or source than the one chosen does not
 // count: the preview then triggers on the level until the new answer comes.
 enum RefStatus { REF_NONE = 0, REF_OK = 1, REF_REFUSED = 2, REF_NO_ANSWER = 3 };
@@ -218,7 +218,7 @@ PreviewCfg preview_cfg() {
 
 OutputMonitor* preview_monitor() { return g_open ? &g_mon : nullptr; }
 
-// ---- the phase trigger's reference (interfaces.md, Section 8.9) ---------------------------------------------------------
+// ---- the phase trigger's reference (interfaces.md, Section 8.10) ---------------------------------------------------------
 
 static int ref_kind(const PreviewCfg& c) { return c.gen_ref == "source" ? 1 : 0; }
 static int ref_number(const PreviewCfg& c) { return static_cast<int>(c.gen_number); }
@@ -450,7 +450,7 @@ static void preview_message(const Msg* m) {
     if (mhas(m, "span")) jset_num(d, c, "span", std::min(std::max(mnum(m, "span", jnum(c, "span", 0.005)), 1e-4), 1.0));
     static const char* const kTriggers[] = {"auto", "free", "generator"};
     if (mstr_in(m, "trigger", kTriggers, 3)) jset_str(d, c, "trigger", mstr(m, "trigger", "auto"));
-    // The phase trigger's tone or source (interfaces.md, Section 8.9): an unknown gen_ref is ignored, gen_number is
+    // The phase trigger's tone or source (interfaces.md, Section 8.10): an unknown gen_ref is ignored, gen_number is
     // kept within 0 to 3 for a tone and 0 to 7 for a source slot (also when only gen_ref changes), and gen_phase_deg
     // within 0 to 360 degrees.
     static const char* const kGenRefs[] = {"tone", "source"};
@@ -499,7 +499,7 @@ bool preview_handle(const char* kind, const Msg* m) {
 
 // The preview field of the state message: the settings (the phase trigger's with their defaults until a page sets
 // them), with open, rate and bin_hz while the monitor is open, and the trigger in use with its note and, while the phase
-// trigger waits for a full trace, next_trace_s (Section 8.9).
+// trigger waits for a full trace, next_trace_s (Section 8.10).
 void preview_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     yyjson_mut_val* p = jcopy(d, S());
     const PreviewCfg c = preview_cfg();

@@ -5,6 +5,7 @@
 
 #include "gw.h"
 #include "modules.h"
+#include "net_addresses.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -102,21 +103,27 @@ static std::string default_web() {
 }
 
 int main(int argc, char** argv) {
-    std::string host = "127.0.0.1", web;
+    // Every network interface by default, so that other computers and phones open the page; --local-only (or --host
+    // 127.0.0.1) keeps it to this computer (interfaces.md, Section 8.9).
+    std::string host = "0.0.0.0", web;
     int port = 8765;
     double fps = 30.0, persist_rate = 10.0;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--host" && i + 1 < argc) host = argv[++i];
+        else if (a == "--local-only") host = "127.0.0.1";
         else if (a == "--port" && i + 1 < argc) port = std::atoi(argv[++i]);
         else if (a == "--fps" && i + 1 < argc) fps = std::atof(argv[++i]);
         else if (a == "--persist-rate" && i + 1 < argc) persist_rate = std::atof(argv[++i]);
         else if (a == "--web" && i + 1 < argc) web = argv[++i];
         else {
             std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
-                        "Section 8).\n\nusage: gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--persist-rate 10] "
-                        "[--web DIR]\n"
-                        "Without --web the pages are taken from web/ beside the program or one folder up.\n");
+                        "Section 8).\n\nusage: gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] "
+                        "[--persist-rate 10] [--web DIR]\n"
+                        "The gateway listens on every network interface (--host 0.0.0.0) and asks no password, so every "
+                        "device on\nthose networks can open the page and control the instrument; --local-only "
+                        "(--host 127.0.0.1) keeps it\nto this computer. Without --web the pages are taken from web/ "
+                        "beside the program or one folder up.\n");
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
@@ -139,7 +146,10 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleCtrlHandler(on_console, TRUE);
 #endif
-    gw_log("accent %s (%s); open http://%s:%d/", G->accent_dark1.c_str(), G->accent_source.c_str(), host.c_str(), port);
+    gw_log("accent %s (%s)", G->accent_dark1.c_str(), G->accent_source.c_str());
+    for (const std::string& line : page_address_lines(host, port, host_is_any(host) ? lan_ipv4_addresses()
+                                                                                    : std::vector<std::string>()))
+        gw_log("%s", line.c_str());
     gw_run();
     gw_shutdown();
     server_stop();

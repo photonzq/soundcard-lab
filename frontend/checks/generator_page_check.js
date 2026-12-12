@@ -1614,7 +1614,7 @@ check("and the rows keep their summaries after the refit (1 = 'Sine, 1 kHz' on t
       blockTexts()[0].lines[0] === "Sine, 1 kHz" ? 1 : 0, 1, 0);
 measure = () => undefined;
 
-// ---- the preview triggered on the generator's phase (interfaces.md, Section 8.9) ---------------------------------------
+// ---- the preview triggered on the generator's phase (interfaces.md, Section 8.10) ---------------------------------------
 console.log("the preview's phase trigger");
 {
     for (const id of ["src-dialog", "tone-dialog"]) if (elements[id].open) elements[id].close();

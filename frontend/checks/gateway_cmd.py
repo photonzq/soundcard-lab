@@ -33,8 +33,9 @@ def gateway_exe():
 
 def gateway_command():
     """[executable, ...]: the gateway to start, without its --port argument, serving the pages of this checkout
-    (frontend/web), whichever checkout the gateway was built from."""
-    return [str(gateway_exe()), "--web", str(Path(__file__).resolve().parents[1] / "web")]
+    (frontend/web), whichever checkout the gateway was built from. --local-only: the checks open the page on this
+    computer, and a gateway listening on the network (its default) makes Windows's firewall ask about each new build."""
+    return [str(gateway_exe()), "--local-only", "--web", str(Path(__file__).resolve().parents[1] / "web")]
 
 
 def gateway_name():

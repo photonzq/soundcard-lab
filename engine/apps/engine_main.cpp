@@ -1893,7 +1893,7 @@ int main(int argc, char** argv) {
                 live_lockin_snapshot(&live);
                 break;
             }
-            case CMD_GEN_REFERENCE: {  // a tone's or source's phase reference (interfaces.md, Section 8.9)
+            case CMD_GEN_REFERENCE: {  // a tone's or source's phase reference (interfaces.md, Section 8.10)
                 const int64_t kind = r->iargs[0], which = r->iargs[1];
                 if (queue == nullptr) {
                     fail(r, &status, 1, "no output");

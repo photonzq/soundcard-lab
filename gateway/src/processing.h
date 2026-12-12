@@ -75,7 +75,7 @@ const float* history_newest(const ScopeHistory* h, uint64_t frames, uint64_t* go
 // Minimum-maximum pairs of y (n values x ch channels) over `pixels` columns: out is ch x (2 pixels).
 void minmax(const float* y, uint64_t n, uint32_t ch, uint32_t pixels, std::vector<float>* out);
 
-// SCOPE_GENERATOR is the Generator page's preview's phase trigger (interfaces.md, Section 8.9); it has no name in
+// SCOPE_GENERATOR is the Generator page's preview's phase trigger (interfaces.md, Section 8.10); it has no name in
 // kScopeModes, which are the main page's modes.
 enum ScopeMode { SCOPE_AUTO = 0, SCOPE_NORMAL = 1, SCOPE_FREE = 2, SCOPE_GENERATOR = 3 };
 enum ScopeSlope { SCOPE_RISING = 0, SCOPE_FALLING = 1 };
@@ -109,7 +109,7 @@ struct ScopeAccepted {
 // (the last trace stays).
 //
 // The generator mode triggers on the phase of a tone or source the engine plays, from its phase reference (code 77,
-// interfaces.md, Section 8.9): the phase phi0 (in 1/2^64 of a cycle) holds at frame index0 and advances by step per
+// interfaces.md, Section 8.10): the phase phi0 (in 1/2^64 of a cycle) holds at frame index0 and advances by step per
 // frame, so the chosen phase phi recurs at t_m = index0 + ((phi - phi0) mod 2^64) / step + m 2^64 / step, the times of
 // the engine's generator trigger with no output-to-input offset (trig_generator_next, engine/src/trigger.cpp). The
 // newest t_m with the pre-trigger frames before it and a full span after it is shown; no sample is examined. Without a

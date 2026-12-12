@@ -277,7 +277,7 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 68 | `INPUT_CONTROL_SET` | none (the engine's input) | `iargs[0]`: the control's index in the list; `args[0]`: the gain in dB, the nearest position taken | `results[0]`: the value read back, dB | Sets one control (Section 28.4) |
 | 69 | `INPUT_ROUTE_SET` | none (the engine's input) | `text`: PipeWire's route name | none | Chooses the microphone in shared mode (Section 28.4) |
 | 75 | `INPUT_CHANNELS_SET` | none (the engine's input) | `iargs[0]`: 0 In 1 left and In 2 right, 1 left on both, 2 right on both, 3 swapped | none | Maps the input's channels to In 1 and In 2 (Section 28.5) |
-| 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot; `iargs[1]`: its number | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.9); result code 3 when it does not play or keeps no phase |
+| 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot; `iargs[1]`: its number | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.10); result code 3 when it does not play or keeps no phase |
 | 99 | `SHUTDOWN` | none | none | none | Stops the streams and ends the engine |
 
 Amplitudes above the output's level limit are held at the limit, and the reply says so; for code 40 this applies to
@@ -421,8 +421,8 @@ the engine. Dropping the library entirely is the same as the second case restric
 The gateway is a compiled program on the engine's computer (`gateway/`, plan Section 36). It sets the engine's live
 oscilloscope and spectrum with the commands of Section 11.3 and forwards their results (Section 10), computes the rows
 of the spectrogram and the measurements of Section 18, serves the page and its files over HTTP, and talks to the page
-over one WebSocket. It listens on 127.0.0.1 unless told otherwise:
-`gateway.exe [--host 127.0.0.1] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]`, with `recorder.exe` (Section 15.5) in the same
+over one WebSocket. It listens on every network interface unless told otherwise (Section 8.9):
+`gateway.exe [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]`, with `recorder.exe` (Section 15.5) in the same
 folder; `--web` names the folder of the pages, by default `frontend/web`. `start.ps1` in the repository's root starts
 the engine and the gateway together.
 
@@ -467,7 +467,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
-| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.9, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
+| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
 `lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8) |
@@ -1362,7 +1362,34 @@ presses giving the last value; the main page's tone level stepped by 0.01 dB, ac
 check and played at −29.99 dBFS, and by $10^{-6}$ FS in its absolute form, played at
 $20\log_{10}(0.031659 + 10^{-6})$ dBFS to $2 \times 10^{-7}$ dB.
 
-### 8.9 The preview triggered on the generator's phase
+### 8.9 Where the page is opened
+
+The page is meant to be opened from other computers and phones as well as from the computer that runs the program, so
+the gateway offers it on the network unless told not to.
+
+- **Every network interface by default.** The gateway listens on `0.0.0.0`, on Windows and Linux alike, so another
+  computer or a phone opens the page at this computer's network address with no option given. `--local-only`, the same
+  as `--host 127.0.0.1`, keeps the page to this computer, and `--host ADDRESS` listens on one address. The setting is a
+  command-line option only, kept for no later run, as the user decided. The launcher (`soundcardlab --local-only`),
+  `start.sh --local-only` and `start.ps1 -LocalOnly` pass it on.
+- **No password.** Every device on the networks this computer is on can open the pages and control the instrument,
+  what it plays included. On a network that is not trusted, start with `--local-only` and reach the page from another
+  computer through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then `http://127.0.0.1:8765/` there).
+- **The addresses printed at start.** Once it listens, the gateway prints `open http://127.0.0.1:PORT/ on this
+  computer`, then `on the network:` followed by one address for each of this computer's IPv4 addresses, and a line that
+  names the missing password and `--local-only`. The addresses are those of the interfaces that are up, without the
+  loopback (127.0.0.0/8) and the link-local addresses (169.254.0.0/16) a computer gives itself when no network assigns
+  one; Windows lists them with `GetAdaptersAddresses`, Linux with `getifaddrs` (`gateway/src/net_addresses.cpp`). With
+  `--local-only` the gateway prints `open http://127.0.0.1:PORT/ (this computer only)`, and with one address the page's
+  address on it. `gateway/checks/net_addresses_check.cpp` checks these lines and that the list holds no loopback,
+  link-local or repeated address.
+- **IPv4 only.** CivetWeb listens on IPv4 for `0.0.0.0`; a page over IPv6 needs `--host` with an IPv6 address.
+- **Firewalls.** On Windows, the first start of a gateway program at a new path makes Windows's firewall ask whether to
+  let it through; the page on this computer works either way. On Linux a firewall such as ufw or firewalld may need
+  the port opened. The checks start the gateway and the package's launcher with `--local-only`, so a run of the checks
+  asks nothing (`frontend/checks/gateway_cmd.py`, `packaging/package_check_windows.py`, `package_check_linux.py`).
+
+### 8.10 The preview triggered on the generator's phase
 
 The preview's level trigger looks for a crossing on one output; with that output switched off, silent or missing, it
 finds none and the trace runs free. The generator knows the phase of what it plays, so the preview can trigger on it
@@ -1495,10 +1522,17 @@ installed, Cambria Math on Windows. The program ships no math font (the user's c
 Noto Sans Math alone the formulas are drawn in one font but their brackets and braces do not stretch (ui_audit.md,
 LCK-19, IMP-23, SHR-11).
 
-The units' symbols outside Latin-1 (Ω, √, the minus of the formulas) are not in Selawik, the page's own text font
-for Linux: the browser takes them from the system's fonts, which on the Linux test machine (Ubuntu 24.04) are Noto
-Sans for text and DejaVu Sans Mono for values; both hold them, and a render there with the page's stylesheet showed
-"1.2346 kΩ", "µV/√Hz", "FS²/Hz" and "°" drawn in both fonts. A new symbol is to be checked the same way.
+The pages use 62 characters outside ASCII: 9 icons of the private use area, all in the shipped icon font (SCM Icons),
+and 53 others (Latin-1 signs, Greek letters, dashes and spaces, arrows, mathematical operators and brackets), of which
+the shipped text font, Selawik, lacks 41 (Ω, √, −, the Greek letters, the operators). The browser takes those from the
+system's fonts. On the Linux test machine (Ubuntu 24.04) every one of the 53 is in at least three installed fonts:
+DejaVu Sans Mono, the values' font there, holds 51 (not ∥ and ⏟, which only formulas use), Noto Sans, the system's text
+font, the Latin-1 signs, Greek and punctuation, and Noto Sans Math every symbol of the formulas, ⏟ and ∥ included. A
+render there in Chrome with the page's stylesheet drew all of them, in the text font and in the value cells, the icons
+and the formulas, without a missing glyph. With Noto Sans Math as the only math font a formula's brackets and braces
+do not stretch to their contents (engine/README.md, "A math font for the formulas"; the fix is a math font such as
+Latin Modern Math, `fonts-lmodern`). `linux_font_coverage.sh` and `make_glyph_page.js` (`scripts_archive/splitter`)
+repeat the check for a new character.
 
 Every displayed value and all text inside the plots use a fixed-width font, on every page, so that digits keep their
 places as the values change: `"Cascadia Mono", Consolas, monospace` (on Linux the system's monospaced font, DejaVu Sans
@@ -2623,8 +2657,8 @@ queue 0.25 s" in groups that never break inside, the length in h, min and s in a
 recorder's error on a line of its own in the error colour. The form follows the gateway's settings for a field not
 focused and not changed, a sent value waiting up to three states.
 
-The panel keeps its own WebSocket and reads only `state`, so any page can hold it. The gateway listens on 127.0.0.1
-only (Section 8); the page's settings reach `record.py` as separate arguments, never through a shell. A start at a
+The panel keeps its own WebSocket and reads only `state`, so any page can hold it. Any device that opens the page can
+use it, since the gateway listens on the network unless started with `--local-only` (Section 8.9); the page's settings reach `record.py` as separate arguments, never through a shell. A start at a
 scope trigger or at a set time, and a stop at an index, need an option for a first index or a stop index per stream,
 which the recorder will gain when the gateway asks for it here. Checks: `frontend/checks/recordings_check.py` (the
 gateway's side with stand-in recorder scripts and stand-in status files, no engine) and `record_page_check.js` (the
@@ -4871,9 +4905,9 @@ message saying so (Section 37.1 of the plan).
 
 ### 27.5 The gateway
 
-- `--host <address>` sets the address the gateway listens on, 127.0.0.1 by default. With `0.0.0.0` it listens on every
-  network interface, and every device on that network can open the pages and control the instrument: the gateway asks
-  for no password.
+- The gateway listens on every network interface by default, as on Windows, and `--local-only` keeps it to the machine
+  itself (Section 8.9): every device on the network can open the pages and control the instrument, since the gateway
+  asks for no password.
 - The recorder runs as a child process started with `posix_spawn` (a `fork` and `exec`) from the gateway's own folder,
   in a session of its own, its output in `NAME.log`. `SIGTERM` is its stop, in place of the named event
   `Local\scm-rec-stop-<pid>`, and it closes its files as it does on that event. The gateway and `recorder --stop PID`

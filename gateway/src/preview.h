@@ -23,7 +23,7 @@ constexpr double kMonitorMeasureSeconds = 0.5;
 
 // The preview's settings as the monitor takes them (gateway.py, prev_cfg; interfaces.md, Section 8, message
 // `preview`): span (s), trigger ("auto": a rising edge through `level` on output `channel`, free-running after a third
-// of a second without one; "generator": the phase of a tone or source, Section 8.9; "free": the newest span), channel,
+// of a second without one; "generator": the phase of a tone or source, Section 8.10; "free": the newest span), channel,
 // level (FS), nfft, window (a name of WINDOWS), average (0: the latest FFT frame; N > 0: exponential average with a
 // time constant of N frames), pixels, and for "generator" gen_ref ("tone" or "source"), gen_number (0 to 3 for a tone,
 // 0 to 7 for a source slot) and gen_phase_deg (the trigger phase, 0 to 360 degrees). With "generator", channel and level
@@ -42,7 +42,7 @@ struct PreviewCfg {
     double gen_phase_deg;
 };
 
-// A tone's or source's phase reference as code 77 gives it (interfaces.md, Section 8.9): the phase phase0 (1/2^64 of a
+// A tone's or source's phase reference as code 77 gives it (interfaces.md, Section 8.10): the phase phase0 (1/2^64 of a
 // cycle) holds at output frame index0 and advances by step per frame.
 struct PreviewPhaseRef {
     uint64_t index0, phase0, step;
@@ -106,7 +106,7 @@ bool preview_open(const char* name, uint32_t generation);
 // The "out_readout" text message (gateway.py, _out_readout).
 std::string preview_readout_text();
 // The generator part sent a tone or source command (wiring.cpp connects it): with a phase trigger chosen, the preview
-// asks for the phase reference again (interfaces.md, Section 8.9).
+// asks for the phase reference again (interfaces.md, Section 8.10).
 void preview_generator_command();
 // The phase-reference requests still running (tasks of their own), for checks that wait for them.
 int preview_tasks();

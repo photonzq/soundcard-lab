@@ -48,8 +48,9 @@ Then, from the repository folder,
 starts the engine and the gateway in that window and opens `http://127.0.0.1:8765/` once the gateway answers; Ctrl+C
 or closing the window stops both. `-Shared` shares the input and the output with other programs; without it the engine
 opens both exclusively, timer-driven, its default. `-EngineArgs` passes further engine options (`engine.exe --help`
-lists them: devices, buffer, level limit, ramp time), `-Port` the gateway's port, and `-NoBrowser` leaves the browser
-alone. An engine already running is used as it is.
+lists them: devices, buffer, level limit, ramp time), `-Port` the gateway's port, `-LocalOnly` keeps the page to this
+computer (the gateway otherwise listens on every network interface and prints the page's addresses), and `-NoBrowser`
+leaves the browser alone. An engine already running is used as it is.
 
 The two programs can also be started by hand, each in its own window: the engine first, then the gateway, which finds
 the engine by itself and keeps looking if the engine starts later or restarts.
@@ -62,8 +63,9 @@ the engine by itself and keeps looking if the engine starts later or restarts.
 & "$env:LOCALAPPDATA\soundcard-gateway-build\msvc-release\gateway.exe"
 ```
 
-The gateway listens on 127.0.0.1 by default; `--host` sets another address (`0.0.0.0`: every network interface, with
-no password), `--port` the port and `--web` the folder of the pages (by default this folder's `web`). `recorder.exe`
+The gateway listens on every network interface by default, with no password, and prints the page's addresses at start
+(`notes/framework/interfaces.md`, Section 8.9); `--local-only` keeps it to this computer and `--host` sets one address,
+`--port` the port and `--web` the folder of the pages (by default this folder's `web`). `recorder.exe`
 must stay beside `gateway.exe`. The checks find both programs in the same build folders, or in the folders the
 environment variables `SCM_ENGINE_BIN` (the engine's) and `SCM_GATEWAY_BIN` (the gateway's program or folder) name
 (`scm_client/programs.py`).
@@ -635,16 +637,17 @@ With the engine and the gateway started by the profiler on this computer:
 & "C:\ProgramData\anaconda3\python.exe" frontend\tools\perf_profile.py --local --json perf-local.json
 ```
 
-With the engine and the gateway running on another computer, reached over a cable or Wi-Fi: start them there, the
-gateway with `--host` set to that computer's address on the network you trust, then point the profiler at it.
+With the engine and the gateway running on another computer, reached over a cable or Wi-Fi: start them there (the
+gateway listens on every network interface by default; `--host` sets the address on the network you trust), then point
+the profiler at it.
 `--remote-cmd` is a command that runs Python on that computer with a script on its standard input; the profiler sends it
 `frontend/tools/perf_sampler.py` for each window, which reports the engine's and the gateway's CPU and memory there (it
-needs psutil). The gateway asks for no password: on a network you do not trust, leave it on 127.0.0.1 and reach it
-through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 USER@HOST`, then `--url http://127.0.0.1:8765`).
+needs psutil). The gateway asks for no password: on a network you do not trust, start it with `--local-only` and reach
+it through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 USER@HOST`, then `--url http://127.0.0.1:8765`).
 
 ```bash
 ~/soundcard-engine-build/linux-release/engine --capture-shared --no-render &
-~/soundcard-gateway-build/linux-release/gateway --host ADDRESS --port 8765 &
+~/soundcard-gateway-build/linux-release/gateway --port 8765 &
 ```
 
 ```powershell

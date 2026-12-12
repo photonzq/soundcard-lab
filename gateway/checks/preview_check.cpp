@@ -10,7 +10,7 @@
 //   with values out of range or of the wrong type. The state's preview records in both reference files also carry the
 //   phase trigger's fields with the values these steps give them (gen_ref "tone", gen_number 0, gen_phase_deg 0,
 //   trigger_used "free" or "level", an empty trigger_note, a null next_trace_s), added after the Python implementation;
-// - the phase trigger (interfaces.md, Section 8.9), which the Python code did not have, so that these checks compute
+// - the phase trigger (interfaces.md, Section 8.10), which the Python code did not have, so that these checks compute
 //   their own references from the contract's formula: the trace's first frame and x0 from a stand-in's phase
 //   references (phases of 0, 90 and 237.5 degrees, periods of a non-integer number of frames), the requests for the
 //   reference (on a new choice, once a second, after a tone command), the fallback to the level trigger with its note
@@ -559,7 +559,7 @@ static void check_messages() {
     yyjson_doc_free(doc);
 }
 
-// ---- the phase trigger (interfaces.md, Section 8.9) -----------------------------------------------------------------------
+// ---- the phase trigger (interfaces.md, Section 8.10) -----------------------------------------------------------------------
 //
 // These checks compute their own references from the contract's formula. A stand-in for the
 // engine answers code 77 with a chosen reference, or refuses it, or does not answer; it also answers the tone commands

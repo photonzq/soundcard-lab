@@ -83,7 +83,8 @@ def start_launcher(exe, port, log_path):
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     si.wShowWindow = 0  # SW_HIDE: a console of its own, not shown
     log = open(log_path, "wb")
-    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--port", str(port)], stdout=log,
+    # --local-only: the page on this computer, and no firewall question about the freshly unpacked gateway
+    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--local-only", "--port", str(port)], stdout=log,
                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                          creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
     return p, log
