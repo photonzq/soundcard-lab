@@ -318,7 +318,7 @@ yes("without an output stream the design line says so", byId("gf-design").textCo
         yes(`GEN-18: ${id} on a reserved ${cls === "msg-line" ? "line" : "pair of lines"} (${cls}), never hidden, ` +
             "its text as title", e && e.className.split(" ").includes(cls) && !e.hidden && e.title === e.textContent);
     }
-    const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+    const css = ["style.css", "generator.css"].map(f => fs.readFileSync(path.join(WEB, f), "utf8")).join("\n");
     const pzRule = (/\n\.gf-pz-list \{([^}]*)\}/.exec(css) || [])[1] || "";
     yes("GEN-18: the roots' list keeps two lines of room and scrolls within them", /height:\s*32px/.test(pzRule) &&
         /overflow-y:\s*auto/.test(pzRule));

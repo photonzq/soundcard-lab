@@ -1387,7 +1387,7 @@ check(`MAIN-3: persistence on: its count in a box of its own, "-" before a pictu
 elements.persist.value = "off";
 fire("persist");
 {
-    const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+    const css = fs.readFileSync(path.join(WEB, "index.css"), "utf8");
     const rule = sel => (new RegExp(sel.replace(/[.#>]/g, c => "\\" + c) + "\\s*\\{([^}]*)\\}").exec(css) || [])[1] || "";
     check("MAIN-3: the run state's slot takes 13 em whatever its text, cut with an ellipsis (1 = yes)",
           /flex:\s*0 1 13em/.test(rule(".plot-head > #scope-info")) && /text-overflow:\s*ellipsis/.test(rule(".plot-head > #scope-info"))

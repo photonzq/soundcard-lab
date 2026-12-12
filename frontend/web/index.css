@@ -1,0 +1,115 @@
+/* The Scope and spectrum page (index.html): the rules that only this page uses. The rules that several pages
+   share are in style.css, which the page loads first (ui_audit.md, SHR-21). */
+
+/* Windows' processing of the input (interfaces.md Section 17.3): the caution colour labels the warning. */
+.proc-warning p, .proc-changed p { color: var(--warning); margin: 0.3em 0 0.6em; }
+.proc-buttons { flex-wrap: wrap; }
+/* Folding panels: the title and a one-line summary of what is in force. */
+#proc-fold > summary, #out-fold > summary, .panel-fold > summary {
+    cursor: default;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#proc-fold > summary h2, #out-fold > summary h2, .panel-fold > summary h2 { display: inline; }
+
+/* A minimized plot panel is only its heading (usability review 4.1). */
+.plot.minimized {
+    min-height: 0;
+}
+
+/* The window buttons right after the scale controls: the scales' own auto margin puts both at the right. */
+.plot-head .scales + .caption { margin-left: 0; }
+
+/* Window controls of the plot panels: the browser's own buttons showing the caption glyphs of the Windows icon font,
+   Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10) [U9]. */
+.plot-head .caption {
+    margin-left: auto;
+    display: flex;
+    gap: 4px;
+}
+
+/* The caption glyphs on the plot panels' window buttons; an item's removal is a "×" in the text font (ui_audit.md,
+   SHR-18). */
+.caption button {
+    font-family: var(--icons);
+    font-size: 10px;
+    line-height: 16px;
+    min-width: 28px;
+}
+
+.panel.minimized {
+    flex: none;
+}
+
+.panel.minimized canvas {
+    display: none;
+}
+
+.plots.maximized > .panel:not(.maxed) {
+    display: none;
+}
+
+/* The main page's dialog of the input's controls (inputcontrols.js; interfaces.md, Section 28.7): layout only. The
+   outside sources' lines share a box of fixed height, five lines, that scrolls when their messages need more, and the
+   reply keeps its line, so that a message appearing or going moves nothing. */
+dialog.ic-dialog {
+    width: 600px;
+    max-width: calc(100vw - 16px);
+    box-sizing: border-box;
+}
+
+.ic-sources {
+    height: 80px;
+    overflow-y: auto;
+    margin-bottom: 6px;
+}
+
+.ic-sources p {
+    min-height: 16px;
+    margin: 0 0 2px 0;
+}
+
+#ic-table {
+    margin-bottom: 8px;
+}
+
+#ic-table td {
+    padding-bottom: 2px;
+}
+
+#ic-table .ic-num {
+    width: 6em;
+}
+
+.ic-reply {
+    min-height: 16px;
+}
+
+/* Main page reserved reply lines and fixed-width toggle buttons. */
+#m-msg, #tone-msg, #src-msg, #counters-msg, #proc-reply, #out-reply,
+#scope-msg, #persist-msg, #spec-msg {
+    min-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* The scope's heading (ui_audit.md, MAIN-3): the run state in a slot of 13 em whatever it says, so that "triggered"
+   and "waiting for a trigger" do not move what follows ("single: waiting for a trigger" is 11.8 em in Segoe UI and
+   Selawik); it gives way only where the heading is out of room, cut with an ellipsis, its text in its title. The
+   persistence's count has a box of its own beside it (app.js). */
+.plot-head > #scope-info { flex: 0 1 13em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.plot-head > #scope-persist { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The spectrum's and the spectrogram's heading lines give way where the heading is out of room (MAIN-17 (c)). */
+.plot-head > #spec-info, .plot-head > #sgram-info { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The vertical range's box keeps its 9 characters; a longer text ("±0.002 V or FS") is cut there, its text in its
+   title, rather than run over the + button (MAIN-20). */
+#scope-y-val { overflow: hidden; text-overflow: ellipsis; }
+/* The averaging's and the cross-spectrum's summaries: one line of fixed width, cut with an ellipsis, their text in
+   their titles, so that their information icon stays where it is as the numbers change (MAIN-5). */
+#avg-sum, #cross-sum { display: inline-block; width: calc(100% - 40px); vertical-align: bottom; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+#scope-run { min-width: 7.5em; }
+#avg-hold { min-width: 9.5em; }
+#tone-toggle { min-width: 7em; }
+#src-start { min-width: 9.5em; }
