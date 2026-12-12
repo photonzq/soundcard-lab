@@ -1439,10 +1439,17 @@ installed, Cambria Math on Windows. The program ships no math font (the user's c
 Noto Sans Math alone the formulas are drawn in one font but their brackets and braces do not stretch (ui_audit.md,
 LCK-19, IMP-23, SHR-11).
 
-The units' symbols outside Latin-1 (Ω, √, the minus of the formulas) are not in Selawik, the page's own text font
-for Linux: the browser takes them from the system's fonts, which on the Linux test machine (Ubuntu 24.04) are Noto
-Sans for text and DejaVu Sans Mono for values; both hold them, and a render there with the page's stylesheet showed
-"1.2346 kΩ", "µV/√Hz", "FS²/Hz" and "°" drawn in both fonts. A new symbol is to be checked the same way.
+The pages use 62 characters outside ASCII: 9 icons of the private use area, all in the shipped icon font (SCM Icons),
+and 53 others (Latin-1 signs, Greek letters, dashes and spaces, arrows, mathematical operators and brackets), of which
+the shipped text font, Selawik, lacks 41 (Ω, √, −, the Greek letters, the operators). The browser takes those from the
+system's fonts. On the Linux test machine (Ubuntu 24.04) every one of the 53 is in at least three installed fonts:
+DejaVu Sans Mono, the values' font there, holds 52 (not ∥, which only a formula uses), Noto Sans, the system's text
+font, the Latin-1 signs, Greek and punctuation, and Noto Sans Math every symbol of the formulas, ⏟ and ∥ included. A
+render there in Chrome with the page's stylesheet drew all of them, in the text font and in the value cells, the icons
+and the formulas, without a missing glyph. With Noto Sans Math as the only math font a formula's brackets and braces
+do not stretch to their contents (engine/README.md, "A math font for the formulas"; the fix is a math font such as
+Latin Modern Math, `fonts-lmodern`). `linux_font_coverage.sh` and `make_glyph_page.js` (`scripts_archive/splitter`)
+repeat the check for a new character.
 
 Every displayed value and all text inside the plots use a fixed-width font, on every page, so that digits keep their
 places as the values change: `"Cascadia Mono", Consolas, monospace` (on Linux the system's monospaced font, DejaVu Sans
