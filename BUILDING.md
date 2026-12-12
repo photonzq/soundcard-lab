@@ -16,12 +16,77 @@ they are.
 - For the checks: Node.js (a current long-term release) for the page checks, and Python 3 with NumPy, SciPy, aiohttp
   and psutil for the Python checks; the render checks also need Microsoft Edge or Google Chrome.
 
-**Linux** (any mainstream 64-bit distribution): a C++20 compiler (gcc 10 or Clang 10 and newer), CMake, Ninja, git,
-pkg-config, and the development files of ALSA, D-Bus and HDF5. `engine/README.md`, "Setting up a Linux machine", step 1,
+**Linux** (any mainstream 64-bit distribution): a C++20 compiler (gcc 10 or Clang 10 and newer), CMake 3.25 or newer,
+Ninja, git, pkg-config, and the development files of ALSA, D-Bus and HDF5; "A fresh Linux machine, step by step" below
+gives the whole sequence. `engine/README.md`, "Setting up a Linux machine", step 1,
 gives the one install command for Ubuntu and Debian, Fedora, Arch and openSUSE; steps 2 to 5 set up real-time
 priority, build folders on a larger drive, a headset microphone the BIOS leaves undeclared, and a math font, none of
 which a build needs. The checks need the same Node.js and Python packages, and Google Chrome or Chromium for the
 render checks.
+
+## A fresh Linux machine, step by step
+
+These steps take a fresh Ubuntu or Debian machine to a running program; Fedora, Arch and openSUSE differ only in the
+package names of step 1, which `engine/README.md`, "Setting up a Linux machine", step 1, gives.
+
+1. The build tools and libraries:
+
+   ```bash
+   sudo apt update
+   sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libdbus-1-dev libhdf5-dev
+   ```
+
+   CMake must be 3.25 or newer (`cmake --version`): Ubuntu 24.04 and Debian 12 have it, while Ubuntu 22.04's 3.22 is
+   too old, and there `python3 -m pip install --user cmake` or Kitware's own package repository gives a newer one. The
+   engine also runs PipeWire's tools `pw-dump`, `pw-cli` and `wpctl` (packages `pipewire-bin` and `wireplumber`), which a
+   desktop installation has; without them the program still measures, and the engine names the missing tool and what is
+   lost.
+
+2. The right to give the audio threads real-time priority, once per machine; it applies from the next login, and a new
+   SSH session counts as one:
+
+   ```bash
+   sudo usermod -aG audio "$USER"
+   printf '@audio - rtprio 95\n@audio - memlock unlimited\n' | sudo tee /etc/security/limits.d/95-audio-rt.conf
+   ```
+
+3. The source:
+
+   ```bash
+   git clone https://github.com/photonzq/soundcard-lab.git
+   cd soundcard-lab
+   ```
+
+4. The engine and the gateway, into `~/soundcard-engine-build/linux-release` and
+   `~/soundcard-gateway-build/linux-release`:
+
+   ```bash
+   (cd engine && cmake --preset linux-release && cmake --build --preset linux-release)
+   (cd gateway && cmake --preset linux-release && cmake --build --preset linux-release)
+   ```
+
+5. The start, from the clone's root:
+
+   ```bash
+   ./start.sh
+   ```
+
+   It starts both programs and opens `http://127.0.0.1:8765/` in the machine's browser (`--no-browser` on a machine
+   without a screen). The gateway prints the addresses where other computers and phones open the page, since it
+   listens on every network interface; `--local-only` keeps the page to this machine. `--shared` shares the sound card
+   with the desktop's other programs; without it the engine opens the card exclusively. Ctrl+C stops both.
+
+A development build runs from its clone: the gateway serves the pages from the clone's `frontend/web`, so the clone stays
+where it is. To install a copy that runs on its own from any folder, build a package (below, "A package to
+redistribute") and unpack it where it should live, for example in the home folder:
+
+```bash
+tar xzf ~/soundcard-package-build/linux/soundcardlab-<version>-linux-x86_64.tar.gz -C ~
+~/soundcardlab-<version>-linux-x86_64/soundcardlab
+```
+
+Steps 3 to 6 of the engine README's machine set-up are optional: build folders on a larger drive, a headset microphone
+the BIOS leaves undeclared, a math font for the formulas, and Wi-Fi power saving.
 
 ## A development build
 
@@ -59,14 +124,17 @@ On Windows, `start.ps1` at the repository's root starts the engine and the gatew
 page and stops both when the gateway ends (`frontend/README.md`, "Building and starting", lists its options). On Linux,
 `./start.sh` at the repository's root does the same from the `linux-release` builds: Ctrl+C, closing the terminal, or
 either program ending stops both, each as on its own Ctrl+C, and an engine that already runs is used and left running
-(`./start.sh --help` lists its options: `--shared`, `--port`, `--host`, `--no-browser`, `--preset`, `--engine-arg`).
-Each program can also be started by hand (`engine/README.md`, "Running the engine on Linux" and "The gateway on
-Linux"). The page is `http://127.0.0.1:8765/`.
+(`./start.sh --help` lists its options: `--shared`, `--port`, `--local-only`, `--host`, `--no-browser`, `--preset`,
+`--engine-arg`). Each program can also be started by hand (`engine/README.md`, "Running the engine on Linux" and "The
+gateway on Linux"). The page is `http://127.0.0.1:8765/` on the computer itself.
 
-The gateway listens on 127.0.0.1 unless `--host` says otherwise. With `--host 0.0.0.0` every device on the network can
-open the pages and control the instrument: the gateway asks for no password. Use it on a trusted network only, or reach
-a gateway on 127.0.0.1 from another computer through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`,
-then open `http://127.0.0.1:8765/` there). The pages then take the fonts of the computer whose browser shows them: on
+The gateway listens on every network interface and prints at start the addresses where the page is opened, so another
+computer or a phone opens it at `http://<this computer's address>:8765/`. It asks for no password: every device on those
+networks can open the pages and control the instrument. On a network you do not trust, start with `--local-only`
+(`start.ps1 -LocalOnly`), which keeps the gateway on 127.0.0.1, and reach it from another computer through an SSH
+tunnel (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open `http://127.0.0.1:8765/` there). On Windows the
+firewall asks once whether to let a newly built gateway through; on Linux a firewall such as ufw may need the port
+opened. The pages take the fonts of the computer whose browser shows them: on
 a Linux computer that shows them, a full math font is suggested for the formulas (`engine/README.md`, Linux set-up
 step 5; on Ubuntu and Debian `sudo apt install -y fonts-lmodern`), and a Windows computer has one, Cambria Math. Over
 Wi-Fi, switch off the wireless card's power saving on the computer that runs the gateway (the package READMEs and `engine/README.md`, Linux set-up step 6, show how): with it on, a quiet page waited up to 300 ms for the card to wake.

@@ -34,13 +34,16 @@ HDF5 C library (see "HDF5 exports" below); without it the gateway builds and run
 ## Starting
 
 ```text
-gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]
+gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]
 ```
 
-- `--host`: the address the gateway listens on, 127.0.0.1 by default (this computer only). With `0.0.0.0` every device
-  on the network can open the pages and control the instrument: the gateway asks for no password, so use it on a
-  trusted network only, or reach a gateway on 127.0.0.1 through an SSH tunnel
-  (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open `http://127.0.0.1:8765/`).
+- `--host`: the address the gateway listens on, `0.0.0.0` by default: every network interface, so other computers and
+  phones open the page at this computer's network address, which the gateway prints at start
+  (`notes/framework/interfaces.md`, Section 8.9). The gateway asks for no password, so every device on those networks
+  can open the pages and control the instrument.
+- `--local-only`: the same as `--host 127.0.0.1`, the page on this computer only. Reach such a gateway from another
+  computer through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open `http://127.0.0.1:8765/`).
+  On Windows, the first start of a gateway at a new path makes the firewall ask whether to let it through.
 - `--port`: the HTTP and WebSocket port, 8765 by default.
 - `--fps`: the rate at which traces are sent to the pages: the gateway's passes per second, each sending the newest
   scope trace, spectrum and persistence picture that came since the pass before.

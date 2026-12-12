@@ -78,8 +78,12 @@ leaves undeclared. The commands below are for the mainstream distributions; othe
 
 ### 1. The build tools and libraries
 
-The programs need a compiler, CMake, Ninja, git and pkg-config, and the development files of ALSA (the audio layer),
-D-Bus (the optional real-time service) and HDF5 (the gateway's HDF5 export).
+The programs need a compiler, CMake 3.25 or newer, Ninja, git and pkg-config, and the development files of ALSA (the
+audio layer), D-Bus (the optional real-time service) and HDF5 (the gateway's HDF5 export). Ubuntu 22.04's CMake 3.22 is
+too old; `python3 -m pip install --user cmake` or Kitware's package repository gives a newer one. At run time the
+engine also calls PipeWire's `pw-dump`, `pw-cli` and `wpctl` (packages `pipewire-bin` and `wireplumber` on Ubuntu and
+Debian, `pipewire-utils` on Fedora), which a desktop installation has; without them it still measures and names the
+missing tool.
 
 Ubuntu and Debian:
 
@@ -256,7 +260,7 @@ Math, with which the browser draws the formulas but does not stretch their brack
 correction equation reads poorly. Installing a full math font is suggested, not required: the pages name Cambria Math,
 STIX Two Math, Latin Modern Math and Noto Sans Math in that order and use the first one installed, and the browser's own
 choice when none is. The program ships no math font. The font is needed on the computer whose browser shows the pages:
-opened from another computer (over an SSH tunnel or with `--host`), the pages take that computer's fonts, Cambria Math
+opened from another computer (at the machine's network address or over an SSH tunnel), the pages take that computer's fonts, Cambria Math
 on Windows, and the Linux machine running the program needs none.
 
 Ubuntu and Debian (Latin Modern Math):
@@ -354,8 +358,8 @@ runs is used and left running. It needs `setsid` (package util-linux) and finds 
 ./start.sh --shared
 ```
 
-`--port`, `--host`, `--no-browser`, `--preset` (another preset build) and `--engine-arg ARG` (repeated) work as for the
-package's launcher; `./start.sh --help` lists them.
+`--port`, `--local-only`, `--host`, `--no-browser`, `--preset` (another preset build) and `--engine-arg ARG` (repeated)
+work as for the package's launcher; `./start.sh --help` lists them.
 
 ### The gateway on Linux
 
@@ -369,10 +373,11 @@ cd ../gateway && cmake --preset linux-release && cmake --build --preset linux-re
 ~/soundcard-gateway-build/linux-release/gateway
 ```
 
-It listens on the machine itself (127.0.0.1, port 8765). To open the pages from another computer on the network, add
-`--host 0.0.0.0`; the gateway asks for no password, so then every device on that network can control the instrument,
-and the option belongs on a trusted network only. Without that option, an SSH tunnel reaches it from another computer
-(`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open `http://127.0.0.1:8765/` there).
+It listens on every network interface (port 8765) and prints at start the addresses where the page is opened, so
+another computer opens it at `http://<the machine's address>:8765/`. The gateway asks for no password, so every device
+on that network can control the instrument. `--local-only` keeps it to the machine itself (127.0.0.1); an SSH tunnel
+then reaches it from another computer (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open
+`http://127.0.0.1:8765/` there). A firewall such as ufw or firewalld may need the port opened.
 
 ### The Python checks on Linux
 

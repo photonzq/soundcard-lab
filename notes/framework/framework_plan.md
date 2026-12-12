@@ -6447,10 +6447,11 @@ the user's last session, as the status files name processes that run. The gatewa
 `SIGTERM` in all its threads and takes them in one thread of its own, which stops it as Ctrl+C does on Windows, and it
 ignores `SIGPIPE`, which a page that went away mid-write would otherwise raise.
 
-The pages are opened from another device. The user chose a listening address as an option, `--host`: the default stays
-the machine itself (127.0.0.1), and `--host 0.0.0.0` listens on every network interface. The gateway asks for no
-password, so with that option every device on the network can open the pages and control the instrument; it belongs on
-a trusted network only.
+The pages are opened from another device. The gateway listens on every network interface by default, as the user
+decided, and `--local-only`, a command-line option kept for no later run, keeps it to the machine itself; at start it
+prints the addresses where the page is opened (interfaces.md, Section 8.9). The gateway asks for no password, so every
+device on the network can open the pages and control the instrument; on a network that is not trusted it is started with
+`--local-only` and reached through an SSH tunnel.
 
 ### 37.5 Checks on Linux
 
@@ -6548,7 +6549,8 @@ build folder on a larger drive, and the build and check commands.
 | The threads' priority | 80, below the limit of 95 and above the sound card's interrupt threads (50). As built first | Audio before the rest of the system, interrupts still first |
 | | 50, equal to the interrupt threads | Round-robin with them; less jitter for them, more for audio |
 | | 95, the limit | The most for audio; any other real-time thread of the user's comes second |
-| Opening the pages | `--host`, listening on the machine itself by default and on the network when asked. Decided | No password: with `--host 0.0.0.0` every device on the network can control the instrument |
+| Opening the pages | Every network interface by default, `--local-only` (a command-line option) for the machine itself; the addresses printed at start. Decided | No password: unless started with `--local-only`, every device on the network can control the instrument |
+| | `--host`, listening on the machine itself by default and on the network when asked. As built first | Safe by default; another computer needs the option or a tunnel |
 | | An SSH tunnel only | Nothing exposed; each page opened through the tunnel |
 | The volume | ALSA's mixer: the card's volume for exclusive streams, PipeWire's for shared ones. Decided | The calibration's warning works on Linux as on Windows |
 | | Off on Linux | The volume fields stay unknown |
@@ -6846,7 +6848,7 @@ stops both together. Drawing: `scripts_archive/fig_package.py`.*
 **The launcher** (`launcher/launcher.cpp`) finds the engine and the gateway in `bin/` beside it, starts the engine
 (unless one already runs, which it finds through the engine's own directory mapping and then uses and leaves running,
 as `start.ps1` does), starts the gateway with the pages in `web/`, waits until the page answers and opens it in the
-default browser. Its options are those of `start.ps1`: `--port`, `--host`, `--shared`, `--no-browser`, and
+default browser. Its options are those of `start.ps1`: `--port`, `--local-only`, `--host`, `--shared`, `--no-browser`, and
 `--engine-arg` for any option of the engine. The user asked for two things, and the launcher is built around them.
 
 1. **The programs' messages are passed on.** The engine and the gateway write to the launcher's own console or

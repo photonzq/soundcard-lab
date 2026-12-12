@@ -420,8 +420,8 @@ the engine. Dropping the library entirely is the same as the second case restric
 The gateway is a compiled program on the engine's computer (`gateway/`, plan Section 36). It sets the engine's live
 oscilloscope and spectrum with the commands of Section 11.3 and forwards their results (Section 10), computes the rows
 of the spectrogram and the measurements of Section 18, serves the page and its files over HTTP, and talks to the page
-over one WebSocket. It listens on 127.0.0.1 unless told otherwise:
-`gateway.exe [--host 127.0.0.1] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]`, with `recorder.exe` (Section 15.5) in the same
+over one WebSocket. It listens on every network interface unless told otherwise (Section 8.9):
+`gateway.exe [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]`, with `recorder.exe` (Section 15.5) in the same
 folder; `--web` names the folder of the pages, by default `frontend/web`. `start.ps1` in the repository's root starts
 the engine and the gateway together.
 
@@ -1360,6 +1360,33 @@ Live, in `frontend/checks/retune_live_check.py` (Section 16.8): the Lock-in page
 presses giving the last value; the main page's tone level stepped by 0.01 dB, accepted by the browser's own field
 check and played at −29.99 dBFS, and by $10^{-6}$ FS in its absolute form, played at
 $20\log_{10}(0.031659 + 10^{-6})$ dBFS to $2 \times 10^{-7}$ dB.
+
+### 8.9 Where the page is opened
+
+The page is meant to be opened from other computers and phones as well as from the computer that runs the program, so
+the gateway offers it on the network unless told not to.
+
+- **Every network interface by default.** The gateway listens on `0.0.0.0`, on Windows and Linux alike, so another
+  computer or a phone opens the page at this computer's network address with no option given. `--local-only`, the same
+  as `--host 127.0.0.1`, keeps the page to this computer, and `--host ADDRESS` listens on one address. The setting is a
+  command-line option only, kept for no later run, as the user decided. The launcher (`soundcardlab --local-only`),
+  `start.sh --local-only` and `start.ps1 -LocalOnly` pass it on.
+- **No password.** Every device on the networks this computer is on can open the pages and control the instrument,
+  what it plays included. On a network that is not trusted, start with `--local-only` and reach the page from another
+  computer through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then `http://127.0.0.1:8765/` there).
+- **The addresses printed at start.** Once it listens, the gateway prints `open http://127.0.0.1:PORT/ on this
+  computer`, then `on the network:` followed by one address for each of this computer's IPv4 addresses, and a line that
+  names the missing password and `--local-only`. The addresses are those of the interfaces that are up, without the
+  loopback (127.0.0.0/8) and the link-local addresses (169.254.0.0/16) a computer gives itself when no network assigns
+  one; Windows lists them with `GetAdaptersAddresses`, Linux with `getifaddrs` (`gateway/src/net_addresses.cpp`). With
+  `--local-only` the gateway prints `open http://127.0.0.1:PORT/ (this computer only)`, and with one address the page's
+  address on it. `gateway/checks/net_addresses_check.cpp` checks these lines and that the list holds no loopback,
+  link-local or repeated address.
+- **IPv4 only.** CivetWeb listens on IPv4 for `0.0.0.0`; a page over IPv6 needs `--host` with an IPv6 address.
+- **Firewalls.** On Windows, the first start of a gateway program at a new path makes Windows's firewall ask whether to
+  let it through; the page on this computer works either way. On Linux a firewall such as ufw or firewalld may need
+  the port opened. The checks start the gateway and the package's launcher with `--local-only`, so a run of the checks
+  asks nothing (`frontend/checks/gateway_cmd.py`, `packaging/package_check_windows.py`, `package_check_linux.py`).
 
 ## 9. Colours and fonts of the page
 
@@ -2574,8 +2601,8 @@ queue 0.25 s" in groups that never break inside, the length in h, min and s in a
 recorder's error on a line of its own in the error colour. The form follows the gateway's settings for a field not
 focused and not changed, a sent value waiting up to three states.
 
-The panel keeps its own WebSocket and reads only `state`, so any page can hold it. The gateway listens on 127.0.0.1
-only (Section 8); the page's settings reach `record.py` as separate arguments, never through a shell. A start at a
+The panel keeps its own WebSocket and reads only `state`, so any page can hold it. Any device that opens the page can
+use it, since the gateway listens on the network unless started with `--local-only` (Section 8.9); the page's settings reach `record.py` as separate arguments, never through a shell. A start at a
 scope trigger or at a set time, and a stop at an index, need an option for a first index or a stop index per stream,
 which the recorder will gain when the gateway asks for it here. Checks: `frontend/checks/recordings_check.py` (the
 gateway's side with stand-in recorder scripts and stand-in status files, no engine) and `record_page_check.js` (the
@@ -4822,9 +4849,9 @@ message saying so (Section 37.1 of the plan).
 
 ### 27.5 The gateway
 
-- `--host <address>` sets the address the gateway listens on, 127.0.0.1 by default. With `0.0.0.0` it listens on every
-  network interface, and every device on that network can open the pages and control the instrument: the gateway asks
-  for no password.
+- The gateway listens on every network interface by default, as on Windows, and `--local-only` keeps it to the machine
+  itself (Section 8.9): every device on the network can open the pages and control the instrument, since the gateway
+  asks for no password.
 - The recorder runs as a child process started with `posix_spawn` (a `fork` and `exec`) from the gateway's own folder,
   in a session of its own, its output in `NAME.log`. `SIGTERM` is its stop, in place of the named event
   `Local\scm-rec-stop-<pid>`, and it closes its files as it does on that event. The gateway and `recorder --stop PID`

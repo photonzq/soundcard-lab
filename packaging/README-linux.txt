@@ -36,22 +36,24 @@ A headset's microphone that is not recorded
 
 Starting
   Run ./soundcardlab in a terminal. It starts the engine and the gateway, whose messages show in the terminal, and opens
-  the page (http://127.0.0.1:8765/) in the default browser through xdg-open.
+  the page (http://127.0.0.1:8765/) in the default browser through xdg-open. Other computers and phones on the
+  network can open it too (see below).
 
   ./soundcardlab --shared               the input and the output through PipeWire's or PulseAudio's shared device, so
                                         that other programs keep using the sound card (by default the engine opens the
                                         card itself, exclusively)
   ./soundcardlab --port 8766            another port for the page
-  ./soundcardlab --host 0.0.0.0         the page open to other devices on the network (see below)
+  ./soundcardlab --local-only           the page on this computer only (see below)
   ./soundcardlab --no-browser           does not open the page
   ./soundcardlab --engine-arg --help    passes an option to the engine (bin/engine --help lists them)
   ./soundcardlab --help                 all options
 
 Opening the page from another device
-  With --host 0.0.0.0 other computers and phones on the network open the page at
-  http://<this computer's address>:8765/ (a firewall may need port 8765 opened). The gateway asks for no password, so
-  everyone on that network can then control the instrument and what it plays: use it on a trusted network only. An
-  SSH tunnel is safer and needs no --host: on the other computer run
+  Other computers and phones on the network open the page at http://<this computer's address>:8765/; the gateway
+  prints these addresses when it starts (a firewall such as ufw may need port 8765 opened). The gateway asks for no
+  password, so everyone on that network can control the instrument and what it plays. On a network you do not trust,
+  start with --local-only, which keeps the page to this computer, and reach it through an SSH tunnel: on the other
+  computer run
     ssh -L 8765:127.0.0.1:8765 <user>@<this computer>
   and open http://127.0.0.1:8765/ there.
 

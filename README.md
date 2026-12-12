@@ -18,8 +18,8 @@ filtering, lock-in and frequency-response measurements, and pulse-height analysi
 
 ## Building, checking and starting
 
-`BUILDING.md` builds the program from a clean computer on Windows and on Linux, starts a development build, builds the
-packages, and lists the checks that need no sound card, which a build server can run, apart from the live checks. The
+`BUILDING.md` builds the program from a clean computer on Windows and on Linux (on Linux, "A fresh Linux machine, step
+by step" goes from the packages to install to a running program), starts a development build, builds the packages, and lists the checks that need no sound card, which a build server can run, apart from the live checks. The
 parts' own READMEs go further: `engine/README.md` (the engine, setting up a Linux machine, running it),
 `gateway/README.md` (the gateway's options, structure and checks) and `frontend/README.md` (the pages, `start.ps1` and
 every check). A package carries its own README (`packaging/README-windows.txt`, `packaging/README-linux.txt`), which
