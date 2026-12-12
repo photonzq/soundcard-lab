@@ -105,10 +105,11 @@ main.generator > .diagram-panel {
     line-height: 1;
     flex: none;
 }
-/* the limiter's clipped transfer characteristic: in the strip's line, not placed like the wires' layer */
-.diagram .lim-sign { position: static; flex: none; margin-right: 3px; }  /* close to the clipped count */
+/* the limiter's clipped transfer characteristic: in the strip's line, not placed like the wires' layer; drawn in the
+   error colour (.status-error) while the output clips and greyed without an output stream (generator.js) */
+.diagram .lim-sign { position: static; flex: none; }
 .lim-sign polyline { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
-.sum-clipped { white-space: nowrap; }
+.lim-sign.no-output { color: var(--text-disabled); }
 /* The output device's name and format in the strip at the top left of the diagram. */
 .out-device {
     position: absolute;
@@ -220,6 +221,10 @@ dialog.gf-dialog > .gf-blocks {
 dialog.gf-dialog .form {
     grid-template-columns: auto 220px;
 }
+
+/* Preview settings: the fields as wide as their longest choice ("None (latest FFT frame)", "Blackman-Harris, 7 terms",
+   "Output 1, rising edge"), so that none is cut (ui_audit.md, REN-4); the labels take the rest. */
+.pv-form { grid-template-columns: minmax(0, 1fr) 210px; }
 
 .gf-block {
     margin-bottom: 8px;
@@ -333,4 +338,10 @@ dialog.gf-dialog .form {
     display: flex;
     align-items: center;
     gap: 4px;
+}
+
+/* In a window under 1300 px the preview's headings wrap their scale controls and links to a second line rather than cut
+   them, the right column being too narrow for "Output in time" with both scales and Save CSV (ui_audit.md, ACT-6). */
+@media (max-width: 1300px) {
+    .plots > .panel.plot > .plot-head { flex-wrap: wrap; row-gap: 2px; }
 }

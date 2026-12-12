@@ -16,6 +16,7 @@
 
 #include "calibration.h"
 #include "calibration_calc.h"
+#include "engine_link.h"
 #include "fra.h"
 #include "generator.h"
 #include "gw.h"
@@ -199,7 +200,33 @@ const std::string kVolumeLead = "Windows' volume differs from the calibration's:
 const std::string kVolumeLead = "The system volume differs from the calibration's: ";
 #endif
 
-void send_hook(int, int, const std::string& text) { g_sent.push_back(text); }
+std::vector<std::pair<int, int>> g_sent_where;  // per message sent: target (0 all, 1 the view, 2 a page) and page
+
+void send_hook(int target, int page, const std::string& text) {
+    g_sent.push_back(text);
+    g_sent_where.push_back({target, page});
+}
+
+// A calibration request from page `page` (the preview answers only that page).
+void handle_cal_from(const std::string& json, int page) {
+    Msg m = {};
+    if (!msg_parse(json.data(), json.size(), &m)) return;
+    m.page = page;
+    calibration_handle("calibration", &m);
+    msg_free(&m);
+}
+
+// A number array of a message (null entries as NaN); empty when the key is not an array.
+std::vector<double> num_array(yyjson_val* obj, const char* key) {
+    std::vector<double> out;
+    yyjson_val* a = obj ? yyjson_obj_get(obj, key) : nullptr;
+    if (!a || !yyjson_is_arr(a)) return out;
+    size_t i, n;
+    yyjson_val* v;
+    yyjson_arr_foreach(a, i, n, v) out.push_back(yyjson_is_num(v) ? yyjson_get_num(v)
+                                                                   : std::numeric_limits<double>::quiet_NaN());
+    return out;
+}
 
 uint64_t fake_wc() { return 1000000; }
 
@@ -980,6 +1007,267 @@ int main() {
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
         handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"one point"})");
         check_panel("deleted", "file", "deleted one point", "ok", "null");
+    }
+
+    // 5g. A curve previewed before it applies (interfaces.md, Sections 22.4 and 22.5): the preview answers only the page
+    // that asked, stores and reloads nothing, and shows the equaliser that applying the same curve loads; the view's
+    // traces (the curve at 0 dB at f_cal within its range, the compensated result, the phase); the FRA run pinned
+    // between a preview and its Apply.
+    {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        auto sget = [](yyjson_val* o, const char* k) {
+            yyjson_val* v = o ? yyjson_obj_get(o, k) : nullptr;
+            if (v && yyjson_is_str(v)) return std::string(yyjson_get_str(v));
+            return std::string(v && yyjson_is_null(v) ? "null" : "(absent)");
+        };
+        auto nget = [nan](yyjson_val* o, const char* k) {
+            yyjson_val* v = o ? yyjson_obj_get(o, k) : nullptr;
+            return v && yyjson_is_num(v) ? yyjson_get_num(v) : nan;
+        };
+        // a request for one input with a file's text: curve_preview (from = file) or curve_csv
+        auto file_msg = [](const char* action, int input, const std::string& name, const std::string& text,
+                           const std::string& extra) {
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* o = yyjson_mut_obj(d);
+            jset_str(d, o, "type", "calibration");
+            jset_str(d, o, "action", action);
+            jset_int(d, o, "input", input);
+            if (std::strcmp(action, "curve_preview") == 0) jset_str(d, o, "from", "file");
+            jset_str(d, o, "source", "csv");
+            jset_str(d, o, "file", name.c_str());
+            jset_str(d, o, "text", text.c_str());
+            std::string s = json_text(d, o);
+            yyjson_mut_doc_free(d);
+            if (!extra.empty()) s = s.substr(0, s.size() - 1) + "," + extra + "}";
+            return s;
+        };
+        // the last message of a type among those sent, read back (null when there is none; the caller frees it)
+        auto last_of = [](const char* type) -> yyjson_doc* {
+            for (size_t i = g_sent.size(); i-- > 0;)
+                if (g_sent[i].find(std::string("\"type\":\"") + type + "\"") != std::string::npos)
+                    return yyjson_read(g_sent[i].data(), g_sent[i].size(), 0);
+            return nullptr;
+        };
+
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        const std::string rew =
+            yyjson_get_str(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(root, "curves"), 0), "text"));
+        const std::string unsaved_before = cal_state_text("unsaved");
+
+        // a file previewed on input 1, from page 7
+        g_sent.clear();
+        g_sent_where.clear();
+        g_cmds.clear();
+        handle_cal_from(file_msg("curve_preview", 0, "rew.txt", rew, ""), 7);
+        check_num("preview: one message sent", static_cast<double>(g_sent.size()), 1.0, 0.0);
+        check_bool("preview: sent to the page that asked (target 2, page 7) only",
+                   g_sent_where.size() == 1 && g_sent_where[0].first == 2 && g_sent_where[0].second == 7, true);
+        check_num("preview: no engine command (nothing loaded)", static_cast<double>(g_cmds.size()), 0.0, 0.0);
+        check_str("preview: the unsaved flag as it was", cal_state_text("unsaved"), unsaved_before);
+        check_panel("preview of a file", "curves", "input 1: preview of rew.txt, 10 points", "ok", "0");
+        {
+            yyjson_doc* sd = cal_state_doc();
+            yyjson_val* ins =
+                sd ? yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(sd), "calibration"), "inputs") : nullptr;
+            bool has_curve = false;
+            size_t i, n;
+            yyjson_val* e;
+            if (ins && yyjson_is_arr(ins)) {
+                yyjson_arr_foreach(ins, i, n, e) {
+                    yyjson_val* cv = yyjson_obj_get(e, "curve");
+                    if (yyjson_get_int(yyjson_obj_get(e, "channel")) == 0 && cv && !yyjson_is_null(cv)) has_curve = true;
+                }
+            }
+            check_bool("preview: input 1 still has no curve", has_curve, false);
+            if (sd) yyjson_doc_free(sd);
+        }
+        yyjson_doc* pd = last_of("calibration_preview");
+        yyjson_val* pr = pd ? yyjson_doc_get_root(pd) : nullptr;
+        check_bool("preview: calibration_preview read back", pr != nullptr, true);
+        check_num("preview: input", nget(pr, "input"), 0.0, 0.0);
+        check_str("preview: source", sget(pr, "source"), "csv");
+        check_str("preview: run (a file has none)", sget(pr, "run"), "null");
+        check_num("preview: points", nget(pr, "points"), 10.0, 0.0);
+        check_str("preview: design_error", sget(pr, "design_error"), "null");
+        const double perr = nget(pr, "max_error_db");
+        check_bool("preview: an equaliser of 1 to 16 biquads", nget(pr, "biquads") >= 1.0 && nget(pr, "biquads") <= 16.0,
+                   true);
+        check_bool("preview: its largest error within the tolerance (0.1 dB)", perr <= 0.1, true);
+        const std::vector<double> f = num_array(pr, "f"), resp = num_array(pr, "response_db"),
+                                  real = num_array(pr, "realised_db"), comp = num_array(pr, "compensated_db"),
+                                  rdeg = num_array(pr, "response_deg"), qdeg = num_array(pr, "realised_deg");
+        const double f_lo = nget(pr, "f_lo"), f_hi = nget(pr, "f_hi");
+        check_num("preview: 200 frequencies", static_cast<double>(f.size()), 200.0, 0.0);
+        size_t wrong_null = 0, finite_deg = 0, finite_qdeg = 0;
+        double worst_sum = 0.0, worst_comp = 0.0, at_cal = nan;
+        for (size_t i = 0; i < f.size() && i < resp.size() && i < real.size() && i < comp.size(); ++i) {
+            const bool inside = f[i] >= f_lo * (1 - 1e-9) && f[i] <= f_hi * (1 + 1e-9);
+            if (inside != std::isfinite(resp[i])) ++wrong_null;
+            if (i < rdeg.size() && std::isfinite(rdeg[i])) ++finite_deg;
+            if (i < qdeg.size() && std::isfinite(qdeg[i])) ++finite_qdeg;
+            if (inside) {
+                worst_sum = std::max(worst_sum, std::fabs(comp[i] - (resp[i] + real[i])));
+                worst_comp = std::max(worst_comp, std::fabs(comp[i]));
+            }
+            if (i + 1 < f.size() && f[i] <= 1000.0 && f[i + 1] > 1000.0 && i + 1 < resp.size()) {
+                const double u = (std::log10(1000.0) - std::log10(f[i])) / (std::log10(f[i + 1]) - std::log10(f[i]));
+                at_cal = resp[i] + u * (resp[i + 1] - resp[i]);
+            }
+        }
+        check_num("preview: response_db present exactly within the curve's range (misplaced values)",
+                  static_cast<double>(wrong_null), 0.0, 0.0);
+        check_num("preview: response_db at f_cal (1 kHz)", at_cal, 0.0, 0.05);
+        check_num("preview: compensated_db = response_db + realised_db (largest difference)", worst_sum, 0.0, 2e-4);
+        // The design counts its largest error at its own 160 frequencies; on the view's 200, near the corners of REW's
+        // ten-point curve, the residual is larger (0.18 dB against 0.071 dB at 48 kHz; interfaces.md, Section 22.4).
+        check_num("preview: compensated_db, the residual over the range (largest, dB; the design's own grid gives less)",
+                  worst_comp, 0.0, 0.25);
+        check_bool("preview: the residual over the range at least the design's largest error", worst_comp >= perr - 1e-3,
+                   true);
+        check_num("preview: response_deg all null (the file has no phase)", static_cast<double>(finite_deg), 0.0, 0.0);
+        check_num("preview: realised_deg on every frequency", static_cast<double>(finite_qdeg), 200.0, 0.0);
+
+        // Apply: curve_csv with the same text loads the equaliser the preview showed
+        g_sent.clear();
+        handle_cal_from(file_msg("curve_csv", 0, "rew.txt", rew, ""), 7);
+        check_panel("Apply of the previewed file", "curves", "input 1: curve of 10 points read", "ok", "0");
+        yyjson_doc* vd = last_of("calibration_view");
+        yyjson_val* vin = vd ? yyjson_arr_get(yyjson_obj_get(yyjson_doc_get_root(vd), "inputs"), 0) : nullptr;
+        const std::vector<double> vreal = num_array(vin, "realised_db");
+        double worst_eq = vreal.size() == real.size() && !real.empty() ? 0.0 : nan;
+        for (size_t i = 0; i < vreal.size() && i < real.size(); ++i)
+            worst_eq = std::max(worst_eq, std::fabs(vreal[i] - real[i]));
+        check_num("Apply: the view's equaliser equals the preview's (largest difference, dB)", worst_eq, 0.0, 1e-9);
+        check_num("Apply: the view's compensated_db present", static_cast<double>(num_array(vin, "compensated_db").size()),
+                  200.0, 0.0);
+        if (vd) yyjson_doc_free(vd);
+        if (pd) yyjson_doc_free(pd);
+
+        // the rule and the limit sent are the preview's
+        g_sent.clear();
+        handle_cal_from(file_msg("curve_preview", 0, "rew.txt", rew, R"("range_rule":"hold","boost_limit_db":1.5)"), 7);
+        pd = last_of("calibration_preview");
+        pr = pd ? yyjson_doc_get_root(pd) : nullptr;
+        check_str("preview with a rule: range_rule", sget(pr, "range_rule"), "hold");
+        check_num("preview with a limit: boost_limit_db", nget(pr, "boost_limit_db"), 1.5, 0.0);
+        double top = -1e9;
+        for (double v : num_array(pr, "target_db")) top = std::max(top, v);
+        check_num("preview with a limit: the target's largest value at most the limit", std::min(top, 1.5), top, 1e-9);
+        const std::vector<double> held_real = num_array(pr, "realised_db");
+        if (pd) yyjson_doc_free(pd);
+        // Apply with the preview's rule and limit loads that preview's equaliser, and the curve keeps them
+        g_sent.clear();
+        handle_cal_from(file_msg("curve_csv", 0, "rew.txt", rew, R"("range_rule":"hold","boost_limit_db":1.5)"), 7);
+        {
+            yyjson_doc* hd = last_of("calibration_view");
+            yyjson_val* hin = hd ? yyjson_arr_get(yyjson_obj_get(yyjson_doc_get_root(hd), "inputs"), 0) : nullptr;
+            const std::vector<double> applied = num_array(hin, "realised_db");
+            double worst = applied.size() == held_real.size() && !held_real.empty() ? 0.0 : nan;
+            for (size_t i = 0; i < applied.size() && i < held_real.size(); ++i)
+                worst = std::max(worst, std::fabs(applied[i] - held_real[i]));
+            check_num("Apply with the preview's rule and limit: its equaliser equals the preview's (dB)", worst, 0.0,
+                      1e-9);
+            if (hd) yyjson_doc_free(hd);
+            yyjson_doc* sd = cal_state_doc();
+            yyjson_val* ins =
+                sd ? yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(sd), "calibration"), "inputs") : nullptr;
+            std::string rule_kept = "(none)";
+            double lim_kept = nan;
+            size_t i, n;
+            yyjson_val* e;
+            if (ins && yyjson_is_arr(ins)) {
+                yyjson_arr_foreach(ins, i, n, e) {
+                    yyjson_val* cv = yyjson_obj_get(e, "curve");
+                    if (yyjson_get_int(yyjson_obj_get(e, "channel")) == 0 && cv && yyjson_is_obj(cv)) {
+                        rule_kept = sget(cv, "range_rule");
+                        lim_kept = nget(cv, "boost_limit_db");
+                    }
+                }
+            }
+            check_str("Apply with the preview's rule: the curve's range_rule", rule_kept, "hold");
+            check_num("Apply with the preview's limit: the curve's boost_limit_db", lim_kept, 1.5, 0.0);
+            if (sd) yyjson_doc_free(sd);
+        }
+
+        // the phase of a pure delay (1 ms), wrapped in the file, unwrapped and wrapped back on the grid
+        std::string delay;
+        for (int k = 0; k < 200; ++k) {
+            const double fk = 100.0 * std::pow(100.0, k / 199.0);
+            char line[96];
+            std::snprintf(line, sizeof(line), "%.6f 0 %.6f\n", fk, cal_wrap_deg(-360.0 * fk * 1e-3));
+            delay += line;
+        }
+        g_sent.clear();
+        handle_cal_from(file_msg("curve_preview", 1, "delay.csv", delay, ""), 7);
+        pd = last_of("calibration_preview");
+        pr = pd ? yyjson_doc_get_root(pd) : nullptr;
+        const std::vector<double> df = num_array(pr, "f"), ddb = num_array(pr, "response_db"),
+                                  ddeg = num_array(pr, "response_deg"), qd = num_array(pr, "realised_deg"),
+                                  kd = num_array(pr, "compensated_deg");
+        double worst_ph = nan, worst_flat = 0.0, worst_wrap = 0.0;
+        size_t inside_n = 0;
+        for (size_t i = 0; i < df.size() && i < ddeg.size() && i < ddb.size(); ++i) {
+            if (!std::isfinite(ddeg[i])) continue;
+            ++inside_n;
+            const double want = cal_wrap_deg(-360.0 * df[i] * 1e-3);
+            const double diff = std::fabs(cal_wrap_deg(ddeg[i] - want));
+            worst_ph = std::isfinite(worst_ph) ? std::max(worst_ph, diff) : diff;
+            worst_flat = std::max(worst_flat, std::fabs(ddb[i]));
+            if (i < qd.size() && i < kd.size() && std::isfinite(qd[i]) && std::isfinite(kd[i]))
+                worst_wrap = std::max(worst_wrap, std::fabs(cal_wrap_deg(kd[i] - (ddeg[i] + qd[i]))));
+            if (ddeg[i] <= -180.0 || ddeg[i] > 180.0) worst_wrap = 999.0;
+        }
+        check_bool("delay: phase present within the range", inside_n > 100, true);
+        check_num("delay: response_deg against -360 f t wrapped (largest difference, deg)", worst_ph, 0.0, 0.5);
+        check_num("delay: response_db flat", worst_flat, 0.0, 1e-6);
+        check_num("delay: compensated_deg = response_deg + realised_deg, wrapped to (-180, 180]", worst_wrap, 0.0, 0.02);
+        if (pd) yyjson_doc_free(pd);
+
+        // refusals: nothing is sent to the page
+        g_sent.clear();
+        handle_cal_from(R"({"type":"calibration","action":"curve_preview","input":0,"from":"nowhere"})", 7);
+        check_panel("preview from nowhere", "curves",
+                    "refused: input 1: a preview is of the latest FRA result or of a file", "error", "0");
+        check_num("preview refused: nothing sent", static_cast<double>(g_sent.size()), 0.0, 0.0);
+        handle_cal_from(R"({"type":"calibration","action":"curve_preview","input":0,"from":"fra"})", 7);
+        check_panel("preview from FRA without a result", "curves", "refused: no FRA result yet", "error", "0");
+
+        // an FRA result (run 9, measured on input 1): the preview names its run, and Apply takes that run only
+        Result syn = {};
+        syn.number = 1;
+        syn.h.channels = kFraRows;
+        syn.h.points = 3;
+        syn.h.sample_rate = 48000.0;
+        syn.h.flags = 0;
+        const FraResultInfo info = {9, -20.0, 0.07, 0.24, 12.5, 0, 0, -1, 1};
+        std::memcpy(syn.raw_header + 152, &info, sizeof(info));
+        std::vector<float> fv(kFraRows * 3, std::numeric_limits<float>::quiet_NaN());
+        fv[0] = 100.f; fv[1] = 1000.f; fv[2] = 10000.f;
+        fv[3] = -1.f;  fv[4] = 0.f;    fv[5] = -3.f;
+        fv[6] = 5.f;   fv[7] = 0.f;    fv[8] = -45.f;
+        syn.values.resize(fv.size() * sizeof(float));
+        std::memcpy(syn.values.data(), fv.data(), syn.values.size());
+        fra_set_test_results(&syn, nullptr);
+        fra_poll_once_for_check();
+        check_bool("FRA: the stand-in result read", !fra_result_json().empty(), true);
+        g_sent.clear();
+        handle_cal_from(R"({"type":"calibration","action":"curve_preview","input":0,"from":"fra"})", 7);
+        pd = last_of("calibration_preview");
+        pr = pd ? yyjson_doc_get_root(pd) : nullptr;
+        check_num("FRA preview: run", nget(pr, "run"), 9.0, 0.0);
+        check_str("FRA preview: source", sget(pr, "source"), "loopback");
+        check_str("FRA preview: file", sget(pr, "file"), "FRA run 9");
+        size_t ph_n = 0;
+        for (double v : num_array(pr, "response_deg")) ph_n += std::isfinite(v) ? 1 : 0;
+        check_bool("FRA preview: the result's phase drawn", ph_n > 0, true);
+        if (pd) yyjson_doc_free(pd);
+        handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":8})", 7);
+        check_panel("Apply of an older preview's run", "curves",
+                    "refused: input 1: the FRA result changed since the preview (run 8, now 9); preview it again",
+                    "error", "0");
+        handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":9})", 7);
+        check_panel("Apply of the previewed run", "curves", "input 1: loopback curve from FRA run 9, 3 points", "ok", "0");
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
     }
 
     calibration_set_test_env(nullptr);

@@ -20,8 +20,11 @@ main.meters-main { flex-direction: column; overflow: hidden; }
 .meter-status-strip { flex: 1 0 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-auto-rows: 16px; column-gap: 12px; min-width: 0; }
 .meter-status-strip > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.meter-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; align-content: start; align-items: start; }
+/* The meters' grid as tall as its cards, up to the room there is (then it scrolls), so that a few meters leave no blank
+   band above the trend plot (ui_audit.md, ACT-7); a card wide enough for "Ch 1 · Peak frequency" beside its two buttons
+   (ACT-8). */
+.meter-grid { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; align-content: start; align-items: start; }
 /* A panel is the container of its value's size (ui_audit.md, MTR-9): the number takes 32 px where it fits and less
    where the panel is narrower than the number's box and its unit, from the box's width in characters (--num-ch) and the
    unit's (--unit-ch) that meters.js sets: a character of the fixed-width font is at most 0.61 of its size (Cascadia

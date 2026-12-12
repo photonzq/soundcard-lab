@@ -421,7 +421,8 @@ check("the readout table has a column per output, headed Output 1 and Output 2 (
       table.includes(">Output 1<") && table.includes(">Output 2<") && table.includes("-20.00") ? 1 : 0, 1, 0);
 check("the time plot's line says triggered (1 = yes)", elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
 check(`the spectrum's line gives points, bin and ENBW (1 = yes; "${elements["pf-info"].textContent}")`,
-      /^8192 points \u00b7 bin 5\.859 Hz \u00b7 ENBW 15\.42 Hz, /.test(elements["pf-info"].textContent) ? 1 : 0, 1, 0);
+      /^8192 points \u00b7 bin 5\.859 Hz \u00b7 ENBW 15\.42 Hz \u00b7 FFT frames averaged +\d+$/.test(elements["pf-info"].textContent) ?
+      1 : 0, 1, 0);  // the count last, in its box (ui_audit.md, REN-5)
 {
     // GEN-15, GEN-16: the data stop (the connection lost): the table keeps its rows and columns with "-" in every
     // cell, and the headings drop "triggered" and the bin width, which described the last data
@@ -535,14 +536,46 @@ check("the trigger choices: free running and outputs 1 and 2, before the phase c
     (docListeners.keydown || []).forEach(fn => fn({key: "Escape", defaultPrevented: false}));
 }
 
+// ---- the output's clipping state at the limiter's symbol, with no count shown -----------------------------------------
+// clipping while the output's clipped samples rose within the last 5 s, as the header's badge (header.js, HOLD_MS)
+console.log("clipping state");
+const sumOf = () => descendants(d).find(e => e.className === "block sum-block");
+const limOf = () => sumOf().children.find(e => e.tagName === "SVG");
+const limRed = () => limOf().classList.contains("status-error");
+const limTip = () => limOf().children.find(e => e.tagName === "TITLE").textContent;
+const outWith = n => Object.assign(stream("output", 2), {counters: Object.assign({}, counters, {clipped_samples: n})});
+run("globalThis.__dateNow = Date.now");
+run("Date.now = () => 1000000");
+deliver(stateMsg(outWith(0), srcs));
+check("the strip holds the sigma and the limiter's symbol only, no count (children: span, svg; 1 = yes)",
+      sumOf().children.length === 2 && sumOf().children[0].className === "sum-sign" && limOf() ? 1 : 0, 1, 0);
+check("no clipped samples: not clipping, the symbol in its normal colour (1 = yes)",
+      !limRed() && limTip() === "Level limit on each output: not clipping" ? 1 : 0, 1, 0);
+deliver(stateMsg(outWith(9), srcs));
+check("the count rises: the symbol in the error colour, its tooltip and the strip's say clipping, no number (1 = yes)",
+      limRed() && limTip() === "Level limit on each output: clipping" && /the output clips/.test(sumOf().title) &&
+      !/\d/.test(sumOf().title.split(";")[0]) ? 1 : 0, 1, 0);
+run("Date.now = () => 1004000");
+deliver(stateMsg(outWith(9), srcs));
+check("no rise for 4 s: still in the error colour, held 5 s (1 = yes)", limRed() ? 1 : 0, 1, 0);
+run("Date.now = () => 1005500");
+deliver(stateMsg(outWith(9), srcs));
+check("no rise for 5.5 s: back to the normal colour, not clipping (1 = yes)",
+      !limRed() && limTip() === "Level limit on each output: not clipping" ? 1 : 0, 1, 0);
+run("Date.now = () => 1006000");
+deliver(stateMsg(outWith(0), srcs));
+check("a counters reset (the count falls): not clipping (1 = yes)", !limRed() ? 1 : 0, 1, 0);
+deliver(stateMsg(outWith(3), srcs));
+check("a rise after the reset: clipping again (1 = yes)", limRed() ? 1 : 0, 1, 0);
+run("Date.now = globalThis.__dateNow");
+
 // ---- no output stream --------------------------------------------------------------------------------------------------
 deliver(stateMsg(null, Array.from({length: 8}, (_, k) => source(k))));
 const all2 = descendants(d);
 check("no output stream: no crossings", all2.filter(e => e.className?.split(" ").includes("junction")).length, 0, 0);
-check("no output stream: the sum block says so (1 = 'no output', tooltip 'No output stream')",
-      all2.some(e => e.className === "block sum-block" && e.title === "No output stream" &&
-                     e.children.some(k => /sum-clipped/.test(k.className) && k.textContent === "no output")) ?
-      1 : 0, 1, 0);
+check("no output stream: the sum block says so (1 = tooltip 'No output stream', the symbol greyed, not red)",
+      sumOf().title === "No output stream" && limOf().classList.contains("no-output") && !limRed() &&
+      limTip() === "Level limit on each output: no output stream" ? 1 : 0, 1, 0);
 check("no output stream: only free running is offered", elements["pv-trig"].options.length, 1, 0);
 
 // ---- tone locked to an FFT bin in the tone dialog ---------------------------------------------------------------------
@@ -1426,10 +1459,10 @@ const sumBlock = dg().find(e => e.className === "block sum-block");
 check("the slim sum block between the outputs' symbols and the first row (1 = yes)",
       sumBlock && parseFloat(sumBlock.style.top) + parseFloat(sumBlock.style.height) <
       parseFloat(rowBlocks()[0].style.top) && parseFloat(sumBlock.style.top) > 0 ? 1 : 0, 1, 0);
-check("the sum strip: a sigma, the limiter's curve, the clipped samples (1 = sigma, svg, '0')",
+check("the sum strip: a sigma and the limiter's curve, no count; its label says the state (1 = sigma, svg, no more)",
       sumBlock.children[0].textContent === "\u03A3" && sumBlock.children[1].tagName === "SVG" &&
-      sumBlock.children[2].textContent === "0" && sumBlock.attrs["aria-label"] === "Sum and level limit" ? 1 : 0,
-      1, 0);
+      sumBlock.children.length === 2 &&
+      /^Sum and level limit, (not )?clipping$/.test(sumBlock.attrs["aria-label"]) ? 1 : 0, 1, 0);
 // its right edge 16 px right of output 2's bus (busX(1) = 42 + 230 + 20 + 200 + 40 + 52 + 12 = 596), its least width
 // the two buses' spacing plus 2 x 16 px
 const diagramW = parseFloat(elements.diagram.style.width);

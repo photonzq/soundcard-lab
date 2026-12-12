@@ -428,6 +428,16 @@ function showStatus(next) {
     if (next.run < status.run) return;
     const phaseChanged = next.run !== status.run || next.phase !== status.phase;
     status = next;
+    // a run the Impedance page started: its steps and its result are that page's; this page says only that the engine
+    // is busy with it, and its Run stays disabled meanwhile (showState; ui_audit.md, ACT-1)
+    if (next.origin === "impedance") {
+        const busy = ["aligning", "measuring", "analyzing"].includes(next.phase);
+        message.textContent = busy ? `The Impedance page is measuring (run ${next.run}); its result is on that page.` : "";
+        message.className = "small";
+        message.title = message.textContent;
+        showState();
+        return;
+    }
     const missing = result?.run === next.run ? result.rows[1].reduce((n, value) => n + (value === null ? 1 : 0), 0) : 0;
     // the step counts of a stepped run in fixed-width boxes (interfaces.md, Section 9), keyed on the phase and the
     // method, not on the engine's words; the impulse methods count phases, not steps, and their messages stay text.
@@ -438,7 +448,10 @@ function showStatus(next) {
     // and costs one write when they change.
     const said = next.phase === "complete" ? "" : next.message || "";
     if (next.phase === "measuring" && !impulseMode())
-        putHtml(message, "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps.");
+        // the 1 kHz reference of a normalized run is a step more than the points asked for: said (ui_audit.md, ACT-3)
+        putHtml(message, "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps" +
+            (el("normalize").checked && next.total === Number(el("points").value) + 1 ?
+                ": the points asked for and the 1 kHz reference." : "."));
     else if (next.phase === "measuring" && periodicMode() && next.total > 1)  // the periods averaged, then the analysis
         putHtml(message, "Averaged " + fnum(next.done, 2, 0, false) + " of " + fnum(next.total - 1, 2, 0, false) +
             " periods.");
@@ -461,6 +474,8 @@ function showStatus(next) {
 }
 
 function showResult(data) {
+    // a run the Impedance page started is that page's: the FRA page keeps its own result (ui_audit.md, ACT-1)
+    if (data.origin === "impedance") return;
     if (data.method === "impulse") gatedResult = data;
     else steppedResult = data;
     displayResult();
@@ -520,6 +535,19 @@ for (const v of FOLDABLE) {
     let saved = null;
     try { saved = localStorage.getItem(foldKey(v)); } catch (_) {}
     if (saved === "1") setFolded(v, true, false);
+}
+
+// The plots' frequency span: an impulse result's band; a stepped result's first and last points, and while it is
+// partial (the run measuring), the band the run was started with (the settings, disabled during the run), so that the
+// axes do not rescale with every step (ui_audit.md, ACT-2).
+function freqSpan(r, swept) {
+    if (swept) return [r.low_hz, r.high_hz];
+    const f = r.rows[0], a = f[0], b = f.at(-1);
+    if (r.partial && status.run === r.run) {
+        const lo = parseFloat(el("low").value), hi = parseFloat(el("high").value);
+        if (lo > 0 && hi > lo) return [Math.min(lo, a), Math.max(hi, b)];
+    }
+    return [a, b];
 }
 
 // The SNR of a result in dB, one value per frequency, or null where it has none: row 10 of a stepped result, snr_db of a
@@ -811,7 +839,9 @@ async function loadImpulse(data) {
     left.max = right.max = end.toFixed(3);
     // The gate last applied is kept across runs (usability review 5.4), relative to the impulse's peak, which moves
     // with the delay of the path; the first run of the page gets 5 ms before the peak to 50 ms after it.
-    const g = lastGate || {start: -5, end: 50, taper: null, atPeak: false};
+    // the first gate's phase relative to the peak: with the path's delay in it (16 ms through the air at 1 kHz is
+    // 5760°) the phase runs to tens of thousands of degrees and shows nothing of the device (ui_audit.md, ACT-4)
+    const g = lastGate || {start: -5, end: 50, taper: null, atPeak: true};
     left.value = Math.min(Math.max(first, peak + g.start), end).toFixed(3);
     right.value = Math.max(Math.min(end, peak + g.end), Number(left.value)).toFixed(3);
     const room = (Number(right.value) - Number(left.value)) / 2;
@@ -1144,7 +1174,7 @@ function drawResponse(due) {
             put(item.readout, "title", "");
             continue;
         }
-        const fMin = swept ? result.low_hz : frequencies[0], fMax = swept ? result.high_hz : frequencies.at(-1);
+        const [fMin, fMax] = freqSpan(result, swept);
         const lo = Math.log10(fMin), hi = Math.log10(fMax);
         const xpos = f => p.pw * (Math.log10(f) - lo) / (hi - lo);
         let domain = wrapped ? [-180, 180] : item.limits;
@@ -1270,7 +1300,8 @@ for (const {plot} of plots) {
         if (!result) return;
         const fraction = (event.offsetX - plot.m.l) / plot.pw;
         const frequencies = result.rows[0];
-        const lo = Math.log10(result.low_hz ?? frequencies[0]), hi = Math.log10(result.high_hz ?? frequencies.at(-1));
+        const [fLo, fHi] = freqSpan(result, result.method === "impulse");
+        const lo = Math.log10(fLo), hi = Math.log10(fHi);
         const target = lo + fraction * (hi - lo);
         const next = frequencies.reduce((best, f, n) => Math.abs(Math.log10(f) - target) <
             Math.abs(Math.log10(frequencies[best]) - target) ? n : best, 0);

@@ -462,7 +462,14 @@ function scaleControl(id, o) {
     const setDisabled = (el, on) => { if (el && el.disabled !== on) el.disabled = on; };
     const refresh = () => {
         const cur = o.get(), fixed = o.fixed ? o.fixed() : false, b = base(), list = o.values();
-        const text = fixed ? o.fixedText : o.text ? o.text(cur) : "";
+        // While Auto holds, the box shows the range in force, greyed: the list's value at or above the range the
+        // trace takes, "\u2013" before there is one, so that it never repeats the Auto button (ui_audit.md, REN-6).
+        const isAuto = !fixed && cur === "auto";
+        const autoVal = isAuto && Number.isFinite(b) && list.length ?
+            (list.find(v => v >= b * (1 - 1e-9)) ?? list[list.length - 1]) : null;
+        const text = fixed ? o.fixedText : isAuto ? (autoVal === null ? "\u2013" : o.text(autoVal)) :
+            o.text ? o.text(cur) : "";
+        if (val && val.classList) val.classList.toggle("auto-range", isAuto);
         if (val && text !== shown) { val.textContent = text; shown = text; }
         setDisabled(dn, fixed || scaleStep(list, b, -1) === null);
         setDisabled(up, fixed || scaleStep(list, b, 1) === null);
@@ -1268,6 +1275,22 @@ function lockinFit(v, dec, max) {
 // calibration whose factors are in use, in the panel's heading. The rows are laid out once for the demodulators that
 // are on and then written cell by cell (showTable).
 const readTable = {el: $("li-read"), key: null, trs: [], cells: []};
+// A window under 1300 px: each demodulator's "Input, reference" and state on a line of their own (lockin.css, REN-9).
+const narrowReadout = () => typeof matchMedia === "function" && matchMedia("(max-width: 1300px)").matches;
+// That line: an empty cell under the number, the description across six columns, the state across two.
+function readSubRow(cells) {
+    const tr = document.createElement("tr");
+    tr.className = "li-sub small";
+    [1, 6, 2].forEach((span, i) => {
+        const [text = "", cls = "", title = ""] = cells[i], td = document.createElement("td");
+        td.textContent = text;
+        if (cls) td.className = cls;
+        if (title) td.title = title;
+        td.colSpan = span;
+        tr.appendChild(td);
+    });
+    return tr;
+}
 // the row while nothing is on: one cell across the table's 11 columns
 function noneRow([[text, cls]]) {
     const tr = document.createElement("tr"), td = document.createElement("td");
@@ -1299,8 +1322,17 @@ function showReadouts(m) {
                        [desc, engineOnly(j) || deltaProblem(j) ? "status-warning" : "", desc], st];
         rows.push(cells);
         js.push(j);
+        // In a narrow window "Input, reference" and the state go on a line of their own under the values (lockin.css,
+        // REN-9): an empty cell under the number, then the two texts across the value columns (readSubRow).
+        if (narrowReadout()) {
+            const sub = [["", ""], cells[9], cells[10]];
+            sub.sub = true;
+            rows.push(sub);
+            js.push(j);
+        }
     }
-    if (rows.length) showTable(readTable, js.join(","), rows, js);
+    if (rows.length) showTable(readTable, js.join(",") + (narrowReadout() ? ":narrow" : ""), rows, js,
+                               (cells, j) => (cells.sub ? readSubRow(cells) : tableRow(cells, j)));
     else showTable(readTable, "none", [[["No demodulator is on: set one in the panel on the right.", "small"]]], [-1],
                    noneRow);
     // the output rate with one decimal (interfaces.md, Section 9), in the heading's free room (shrink), so that the
@@ -1529,7 +1561,17 @@ function squareFrame(P, sq) {
 function squareMessage(P, sq, text) {
     const c = P.ctx;
     c.fillStyle = cssVar("--text-disabled"); c.textAlign = "center"; c.textBaseline = "middle";
-    c.fillText(text, sq.ox + sq.side / 2, sq.oy + sq.side / 2);
+    const x = sq.ox + sq.side / 2, y = sq.oy + sq.side / 2;
+    // a text wider than the square goes on two lines, split at the space nearest its middle (ui_audit.md, REN-9)
+    const words = text.split(" ");
+    if (words.length > 1 && c.measureText(text).width > sq.side - 8) {
+        let best = 1;
+        for (let i = 1; i < words.length; i++)
+            if (Math.abs(words.slice(0, i).join(" ").length - text.length / 2) <
+                Math.abs(words.slice(0, best).join(" ").length - text.length / 2)) best = i;
+        c.fillText(words.slice(0, best).join(" "), x, y - 8);
+        c.fillText(words.slice(best).join(" "), x, y + 8);
+    } else c.fillText(text, x, y);
 }
 
 // Colour of demodulator number k among those on: that of its first line in the strip chart.
@@ -1612,18 +1654,22 @@ function drawPolar() {
     const sq = square(P);
     const X = x => sq.ox + (x + r) / (2 * r) * sq.side, Y = y => sq.oy + (r - y) / (2 * r) * sq.side;
     c.lineWidth = 1;
-    for (const [q, lab] of grid) {
+    grid.forEach(([q, lab], i) => {
         const px = Math.round(X(q)) + 0.5, py = Math.round(Y(q)) + 0.5;
         c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
         c.beginPath(); c.moveTo(px, sq.oy); c.lineTo(px, sq.oy + sq.side); c.stroke();
         c.beginPath(); c.moveTo(sq.ox, py); c.lineTo(sq.ox + sq.side, py); c.stroke();
         c.fillStyle = cssVar("--text2");
-        // the bottom labels centred on their grid lines, but kept inside the canvas: the range ends on a grid line
+        // the bottom labels centred on their grid lines, but kept inside the canvas; the first starts at the square's
+        // corner and the last ends at the other, so that the first does not sit under the left axis's lowest label
+        // (ui_audit.md, ACT-9)
         const half = textWidth(c, lab) / 2 + 2;
-        c.textAlign = "center"; c.textBaseline = "top";
-        c.fillText(lab, Math.max(half, Math.min(P.w - half, px)), sq.oy + sq.side + 6);
+        c.textBaseline = "top";
+        if (i === 0) { c.textAlign = "left"; c.fillText(lab, sq.ox, sq.oy + sq.side + 6); }
+        else if (i === grid.length - 1) { c.textAlign = "right"; c.fillText(lab, sq.ox + sq.side, sq.oy + sq.side + 6); }
+        else { c.textAlign = "center"; c.fillText(lab, Math.max(half, Math.min(P.w - half, px)), sq.oy + sq.side + 6); }
         c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(lab, sq.ox - 6, py);
-    }
+    });
     c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip();
     // The bands of opacity, the same for every demodulator: [first frame, frame after the last, band]. The opacity
     // falls with age (trailAlpha), so the band grows from the oldest frame to the newest, and where each band ends is

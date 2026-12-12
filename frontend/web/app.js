@@ -250,6 +250,11 @@ function levelSteps() {
     }
 }
 
+// The empty plots' text: "input silent" while the gateway says the input gives only zeros, "no data" otherwise
+// (ui_audit.md, REN-3).
+let inputSilent = false;
+const noDataText = () => (inputSilent ? "input silent" : "no data");
+
 function drawScope() {
     const P = scopePlot, c = P.ctx;
     refreshScopeX(); refreshScopeY();  // the heading stays in step with the side panel, the plot minimized or not
@@ -278,10 +283,11 @@ function drawScope() {
     scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp};
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
-    for (let i = 0; i <= 10; i++) {
-        const t = x0 + i * span / 10;
-        P.gridX(X(t), i % 2 === 0 ? fmt(t * xs, span * xs / 10) : null);
-    }
+    // grid lines at the multiples of a tenth of the span counted from the trigger (t = 0), labels on the even ones,
+    // so that 0 is labelled whatever the trigger position (ui_audit.md, REN-1)
+    const tenth = span / 10;
+    for (let k = Math.ceil(x0 / tenth - 1e-9); k <= Math.floor((x0 + span) / tenth + 1e-9); k++)
+        P.gridX(X(k * tenth), k % 2 === 0 ? fmt(k * tenth * xs, tenth * xs) : null);
     for (let i = 0; i <= 8; i++) P.gridY(Y(ymin + i * ystep), yLabels[i]);
     P.clip();
     // The zero lines, a grey a little darker than the grid, so that they guide the eye without drawing it: y = 0
@@ -331,7 +337,7 @@ function drawScope() {
     P.unclip();
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
     scopeCursor();
-    if (!scopeFrame) P.message("no data");
+    if (!scopeFrame) P.message(noDataText());
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(xUnit, yp.unit || sharedUnit(scopeUnitRows()));
@@ -612,7 +618,7 @@ function drawSpectrum() {
     }
     P.unclip();
     specCursor();
-    if (!specFrame) P.message("no data");
+    if (!specFrame) P.message(noDataText());
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(ax.unit, sharedUnit(sc.rows));
@@ -826,7 +832,7 @@ function drawSpectrogram() {
         c.stroke();
     }
     sgCursor();
-    if (sg.count === 0) P.message("no data");
+    if (sg.count === 0) P.message(noDataText());
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     if (waterfall) P.frame(ax.unit, timeAxis.unit);
@@ -1762,10 +1768,25 @@ function showSummaries(m) {
     $("sum-sources").textContent = playing ? `${playing} playing` : "none playing";
     $("sum-sources").className = "small" + (playing ? " accent-text" : "");
     $("sum-engine").textContent = m.status;
+    inputSilent = /^input silent\b/.test(m.status || "");
     $("sum-events").textContent = m.events && m.events.length ? `latest: ${m.events[m.events.length - 1].name}` : "none";
     for (const id of ["sum-display", "sum-scope", "sum-spectrum", "sum-spectrogram", "sum-measure", "sum-tone",
                       "sum-sources", "sum-engine", "sum-events"]) $(id).title = $(id).textContent;
     unknownPlays();  // while the gateway is not reachable, what played last is not claimed (MAIN-12)
+}
+
+// The input's clipped samples on a line of their own under the levels, which stays while the levels are rebuilt, with
+// the × that clears them: the input's counters reset (code 66 bit 0, as Reset counters in the Engine panel), which
+// zeroes every count of the input stream. The × is off while there is no count to clear.
+function showInputClips(input) {
+    const t = $("input-clips-text"), x = $("input-clips-clear");
+    if (!t || !x) return;
+    const n = input?.counters?.clipped_samples;
+    const text = `Clipped samples ${n ?? "-"}`;
+    if (t.textContent !== text) t.textContent = text;
+    const cls = n ? "status-error" : "";
+    if (t.className !== cls) t.className = cls;
+    x.disabled = !n;
 }
 
 // These readings follow capture even while Scope holds an older trace.
@@ -1774,6 +1795,7 @@ function showInputLevels(input) {
     const box = $("input-levels");
     if (!box) return;
     clearTimeout(levelTimeout);
+    showInputClips(input);
     if (input?.state !== "running" || !input.levels?.length) {
         box.textContent = "Input levels unavailable";
         return;
@@ -1784,9 +1806,8 @@ function showInputLevels(input) {
         const room = peak === 0 ? "∞" : (-20 * Math.log10(peak)).toFixed(1);
         return `<tr><th>${i + 1}</th><td>${db(peak)}</td><td>${db(Math.SQRT2 * rms)}</td><td>${room}</td></tr>`;
     });
-    const clips = input.counters?.clipped_samples;
     box.innerHTML = `<table class="counters"><tr><th>Ch</th><th>Peak</th><th>RMS</th><th>Headroom</th></tr>${rows.join("")}</table>` +
-        `Raw · 250 ms · dBFS · headroom in dB<br><span class="${clips ? "status-error" : ""}">Clipped samples ${clips ?? "-"}</span>`;
+        "Raw · 250 ms · dBFS · headroom in dB";
 }
 
 function showState(m) {
@@ -2297,6 +2318,11 @@ function connect() {
 
 $("counters-reset").addEventListener("click", () => {
     passedReplies.delete("counters-msg");  // the reply to this click shows, also when it repeats the last
+    send({type: "counters", action: "reset", streams: "input"});
+});
+// the × beside the input's clipped samples: the same reset, its reply on the Engine panel's line
+$("input-clips-clear").addEventListener("click", () => {
+    passedReplies.delete("counters-msg");
     send({type: "counters", action: "reset", streams: "input"});
 });
 ["persist", "persist-count"].forEach(id => $(id).addEventListener("change", () => {

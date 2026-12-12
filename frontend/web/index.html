@@ -119,7 +119,8 @@
             <p id="proc-reply" class="small"></p>
             <p id="in-refresh-note" class="small msg-line"></p>
             </details>
-            <div id="input-levels" class="small" title="Latest 250 ms before the input filter. RMS uses a full-scale sine as 0 dBFS. Headroom is relative to the largest absolute sample. Clips count selected samples near full scale since opening or resetting the input."></div>
+            <div id="input-levels" class="small" title="Latest 250 ms before the input filter. RMS uses a full-scale sine as 0 dBFS. Headroom is relative to the largest absolute sample."></div>
+            <p id="input-clips" class="small" title="Samples near full scale since the input stream opened or its counters were reset"><span id="input-clips-text">Clipped samples -</span> <button type="button" id="input-clips-clear" title="Clear: sets the input stream's counts back to zero, the clipped samples among them, as Reset counters in the Engine panel does" aria-label="Clear the input's clipped samples" disabled>&times;</button></p>
         </div>
         <div class="panel" id="out-panel">
             <details id="out-fold">

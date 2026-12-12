@@ -194,6 +194,32 @@ check("the first state, with no effect on, leaves the Input panel open as restor
       elements["proc-fold"].open ? 1 : 0, 1, 0);
 check("after the first state: a scope message and a views message were sent (count)",
       sent.filter(m => m.type === "scope" || m.type === "views").length >= 2 ? 1 : 0, 1, 0);
+
+// the input's clipped samples on their own line under the levels, with a × that sends the input's counters reset
+console.log("input clipped samples");
+check("no clipped samples: 'Clipped samples 0', not red, the × off (1 = yes)",
+      elements["input-clips-text"].textContent === "Clipped samples 0" && elements["input-clips-text"].className === "" &&
+      elements["input-clips-clear"].disabled ? 1 : 0, 1, 0);
+const clipState = Object.assign(JSON.parse(JSON.stringify(state0)), {
+    input: Object.assign(stream("input"), {counters: Object.assign({}, counters, {clipped_samples: 7}),
+                                           levels: [{peak: 1.0, rms: 0.5}, {peak: 0.5, rms: 0.2}]})});
+deliver(JSON.stringify(clipState));
+check("7 clipped samples: 'Clipped samples 7' in the error colour, the × on (1 = yes)",
+      elements["input-clips-text"].textContent === "Clipped samples 7" &&
+      elements["input-clips-text"].className === "status-error" && !elements["input-clips-clear"].disabled ? 1 : 0, 1, 0);
+check("the levels box shows the levels but no longer the count (1 = yes)",
+      /Headroom/.test(elements["input-levels"].innerHTML) && !/Clipped/.test(elements["input-levels"].innerHTML) ? 1 : 0,
+      1, 0);
+let nSent = sent.length;
+fire("input-clips-clear");
+check("the × sends the input's counters reset, as Reset counters (1 = one message, counters reset input)",
+      sent.length === nSent + 1 && sent[sent.length - 1].type === "counters" && sent[sent.length - 1].action === "reset" &&
+      sent[sent.length - 1].streams === "input" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(clipState)), {input: null})));
+check("no input stream: 'Clipped samples -', the × off, the line kept (1 = yes)",
+      elements["input-clips-text"].textContent === "Clipped samples -" && elements["input-clips-clear"].disabled &&
+      elements["input-levels"].textContent === "Input levels unavailable" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(state0));
 deliver(JSON.stringify({type: "readout", peaks: [{channel: 0, freq_hz: 1000.01, level_dbfs: -20.0}], triggered: true,
                         missed_frames: 0, segments: 4, run_state: "running"}));
 
@@ -2057,6 +2083,17 @@ console.log("the tone generator's level knob");
     delete queryAll["#outs input"];
     fire("knob-close");
     run("setTimeout = globalThis.__setTimeout");
+}
+
+// REN-3: the empty plots name an input that gives only zeros, as the gateway's status says, and say "no data" again
+// once it gives anything else
+{
+    deliver(JSON.stringify(Object.assign({}, state0, {status: "input silent: every sample zero", level: "warning"})));
+    check(`REN-3: the empty plots' text while the input is silent ("${run("noDataText()")}"; 1 = 'input silent')`,
+          run("noDataText()") === "input silent" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(state0));
+    check(`REN-3: the empty plots' text once the input gives samples again ("${run("noDataText()")}"; 1 = 'no data')`,
+          run("noDataText()") === "no data" ? 1 : 0, 1, 0);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

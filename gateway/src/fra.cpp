@@ -117,6 +117,7 @@ void poll_fra_body() {
         yyjson_mut_val* o = yyjson_mut_obj(d);
         jset_str(d, o, "type", "fra_status");
         jset_int(d, o, "run", run);
+        if (impedance_started_run(run)) jset_str(d, o, "origin", "impedance");  // ui_audit.md, ACT-1
         jset_str(d, o, "phase", phase_s);
         jset_int(d, o, "done", done);
         jset_int(d, o, "total", total);
@@ -171,6 +172,8 @@ void poll_fra_body() {
         yyjson_mut_val* o = yyjson_mut_obj(d);
         jset_str(d, o, "type", "fra_result");
         jset_int(d, o, "run", static_cast<int64_t>(info.run_id));
+        // a run the Impedance page started: the FRA page leaves it to that page (ui_audit.md, ACT-1)
+        if (impedance_started_run(static_cast<int64_t>(info.run_id))) jset_str(d, o, "origin", "impedance");
         jset_num(d, o, "level_dbfs", info.level_dbfs);
         jset_num(d, o, "settle_ms", 1000.0 * info.settle_s);
         jset_num(d, o, "dwell_ms", 1000.0 * info.dwell_s);

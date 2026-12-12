@@ -211,7 +211,8 @@ CalPanel panel_of(const std::string& action) {
     if (action == "tone" || action == "set_output") return CP_OUTPUTS;
     if (action == "read" || action == "set_input") return CP_INPUTS;
     if (action == "set_spl" || action == "set_sensitivity") return CP_SPL;
-    if (action == "curve_from_fra" || action == "curve_csv" || action == "curve_settings") return CP_CURVES;
+    if (action == "curve_from_fra" || action == "curve_csv" || action == "curve_settings" || action == "curve_preview")
+        return CP_CURVES;
     if (action == "compensation") return CP_COMPENSATION;
     if (action == "file" || action == "import_csv") return CP_FILE;
     return CP_NONE;
@@ -934,18 +935,23 @@ std::string reload_all_filters() {
     return "compensation on: " + parts + (pstr.empty() ? "" : ("; " + pstr));
 }
 
+// The sections that the input's filter (Section 20) leaves for its equaliser at the sample rate fs.
+int sections_left(int ch, double fs) {
+    int used = 0;
+    FilterCfg fcfg = {};
+    if (filter_applied_cfg(ch, &fcfg)) {
+        const FilterDesign fd = filter_design(fcfg, fs);
+        used = static_cast<int>(fd.sos.size() + fd.par.size());
+    }
+    return kCalMaxSections - used;
+}
+
 bool design_channel(int ch, bool reload, std::string* err) {
     CalInputEntry* e = find_input(ch);
     const double fs_now = current_fs();
     if (!e || !e->has_curve || fs_now <= 0.0) return true;
 
-    int used = 0;
-    FilterCfg fcfg = {};
-    if (filter_applied_cfg(ch, &fcfg)) {
-        const FilterDesign fd = filter_design(fcfg, fs_now);
-        used = static_cast<int>(fd.sos.size() + fd.par.size());
-    }
-    const int left = kCalMaxSections - used;
+    const int left = sections_left(ch, fs_now);
     if (left < 2) {
         g_eq.erase(ch);
         if (err) *err = "input " + std::to_string(ch + 1) + ": the input filter leaves no room for the equaliser";
@@ -994,6 +1000,64 @@ bool design_channel(int ch, bool reload, std::string* err) {
 
 // ---- view message ---------------------------------------------------------------------------------------------------
 
+// The view's frequency grid at the rate fs: 200 frequencies from 10 Hz to 0.45 fs, log-spaced.
+std::vector<double> view_grid(double fs) { return np_geomspace(10.0, 0.45 * fs, 200); }
+
+// One curve's traces on the grid f (interfaces.md, Section 22.4): the target; the equaliser's response and phase (sos
+// null: none); the curve normalised to 0 dB at f_cal and its phase, within the curve's range; and the input as the
+// compensation leaves it. A value that does not exist is null.
+void put_traces(yyjson_mut_doc* d, yyjson_mut_val* item, const std::vector<CalCurvePoint>& pts,
+                const std::vector<double>& f, double f_cal, const std::string& rule, double blim,
+                const std::vector<Biquad>* sos, double fs) {
+    const size_t n = f.size();
+    const std::vector<double> t = cal_target_db(pts, f, f_cal, rule, blim);
+    const std::vector<double> c = cal_curve_db_at(pts, f);
+    const double c_cal = cal_curve_db_at(pts, {f_cal})[0];
+    const std::vector<double> ph = cal_curve_deg_at(pts, f);  // empty: a point has no phase
+    const double f_lo = pts.front().freq_hz * (1.0 - 1e-9), f_hi = pts.back().freq_hz * (1.0 + 1e-9);
+    std::vector<std::complex<double>> h;
+    if (sos) {
+        h.resize(n);
+        cal_response(*sos, f.data(), n, fs, h.data());
+    }
+    yyjson_mut_val* jf = yyjson_mut_arr(d);
+    yyjson_mut_val* jt = yyjson_mut_arr(d);
+    yyjson_mut_val* jr = yyjson_mut_arr(d);
+    yyjson_mut_val* jrd = yyjson_mut_arr(d);
+    yyjson_mut_val* jc = yyjson_mut_arr(d);
+    yyjson_mut_val* jcd = yyjson_mut_arr(d);
+    yyjson_mut_val* jk = yyjson_mut_arr(d);
+    yyjson_mut_val* jkd = yyjson_mut_arr(d);
+    auto put = [d](yyjson_mut_val* arr, bool have, double v, int places) {
+        yyjson_mut_arr_append(arr, have && std::isfinite(v) ? yyjson_mut_real(d, round_places(v, places))
+                                                           : yyjson_mut_null(d));
+    };
+    for (size_t i = 0; i < n; ++i) {
+        const bool inside = f[i] >= f_lo && f[i] <= f_hi;
+        const double r_db = sos ? 20.0 * std::log10(std::max(std::abs(h[i]), 1e-300)) : 0.0;
+        const double r_deg = sos ? std::arg(h[i]) * 180.0 / 3.14159265358979323846 : 0.0;
+        const double c_db = c[i] - c_cal;
+        const bool has_ph = inside && !ph.empty();
+        put(jf, true, f[i], 3);
+        put(jt, true, t[i], 4);
+        put(jr, sos != nullptr, r_db, 4);
+        put(jrd, sos != nullptr, r_deg, 2);
+        put(jc, inside, c_db, 4);
+        put(jcd, has_ph, has_ph ? ph[i] : 0.0, 2);
+        put(jk, inside && sos, c_db + r_db, 4);
+        put(jkd, has_ph && sos, has_ph ? cal_wrap_deg(ph[i] + r_deg) : 0.0, 2);
+    }
+    jset_val(d, item, "f", jf);
+    jset_val(d, item, "target_db", jt);
+    if (sos) jset_val(d, item, "realised_db", jr);
+    else jset_null(d, item, "realised_db");
+    jset_val(d, item, "response_db", jc);
+    jset_val(d, item, "response_deg", jcd);
+    jset_val(d, item, "realised_deg", jrd);
+    jset_val(d, item, "compensated_db", jk);
+    jset_val(d, item, "compensated_deg", jkd);
+}
+
 std::string build_view_json() {
     const double fs_now = current_fs();
     yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
@@ -1002,33 +1066,16 @@ std::string build_view_json() {
     jset_num(d, o, "fs", fs_now);
     yyjson_mut_val* ins = yyjson_mut_arr(d);
     if (fs_now > 0.0) {
-        const std::vector<double> f = np_geomspace(10.0, 0.45 * fs_now, 200);
+        const std::vector<double> f = view_grid(fs_now);
         for (const auto& e : g_cal.inputs) {
             if (!e.has_curve || e.curve.points.empty()) continue;
-            const std::vector<double> t = cal_target_db(e.curve.points, f, g_cal.f_cal_hz, e.curve.range_rule,
-                                                        e.curve.boost_limit_db);
             yyjson_mut_val* item = yyjson_mut_obj(d);
             jset_int(d, item, "channel", e.channel);
-            yyjson_mut_val* jf = yyjson_mut_arr(d);
-            for (double v : f) yyjson_mut_arr_append(jf, yyjson_mut_real(d, round_places(v, 3)));
-            jset_val(d, item, "f", jf);
-            yyjson_mut_val* jt = yyjson_mut_arr(d);
-            for (double v : t) yyjson_mut_arr_append(jt, yyjson_mut_real(d, round_places(v, 4)));
-            jset_val(d, item, "target_db", jt);
-
             auto it = g_eq.find(e.channel);
-            if (it != g_eq.end() && std::fabs(fs_or0(it->second.fs) - fs_now) <= 0.5 && !it->second.sos.empty()) {
-                std::vector<std::complex<double>> h(f.size());
-                cal_response(it->second.sos, f.data(), f.size(), fs_now, h.data());
-                yyjson_mut_val* jr = yyjson_mut_arr(d);
-                for (const auto& z : h) {
-                    const double db = 20.0 * std::log10(std::max(std::abs(z), 1e-300));
-                    yyjson_mut_arr_append(jr, yyjson_mut_real(d, round_places(db, 4)));
-                }
-                jset_val(d, item, "realised_db", jr);
-            } else {
-                jset_null(d, item, "realised_db");
-            }
+            const bool eq_ok =
+                it != g_eq.end() && std::fabs(fs_or0(it->second.fs) - fs_now) <= 0.5 && !it->second.sos.empty();
+            put_traces(d, item, e.curve.points, f, g_cal.f_cal_hz, e.curve.range_rule, e.curve.boost_limit_db,
+                       eq_ok ? &it->second.sos : nullptr, fs_now);
             yyjson_mut_val* jcf = yyjson_mut_arr(d);
             yyjson_mut_val* jcd = yyjson_mut_arr(d);
             for (const auto& pt : e.curve.points) {
@@ -1111,7 +1158,10 @@ bool do_read(int ch, double freq, double seconds, std::string* say_out, std::str
     return true;
 }
 
-bool do_curve_from_fra(int ch, std::string* say_out, std::string* err) {
+// The latest complete single-channel FRA result (stepped or gated), as curve_from_fra takes it: its points, the input
+// it was measured on and its run. want_run >= 0: refused unless the latest such result is that run (a preview's).
+bool latest_fra_curve(int ch, int64_t want_run, std::vector<CalCurvePoint>* pts_out, int* response_out,
+                      int64_t* run_out, std::string* err) {
     struct Cand {
         int64_t run = -1;
         int response = 0;
@@ -1176,6 +1226,35 @@ bool do_curve_from_fra(int ch, std::string* say_out, std::string* err) {
         *err = "the FRA result has too few points";
         return false;
     }
+    if (want_run >= 0 && d.run != want_run) {
+        *err = "input " + std::to_string(ch + 1) + ": the FRA result changed since the preview (run " +
+               std::to_string(want_run) + ", now " + std::to_string(d.run) + "); preview it again";
+        return false;
+    }
+    *pts_out = d.pts;
+    *response_out = d.response;
+    *run_out = d.run;
+    return true;
+}
+
+// A curve action's optional range rule and boost limit (as curve_settings takes them), so that Apply loads exactly what
+// its preview showed (interfaces.md, Section 22.4); absent, the curve keeps the input's earlier ones.
+void take_rule_limit(const Msg* m, CalCurveData* c) {
+    const std::string rr = mstr(m, "range_rule", "");
+    if (rr == "taper" || rr == "hold") c->range_rule = rr;
+    if (mhas(m, "boost_limit_db")) {
+        double b = kNaN;
+        c->boost_limit_db = (parse_json_num(mget(m, "boost_limit_db"), &b) && b > 0.0) ? b : kNaN;
+    }
+}
+
+bool do_curve_from_fra(int ch, int64_t want_run, const Msg* m, std::string* say_out, std::string* err) {
+    struct {
+        std::vector<CalCurvePoint> pts;
+        int response = 0;
+        int64_t run = 0;
+    } d;
+    if (!latest_fra_curve(ch, want_run, &d.pts, &d.response, &d.run, err)) return false;
     CalInputEntry& e = ensure_input(ch);
     const std::string old_rule = e.has_curve ? e.curve.range_rule : "taper";
     const double old_blim = e.has_curve ? e.curve.boost_limit_db : kNaN;
@@ -1187,11 +1266,119 @@ bool do_curve_from_fra(int ch, std::string* say_out, std::string* err) {
     e.curve.points = d.pts;
     e.curve.range_rule = old_rule;
     e.curve.boost_limit_db = old_blim;
+    take_rule_limit(m, &e.curve);  // the preview's rule and limit, when Apply sends them
     if (!design_channel(ch, true, err)) return false;
     const std::string note =
         d.response == ch ? "" : (" (measured on input " + std::to_string(d.response + 1) + ")");
     *say_out = "input " + std::to_string(ch + 1) + ": loopback curve from FRA run " + std::to_string(d.run) + note +
                ", " + std::to_string(d.pts.size()) + " points";
+    return true;
+}
+
+// curve_preview (interfaces.md, Section 22.4): the candidate curve, from the latest FRA result or a file's text, and the
+// equaliser it would give with the rule and limit sent, drawn by the page that asked. Nothing is stored or reloaded.
+bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* err) {
+    const std::string in = "input " + std::to_string(ch + 1);
+    const double fs_now = current_fs();
+    if (fs_now <= 0.0) {
+        *err = in + ": no input stream, so the curve cannot be previewed at its sample rate";
+        return false;
+    }
+    std::vector<CalCurvePoint> pts;
+    std::string source, file, note;
+    int64_t run = -1;
+    const std::string from = mstr(m, "from", "");
+    if (from == "fra") {
+        int64_t want = -1;
+        double rv = kNaN;
+        if (mhas(m, "run") && parse_json_num(mget(m, "run"), &rv) && rv >= 0.0) want = static_cast<int64_t>(rv);
+        int response = ch;
+        if (!latest_fra_curve(ch, want, &pts, &response, &run, err)) return false;
+        source = "loopback";
+        file = "FRA run " + std::to_string(run);
+        if (response != ch) note = "measured on input " + std::to_string(response + 1);
+    } else if (from == "file") {
+        yyjson_val* tv = mget(m, "text");
+        if (!tv || !yyjson_is_str(tv)) {
+            *err = in + ": no curve file was sent";
+            return false;
+        }
+        CalCurveRead got;
+        if (!cal_read_curve(yyjson_get_str(tv), &got, err)) {
+            *err = in + ": " + *err;
+            return false;
+        }
+        pts = got.points;
+        const std::string src = mstr(m, "source", "csv");
+        source = (src == "csv" || src == "mic") ? src : "csv";
+        file = utf8_prefix(mstr(m, "file", ""), 120);
+        if (got.has_sensitivity_dbfs)
+            note = "applying also sets a full-scale sine of " + fmt_f(93.98 - got.sensitivity_dbfs, 2) +
+                   " dB SPL from its sensitivity line";
+        else if (got.has_sens_factor_db)
+            note = "its Sens Factor would be kept but not used";
+    } else {
+        *err = in + ": a preview is of the latest FRA result or of a file";
+        return false;
+    }
+    if (pts.size() < 2) {
+        *err = in + ": the curve has too few points";
+        return false;
+    }
+    const CalInputEntry* e = find_input(ch);
+    std::string rule = mstr(m, "range_rule", "");
+    if (rule != "taper" && rule != "hold") rule = (e && e->has_curve) ? e->curve.range_rule : "taper";
+    double blim = (e && e->has_curve) ? e->curve.boost_limit_db : kNaN;
+    if (mhas(m, "boost_limit_db")) {
+        double b = kNaN;
+        blim = (parse_json_num(mget(m, "boost_limit_db"), &b) && b > 0.0) ? b : kNaN;
+    }
+    const double f_cal = g_cal.f_cal_hz;
+    const double tol = g_cal.comp_tol_db;
+
+    // The equaliser that applying this curve would load (design_channel), the lock released during the fit.
+    CalEqualiserDesign des;
+    std::string derr;
+    bool has_eq = false;
+    const int left = sections_left(ch, fs_now);
+    if (left < 2) {
+        derr = "the input filter leaves no room for the equaliser";
+    } else {
+        gw_unlock();
+        has_eq = cal_design_equaliser(pts, fs_now, f_cal, rule, blim, tol, left, 160, &des, &derr);
+        gw_lock();
+    }
+
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "calibration_preview");
+    jset_int(d, o, "input", ch);
+    jset_str(d, o, "source", source);
+    jset_str(d, o, "file", file);
+    if (run >= 0) jset_int(d, o, "run", run);
+    else jset_null(d, o, "run");
+    jset_int(d, o, "points", static_cast<int64_t>(pts.size()));
+    jset_num(d, o, "f_lo", pts.front().freq_hz);
+    jset_num(d, o, "f_hi", pts.back().freq_hz);
+    jset_str(d, o, "range_rule", rule);
+    jset_num_or_null(d, o, "boost_limit_db", blim);
+    if (has_eq) {
+        jset_int(d, o, "biquads", static_cast<int64_t>(des.sos.size()));
+        jset_num(d, o, "max_error_db", des.max_error_db);
+        jset_null(d, o, "design_error");
+    } else {
+        jset_null(d, o, "biquads");
+        jset_null(d, o, "max_error_db");
+        jset_str(d, o, "design_error", derr.empty() ? "no equaliser could be designed" : derr);
+    }
+    jset_str(d, o, "note", note);
+    put_traces(d, o, pts, view_grid(fs_now), f_cal, rule, blim, has_eq ? &des.sos : nullptr, fs_now);
+    std::string text = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    emit_page(m->page, text);
+
+    *say_out = in + ": preview of " + (run >= 0 ? file : (file.empty() ? std::string("a curve file") : file)) + ", " +
+               std::to_string(pts.size()) + " points";
     return true;
 }
 
@@ -1541,7 +1728,20 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             return false;
         }
         ans->channel = ch;
-        return do_curve_from_fra(ch, say_out, err);
+        int64_t want_run = -1;  // the run a preview showed: Apply takes that one or none (Section 22.4)
+        double rv = kNaN;
+        if (mhas(m, "run") && parse_json_num(mget(m, "run"), &rv) && rv >= 0.0) want_run = static_cast<int64_t>(rv);
+        return do_curve_from_fra(ch, want_run, m, say_out, err);
+    }
+
+    if (action == "curve_preview") {
+        int ch = 0;
+        if (!parse_json_int(mget(m, "input"), &ch)) {
+            *err = kNoInput;
+            return false;
+        }
+        ans->channel = ch;
+        return do_curve_preview(ch, m, say_out, err);
     }
 
     if (action == "curve_csv") {
@@ -1573,6 +1773,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         e.curve.points = got.points;
         e.curve.range_rule = old_rule;
         e.curve.boost_limit_db = old_blim;
+        take_rule_limit(m, &e.curve);  // the preview's rule and limit, when Apply sends them
         e.curve.sensitivity_dbfs = got.has_sensitivity_dbfs ? got.sensitivity_dbfs : kNaN;
         e.curve.sens_factor_db = got.has_sens_factor_db ? got.sens_factor_db : kNaN;
 
@@ -2223,7 +2424,8 @@ bool calibration_handle(const char* kind, const Msg* m) {
         const std::string op = action == "file" ? mstr(m, "op", "") : "";
         if (op == "new" || op == "save" || op == "load") g_unsaved = false;
         else if (op == "delete") g_unsaved = g_unsaved || mstr(m, "name", "") == g_cal.name;
-        else if (action != "tone" && action != "read" && action != "file") g_unsaved = true;
+        else if (action != "tone" && action != "read" && action != "file" && action != "curve_preview")
+            g_unsaved = true;  // a preview changes nothing
         else if (op == "settings") g_unsaved = true;
     }
     panel_say(panel_of(action), say_out, level, ans.channel);

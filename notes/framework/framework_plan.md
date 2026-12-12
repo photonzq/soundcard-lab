@@ -4147,6 +4147,16 @@ page's volts of non-sine waves show both, the peak and the rms (the user: "show 
 | A pulse's level on the Generator page | Its peak to peak, $2 K a$, in the field and the block's line. Decided | Says what the pulse swings whatever its duty; what is played does not change |
 | | $K a$ called its peak (as first built) | Set aside: half its peak to peak; the true peak, $2 K a \max(d, 1-d)$, is 360 mV for a 10 % pulse shown as 200 mV |
 
+**Curves are previewed before they apply.** From FRA and a curve file now show the curve first (`interfaces.md`,
+Section 22.5), because a curve changes every reading of its input once it is loaded. The gateway answers
+`curve_preview` with the candidate curve and the equaliser it would load, computed as applying computes it but stored
+nowhere. The page draws them, with the curves in force faintly beside them, until Apply sends the curve with the
+preview's rule, limit and FRA run, or Discard drops it. The plot now shows the curve itself and the result (the curve
+with its equaliser applied) besides the target and the equaliser, in gain and in phase, and each row of the curves table
+shows a small curve. The result made one property of the equaliser visible: its largest error is counted at the 160
+frequencies of its fit, so between them, near a corner of a curve given at few points, the residual is larger. For
+REW's example file at 48 kHz it reaches 0.18 dB against a largest error of 0.071 dB.
+
 ## 30. Playing the processed input on an output
 
 The engine cannot yet play what it records. Every source of the generator (Table 25) is a function of the output

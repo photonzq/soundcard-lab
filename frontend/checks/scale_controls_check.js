@@ -36,6 +36,7 @@ function cut(src, name) {
 function standIns() {
     const els = {};
     const get = id => els[id] || (els[id] = {id, disabled: false, textContent: "", value: "", listeners: [],
+        classList: (() => { const s = new Set(); return {toggle: (c, on) => (on ? s.add(c) : s.delete(c)), contains: c => s.has(c)}; })(),
         addEventListener(type, fn) { if (type === "click") this.listeners.push(fn); },
         click() { for (const fn of this.listeners) fn(); }});
     return {els, document: {getElementById: get}};
@@ -79,7 +80,10 @@ for (const file of ["plot.js", "lockin.js"]) {
     const refresh = scaleControl("t-y", {values: () => l, get: () => value, set: v => { sets.push(v); value = v; },
         text: v => v === "auto" ? "Auto" : `±${v} FS`, auto: () => 0.3});
     refresh();
-    checkText("control: box with Auto in force", els["t-y-val"].textContent, "Auto");
+    // while Auto holds, the box shows the list's value at or above the range Auto draws, greyed (ui_audit.md, REN-6)
+    checkText("control: box with Auto in force (the range 0.3, the list's 0.5)", els["t-y-val"].textContent, "±0.5 FS");
+    check("control: the box greyed while Auto holds (1 yes)", els["t-y-val"].classList &&
+          els["t-y-val"].classList.contains("auto-range") ? 1 : 0, 1, 0);
     check("control: Auto greyed with Auto in force (1 yes)", els["t-y-auto"].disabled ? 1 : 0, 1, 0);
     els["t-y-dn"].click();
     check("control: - from Auto at 0.3 gives 0.2", value, 0.2, 0);

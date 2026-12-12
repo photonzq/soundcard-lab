@@ -7,8 +7,18 @@
 const $ = id => document.getElementById("cal-" + id);
 let socket, state = null, view = null;
 let builtIn = -1, builtOut = -1;
+// A curve shown before it applies (interfaces.md, Section 22.5): `pending` is the request sent, `preview` the gateway's
+// calibration_preview with the source to apply ({from: "fra"} or {from: "file", source, file, text}).
+let pending = null, preview = null;
 const requestDraw = ScmDisplay.scheduler(["calibration"], drawPlot);
 const plot = new Plot($("plot"), 18, () => requestDraw(), {boxedAxes: true});
+const phasePlot = new Plot($("phase"), 18, () => requestDraw(), {boxedAxes: true});
+// The plot's traces (Section 22.5): Show's choice, kept in the browser.
+const SHOW_KEY = "scm-ui:calibration:show";
+try {
+    const kept = localStorage.getItem(SHOW_KEY);
+    if (kept && [...$("show").options].some(o => o.value === kept)) $("show").value = kept;
+} catch (e) { /* no storage: the default */ }
 
 // The panels that send requests, each with its own reply line under it (interfaces.md, Sections 8.3 and 22.4;
 // ui_audit.md, CAL-7), and the panel of each action, as the gateway files its reply (calibration.cpp, panel_of). The
@@ -16,7 +26,7 @@ const plot = new Plot($("plot"), 18, () => requestDraw(), {boxedAxes: true});
 const PANELS = ["file", "outputs", "inputs", "spl", "curves", "compensation"];
 const PANEL_OF = {
     tone: "outputs", set_output: "outputs", read: "inputs", set_input: "inputs", set_spl: "spl",
-    set_sensitivity: "spl", curve_from_fra: "curves", curve_csv: "curves", curve_settings: "curves",
+    set_sensitivity: "spl", curve_from_fra: "curves", curve_csv: "curves", curve_settings: "curves", curve_preview: "curves",
     compensation: "compensation", file: "file", import_csv: "file",
 };
 // One reserved line under a panel of the wide column, two under one of the side column (style.css, .msg-line and
@@ -312,29 +322,56 @@ function buildInputs(n) {
     }
     const curves = $("curves");
     curves.replaceChildren();
-    if (!n) noStream(curves, "No input stream.", 9);
+    if (!n) noStream(curves, "No input stream.", 10);
+    if (preview && preview.input >= n) closePreview();  // the previewed input is gone
     for (let c = 0; c < n; c++) {
         const tr = document.createElement("tr");
         cell(tr, String(c + 1));
         cell(tr, span(`cal-curve-${c}`, "cal-cell-curve"));
-        cell(tr, button("From FRA", () => send({action: "curve_from_fra", input: c}),
-                        "The latest single-channel FRA result, measured through a loopback cable"));
+        const thumb = document.createElementNS(SVG_NS, "svg");
+        thumb.id = `cal-thumb-${c}`;
+        thumb.setAttribute("class", "cal-thumb");
+        thumb.setAttribute("width", "64");
+        thumb.setAttribute("height", "20");
+        thumb.setAttribute("viewBox", "0 0 64 20");
+        cell(tr, thumb);
+        // From FRA and a file show the curve first (Section 22.5); Apply on the preview line makes it the input's curve.
+        cell(tr, button("From FRA", () => previewFrom(c, {from: "fra"}),
+                        "Preview the latest single-channel FRA result, measured through a loopback cable"));
         const file = input("file", {accept: ".csv,.txt,.cal,.frd"});
         file.addEventListener("change", async () => {
             const f = file.files[0];
             if (!f) return;
             const text = await f.text();
-            send({action: "curve_csv", input: c, source: micFile(f.name, text) ? "mic" : "csv", file: f.name, text});
+            previewFrom(c, {from: "file", source: micFile(f.name, text) ? "mic" : "csv", file: f.name, text});
             file.value = "";
         });
-        cell(tr, file);
+        // the browser's file box hidden behind a button of the page's width, so that the row fits a narrow window (ui_audit.md,
+        // REN-12); the button opens the same file chooser
+        file.hidden = true;
+        file.setAttribute("aria-hidden", "true");
+        const pick = button("Load file\u2026", () => file.click(),
+                            "A curve from a file: CSV or TXT (frequency, dB), a microphone's CAL or FRD file");
+        const box = document.createElement("span");
+        box.append(pick, file);
+        cell(tr, box);
         const rule = document.createElement("select");
         rule.id = `cal-rule-${c}`;
         rule.append(new Option("Taper to 0 dB", "taper"), new Option("Hold the edge value", "hold"));
-        rule.addEventListener("change", () => markEdited(rule));
+        rule.addEventListener("change", () => {
+            markEdited(rule);
+            if (preview?.input === c) previewFrom(c, preview.src);  // the open preview, with the new rule
+        });
         cell(tr, rule);
         const lim = input("number", {min: 0, max: 30, step: "any", id: `cal-limit-${c}`, placeholder: "none"});
-        lim.addEventListener("input", () => markEdited(lim));
+        lim.addEventListener("input", () => {
+            markEdited(lim);
+            // the open preview again once the limit typed is valid (empty is none), a moment after the last key
+            clearTimeout(lim.previewTimer);
+            const t = String(lim.value).trim();
+            if (preview?.input === c && (t === "" || within(0, 30)(Number(t))))
+                lim.previewTimer = setTimeout(() => { if (preview?.input === c) previewFrom(c, preview.src); }, 400);
+        });
         cell(tr, lim);
         cell(tr, button("Apply", () => {
             // an empty limit is none; a limit typed is 0 to 30 dB
@@ -367,6 +404,108 @@ function buildInputs(n) {
     }
 }
 
+// ---- the preview of a curve and the small curves (interfaces.md, Section 22.5) --------------------------------------
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+// Ask for a preview of input c's curve from src, with the row's rule and limit as they stand. A typed limit that is not
+// valid is named on the curves panel's line, and nothing is sent.
+function previewFrom(c, src) {
+    const rule = document.getElementById(`cal-rule-${c}`)?.value || "taper";
+    const lim = document.getElementById(`cal-limit-${c}`);
+    let limit = null;
+    if (lim && String(lim.value).trim() !== "") {
+        limit = checked("curves", lim, within(0, 30), `input ${c + 1}'s boost limit: empty for none, or 0 to 30 dB`);
+        if (limit === null) return;
+    }
+    if (!send({action: "curve_preview", input: c, ...src, range_rule: rule, boost_limit_db: limit})) return;
+    pending = {input: c, src};
+}
+
+function closePreview() {
+    pending = null;
+    preview = null;
+    showPreview();
+    requestDraw();
+}
+
+// The preview line: what the preview holds, or nothing; Apply and Discard keep their room while it is empty.
+function showPreview() {
+    const row = $("preview"), text = $("preview-text");
+    if (!preview) {
+        row.className = "cal-preview cal-preview-off";
+        text.textContent = "";
+        text.title = "";
+        text.className = "small msg-line";
+        return;
+    }
+    const d = preview.data;
+    const what = d.run != null ? `FRA run ${d.run}` : (d.file || curveKind(d.source));
+    let t = `Preview of input ${d.input + 1}: ${what}, ${d.points} points, ${fhz(d.f_lo)} to ${fhz(d.f_hi)}`;
+    t += d.design_error ? `; no equaliser: ${d.design_error}` :
+        `; ${d.biquads} biquads within ${Number(d.max_error_db).toFixed(3)} dB`;
+    if (d.note) t += `; ${d.note}`;
+    row.className = "cal-preview";
+    text.textContent = t;
+    text.title = t;
+    text.className = "small msg-line" + (d.design_error ? " status-warning" : "");  // no equaliser: the caution colour
+}
+
+$("preview-apply").addEventListener("click", () => {
+    if (!preview) return;
+    const c = preview.input, s = preview.src, d = preview.data;
+    // the curve shown, with the rule and limit it was shown with, so that the equaliser loaded is the one drawn
+    const common = {input: c, range_rule: d.range_rule, boost_limit_db: d.boost_limit_db ?? null};
+    const m = s.from === "fra" ? {action: "curve_from_fra", ...common, run: d.run}
+                               : {action: "curve_csv", ...common, source: s.source, file: s.file, text: s.text};
+    if (!send(m)) return;
+    closePreview();
+});
+$("preview-discard").addEventListener("click", closePreview);
+
+// The scale of a small curve: the smallest of ±3, ±6, ±12 and ±24 dB that holds it (larger values clipped).
+function thumbSpan(values) {
+    const big = values.reduce((a, v) => (Number.isFinite(v) ? Math.max(a, Math.abs(v)) : a), 0);
+    return [3, 6, 12, 24].find(s => big <= s) ?? 24;
+}
+
+// Each row's small curve: the input's response_db from the view, within its range, over a faint 0 dB line, in the
+// input's trace colour; empty while the input has no curve. The box keeps its size either way.
+function drawThumbs() {
+    for (let c = 0; c < builtIn; c++) {
+        const svg = document.getElementById(`cal-thumb-${c}`);
+        if (!svg) continue;
+        svg.replaceChildren();
+        const inp = (view?.inputs ?? []).find(i => i.channel === c);
+        const f = inp?.f, v = inp?.response_db;
+        if (!f || !v || !v.some(Number.isFinite)) continue;
+        const span = thumbSpan(v), W = 64, H = 20;
+        const lo = Math.log10(f[0]), hi = Math.log10(f.at(-1));
+        const x = fr => ((Math.log10(fr) - lo) / (hi - lo)) * W;
+        const y = d => Math.min(H, Math.max(0, ((span - d) / (2 * span)) * H));
+        const zero = document.createElementNS(SVG_NS, "line");
+        zero.setAttribute("x1", "0");
+        zero.setAttribute("x2", String(W));
+        zero.setAttribute("y1", String(H / 2));
+        zero.setAttribute("y2", String(H / 2));
+        zero.setAttribute("stroke", cssVar("--grid"));
+        let path = "", open = false;
+        v.forEach((d, i) => {
+            if (!Number.isFinite(d)) { open = false; return; }
+            path += `${open ? "L" : "M"}${x(f[i]).toFixed(2)} ${y(d).toFixed(2)}`;
+            open = true;
+        });
+        const line = document.createElementNS(SVG_NS, "path");
+        line.setAttribute("d", path);
+        line.setAttribute("fill", "none");
+        line.setAttribute("stroke", cssVar(TRACES[c % TRACES.length]));
+        line.setAttribute("stroke-width", "1.25");
+        const title = document.createElementNS(SVG_NS, "title");
+        title.textContent = `input ${c + 1}'s curve, ±${span} dB`;
+        svg.append(title, zero, line);
+    }
+}
+
 function render() {
     const m = state;
     globalThis.ScmHeader?.connection(socket, m);  // the header's status line: the gateway's warnings and errors only
@@ -374,7 +513,7 @@ function render() {
     const cal = m.calibration;
     const nOut = m.output?.channels ?? 0, nIn = m.input?.channels ?? 0;
     if (nOut !== builtOut) { buildOutputs(nOut); builtOut = nOut; }
-    if (nIn !== builtIn) { buildInputs(nIn); builtIn = nIn; }
+    if (nIn !== builtIn) { buildInputs(nIn); builtIn = nIn; drawThumbs(); }
     if (!cal) return;
     for (const id of ["name", "note", "instruments"]) follow($(id), cal[id] || "");
     follow($("fcal"), cal.f_cal_hz);
@@ -521,65 +660,108 @@ function filesTitle() {
     if (files.title !== t) files.title = t;
 }
 
+// The plot (interfaces.md, Section 22.5): the curves, the results, the targets and the equalisers, in gain above and in
+// phase below on one frequency axis, as Show picks them; each input in its trace colour, an open preview in full and
+// the curves in force faintly beside it.
+const DASH = {response: [], compensated: [1.5, 3], target: [5, 4], realised: [8, 3, 2, 3]};
+const SHOWN = {
+    result: {gain: ["response", "compensated"], phase: ["response", "compensated"]},
+    eq: {gain: ["target", "realised"], phase: ["realised"]},
+    all: {gain: ["response", "compensated", "target", "realised"], phase: ["response", "compensated", "realised"]},
+};
+
 function drawPlot() {
-    const p = plot;
+    const shown = SHOWN[$("show").value] || SHOWN.result;
+    const stored = view?.inputs ?? [];
+    const prev = preview?.data ?? null;
+    const sets = stored.map(inp => ({inp, alpha: prev ? 0.35 : 1}));
+    if (prev) sets.push({inp: {...prev, channel: prev.input}, alpha: 1});
+    drawPart(plot, sets, shown.gain, "_db", "dB", "No curve yet");
+    drawPart(phasePlot, sets, shown.phase, "_deg", "°", sets.length ? "No phase in the curves" : "No curve yet");
+    plotKeys(stored.map(i => i.channel), prev ? prev.input : null);
+}
+
+// One part: the traces named, with suffix "_db" (gain) or "_deg" (phase), of every set that has them.
+function drawPart(p, sets, names, suffix, unit, empty) {
     if (!p.visible) return;
     p.begin();
-    const inputs = view?.inputs ?? [];
-    if (!inputs.length) {
-        p.frame("Hz", "dB");
-        p.message("No curve yet");
-        plotKeys([]);
+    const traces = [];
+    for (const {inp, alpha} of sets)
+        for (const name of names) {
+            const t = inp[name + suffix];
+            if (inp.f && t && t.some(Number.isFinite))
+                traces.push({f: inp.f, t, alpha, dash: DASH[name], color: cssVar(TRACES[inp.channel % TRACES.length])});
+        }
+    if (!traces.length) {
+        p.frame("Hz", unit);
+        p.message(empty);
         return;
     }
-    const f = inputs[0].f;
-    const lo = Math.log10(f[0]), hi = Math.log10(f.at(-1));
+    const fmin = Math.min(...traces.map(tr => tr.f[0])), fmax = Math.max(...traces.map(tr => tr.f.at(-1)));
+    const lo = Math.log10(fmin), hi = Math.log10(fmax);
     const xpos = x => p.pw * (Math.log10(x) - lo) / (hi - lo);
-    const vals = inputs.flatMap(i => [...i.target_db, ...(i.realised_db ?? [])]).filter(Number.isFinite);
-    const bottom = Math.min(...vals, -1), top = Math.max(...vals, 1);
-    const dy = niceStep(Math.max(2, top - bottom), 5);
-    const domain = [Math.floor(bottom / dy) * dy, Math.ceil(top / dy) * dy];
+    const phase = suffix === "_deg";
+    let domain, dy;
+    if (phase) {
+        domain = [-180, 180];  // a wrapped phase: the whole circle in steps of 90°
+        dy = 90;
+    } else {
+        const vals = traces.flatMap(tr => tr.t).filter(Number.isFinite);
+        const bottom = Math.min(...vals, -1), top = Math.max(...vals, 1);
+        dy = niceStep(Math.max(2, top - bottom), 5);
+        domain = [Math.floor(bottom / dy) * dy, Math.ceil(top / dy) * dy];
+    }
     const ypos = v => p.ph * (domain[1] - v) / (domain[1] - domain[0]);
     for (let d = Math.floor(lo); d <= Math.ceil(hi); d++)
         for (const m of [1, 2, 5]) {
             const x = m * 10 ** d;
-            if (x >= f[0] && x <= f.at(-1)) p.gridX(xpos(x), logFrequencyLabel(x, p.pw / (hi - lo)));
+            if (x >= fmin && x <= fmax) p.gridX(xpos(x), logFrequencyLabel(x, p.pw / (hi - lo)));
         }
     for (let v = domain[0]; v <= domain[1] + dy / 100; v += dy) p.gridY(ypos(v), fmt(v, dy));
     p.clip();
     const c = p.ctx;
-    for (const inp of inputs) {
-        const color = cssVar(TRACES[inp.channel % TRACES.length]);
-        for (const [trace, dash] of [[inp.target_db, [5, 4]], [inp.realised_db, []]]) {
-            if (!trace) continue;
-            c.strokeStyle = color;
-            c.lineWidth = 1.5;
-            c.setLineDash(dash);
-            c.beginPath();
-            trace.forEach((v, n) => (n ? c.lineTo : c.moveTo).call(c, p.m.l + xpos(f[n]), p.m.t + ypos(v)));
-            c.stroke();
-        }
+    for (const tr of traces) {
+        c.globalAlpha = tr.alpha;
+        c.strokeStyle = tr.color;
+        c.lineWidth = 1.5;
+        c.setLineDash(tr.dash);
+        c.beginPath();
+        let open = false, last = NaN;
+        tr.t.forEach((v, n) => {
+            // a gap where a value is missing, and where a wrapped phase jumps round the circle
+            if (!Number.isFinite(v) || (phase && open && Math.abs(v - last) > 180)) open = false;
+            if (!Number.isFinite(v)) return;
+            const X = p.m.l + xpos(tr.f[n]), Y = p.m.t + ypos(v);
+            if (open) c.lineTo(X, Y);
+            else c.moveTo(X, Y);
+            open = true;
+            last = v;
+        });
+        c.stroke();
     }
+    c.globalAlpha = 1;
     c.setLineDash([]);
     p.unclip();
-    p.frame("Hz", "dB");
-    plotKeys(inputs.map(i => i.channel));
+    p.frame("Hz", unit);
 }
 
-// The plot's key: each input's name in the colour of its traces, on one line beside the title, cut with an ellipsis
-// where the heading is too narrow, the names in its title (usability review 6.4; ui_audit.md, CAL-10). Made again
-// only when the inputs drawn change.
-function plotKeys(channels) {
-    const info = $("plot-info"), sig = channels.join(",");
+// The plot's key: each input's name in the colour of its traces, on one line beside the title, then the preview's,
+// cut with an ellipsis where the heading is too narrow, the names in its title (usability review 6.4; ui_audit.md,
+// CAL-10). Made again only when what is drawn changes.
+function plotKeys(channels, previewInput) {
+    const info = $("plot-info"), sig = channels.join(",") + "|" + (previewInput ?? "");
     if (info.dataset.keys === sig) return;
     info.dataset.keys = sig;
-    info.replaceChildren(...channels.flatMap((ch, n) => {
-        const key = document.createElement("span");
-        key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colours TRACES of plot.js, as drawn
-        key.textContent = "input " + (ch + 1);
-        return n ? [" ", key] : [key];
-    }));
-    info.title = channels.map(ch => "input " + (ch + 1)).join(", ");
+    const key = (ch, text) => {
+        const k = document.createElement("span");
+        k.className = "trace-key-" + (ch % TRACES.length + 1);  // the colours TRACES of plot.js, as drawn
+        k.textContent = text;
+        return k;
+    };
+    const keys = channels.map(ch => key(ch, "input " + (ch + 1)));
+    if (previewInput != null) keys.push(key(previewInput, "preview of input " + (previewInput + 1)));
+    info.replaceChildren(...keys.flatMap((k, n) => (n ? [" ", k] : [k])));
+    info.title = keys.map(k => k.textContent).join(", ");
 }
 
 function connect() {
@@ -598,7 +780,15 @@ function connect() {
             render();
         } else if (m.type === "calibration_view") {
             view = m;
+            drawThumbs();
             requestDraw();
+        } else if (m.type === "calibration_preview") {
+            // the answer to this page's last preview request; a later request's answer replaces it
+            if (pending && pending.input === m.input) {
+                preview = {input: m.input, src: pending.src, data: m};
+                showPreview();
+                requestDraw();
+            }
         }
     });
     socket.addEventListener("close", () => {
@@ -663,6 +853,11 @@ $("comp-apply").addEventListener("click", () => {
     markSent($("comp-tol"), tolerance);
 });
 $("comp-on").addEventListener("change", () => send({action: "compensation", on: $("comp-on").checked}));
+
+$("show").addEventListener("change", () => {
+    try { localStorage.setItem(SHOW_KEY, $("show").value); } catch (e) { /* not kept */ }
+    requestDraw();
+});
 
 requestDraw();
 connect();

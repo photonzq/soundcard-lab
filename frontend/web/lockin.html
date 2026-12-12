@@ -50,7 +50,7 @@
                         <th class="num">θ (°)</th><th class="num">X</th><th class="num">Y</th>
                         <th class="num">Ref. (Hz)</th>
                         <th class="num">ENBW (Hz)</th><th>Unit</th><th>Input, reference</th><th>State</th></tr></thead>
-                    <tbody id="li-read"></tbody>
+                    <tbody id="li-read"><tr><td colspan="11" class="small">No demodulator is on: set one in the panel on the right.</td></tr></tbody>
                 </table>
             </div>
             <p id="li-units-warn" class="small msg-line status-warning"></p>
@@ -67,7 +67,7 @@
                     <button id="li-clear" title="Empties the history of the strip chart and the X-Y plot and starts the engine's statistics again; the gateway's history for Save CSV is kept">Clear</button></div>
                 <canvas id="li-strip"></canvas>
                 <div style="flex: none; overflow-x: auto">
-                    <table class="counters li-stats-table">
+                    <table class="counters li-stats-table" hidden>
                         <colgroup>
                             <col style="width: 2.2em"><col style="width: 12ch"><col style="width: 12ch">
                             <col style="width: 12ch"><col style="width: 12ch"><col style="width: 8em">

@@ -421,7 +421,14 @@ function scaleControl(id, o) {
     const setDisabled = (el, on) => { if (el && el.disabled !== on) el.disabled = on; };
     const refresh = () => {
         const cur = o.get(), fixed = o.fixed ? o.fixed() : false, b = base(), list = o.values();
-        const text = fixed ? o.fixedText : o.text(cur);
+        // While Auto holds, the box shows the range in force, greyed: the list's value at or above the range the
+        // trace takes, "\u2013" before there is one, so that it never repeats the Auto button (ui_audit.md, REN-6).
+        const isAuto = !fixed && cur === "auto";
+        const autoVal = isAuto && Number.isFinite(b) && list.length ?
+            (list.find(v => v >= b * (1 - 1e-9)) ?? list[list.length - 1]) : null;
+        const text = fixed ? o.fixedText : isAuto ? (autoVal === null ? "\u2013" : o.text(autoVal)) :
+            o.text(cur);
+        if (val && val.classList) val.classList.toggle("auto-range", isAuto);
         if (val && text !== shown) { val.textContent = text; shown = text; }
         setDisabled(dn, fixed || scaleStep(list, b, -1) === null);
         setDisabled(up, fixed || scaleStep(list, b, 1) === null);

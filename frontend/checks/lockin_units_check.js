@@ -486,7 +486,8 @@ checkText("X and Y, 0.5 mV: the box", yBox(5e-4, "xy"), "±500 µV");
 checkText("X and Y, 1 V: the box", yBox(1, "xy"), "±1 V");
 checkText("X and Y, 2 mV, with demodulator 2 in FS rms on the same axis: the box in the axis's base units",
           yBox(0.002, "xy", [0, 1]), "±0.002");
-checkText("Auto: the box", yBox("auto", "xy"), "Auto");
+// Auto with no trace yet: a dash, not the word Auto beside the Auto button (ui_audit.md, REN-6)
+checkText("Auto, no trace yet: the box", yBox("auto", "xy"), "\u2013");
 checkText("θ: the fixed scale", yBox(0.002, "theta"), "±180°");
 page("snap = null");
 chooseIn("li-units", "spl");
@@ -1069,7 +1070,8 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
           Object.assign(d, {enabled: false})))}}); histClear()`);
     const empty = ["strip:drawStrip", "polar:drawPolar", "phasor:drawPhasor"].map(pd => {
         const [plot, draw] = pd.split(":");
-        return drawOn(plot, 0, draw).filter(t => /output|demodulator on/.test(t.s)).map(t => t.s).join("|");
+        // a square too small for the text draws it on two lines (REN-9): its lines joined with a space
+        return drawOn(plot, 0, draw).filter(t => /output|demodulator on|lock-in/.test(t.s)).map(t => t.s).join(" ");
     });
     checkText("LCK-32: the three plots' text while they have nothing, one wording", empty.join(" / "),
               "no lock-in output yet / no lock-in output yet / no lock-in output yet");
