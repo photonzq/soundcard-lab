@@ -1,4 +1,4 @@
-"""Figures of the plan's section on the FRA's signal-to-noise ratio (framework_plan.md, Section 43), one flow diagram per
+"""Figures of the plan's section on the FRA's signal-to-noise ratio (framework_plan.md, Section 44), one flow diagram per
 design:
   framework_snr_stepped: the stepped sine, the scatter of the window's segments (chosen).
   framework_snr_periodic: the periodic excitations, the alternating sum of the periods (chosen).

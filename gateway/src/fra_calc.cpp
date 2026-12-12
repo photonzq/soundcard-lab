@@ -73,7 +73,7 @@ bool fra_impulse_from_result(const Result& r, FraImpulse* out) {
     out->unfilter = FilterRatio{};
     out->samples.resize(r.h.points);
     std::memcpy(out->samples.data(), r.f32(), static_cast<size_t>(r.h.points) * sizeof(float));
-    // the noise impulse, the second channel when the engine has one (plan Section 43)
+    // the noise impulse, the second channel when the engine has one (plan Section 44)
     out->noise.clear();
     if (r.h.channels >= 2 && r.values.size() >= 2 * static_cast<size_t>(r.h.points) * sizeof(float)) {
         out->noise.resize(r.h.points);
@@ -138,7 +138,7 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     std::vector<double> x(nfft, 0.0);
     const size_t off = static_cast<size_t>(start - imp.first_frame);
     for (int64_t i = 0; i < n; ++i) x[static_cast<size_t>(i)] = static_cast<double>(imp.samples[off + static_cast<size_t>(i)]);
-    // the noise impulse through the same gate (plan Section 43.6)
+    // the noise impulse through the same gate (plan Section 44.6)
     const bool with_noise = imp.noise.size() == imp.samples.size();
     std::vector<double> xn(with_noise ? nfft : 0, 0.0);
     for (int64_t i = 0; with_noise && i < n; ++i)
@@ -164,7 +164,7 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     std::vector<double> spec(2 * n_half, 0.0);
     std::vector<double> work(nfft, 0.0);
     const int rc = fft_reald_forward(plan, x.data(), spec.data(), work.data());
-    // the gated noise's power on every bin, as prefix sums for the averages of Eq. (152)
+    // the gated noise's power on every bin, as prefix sums for the averages of Eq. (154)
     std::vector<double> noise_sum;
     if (with_noise && rc == 0) {
         std::vector<double> nspec(2 * n_half, 0.0);
@@ -289,7 +289,7 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
         res.unwrapped_phase_deg[k] = unwrapped[idx];
     }
     if (!noise_sum.empty()) {
-        // Eq. (152): the noise power averaged over the bins within +-1/12 octave of the point, at least the bin and its
+        // Eq. (154): the noise power averaged over the bins within +-1/12 octave of the point, at least the bin and its
         // two neighbours, on the whole grid of the transform
         const double twelfth_octave = std::pow(2.0, 1.0 / 12.0);
         res.snr_db.resize(bins.size());
@@ -336,7 +336,7 @@ yyjson_mut_val* fra_gate_json(yyjson_mut_doc* d, const FraImpulse& imp, const Fr
     yyjson_mut_arr_append(rows, push_row(g.phase_deg));
     jset_val(d, o, "rows", rows);
     jset_val(d, o, "unwrapped_phase_deg", push_row(g.unwrapped_phase_deg));
-    if (!g.snr_db.empty()) jset_val(d, o, "snr_db", push_row(g.snr_db));  // plan Section 43.6
+    if (!g.snr_db.empty()) jset_val(d, o, "snr_db", push_row(g.snr_db));  // plan Section 44.6
     if (revision != nullptr) jset_val(d, o, "revision", jcopy_imm(d, revision));
     return o;
 }

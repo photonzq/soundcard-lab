@@ -43,7 +43,7 @@ struct FraGateResult {
     std::vector<double> mag_db;
     std::vector<double> phase_deg;            // NaN where Python emits None
     std::vector<double> unwrapped_phase_deg;  // NaN where Python emits None
-    // The SNR of each point in dB (plan Section 43.6, Eq. 152): |H|^2 over the gated noise impulse's power averaged over
+    // The SNR of each point in dB (plan Section 44.6, Eq. 154): |H|^2 over the gated noise impulse's power averaged over
     // +-1/12 octave (at least the bin and its two neighbours); empty when the impulse has no noise impulse.
     std::vector<double> snr_db;
 };

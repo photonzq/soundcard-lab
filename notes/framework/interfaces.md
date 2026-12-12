@@ -1651,9 +1651,14 @@ The Filters cursor shares one time unit for the applied and edited delays. Live 
 use the prefix rules in Section 22.6. These choices only affect the displayed text.
 
 The user asked for controls that set a plot's x and y scale in the free space of its heading, beside the window
-buttons, stepping 1, 2, 5, and for a tighter layout. The controls are on the plots with a time axis only: the main
-page's scope, the generator page's output in time, and the lock-in page's strip chart. The spectra, the spectrogram,
-the frequency response, the X-Y plot and the meters' trend keep their own axes.
+buttons, stepping 1, 2, 5, and for a tighter layout. The time-axis controls below apply to the main
+page's scope, the generator page's output in time and the lock-in page's strip chart.
+
+On the main page, Spectrum and Spectrogram each have FFT, Top and Bottom buttons. FFT steps through that plot's
+available lengths. Doubling the length halves the bin spacing at a fixed sample rate and doubles the segment time.
+Top and Bottom independently step the vertical limits or colour limits by 20 dB. These limits follow the side
+panel's units. The spectrum's top can be lowered by 20 or 40 dB from its default, leaving at least 20 dB above
+the highest available bottom. On narrow plots the controls sit below the title and window buttons.
 
 1. **Form.** Each axis has its letter, a "−" button, the value in force in a fixed-width box and a "+" button; a y axis
    also has Auto. The buttons are the browser's own; only their size is set, as for the window buttons. "−" makes the
@@ -2138,7 +2143,7 @@ Cancel ramps the stimulus down at the next render block; the result so far stays
 
 The `fra` slot of kind 3 stores eleven float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase
 (degrees), H2 gain, H2 phase, coherence, THD (dB), the 2nd, 3rd and 4th harmonics (dBc), and the signal-to-noise
-ratio of the point (dB; framework_plan.md, Section 43.2: the response over the variance of its own estimate, from
+ratio of the point (dB; framework_plan.md, Section 44.2: the response over the variance of its own estimate, from
 the scatter of the measuring window's segments, -30 dB where no response stands above the noise). In two-channel
 mode the first gain and phase are H1; with one input, H2 and the coherence are missing. A missing value is NaN in the mapping and `null` in
 the JSON. A run's status ends in `complete`, `cancelled` or `failed`, and the engine keeps it until the next start.
@@ -2190,10 +2195,10 @@ the strongest sample in the retained interval. One hundred milliseconds before t
 
 The `impulse` slot of kind 5 stores one float32 row in time order, the impulse response, and after it, when the
 run has a noise estimate, a second row of the same length on the same frames, the noise impulse
-(framework_plan.md, Sections 43.3 to 43.5: the alternating sum of the periods for the periodic excitations, the
+(framework_plan.md, Sections 44.3 to 44.5: the alternating sum of the periods for the periodic excitations, the
 frames after the impulse from a record longer by $E$ frames for the sweeps, the frames before the trigger for the
 external trigger); `channels` is 2 then, 1 otherwise. The gateway gates the noise impulse with the impulse's gate
-and sends the SNR of Eq. (152) of the plan in `fra_gate` as `snr_db`. `ImpulseResultInfo` at buffer byte 152 (96 bytes)
+and sends the SNR of Eq. (154) of the plan in `fra_gate` as `snr_db`. `ImpulseResultInfo` at buffer byte 152 (96 bytes)
 holds the ID, the level (the peak as played, dBFS), the band, the length played and the tail, the signed first frame
 and signed peak frame, the channel settings and the excitation, then `rms_dbfs` (the rms as played, dB re a full-scale
 sine's; NaN for the external trigger), `periods` (the periods averaged; 0 for the sweeps) and `level_rms` (1 when the

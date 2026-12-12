@@ -46,7 +46,7 @@ struct FraRun {
     FraResultInfo info = {};
     ImpulseResultInfo impulse_info = {};
     std::vector<float> impulse;
-    // The noise impulse on the frames of `impulse` (plan Section 43): the same size as impulse when the run has a noise
+    // The noise impulse on the frames of `impulse` (plan Section 44): the same size as impulse when the run has a noise
     // estimate, empty otherwise; published as the impulse slot's second channel.
     std::vector<float> noise;
     // A swept or periodic run without a recorded reference input, with a filter on the FRA's slot: the excitation as

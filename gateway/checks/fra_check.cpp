@@ -251,7 +251,7 @@ int main() {
     check_gate_against("gate_peak", fra_impulse_gate(imp, -2.0, 20.0, 1.0, true), yyjson_obj_get(root, "gate_peak"));
     check_gate_against("gate_late", fra_impulse_gate(imp, 2.0, 22.0, 0.5, false), yyjson_obj_get(root, "gate_late"));
 
-    // The SNR of a gated response (plan Section 43.6, Eq. 152). The impulse above has no noise impulse: no snr_db.
+    // The SNR of a gated response (plan Section 44.6, Eq. 154). The impulse above has no noise impulse: no snr_db.
     check_bool("impulse without a noise impulse: no SNR", gr_ref.snr_db.empty(), true);
     {
         // A unit impulse at frame 0 (|H| = 1 on every bin) and a noise impulse of Gaussian white noise of sigma = 1e-3

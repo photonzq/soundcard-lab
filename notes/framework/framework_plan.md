@@ -4014,6 +4014,10 @@ loads unchanged.
 
 ### 29.6 Where the units appear
 
+Spectrum and Spectrogram provide independent FFT length and upper and lower display limits in their headings
+(interfaces, Section 9.2). FFT length changes use the same settings as the FFT dialog. Display limits are local
+to the page and leave the acquisition, averaging and recorded samples unchanged.
+
 The shared formatter in `frontend/web/units.js` selects engineering prefixes from femto through tera.
 Linear frequency and time axes use a common unit across ticks. Log frequency axes use compact labels.
 Cursor precision follows the spacing of nearby frequencies where available. The display rules in
@@ -7778,7 +7782,153 @@ deviation and number of samples; the table gives the statistics of the samples. 
 span holding $\lvert\mu\rvert + 6\sigma = 0.44$ FS of channel 2, while its largest sample was 0.16 FS: a sine's largest
 value is only $\sqrt{2}\,\sigma$. Screenshot: `scripts_archive/histogram_shots.py`.*
 
-## 43. The signal-to-noise ratio of a measured frequency response
+## 43. Optimising the release package
+
+A release goes to computers the program has not been built on, often over a slower link than the developer's, so it
+is worth asking whether the package should be made smaller or faster when it is packed: whether the pages' scripts
+should be minified, as web sites minify theirs, and what else the build could do. The answer found here is that
+minifying would save little where it counts and add a tool to the pipeline, while three other changes would save more:
+pages that the browser keeps and asks for again only when they change, a compressed download of the pages over the
+network, and a better-compressed archive. Section 43.1 states what the package and the pages weigh and how they are
+served now, Section 43.2 what minifying would save and cost, Section 43.3 what would help more, and Section 43.4 lists
+the decisions, which are the user's. Nothing of it is built. The numbers come from
+`scripts_archive/web_release_numbers.py`, `web_parse_time.js` and `fig_release_web.py`.
+
+### 43.1 What the package and the pages weigh
+
+The binaries make up most of the archive (Table 83). The pages' scripts are 8 % of it and the rest of the pages 4 %:
+whatever is done to the scripts, the archive can shrink by at most that 8 %.
+
+*Table 83. The Windows package built with the preset `package-windows` from the commit 43f1b85 with changes not yet
+committed (its name ends in `dirty`), by part: the size unpacked and the compressed size of the part's entries in the
+zip.*
+
+| Part | Unpacked | In the zip | Share of the zip |
+|---|---|---|---|
+| `bin/`: the engine, the gateway (with HDF5 and zlib), the recorder | 6696.5 KiB | 2947.1 KiB | 85 % |
+| `web/*.js`: the pages' scripts | 890.8 KiB | 268.4 KiB | 8 % |
+| The rest of `web/`: HTML, style sheets, fonts | 399.5 KiB | 125.6 KiB | 4 % |
+| The launcher, `README.txt`, `VERSION` | 203.5 KiB | 100.8 KiB | 3 % |
+| `licenses/` | 34.4 KiB | 13.8 KiB | 0.4 % |
+| All | 8224.7 KiB | 3455.7 KiB | |
+
+A page loads its HTML, its scripts and its style sheets, and the fonts once (Figure 116): the main page 14 files and
+403.8 KiB, the Generator page 335.7 KiB, the smallest, the Files page, 125.4 KiB, on main d86fdab. The scripts, 999.3 KiB
+in all, are 35 % comments and indentation. The gateway serves every page file as it is on disk, read at each request, uncompressed, and with `Cache-Control: no-store`
+(`gateway/src/server.cpp`, `static_handler`), so that an edited page is never shown from a cache; only the fonts, 50.9 KiB
+in six WOFF2 files, are cached for a day. Every page load and every switch between pages therefore fetches the page's
+files again.
+
+![Figure 116](figures/framework_release_web.png)
+
+*Figure 116. The bytes each page loads (its HTML, its scripts and its style sheets; the fonts come once and are cached
+a day), as they are, compressed by gzip at level 6, with the scripts' comments and indentation taken out, and both.
+Data: `scripts_archive/web_release_numbers.py` on main d86fdab; drawing: `scripts_archive/fig_release_web.py`.*
+
+### 43.2 Minifying would save little where it counts
+
+A minifier takes out comments and indentation, renames local variables to short names and rewrites the code more
+compactly. Its safe first part, comments and indentation out with every name kept, was measured: a small tokenizer
+that knows strings, template literals and regular expressions took them out of the 27 scripts, and every result still
+parses (`node --check`).
+
+**The download.** Stripping takes 36 % off the scripts' compressed size, so the archive would lose
+
+$$
+\Delta A = f\,S_\mathrm{js} = 0.36 \times 268.4\ \mathrm{KiB} = 96.6\ \mathrm{KiB}, \qquad
+\frac{\Delta A}{A} = \frac{96.6}{3455.7} = 2.8\ \%, \tag{143}
+$$
+
+with $f$ the share stripping takes off the compressed scripts, $S_\mathrm{js}$ their compressed size in the archive
+and $A$ the archive's (Table 83). A full minifier, renaming and rewriting as well, would take off more of the scripts,
+but never more than their 8 % of the archive.
+
+**Loading a page.** A page of $B$ bytes takes
+
+$$
+t = \frac{8B}{R} \tag{144}
+$$
+
+to transfer over a link of $R$ bits per second: the main page, $B = 403.8$ KiB $= 413\,491$ bytes, takes
+$8 \times 413\,491 / (100 \times 10^{6}\ \mathrm{s^{-1}}) = 33$ ms over 100 Mbit/s and 0.33 s over 10 Mbit/s; on the computer
+the gateway runs on, it does not cross a network at all. Once loaded, the main page receives its live data at about
+1 MB/s (the performance review, `performance_review.md`), so its whole load is less than half a second of what it then
+receives every second. Stripping would bring the main page to 297.3 KiB, 24 ms over 100 Mbit/s.
+
+**Compiling the scripts.** V8, the engine of Chrome and Edge, run in Node, compiled all 27 scripts in 18.3 ms as they
+are and in 17.7 ms stripped (median of 20 compilations each; in a second run, with other programs busy, 28.0 and 23.5
+ms). The main page loads 291.3 KiB of the 999.3 KiB of scripts, so stripping saves at most a few milliseconds of
+its start.
+
+**What it costs.** The pipeline is CMake and C++ with Python and Node for the checks; minifying adds a JavaScript
+toolchain (a minifier from npm, with its own dependencies) to every release build. The package would then ship
+scripts other than those the checks run, which load `frontend/web` as it is, so the page checks would have to run on
+the minified files as well. An error a user reports would point into a line of minified code, unless source maps are
+built and kept. And the package's scripts are readable now: a user of an MIT program can read and change what runs
+in their browser. Minifying is therefore not worth its cost while the pages are served from the user's own computer
+or network.
+
+### 43.3 What would help more
+
+1. **Pages that the browser keeps until they change.** In a package the pages change only with a release, so the
+   gateway could send `Cache-Control: no-cache` with an `ETag` made from the release's version and the file's size and
+   time in place of `no-store`. The browser then asks again at every load, as now, and receives a short
+   `304 Not Modified` with no body while the file is unchanged: a page switch or a reload after the first load costs
+   about one round trip per file instead of the whole page (Figure 116), and a page is never shown stale. A developer's
+   build, which serves the source tree, keeps `no-store`.
+2. **Compressed pages over the network.** The gateway already links zlib, statically, for HDF5's deflate filter. It
+   could deflate each page file once, keep the result in memory against the file's size and time, and send it with
+   `Content-Encoding: gzip` to a browser that asks for it: the main page would cross the network as 120.7 KiB instead
+   of 403.8 KiB (Figure 116), 70 % less, which matters on Wi-Fi and slower links and not on the same computer.
+3. **A better-compressed archive.** The same files packed as a tar compressed by xz at its highest level take 2.39 MB
+   against the zip's 3.56 MB, a third less, for the Windows package, measured by repacking its contents; most of the
+   saving is in the binaries, which zip's deflate compresses less well. A `.tar.xz` suits Linux, where tar and xz are
+   at hand; on Windows the zip opens without any other program, and an archive of another kind asks some users for
+   one.
+4. **The binaries, 85 % of the archive.** The package builds with CMake's Release flags: `/O2 /Ob2` and
+   `/INCREMENTAL:NO` with MSVC, `-O3` with GCC, and no link-time optimisation. MSVC's `/O2` already compiles each
+   function into a section of its own (`/Gy`), and its linker drops unreferenced ones (`/OPT:REF`) and merges equal
+   ones (`/OPT:ICF`), on by default when no debug information is linked; GCC does neither unless asked, so on Linux
+   `-ffunction-sections -fdata-sections` with `-Wl,--gc-sections` could drop the unused parts of HDF5 and CivetWeb from
+   the 8.4 MB gateway. Link-time optimisation (`/GL` with `/LTCG`, `-flto`) can make the code smaller and faster across
+   files at the price of a longer build; what it gains in the engine's processing should be measured with the
+   existing profilers (`perf_profile.py`) before it is adopted.
+5. **Symbols kept, not shipped.** The package carries no debug information. Building it with `/Zi` and `/DEBUG` (with
+   `/OPT:REF` and `/OPT:ICF` then given explicitly, since `/DEBUG` turns them off) or with `-g`, and keeping the PDB
+   files or the separated debug files beside each release outside the archive, would let a crash dump that a user sends
+   be read, at no cost to the package's size.
+
+Two optimisations are not advised. Instructions of newer processors (`/arch:AVX2`, `-march=native`) would make the
+programs stop at once on computers without them, for gains only in loops the compiler can vectorise. Fast
+floating-point modes (`/fp:fast`, `-ffast-math`) let the compiler reorder arithmetic and drop the tests for NaN and
+infinity, so results change in the last digits that the checks compare to $10^{-9}$ to $10^{-12}$, and guards against
+NaN can silently vanish.
+
+### 43.4 Decisions left to the user
+
+Table 84 lists the decisions with their cases and consequences; none is made.
+
+*Table 84. The decisions of optimising the release package, with their cases.*
+
+| Decision | Cases | Consequence |
+|---|---|---|
+| Minifying the scripts | Not done | Readable scripts in the package, the same files the checks run; 2.8 % more archive (Eq. 143) |
+| | Comments and indentation out | 96.6 KiB less archive; the page checks run on the stripped files too |
+| | A full minifier with source maps | Up to 8 % less archive; a JavaScript toolchain in the release build; errors read through the maps |
+| Caching of the page files | `no-store`, as now | Every load and page switch fetches the page again |
+| | `no-cache` with an `ETag` in a package, `no-store` in a developer's build | One round trip per file after the first load; never stale |
+| Compression of the page files | None, as now | No cost on the same computer; 3.3 times the bytes on a network |
+| | gzip on request, deflated once per file and kept | 70 % fewer bytes on a network; a little memory in the gateway |
+| The archive | zip on Windows, gzipped tar on Linux, as now | Opens anywhere without another program |
+| | xz-compressed tar on Linux, zip on Windows | A third less on Linux (as measured for the Windows files); Windows unchanged |
+| | xz or 7-Zip on both | A third less on both; some Windows users need another program |
+| Linking | As now | |
+| | Unused sections dropped on Linux | A smaller Linux gateway, by an amount to measure |
+| | Link-time optimisation on both | Smaller and possibly faster programs, a longer build; gains to measure |
+| Debug symbols | None, as now | A crash dump cannot be read |
+| | Built, kept beside each release, not shipped | A crash dump can be read; the package unchanged |
+
+## 44. The signal-to-noise ratio of a measured frequency response
 
 A frequency response is only as good as its weakest points: where the device attenuates, where the stimulus has little
 energy, or where hum and room noise sit, a measured gain and phase can be mostly noise while looking like any other
@@ -7790,14 +7940,14 @@ and the external trigger. The user chose the noise that falls on the measured re
 device's broadband noise, and a panel of its own on the FRA page, like the Coherence panel. This section defines the
 number, gives the estimator of each method, and lists the choices made.
 
-### 43.1 The ratio of the response to the noise of its own estimate
+### 44.1 The ratio of the response to the noise of its own estimate
 
 Each method estimates the complex response $H(f)$ at its frequencies, a stepped sine at its test frequencies and an
 impulse method on the bins of the gated impulse response. Noise that is not locked to the stimulus adds an error
 $\Delta H(f)$ to that estimate. The signal-to-noise ratio shown is
 
 $$
-\mathrm{SNR}(f) = \frac{|H(f)|^2}{\mathrm{E}\,|\Delta H(f)|^2} , \tag{143}
+\mathrm{SNR}(f) = \frac{|H(f)|^2}{\mathrm{E}\,|\Delta H(f)|^2} , \tag{145}
 $$
 
 the power of the response over the expected power of its error, both at the same frequency and after everything the
@@ -7809,14 +7959,14 @@ deviations of the gain $G = 20 \log_{10} |H|$ and of the phase $\varphi = \arg H
 
 $$
 \sigma_G = \frac{20}{\ln 10} \frac{1}{\sqrt{2\,\mathrm{SNR}}}\ \mathrm{dB}, \qquad
-\sigma_\varphi = \frac{180^\circ}{\pi} \frac{1}{\sqrt{2\,\mathrm{SNR}}} . \tag{144}
+\sigma_\varphi = \frac{180^\circ}{\pi} \frac{1}{\sqrt{2\,\mathrm{SNR}}} . \tag{146}
 $$
 
 An SNR of 20 dB ($10^2$) gives $\sigma_G = 8.686/\sqrt{200} = 0.61$ dB and $\sigma_\varphi = 57.3^\circ/\sqrt{200} =
 4.1^\circ$; 40 dB gives 0.061 dB and $0.41^\circ$; 60 dB gives 0.0061 dB and $0.041^\circ$. The page's information
 bubble gives these three cases so that the user can read the panel as error bars.
 
-### 43.2 The stepped sine: the scatter of the response between segments of the window
+### 44.2 The stepped sine: the scatter of the response between segments of the window
 
 At each test frequency $f$ the stepped sine fits the response input $y$, and with two inputs the reference input $x$,
 over its measuring window of $W$ frames with Hann weights (interfaces.md, Section 13, `fra_stepped_point` and `fra_stepped_pair` in
@@ -7827,16 +7977,16 @@ $m$ is $H_m = Y_m / X_m$, so that with two inputs the noise on both inputs count
 
 $$
 \bar H = \frac{1}{M} \sum_{m=1}^{M} H_m , \qquad
-\hat v = \frac{1}{M (M - 1)} \sum_{m=1}^{M} |H_m - \bar H|^2 , \tag{145}
+\hat v = \frac{1}{M (M - 1)} \sum_{m=1}^{M} |H_m - \bar H|^2 , \tag{147}
 $$
 
 $\hat v$ estimates the variance of $\bar H$ without bias. For Gaussian noise $\hat v / \mathrm{E}\,\hat v$ is
 distributed as $\chi^2_{2(M-1)} / (2(M - 1))$, so that $\mathrm{E}\,(1/\hat v) = (M-1) / ((M-2)\,\mathrm{E}\,\hat v)$,
 while $\mathrm{E}\,|\bar H|^2 = |H|^2 + \mathrm{E}\,\hat v$ and $\bar H$ is independent of $\hat v$. The SNR shown is the
-estimate whose expected value is Eq. (143):
+estimate whose expected value is Eq. (145):
 
 $$
-\widehat{\mathrm{SNR}} = \frac{M - 2}{M - 1} \cdot \frac{|\bar H|^2}{\hat v} - 1 . \tag{146}
+\widehat{\mathrm{SNR}} = \frac{M - 2}{M - 1} \cdot \frac{|\bar H|^2}{\hat v} - 1 . \tag{148}
 $$
 
 The segments' mean has the same white-noise variance as the whole window's fit, which the page plots as the gain and
@@ -7844,29 +7994,29 @@ phase: a Hann window of $W$ frames has an equivalent noise bandwidth of $1.5 f_s
 $1.5 f_s M / W$, and the mean of $M$ independent segments divides that by $M$:
 
 $$
-B_\mathrm{whole} = \frac{1.5 f_s}{W} = \frac{1}{M} \cdot \frac{1.5 f_s}{W / M} . \tag{147}
+B_\mathrm{whole} = \frac{1.5 f_s}{W} = \frac{1}{M} \cdot \frac{1.5 f_s}{W / M} . \tag{149}
 $$
 
-So Eq. (146) is the SNR of the plotted point, under the assumption that the noise is flat over the segments' bandwidth
+So Eq. (148) is the SNR of the plotted point, under the assumption that the noise is flat over the segments' bandwidth
 $1.5 f_s M / W$. A narrow interference that the whole window rejects but a segment does not, such as mains hum a few
 hertz from a low test frequency, lowers the SNR shown below the point's true one; the panel errs on the safe side. The
 segment count is $M = \min(16, \max(4, \lfloor c/4 \rfloor))$ with $c = W f / f_s$ the cycles of the test frequency in
 the window, so that every segment holds at least four cycles where it can (the window holds at least 16 cycles at the
 lowest frequency, `prepare_steps` in `engine/src/fra_run.cpp`). The fit already removes the tone's own image at $-f$ exactly (`demod_result`, a
 two-term least-squares fit), so the tone does not leak into the scatter; an offset and the harmonics leak through the
-Hann window's sidelobes at four cycles or more by less than $-45$ dB of their own level. The estimate of Eq. (146) has
+Hann window's sidelobes at four cycles or more by less than $-45$ dB of their own level. The estimate of Eq. (148) has
 $2(M - 1)$ degrees of freedom, so it scatters by about $+2.0/-3.7$ dB (one standard deviation of $\hat v$) for $M = 4$
 and $+1.0/-1.3$ dB for $M = 16$. A point with no response above the noise has an estimate at or below zero; the
-engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise". Figure 116 shows the
+engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise". Figure 117 shows the
 design.
 
-![Figure 116](figures/framework_snr_stepped.png)
+![Figure 117](figures/framework_snr_stepped.png)
 
-*Figure 116. The chosen design for the stepped sine: the measuring window gives the plotted point by one fit, and the
-same fit on each of $M$ segments gives the scatter from which the SNR row follows (Eqs. 145 and 146). Drawing:
+*Figure 117. The chosen design for the stepped sine: the measuring window gives the plotted point by one fit, and the
+same fit on each of $M$ segments gives the scatter from which the SNR row follows (Eqs. 147 and 148). Drawing:
 `scripts_archive/fig_fra_snr.py`.*
 
-### 43.3 The periodic excitations: the alternating sum of the periods
+### 44.3 The periodic excitations: the alternating sum of the periods
 
 The periodic noises and the MLS average $P$ periods (Section 40, Eq. 124). Their noise follows from the same periods
 with alternating signs: the responses of consecutive periods are equal and cancel in pairs, while the noise does not.
@@ -7874,7 +8024,7 @@ With $P' = 2 \lfloor P/2 \rfloor$, the even number of periods used,
 
 $$
 d_y[n] = \sqrt{\frac{P'}{P}} \cdot \frac{1}{P'} \sum_{p=1}^{P'} (-1)^p\, y[n_0 + pN + n] , \qquad n = 0, \dots, N-1 ,
-\tag{148}
+\tag{150}
 $$
 
 holds only noise, of the same variance as the noise in the mean $\bar y$ of Eq. (124): $\sigma^2/P'$ times $P'/P$.
@@ -7882,28 +8032,28 @@ The reference gives $d_x$ in the same way; a reference taken from the output is 
 order in the noise, Eq. (125) changes by
 
 $$
-\Delta H_k = \frac{(D_{y,k} - H_k D_{x,k})\, \bar X_k^*}{|\bar X_k|^2 + \varepsilon_k} , \tag{149}
+\Delta H_k = \frac{(D_{y,k} - H_k D_{x,k})\, \bar X_k^*}{|\bar X_k|^2 + \varepsilon_k} , \tag{151}
 $$
 
 with $D_{y,k}$ and $D_{x,k}$ the transforms of $d_y$ and $d_x$ over the $N$ frames. Its inverse transform is the noise
 impulse response: an impulse response of the noise alone, with the same statistics as the noise in the measured one,
 which the run stores beside it on the same frames. A run of one period ($P = 1$) has no second period to compare and no
 SNR. A response that changes from period to period, a device still warming up, shows as noise, which is what it is to
-the averaged result. Figure 117 shows the design.
+the averaged result. Figure 118 shows the design.
 
-![Figure 117](figures/framework_snr_periodic.png)
+![Figure 118](figures/framework_snr_periodic.png)
 
-*Figure 117. The chosen design for the periodic excitations: beside the mean of the periods and its division, the
-periods summed with alternating signs and divided to first order (Eqs. 148 and 149) give the noise impulse, which the
+*Figure 118. The chosen design for the periodic excitations: beside the mean of the periods and its division, the
+periods summed with alternating signs and divided to first order (Eqs. 150 and 151) give the noise impulse, which the
 gateway gates as it gates the impulse. Drawing: `scripts_archive/fig_fra_snr.py`.*
 
-### 43.4 The sweeps: the noise after the impulse, from a longer record
+### 44.4 The sweeps: the noise after the impulse, from a longer record
 
 A synchronised or linear sweep is divided as a whole record (interfaces.md, Section 13, `fra_sweep_deconvolve`). Noise on the response
 input at record frame $u$ and frequency $f$ lands in the impulse response at frame
 
 $$
-t = u - u_0 - \tau(f) , \tag{150}
+t = u - u_0 - \tau(f) , \tag{152}
 $$
 
 with $u_0$ the record frame at which the sweep arrives and $\tau(f)$ the frames from the sweep's start to the moment it
@@ -7916,39 +8066,39 @@ sweep's last frequency, with $T_s$ the sweep's frames. The record of $R = b + s 
 $s$, tail $T_t$) ends at frame $R$, so the run records
 
 $$
-E = a + L - (R - u_0 - T_s) \tag{151}
+E = a + L - (R - u_0 - T_s) \tag{153}
 $$
 
 more frames after it, during which the output is silent. The origin $u_0$ comes from the streams' time stamps, as for
 the single-input sweep; where they give none, the run takes the latest origin the record allows, $u_0 = R - T_s$. The
 noise impulse is the impulse response's frames $[a, a + L)$, stored on the frames $[-b, a)$, from the same division of
-the longer record. With $u_0 = b + \ell$, $\ell$ the path's latency, Eq. (151) gives $E = L + \ell$: at the page's
+the longer record. With $u_0 = b + \ell$, $\ell$ the path's latency, Eq. (153) gives $E = L + \ell$: at the page's
 default settings, a 2 s sweep with a 1 s tail and a search of about 0.53 s at 48 kHz, $L = 0.1 + 0.53 + 1 = 1.63$ s and
 the run takes about 1.7 s longer, 3.6 s becoming 5.3 s. A record that would then pass the engine's limit for a sweep
 (`kMaxSweepRecord`, $2^{20}$ frames) gives no SNR rather than a refusal. Two designs were rejected. The noise in the
 impulse response's own tail, past the frames kept, without a longer record, lacks the noise of the sweep's last
-frequencies there (Eq. 150), so it would make the end of the band look cleaner than it is (Figure 119; Section 43.8
+frequencies there (Eq. 152), so it would make the end of the band look cleaner than it is (Figure 120; Section 44.8
 measures it at 0.14 of the true noise from 2 to 9 kHz). The input of the moments before the run, which the ring still
-holds, costs no time but holds whatever the user played before pressing Start. Figure 118 shows the chosen design.
+holds, costs no time but holds whatever the user played before pressing Start. Figure 119 shows the chosen design.
 
-![Figure 118](figures/framework_snr_sweep.png)
+![Figure 119](figures/framework_snr_sweep.png)
 
-*Figure 118. The chosen design for the sweeps: the record goes on in silence for $E$ frames (Eq. 151), the longer
+*Figure 119. The chosen design for the sweeps: the record goes on in silence for $E$ frames (Eq. 153), the longer
 record is divided as a whole, and the frames right after the impulse are the noise impulse. Drawing:
 `scripts_archive/fig_fra_snr.py`.*
 
-![Figure 119](figures/framework_snr_sweep_tail.png)
+![Figure 120](figures/framework_snr_sweep_tail.png)
 
-*Figure 119. The rejected design: the same frames from the record as it was lack the noise of the sweep's last
+*Figure 120. The rejected design: the same frames from the record as it was lack the noise of the sweep's last
 frequencies, so the top of the band would look cleaner than it is. Drawing: `scripts_archive/fig_fra_snr.py`.*
 
-### 43.5 The external trigger: the frames before the trigger
+### 44.5 The external trigger: the frames before the trigger
 
 The external trigger records $b$ frames before the trigger and the tail after it, $L = b + T_t$ frames. Its noise
 impulse is the $L$ frames before those, still in the ring: as recorded with one input, and divided by the triggered
 reference's spectrum, as the impulse is, with two. A ring that no longer holds them gives no SNR.
 
-### 43.6 The SNR of a gated response
+### 44.6 The SNR of a gated response
 
 The gateway gates the noise impulse with the same gate as the impulse (`fra_impulse_gate`, interfaces.md, Section 13), giving $N(f)$
 on the same bins as $H(f)$. One bin's $|N(f)|^2$ scatters as an exponential variable, by $\pm 100$ % of its mean, so
@@ -7956,49 +8106,49 @@ the gateway averages the noise power over the bins within $\pm 1/12$ octave of e
 two neighbours:
 
 $$
-\widehat{\mathrm{SNR}}(f) = \frac{|H(f)|^2}{\langle |N|^2 \rangle_{f/2^{1/12} \le f' \le 2^{1/12} f}} . \tag{152}
+\widehat{\mathrm{SNR}}(f) = \frac{|H(f)|^2}{\langle |N|^2 \rangle_{f/2^{1/12} \le f' \le 2^{1/12} f}} . \tag{154}
 $$
 
 The gain plotted is not averaged that way; the page's smoothing, when chosen, applies to the gain alone as before.
 
-### 43.7 Interface
+### 44.7 Interface
 
-The stepped result's slot gains an eleventh row (`kFraRows` = 11): the SNR of Eq. (146) in dB, missing where the point
+The stepped result's slot gains an eleventh row (`kFraRows` = 11): the SNR of Eq. (148) in dB, missing where the point
 is missing. The impulse slot holds two channels where it held one: the impulse response, then the noise impulse on the
 same frames; `channels` = 1 where the run has no noise estimate. Both slots grow, so the results mapping's layout
 version becomes 4. The gateway passes row 10 on in `fra_result`, adds `snr_db` to `fra_gate`, and adds an `snr_db`
 column to both CSV files. The FRA page shows an SNR panel, against frequency in dB, with an information bubble, for
-every method that has an estimate; its information bubble gives the definition, Eq. (144) with its three cases, and
+every method that has an estimate; its information bubble gives the definition, Eq. (146) with its three cases, and
 each method's estimator with its equations. The bubble is long, so every information bubble now stops at 400 px high
-and scrolls inside (the user's choice; interfaces.md, Section 9.3). Table 83 lists the estimators.
+and scrolls inside (the user's choice; interfaces.md, Section 9.3). Table 85 lists the estimators.
 
-*Table 83. The noise estimate of each method, its cost and when it is missing.*
+*Table 85. The noise estimate of each method, its cost and when it is missing.*
 
 | Method | Noise from | Extra measuring time | Missing when |
 |---|---|---|---|
-| Stepped sine, one or two inputs | Scatter of $H_m$ between $M$ segments of the window (Eqs. 145, 146) | None | The point is missing |
-| Periodic noise, MLS | Alternating sum of the periods (Eqs. 148, 149) | None | One period averaged |
-| Synchronised and linear sweeps | Frames $[a, a+L)$ of the division of a longer record (Eqs. 150, 151) | $E$ frames, about $L$ plus the latency | Longer record passes $2^{20}$ frames |
+| Stepped sine, one or two inputs | Scatter of $H_m$ between $M$ segments of the window (Eqs. 147, 148) | None | The point is missing |
+| Periodic noise, MLS | Alternating sum of the periods (Eqs. 150, 151) | None | One period averaged |
+| Synchronised and linear sweeps | Frames $[a, a+L)$ of the division of a longer record (Eqs. 152, 153) | $E$ frames, about $L$ plus the latency | Longer record passes $2^{20}$ frames |
 | External trigger | The $L$ frames before the trigger | None | Ring no longer holds them |
 
-### 43.8 What was checked
+### 44.8 What was checked
 
 The check program `engine_diagnostics/fra_snr_checks.cpp` compares each estimator with the error that Gaussian white
 noise of known level actually leaves on the response, over many trials with fixed seeds, through the engine's own
-functions; Table 84 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
+functions; Table 86 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
 $|\hat H - H|^2$ of the whole window's fit over 4000 trials, at an SNR near 30 dB; the error itself agrees with the
 Hann window's $6\sigma^2/(W A^2)$ within 2 %. For the periodic excitation (white, order 13, a delay and a two-tap filter)
 the reference is the response's error power over the bins of 200 Hz to 8 kHz in 20 trials. For the synchronised sweep
-(1 s, 100 Hz to 10 kHz, the record of Eq. 151 with $b = 0.1$ s, a search of 0.2 s, a tail of 0.2 s and a latency of
+(1 s, 100 Hz to 10 kHz, the record of Eq. 153 with $b = 0.1$ s, a search of 0.2 s, a tail of 0.2 s and a latency of
 0.05 s) the reference is the error of the impulse on $[-b, a)$ against a noiseless run, in three bands, over 4 trials.
 The gateway's `fra_check` adds a unit impulse with a noise impulse of $\sigma = 10^{-3}$ on 4096 frames: the noise power
-read back from the SNR of Eq. (152) is 1.006 times $\sigma^2 n$, the expected power of every bin, and the gain is the
+read back from the SNR of Eq. (154) is 1.006 times $\sigma^2 n$, the expected power of every bin, and the gain is the
 same with and without the noise impulse. The page's `fra_page_check.js` checks that the panel shows for a result with an
 SNR and hides without one, for the stepped and the gated results, and the value at the cursor. Not yet checked: a run on
 the sound card, since another session's engine held the engine directory when this was built, and the external
 trigger's noise, which needs an outside pulse.
 
-*Table 84. Each estimator's mean against the error that the noise actually leaves (ratio; 1 is exact).*
+*Table 86. Each estimator's mean against the error that the noise actually leaves (ratio; 1 is exact).*
 
 | Case | Ratio | Tolerance |
 |---|---|---|
@@ -8014,7 +8164,7 @@ trigger's noise, which needs an outside pulse.
 | Sweep, longer record, 2 to 9 kHz | 1.018 | 0.15 |
 | Sweep, rejected design (no longer record), 150 to 500 Hz / 0.5 to 2 kHz / 2 to 9 kHz | 0.939 / 0.771 / 0.139 | under 0.5 at the top |
 
-### 43.9 Choices made, which the user may change
+### 44.9 Choices made, which the user may change
 
 - The segment count of the stepped sine, $M = \min(16, \max(4, \lfloor c/4 \rfloor))$: more segments give a steadier
   estimate but fewer cycles per segment.

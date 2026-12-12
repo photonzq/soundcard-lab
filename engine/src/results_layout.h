@@ -22,7 +22,7 @@
 constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // Version 3 added slot 8 (harmonics) after the others, so that no other slot moved, and widened the meters' rows.
 // Version 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan
-// Section 43.
+// Section 44.
 constexpr uint32_t kResultsLayoutVersion = 4;
 constexpr uint32_t kMaxResultSlots = 9;
 constexpr uint64_t kResultsHeaderBytes = 4096;
@@ -32,7 +32,7 @@ enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_
                              RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9 };
 constexpr uint32_t kFraMaxPoints = 128;
 constexpr uint32_t kFraRows = 11;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc, SNR dB
-// RES_IMPULSE (slot 4): channel 0 the impulse response, channel 1 the noise impulse on the same frames (plan Section 43);
+// RES_IMPULSE (slot 4): channel 0 the impulse response, channel 1 the noise impulse on the same frames (plan Section 44);
 // `channels` is 1 when the run has no noise estimate.
 constexpr uint32_t kImpulseChannels = 2;
 constexpr uint32_t kFraResultSlot = 3;

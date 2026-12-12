@@ -85,7 +85,7 @@ bool fra_periodic_noise(const double* xm, const double* ym, const double* dx, co
         ok = xmax > 0.0 && std::isfinite(xmax);
         for (size_t k = 0; ok && k < bins; ++k) {
             // the same regularisation as regularised_divide, so that the noise passes the division as the response
-            // does (Eq. 125); to first order in the noise, H = Ym / Xm changes by (dY - H dX) / Xm (Eq. 149)
+            // does (Eq. 125); to first order in the noise, H = Ym / Xm changes by (dY - H dX) / Xm (Eq. 151)
             const double fk = static_cast<double>(k) * fs / n;
             const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
             const std::complex<double> xk(X[2 * k], X[2 * k + 1]), yk(Y[2 * k], Y[2 * k + 1]);
@@ -247,10 +247,10 @@ double fra_stepped_snr(const float* x, uint32_t x_stride, const float* y, uint32
     mean /= count;
     double scatter = 0.0;
     for (uint64_t m = 0; m < m_count; ++m) scatter += std::norm(h[m] - mean);
-    const double v = scatter / (count * (count - 1.0));  // Eq. (145): the variance of the mean
+    const double v = scatter / (count * (count - 1.0));  // Eq. (147): the variance of the mean
     const double power = std::norm(mean);
     if (!(v > 0.0) || !std::isfinite(v)) return power > 0.0 ? std::numeric_limits<double>::infinity() : nan;
-    return (count - 2.0) / (count - 1.0) * power / v - 1.0;  // Eq. (146)
+    return (count - 2.0) / (count - 1.0) * power / v - 1.0;  // Eq. (148)
 }
 
 bool fra_stepped_pair(const float* x, const float* y, uint32_t stride, uint64_t frames, uint64_t step,

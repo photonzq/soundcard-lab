@@ -34,7 +34,7 @@ const plots = [
     // from the phase rows; its unit (ms or µs) is set by its values
     {id: "delay", unit: "ms", rows: [2, 4]},
     {id: "coherence", unit: "γ²", rows: [5], limits: [0, 1]},
-    // the signal-to-noise ratio of the measured response (framework_plan.md, Section 43): row 10 of a stepped result,
+    // the signal-to-noise ratio of the measured response (framework_plan.md, Section 44): row 10 of a stepped result,
     // snr_db of a gated one (snrValues)
     {id: "snr", unit: "dB", rows: [10]},
     // the harmonics by number, not "H2": H1 and H2 name the estimators of the response on this page
@@ -412,7 +412,7 @@ function showResult(data) {
 }
 
 // The SNR of a result in dB, one value per frequency, or null where it has none: row 10 of a stepped result, snr_db of a
-// gated impulse response that had a noise impulse (framework_plan.md, Section 43).
+// gated impulse response that had a noise impulse (framework_plan.md, Section 44).
 const snrValues = data => (data ? (data.method === "impulse" ? data.snr_db : data.rows[10]) ?? null : null);
 
 function displayResult() {
@@ -1128,7 +1128,7 @@ el("export").addEventListener("click", () => {
         headers += ",thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc";  // hd: harmonics, as the gateway's CSV names them
         rows.push(...result.rows.slice(6, 10));
     }
-    const snr = snrValues(result);  // the SNR in dB where the result has one (framework_plan.md, Section 43)
+    const snr = snrValues(result);  // the SNR in dB where the result has one (framework_plan.md, Section 44)
     if (snr && snr.some(Number.isFinite)) {
         headers += ",snr_db";
         rows.push(snr);
