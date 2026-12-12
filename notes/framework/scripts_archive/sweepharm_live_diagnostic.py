@@ -7,7 +7,7 @@ the end of the decay tail, where neither the response nor a harmonic lies: the n
 sqrt(Pn(k f) / P1(f)). It also runs the stepped sine at the same level for the stepped harmonics. It prints a table per
 case.
 
-    python sweepharm_live_diagnostic.py [--port 8782] [--dbfs -16] [--seconds 2] [--raw] [--tail 1]
+    python sweepharm_live_diagnostic.py [--port 8782] [--dbfs -16] [--seconds 2] [--raw] [--tail 1] [--gateway]
 
 Run from the repository root; the engine and gateway as the live checks find them (SCM_ENGINE_BIN, SCM_GATEWAY_BIN)."""
 import argparse
@@ -121,6 +121,23 @@ async def run(args, port):
     print(f"case: {args.seconds:g} s sweep, tail {args.tail:g} s, {args.dbfs:g} dBFS, "
           f"{'raw input' if args.raw else 'Windows input processing'}; L {L} s, window {1000 * (w + p):.1f} ms, "
           f"noise window from {1000 * (end - n - 1) / fs:.0f} ms")
+    # --gateway: the gateway's own levels and floors from fra_harmonics (its noise window ends where the tail does)
+    if args.gateway:
+        f = np.array(harm["freq_hz"], dtype=float)
+        lv = {hk["k"]: hk for hk in harm["harmonics"]}
+        print(f"  the gateway's levels and floors (noise window from {harm.get('noise_from_ms')} ms)")
+        print("     f (Hz)   HD2 step  HD2 sweep  floor@2f   HD3 step  HD3 sweep  floor@3f   (dBc)")
+        for fi, h2s, h3s in zip(rows[0], rows[7], rows[8]):
+            j = int(np.argmin(np.abs(np.log(f / fi))))
+            out = [fi]
+            for k, hs in ((2, h2s), (3, h3s)):
+                d, n_ = lv[k]["dbc"][j], lv[k]["noise_dbc"][j]
+                out += [hs if hs is not None else math.nan, d if d is not None else math.nan,
+                        n_ if n_ is not None else math.nan]
+            if all(math.isnan(v) for v in out[2::3]):
+                continue
+            print("   " + " ".join(f"{v:9.2f}" for v in out))
+        return
     print("     f (Hz)   HD2 step  HD2 sweep  floor@2f   HD3 step  HD3 sweep  floor@3f   (dBc)")
     for fi, h2s, h3s in zip(rows[0], rows[7], rows[8]):
         if fi < 154 or fi > 3000:
@@ -141,6 +158,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=2.0)
     ap.add_argument("--tail", type=float, default=1.0)
     ap.add_argument("--raw", action="store_true")
+    ap.add_argument("--gateway", action="store_true", help="print the gateway's own levels and floors")
     args = ap.parse_args()
     try:
         Engine("sweepharm-diag-probe").connect().close()

@@ -2348,8 +2348,8 @@ result's 524 288 frames, $b$ is shortened to fit, down to 0.1 s. The other excit
 **What the gateway computes.** When the impulse result of a complete synchronized sweep arrives, the gateway computes
 the levels from it and keeps them with the impulse, which they follow: a new impulse replaces them, and the impulse of
 another excitation or a partial one has none. With $t_1$ the impulse's peak frame, it cuts out each response $k = 1$
-to $K$ from $t_k - p$ to $t_k + w$ around $t_k = t_1 - L \ln k$, with $w = 0.8\,L \ln(K/(K - 1))$, $p = w/5$ and
-half-Hann tapers of $p$ at both ends; transforms each with zero padding to the power of two of at least twice its
+to $K$ from $t_k - p$ to $t_k + w$ around $t_k = t_1 - L \ln k$, with $w = \min(0.8\,L \ln(K/(K - 1)), 0.1\ \mathrm{s})$, $p = w/5$ and
+half-Hann tapers of $p$ at both ends, $w$ at most 0.1 s; transforms each with zero padding to the power of two of at least twice its
 length and half the sample rate; and reads, at the frequencies $f_j = f_1\,2^{j/24}$ for $j = 0, 1, \dots$ up to $f_2$,
 $\mathrm{HD}_k(f) = \sqrt{P_k(kf)/P_1(f)}$, with $P_k(\nu)$ the mean of $\lvert H_k \rvert^2$ over the band from
 $\nu\,2^{-1/48}$ to $\nu\,2^{1/48}$, or its value interpolated at $\nu$ where that band holds fewer than two bins. A
@@ -2358,7 +2358,10 @@ $\tau = 0.02$ s the sweep's fades. The THD at $f$ is $\sqrt{\sum_k \mathrm{HD}_k
 With the input filter on during the run, each level is multiplied by $\lvert F(f)\rvert / \lvert F(kf)\rvert$, with $F$
 the filter's response ratio of the response input to the reference (Section 20.4). $L$ is
 $\mathrm{round}(f_1 T / \ln(f_2/f_1))/f_1$ from the length played $T$ (`sweep_s`), as the engine chose it. A harmonic
-whose window starts before the impulse's first frame is cut.
+whose window starts before the impulse's first frame is cut. The noise floor of each level is the same reading of a
+window of the same length that ends where the decay tail ends, `tail_s` after the origin,
+$N_k(f) = \sqrt{P_n(kf)/P_1(f)}$, with the same filter correction (plan, Eq. 151); none when that window would reach
+back into the linear response's.
 
 **The message.** `fra_harmonics` goes to the sockets subscribed to the `fra` view after the run's `fra_impulse`, and to
 a new subscriber after the impulse's replay:
@@ -2373,7 +2376,9 @@ a new subscriber after the impulse's replay:
 | `resolution_hz` | $1/(w + p)$ (Hz) |
 | `freq_hz` | The frequencies $f_j$ (Hz) |
 | `thd_dbc` | The THD at each frequency (dB relative to the fundamental), `null` where no harmonic is read |
-| `harmonics` | For each $k$ from 2 to $K$: `k`, `low_hz` and `high_hz` (its range), `dbc` (its level at each frequency, `null` outside its range) and `offset_ms` ($-1000\,L\ln k$, its place relative to the linear response) |
+| `thd_noise_dbc` | The THD's noise floor, from the floors of the harmonics read at each frequency |
+| `noise_from_ms` | Where the noise window starts (ms from the origin), `null` without one |
+| `harmonics` | For each $k$ from 2 to $K$: `k`, `low_hz` and `high_hz` (its range), `dbc` (its level at each frequency, `null` outside its range), `noise_dbc` (the floor of that level) and `offset_ms` ($-1000\,L\ln k$, its place relative to the linear response) |
 | `cut` | The harmonics whose window starts before the impulse's first frame, read nowhere |
 | `filter_corrected` | Whether the levels were corrected for the input filter |
 | `message` | Empty, or why some harmonics or all are missing, with the remedy |
@@ -2385,17 +2390,20 @@ when no frequency meets the limits.
 **The page.** With the impulse method and a synchronized sweep, the FRA page's Distortion plot shows the THD and the
 2nd to the 4th harmonic against frequency from `fra_harmonics`, in dBc, as for the stepped sine, whose plot draws the
 same four (the 5th is in the THD); the cursor readout gives them at the harmonics' frequency nearest to the cursor, and
-a line under the plot's title gives the message. Its own Save CSV writes `frequency_hz`, `thd_dbc` and `hd2_dbc` to
-`hd5_dbc` (empty where not read), since these frequencies are not the gated response's. The impulse
+a line under the plot's title gives the message. The 2nd harmonic's noise floor is drawn dashed in the secondary
+text's grey, keyed "noise", and the readout gives it last. Its own Save CSV writes `frequency_hz`, `thd_dbc`,
+`hd2_dbc` to `hd5_dbc`, `thd_noise_dbc` and `hd2_noise_dbc` to `hd5_noise_dbc` (empty where not read), since these
+frequencies are not the gated response's. The impulse
 plot marks each harmonic's place, $t_1$ plus `offset_ms`, with a dashed line labelled by its order where it lies in the
 view. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
 
 **Checks.** `gateway/checks/sweep_harmonics_check.cpp`: the synchronized sweep through a polynomial with band-limited
 harmonics, deconvolved by the engine's regularized division, read within the plan's tolerance of the exact levels;
 the limits of the range, the THD, the harmonics cut when the response kept is short, the input filter's correction,
-the message's fields and the poll's order (`fra_impulse`, then `fra_harmonics`). `frontend/checks/fra_page_check.js`:
-the plot, the readout, the marks and the CSV. `frontend/checks/sweep_harmonics_live_check.py`: a sweep through the
-built-in speaker and microphone against the stepped sine's harmonics at the same level.
+the noise floor with and without white noise, the window's cap, the message's fields and the poll's order
+(`fra_impulse`, then `fra_harmonics`). `frontend/checks/fra_page_check.js`: the plot, the readout with the floor, the
+marks and the CSV. `frontend/checks/fra_live_check.py`, its part 6: a sweep through the built-in speaker and microphone,
+its harmonics with their floors against the stepped sine's at the same level.
 
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 

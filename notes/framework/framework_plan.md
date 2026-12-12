@@ -1379,7 +1379,7 @@ its own track.
 
 *Figure 17. The 67 features of 16 established programs and of HP's dynamic signal analysers, by area, with the state
 of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
-engine's directory withdrawal (performance_review.md) and the histogram of the samples (Section 42): built and offered to the user (a feature built in part counts
+engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42) and the harmonics from a synchronised sweep (Section 43): built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1388,7 +1388,7 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 46 are built and offered to the user.
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 47 are built and offered to the user.
 The main page gives the oscilloscope with its measurements on the trace, the frequency from its crossings and its
 persistence, the averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers
 waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, bursts and a tone locked to an
@@ -1396,7 +1396,8 @@ FFT bin. The gateway's measurements give THD and harmonic levels, THD+N, SNR, SI
 $-60$ dBFS tone, intermodulation by the modulation and difference-frequency methods, multitone distortion and noise,
 and the crosstalk between channels (interface note, Section 18). The frequency-response page measures stepped-sine
 responses with distortion against frequency, and impulse responses from sweeps, periodic noise and maximum-length
-sequences, against a second channel with its coherence; it gates the impulse response, shows the phase, smooths the
+sequences, against a second channel with its coherence, with the harmonics' levels against frequency from a
+synchronised sweep (Section 43); it gates the impulse response, shows the phase, smooths the
 magnitude in fractional octaves, and exports CSV and WAV files; it also reads a loop's gain and phase margins and the
 group delay off a response, and sweeps the test tone's level for distortion against level (Section 28). The Impedance
 page measures an impedance against a reference resistor, with the series and parallel component values, and the
@@ -1408,8 +1409,8 @@ Meters page gives the true-RMS voltmeter, the sound level meter, the harmonic re
 histogram of the samples with their statistics (Section 42), and the lock-in's demodulators analyse the input at chosen frequencies and give the amplitude and phase against time, which
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
-input. Another 3 exist in the engine as code but are not yet offered, because no command or page reaches them: tables
-in the generator, harmonics from a sweep, and the commands that scripts could use. The remaining 18 are still to build.
+input. Another 2 exist in the engine as code but are not yet offered, because no command or page reaches them: tables
+in the generator and the commands that scripts could use. The remaining 18 are still to build.
 Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
 the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
@@ -1423,10 +1424,7 @@ features still to build lead with math on traces and user functions (13.5 of 16,
 then long-term logging with alarms (9.5), limit lines with pass or fail (7.0), the dither, J-test and jitter signals
 (6.5, three and a half of the four surveyed in full), the decay views of a response (6.5) and automated test runs with
 reports (6.0). Of the features in the engine, the automation interface (10.0) and the arbitrary waveform (9.0) need
-commands and pages. The harmonics from a sweep (3.5) need more: the FRA's swept sine deconvolves the whole sweep, the
-harmonics' responses included, but keeps only a window around the linear response, so that cutting out each
-harmonic's response and turning it into a level against frequency are to write as well as the result and the page.
-Math on traces and limit lines need no change to the engine or
+commands and pages. Math on traces and limit lines need no change to the engine or
 the gateway: a stored reference trace, the difference or ratio of the live trace and the reference, and arithmetic
 between channels can all be done in the page, on the traces it already receives. The J-test and dither signals are a
 new kind of source in the generator. The remaining parts of rows counted as built are a zoom FFT, AM and FM in the
@@ -1480,7 +1478,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Dynamic intermodulation (DIM) | ARTA [M2, p. 50]; REW, 5.40 beta [M6, spectrum.html] | To build | Section 21 |
 | Multitone TD+N | ARTA [M2, pp. 50–53]; REW [M6, spectrum.html] | Built | `meas_multitone_tdn` in `gateway/src/measure.cpp` (interface note, Section 18) |
 | Distortion against frequency, stepped | VA, THD sweeps [M1, distortion]; STEPS [M3, p. 6]; REW [M6, spectrum.html] | Built | The frequency-response page's distortion plot, with `fra_stepped_point` |
-| Harmonic responses from a sweep | ARTA [M2, §6.1.8, pp. 104–107]; REW [M6, graph_distortion.html] | In the engine, in part | `fra_sweep_deconvolve` computes the harmonics' responses with the linear one, and `fra_harmonic_delay` gives their places, but the FRA's swept sine keeps only the window around the linear response; cutting out each harmonic's response, its level against frequency, the result and the page are to build. The sweeper's harmonics are stepped (the rows on distortion against frequency and level) |
+| Harmonic responses from a sweep | ARTA [M2, §6.1.8, pp. 104–107]; REW [M6, graph_distortion.html] | Built | The FRA page's synchronised sweep: the engine keeps the harmonics' responses, the gateway reads their levels and noise floors against frequency, the Distortion plot draws them (Section 43). The sweeper's harmonics are stepped (the rows on distortion against frequency and level) |
 | Distortion against level | STEPS [M3, §3.4, pp. 44–45]; REW [M6, spectrum.html] | Built | The frequency-response page's level sweep, `frontend/scm_client/levelsweep.py` (Section 28) |
 | Crosstalk between channels | None of the four | Built | `meas_crosstalk` in `gateway/src/measure.cpp` (interface note, Section 18) |
 | **Frequency and impulse response** | | | |
@@ -2797,7 +2795,7 @@ alias products at least 80 dB below full scale. The 35670A was the last: Keysigh
 | 35670A | 1993, discontinued 1 December 2018 [H10; H11] | 2 or 4 channels; 102.4 kHz on one, 51.2 kHz on two, 25.6 kHz on four [H1, p. 4] | 16 bits in two 8-bit passes, 262 144 per second [H2, pp. 1-9, 8-18] | ≥ 80 dB, 90 dB typical [H2, p. 1-5] | \$16 900, and \$5 000 more for four channels, in 1993 [H10] |
 
 **The analysers lead in network analysis, the program in audio tests.** Of the 67 features of Figure 17, the
-analysers offer 31 fully and 17 in part. Of the 46 that the program offers, they offer 36 at least in part. The other
+analysers offer 31 fully and 17 in part. Of the 47 that the program offers, they offer 37 at least in part. The other
 10 are audio tests that came after them or lay outside their purpose: THD+N, the dynamic range with a $-60$ dBFS tone,
 the difference-frequency and multitone distortion figures, distortion against frequency and against level,
 maximum-length sequences and
@@ -6173,7 +6171,7 @@ for it. "Tone" means the check needs a tone heard (setup 1 or 2 above).*
 | `page_render_check` | The main page drawn and operated in a browser | None | Exists |
 | `lockin_page_render_check` | The lock-in page drawn and operated | None | Exists |
 | `persistence_render_check` | The scope's persistence picture | None | Exists |
-| `fra_live_check` | Stepped and swept sine on the path, the response, `/fra/impulse` and its WAV, two gates, the three FRA CSV exports, the replay to a second page | Tone | 98 checks pass |
+| `fra_live_check` | Stepped and swept sine on the path, the response, `/fra/impulse` and its WAV, two gates, the three FRA CSV exports, the replay to a second page, the sweep's harmonics and their noise floors against the stepped sine's (Section 43) | Tone | 117 checks pass |
 | Impedance through the gateway | A run on a known resistor, the result, its CSV and ZMA | A resistor and its wiring | Not written: no resistor in this setup |
 | `files_live_check` | Record a few seconds, list it, download raw, zip, WAV and HDF5 (501 without it); a snapshot, its files and zip; every trace CSV; the data folder left as it was | None | Pass |
 | `meters_live_check` | Every level against the room and the tone's coherent fundamental, holds and Leq across resets, the interval and the harmonic window, the CSV | Tone | Pass |
@@ -7736,12 +7734,12 @@ interface's own distortion.
 **The windows.** The gateway cuts each response out of the impulse result with a window around
 
 $$
-t_k = t_1 - L\ln k, \qquad w = 0.8\,L\ln\frac{K}{K - 1}, \qquad p = \frac{w}{5}, \tag{146}
+t_k = t_1 - L\ln k, \qquad w = \min\!\left(0.8\,L\ln\frac{K}{K - 1},\; 0.1\ \mathrm{s}\right), \qquad p = \frac{w}{5}, \tag{146}
 $$
 
 from $t_k - p$ to $t_k + w$, with half-Hann tapers of $p$ at both ends, for $k = 1$ to $K$: $t_1$ is the linear
 response's peak, $w$ the part after $t_k$, four fifths of the smallest gap between two harmonics' places (that between
-$K$ and $K - 1$), and $p$ the part before it. Every response, the linear one included, has the same window, so that
+$K$ and $K - 1$) but at most 0.1 s, for the noise's sake (Eq. 152), and $p$ the part before it. Every response, the linear one included, has the same window, so that
 their spectra are smoothed alike. The harmonics read are 2 to $K = \min(5, \lfloor f_2/f_1 \rfloor)$, as many as the
 band allows up to the 5th, the harmonics that the Sweeps page and the Meters page read. Each window is transformed
 with zero padding to a power of two of at least twice its length and half the sample rate, as the gate is.
@@ -7788,6 +7786,37 @@ unchanged: the response ahead of the origin comes from the circular deconvolutio
 the record leaves the harmonics clear of the causal part. The impulse result holds at most 524 288 frames
 (`kImpulseMaxFrames`); where $b$ with the search and the tail would pass it, $b$ is shortened to fit, and the
 harmonics whose windows no longer fit are reported as cut, with the remedy (a shorter tail or sweep).
+
+**The noise floor.** Each level comes with the floor that the measurement's noise sets on its reading: the same
+reading, Eq. (147), of a window of the same length $w + p$ at the end of the decay tail, from $T_\mathrm{tail} - (w + p)$
+to $T_\mathrm{tail}$ after the origin, with $T_\mathrm{tail}$ the decay tail asked for, where neither the response nor
+a harmonic lies,
+
+$$
+N_k(f) = \sqrt{\frac{P_n(kf)}{P_1(f)}}, \tag{151}
+$$
+
+with $P_n$ the noise window's band power. Noise at the frequency $\nu$ reaches the deconvolved response at the time
+$\tau$ from the capture at $\tau + L\ln(\nu/f_1)$ after the origin, the moment the sweep passed $\nu$ shifted by
+$\tau$. The capture covers the sweep's length $L\ln(f_2/f_1)$ and the tail after the origin for certain, so that a
+window ending at $T_\mathrm{tail}$ holds the noise of every frequency of the band, while the impulse result's last
+part, the slack of the alignment's search, may not: a first version that took the result's last frames read a floor
+that fell away at the top of the range. A level within about 10 dB of its floor is as much the floor's reading as the
+harmonic's, and an upper bound on the harmonic. The floor is the noise after the sweep; noise that comes only while
+the sweep plays is not in it. How far it lies below the fundamental follows from the energy each holds in a band
+around $f$. The windowed linear response holds $\lvert G(f)\rvert^2 = P_\mathrm{rx}/(A^2/2)$, with $G$ the path's
+gain and $P_\mathrm{rx}$ the mean square of the fundamental as received. The sweep's spectrum has the energy density
+$\lvert X(\nu)\rvert^2 = (A^2/2)\,L/\nu$, the power $A^2/2$ for the time $L\,d\nu/\nu$ that it spends in
+$d\nu$, so that the deconvolved noise of density $N_0$ holds $N_0\,\nu\,T_w / ((A^2/2)\,L)$ in a window of the
+length $T_w = w + p$. At $\nu = kf$ their ratio is
+
+$$
+\frac{1}{N_k(f)^2} \approx \frac{P_\mathrm{rx}\,L}{k f\,N_0(kf)\,T_w}. \tag{152}
+$$
+
+With $T_w$ growing as $L$, a longer sweep would buy resolution and no lower floor; the cap of Eq. (146) lets a sweep
+longer than the one that reaches it lower the floor by $10\log_{10}$ of the ratio of its $L$ to that sweep's, less
+that of the windows' lengths.
 
 **Where it is computed.** Three designs were weighed (Figure 116, Figure 117 and Figure 118). The gateway already
 transforms windows of the impulse result for the page's gate, off its event loop, and corrects them for the input
@@ -7848,7 +7877,8 @@ may change any of them.
 |---|---|---|
 | Where the levels are computed | The gateway, from the impulse result; the page, from the samples it fetches; the engine, in a results slot | The gateway (Figure 116) |
 | Harmonics | 2 to 5, as the Sweeps and Meters pages read them; 2 to 9 | 2 to $K = \min(5, \lfloor f_2/f_1 \rfloor)$ |
-| Windows | One length for all, from the smallest gap (Eq. 146); a length per harmonic from its own gap | One length for all, the linear response's included |
+| Windows | One length for all, from the smallest gap (Eq. 146); a length per harmonic from its own gap; at most 0.1 s, or as long as the gap allows | One length for all, the linear response's included, at most 0.1 s (after the live run) |
+| Noise floor | A window of the same length at the end of the decay tail (Eq. 151); none | Each harmonic's floor and the THD's in the message, the 2nd's drawn dashed (after the live run) |
 | Frequencies | 24 per octave, each the mean power of its band (Eq. 147); the transform's bins | 24 per octave |
 | Range | Limited by the fades and the window's resolution (Eq. 148); the whole band | Limited by Eq. (148) |
 | THD | The harmonics read at each frequency (Eq. 149); only where all are read | Those read at each frequency |
@@ -7857,15 +7887,57 @@ may change any of them.
 | Corrections | The input filter at $f$ and $kf$, as for the stepped sine; the loopback compensation | The input filter only, as for the stepped sine |
 
 The levels come to the pages in a message of their own, `fra_harmonics`, with the run, the frequencies, the levels in
-dBc and the THD, the harmonics read and those cut, and the windows; the Distortion plot's own Save CSV writes them,
-since their frequencies are not the gated response's. The contract is in the interface note, Section 13.3.
+dBc and the THD with their noise floors, the harmonics read and those cut, and the windows; the Distortion plot's own
+Save CSV writes them, since their frequencies are not the gated response's. The contract is in the interface note,
+Section 13.3.
 
 **Checks.** `gateway/checks/sweep_harmonics_check.cpp` plays the synchronised sweep through the same polynomial with
 band-limited harmonics, deconvolves it by the engine's regularised division and checks the levels against the exact
-ones, the range of Eq. (148), the THD of Eq. (149), the harmonics cut when the response kept is short, the input
-filter's correction and the message. The FRA page's check draws the levels and the marks. A live check through the
-built-in speaker and microphone runs a sweep through the gateway and compares its harmonics with the stepped sine's
-at the same level.
+ones (within 0.16 dB, as the prototype read them), the range of Eq. (148), the THD of Eq. (149), the harmonics cut
+when the response kept is short, the input filter's correction with a real high-pass on the response, the noise
+floor (at $-94$ dBc without noise; with white noise over the whole record, the 2nd harmonic reading the power sum of
+its level and its floor within 0.11 dB and the 5th, far under its floor, reading the floor), the window's cap for an
+8 s sweep, the message and the poll's order (81 checks pass). `frontend/checks/fra_page_check.js`, in its section on
+the sweep's harmonics, checks the plot, the readout with the noise floor, the message line, the marks in the impulse
+plot and the CSV (14 checks pass). `frontend/checks/fra_live_check.py`, in its part 6, runs a sweep through the
+gateway with the built-in speaker and microphone and checks the impulse kept, the message, the levels over each range
+with their floors and the THD, and compares the 2nd and 3rd harmonics with the stepped sine's at the same level by
+their floors (117 checks pass).
+
+**Live results.** On the Windows test computer, through the built-in speaker and the built-in microphone, with the
+page's default sweep (2 s from 100 Hz to 10 kHz at $-16$ dBFS, a tail of 1 s), the impulse result
+starts $L\ln 6 = 0.77$ s ahead of the origin, and `fra_harmonics` holds the four harmonics over their ranges of
+Eq. (148), from 154 Hz up to 4.8 kHz for the 2nd and 1.9 kHz for the 5th, with no harmonic cut (Figure 120 and
+Figure 121). Through this path every level read lies within 10 dB of its noise floor, and the stepped sine at the same
+level reads the 2nd and 3rd harmonics 12 to 18 dB lower (the median over three runs): the sweep's levels here are its
+floor, $-20$ to $-40$ dBc, and the device's harmonics, $-35$ to $-60$ dBc by the stepped sine, lie under it. Eq. (152)
+with the room's noise as the live check measured it with nothing playing ($-72$ dBFS per bin of 5.9 Hz at 1 kHz,
+falling to $-87$ dBFS at 5 kHz) and $P_\mathrm{rx}$ at $-25.5$ dB relative to full scale, as the Meters page read the
+1 kHz tone at this level, puts the 2nd harmonic's floor near $-39$ dBc at 1 kHz; the floor read there is near
+$-25$ dBc. The noise in the response is thus some 14 dB above that of the quiet room, and the floor is flatter with
+frequency than the room's noise; what adds it, whether the room's noise moving between the measurements, the device's
+or the converter's processing in shared mode, or the streams' timing, was not settled. Windows' input processing
+switched off ("raw") changed the floor by less than its scatter. The floor scales with the sweep's length as Eq. (152)
+says: an 8 s sweep, its window at the cap ($w + p = 120$ ms), lowered it by 4 to 6 dB against the 2 s sweep (from
+$-26.6$ to $-32.0$ dBc at 1.17 kHz and from $-34.6$ to $-40.3$ dBc at 2.9 kHz), where Eq. (152) gives
+$10\log_{10}(1.74/0.43) - 10\log_{10}(120/92) = 4.9$ dB; before the cap, an 8 s sweep did not lower it. Below about
+300 Hz some levels stand up to 15 dB above the floor while the stepped sine reads lower still, noise that the tail
+does not hold. In this room, then, the stepped sine and the Sweeps page are the tools for harmonics below about
+$-30$ dBc; the sweep's harmonics need a quieter path, such as an interface's output cabled to its input, a higher
+level, or a longer sweep.
+
+![Figure 120](figures/framework_sweepharm_page_distortion.png)
+
+*Figure 120. The FRA page's Distortion plot for the page's default sweep through the built-in speaker and microphone:
+the THD and the 2nd to the 4th harmonic, and the 2nd harmonic's noise floor (dashed, grey), with the readout at
+259 Hz. The levels follow the floor: here they are the measurement's noise, not the speaker's distortion, which the
+stepped sine reads 12 to 18 dB lower. Screenshot: `scripts_archive/sweepharm_shots.py`.*
+
+![Figure 121](figures/framework_sweepharm_page_impulse.png)
+
+*Figure 121. The impulse plot of the same run over the whole record kept, from $-0.77$ s to 2 s, with the places of
+the 2nd to the 5th harmonic marked at $-L\ln k$ ahead of the linear response's peak, the gate shaded around it.
+Screenshot: `scripts_archive/sweepharm_shots.py`.*
 
 ## References
 

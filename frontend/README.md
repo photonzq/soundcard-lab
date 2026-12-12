@@ -112,6 +112,14 @@ comes back). **Group delay** adds a plot of the phase's slope. Sweeps of level, 
 frequency, are on the Sweeps page (below). The excitation's filter is set from its row's filter box on the generator page; the stepped sine and the
 impulse method's excitation play through it, and the result contains it. It cannot change while a run is in progress.
 
+With the synchronized logarithmic sweep, the **Distortion** plot shows the THD and the 2nd to the 4th harmonic
+against frequency, read from the harmonics' responses, which the deconvolution places $L \ln k$ ahead of the linear
+response; each level comes with the noise floor of its reading, the 2nd's drawn as the dashed grey line "noise". A
+level near its floor is the measurement's noise, not distortion. The impulse plot marks each harmonic's place, and the
+plot's own **Save CSV** writes the levels and floors. The harmonics need a quiet path: through a laptop's own speaker
+and microphone they read their floor, and the stepped sine reads the harmonics 12 to 18 dB lower
+(`notes/framework/framework_plan.md`, Section 43; `notes/framework/interfaces.md`, Section 13.3).
+
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.
 
@@ -615,7 +623,8 @@ stopped, and that no JavaScript error occurs, and saves a screenshot after each 
 ```
 
 start the engine (shared input and output) and the gateway and check, through the gateway, the FRA (a stepped and a
-swept sine through the speaker and the microphone, the impulse route, the gates and the CSV exports), the recorder and
+swept sine through the speaker and the microphone, the impulse route, the gates, the CSV exports, and the sweep's
+harmonics and their noise floors against the stepped sine's), the recorder and
 the Files page (a recording, its downloads, zips and WAV, a snapshot and every trace's CSV, the data folder left as it
 was), the meters against a tone, the histogram of the samples against a tone (its counting, its statistics against
 the meters' and a sine's, Hold, Clear, the range, the refusals and the gateway's processor time), the Generator page's
