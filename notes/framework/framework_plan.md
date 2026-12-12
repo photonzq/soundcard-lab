@@ -7715,6 +7715,191 @@ deviation and number of samples; the table gives the statistics of the samples. 
 span holding $\lvert\mu\rvert + 6\sigma = 0.44$ FS of channel 2, while its largest sample was 0.16 FS: a sine's largest
 value is only $\sqrt{2}\,\sigma$. Screenshot: `scripts_archive/histogram_shots.py`.*
 
+## 43. The signal-to-noise ratio of a measured frequency response
+
+A frequency response is only as good as its weakest points: where the device attenuates, where the stimulus has little
+energy, or where hum and room noise sit, a measured gain and phase can be mostly noise while looking like any other
+point of the curve. Until now the FRA page gave one guide to this, the coherence of interfaces.md, Section 13, and only for the stepped
+sine with two inputs, from four segments, so that it is coarse and biased upwards (two unrelated signals give
+$\gamma^2 \approx 0.25$). The user asked for a signal-to-noise ratio during the frequency-response measurement, for
+every method: the stepped sine with one or two inputs, the sweeps, the periodic noises and the maximum-length sequence,
+and the external trigger. The user chose the noise that falls on the measured response at each frequency, not the
+device's broadband noise, and a panel of its own on the FRA page, like the Coherence panel. This section defines the
+number, gives the estimator of each method, and lists the choices made.
+
+### 43.1 The ratio of the response to the noise of its own estimate
+
+Each method estimates the complex response $H(f)$ at its frequencies, a stepped sine at its test frequencies and an
+impulse method on the bins of the gated impulse response. Noise that is not locked to the stimulus adds an error
+$\Delta H(f)$ to that estimate. The signal-to-noise ratio shown is
+
+$$
+\mathrm{SNR}(f) = \frac{|H(f)|^2}{\mathrm{E}\,|\Delta H(f)|^2} , \tag{143}
+$$
+
+the power of the response over the expected power of its error, both at the same frequency and after everything the
+method does to lower the noise (the dwell of a stepped sine, the periods averaged, the sweep's length, the gate). It is
+a property of the measurement, and it rises with a longer dwell or more periods, whereas the device's own
+signal-to-noise ratio, which the main page measures from the spectrum (Section 21), does not. For a circular complex
+error, half of $\mathrm{E}\,|\Delta H|^2$ lies along $H$ and half across it, so for $\mathrm{SNR} \gg 1$ the standard
+deviations of the gain $G = 20 \log_{10} |H|$ and of the phase $\varphi = \arg H$ are
+
+$$
+\sigma_G = \frac{20}{\ln 10} \frac{1}{\sqrt{2\,\mathrm{SNR}}}\ \mathrm{dB}, \qquad
+\sigma_\varphi = \frac{180^\circ}{\pi} \frac{1}{\sqrt{2\,\mathrm{SNR}}} . \tag{144}
+$$
+
+An SNR of 20 dB ($10^2$) gives $\sigma_G = 8.686/\sqrt{200} = 0.61$ dB and $\sigma_\varphi = 57.3^\circ/\sqrt{200} =
+4.1^\circ$; 40 dB gives 0.061 dB and $0.41^\circ$; 60 dB gives 0.0061 dB and $0.041^\circ$. The page's information
+bubble gives these three cases so that the user can read the panel as error bars.
+
+### 43.2 The stepped sine: the scatter of the response between segments of the window
+
+At each test frequency $f$ the stepped sine fits the response input $y$, and with two inputs the reference input $x$,
+over its measuring window of $W$ frames with Hann weights (interfaces.md, Section 13, `fra_stepped_point` and `fra_stepped_pair` in
+`engine/src/fra.cpp`). The new estimator cuts the same window into $M$ equal segments and fits each segment in the same
+way, with the same exact reference phase, giving the complex amplitudes $Y_m$ and $X_m$ ($m = 1, \dots, M$). With one
+input $X_m$ is the stimulus's amplitude at the generator's phase, the same for every segment. The response of segment
+$m$ is $H_m = Y_m / X_m$, so that with two inputs the noise on both inputs counts. From their mean and scatter,
+
+$$
+\bar H = \frac{1}{M} \sum_{m=1}^{M} H_m , \qquad
+\hat v = \frac{1}{M (M - 1)} \sum_{m=1}^{M} |H_m - \bar H|^2 , \tag{145}
+$$
+
+$\hat v$ estimates the variance of $\bar H$ without bias. For Gaussian noise $\hat v / \mathrm{E}\,\hat v$ is
+distributed as $\chi^2_{2(M-1)} / (2(M - 1))$, so that $\mathrm{E}\,(1/\hat v) = (M-1) / ((M-2)\,\mathrm{E}\,\hat v)$,
+while $\mathrm{E}\,|\bar H|^2 = |H|^2 + \mathrm{E}\,\hat v$ and $\bar H$ is independent of $\hat v$. The SNR shown is the
+estimate whose expected value is Eq. (143):
+
+$$
+\widehat{\mathrm{SNR}} = \frac{M - 2}{M - 1} \cdot \frac{|\bar H|^2}{\hat v} - 1 . \tag{146}
+$$
+
+The segments' mean has the same white-noise variance as the whole window's fit, which the page plots as the gain and
+phase: a Hann window of $W$ frames has an equivalent noise bandwidth of $1.5 f_s / W$, each segment's fit
+$1.5 f_s M / W$, and the mean of $M$ independent segments divides that by $M$:
+
+$$
+B_\mathrm{whole} = \frac{1.5 f_s}{W} = \frac{1}{M} \cdot \frac{1.5 f_s}{W / M} . \tag{147}
+$$
+
+So Eq. (146) is the SNR of the plotted point, under the assumption that the noise is flat over the segments' bandwidth
+$1.5 f_s M / W$. A narrow interference that the whole window rejects but a segment does not, such as mains hum a few
+hertz from a low test frequency, lowers the SNR shown below the point's true one; the panel errs on the safe side. The
+segment count is $M = \min(16, \max(4, \lfloor c/4 \rfloor))$ with $c = W f / f_s$ the cycles of the test frequency in
+the window, so that every segment holds at least four cycles where it can (the window holds at least 16 cycles at the
+lowest frequency, `prepare_steps` in `engine/src/fra_run.cpp`). The fit already removes the tone's own image at $-f$ exactly (`demod_result`, a
+two-term least-squares fit), so the tone does not leak into the scatter; an offset and the harmonics leak through the
+Hann window's sidelobes at four cycles or more by less than $-45$ dB of their own level. The estimate of Eq. (146) has
+$2(M - 1)$ degrees of freedom, so it scatters by about $+2.0/-3.7$ dB (one standard deviation of $\hat v$) for $M = 4$
+and $+1.0/-1.3$ dB for $M = 16$. A point with no response above the noise has an estimate at or below zero; the
+engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise".
+
+### 43.3 The periodic excitations: the alternating sum of the periods
+
+The periodic noises and the MLS average $P$ periods (Section 40, Eq. 124). Their noise follows from the same periods
+with alternating signs: the responses of consecutive periods are equal and cancel in pairs, while the noise does not.
+With $P' = 2 \lfloor P/2 \rfloor$, the even number of periods used,
+
+$$
+d_y[n] = \sqrt{\frac{P'}{P}} \cdot \frac{1}{P'} \sum_{p=1}^{P'} (-1)^p\, y[n_0 + pN + n] , \qquad n = 0, \dots, N-1 ,
+\tag{148}
+$$
+
+holds only noise, of the same variance as the noise in the mean $\bar y$ of Eq. (124): $\sigma^2/P'$ times $P'/P$.
+The reference gives $d_x$ in the same way; a reference taken from the output is periodic and gives $d_x = 0$. To first
+order in the noise, Eq. (125) changes by
+
+$$
+\Delta H_k = \frac{(D_{y,k} - H_k D_{x,k})\, \bar X_k^*}{|\bar X_k|^2 + \varepsilon_k} , \tag{149}
+$$
+
+with $D_{y,k}$ and $D_{x,k}$ the transforms of $d_y$ and $d_x$ over the $N$ frames. Its inverse transform is the noise
+impulse response: an impulse response of the noise alone, with the same statistics as the noise in the measured one,
+which the run stores beside it on the same frames. A run of one period ($P = 1$) has no second period to compare and no
+SNR. A response that changes from period to period, a device still warming up, shows as noise, which is what it is to
+the averaged result.
+
+### 43.4 The sweeps: the noise after the impulse, from a longer record
+
+A synchronised or linear sweep is divided as a whole record (interfaces.md, Section 13, `fra_sweep_deconvolve`). Noise on the response
+input at record frame $u$ and frequency $f$ lands in the impulse response at frame
+
+$$
+t = u - u_0 - \tau(f) , \tag{150}
+$$
+
+with $u_0$ the record frame at which the sweep arrives and $\tau(f)$ the frames from the sweep's start to the moment it
+passes $f$ (the division by the sweep's spectrum undoes that delay). The impulse response is kept over the frames
+$[-b, a)$, with $b = 0.1\ \mathrm{s} \cdot f_s$ before the origin and $a$ the alignment search plus the decay tail
+after it, $L = a + b$ frames in all. The frames $[a, a + L)$ right after it hold no response: the linear response has
+decayed by the end of the tail, and a synchronised sweep's harmonics lie before the origin (Section 21). They hold the
+noise of every frequency, as the window $[-b, a)$ does, only if the record covers $u \le u_0 + T_s + a + L$ for the
+sweep's last frequency, with $T_s$ the sweep's frames. The record of $R = b + s + T_s + T_t$ frames (alignment search
+$s$, tail $T_t$) ends at frame $R$, so the run records
+
+$$
+E = a + L - (R - u_0 - T_s) \tag{151}
+$$
+
+more frames after it, during which the output is silent. The origin $u_0$ comes from the streams' time stamps, as for
+the single-input sweep; where they give none, the run takes the latest origin the record allows, $u_0 = R - T_s$. The
+noise impulse is the impulse response's frames $[a, a + L)$, stored on the frames $[-b, a)$, from the same division of
+the longer record. With $u_0 = b + \ell$, $\ell$ the path's latency, Eq. (151) gives $E = L + \ell$: at the page's
+default settings, a 2 s sweep with a 1 s tail and a search of about 0.53 s at 48 kHz, $L = 0.1 + 0.53 + 1 = 1.63$ s and
+the run takes about 1.7 s longer, 3.6 s becoming 5.3 s. A record that would then pass the engine's limit for a sweep
+(`kMaxSweepRecord`, $2^{20}$ frames) gives no SNR rather than a refusal. Two designs were rejected. The noise in the
+impulse response's own tail, past the frames kept, without a longer record, lacks the noise of the sweep's last
+frequencies there (Eq. 150), so it would make the end of the band look cleaner than it is. The input of the moments
+before the run, which the ring still holds, costs no time but holds whatever the user played before pressing Start.
+
+### 43.5 The external trigger: the frames before the trigger
+
+The external trigger records $b$ frames before the trigger and the tail after it, $L = b + T_t$ frames. Its noise
+impulse is the $L$ frames before those, still in the ring: as recorded with one input, and divided by the triggered
+reference's spectrum, as the impulse is, with two. A ring that no longer holds them gives no SNR.
+
+### 43.6 The SNR of a gated response
+
+The gateway gates the noise impulse with the same gate as the impulse (`fra_impulse_gate`, interfaces.md, Section 13), giving $N(f)$
+on the same bins as $H(f)$. One bin's $|N(f)|^2$ scatters as an exponential variable, by $\pm 100$ % of its mean, so
+the gateway averages the noise power over the bins within $\pm 1/12$ octave of each frequency, at least the bin and its
+two neighbours:
+
+$$
+\widehat{\mathrm{SNR}}(f) = \frac{|H(f)|^2}{\langle |N|^2 \rangle_{f/2^{1/12} \le f' \le 2^{1/12} f}} . \tag{152}
+$$
+
+The gain plotted is not averaged that way; the page's smoothing, when chosen, applies to the gain alone as before.
+
+### 43.7 Interface
+
+The stepped result's slot gains an eleventh row (`kFraRows` = 11): the SNR of Eq. (146) in dB, missing where the point
+is missing. The impulse slot holds two channels where it held one: the impulse response, then the noise impulse on the
+same frames; `channels` = 1 where the run has no noise estimate. Both slots grow, so the results mapping's layout
+version becomes 4. The gateway passes row 10 on in `fra_result`, adds `snr_db` to `fra_gate`, and adds an `snr_db`
+column to both CSV files. The FRA page shows an SNR panel, against frequency in dB, with an information bubble, for
+every method that has an estimate. Table 83 lists the estimators.
+
+*Table 83. The noise estimate of each method, its cost and when it is missing.*
+
+| Method | Noise from | Extra measuring time | Missing when |
+|---|---|---|---|
+| Stepped sine, one or two inputs | Scatter of $H_m$ between $M$ segments of the window (Eqs. 145, 146) | None | The point is missing |
+| Periodic noise, MLS | Alternating sum of the periods (Eqs. 148, 149) | None | One period averaged |
+| Synchronised and linear sweeps | Frames $[a, a+L)$ of the division of a longer record (Eqs. 150, 151) | $E$ frames, about $L$ plus the latency | Longer record passes $2^{20}$ frames |
+| External trigger | The $L$ frames before the trigger | None | Ring no longer holds them |
+
+### 43.8 Choices made, which the user may change
+
+- The segment count of the stepped sine, $M = \min(16, \max(4, \lfloor c/4 \rfloor))$: more segments give a steadier
+  estimate but fewer cycles per segment.
+- The floor of $-30$ dB for a point with no response above the noise.
+- The noise power averaged over $\pm 1/12$ octave for the gated response.
+- The sweeps always record the extra $E$ frames, about 1.7 s at the page's defaults; a setting could make it optional.
+- A periodic run of one period has no SNR.
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
