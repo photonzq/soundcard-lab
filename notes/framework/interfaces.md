@@ -1692,7 +1692,10 @@ format and one character of space: R 11, R in dB 9, the phase 9, X and Y 12 (`-1
 reference 11 and the ENBW 10; in the statistics table the means and deviations 12 each. The values without a fixed
 width are fitted to their columns as the measurements are (`lockinFit` in `lockin.js`: R in dB and the phase to 8
 characters, the reference to 10, the ENBW to 9), the full value in the cell's tooltip; the Unit column cuts a long
-unit with an ellipsis, its text in the tooltip. `lockin_units_check.js` checks `lockinFit`; `lockin_table_shots.py`
+unit with an ellipsis, its text in the tooltip. Each table is only as wide as its columns, not the panel's width (the
+user: the readout table's "Input, reference" column stretched over the free room before "State"): "Input, reference"
+is 20em wide, cut with an ellipsis and its full text in the tooltip, "State" follows it, and the readout table is
+2.2em + 74ch + 8em + 20em + 7.5em, about 1135 px; the statistics table, its Unit column 8em, about 537 px. `lockin_units_check.js` checks `lockinFit`; `lockin_table_shots.py`
 (`scripts_archive/measure_table`) renders both tables with the values of a laptop's microphone and with values too
 long for their columns, and reports any cell whose content overflows (none).
 

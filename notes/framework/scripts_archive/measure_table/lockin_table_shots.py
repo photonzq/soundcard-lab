@@ -42,6 +42,16 @@ async def run():
             "JSON.stringify([...document.querySelectorAll('#li-read tr, #li-stats tr')].map(tr => [...tr.children]"
             ".filter(td => td.classList.contains('num')).map(td => [td.textContent, Math.round(td.getBoundingClientRect()"
             ".width), td.scrollWidth > td.clientWidth + 0.5])))"))
+        # the Input, reference cells as the page writes them for an oscillator, and one too long for its column
+        await cdp.js("const rs = document.querySelectorAll('#li-read tr'); rs[0].children[9].textContent = 'in 1, "
+                     "oscillator 1020.000 Hz'; rs[1].children[9].textContent = 'in 1 - in 2, generator tone 2, "
+                     "harmonic 3, phase offset 45.00 deg'; rs[1].children[9].title = rs[1].children[9].textContent; 0")
+        print(await cdp.js("JSON.stringify({panel: Math.round(document.getElementById('li-read').closest('.panel')"
+                           ".getBoundingClientRect().width), read: Math.round(document.getElementById('li-read')"
+                           ".closest('table').getBoundingClientRect().width), stats: Math.round(document.getElementById"
+                           "('li-stats').closest('table').getBoundingClientRect().width)})"))
+        await cdp.js("document.getElementById('li-read').closest('.panel').id = 'li-demod-panel'; 0")
+        await ks.shot(cdp, OUT / "lockin_panel.png", "li-demod-panel", 2)
         for tid in ("li-read", "li-stats"):
             await cdp.js(f"document.getElementById('{tid}').closest('table').id = '{tid}-table'; 0")
             await ks.shot(cdp, OUT / f"lockin_{tid}.png", f"{tid}-table", 4)
