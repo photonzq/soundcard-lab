@@ -1,0 +1,150 @@
+"""Check of a Linux package (notes/framework/framework_plan.md, Section 38): the archive unpacked into a folder whose
+path has spaces and letters beyond ASCII, its layout and licences, the launcher starting the engine and the gateway
+with the pages beside them, and the three ways of stopping, each of which must stop both programs as on their own
+Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end the launcher:
+
+  1. Ctrl+C: SIGINT to the launcher's process group, as a terminal sends it to its foreground group;
+  2. the terminal closed: SIGHUP to the launcher's process group;
+  3. the gateway ended outright (SIGKILL): the launcher stops the engine.
+
+The launcher runs in a session of its own, its output (and its programs', which share its descriptors) in a file. It
+plays nothing; the engine opens the shared device (--shared). No other engine may run. Each check prints its value.
+
+    python3 packaging/package_check_linux.py <soundcard-...-linux-x86_64.tar.gz> [--port 8899]
+"""
+import argparse
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+FAILED = []
+
+
+def check(name, ok, detail=""):
+    print(f"  {'ok  ' if ok else 'FAIL'} {name}" + (f": {detail}" if detail else ""))
+    if not ok:
+        FAILED.append(name)
+
+
+def processes_named(name, under):
+    """The ids of the running processes of this executable name whose executable lies under the folder `under`."""
+    ids = []
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            exe = Path(os.readlink(d / "exe"))
+        except OSError:
+            continue
+        if exe.name == name and str(exe).startswith(str(Path(under).resolve())):
+            ids.append(int(d.name))
+    return ids
+
+
+def page_answers(port):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except OSError:
+        return None, ""
+
+
+def run_case(title, exe, root, port, log_path, how):
+    print(title)
+    log = open(log_path, "wb")
+    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--port", str(port)], stdout=log,
+                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    t0 = time.monotonic()
+    status, body = None, ""
+    while time.monotonic() - t0 < 15 and status is None and p.poll() is None:
+        status, body = page_answers(port)
+        if status is None:
+            time.sleep(0.2)
+    check("the page answers within 15 s (HTTP status)", status == 200, str(status))
+    check("the page is the package's web/index.html", "<html" in body.lower() and len(body) > 200,
+          f"{len(body)} characters")
+    engines, gateways = processes_named("engine", root), processes_named("gateway", root)
+    check("one engine runs from the package's bin", len(engines) == 1, str(engines))
+    check("one gateway runs from the package's bin", len(gateways) == 1, str(gateways))
+    check("the programs run in process groups other than the launcher's",
+          all(os.getpgid(q) != os.getpgid(p.pid) for q in engines + gateways))
+    time.sleep(1.0)
+    if how == "ctrl-c":
+        os.killpg(os.getpgid(p.pid), signal.SIGINT)
+    elif how == "hangup":
+        os.killpg(os.getpgid(p.pid), signal.SIGHUP)
+    else:
+        for g in gateways:
+            os.kill(g, signal.SIGKILL)
+    try:
+        p.wait(timeout=20)
+        ended = True
+    except subprocess.TimeoutExpired:
+        ended = False
+        p.kill()
+    log.close()
+    took = time.monotonic() - t0
+    text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    check("the launcher ended within 20 s", ended, f"{took:.1f} s after its start")
+    time.sleep(0.5)
+    left = processes_named("engine", root) + processes_named("gateway", root)
+    check("no engine or gateway of the package is left running", not left, str(left))
+    check("the engine stopped as on Ctrl+C (it printed 'stopped')",
+          any(line.strip().endswith("stopped") and "gateway" not in line for line in text.splitlines()))
+    if how != "kill-gateway":
+        check("the gateway stopped as on Ctrl+C (it logged 'gateway stopped')", "gateway stopped" in text)
+    else:
+        check("the launcher said it stops the engine", "stopping the other program too" in text)
+    check("nothing was ended outright by the launcher", "it is ended" not in text)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("archive")
+    ap.add_argument("--port", type=int, default=8899)
+    a = ap.parse_args()
+    if processes_named("engine", "/"):
+        sys.exit("an engine runs already: stop it first")
+
+    base = Path(tempfile.mkdtemp(prefix="scm-package-")) / "Paket prüfung ü"
+    base.mkdir(parents=True)
+    with tarfile.open(a.archive) as t:
+        t.extractall(base)
+    tops = [d for d in base.iterdir() if d.is_dir()]
+    print("1. The archive's layout")
+    check("the archive unpacks into one folder", len(tops) == 1, ", ".join(d.name for d in tops))
+    root = tops[0]
+    for rel in ("soundcard", "bin/engine", "bin/gateway", "bin/recorder", "web/index.html", "README.txt", "VERSION",
+                "licenses/README.txt", "licenses/HDF5-COPYING.txt", "licenses/CivetWeb-LICENSE.md",
+                "licenses/SciPy-LICENSE.txt"):
+        check(f"{rel} is there", (root / rel).is_file())
+    for rel in ("soundcard", "bin/engine", "bin/gateway", "bin/recorder"):
+        check(f"{rel} is executable", os.access(root / rel, os.X_OK))
+    check("the program's own licence is there (licenses/soundcard-LICENSE.txt)",
+          (root / "licenses" / "soundcard-LICENSE.txt").is_file())
+    v = subprocess.run([str(root / "soundcard"), "--version"], capture_output=True, text=True).stdout.strip()
+    check("soundcard --version names the package's version", v == (root / "VERSION").read_text().strip(), v)
+    for rel in ("bin/engine", "bin/gateway", "bin/recorder", "soundcard"):
+        deps = subprocess.run(["ldd", str(root / rel)], capture_output=True, text=True).stdout
+        bad = [l.split()[0] for l in deps.splitlines() if "libstdc++" in l or "libhdf5" in l or "libz.so" in l]
+        check(f"{rel} needs no libstdc++, HDF5 or zlib library on the system", not bad, ", ".join(bad))
+
+    log_dir = Path(tempfile.mkdtemp(prefix="scm-package-logs-"))
+    run_case("2. Stopping by Ctrl+C", root / "soundcard", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")
+    run_case("3. Stopping by closing the terminal", root / "soundcard", root, a.port, log_dir / "hangup.txt", "hangup")
+    run_case("4. The gateway ended outright", root / "soundcard", root, a.port, log_dir / "kill.txt", "kill-gateway")
+    print(f"logs in {log_dir}")
+    shutil.rmtree(base.parent, ignore_errors=True)
+    print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")
+    sys.exit(1 if FAILED else 0)
+
+
+if __name__ == "__main__":
+    main()
