@@ -861,7 +861,7 @@ int main() {
     yyjson_doc* da = load("filter_analysis.json");
     yyjson_doc* dm = load("filter_messages.json");
     if (dd == nullptr || da == nullptr || dm == nullptr) {
-        std::printf("failed: the reference files are missing; they are frozen in gateway/checks/data (restore them from the repository; gateway/README.md, Checks)\n");
+        std::printf("failed: the reference files in gateway/checks/data are missing (restore them from the repository; gateway/README.md, Checks)\n");
         return 1;
     }
     scipy_checks(get(yyjson_doc_get_root(dd), "scipy"));

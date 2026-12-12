@@ -498,7 +498,8 @@ check("the length button opens the dialog, not as a modal one (1 = yes)",
     fire(elements["fft-window"], "change");
     fire(elements["fft-close"], "click");
 }
-check("the trigger choices: free running and outputs 1 and 2", elements["pv-trig"].options.length, 3, 0);
+check("the trigger choices: free running and outputs 1 and 2, before the phase choices (count of free and auto:)",
+      elements["pv-trig"].options.filter(o => !/^gen:/.test(o.value)).length, 3, 0);
 
 // ---- the tone dialog's frequency knob (knob.js; interfaces.md, Section 8.8) ----------------------------------------
 {
@@ -1612,6 +1613,182 @@ check("the name gives way instead: the tone generator's name has 300 - 26 - 196 
 check("and the rows keep their summaries after the refit (1 = 'Sine, 1 kHz' on the tone generator's first line)",
       blockTexts()[0].lines[0] === "Sine, 1 kHz" ? 1 : 0, 1, 0);
 measure = () => undefined;
+
+// ---- the preview triggered on the generator's phase (interfaces.md, Section 8.10) ---------------------------------------
+console.log("the preview's phase trigger");
+{
+    for (const id of ["src-dialog", "tone-dialog"]) if (elements[id].open) elements[id].close();
+    // the inputs' rows (sources 7 and 8, pass-throughs), the tone generator, tone 2 and sources 1 to 6 of several kinds:
+    // a sawtooth, a sine, pink noise, a sweep, a multitone and a control output
+    const PH_ROWS = ["source6", "source7", "tone0", "source0", "source1", "source2", "source3", "source4", "source5",
+                     "tone1", "fra"];
+    const KINDS = {0: {kind: "wave", sub: 2}, 1: {kind: "sine"}, 2: {kind: "pink"}, 3: {kind: "sweep"},
+                   4: {kind: "multitone"}, 5: {kind: "control"}};
+    const phState = (over, preview) => {
+        const s = rowsState(PH_ROWS, {inputs: ["source6", "source7"]}, Object.assign({}, KINDS, passOver(false), over));
+        Object.assign(s.preview, {trigger_used: "level", trigger_note: ""}, preview || {});
+        return s;
+    };
+    elements.units.value = "fs";  // levels in full scale here; the trigger level in volts is checked above
+    fire(elements.units, "change");
+    const sel = elements["pv-trig"];
+    const entries = () => sel.options.map(o => `${o.value}=${o.text}`).join("|");
+    run("synced = true");
+    deliver(JSON.stringify(phState()));
+    const want = "free=Free running|auto:0=Output 1, rising edge|auto:1=Output 2, rising edge|" +
+        "gen:tone:0=Tone 1, phase|gen:tone:1=Tone 2, phase|gen:tone:2=Tone 3, phase|gen:tone:3=Tone 4, phase|" +
+        "gen:source:0=Source 1, phase|gen:source:1=Source 2, phase";
+    check(`the Trigger list: free, two outputs, tones 1 to 4, and only the sawtooth's and the sine's source rows ` +
+          `(1 = yes; "${entries()}")`, entries() === want ? 1 : 0, 1, 0);
+    // every kind without a phase in place of the sawtooth: Source 1 not offered; a triangle and a square are
+    const offered = over => run(`triggerEntries(${JSON.stringify(phState(over))})`).some(e => e.value === "gen:source:0");
+    const noPhase = ["white", "pink", "sweep", "periodic", "multitone", "mls", "dc", "pass", "control"];
+    check(`source 1 as ${noPhase.join(", ")}: never offered (count offered)`,
+          noPhase.filter(k => offered({0: {kind: k}})).length, 0, 0);
+    check("source 1 as a square or a triangle: offered (count of 2)",
+          [0, 1].filter(sub => offered({0: {kind: "wave", sub}})).length, 2, 0);
+    check("the inputs' rows (sources 7 and 8) are not offered, even with a sine (1 = none)",
+          run(`triggerEntries(${JSON.stringify(phState({6: {kind: "sine"}}))})`)
+              .some(e => /^gen:source:[67]$/.test(e.value)) ? 0 : 1, 1, 0);
+    const opts0 = sel.options;
+    deliver(JSON.stringify(phState()));
+    check("the same entries again: the list is not rebuilt (1 = the same options)", sel.options === opts0 ? 1 : 0, 1, 0);
+
+    // the fields by choice
+    const shown = id => !elements[id].hidden && labels.filter(l => l.htmlFor === id).every(l => !l.hidden);
+    const hidden = id => elements[id].hidden && labels.filter(l => l.htmlFor === id).every(l => l.hidden);
+    const choose = v => { sel.value = v; fire(sel, "change"); };
+    choose("free");
+    check("free running: the phase and the level hidden (1 = yes)", hidden("pv-gphase") && hidden("pv-level") ? 1 : 0, 1, 0);
+    choose("auto:1");
+    check("Output 2, rising edge: the level shown, the phase hidden (1 = yes)",
+          shown("pv-level") && hidden("pv-gphase") ? 1 : 0, 1, 0);
+    elements["pv-level"].value = "0.25";
+    fire(elements["pv-level"], "change");
+    const ma = last("preview");
+    check(`Output 2, rising edge: sent with exactly the level trigger's fields (1 = yes; ${JSON.stringify(ma)})`,
+          Object.keys(ma).sort().join(",") === "average,channel,level,nfft,pixels,span,trigger,type,window" &&
+          ma.trigger === "auto" && ma.channel === 1 && ma.level === 0.25 ? 1 : 0, 1, 0);
+    choose("gen:tone:1");
+    check("Tone 2, phase: the phase shown, the level shown too, as the fallback's (1 = yes)",
+          shown("pv-gphase") && shown("pv-level") ? 1 : 0, 1, 0);
+    check(`the level's label stays "Trigger level (FS)" ("${elements["pv-level-lab"].textContent}")`,
+          elements["pv-level-lab"].textContent === "Trigger level (FS)" ? 1 : 0, 1, 0);
+    elements["pv-gphase"].value = "90";
+    fire(elements["pv-gphase"], "change");
+    const mg = last("preview");
+    check(`Tone 2 at 90 degrees: trigger generator, gen_ref tone, gen_number 1, gen_phase_deg 90, the fallback on ` +
+          `output 2 at 0.25 FS (1 = yes; ${JSON.stringify(mg)})`,
+          Object.keys(mg).sort().join(",") ===
+              "average,channel,gen_number,gen_phase_deg,gen_ref,level,nfft,pixels,span,trigger,type,window" &&
+          mg.trigger === "generator" && mg.gen_ref === "tone" && mg.gen_number === 1 && mg.gen_phase_deg === 90 &&
+          mg.channel === 1 && mg.level === 0.25 ? 1 : 0, 1, 0);
+    check(`the summary names the phase trigger and its fallback ("${elements["pv-sum"].textContent}")`,
+          elements["pv-sum"].textContent.includes("trigger on Tone 2's phase at 90°, else on output 2 at 0.25 FS") ?
+          1 : 0, 1, 0);
+    choose("gen:source:1");
+    const ms = last("preview");
+    check("Source 2, phase: gen_ref source, gen_number 1 (its slot), the phase and fallback kept (1 = yes)",
+          ms.trigger === "generator" && ms.gen_ref === "source" && ms.gen_number === 1 && ms.gen_phase_deg === 90 &&
+          ms.channel === 1 ? 1 : 0, 1, 0);
+    elements["pv-gphase"].value = "400";
+    fire(elements["pv-gphase"], "change");
+    check("a phase typed beyond 360 degrees is sent as 360", last("preview").gen_phase_deg, 360, 0);
+    elements["pv-gphase"].value = "90";
+    fire(elements["pv-gphase"], "change");
+
+    // never rebuilt while the list has the focus; a phase choice that is no longer offered gives way
+    run('document.activeElement = document.getElementById("pv-trig")');
+    deliver(JSON.stringify(phState({1: {kind: "white"}})));
+    check("Source 2 turned to white noise while the list has the focus: not rebuilt, the choice kept (1 = yes)",
+          sel.options === opts0 && sel.value === "gen:source:1" ? 1 : 0, 1, 0);
+    run("document.activeElement = null");
+    let n0 = sent.length;
+    deliver(JSON.stringify(phState({1: {kind: "white"}})));
+    check("focus gone: rebuilt without Source 2, the choice now Output 2's rising edge, sent (1 = yes)",
+          !entries().includes("gen:source:1") && sel.value === "auto:1" && sent.length === n0 + 1 &&
+          last("preview").trigger === "auto" && last("preview").channel === 1 ? 1 : 0, 1, 0);
+    choose("gen:tone:1");
+    n0 = sent.length;
+    deliver(JSON.stringify(phState({0: {kind: "wave", sub: 1}, 1: {kind: "white"}})));
+    check("another change of the entries keeps a choice still offered (Tone 2), nothing sent (1 = yes)",
+          sel.value === "gen:tone:1" && sent.length === n0 ? 1 : 0, 1, 0);
+
+    // the fallback's note in the status line, whose room is kept
+    deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true, segments: 8, missed_frames: 0,
+        bin_hz: 48000 / 8192, enbw_bins: 2.0, channels: [{rms_dbfs: -20, peak: 0.1, crest: Math.SQRT2, mean: 0,
+        freq_hz: 1000, tone_hz: 1000, tone_dbfs: -20}, {rms_dbfs: -30, peak: 0.1, crest: 3, mean: 0, freq_hz: null,
+        tone_hz: 1000, tone_dbfs: -30}]}));
+    const note = "Tone 2 does not play: level trigger on output 2.";
+    deliver(JSON.stringify(phState({1: {kind: "white"}}, {trigger: "generator", gen_ref: "tone", gen_number: 1,
+        gen_phase_deg: 90, channel: 1, level: 0.25, trigger_used: "level", trigger_note: note})));
+    const pt = elements["pt-info"];
+    check(`the fallback: the note in the time plot's status line at once ("${pt.textContent}")`,
+          pt.textContent === `triggered · ${note}` && pt.title === pt.textContent && !pt.hidden ? 1 : 0, 1, 0);
+    tctx.strokes.length = 0;
+    run("drawTime()");
+    check("the fallback in use: the trigger's marker drawn (1 = yes)", tctx.strokes.includes("--marker") ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(phState({1: {kind: "white"}}, {trigger: "generator", gen_ref: "tone", gen_number: 1,
+        gen_phase_deg: 90, channel: 1, level: 0.25, trigger_used: "generator", trigger_note: ""})));
+    check(`the phase trigger in use: "triggered on Tone 2's phase", no note ("${pt.textContent}")`,
+          pt.textContent === "triggered on Tone 2's phase" && !pt.hidden ? 1 : 0, 1, 0);
+    // the held trace of a slow tone: the wait for the next phase crossing (next_trace_s), before any note
+    const held = (s, note2) => deliver(JSON.stringify(phState({1: {kind: "white"}}, {trigger: "generator",
+        gen_ref: "tone", gen_number: 1, gen_phase_deg: 90, channel: 1, level: 0.25, trigger_used: "generator",
+        trigger_note: note2 || "", next_trace_s: s})));
+    held(6.24);
+    check(`next_trace_s 6.24: "next phase crossing in 6.2 s" after the usual text ("${pt.textContent}")`,
+          pt.textContent === "triggered on Tone 2's phase · next phase crossing in 6.2 s" &&
+          pt.title === pt.textContent && !pt.hidden ? 1 : 0, 1, 0);
+    held(37.6);
+    check(`next_trace_s 37.6: whole seconds above 10 s, "in 38 s" ("${pt.textContent}")`,
+          pt.textContent === "triggered on Tone 2's phase · next phase crossing in 38 s" ? 1 : 0, 1, 0);
+    held(null);
+    check(`next_trace_s null: no wait shown ("${pt.textContent}")`,
+          pt.textContent === "triggered on Tone 2's phase" && !pt.hidden ? 1 : 0, 1, 0);
+    held(6.24, note);
+    check(`the wait and the note together: the wait first ("${pt.textContent}")`,
+          pt.textContent === `triggered on Tone 2's phase · next phase crossing in 6.2 s · ${note}` ? 1 : 0, 1, 0);
+    held(null);
+    // the line is one line in the heading that takes the room left and cuts its text: the note comes and goes without
+    // moving anything (style.css)
+    const style = fs.readFileSync(path.join(WEB, "style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const srule = sel2 => { const r = new RegExp(sel2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{([^}]*)\\}").exec(style);
+                            return r ? r[1] : ""; };
+    check("the status line keeps its room: #pt-info of class shrink in the heading; style.css gives it flex 1 1 0, " +
+          "min-width 0, overflow hidden, an ellipsis and no wrapping (1 = yes)",
+          /<span id="pt-info" class="small value shrink"><\/span>/.test(html) &&
+          has(srule(".plot-head > .cursor-readout, .plot-head > .shrink"), "flex: 1 1 0", "min-width: 0",
+              "overflow: hidden", "text-overflow: ellipsis") && has(srule(".plot-head > *"), "white-space: nowrap") ?
+          1 : 0, 1, 0);
+
+    // restoring from the state: a phase trigger on Source 1 at 45 degrees, its fallback on output 2 at 0.1 FS
+    run("synced = false");
+    n0 = sent.length;
+    deliver(JSON.stringify(phState({}, {trigger: "generator", gen_ref: "source", gen_number: 0, gen_phase_deg: 45,
+                                         channel: 1, level: 0.1})));
+    const mr = last("preview");
+    check(`restored: Source 1, phase chosen, 45 degrees, level 0.1 (1 = yes; "${sel.value}", ` +
+          `"${elements["pv-gphase"].value}", "${elements["pv-level"].value}")`,
+          sel.value === "gen:source:0" && elements["pv-gphase"].value === "45" && elements["pv-level"].value === "0.1" &&
+          shown("pv-gphase") ? 1 : 0, 1, 0);
+    check("and sent back as such, the fallback on output 2 (1 = yes)",
+          sent.length === n0 + 1 && mr.trigger === "generator" && mr.gen_ref === "source" && mr.gen_number === 0 &&
+          mr.gen_phase_deg === 45 && mr.channel === 1 && mr.level === 0.1 ? 1 : 0, 1, 0);
+    // a stored phase choice no longer offered (Source 3 plays pink noise) becomes the fallback's rising edge
+    run("synced = false");
+    deliver(JSON.stringify(phState({}, {trigger: "generator", gen_ref: "source", gen_number: 2, gen_phase_deg: 0,
+                                         channel: 1, level: 0})));
+    check(`restored with Source 3 (pink noise): Output 2, rising edge instead ("${sel.value}")`,
+          sel.value === "auto:1" ? 1 : 0, 1, 0);
+    // the information icon says what the phase trigger needs and when it falls back
+    const bubble = (/<span id="pv-trig-help" class="info-pop" popover="manual">([^<]*)<\/span>/.exec(html) || [])[1] || "";
+    check("the Trigger label's information icon: no signal needed, 0 degrees, the fallback to the last output chosen " +
+          "at the level set (1 = yes)",
+          /needs no signal at the outputs/.test(bubble) && /0 degrees is a sine's rising zero crossing and a waveform's start of cycle/.test(bubble) &&
+          /falls back to the rising edge of the output last chosen/.test(bubble) && /trigger level set/.test(bubble) ? 1 : 0, 1, 0);
+    choose("free");
+}
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

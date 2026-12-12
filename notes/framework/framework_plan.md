@@ -6235,10 +6235,11 @@ The port's note, archived as `scripts_archive/gateway_port/PORTING.md`, names th
 `impedance`, `accent`). The live checks, the reference checks and the page checks' stand-ins use them; the program
 itself does not.
 
-**The reference data frozen.** The scripts that wrote the compiled gateway's reference data by running the Python
-gateway (ten in `gateway/tools`) moved to `scripts_archive/gateway_port/reference_tools/`, and the data they wrote
-stays in `gateway/checks/data` as it is. A deliberate change of the gateway's behaviour now changes its reference data
-with it, by hand or through a check of its own, and says why. The two scripts that use only the check library
+**The reference data maintained.** The scripts that wrote the compiled gateway's reference data by running the
+Python gateway (ten in `gateway/tools`) moved to `scripts_archive/gateway_port/reference_tools/`, and the data they
+wrote stays in `gateway/checks/data`, maintained with the gateway: a deliberate change of its behaviour updates its
+reference data in the same change, by hand or with a script archived with it, and says why. The data is never kept
+unchanged at the cost of a wanted change (the user's decision). The two scripts that use only the check library
 (`calibration_reference.py`, `eqfit_reference.py`) moved there as well later, with the port's note; the gateway's
 current description is `gateway/README.md`.
 
