@@ -27,6 +27,7 @@ void main_set_delta_value(double frames);  // the scope's copy of the offset (Se
 
 // ---- the generator: tones, sources, rows, pass-through, input and output streams (generator.cpp) ---------------------
 void gen_init();
+void gen_route_init();
 bool gen_handle(const char* kind, const Msg* m);
 void gen_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void gen_poll();          // once a second while there is an output stream: which sources play, the pass-through

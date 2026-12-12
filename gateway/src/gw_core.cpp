@@ -961,6 +961,7 @@ void gw_init(double fps) {
     server_route("/theme.css$", r_theme);
     server_route("/favicon.ico$", r_favicon);
     server_route("/stop$", r_stop);
+    gen_route_init();
     fra_route_init();
     gw_wire_parts();
 }
