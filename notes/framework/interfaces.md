@@ -510,7 +510,7 @@ header, little-endian:
 | 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
-| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it) |
+| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
@@ -3873,7 +3873,7 @@ setting from an earlier gateway.
 **Gateway to page.** Binary messages of kind 7 to the pages that ask for the view `persist` (the main page asks for it
 with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points` $= W H$, `flags`, `x0`, `dx`), then
 32 bytes (width, height, generation and flags as 32-bit unsigned integers; the traces counted and the page's `seq` as
-64-bit floats), then the bytes. When the header's `flags` has bit 8 (256) set, the bytes are zero-run coded
+64-bit floats), then the bytes. When the header's `flags` has bit 16 (65536) set, the bytes are zero-run coded
 (`gateway/src/zero_runs.h`): tokens of the number of zero bytes and the number of literal bytes that follow, both
 unsigned LEB128 (7 bits per byte, least significant first, the high bit set on every byte but the last), then the
 literal bytes, until the picture's $C\,W\,H$ bytes ($C$ = `channels`) are filled; a literal may hold gaps of up to two zeros, which a token of their

@@ -382,7 +382,7 @@ coded and deflated ones.
 
 ### What was changed
 
-The gateway codes each picture once for every page and sends it with bit 8 (256) of the frame's flags; a picture whose
+The gateway codes each picture once for every page and sends it with bit 16 (65536) of the frame's flags; a picture whose
 coding would be longer goes uncoded (interfaces.md, Section 24.5). A frame of a view of which a page shows only the
 newest (the scope, the spectrum, the persistence, the output's trace and spectrum) now takes the place of a frame of
 the same view still waiting in that page's queue (Section 8), so that a slow connection gets the newest picture next

@@ -25,7 +25,8 @@ bool shm_create(SharedMapping* m, const char* name, uint64_t bytes, char* err, s
 
 // Open the mapping of this name if it exists, or create it with `bytes` bytes, and map `bytes` bytes of it. Used for
 // the directory mapping, which a client may still hold from an earlier run. On Linux shm_close leaves its name in
-// place, as a client's handle keeps the mapping on Windows, so that a client holding it sees the next engine's entry.
+// place, as a client's handle keeps the mapping on Windows, so that a client holding it sees the next engine's entry;
+// the engine removes the directory's name itself when it stops (engine_dir_withdraw).
 bool shm_create_or_open(SharedMapping* m, const char* name, uint64_t bytes, char* err, size_t errlen);
 
 // Open an existing mapping read-write and map all of it.

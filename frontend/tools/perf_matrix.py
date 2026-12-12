@@ -10,10 +10,13 @@ starts that computer's gateway again with the case's rates, written with {fps} a
     python frontend/tools/perf_matrix.py --local --out perf-matrix
     python frontend/tools/perf_matrix.py --url http://ADDRESS:8765 --remote-cmd "ssh USER@ADDRESS python3 -" --restart-cmd "ssh USER@ADDRESS 'pkill -INT -x gateway; sleep 2; (nohup gateway --host ADDRESS --fps {fps} --persist-rate {rate} > /tmp/gw.log 2>&1 < /dev/null &); sleep 2'" --out perf-matrix
 
-The engine must run there already and keep running. Each profile's JSON goes to --out, the summary to
+The engine must run there already and keep running. The restart command is split as a POSIX shell would (single
+quotes keep the remote command in one piece) and run without a shell, so that it reads the same on Windows, whose
+shell would take the quotes, the redirections and the caret itself. Each profile's JSON goes to --out, the summary to
 --out/summary.json, and a table to the console."""
 import argparse
 import json
+import shlex
 import subprocess
 import sys
 import time
@@ -80,7 +83,7 @@ def main():
         if args.only and name not in args.only:
             continue
         if args.url and args.restart_cmd and (fps, rate) != last_rates:
-            subprocess.run(args.restart_cmd.format(fps=fps, rate=rate), shell=True, check=True)
+            subprocess.run(shlex.split(args.restart_cmd.format(fps=fps, rate=rate)), check=True)
             last_rates = (fps, rate)
             time.sleep(1.0)
         cmd = [sys.executable, str(TOOLS / "perf_profile.py"), "--fps", str(fps), "--persist-rate", str(rate),

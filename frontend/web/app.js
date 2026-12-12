@@ -6,7 +6,7 @@
 
 const $ = id => document.getElementById(id);
 const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, FLAG_CROSS = 2;
-const FLAG_ZERO_RUNS = 256;  // a persistence picture's bytes are zero-run coded (interfaces.md, Section 24.5)
+const FLAG_ZERO_RUNS = 1 << 16;  // a persistence picture's bytes are zero-run coded (interfaces.md, Sections 8, 24.5)
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
 

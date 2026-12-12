@@ -2584,7 +2584,7 @@ int main(int argc, char** argv) {
     if (journal[0] && sysfx_restore_all(journal, err, sizeof(err)) < 0)  // the engine stops: put every change back
         std::printf("could not put the enhancements back now (%s); the next start will\n", err);
     host_publish_state(&host);
-    shm_close(&dir_map);
+    engine_dir_withdraw(&dir_map, host.pid);  // a stopped engine leaves no directory behind (interfaces.md, Section 3)
     shm_close(&cmd_map);
     if (dev_map.base != nullptr) shm_close(&dev_map);
     input_controls_close();

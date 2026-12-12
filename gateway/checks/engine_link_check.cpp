@@ -4,7 +4,7 @@
 // runs, so that the gateway keeps the link and its settings (interfaces.md, Section 8); the beats coming back make it
 // alive again; engine_same_runs says no once the directory names another engine, or once the engine's process ends
 // (a child process stands in for it and is killed); and the link refuses an engine whose process does not run, as a
-// killed engine's leftover mappings on Linux. Each check prints ok or FAIL, its name, value, reference and tolerance.
+// killed engine's leftover mappings on Linux, and a directory naming process 0, which an engine writes when it stops. Each check prints ok or FAIL, its name, value, reference and tolerance.
 // A real engine must not run: the stand-in takes the directory's fixed name.
 #include <chrono>
 #include <cstdint>
@@ -240,6 +240,23 @@ int main() {
             } else {
                 c.stop();
             }
+        }
+    }
+
+    // A directory naming process 0, as an engine leaves it when it stops (engine_dir_withdraw): no engine.
+    std::printf("a directory naming process 0 (an engine that stopped)\n");
+    clear_names();
+    {
+        StandIn s;
+        if (!s.init(pid)) {
+            check("stand-in engine created", 0, 1, 0);
+        } else {
+            s.name(s.ctl, 0);
+            char err[160] = {};
+            EngineLink* e = engine_connect("linkcheck", err, sizeof(err));
+            check(std::string("the link refuses it (1 = refused") + (e ? ")" : std::string(": ") + err + ")"),
+                  e ? 0 : 1, 1, 0);
+            if (e) engine_close(e);
         }
     }
 

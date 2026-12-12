@@ -46,6 +46,7 @@ static void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::millisec
 
 // Whether a process of this number runs (on Linux one that belongs to another user counts too).
 static bool process_runs(uint32_t pid) {
+    if (pid == 0) return false;  // an engine that stopped writes 0 (engine_dir_withdraw); kill(0, 0) would ask the group
 #ifdef _WIN32
     HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
     if (h == nullptr) return false;
