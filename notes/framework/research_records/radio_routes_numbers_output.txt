@@ -1,0 +1,20 @@
+saved framework_radio_direct problems: 0
+saved framework_radio_downconvert problems: 0
+Eq. (120): f_max = alpha fs, alpha = 0.47
+  fs =   44.1 kHz: f_max =  20.73 kHz
+  fs =   48.0 kHz: f_max =  22.56 kHz
+  fs =   96.0 kHz: f_max =  45.12 kHz
+  fs =  192.0 kHz: f_max =  90.24 kHz
+Lowest sample rate fs_min = f / alpha:
+  SAQ            17.2 kHz: fs_min =   36.6 kHz, lowest common rate 44.1 kHz
+  NPM            21.4 kHz: fs_min =   45.5 kHz, lowest common rate 48.0 kHz
+  NAA            24.0 kHz: fs_min =   51.1 kHz, lowest common rate 96.0 kHz
+  NLK            24.8 kHz: fs_min =   52.8 kHz, lowest common rate 96.0 kHz
+  NML            25.2 kHz: fs_min =   53.6 kHz, lowest common rate 96.0 kHz
+  MSF and WWVB   60.0 kHz: fs_min =  127.7 kHz, lowest common rate 192.0 kHz
+  DCF77          77.5 kHz: fs_min =  164.9 kHz, lowest common rate 192.0 kHz
+Eq. (121): f_IF = f_RF - f_LO = 137.781 - 156.250 = -18.469 kHz
+Eq. (122): corner at 24 kHz on the line input (60 kOhm) for C_a = 1 / (2 pi R_in f) = 110.5 pF
+Eq. (122): corner at 24 kHz on the instrument input (1000 kOhm) for C_a = 1 / (2 pi R_in f) = 6.6 pF
+Eq. (123): df = dphi / (360 T) = 15.0 / (360 x 24320) = 1.713 uHz; df / f0 = 1.942e-10 (source: 1.7 uHz, 194e-12)
+total problems: 0
