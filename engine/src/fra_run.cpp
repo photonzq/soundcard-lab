@@ -133,7 +133,9 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, const FraResultIn
     const uint32_t slot = impulse ? kImpulseSlot : kFraResultSlot;
     ResultBuffer* b = results_begin(run.results, slot);
     b->kind = impulse ? RES_IMPULSE : RES_RESPONSE;
-    b->channels = impulse ? 1u : kFraRows;
+    // the impulse slot's second channel is the noise impulse, when the run has one (plan Section 43)
+    const bool noise = impulse && !run.noise.empty() && run.noise.size() == run.impulse.size();
+    b->channels = impulse ? (noise ? 2u : 1u) : kFraRows;
     b->points = impulse ? static_cast<uint32_t>(run.impulse.size()) : run.points;
     b->flags = flags | (run.filtered_input ? static_cast<uint32_t>(RESF_FILTERED) : 0u);
     b->first_index = run.first;
@@ -142,6 +144,8 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, const FraResultIn
     if (impulse) {
         std::memcpy(b->pad, &run.impulse_info, sizeof(run.impulse_info));
         std::memcpy(results_values(b), run.impulse.data(), sizeof(float) * run.impulse.size());
+        if (noise)
+            std::memcpy(results_values(b) + run.impulse.size(), run.noise.data(), sizeof(float) * run.noise.size());
     } else {
         std::memcpy(b->pad, &info, sizeof(info));
         for (uint32_t row = 0; row < kFraRows; ++row)
@@ -185,7 +189,8 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
 
     std::array<std::complex<double>, kFraMaxPoints + 1> h1{}, h2{};
     std::array<double, kFraMaxPoints + 1> coherence{};
-    std::array<double, kFraMaxPoints + 1> thd_dbc{}, h2_dbc{}, h3_dbc{}, h4_dbc{};
+    std::array<double, kFraMaxPoints + 1> thd_dbc{}, h2_dbc{}, h3_dbc{}, h4_dbc{}, snr_db{};
+    snr_db.fill(kMissing);
     thd_dbc.fill(kMissing);
     h2_dbc.fill(kMissing);
     h3_dbc.fill(kMissing);
@@ -214,6 +219,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             run.rows[7][col] = valid[k] ? static_cast<float>(h2_dbc[k]) : kMissing;
             run.rows[8][col] = valid[k] ? static_cast<float>(h3_dbc[k]) : kMissing;
             run.rows[9][col] = valid[k] ? static_cast<float>(h4_dbc[k]) : kMissing;
+            run.rows[10][col] = valid[k] ? static_cast<float>(snr_db[k]) : kMissing;
             usable += valid[k] ? 1u : 0u;
         }
         return usable;
@@ -254,6 +260,12 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             if (p.harmonics >= 3) h3_dbc[k] = to_dbc(p.harmonic[1]);
             if (p.harmonics >= 4) h4_dbc[k] = to_dbc(p.harmonic[2]);
         };
+        // The point's SNR from the scatter of its window's segments (plan Section 43.2, Eq. 146), in dB; a point with
+        // no response above the noise (an estimate at or below 0.001) is stored as -30 dB, a noiseless one as 200 dB.
+        const auto keep_snr = [&](double snr) {
+            if (std::isnan(snr)) return;
+            snr_db[k] = 10.0 * std::log10(std::clamp(snr, 1e-3, 1e20));
+        };
         if (info.reference_channel >= 0) {
             SteppedPair point;
             valid[k] = fra_stepped_pair(captured.data() + alignment_channel, y, in_ch, s.dwell, s.step[k], &point);
@@ -261,6 +273,8 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
                 h1[k] = point.h1;
                 h2[k] = point.h2;
                 coherence[k] = point.coherence;
+                keep_snr(fra_stepped_snr(captured.data() + alignment_channel, in_ch, y, in_ch, 0, s.dwell, 0, 0,
+                                         s.step[k], amplitude, 0, s.dwell, nullptr));
                 SteppedPoint dist;
                 if (fra_stepped_point(nullptr, 0, y, in_ch, 0, s.dwell, 0, 0, s.step[k], amplitude, 0, s.dwell, n_harm,
                                       &dist) && dist.y_amplitude > 1e-6)
@@ -275,6 +289,8 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
                 h1[k] = std::complex<double>(point.h_re, point.h_im) *
                         std::polar(1.0, 2.0 * kPi * s.freq[k] * residual / run.rate);
                 keep_harmonics(point);
+                keep_snr(fra_stepped_snr(nullptr, 0, y, in_ch, s.settle, s.dwell, 0, 0, s.step[k], amplitude, s.settle,
+                                         s.dwell, nullptr));
             }
         }
         run.end = window + s.dwell;
@@ -380,11 +396,12 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     }
     std::vector<float> reference(plan.record, 0.0f), response(plan.record);
     for (size_t i = 0; i < plan.record; ++i) response[i] = captured[i * in_ch + info.response_channel];
+    // The record frame at which the sweep arrives, from the streams' time stamps; -1 where they give none.
+    const int64_t origin = render_clock.qpc_100ns ? capture_origin(blocks, render_clock, start, run.rate) : -1;
+    const int64_t insertion = origin < 0 ? -1 : origin - static_cast<int64_t>(capture_start);
     if (recorded) {
         for (size_t i = 0; i < plan.record; ++i) reference[i] = captured[i * in_ch + info.reference_channel];
     } else {
-        const int64_t origin = render_clock.qpc_100ns ? capture_origin(blocks, render_clock, start, run.rate) : -1;
-        const int64_t insertion = origin - static_cast<int64_t>(capture_start);
         if (insertion < 0 || static_cast<uint64_t>(insertion) + plan.frames > plan.record) {
             finish(run, FRA_FAILED, "Could not align the sweep.");
             return;
@@ -404,22 +421,61 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
         finish(run, FRA_FAILED, "The response was too weak.");
         return;
     }
+    const auto before = static_cast<int64_t>(plan.before);
+    const auto after = static_cast<int64_t>(search + plan.tail);
+    const int64_t length = before + after;
+    // The noise (plan Section 43.4): the frames [after, after + length) of the impulse response hold the noise of every
+    // frequency, and no response, when the record reaches E = after + u0 frames past its end (Eq. 151, with u0 the
+    // sweep's arrival, or the latest arrival the record allows, R - T_s, where the time stamps give none). The run
+    // records them while the output is silent and divides the longer record as a whole; a record that would pass
+    // kMaxSweepRecord or the ring, an interrupted or clipped stretch, gives no noise estimate rather than a failure.
+    const uint64_t arrival = insertion >= 0 && static_cast<uint64_t>(insertion) + plan.frames <= plan.record
+        ? static_cast<uint64_t>(insertion) : plan.record - plan.frames;
+    const uint64_t extra = static_cast<uint64_t>(after) + arrival;
+    uint64_t record = plan.record;
+    if (plan.record + extra <= kMaxSweepRecord &&
+        extra <= input.ring.capacity - input.hdr->largest_write_frames &&
+        read_window(run, input, capture_start + plan.record, extra, captured, blocks) &&
+        !clipped(captured, in_ch, info.response_channel) &&
+        !(recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel)))) {
+        record = plan.record + extra;
+        response.resize(record);
+        reference.resize(record, 0.0f);
+        for (size_t i = 0; i < extra; ++i) response[plan.record + i] = captured[i * in_ch + info.response_channel];
+        if (recorded)
+            for (size_t i = 0; i < extra; ++i)
+                reference[plan.record + i] = captured[i * in_ch + info.reference_channel];
+    }
+    if (stopped(run)) {
+        finish(run, FRA_CANCELLED, "Measurement cancelled.");
+        return;
+    }
+    if (counters.underruns.load(std::memory_order_relaxed) != underruns) {
+        finish(run, FRA_FAILED, "Output stream interrupted.");
+        return;
+    }
+    const bool with_noise = record > plan.record;
+    uint32_t fft_length = plan.fft_length;
+    while (fft_length < 2 * record) fft_length *= 2;
     run.done.store(2, std::memory_order_relaxed);
     run.state.store(FRA_ANALYZING, std::memory_order_release);
 
-    std::vector<double> circular(plan.fft_length);
-    if (!fra_sweep_deconvolve(reference.data(), response.data(), static_cast<uint32_t>(plan.record), run.rate,
-                               info.low_hz, info.high_hz, plan.fft_length, circular.data(),
+    std::vector<double> circular(fft_length);
+    if (!fra_sweep_deconvolve(reference.data(), response.data(), static_cast<uint32_t>(record), run.rate,
+                               info.low_hz, info.high_hz, fft_length, circular.data(),
                                [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run)) {
         finish(run, FRA_FAILED, "Could not deconvolve the sweep.");
         return;
     }
-    const auto before = static_cast<int64_t>(plan.before);
-    const auto after = static_cast<int64_t>(search + plan.tail);
-    run.impulse.resize(static_cast<size_t>(before + after));
+    run.impulse.resize(static_cast<size_t>(length));
+    if (with_noise) {
+        run.noise.resize(static_cast<size_t>(length));
+        for (int64_t frame = -before; frame < after; ++frame)
+            run.noise[frame + before] = static_cast<float>(circular[(frame + length + fft_length) % fft_length]);
+    }
     double peak = 0.0;
     for (int64_t frame = -before; frame < after; ++frame) {
-        const double sample = circular[(frame + plan.fft_length) % plan.fft_length];
+        const double sample = circular[(frame + fft_length) % fft_length];
         run.impulse[frame + before] = static_cast<float>(sample);
         if (std::abs(sample) > peak) {
             run.impulse_info.peak_frame = frame;
@@ -432,7 +488,7 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     }
     run.impulse_info.first_frame = -before;
     run.first = capture_start;
-    run.end = capture_start + plan.record;
+    run.end = capture_start + record;
     run.done.store(3, std::memory_order_relaxed);
     finish(run, FRA_COMPLETE, "Measurement complete.");
 }
@@ -514,6 +570,33 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
     const auto silent = [](const std::vector<double>& v) {
         return std::none_of(v.begin(), v.end(), [](double value) { return std::abs(value) > 1e-6; });
     };
+    // The noise (plan Section 43.3): the alternating sums of the periods, sy and sx, after each period, and their values
+    // ey and ex after the latest even count of periods. For the mean of `count` periods, d = e / sqrt(P' count) with
+    // P' = 2 floor(count / 2) holds noise of the mean's variance and no response (Eq. 148); its division (Eq. 149) goes
+    // to run.noise on the frames of run.impulse. A reference taken from the output is periodic and has no noise (dx
+    // null). Returns false, and leaves run.noise empty, for one period or a failed division.
+    std::vector<double> sy(N, 0.0), sx(recorded ? N : 0, 0.0), ey(N, 0.0), ex(recorded ? N : 0, 0.0), dy(N), dx;
+    std::vector<double> circular_noise(N);
+    const auto noise_of = [&](const std::vector<double>& xm, const std::vector<double>& ym, uint32_t count) {
+        run.noise.clear();
+        const uint32_t even = count & ~1u;
+        if (even == 0) return false;
+        const double scale = 1.0 / std::sqrt(static_cast<double>(even) * count);
+        for (uint64_t i = 0; i < N; ++i) dy[i] = ey[i] * scale;
+        if (recorded) {
+            dx.resize(N);
+            for (uint64_t i = 0; i < N; ++i) dx[i] = ex[i] * scale;
+        }
+        if (!fra_periodic_noise(xm.data(), ym.data(), recorded ? dx.data() : nullptr, dy.data(),
+                                static_cast<uint32_t>(N), run.rate, info.low_hz, info.high_hz, circular_noise.data(),
+                                [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run))
+            return false;
+        run.noise.resize(static_cast<size_t>(N));
+        for (int64_t frame = -before; frame < n - before; ++frame)
+            run.noise[static_cast<size_t>(frame + before)] =
+                static_cast<float>(circular_noise[static_cast<size_t>((frame + n) % n)]);
+        return true;
+    };
 
     std::vector<double> x(N, 0.0), y(N, 0.0), xm, ym;
     for (uint32_t p = 1; p <= P; ++p) {
@@ -548,6 +631,14 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
         for (uint64_t i = 0; i < N; ++i) y[i] += captured[i * in_ch + info.response_channel];
         if (recorded)
             for (uint64_t i = 0; i < N; ++i) x[i] += captured[i * in_ch + info.reference_channel];
+        const double sign = (p & 1u) ? -1.0 : 1.0;  // (-1)^p of Eq. (148)
+        for (uint64_t i = 0; i < N; ++i) sy[i] += sign * captured[i * in_ch + info.response_channel];
+        if (recorded)
+            for (uint64_t i = 0; i < N; ++i) sx[i] += sign * captured[i * in_ch + info.reference_channel];
+        if ((p & 1u) == 0) {
+            ey = sy;
+            if (recorded) ex = sx;
+        }
         run.done.store(p, std::memory_order_relaxed);
         // The impulse of the average so far as a partial result, after every period but the last (whose result is the
         // complete one below); a period whose average cannot be deconvolved yet is skipped.
@@ -559,6 +650,7 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
                 ym[i] = y[i] / p;
             }
             if (!silent(xm) && !silent(ym) && impulse_of(xm, ym) == nullptr) {
+                noise_of(xm, ym, p);
                 const uint32_t periods = run.impulse_info.periods;
                 run.impulse_info.periods = p;
                 run.first = origin + N;
@@ -589,6 +681,7 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
         finish_with(run, FRA_FAILED, why);
         return;
     }
+    noise_of(x, y, P);
     run.first = origin + N;
     run.end = origin + (static_cast<uint64_t>(P) + 1) * N;
     run.done.store(P + 1, std::memory_order_relaxed);
@@ -631,6 +724,15 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
             const uint64_t n = before + tail;
             run.done.store(1, std::memory_order_relaxed);
             run.state.store(FRA_MEASURING, std::memory_order_release);
+            // The noise (plan Section 43.5): the n frames before the recorded ones, read now while the ring still holds
+            // them; none if it does not, or if they clipped.
+            std::vector<float> pre;
+            bool have_pre = first >= n && read_window(run, input, first - n, n, data, blocks) &&
+                            !clipped(data, channels, info.response_channel);
+            if (have_pre) {
+                pre.resize(n);
+                for (uint64_t j = 0; j < n; ++j) pre[j] = data[j * channels + info.response_channel];
+            }
             if (!read_window(run, input, first, n, data, blocks)) {
                 finish(run, FRA_FAILED, "Recording interrupted.");
                 return;
@@ -661,7 +763,17 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
                     return;
                 }
                 for (uint64_t j = 0; j < n; ++j) y[j] = static_cast<float>(ir[(fft + j - before) % fft]);
+                // the frames before divided by the triggered reference's spectrum, as the impulse is
+                if (have_pre && fra_sweep_deconvolve(x.data(), pre.data(), static_cast<uint32_t>(n), run.rate,
+                                                     info.low_hz, info.high_hz, fft, ir.data(),
+                                                     [](void* context) { return stopped(*static_cast<FraRun*>(context)); },
+                                                     &run)) {
+                    for (uint64_t j = 0; j < n; ++j) pre[j] = static_cast<float>(ir[(fft + j - before) % fft]);
+                } else {
+                    have_pre = false;
+                }
             }
+            if (have_pre) run.noise = std::move(pre);
             const auto peak = std::max_element(y.begin(), y.end(), [](float a, float b) {
                 return std::abs(a) < std::abs(b);
             });
@@ -944,6 +1056,7 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), cfg.excitation,
                         sweep.rms_dbfs, sweep.periods, cfg.level_rms ? 1u : 0u};
     run.impulse.clear();
+    run.noise.clear();
     run.first = run.end = 0;
     run.points = 0;
     run.rate = fs;
@@ -998,6 +1111,7 @@ const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews&
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 6,
                         std::numeric_limits<double>::quiet_NaN(), 0, 0};
     run.impulse.clear();
+    run.noise.clear();
     run.rate = fs;
     run.total = 3;
     run.done.store(0, std::memory_order_relaxed);
