@@ -201,10 +201,12 @@ ranked by what they would cost.
 
 ## Found on the way
 
-On Linux the engine leaves its directory object `/dev/shm/scm-<uid>-engine` behind when it stops, also after a clean
+On Linux the engine left its directory object `/dev/shm/scm-<uid>-engine` behind when it stopped, also after a clean
 stop; on Windows the named mapping goes with the process. Its stale removal (`shm_remove_stale`) handles the other
-objects only. The gateway's `recorder_check` then fails ("synthetic engine created (requires the directory to be
-free)") after any engine has run, until the object is removed.
+objects only. The gateway's `recorder_check` then failed ("synthetic engine created (requires the directory to be
+free)") after any engine had run, until the object was removed. The engine now withdraws its directory when it stops
+(process number 0 written into it, and on Linux its name removed), and the gateway and the client package refuse a
+directory whose process does not run, which covers a crash (interfaces.md, Sections 3 and 27.1).
 
 ## What to do first
 
@@ -382,7 +384,7 @@ coded and deflated ones.
 
 ### What was changed
 
-The gateway codes each picture once for every page and sends it with bit 8 (256) of the frame's flags; a picture whose
+The gateway codes each picture once for every page and sends it with bit 16 (65536) of the frame's flags; a picture whose
 coding would be longer goes uncoded (interfaces.md, Section 24.5). A frame of a view of which a page shows only the
 newest (the scope, the spectrum, the persistence, the output's trace and spectrum) now takes the place of a frame of
 the same view still waiting in that page's queue (Section 8), so that a slow connection gets the newest picture next
@@ -575,8 +577,46 @@ this computer:
 - 120 passes, 60 pictures a second: pictures at the display's rate, scope traces about 94 a second (more than a 60 Hz
   display shows), main thread about 61 %, browser about 200 %, engine about 12 %, gateway about 6 %.
 
-The matrix was run on the Windows computer only; on the Linux computer the engine's loop already kept its 2 ms, so
-there only the pictures' schedule and the new option apply. What is left on the engine's
+### On the Linux computer
+
+The same matrix with the engine and the gateway on the Linux computer and the page on the Windows one, each cell over
+the cable, then over Wi-Fi. Two cable cases (30 passes, off and 32 traces at 10) were measured again, because another
+program ran on the Windows computer during them; the table has the second measurement.
+
+| `--fps` | Persistence | `--persist-rate` | Pictures received | Scope traces received | Drawn frames | Received (kB/s) | Spectrogram interval sd (ms) | Main thread (%) | Browser CPU (%) | Engine CPU (%) | Gateway CPU (%) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 30 | off | - | - | 23.7, 23.5 | 58.5, 56.3 | 905, 904 | 9.5, 15.4 | 12.6, 13.0 | 67, 67 | 3.3, 3.3 | 1.3, 1.3 |
+| 30 | 32 traces | 10 | 9.9, 9.9 | 22.9, 22.4 | 59.0, 59.0 | 1157, 1160 | 5.2, 5.4 | 14.2, 14.5 | 64, 68 | 4.6, 4.7 | 1.7, 1.7 |
+| 30 | 32 traces | 20 | 18.2, 17.6 | 23.5, 21.9 | 58.1, 57.5 | 1336, 1364 | 7.0, 4.4 | 23.6, 15.6 | 103, 66 | 5.5, 5.5 | 1.9, 2.0 |
+| 30 | 32 traces | 30 | 24.9, 23.3 | 23.5, 23.2 | 53.6, 59.0 | 1487, 1455 | 5.1, 5.3 | 21.0, 17.0 | 81, 69 | 6.1, 6.3 | 2.1, 2.2 |
+| 30 | infinite | 10 | 10.0, 9.9 | 23.3, 23.0 | 59.2, 58.3 | 1191, 1216 | 7.4, 4.5 | 20.9, 15.2 | 89, 62 | 4.7, 4.7 | 1.7, 1.7 |
+| 30 | infinite | 30 | 26.1, 23.2 | 24.9, 22.0 | 57.9, 55.5 | 1729, 1614 | 9.9, 10.9 | 27.8, 16.6 | 104, 69 | 6.5, 6.3 | 2.2, 2.1 |
+| 60 | off | - | - | 36.6, 37.3 | 59.3, 55.1 | 956, 959 | 5.9, 13.3 | 25.8, 17.9 | 119, 82 | 3.2, 3.4 | 1.7, 1.8 |
+| 60 | 32 traces | 10 | 9.9, 10.0 | 36.0, 37.1 | 59.7, 59.7 | 1184, 1194 | 3.8, 4.8 | 25.9, 21.3 | 99, 81 | 4.6, 4.6 | 2.0, 2.1 |
+| 60 | 32 traces | 30 | 25.8, 25.8 | 36.8, 37.5 | 59.8, 59.6 | 1570, 1587 | 3.5, 5.6 | 23.8, 24.2 | 94, 94 | 6.2, 6.5 | 2.3, 2.6 |
+| 60 | 32 traces | 60 | 42.8, 39.8 | 41.3, 39.7 | 59.6, 59.8 | 1994, 2126 | 4.0, 4.7 | 29.8, 29.8 | 119, 106 | 8.3, 8.1 | 2.9, 3.2 |
+| 60 | infinite | 30 | 26.3, 26.6 | 38.3, 41.2 | 58.7, 59.5 | 1778, 1735 | 7.0, 6.0 | 28.8, 29.0 | 111, 94 | 6.5, 6.5 | 2.5, 2.6 |
+| 60 | infinite | 60 | 37.4, 39.9 | 37.3, 39.7 | 59.5, 51.1 | 2087, 3346 | 4.8, 17.3 | 33.3, 66.0 | 129, 173 | 7.6, 8.4 | 2.7, 3.9 |
+| 120 | off | - | - | 46.5, 45.6 | 59.5, 60.0 | 1001, 996 | 5.6, 6.3 | 23.1, 31.1 | 100, 134 | 3.3, 3.4 | 2.1, 2.2 |
+| 120 | 32 traces | 60 | 38.7, 44.4 | 43.6, 51.6 | 59.9, 59.9 | 1940, 2092 | 4.4, 6.6 | 28.9, 37.7 | 109, 143 | 7.5, 8.3 | 2.9, 3.3 |
+| 120 | 32 traces | 100 | 45.5, 56.1 | 45.2, 55.4 | 59.9, 58.0 | 2104, 2330 | 5.5, 11.7 | 32.1, 55.0 | 115, 143 | 8.2, 9.4 | 3.2, 3.6 |
+
+The page drew 53 to 60 frames a second (51 in the heaviest case), and the pictures came as asked at 10 a second and at
+about 18 of 20. Above that, pictures and scope traces stopped at about 40 to 56 a second whatever was asked: 23 to 27
+pictures at 30, 37 to 44 at 60, 45 to 56 at 100, and 22 to 25 scope traces at 30 passes. The limit lies before the
+network: a client on the Linux computer itself received 47 scope traces and 48 pictures a second from the gateway at 120
+passes, and the engine published 42 of each a second, while its input brought about 189 blocks of samples a second. With
+the scope's auto trigger a trace waits for a trigger in the input, and a picture for a new trace; the headset
+microphone's noise on that computer gives about 42 to 47 triggers a second, where the Windows computer's microphone
+gave 83 to 94, so there the input's triggers set the ceiling, not the engine's loop, the gateway or the link. This is
+inferred from these counts: a tone with the generator trigger, which would make the rate exact, was not played, since it
+would have played into the headset. The page's main thread was 13 to 38 % busy, 55 and 66 % in the two heaviest cases
+over Wi-Fi (in the second the infinite persistence's pictures had grown to 60 kB: 3.3 MB/s and 51 drawn frames), less
+than on Windows since the page received fewer frames. The engine used about 3.3 % of a core without persistence and 7.5
+to 9.4 % at 60 or 100 pictures a second, the gateway 1.3 to 3.9 %. The spectrogram's intervals spread 3.5 to 17 ms, more
+than the 4 ms of the earlier cable runs; that is not explained yet.
+
+What is left on the engine's
 side is the same as for the persistence (What is left, above): keeping the brightest pixel up to date as traces are
 added would save one of the two passes over the hits per picture, which matters more at high picture rates.
 

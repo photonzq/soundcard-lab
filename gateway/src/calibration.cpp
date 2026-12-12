@@ -1116,6 +1116,7 @@ bool do_curve_from_fra(int ch, std::string* say_out, std::string* err) {
         int64_t run = -1;
         int response = 0;
         int reference = -1;
+        bool partial = false;
         std::vector<CalCurvePoint> pts;
     };
     std::vector<Cand> cands;
@@ -1134,6 +1135,8 @@ bool do_curve_from_fra(int ch, std::string* say_out, std::string* err) {
             c.response = (rpv && yyjson_is_num(rpv)) ? static_cast<int>(yyjson_get_int(rpv)) : 0;
             yyjson_val* rfv = yyjson_obj_get(root, "reference");
             c.reference = (rfv && yyjson_is_num(rfv)) ? static_cast<int>(yyjson_get_int(rfv)) : -1;
+            yyjson_val* pv = yyjson_obj_get(root, "partial");
+            c.partial = pv != nullptr && yyjson_is_true(pv);
             yyjson_val* r0 = yyjson_arr_get(rows, 0);
             yyjson_val* r1 = yyjson_arr_get(rows, 1);
             yyjson_val* r2 = yyjson_arr_get(rows, 2);
@@ -1161,6 +1164,10 @@ bool do_curve_from_fra(int ch, std::string* say_out, std::string* err) {
     for (size_t i = 1; i < cands.size(); ++i)
         if (cands[i].run > cands[best].run) best = i;
     const Cand& d = cands[best];
+    if (d.partial) {  // the points of a run still measuring, or cut short (Section 13.2)
+        *err = "the latest FRA result is incomplete; measure the loopback to the end";
+        return false;
+    }
     if (d.reference >= 0) {
         *err = "the latest FRA result is a two-channel one; measure the loopback with a single channel";
         return false;

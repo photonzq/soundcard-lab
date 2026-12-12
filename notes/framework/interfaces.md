@@ -162,7 +162,9 @@ Readers follow these rules:
 
 Every run of the engine uses fresh mapping names, so a client finds the current ones through a mapping with a fixed
 name, `Local\scm-engine` (the prefix `scm` is a placeholder until the program has a name). The engine creates it, or
-opens the one an earlier run left behind while a client still held it, and overwrites it at start-up.
+opens the one an earlier run left behind while a client still held it, and overwrites it at start-up. When it stops it
+withdraws the entry (`engine_dir_withdraw`): if the entry still names it, it writes 0 into `engine_pid`, so that a client
+still holding the mapping reads that no engine runs, and on Linux it removes the mapping's name (Section 27.1).
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
@@ -174,8 +176,11 @@ opens the one an earlier run left behind while a client still held it, and overw
 | 32 | `control_mapping` | 96 bytes | Name of the control mapping, zero-terminated |
 | 128 | `command_mapping` | 96 bytes | Name of the command mapping, zero-terminated |
 
-The mapping is 4096 bytes long. A client reads it under the sequence count, then attaches to the two mappings it
-names and checks that the control header's process ID equals `engine_pid`.
+The mapping is 4096 bytes long. A client reads it under the sequence count, checks that a process with the number
+`engine_pid` runs (0 never does; a crashed engine's number no longer does), then attaches to the two mappings it names
+and checks that the control header's process ID equals `engine_pid`. The gateway (`gateway/src/engine_link.cpp`) and
+the client package (`scm_client/engine.py`, `process_running`) do so; both say "the engine named in the directory has
+stopped" otherwise.
 
 One engine runs per Windows session: the directory mapping's name is fixed, so a second engine that starts while one
 runs takes the directory over (or fails to open a device the first holds in exclusive mode). A client that started an
@@ -510,7 +515,7 @@ header, little-endian:
 | 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
-| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it) |
+| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
@@ -2011,9 +2016,9 @@ wave, DC, sweep) can be added by the render thread directly, as tones are.
 The stepped-sine page at `/fra` uses the engine's capture and render streams. The FRA job owns the selected output
 while it runs. Start requires matching nominal sample rates; other signals may play beside it (Section 8.5). Scope, spectrum, generator preview
 and lock-in views continue to receive data in their own sockets. The worker correlates a short captured noise burst
-against the render-ring stimulus to locate the measuring windows. It checks those windows for gaps and clipping
-and publishes a completed result from the command thread. Cancel ramps the stimulus down at the next render block
-and keeps the preceding completed result.
+against the render-ring stimulus to locate the measuring windows. It checks those windows for gaps and clipping,
+publishes the result so far after each step (Section 13.2), and the command thread publishes the completed result.
+Cancel ramps the stimulus down at the next render block; the result so far stays, marked as incomplete (Section 13.2).
 
 - **Single channel** uses the generated sine as the amplitude and phase reference after removing the pilot's estimated
   delay. Normalization, enabled by default, divides the complex response by the measured value at 1 kHz. The engine
@@ -2180,6 +2185,63 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   0.1), 128 band edge (below 20 Hz or above 0.4 of the sample rate), 256 outside the calibration, 512 negative
   resistance. Every limit but the first two is a starting setting that the owner has not decided (`LIMITS` in
   `impedance.py`).
+
+### 13.2 Results while the measurement runs
+
+The user asked to see a frequency response while it is measured, not only when the run ends. The user's choices: the
+stepped sine and the periodic excitations (periodic noise and the MLS) show their result so far; the single swept sine
+and the external trigger do not (their deconvolution needs the whole recording; a preview of the frequencies swept so
+far was offered and not chosen); a run cut short, cancelled or failed, keeps what it showed, marked as incomplete; and
+a stepped single-channel curve stays unnormalized until its 1 kHz point is measured, the order of the steps unchanged.
+
+**In the engine.** A result of a run that has not completed carries `RESF_PARTIAL` (bit 8 of the result's flags), in
+the FRA's slot (`fra`) and in the impulse slot (`impulse`). The run's worker publishes these into the run's slot
+(`FraRun::results`, set before the worker starts); the command thread publishes the complete result, flagged
+`RESF_COMPLETE`, after joining the worker. Each slot has one writer at a time, so the two never meet
+(`publish_result`, `engine/src/fra_run.cpp`).
+
+- *Stepped sine:* after each point, the table of the points measured so far in their order (the hidden 1 kHz point,
+  outside the range, is not a column). Each point's values are final when its dwell ends: $H_1$, $H_2$ and the
+  coherence, the THD and harmonics. The result's `normalized` is 1 once the 1 kHz point has been measured and was
+  usable, and the gains are then relative to it; before, they are relative to the stimulus, as in an unnormalized run.
+  With 1 kHz outside the range it is measured last, so the results so far stay unnormalized until the complete one.
+- *Periodic noise and MLS:* after each period $p$ but the last, the impulse response of the means so far,
+  $\bar{x}_p[i] = \frac{1}{p}\sum_{q=1}^{p} x_q[i]$ and $\bar{y}_p[i] = \frac{1}{p}\sum_{q=1}^{p} y_q[i]$ for
+  $i = 0 \ldots N - 1$, by the deconvolution of the complete result, with `periods` $= p$ and its first and end
+  indices origin $+ N$ and origin $+ (p + 1)N$. The noise in it falls as $1/\sqrt{p}$, so the curve settles as the
+  periods come. The deconvolution of $N$ frames runs in the worker while the next period, $N/f_s$ long
+  (0.34 s for $N = 2^{14}$ at 48 kHz), is recorded. A period whose mean is still silent, or that cannot be deconvolved,
+  is skipped.
+- A run cancelled or failed publishes nothing more: its last result so far stays in the slot. The `FRA_STATUS` reply
+  is unchanged, so its phase (`cancelled`, `failed`) tells a cut-short result from a running one.
+
+**In the gateway.** A partial stepped result goes to the pages as `fra_result` with `"partial": true`, and a partial
+impulse as `fra_impulse` with `"partial": true`, which the gated reply `fra_gate` carries as well; the field is left
+out of a complete result, which is unchanged. The Impedance page's step takes complete results only. The Calibration
+page's curve from the FRA refuses a newest result that is partial ("the latest FRA result is incomplete; measure the
+loopback to the end"). The Files part keeps the flag in a saved result's information, and its title says "partial".
+
+**On the FRA page.** The curve is drawn as each result comes, and the result bar says "measuring: the result so far"
+while the run measures and "incomplete: what was measured before the run ended" once it has ended early; a stepped
+single-channel curve not yet normalized says "normalized at 1 kHz once that point is measured", or after an early end
+"not normalized: its 1 kHz point was not measured". After a cancel or a failure the status line says what was kept:
+"Measurement cancelled. The 3 points measured are kept." (one point: "The point measured is kept."; a periodic run:
+"The average of the 5 periods measured is kept."). Save CSV names a partial result's file `fra-run-N-partial.csv`.
+
+**Checks.** `frontend/checks/fra_page_check.js`, part "results so far": two points of a stepped run shown as measuring
+and not yet normalized, then normalized once the 1 kHz point is measured; after the cancel the status line and the
+result bar; a run cancelled before its 1 kHz point; a complete result without the note. `gateway/checks/fra_check.cpp`:
+a complete result without the field, and a stepped result and an impulse flagged `RESF_PARTIAL` going out with
+`"partial": true`. The engine's `dsp_checks` and `command_checks` pass unchanged.
+
+Live, `frontend/checks/fra_partial_live_check.py`, with the engine and the gateway in shared mode on the Windows test
+computer, from its speakers to its microphones at −16 dBFS peak: a stepped sine of 9 points from 200 Hz to 5 kHz
+normalized at 1 kHz came as partial results of 3, 4, 5, 6, 7 and 8 points, each normalized exactly when its 1 kHz
+point was in it, every normalized point equal to the complete result's (to the last bit), and one complete result
+without the field; a periodic white noise of 6 periods of $2^{14}$ frames came as partial impulses of 2, 3, 4 and 5
+periods, then the complete one of 6; a stepped sine of 12 points cancelled after a few points ended cancelled at 4 of
+12, every result of it partial (2, 3 and 4 points). The gateway reads the results slot every 0.25 s, so a point or a
+period that ends within the same read as the next one comes with it: here the first two points and the first period.
 
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
@@ -3951,7 +4013,7 @@ setting from an earlier gateway.
 **Gateway to page.** Binary messages of kind 7 to the pages that ask for the view `persist` (the main page asks for it
 with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points` $= W H$, `flags`, `x0`, `dx`), then
 32 bytes (width, height, generation and flags as 32-bit unsigned integers; the traces counted and the page's `seq` as
-64-bit floats), then the bytes. When the header's `flags` has bit 8 (256) set, the bytes are zero-run coded
+64-bit floats), then the bytes. When the header's `flags` has bit 16 (65536) set, the bytes are zero-run coded
 (`gateway/src/zero_runs.h`): tokens of the number of zero bytes and the number of literal bytes that follow, both
 unsigned LEB128 (7 bits per byte, least significant first, the high bit set on every byte but the last), then the
 literal bytes, until the picture's $C\,W\,H$ bytes ($C$ = `channels`) are filled; a literal may hold gaps of up to two zeros, which a token of their
@@ -4697,11 +4759,16 @@ user's id keeps each user's engine apart. The engine creates the objects with mo
 removes them with `shm_unlink` when it stops.
 
 An object stays in `/dev/shm` until its name is removed, whoever still maps it, and this makes two rules that Windows
-does not need. The directory mapping is opened if it exists, and its name is left in place when the engine stops, as a
-client's handle keeps the mapping on Windows, so that a client holding it sees the next engine's entry. And an engine
-that ended without stopping (a crash, `SIGKILL`) leaves its objects behind: the next engine of the same user removes,
-at its start, every object named `<prefix>-<kind>-<pid>-…`, `<kind>` three letters, whose process no longer runs, and
-prints how many it removed. A mapping is refused if its object belongs to another user.
+does not need. The directory mapping is opened if it exists, and the engine removes its name when it stops, after
+writing 0 into its `engine_pid` (Section 3): a stopped engine leaves nothing in `/dev/shm`, a client still holding the
+old mapping reads that no engine runs, and a client finds the next engine by opening the name again, as it does at
+every connection. (Before, the name was left in place, as a client's handle keeps the mapping on Windows, and every
+stopped engine left `/scm-<uid>-engine` behind.) And an engine that ended without stopping (a crash, `SIGKILL`) leaves
+its objects behind, the directory naming a process that no longer runs: clients check that process (Section 3), the
+next engine overwrites the directory, and at its start it removes every object named `<prefix>-<kind>-<pid>-…`,
+`<kind>` three letters, whose process no longer runs, and prints how many it removed. A mapping is refused if its
+object belongs to another user. Checks: `platform_checks` (`check_engine_directory`), `engine_link_check`,
+`frontend/checks/engine_client_check.py`.
 
 A client opens a mapping with `shm_open(name, O_RDWR, 0)` and takes its length from `fstat`; from Python it opens the
 file `/dev/shm/<name without the leading slash>` and maps it with `mmap.mmap(fd, length)`. The rules of Section 2 hold

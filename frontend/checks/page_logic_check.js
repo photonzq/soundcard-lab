@@ -1790,7 +1790,7 @@ console.log("persistence pictures");
     const picture = (w, h, ch, bytes, coded, seq) => {
         const body = coded ? code(bytes) : bytes, buf = new ArrayBuffer(64 + body.length), dv = new DataView(buf);
         dv.setUint32(0, 7, true); dv.setUint32(4, ch, true); dv.setUint32(8, w * h, true);
-        dv.setUint32(12, coded ? 256 : 0, true); dv.setFloat64(16, -0.001, true); dv.setFloat64(24, 0.01 / w, true);
+        dv.setUint32(12, coded ? 65536 : 0, true); dv.setFloat64(16, -0.001, true); dv.setFloat64(24, 0.01 / w, true);
         dv.setUint32(32, w, true); dv.setUint32(36, h, true); dv.setUint32(40, 1, true); dv.setUint32(44, 1, true);
         dv.setFloat64(48, 321, true); dv.setFloat64(56, seq, true);
         new Uint8Array(buf, 64).set(body);
@@ -1807,8 +1807,8 @@ console.log("persistence pictures");
     const seq = run("persistSeq");
     deliver(picture(W, H, 2, bytes, true, seq));
     const f = run("persistFrame");
-    check("a coded picture: flagged (flags & 256), its points W H (1 = yes)",
-          (f.flags & 256) && f.points === W * H ? 1 : 0, 1, 0);
+    check("a coded picture: flagged (bit 16, flags & 65536), its points W H (1 = yes)",
+          (f.flags & 65536) && f.points === W * H ? 1 : 0, 1, 0);
     const diff = Array.from(f.bytes).reduce((a, v, i) => a + (v !== bytes[i]), 0);
     check("a coded picture: bytes differing from the picture's after decoding", diff, 0, 0);
     check("a coded picture of the settings in force is drawn (1 = shown)", run("persistShown() !== null") ? 1 : 0, 1, 0);
@@ -1857,7 +1857,7 @@ console.log("persistence pictures");
     for (let x = 0; x < W; x += 3) bytes2[W * H + 3 * W + x] = 0;  // channel 2 dark in some pixels channel 1 lights
     deliver(picture(W, H, 2, bytes2, false, seq));
     const f2 = run("persistFrame");
-    check("an uncoded picture (no flag 256): its bytes as they came (bytes differing)",
+    check("an uncoded picture (no bit 16): its bytes as they came (bytes differing)",
           Array.from(f2.bytes).reduce((a, v, i) => a + (v !== bytes2[i]), 0), 0, 0);
     check("a second picture of the same size draws on the same canvas (1 = kept)",
           run("persistImage").cv === cv0 ? 1 : 0, 1, 0);

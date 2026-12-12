@@ -40,6 +40,8 @@ struct FraRun {
     uint32_t total = 0;
     uint32_t output_mask = 0;  // the excitation's outputs: clipping is judged on these channels only
     bool filtered_input = false;  // measured on the filtered input stream (input_filter.h): the result is flagged
+    void* results = nullptr;      // the results mapping: the worker publishes partial results into the run's slot,
+                                  // the command thread the complete one after joining it (never both at once)
     const char* message = "";
     FraResultInfo info = {};
     ImpulseResultInfo impulse_info = {};

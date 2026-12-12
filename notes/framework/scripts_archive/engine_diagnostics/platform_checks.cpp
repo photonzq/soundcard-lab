@@ -1,6 +1,7 @@
 // Plain check runner for the platform layer (framework plan, Section 37.3; interfaces.md, Section 27): the names'
 // prefix, the clocks, whether a process runs, UTF-8 and wide strings, the shared memory (create, open, refuse a name
-// that exists, remove the name at close) and, on Linux, the removal of stale objects and the stop signals. Each check
+// that exists, remove the name at close), the engine's directory withdrawn at the engine's stop and, on Linux, the
+// removal of stale objects and the stop signals. Each check
 // prints its value, reference, error and tolerance; the program returns 1 if any check fails.
 #include <atomic>
 #include <chrono>
@@ -12,6 +13,7 @@
 #include <cwchar>
 #include <thread>
 
+#include "engine_dir.h"
 #include "platform.h"
 #include "shm.h"
 
@@ -218,10 +220,61 @@ static void check_signals() {
 }
 #endif
 
+// The engine's directory (interfaces.md, Section 3) under a test name: published, then withdrawn as the engine does
+// when it stops. A client still holding it reads process number 0, and once every holder has closed it the name is
+// gone for new clients (on Linux the withdrawal removes it at once); an entry that names another engine is left.
+static void check_engine_directory() {
+    char err[160] = {};
+    char name[96];
+    std::snprintf(name, sizeof(name), "%s-chkengdir-%u", plat_name_prefix(), plat_pid());
+    SharedMapping m{}, client{};
+    const bool pub = engine_dir_publish_at(&m, name, plat_pid(), 1, "control-name", "command-name", err, sizeof(err));
+    check("the directory published under a test name", pub ? 1 : 0, 1, 0);
+    if (!pub) return;
+    const bool held = shm_open_existing(&client, name, err, sizeof(err));
+    check("a client opens it", held ? 1 : 0, 1, 0);
+    if (held)
+        check("the client reads this engine's process number",
+              static_cast<const EngineDirectory*>(client.base)->engine_pid, plat_pid(), 0);
+    engine_dir_withdraw(&m, plat_pid());
+    if (held) {
+        check("withdrawn: the client still holding it reads process number 0",
+              static_cast<const EngineDirectory*>(client.base)->engine_pid, 0, 0);
+        shm_close(&client);
+    }
+    SharedMapping again{};
+    const bool reopened = shm_open_existing(&again, name, err, sizeof(err));
+    check("withdrawn, and closed by its holders: the name is gone for new clients (1 = gone)", reopened ? 0 : 1, 1, 0);
+    if (reopened) shm_close(&again);
+
+    // An entry that names another engine is left as it is (a client holds it, so that it outlives the withdrawal).
+    SharedMapping other{}, look{};
+    const bool pub2 = engine_dir_publish_at(&other, name, kNoSuchPid, 2, "control-other", "command-other", err,
+                                            sizeof(err));
+    const bool held2 = pub2 && shm_open_existing(&look, name, err, sizeof(err));
+    check("a directory naming another engine, and a client holding it", held2 ? 1 : 0, 1, 0);
+    if (pub2) engine_dir_withdraw(&other, plat_pid());
+    if (held2) {
+        check("withdrawn by this engine: the other engine's process number stays",
+              static_cast<const EngineDirectory*>(look.base)->engine_pid, kNoSuchPid, 0);
+#if !defined(_WIN32)
+        SharedMapping still{};
+        const bool named = shm_open_existing(&still, name, err, sizeof(err));
+        check("  and on Linux its name stays (1 = stays)", named ? 1 : 0, 1, 0);
+        if (named) shm_close(&still);
+#endif
+        shm_close(&look);
+    }
+#if !defined(_WIN32)
+    shm_unlink(name);
+#endif
+}
+
 int main() {
     check_names_and_clocks();
     check_strings();
     check_shared_memory();
+    check_engine_directory();
 #if !defined(_WIN32)
     check_signals();
 #endif

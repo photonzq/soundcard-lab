@@ -124,6 +124,8 @@ enum ResultFlags : uint32_t {
     RESF_CROSS = 1u << 5,       // spectrum: the last row is the cross-spectrum of a channel pair; channels counts it
     RESF_HELD = 1u << 6,        // spectrum: the average is held; this result stays until it continues
     RESF_FILTERED = 1u << 7,    // scope, spectrum, meters, FRA: computed from the filtered input (input_filter.h)
+    RESF_PARTIAL = 1u << 8,     // FRA, impulse: a run's result while it measures (and after it was cancelled or failed):
+                                // the stepped points measured so far, or the impulse of the periods averaged so far
 };
 
 enum SpectrumScaling : uint32_t {
