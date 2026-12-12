@@ -25,7 +25,8 @@ and the persistence's frame-rate work (performance_review.md): the calibration o
 and SPL, the loopback curve), demodulation through the lock-in's amplitude and phase, analysis at chosen frequencies
 through the lock-in's demodulators and the harmonic meters, the generator's bursts, the output-to-input offset measured
 on the Lock-in page, impedance and component values on the Impedance page, the input filter, the histogram of the
-samples on the Meters page (Section 42), the harmonics from a synchronised sweep on the FRA page (Section 46). A
+samples on the Meters page (Section 42), the harmonics from a synchronised sweep on the FRA page (Section 46), and
+ISO 3382 room-acoustic parameters on the FRA page (Section 47). A
 feature built in part
 counts as built, with what is left named in Table 29 of the plan, as for demodulation and minimum phase.
 """
@@ -102,7 +103,7 @@ AREAS = [
     ]),
     ("Acoustics", [
         ("Microphone and SPL calibration",       "Y Y Y Y  P Y Y Y P  N N Y  Y N P Y  Y", "B"),
-        ("Room parameters (ISO 3382)",           "N Y N Y  N P Y Y N  N N P  N N N N  N", "T"),
+        ("Room parameters (ISO 3382)",           "N Y N Y  N P Y Y N  N N P  N N N N  N", "B"),
         ("Speech intelligibility (STI)",         "N Y N P  N N Y Y N  N N N  N N N N  N", "T"),
         ("Equaliser design",                     "Y N N Y  N P N P N  N N N  P N Y N  N", "T"),
         ("Directivity and polar plots",          "N Y N N  N N N N N  N N N  N N N P  N", "T"),
