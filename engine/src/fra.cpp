@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 
 #include "demod.h"
 #include "fft.h"
@@ -54,6 +56,54 @@ bool fra_periodic_deconvolve(const double* x, const double* y, uint32_t n, doubl
     std::free(work);
     std::free(X);
     std::free(Y);
+    return ok && !cancelled();
+}
+
+bool fra_periodic_noise(const double* xm, const double* ym, const double* dx, const double* dy, uint32_t n, double fs,
+                        double f_lo, double f_hi, double* noise_ir, bool (*cancel)(void*), void* context) {
+    const auto cancelled = [&]() { return cancel && cancel(context); };
+    if (cancelled()) return false;
+    if (!xm || !ym || !dy || !noise_ir || n < 4 || !(f_lo >= 0.0 && f_hi > f_lo && f_hi <= 0.5 * fs) ||
+        !std::isfinite(fs))
+        return false;
+    for (uint32_t i = 0; i < n; ++i)
+        if (!std::isfinite(xm[i]) || !std::isfinite(ym[i]) || !std::isfinite(dy[i]) || (dx && !std::isfinite(dx[i])))
+            return false;
+    FftRealD* f = fft_reald_create(n);
+    const size_t bins = n / 2 + 1;
+    double* work = static_cast<double*>(std::malloc(n * sizeof(double)));
+    double* X = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
+    double* Y = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
+    double* DX = static_cast<double*>(std::calloc(2 * bins, sizeof(double)));
+    double* DY = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
+    bool ok = f && work && X && Y && DX && DY && !cancelled() && fft_reald_forward(f, xm, X, work) == 0 &&
+              fft_reald_forward(f, ym, Y, work) == 0 && fft_reald_forward(f, dy, DY, work) == 0 &&
+              (!dx || fft_reald_forward(f, dx, DX, work) == 0) && !cancelled();
+    if (ok) {
+        double xmax = 0.0;
+        for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
+        ok = xmax > 0.0 && std::isfinite(xmax);
+        for (size_t k = 0; ok && k < bins; ++k) {
+            // the same regularisation as regularised_divide, so that the noise passes the division as the response
+            // does (Eq. 125); to first order in the noise, H = Ym / Xm changes by (dY - H dX) / Xm (Eq. 154)
+            const double fk = static_cast<double>(k) * fs / n;
+            const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
+            const std::complex<double> xk(X[2 * k], X[2 * k + 1]), yk(Y[2 * k], Y[2 * k + 1]);
+            const std::complex<double> dxk(DX[2 * k], DX[2 * k + 1]), dyk(DY[2 * k], DY[2 * k + 1]);
+            const double den = std::norm(xk) + eps;
+            const std::complex<double> h = yk * std::conj(xk) / den;
+            const std::complex<double> dh = (dyk - h * dxk) * std::conj(xk) / den;
+            X[2 * k] = dh.real();
+            X[2 * k + 1] = dh.imag();
+        }
+        ok = ok && fft_reald_inverse(f, X, noise_ir) == 0;
+    }
+    fft_reald_destroy(f);
+    std::free(work);
+    std::free(X);
+    std::free(Y);
+    std::free(DX);
+    std::free(DY);
     return ok && !cancelled();
 }
 
@@ -161,6 +211,46 @@ bool fra_stepped_point(const float* x, uint32_t x_stride, const float* y, uint32
         }
     }
     return true;
+}
+
+double fra_stepped_snr(const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint64_t first,
+                       uint64_t n, uint64_t ref_index0, uint64_t ref_phase0, uint64_t ref_step, double ref_amplitude,
+                       uint64_t win_start, uint64_t win_len, uint32_t* segments) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    // the cycles of the test frequency in the window: the step is the phase advance per frame in units of 2^-64 turns
+    const double cycles = static_cast<double>(win_len) * (static_cast<double>(ref_step) / 18446744073709551616.0);
+    const uint64_t m_count = static_cast<uint64_t>(std::clamp(std::floor(cycles / 4.0), 4.0, 16.0));
+    if (segments) *segments = static_cast<uint32_t>(m_count);
+    const uint64_t length = win_len / m_count;
+    if (length < 4) return nan;
+    const DemodRef ref = {ref_index0, ref_phase0, ref_step, 0.0};
+    std::complex<double> h[16];
+    std::complex<double> mean = {};
+    for (uint64_t m = 0; m < m_count; ++m) {
+        // segment m as its own window, Hann-weighted and fitted as fra_stepped_point fits the whole window
+        const uint64_t start = win_start + m * length;
+        Demod d;
+        demod_reset(&d);
+        demod_add(&d, y, y_stride, first, n, &ref, start, length);
+        double ay, py, ax = ref_amplitude, px = 0.0;
+        demod_result(&d, &ay, &py);
+        if (x) {
+            demod_reset(&d);
+            demod_add(&d, x, x_stride, first, n, &ref, start, length);
+            demod_result(&d, &ax, &px);
+        }
+        if (!(ax > 0.0) || !std::isfinite(ay)) return nan;
+        h[m] = std::polar(ay / ax, py - px);
+        mean += h[m];
+    }
+    const double count = static_cast<double>(m_count);
+    mean /= count;
+    double scatter = 0.0;
+    for (uint64_t m = 0; m < m_count; ++m) scatter += std::norm(h[m] - mean);
+    const double v = scatter / (count * (count - 1.0));  // Eq. (150): the variance of the mean
+    const double power = std::norm(mean);
+    if (!(v > 0.0) || !std::isfinite(v)) return power > 0.0 ? std::numeric_limits<double>::infinity() : nan;
+    return (count - 2.0) / (count - 1.0) * power / v - 1.0;  // Eq. (151)
 }
 
 bool fra_stepped_pair(const float* x, const float* y, uint32_t stride, uint64_t frames, uint64_t step,

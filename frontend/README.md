@@ -118,7 +118,7 @@ response; each level comes with the noise floor of its reading, the 2nd's drawn 
 level near its floor is the measurement's noise, not distortion. The impulse plot marks each harmonic's place, and the
 plot's own **Save CSV** writes the levels and floors. The harmonics need a quiet path: through a laptop's own speaker
 and microphone they read their floor, and the stepped sine reads the harmonics 12 to 18 dB lower
-(`notes/framework/framework_plan.md`, Section 43; `notes/framework/interfaces.md`, Section 13.3).
+(`notes/framework/framework_plan.md`, Section 46; `notes/framework/interfaces.md`, Section 13.3).
 
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.

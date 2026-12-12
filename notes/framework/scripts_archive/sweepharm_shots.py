@@ -1,4 +1,4 @@
-"""Screenshots of the FRA page with a synchronised sweep's harmonics (framework_plan.md, Section 43), live, in a
+"""Screenshots of the FRA page with a synchronised sweep's harmonics (framework_plan.md, Section 46), live, in a
 headless Microsoft Edge with a fresh temporary profile. It starts the engine (both streams shared), the gateway named by
 SCM_GATEWAY_BIN (else the preset build) serving this checkout's pages, and Edge; opens /fra, chooses the impulse method
 with the synchronised sweep, sets the level, and presses Run as a user would; once the harmonics are drawn it saves the

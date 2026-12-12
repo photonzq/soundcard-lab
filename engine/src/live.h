@@ -172,7 +172,7 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[1] = {RES_SPECTRUM, stream_slot, channels + 1, max_nfft / 2 + 1, "spectrum"};  // + 1: the cross row
     out[2] = {RES_LOCKIN, stream_slot, kLockinRows, 2 * kLockinColumns, "lockin"};
     out[kFraResultSlot] = {RES_RESPONSE, stream_slot, kFraRows, kFraMaxPoints, "fra"};
-    out[kImpulseSlot] = {RES_IMPULSE, stream_slot, 1, kImpulseMaxFrames, "impulse"};
+    out[kImpulseSlot] = {RES_IMPULSE, stream_slot, kImpulseChannels, kImpulseMaxFrames, "impulse"};
     out[kMetersSlot] = {RES_METERS, stream_slot, channels, kMeterColumns, "meters"};
     out[kFilterSlot] = {RES_FILTER, stream_slot, channels, 2 * kFilterColumns, "filter"};
     out[kPersistSlot] = {RES_PERSIST, stream_slot, channels < kPersistMaxChannels ? channels : kPersistMaxChannels,

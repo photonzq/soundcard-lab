@@ -304,7 +304,17 @@ static void state_checks(SharedMapping* map, const std::string& name) {
         check_text("state: input_controls.sources.1.status" + n, json_of(at(t.ic, "sources.1.status")), kStatus[k]);
         yyjson_doc_free(t.doc);
     }
-    // no control in the path with a known value: the total is null
+    // The combined route is active, but represents the same mixer stages.
+    seq_write_begin(&h->seq);
+    input_control_records(map->base)[2].db_known = 1;
+    seq_write_end(&h->seq);
+    incontrols_check();
+    {
+        State t = read_state();
+        check_field_num(t, "total_db", 20.0, 0);
+        yyjson_doc_free(t.doc);
+    }
+    // no mixer control in the path with a known value: the total is null
     seq_write_begin(&h->seq);
     input_control_records(map->base)[0].in_path = 0;
     input_control_records(map->base)[1].db_known = 0;

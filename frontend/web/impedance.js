@@ -22,12 +22,7 @@ const stripSpan = () => Number($("strip-span").value) || 120;  // the strip char
 
 // ---- numbers -------------------------------------------------------------------------------------------------------
 
-const PREFIXES = [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"],
-                  [1e-12, "p"], [1e-15, "f"]];
-function prefixFor(a) {
-    if (!(a > 0) || !Number.isFinite(a)) return [1, ""];
-    return PREFIXES.find(([s]) => a >= s * 0.9995) || PREFIXES.at(-1);
-}
+const {prefixFor} = Engineering;
 // A value with an SI prefix and `digits` significant digits; "-" when there is none. Beyond the prefixes (1000 T and
 // more, under 1 f) the exponent takes the prefix's place, in the format of interfaces.md, Section 9 ("1.0000e+15 Ω"),
 // rather than a mantissa that toPrecision would write with an exponent of its own ("1.0000e+6 GΩ"; ui_audit.md, IMP-33).
@@ -71,9 +66,12 @@ function ago(t) {
 }
 // A frequency, "-" for a missing one (null in the gateway's messages: a step of an imported set whose frequencies are
 // all missing has f_lo and f_hi null, a spot reading without a tone may have no frequency).
+function cursorFrequency(values, i) {
+    return Engineering.cursorFrequency(values[i], Engineering.spacingAt(values, i));
+}
+
 function hz(f) {
-    if (!Number.isFinite(f)) return "-";
-    return f >= 1000 ? (f / 1000).toPrecision(4) + " kHz" : f.toPrecision(4) + " Hz";
+    return Engineering.frequency(f, 4, true);
 }
 
 // A line or a heading written only where its text, title or class changed (ui_audit.md, IMP-38), so that a selection
@@ -338,7 +336,7 @@ function showDefinitions(mode, used) {
     // "where", its information icon, then the values' frequency, which changes with the pointer: the icon stays put
     // (ui_audit.md, IMP-13)
     put($("defs-at"), cursor !== null && result?.f?.length ?
-        `(values at ${hz(result.f[cursor])}${pinned ? ", pinned" : ""})` : "(values at the cursor)");
+        `(values at ${cursorFrequency(result.f, cursor)}${pinned ? ", pinned" : ""})` : "(values at the cursor)");
     const html = rows.join("");
     if ($("defs").innerHTML !== html) $("defs").innerHTML = html;
 }
@@ -588,7 +586,7 @@ function freqAxis(p, f) {
         for (const k of [1, 2, 5]) {
             const v = k * 10 ** d;
             if (v >= 10 ** lo * 0.999 && v <= 10 ** hi * 1.001)
-                p.gridX(x(v), k === 1 || hi - lo < 1.2 ? (v >= 1000 ? v / 1000 + "k" : String(v)) : null);
+                p.gridX(x(v), logFrequencyLabel(v, p.pw / (hi - lo)));
         }
     return x;
 }
@@ -704,7 +702,7 @@ function redraw() {
         if (cursor !== null) cursorLine(p, Math.round(p.m.l + xpos(f[cursor])));
         p.unclip();
         const key = name === "abs" ? "abs" : name === "phase" ? "phase_deg" : name === "primary" ? k1 : k2;
-        put($(name + "-cursor"), cursor !== null ? hz(f[cursor]) + ": " + quantity(key, result.rep[key][cursor]) +
+        put($(name + "-cursor"), cursor !== null ? cursorFrequency(f, cursor) + ": " + quantity(key, result.rep[key][cursor]) +
             (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : (raw ? "dashed: uncorrected" : ""));
     }
     showCursorTable();
@@ -734,7 +732,7 @@ function drawNyquist(p) {
         c.stroke();
     }
     p.unclip();
-    put($("nyquist-cursor"), cursor !== null ? hz(result.f[cursor]) + ": " + si(re[cursor], "Ω") + ", " +
+    put($("nyquist-cursor"), cursor !== null ? cursorFrequency(result.f, cursor) + ": " + si(re[cursor], "Ω") + ", " +
         si(im[cursor], "Ω") + " j" : "");
 }
 
@@ -744,7 +742,7 @@ function showCursorTable() {
     const i = active ? cursor : 0, r = active ? result.rep : null;
     const names = active ? Object.entries(result.flag_names).filter(([bit]) => result.flags[i] & Number(bit)).map(([, n]) => n) : [];
     const cells = [
-        ["Frequency", active ? hz(result.f[i]) : "-"], ["|Z|", active ? quantity("abs", r.abs[i]) : "-"],
+        ["Frequency", active ? cursorFrequency(result.f, i) : "-"], ["|Z|", active ? quantity("abs", r.abs[i]) : "-"],
         ["Phase", active ? quantity("phase_deg", r.phase_deg[i]) : "-"],
         ["Rs", active ? quantity("rs", r.rs[i]) : "-"], ["Xs", active ? quantity("xs", r.xs[i]) : "-"],
         ["Cs", active ? quantity("cs", r.cs[i]) : "-"],

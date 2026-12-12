@@ -73,6 +73,12 @@ bool fra_impulse_from_result(const Result& r, FraImpulse* out) {
     out->unfilter = FilterRatio{};
     out->samples.resize(r.h.points);
     std::memcpy(out->samples.data(), r.f32(), static_cast<size_t>(r.h.points) * sizeof(float));
+    // the noise impulse, the second channel when the engine has one (plan Section 45)
+    out->noise.clear();
+    if (r.h.channels >= 2 && r.values.size() >= 2 * static_cast<size_t>(r.h.points) * sizeof(float)) {
+        out->noise.resize(r.h.points);
+        std::memcpy(out->noise.data(), r.f32() + r.h.points, static_cast<size_t>(r.h.points) * sizeof(float));
+    }
     out->end_frame = out->first_frame + static_cast<int64_t>(out->samples.size());
     return true;
 }
@@ -132,11 +138,20 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     std::vector<double> x(nfft, 0.0);
     const size_t off = static_cast<size_t>(start - imp.first_frame);
     for (int64_t i = 0; i < n; ++i) x[static_cast<size_t>(i)] = static_cast<double>(imp.samples[off + static_cast<size_t>(i)]);
+    // the noise impulse through the same gate (plan Section 45.6)
+    const bool with_noise = imp.noise.size() == imp.samples.size();
+    std::vector<double> xn(with_noise ? nfft : 0, 0.0);
+    for (int64_t i = 0; with_noise && i < n; ++i)
+        xn[static_cast<size_t>(i)] = static_cast<double>(imp.noise[off + static_cast<size_t>(i)]);
     if (taper > 0) {
         for (int64_t i = 0; i < taper; ++i) {
             const double w = 0.5 - 0.5 * std::cos(kPi * (static_cast<double>(i) + 0.5) / static_cast<double>(taper));
             x[static_cast<size_t>(i)] *= w;
             x[static_cast<size_t>(n - 1 - i)] *= w;
+            if (with_noise) {
+                xn[static_cast<size_t>(i)] *= w;
+                xn[static_cast<size_t>(n - 1 - i)] *= w;
+            }
         }
     }
 
@@ -149,6 +164,16 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     std::vector<double> spec(2 * n_half, 0.0);
     std::vector<double> work(nfft, 0.0);
     const int rc = fft_reald_forward(plan, x.data(), spec.data(), work.data());
+    // the gated noise's power on every bin, as prefix sums for the averages of Eq. (157)
+    std::vector<double> noise_sum;
+    if (with_noise && rc == 0) {
+        std::vector<double> nspec(2 * n_half, 0.0);
+        if (fft_reald_forward(plan, xn.data(), nspec.data(), work.data()) == 0) {
+            noise_sum.assign(n_half + 1, 0.0);
+            for (size_t k = 0; k < n_half; ++k)
+                noise_sum[k + 1] = noise_sum[k] + nspec[2 * k] * nspec[2 * k] + nspec[2 * k + 1] * nspec[2 * k + 1];
+        }
+    }
     fft_reald_destroy(plan);
     if (rc != 0) {
         res.error = "FFT failed.";
@@ -263,6 +288,24 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
         res.phase_deg[k] = phase[idx];
         res.unwrapped_phase_deg[k] = unwrapped[idx];
     }
+    if (!noise_sum.empty()) {
+        // Eq. (157): the noise power averaged over the bins within +-1/12 octave of the point, at least the bin and its
+        // two neighbours, on the whole grid of the transform
+        const double twelfth_octave = std::pow(2.0, 1.0 / 12.0);
+        res.snr_db.resize(bins.size());
+        for (size_t k = 0; k < bins.size(); ++k) {
+            const size_t bin = static_cast<size_t>(lo) + bins[k];
+            const double fi = df * static_cast<double>(bin);
+            int64_t a = static_cast<int64_t>(std::ceil(fi / twelfth_octave / df));
+            int64_t b = static_cast<int64_t>(std::floor(fi * twelfth_octave / df));
+            a = std::max<int64_t>(0, std::min<int64_t>(a, static_cast<int64_t>(bin) - 1));
+            b = std::min<int64_t>(static_cast<int64_t>(n_half) - 1, std::max<int64_t>(b, static_cast<int64_t>(bin) + 1));
+            const double mean = (noise_sum[static_cast<size_t>(b) + 1] - noise_sum[static_cast<size_t>(a)]) /
+                                static_cast<double>(b - a + 1);
+            const double signal = magnitude[bins[k]] * magnitude[bins[k]];
+            res.snr_db[k] = mean > 0.0 && signal > 0.0 ? 10.0 * std::log10(signal / mean) : kNaN;
+        }
+    }
     return res;
 }
 
@@ -293,6 +336,7 @@ yyjson_mut_val* fra_gate_json(yyjson_mut_doc* d, const FraImpulse& imp, const Fr
     yyjson_mut_arr_append(rows, push_row(g.phase_deg));
     jset_val(d, o, "rows", rows);
     jset_val(d, o, "unwrapped_phase_deg", push_row(g.unwrapped_phase_deg));
+    if (!g.snr_db.empty()) jset_val(d, o, "snr_db", push_row(g.snr_db));  // plan Section 45.6
     if (revision != nullptr) jset_val(d, o, "revision", jcopy_imm(d, revision));
     return o;
 }

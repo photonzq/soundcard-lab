@@ -1,4 +1,4 @@
-"""Figures of the plan's section on the harmonics from a synchronised sweep (framework_plan.md, Section 43).
+"""Figures of the plan's section on the harmonics from a synchronised sweep (framework_plan.md, Section 46).
   framework_sweepharm_gateway: the engine keeps the deconvolved response from far enough ahead of the linear one to
       hold the harmonics' responses; the gateway cuts out each one, transforms it and divides it by the linear
       response's level; the FRA page draws the levels against frequency (chosen).

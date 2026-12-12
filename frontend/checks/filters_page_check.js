@@ -97,7 +97,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "replies.js", "filters.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "replies.js", "units.js", "filters.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = m => run("ws").onmessage({data: JSON.stringify(m)});
 const fire = (id, type) => ((listeners[id] || {})[type] || []).forEach(fn => fn({}));
@@ -406,7 +406,7 @@ deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA, summary: "a", plot
 run("hoverF = 1000; hoverPlot = 'phase'; cursorReadout();");
 const curText = id => elements[id].innerHTML.replace(/<[^>]*>/g, "");
 check(`FLT-9: on the Phase plot, its heading reads it ("${curText("f-cursor-phase")}") (1 = yes)`,
-      curText("f-cursor-phase") === "1000.0 Hz: applied 0.00 dB, 0.0°, 0.500 ms; being edited 0.00 dB, 0.0°, 0.500 ms" &&
+      curText("f-cursor-phase") === "1000.0 Hz: applied 0.00 dB, 0.0°, 500.000 µs; being edited 0.00 dB, 0.0°, 500.000 µs" &&
       elements["f-cursor-phase"].title === curText("f-cursor-phase") && curText("f-cursor") === "" ? 1 : 0, 1, 0);
 check("FLT-9: the numbers in fixed-width boxes (1 = yes)",
       (elements["f-cursor-phase"].innerHTML.match(/class="fw"/g) || []).length === 7 ? 1 : 0, 1, 0);

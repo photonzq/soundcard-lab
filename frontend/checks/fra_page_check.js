@@ -259,6 +259,13 @@ deliver(steppedRes);
 check("FRA-6: stimulus level formatted to 2 decimals (1 = yes)",
       $("result-info").textContent.includes("-28.57 dBFS") && !$("result-info").textContent.includes("-28.57289") ? 1 : 0, 1, 0);
 check("FRA-9: filtered stepped result shows filtered-note (0 = not hidden)", shown("filtered-note") ? 0 : 1, 0, 0);
+// The SNR panel (framework_plan.md, Section 45): hidden for a result without row 10, shown with it
+check("SNR: a stepped result without the SNR row hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
+deliver({...steppedRes, rows: [...steppedRes.rows, [42.5, 61.25]]});
+check("SNR: a stepped result with the SNR row shows the SNR panel (1 = shown)", $("snr-panel").hidden ? 0 : 1, 1, 0);
+deliver({...steppedRes, rows: [...steppedRes.rows, [null, null]]});
+check("SNR: an SNR row with no value hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
+deliver(steppedRes);
 check("FRA-17: a single-input result is relative to the stimulus, the word generator not used (1 = yes)",
       $("result-info").textContent.includes("Input 1 / stimulus") && !$("result-info").textContent.includes("generator") ?
       1 : 0, 1, 0);
@@ -477,6 +484,13 @@ process.exitCode = failed.length ? 1 : 0;
     elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
     checkText("FRA-18: H1 and H2 at the cursor, the unit once at the end", $("magnitude-cursor").textContent,
               "1000.0 Hz, H1 -3.00, H2 -3.10 dB");
+    deliver({type: "fra_result", run: 6, method: "stepped", output: 0, response: 0, reference: 1, normalized: false,
+             level_dbfs: -20, settle_ms: 70, dwell_ms: 240, sample_rate: 48000,
+             rows: [[100, 1000], [-3, -3], [0, 0], [-3.1, -3.1], [0, 0], [1, 1], [null, null], [null, null],
+                    [null, null], [null, null], [35.5, 58.25]]});
+    elements["fra-snr"].dispatch("pointermove", {offsetX: 1000});
+    checkText("SNR: the value at the cursor, one trace with two inputs", $("snr-cursor").textContent,
+              "1000.0 Hz, 58.25 dB");
 
     console.log("the impulse response kept until the new one is here (FRA-12), its numbers in boxes (FRA-16)");
     // the fetch of an impulse's samples answers when the check lets it
@@ -512,6 +526,9 @@ process.exitCode = failed.length ? 1 : 0;
     checkText("FRA-16: the impulse's peak", $("impulse-info").textContent, "Peak 1.00 ms");
     check("FRA-16: the peak in a fixed-width box (1 = yes)", /class="fw"/.test($("impulse-info").innerHTML) ? 1 : 0, 1, 0);
     check("the gated result of run 7 on show (1 = yes)", /^Run 7 /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+    check("SNR: a gated result without snr_db hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
+    deliver({...gated(7, lastGate().revision), snr_db: [31.5, 44.75]});
+    check("SNR: a gated result with snr_db shows the SNR panel (1 = shown)", $("snr-panel").hidden ? 0 : 1, 1, 0);
     hiddenLog.length = 0;
     deliver(impulseMsg(8));
     await tick();

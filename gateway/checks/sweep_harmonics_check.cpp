@@ -1,10 +1,10 @@
 // Checks of the harmonics from a synchronised sweep (sweep_harmonics.h; interfaces.md, Section 13.3; framework plan,
-// Section 43). The engine's synchronised sweep (gen_sweep_phase, its 20 ms fades) goes through the polynomial
+// Section 46). The engine's synchronised sweep (gen_sweep_phase, its 20 ms fades) goes through the polynomial
 // x + 0.02 x^2 + 0.04 x^3 + 0.01 x^4 + 0.02 x^5, each harmonic synthesised at the sweep's amplitude and faded out while
 // it passes 0.40 to 0.45 of the sample rate, as a converter passes it; the response is deconvolved by the engine's
 // regularised division (engine/src/fra.cpp, regularised_divide, reproduced here), kept from L ln 6 ahead of the origin
-// as the engine keeps it (Eq. 150), and read. Checked: the windows and the frequencies of Eqs. (146) to (148), the
-// levels against the exact ones of the polynomial, the THD of Eq. (149), a harmonic cut when the response kept is
+// as the engine keeps it (Eq. 165), and read. Checked: the windows and the frequencies of Eqs. (161) to (163), the
+// levels against the exact ones of the polynomial, the THD of Eq. (164), a harmonic cut when the response kept is
 // short, the excitations and the band that give none, the input filter's correction with a real high-pass on the
 // response, the message's fields, and the poll's order (fra_impulse, then fra_harmonics) and replay. Each check prints
 // ok or FAIL, its name, value, reference, error and tolerance.
@@ -232,7 +232,7 @@ int main() {
           sweep_rate_constant(imp.low_hz, imp.high_hz, imp.sweep_s), L, 1e-15);
 
     const SweepHarmonics h = sweep_harmonics(imp, nullptr);
-    std::printf("the windows and the frequencies (Eqs. 146 to 148)\n");
+    std::printf("the windows and the frequencies (Eqs. 161 to 163)\n");
     check("computed for a complete synchronised sweep (1 = yes)", h.ok ? 1 : 0, 1, 0);
     check("K = min(5, floor(f2/f1))", h.highest, 5, 0);
     const double w = 0.8 * L * std::log(1.25), p = w / 5;
@@ -263,7 +263,7 @@ int main() {
         std::printf("    (exact %.3f dBc)\n", 20 * std::log10(exact_hd(hk.k)));
         check("harmonic " + k + ": largest |level - exact| (dB)", worst, 0, 0.2);
     }
-    std::printf("the THD (Eq. 149)\n");
+    std::printf("the THD (Eq. 164)\n");
     {
         double worst = 0.0;
         int with = 0, hd2 = 0;
@@ -394,7 +394,7 @@ int main() {
         yyjson_doc_free(doc);
     }
 
-    std::printf("the noise floor (Eq. 151) and the window's cap (Eq. 146)\n");
+    std::printf("the noise floor (Eq. 166) and the window's cap (Eq. 161)\n");
     {
         check("the noise window found at the end of the tail (1 = yes)", std::isfinite(h.noise_from_ms) ? 1 : 0, 1, 0);
         check("  it ends where the tail does, tail_s = 1 s after the origin, and starts n = w + p before (ms)",
@@ -408,7 +408,7 @@ int main() {
         // within 1 dB (10 log10(1 + 10^-0.6) = 0.97 dB); it reads within 0.1 dB above
         check("noiseless: the highest floor of any harmonic, at most -88.2 dBc (dBc)", std::min(highest, -88.2), highest,
               0);
-        // white noise over the whole record, the floor near -68 dBc for the 2nd harmonic at 1 kHz (Eq. 151)
+        // white noise over the whole record, the floor near -68 dBc for the 2nd harmonic at 1 kHz (Eq. 166)
         const SweepHarmonics hn = sweep_harmonics(deconvolve(sim, sim.y, 1234, -1.0, 1e-3), nullptr);
         const double df_n = kFs / 32768.0;  // the transform of a window of 64.3 ms at 48 kHz
         std::vector<double> err2, err5;

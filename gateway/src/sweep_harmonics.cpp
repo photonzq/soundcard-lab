@@ -1,4 +1,4 @@
-// The harmonics from a synchronised sweep (sweep_harmonics.h; interfaces.md, Section 13.3; framework_plan.md, Section 43).
+// The harmonics from a synchronised sweep (sweep_harmonics.h; interfaces.md, Section 13.3; framework_plan.md, Section 46).
 #include "sweep_harmonics.h"
 
 #include <algorithm>
@@ -13,8 +13,8 @@ namespace {
 const double kPi = 3.14159265358979323846;
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
 const double kFadeS = 0.02;        // the sweep's raised-cosine fades at both ends (engine, prepare_sweep)
-const int kPointsPerOctave = 24;   // Eq. (147)
-const double kMaxWindowS = 0.1;    // the cap on w (Eq. 146), so that a longer sweep lowers the noise floor (Eq. 151)
+const int kPointsPerOctave = 24;   // Eq. (162)
+const double kMaxWindowS = 0.1;    // the cap on w (Eq. 161), so that a longer sweep lowers the noise floor (Eq. 166)
 
 // The least power of two of at least v (at most 2^30).
 uint32_t pow2_at_least(uint64_t v) {
@@ -23,7 +23,7 @@ uint32_t pow2_at_least(uint64_t v) {
     return p;
 }
 
-// The mean power over the band of a 24th of an octave around nu (Eq. 147), or the power interpolated at nu where the
+// The mean power over the band of a 24th of an octave around nu (Eq. 162), or the power interpolated at nu where the
 // band holds fewer than two bins; NaN outside the transform.
 double band_power(const std::vector<double>& power, double df, double nu) {
     const double lo = nu * std::pow(2.0, -0.5 / kPointsPerOctave), hi = nu * std::pow(2.0, 0.5 / kPointsPerOctave);
@@ -77,8 +77,8 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
         h.message = "No harmonics: the band is less than an octave.";
         return h;
     }
-    // Eq. (146): one window for every response, from t_k - p to t_k + w, half-Hann tapers of p at both ends; w at
-    // most 0.1 s, since the noise in a window grows with its length while the response's energy does not (Eq. 151).
+    // Eq. (161): one window for every response, from t_k - p to t_k + w, half-Hann tapers of p at both ends; w at
+    // most 0.1 s, since the noise in a window grows with its length while the response's energy does not (Eq. 166).
     const double w = std::min(0.8 * L * std::log(static_cast<double>(K) / (K - 1)), kMaxWindowS), p = w / 5.0;
     h.window_ms = 1000.0 * w;
     h.pre_ms = 1000.0 * p;
@@ -126,7 +126,7 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
         pw.resize(nfft / 2 + 1);
         for (size_t b = 0; b < pw.size(); ++b) pw[b] = spec[2 * b] * spec[2 * b] + spec[2 * b + 1] * spec[2 * b + 1];
     }
-    // The noise window (Eq. 151): the last n frames of the decay tail, ending tail_s after the origin, where neither
+    // The noise window (Eq. 166): the last n frames of the decay tail, ending tail_s after the origin, where neither
     // the response nor a harmonic lies. Noise at nu reaches the response at tau from tau + L ln(nu/f1) after the
     // origin, and the capture covers the sweep and the tail after it for certain: up to tail_s every frequency of the
     // band has its noise, past it (the search's slack) the capture may have ended. None when the window would reach
@@ -150,7 +150,7 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
     }
     fft_reald_destroy(plan);
 
-    // The frequencies (Eq. 147) and the range of every harmonic (Eq. 148).
+    // The frequencies (Eq. 162) and the range of every harmonic (Eq. 163).
     const int jmax = static_cast<int>(std::floor(std::log2(ratio) * kPointsPerOctave + 1e-9));
     for (int j = 0; j <= jmax; ++j) h.freq_hz.push_back(f1 * std::pow(2.0, static_cast<double>(j) / kPointsPerOctave));
     const size_t m = h.freq_hz.size();

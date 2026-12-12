@@ -35,6 +35,9 @@ const plots = [
     // from the phase rows; its unit (ms or µs) is set by its values
     {id: "delay", unit: "ms", rows: [2, 4]},
     {id: "coherence", unit: "γ²", rows: [5], limits: [0, 1]},
+    // the signal-to-noise ratio of the measured response (framework_plan.md, Section 45): row 10 of a stepped result,
+    // snr_db of a gated one (snrValues)
+    {id: "snr", unit: "dB", rows: [10]},
     // the harmonics by number, not "H2": H1 and H2 name the estimators of the response on this page
     {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "2nd ", "3rd ", "4th "]},
 ].map(config => ({
@@ -411,7 +414,7 @@ function showResult(data) {
 
 // The sweep's harmonics for the impulse shown (interfaces.md, Section 13.3), as rows laid out as the stepped result's:
 // the frequencies in row 0, the THD in row 6 and the 2nd to the 5th harmonic in rows 7 to 10, then the noise floors of
-// the 2nd to the 5th in rows 11 to 14 and the THD's in row 15 (plan, Eq. 151), NaN where not read; null when the
+// the 2nd to the 5th in rows 11 to 14 and the THD's in row 15 (plan, Eq. 166), NaN where not read; null when the
 // impulse shown has none.
 function harmonicsShown() {
     const h = sweepHarmonics;
@@ -438,6 +441,10 @@ function nearestIndex(frequencies, f) {
     return best;
 }
 
+// The SNR of a result in dB, one value per frequency, or null where it has none: row 10 of a stepped result, snr_db of a
+// gated impulse response that had a noise impulse (framework_plan.md, Section 45).
+const snrValues = data => (data ? (data.method === "impulse" ? data.snr_db : data.rows[10]) ?? null : null);
+
 function displayResult() {
     const swept = impulseMode();
     const data = result = swept ? gatedResult : steppedResult;
@@ -448,6 +455,7 @@ function displayResult() {
     const harmonics = swept ? harmonicsShown() : null;
     const hasDistortion = !!data && (swept ? !!harmonics : data.rows.length >= 10 && data.rows[6].some(Number.isFinite));
     el("legend").hidden = el("coherence-panel").hidden = !dual;
+    el("snr-panel").hidden = !(snrValues(data) ?? []).some(Number.isFinite);
     el("distortion-panel").hidden = !hasDistortion;
     el("dist-csv").hidden = !swept;
     el("dist-noise-key").hidden = !swept;
@@ -608,10 +616,13 @@ function drawImpulse() {
     p.m.l = labelMargin(p.ctx, yLabels.map(([, text]) => text));
     const y = value => p.ph * (high - value) / (high - low);  // a value in the units shown
     const ys = sample => y(k * sample);                         // a stored sample, in full scale
+    // Gate coordinates stay in ms even when the visible labels switch to µs or s.
+    const timeAxis = Engineering.time(Math.max(Math.abs(from), Math.abs(to)) / impulse.sample_rate);
+    const displayMs = timeAxis.scale * 1000;
     const dt = niceStep((to - from) * scale, p.pw < 360 ? 5 : 9);
     p.begin();
     for (let t = Math.ceil(from * scale / dt) * dt; t <= to * scale; t += dt)
-        p.gridX(x(t / scale), fmt(t, dt));
+        p.gridX(x(t / scale), fmt(t / displayMs, dt / displayMs));
     for (const [v, text] of yLabels) p.gridY(y(v), text);
     p.clip();
     const c = p.ctx;
@@ -666,7 +677,7 @@ function drawImpulse() {
     }
     c.restore();
     p.unclip();
-    p.frame("ms", gain.unit);
+    p.frame(timeAxis.unit, gain.unit);
     // the peak's time in a fixed-width box (interfaces.md, Section 9; ui_audit.md, FRA-16)
     el("impulse-info").innerHTML = "Peak " + fnum(impulse.peak_frame * scale, 5, 2, true) + " ms";
     el("impulse-info").title = el("impulse-info").textContent;
@@ -855,6 +866,7 @@ function redraw() {
         const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
         const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
         let traces = rowIndices.map(row => {
+            if (item.id === "snr") return snrValues(result) ?? [];
             if (delay) {  // seconds, from the phase (fra_math.js); smoothed as the magnitude is
                 const tau = groupDelay(frequencies, rows[row]);
                 return smooth > 0 ? smoothFractionalOctaveLinear(frequencies, tau, smooth) : tau;
@@ -867,11 +879,11 @@ function redraw() {
         });
         if (delay) {
             const largest = traces.flat().reduce((a, v) => (Number.isFinite(v) ? Math.max(a, Math.abs(v)) : a), 0);
-            const micro = largest < 1e-3;
-            item.unit = micro ? "µs" : "ms";
-            traces = traces.map(t => t.map(v => (Number.isFinite(v) ? v * (micro ? 1e6 : 1e3) : null)));
+            const timeAxis = Engineering.time(largest || 1e-6);
+            item.unit = timeAxis.unit;
+            traces = traces.map(t => t.map(v => (Number.isFinite(v) ? v / timeAxis.scale : null)));
         }
-        // a sweep's 2nd harmonic's noise floor (Eq. 151), drawn dashed with the harmonics and inside the plot's range
+        // a sweep's 2nd harmonic's noise floor (Eq. 166), drawn dashed with the harmonics and inside the plot's range
         const noise = distortion && swept ? src.rows[11] : null;
         const values = traces.flat().concat(noise || []).filter(Number.isFinite);
         if (distortion && swept && !traces.flat().some(Number.isFinite)) {
@@ -898,7 +910,7 @@ function redraw() {
             for (const multiple of [1, 2, 5]) {
                 const f = multiple * 10 ** decade;
                 if (f >= fMin && f <= fMax) {
-                    const label = multiple === 1 || hi - lo < 1.2 ? (f >= 1000 ? f / 1000 + "k" : String(f)) : null;
+                    const label = logFrequencyLabel(f, p.pw / (hi - lo));
                     p.gridX(xpos(f), label);
                 }
             }
@@ -980,9 +992,9 @@ function redraw() {
                 return label + fnum(Number.isFinite(value) ? value : null, 4, 2, true);
             });
             if (noise) val.push("noise " + fnum(Number.isFinite(noise[at]) ? noise[at] : null, 4, 2, true));
-            // fixed-width fields (interfaces.md, Section 9): hertz with one decimal, values with two, "-" where a
+            // fixed-width fields (interfaces.md, Section 9): hertz with at least one decimal, values with two, "-" where a
             // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
-            item.readout.innerHTML = fnum(frequencies[at], 5, 1, false) + " Hz, " + val.join(", ") + " " + item.unit;
+            item.readout.innerHTML = cursorHz(frequencies[at], Engineering.spacingAt(frequencies, at)) + ", " + val.join(", ") + " " + item.unit;
             item.readout.title = item.readout.textContent;
         } else { item.readout.innerHTML = ""; item.readout.title = ""; }
         p.unclip();
@@ -1196,7 +1208,7 @@ const csvCalibration = () => '"' + (CalUnits.calibration()?.name || "(unsaved)")
 
 // The Distortion plot's own Save CSV for a synchronised sweep's harmonics (Section 13.3), on their frequencies, which
 // are not the gated response's: the THD and the 2nd to the 5th harmonic in dBc, then their noise floors (plan,
-// Eq. 151), empty where not read.
+// Eq. 166), empty where not read.
 el("dist-csv").addEventListener("click", () => {
     const h = harmonicsShown();
     if (!h) return;
@@ -1222,6 +1234,11 @@ el("export").addEventListener("click", () => {
     if (hasDist) {
         headers += ",thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc";  // hd: harmonics, as the gateway's CSV names them
         rows.push(...result.rows.slice(6, 10));
+    }
+    const snr = snrValues(result);  // the SNR in dB where the result has one (framework_plan.md, Section 45)
+    if (snr && snr.some(Number.isFinite)) {
+        headers += ",snr_db";
+        rows.push(snr);
     }
     // the gain in physical units after the full-scale columns, H1 and H2 alike; a normalized gain has none
     const scale = gainScale(result);

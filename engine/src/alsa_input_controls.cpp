@@ -492,6 +492,7 @@ void add_pipewire_record() {
     std::memset(&r, 0, sizeof(r));
     std::snprintf(r.name, sizeof(r.name), "PipeWire volume");
     r.place = PLACE_PIPEWIRE;
+    r.in_path = g.pw_ok && g.pw.active >= 0;
     r.kind = KIND_UNKNOWN;
     r.node = -1;
     r.value_step = -1;

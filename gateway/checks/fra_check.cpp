@@ -251,6 +251,64 @@ int main() {
     check_gate_against("gate_peak", fra_impulse_gate(imp, -2.0, 20.0, 1.0, true), yyjson_obj_get(root, "gate_peak"));
     check_gate_against("gate_late", fra_impulse_gate(imp, 2.0, 22.0, 0.5, false), yyjson_obj_get(root, "gate_late"));
 
+    // The SNR of a gated response (plan Section 45.6, Eq. 157). The impulse above has no noise impulse: no snr_db.
+    check_bool("impulse without a noise impulse: no SNR", gr_ref.snr_db.empty(), true);
+    {
+        // A unit impulse at frame 0 (|H| = 1 on every bin) and a noise impulse of Gaussian white noise of sigma = 1e-3
+        // on the same 4096 frames; a rectangular gate over the whole impulse, 4096 frames. Every bin's noise power has
+        // the mean sigma^2 n, so the noise power read back from each point, |H|^2 / 10^(SNR / 10), averages to it.
+        FraImpulse w = imp;
+        const int64_t first = -96;
+        const size_t n = 4096;
+        const double sigma = 1e-3;
+        w.first_frame = first;
+        w.peak_frame = 0;
+        w.end_frame = first + static_cast<int64_t>(n);
+        w.low_hz = 100.0;
+        w.high_hz = 10000.0;
+        w.sample_rate = 48000;
+        w.samples.assign(n, 0.0f);
+        w.samples[static_cast<size_t>(-first)] = 1.0f;
+        w.noise.resize(n);
+        uint64_t state = 12345;  // a fixed sequence: a linear congruential generator and the Box-Muller transform
+        const auto uniform = [&]() {
+            state = state * 6364136223846793005ull + 1442695040888963407ull;
+            return (static_cast<double>(state >> 11) + 0.5) / 9007199254740992.0;
+        };
+        for (size_t i = 0; i < n; ++i)
+            w.noise[i] = static_cast<float>(sigma * std::sqrt(-2.0 * std::log(uniform())) *
+                                            std::cos(6.283185307179586 * uniform()));
+        const double scale = w.sample_rate / 1000.0;
+        const FraGateResult g = fra_impulse_gate(w, first / scale, w.end_frame / scale, 0.0, false);
+        check_bool("unit impulse with a noise impulse: the gate is ok", g.ok, true);
+        check_num("unit impulse with a noise impulse: one SNR per point", static_cast<double>(g.snr_db.size()),
+                  static_cast<double>(g.freq_hz.size()), 0.0);
+        double mean = 0.0;
+        size_t count = 0;
+        for (size_t k = 0; k < g.snr_db.size(); ++k)
+            if (std::isfinite(g.snr_db[k])) {
+                mean += std::pow(10.0, (g.mag_db[k] - g.snr_db[k]) / 10.0);
+                ++count;
+            }
+        mean /= std::max<size_t>(count, 1);
+        check_num("unit impulse with a noise impulse: noise power read from the SNR over sigma^2 n (ratio)",
+                  mean / (sigma * sigma * static_cast<double>(n)), 1.0, 0.05);
+        // the gated response JSON carries it, and the gate's gain is unchanged by the noise
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = fra_gate_json(d, w, g, nullptr);
+        yyjson_mut_val* s = yyjson_mut_obj_get(o, "snr_db");
+        check_num("unit impulse with a noise impulse: fra_gate's snr_db length", s ? yyjson_mut_arr_size(s) : 0.0,
+                  static_cast<double>(g.freq_hz.size()), 0.0);
+        yyjson_mut_doc_free(d);
+        FraImpulse quiet = w;
+        quiet.noise.clear();
+        const FraGateResult q = fra_impulse_gate(quiet, first / scale, w.end_frame / scale, 0.0, false);
+        double worst = 0.0;
+        for (size_t k = 0; k < q.mag_db.size() && k < g.mag_db.size(); ++k)
+            worst = std::max(worst, std::fabs(q.mag_db[k] - g.mag_db[k]));
+        check_num("unit impulse: the gain with and without a noise impulse (dB, largest difference)", worst, 0.0, 0.0);
+    }
+
     // Gate validation errors.
     yyjson_val* errs = yyjson_obj_get(root, "gate_errors");
     yyjson_arr_iter eit = yyjson_arr_iter_with(errs);

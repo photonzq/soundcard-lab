@@ -49,8 +49,8 @@ function icTableHtml(ic) {
     const list = ic ? ic.controls || [] : [];
     if (!list.length) return "<tr><td>No controls are listed.</td></tr>";
     return '<tr><th>Control</th><th>Kind</th><th class="num">Value</th><th>Setting</th></tr>' + list.map(c =>
-        `<tr><td>${esc(c.name)}${c.in_path ? "" : ' <span class="small">(not on the microphone in use)</span>'}</td>` +
-        `<td title="${esc(c.where || "")}">${esc(c.kind)}</td><td class="num">${icDb(c.value_db)}</td>` +
+        `<tr><td>${c.place === "pipewire" ? "<strong>Combined route gain</strong> (PipeWire)" : esc(c.name)}${c.in_path ? "" : ' <span class="small">(not on the microphone in use)</span>'}</td>` +
+        `<td title="${esc(c.where || "")}">${c.place === "pipewire" ? "combined" : esc(c.kind)}</td><td class="num">${icDb(c.value_db)}</td>` +
         `<td>${icSetting(c, ic.mode)}</td></tr>`).join("");
 }
 
@@ -60,8 +60,7 @@ function icSource(ic, part) {
     return Array.isArray(ic.sources) ? ic.sources.find(s => s.part === part) || null : ic.sources[part] || null;
 }
 
-// The dialog follows the state while it is open. Its source lines and its reply keep their room when empty (the
-// stylesheet reserves it), so that a message appearing moves nothing; a list or a field the user is in is not rebuilt.
+// Share one line for quiet diagnostics. Keep the active editor intact during state updates.
 function icShowDialog(ic) {
     for (const [part, label] of IC_SOURCES) {
         const el = $("ic-src-" + part), s = icSource(ic, part);
@@ -70,6 +69,20 @@ function icShowDialog(ic) {
         if (el.textContent !== text) el.textContent = text;
         el.style.visibility = shown ? "visible" : "hidden";
         el.title = shown && s.tool ? s.tool : "";
+    }
+    const digital = $("ic-digital");
+    if (digital) {
+        const stages = (ic?.controls || []).filter(c => c.in_path && c.place !== "pipewire");
+        const known = stages.filter(c => c.kind === "digital");
+        const unknown = stages.some(c => c.kind === "unknown");
+        const off = known.some(c => Number.isFinite(c.value_db) && Math.abs(c.value_db) >= 0.05);
+        const verified = known.length && known.every(c => c.set_by_engine && Number.isFinite(c.value_db));
+        digital.textContent = (off ? "Digital gain differs from 0 dB." :
+            verified ? "Known digital stages verified at 0 dB." : "Digital gain unverified.") +
+            (unknown ? " Some active stages are unclassified." : "");
+        digital.className = off ? "status-warning" : "";
+        const info = $("ic-kinds");
+        if (typeof info.showPopover !== "function") $("ic-kinds-i").title = info.innerText;
     }
     const table = $("ic-table"), html = icTableHtml(ic), a = document.activeElement;
     const busy = !!a && table.contains(a) && (a.tagName === "SELECT" || a.tagName === "INPUT");

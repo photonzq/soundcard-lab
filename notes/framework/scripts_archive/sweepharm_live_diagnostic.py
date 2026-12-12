@@ -1,5 +1,5 @@
 """Diagnostic of the harmonics from a synchronised sweep through the built-in speaker and microphone (framework_plan.md,
-Section 43): whether the levels read are the device's harmonics or the measurement's noise floor. It starts the engine
+Section 46): whether the levels read are the device's harmonics or the measurement's noise floor. It starts the engine
 (both streams shared; --raw asks Windows for the unprocessed input) and the gateway, plays a synchronised sweep through
 the FRA page's message, fetches the impulse, and reads at each frequency, as the gateway does, the linear response's
 band power P1(f), each harmonic's Pk(k f) from its window, and the band power of a window of the same length placed at

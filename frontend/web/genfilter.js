@@ -1,6 +1,7 @@
 // The filter on a generator source and its editor (notes/framework/interfaces.md, Section 25.5; framework_plan.md,
 // Section 31): one dialog, not modal, opened from the filter boxes of the Generator page's rows (its tones, sources and
-// the FRA stimulus, slot "fra"), and the text of those boxes (box). The page loads this script after plot.js and
+// the FRA stimulus, slot "fra"), and the text of those boxes (box) and the small magnitude curve of each applied
+// filter that they draw (thumb), which comes as a preview of the applied blocks. The page loads this script after plot.js and
 // before its own script, gives it a send function (init), every state message (update) and every genfilter_view
 // message (view), and opens the editor for a slot (open). The editor holds the slot's blocks being edited, in the
 // block list of filterblocks.js: a block of any kind is added, its fields set, bypassed, moved up or down and removed.
@@ -49,6 +50,12 @@ const GenFilter = (() => {
     let sendFn = () => {}, state = null, slot = null, view_ = null, timer = 0, lastSent = 0, plots = null;
     let previews = 0, pzMode = "log", pzDrawn = null;
     const edits = {}, base = {};  // per slot: the blocks being edited, and the applied blocks they were taken from
+    // The rows' filter boxes draw each applied filter's magnitude, small (interfaces.md, Section 25.5): per slot the
+    // curve of the applied blocks, asked for as a preview of those blocks. The gateway keeps one waiting preview per
+    // page, so the boxes ask for one slot at a time and only while the editor is shut, whose own previews would
+    // replace theirs; a reply is kept only when its summary is the applied filter's.
+    const thumbs = {};  // per slot: {key, f, mag} of the applied blocks, or {key, failed} after an answer that missed
+    let thumbBusy = null, thumbTimer = 0, onThumb = () => {};
 
     const copy = x => JSON.parse(JSON.stringify(x));
     // Blocks compared by their fields, whatever their order and whether a number came back from the gateway as 20.0.
@@ -146,6 +153,67 @@ const GenFilter = (() => {
         /^kept;|left out/.test(t) ? "warning" : null;
     const blocks = () => (slot !== null && edits[slot]) || [];
 
+    // ---- the boxes' curves ----------------------------------------------------------------------------------------------
+    const active = a => !!a && Array.isArray(a.blocks) && a.blocks.some(b => !b.bypass);
+    const thumbKey = a => `${canon(a.blocks)}|${a.fs}`;
+    // A preview that is the applied filter's: designed, with the applied summary, and with a curve.
+    const matches = (m, a) => !!a && !!m.ok && m.summary === a.summary && Array.isArray(m.f) &&
+        Array.isArray(m.mag_db) && m.f.length === m.mag_db.length && m.f.length > 1;
+    function keepThumb(s, key, m) {
+        thumbs[s] = {key, f: m.f, mag: m.mag_db};
+        onThumb(s);
+    }
+    // The next slot whose active applied filter has no curve yet, asked for when no answer is awaited and the editor
+    // is shut; an answer that does not come within 3 s counts as missed.
+    function pumpThumbs() {
+        if (thumbBusy || dlg.open) return;
+        for (const s of Object.keys(filters())) {
+            const a = applied(s);
+            if (!active(a)) continue;
+            const key = thumbKey(a), t = thumbs[s];
+            if (t && t.key === key && (t.f || t.failed >= 2)) continue;
+            thumbBusy = {slot: s, key};
+            sendFn({type: "genfilter", slot: s, blocks: copy(a.blocks), action: "preview"});
+            clearTimeout(thumbTimer);
+            thumbTimer = setTimeout(() => missThumb(s, key), 3000);
+            return;
+        }
+    }
+    // An answer that did not come or did not match: the slot is asked for once more, then left without a curve.
+    function missThumb(s, key) {
+        if (!thumbBusy || thumbBusy.slot !== s) return;
+        thumbBusy = null;
+        clearTimeout(thumbTimer);
+        const t = thumbs[s];
+        thumbs[s] = {key, failed: (t && t.key === key && t.failed ? t.failed : 0) + 1};
+        onThumb(s);
+        pumpThumbs();
+    }
+    // The editor's own preview gives its slot's curve when the blocks it shows are the applied ones (after Apply).
+    function takeEditorView(m) {
+        const a = applied(slot);
+        if (!active(a) || canon(blocks()) !== canon(a.blocks) || !matches(m, a)) return;
+        const key = thumbKey(a), t = thumbs[slot];
+        if (!t || t.key !== key || !t.f) keepThumb(slot, key, m);
+    }
+    // At each state: the curves of slots without an active applied filter dropped, the editor's preview taken, and the
+    // next slot asked for.
+    function syncThumbs() {
+        for (const s of Object.keys(thumbs)) {
+            if (!active(applied(s))) {
+                delete thumbs[s];
+                onThumb(s);
+            }
+        }
+        if (dlg.open && slot !== null && view_ && view_.slot === slot) takeEditorView(view_);
+        pumpThumbs();
+    }
+    // The curve a box draws: the applied filter's, at the rate it was designed at, or null while it is asked for.
+    function thumb(s) {
+        const a = applied(s), t = thumbs[s];
+        return active(a) && t && t.f && t.key === thumbKey(a) ? {f: t.f, mag: t.mag} : null;
+    }
+
     // The applied filter of a slot in one line, for the editor: its summary, or "none", and a warning when the engine
     // does not have it.
     function summary(s) {
@@ -158,7 +226,9 @@ const GenFilter = (() => {
     // A row's filter box: two lines, each {text, cls} with cls "none" (dimmed), "status-warning" or "", and always a
     // title, the full summary, for the lines that the box's width cuts with an ellipsis. The second line gives the
     // sections, the taps and the FIR's delay, after "Not loaded" when the engine does not have the filter, so that the
-    // ellipsis never cuts the warning (ui_audit.md, GEN-6).
+    // ellipsis never cuts the warning (ui_audit.md, GEN-6). A box with an active filter also keeps room for its curve
+    // (curve true), which thumb(s) gives once the gateway has answered, dimmed while the engine does not have the
+    // filter (dim true).
     function box(s) {
         const a = applied(s), eng = state && state.generator && state.generator.engine_slots;
         if (!a && Array.isArray(eng) && eng.includes(s))
@@ -178,7 +248,8 @@ const GenFilter = (() => {
             second = "Not loaded" + (second ? " · " + second : "");
             cls = "status-warning";
         }
-        return {lines: [{text: first, cls: ""}, {text: second, cls}], title: a.loaded ? title : `${title} (not loaded)`};
+        return {lines: [{text: first, cls: ""}, {text: second, cls}], title: a.loaded ? title : `${title} (not loaded)`,
+                curve: true, dim: !a.loaded};
     }
 
     // ---- the block list (filterblocks.js) -------------------------------------------------------------------------------
@@ -225,20 +296,33 @@ const GenFilter = (() => {
     }
 
     // A state message: the slots' applied filters. Blocks the user has not changed since they were taken from the
-    // applied filter follow it when another page applies a new one.
+    // applied filter follow it when another page applies a new one. The boxes' curves follow the applied filters.
     function update(m) {
         state = m;
-        if (slot === null) return;
-        const a = applied(slot), now = JSON.stringify(a ? a.blocks : []), was = JSON.parse(base[slot] || "[]");
-        if (edits[slot] && canon(was) !== canon(a ? a.blocks : []) && canon(edits[slot]) === canon(was)) {
-            edits[slot] = JSON.parse(now);
-            base[slot] = now;
-            if (dlg.open) { render(); schedulePreview(); }
+        if (slot !== null) {
+            const a = applied(slot), now = JSON.stringify(a ? a.blocks : []), was = JSON.parse(base[slot] || "[]");
+            if (edits[slot] && canon(was) !== canon(a ? a.blocks : []) && canon(edits[slot]) === canon(was)) {
+                edits[slot] = JSON.parse(now);
+                base[slot] = now;
+                if (dlg.open) { render(); schedulePreview(); }
+            }
+            if (dlg.open) showSlot();
         }
-        if (dlg.open) showSlot();
+        syncThumbs();
     }
 
+    // A genfilter_view: the answer a box asked for while the editor is shut, else the editor's preview of its slot.
     function view(m) {
+        if (thumbBusy && !dlg.open && m.slot === thumbBusy.slot) {
+            const s = thumbBusy.slot, key = thumbBusy.key, a = applied(s);
+            if (active(a) && thumbKey(a) === key && matches(m, a)) {
+                thumbBusy = null;
+                clearTimeout(thumbTimer);
+                keepThumb(s, key, m);
+                pumpThumbs();
+            } else missThumb(s, key);
+            return;
+        }
         if (m.slot !== slot) return;
         view_ = m;
         const parts = [];
@@ -255,6 +339,7 @@ const GenFilter = (() => {
         lineText(problemsEl, probs.join(" "));
         problemsEl.className = "small msg-line-2 " + (m.ok ? "status-warning" : "status-error");
         draw();
+        if (dlg.open) takeEditorView(m);
     }
 
     // ---- plots ---------------------------------------------------------------------------------------------------------
@@ -306,7 +391,7 @@ const GenFilter = (() => {
         const X = f => ax.frac(f) * Pl.pw;
         const r = RANGES[key](p ? p[key].filter(v => v !== null && isFinite(v)) : []);
         const Y = v => (1 - (v - r.lo) / (r.hi - r.lo)) * Pl.ph;
-        for (const t of ax.ticks) Pl.gridX(X(t.f), t.label);
+        frequencyGrid(Pl, ax);
         for (const t of linTicks(r, key === "mag_db" ? 4 : 3)) Pl.gridY(Y(t.v), t.label);
         Pl.clip();
         if (p) trace(Pl, p.f, p[key], X, Y);
@@ -377,6 +462,11 @@ const GenFilter = (() => {
     // The editor for slot s ("tone0" to "tone3", "source0" to "source7", "fra"), titled with the page's name for it. A
     // slot opened for the first time starts from its applied blocks; one opened before keeps what was edited.
     function open(s, name, anchor) {
+        // a box's request still waiting gives way to the editor's previews; it is asked again once the editor shuts
+        if (thumbBusy) {
+            clearTimeout(thumbTimer);
+            thumbBusy = null;
+        }
         if (slot !== s) {
             clearTimeout(timer);
             view_ = null;
@@ -423,7 +513,11 @@ const GenFilter = (() => {
     });
     offBtn.addEventListener("click", () => message({action: "off"}));
     closeBtn.addEventListener("click", close);
-    dlg.addEventListener("close", () => clearTimeout(timer));
+    // Shut, the editor's last preview is let in before the boxes ask again for the curves they lack.
+    dlg.addEventListener("close", () => {
+        clearTimeout(timer);
+        setTimeout(pumpThumbs, 400);
+    });
     // Escape shuts the editor, also when the focus has gone back to the page, but first an information bubble that is
     // open (header.js closes that). The page's own Escape, which shuts its dialogs, does not act on the same key press.
     document.addEventListener("keydown", e => {
@@ -435,8 +529,12 @@ const GenFilter = (() => {
     });
 
     return {
-        init(o) { if (o && o.send) sendFn = o.send; },
-        update, view, open, close, summary, box, short: FilterBlocks.short,
+        // o.send sends a message to the gateway; o.thumb(slot) is called when a slot's curve comes or goes
+        init(o) {
+            if (o && o.send) sendFn = o.send;
+            if (o && o.thumb) onThumb = o.thumb;
+        },
+        update, view, open, close, summary, box, thumb, short: FilterBlocks.short,
         isOpen: () => dlg.open,
         // placed again beside the element it was opened from, clear of the page's dialogs open now: the page calls it
         // when it opens one of its own dialogs (GEN-20)
@@ -444,6 +542,6 @@ const GenFilter = (() => {
         openSlot: () => (dlg.open ? slot : null),
         dialog: dlg,
         // for the checks: the slot open, the blocks being edited and the previews asked for
-        debug: () => ({slot, blocks: blocks(), previews, view: view_, pzMode, pzDrawn}),
+        debug: () => ({slot, blocks: blocks(), previews, view: view_, pzMode, pzDrawn, thumbBusy, thumbs}),
     };
 })();

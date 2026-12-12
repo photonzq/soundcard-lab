@@ -21,6 +21,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/vfs.h>
 #include <unistd.h>
 extern char** environ;
 #endif
@@ -49,6 +50,13 @@ struct Estimate {
     std::optional<double> bytes_per_s, seconds, limit_seconds;
 };
 
+// The largest file the recording folder's file system holds (interfaces.md, Section 15.5), 0 when none is known, and
+// the file system's name where it is known.
+struct FileLimit {
+    uint64_t max_bytes = 0;
+    std::string fs;
+};
+
 struct Job {
     std::string name, folder, format;
     int page;  // the page whose request started the recording: its exports' replies answer that page (reply.h)
@@ -65,6 +73,7 @@ std::string g_level = "ok", g_listed_folder;
 GwReply g_export_message;
 std::string g_export_level = "ok";
 std::optional<uint64_t> g_free_bytes;
+FileLimit g_file_limit;  // of the listed folder, with g_free_bytes
 double g_next_scan = 0;
 bool g_scanning = false;
 
@@ -244,6 +253,50 @@ std::optional<uint64_t> free_space(const std::string& folder) {
     return std::nullopt;
 }
 
+// The file-size limit of the folder's file system, from the folder or its nearest parent that exists: FAT, FAT12, FAT16
+// and FAT32 hold a file of at most 2^32 - 1 bytes. On Windows the volume's file system name decides; Windows also
+// reports Google Drive's virtual drive as FAT32, which counts as FAT32 (the user's choice). On Linux pathconf's
+// _PC_FILESIZEBITS gives the bits of a file's size (32 on vfat, 64 on ext4, btrfs, ZFS, exFAT and NTFS).
+FileLimit file_limit(const std::string& folder) {
+    FileLimit out;
+    std::error_code ec;
+    auto p = fs::absolute(fs_path(folder), ec);
+    while (!ec && !p.empty() && !fs::exists(p, ec)) {
+        if (p == p.parent_path()) return out;
+        p = p.parent_path();
+    }
+    if (ec || p.empty()) return out;
+#ifdef _WIN32
+    wchar_t root[MAX_PATH + 1] = {}, name[MAX_PATH + 1] = {};
+    if (!GetVolumePathNameW(p.c_str(), root, MAX_PATH + 1)) return out;
+    if (!GetVolumeInformationW(root, nullptr, 0, nullptr, nullptr, nullptr, name, MAX_PATH + 1)) return out;
+    const std::wstring fsname(name);
+    out.fs = fs_text(fs::path(fsname));
+    if (fsname == L"FAT" || fsname == L"FAT12" || fsname == L"FAT16" || fsname == L"FAT32") out.max_bytes = 0xFFFFFFFFull;
+#else
+    const long bits = pathconf(p.c_str(), _PC_FILESIZEBITS);
+    if (bits > 0 && bits < 64) out.max_bytes = (uint64_t{1} << bits) - 1;
+    struct statfs st;
+    if (statfs(p.c_str(), &st) == 0) {
+        if (st.f_type == 0x4d44) out.fs = "FAT";  // MSDOS_SUPER_MAGIC: vfat, msdos
+        else if (st.f_type == 0x2011BAB0) out.fs = "exFAT";
+    }
+#endif
+    return out;
+}
+
+// A duration as the Record panel writes one: hours with a decimal, else minutes, else seconds.
+std::string duration_text(double s) {
+    char text[32];
+    if (s >= 3600) std::snprintf(text, sizeof(text), "%.1f h", s / 3600);
+    else if (s >= 60) std::snprintf(text, sizeof(text), "%.0f min", s / 60);
+    else std::snprintf(text, sizeof(text), "%.0f s", s);
+    return text;
+}
+
+// The largest sample file the WAV export still writes as WAV: its RIFF size must stay below 2^32 (record_files.cpp).
+uint64_t wav_max_data_bytes() { return 0xFFFFFFFFull - rec_wav_riff_bytes(0); }
+
 Estimate estimate(const Settings& cfg) {
     Estimate e;
     e.seconds = cfg.seconds;
@@ -293,6 +346,27 @@ std::wstring quote(const std::wstring& arg) {
 #endif
 
 uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est, void** process, std::string* error) {
+    // A recording with a length or a size limit whose file would pass the folder's file-size limit is not started
+    // (the user's choice); one without stops there with a write error, which the Record panel says beforehand.
+    if (est.seconds) {
+        const FileLimit lim = file_limit(job.folder);
+        for (size_t i = 0; lim.max_bytes && i < kStreams.size(); ++i) {
+            const auto& s = est.streams[i];
+            if (s.rate == 0) continue;
+            const double frame_bytes = 4.0 * s.channels;
+            const double bytes = std::ceil((*est.seconds + cfg.pre) * s.rate) * frame_bytes;
+            if (bytes <= static_cast<double>(lim.max_bytes)) continue;
+            const double reach = std::floor(static_cast<double>(lim.max_bytes) / frame_bytes) / s.rate;
+            char text[320];
+            std::snprintf(text, sizeof(text),
+                          " would write %.2f GB to its %s file, and the folder's file system%s stops a file at %.2f GB,"
+                          " after %s of that stream.",
+                          bytes / kGB, kStreams[i], lim.fs.empty() ? "" : (" (" + lim.fs + ")").c_str(),
+                          static_cast<double>(lim.max_bytes) / kGB, duration_text(reach).c_str());
+            *error = job.name + text + " Set a shorter length or limit, or a folder on another drive.";
+            return 0;
+        }
+    }
     if (!make_dirs(job.folder, error)) {
         *error = "The folder cannot be made: " + *error;
         return 0;
@@ -623,6 +697,7 @@ void record_tick(double t) {
         auto active = running();
         auto done = finished(folder);
         const auto space = free_space(folder);
+        const auto limit = file_limit(folder);
         std::map<uint32_t, std::vector<std::string>> due;
         for (const auto& [pid, job] : watched) {
             if (process_alive(pid) || path_is_file(path_join(recorder_registry(), std::to_string(pid) + ".json"))) continue;
@@ -643,6 +718,7 @@ void record_tick(double t) {
         if (folder == g_settings.dir) {
             g_finished = std::move(done);
             g_free_bytes = space;
+            g_file_limit = limit;
             g_listed_folder = folder;
         }
         for (const auto& [pid, sides] : due) {
@@ -697,6 +773,13 @@ void record_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         jset_int(d, stream, "rate", s.rate);
         jset_int(d, stream, "channels", s.channels);
         jset_val(d, stream, "bytes_per_s", yyjson_mut_uint(d, s.bytes_per_s()));
+        // how long until the stream's sample file reaches the folder's file-size limit, and WAV's
+        const double frame_bytes = 4.0 * s.channels;
+        const uint64_t lim = g_listed_folder == g_settings.dir ? g_file_limit.max_bytes : 0;
+        number(d, stream, "file_seconds",
+               lim ? std::optional(std::floor(static_cast<double>(lim) / frame_bytes) / s.rate) : std::nullopt);
+        number(d, stream, "wav_seconds",
+               std::optional(std::floor(static_cast<double>(wav_max_data_bytes()) / frame_bytes) / s.rate));
     }
     const auto free = g_listed_folder == g_settings.dir ? g_free_bytes : std::nullopt;
     number(d, est, "bytes_per_s", e.bytes_per_s);
@@ -706,6 +789,11 @@ void record_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     number(d, est, "free_seconds", free && e.bytes_per_s ? std::optional(static_cast<double>(*free) / *e.bytes_per_s)
                                                         : std::nullopt);
     jset_val(d, est, "free_bytes", free ? yyjson_mut_uint(d, *free) : yyjson_mut_null(d));
+    const bool listed = g_listed_folder == g_settings.dir;
+    jset_val(d, est, "file_limit_bytes",
+             listed && g_file_limit.max_bytes ? yyjson_mut_uint(d, g_file_limit.max_bytes) : yyjson_mut_null(d));
+    if (listed && !g_file_limit.fs.empty()) jset_str(d, est, "file_system", g_file_limit.fs);
+    else jset_null(d, est, "file_system");
 }
 
 std::string record_folder() { return g_settings.dir.empty() ? recorder_default_dir() : g_settings.dir; }

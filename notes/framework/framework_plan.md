@@ -1379,7 +1379,7 @@ its own track.
 
 *Figure 17. The 67 features of 16 established programs and of HP's dynamic signal analysers, by area, with the state
 of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
-engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42) and the harmonics from a synchronised sweep (Section 43): built and offered to the user (a feature built in part counts
+engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42) and the harmonics from a synchronised sweep (Section 46): built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1397,7 +1397,7 @@ $-60$ dBFS tone, intermodulation by the modulation and difference-frequency meth
 and the crosstalk between channels (interface note, Section 18). The frequency-response page measures stepped-sine
 responses with distortion against frequency, and impulse responses from sweeps, periodic noise and maximum-length
 sequences, against a second channel with its coherence, with the harmonics' levels against frequency from a
-synchronised sweep (Section 43); it gates the impulse response, shows the phase, smooths the
+synchronised sweep (Section 46); it gates the impulse response, shows the phase, smooths the
 magnitude in fractional octaves, and exports CSV and WAV files; it also reads a loop's gain and phase margins and the
 group delay off a response, and sweeps the test tone's level for distortion against level (Section 28). The Impedance
 page measures an impedance against a reference resistor, with the series and parallel component values, and the
@@ -1478,7 +1478,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Dynamic intermodulation (DIM) | ARTA [M2, p. 50]; REW, 5.40 beta [M6, spectrum.html] | To build | Section 21 |
 | Multitone TD+N | ARTA [M2, pp. 50–53]; REW [M6, spectrum.html] | Built | `meas_multitone_tdn` in `gateway/src/measure.cpp` (interface note, Section 18) |
 | Distortion against frequency, stepped | VA, THD sweeps [M1, distortion]; STEPS [M3, p. 6]; REW [M6, spectrum.html] | Built | The frequency-response page's distortion plot, with `fra_stepped_point` |
-| Harmonic responses from a sweep | ARTA [M2, §6.1.8, pp. 104–107]; REW [M6, graph_distortion.html] | Built | The FRA page's synchronised sweep: the engine keeps the harmonics' responses, the gateway reads their levels and noise floors against frequency, the Distortion plot draws them (Section 43). The sweeper's harmonics are stepped (the rows on distortion against frequency and level) |
+| Harmonic responses from a sweep | ARTA [M2, §6.1.8, pp. 104–107]; REW [M6, graph_distortion.html] | Built | The FRA page's synchronised sweep: the engine keeps the harmonics' responses, the gateway reads their levels and noise floors against frequency, the Distortion plot draws them (Section 46). The sweeper's harmonics are stepped (the rows on distortion against frequency and level) |
 | Distortion against level | STEPS [M3, §3.4, pp. 44–45]; REW [M6, spectrum.html] | Built | The frequency-response page's level sweep, `frontend/scm_client/levelsweep.py` (Section 28) |
 | Crosstalk between channels | None of the four | Built | `meas_crosstalk` in `gateway/src/measure.cpp` (interface note, Section 18) |
 | **Frequency and impulse response** | | | |
@@ -2149,6 +2149,12 @@ feedback (the case "also the capture thread" of Table 38), and the offset $\Delt
 lock-in page.
 
 ## 23. The meters
+
+**Input monitoring.** The optional Monitor inputs 1 + 2 preset replaces the current panels after confirmation.
+Each channel has RMS and peak in dBFS and DC in FS. The live peak label flags clipping in the current meter
+interval. The shared header holds short clip events for five seconds and shows acquisition counters and recording
+status across pages (interfaces, Section 8.3). The default panel layout stays available.
+
 
 A meter tells how large a signal is over time: the true rms value of every sample, the sound level with a frequency
 and a time weighting, the equivalent level over a measurement, and the largest values since a reset. The established
@@ -4005,6 +4011,16 @@ loads unchanged.
 | Curves | `frequency_hz`, `gain_db`, optional `phase_deg` | Separated by commas, semicolons, tabs or spaces; only lines that begin with a number are read; frequencies rising, at least two points; a line "Sensitivity $x$ dBFS" or "Sens Factor $=x$ dB" read as the microphone's sensitivity [M6, calfiles.html] |
 
 ### 29.6 Where the units appear
+
+Spectrum and Spectrogram provide independent FFT length and upper and lower display limits in their headings
+(interfaces, Section 9.2). FFT length changes use the same settings as the FFT dialog. Display limits are local
+to the page and leave the acquisition, averaging and recorded samples unchanged.
+
+The shared formatter in `frontend/web/units.js` selects engineering prefixes from femto through tera.
+Linear frequency and time axes use a common unit across ticks. Log frequency axes use compact labels.
+Cursor precision follows the spacing of nearby frequencies where available. The display rules in
+`interfaces.md`, Sections 9.2 and 22.6, preserve the units of editable settings, commands and exports.
+For a squared voltage or pressure density the display scale is the square of the amplitude prefix.
 
 Table 55 lists what each page shows once a calibration exists. On the frequency-response page, a single-channel
 response $H_\mathrm{FS}$, input over generator in full-scale units, becomes the device's gain in V/V with the two
@@ -6171,7 +6187,7 @@ for it. "Tone" means the check needs a tone heard (setup 1 or 2 above).*
 | `page_render_check` | The main page drawn and operated in a browser | None | Exists |
 | `lockin_page_render_check` | The lock-in page drawn and operated | None | Exists |
 | `persistence_render_check` | The scope's persistence picture | None | Exists |
-| `fra_live_check` | Stepped and swept sine on the path, the response, `/fra/impulse` and its WAV, two gates, the three FRA CSV exports, the replay to a second page, the sweep's harmonics and their noise floors against the stepped sine's (Section 43) | Tone | 117 checks pass |
+| `fra_live_check` | Stepped and swept sine on the path, the response, `/fra/impulse` and its WAV, two gates, the three FRA CSV exports, the replay to a second page, the sweep's harmonics and their noise floors against the stepped sine's (Section 46) | Tone | 117 checks pass |
 | Impedance through the gateway | A run on a known resistor, the result, its CSV and ZMA | A resistor and its wiring | Not written: no resistor in this setup |
 | `files_live_check` | Record a few seconds, list it, download raw, zip, WAV and HDF5 (501 without it); a snapshot, its files and zip; every trace CSV; the data folder left as it was | None | Pass |
 | `meters_live_check` | Every level against the room and the tone's coherent fundamental, holds and Leq across resets, the interval and the harmonic window, the CSV | Tone | Pass |
@@ -6696,7 +6712,14 @@ In Linux shared mode, opening the input, changing the source or route, or pressi
 linear route volume $v = \min(1, v_0 \cdot 10^{G/20})$, with base volume $v_0$ and $G$ the sum in dB of the
 measured non-digital mixer gains on the active path, including controls of unknown kind. `wpctl` takes
 the cube root of $v$ on its user scale. PipeWire distributes the requested gain among the card's controls.
-The dialog displays the mixer readbacks. The engine reports known digital gains on the active path and
+The dialog separates the combined PipeWire route gain from the mixer readbacks. The route is active but
+excluded from the mixer sum. Digital verification covers only identified active stages. The Gain and microphone information box reports digital verification and unknown active stages.
+The Scope input panel shows peak, sine-referenced RMS and peak headroom from the latest 250 ms of
+mapped capture before filtering, independently of the trigger and hold. The capture writer counts selected
+samples at either int16 rail or at absolute amplitude ≥ 0.99999 FS for other formats, until a counter reset
+or stream reopen. These counts indicate digital overload risk and cannot detect upstream analog compression.
+The generator suppresses frequency and spectral peak estimates on constant output. Floating dialogs stay
+within the viewport when their contents or the window change size. The engine reports known digital gains on the active path and
 reported PipeWire software gains when their unity setting cannot be confirmed. A manual route-gain request must read back as requested and keep the
 known digital and reported software gains at unity. If either check fails, the engine rejects the request
 and attempts to restore the previous volume of the same route (Figure 95).
@@ -7484,10 +7507,27 @@ $1\,248\,618$ in units of $2^{-16}$ ppm, that is
 
 $$\frac{1\,248\,618}{65\,536} = 19.05\ \mathrm{ppm},$$
 
-the size of the card's offset. The machine's timer is sped up by 19.05 ppm to keep time, and the card, left as it is,
-then appears 19.06 ppm slow: both run from the same crystal, which is about 19 ppm slow. For a recording this means
-that its sample index is the card's time, and converting it to the machine's clock takes the rate fitted over the span
-in question, which here moved by a few parts per million between the service's polls.
+the size of the card's offset.
+
+The measurement is a ratio: the card's frames counted against the seconds of `CLOCK_MONOTONIC`, and by itself it
+cannot say which of the two runs off. What decides it is that `CLOCK_MONOTONIC` is not the machine's crystal as it is:
+the kernel runs it from the uncorrected clock, `CLOCK_MONOTONIC_RAW`, sped up by the frequency correction $f$ that the
+time service sets so that it keeps UTC. Over the run the service held it to UTC within a few milliseconds (its last
+poll reported a jitter of 2.9 ms), so the mean rate over the $T = 10\,800$ s is known to about
+
+$$\frac{2 \times 2.9\ \mathrm{ms}}{10\,800\ \mathrm{s}} = 0.5\ \mathrm{ppm},$$
+
+taking an offset error of 2.9 ms at each end, and the card ran $-19.1 \pm 0.5$ ppm against UTC: it is slow, not the
+machine's clock. Against the uncorrected clock, $\mathrm{MONOTONIC} = \mathrm{RAW} \times (1 + f)$ with $f = 19.05$
+ppm, the card would read
+
+$$-19.06\ \mathrm{ppm} + 19.05\ \mathrm{ppm} = -0.01\ \mathrm{ppm},$$
+
+the same rate as the machine's own crystal. That points to one crystal, about 19 ppm slow, driving both the card's
+sample clock and the machine's timer. It is an inference: $f$ was read once, after the run, and the card was not timed
+against `CLOCK_MONOTONIC_RAW` directly. For a recording, the sample index is the card's time; converting it to the
+machine's clock takes the rate fitted over the span in question, which here moved by a few parts per million between
+the service's polls, and converting it to true time takes the card's own offset, here 19 ppm, 1.6 s a day.
 
 ![Figure 112](figures/framework_marathon_clock.png)
 
@@ -7503,6 +7543,64 @@ recorder.
 
 **What this run does not cover.** Shared mode through PipeWire, Windows, an HDF5 export, a disk that stalls, and a page
 kept open during the recording were not part of it.
+
+### 41.6 A file that reaches its file system's limit
+
+The three hours fit on the test machine's disks, which set no limit to a file's size. A FAT32 drive does: it refuses to
+grow a file past $2^{32} - 1 = 4\,294\,967\,295$ bytes, and the write fails with the error `EFBIG`, "File too large".
+At the rate of one stereo stream at 48 kHz, $4 \times 2 \times 48\,000 = 384\,000$ B/s, a sample file reaches it after
+
+$$\frac{4\,294\,967\,295\ \mathrm{B}}{384\,000\ \mathrm{B/s}} = 11\,185\ \mathrm{s} = 3.1\ \mathrm{h},$$
+
+and a recording of the input and the output reaches it in both files at the same moment. A full disk fails the same
+way, with `ENOSPC`.
+
+The check (`scripts_archive/recorder_limit/limit_check.py`, on the Linux test machine) gives one recorder the same
+refusal at 8 000 003 bytes, a size that is no whole number of 8-byte frames, as FAT32's is not: the kernel's file-size
+limit (`RLIMIT_FSIZE`) with its signal ignored, so that a write past it fails with `EFBIG` as on FAT32. That recorder
+records the input and the output without a length; a second recorder records the input for 40 s without a limit; the
+engine plays the 997 Hz tone of Section 41.1 and the gateway runs. All 33 of its checks passed:
+
+- **The limited recorder stopped cleanly.** Both its streams ended with `write error` and `OSError: [Errno 27] File
+  too large`, after 20.8 s, and the process exited by itself. Each sample file holds 8 000 000 bytes, the 1 000 000
+  whole frames below the limit; the sidecar's `frames` and `last_index - first_index` are 1 000 000; no frame is missing
+  in between; the export to WAV wrote those 1 000 000 frames.
+- **Everything else went on.** The second recorder completed its 40 s, 1 920 000 frames, none missed; the engine and
+  the gateway kept running; the gateway listed both recordings, and its Record panel showed the limited recorder's
+  two streams as `write error` and the other as `complete`.
+
+The first run of the check found that the sidecar counted fewer frames than the file held (999 484 against 1 000 000):
+the write that failed had put part of its 30 ms of frames into the file before the limit, and on FAT32 the file would
+also have ended inside a frame. The recorder now cuts the sample file back to its last whole frame after a failed
+write and counts exactly the frames it holds (`gateway/recorder/recorder_core.cpp`, `write_loop`), and the second run
+above is of that version. The behaviour is the contract's (interfaces.md, Section 15.5, "A write that fails").
+
+The Record panel now says so before a recording starts (interfaces.md, Section 15.5, "The file-size limit, before a
+recording"; the user's choices: a warning on a third estimate line, a recording with a length past the limit refused,
+Google Drive's drive treated as the FAT32 it reports, and a note when the WAV export becomes RF64). Its live check
+(`scripts_archive/recorder_limit/file_limit_live_check.py`) passed 11 of 11 on each system: on Windows against a folder on
+Google Drive (reported FAT32) and one on C: (NTFS), on Linux against `/boot/efi` (vfat) and the home folder (ZFS); in each,
+the limit and each stream's time to it, 11 185 s for a stereo stream at 48 kHz, and a recording of 3.5 h on the FAT
+folder refused with no folder made.
+
+### 41.7 The absolute time of a recording
+
+A recording said when it began only by `started_utc`, the recorder's wall clock to the second, taken when it opened
+its files: its first frame can lie hundreds of milliseconds from it (the device's buffer, up to 200 ms here, and the
+30 ms copy), and up to 10.6 s before it with a start in the past. The packets' times in the block records are precise,
+but on a clock that counts from the machine's start. The sidecar now pairs that clock with UTC and gives the first
+frame's UTC (interfaces.md, Section 15.5, "Its absolute time"; the recording guide, Section 11), at the user's
+condition that the cost be low: an anchor costs 0.26 µs on the Linux test machine and 0.4 to 1.8 µs on the Windows
+test computer, one a minute, and about 60 bytes of the sidecar; nothing changes in the engine.
+
+`recorder_check` checks the fields against its synthetic engine, whose packets carry exactly 10 000 times their first
+index, and finds the first frame's time exactly. `scripts_archive/recorder_limit/time_live_check.py` records the input
+and the output for 130 s with the engine and passed 14 of 14 on each system: four anchors, each read within 0.1 µs;
+UTC and the packet clock advancing alike between them to 0.01 ppm; the first frame's time against a straight line
+through every packet of the block file within 54 µs (input) and 151 µs (output) on Linux, whose packets scatter by 606
+µs and 67 µs rms, and within 0.3 µs and 2.4 µs on Windows, whose input packets scatter by 7.3 µs rms; and its UTC 0.27
+to 0.93 s after `started_utc`'s whole second. What it leaves open is the delay inside the device, between the sound at
+the converter and the packet's time.
 
 ## 42. A histogram of the samples
 
@@ -7682,7 +7780,515 @@ deviation and number of samples; the table gives the statistics of the samples. 
 span holding $\lvert\mu\rvert + 6\sigma = 0.44$ FS of channel 2, while its largest sample was 0.16 FS: a sine's largest
 value is only $\sqrt{2}\,\sigma$. Screenshot: `scripts_archive/histogram_shots.py`.*
 
-## 43. Harmonics from a synchronised sweep
+## 43. Optimising the release package
+
+A release goes to computers the program has not been built on, often over a slower link than the developer's, so it
+is worth asking whether the package should be made smaller or faster when it is packed: whether the pages' scripts
+should be minified, as web sites minify theirs, and what else the build could do. The answer found here is that
+minifying would save little where it counts and add a tool to the pipeline, while three other changes would save more:
+pages that the browser keeps and asks for again only when they change, a compressed download of the pages over the
+network, and a better-compressed archive. Section 43.1 states what the package and the pages weigh and how they are
+served now, Section 43.2 what minifying would save and cost, Section 43.3 what would help more, and Section 43.4 lists
+the decisions, which are the user's. Nothing of it is built. The numbers come from
+`scripts_archive/web_release_numbers.py`, `web_parse_time.js` and `fig_release_web.py`.
+
+### 43.1 What the package and the pages weigh
+
+The binaries make up most of the archive (Table 83). The pages' scripts are 8 % of it and the rest of the pages 4 %:
+whatever is done to the scripts, the archive can shrink by at most that 8 %.
+
+*Table 83. The Windows package built with the preset `package-windows` from the commit 43f1b85 with changes not yet
+committed (its name ends in `dirty`), by part: the size unpacked and the compressed size of the part's entries in the
+zip.*
+
+| Part | Unpacked | In the zip | Share of the zip |
+|---|---|---|---|
+| `bin/`: the engine, the gateway (with HDF5 and zlib), the recorder | 6696.5 KiB | 2947.1 KiB | 85 % |
+| `web/*.js`: the pages' scripts | 890.8 KiB | 268.4 KiB | 8 % |
+| The rest of `web/`: HTML, style sheets, fonts | 399.5 KiB | 125.6 KiB | 4 % |
+| The launcher, `README.txt`, `VERSION` | 203.5 KiB | 100.8 KiB | 3 % |
+| `licenses/` | 34.4 KiB | 13.8 KiB | 0.4 % |
+| All | 8224.7 KiB | 3455.7 KiB | |
+
+A page loads its HTML, its scripts and its style sheets, and the fonts once (Figure 116): the main page 14 files and
+403.8 KiB, the Generator page 335.7 KiB, the smallest, the Files page, 125.4 KiB, on main d86fdab. The scripts, 999.3 KiB
+in all, are 35 % comments and indentation. The gateway serves every page file as it is on disk, read at each request, uncompressed, and with `Cache-Control: no-store`
+(`gateway/src/server.cpp`, `static_handler`), so that an edited page is never shown from a cache; only the fonts, 50.9 KiB
+in six WOFF2 files, are cached for a day. Every page load and every switch between pages therefore fetches the page's
+files again.
+
+![Figure 116](figures/framework_release_web.png)
+
+*Figure 116. The bytes each page loads (its HTML, its scripts and its style sheets; the fonts come once and are cached
+a day), as they are, compressed by gzip at level 6, with the scripts' comments and indentation taken out, and both.
+Data: `scripts_archive/web_release_numbers.py` on main d86fdab; drawing: `scripts_archive/fig_release_web.py`.*
+
+### 43.2 Minifying would save little where it counts
+
+A minifier takes out comments and indentation, renames local variables to short names and rewrites the code more
+compactly. Its safe first part, comments and indentation out with every name kept, was measured: a small tokenizer
+that knows strings, template literals and regular expressions took them out of the 27 scripts, and every result still
+parses (`node --check`).
+
+**The download.** Stripping takes 36 % off the scripts' compressed size, so the archive would lose
+
+$$
+\Delta A = f\,S_\mathrm{js} = 0.36 \times 268.4\ \mathrm{KiB} = 96.6\ \mathrm{KiB}, \qquad
+\frac{\Delta A}{A} = \frac{96.6}{3455.7} = 2.8\ \%, \tag{143}
+$$
+
+with $f$ the share stripping takes off the compressed scripts, $S_\mathrm{js}$ their compressed size in the archive
+and $A$ the archive's (Table 83). A full minifier, renaming and rewriting as well, would take off more of the scripts,
+but never more than their 8 % of the archive.
+
+**Loading a page.** A page of $B$ bytes takes
+
+$$
+t = \frac{8B}{R} \tag{144}
+$$
+
+to transfer over a link of $R$ bits per second: the main page, $B = 403.8$ KiB $= 413\,491$ bytes, takes
+$8 \times 413\,491 / (100 \times 10^{6}\ \mathrm{s^{-1}}) = 33$ ms over 100 Mbit/s and 0.33 s over 10 Mbit/s; on the computer
+the gateway runs on, it does not cross a network at all. Once loaded, the main page receives its live data at about
+1 MB/s (the performance review, `performance_review.md`), so its whole load is less than half a second of what it then
+receives every second. Stripping would bring the main page to 297.3 KiB, 24 ms over 100 Mbit/s.
+
+**Compiling the scripts.** V8, the engine of Chrome and Edge, run in Node, compiled all 27 scripts in 18.3 ms as they
+are and in 17.7 ms stripped (median of 20 compilations each; in a second run, with other programs busy, 28.0 and 23.5
+ms). The main page loads 291.3 KiB of the 999.3 KiB of scripts, so stripping saves at most a few milliseconds of
+its start.
+
+**What it costs.** The pipeline is CMake and C++ with Python and Node for the checks; minifying adds a JavaScript
+toolchain (a minifier from npm, with its own dependencies) to every release build. The package would then ship
+scripts other than those the checks run, which load `frontend/web` as it is, so the page checks would have to run on
+the minified files as well. An error a user reports would point into a line of minified code, unless source maps are
+built and kept. And the package's scripts are readable now: a user of an MIT program can read and change what runs
+in their browser. Minifying is therefore not worth its cost while the pages are served from the user's own computer
+or network.
+
+### 43.3 What would help more
+
+1. **Pages that the browser keeps until they change.** In a package the pages change only with a release, so the
+   gateway could send `Cache-Control: no-cache` with an `ETag` made from the release's version and the file's size and
+   time in place of `no-store`. The browser then asks again at every load, as now, and receives a short
+   `304 Not Modified` with no body while the file is unchanged: a page switch or a reload after the first load costs
+   about one round trip per file instead of the whole page (Figure 116), and a page is never shown stale. A developer's
+   build, which serves the source tree, keeps `no-store`.
+2. **Compressed pages over the network.** The gateway already links zlib, statically, for HDF5's deflate filter. It
+   could deflate each page file once, keep the result in memory against the file's size and time, and send it with
+   `Content-Encoding: gzip` to a browser that asks for it: the main page would cross the network as 120.7 KiB instead
+   of 403.8 KiB (Figure 116), 70 % less, which matters on Wi-Fi and slower links and not on the same computer.
+3. **A better-compressed archive.** The same files packed as a tar compressed by xz at its highest level take 2.39 MB
+   against the zip's 3.56 MB, a third less, for the Windows package, measured by repacking its contents; most of the
+   saving is in the binaries, which zip's deflate compresses less well. A `.tar.xz` suits Linux, where tar and xz are
+   at hand; on Windows the zip opens without any other program, and an archive of another kind asks some users for
+   one.
+4. **The binaries, 85 % of the archive.** The package builds with CMake's Release flags: `/O2 /Ob2` and
+   `/INCREMENTAL:NO` with MSVC, `-O3` with GCC, and no link-time optimisation. MSVC's `/O2` already compiles each
+   function into a section of its own (`/Gy`), and its linker drops unreferenced ones (`/OPT:REF`) and merges equal
+   ones (`/OPT:ICF`), on by default when no debug information is linked; GCC does neither unless asked, so on Linux
+   `-ffunction-sections -fdata-sections` with `-Wl,--gc-sections` could drop the unused parts of HDF5 and CivetWeb from
+   the 8.4 MB gateway. Link-time optimisation (`/GL` with `/LTCG`, `-flto`) can make the code smaller and faster across
+   files at the price of a longer build; what it gains in the engine's processing should be measured with the
+   existing profilers (`perf_profile.py`) before it is adopted.
+5. **Symbols kept, not shipped.** The package carries no debug information. Building it with `/Zi` and `/DEBUG` (with
+   `/OPT:REF` and `/OPT:ICF` then given explicitly, since `/DEBUG` turns them off) or with `-g`, and keeping the PDB
+   files or the separated debug files beside each release outside the archive, would let a crash dump that a user sends
+   be read, at no cost to the package's size.
+
+Two optimisations are not advised. Instructions of newer processors (`/arch:AVX2`, `-march=native`) would make the
+programs stop at once on computers without them, for gains only in loops the compiler can vectorise. Fast
+floating-point modes (`/fp:fast`, `-ffast-math`) let the compiler reorder arithmetic and drop the tests for NaN and
+infinity, so results change in the last digits that the checks compare to $10^{-9}$ to $10^{-12}$, and guards against
+NaN can silently vanish.
+
+### 43.4 Decisions left to the user
+
+Table 84 lists the decisions with their cases and consequences; none is made.
+
+*Table 84. The decisions of optimising the release package, with their cases.*
+
+| Decision | Cases | Consequence |
+|---|---|---|
+| Minifying the scripts | Not done | Readable scripts in the package, the same files the checks run; 2.8 % more archive (Eq. 143) |
+| | Comments and indentation out | 96.6 KiB less archive; the page checks run on the stripped files too |
+| | A full minifier with source maps | Up to 8 % less archive; a JavaScript toolchain in the release build; errors read through the maps |
+| Caching of the page files | `no-store`, as now | Every load and page switch fetches the page again |
+| | `no-cache` with an `ETag` in a package, `no-store` in a developer's build | One round trip per file after the first load; never stale |
+| Compression of the page files | None, as now | No cost on the same computer; 3.3 times the bytes on a network |
+| | gzip on request, deflated once per file and kept | 70 % fewer bytes on a network; a little memory in the gateway |
+| The archive | zip on Windows, gzipped tar on Linux, as now | Opens anywhere without another program |
+| | xz-compressed tar on Linux, zip on Windows | A third less on Linux (as measured for the Windows files); Windows unchanged |
+| | xz or 7-Zip on both | A third less on both; some Windows users need another program |
+| Linking | As now | |
+| | Unused sections dropped on Linux | A smaller Linux gateway, by an amount to measure |
+| | Link-time optimisation on both | Smaller and possibly faster programs, a longer build; gains to measure |
+| Debug symbols | None, as now | A crash dump cannot be read |
+| | Built, kept beside each release, not shipped | A crash dump can be read; the package unchanged |
+
+## 44. A time channel: a GPS pulse recorded beside the signal (planned)
+
+A recording now gives each sample's UTC through the computer's clock (Section 41.7), to about a millisecond. Some
+measurements need more: lining up recordings made on different computers to within a sample, timing an event against a
+GPS-timed instrument, or following the card's rate second by second. This section notes how far the computer's clock
+can go, and the design that goes below a sample, for later; nothing of it is built.
+
+The unit of the comparison is one sample period,
+
+$$T_s = \frac{1}{f_s} = \frac{1}{48\,000\ \mathrm{s^{-1}}} = 20.8\ \mathrm{\mu s}, \tag{145}$$
+
+at the rate $f_s$ of 48 kHz (5.2 µs at 192 kHz).
+
+### 44.1 How precisely the computer's clock gives a sample's time
+
+A sample's UTC goes through three links (Figure 117): from the sound at the converter to the packet's time on the
+engine's packet clock, from that clock to the computer's clock, and from the computer's clock to UTC.
+
+**The computer's clock against UTC** is as good as the way it is kept (Table 85). The Linux test machine runs Ubuntu's
+default, `systemd-timesyncd`, a simple time client that does no filtering, against public servers: a few milliseconds,
+2.9 ms of jitter at its last poll (Section 41.5).
+
+*Table 85. How closely the computer's clock follows UTC, by how it is kept; typical values.*
+
+| How the clock is kept | Typical accuracy | What limits it |
+|---|---|---|
+| `systemd-timesyncd` to public servers (the test machine) | a few ms (2.9 ms of jitter, Section 41.5) | no filtering; network paths of unequal delay, which no time client can see |
+| chrony to public servers | a few ms; 2 to 3 ms most of the time, with excursions to about 8 ms, in chrony's test [TS1, Section 1] | the same paths |
+| chrony to a stratum-1 server on the local network, software timestamps | stable to about 2 µs, with a constant error of about 5 µs, in chrony's example [TS1, Section 2] | software timestamps of unequal delay |
+| the same with hardware timestamps in the network cards (`hwtimestamp`) | stable to a few tens of ns; about 250 ns against the server's reference if the PCIe latency's error stays below 100 ns [TS1, Section 3]; sub-microsecond "might be possible" [TS2, Section 2.7] | the PCIe bus between the CPU and the network card |
+| PTP (IEEE 1588) with hardware timestamps throughout | tens to hundreds of ns | the hardware |
+| a GPS PPS wired to the computer (kernel PPS and chrony) | about a microsecond | interrupt latency |
+
+**The sample against the packet's time** is the harder link, and no time service improves it. The packets' times scatter
+about a straight line by 7.3 µs rms for the input on the Windows test computer and by 606 µs (input) and 67 µs (output)
+on the Linux test machine, where the engine takes them in software when its thread wakes (Section 41.7); a fit over many
+packets averages that down. Two fixed offsets do not average: the instant a driver's time refers to (the transfer, or
+the buffer's edge), which belongs to the driver, and the converter's own delay, the group delay of a delta-sigma
+converter's digital filter and of its analog filters, which audio converters' datasheets give as tens of sample periods
+and which is not known for the test machines' cards. Both are the same in every recording of a device at a rate, so a
+loopback measurement against a reference calibrates them once.
+
+So the computer's clock itself can be held to a few microseconds of a stratum-1 server on the local network, and well
+below with hardware timestamps; with the time service of today it is a few milliseconds. A sample's UTC through that
+clock is then limited by the other link: the packets' scatter, averaged, and the driver's time and the converter's
+delay, which only a calibration against a reference removes. Even with a perfect clock it does not go reliably below a
+sample without that calibration, and the calibration holds only for that device at that rate.
+
+![Figure 117](figures/framework_time_clock.png)
+
+*Figure 117. A sample's UTC through the computer's clock, as built (Section 41.7): the converter, the driver's packet
+time, the recorder's anchors and the computer's clock kept by NTP. Limited: the converter's delay and the driver's time
+stay unknown.*
+
+### 44.2 The time channel
+
+The reference goes into the audio itself (Figure 118): a GPS receiver's pulse per second (PPS), attenuated to an input's
+level, on a spare input channel beside the signal. Both channels pass through the same converter on the same clock, so
+the converter's delay, the driver's time, the operating system and the time service all drop out of the signal's time
+against the pulse. What is left is the delay between the two channels, nothing for a converter that samples both at
+once, and measurable by feeding one signal to both inputs; and the GPS receiver's own accuracy against UTC, tens of
+nanoseconds in a timing receiver's specification.
+
+Each pulse's edge is found finer than a sample by fitting the channel's known response to an edge (its step response,
+differentiated by the input's AC coupling, which the template includes) to the recorded samples. For a known waveform in
+white noise, the delay's standard deviation is about
+
+$$\sigma_t \approx \frac{1}{2\pi\,\beta\,\mathrm{SNR}}, \tag{146}$$
+
+with $\beta$ the edge's rms bandwidth, below the band's upper limit, and SNR the ratio of its amplitude to the noise's rms.
+With $\beta = 10$ kHz and an SNR of $10^3$ (60 dB),
+
+$$\sigma_t \approx \frac{1}{2\pi \times 10^4\ \mathrm{s^{-1}} \times 10^3} = 16\ \mathrm{ns},$$
+
+$1/1300$ of a sample at 48 kHz. Mismatch between the template and the real edge will set the real limit, likely 0.1 to
+1 µs, still 20 to 200 times finer than a sample. The edges also give the card's rate each second, from the fractional
+sample indices $n_k$ and $n_{k+1}$ of two consecutive edges one second apart:
+
+$$f_\mathrm{card} = \frac{n_{k+1} - n_k}{1\ \mathrm{s}}, \qquad \frac{\sigma_f}{f_\mathrm{card}} \approx \frac{\sqrt{2}\,\sigma_t}{1\ \mathrm{s}} = \sqrt{2} \times 16\ \mathrm{ns} / 1\ \mathrm{s} = 0.023\ \mathrm{ppm}, \tag{147}$$
+
+against the 19 ppm offset and its drift that Section 41.5 found. A pulse marks where a second begins, not which one: the
+computer's clock, within milliseconds, names it, or a time code does (the GPS receiver's NMEA sentences on a serial
+port, or IRIG-B recorded as audio).
+
+The sidecar would carry a list of the edges: each edge's fractional index in the recording and the UTC second it begins,
+with the channel and the fit's residual. Any sample's UTC then follows by interpolating between the edges around it, and
+the card's drift between them is in the data.
+
+![Figure 118](figures/framework_time_pps.png)
+
+*Figure 118. The time channel, planned: a GPS receiver's PPS, attenuated, on a spare input beside the signal, through the
+same converter on the same clock; each pulse's edge fitted in the recording, the second named by the computer's clock,
+the edges with their UTC seconds in the sidecar. The converter's delay cancels between the two channels.*
+
+A third design locks the card's sample clock itself to a GPS-disciplined reference through a word-clock input
+(Figure 119). The rate is then exact, but the start of the recording still needs a pulse or a time code, and only interfaces
+with a word-clock input can take it; it complements the time channel rather than replacing it.
+
+![Figure 119](figures/framework_time_wordclock.png)
+
+*Figure 119. The sample clock locked to a GPS-disciplined word clock. Limited: it needs an interface with a word-clock
+input, and a pulse or a time code for the epoch.*
+
+### 44.3 Choices to make when it is built
+
+*Table 86. The time channel's open choices.*
+
+| Choice | Cases | What follows from them |
+|---|---|---|
+| The channel | One input of a stereo pair; a channel of a multichannel interface | A stereo card keeps one channel for the signal |
+| The pulse's level | A resistive attenuator from the receiver's 3.3 V or 5 V logic to a line input at about −20 dBFS | A margin below clipping; a microphone input, with its bias, does not suit |
+| Finding the edge | A template of the channel's response, fitted; or a threshold crossing, interpolated | The template reaches the bound of Eq. (146); the crossing is simpler and coarser |
+| Where it is found | The recorder, as the recording runs; an export step afterwards | Live, the sidecar carries the edges at once; afterwards, the fit can be changed and run again |
+| Naming the second | The computer's clock; the receiver's NMEA sentences; IRIG-B as audio | The computer's clock needs only to be within half a second; NMEA and IRIG-B need no network |
+
+## 45. The signal-to-noise ratio of a measured frequency response
+
+A frequency response is only as good as its weakest points: where the device attenuates, where the stimulus has little
+energy, or where hum and room noise sit, a measured gain and phase can be mostly noise while looking like any other
+point of the curve. Until now the FRA page gave one guide to this, the coherence of interfaces.md, Section 13, and only for the stepped
+sine with two inputs, from four segments, so that it is coarse and biased upwards (two unrelated signals give
+$\gamma^2 \approx 0.25$). The user asked for a signal-to-noise ratio during the frequency-response measurement, for
+every method: the stepped sine with one or two inputs, the sweeps, the periodic noises and the maximum-length sequence,
+and the external trigger. The user chose the noise that falls on the measured response at each frequency, not the
+device's broadband noise, and a panel of its own on the FRA page, like the Coherence panel. This section defines the
+number, gives the estimator of each method, and lists the choices made.
+
+### 45.1 The ratio of the response to the noise of its own estimate
+
+Each method estimates the complex response $H(f)$ at its frequencies, a stepped sine at its test frequencies and an
+impulse method on the bins of the gated impulse response. Noise that is not locked to the stimulus adds an error
+$\Delta H(f)$ to that estimate. The signal-to-noise ratio shown is
+
+$$
+\mathrm{SNR}(f) = \frac{|H(f)|^2}{\mathrm{E}\,|\Delta H(f)|^2} , \tag{148}
+$$
+
+the power of the response over the expected power of its error, both at the same frequency and after everything the
+method does to lower the noise (the dwell of a stepped sine, the periods averaged, the sweep's length, the gate). It is
+a property of the measurement, and it rises with a longer dwell or more periods, whereas the device's own
+signal-to-noise ratio, which the main page measures from the spectrum (Section 21), does not. For a circular complex
+error, half of $\mathrm{E}\,|\Delta H|^2$ lies along $H$ and half across it, so for $\mathrm{SNR} \gg 1$ the standard
+deviations of the gain $G = 20 \log_{10} |H|$ and of the phase $\varphi = \arg H$ are
+
+$$
+\sigma_G = \frac{20}{\ln 10} \frac{1}{\sqrt{2\,\mathrm{SNR}}}\ \mathrm{dB}, \qquad
+\sigma_\varphi = \frac{180^\circ}{\pi} \frac{1}{\sqrt{2\,\mathrm{SNR}}} . \tag{149}
+$$
+
+An SNR of 20 dB ($10^2$) gives $\sigma_G = 8.686/\sqrt{200} = 0.61$ dB and $\sigma_\varphi = 57.3^\circ/\sqrt{200} =
+4.1^\circ$; 40 dB gives 0.061 dB and $0.41^\circ$; 60 dB gives 0.0061 dB and $0.041^\circ$. The page's information
+bubble gives these three cases so that the user can read the panel as error bars.
+
+### 45.2 The stepped sine: the scatter of the response between segments of the window
+
+At each test frequency $f$ the stepped sine fits the response input $y$, and with two inputs the reference input $x$,
+over its measuring window of $W$ frames with Hann weights (interfaces.md, Section 13, `fra_stepped_point` and `fra_stepped_pair` in
+`engine/src/fra.cpp`). The new estimator cuts the same window into $M$ equal segments and fits each segment in the same
+way, with the same exact reference phase, giving the complex amplitudes $Y_m$ and $X_m$ ($m = 1, \dots, M$). With one
+input $X_m$ is the stimulus's amplitude at the generator's phase, the same for every segment. The response of segment
+$m$ is $H_m = Y_m / X_m$, so that with two inputs the noise on both inputs counts. From their mean and scatter,
+
+$$
+\bar H = \frac{1}{M} \sum_{m=1}^{M} H_m , \qquad
+\hat v = \frac{1}{M (M - 1)} \sum_{m=1}^{M} |H_m - \bar H|^2 , \tag{150}
+$$
+
+$\hat v$ estimates the variance of $\bar H$ without bias. For Gaussian noise $\hat v / \mathrm{E}\,\hat v$ is
+distributed as $\chi^2_{2(M-1)} / (2(M - 1))$, so that $\mathrm{E}\,(1/\hat v) = (M-1) / ((M-2)\,\mathrm{E}\,\hat v)$,
+while $\mathrm{E}\,|\bar H|^2 = |H|^2 + \mathrm{E}\,\hat v$ and $\bar H$ is independent of $\hat v$. The SNR shown is the
+estimate whose expected value is Eq. (148):
+
+$$
+\widehat{\mathrm{SNR}} = \frac{M - 2}{M - 1} \cdot \frac{|\bar H|^2}{\hat v} - 1 . \tag{151}
+$$
+
+The segments' mean has the same white-noise variance as the whole window's fit, which the page plots as the gain and
+phase: a Hann window of $W$ frames has an equivalent noise bandwidth of $1.5 f_s / W$, each segment's fit
+$1.5 f_s M / W$, and the mean of $M$ independent segments divides that by $M$:
+
+$$
+B_\mathrm{whole} = \frac{1.5 f_s}{W} = \frac{1}{M} \cdot \frac{1.5 f_s}{W / M} . \tag{152}
+$$
+
+So Eq. (151) is the SNR of the plotted point, under the assumption that the noise is flat over the segments' bandwidth
+$1.5 f_s M / W$. A narrow interference that the whole window rejects but a segment does not, such as mains hum a few
+hertz from a low test frequency, lowers the SNR shown below the point's true one; the panel errs on the safe side. The
+segment count is $M = \min(16, \max(4, \lfloor c/4 \rfloor))$ with $c = W f / f_s$ the cycles of the test frequency in
+the window, so that every segment holds at least four cycles where it can (the window holds at least 16 cycles at the
+lowest frequency, `prepare_steps` in `engine/src/fra_run.cpp`). The fit already removes the tone's own image at $-f$ exactly (`demod_result`, a
+two-term least-squares fit), so the tone does not leak into the scatter; an offset and the harmonics leak through the
+Hann window's sidelobes at four cycles or more by less than $-45$ dB of their own level. The estimate of Eq. (151) has
+$2(M - 1)$ degrees of freedom, so it scatters by about $+2.0/-3.7$ dB (one standard deviation of $\hat v$) for $M = 4$
+and $+1.0/-1.3$ dB for $M = 16$. A point with no response above the noise has an estimate at or below zero; the
+engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise". Figure 120 shows the
+design.
+
+![Figure 120](figures/framework_snr_stepped.png)
+
+*Figure 120. The chosen design for the stepped sine: the measuring window gives the plotted point by one fit, and the
+same fit on each of $M$ segments gives the scatter from which the SNR row follows (Eqs. 150 and 151). Drawing:
+`scripts_archive/fig_fra_snr.py`.*
+
+### 45.3 The periodic excitations: the alternating sum of the periods
+
+The periodic noises and the MLS average $P$ periods (Section 40, Eq. 124). Their noise follows from the same periods
+with alternating signs: the responses of consecutive periods are equal and cancel in pairs, while the noise does not.
+With $P' = 2 \lfloor P/2 \rfloor$, the even number of periods used,
+
+$$
+d_y[n] = \sqrt{\frac{P'}{P}} \cdot \frac{1}{P'} \sum_{p=1}^{P'} (-1)^p\, y[n_0 + pN + n] , \qquad n = 0, \dots, N-1 ,
+\tag{153}
+$$
+
+holds only noise, of the same variance as the noise in the mean $\bar y$ of Eq. (124): $\sigma^2/P'$ times $P'/P$.
+The reference gives $d_x$ in the same way; a reference taken from the output is periodic and gives $d_x = 0$. To first
+order in the noise, Eq. (125) changes by
+
+$$
+\Delta H_k = \frac{(D_{y,k} - H_k D_{x,k})\, \bar X_k^*}{|\bar X_k|^2 + \varepsilon_k} , \tag{154}
+$$
+
+with $D_{y,k}$ and $D_{x,k}$ the transforms of $d_y$ and $d_x$ over the $N$ frames. Its inverse transform is the noise
+impulse response: an impulse response of the noise alone, with the same statistics as the noise in the measured one,
+which the run stores beside it on the same frames. A run of one period ($P = 1$) has no second period to compare and no
+SNR. A response that changes from period to period, a device still warming up, shows as noise, which is what it is to
+the averaged result. Figure 121 shows the design.
+
+![Figure 121](figures/framework_snr_periodic.png)
+
+*Figure 121. The chosen design for the periodic excitations: beside the mean of the periods and its division, the
+periods summed with alternating signs and divided to first order (Eqs. 153 and 154) give the noise impulse, which the
+gateway gates as it gates the impulse. Drawing: `scripts_archive/fig_fra_snr.py`.*
+
+### 45.4 The sweeps: the noise after the impulse, from a longer record
+
+A synchronised or linear sweep is divided as a whole record (interfaces.md, Section 13, `fra_sweep_deconvolve`). Noise on the response
+input at record frame $u$ and frequency $f$ lands in the impulse response at frame
+
+$$
+t = u - u_0 - \tau(f) , \tag{155}
+$$
+
+with $u_0$ the record frame at which the sweep arrives and $\tau(f)$ the frames from the sweep's start to the moment it
+passes $f$ (the division by the sweep's spectrum undoes that delay). The impulse response is kept over the frames
+$[-b, a)$, with $b = 0.1\ \mathrm{s} \cdot f_s$ before the origin (for the synchronised sweep, enough for its
+harmonics' responses, $b' = \max(0.1\ \mathrm{s},\, L\ln(K + 1))$ of Section 46, Eq. 165, and the record goes on
+$b' - b$ frames longer, since Eq. 156 below cancels the record's lead $b$ against the frames kept) and $a$ the alignment search plus the decay tail
+after it, $L = a + b$ frames in all. The frames $[a, a + L)$ right after it hold no response: the linear response has
+decayed by the end of the tail, and a synchronised sweep's harmonics lie before the origin (Section 21). They hold the
+noise of every frequency, as the window $[-b, a)$ does, only if the record covers $u \le u_0 + T_s + a + L$ for the
+sweep's last frequency, with $T_s$ the sweep's frames. The record of $R = b + s + T_s + T_t$ frames (alignment search
+$s$, tail $T_t$) ends at frame $R$, so the run records
+
+$$
+E = a + L - (R - u_0 - T_s) \tag{156}
+$$
+
+more frames after it, during which the output is silent. The origin $u_0$ comes from the streams' time stamps, as for
+the single-input sweep; where they give none, the run takes the latest origin the record allows, $u_0 = R - T_s$. The
+noise impulse is the impulse response's frames $[a, a + L)$, stored on the frames $[-b, a)$, from the same division of
+the longer record. With $u_0 = b + \ell$, $\ell$ the path's latency, Eq. (156) gives $E = L + \ell$: at the page's
+default settings, a 2 s sweep with a 1 s tail and a search of about 0.53 s at 48 kHz, $L = 0.1 + 0.53 + 1 = 1.63$ s and
+the run takes about 1.7 s longer, 3.6 s becoming 5.3 s. A record that would then pass the engine's limit for a sweep
+(`kMaxSweepRecord`, $2^{20}$ frames) gives no SNR rather than a refusal. Two designs were rejected. The noise in the
+impulse response's own tail, past the frames kept, without a longer record, lacks the noise of the sweep's last
+frequencies there (Eq. 155), so it would make the end of the band look cleaner than it is (Figure 123; Section 45.8
+measures it at 0.14 of the true noise from 2 to 9 kHz). The input of the moments before the run, which the ring still
+holds, costs no time but holds whatever the user played before pressing Start. Figure 122 shows the chosen design.
+
+![Figure 122](figures/framework_snr_sweep.png)
+
+*Figure 122. The chosen design for the sweeps: the record goes on in silence for $E$ frames (Eq. 156), the longer
+record is divided as a whole, and the frames right after the impulse are the noise impulse. Drawing:
+`scripts_archive/fig_fra_snr.py`.*
+
+![Figure 123](figures/framework_snr_sweep_tail.png)
+
+*Figure 123. The rejected design: the same frames from the record as it was lack the noise of the sweep's last
+frequencies, so the top of the band would look cleaner than it is. Drawing: `scripts_archive/fig_fra_snr.py`.*
+
+### 45.5 The external trigger: the frames before the trigger
+
+The external trigger records $b$ frames before the trigger and the tail after it, $L = b + T_t$ frames. Its noise
+impulse is the $L$ frames before those, still in the ring: as recorded with one input, and divided by the triggered
+reference's spectrum, as the impulse is, with two. A ring that no longer holds them gives no SNR.
+
+### 45.6 The SNR of a gated response
+
+The gateway gates the noise impulse with the same gate as the impulse (`fra_impulse_gate`, interfaces.md, Section 13), giving $N(f)$
+on the same bins as $H(f)$. One bin's $|N(f)|^2$ scatters as an exponential variable, by $\pm 100$ % of its mean, so
+the gateway averages the noise power over the bins within $\pm 1/12$ octave of each frequency, at least the bin and its
+two neighbours:
+
+$$
+\widehat{\mathrm{SNR}}(f) = \frac{|H(f)|^2}{\langle |N|^2 \rangle_{f/2^{1/12} \le f' \le 2^{1/12} f}} . \tag{157}
+$$
+
+The gain plotted is not averaged that way; the page's smoothing, when chosen, applies to the gain alone as before.
+
+### 45.7 Interface
+
+The stepped result's slot gains an eleventh row (`kFraRows` = 11): the SNR of Eq. (151) in dB, missing where the point
+is missing. The impulse slot holds two channels where it held one: the impulse response, then the noise impulse on the
+same frames; `channels` = 1 where the run has no noise estimate. Both slots grow, so the results mapping's layout
+version becomes 4. The gateway passes row 10 on in `fra_result`, adds `snr_db` to `fra_gate`, and adds an `snr_db`
+column to both CSV files. The FRA page shows an SNR panel, against frequency in dB, with an information bubble, for
+every method that has an estimate; its information bubble gives the definition, Eq. (149) with its three cases, and
+each method's estimator with its equations. The bubble is long, so every information bubble now stops at 400 px high
+and scrolls inside (the user's choice; interfaces.md, Section 9.3). Table 87 lists the estimators.
+
+*Table 87. The noise estimate of each method, its cost and when it is missing.*
+
+| Method | Noise from | Extra measuring time | Missing when |
+|---|---|---|---|
+| Stepped sine, one or two inputs | Scatter of $H_m$ between $M$ segments of the window (Eqs. 150, 151) | None | The point is missing |
+| Periodic noise, MLS | Alternating sum of the periods (Eqs. 153, 154) | None | One period averaged |
+| Synchronised and linear sweeps | Frames $[a, a+L)$ of the division of a longer record (Eqs. 155, 156) | $E$ frames, about $L$ plus the latency | Longer record passes $2^{20}$ frames |
+| External trigger | The $L$ frames before the trigger | None | Ring no longer holds them |
+
+### 45.8 What was checked
+
+The check program `engine_diagnostics/fra_snr_checks.cpp` compares each estimator with the error that Gaussian white
+noise of known level actually leaves on the response, over many trials with fixed seeds, through the engine's own
+functions; Table 88 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
+$|\hat H - H|^2$ of the whole window's fit over 4000 trials, at an SNR near 30 dB; the error itself agrees with the
+Hann window's $6\sigma^2/(W A^2)$ within 2 %. For the periodic excitation (white, order 13, a delay and a two-tap filter)
+the reference is the response's error power over the bins of 200 Hz to 8 kHz in 20 trials. For the synchronised sweep
+(1 s, 100 Hz to 10 kHz, the record of Eq. 156 with $b = 0.1$ s, a search of 0.2 s, a tail of 0.2 s and a latency of
+0.05 s) the reference is the error of the impulse on $[-b, a)$ against a noiseless run, in three bands, over 4 trials.
+The gateway's `fra_check` adds a unit impulse with a noise impulse of $\sigma = 10^{-3}$ on 4096 frames: the noise power
+read back from the SNR of Eq. (157) is 1.006 times $\sigma^2 n$, the expected power of every bin, and the gain is the
+same with and without the noise impulse. The page's `fra_page_check.js` checks that the panel shows for a result with an
+SNR and hides without one, for the stepped and the gated results, and the value at the cursor. Not yet checked: a run on
+the sound card, since another session's engine held the engine directory when this was built, and the external
+trigger's noise, which needs an outside pulse.
+
+*Table 88. Each estimator's mean against the error that the noise actually leaves (ratio; 1 is exact).*
+
+| Case | Ratio | Tolerance |
+|---|---|---|
+| Stepped sine, one input, 1 kHz, window 0.24 s, $M = 16$ | 1.020 | 0.06 |
+| Stepped sine, one input, 100 Hz, window 0.24 s, $M = 6$ | 1.010 | 0.06 |
+| Stepped sine, one input, 100 Hz, window 0.16 s, $M = 4$ | 1.014 | 0.08 |
+| Stepped sine, two inputs, noise on both, 1 kHz | 0.992 | 0.06 |
+| Periodic white noise, 4 periods, reference from the output | 1.012 | 0.05 |
+| Periodic white noise, 5 periods (4 used for the noise) | 0.999 | 0.05 |
+| Periodic white noise, 4 periods, recorded reference with noise | 0.994 | 0.05 |
+| Sweep, longer record, 150 to 500 Hz | 1.076 | 0.15 |
+| Sweep, longer record, 500 Hz to 2 kHz | 1.012 | 0.15 |
+| Sweep, longer record, 2 to 9 kHz | 1.018 | 0.15 |
+| Sweep, rejected design (no longer record), 150 to 500 Hz / 0.5 to 2 kHz / 2 to 9 kHz | 0.939 / 0.771 / 0.139 | under 0.5 at the top |
+
+### 45.9 Choices made, which the user may change
+
+- The segment count of the stepped sine, $M = \min(16, \max(4, \lfloor c/4 \rfloor))$: more segments give a steadier
+  estimate but fewer cycles per segment.
+- The floor of $-30$ dB for a point with no response above the noise.
+- The noise power averaged over $\pm 1/12$ octave for the gated response.
+- The sweeps always record the extra $E$ frames, about 1.7 s at the page's defaults; a setting could make it optional.
+- A periodic run of one period has no SNR.
+
+## 46. Harmonics from a synchronised sweep
 
 A device's harmonic distortion against frequency is the measurement that audio programs draw most often after the
 frequency response, and one exponential sweep of a few seconds gives it for every harmonic at once. ARTA and REW draw
@@ -7697,7 +8303,7 @@ harmonics, the gateway turns each harmonic's response into its level against fre
 **Where each harmonic lies.** The engine's synchronised sweep (excitation 0, `gen_sweep_phase`) has the phase
 
 $$
-\varphi(t) = 2\pi f_1 L \left(e^{t/L} - 1\right), \qquad L = \frac{n}{f_1}, \tag{143}
+\varphi(t) = 2\pi f_1 L \left(e^{t/L} - 1\right), \qquad L = \frac{n}{f_1}, \tag{158}
 $$
 
 for the band $f_1$ to $f_2$, with $L$ the rate constant and $n$ a whole number of cycles chosen so that the sweep lasts
@@ -7706,7 +8312,7 @@ turns the sweep into the sum of its harmonics, the $k$-th carrying the phase $k\
 sweep's phase is
 
 $$
-\varphi(t + L\ln k) = k\varphi(t) + 2\pi f_1 L\,(k - 1), \tag{144}
+\varphi(t + L\ln k) = k\varphi(t) + 2\pi f_1 L\,(k - 1), \tag{159}
 $$
 
 so that the $k$-th harmonic at the time $t$ is the sweep itself $L \ln k$ later, less $n(k - 1)$ whole cycles. After
@@ -7723,7 +8329,7 @@ $\tfrac{1}{2} A \sqrt{L/\nu}$, and their ratio leaves $A_k/A$ at every $\nu$. Th
 $h_k$ thus holds at $\nu = kf$ the harmonic that the input made at $f$, and
 
 $$
-\mathrm{HD}_k(f) = \frac{A_k(f)}{A_1(f)} = \frac{\lvert H_k(kf)\rvert}{\lvert H_1(f)\rvert}. \tag{145}
+\mathrm{HD}_k(f) = \frac{A_k(f)}{A_1(f)} = \frac{\lvert H_k(kf)\rvert}{\lvert H_1(f)\rvert}. \tag{160}
 $$
 
 This is the ratio of the harmonic responses that Section 21 takes from the same sweep [A6, equations 10 and 34].
@@ -7734,12 +8340,12 @@ interface's own distortion.
 **The windows.** The gateway cuts each response out of the impulse result with a window around
 
 $$
-t_k = t_1 - L\ln k, \qquad w = \min\!\left(0.8\,L\ln\frac{K}{K - 1},\; 0.1\ \mathrm{s}\right), \qquad p = \frac{w}{5}, \tag{146}
+t_k = t_1 - L\ln k, \qquad w = \min\!\left(0.8\,L\ln\frac{K}{K - 1},\; 0.1\ \mathrm{s}\right), \qquad p = \frac{w}{5}, \tag{161}
 $$
 
 from $t_k - p$ to $t_k + w$, with half-Hann tapers of $p$ at both ends, for $k = 1$ to $K$: $t_1$ is the linear
 response's peak, $w$ the part after $t_k$, four fifths of the smallest gap between two harmonics' places (that between
-$K$ and $K - 1$) but at most 0.1 s, for the noise's sake (Eq. 152), and $p$ the part before it. Every response, the linear one included, has the same window, so that
+$K$ and $K - 1$) but at most 0.1 s, for the noise's sake (Eq. 167), and $p$ the part before it. Every response, the linear one included, has the same window, so that
 their spectra are smoothed alike. The harmonics read are 2 to $K = \min(5, \lfloor f_2/f_1 \rfloor)$, as many as the
 band allows up to the 5th, the harmonics that the Sweeps page and the Meters page read. Each window is transformed
 with zero padding to a power of two of at least twice its length and half the sample rate, as the gate is.
@@ -7749,7 +8355,7 @@ power over its band of a 24th of an octave,
 
 $$
 P_k(\nu) = \left\langle \lvert H_k \rvert^2 \right\rangle_{\nu\,2^{-1/48}}^{\,\nu\,2^{1/48}}, \qquad
-\mathrm{HD}_k(f) = \sqrt{\frac{P_k(kf)}{P_1(f)}}, \tag{147}
+\mathrm{HD}_k(f) = \sqrt{\frac{P_k(kf)}{P_1(f)}}, \tag{162}
 $$
 
 or from the power interpolated at $\nu$ where the band holds fewer than two bins of the transform. Every point thus
@@ -7760,13 +8366,13 @@ or too low. The window's short length smooths the response's edge at $f_1$ over 
 $1/(w + p)$. A level is therefore read only where
 
 $$
-f \ge \max\!\left(f_1\,e^{\tau/L},\; f_1 + \frac{5}{w + p}\right), \qquad f \le \frac{f_2\,e^{-\tau/L}}{k}. \tag{148}
+f \ge \max\!\left(f_1\,e^{\tau/L},\; f_1 + \frac{5}{w + p}\right), \qquad f \le \frac{f_2\,e^{-\tau/L}}{k}. \tag{163}
 $$
 
 The total harmonic distortion is that of the harmonics read at $f$,
 
 $$
-\mathrm{THD}(f) = \sqrt{\sum_{k} \mathrm{HD}_k(f)^2}, \tag{149}
+\mathrm{THD}(f) = \sqrt{\sum_{k} \mathrm{HD}_k(f)^2}, \tag{164}
 $$
 
 over every $k$ from 2 to $K$ with a level at $f$, as the stepped sine sums the harmonics in band; it holds no noise.
@@ -7777,7 +8383,7 @@ reference (interface note, Section 20.4), as the stepped sine's harmonics are.
 **What the engine keeps.** The run keeps the deconvolved response from
 
 $$
-b = \max\!\left(0.1\ \mathrm{s},\; L\ln(K + 1)\right) \tag{150}
+b = \max\!\left(0.1\ \mathrm{s},\; L\ln(K + 1)\right) \tag{165}
 $$
 
 ahead of the reference origin for the synchronised sweep, instead of 0.1 s, so that the window of the $K$-th
@@ -7788,12 +8394,12 @@ the record leaves the harmonics clear of the causal part. The impulse result hol
 harmonics whose windows no longer fit are reported as cut, with the remedy (a shorter tail or sweep).
 
 **The noise floor.** Each level comes with the floor that the measurement's noise sets on its reading: the same
-reading, Eq. (147), of a window of the same length $w + p$ at the end of the decay tail, from $T_\mathrm{tail} - (w + p)$
+reading, Eq. (162), of a window of the same length $w + p$ at the end of the decay tail, from $T_\mathrm{tail} - (w + p)$
 to $T_\mathrm{tail}$ after the origin, with $T_\mathrm{tail}$ the decay tail asked for, where neither the response nor
 a harmonic lies,
 
 $$
-N_k(f) = \sqrt{\frac{P_n(kf)}{P_1(f)}}, \tag{151}
+N_k(f) = \sqrt{\frac{P_n(kf)}{P_1(f)}}, \tag{166}
 $$
 
 with $P_n$ the noise window's band power. Noise at the frequency $\nu$ reaches the deconvolved response at the time
@@ -7811,77 +8417,77 @@ $d\nu$, so that the deconvolved noise of density $N_0$ holds $N_0\,\nu\,T_w / ((
 length $T_w = w + p$. At $\nu = kf$ their ratio is
 
 $$
-\frac{1}{N_k(f)^2} \approx \frac{P_\mathrm{rx}\,L}{k f\,N_0(kf)\,T_w}. \tag{152}
+\frac{1}{N_k(f)^2} \approx \frac{P_\mathrm{rx}\,L}{k f\,N_0(kf)\,T_w}. \tag{167}
 $$
 
-With $T_w$ growing as $L$, a longer sweep would buy resolution and no lower floor; the cap of Eq. (146) lets a sweep
+With $T_w$ growing as $L$, a longer sweep would buy resolution and no lower floor; the cap of Eq. (161) lets a sweep
 longer than the one that reaches it lower the floor by $10\log_{10}$ of the ratio of its $L$ to that sweep's, less
 that of the windows' lengths.
 
-**Where it is computed.** Three designs were weighed (Figure 116, Figure 117 and Figure 118). The gateway already
+**Where it is computed.** Three designs were weighed (Figure 124, Figure 125 and Figure 126). The gateway already
 transforms windows of the impulse result for the page's gate, off its event loop, and corrects them for the input
-filter; cutting out the harmonics' responses is the same work at $K + 1$ places, once per run (Figure 116). The page
+filter; cutting out the harmonics' responses is the same work at $K + 1$ places, once per run (Figure 124). The page
 fetches the impulse's samples and could do it too, but the levels would then live in that page alone, without the
-input filter's correction and out of the Files page's reach (Figure 117). The engine could do it after the
+input filter's correction and out of the Files page's reach (Figure 125). The engine could do it after the
 deconvolution, but that would need rows of its own in a results slot, in the program that keeps the real-time
-streams, for work that needs no real time (Figure 118).
+streams, for work that needs no real time (Figure 126).
 
-![Figure 116](figures/framework_sweepharm_gateway.png)
+![Figure 124](figures/framework_sweepharm_gateway.png)
 
-*Figure 116. The chosen design: the engine keeps the deconvolved response from ahead of the last harmonic; the
+*Figure 124. The chosen design: the engine keeps the deconvolved response from ahead of the last harmonic; the
 gateway cuts out each harmonic's response with a window, transforms it and divides its level by band by the linear
 response's; the FRA page draws the harmonics and the THD against frequency. Drawing:
 `scripts_archive/fig_sweep_harmonics.py`.*
 
-![Figure 117](figures/framework_sweepharm_page.png)
+![Figure 125](figures/framework_sweepharm_page.png)
 
-*Figure 117. A limited design: the page computes the levels from the impulse samples it fetches, so that they live in
+*Figure 125. A limited design: the page computes the levels from the impulse samples it fetches, so that they live in
 that page only, without the gateway's input-filter correction. Drawing: `scripts_archive/fig_sweep_harmonics.py`.*
 
-![Figure 118](figures/framework_sweepharm_engine.png)
+![Figure 126](figures/framework_sweepharm_engine.png)
 
-*Figure 118. The design not taken: the engine computes the levels after the deconvolution and publishes them in a
+*Figure 126. The design not taken: the engine computes the levels after the deconvolution and publishes them in a
 results slot of a new layout. Drawing: `scripts_archive/fig_sweep_harmonics.py`.*
 
 **The method checked in a prototype.** `scripts_archive/sweep_harmonics_prototype.py` plays the engine's synchronised
 sweep, with its fades, at $A = 0.5$ FS through the polynomial $x + 0.02x^2 + 0.04x^3 + 0.01x^4 + 0.02x^5$, each
 harmonic synthesised at the sweep's amplitude and faded out between 0.40 and 0.45 of the sample rate as a converter
-passes it, deconvolves the response by the engine's regularised division and reads the levels by Eqs. (146) to (148).
+passes it, deconvolves the response by the engine's regularised division and reads the levels by Eqs. (161) to (163).
 The exact levels follow from the polynomial: $-45.07$, $-50.85$, $-76.20$ and $-82.22$ dBc for the 2nd to the 5th
-harmonic. Over each harmonic's range of Eq. (148), from 20 Hz to 20 kHz at 48 kHz, the levels read lie within
+harmonic. Over each harmonic's range of Eq. (163), from 20 Hz to 20 kHz at 48 kHz, the levels read lie within
 0.16 dB of these for sweeps of 0.5, 2 and 8 s, and within 0.28 dB for 1 s, the largest errors at the ends of
-the ranges. Without the limits of Eq. (148), the fades put errors of 0.4 dB at the top of a 2 s sweep's range and of
-25 dB at that of a 0.5 s sweep, whose last 20 ms cover everything above 13 kHz. Figure 119 shows the deconvolved
+the ranges. Without the limits of Eq. (163), the fades put errors of 0.4 dB at the top of a 2 s sweep's range and of
+25 dB at that of a 0.5 s sweep, whose last 20 ms cover everything above 13 kHz. Figure 127 shows the deconvolved
 response with the windows.
 
-![Figure 119](figures/framework_sweepharm_response.png)
+![Figure 127](figures/framework_sweepharm_response.png)
 
-*Figure 119. The deconvolved response of the simulated device for a sweep of 2 s from 20 Hz to 20 kHz at 48 kHz
+*Figure 127. The deconvolved response of the simulated device for a sweep of 2 s from 20 Hz to 20 kHz at 48 kHz
 ($L = 0.3$ s), its magnitude against time from the linear response's peak, with the window of every response shaded:
 the 2nd to the 5th harmonics' responses lie at $-L\ln k$, and the floor near $-90$ dB is the ringing of the
 deconvolution's band edges at $f_1$ and $f_2$, outside the bands read. Drawing:
 `scripts_archive/fig_sweep_harmonics.py`, from the prototype's data.*
 
-For the page's default sweep, 2 s from 100 Hz to 10 kHz, Eq. (143) gives
-$n = \mathrm{round}(100 \times 2 / \ln 100) = 43$ cycles and $L = 0.43$ s; Eq. (146) gives $w = 0.8 \times 0.43 \times \ln 1.25 = 76.8$ ms and $p = 15.4$ ms, a
-resolution of $1/(92.1\ \mathrm{ms}) = 10.9$ Hz; and Eq. (148) reads the levels from
+For the page's default sweep, 2 s from 100 Hz to 10 kHz, Eq. (158) gives
+$n = \mathrm{round}(100 \times 2 / \ln 100) = 43$ cycles and $L = 0.43$ s; Eq. (161) gives $w = 0.8 \times 0.43 \times \ln 1.25 = 76.8$ ms and $p = 15.4$ ms, a
+resolution of $1/(92.1\ \mathrm{ms}) = 10.9$ Hz; and Eq. (163) reads the levels from
 $\max(100\,e^{0.02/0.43},\, 100 + 5 \times 10.9) = 154$ Hz up to $10\,000\,e^{-0.02/0.43}/k = 9550/k$ Hz: 4.8 kHz
 for the 2nd harmonic and 1.9 kHz for the 5th. The engine keeps $b = 0.43 \ln 6 = 0.77$ s ahead of the origin.
 
-**The settings.** Table 83 lists the choices with their cases and the one taken; the user asked for the feature and
+**The settings.** Table 89 lists the choices with their cases and the one taken; the user asked for the feature and
 may change any of them.
 
-*Table 83. The harmonics from a synchronised sweep: the choices, their cases and the one taken.*
+*Table 89. The harmonics from a synchronised sweep: the choices, their cases and the one taken.*
 
 | Setting | Cases | Taken |
 |---|---|---|
-| Where the levels are computed | The gateway, from the impulse result; the page, from the samples it fetches; the engine, in a results slot | The gateway (Figure 116) |
+| Where the levels are computed | The gateway, from the impulse result; the page, from the samples it fetches; the engine, in a results slot | The gateway (Figure 124) |
 | Harmonics | 2 to 5, as the Sweeps and Meters pages read them; 2 to 9 | 2 to $K = \min(5, \lfloor f_2/f_1 \rfloor)$ |
-| Windows | One length for all, from the smallest gap (Eq. 146); a length per harmonic from its own gap; at most 0.1 s, or as long as the gap allows | One length for all, the linear response's included, at most 0.1 s (after the live run) |
-| Noise floor | A window of the same length at the end of the decay tail (Eq. 151); none | Each harmonic's floor and the THD's in the message, the 2nd's drawn dashed (after the live run) |
-| Frequencies | 24 per octave, each the mean power of its band (Eq. 147); the transform's bins | 24 per octave |
-| Range | Limited by the fades and the window's resolution (Eq. 148); the whole band | Limited by Eq. (148) |
-| THD | The harmonics read at each frequency (Eq. 149); only where all are read | Those read at each frequency |
+| Windows | One length for all, from the smallest gap (Eq. 161); a length per harmonic from its own gap; at most 0.1 s, or as long as the gap allows | One length for all, the linear response's included, at most 0.1 s (after the live run) |
+| Noise floor | A window of the same length at the end of the decay tail (Eq. 166); none | Each harmonic's floor and the THD's in the message, the 2nd's drawn dashed (after the live run) |
+| Frequencies | 24 per octave, each the mean power of its band (Eq. 162); the transform's bins | 24 per octave |
+| Range | Limited by the fades and the window's resolution (Eq. 163); the whole band | Limited by Eq. (163) |
+| THD | The harmonics read at each frequency (Eq. 164); only where all are read | Those read at each frequency |
 | When | Once per run, when a synchronised sweep's impulse arrives; on the page's request | Once per run |
 | Where shown | The FRA page's distortion plot, with the impulse plot marking the harmonics' places | The distortion plot, and the marks in the impulse plot |
 | Corrections | The input filter at $f$ and $kf$, as for the stepped sine; the loopback compensation | The input filter only, as for the stepped sine |
@@ -7893,7 +8499,7 @@ Section 13.3.
 
 **Checks.** `gateway/checks/sweep_harmonics_check.cpp` plays the synchronised sweep through the same polynomial with
 band-limited harmonics, deconvolves it by the engine's regularised division and checks the levels against the exact
-ones (within 0.16 dB, as the prototype read them), the range of Eq. (148), the THD of Eq. (149), the harmonics cut
+ones (within 0.16 dB, as the prototype read them), the range of Eq. (163), the THD of Eq. (164), the harmonics cut
 when the response kept is short, the input filter's correction with a real high-pass on the response, the noise
 floor (at $-94$ dBc without noise; with white noise over the whole record, the 2nd harmonic reading the power sum of
 its level and its floor within 0.11 dB and the 5th, far under its floor, reading the floor), the window's cap for an
@@ -7907,35 +8513,35 @@ their floors (117 checks pass).
 **Live results.** On the Windows test computer, through the built-in speaker and the built-in microphone, with the
 page's default sweep (2 s from 100 Hz to 10 kHz at $-16$ dBFS, a tail of 1 s), the impulse result
 starts $L\ln 6 = 0.77$ s ahead of the origin, and `fra_harmonics` holds the four harmonics over their ranges of
-Eq. (148), from 154 Hz up to 4.8 kHz for the 2nd and 1.9 kHz for the 5th, with no harmonic cut (Figure 120 and
-Figure 121). Through this path every level read lies within 10 dB of its noise floor, and the stepped sine at the same
+Eq. (163), from 154 Hz up to 4.8 kHz for the 2nd and 1.9 kHz for the 5th, with no harmonic cut (Figure 128 and
+Figure 129). Through this path every level read lies within 10 dB of its noise floor, and the stepped sine at the same
 level reads the 2nd and 3rd harmonics 12 to 18 dB lower (the median over three runs): the sweep's levels here are its
-floor, $-20$ to $-40$ dBc, and the device's harmonics, $-35$ to $-60$ dBc by the stepped sine, lie under it. Eq. (152)
+floor, $-20$ to $-40$ dBc, and the device's harmonics, $-35$ to $-60$ dBc by the stepped sine, lie under it. Eq. (167)
 with the room's noise as the live check measured it with nothing playing ($-72$ dBFS per bin of 5.9 Hz at 1 kHz,
 falling to $-87$ dBFS at 5 kHz) and $P_\mathrm{rx}$ at $-25.5$ dB relative to full scale, as the Meters page read the
 1 kHz tone at this level, puts the 2nd harmonic's floor near $-39$ dBc at 1 kHz; the floor read there is near
 $-25$ dBc. The noise in the response is thus some 14 dB above that of the quiet room, and the floor is flatter with
 frequency than the room's noise; what adds it, whether the room's noise moving between the measurements, the device's
 or the converter's processing in shared mode, or the streams' timing, was not settled. Windows' input processing
-switched off ("raw") changed the floor by less than its scatter. The floor scales with the sweep's length as Eq. (152)
+switched off ("raw") changed the floor by less than its scatter. The floor scales with the sweep's length as Eq. (167)
 says: an 8 s sweep, its window at the cap ($w + p = 120$ ms), lowered it by 4 to 6 dB against the 2 s sweep (from
-$-26.6$ to $-32.0$ dBc at 1.17 kHz and from $-34.6$ to $-40.3$ dBc at 2.9 kHz), where Eq. (152) gives
+$-26.6$ to $-32.0$ dBc at 1.17 kHz and from $-34.6$ to $-40.3$ dBc at 2.9 kHz), where Eq. (167) gives
 $10\log_{10}(1.74/0.43) - 10\log_{10}(120/92) = 4.9$ dB; before the cap, an 8 s sweep did not lower it. Below about
 300 Hz some levels stand up to 15 dB above the floor while the stepped sine reads lower still, noise that the tail
 does not hold. In this room, then, the stepped sine and the Sweeps page are the tools for harmonics below about
 $-30$ dBc; the sweep's harmonics need a quieter path, such as an interface's output cabled to its input, a higher
 level, or a longer sweep.
 
-![Figure 120](figures/framework_sweepharm_page_distortion.png)
+![Figure 128](figures/framework_sweepharm_page_distortion.png)
 
-*Figure 120. The FRA page's Distortion plot for the page's default sweep through the built-in speaker and microphone:
+*Figure 128. The FRA page's Distortion plot for the page's default sweep through the built-in speaker and microphone:
 the THD and the 2nd to the 4th harmonic, and the 2nd harmonic's noise floor (dashed, grey), with the readout at
 259 Hz. The levels follow the floor: here they are the measurement's noise, not the speaker's distortion, which the
 stepped sine reads 12 to 18 dB lower. Screenshot: `scripts_archive/sweepharm_shots.py`.*
 
-![Figure 121](figures/framework_sweepharm_page_impulse.png)
+![Figure 129](figures/framework_sweepharm_page_impulse.png)
 
-*Figure 121. The impulse plot of the same run over the whole record kept, from $-0.77$ s to 2 s, with the places of
+*Figure 129. The impulse plot of the same run over the whole record kept, from $-0.77$ s to 2 s, with the places of
 the 2nd to the 5th harmonic marked at $-L\ln k$ ahead of the linear response's peak, the gate shaded around it.
 Screenshot: `scripts_archive/sweepharm_shots.py`.*
 
@@ -8187,3 +8793,13 @@ Screenshot: `scripts_archive/sweepharm_shots.py`.*
   pulse-width code kept and phase modulation added; §2, p. 2, legacy receivers with a crystal filter at 60 kHz and an
   envelope detector; §2.1, p. 2, antipodal binary phase-shift keying, a binary one as a 180° reversal of the
   carrier's phase. https://www.nist.gov/document/nist-enhanced-wwvb-broadcast-format-101-2013-11-06pdf
+- [TS1] chrony, Examples, last updated 2026-08-27: Section 1, "Client using public servers" (the system clock
+  usually within a few milliseconds, significantly worse on asymmetric routes; 2 to 3 ms most of the time in the test,
+  excursions to about 8 ms); Section 2, "Client using local server and software timestamping" (stable to about 2 µs, a
+  constant error of about 5 µs from asymmetric software timestamps); Section 3, "Client using local server and hardware
+  timestamping" (stable to a few tens of nanoseconds; about 250 ns against the server's reference clock if the error of
+  asymmetric PCIe latency is not larger than 100 ns). https://chrony-project.org/examples.html
+- [TS2] chrony, Frequently Asked Questions, last updated 2026-08-27: Section 2.7, "How can I improve the accuracy of
+  the system clock with NTP sources?" (the `hwtimestamp` directive; with hardware timestamping, good switches and short
+  polling, sub-microsecond accuracy and stability of a few tens of nanoseconds might be possible).
+  https://chrony-project.org/faq.html

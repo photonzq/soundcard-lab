@@ -149,7 +149,7 @@ function cell(v, digits) {
 }
 
 function hz(f) {
-    return f >= 1000 ? `${Number((f / 1000).toPrecision(4))} kHz` : `${Number(Number(f).toPrecision(4))} Hz`;
+    return Engineering.frequency(Number(f));
 }
 
 function db(v) {
@@ -564,6 +564,10 @@ function buildDiagram(C, list, refit = true) {
         place(box, FX, rowY(i), G.fw, G.bh);
         box.setAttribute("aria-label", `${rowName(i)}: filter`);
         const fl = [el("div", "small filter-text", box), el("div", "small filter-text", box)];
+        // the applied filter's magnitude, small (curvePoints), at the box's right end
+        const curve = svgEl("svg", {class: "filter-curve", width: CURVE.w, height: CURVE.h,
+                                    viewBox: `0 0 ${CURVE.w} ${CURVE.h}`, "aria-hidden": "true"}, box);
+        const cline = svgEl("polyline", {points: ""}, curve);
         box.addEventListener("click", () => GenFilter.open(slotOf(i), rowName(i), box));
         const junctions = [];
         for (let j = 0; j < C; j++) {
@@ -576,7 +580,7 @@ function buildDiagram(C, list, refit = true) {
             cb.addEventListener("change", () => route(i, j, cb));
             junctions.push(cb);
         }
-        rows[i] = {block: b, head, on, lab, btns, text, junctions, box, fl};
+        rows[i] = {block: b, head, on, lab, btns, text, junctions, box, fl, curve, cline, curveF: null};
     }
     for (let j = 0; j < C; j++) {  // each output's symbol at the top of its bus
         const s = el("span", "small bus-label io-symbol", d);
@@ -787,14 +791,65 @@ function openPending() {
     }
 }
 
-// A row's filter box: the filter's short summary and its sections, taps and delay, or "No filter" (genfilter.js).
+// The magnitude of an applied filter in its box (interfaces.md, Section 25.5), three times the limiter's symbol
+// (16 x 12 px): the frequency on a log axis across the preview's span (10 Hz to 0.45 fs), the level from +12 dB at the
+// top to -60 dB at the bottom, clipped. A pixel column holds the lowest and highest level of the points it covers, so
+// that a notch narrower than a pixel still shows; a level the gateway sends as null (no output at all) is at the bottom.
+// Every point lies within the curve's box, 1 px inside its edges, whatever the answer holds: the span is that of the
+// positive finite frequencies, a frequency that is not one is left out, the columns and levels are clamped, and a level
+// that is not a number counts as the bottom. The svg also clips (generator.css), so the box never grows or scrolls.
+const CURVE = {w: 48, h: 36, top: 12, bottom: -60};
+function curvePoints(f, mag) {
+    if (!Array.isArray(f) || !Array.isArray(mag)) return "";
+    const n = Math.min(f.length, mag.length), W = CURVE.w - 2, H = CURVE.h - 2;
+    const ok = v => typeof v === "number" && Number.isFinite(v) && v > 0;
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    let l0 = Infinity, l1 = -Infinity;
+    for (let k = 0; k < n; k++) {
+        if (!ok(f[k])) continue;
+        const l = Math.log10(f[k]);
+        l0 = Math.min(l0, l);
+        l1 = Math.max(l1, l);
+    }
+    if (!(l1 > l0)) return "";
+    const y = db => (1 + H * (CURVE.top - clamp(db, CURVE.bottom, CURVE.top)) / (CURVE.top - CURVE.bottom)).toFixed(1);
+    const cols = new Map();
+    for (let k = 0; k < n; k++) {
+        if (!ok(f[k])) continue;
+        const db = typeof mag[k] === "number" && !Number.isNaN(mag[k]) ? mag[k] : CURVE.bottom;  // +-Infinity clamped
+        const c = clamp(Math.round(W * (Math.log10(f[k]) - l0) / (l1 - l0)), 0, W);
+        const e = cols.get(c);
+        if (e) { e.lo = Math.min(e.lo, db); e.hi = Math.max(e.hi, db); e.last = db; }
+        else cols.set(c, {first: db, lo: db, hi: db, last: db});
+    }
+    const pts = [];
+    for (const c of [...cols.keys()].sort((a, b) => a - b)) {
+        const e = cols.get(c), x = 1 + c;
+        for (const v of [e.first, e.hi, e.lo, e.last]) {
+            const p = `${x},${y(v)}`;
+            if (pts[pts.length - 1] !== p) pts.push(p);
+        }
+    }
+    return pts.join(" ");
+}
+
+// A row's filter box: the filter's short summary and its sections, taps and delay, or "No filter" (genfilter.js), and
+// at its right end the applied filter's curve; a box with an active filter keeps that room while the curve is asked
+// for, and its curve is dimmed while the engine does not have the filter.
 function showFilterBox(i) {
-    const r = rows[i], b = GenFilter.box(slotOf(i));
+    const r = rows[i], s = slotOf(i), b = GenFilter.box(s);
     r.fl.forEach((e, k) => {
         setText(e, b.lines[k].text);
         e.className = "small filter-text" + (b.lines[k].cls ? " " + b.lines[k].cls : "");
     });
     r.box.title = b.title;
+    r.box.classList.toggle("has-curve", !!b.curve);
+    r.curve.classList.toggle("none", !!b.dim);
+    const t = b.curve ? GenFilter.thumb(s) : null;
+    if ((t ? t.f : null) !== r.curveF) {
+        r.curveF = t ? t.f : null;
+        r.cline.setAttribute("points", t ? curvePoints(t.f, t.mag) : "");
+    }
 }
 
 // Dialogs of rows that are no longer shown (removed or moved, here or on another page) shut.
@@ -882,6 +937,7 @@ function showDiagram(m) {
         const r = rows[i], rc = record(i), on = plays(i);
         showFilterBox(i);
         r.on.checked = on;
+        r.block.classList.toggle("playing", on);
         r.lab.classList.toggle("accent-text", on);
         const lines = i === 0 ? toneSummary(rc) : i <= SOURCES ? sourceSummary(rc, unitsOf(rc), inputOf(i) >= 0) :
             i === FRA_ROW ? fraSummary(m) : xtoneSummary(rc);
@@ -905,7 +961,10 @@ function showDiagram(m) {
             e.className = "small block-text" + (caution ? " status-warning" : "");
         });
         const mask = maskOf(rc);
-        r.junctions.forEach((cb, j) => { cb.checked = (mask >> j & 1) === 1; });
+        r.junctions.forEach((cb, j) => {
+            cb.checked = (mask >> j & 1) === 1;
+            cb.classList.toggle("playing", on && cb.checked);
+        });
     }
     if (m.output) {
         const o = m.output, clipped = o.counters.clipped_samples;
@@ -1557,7 +1616,7 @@ function drawTime() {
     // the trace's first frame, so that the trace, drawn at its own fractional x0, keeps its crossing on t = 0 and the
     // axis stands still (as on the main page's scope).
     const x0 = -0.1 * span;
-    const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
+    const timeAxis = Engineering.time(span), xs = 1 / timeAxis.scale, xUnit = timeAxis.unit;
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
     for (let i = 0; i <= 10; i++) {
@@ -1600,16 +1659,6 @@ function drawTime() {
     P.frame(xUnit, pre.unit);
 }
 
-// The time plot's labels, on every second of its 8 grid lines from ymin in steps of ystep, divided by the prefix's
-// scale: with the decimals of the step (fmt), and one more when a label needs it, as the ranges of 5 times a power of
-// ten put labels at 2.5 times one (±5 mV: -2.5 mV, not -3).
-function yTickText(ymin, ystep, scale) {
-    const s = ystep / scale, at = i => (ymin + i * ystep) / scale;
-    let step = s;
-    for (let i = 0; i <= 8; i += 2) if (Math.abs(parseFloat(fmt(at(i), s)) - at(i)) > s * 1e-6) step = s / 10;
-    return i => fmt(at(i), step);
-}
-
 function drawFreq() {
     const P = freqPlot, c = P.ctx;
     if (!P.visible) return;
@@ -1619,7 +1668,7 @@ function drawFreq() {
     const pu = previewUnits(), top = spectrumTop(pu), bottom = top + parseFloat($("pv-bottom").value);
     const X = f => ax.frac(f) * P.pw;
     const Y = v => (top - v) / (top - bottom) * P.ph;
-    for (const t of ax.ticks) P.gridX(X(t.f), t.label);
+    frequencyGrid(P, ax);
     const dy = (top - bottom) > 100 ? 20 : 10;
     for (let v = top; v >= bottom; v -= dy) P.gridY(Y(v), fmt(v, dy));
     P.clip();
@@ -1637,7 +1686,7 @@ function drawFreq() {
     P.unclip();
     if (!specFrame) P.message(state && !state.output ? "no output stream" : "no data");
     if (staleSince && specFrame) P.stale(staleText());
-    P.frame("Hz", pu.unit);
+    P.frame(ax.unit, pu.unit);
 }
 
 function requestDraw() {
@@ -1696,7 +1745,7 @@ function outTable(ch, stale) {
     const row = (name, f) => `<tr><td>${name}</td>` + cols.map((x, c) => `<td class="num">${f(x, c)}</td>`).join("") +
         "</tr>";
     showIn($("pv-table"), head +
-        row(`RMS (${pu.unit})`, (x, c) => cell(plus(x.rms_dbfs, pu.off(c)), 2)) +
+        row(`RMS (${pu.unit})`, (x, c) => x.peak === 0 ? "−∞" : cell(plus(x.rms_dbfs, pu.off(c)), 2)) +
         row(`Peak (${pre.unit})`, (x, c) => cell(lin(x.peak, c), pre.dec)) +
         row("Crest factor", x => cell(x.crest, 3)) +
         row(`DC (${pre.unit})`, (x, c) => cell(lin(x.mean, c), pre.dec + 1)) +
@@ -1992,7 +2041,8 @@ $("t-volts").addEventListener("change", () => {
 $("t-start").addEventListener("click", () => send(toneMessage({on: !curTone().on})));
 $("t-close").addEventListener("click", () => $("tone-dialog").close());
 // The filter editor (genfilter.js) sends through this page's connection; the filter boxes open it.
-GenFilter.init({send});
+// A slot's curve came or went: its row's filter box is drawn again.
+GenFilter.init({send, thumb: s => rows.forEach((r, i) => { if (r && slotOf(i) === s) showFilterBox(i); })});
 ["pv-span", "pv-trig", "pv-gphase", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
     previewFields();
     timeFrame = null;

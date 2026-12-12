@@ -1,10 +1,10 @@
-"""Prototype of the harmonic levels read from a synchronised exponential sweep (framework_plan.md, Section 43), in numpy,
+"""Prototype of the harmonic levels read from a synchronised exponential sweep (framework_plan.md, Section 46), in numpy,
 before the gateway's C++ (gateway/src/sweep_harmonics.cpp). It plays the engine's synchronised sweep (gen_sweep_frames,
 gen_sweep_phase: phi(t) = 2 pi f1 L (exp(t/L) - 1) with f1 L whole, 20 ms raised-cosine fades) through a memoryless
 polynomial P(x) = x + a2 x^2 + a3 x^3 + a4 x^4 + a5 x^5 (each harmonic synthesised at the sweep's amplitude and faded
 out below half the sample rate, as a converter passes them), deconvolves the response by the engine's regularised division
 (fra_sweep_deconvolve: Y conj(X) / (|X|^2 + eps), eps = 1e-8 max|X|^2 in the band and max|X|^2 outside), cuts out
-each harmonic's response at L ln k ahead of the linear one with the window rules of Section 43, and compares the
+each harmonic's response at L ln k ahead of the linear one with the window rules of Section 46, and compares the
 levels against frequency with the exact ones of the polynomial, the harmonics of P(A sin theta) from a fine FFT over
 one period.
 
