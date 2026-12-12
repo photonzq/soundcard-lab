@@ -7575,6 +7575,25 @@ Google Drive (reported FAT32) and one on C: (NTFS), on Linux against `/boot/efi`
 the limit and each stream's time to it, 11 185 s for a stereo stream at 48 kHz, and a recording of 3.5 h on the FAT
 folder refused with no folder made.
 
+### 41.7 The absolute time of a recording
+
+A recording said when it began only by `started_utc`, the recorder's wall clock to the second, taken when it opened
+its files: its first frame can lie hundreds of milliseconds from it (the device's buffer, up to 200 ms here, and the
+30 ms copy), and up to 10.6 s before it with a start in the past. The packets' times in the block records are precise,
+but on a clock that counts from the machine's start. The sidecar now pairs that clock with UTC and gives the first
+frame's UTC (interfaces.md, Section 15.5, "Its absolute time"; the recording guide, Section 11), at the user's
+condition that the cost be low: an anchor costs 0.26 µs on the Linux test machine and 0.4 to 1.8 µs on the Windows
+test computer, one a minute, and about 60 bytes of the sidecar; nothing changes in the engine.
+
+`recorder_check` checks the fields against its synthetic engine, whose packets carry exactly 10 000 times their first
+index, and finds the first frame's time exactly. `scripts_archive/recorder_limit/time_live_check.py` records the input
+and the output for 130 s with the engine and passed 14 of 14 on each system: four anchors, each read within 0.1 µs;
+UTC and the packet clock advancing alike between them to 0.01 ppm; the first frame's time against a straight line
+through every packet of the block file within 54 µs (input) and 151 µs (output) on Linux, whose packets scatter by 606
+µs and 67 µs rms, and within 0.3 µs and 2.4 µs on Windows, whose input packets scatter by 7.3 µs rms; and its UTC 0.27
+to 0.93 s after `started_utc`'s whole second. What it leaves open is the delay inside the device, between the sound at
+the converter and the packet's time.
+
 ## 42. A histogram of the samples
 
 A histogram of the samples shows how a signal's values are distributed: a sine's two peaks at its extremes, noise's

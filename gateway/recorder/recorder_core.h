@@ -36,6 +36,14 @@ struct RecItem {
     std::string data;
 };
 
+// The engine's packet clock and UTC read together (interfaces.md, Section 15.5, `time`): the clock of the block records'
+// qpc_100ns (engine/src/platform_*.cpp, plat_monotonic_100ns: CLOCK_MONOTONIC on Linux, the performance counter on
+// Windows) and UTC (plat_utc_100ns: since 1601-01-01, as a Windows FILETIME), both in 100-ns units, the clock's reading
+// taken as the middle of two reads around the UTC read, and half the time between those two.
+struct RecTimeAnchor {
+    uint64_t clock_100ns, utc_100ns, half_gap_100ns;
+};
+
 struct RecordedChannelMap {
     uint64_t first_index;
     uint64_t end_index;  // exclusive
@@ -78,7 +86,20 @@ struct StreamRecorder {
     std::thread writer;
     std::string started_utc;
     std::atomic<bool>* gate;  // checks only: a disk that stalls; the writer waits until it is true
+    // the sidecar's time (under mu): the anchors, the system's synchronization at the start (1 yes, 0 no, -1 not
+    // known), and the first frame's time on the packet clock as the mean over the first packets that carry a time
+    // (first_clock_base plus the mean of their offsets from it)
+    std::vector<RecTimeAnchor> anchors;
+    int sync_state;
+    uint64_t first_clock_base;
+    double first_clock_sum;
+    uint32_t first_clock_n;
 };
+
+// One anchor: the best of five reads, the one whose clock reads lie closest together.
+RecTimeAnchor rec_time_anchor();
+// Add an anchor to the recording's sidecar (the recorder adds one every 60 s; rec_start and the end add their own).
+void rec_add_anchor(StreamRecorder* r, const RecTimeAnchor& a);
 
 // A recorder of the stream from first_index (inclusive) to stop_index (exclusive; has_stop false: until rec_finish).
 // info is copied; max_poll_frames 0 means the stream's rate.
