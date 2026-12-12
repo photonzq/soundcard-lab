@@ -7608,6 +7608,11 @@ changes later.
 | When it counts | While the panel is open; always | While the panel is open, so that a closed panel costs nothing |
 | Updates | Four a second; with every block | Four a second |
 
+Fit's rule, $\lvert\mu\rvert + 6\sigma$, suits noise, whose rare large samples a span from the largest sample would
+follow. For a sine, whose largest value is only $\sqrt{2}\,\sigma$, it gives a span of $6/\sqrt{2} = 4.2$ times the
+amplitude, rounded up to the next span of 1, 2 or 5 (Figure 115). A span from the largest sample was weighed against it,
+and the user kept $\lvert\mu\rvert + 6\sigma$.
+
 A setting that changes the bins, the range or the time clears the histogram; Hold stops the counting and keeps what was counted;
 Clear starts again. The statistics go into a table under the plot, laid out as the measurements tables are (interface
 note, Section 9.4), and Save CSV writes the bins, the counts, the density and the cumulative distribution with the
