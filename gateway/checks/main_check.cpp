@@ -656,6 +656,72 @@ static void check_measure() {
         check_num("peak_frequency " + nm, meas_peak_frequency(y.data(), frames, 48000.0), D(v, "peak"), 0, 1e-9);
         check_num("crossing_frequency " + nm, meas_crossing_frequency(y.data(), frames, 48000.0, kNaN), D(v, "crossing"), 0, 1e-9);
     }
+    // Pulse measurements (framework_plan.md, Section 51) on a trapezoid train whose values follow in closed form: low
+    // -0.4, high 0.6, a 20-frame rising ramp from frame 50 with a one-frame spike to 0.7 at its top (frame 70), the
+    // top held to frame 220, a 10-frame falling ramp, the period 480 frames (100 Hz at 48 kHz), four periods. The state
+    // levels are the centres of the histogram's modal bins (pp = 1.1, bins of 0.011): low -0.4 + 0.5 * 0.011, high
+    // -0.4 + 90.5 * 0.011 (0.6 lies in bin floor(1.0 / 1.1 * 100) = 90), so the step is 0.99. On a ramp of slope 1/20
+    // per frame the 10-to-90 % rise takes 20 * 0.8 * 0.99 frames, the fall 10 * 0.8 * 0.99 frames; the 50 % level
+    // low + 0.495 is crossed upwards at 50 + 20 (level + 0.4) and downwards at 220 + 10 (0.6 - level); the overshoot
+    // is (0.7 - high) / 0.99.
+    {
+        const double fs = 48000.0;
+        const uint32_t period = 480, periods = 4;
+        std::vector<float> x(period * periods);
+        for (uint32_t k = 0; k < x.size(); ++k) {
+            const double t = k % period;
+            double y = -0.4;
+            if (t >= 50 && t < 70) y = -0.4 + (t - 50) / 20.0;
+            else if (t == 70) y = 0.7;
+            else if (t > 70 && t < 220) y = 0.6;
+            else if (t >= 220 && t < 230) y = 0.6 - (t - 220) / 10.0;
+            x[k] = static_cast<float>(y);
+        }
+        const MeasWaveform w = meas_waveform(x.data(), x.size(), 1, fs, nullptr, 0)[0];
+        const double bw = 1.1 / 100.0, low = -0.4 + 0.5 * bw, high = -0.4 + 90.5 * bw, step = high - low;
+        const double l50 = low + 0.5 * step, up = 50.0 + 20.0 * (l50 + 0.4), down = 220.0 + 10.0 * (0.6 - l50);
+        const double tol_lv = 1e-6, tol_s = 1e-6 / fs;  // float samples: a millionth of a frame
+        check_num("pulse trapezoid: low level", w.low, low, tol_lv);
+        check_num("pulse trapezoid: high level", w.high, high, tol_lv);
+        check_num("pulse trapezoid: rise time 10 to 90 % (s)", w.rise_s, 20.0 * 0.8 * step / fs, tol_s);
+        check_num("pulse trapezoid: fall time 90 to 10 % (s)", w.fall_s, 10.0 * 0.8 * step / fs, tol_s);
+        check_num("pulse trapezoid: overshoot (%)", w.overshoot_pct, (0.7 - high) / step * 100.0, 1e-4);
+        check_num("pulse trapezoid: width at 50 % (s)", w.width_s, (down - up) / fs, tol_s);
+        check_num("pulse trapezoid: frequency (Hz)", w.freq_hz, fs / period, 1e-6, 1e-6);
+        check_num("pulse trapezoid: duty cycle = width x frequency (%)", w.duty_pct, w.width_s * w.freq_hz * 100.0, 1e-9);
+        // no level is given for a constant (no peak-to-peak range for the histogram)
+        std::vector<float> dc(1000, 0.25f);
+        const MeasWaveform c = meas_waveform(dc.data(), dc.size(), 1, fs, nullptr, 0)[0];
+        check_num("pulse of a constant: no low level (NaN = none)", c.low, kNaN, 0);
+        check_num("pulse of a constant: no rise time (NaN = none)", c.rise_s, kNaN, 0);
+    }
+    // The correlation readout's peak (Section 51): a parabola through the largest point and its neighbours finds the
+    // vertex of a sampled parabola exactly; lags count from the centre index, a positive lag meaning the second input
+    // is later.
+    {
+        const double fs = 48000.0;
+        const uint32_t nr = 201, centre = 100;
+        for (double lag : {37.3, -12.75, 0.0}) {
+            std::vector<float> r(nr);
+            for (uint32_t k = 0; k < nr; ++k) {
+                const double dk = static_cast<double>(k) - centre - lag;
+                r[k] = static_cast<float>(std::max(0.8 - 0.01 * dk * dk, -0.2));
+            }
+            const MeasCorrelation m = meas_correlation_peak(r.data(), nr, centre, fs);
+            const std::string nm = "correlation peak of a parabola at lag " + num_text(lag);
+            check_num(nm + ": valid", m.valid ? 1.0 : 0.0, 1.0, 0);
+            check_num(nm + ": lag (frames)", m.lag_frames, lag, 1e-5);
+            check_num(nm + ": delay (s)", m.delay_s, lag / fs, 1e-5 / fs);
+            check_num(nm + ": peak", m.peak, 0.8, 1e-6);
+        }
+        std::vector<float> neg(nr, -0.1f);
+        check_num("correlation peak of a row without a positive value: valid (0 = no)",
+                  meas_correlation_peak(neg.data(), nr, centre, fs).valid ? 1.0 : 0.0, 0.0, 0);
+        std::vector<float> edge(nr, 0.0f);
+        edge[0] = 1.0f;
+        const MeasCorrelation e = meas_correlation_peak(edge.data(), nr, centre, fs);
+        check_num("correlation peak at the first lag: lag (frames, no interpolation)", e.lag_frames, -100.0, 0);
+    }
     yyjson_arr_foreach(J(R, "a_weighting"), i, n, v) {
         const double f = yyjson_get_num(yyjson_arr_get(v, 0));
         check_num("a_weighting_power(" + num_text(f) + ")", a_weighting_power(f), yyjson_get_num(yyjson_arr_get(v, 1)), 1e-300, 1e-13);

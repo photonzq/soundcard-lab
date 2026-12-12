@@ -21,6 +21,7 @@ const TRACE_PAGES = [
     ["Scope and spectrum", [
         ["scope", "Scope", "The input's samples of the scope's trace shown, at full rate, with the time from the trigger"],
         ["spectrum", "Spectrum", "The spectrum in dBFS, with the cross-spectrum's row while it is on"],
+        ["correlation", "Correlation", "The correlation of the input pair against lag, while the cross box shows a correlation"],
         ["measurements", "Measurements", "The measurements of the main page, a row each"]]],
     ["Generator", [
         ["out_scope", "Output in time", "The generator page's preview of the output in time"],

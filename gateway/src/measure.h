@@ -82,7 +82,21 @@ struct MeasSpectrum {
 
 struct MeasWaveform {
     double mean, rms, ac_rms, max, min, pp, crest, rms_dbfs, freq_hz;
+    // pulse measurements (Section 51; IEEE 181's state levels): the low and high levels, the first rising and falling
+    // edges' 10 to 90 % times (s), the overshoot above the high level (% of the step), the width at 50 % of the step
+    // from the first rising crossing to the next falling one (s), and that width over the period from freq_hz (%); NaN
+    // where the trace holds no such edge
+    double low, high, rise_s, fall_s, overshoot_pct, width_s, duty_pct;
 };
+
+// The peak of a correlation against lag (values r[0 .. n-1], value i at lag i - center frames): its lag to a fraction
+// of a frame by a parabola through the largest value and its neighbours, the delay lag / fs, and the parabola's height
+// (Section 51).
+struct MeasCorrelation {
+    bool valid;
+    double lag_frames, delay_s, peak;
+};
+MeasCorrelation meas_correlation_peak(const float* r, uint32_t n, uint32_t center, double fs);
 
 // Intermodulation of the two largest tones in the band, or invalid when no second tone lies within `within_db` of the
 // largest (a harmonic of the largest, 2 to 5 times its frequency, does not count as a second tone). See measure.cpp.

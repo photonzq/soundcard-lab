@@ -504,6 +504,54 @@ double meas_crossing_frequency(const double* y, uint64_t n, double fs, double f_
     return std::isnan(f) ? f0 : f;
 }
 
+// The pulse measurements of one channel's trace y (Section 51), written into w (freq_hz already set). The state
+// levels are IEEE 181's: the modes of the lower and upper halves of a 100-bin histogram of the trace. The edges are the
+// first rising crossing of 10 % of the step followed by 90 %, and the first falling one of 90 % followed by 10 %, each
+// interpolated between frames; the width runs from the first rising crossing of 50 % to the next falling one.
+static void meas_pulse(const double* y, uint64_t n, double fs, MeasWaveform* w) {
+    w->low = w->high = w->rise_s = w->fall_s = w->overshoot_pct = w->width_s = w->duty_pct = kNaN;
+    if (n < 8 || !(w->pp > 0.0) || !(fs > 0)) return;
+    const int bins = 100;
+    std::vector<uint64_t> hist(bins, 0);
+    for (uint64_t i = 0; i < n; ++i) {
+        int b = static_cast<int>((y[i] - w->min) / w->pp * bins);
+        hist[static_cast<size_t>(std::min(std::max(b, 0), bins - 1))]++;
+    }
+    int lo = 0, hi = bins / 2;
+    for (int b = 0; b < bins / 2; ++b) if (hist[b] > hist[lo]) lo = b;
+    for (int b = bins / 2; b < bins; ++b) if (hist[b] > hist[hi]) hi = b;
+    const double low = w->min + (lo + 0.5) * w->pp / bins, high = w->min + (hi + 0.5) * w->pp / bins;
+    w->low = low;
+    w->high = high;
+    const double step = high - low;
+    if (!(step > 0.1 * w->pp)) return;  // no two states: not a pulse
+    const auto level = [&](double frac) { return low + frac * step; };
+    // the time (frames, fractional) of the first crossing of level v in direction up (or down) at or after frame from
+    const auto cross = [&](double v, bool up, double from) -> double {
+        for (uint64_t i = static_cast<uint64_t>(std::max(from, 0.0)); i + 1 < n; ++i) {
+            const bool hit = up ? (y[i] < v && y[i + 1] >= v) : (y[i] > v && y[i + 1] <= v);
+            if (hit) return static_cast<double>(i) + (v - y[i]) / (y[i + 1] - y[i]);
+        }
+        return -1.0;
+    };
+    const double r10 = cross(level(0.1), true, 0.0);
+    const double r90 = r10 >= 0 ? cross(level(0.9), true, r10) : -1.0;
+    if (r90 >= 0) w->rise_s = (r90 - r10) / fs;
+    const double f90 = cross(level(0.9), false, 0.0);
+    const double f10 = f90 >= 0 ? cross(level(0.1), false, f90) : -1.0;
+    if (f10 >= 0) w->fall_s = (f10 - f90) / fs;
+    w->overshoot_pct = std::max(0.0, (w->max - high) / step * 100.0);
+    const double up50 = cross(level(0.5), true, 0.0);
+    const double down50 = up50 >= 0 ? cross(level(0.5), false, up50) : -1.0;
+    if (down50 >= 0) {
+        w->width_s = (down50 - up50) / fs;
+        // the width of the first pulse over the period from the frequency estimate; a value beyond 100 % means the
+        // two do not belong to one pulse train (a wrong hint, or not a pulse train at all), so none is given
+        const double duty = w->freq_hz > 0.0 ? w->width_s * w->freq_hz * 100.0 : kNaN;
+        if (duty > 0.0 && duty <= 100.0) w->duty_pct = duty;
+    }
+}
+
 std::vector<MeasWaveform> meas_waveform(const float* x, uint64_t frames, uint32_t channels, double fs,
                                         const double* hints, uint32_t n_hints) {
     std::vector<MeasWaveform> out(channels);
@@ -530,8 +578,31 @@ std::vector<MeasWaveform> meas_waveform(const float* x, uint64_t frames, uint32_
         w.crest = w.rms > 0 ? peak / w.rms : kNaN;
         w.rms_dbfs = w.rms > 0 ? 20.0 * std::log10(w.rms * std::sqrt(2.0)) : kNaN;
         w.freq_hz = meas_crossing_frequency(y.data(), frames, fs, hint);
+        meas_pulse(y.data(), frames, fs, &w);
     }
     return out;
+}
+
+MeasCorrelation meas_correlation_peak(const float* r, uint32_t n, uint32_t center, double fs) {
+    MeasCorrelation m = {false, kNaN, kNaN, kNaN};
+    if (r == nullptr || n < 3 || !(fs > 0)) return m;
+    uint32_t i = 0;
+    for (uint32_t k = 1; k < n; ++k)
+        if (r[k] > r[i]) i = k;
+    if (!(r[i] > 0.0f)) return m;
+    double delta = 0.0, peak = r[i];
+    if (i > 0 && i + 1 < n) {
+        const double a = r[i - 1], b = r[i], c = r[i + 1], den = a - 2.0 * b + c;
+        if (den < 0.0) {
+            delta = 0.5 * (a - c) / den;
+            peak = b - 0.25 * (a - c) * delta;
+        }
+    }
+    m.valid = true;
+    m.lag_frames = static_cast<double>(i) - static_cast<double>(center) + delta;
+    m.delay_s = m.lag_frames / fs;
+    m.peak = peak;
+    return m;
 }
 
 // Measurements of one channel's power spectrum p (bins 0 .. nfft/2) in the band f_lo .. f_hi (limited to fs/2):
@@ -781,5 +852,12 @@ yyjson_mut_val* meas_waveform_json(yyjson_mut_doc* d, const MeasWaveform* m) {
     jset_num_or_null(d, o, "crest", m->crest);
     jset_num_or_null(d, o, "rms_dbfs", m->rms_dbfs);
     jset_num_or_null(d, o, "freq_hz", m->freq_hz);
+    jset_num_or_null(d, o, "low", m->low);
+    jset_num_or_null(d, o, "high", m->high);
+    jset_num_or_null(d, o, "rise_s", m->rise_s);
+    jset_num_or_null(d, o, "fall_s", m->fall_s);
+    jset_num_or_null(d, o, "overshoot_pct", m->overshoot_pct);
+    jset_num_or_null(d, o, "width_s", m->width_s);
+    jset_num_or_null(d, o, "duty_pct", m->duty_pct);
     return o;
 }

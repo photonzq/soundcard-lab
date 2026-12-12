@@ -145,7 +145,8 @@ MainCmd main_spectrum_command(yyjson_mut_val* c, double fs) {
     MainCmd cmd;
     cmd.code = CMD_SPECTRUM_SET;
     const int64_t avg = std::max(0, index_of(kAverageModes, 4, jstr(c, "average", "none"))) |
-                        (jbool(c, "triggered", false) ? (1 << 16) : 0);
+                        (jbool(c, "triggered", false) ? (1 << 16) : 0) |
+                        (jbool(c, "reject_overload", false) ? (1 << 17) : 0);  // Section 51
     cmd.args = {jnum(c, "overlap", 0.5), kSpectrumPublishS};
     cmd.iargs = {jint(c, "nfft", 8192), std::max(0, window_code(jstr(c, "window", "flattop").c_str())), avg,
                  main_spectrum_count(c, fs)};
@@ -153,7 +154,7 @@ MainCmd main_spectrum_command(yyjson_mut_val* c, double fs) {
 }
 
 bool main_spectrum_cross_command(yyjson_mut_val* c, MainCmd* out) {
-    const int form = index_of(kCrossKinds, 3, jstr(c, "cross", "off"));
+    const int form = index_of(kCrossKinds, 5, jstr(c, "cross", "off"));
     if (form <= 0) return false;
     yyjson_mut_val* pair = jget(c, "pair");
     int64_t a = 0, b = 1;
@@ -314,7 +315,7 @@ static void configure_spectrum() {
     spectrum_configure(sp, jnum(c, "nfft", 8192), window_code(jstr(c, "window", "flattop").c_str()),
                        index_of(kAverageModes, 4, jstr(c, "average", "none")),
                        index_of(kLengths, 3, jstr(c, "length_by", "unbounded")), jnum(c, "count", 100),
-                       jnum(c, "seconds", 1.0), index_of(kCrossKinds, 3, jstr(c, "cross", "off")), has_pair, pa, pb,
+                       jnum(c, "seconds", 1.0), std::min(index_of(kCrossKinds, 5, jstr(c, "cross", "off")), 2), has_pair, pa, pb,
                        jnum(c, "overlap", 0.5));
     yyjson_mut_doc* d = SD();
     jset_int(d, c, "nfft", sp->nfft);
@@ -323,7 +324,8 @@ static void configure_spectrum() {
     jset_str(d, c, "length_by", kLengths[sp->length_by]);
     jset_int(d, c, "count", sp->count);
     jset_num(d, c, "seconds", sp->seconds);
-    jset_str(d, c, "cross", kCrossKinds[sp->cross]);
+    // the engine's correlation forms stay as set; the gateway's own spectrum computes no correlation (Section 51)
+    if (index_of(kCrossKinds, 5, jstr(c, "cross", "off")) < 3) jset_str(d, c, "cross", kCrossKinds[sp->cross]);
     yyjson_mut_val* a = yyjson_mut_arr(d);
     yyjson_mut_arr_append(a, yyjson_mut_sint(d, sp->pair[0]));
     yyjson_mut_arr_append(a, yyjson_mut_sint(d, sp->pair[1]));
@@ -560,6 +562,20 @@ std::string main_readout() {
         jset_bool(d, o, "complete", (h.flags & RESF_COMPLETE) != 0);
         jset_num(d, o, "data_seconds", sp.fs > 0 ? static_cast<double>(h.end_index - h.first_index) / sp.fs : 0.0);
         jset_num(d, o, "equivalent_segments", h.equivalent_segments);
+        jset_int(d, o, "rejected", static_cast<int64_t>(h.rejected_segments));  // clipped segments left out (Section 51)
+        // the correlation form's delay: the peak's lag to a fraction of a frame, its height (Section 51)
+        if ((h.flags & RESF_CROSS) && (h.cross_form == 3 || h.cross_form == 4) && h.channels >= 1) {
+            const MeasCorrelation mc = meas_correlation_peak(g_spec_res.f32() + static_cast<size_t>(h.channels - 1) * h.points,
+                                                             h.points, h.nfft / 4, h.sample_rate);
+            yyjson_mut_val* co = yyjson_mut_obj(d);
+            jset_str(d, co, "form", kCrossKinds[h.cross_form]);
+            jset_num_or_null(d, co, "lag_frames", mc.valid ? mc.lag_frames : kNaN);
+            jset_num_or_null(d, co, "delay_s", mc.valid ? mc.delay_s : kNaN);
+            jset_num_or_null(d, co, "peak", mc.valid ? mc.peak : kNaN);
+            jset_int(d, co, "a", h.cross_a);
+            jset_int(d, co, "b", h.cross_b);
+            jset_val(d, o, "correlation", co);
+        }
         // the hold as the page set it: the engine publishes a held average only if it has segments
         jset_bool(d, o, "hold", jbool(S("spectrum"), "hold", false));
         yyjson_mut_val* mc = S("measure");
@@ -753,6 +769,7 @@ struct SpecKeys {
     std::string window, average, length_by, cross;
     double overlap, seconds;
     bool triggered;
+    bool reject_overload;
 };
 
 static SpecKeys spec_keys(yyjson_mut_val* c) {
@@ -770,6 +787,7 @@ static SpecKeys spec_keys(yyjson_mut_val* c) {
     k.pair_a = two ? yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 0)) : 0;
     k.pair_b = two ? yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 1)) : 1;
     k.triggered = jbool(c, "triggered", false);
+    k.reject_overload = jbool(c, "reject_overload", false);
     return k;
 }
 
@@ -786,7 +804,7 @@ static void spectrum_message(const Msg* m) {
     if (mhas(m, "count"))
         jset_int(d, c, "count", static_cast<int64_t>(clampd(mnum(m, "count", static_cast<double>(before.count)), 1.0, 1e7)));
     if (mhas(m, "seconds")) jset_num(d, c, "seconds", clampd(mnum(m, "seconds", before.seconds), 1e-3, 86400.0));
-    if (mstr_in(m, "cross", kCrossKinds, 3)) jset_str(d, c, "cross", mstr(m, "cross", ""));
+    if (mstr_in(m, "cross", kCrossKinds, 5)) jset_str(d, c, "cross", mstr(m, "cross", ""));
     yyjson_val* pv = mget(m, "pair");
     if (pv != nullptr && yyjson_is_arr(pv) && yyjson_arr_size(pv) >= 2) {
         const double a = vnum(yyjson_arr_get(pv, 0), kNaN), b = vnum(yyjson_arr_get(pv, 1), kNaN);
@@ -801,12 +819,14 @@ static void spectrum_message(const Msg* m) {
         }
     }
     if (mhas(m, "triggered")) jset_bool(d, c, "triggered", mbool(m, "triggered", false));
+    if (mhas(m, "reject_overload")) jset_bool(d, c, "reject_overload", mbool(m, "reject_overload", false));
     const SpecKeys now = spec_keys(c);
     const bool nfft_changed = now.nfft != before.nfft;
     const bool changed = nfft_changed || now.window != before.window || now.overlap != before.overlap ||
                          now.average != before.average || now.length_by != before.length_by ||
                          now.count != before.count || now.seconds != before.seconds || now.cross != before.cross ||
-                         now.pair_a != before.pair_a || now.pair_b != before.pair_b || now.triggered != before.triggered;
+                         now.pair_a != before.pair_a || now.pair_b != before.pair_b || now.triggered != before.triggered ||
+                         now.reject_overload != before.reject_overload;
     const std::string action = mstr(m, "action", "");
     if (G->results != nullptr) {
         if (changed) spectrum_set();
