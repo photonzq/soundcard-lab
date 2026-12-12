@@ -12,6 +12,7 @@
 #include "civetweb.h"
 #include "defaults.h"
 #include "generator.h"
+#include "sweep_harmonics.h"
 #include "gw.h"
 #include "impedance.h"
 #include "input_filter.h"
@@ -37,6 +38,7 @@ uint64_t g_impulse_number = 0;
 bool g_has_impulse = false;
 FraImpulse g_impulse = {};
 std::string g_gated_json;
+std::string g_harmonics_json;  // fra_harmonics of the impulse kept, empty when it has none (Section 13.3)
 
 // Hooks
 bool (*g_sweep_running)() = nullptr;
@@ -220,10 +222,20 @@ void poll_fra_body() {
             g_impulse = std::move(imp);
             g_has_impulse = true;
             g_gated_json.clear();
+            g_harmonics_json.clear();
             yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
             std::string msg = json_text(d, fra_impulse_json(d, g_impulse));
             yyjson_mut_doc_free(d);
             emit_view(msg);
+            // The harmonics of a synchronised sweep, once per run, after its impulse (interfaces.md, Section 13.3):
+            // a few transforms of the windows, milliseconds.
+            const SweepHarmonics harm = sweep_harmonics(g_impulse, g_impulse.has_unfilter ? &g_impulse.unfilter : nullptr);
+            if (harm.ok) {
+                yyjson_mut_doc* hd = yyjson_mut_doc_new(nullptr);
+                g_harmonics_json = json_text(hd, sweep_harmonics_json(hd, harm));
+                yyjson_mut_doc_free(hd);
+                emit_view(g_harmonics_json);
+            }
         }
     }
 
@@ -278,6 +290,7 @@ const char* fra_phase() { return g_phase.c_str(); }
 const std::string& fra_result_json() { return g_result_json; }
 const FraImpulse* fra_impulse() { return g_has_impulse ? &g_impulse : nullptr; }
 const std::string& fra_gated_json() { return g_gated_json; }
+const std::string& fra_harmonics_json() { return g_harmonics_json; }
 
 void fra_set_sweep_running_hook(bool (*running)()) { g_sweep_running = running; }
 void fra_set_calibration_hooks(const FraCalibrationHooks* hooks) { g_cal = hooks; }
@@ -296,10 +309,12 @@ void fra_set_impulse_for_check(const FraImpulse* imp) {
         g_impulse = *imp;
         g_has_impulse = true;
         g_gated_json.clear();
+        g_harmonics_json.clear();
     } else {
         g_has_impulse = false;
         g_impulse = FraImpulse{};
         g_gated_json.clear();
+        g_harmonics_json.clear();
     }
 }
 
@@ -332,6 +347,7 @@ void fra_init() {
     g_has_impulse = false;
     g_impulse = FraImpulse{};
     g_gated_json.clear();
+    g_harmonics_json.clear();
     g_test_mode = false;
     g_test_fra = nullptr;
     g_test_imp = nullptr;
@@ -354,6 +370,7 @@ void fra_results_closed() {
     g_has_impulse = false;
     g_impulse = FraImpulse{};
     g_gated_json.clear();
+    g_harmonics_json.clear();
     g_status_json.clear();
     // No FRA runs without the engine: the phase goes back to idle with the results, so that the pages' headers stop
     // showing a run and the sweeper and impedance are free again, and the pages hear of it (gateway.py,
@@ -371,6 +388,7 @@ void fra_views_added(int page, unsigned added) {
         std::string msg = json_text(d, fra_impulse_json(d, g_impulse));
         yyjson_mut_doc_free(d);
         emit_page(page, msg);
+        if (!g_harmonics_json.empty()) emit_page(page, g_harmonics_json);
     }
 }
 
