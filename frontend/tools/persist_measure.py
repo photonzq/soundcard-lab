@@ -10,6 +10,10 @@ per second. At the end it stops Edge, the gateway and the engine with the SHUTDO
 
     python frontend/tools/persist_measure.py [--seconds 10] [--save-pictures DIR] [--json FILE]
 
+--page-timing also times, in the page, the scope's drawing (drawScope, the picture included), the picture's
+colouring (persistCanvas, which colours a new picture and returns the kept canvas for an old one) and the
+picture's drawing into the plot (drawPersist), as milliseconds of the page's main thread per second.
+
 --save-pictures keeps a few of each case's pictures, as the engine published them (one byte per pixel, channel by
 channel), in DIR/<case>.npz for measuring how well they compress."""
 import argparse
@@ -55,7 +59,16 @@ HOOK = """(() => { if (globalThis.__persistCount) return true;
       __persistCount.n++; __persistCount.bytes += ev.data.byteLength; }
     o(ev); };
   return true; })()"""
-COUNTS = "({n: __persistCount.n, bytes: __persistCount.bytes})"
+COUNTS = "({n: __persistCount.n, bytes: __persistCount.bytes, pt: globalThis.__pageTime || null})"
+# Wraps the page's drawing functions (top-level functions of app.js, called by name) with timers.
+TIMING = """(() => { if (globalThis.__pageTime) return true;
+  const T = globalThis.__pageTime = {drawScope: [0, 0], persistCanvas: [0, 0], drawPersist: [0, 0]};
+  for (const name of Object.keys(T)) {
+    const f = globalThis[name];
+    globalThis[name] = function (...a) { const t = performance.now(); try { return f.apply(this, a); }
+      finally { T[name][0] += performance.now() - t; T[name][1]++; } };
+  }
+  return true; })()"""
 
 
 def info_of(r):
@@ -110,6 +123,8 @@ async def run(args, results):
         res = ResultsMapping(bytes(e.state()["results_mapping"]).split(b"\0", 1)[0].decode())
         e.close()
         await cdp.js(HOOK)
+        if args.page_timing:
+            await cdp.js(TIMING)
         await cdp.js(f"{SET}('level', '-20')")
         await cdp.js(f"{SET}('tmode', 'normal')")
         await cdp.js(f"{SET}('ttype', 'generator')")
@@ -159,12 +174,20 @@ async def run(args, results):
                 "bytes_per_picture": (b["bytes"] - a["bytes"]) / max(1, b["n"] - a["n"]),
                 "received_kB_per_s": (b["bytes"] - a["bytes"]) / dt / 1000.0,
             }
+            if args.page_timing and a["pt"] and b["pt"]:
+                for k in a["pt"]:
+                    row[f"page_{k}_ms_per_s"] = (b["pt"][k][0] - a["pt"][k][0]) / dt
+                    row[f"page_{k}_calls_per_s"] = (b["pt"][k][1] - a["pt"][k][1]) / dt
             results.append(row)
             print(f"{name}: {row['traces_counted']} traces in {capture_s:.3f} s of capture, "
                   f"{row['traces_counted_per_s']:.2f}/s counted, {expected:.2f} expected; "
                   f"skipped {row['skipped']}, dropped {row['dropped']}; pictures {row['pictures_published']} "
                   f"published, {row['pictures_received']} received ({row['pictures_received_per_s']:.2f}/s), "
                   f"{row['bytes_per_picture']:.0f} B each, {row['received_kB_per_s']:.0f} kB/s")
+            if args.page_timing and a["pt"] and b["pt"]:
+                print("    page main thread: " + ", ".join(
+                    f"{k} {row[f'page_{k}_ms_per_s']:.1f} ms/s in {row[f'page_{k}_calls_per_s']:.1f} calls/s"
+                    for k in a["pt"]))
             if args.save_pictures and pictures:
                 out = Path(args.save_pictures)
                 out.mkdir(parents=True, exist_ok=True)
@@ -188,6 +211,7 @@ def main():
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--height", type=int, default=1000)
     ap.add_argument("--save-pictures", default=None, metavar="DIR")
+    ap.add_argument("--page-timing", action="store_true", help="time the page's drawing of the scope and the picture")
     ap.add_argument("--json", default=None, help="write the results here")
     args = ap.parse_args()
     bindir = PR.engine_bin()

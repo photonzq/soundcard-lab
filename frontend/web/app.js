@@ -341,7 +341,7 @@ function drawScope() {
 // page sends its settings whenever they change, the plot's size and range included, numbered by persistSeq; a picture
 // is drawn only while it carries the number of the settings in force.
 let persistSeq = 0, persistKey = "";
-let persistCache = null;  // {frame, colour, map, canvases}: the picture as drawn, until another arrives
+let persistCache = null;  // {frame, colour, map}: the picture as drawn on persistImage, until another arrives
 
 function persistChoice() {
     const [by, len] = $("persist").value.split(":");
@@ -391,10 +391,11 @@ function cssRgb(color) {  // [r, g, b] of a CSS colour
     return rgbCache.get(color);
 }
 
-// One canvas per channel, kept from picture to picture while the size stays. Channel colour: the channel's colour with
-// opacity v / 255 = sqrt(share). Colour map: the share s = (v / 255)^2 picks the colour of the spectrogram's map, with
-// opacity min(1, s / 0.2), so that pixels below a fifth of the brightest fade into the background. Each byte is
-// coloured through a table of its 256 colours (persistTable), one 32-bit write per pixel.
+// One canvas for all channels, kept from picture to picture while the size stays. Channel colour: the channel's colour
+// with opacity v / 255 = sqrt(share). Colour map: the share s = (v / 255)^2 picks the colour of the spectrogram's map,
+// with opacity min(1, s / 0.2), so that pixels below a fifth of the brightest fade into the background. Each byte is
+// coloured through a table of its 256 colours (persistTable); a pixel that an earlier channel lit too gets the later
+// channel's colour over it (persistOver), as drawing one channel's layer over the other's would.
 const persistTables = new Map();
 function persistTable(colour, mapName, ch) {
     const rgb = colour === "map" ? null : cssRgb(cssVar(TRACES[ch % TRACES.length]));
@@ -417,30 +418,67 @@ function persistTable(colour, mapName, ch) {
     return t;
 }
 
-let persistImages = [];  // per channel {cv, cx, img, px}: the canvases and images kept between pictures
-function persistCanvases(f) {
+// Colour `top` over colour `below` (both r, g, b, a bytes in memory order, not premultiplied), source-over:
+// alpha = a_t + a_b (1 - a_t), each colour component (c_t a_t + c_b a_b (1 - a_t)) / alpha, rounded.
+function persistOver(top, below) {
+    const at = (top >>> 24) / 255, ab = (below >>> 24) / 255, wb = ab * (1 - at), a = at + wb;
+    if (a <= 0) return 0;
+    const r = Math.round(((top & 255) * at + (below & 255) * wb) / a);
+    const g = Math.round((((top >>> 8) & 255) * at + ((below >>> 8) & 255) * wb) / a);
+    const b = Math.round((((top >>> 16) & 255) * at + ((below >>> 16) & 255) * wb) / a);
+    return (r | (g << 8) | (b << 16) | (Math.round(255 * a) << 24)) >>> 0;
+}
+
+let persistImage = null;  // {cv, cx, img, px}: the canvas and its image, kept between pictures of one size
+function persistCanvas(f) {
     const colour = $("persist-colour").value, mapName = $("sg-cmap").value;
     const c = persistCache;
-    if (c && c.frame === f && c.colour === colour && c.map === mapName) return c.canvases;
-    const n = f.w * f.h, bytes = f.bytes;
-    if (persistImages.length !== f.channels || persistImages.some(m => m.cv.width !== f.w || m.cv.height !== f.h)) {
-        persistImages = Array.from({length: f.channels}, () => {
-            const cv = document.createElement("canvas");
-            cv.width = f.w;
-            cv.height = f.h;
-            const cx = cv.getContext("2d"), img = cx.createImageData(f.w, f.h);
-            return {cv, cx, img, px: new Uint32Array(img.data.buffer)};
-        });
+    if (c && c.frame === f && c.colour === colour && c.map === mapName) return persistImage.cv;
+    const n = f.w * f.h;
+    if (!persistImage || persistImage.cv.width !== f.w || persistImage.cv.height !== f.h) {
+        const cv = document.createElement("canvas");
+        cv.width = f.w;
+        cv.height = f.h;
+        const cx = cv.getContext("2d"), img = cx.createImageData(f.w, f.h);
+        persistImage = {cv, cx, img, px: new Uint32Array(img.data.buffer)};
     }
-    for (let ch = 0; ch < f.channels; ch++) {
-        const m = persistImages[ch], t = persistTable(colour, mapName, ch), px = m.px;
-        const src = bytes.subarray(ch * n, (ch + 1) * n);
-        for (let i = 0; i < n; i++) px[i] = t[src[i]];
-        m.cx.putImageData(m.img, 0, 0);
+    const px = persistImage.px, tables = Array.from({length: f.channels}, (_, ch) => persistTable(colour, mapName, ch));
+    px.fill(0);
+    // the lit bytes of channel ch from offset `at` of its picture, `count` of them from src[from]
+    const paint = (ch, at, src, from, count) => {
+        const t = tables[ch];
+        for (let j = 0; j < count; j++) {
+            const v = src[from + j];
+            if (v === 0) continue;
+            const k = at + j, below = px[k];
+            px[k] = below === 0 ? t[v] : persistOver(t[v], below);
+        }
+    };
+    if (f.coded) {  // straight from the zero-run coding: the runs of zeros are skipped, never visited
+        const src = f.coded, len = src.length;
+        let i = 0, o = 0;
+        while (i < len) {
+            let z = 0, l = 0, shift = 0, v;
+            do { v = src[i++]; z |= (v & 127) << shift; shift += 7; } while (v & 128 && shift < 35);
+            shift = 0;
+            do { v = src[i++]; l |= (v & 127) << shift; shift += 7; } while (v & 128 && shift < 35);
+            if (i > len || o + z + l > f.channels * n || l > len - i)
+                throw new Error("persistence picture: damaged coding");
+            o += z;
+            for (let k = 0; k < l;) {  // a literal may run on into the next channel's picture
+                const ch = Math.floor(o / n), at = o - ch * n, count = Math.min(l - k, n - at);
+                paint(ch, at, src, i + k, count);
+                k += count;
+                o += count;
+            }
+            i += l;
+        }
+    } else {
+        for (let ch = 0; ch < f.channels; ch++) paint(ch, 0, f.bytes, ch * n, n);
     }
-    const canvases = persistImages.map(m => m.cv);
-    persistCache = {frame: f, colour, map: mapName, canvases};
-    return canvases;
+    persistImage.cx.putImageData(persistImage.img, 0, 0);
+    persistCache = {frame: f, colour, map: mapName};
+    return persistImage.cv;
 }
 
 // The picture spans the traces' time from f.x0 over f.w columns of f.dx seconds, and the plot's height.
@@ -448,7 +486,7 @@ function drawPersist(P, X, f) {
     const c = P.ctx, left = P.m.l + X(f.x0), width = X(f.x0 + f.w * f.dx) - X(f.x0);
     c.save();
     c.imageSmoothingEnabled = true;
-    for (const cv of persistCanvases(f)) c.drawImage(cv, left, P.m.t, width, P.ph);
+    c.drawImage(persistCanvas(f), left, P.m.t, width, P.ph);
     c.restore();
 }
 
@@ -1300,7 +1338,8 @@ function parseFrame(buf) {
         // The bytes are decoded when the picture is first drawn or read: of several pictures that arrive between two
         // frames of the display only the newest is decoded.
         const n = f.channels * f.w * f.h, body = new Uint8Array(buf, 64);
-        let bytes = (f.flags & FLAG_ZERO_RUNS) ? null : body.subarray(0, n);
+        f.coded = (f.flags & FLAG_ZERO_RUNS) ? body : null;
+        let bytes = f.coded ? null : body.subarray(0, n);
         Object.defineProperty(f, "bytes", {get: () => bytes || (bytes = zeroRunsDecode(body, n))});
     }
     return f;
@@ -2058,7 +2097,9 @@ function connect() {
             else if (m.type === "readout") showReadout(m);
         } else {
             const f = parseFrame(ev.data);
-            if (f.kind === KIND_SCOPE) { scopeFrame = f; requestDraw("scope"); }
+            // While a persistence picture is shown it replaces the trace, so a new trace alone does not redraw the
+            // scope; the pictures do (at most 10 a second), and they bring the newest trace's axis and cursor along.
+            if (f.kind === KIND_SCOPE) { scopeFrame = f; if (!persistShown()) requestDraw("scope"); }
             else if (f.kind === KIND_PERSIST) { persistFrame = f; requestDraw("scope"); }
             else if (f.kind === KIND_SPECTRUM) { specFrame = f; requestDraw("spectrum"); }
             else if (f.kind === KIND_SPECTROGRAM) { sgAddRows(ev.data); requestDraw("spectrogram"); }
