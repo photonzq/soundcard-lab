@@ -81,15 +81,17 @@ class El {
 const html = fs.readFileSync(path.join(WEB, "calibration.html"), "utf8");
 const byIdMap = new Map();
 for (const m of html.matchAll(/<(\w+)\b[^>]*\bid="([\w-]+)"/g)) byIdMap.set(m[2], new El(m[1], m[2]));
-for (const m of html.matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)) {
-    const o = new El("option");
-    o._value = m[1];
-    o.value = m[1];
-    o.textContent = m[2];
-    byIdMap.get("cal-import-part").append(o);
-}
+for (const s of html.matchAll(/<select\b[^>]*\bid="([\w-]+)"[^>]*>([\s\S]*?)<\/select>/g))
+    for (const m of s[2].matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)) {
+        const o = new El("option");
+        o._value = m[1];
+        o.value = m[1];
+        o.textContent = m[2];
+        byIdMap.get(s[1]).append(o);
+    }
 for (const m of html.matchAll(/<input\b[^>]*\bid="([\w-]+)"[^>]*\bvalue="([^"]*)"/g)) byIdMap.get(m[1])._value = m[2];
-const page = {sent: [], socket: null, confirms: [], answer: true, active: null, selection: null};
+const page = {sent: [], socket: null, confirms: [], answer: true, active: null, selection: null, timers: [],
+              stored: {}};
 // An id written in the HTML, or one the script gave an element it built into a table.
 const getById = id => {
     if (byIdMap.has(id)) return byIdMap.get(id);
@@ -111,7 +113,8 @@ FakeSocket.OPEN = 1;
 const sandbox = {
     console, JSON, Object, Array, Math, Number, String, parseFloat, parseInt, isFinite, Set, Map, Proxy,
     document: {
-        getElementById: getById, createElement: tag => new El(tag), documentElement: new El("html"),
+        getElementById: getById, createElement: tag => new El(tag), createElementNS: (ns, tag) => new El(tag),
+        documentElement: new El("html"),
         get activeElement() { return page.active; },
     },
     confirm: text => { page.confirms.push(text); return page.answer; },
@@ -126,16 +129,20 @@ const sandbox = {
         o._value = String(value);
         return o;
     },
-    setTimeout: () => 0,
+    setTimeout: fn => page.timers.push(fn),  // the timer's number; run by runTimersFrom only
+    clearTimeout: id => { if (id) page.timers[id - 1] = null; },
     requestAnimationFrame: cb => cb(),
     ResizeObserver: class { observe() {} },
-    localStorage: {getItem: () => null, setItem() {}},
+    localStorage: {getItem: () => null, setItem: (k, v) => { page.stored[k] = v; }},
 };
 vm.createContext(sandbox);
 for (const f of ["display.js", "plot.js", "replies.js", "units.js", "calibration.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 
 const deliver = m => page.socket.emit("message", {data: JSON.stringify(m)});
 const last = () => page.sent[page.sent.length - 1];
+// The timers the page set from mark on (a reconnect set earlier is left alone).
+const runTimersFrom = mark => { for (let i = mark; i < page.timers.length; i++) { const fn = page.timers[i];
+    page.timers[i] = null; if (fn) fn(); } };
 const rowsOf = id => getById(id).children;
 const buttonIn = (row, text) => [...row.walk()].find(e => e.tagName === "BUTTON" && e.textContent === text);
 const fieldIn = (row, n) => [...row.walk()].filter(e => e.tagName === "INPUT")[n];
@@ -326,7 +333,8 @@ check("CAL-19: with the field right it is sent again, and the page's refusal goe
 console.log("5. The curves: from the FRA, settings, removal");
 const c0 = rowsOf("cal-curves")[0];
 buttonIn(c0, "From FRA").fire("click");
-check("curve_from_fra for input 1", last().action === "curve_from_fra" ? last().input : NaN, 0, 0);
+check("From FRA asks for a preview of input 1 (curve_preview, from fra)",
+      last().action === "curve_preview" && last().from === "fra" ? last().input : NaN, 0, 0);
 getById("cal-rule-0").value = "taper";
 getById("cal-limit-0").value = "";
 buttonIn(c0, "Apply").fire("click");
@@ -395,6 +403,7 @@ check("CAL-10: the key sits on one line cut with an ellipsis (class shrink of th
 deliver({type: "calibration_view", fs: 48000, inputs: []});
 check("no curve: the plot's key is empty", getById("cal-plot-info").text() === "" &&
       getById("cal-plot-info").children.length === 0 ? 1 : 0, 1, 0);
+
 
 // ui_audit CAL-18: a state message comes at least once a second, and a field the user changed was put back before
 // it was sent, so that Save could write under the old name.
@@ -702,7 +711,8 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
         fileIn.fire("change");
         for (let k = 0; k < 4 && page.sent.length === n; k++) await new Promise(r => setImmediate(r));
         const m = page.sent[page.sent.length - 1];
-        return page.sent.length > n && m.action === "curve_csv" && m.input === 1 && m.file === name ? m.source : "(none)";
+        return page.sent.length > n && m.action === "curve_preview" && m.from === "file" && m.input === 1 &&
+            m.file === name && m.text === text ? m.source : "(none)";
     };
     for (const [name, text, want, what] of [
         ["7012345.txt", '"Sens Factor =-1.378dB, SERNO: 7012345"\n' + ROWS, "mic", "a miniDSP-style file named by its serial"],
@@ -937,6 +947,132 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
           getById("cal-spl").children[0].text() === "No input stream." &&
           getById("cal-curves").children[0].text() === "No input stream." &&
           getById("cal-outputs").children[0].text() === "No output stream." ? 1 : 0, 1, 0);
+
+    console.log("8b. A curve previewed before it applies, the small curves, the Show list (interfaces.md, Section 22.5)");
+    {
+        deliver(state(CAL));
+        const pv = getById("cal-preview"), pvText = getById("cal-preview-text");
+        const off = () => /cal-preview-off/.test(pv.className);
+        // the stand-in document reads no classes from the page, so the row's class is checked in the HTML and given
+        // to its element as the browser would
+        check("no preview at first: the row's class hides Apply and Discard, the line one reserved line (1 = yes)",
+              html.includes('<div id="cal-preview" class="cal-preview cal-preview-off">') &&
+              html.includes('<span id="cal-preview-text" class="small msg-line" role="status"></span>') ? 1 : 0, 1, 0);
+        pv.className = "cal-preview cal-preview-off";
+        // a view with input 1's curve in force, for the key and the small curves
+        const traces = (fn, deg) => ({f, target_db: f.map(x => -fn(x)), realised_db: f.map(x => -fn(x)),
+                                      response_db: f.map(fn), compensated_db: f.map(() => 0.01),
+                                      response_deg: f.map(() => deg), realised_deg: f.map(() => -deg),
+                                      compensated_deg: f.map(() => 0)});
+        deliver({type: "calibration_view", fs: 48000, inputs: [{channel: 0, ...traces(x => 5 * Math.sin(Math.log10(x)), null)}]});
+        const thumb0 = getById("cal-thumb-0"), thumb1 = getById("cal-thumb-1");
+        const thumbTitle = t => t.children.find(e => e.tagName === "TITLE")?.textContent ?? "(none)";
+        check(`small curve of input 1 ("${thumbTitle(thumb0)}") (1 = drawn, scaled to ±6 dB)`,
+              thumb0.children.length === 3 && thumbTitle(thumb0) === "input 1's curve, ±6 dB" ? 1 : 0, 1, 0);
+        check("small curve of input 2, which has no curve: empty", thumb1.children.length, 0, 0);
+        deliver({type: "calibration_view", fs: 48000, inputs: [{channel: 0, ...traces(x => 30 * Math.sin(Math.log10(x)), null)}]});
+        check(`a curve beyond ±24 dB ("${thumbTitle(thumb0)}") (1 = clipped at the largest scale)`,
+              thumbTitle(thumb0) === "input 1's curve, ±24 dB" ? 1 : 0, 1, 0);
+        deliver({type: "calibration_view", fs: 48000, inputs: [{channel: 0, ...traces(x => 2 * Math.sin(Math.log10(x)), null)}]});
+        check(`a flat curve ("${thumbTitle(thumb0)}") (1 = the smallest scale, ±3 dB)`,
+              thumbTitle(thumb0) === "input 1's curve, ±3 dB" ? 1 : 0, 1, 0);
+
+        // From FRA on input 2: the request, then the gateway's preview
+        const c1 = rowsOf("cal-curves")[1];
+        getById("cal-rule-1").value = "hold";
+        getById("cal-limit-1").value = "";
+        buttonIn(c1, "From FRA").fire("click");
+        let m = last();
+        check("From FRA: curve_preview of input 2 with the row's rule and no limit (1 = yes)",
+              m.action === "curve_preview" && m.from === "fra" && m.input === 1 && m.range_rule === "hold" &&
+              m.boost_limit_db === null ? 1 : 0, 1, 0);
+        const PREVIEW = {type: "calibration_preview", input: 1, source: "loopback", file: "FRA run 12", run: 12, points: 301,
+                         f_lo: 20, f_hi: 20000, range_rule: "hold", boost_limit_db: null, biquads: 6, max_error_db: 0.081,
+                         design_error: null, note: "", ...traces(x => Math.log10(x) - 3, 30)};
+        deliver(Object.assign({}, PREVIEW, {input: 0}));  // an answer for another input than asked: not this preview
+        check("a preview of another input than asked is not shown (1 = still none)", off() ? 1 : 0, 1, 0);
+        deliver(PREVIEW);
+        check(`the preview line ("${pvText.textContent}")`,
+              pvText.textContent === "Preview of input 2: FRA run 12, 301 points, 20 Hz to 20 kHz; 6 biquads within 0.081 dB" &&
+              pvText.title === pvText.textContent && !off() && !/status-warning/.test(pvText.className) ? 1 : 0, 1, 0);
+        check(`the key names the preview last (${keys()})`,
+              keys() === "trace-key-1:input 1 | trace-key-2:preview of input 2" ? 1 : 0, 1, 0);
+        // Apply: the FRA run shown, with its rule and limit; the preview closes
+        getById("cal-preview-apply").fire("click");
+        m = last();
+        check("Apply: curve_from_fra of run 12 for input 2 with the preview's rule and limit (1 = yes)",
+              m.action === "curve_from_fra" && m.input === 1 && m.run === 12 && m.range_rule === "hold" &&
+              m.boost_limit_db === null ? 1 : 0, 1, 0);
+        check("Apply closes the preview (1 = line empty, buttons hidden)", off() && pvText.textContent === "" ? 1 : 0, 1, 0);
+        check(`after Apply the key has no preview (${keys()})`, keys() === "trace-key-1:input 1" ? 1 : 0, 1, 0);
+
+        // a file on input 1: its text kept for Apply; a preview without an equaliser is a caution
+        const file0 = [...rowsOf("cal-curves")[0].walk()].find(e => e.tagName === "INPUT" && e.type === "file");
+        const TEXT = "20 -1.2\n1000 0\n20000 -3.1\n";
+        file0.files = [{name: "line.csv", text: async () => TEXT}];
+        getById("cal-rule-0").value = "taper";
+        getById("cal-limit-0").value = "4";
+        const n0 = page.sent.length;
+        file0.fire("change");
+        for (let k = 0; k < 4 && page.sent.length === n0; k++) await new Promise(r => setImmediate(r));
+        m = last();
+        check("a file: curve_preview of input 1 with its text, the rule and the limit 4 dB (1 = yes)",
+              m.action === "curve_preview" && m.from === "file" && m.input === 0 && m.source === "csv" &&
+              m.file === "line.csv" && m.text === TEXT && m.range_rule === "taper" && m.boost_limit_db === 4 ? 1 : 0, 1, 0);
+        deliver(Object.assign({}, PREVIEW, {input: 0, source: "csv", file: "line.csv", run: null, points: 3,
+                                            range_rule: "taper", boost_limit_db: 4, biquads: null, max_error_db: null,
+                                            design_error: "the input filter leaves no room for the equaliser",
+                                            note: "applying also sets a full-scale sine of 120.00 dB SPL"}));
+        check(`a preview without an equaliser ("${pvText.textContent}") (1 = said, in the caution colour)`,
+              pvText.textContent === "Preview of input 1: line.csv, 3 points, 20 Hz to 20 kHz; no equaliser: the input " +
+              "filter leaves no room for the equaliser; applying also sets a full-scale sine of 120.00 dB SPL" &&
+              /status-warning/.test(pvText.className) ? 1 : 0, 1, 0);
+        // a change of the previewed row's rule asks again at once; a limit, a moment after the last key and once valid
+        let mark = page.timers.length, sent = page.sent.length;
+        getById("cal-rule-0").value = "hold";
+        getById("cal-rule-0").fire("change");
+        m = last();
+        check("the rule changed: the preview asked again with it and the same text (1 = yes)",
+              page.sent.length === sent + 1 && m.action === "curve_preview" && m.range_rule === "hold" &&
+              m.text === TEXT ? 1 : 0, 1, 0);
+        sent = page.sent.length;
+        getById("cal-limit-0").value = "50";
+        getById("cal-limit-0").fire("input");
+        runTimersFrom(mark);
+        check("a limit of 50 dB typed: no new preview while it is not valid", page.sent.length, sent, 0);
+        mark = page.timers.length;
+        getById("cal-limit-0").value = "2.5";
+        getById("cal-limit-0").fire("input");
+        check("a limit of 2.5 dB typed: nothing sent before the moment passes", page.sent.length, sent, 0);
+        runTimersFrom(mark);
+        m = last();
+        check("a limit of 2.5 dB: the preview asked again with it (1 = yes)",
+              page.sent.length === sent + 1 && m.action === "curve_preview" && m.boost_limit_db === 2.5 ? 1 : 0, 1, 0);
+        deliver(Object.assign({}, PREVIEW, {input: 0, source: "csv", file: "line.csv", run: null, points: 3,
+                                            range_rule: "hold", boost_limit_db: 2.5}));
+        getById("cal-preview-apply").fire("click");
+        m = last();
+        check("Apply of the file: curve_csv with its text, name, kind, rule and limit (1 = yes)",
+              m.action === "curve_csv" && m.input === 0 && m.text === TEXT && m.file === "line.csv" && m.source === "csv" &&
+              m.range_rule === "hold" && m.boost_limit_db === 2.5 ? 1 : 0, 1, 0);
+        // Discard: nothing sent, the preview gone
+        buttonIn(rowsOf("cal-curves")[1], "From FRA").fire("click");
+        deliver(PREVIEW);
+        sent = page.sent.length;
+        getById("cal-preview-discard").fire("click");
+        check("Discard: nothing sent and the preview gone (1 = yes)",
+              page.sent.length === sent && off() && pvText.textContent === "" ? 1 : 0, 1, 0);
+
+        // Show: the choice kept in the browser
+        getById("cal-show").value = "eq";
+        getById("cal-show").fire("change");
+        check(`Show: the choice kept (${page.stored["scm-ui:calibration:show"]}) (1 = "eq" under scm-ui:calibration:show)`,
+              page.stored["scm-ui:calibration:show"] === "eq" ? 1 : 0, 1, 0);
+        check("Show offers three choices, the curve and result first",
+              getById("cal-show").options.map(o => o.value).join(",") === "result,eq,all" ? 1 : 0, 1, 0);
+        getById("cal-show").value = "result";
+        deliver({type: "calibration_view", fs: 48000, inputs: []});
+    }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;
