@@ -16,7 +16,7 @@
         ["fs", "At full scale", "n"],
     ];
     const box = $("mt-hist-box");
-    let seq = 0, frame = null, plot = null, pending = false, channels = 0, yAuto = null;
+    let seq = 0, frame = null, plot = null, channels = 0, yAuto = null;
 
     const wanted = () => box.open;
 
@@ -67,8 +67,9 @@
             seq = h.seq;
             follow(h.lo, h.hi, h.bins, h.window_s, h.hold);
         }
-        $("mt-hist-msg").textContent = h.message || "";
-        $("mt-hist-msg").title = h.message || "";
+        const msg = h.message || "", el = $("mt-hist-msg");
+        if (el.textContent !== msg) el.textContent = msg;
+        if (el.title !== msg) el.title = msg;
     }
 
     function fillChannels(n) {
@@ -96,8 +97,11 @@
             f.stats.push({n: g(0), mean: g(1), sd: g(2), rms: g(3), min: g(4), max: g(5), skew: g(6), exkurt: g(7),
                           below: g(8), above: g(9), fs: g(10)});
         }
+        // the counts as views on the message itself, not copies: they start at 80 + 96 C bytes (Section 29: the 32-byte
+        // header, six 64-bit floats, then twelve per channel), a multiple of 8 as a Float64Array needs, and each message
+        // comes in an ArrayBuffer of its own, which nothing else writes
         const at = 80 + C * 96;
-        for (let c = 0; c < C; c++) f.counts.push(new Float64Array(buf.slice(at + c * B * 8, at + (c + 1) * B * 8)));
+        for (let c = 0; c < C; c++) f.counts.push(new Float64Array(buf, at + c * B * 8, B));
         f.hi = f.lo + f.dx * B;
         return f;
     }
@@ -131,18 +135,20 @@
     }
 
     // Values per bin: counts, density per unit of the axis, or the cumulative share at the bin's upper edge (Eq. 136).
-    function values(f, c, show, k) {
-        const counts = f.counts[c], st = f.stats[c], n = st.n || 0, out = new Float64Array(f.bins);
+    // The counts are the message's own; the others go into `out`, an array the caller reuses, or a new one.
+    function values(f, c, show, k, out) {
+        const counts = f.counts[c], st = f.stats[c], n = st.n || 0;
+        if (show !== "density" && show !== "cdf") return counts;
+        if (!out || out.length !== f.bins) out = new Float64Array(f.bins);
         if (show === "density") {
             for (let i = 0; i < f.bins; i++) out[i] = n > 0 ? counts[i] / (n * f.dx * k) : 0;
-        } else if (show === "cdf") {
+        } else {
             let acc = st.below;
             for (let i = 0; i < f.bins; i++) { acc += counts[i]; out[i] = n > 0 ? acc / n : 0; }
-        } else {
-            out.set(counts);
         }
         return out;
     }
+    const drawn = [];  // the arrays of values drawn per channel shown, reused from drawing to drawing
 
     // The normal curve's value at x (in the axis's unit) for channel statistics in full scale and factor k (Eq. 140).
     function normalAt(x, st, k, show, dx) {
@@ -167,10 +173,13 @@
         return x >= 0 ? y : -y;
     }
 
-    function schedule() {
-        if (pending) return;
-        pending = true;
-        requestAnimationFrame(() => { pending = false; draw(); showStats(); showInfo(); });
+    function schedule() { requestDraw("histogram"); }
+
+    function paint() {
+        if (!wanted()) return;
+        draw();
+        showStats();
+        showInfo();
     }
 
     function draw() {
@@ -187,7 +196,12 @@
             for (const c of chans) { const k = ax.k.get(c); xlo = Math.min(xlo, f.lo * k); xhi = Math.max(xhi, f.hi * k); }
             if (!(xhi > xlo)) { xlo = f.lo; xhi = f.hi; }
         }
-        const vals = f ? chans.map(c => values(f, c, show, ax.k.get(c))) : [];
+        const vals = f ? chans.map((c, i) => {
+            // Counts are a read-only view of the message. Never reuse them for density or CDF.
+            if (show === "density" || show === "cdf")
+                return drawn[i] = values(f, c, show, ax.k.get(c), drawn[i]);
+            return f.counts[c];
+        }) : [];
         // the vertical axis: from 0 (linear) or from the smallest value above 0 (logarithmic), to the largest
         let vmax = 0, vminPos = Infinity;
         for (const v of vals) for (const x of v) { if (x > vmax) vmax = x; if (x > 0 && x < vminPos) vminPos = x; }
@@ -371,7 +385,7 @@
     });
 
     globalThis.ScmHistogram = {
-        wanted, connected, frame: onFrame, state: fromState, channels: fillChannels, redraw: schedule, fitSpan,
+        wanted, connected, frame: onFrame, state: fromState, channels: fillChannels, redraw: schedule, paint, fitSpan,
         csv: () => (frame ? csv() : ""), get current() { return frame; }, get seq() { return seq; },
     };
 })();

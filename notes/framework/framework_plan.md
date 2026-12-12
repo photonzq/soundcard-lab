@@ -544,6 +544,18 @@ A single result already needs a stretch of data: a spectrum with a resolution $\
 samples, 100 ms for $\Delta f = 10$ Hz. Polling every few milliseconds therefore adds little to the latency, and the
 other two cases remain for clients that need less.
 
+### 8.1 Browser drawing on slower computers
+
+The browser collects data independently of drawing. Each page groups its pending plots into one animation
+frame. The display settings in the header can limit those frames to 30, 20, 15 or 10 per second and limit
+canvas resolution to one pixel per CSS pixel. Both limits are off by default. The gateway still receives the
+scope width at native resolution, so switching display modes cannot reconfigure the trigger.
+
+The lock-in and meter histories keep receiving data when another tab is in front. Only a view whose newest
+frame suffices, such as the generator preview, can be suspended until its tab returns. The browser uses
+extrema within pixel columns to draw dense strip charts and trends. The data used for export keep their
+original resolution. See `interfaces.md` Section 9.7 and `performance_review.md` for the checks.
+
 ## 9. Errors and recovery
 
 A measurement program that runs for hours meets every rare error eventually, and the important property is that each

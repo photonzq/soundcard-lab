@@ -400,7 +400,10 @@ const GenFilter = (() => {
         if (!p) Pl.message(view_ && !view_.ok ? "refused" : "no filter");
     }
 
-    function draw() {
+    // The generator schedules the editor in the same frame as its two preview plots.
+    let requestEditor = paint;
+    function draw() { requestEditor(); }
+    function paint() {
         if (!plots || !dlg.open) return;
         drawPlot(plots.mag, "mag_db", "dB");
         drawPlot(plots.phase, "phase_deg", "degrees");
@@ -533,8 +536,9 @@ const GenFilter = (() => {
         init(o) {
             if (o && o.send) sendFn = o.send;
             if (o && o.thumb) onThumb = o.thumb;
+            if (o && o.requestEditor) requestEditor = o.requestEditor;
         },
-        update, view, open, close, summary, box, thumb, short: FilterBlocks.short,
+        update, view, open, close, paint, summary, box, thumb, short: FilterBlocks.short,
         isOpen: () => dlg.open,
         // placed again beside the element it was opened from, clear of the page's dialogs open now: the page calls it
         // when it opens one of its own dialogs (GEN-20)

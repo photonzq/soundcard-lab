@@ -147,7 +147,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const docEvent = (type, ev) => (docListeners[type] || []).forEach(fn => fn(Object.assign({key: "x"}, ev || {})));
 const deliver = data => run("ws").onmessage({data});

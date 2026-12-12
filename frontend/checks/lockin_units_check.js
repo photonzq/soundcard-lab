@@ -423,6 +423,7 @@ const pageSandbox = {
     location: {host: "127.0.0.1:8765", pathname: "/lockin"},
     localStorage: {getItem: k => (k in pageStore ? pageStore[k] : null), setItem: (k, v) => { pageStore[k] = String(v); }},
     document: {
+        addEventListener(type, fn) { this[type] = fn; },
         getElementById: id => pageEls[id] || null,
         createElement: tag => {
             const e = pageElement(tag);
@@ -445,7 +446,7 @@ const pageSandbox = {
     Option: function (text, value) { return {text, value}; },
 };
 vm.createContext(pageSandbox);
-for (const f of ["units.js", "replies.js", "knob.js", "lockin.js"])
+for (const f of ["display.js", "units.js", "replies.js", "knob.js", "lockin.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), pageSandbox, {filename: f});
 const page = code => vm.runInContext(code, pageSandbox);
 page("ws").onopen();
@@ -1244,6 +1245,30 @@ for (const [v, dec, max, want] of [[-28.63, 2, 8, "-28.63"], [148.9, 2, 8, "148.
 }
 check("and the tooltip holds the value to ten significant figures (192000.1235)", Number(page("lockinFit(192000.12345, 4, 10)[1]")),
       192000.1235, 0);
+
+console.log("history in a background tab and reduced strip paths");
+page("holding = false; histClear(); document.hidden = true");
+pageSent.length = 0;
+pageSandbox.document.visibilitychange();
+const frameBuf = new ArrayBuffer(32 + 8 * 8);
+const header = new DataView(frameBuf);
+header.setUint32(0, 4, true);
+header.setUint32(4, 2, true);
+header.setUint32(8, 8, true);
+header.setFloat64(24, 0.01, true);
+new Float32Array(frameBuf, 32).set([1, -8, 7, 2, NaN, -1, 2, 0]);
+page("ws").onmessage({data: frameBuf});
+pageSandbox.document.hidden = false;
+pageSandbox.document.visibilitychange();
+check("the hidden page kept all eight frames", page("chart.n"), 8, 0);
+check("switching tabs did not unsubscribe the lock-in", pageSent.filter(m => m.lockin === false).length, 0, 0);
+const reduced = page("stripReduce([[0, x => x]], 0, chart.n, 0, 1, 1, false)");
+check("one column retains the minimum", reduced.lo, -8, 0);
+check("one column retains the maximum", reduced.hi, 7, 0);
+check("a missing value splits the path in two",
+      page("stripPts.slice(0, " + reduced.starts[1] * 3 + ").filter((v, i) => i % 3 === 2 && v === 1).length"), 2, 0);
+check("a missing value cannot poison the X-Y scale",
+      page("xyExtent([0], [unitsIdentity('FS', 'dBFS', dbOf)], 0, chart.n)"), 8, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

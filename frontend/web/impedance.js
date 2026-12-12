@@ -573,7 +573,11 @@ const plots = {
     secondary: new Plot($("secondary"), 18, () => redraw(), {boxedAxes: true}),
     nyquist: new Plot($("nyquist"), 18, () => redraw(), {boxedAxes: true}),
 };
-const stripPlot = new Plot($("strip"), 18, () => drawStrip(), {boxedAxes: true});
+const requestDraw = ScmDisplay.scheduler(["response", "strip"], due => {
+    if (due.has("response")) drawResponse();
+    if (due.has("strip")) drawStrip();
+});
+const stripPlot = new Plot($("strip"), 18, () => requestDraw("strip"), {boxedAxes: true});
 
 function repKeys() { return $("rep").value.split("_"); }
 $("rep").addEventListener("change", () => redraw());
@@ -665,7 +669,8 @@ function cursorLine(p, X) {
     c.beginPath(); c.moveTo(X + 0.5, p.m.t); c.lineTo(X + 0.5, p.m.t + p.ph); c.stroke();
 }
 
-function redraw() {
+function redraw() { requestDraw("response"); }
+function drawResponse() {
     const has = Boolean(result?.f?.length);
     const [k1, k2] = repKeys();
     setText($("primary-title"), NAMES[k1]);
@@ -840,8 +845,8 @@ $("spot-start").addEventListener("click", () => {
     }
 });
 $("spot-stop").addEventListener("click", () => send({action: "spot_stop"}));
-$("strip-q").addEventListener("change", () => drawStrip());
-$("strip-span").addEventListener("change", () => drawStrip());
+$("strip-q").addEventListener("change", () => requestDraw("strip"));
+$("strip-span").addEventListener("change", () => requestDraw("strip"));
 // The spot readings kept, as CSV: the time, the frequency, the state, every quantity of Eq. (27) from the latest ratio
 // and from its mean over the statistics window, the spread of |Z| and the flags.
 $("spot-csv").addEventListener("click", () => {
@@ -896,7 +901,7 @@ function showSpot(m) {
     info.classList.toggle("status-error", Boolean(bad));
     info.classList.toggle("status-warning", !bad && !m.settled);
     $("spot-panel").hidden = false;
-    drawStrip();
+    requestDraw("strip");
 }
 
 // The spot panel's values are never shown as live when they are not (interfaces.md, Section 8.3; ui_audit.md,

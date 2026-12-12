@@ -10,6 +10,12 @@
 // sent them.
 
 const $ = id => document.getElementById(id);
+// A property of an element written only when it changes: every write of a text, a class, a title or a state makes the
+// browser work out the page's style and layout again, which on a slow processor is much of what a status message costs
+// (notes/framework/performance_review.md, The pages on weak computers).
+function put(e, key, value) {
+    if (e[key] !== value) e[key] = value;
+}
 // style.css, Section 9: one colour per inner sweep
 const COLORS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
 const DASHES = [[], [6, 4], [2, 3], [8, 3, 2, 3]];  // a quantity's series: solid, dashed, dotted, dash-dot
@@ -51,10 +57,26 @@ const QUANTITIES = {
     imd: {series: p => [dbOfPct(p.imd_pct), dbOfPct(p.d2_pct), dbOfPct(p.d3_pct)], unit: () => "dB",
           names: ["IMD ", "d2 ", "d3 "]},
 };
+// Each plot with what it was last drawn from (draw): its geometry, computed again only when the data or its size change,
+// and the picture on its canvas, so that a plot whose picture would not change is not drawn again.
 const plots = Object.keys(QUANTITIES).map(q => ({
     q, panel: $("sw-p-" + q), readout: $("sw-p-" + q + "-cursor"),
-    plot: new Plot($("sw-c-" + q), 18, () => draw(), {boxedAxes: true}), drawn: [],
+    plot: new Plot($("sw-c-" + q), 18, () => requestDraw(q), {boxedAxes: true}),
+    geom: null, picture: null, pictureAt: "", stale: true,
 }));
+
+// The plots are drawn in animation frames through one scheduler (display.js; interfaces.md, Section 9.7): a request
+// marks plots, and draw() then draws those marked together, at most as often as the display setting allows, so that a
+// resize, a pointer move and a sweep's status that come in one frame cost one drawing of the plots they concern, not
+// one of every plot each. markPlots(which) asks for the plots named (all without a name) where their picture would
+// change: other data, units or axis, another size, the cursor moved on them. requestDraw(which) draws them whatever:
+// after a resize, which empties a canvas, and after a change of the theme's colours (plot.js calls requestDraw()).
+const markPlots = ScmDisplay.scheduler(plots.map(item => item.q), draw);
+function requestDraw(which) {
+    const names = typeof which === "string" ? [which] : Array.isArray(which) ? which : null;
+    for (const item of plots) if (!names || names.includes(item.q)) item.stale = true;
+    markPlots(which);
+}
 
 // ---- the setup ------------------------------------------------------------------------------------------------------
 const num = id => Number($(id).value);
@@ -96,7 +118,7 @@ function outputBoxes(count) {
             box.append(lab);
         }
     }
-    for (const cb of box.querySelectorAll("input")) cb.disabled = measuring() || pending;
+    for (const cb of box.querySelectorAll("input")) put(cb, "disabled", measuring() || pending);
 }
 
 function outputMask() {
@@ -154,14 +176,14 @@ function startMessage() {
 function stepsLine() {
     const nl = levelCount(), nf = freqCount();
     const line = $("sw-steps");
-    if (nl === null || nf === null) { line.textContent = ""; line.title = ""; return; }
+    if (nl === null || nf === null) { put(line, "textContent", ""); put(line, "title", ""); return; }
     const n = nl * nf;
     const s = n * (num("sw-settle") + num("sw-dwell") + 40) / 1000;
     const t = s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(1)} min`;
-    line.textContent = `${nl} level${nl > 1 ? "s" : ""} × ${nf} frequenc${nf > 1 ? "ies" : "y"}: ${n} steps, ` +
-        `about ${t}`;
-    line.title = line.textContent;
-    line.className = "small value" + (n > MAX_STEPS ? " status-error" : "");
+    const text = `${nl} level${nl > 1 ? "s" : ""} × ${nf} frequenc${nf > 1 ? "ies" : "y"}: ${n} steps, about ${t}`;
+    put(line, "textContent", text);
+    put(line, "title", text);
+    put(line, "className", "small value" + (n > MAX_STEPS ? " status-error" : ""));
 }
 
 function stopsSummary() {
@@ -170,27 +192,36 @@ function stopsSummary() {
     if ($("sw-stop-comp-on").checked) parts.push(`gain -${$("sw-stop-comp").value} dB`);  // the hyphen-minus (SWP-10)
     if ($("sw-stop-vrms-on").checked) parts.push(`${$("sw-stop-vrms").value} V rms`);
     if ($("sw-stop-w-on").checked) parts.push(`${$("sw-stop-w").value} W into ${$("sw-stop-load").value} Ω`);
-    $("sw-stops-sum").textContent = "Stop rules: clipping" + (parts.length ? ", " + parts.join(", ") : "");
-    $("sw-stops-sum").title = $("sw-stops-sum").textContent;
+    const text = "Stop rules: clipping" + (parts.length ? ", " + parts.join(", ") : "");
+    put($("sw-stops-sum"), "textContent", text);
+    put($("sw-stops-sum"), "title", text);
 }
 
+// The rows the setup shows follow the frequencies' mode, a grid of both lists, the stimulus and the axis; they are set
+// again only when one of these changes (fieldsShown, their key), not at every state and status of the gateway, which
+// call this through showState.
+let fieldsShown = null;
 function showFields() {
     const range = $("sw-fmode").value === "range";
     const grid = range && (levelCount() || 0) > 1;
-    for (const e of document.querySelectorAll("[data-range]")) {
-        e.hidden = !range;
-        if (e.tagName === "INPUT") e.disabled = !range;
-    }
-    for (const e of document.querySelectorAll("[data-grid]")) {
-        e.hidden = !grid;
-        if (e.tagName === "SELECT") e.disabled = !grid;
-    }
     const st = $("sw-stimulus").value;
-    // a twin tone's labels short enough for the label column (ui_audit.md, SWP-15)
-    $("sw-fstart-lab").textContent = st === "tone" ? (range ? "Start (Hz)" : "Frequency (Hz)") :
-        (st === "ccif" ? "Lower tone" : "Upper tone") + (range ? ", start (Hz)" : " (Hz)");
     const power = $("sw-axis").value === "power";
-    for (const e of document.querySelectorAll("[data-power]")) e.hidden = !power;
+    const key = `${range}|${grid}|${st}|${power}`;
+    if (key !== fieldsShown) {
+        fieldsShown = key;
+        for (const e of document.querySelectorAll("[data-range]")) {
+            put(e, "hidden", !range);
+            if (e.tagName === "INPUT") put(e, "disabled", !range);
+        }
+        for (const e of document.querySelectorAll("[data-grid]")) {
+            put(e, "hidden", !grid);
+            if (e.tagName === "SELECT") put(e, "disabled", !grid);
+        }
+        // a twin tone's labels short enough for the label column (ui_audit.md, SWP-15)
+        put($("sw-fstart-lab"), "textContent", st === "tone" ? (range ? "Start (Hz)" : "Frequency (Hz)") :
+            (st === "ccif" ? "Lower tone" : "Upper tone") + (range ? ", start (Hz)" : " (Hz)"));
+        for (const e of document.querySelectorAll("[data-power]")) put(e, "hidden", !power);
+    }
     stepsLine();
     stopsSummary();
     fieldCheck();
@@ -208,7 +239,10 @@ function fieldCheck() {
     }
 }
 
+// The setup, its buttons and lines from the state, the sweep's status and what is shown; every value written only when
+// it changes. Nothing is written while the tab is hidden (hiddenNow).
 function showState() {
+    if (hiddenNow()) return;
     const ins = deviceState?.input, outs = deviceState?.output;
     channelOptions($("sw-response"), ins?.channels ?? 0, false);
     channelOptions($("sw-reference"), ins?.channels ?? 0, true);
@@ -216,22 +250,22 @@ function showState() {
     const available = Boolean(deviceState?.engine && ins?.state === "running" && outs?.state === "running");
     const rates = available && ins.rate !== outs.rate;
     const active = measuring();
-    $("sw-settings").disabled = active || pending;
+    put($("sw-settings"), "disabled", active || pending);
     // the stop rules and the Units list lie outside the settings' fieldset, and are held with it while a sweep runs
     // (ui_audit.md, SWP-19): the rules went with the start and a change would not reach the sweep; Units, which changes
     // only what is shown, is held as well, as the audit asks
-    for (const e of $("sw-stops-box").querySelectorAll("input")) e.disabled = active || pending;
-    $("sw-units").disabled = active || pending;
-    $("sw-start").disabled = !available || rates || active || pending;
-    $("sw-cancel").disabled = !active || pending;
+    for (const e of $("sw-stops-box").querySelectorAll("input")) put(e, "disabled", active || pending);
+    put($("sw-units"), "disabled", active || pending);
+    put($("sw-start"), "disabled", !available || rates || active || pending);
+    put($("sw-cancel"), "disabled", !active || pending);
     const r = shown();
-    $("sw-export").disabled = !r?.points?.length;
+    put($("sw-export"), "disabled", !r?.points?.length);
     // Save CSV of a sweep that has not ended writes the points measured so far, and says so (ui_audit.md, SWP-23)
     const partial = r && r === live ?
         "Saves the points measured so far: the sweep is still running, and its readings come when it ends." : "";
-    if ($("sw-export").title !== partial) $("sw-export").title = partial;
-    $("sw-progress").max = status.total || 1;
-    $("sw-progress").value = status.done || 0;
+    put($("sw-export"), "title", partial);
+    put($("sw-progress"), "max", status.total || 1);
+    put($("sw-progress"), "value", status.done || 0);
     // the header's status line: the gateway's warnings and errors, after "sweeping" while the gateway's sweeper runs
     // (header.js); before the first state it says it is connecting
     globalThis.ScmHeader?.connection(socket, deviceState, deviceState?.sweep?.running ? "sweeping" : "");
@@ -239,21 +273,23 @@ function showState() {
     // disabled, is on the warning line (ui_audit.md, SWP-4). While the gateway is not reachable, and before its first
     // state, the line is empty: the header's status line says so (interfaces.md, Section 8.3).
     const dev = $("sw-devices");
+    let devText;
     if (available) {
-        dev.textContent = outs.device + " → " + ins.device + (rates ? "" : `, ${ins.rate} Hz`);
-        dev.className = "small";
+        devText = outs.device + " → " + ins.device + (rates ? "" : `, ${ins.rate} Hz`);
+        put(dev, "className", "small");
     } else {
-        dev.textContent = !deviceState || !socket || socket.readyState !== WebSocket.OPEN ? "" :
+        devText = !deviceState || !socket || socket.readyState !== WebSocket.OPEN ? "" :
             !deviceState.engine ? "No engine." : ins?.state !== "running" ? "No input stream running: open it from Scope and spectrum." :
                 "No output stream running.";
-        dev.className = "small status-error";
+        put(dev, "className", "small status-error");
     }
-    dev.title = dev.textContent;
+    put(dev, "textContent", devText);
+    put(dev, "title", devText);
     rateWarning = rates ? `Rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` : "";
     showWarning();
     const filt = [...$("sw-input").options].find(o => o.value === "filtered");
     if (filt) {
-        filt.disabled = !(deviceState?.filter && deviceState.filter.active);
+        put(filt, "disabled", !(deviceState?.filter && deviceState.filter.active));
         if (filt.disabled && $("sw-input").value === "filtered") $("sw-input").value = "raw";
     }
     showFields();
@@ -322,22 +358,26 @@ function axisOf(r, u) {
     const load = num("sw-load");
     if (!k) return {kind, missing: `No K for input ${(s.response ?? 0) + 1} (Calibration page)`};
     if (!(load > 0)) return {kind, missing: "No load resistance"};
-    return {kind, log: true, unit: "W", measured: true,
+    // sig: what the axis takes from outside the sweep and its units (the K and the load), so that a change of either
+    // draws the plots again (plotData)
+    return {kind, log: true, unit: "W", measured: true, sig: `${k}|${load}`,
             x: p => (p.input_dbfs === null ? null : (k * 10 ** (p.input_dbfs / 20)) ** 2 / (2 * load))};
 }
 
-// A curve's drawn points: in the order measured, on a measured axis only while the axis value rises.
+// A curve's drawn points, and their values on the axis: in the order measured, on a measured axis only while the axis
+// value rises (the frequency axis is never measured).
 function drawnPoints(pts, ax) {
-    const out = [];
+    const out = [], xs = [];
     let last = -Infinity, folded = 0;
     for (const p of pts) {
         const x = ax.x(p);
         if (x === null || !Number.isFinite(x) || (ax.log && !(x > 0))) continue;
-        if (ax.measured && $("sw-axis").value !== "freq" && !(x > last)) { folded++; continue; }
+        if (ax.measured && ax.kind !== "freq" && !(x > last)) { folded++; continue; }
         last = x;
-        out.push({p, x});
+        out.push(p);
+        xs.push(x);
     }
-    return {out, folded};
+    return {pts: out, xs, folded};
 }
 
 function logTicks(x0, x1) {
@@ -355,121 +395,227 @@ function tickText(v, unit, density) {
     return String(Number(v.toPrecision(3)));
 }
 
-function draw() {
+// What the plots are drawn from: the sweep shown, its units and axis, and each inner sweep's drawn points with their
+// values on the axis, and the most steps a folded axis leaves out of one. Computed again only when one of these changes
+// (another result, a new point, the units, the axis or its load), not at every drawing: a pointer move draws.
+let plotSource = null;
+function plotData() {
     const r = shown();
     const u = unitsOf(r);
     const ax = axisOf(r, u);
-    const curves = curvesOf(r);
+    const n = r?.points?.length ?? 0;  // a running sweep's points are added to the same object
+    const sig = `${JSON.stringify(u)}|${ax.kind}|${ax.missing || ""}|${ax.sig || ""}`;
+    const old = plotSource;
+    if (old && old.r === r && old.n === n && old.sig === sig) return old;
     let folded = 0;
-    for (const item of plots) {
-        item.drawn = [];
-        const p = item.plot;
-        if (item.panel.hidden || !p.visible) continue;
-        const Q = QUANTITIES[item.q];
-        p.begin();
-        // short fixed texts on the plots, cut to the plot's width; the gateway's own words go to the message line
-        // under the progress bar only (ui_audit.md, SWP-12)
-        if (!curves.length || ax.missing) {
-            p.frame(ax.unit || "", Q.unit(u));
-            p.message(fitText(p.ctx, ax.missing || "No points", p.pw - 8));
-            item.readout.textContent = "";
-            continue;
-        }
-        const lines = curves.map(c => {
-            const d = drawnPoints(c.pts, ax);
-            folded = Math.max(folded, d.folded);
-            return {outer: c.outer, pts: d.out, values: d.out.map(e => Q.series(e.p, u))};
-        });
-        const xs = lines.flatMap(l => l.pts.map(e => e.x));
-        const ys = lines.flatMap(l => l.values.flat()).filter(v => v !== null && Number.isFinite(v));
-        if (!xs.length || !ys.length) {
-            p.frame(ax.unit, Q.unit(u));
-            p.message(fitText(p.ctx, "No values for this quantity", p.pw - 8));
-            item.readout.textContent = "";
-            continue;
-        }
-        let x0 = Math.min(...xs), x1 = Math.max(...xs);
-        if (ax.log) {
-            if (x1 / x0 < 1.5) { x0 /= 1.25; x1 *= 1.25; }
-        } else if (x1 - x0 < 1) { x0 -= 0.5; x1 += 0.5; }
-        const xpos = ax.log ? v => p.pw * Math.log10(v / x0) / Math.log10(x1 / x0) : v => p.pw * (v - x0) / (x1 - x0);
-        const bottom = Math.min(...ys), top = Math.max(...ys);
-        const dy = niceStep(Math.max(item.q === "gain" || item.q === "phase" ? 1 : 10, top - bottom + 0.2), 5);
-        const lo = Math.floor((bottom - 0.1) / dy) * dy, hi = Math.ceil((top + 0.1) / dy) * dy;
-        const ypos = v => p.ph * (hi - v) / (hi - lo);
-        if (ax.log) for (const v of logTicks(x0, x1)) p.gridX(xpos(v), tickText(v, ax.unit, p.pw / Math.log10(x1 / x0)));
-        else {
-            const dx = niceStep(x1 - x0, p.pw < 360 ? 5 : 9);
-            for (let v = Math.ceil(x0 / dx) * dx; v <= x1 + dx / 100; v += dx) p.gridX(xpos(v), fmt(v, dx));
-        }
-        for (let v = lo; v <= hi + dy / 100; v += dy) p.gridY(ypos(v), fmt(v, dy));
-        p.clip();
-        const c = p.ctx;
-        for (const line of lines) {
-            const color = cssVar(COLORS[line.outer % COLORS.length]);
-            c.strokeStyle = c.fillStyle = color;
-            c.lineWidth = 1.5;
-            const nSeries = Q.names.length;
-            for (let s = 0; s < nSeries; s++) {
-                c.setLineDash(DASHES[s % DASHES.length]);
-                c.beginPath();
-                let on = false;
-                line.pts.forEach((e, i) => {
-                    const v = line.values[i][s];
-                    if (v === null || !Number.isFinite(v)) { on = false; return; }
-                    const X = p.m.l + xpos(e.x), Y = p.m.t + ypos(v);
-                    if (on) c.lineTo(X, Y); else c.moveTo(X, Y);
-                    on = true;
-                    item.drawn.push({X, Y, outer: line.outer, p: e.p, x: e.x, s, v});
-                });
-                c.stroke();
-            }
-            c.setLineDash([]);
-            // a dot per point, a ring where it clipped or a stop rule acted
-            for (const d of item.drawn.filter(e => e.outer === line.outer)) {
-                c.beginPath();
-                c.arc(d.X, d.Y, 2.2, 0, 2 * Math.PI);
-                c.fill();
-                if (d.p.clipped || d.p.stopped_by) {
-                    c.save();
-                    c.strokeStyle = cssVar("--marker");
-                    c.beginPath();
-                    c.arc(d.X, d.Y, 6, 0, 2 * Math.PI);
-                    c.stroke();
-                    c.restore();
-                }
-            }
-        }
-        const here = cursor && cursor.q === item.q ? item.drawn.find(d => d.outer === cursor.outer &&
-            d.p.index === cursor.index && d.s === cursor.s) : null;
-        if (here) {
-            c.strokeStyle = cssVar("--frame");
-            c.lineWidth = 1;
-            c.beginPath(); c.moveTo(here.X, p.m.t); c.lineTo(here.X, p.m.t + p.ph); c.stroke();
-            const q = here.p;
-            // A level sweep can repeat one frequency. Only distinct points constrain the precision.
-            const spacing = item.drawn.reduce((step, d) => {
-                const delta = Math.abs(d.p.freq_hz - q.freq_hz);
-                return delta > 0 ? Math.min(step, delta) : step;
-            }, Infinity);
-            const extra = item.q === "thdn" && q.thdn_pct !== null ? `, ${fixedText(q.thdn_pct, 4)} %` :
-                item.q === "thd" && q.thd_pct !== null ? `, ${fixedText(q.thd_pct, 4)} %` : "";
-            // the step's level and frequency, which name its curve too, so the curve's name is not repeated (SWP-16)
-            item.readout.textContent = `${(q.level_dbfs + u.output.db).toFixed(1)} ` +
-                `${u.output.unit}, ${Engineering.cursorFrequency(q.freq_hz, spacing)}: ${Q.names[here.s]}${fixedText(here.v, 2)} ` +
-                `${Q.unit(u)}${extra}` +
-                (q.clipped ? ", clipping" : "") + (q.break ? ", a break in the input" : "") +
-                (q.stopped_by ? `, stopped (${STOP_WORDS[q.stopped_by]})` : "");
-            item.readout.title = item.readout.textContent;
-        } else { item.readout.textContent = ""; item.readout.title = ""; }
-        p.unclip();
-        p.frame(ax.unit, Q.unit(u));
+    const curves = curvesOf(r).map(c => {
+        if (ax.missing) return {outer: c.outer, pts: [], xs: []};  // nothing is drawn against a missing axis
+        const d = drawnPoints(c.pts, ax);
+        folded = Math.max(folded, d.folded);
+        return {outer: c.outer, pts: d.pts, xs: d.xs};
+    });
+    return (plotSource = {r, n, sig, u, ax, curves, folded});
+}
+
+// A plot's geometry for the data `d` at the plot's present size: the axes' ranges, the values of each series by curve
+// (NaN where a point has none) with their places in the canvas, and the places of all values in the order the cursor
+// searches them (curve, series, point). Computed again only when the data or the plot's size change, so that a pointer
+// move draws from it; ranges are found in loops, without the arrays a spread into Math.min would build.
+function plotGeometry(item, d) {
+    const p = item.plot, m = p.m, old = item.geom;
+    if (old && old.d === d && old.w === p.w && old.h === p.h && old.ml === m.l && old.mr === m.r && old.mt === m.t &&
+        old.mb === m.b) return old;
+    const g = item.geom = {d, w: p.w, h: p.h, ml: m.l, mr: m.r, mt: m.t, mb: m.b, empty: "", lines: [], hits: 0};
+    const Q = QUANTITIES[item.q], ax = d.ax;
+    // short fixed texts on the plots, cut to the plot's width; the gateway's own words go to the message line under the
+    // progress bar only (ui_audit.md, SWP-12)
+    if (!d.curves.length || ax.missing) {
+        g.empty = ax.missing || "No points";
+        g.xUnit = ax.unit || "";
+        return g;
     }
-    showKeys(r, u, folded);
+    const nSeries = Q.names.length;
+    let x0 = Infinity, x1 = -Infinity, bottom = Infinity, top = -Infinity, hits = 0;
+    const values = d.curves.map(c => {
+        const vals = Array.from({length: nSeries}, () => new Float64Array(c.pts.length));
+        for (let i = 0; i < c.pts.length; i++) {
+            x0 = Math.min(x0, c.xs[i]);
+            x1 = Math.max(x1, c.xs[i]);
+            const v = Q.series(c.pts[i], d.u);
+            for (let s = 0; s < nSeries; s++) {
+                const y = v[s];
+                if (y === null || !Number.isFinite(y)) { vals[s][i] = NaN; continue; }
+                vals[s][i] = y;
+                bottom = Math.min(bottom, y);
+                top = Math.max(top, y);
+                hits++;
+            }
+        }
+        return vals;
+    });
+    if (!hits) {
+        g.empty = "No values for this quantity";
+        g.xUnit = ax.unit;
+        return g;
+    }
+    if (ax.log) {
+        if (x1 / x0 < 1.5) { x0 /= 1.25; x1 *= 1.25; }
+    } else if (x1 - x0 < 1) { x0 -= 0.5; x1 += 0.5; }
+    const pw = p.pw, ph = p.ph;
+    const xpos = ax.log ? v => pw * Math.log10(v / x0) / Math.log10(x1 / x0) : v => pw * (v - x0) / (x1 - x0);
+    const dy = niceStep(Math.max(item.q === "gain" || item.q === "phase" ? 1 : 10, top - bottom + 0.2), 5);
+    const lo = Math.floor((bottom - 0.1) / dy) * dy, hi = Math.ceil((top + 0.1) / dy) * dy;
+    const ypos = v => ph * (hi - v) / (hi - lo);
+    Object.assign(g, {x0, x1, dy, lo, hi, xpos, ypos, hits, hitX: new Float64Array(hits),
+                      hitY: new Float64Array(hits), hitLine: new Int32Array(hits), hitPoint: new Int32Array(hits),
+                      hitS: new Int32Array(hits)});
+    let k = 0;
+    g.lines = d.curves.map((c, li) => {
+        const n = c.pts.length, X = new Float64Array(n);
+        for (let i = 0; i < n; i++) X[i] = m.l + xpos(c.xs[i]);
+        const Y = values[li].map(vals => {
+            const out = new Float64Array(n);
+            for (let i = 0; i < n; i++) out[i] = m.t + ypos(vals[i]);
+            return out;
+        });
+        for (let s = 0; s < nSeries; s++)
+            for (let i = 0; i < n; i++) {
+                if (Number.isNaN(values[li][s][i])) continue;
+                g.hitX[k] = X[i];
+                g.hitY[k] = Y[s][i];
+                g.hitLine[k] = li;
+                g.hitPoint[k] = i;
+                g.hitS[k++] = s;
+            }
+        return {outer: c.outer, pts: c.pts, X, Y, values: values[li]};
+    });
+    return g;
+}
+
+// Draws a plot from its geometry: the grid, a line per series of each curve with a dot per point and a ring where the
+// point clipped or a stop rule acted, and the cursor with its readout.
+function paintPlot(item, g) {
+    const p = item.plot, d = g.d, u = d.u, ax = d.ax, Q = QUANTITIES[item.q];
+    p.begin();
+    if (g.empty) {
+        p.frame(g.xUnit, Q.unit(u));
+        p.message(fitSweepText(p.ctx, g.empty, p.pw - 8));
+        showReadout(item, "");
+        return;
+    }
+    const {x0, x1, dy, lo, hi, xpos, ypos} = g;
+    if (ax.log) for (const v of logTicks(x0, x1)) p.gridX(xpos(v), tickText(v, ax.unit, p.pw / Math.log10(x1 / x0)));
+    else {
+        const dx = niceStep(x1 - x0, p.pw < 360 ? 5 : 9);
+        for (let v = Math.ceil(x0 / dx) * dx; v <= x1 + dx / 100; v += dx) p.gridX(xpos(v), fmt(v, dx));
+    }
+    for (let v = lo; v <= hi + dy / 100; v += dy) p.gridY(ypos(v), fmt(v, dy));
+    p.clip();
+    const c = p.ctx, nSeries = Q.names.length;
+    for (const line of g.lines) {
+        const color = cssVar(COLORS[line.outer % COLORS.length]);
+        c.strokeStyle = c.fillStyle = color;
+        c.lineWidth = 1.5;
+        const n = line.X.length;
+        for (let s = 0; s < nSeries; s++) {
+            const Y = line.Y[s], vals = line.values[s];
+            c.setLineDash(DASHES[s % DASHES.length]);
+            c.beginPath();
+            let on = false;
+            for (let i = 0; i < n; i++) {
+                if (Number.isNaN(vals[i])) { on = false; continue; }
+                if (on) c.lineTo(line.X[i], Y[i]); else c.moveTo(line.X[i], Y[i]);
+                on = true;
+            }
+            c.stroke();
+        }
+        c.setLineDash([]);
+        // a dot per point, the curve's dots in one path filled once, series by series; a ring where the point clipped
+        // or a stop rule acted, over the dots before it, as when each dot was filled on its own
+        c.beginPath();
+        for (let s = 0; s < nSeries; s++) {
+            const Y = line.Y[s], vals = line.values[s];
+            for (let i = 0; i < n; i++) {
+                if (Number.isNaN(vals[i])) continue;
+                const X = line.X[i];
+                c.moveTo(X + 2.2, Y[i]);
+                c.arc(X, Y[i], 2.2, 0, 2 * Math.PI);
+                if (!line.pts[i].clipped && !line.pts[i].stopped_by) continue;
+                c.fill();
+                c.save();
+                c.strokeStyle = cssVar("--marker");
+                c.beginPath();
+                c.arc(X, Y[i], 6, 0, 2 * Math.PI);
+                c.stroke();
+                c.restore();
+                c.beginPath();
+            }
+        }
+        c.fill();
+    }
+    let here = -1;
+    if (cursor && cursor.q === item.q)
+        for (let k = 0; k < g.hits; k++) {
+            const line = g.lines[g.hitLine[k]];
+            if (line.outer === cursor.outer && line.pts[g.hitPoint[k]].index === cursor.index && g.hitS[k] === cursor.s) {
+                here = k;
+                break;
+            }
+        }
+    if (here >= 0) {
+        const X = g.hitX[here], line = g.lines[g.hitLine[here]], i = g.hitPoint[here], s = g.hitS[here];
+        c.strokeStyle = cssVar("--frame");
+        c.lineWidth = 1;
+        c.beginPath(); c.moveTo(X, p.m.t); c.lineTo(X, p.m.t + p.ph); c.stroke();
+        const q = line.pts[i], v = line.values[s][i];
+        // A level sweep can repeat one frequency. Only distinct points constrain the precision.
+        let spacing = Infinity;
+        for (let k = 0; k < g.hits; k++) {
+            const delta = Math.abs(g.lines[g.hitLine[k]].pts[g.hitPoint[k]].freq_hz - q.freq_hz);
+            if (delta > 0) spacing = Math.min(spacing, delta);
+        }
+        const extra = item.q === "thdn" && q.thdn_pct !== null ? `, ${fixedText(q.thdn_pct, 4)} %` :
+            item.q === "thd" && q.thd_pct !== null ? `, ${fixedText(q.thd_pct, 4)} %` : "";
+        // the step's level and frequency, which name its curve too, so the curve's name is not repeated (SWP-16)
+        showReadout(item, `${(q.level_dbfs + u.output.db).toFixed(1)} ` +
+            `${u.output.unit}, ${Engineering.cursorFrequency(q.freq_hz, spacing)}: ${Q.names[s]}${fixedText(v, 2)} ` +
+            `${Q.unit(u)}${extra}` +
+            (q.clipped ? ", clipping" : "") + (q.break ? ", a break in the input" : "") +
+            (q.stopped_by ? `, stopped (${STOP_WORDS[q.stopped_by]})` : ""));
+    } else showReadout(item, "");
+    p.unclip();
+    p.frame(ax.unit, Q.unit(u));
+}
+
+// A plot's cursor readout, its full text as its title, written only when it changes.
+function showReadout(item, text) {
+    put(item.readout, "textContent", text);
+    put(item.readout, "title", text);
+}
+
+// Draws the plots in `set` (a Set of their names, from the scheduler), each only where its picture would change or it
+// was asked for whatever (requestDraw; `stale`); without a set, every plot shown (the checks call draw()). The key and
+// the result line follow.
+function draw(set) {
+    const d = plotData();
+    // whether each plot shows, all read before anything is written: a read of offsetParent (plot.js, visible) after a
+    // readout was written would make the browser lay the page out again, once for each plot
+    const shows = plots.map(item => !item.panel.hidden && item.plot.visible);
+    plots.forEach((item, i) => {
+        if (!shows[i] || (set && !set.has(item.q))) return;
+        const g = plotGeometry(item, d);
+        const at = cursor && cursor.q === item.q ? `${cursor.outer}|${cursor.index}|${cursor.s}` : "";
+        if (set && !item.stale && item.picture === g && item.pictureAt === at) return;  // its canvas shows this already
+        item.stale = false;
+        item.picture = g;
+        item.pictureAt = at;
+        paintPlot(item, g);
+    });
+    showKeys(d.r, d.u, shows.some(Boolean) && d.curves.length && !d.ax.missing ? d.folded : 0);
 }
 
 // A text cut with an ellipsis to fit `width` pixels in the canvas's present font, as measured there (SWP-12).
-function fitText(ctx, text, width) {
+function fitSweepText(ctx, text, width) {
     const fits = t => ctx.measureText(t).width <= width;
     if (fits(text)) return text;
     let lo = 0, hi = text.length;  // the longest start of the text that fits with the ellipsis
@@ -551,14 +697,21 @@ function showKeys(r, u, folded) {
     }
 }
 
-// The readings of each inner sweep (Section 26.3), in the units chosen.
+// The readings of each inner sweep (Section 26.3), in the units chosen. Their markup is put in the panel only when it
+// changed (readingsShown), not at every status of a running sweep; a selection in the panel keeps it as it is.
+let readingsShown = null;
 function showReadings() {
-    const r = result && (!live || (!result.earlier && result.run >= live.run)) ? result : null;
+    if (hiddenNow()) return;
+    const html = readingsHtml();
     const box = $("sw-readings");
-    if (!r || !r.readings || !r.readings.length) {
-        showIn(box, `<p>${live ? "When the sweep ends." : "None yet."}</p>`);
-        return;
-    }
+    if (html === readingsShown || selectionIn(box)) return;
+    showIn(box, html);
+    readingsShown = html;
+}
+
+function readingsHtml() {
+    const r = result && (!live || (!result.earlier && result.run >= live.run)) ? result : null;
+    if (!r || !r.readings || !r.readings.length) return `<p>${live ? "When the sweep ends." : "None yet."}</p>`;
     const u = unitsOf(r);
     const lv = (v, a) => (v === null || v === undefined ? "-" : `${(v + a.db).toFixed(2)} ${a.unit}`);
     const db = (v, unit = "dB") => (v === null || v === undefined ? "-" : `${v.toFixed(2)} ${unit}`);
@@ -590,14 +743,35 @@ function showReadings() {
             COLORS[rd.outer % COLORS.length]})"></span>${name}</span></h3><table class="counters">` +
             rows.map(([k, v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("") + "</table></div>";
     }
-    showIn(box, html);
+    return html;
 }
 
+// Everything the page shows from the gateway's messages: the setup and its lines, the plots where their picture changed
+// (in the next animation frame), and the readings.
 function redraw() {
+    if (hiddenNow()) return;
     showState();
-    draw();
+    markPlots();
     showReadings();
 }
+
+// While the tab is hidden the page writes nothing and draws nothing: the messages still update what it knows (the
+// sweep's status, its points, the result, the state), and it shows all of it once when the tab shows again, as the main
+// page does with its views (app.js, sendViews). The plots' animation frames do not run in a hidden tab either, so what
+// was marked meanwhile is drawn once then (display.js). The views this page asks for stay as they are: the sweep's
+// status and result come once per step and per sweep, and a view asked for again would send the whole result again
+// (interfaces.md, Section 8).
+let viewOwed = false;
+function hiddenNow() {
+    if (!document.hidden) return false;
+    viewOwed = true;
+    return true;
+}
+document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !viewOwed) return;
+    viewOwed = false;
+    redraw();
+});
 
 // ---- the CSV --------------------------------------------------------------------------------------------------------
 // One row per point, then a blank line and one row per inner sweep's readings (Section 26.3). The levels in dBFS and
@@ -658,10 +832,11 @@ function exportCsv() {
 // full text as its title, so that a warning coming or going moves nothing. It holds the rates' mismatch while the rates
 // differ, otherwise the gateway's warning about the sweep running (SWP-4).
 function showWarning() {
+    if (hiddenNow()) return;
     const e = $("sw-warning");
     const t = rateWarning || sweepWarning;
-    if (e.textContent !== t) e.textContent = t;
-    e.title = t;
+    put(e, "textContent", t);
+    put(e, "title", t);
 }
 
 function setSweepWarning(t) {
@@ -672,9 +847,9 @@ function setSweepWarning(t) {
 function say(text, kind) {
     fieldError = "";  // the line says something else now; the Run handler marks its own field errors
     const m = $("sw-message");
-    m.textContent = text || "";
-    m.title = m.textContent;
-    m.className = "small" + (kind ? " " + kind : "");
+    put(m, "textContent", text || "");
+    put(m, "title", text || "");
+    put(m, "className", "small" + (kind ? " " + kind : ""));
 }
 
 // A sweep's status or reply on the message line (sweeper.cpp; interfaces.md, Section 8.3; ui_audit.md, SWP-7): a
@@ -835,14 +1010,14 @@ for (const id of ["sw-lstart", "sw-lstop", "sw-lstep", "sw-fmode", "sw-fstart", 
     $(id).addEventListener("change", showFields);
     $(id).addEventListener("input", showFields);
 }
-$("sw-axis").addEventListener("change", () => { cursor = null; showFields(); draw(); });
-$("sw-load").addEventListener("change", draw);
+$("sw-axis").addEventListener("change", () => { cursor = null; showFields(); markPlots(); });
+$("sw-load").addEventListener("change", () => markPlots());
 for (const id of ["sw-response", "sw-reference"]) $(id).addEventListener("change", fieldCheck);  // SWP-17
 
 // The Plots dialog: not modal, beside the page; Close or Escape shuts it. Each box shows or hides its plot.
 function showPlots() {
-    for (const box of document.querySelectorAll("[data-q]")) $("sw-p-" + box.dataset.q).hidden = !box.checked;
-    draw();
+    for (const box of document.querySelectorAll("[data-q]")) put($("sw-p-" + box.dataset.q), "hidden", !box.checked);
+    markPlots();
 }
 for (const box of document.querySelectorAll("[data-q]")) box.addEventListener("change", showPlots);
 $("sw-plots-open").addEventListener("click", () => {
@@ -859,19 +1034,33 @@ document.addEventListener("keydown", e => {
     if ($("sw-plots-dialog").open) $("sw-plots-dialog").close();
 });
 
-// The cursor: the point nearest the pointer on a plot, its values in the plot's head.
+// The cursor: the point nearest the pointer on a plot, its values in the plot's head. It is searched among the places
+// of the plot's last drawing (plotGeometry); a move that finds the same point draws nothing, and one that finds another
+// draws only this plot, and the plot the cursor was on before if it was another.
 for (const item of plots) {
     item.plot.canvas.addEventListener("pointermove", ev => {
-        if (!item.drawn.length) return;
-        let best = null, bd = Infinity;
-        for (const d of item.drawn) {
-            const dd = (d.X - ev.offsetX) ** 2 + (d.Y - ev.offsetY) ** 2;
-            if (dd < bd) { bd = dd; best = d; }
+        const g = item.geom;
+        if (!g || !g.hits) return;
+        let best = -1, bd = Infinity;
+        for (let k = 0; k < g.hits; k++) {
+            const dd = (g.hitX[k] - ev.offsetX) ** 2 + (g.hitY[k] - ev.offsetY) ** 2;
+            if (dd < bd) { bd = dd; best = k; }
         }
-        cursor = best ? {q: item.q, outer: best.outer, index: best.p.index, s: best.s} : null;
-        draw();
+        const line = best >= 0 ? g.lines[g.hitLine[best]] : null;
+        const next = line ? {q: item.q, outer: line.outer, index: line.pts[g.hitPoint[best]].index, s: g.hitS[best]} :
+            null;
+        if (cursor === next || (cursor && next && cursor.q === next.q && cursor.outer === next.outer &&
+            cursor.index === next.index && cursor.s === next.s)) return;
+        const left = cursor && cursor.q !== item.q ? cursor.q : null;
+        cursor = next;
+        markPlots(left ? [item.q, left] : item.q);
     });
-    item.plot.canvas.addEventListener("pointerleave", () => { cursor = null; draw(); });
+    item.plot.canvas.addEventListener("pointerleave", () => {
+        if (!cursor) return;
+        const was = cursor.q;
+        cursor = null;
+        markPlots(was);
+    });
 }
 
 // The Units list: input and output channels both, since the gain is a ratio of the two.

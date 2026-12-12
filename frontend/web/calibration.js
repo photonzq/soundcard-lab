@@ -7,7 +7,8 @@
 const $ = id => document.getElementById("cal-" + id);
 let socket, state = null, view = null;
 let builtIn = -1, builtOut = -1;
-const plot = new Plot($("plot"), 18, () => drawPlot(), {boxedAxes: true});
+const requestDraw = ScmDisplay.scheduler(["calibration"], drawPlot);
+const plot = new Plot($("plot"), 18, () => requestDraw(), {boxedAxes: true});
 
 // The panels that send requests, each with its own reply line under it (interfaces.md, Sections 8.3 and 22.4;
 // ui_audit.md, CAL-7), and the panel of each action, as the gateway files its reply (calibration.cpp, panel_of). The
@@ -597,7 +598,7 @@ function connect() {
             render();
         } else if (m.type === "calibration_view") {
             view = m;
-            drawPlot();
+            requestDraw();
         }
     });
     socket.addEventListener("close", () => {
@@ -663,5 +664,5 @@ $("comp-apply").addEventListener("click", () => {
 });
 $("comp-on").addEventListener("change", () => send({action: "compensation", on: $("comp-on").checked}));
 
-drawPlot();
+requestDraw();
 connect();

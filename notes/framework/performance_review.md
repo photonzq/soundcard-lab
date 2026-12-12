@@ -656,6 +656,24 @@ including the minimum-rate adjustment. At 192 kHz that is about 0.85% and 1.26% 
 The bank timings exclude device I/O, the gateway and drawing. They are synthetic processing times.
 The ARM64 kernel passed the byte and phase checks under QEMU. There is no physical ARM timing here.
 
+## The pages on weak computers
+
+The Display dialog (interfaces, Section 9.7) controls how often the browser draws and how many pixels
+it paints. Each page schedules the plots that changed together. Opaque canvases paint their panel
+background, the spectrogram reuses its colour bar, and the generator, lock-in and meter readouts update
+existing cells. The lock-in strip and the meter trend keep the extrema of dense columns for drawing.
+The Sweeps page reuses plot geometry when only the cursor changes.
+
+In a two-tab Edge check with software drawing and a device pixel ratio of two, changing low-power drawing
+in Meters reduced the Scope canvas width from 1,888 pixels to 944 without sending a scope command.
+At the 10 frames/s setting, continuous redraw requests produced 13 scope drawings in 1.3 seconds.
+These checks cover resolution, frame pacing and shared settings. They do not measure CPU savings on
+an embedded processor.
+
+`node frontend/checks/display_check.js` checks the frame clock, requests arriving during a wait,
+changes from another tab and missing or invalid local storage. The page checks cover the history
+buffers, missing samples and numerical readouts.
+
 ## Repeating the measurements
 
 ```powershell

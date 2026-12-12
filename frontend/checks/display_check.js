@@ -1,0 +1,71 @@
+'use strict';
+// Drive display.js with a deterministic frame clock, including changes from another tab.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const web = path.join(__dirname, "..", "web");
+const script = fs.readFileSync(path.join(web, "display.js"), "utf8");
+for (const page of fs.readdirSync(web).filter(f => f.endsWith(".html"))) {
+    const html = fs.readFileSync(path.join(web, page), "utf8");
+    assert.equal(html.match(/<script src="[^"]+"/)[0], '<script src="/static/display.js"', page);
+}
+let stored = "{invalid", wake = null, onStorage;
+const frames = [], draws = [];
+const env = {
+    devicePixelRatio: 2,
+    localStorage: {getItem: () => stored, setItem: (_, v) => { stored = v; }},
+    addEventListener(type, fn) { if (type === "storage") onStorage = fn; },
+    requestAnimationFrame(fn) { frames.push(fn); },
+    setTimeout(fn) { assert.equal(wake, null); wake = fn; return 1; },
+    clearTimeout() { wake = null; },
+};
+vm.runInNewContext(script, env);
+const display = env.ScmDisplay;
+assert.equal(display.settings.redraw, 0);
+assert.equal(display.pixelRatio(), 2);
+const request = display.scheduler(["a", "b"], dirty => draws.push([...dirty]));
+function frame(now) {
+    assert.equal(frames.length, 1);
+    frames.shift()(now);
+}
+request("a");
+request(["a", "b"]);
+frame(0);
+assert.deepEqual(draws, [["a", "b"]]);
+display.set({redraw: 10, lowPower: true});
+assert.equal(display.pixelRatio(), 1);
+assert.equal(JSON.parse(stored).redraw, 10);
+request("b");
+frame(15);
+assert.equal(draws.length, 1);
+request("a");
+assert.equal(frames.length, 0);
+const timer = wake;
+wake = null;
+timer();
+frame(90);
+assert.equal(draws.length, 1);
+frame(100);
+assert.deepEqual(draws[1], ["b", "a"]);
+request("a");
+frame(110);
+stored = JSON.stringify({redraw: 0, lowPower: false});
+onStorage({key: "scm-display"});
+assert.equal(wake, null);
+assert.equal(display.pixelRatio(), 2);
+frame(120);
+assert.deepEqual(draws[2], ["a"]);
+stored = JSON.stringify({redraw: 90, lowPower: "false"});
+onStorage({key: "scm-display"});
+assert.equal(display.settings.redraw, 0);
+assert.equal(display.settings.lowPower, false);
+display.set({redraw: 20});
+stored = null;
+onStorage({key: null});
+assert.equal(display.settings.redraw, 0);
+const denied = {get localStorage() { throw Error("disabled"); }};
+vm.runInNewContext(script, denied);
+denied.ScmDisplay.set({redraw: 15});
+assert.equal(denied.ScmDisplay.settings.redraw, 15);
+console.log("display checks passed");
