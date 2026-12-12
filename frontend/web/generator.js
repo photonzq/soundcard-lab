@@ -1394,9 +1394,39 @@ function previewFields() {
     $("pv-sum").textContent = `Preview: ${span >= 1 ? span + " s" : span * 1000 + " ms"}, ` +
         (trig === "free" ? "free running" : `trigger on output ${parseInt(trig.split(":")[1], 10) + 1} at ` +
          (tc.key === "FS" ? `${cell(level, 2)} FS` : voltText(tc.show(level)))) +
-        `; FFT ${$("pv-nfft").value}, ${WINDOW_NAMES[$("pv-window").value]}; ` +
+        `; FFT ${$("pv-nfft").value} points, ${WINDOW_NAMES[$("pv-window").value]}` + pvEnbwText() + "; " +
         (avg > 0 ? `exponential average of ${avg}` : "no average");
     $("pv-sum").title = $("pv-sum").textContent;
+    showPvFft();
+}
+
+// The preview's FFT length and window, chosen in the dialog of fftdialog.js (interfaces.md, Section 8.6): the output's
+// rate; the preview's frames overlap by half, a fixed setting of the gateway (preview.cpp). The lists stay in the page,
+// hidden, as the settings' store.
+const outputRateKnown = () => (state && state.output && state.output.rate > 0 ? state.output.rate : 0);
+const PV_FFT = {title: "Output spectrum: FFT length and window", length: $("pv-nfft"), window: $("pv-window"),
+                changed: () => {
+                    previewFields();
+                    timeFrame = null;
+                    specFrame = null;
+                    sendPreview();
+                    requestDraw();
+                },
+                rate: outputRateKnown, overlap: () => 0.5, overlapFixed: true, source: "output", frameWord: "frame"};
+
+function pvEnbwText() {
+    const rate = outputRateKnown(), n = parseInt($("pv-nfft").value, 10);
+    return rate > 0 && n > 0 ? `, ENBW ${FftDialog.fmtHz(FftDialog.enbwBins($("pv-window").value) * rate / n)}` : "";
+}
+
+// The buttons' text and the line under them (bin spacing and noise bandwidth); an open dialog follows.
+function showPvFft() {
+    $("pv-nfft-pick").textContent = `${$("pv-nfft").value} points`;
+    const w = $("pv-window"), o = Array.from(w.options || []).find(x => x.value === w.value);
+    $("pv-window-pick").textContent = o ? (o.text || o.textContent || w.value) : w.value;
+    $("pv-window-pick").title = $("pv-window-pick").textContent;
+    $("pv-res").textContent = FftDialog.resolutionText(parseInt($("pv-nfft").value, 10), w.value, outputRateKnown());
+    FftDialog.refresh();
 }
 
 // The trigger level goes to the gateway in FS whatever the units shown (Section 22.6).
@@ -1619,7 +1649,10 @@ function showOutReadout(m) {
     showIn($("pt-info"), ti);
     $("pt-info").title = ti;
     if (m.bin_hz) {
-        const fi = `bin width ${m.bin_hz.toFixed(3)} Hz, ${fnum(m.segments, 6, 0, false)} FFT frames averaged`;
+        const n = Math.round(outputRate() / m.bin_hz);
+        const fi = `${n} points \u00b7 bin ${FftDialog.fmtHz(m.bin_hz)} \u00b7 ` +
+            `ENBW ${FftDialog.fmtHz(FftDialog.enbwBins($("pv-window").value) * m.bin_hz)}, ` +
+            `${fnum(m.segments, 6, 0, false)} FFT frames averaged`;
         showIn($("pf-info"), fi);
         $("pf-info").title = fi;
     }
@@ -1797,6 +1830,8 @@ GenFilter.init({send});
 }));
 ["pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => { specFrame = null; }));
 $("pv-vrange").addEventListener("change", requestDraw);
+$("pv-nfft-pick").addEventListener("click", () => FftDialog.open(PV_FFT, $("pv-nfft-pick")));
+$("pv-window-pick").addEventListener("click", () => FftDialog.open(PV_FFT, $("pv-window-pick")));
 // The time preview's scale controls in its heading (interfaces.md, Section 9.2): they step Preview settings' Time span
 // and Vertical range lists through their 1-2-5 values, and those lists' own handlers send the span and redraw. The
 // vertical ranges are those the units in force offer (vrangeValues).

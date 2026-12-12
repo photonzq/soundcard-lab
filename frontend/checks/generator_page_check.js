@@ -184,7 +184,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "replies.js", "units.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "replies.js", "units.js", "fftdialog.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const last = type => sent.filter(m => m.type === type).pop();
@@ -410,8 +410,8 @@ const table = elements["pv-table"].innerHTML;
 check("the readout table has a column per output, headed Output 1 and Output 2 (GEN-23), and the rms of output 1 (1 = yes)",
       table.includes(">Output 1<") && table.includes(">Output 2<") && table.includes("-20.00") ? 1 : 0, 1, 0);
 check("the time plot's line says triggered (1 = yes)", elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
-check("the spectrum's line gives the bin width (1 = yes)", /^bin width 5\.859 Hz/.test(elements["pf-info"].textContent) ? 1 : 0,
-      1, 0);
+check(`the spectrum's line gives points, bin and ENBW (1 = yes; "${elements["pf-info"].textContent}")`,
+      /^8192 points \u00b7 bin 5\.859 Hz \u00b7 ENBW 15\.42 Hz, /.test(elements["pf-info"].textContent) ? 1 : 0, 1, 0);
 {
     // GEN-15, GEN-16: the data stop (the connection lost): the table keeps its rows and columns with "-" in every
     // cell, and the headings drop "triggered" and the bin width, which described the last data
@@ -448,7 +448,56 @@ check("free running: the trigger level and its label hidden (1 = yes)",
 check("the preview box's summary states free running (1 = yes)",
       elements["pv-sum"].textContent.includes("free running") ? 1 : 0, 1, 0);
 check(`the summary names the window as the list does, 'Blackman-Harris, 7 terms' (MAIN-19; "${elements["pv-sum"].textContent}")`,
-      elements["pv-sum"].textContent.includes("; FFT 8192, Blackman-Harris, 7 terms; ") ? 1 : 0, 1, 0);
+      elements["pv-sum"].textContent.includes("; FFT 8192 points, Blackman-Harris, 7 terms, ENBW 15.42 Hz; ") ? 1 : 0, 1, 0);
+// The FFT length and window in their dialog (fftdialog.js; interfaces.md, Section 8.6): 48 kHz output, 8192 points,
+// Blackman-Harris with 7 terms (ENBW 2.6319 bins), the preview's fixed overlap of one half.
+check(`the length button reads "8192 points" ("${elements["pv-nfft-pick"].textContent}")`,
+      elements["pv-nfft-pick"].textContent === "8192 points" ? 1 : 0, 1, 0);
+check(`the window button reads the window's name ("${elements["pv-window-pick"].textContent}")`,
+      elements["pv-window-pick"].textContent === "Blackman-Harris, 7 terms" ? 1 : 0, 1, 0);
+check(`the line under them: bin and ENBW ("${elements["pv-res"].textContent}")`,
+      elements["pv-res"].textContent === "bin 5.859 Hz \u00b7 ENBW 15.42 Hz" ? 1 : 0, 1, 0);
+fire(elements["pv-nfft-pick"], "click");
+check("the length button opens the dialog, not as a modal one (1 = yes)",
+      elements["fft-dialog"].open && !elements["fft-dialog"].modal ? 1 : 0, 1, 0);
+{
+    const tbl = elements["fft-table"].innerHTML;
+    const rows = (tbl.match(/<tr data-n=/g) || []).length;
+    check("the table has a row per length the preview offers (1024 to 65536)", rows, 7, 0);
+    check("the current length's row is marked (1 = yes)", /<tr data-n="8192" class="current"/.test(tbl) ? 1 : 0, 1, 0);
+    check("the 65536 row: bin 0.7324 Hz, ENBW 1.928 Hz, segment 1.37 s, a new frame every 683 ms (1 = yes)",
+          /<tr data-n="65536">.*?0\.7324 Hz.*?1\.928 Hz.*?1\.37 s.*?683 ms/.test(tbl) ? 1 : 0, 1, 0);
+    check(`the basis line names the output's rate and the fixed overlap ("${elements["fft-basis"].textContent}")`,
+          elements["fft-basis"].textContent.startsWith("At 48000 Hz (output); Blackman-Harris, 7 terms, ENBW 2.63 bins; " +
+                                                       "overlap 50 % (fixed)") ? 1 : 0, 1, 0);
+}
+{
+    const n0 = sent.length;
+    run("FftDialog.pick(16384)");
+    const m = last("preview");
+    check("a row applies its length: the preview's settings sent with 16384 points (1 = yes)",
+          sent.length === n0 + 1 && m.nfft === 16384 && elements["pv-nfft"].value === "16384" ? 1 : 0, 1, 0);
+    check("the dialog stays open and marks the new length (1 = yes)",
+          elements["fft-dialog"].open && /<tr data-n="16384" class="current"/.test(elements["fft-table"].innerHTML) ? 1 : 0,
+          1, 0);
+    check(`the button follows ("${elements["pv-nfft-pick"].textContent}")`,
+          elements["pv-nfft-pick"].textContent === "16384 points" ? 1 : 0, 1, 0);
+    elements["fft-window"].value = "hann";
+    fire(elements["fft-window"], "change");
+    const w = last("preview");
+    check("the dialog's window list applies a window: sent with Hann (1 = yes)",
+          w.window === "hann" && elements["pv-window"].value === "hann" ? 1 : 0, 1, 0);
+    check(`the line follows: 16384 points with Hann, bin 2.930 Hz, ENBW 4.395 Hz ("${elements["pv-res"].textContent}")`,
+          elements["pv-res"].textContent === "bin 2.930 Hz \u00b7 ENBW 4.395 Hz" ? 1 : 0, 1, 0);
+    fire(elements["fft-close"], "click");
+    check("Close shuts the dialog (1 = yes)", elements["fft-dialog"].open ? 0 : 1, 1, 0);
+    // back to the settings the later checks expect
+    run("FftDialog.open(PV_FFT, null)");
+    run("FftDialog.pick(8192)");
+    elements["fft-window"].value = "blackmanharris7";
+    fire(elements["fft-window"], "change");
+    fire(elements["fft-close"], "click");
+}
 check("the trigger choices: free running and outputs 1 and 2", elements["pv-trig"].options.length, 3, 0);
 
 // ---- no output stream --------------------------------------------------------------------------------------------------

@@ -531,6 +531,17 @@ dialog .form {
     grid-template-columns: auto 230px;
 }
 
+/* The FFT length and window (fftdialog.js): the buttons fill their cell like the lists they replace, cut with an
+   ellipsis; the resolution line spans the form and keeps its height when empty; the dialog's current row in the accent
+   colour, every row a click target. */
+button.fft-pick { width: 100%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.form > .fft-res { grid-column: 1 / -1; margin: 0; min-height: 16px; white-space: nowrap; }
+dialog.fft-dialog .form { grid-template-columns: auto 200px; }
+table.fft-table th { text-align: right; padding: 0 8px 2px 0; font-weight: normal; }
+table.fft-table tr[data-n] { cursor: pointer; }
+table.fft-table tr.current td { color: var(--accent-dark2, #385C9E); font-weight: 600; }
+table.fft-table button.fft-row { min-width: 72px; text-align: right; }
+
 .dialog-buttons {
     justify-content: flex-end;
     margin-top: 12px;

@@ -266,8 +266,12 @@
             <details class="panel-fold" id="fold-spectrum" open>
             <summary><h2>Spectrum</h2> <span id="sum-spectrum" class="small"></span></summary>
             <div class="form">
-                <label for="nfft">FFT length</label>
-                <select id="nfft">
+                <label for="nfft-pick">FFT length</label>
+                <button type="button" id="nfft-pick" class="fft-pick" aria-haspopup="dialog"></button>
+                <label for="window-pick">Window</label>
+                <button type="button" id="window-pick" class="fft-pick" aria-haspopup="dialog"></button>
+                <p id="spec-res" class="small value fft-res"></p>
+                <select id="nfft" hidden>
                     <option value="1024">1024</option>
                     <option value="2048">2048</option>
                     <option value="4096">4096</option>
@@ -278,8 +282,7 @@
                     <option value="131072">131072</option>
                     <option value="262144">262144</option>
                 </select>
-                <label for="window">Window</label>
-                <select id="window">
+                <select id="window" hidden>
                     <option value="flattop" selected>Flat top</option>
                     <option value="blackmanharris7">Blackman-Harris, 7 terms</option>
                     <option value="blackmanharris">Blackman-Harris, 4 terms</option>
@@ -362,8 +365,12 @@
             <div class="form">
                 <label for="sg-chan">Channel</label>
                 <select id="sg-chan"></select>
-                <label for="sg-nfft">FFT length</label>
-                <select id="sg-nfft">
+                <label for="sg-nfft-pick">FFT length</label>
+                <button type="button" id="sg-nfft-pick" class="fft-pick" aria-haspopup="dialog"></button>
+                <label for="sg-window-pick">Window</label>
+                <button type="button" id="sg-window-pick" class="fft-pick" aria-haspopup="dialog"></button>
+                <p id="sg-res" class="small value fft-res"></p>
+                <select id="sg-nfft" hidden>
                     <option value="256">256</option>
                     <option value="512">512</option>
                     <option value="1024">1024</option>
@@ -372,8 +379,7 @@
                     <option value="8192">8192</option>
                     <option value="16384">16384</option>
                 </select>
-                <label for="sg-window">Window</label>
-                <select id="sg-window">
+                <select id="sg-window" hidden>
                     <option value="hann" selected>Hann</option>
                     <option value="blackmanharris">Blackman-Harris, 4 terms</option>
                     <option value="flattop">Flat top</option>
@@ -592,6 +598,16 @@
         </div>
     </aside>
 </main>
+<dialog id="fft-dialog" class="floating fft-dialog" aria-labelledby="fft-title">
+    <h2><span id="fft-title">FFT length and window</span><button type="button" class="info" id="fft-about-i" data-info="fft-about" aria-label="Information">&#xE946;</button><span id="fft-about" class="info-pop" popover="manual">Each row is one FFT length N at the stream's sample rate fs. Bin: the spacing of the spectrum's points, fs/N. ENBW: the window's equivalent noise bandwidth, the width a noise density is read in, ENBW bins times fs/N; a longer length or a narrower window gives a smaller one. Segment: the stretch of signal one FFT takes, N/fs. New frame every: how often a new FFT frame comes with the overlap set, (1 - overlap) N/fs. A click on a row applies its length; the dialog stays open.</span></h2>
+    <div class="form">
+        <label for="fft-window">Window</label>
+        <select id="fft-window"></select>
+    </div>
+    <p id="fft-basis" class="small"></p>
+    <table class="counters fft-table" id="fft-table"></table>
+    <div class="buttons dialog-buttons"><button id="fft-close" type="button">Close</button></div>
+</dialog>
 <dialog id="ic-dialog" class="floating ic-dialog" aria-labelledby="ic-title">
     <h2><span id="ic-title">Gain and microphone</span><button type="button" class="info" id="ic-kinds-i" data-info="ic-kinds" aria-label="Information">&#xE946;</button><span id="ic-kinds" class="info-pop" popover="manual">The gains that act on the input before the program reads it, of three kinds. Analog: a gain ahead of the converter. It is real gain, raising the signal above the converter's noise, and it is offered here. Digital: a gain after the converter. It scales the samples and their noise alike and adds nothing, so the program keeps it at 0 dB. Unknown: the program cannot tell which kind it is (the card describes no codec, or the control sits on a converter with an analog input); it leaves it as it found it and offers it. The value is the control's gain in dB, and the total is the sum of the known values of the controls on the microphone in use. In Shared mode PipeWire sets the card's controls itself, so the card's controls are shown and PipeWire's volume is what this dialog sets. The channels choose which of the stream's channels become In 1 and In 2 for everything that reads the input.</span></h2>
     <div class="ic-sources">
@@ -618,6 +634,7 @@
 <script src="/static/plot.js"></script>
 <script src="/static/replies.js"></script>
 <script src="/static/units.js"></script>
+<script src="/static/fftdialog.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/inputcontrols.js"></script>
 <script src="/static/save.js"></script>

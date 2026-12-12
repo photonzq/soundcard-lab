@@ -103,8 +103,12 @@
                         <option value="0.002">±0.002 FS</option>
                         <option value="0.001">±0.001 FS</option>
                     </select>
-                    <label for="pv-nfft">FFT length</label>
-                    <select id="pv-nfft">
+                    <label for="pv-nfft-pick">FFT length</label>
+                    <button type="button" id="pv-nfft-pick" class="fft-pick" aria-haspopup="dialog"></button>
+                    <label for="pv-window-pick">Window</label>
+                    <button type="button" id="pv-window-pick" class="fft-pick" aria-haspopup="dialog"></button>
+                    <p id="pv-res" class="small value fft-res"></p>
+                    <select id="pv-nfft" hidden>
                         <option value="1024">1024</option>
                         <option value="2048">2048</option>
                         <option value="4096">4096</option>
@@ -113,8 +117,7 @@
                         <option value="32768">32768</option>
                         <option value="65536">65536</option>
                     </select>
-                    <label for="pv-window">Window</label>
-                    <select id="pv-window">
+                    <select id="pv-window" hidden>
                         <option value="rect">Rectangular</option>
                         <option value="hann">Hann</option>
                         <option value="blackmanharris">Blackman-Harris, 4 terms</option>
@@ -150,6 +153,16 @@
     </section>
 </main>
 
+<dialog id="fft-dialog" class="floating fft-dialog" aria-labelledby="fft-title">
+    <h2><span id="fft-title">FFT length and window</span><button type="button" class="info" id="fft-about-i" data-info="fft-about" aria-label="Information">&#xE946;</button><span id="fft-about" class="info-pop" popover="manual">Each row is one FFT length N at the stream's sample rate fs. Bin: the spacing of the spectrum's points, fs/N. ENBW: the window's equivalent noise bandwidth, the width a noise density is read in, ENBW bins times fs/N; a longer length or a narrower window gives a smaller one. Segment: the stretch of signal one FFT takes, N/fs. New frame every: how often a new FFT frame comes with the overlap set, (1 - overlap) N/fs. A click on a row applies its length; the dialog stays open.</span></h2>
+    <div class="form">
+        <label for="fft-window">Window</label>
+        <select id="fft-window"></select>
+    </div>
+    <p id="fft-basis" class="small"></p>
+    <table class="counters fft-table" id="fft-table"></table>
+    <div class="buttons dialog-buttons"><button id="fft-close" type="button">Close</button></div>
+</dialog>
 <dialog id="src-dialog" class="floating" aria-labelledby="d-title">
     <h2><span id="d-title">Source</span><button type="button" class="info" id="d-units-i" data-info="d-units" aria-label="Information" hidden>&#xE946;</button><span id="d-units" class="info-pop" popover="manual"></span></h2>
     <div class="form">
@@ -334,6 +347,7 @@
 <script src="/static/plot.js"></script>
 <script src="/static/replies.js"></script>
 <script src="/static/units.js"></script>
+<script src="/static/fftdialog.js"></script>
 <script src="/static/filterblocks.js"></script>
 <script src="/static/polezero.js"></script>
 <script src="/static/genfilter.js"></script>
