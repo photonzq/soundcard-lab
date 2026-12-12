@@ -514,6 +514,13 @@ header, little-endian:
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
+A scope trace's `x0` (kinds 1 and 5) holds the fraction of a frame at which the trigger's interpolated crossing
+fell, so it changes from trace to trace within one frame interval. The pages draw the time axis from the trigger
+position set (the main page's `tpos` × span; the preview's tenth of its span), not from a trace's `x0`, and each
+trace at its own `x0` on that axis: the trace moves by the fraction and keeps its crossing on t = 0, while the axis,
+its grid and the t = 0 line stand still. An axis taken from each trace's `x0` would cancel the fraction and move
+the t = 0 line by up to one frame instead (`page_logic_check.js` checks both).
+
 A lock-in message (kind 4) carries the lock-in stream's new frames as the gateway's reader got them: `channels` is
 16 ($X$ and $Y$ of demodulators 1 to 8, in that order, Section 16.2), `points` the frames, `x0` the first frame's
 lock-in index divided by the output rate (s), `dx` the frame interval; it is followed by 16 × `points` 32-bit floats,
@@ -2221,8 +2228,8 @@ held output ring that fills keeps the output index equal to the device's play po
 
 ### 15.4 The level limit in the state record
 
-The engine holds every output sample within a level limit that is set when it starts (`--limit-dbfs`, −6 dBFS by
-default; `engine/apps/engine_main.cpp`) and holds a tone's or a source's amplitude at it, but no client can read the
+The engine holds every output sample within a level limit that is set when it starts (`--limit-dbfs`, 0 dBFS, full
+scale, by default, the user's decision; −6 dBFS before; `engine/apps/engine_main.cpp`; plan, Table 18) and holds a tone's or a source's amplitude at it, but no client can read the
 limit: the generator page's sum block can only say that it exists, and a level held at the limit shows only in the
 applied level of a reply. Requested of the engine executable (the command path) and of the state record (the engine
 core): the limit in dBFS as a 64-bit float in the state record, or in the reply of code 43 if the layout should not

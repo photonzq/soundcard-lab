@@ -269,7 +269,12 @@ function drawScope() {
     lastScopeY = {ymin, ymax};
     levelSteps();
     const span = parseFloat($("span").value);
-    const x0 = scopeFrame ? scopeFrame.x0 : -parseFloat($("tpos").value) * span;
+    // The axis starts at the trigger position set, not at the trace's first frame: the engine interpolates the
+    // crossing between two frames and gives the trace's own x0 to the fraction of a frame (trigger.h), so the trace,
+    // drawn at its x0, moves by that fraction and its crossing stays on t = 0, while the axis, the t = 0 line and the
+    // grid stand still. Taken from the trace, the axis would cancel the fraction and the t = 0 line would wander by up
+    // to one frame instead.
+    const x0 = -parseFloat($("tpos").value) * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
     scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp};
     const X = t => (t - x0) / span * P.pw;

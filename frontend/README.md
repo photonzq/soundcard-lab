@@ -229,7 +229,7 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   finishes the sweep in progress.
 - **Tone generator**: frequency, level in dBFS (peak), output channels, Start and Stop. A change of frequency while the
   tone plays is phase-continuous; a change of level or channels cross-fades. The engine holds the level at its limit
-  (−6 dBFS by default) and reports the level it applied. Stopping the gateway with Ctrl+C switches the tone off; if the
+  (0 dBFS, full scale, by default; lower with the engine's `--limit-dbfs`) and reports the level it applied. Stopping the gateway with Ctrl+C switches the tone off; if the
   gateway ends without doing so, the engine switches the tone off at its next check of the clients (once a second),
   and if the gateway hangs, after three seconds without its heartbeat.
 - **Save CSV and Snapshot**: each plot's Save CSV link downloads its current result with its settings (the scope as
