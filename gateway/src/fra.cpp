@@ -147,6 +147,8 @@ void poll_fra_body() {
         const std::vector<std::vector<double>> measured = rows;
         const bool filtered = (res->h.flags & RESF_FILTERED) != 0;
         const bool normalized = info.normalized != 0;
+        // the points measured so far, while the run measures or after it was cancelled or failed (Section 13.6)
+        const bool partial = (res->h.flags & RESF_PARTIAL) != 0;
         if (filtered) fra_unfilter(&rows, static_cast<int>(info.response_channel), info.reference_channel, normalized);
         bool cal_changed = false;
         if (g_cal && g_cal->fra_correct) {
@@ -185,12 +187,14 @@ void poll_fra_body() {
         }
         jset_val(d, o, "rows", jrows);
         jset_bool(d, o, "filtered", filtered);
+        if (partial) jset_bool(d, o, "partial", true);  // left out of a complete result, which stays as it was
         g_result_json = json_text(d, o);
         yyjson_mut_doc_free(d);
 
         emit_view(g_result_json);
-        impedance_on_fra_result(static_cast<int64_t>(info.run_id), rows, info.reference_channel,
-                                static_cast<int64_t>(info.response_channel));
+        if (!partial)  // the Impedance page's step takes the run's complete result only
+            impedance_on_fra_result(static_cast<int64_t>(info.run_id), rows, info.reference_channel,
+                                    static_cast<int64_t>(info.response_channel));
     }
 
     Result local_imp = {};

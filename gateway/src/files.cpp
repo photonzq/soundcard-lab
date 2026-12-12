@@ -415,7 +415,9 @@ bool trace_fra(Trace* t) {
     t->columns = cols;
     t->title = "Frequency response, stepped sine, run " + str_of(get(r, "run")) +
                ": frequency, gain and phase (H1 and H2 with a reference input, with the coherence), THD and harmonics "
-               "in dBc; empty where the engine has no value";
+               "in dBc; empty where the engine has no value" +
+               std::string(truthy(get(r, "partial")) ? "; partial: the points measured before the run ended or so far"
+                                                     : "");
     t->unit = "";
     return true;
 }
@@ -426,7 +428,8 @@ bool trace_fra_impulse(Trace* t) {
     if (imp == nullptr) return false;
     *t = trace_new(TRACE_TIME);
     copy_info(t, fra_impulse_json(t->doc.get(), *imp), {"type"});
-    t->title = "Impulse response, swept measurement, run " + std::to_string(imp->run) + ": time from the reference origin";
+    t->title = "Impulse response, swept measurement, run " + std::to_string(imp->run) + ": time from the reference origin" +
+               (imp->partial ? "; partial: the average of " + std::to_string(imp->periods) + " periods" : std::string());
     t->unit = "FS";
     t->x0 = static_cast<double>(imp->first_frame) / static_cast<double>(imp->sample_rate);
     t->dx = 1.0 / imp->sample_rate;

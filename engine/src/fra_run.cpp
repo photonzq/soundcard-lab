@@ -125,6 +125,31 @@ uint64_t await_output(FraRun& run, const GenCommandQueue& queue) {
     return start;
 }
 
+// The run's result into its slot (interfaces.md, Section 13.6): the stepped table (run.rows, run.points columns, with
+// `info`) or the impulse (run.impulse, with run.impulse_info), flagged RESF_COMPLETE by the command thread after the
+// run, or RESF_PARTIAL by the worker while it measures.
+void publish_result(FraRun& run, bool impulse, uint32_t flags, const FraResultInfo& info) {
+    if (!run.results) return;
+    const uint32_t slot = impulse ? kImpulseSlot : kFraResultSlot;
+    ResultBuffer* b = results_begin(run.results, slot);
+    b->kind = impulse ? RES_IMPULSE : RES_RESPONSE;
+    b->channels = impulse ? 1u : kFraRows;
+    b->points = impulse ? static_cast<uint32_t>(run.impulse.size()) : run.points;
+    b->flags = flags | (run.filtered_input ? static_cast<uint32_t>(RESF_FILTERED) : 0u);
+    b->first_index = run.first;
+    b->end_index = run.end;
+    b->sample_rate = run.rate;
+    if (impulse) {
+        std::memcpy(b->pad, &run.impulse_info, sizeof(run.impulse_info));
+        std::memcpy(results_values(b), run.impulse.data(), sizeof(float) * run.impulse.size());
+    } else {
+        std::memcpy(b->pad, &info, sizeof(info));
+        for (uint32_t row = 0; row < kFraRows; ++row)
+            std::memcpy(results_values(b) + row * run.points, run.rows[row].data(), sizeof(float) * run.points);
+    }
+    results_publish(run.results, slot, b);
+}
+
 void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
                const StreamViews& input, const StreamViews& output, const OutputCounters& counters,
                uint64_t capture_start, uint64_t search, uint64_t underruns, uint64_t limited, double amplitude) {
@@ -167,6 +192,32 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
     h4_dbc.fill(kMissing);
     std::array<bool, kFraMaxPoints + 1> valid{};
     run.first = pilot_index + s.prelude + s.settle;
+    // The table of the first `measured` points into run.rows, divided by `norm`; returns how many are usable. A hidden
+    // 1 kHz point (outside the range) is not a column.
+    const auto db = [](std::complex<double> h) { return static_cast<float>(20.0 * std::log10(std::abs(h))); };
+    const auto deg = [](std::complex<double> h) { return static_cast<float>(std::arg(h) * 180.0 / kPi); };
+    const auto pack = [&](uint32_t measured, std::complex<double> norm) {
+        run.points = 0;
+        uint32_t usable = 0;
+        for (uint32_t k = 0; k < measured; ++k) {
+            if (plan.hide_anchor && static_cast<int>(k) == plan.anchor) continue;
+            const size_t col = run.points++;
+            const bool pair = info.reference_channel >= 0 && valid[k];
+            const auto h = valid[k] ? h1[k] / norm : std::complex<double>{};
+            run.rows[0][col] = static_cast<float>(s.freq[k]);
+            run.rows[1][col] = valid[k] ? db(h) : kMissing;
+            run.rows[2][col] = valid[k] ? deg(h) : kMissing;
+            run.rows[3][col] = pair ? db(h2[k]) : kMissing;
+            run.rows[4][col] = pair ? deg(h2[k]) : kMissing;
+            run.rows[5][col] = pair ? static_cast<float>(coherence[k]) : kMissing;
+            run.rows[6][col] = valid[k] ? static_cast<float>(thd_dbc[k]) : kMissing;
+            run.rows[7][col] = valid[k] ? static_cast<float>(h2_dbc[k]) : kMissing;
+            run.rows[8][col] = valid[k] ? static_cast<float>(h3_dbc[k]) : kMissing;
+            run.rows[9][col] = valid[k] ? static_cast<float>(h4_dbc[k]) : kMissing;
+            usable += valid[k] ? 1u : 0u;
+        }
+        return usable;
+    };
     for (uint32_t k = 0; k < s.n; ++k) {
         if (stopped(run)) {
             finish(run, FRA_CANCELLED, "Measurement cancelled.");
@@ -228,6 +279,15 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         }
         run.end = window + s.dwell;
         run.done.store(k + 1, std::memory_order_relaxed);
+        // The points so far as a partial result (the user's choice: not normalized until the 1 kHz point is measured;
+        // the result's `normalized` says which).
+        if (run.results) {
+            const bool have_anchor = plan.anchor >= 0 && static_cast<uint32_t>(plan.anchor) <= k && valid[plan.anchor];
+            pack(k + 1, have_anchor ? h1[plan.anchor] : std::complex<double>(1.0, 0.0));
+            FraResultInfo partial = run.info;
+            partial.normalized = have_anchor ? 1u : 0u;
+            publish_result(run, false, RESF_PARTIAL, partial);
+        }
     }
 
     if (counters.underruns.load(std::memory_order_relaxed) != underruns) {
@@ -243,26 +303,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         return;
     }
     const auto norm = plan.anchor >= 0 ? h1[plan.anchor] : std::complex<double>(1.0, 0.0);
-    const auto db = [](std::complex<double> h) { return static_cast<float>(20.0 * std::log10(std::abs(h))); };
-    const auto deg = [](std::complex<double> h) { return static_cast<float>(std::arg(h) * 180.0 / kPi); };
-    uint32_t usable = 0;
-    for (uint32_t k = 0; k < s.n; ++k) {
-        if (plan.hide_anchor && static_cast<int>(k) == plan.anchor) continue;
-        const size_t col = run.points++;
-        const bool pair = info.reference_channel >= 0 && valid[k];
-        const auto h = valid[k] ? h1[k] / norm : std::complex<double>{};
-        run.rows[0][col] = static_cast<float>(s.freq[k]);
-        run.rows[1][col] = valid[k] ? db(h) : kMissing;
-        run.rows[2][col] = valid[k] ? deg(h) : kMissing;
-        run.rows[3][col] = pair ? db(h2[k]) : kMissing;
-        run.rows[4][col] = pair ? deg(h2[k]) : kMissing;
-        run.rows[5][col] = pair ? static_cast<float>(coherence[k]) : kMissing;
-        run.rows[6][col] = valid[k] ? static_cast<float>(thd_dbc[k]) : kMissing;
-        run.rows[7][col] = valid[k] ? static_cast<float>(h2_dbc[k]) : kMissing;
-        run.rows[8][col] = valid[k] ? static_cast<float>(h3_dbc[k]) : kMissing;
-        run.rows[9][col] = valid[k] ? static_cast<float>(h4_dbc[k]) : kMissing;
-        usable += valid[k] ? 1u : 0u;
-    }
+    const uint32_t usable = pack(s.n, norm);
     if (usable == 0) {
         finish(run, FRA_FAILED, "No usable response detected.");
         return;
@@ -444,7 +485,37 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
     const auto origin = static_cast<uint64_t>(origin_signed);
     run.state.store(FRA_MEASURING, std::memory_order_release);
 
-    std::vector<double> x(N, 0.0), y(N, 0.0);
+    // The impulse of one period from the mean reference xm and response ym into run.impulse, peak_frame and first_frame
+    // set; null, or why it could not be had. The partial results and the complete one use it alike.
+    const auto before = static_cast<int64_t>(plan.before);
+    const auto n = static_cast<int64_t>(N);
+    std::vector<double> circular(N);
+    const auto impulse_of = [&](const std::vector<double>& xm, const std::vector<double>& ym) -> const char* {
+        if (!fra_periodic_deconvolve(xm.data(), ym.data(), static_cast<uint32_t>(N), run.rate, info.low_hz,
+                                     info.high_hz, circular.data(),
+                                     [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run))
+            return fit("Could not deconvolve a period.");
+        // The whole period, from `before` frames ahead of the origin: delay j (modulo N) is shown at frame j, or at
+        // j - N for the last `before` frames of the period.
+        run.impulse.resize(static_cast<size_t>(N));
+        double peak = 0.0;
+        for (int64_t frame = -before; frame < n - before; ++frame) {
+            const double sample = circular[static_cast<size_t>((frame + n) % n)];
+            run.impulse[static_cast<size_t>(frame + before)] = static_cast<float>(sample);
+            if (std::abs(sample) > peak) {
+                run.impulse_info.peak_frame = frame;
+                peak = std::abs(sample);
+            }
+        }
+        if (!(peak > 0.0)) return fit("No finite impulse response.");
+        run.impulse_info.first_frame = -before;
+        return nullptr;
+    };
+    const auto silent = [](const std::vector<double>& v) {
+        return std::none_of(v.begin(), v.end(), [](double value) { return std::abs(value) > 1e-6; });
+    };
+
+    std::vector<double> x(N, 0.0), y(N, 0.0), xm, ym;
     for (uint32_t p = 1; p <= P; ++p) {
         if (stopped(run)) {
             finish(run, FRA_CANCELLED, "Measurement cancelled.");
@@ -478,6 +549,24 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
         if (recorded)
             for (uint64_t i = 0; i < N; ++i) x[i] += captured[i * in_ch + info.reference_channel];
         run.done.store(p, std::memory_order_relaxed);
+        // The impulse of the average so far as a partial result, after every period but the last (whose result is the
+        // complete one below); a period whose average cannot be deconvolved yet is skipped.
+        if (run.results && p < P) {
+            xm.resize(N);
+            ym.resize(N);
+            for (uint64_t i = 0; i < N; ++i) {
+                xm[i] = unfiltered ? run.excitation[N + i] : x[i] / p;
+                ym[i] = y[i] / p;
+            }
+            if (!silent(xm) && !silent(ym) && impulse_of(xm, ym) == nullptr) {
+                const uint32_t periods = run.impulse_info.periods;
+                run.impulse_info.periods = p;
+                run.first = origin + N;
+                run.end = origin + (static_cast<uint64_t>(p) + 1) * N;
+                publish_result(run, true, RESF_PARTIAL, run.info);
+                run.impulse_info.periods = periods;
+            }
+        }
     }
     // the means over the P periods; with a filter, one period of the excitation as played before it (any period after
     // the lead-in is the same)
@@ -486,9 +575,6 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
         y[i] /= P;
     }
     std::vector<float>().swap(run.excitation);  // not needed any more
-    const auto silent = [](const std::vector<double>& v) {
-        return std::none_of(v.begin(), v.end(), [](double value) { return std::abs(value) > 1e-6; });
-    };
     if (silent(x)) {
         finish(run, FRA_FAILED, "The reference was too weak.");
         return;
@@ -499,32 +585,10 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
     }
     run.state.store(FRA_ANALYZING, std::memory_order_release);
 
-    std::vector<double> circular(N);
-    if (!fra_periodic_deconvolve(x.data(), y.data(), static_cast<uint32_t>(N), run.rate, info.low_hz, info.high_hz,
-                                 circular.data(), [](void* context) { return stopped(*static_cast<FraRun*>(context)); },
-                                 &run)) {
-        finish(run, FRA_FAILED, "Could not deconvolve a period.");
+    if (const char* why = impulse_of(x, y)) {
+        finish_with(run, FRA_FAILED, why);
         return;
     }
-    // The whole period, from `before` frames ahead of the origin: delay j (modulo N) is shown at frame j, or at j - N
-    // for the last `before` frames of the period.
-    const auto before = static_cast<int64_t>(plan.before);
-    const auto n = static_cast<int64_t>(N);
-    run.impulse.resize(static_cast<size_t>(N));
-    double peak = 0.0;
-    for (int64_t frame = -before; frame < n - before; ++frame) {
-        const double sample = circular[static_cast<size_t>((frame + n) % n)];
-        run.impulse[static_cast<size_t>(frame + before)] = static_cast<float>(sample);
-        if (std::abs(sample) > peak) {
-            run.impulse_info.peak_frame = frame;
-            peak = std::abs(sample);
-        }
-    }
-    if (!(peak > 0.0)) {
-        finish(run, FRA_FAILED, "No finite impulse response.");
-        return;
-    }
-    run.impulse_info.first_frame = -before;
     run.first = origin + N;
     run.end = origin + (static_cast<uint64_t>(P) + 1) * N;
     run.done.store(P + 1, std::memory_order_relaxed);
@@ -963,23 +1027,8 @@ void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {
         return;
     }
     if (!results) return;
-    const bool swept = !run.impulse.empty();
-    const uint32_t slot = swept ? kImpulseSlot : kFraResultSlot;
-    ResultBuffer* b = results_begin(results, slot);
-    b->kind = swept ? RES_IMPULSE : RES_RESPONSE;
-    b->channels = swept ? 1u : kFraRows;
-    b->points = swept ? static_cast<uint32_t>(run.impulse.size()) : run.points;
-    b->flags = RESF_COMPLETE | (run.filtered_input ? static_cast<uint32_t>(RESF_FILTERED) : 0u);
-    b->first_index = run.first;
-    b->end_index = run.end;
-    b->sample_rate = run.rate;
-    if (swept) {
-        std::memcpy(b->pad, &run.impulse_info, sizeof(run.impulse_info));
-        std::memcpy(results_values(b), run.impulse.data(), sizeof(float) * run.impulse.size());
-    } else {
-        std::memcpy(b->pad, &run.info, sizeof(run.info));
-        for (uint32_t row = 0; row < kFraRows; ++row)
-            std::memcpy(results_values(b) + row * run.points, run.rows[row].data(), sizeof(float) * run.points);
-    }
-    results_publish(results, slot, b);
+    void* const held = run.results;
+    run.results = results;  // the worker has ended: the command thread writes the slot now
+    publish_result(run, !run.impulse.empty(), RESF_COMPLETE, run.info);
+    run.results = held;
 }

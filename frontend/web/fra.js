@@ -370,6 +370,7 @@ function fieldCheck() {
 
 function showStatus(next) {
     if (next.run < status.run) return;
+    const phaseChanged = next.run !== status.run || next.phase !== status.phase;
     status = next;
     const missing = result?.run === next.run ? result.rows[1].filter(value => value === null).length : 0;
     // the step counts of a stepped run in fixed-width boxes (interfaces.md, Section 9), keyed on the phase and the
@@ -383,10 +384,21 @@ function showStatus(next) {
     else if (next.phase === "measuring" && periodicMode() && next.total > 1)  // the periods averaged, then the analysis
         message.innerHTML = "Averaged " + fnum(next.done, 2, 0, false) + " of " + fnum(next.total - 1, 2, 0, false) +
             " periods.";
-    else message.textContent = [said, missing ? missing + " points had insufficient signal." : ""].filter(Boolean).join(" ");
+    else {
+        // a run cut short keeps what it measured (the user's choice; interfaces.md, Section 13.6)
+        const kept = result?.partial && result.run === next.run && (next.phase === "cancelled" || next.phase === "failed")
+            ? (result.method === "impulse" ? (result.periods === 1 ? "The period measured is kept." :
+                   "The average of the " + result.periods + " periods measured is kept.") :
+               result.rows[0].length === 1 ? "The point measured is kept." :
+               "The " + result.rows[0].length + " points measured are kept.") : "";
+        message.textContent = [said, kept, missing ? missing + " points had insufficient signal." : ""]
+            .filter(Boolean).join(" ");
+    }
     message.className = "small" + (next.phase === "failed" ? " status-error" : missing && !said ? " status-warning" : "");
     message.title = message.textContent;
     showState();
+    // the result bar says "measuring" or "incomplete" for a partial result of this run
+    if (phaseChanged && result?.partial && result.run === next.run) displayResult();
 }
 
 function showResult(data) {
@@ -411,8 +423,16 @@ function displayResult() {
     el("margins-info").hidden = el("margins").value === "off" || !data;
     el("export").disabled = !data;
     if (data) {
+        // a result so far (interfaces.md, Section 13.6): while its run measures, or after it ended early
+        const ended = data.partial && !(status.run === data.run && measuring());
+        const partialNote = !data.partial ? "" :
+            ended ? " · incomplete: what was measured before the run ended" : " · measuring: the result so far";
+        // a stepped single-channel curve is normalized only once its 1 kHz point is measured (the user's choice)
+        const pendingNorm = !swept && data.partial && !data.normalized && data.reference < 0 && el("normalize").checked;
         const input = data.reference >= 0 ? "Input " + (data.response + 1) + " / Input " + (data.reference + 1) :
-            "Input " + (data.response + 1) + (data.normalized ? " · normalized at 1 kHz" : " / stimulus");
+            "Input " + (data.response + 1) + (data.normalized ? " · normalized at 1 kHz" : " / stimulus" +
+                (!pendingNorm ? "" : ended ? ", not normalized: its 1 kHz point was not measured" :
+                    ", normalized at 1 kHz once that point is measured"));
         const external = swept && data.excitation === 6;
         const reference = data.reference >= 0 ? "recorded phase reference" :
             external ? "trigger phase reference" : "stimulus phase reference";
@@ -432,7 +452,7 @@ function displayResult() {
             " periods") + " averaged" : "";
         el("result-info").textContent = "Run " + data.run + " · " + (external && data.reference < 0 ?
             "Input " + (data.response + 1) : input) + (external ? " · " : " · Output " + (data.output + 1) +
-            " at " + level + " · ") + duration + averaged + gainNote(gainScale(data));
+            " at " + level + " · ") + duration + averaged + partialNote + gainNote(gainScale(data));
     } else el("result-info").textContent = "Run a measurement to display its response.";
     el("result-info").title = el("result-info").textContent;
     showUnitsNote(unitsNote(gainScale(data), data));
@@ -1109,7 +1129,7 @@ el("export").addEventListener("click", () => {
     }
     const columns = rows[0].map((_, i) => rows.map(row => row[i]).join(","));
     const url = URL.createObjectURL(new Blob([[headers, ...columns, ""].join("\r\n")], {type: "text/csv"}));
-    downloadFile(url, "fra-run-" + result.run + (swept ? "-gated.csv" : ".csv"));
+    downloadFile(url, "fra-run-" + result.run + (result.partial ? "-partial" : "") + (swept ? "-gated.csv" : ".csv"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 

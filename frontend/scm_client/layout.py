@@ -163,6 +163,7 @@ RES_SCOPE, RES_SPECTRUM, RES_RESPONSE = 1, 2, 3
 RESF_MINMAX, RESF_TRIGGERED, RESF_BREAK, RESF_COMPLETE = 1 << 0, 1 << 1, 1 << 2, 1 << 3
 RESF_STOPPED, RESF_CROSS, RESF_HELD = 1 << 4, 1 << 5, 1 << 6
 RESF_FILTERED = 1 << 7  # computed from the filtered input (interfaces.md, Section 20.4)
+RESF_PARTIAL = 1 << 8  # FRA, impulse: the result so far of a run measuring, cancelled or failed (Section 13.6)
 # The input filter (interfaces.md, Section 20): codes, the result kind of slot "filter" and its columns.
 CMD_FILTER_LOAD, CMD_FILTER_APPLY, CMD_FILTER_OFF = 90, 91, 92
 # The filter on each generator source (interfaces.md, Section 25.3): target the filter slot, 0 to 12.

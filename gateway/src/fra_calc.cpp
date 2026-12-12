@@ -69,6 +69,7 @@ bool fra_impulse_from_result(const Result& r, FraImpulse* out) {
     out->periods = info.periods;
     out->level_rms = info.level_rms != 0;
     out->filtered = (r.h.flags & RESF_FILTERED) != 0;
+    out->partial = (r.h.flags & RESF_PARTIAL) != 0;
     out->has_unfilter = false;
     out->unfilter = FilterRatio{};
     out->samples.resize(r.h.points);
@@ -98,6 +99,7 @@ yyjson_mut_val* fra_impulse_json(yyjson_mut_doc* d, const FraImpulse& imp) {
     else jset_null(d, o, "rms_dbfs");
     jset_int(d, o, "periods", static_cast<int64_t>(imp.periods));
     jset_str(d, o, "level", imp.level_rms ? "rms" : "peak");
+    if (imp.partial) jset_bool(d, o, "partial", true);  // left out of a complete impulse, which stays as it was
     return o;
 }
 

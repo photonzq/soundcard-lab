@@ -430,6 +430,34 @@ int main() {
                        j.find("\"level\":\"rms\"") != std::string::npos, true);
     }
     check_num("poll: sent 3 messages (result, impulse, status)", static_cast<double>(g_sent.size()), 3.0, 0.0);
+    check_bool("poll: a complete result has no partial field (Section 13.6)",
+               fra_result_json().find("\"partial\"") == std::string::npos, true);
+
+    // Results so far (interfaces.md, Section 13.6): RESF_PARTIAL on the stepped result and on the impulse.
+    {
+        Result& part_fra = syn_fra;  // (a Result is not copied; the synthetic ones are not used after this)
+        Result& part_imp = syn_imp;
+        part_fra.number = 2;
+        part_fra.h.flags = RESF_PARTIAL;
+        part_imp.number = 2;
+        part_imp.h.flags = RESF_PARTIAL;
+        g_fake_status[1] = 2.0;  // measuring
+        g_fake_reply = "";
+        fra_set_test_results(&part_fra, &part_imp);
+        fra_poll_once_for_check();
+        check_bool("partial: the stepped result says \"partial\": true",
+                   fra_result_json().find("\"partial\":true") != std::string::npos, true);
+        check_bool("partial: the gateway's impulse is partial", fra_impulse() != nullptr && fra_impulse()->partial, true);
+        if (fra_impulse() != nullptr) {
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            const std::string j = json_text(d, fra_impulse_json(d, *fra_impulse()));
+            yyjson_mut_doc_free(d);
+            check_bool("partial: the impulse message says \"partial\": true",
+                       j.find("\"partial\":true") != std::string::npos, true);
+        }
+        g_fake_status[1] = 3.0;
+        g_fake_reply = "Measurement complete.";
+    }
 
     // The main loop's tick reads the FRA's status while a page shows the FRA or the impedance view, and also while
     // the phase last read is aligning, measuring or analyzing, so that a run whose page was closed is still followed
