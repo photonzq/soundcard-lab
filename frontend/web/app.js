@@ -1994,17 +1994,28 @@ function cell(v, digits) {
 // ---- The measurements tables in a fixed layout (interfaces.md, Section 9.4) ----------------------------------------
 // The two tables share one set of column widths that never depend on the values: a column of row labels, MT_LABEL
 // characters of the monospaced font wide, its long labels wrapped, and one column per channel holding the value in
-// MT_NUM characters, right-aligned, then a unit slot as wide as the longest unit the settings can give (mtUnitSlot).
-// The widths change only with the channel count, the unit system and the calibration. A value is shown with its
-// row's decimals, fewer while it needs more than MT_NUM characters, then in scientific notation (mtFit); its full
-// value is the cell's tooltip. More channels than the panel holds scroll sideways, the labels staying in place.
-const MT_LABEL = 24, MT_NUM = 10;
+// MT_NUM characters, right-aligned, and a character of space. Where every channel shares each row's unit (mtMixed
+// false: no calibration, or one that converts every channel alike) the unit is in the row's label; where the
+// calibration gives the channels different units, each cell has a unit slot after its value, as wide as the longest
+// unit the settings can give (mtUnitSlot), and the labels carry none. The widths change only with the channel count,
+// the unit system and the calibration. A value is shown with its row's decimals, fewer while it needs more than MT_NUM
+// characters, then in scientific notation (mtFit); its full value is the cell's tooltip. More channels than the panel
+// holds scroll sideways, the labels staying in place. With the units in the labels two channels take 13 + 2 x 11 =
+// 35 characters, which fit the main page's side column.
+const MT_LABEL = 13, MT_NUM = 10;
 function mtFit(v, dec) {
     if (v === null || v === undefined || Number.isNaN(v)) return "-";
     let d = dec, t = fixedText(v, d);
     while (t.length > MT_NUM && d > 0) t = fixedText(v, --d);
     if (t.length <= MT_NUM) return t;
     return sciText(v, Math.max(0, MT_NUM - 6 - (v < 0 ? 1 : 0)));
+}
+
+// Whether the channels' units differ, from the settings alone: a channel's linear, level and density units.
+function mtMixed(n) {
+    const sig = c => [linUnit(c), lvlUnit(c), densUnit(c)].join("|");
+    for (let c = 1; c < n; c++) if (sig(c) !== sig(0)) return true;
+    return false;
 }
 
 // The longest unit the tables can show with the settings in force, counting a prefix (mV, µV/√Hz) on the units that
@@ -2019,14 +2030,15 @@ function mtUnitSlot(n) {
     return w;
 }
 
-// One cell: {v, dec, unit} for a value, or {text, title, unit} for a short code; v null for none.
-function mtCell(c) {
+// One cell: {v, dec, unit} for a value, or {text, title, unit} for a short code; v null for none. With `slot` the
+// unit follows in its slot; without, the row's label carries it.
+function mtCell(c, slot) {
     const t = c.text !== undefined ? c.text : mtFit(c.v, c.dec);
     const unit = c.unit || "";
     const full = c.title !== undefined ? c.title :
         Number.isFinite(c.v) ? `${+c.v.toPrecision(10)}${unit ? " " + unit : ""}` : "";
     return `<td class="num"${full ? ` title="${full}"` : ""}><span class="mt-n">${t}</span>` +
-        `<span class="mt-u">${unit}</span></td>`;
+        (slot ? `<span class="mt-u">${unit}</span>` : "") + "</td>";
 }
 
 // Intermodulation rows of the spectrum table, shown when a channel holds two tones (notes/framework/interfaces.md,
@@ -2036,7 +2048,7 @@ const IM_METHOD = {modulation: "Modulation (SMPTE, DIN)", difference: "Differenc
 const IM_CODE = {modulation: "SMPTE/DIN", difference: "CCIF", power: "Power"};
 function intermodRows(row, num, sp) {
     const im = get => x => x && x.intermod ? get(x.intermod) : null;
-    return row("Intermodulation", sp, x => {
+    return row("IMD method", sp, x => {
         const m = x && x.intermod ? x.intermod.method : null;
         return m ? {text: IM_CODE[m] || m, title: IM_METHOD[m] || m, unit: ""} : {text: "-", title: "", unit: ""};
     }) +
@@ -2055,14 +2067,19 @@ function showMeasurements(m, stale) {
     const ms0 = m.measurements || {waveform: [], spectrum: []};
     const ms = stale ? {waveform: ms0.waveform.map(() => null), spectrum: ms0.spectrum.map(() => null)} : ms0;
     const n = Math.max(ms.waveform.length, ms.spectrum.length);
-    const slot = mtUnitSlot(n), colCh = MT_NUM + 1 + slot;
+    const mixed = mtMixed(n), slot = mixed ? mtUnitSlot(n) : 0, colCh = MT_NUM + 1 + (mixed ? slot + 1 : 0);
     const cols = `<colgroup><col style="width: ${MT_LABEL}ch">` +
         Array.from({length: n}, () => `<col style="width: ${colCh}ch">`).join("") + "</colgroup>";
     const head = cols + `<tr><th class="mt-label"></th>` + Array.from({length: n}, (_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Channel ${c + 1}</th>`).join("") + "</tr>";
-    // A row: cellOf(x, c) gives channel c's cell from its measurement x (null where it has none).
-    const row = (name, list, cellOf) => `<tr><td class="mt-label">${name}</td>` + Array.from({length: n}, (_, c) =>
-        mtCell(cellOf(list[c] || null, c))).join("") + "</tr>";
+    // A row: cellOf(x, c) gives channel c's cell from its measurement x (null where it has none). Its label carries
+    // the unit where the channels share them, the cells where they do not.
+    const row = (name, list, cellOf) => {
+        const cells = Array.from({length: n}, (_, c) => cellOf(list[c] || null, c));
+        const unit = cells.length ? cells[0].unit || "" : "";
+        const label = !mixed && unit ? `${name} (${unit})` : name;
+        return `<tr><td class="mt-label">${label}</td>` + cells.map(c => mtCell(c, mixed)).join("") + "</tr>";
+    };
     // A number: its unit (a string, or one per channel), decimals, and get(x, c), null or undefined for none.
     const num = (unit, dec, get) => (x, c) => {
         const v = x ? get(x, c) : null;
@@ -2085,7 +2102,11 @@ function showMeasurements(m, stale) {
     const w = ms.waveform;
     const sp = ms.spectrum;
     const tableWidth = `${MT_LABEL + n * colCh}ch`;
-    for (const id of ["m-wave", "m-spec"]) if ($(id).style) $(id).style.width = tableWidth;
+    for (const id of ["m-wave", "m-spec"]) {
+        if (!$(id).style) continue;
+        $(id).style.width = tableWidth;
+        if ($(id).style.setProperty) $(id).style.setProperty("--mt-unit", `${slot}ch`);
+    }
     showIn($("m-wave"), w.length ? head +
         vrow("DC", w, "mean", 5) + vrow("RMS", w, "rms", 5) + lrow("RMS level", w, "rms_dbfs", 2) +
         vrow("AC RMS", w, "ac_rms", 5) + vrow("Maximum", w, "max", 4) + vrow("Minimum", w, "min", 4) +

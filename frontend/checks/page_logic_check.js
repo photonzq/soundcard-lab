@@ -370,17 +370,17 @@ check("waveform table shows the frequency (1 = yes)", elements["m-wave"].innerHT
 check("spectrum table shows the THD and H2 (1 = yes)",
       elements["m-spec"].innerHTML.includes("0.0860") && elements["m-spec"].innerHTML.includes("-61.3") ? 1 : 0, 1, 0);
 // MAIN-6: a row per harmonic up to the Harmonics setting (9: the 2nd to the 10th), whatever the readout reports
-const harmRows = () => [...elements["m-spec"].innerHTML.matchAll(/<td class="mt-label">Harmonic (\d+)<\/td>/g)]
+const harmRows = () => [...elements["m-spec"].innerHTML.matchAll(/<td class="mt-label">Harmonic (\d+) \(dBc\)<\/td>/g)]
     .map(x => +x[1]);
 check(`MAIN-6: harmonic rows 2 to 10 for the setting of 9, the 2nd reported, the others "-" (rows ${harmRows().join(", ")})`,
       harmRows().join() === "2,3,4,5,6,7,8,9,10" &&
-      /<td class="mt-label">Harmonic 3<\/td><td class="num"><span class="mt-n">-<\/span><span class="mt-u">dBc<\/span>/
+      /<td class="mt-label">Harmonic 3 \(dBc\)<\/td><td class="num"><span class="mt-n">-<\/span><\/td>/
           .test(elements["m-spec"].innerHTML) ? 1 : 0, 1, 0);
 check("measurement source named (1 = engine)", /engine/i.test(elements["m-source"].textContent) ? 1 : 0, 1, 0);
 check(`MAIN-14: a band other than the one set (20 to 10000 Hz, not 20000) is named ("${elements["m-source"].textContent}"; 1 = yes)`,
       elements["m-source"].textContent === "By the engine; band 20.0 to 10000.0 Hz" ? 1 : 0, 1, 0);
 check("no intermodulation or dynamic-range rows for a single tone (1 = none)",
-      !elements["m-spec"].innerHTML.includes("Intermodulation") &&
+      !elements["m-spec"].innerHTML.includes("IMD method") &&
       !elements["m-spec"].innerHTML.includes("Dynamic range") ? 1 : 0, 1, 0);
 
 // Two tones: the intermodulation rows; a tone at -60 dBFS: the dynamic range.
@@ -395,11 +395,11 @@ deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_fram
                                           level_high_dbfs: -72, imd_pct: 0.0590, imd_db: -64.6, d2_pct: 0.0566,
                                           d3_pct: 0.0170, products: []}}]}}));
 check("intermodulation rows: method, tones and IMD shown (1 = yes)",
-      /<td class="mt-label">Intermodulation<\/td><td class="num" title="Modulation \(SMPTE, DIN\)"><span class="mt-n">SMPTE\/DIN<\/span>/
+      /<td class="mt-label">IMD method<\/td><td class="num" title="Modulation \(SMPTE, DIN\)"><span class="mt-n">SMPTE\/DIN<\/span>/
           .test(elements["m-spec"].innerHTML) &&
-      /<td class="mt-label">Tone 1<\/td><td class="num"[^>]*><span class="mt-n">60.0<\/span><span class="mt-u">Hz/
+      /<td class="mt-label">Tone 1 \(Hz\)<\/td><td class="num"[^>]*><span class="mt-n">60.0<\/span>/
           .test(elements["m-spec"].innerHTML) &&
-      /<td class="mt-label">Tone 2<\/td><td class="num"[^>]*><span class="mt-n">7000.0<\/span><span class="mt-u">Hz/
+      /<td class="mt-label">Tone 2 \(Hz\)<\/td><td class="num"[^>]*><span class="mt-n">7000.0<\/span>/
           .test(elements["m-spec"].innerHTML) && elements["m-spec"].innerHTML.includes("0.0590") ? 1 : 0,
       1, 0);
 check("dynamic range and A-weighted noise shown (1 = yes)",
@@ -837,19 +837,21 @@ check(`values a million times larger leave every column as it was (${colsLarge.w
     const longest = texts.reduce((a, t) => t.length > a.length ? t : a, "");
     check(`and every value keeps to 10 characters (longest "${longest}", ${longest.length})`,
           longest.length <= 10 ? 1 : 0, 1, 0);
-    const freq = (mtRows("m-wave").find(r => r.label === "Frequency") || {cells: [{}]}).cells[0].t;
+    const freq = (mtRows("m-wave").find(r => r.label === "Frequency (Hz)") || {cells: [{}]}).cells[0].t;
     check(`a frequency of 123456789.123 Hz, two decimals asked, reads "${freq}" (1 = 123456789, decimals dropped)`,
           freq === "123456789" ? 1 : 0, 1, 0);
     check(`its cell's tooltip holds the full value (1 = yes)`,
-          /<td class="mt-label">Frequency<\/td><td class="num" title="123456789.1 Hz">/
+          /<td class="mt-label">Frequency \(Hz\)<\/td><td class="num" title="123456789.1 Hz">/
               .test(elements["m-wave"].innerHTML) ? 1 : 0, 1, 0);
 }
-// The unit slot: as wide as the longest unit the settings give, here "dB re FS²/Hz" in full scale (12 characters), so
-// a channel column of 10 + 1 + 12 = 23 characters.
-check("in full scale the unit slot holds dB re FS²/Hz: channel columns of 23 characters", colsSmall.wave[1], 23, 0);
-check("the units sit in their slots, the label without one (Level: dBFS, dBFS; 1 = yes)",
-      (mtRows("m-spec").find(r => r.label === "Level") || {cells: []}).cells.map(c => c.u).join() === "dBFS,dBFS" ?
-          1 : 0, 1, 0);
+// In full scale every channel shares each row's unit: the labels carry it, the cells have no unit slot, the label
+// column is 13 characters and a channel's 10 + 1, so two channels take 35 characters (the side column holds them).
+check(`in full scale the units are shared: label column 13 and channel columns 11 characters (${colsSmall.wave.join(", ")})`,
+      colsSmall.wave.join() === "13,11,11" ? 1 : 0, 1, 0);
+check("and the table is 35 characters wide", parseFloat(colsSmall.width), 35, 0);
+check("the unit in the label, the cells without a slot (Level (dBFS); 1 = yes)",
+      (() => { const r = mtRows("m-spec").find(x => x.label === "Level (dBFS)");
+               return r && r.cells.length === 2 && r.cells.every(c => c.u === null); })() ? 1 : 0, 1, 0);
 deliver(JSON.stringify(extreme(1000.02, 1)));
 
 // ---- multitone TD+N and crosstalk rows in spectrum measurement table -------------------------------------------------
@@ -866,15 +868,15 @@ deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_fram
          multitone: null, crosstalk: {from_channel: 0, freq_hz: 1000, db: -80.0}, band_hz: [20, 20000]}
     ]}}));
 check("spectrum table shows Multitone TD+N row when present (1 = yes)",
-      /<td class="mt-label">Multitone TD\+N<\/td><td class="num"[^>]*><span class="mt-n">-70.0<\/span><span class="mt-u">dB</
+      /<td class="mt-label">Multitone TD\+N \(dB\)<\/td><td class="num"[^>]*><span class="mt-n">-70.0<\/span>/
           .test(elements["m-spec"].innerHTML) ? 1 : 0, 1, 0);
 check("spectrum table shows Crosstalk row when present (1 = yes)",
-      /<td class="mt-label">Crosstalk<\/td>(<td class="num"[^>]*>.*?<\/td>)*?<td class="num"[^>]*><span class="mt-n">-80.0<\/span><span class="mt-u">dB</
+      /<td class="mt-label">Crosstalk \(dB\)<\/td>(<td class="num"[^>]*>.*?<\/td>)*?<td class="num"[^>]*><span class="mt-n">-80.0<\/span>/
           .test(elements["m-spec"].innerHTML) ? 1 : 0, 1, 0);
 check("MAIN-6: the intermodulation and dynamic-range rows, shown before, stay with '-' (1 = yes)",
-      /<td class="mt-label">Intermodulation<\/td><td class="num"><span class="mt-n">-<\/span>/
+      /<td class="mt-label">IMD method<\/td><td class="num"><span class="mt-n">-<\/span>/
           .test(elements["m-spec"].innerHTML) &&
-      /<td class="mt-label">Dynamic range, tone at -60 dBFS<\/td><td class="num"><span class="mt-n">-<\/span>/
+      /<td class="mt-label">Dynamic range, tone at -60 dBFS \(dB\)<\/td><td class="num"><span class="mt-n">-<\/span>/
           .test(elements["m-spec"].innerHTML)
       ? 1 : 0, 1, 0);
 
@@ -1112,8 +1114,8 @@ check("with the engine back, the plot no longer says it (1 = gone)",
 function mtRows(id) {
     return [...elements[id].innerHTML.matchAll(/<tr><td class="mt-label">(.*?)<\/td>(.*?)<\/tr>/g)].map(r => ({
         label: r[1],
-        cells: [...r[2].matchAll(/<td class="num"[^>]*><span class="mt-n">(.*?)<\/span><span class="mt-u">(.*?)<\/span><\/td>/g)]
-            .map(c => ({t: c[1], u: c[2]}))}));
+        cells: [...r[2].matchAll(/<td class="num"[^>]*><span class="mt-n">(.*?)<\/span>(?:<span class="mt-u">(.*?)<\/span>)?<\/td>/g)]
+            .map(c => ({t: c[1], u: c[2] === undefined ? null : c[2]}))}));
 }
 const mtCellsOf = (id, label) => (mtRows(id).find(r => r.label === label) || {cells: []}).cells;
 console.log("physical units");
@@ -1133,6 +1135,8 @@ const texts = plot => { run(plot + ".ctx").texts = []; sandbox.requestDraw(); re
 // units are the ones named (the units sit in the cells now, Section 9.4), each cell as the page wrote it before the
 // fixed layout, the number alone, or with its unit where the row's channels differ in unit.
 function rowCells(id, name) {
+    const shared = mtRows(id).find(r => r.label === name);  // the units shared, in the label
+    if (shared) return shared.cells.map(c => c.t);
     const m = /^(.*) \((.*)\)$/.exec(name);
     const label = m ? m[1] : name, units = m ? m[2].split(" or ") : null;
     const row = mtRows(id).find(r => r.label === label && (!units ||
@@ -1174,6 +1178,10 @@ check("dBV: table, level of channel 1 (dBV)", cellNum("m-spec", "Level (dBV or d
 check("dBV: table, level of channel 2 stays (dBFS)", cellNum("m-spec", "Level (dBV or dBFS)", 1), -20, 0);
 check("dBV: table cells name their units where the channels differ (1 = dBV and dBFS)",
       mtCellsOf("m-spec", "Level").map(c => c.u).join() === "dBV,dBFS" ? 1 : 0, 1, 0);
+check(`dBV, channels in different units: the labels carry none, every cell a unit slot of 12 characters for ` +
+      `dB re FS\u00b2/Hz, channel columns of 10 + 1 + 12 + 1 (${mtCols("m-wave").join(", ")})`,
+      mtCols("m-wave").join() === "13,24,24" && mtRows("m-spec").every(r => r.cells.every(c => c.u !== null)) ? 1 : 0,
+      1, 0);
 // Values in volts take the row's SI prefix (0.1414 V reads 141.40 mV), with the resolution of full scale's decimals.
 check("dBV: table, RMS of channel 1, K x_rms with the row's prefix (mV)", cellNum("m-wave", "RMS (mV or FS)", 0),
       K1 * 0.0707 * 1e3, 0.005);

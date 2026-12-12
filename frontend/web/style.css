@@ -509,6 +509,7 @@ table.mtable .mt-label {
 table.mtable td.num, table.mtable th.num {
     white-space: nowrap;
     overflow: hidden;
+    text-align: left;  /* the value right-aligned in its own box, the unit slot after it */
 }
 
 table.mtable th.num {
@@ -523,8 +524,13 @@ table.mtable .mt-n {
 
 table.mtable .mt-u {
     display: inline-block;
+    width: var(--mt-unit, 0ch);  /* the slot's width, set on the table by app.js (mtUnitSlot) */
     padding-left: 1ch;
     text-align: left;
+}
+
+table.mtable td.num:not(:last-child), table.mtable th.num:not(:last-child) {
+    padding-right: 1ch;  /* the space between two channels' columns, inside each column's width */
 }
 
 /* Links: WinUI's HyperlinkButton uses AccentTextFillColorPrimary in the light theme [U10]. */
