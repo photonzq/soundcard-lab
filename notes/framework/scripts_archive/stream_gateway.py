@@ -29,7 +29,7 @@ edit("gateway/src/generator.h", [
     ArbDecoded table_raw;
 };""", """    std::vector<float> table_samples;
     ArbDecoded table_raw;
-    // File playback (kind "stream", SRK_STREAM = 14; plan Section 48.2, interfaces.md Section 12.4): the row plays one
+    // File playback (kind "stream", SRK_STREAM = 14; plan Section 48.2, interfaces.md Section 12.1): the row plays one
     // channel of a file. Rows that play together form a group led by one of them (stream_with: the leading row's slot,
     // -1 for a row that leads); the group plays as one engine source, its rows' channels starting in the same frame
     // and sharing the pause, the seek and the loop, each row on its own outputs with its own gain.
@@ -305,7 +305,7 @@ static void stream_row_message(int k, bool on_true, bool on_false) {
 }
 
 // Page message {type: "stream", slot, action: "pause" | "play" | "seek" | "loop", position_s, loop}: the transport
-// of the group the row belongs to (interfaces.md, Section 12.4); the answer is the leading row's message.
+// of the group the row belongs to (interfaces.md, Section 12.1); the answer is the leading row's message.
 static void stream_message(const Msg* m) {
     int64_t slot = 0;
     if (!msg_int(m, "slot", "stream", &slot)) return;

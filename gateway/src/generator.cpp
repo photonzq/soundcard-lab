@@ -1003,7 +1003,7 @@ static void stream_row_message(int k, bool on_true, bool on_false, bool pair) {
 }
 
 // Page message {type: "stream", slot, action: "pause" | "play" | "seek" | "loop", position_s, loop}: the transport
-// of the group the row belongs to (interfaces.md, Section 12.4); the answer is the leading row's message.
+// of the group the row belongs to (interfaces.md, Section 12.1); the answer is the leading row's message.
 static void stream_message(const Msg* m) {
     int64_t slot = 0;
     if (!msg_int(m, "slot", "stream", &slot)) return;

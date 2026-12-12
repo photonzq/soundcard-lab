@@ -1,4 +1,4 @@
-// The playback ring of a streaming source (SRC_STREAM; framework plan, Section 48.2; interfaces.md, Section 12.4):
+// The playback ring of a streaming source (SRC_STREAM; framework plan, Section 48.2; interfaces.md, Section 12.1):
 // frames that a client writes ahead of the output, such as a long WAV file the gateway reads from disk, and that the
 // render thread plays at the output's rate, one frame per output frame.
 //

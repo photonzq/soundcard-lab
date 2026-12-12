@@ -2114,9 +2114,7 @@ index with raised-cosine ramps, and an optional burst gate (on for a number of f
 | Periodic noise | White or pink in a band, on the bins of a period of $2^k$ frames, random phases, exact rms | period, band, rms, seed |
 | Multitone | Tones on the bins of a period of $2^k$ frames, with Schroeder, random or zero phases | period, frequencies, amplitudes, phases |
 | Maximum-length sequence | Period $2^m - 1$, values $\pm$ amplitude, orders 2 to 20 | order, amplitude |
-
-Still to come: a playback ring in shared memory that a client fills ahead of the play position, for Python functions,
-one-liners and files.
+| Stream | Frames a client writes ahead into a playback ring (Section 12.1), one per output frame, up to 8 channels each on its own outputs; not a function of the index | the ring, each channel's outputs and gain, the ramp |
 
 **Precision.** Every source is computed in double precision and rounded once to the 32-bit float output, whose
 rounding lies about 150 dB below the amplitude, under the step of a 24-bit converter (about $-138$ dBFS). Sines come
@@ -2131,7 +2129,7 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 
 | Code | Name | Arguments | Effect |
 |---|---|---|---|
-| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence, 11 pass-through and 12 control output with the arguments of Section 23.1, 13 arbitrary table `SRK_TABLE`) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases; table: 0 cycle harmonic up to 4096 samples, 1 native rate loop up to 262 144 samples, 2 native rate one-shot), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$), order, or table load number (kind 13), `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs | Starts the source with a ramp, or replaces it with a cross-fade |
+| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence, 11 pass-through and 12 control output with the arguments of Section 23.1, 13 arbitrary table `SRK_TABLE`, 14 file playback `SRK_STREAM` of Section 12.1: `args[1]` an overall gain (0 to 10), `args[5]` the ramp, `iargs[1]` the outputs the client means to use, `iargs[2]` the ring's number) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases; table: 0 cycle harmonic up to 4096 samples, 1 native rate loop up to 262 144 samples, 2 native rate one-shot), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$), order, or table load number (kind 13), `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs | Starts the source with a ramp, or replaces it with a cross-fade |
 | 41 | `SOURCE_OFF` | none | Ramps the source out |
 | 42 | `SOURCE_BURST` | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | Gates the source |
 | 46 | `TABLE_LOAD` | `iargs[0]` length (2 to 262 144), `iargs[1]` load number ($> 0$), `text` name of a shared-memory mapping holding `ArbTableShmHeader` (magic `"SCMTBL01"`, `uint32` version 1, `uint32` length) followed by `length` `float32` samples | Stages an arbitrary waveform table for `SOURCE_SET` kind 13 on source slot `target` |
@@ -2141,6 +2139,54 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 - `GET /api/generator/files` lists `.wav`/`.rf64`, `.csv`/`.txt`, and recording stream sidecars (`.json` + `.f32`) in the active recordings/data folder.
 - `POST /api/generator/table` accepts either a raw file upload (`Content-Type: application/octet-stream`, query parameters `slot`, `name`, `channel`, `rate_mode`, `normalize`) or JSON (`mode`: `"folder"`, `"preset"`, `"text"`, or `"reprepare"`). WAV/RF64 supports PCM 8/16/24/32, IEEE float 32/64 and `WAVE_FORMAT_EXTENSIBLE`, with channel selection (`0..N-1` or `-1` mono mix). When a file's sample rate differs from the output stream's rate, `rate_mode` chooses `"resample"` (Kaiser-windowed sinc, $\beta = 9$), `"native"` (no resampling), or `"refuse"` (HTTP 400). `normalize` scales peak magnitude to 1.0 so `level_db` sets the exact peak dBFS.
 - `GET /api/generator/table/preview?slot=k` returns up to 256 decimated samples for the miniature waveform preview in the Source dialog.
+
+### 12.1 File playback from disk
+
+A playback ring (framework plan, Section 48.2; `../../engine/src/playback.h`) carries frames that a client writes
+ahead of the output, which the render thread plays one per output frame. The gateway uses it for files read from
+disk; any client may make one.
+
+| Code | Name | Arguments | Effect |
+|---|---|---|---|
+| 47 | `STREAM_OPEN` | target the source slot 0 to 7, `iargs[0]` the client's number for the ring ($> 0$), `text` the name of a mapping the client made | The engine opens the mapping, checks its header and stages it for the slot; results: the number, the capacity in frames, the channels. Refusals: "stream mapping not found", "not a playback mapping", "playback channels out of range", "playback capacity out of range", "playback mapping too small", "playback ring has no hold" |
+| 40 | `SOURCE_SET`, kind 14 | `iargs[2]` the staged ring's number (0: whichever is staged), `args[1]` an overall gain up to 10 (+20 dB), `args[5]` the ramp (s; below 0 none), `iargs[1]` the outputs the client means to use | Starts a stream on the staged ring; refused with "no stream opened", "stream open mismatch" or "gain above +20 dB". A ring plays in one source only |
+
+**The mapping.** A header of Table 96 of the plan (`PlaybackHeader`: magic `"SCMPLY01"`, version 1, `channels` 1 to
+8, `capacity` a power of two from $2^{12}$ to $2^{22}$ frames, `sample_rate`, `data_offset`; the client's `command`,
+`eof`, `flush_request`, `gain_bits[8]` and `out_mask[8]`; the render thread's `state`, `flush_done`, `underruns`,
+`starved_frames` and `start_index`; and the ring's counts with its hold set), then `capacity` interleaved `float32`
+frames. The client writes frames only into the room the render thread has freed (`ring_space` with the hold), sets each
+channel's outputs and gain before code 47 and may change them at any block, writes 1 to `command` to pause and 0 to
+play, raises `flush_request` for a seek and writes again only once `flush_done` equals it, and sets `eof` once every
+frame has been written. The render thread fades a pause, a flush and a ring that runs low (fewer than a block and a ramp
+of frames while `eof` is 0) with a raised cosine of the ramp's length (10 ms when the ramp is 0), resumes when the ring
+holds a block, a ramp and 50 ms more, fades a changed gain or routing over one block, and ends the source once `eof` is
+set and the ring is empty. A one-channel ring passes through the slot's streaming filter (Section 25); a ring of more
+channels plays unfiltered.
+
+**The Generator page's rows (`kind: "stream"`).** A row plays one channel of one file. Its fields in the `source`
+message and in the state's `sources` are `stream_file` (a name in the data folder, or `"upload:<n>"`), `stream_channel`
+(`"1"`, `"2"`, ... or `"mix"`), `stream_with` (the slot of the row it plays with, $-1$ to lead), `stream_rate_mode`
+(`"resample"`, `"native"` or `"refuse"`, the leading row's counts), `stream_loop` (the leading row's), `gain_db` and
+`ramp_ms`; `on: true` with `stream_pair: true` on a leading row playing the first channel of a file of two or more
+channels gives the second channel a row of its own on the next output. The state adds `stream_label`, `stream_lead`,
+`stream_state` (`"starting"`, `"playing"`, `"paused"`, `"buffering"`, `"seeking"`, `"ended"`, `"stopped"`),
+`stream_position_s`, `stream_duration_s`, `stream_fill_s` (seconds read ahead), `stream_underruns`,
+`stream_starved_frames`, `stream_paused`, `stream_error`, and for the row's file `stream_format`, `stream_file_rate`,
+`stream_file_channels`, `stream_file_s` and `stream_note`. While a group plays the state is sent once a second, and
+the page moves the position on between states. A row's `channels` and `gain_db` change while it plays; another
+`stream_file`, `stream_channel` or `stream_with` restarts the group where it was; `on: false` stops the group on the
+leading row and mutes another row. Bursts do not apply.
+
+**The transport.** `{type: "stream", slot, action}` acts on the group of the row `slot`: `"pause"`, `"play"` (which
+starts a stopped group at `position_s`), `"seek"` with `position_s` in seconds of the files, and `"loop"` with `loop`.
+The answer is the leading row's message.
+
+**Routes.** `GET /api/generator/files` gives each WAV/RF64 file's `rate`, `channels` and `duration_s` from its headers
+(null if they cannot be read), and each recording's `duration_s`. `POST /api/generator/stream_upload?name=<file name>`
+takes a WAV or RF64 file as the request's body, writes it to the system's temporary folder as it arrives, and answers
+`{ok, file: "upload:<n>", label, format, channels, rate, duration_s}`, or `{ok: false, error}` with status 400; the
+files are removed when the gateway stops.
 
 Sources that own memory (periodic noise, multitone, maximum-length sequence, table, stepped sine) must be built
 outside the render thread: the command thread calls the `gen_add_*` function on a staging generator, hands the

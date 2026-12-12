@@ -75,7 +75,7 @@ struct GenSource {
     uint32_t table_engine_pid;
     std::vector<float> table_samples;
     ArbDecoded table_raw;
-    // File playback (kind "stream", SRK_STREAM = 14; plan Section 48.2, interfaces.md Section 12.4): the row plays one
+    // File playback (kind "stream", SRK_STREAM = 14; plan Section 48.2, interfaces.md Section 12.1): the row plays one
     // channel of a file. Rows that play together form a group led by one of them (stream_with: the leading row's slot,
     // -1 for a row that leads); the group plays as one engine source, its rows' channels starting in the same frame
     // and sharing the pause, the seek and the loop, each row on its own outputs with its own gain.

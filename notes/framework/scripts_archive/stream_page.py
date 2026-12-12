@@ -1,4 +1,4 @@
-"""Add file playback (kind "stream", plan Section 48.2, interfaces.md Section 12.4) to the Generator page.
+"""Add file playback (kind "stream", plan Section 48.2, interfaces.md Section 12.1) to the Generator page.
 
 Edits frontend/web/generator.html, generator.js and generator.css in place: the kind "File playback" in the source
 dialog, its box (the data folder's WAV files and recordings with their channels, rate and length, sending a file from
@@ -89,7 +89,7 @@ edit("frontend/web/generator.css", [
 .arb-col {"""),
 ])
 
-JS_FUNCS = r"""// ---- file playback (kind "stream"; plan Section 48.2, interfaces.md Section 12.4) ---------------------------------------
+JS_FUNCS = r"""// ---- file playback (kind "stream"; plan Section 48.2, interfaces.md Section 12.1) ---------------------------------------
 // The data folder's WAV files and recordings and the files sent from this computer, by the name the gateway knows them
 // by, with their channels, rate and length; the position last reported and when, so that the shown position moves on
 // between the gateway's states (once a second); whether the slider is being dragged.
@@ -246,7 +246,7 @@ function sendStreamFile() {
 
 """
 
-JS_LISTENERS = r"""// File playback (Section 12.4): a changed file, channel, partner, gain or rate goes to the gateway (a row that plays
+JS_LISTENERS = r"""// File playback (Section 12.1): a changed file, channel, partner, gain or rate goes to the gateway (a row that plays
 // takes the gain and routing at once, and another file, channel or partner from where it is); Loop, Play/Pause and the
 // slider are the group's transport. The position moves on between the gateway's states.
 $("d-str-refresh").addEventListener("click", refreshStreamFiles);

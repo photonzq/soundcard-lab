@@ -1,4 +1,4 @@
-"""Live check of file playback from disk (SRC_STREAM, plan Section 48.2; interfaces.md, Section 12.4) through the engine
+"""Live check of file playback from disk (SRC_STREAM, plan Section 48.2; interfaces.md, Section 12.1) through the engine
 and the gateway, with the engine's output ring compared frame by frame against the files played.
 
 The check starts its own engine and gateway, writes test WAV files (float32, so that every frame can be compared

@@ -1304,7 +1304,7 @@ async function uploadArbFile() {
 // The open dialogs follow the gateway at every state message (usability review 3.4): a field keeps the user's value
 // while it has focus, and after typing until its change is sent ("edited"), so that an edit here never sends back
 // values another page has changed since. Opening a dialog drops the edits of the one before.
-// ---- file playback (kind "stream"; plan Section 48.2, interfaces.md Section 12.4) ---------------------------------------
+// ---- file playback (kind "stream"; plan Section 48.2, interfaces.md Section 12.1) ---------------------------------------
 // The data folder's WAV files and recordings and the files sent from this computer, by the name the gateway knows them
 // by, with their channels, rate and length; the position last reported and when, so that the shown position moves on
 // between the gateway's states (once a second); whether the slider is being dragged.
@@ -2527,7 +2527,7 @@ if ($("d-tbl-text-btn")) $("d-tbl-text-btn").addEventListener("click", () => {
         }
     });
 });
-// File playback (Section 12.4): a changed file, channel, partner, gain or rate goes to the gateway (a row that plays
+// File playback (Section 12.1): a changed file, channel, partner, gain or rate goes to the gateway (a row that plays
 // takes the gain and routing at once, and another file, channel or partner from where it is); Loop, Play/Pause and the
 // slider are the group's transport. The position moves on between the gateway's states.
 $("d-str-refresh").addEventListener("click", refreshStreamFiles);

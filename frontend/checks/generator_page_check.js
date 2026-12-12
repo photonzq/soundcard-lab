@@ -2010,7 +2010,7 @@ console.log("the preview's phase trigger");
     elements["src-dialog"].close();
 }
 
-// ---- file playback (kind = "stream"; plan Section 48.2, interfaces.md Section 12.4) ---------------------------------
+// ---- file playback (kind = "stream"; plan Section 48.2, interfaces.md Section 12.1) ---------------------------------
 {
     console.log("file playback (stream)");
     check("'File playback' in the source dialog's Kind list, not the tone dialog's (1 = yes)",

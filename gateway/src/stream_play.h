@@ -1,4 +1,4 @@
-// File playback through a streaming source (SRC_STREAM; framework plan, Section 48.2; interfaces.md, Section 12.4): a
+// File playback through a streaming source (SRC_STREAM; framework plan, Section 48.2; interfaces.md, Section 12.1): a
 // player makes one playback mapping (engine/src/playback.h) of up to 8 channels, each filled from one channel of a file
 // (the channels may come from one file, as both channels of a two-channel file, or from several, as two one-channel
 // files played together), fills it ahead on a feeder thread of its own (read, picked, resampled to the output's rate),
