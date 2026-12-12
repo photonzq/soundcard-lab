@@ -7506,6 +7506,37 @@ recorder.
 **What this run does not cover.** Shared mode through PipeWire, Windows, an HDF5 export, a disk that stalls, and a page
 kept open during the recording were not part of it.
 
+### 41.6 A file that reaches its file system's limit
+
+The three hours fit on the test machine's disks, which set no limit to a file's size. A FAT32 drive does: it refuses to
+grow a file past $2^{32} - 1 = 4\,294\,967\,295$ bytes, and the write fails with the error `EFBIG`, "File too large".
+At the rate of one stereo stream at 48 kHz, $4 \times 2 \times 48\,000 = 384\,000$ B/s, a sample file reaches it after
+
+$$\frac{4\,294\,967\,295\ \mathrm{B}}{384\,000\ \mathrm{B/s}} = 11\,185\ \mathrm{s} = 3.1\ \mathrm{h},$$
+
+and a recording of the input and the output reaches it in both files at the same moment. A full disk fails the same
+way, with `ENOSPC`.
+
+The check (`scripts_archive/recorder_limit/limit_check.py`, on the Linux test machine) gives one recorder the same
+refusal at 8 000 003 bytes, a size that is no whole number of 8-byte frames, as FAT32's is not: the kernel's file-size
+limit (`RLIMIT_FSIZE`) with its signal ignored, so that a write past it fails with `EFBIG` as on FAT32. That recorder
+records the input and the output without a length; a second recorder records the input for 40 s without a limit; the
+engine plays the 997 Hz tone of Section 41.1 and the gateway runs. All 33 of its checks passed:
+
+- **The limited recorder stopped cleanly.** Both its streams ended with `write error` and `OSError: [Errno 27] File
+  too large`, after 20.8 s, and the process exited by itself. Each sample file holds 8 000 000 bytes, the 1 000 000
+  whole frames below the limit; the sidecar's `frames` and `last_index - first_index` are 1 000 000; no frame is missing
+  in between; the export to WAV wrote those 1 000 000 frames.
+- **Everything else went on.** The second recorder completed its 40 s, 1 920 000 frames, none missed; the engine and
+  the gateway kept running; the gateway listed both recordings, and its Record panel showed the limited recorder's
+  two streams as `write error` and the other as `complete`.
+
+The first run of the check found that the sidecar counted fewer frames than the file held (999 484 against 1 000 000):
+the write that failed had put part of its 30 ms of frames into the file before the limit, and on FAT32 the file would
+also have ended inside a frame. The recorder now cuts the sample file back to its last whole frame after a failed
+write and counts exactly the frames it holds (`gateway/recorder/recorder_core.cpp`, `write_loop`), and the second run
+above is of that version. The behaviour is the contract's (interfaces.md, Section 15.5, "A write that fails").
+
 ## 42. A histogram of the samples
 
 A histogram of the samples shows how a signal's values are distributed: a sine's two peaks at its extremes, noise's
