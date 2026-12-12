@@ -8235,7 +8235,11 @@ version becomes 4. The gateway passes row 10 on in `fra_result`, adds `snr_db` t
 column to both CSV files. The FRA page shows an SNR panel, against frequency in dB, with an information bubble, for
 every method that has an estimate; its information bubble gives the definition, Eq. (149) with its three cases, and
 each method's estimator with its equations. The bubble is long, so every information bubble now stops at 400 px high
-and scrolls inside (the user's choice; interfaces.md, Section 9.3). Table 87 lists the estimators.
+and scrolls inside (the user's choice; interfaces.md, Section 9.3). The panel's y axis starts at 0 dB, where the
+response equals its noise, and goes up in 10 dB steps to the next multiple of 10 dB above the highest point (at least
+40 dB), so that runs compare; points below 0 dB, such as the $-30$ dB of a point without a response, extend it
+downwards. The Coherence, SNR and Distortion panels fold to their heading with a minimize button, as the main page's
+plots do, and the browser remembers each panel's state (the user's choices). Table 87 lists the estimators.
 
 *Table 87. The noise estimate of each method, its cost and when it is missing.*
 
@@ -8259,9 +8263,11 @@ the reference is the response's error power over the bins of 200 Hz to 8 kHz in 
 The gateway's `fra_check` adds a unit impulse with a noise impulse of $\sigma = 10^{-3}$ on 4096 frames: the noise power
 read back from the SNR of Eq. (157) is 1.006 times $\sigma^2 n$, the expected power of every bin, and the gain is the
 same with and without the noise impulse. The page's `fra_page_check.js` checks that the panel shows for a result with an
-SNR and hides without one, for the stepped and the gated results, and the value at the cursor. Not yet checked: a run on
-the sound card, since another session's engine held the engine directory when this was built, and the external
-trigger's noise, which needs an outside pulse.
+SNR and hides without one, for the stepped and the gated results, the value at the cursor, the axis labels (0 to 70 dB
+in steps of 10 dB for a highest point of 61.25 dB, and no label between the steps), and that each of the three panels
+folds and unfolds with its button and the state is stored. Not yet checked: a run on the sound card, which the user
+chose to leave until a loopback cable is fitted, since the built-in speaker and microphone would measure mostly the
+room, and the external trigger's noise, which needs an outside pulse.
 
 *Table 88. Each estimator's mean against the error that the noise actually leaves (ratio; 1 is exact).*
 

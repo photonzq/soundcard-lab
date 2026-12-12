@@ -39,6 +39,8 @@ function mockContext() {
         get(t, k) {
             if (k in t) return t[k];
             if (k === "measureText") return text => ({width: 7 * String(text).length});
+            // the texts drawn, for the axis labels' checks
+            if (k === "fillText") return text => { (t.texts = t.texts || []).push(String(text)); };
             return () => {};
         },
         set(t, k, v) { t[k] = v; return true; },
@@ -261,6 +263,38 @@ check("FRA-9: filtered stepped result shows filtered-note (0 = not hidden)", sho
 check("SNR: a stepped result without the SNR row hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
 deliver({...steppedRes, rows: [...steppedRes.rows, [42.5, 61.25]]});
 check("SNR: a stepped result with the SNR row shows the SNR panel (1 = shown)", $("snr-panel").hidden ? 0 : 1, 1, 0);
+{
+    // The SNR's scale (the user's choice): 0 dB at the bottom, the top the next 10 dB above the highest point (61.25 dB:
+    // 70 dB), a label every 10 dB. The texts the SNR canvas drew at its last draw, from its last frame call on.
+    const ctx = elements["fra-snr"].getContext();
+    ctx.texts = [];
+    elements["fra-snr"].dispatch("pointerleave");
+    const drawn = ctx.texts;
+    const labels = ["0", "10", "20", "30", "40", "50", "60", "70"];
+    check("SNR scale: the labels 0 to 70 dB every 10 dB drawn (count of the eight found)",
+          labels.filter(l => drawn.includes(l)).length, 8, 0);
+    check("SNR scale: no label between the 10 dB steps or past them (count of 5, 45, 65 and 80 found)",
+          ["5", "45", "65", "80"].filter(l => drawn.includes(l)).length, 0, 0);
+}
+// The minimize buttons of the secondary plots: a click folds the panel to its heading and is remembered; another
+// unfolds it
+check("fold: the SNR panel starts unfolded (1 = yes)", $("snr-panel").classList.contains("minimized") ? 0 : 1, 1, 0);
+$("snr-min").dispatch("click");
+check("fold: a click on the SNR panel's minimize button folds it (1 = yes)",
+      $("snr-panel").classList.contains("minimized") ? 1 : 0, 1, 0);
+checkText("fold: the folded panel's button says Restore", $("snr-min").title, "Restore");
+checkText("fold: the folded state is remembered", String(store["scm-ui:/fra:minimized-snr"]), "1");
+$("snr-min").dispatch("click");
+check("fold: a second click unfolds it (1 = yes)", $("snr-panel").classList.contains("minimized") ? 0 : 1, 1, 0);
+checkText("fold: the unfolded state is remembered", String(store["scm-ui:/fra:minimized-snr"]), "0");
+$("distortion-min").dispatch("click");
+check("fold: the Distortion panel folds as well (1 = yes)",
+      $("distortion-panel").classList.contains("minimized") ? 1 : 0, 1, 0);
+$("distortion-min").dispatch("click");
+$("coherence-min").dispatch("click");
+check("fold: the Coherence panel folds as well (1 = yes)",
+      $("coherence-panel").classList.contains("minimized") ? 1 : 0, 1, 0);
+$("coherence-min").dispatch("click");
 deliver({...steppedRes, rows: [...steppedRes.rows, [null, null]]});
 check("SNR: an SNR row with no value hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
 deliver(steppedRes);

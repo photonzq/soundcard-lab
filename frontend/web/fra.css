@@ -22,6 +22,14 @@
 .fra-h1 { color: var(--ch1); font-weight: 600; }
 .fra-h2 { color: var(--ch2); font-weight: 600; margin-left: 8px; }
 .fra-coherence-panel, .fra-snr-panel { flex: 0.65; }
+/* The secondary plots (Coherence, SNR, Distortion) fold to their heading with a minimize button, as the main page's
+   plots do (index.css): the browser's own button with the caption glyph of the Windows icon font; a minimized panel is
+   its heading only. */
+.plot-head .caption { margin-left: auto; display: flex; gap: 4px; }
+.caption button { font-family: var(--icons); font-size: 10px; line-height: 16px; min-width: 28px; }
+.plot.minimized { min-height: 0; }
+.panel.minimized { flex: none; }
+.panel.minimized canvas { display: none; }
 .fra-zoom { margin-left: auto; white-space: nowrap; }
 .fra-phase-mode { margin-left: auto; white-space: nowrap; }
 .fra-phase-mode input { vertical-align: middle; margin: 0 4px 0 0; }

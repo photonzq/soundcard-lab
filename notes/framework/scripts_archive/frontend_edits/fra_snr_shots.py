@@ -1,6 +1,7 @@
 """Screenshots of the FRA page's SNR panel (framework_plan.md, Section 45) and its information bubble, from the pages
 served statically (no engine, no gateway), in a headless Microsoft Edge with a fresh temporary profile. The page is
-given a made-up stepped result of 20 points, 100 Hz to 10 kHz, with an SNR row, through its own showResult.
+given a made-up stepped result of 20 points, 100 Hz to 10 kHz, with an SNR row, through its own showResult;
+the SNR panel is also shown folded with its minimize button.
 Usage: python fra_snr_shots.py <repository root> <out dir>"""
 import asyncio
 import math
@@ -80,6 +81,13 @@ async def run():
         shown = await cdp.js("!document.getElementById('fra-snr-panel').hidden")
         print("SNR panel shown:", shown)
         await cdp.shot(OUT / "fra_snr_page.png")
+        # the Distortion and Coherence panels hidden for this result; the SNR panel folded with its minimize button
+        await cdp.js("document.getElementById('fra-snr-min').click(); true")
+        await asyncio.sleep(0.4)
+        print("SNR panel folded:", await cdp.js("document.getElementById('fra-snr-panel').classList.contains('minimized')"))
+        await cdp.shot(OUT / "fra_snr_folded.png")
+        await cdp.js("document.getElementById('fra-snr-min').click(); true")
+        await asyncio.sleep(0.4)
         await cdp.js("document.getElementById('fra-snr-help-i').click(); true")
         await asyncio.sleep(0.6)
         box = await cdp.js("(function(){const p=document.getElementById('fra-snr-help'); const r=p.getBoundingClientRect();"
