@@ -14,6 +14,10 @@ per second. At the end it stops Edge, the gateway and the engine with the SHUTDO
 colouring (persistCanvas, which colours a new picture and returns the kept canvas for an old one) and the
 picture's drawing into the plot (drawPersist), as milliseconds of the page's main thread per second.
 
+--hidden then makes the page report itself hidden (document.hidden, and the visibilitychange event a browser fires
+when the tab goes to the background; a headless browser cannot hide a tab) and measures what still arrives, then shows
+it again and times the first picture after that.
+
 --save-pictures keeps a few of each case's pictures, as the engine published them (one byte per pixel, channel by
 channel), in DIR/<case>.npz for measuring how well they compress."""
 import argparse
@@ -52,14 +56,19 @@ CASES = [
 
 # Counts the persistence pictures (kind 7) that reach the page, and their bytes, on the page's own connection.
 HOOK = """(() => { if (globalThis.__persistCount) return true;
-  globalThis.__persistCount = {n: 0, bytes: 0};
+  globalThis.__persistCount = {n: 0, bytes: 0, all: 0, last: 0};
   const o = ws.onmessage;
   ws.onmessage = ev => {
+    __persistCount.all += typeof ev.data === 'string' ? ev.data.length : ev.data.byteLength;
     if (typeof ev.data !== 'string' && ev.data.byteLength >= 4 && new DataView(ev.data).getUint32(0, true) === 7) {
-      __persistCount.n++; __persistCount.bytes += ev.data.byteLength; }
+      __persistCount.n++; __persistCount.bytes += ev.data.byteLength; __persistCount.last = performance.now(); }
     o(ev); };
   return true; })()"""
-COUNTS = "({n: __persistCount.n, bytes: __persistCount.bytes, pt: globalThis.__pageTime || null})"
+COUNTS = "({n: __persistCount.n, bytes: __persistCount.bytes, all: __persistCount.all, pt: globalThis.__pageTime || null})"
+HIDE = """(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => globalThis.__hidden});
+  globalThis.__hidden = true; document.dispatchEvent(new Event('visibilitychange')); return true; })()"""
+SHOW = """(() => { globalThis.__hidden = false; globalThis.__shownAt = performance.now();
+  document.dispatchEvent(new Event('visibilitychange')); return true; })()"""
 # Wraps the page's drawing functions (top-level functions of app.js, called by name) with timers.
 TIMING = """(() => { if (globalThis.__pageTime) return true;
   const T = globalThis.__pageTime = {drawScope: [0, 0], persistCanvas: [0, 0], drawPersist: [0, 0]};
@@ -194,6 +203,31 @@ async def run(args, results):
                 np.savez_compressed(out / f"{name}.npz", w=np.array([p[0] for p in pictures]),
                                     h=np.array([p[1] for p in pictures]),
                                     values=np.stack([p[2] for p in pictures]))
+        if args.hidden:  # with the last case's settings
+            a = await counts(cdp, res)
+            await asyncio.sleep(args.seconds / 2)
+            b = await counts(cdp, res)
+            shown_rate = (b["all"] - a["all"]) / (b["t"] - a["t"]) / 1000.0
+            await cdp.js(HIDE)
+            await asyncio.sleep(1.0)
+            a = await counts(cdp, res)
+            await asyncio.sleep(args.seconds)
+            b = await counts(cdp, res)
+            dt = b["t"] - a["t"]
+            hidden = {"case": "hidden", "shown_kB_per_s": shown_rate, "hidden_kB_per_s": (b["all"] - a["all"]) / dt / 1000.0,
+                      "pictures_received_hidden": b["n"] - a["n"], "pictures_published_hidden": b["published"] - a["published"],
+                      "traces_counted_hidden": b["e"]["records"] - a["e"]["records"]}
+            n0 = b["n"]
+            await cdp.js(SHOW)
+            t0 = time.monotonic()
+            while (await cdp.js("__persistCount.n")) == n0 and time.monotonic() - t0 < 5:
+                await asyncio.sleep(0.01)
+            hidden["first_picture_after_shown_ms"] = await cdp.js("__persistCount.last - __shownAt")
+            results.append(hidden)
+            print(f"hidden tab: {hidden['hidden_kB_per_s']:.0f} kB/s received ({shown_rate:.0f} kB/s shown); pictures "
+                  f"{hidden['pictures_received_hidden']} received of {hidden['pictures_published_hidden']} published, "
+                  f"{hidden['traces_counted_hidden']} traces counted meanwhile; shown again: the first picture after "
+                  f"{hidden['first_picture_after_shown_ms']:.0f} ms")
         await cdp.js("document.getElementById('tone-toggle').click()")
         await cdp.js(f"{SET}('persist', 'off')")
         await asyncio.sleep(0.5)
@@ -212,6 +246,7 @@ def main():
     ap.add_argument("--height", type=int, default=1000)
     ap.add_argument("--save-pictures", default=None, metavar="DIR")
     ap.add_argument("--page-timing", action="store_true", help="time the page's drawing of the scope and the picture")
+    ap.add_argument("--hidden", action="store_true", help="then measure the page while it reports itself hidden")
     ap.add_argument("--json", default=None, help="write the results here")
     args = ap.parse_args()
     bindir = PR.engine_bin()
