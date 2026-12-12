@@ -25,6 +25,9 @@ uint64_t plat_monotonic_100ns();
 void plat_local_time(unsigned* hour, unsigned* minute, unsigned* second);
 
 void plat_sleep_ms(uint32_t ms);
+// A wait that keeps to the millisecond: on Windows Sleep rounds up to the system timer's tick, 15.6 ms by default,
+// so this waits on a high-resolution waitable timer (Sleep where the system has none); on Linux nanosleep already does.
+void plat_sleep_ms_precise(uint32_t ms);
 
 bool plat_process_alive(uint32_t pid);
 

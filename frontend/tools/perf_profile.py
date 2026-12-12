@@ -294,7 +294,7 @@ async def window(args, cdp, rec, profile_dir, server_watch):
 
 async def profile(args, base, profile_dir, server_watch):
     rec = Recorder()
-    results = {"base": base, "fps": args.fps, "seconds": args.seconds, "pages": {}}
+    results = {"base": base, "fps": args.fps, "persist_rate": args.persist_rate, "seconds": args.seconds, "pages": {}}
     async with ClientSession() as http:
         t0 = time.monotonic()
         while True:
@@ -385,7 +385,9 @@ def main():
                     help="the pages by name: main (the scope and spectrum page), generator, lockin, fra, sweeps, "
                          "impedance, meters, files, filters, calibration (default: all ten); a leading slash is "
                          "allowed where the shell leaves it alone")
-    ap.add_argument("--fps", type=int, default=30, help="--local: the gateway's --fps")
+    ap.add_argument("--fps", type=float, default=30, help="--local: the gateway's --fps")
+    ap.add_argument("--persist-rate", type=float, default=10,
+                    help="--local: the gateway's --persist-rate (persistence pictures per second at most)")
     ap.add_argument("--port", type=int, default=8797, help="--local: the gateway's port")
     ap.add_argument("--cdp-port", type=int, default=9373)
     ap.add_argument("--seconds", type=float, default=15.0, help="the measuring window per page")
@@ -438,7 +440,8 @@ def main():
                     if eng.poll() is not None or time.monotonic() - t0 > 10:
                         raise RuntimeError(f"the engine did not start; its output is in {logs / 'engine.txt'}")
                     time.sleep(0.2)
-            gw = subprocess.Popen(gateway_command() + ["--port", str(args.port), "--fps", str(args.fps)],
+            gw = subprocess.Popen(gateway_command() + ["--port", str(args.port), "--fps", str(args.fps),
+                                                       "--persist-rate", str(args.persist_rate)],
                                   stdout=open(logs / "gateway.txt", "w"), stderr=subprocess.STDOUT)
             server_watch = ProcWatch([psutil.Process(eng.pid), psutil.Process(gw.pid)], proc_name)
             base = f"http://127.0.0.1:{args.port}"

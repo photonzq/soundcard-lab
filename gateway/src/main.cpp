@@ -4,6 +4,7 @@
 #include <string>
 
 #include "gw.h"
+#include "modules.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -103,20 +104,28 @@ static std::string default_web() {
 int main(int argc, char** argv) {
     std::string host = "127.0.0.1", web;
     int port = 8765;
-    double fps = 30.0;
+    double fps = 30.0, persist_rate = 10.0;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--host" && i + 1 < argc) host = argv[++i];
         else if (a == "--port" && i + 1 < argc) port = std::atoi(argv[++i]);
         else if (a == "--fps" && i + 1 < argc) fps = std::atof(argv[++i]);
+        else if (a == "--persist-rate" && i + 1 < argc) persist_rate = std::atof(argv[++i]);
         else if (a == "--web" && i + 1 < argc) web = argv[++i];
         else {
             std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
-                        "Section 8).\n\nusage: gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]\n"
+                        "Section 8).\n\nusage: gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--persist-rate 10] "
+                        "[--web DIR]\n"
                         "Without --web the pages are taken from web/ beside the program or one folder up.\n");
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
+    // The engine takes 0.5 to 100 persistence pictures a second (code 39); the pages get at most one per pass, --fps.
+    if (!(persist_rate >= 0.5 && persist_rate <= 100.0)) {
+        std::printf("--persist-rate %g: the persistence pictures per second must lie from 0.5 to 100\n", persist_rate);
+        return 2;
+    }
+    main_set_persist_rate(persist_rate);
     if (web.empty()) web = default_web();
 #ifndef _WIN32
     stop_on_signals();  // before the server starts its threads, which inherit the mask

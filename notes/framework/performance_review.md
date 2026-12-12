@@ -183,7 +183,7 @@ ranked by what they would cost.
    `tcp_nodelay` set to 1 avoids it.
 5. The engine's control loop sleeps 2 ms between rounds, which is about 15.6 ms on Windows; with a short scope span it
    publishes about 64 traces a second, of which the gateway reads at most one per pass, and it computes the spectrum
-   whether anyone views it or not.
+   whether anyone views it or not. The loop now keeps its 2 ms on Windows (Faster frame rates).
 6. The Lock-in page's strip chart and X-Y plot draw every point in the window, without the per-pixel minimum and maximum
    that plot.js uses: harmless at 100 samples a second, about 480,000 line segments per draw at 1 kSa/s with eight
    demodulators showing X and Y (inferred).
@@ -499,6 +499,86 @@ picture's size), once for the brightest pixel and once to encode the bytes. The 
 rescalings of the weights, so it could be kept up to date as traces are added, saving one of the two passes. Deflate
 (above), and the queues' limit by bytes, their reported drops and the 5 s give-up (Other findings of the review, item 3)
 are not built either.
+
+## Faster frame rates
+
+A trace or a persistence picture can only move as often as every part of the chain allows: the engine's main loop
+(one scope trace and at most one picture per round), the picture rate the gateway asks of the engine (code 39), the
+gateway's passes (one trace and one picture per pass to a page) and the page, which draws at most once per display
+frame. Before this section the picture rate was fixed at 10 a second in the gateway, the passes were 30 a second by
+default, and on Windows the engine's loop waited 2 ms with a plain sleep, which ends on the system timer's 15.6 ms tick.
+
+### What was changed
+
+The gateway takes the picture rate as an option, `--persist-rate` (0.5 to 100, the engine's range; 10 by default), next
+to `--fps`. On Windows the engine's loop now waits its 2 ms on a high-resolution waitable timer, as the gateway's loop
+does since the first fixes; on Linux it already did. The engine keeps the pictures to their schedule: each is due one
+interval after the last one was due, where before the next interval started at the round that published a picture, so
+that every picture waited for a part of a round more (interfaces.md, Section 24.4). The engine's check programs (command,
+core, DSP and meters checks) and the gateway's main and replies checks pass.
+
+### The benchmark
+
+`frontend/tools/perf_matrix.py` runs `perf_profile.py` on the main page for 15 cases of `--fps` (30, 60 and 120) and
+`--persist-rate` (10 to 100), with the persistence off, at 32 traces and at infinite length, 15 s each, a fresh engine
+and gateway per case, the input's noise, and the headless browser drawing its canvases on the CPU (`--disable-gpu`, as
+in the checks), so that the main thread's share is higher than in a desktop browser drawing on the GPU. On Windows, with
+the engine before and after the fix (the other columns after it):
+
+| `--fps` | Persistence | `--persist-rate` | Pictures received, before → after | Scope traces received, before → after | Drawn frames | Received (kB/s) | Main thread (%) | Browser CPU (%) | Engine CPU (%), before → after | Gateway CPU (%) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 30 | off | - | - | 29.7 → 30.0 | 59.8 | 927 | 15.2 | 72 | 1.9 → 1.9 | 3.5 |
+| 30 | 32 traces | 10 | 9.5 → 10.0 | 29.2 → 29.8 | 59.7 | 1009 | 15.8 | 64 | 2.6 → 3.9 | 1.2 |
+| 30 | 32 traces | 20 | 17.7 → 19.9 | 28.8 → 29.5 | 60.0 | 1063 | 18.9 | 76 | 1.9 → 4.0 | 4.4 |
+| 30 | 32 traces | 30 | 21.7 → 30.0 | 27.4 → 30.0 | 60.0 | 1130 | 18.6 | 74 | 3.6 → 4.9 | 3.5 |
+| 30 | infinite | 10 | 9.6 → 10.0 | 29.1 → 29.7 | 59.8 | 1158 | 15.4 | 66 | 3.5 → 2.9 | 3.3 |
+| 30 | infinite | 30 | 22.1 → 26.7 | 30.0 → 27.0 | 54.2 | 1472 | 22.9 | 86 | 4.0 → 5.0 | 3.3 |
+| 60 | off | - | - | 39.1 → 39.1 | 60.0 | 965 | 27.7 | 114 | 1.8 → 2.0 | 2.1 |
+| 60 | 32 traces | 10 | 9.7 → 10.0 | 55.0 → 54.1 | 60.0 | 1139 | 24.8 | 92 | 3.4 → 2.3 | 1.8 |
+| 60 | 32 traces | 30 | 22.1 → 29.1 | 56.0 → 50.4 | 60.1 | 1264 | 36.7 | 134 | 4.8 → 7.4 | 6.1 |
+| 60 | 32 traces | 60 | 36.3 → 42.7 | 54.4 → 49.8 | 60.0 | 1357 | 36.2 | 134 | 8.4 → 8.9 | 5.5 |
+| 60 | infinite | 30 | 22.1 → 27.9 | 53.5 → 45.0 | 60.0 | 1229 | 32.7 | 122 | 5.5 → 7.2 | 5.0 |
+| 60 | infinite | 60 | 36.4 → 53.6 | 56.9 → 57.0 | 59.9 | 1559 | 54.0 | 162 | 6.2 → 10.8 | 9.0 |
+| 120 | off | - | - | 52.9 → 83.0 | 60.0 | 1136 | 43.9 | 142 | 2.0 → 3.3 | 8.6 |
+| 120 | 32 traces | 60 | 36.6 → 59.6 | 61.9 → 94.1 | 60.0 | 1561 | 61.3 | 200 | 7.2 → 11.9 | 6.3 |
+| 120 | 32 traces | 100 | 56.3 → 93.6 | 56.3 → 94.4 | 60.0 | 1775 | 65.3 | 219 | 9.4 → 20.6 | 9.8 |
+
+![Figure 2](figures/frame_rate_benchmark.png)
+
+Figure 2. The frame-rate benchmark on Windows, 32 traces. Left: the persistence pictures that reached the page against
+those asked for, with the engine before its timing fix and after it at each pass rate. Right: how busy the page's
+renderer main thread is against the pictures asked for (0: persistence off), after the fix. The values are those of
+the table above.
+
+The engine now delivers the picture rate asked for: 10.0, 19.9 and 30.0 pictures a second at 30 passes, where it gave
+9.5, 17.7 and 21.7, and 59.6 and 93.6 at 120 passes for 60 and 100, where it gave 36.6 and 56.3. A picture rate equal to
+the pass rate loses some to the beat of the two clocks: at 60 passes, 60 pictures a second arrived as 42.7 (32 traces)
+and 53.6 (infinite). The scope's traces now reach 83 to 94 a second at 120 passes, where the engine's 64 rounds held
+them to 53 to 62. The engine's own cost without persistence did not change (1.9 % of a core at 30 passes, before and
+after), so the loop's shorter waits cost no measurable CPU; the pictures cost it about 0.1 to 0.2 % of a core per
+picture a second, from 2 to 4 % at 10 to 21 % at 100. The page drew 60 frames a second in every case but one (30 passes,
+infinite, 30 pictures: 54.2 drawn, with a spectrogram gap of 126 ms, a stall in that run). Its main thread was busy 15
+to 19 % at 30 passes, 25 to 37 % at 60 (54 % with 60 pictures of infinite persistence) and 44 to 65 % at 120, and the
+browser used 64 to 86 %, 92 to 162 % and 142 to 219 % of a core: at 120 passes the page draws no more frames than at 60
+but receives and handles twice the messages. The data stayed between 0.93 and 1.8 MB/s here, with the input's noise;
+with a tone or infinite persistence the pictures were 10 to 180 kB each (The persistence after its fixes), so 60 a
+second could reach several MB/s.
+
+The settings are the user's to choose; the defaults stay 30 passes and 10 pictures a second. What each choice costs on
+this computer:
+
+- 30 passes, 10 pictures a second (the defaults): scope traces 30 a second, main thread about 16 %, engine 2 to 4 %.
+- 30 passes, 20 or 30 pictures a second: pictures two or three times as often, main thread about 19 %, engine about 4
+  to 5 %, the gateway 3.5 to 4.4 %.
+- 60 passes, 30 pictures a second: scope traces 45 to 50 a second, main thread 33 to 37 %, browser 122 to 134 %, engine
+  about 7 %.
+- 120 passes, 60 pictures a second: pictures at the display's rate, scope traces about 94 a second (more than a 60 Hz
+  display shows), main thread about 61 %, browser about 200 %, engine about 12 %, gateway about 6 %.
+
+The matrix was run on the Windows computer only; on the Linux computer the engine's loop already kept its 2 ms, so
+there only the pictures' schedule and the new option apply. What is left on the engine's
+side is the same as for the persistence (What is left, above): keeping the brightest pixel up to date as traces are
+added would save one of the two passes over the hits per picture, which matters more at high picture rates.
 
 ## Repeating the measurements
 

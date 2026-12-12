@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Check library | `frontend/scm_client/` | The Python code the checks use: `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the stream mapping's reader, Eq. 7 of the plan), `results` (the results mapping's reader), and the reference computations the checks judge results by: `processing` (scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the output preview), `input_filter` and `genfilter` (the filters' designs with SciPy), `calibration` (conversions and the equaliser), `delta`, `meters`, `fra`, `impedance` and `accent` |
 | Gateway | `gateway/`, built as `gateway.exe` and `recorder.exe` | Serves the pages, sets the engine's processing with commands and sends the pages their results over a WebSocket, computes the spectrogram rows and the measurements, runs the measurements of every page, and starts the recorder; `gateway/README.md` describes its parts and its checks |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source, and the rules several pages share), each page's own stylesheet for the rules that page alone uses (`index.css`, `generator.css`, `lockin.css`, `fra.css`, `files.css`, `impedance.css`; the Calibration, Filters, Meters and Sweeps pages keep theirs in a `<style>` block), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Sweeps page `sweeps.html` with `sweeps.js` (interfaces.md, Section 26.4), the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), `genfilter.js` (the filter editor of a generator slot, shared by the generator page and the FRA page, Section 25), the Calibration page `calibration.html` with `calibration.js`, `units.js` (every page's choice of units, Section 22.6), and `fonts/` (Selawik's WOFF2 files and `scm-icons.woff2`, the fonts for systems without the Windows fonts, each with its licence; interfaces.md, Section 9) |
-| Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`); `perf_profile.py` and `perf_sampler.py`, the profiler of the pages, the gateway and the engine, and `persist_measure.py`, the scope's persistence measured end to end (below, Profiling); `make_icon_font.py`, which writes `web/fonts/scm-icons.woff2`, the icon font for systems without the Segoe icon fonts, and its licence, from nine SVGs of Fluent UI System Icons (`python frontend\tools\make_icon_font.py <folder with the SVGs and LICENSE> --commit <commit> [--fit]`) |
+| Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`); `perf_profile.py` and `perf_sampler.py`, the profiler of the pages, the gateway and the engine, `perf_matrix.py`, which runs it over pass rates and picture rates, and `persist_measure.py`, the scope's persistence measured end to end (below, Profiling); `make_icon_font.py`, which writes `web/fonts/scm-icons.woff2`, the icon font for systems without the Segoe icon fonts, and its licence, from nine SVGs of Fluent UI System Icons (`python frontend\tools\make_icon_font.py <folder with the SVGs and LICENSE> --commit <commit> [--fit]`) |
 | Checks | `frontend/checks/` | The checks of the pages (`*.js`, in Node with stand-ins), the reference checks of the check library, and the live checks that start the engine and the gateway (below); the gateway's own check programs are in `gateway/checks` |
 
 ## Building and starting
@@ -229,7 +229,7 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   finishes the sweep in progress.
 - **Tone generator**: frequency, level in dBFS (peak), output channels, Start and Stop. A change of frequency while the
   tone plays is phase-continuous; a change of level or channels cross-fades. The engine holds the level at its limit
-  (−6 dBFS by default) and reports the level it applied. Stopping the gateway with Ctrl+C switches the tone off; if the
+  (0 dBFS, full scale, by default; lower with the engine's `--limit-dbfs`) and reports the level it applied. Stopping the gateway with Ctrl+C switches the tone off; if the
   gateway ends without doing so, the engine switches the tone off at its next check of the clients (once a second),
   and if the gateway hangs, after three seconds without its heartbeat.
 - **Save CSV and Snapshot**: each plot's Save CSV link downloads its current result with its settings (the scope as
@@ -674,3 +674,14 @@ received and their size on the connection:
 that reports itself hidden still receives and the time to its first picture when it shows again, and
 `--save-pictures DIR` keeps a few pictures of each setting for measuring how they compress. Set `SCM_GATEWAY_BIN` to
 measure another gateway build.
+
+`frontend/tools/perf_matrix.py` runs `perf_profile.py` on the main page over a matrix of the gateway's passes per second
+(`--fps` 30, 60 and 120) and persistence pictures per second (`--persist-rate` 10 to 100), with the persistence off, at
+32 traces and at infinite length, and prints a table of what the page receives and draws and what each part costs
+(`--out DIR` keeps each profile and a summary). With `--local` each case starts its own engine and gateway; against a
+gateway elsewhere, `--restart-cmd` starts that gateway again with each case's rates, `{fps}` and `{rate}` filled in
+(the script's help shows an example):
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\tools\perf_matrix.py --local --out perf-matrix
+```

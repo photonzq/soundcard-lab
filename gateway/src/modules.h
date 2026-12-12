@@ -13,6 +13,7 @@ void main_init();
 void main_stream_attached();  // a new input stream: the spectrogram's rate and channels, the tone's FFT bin
 void main_stream_closed();
 void main_results_closed();
+void main_set_persist_rate(double rate);  // --persist-rate: pictures per second at most, 0.5 to 100 (code 39)
 void main_engine_setup();  // a results mapping just found: the offset, the scope, the persistence, the spectrum
 void main_read();          // the frames since the last pass: the spectrogram
 void main_send_traces();   // the engine's newest trace, spectrum and persistence picture, and spectrogram rows

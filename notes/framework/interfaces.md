@@ -416,7 +416,7 @@ The gateway is a compiled program on the engine's computer (`gateway/`, plan Sec
 oscilloscope and spectrum with the commands of Section 11.3 and forwards their results (Section 10), computes the rows
 of the spectrogram and the measurements of Section 18, serves the page and its files over HTTP, and talks to the page
 over one WebSocket. It listens on 127.0.0.1 unless told otherwise:
-`gateway.exe [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]`, with `recorder.exe` (Section 15.5) in the same
+`gateway.exe [--host 127.0.0.1] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]`, with `recorder.exe` (Section 15.5) in the same
 folder; `--web` names the folder of the pages, by default `frontend/web`. `start.ps1` in the repository's root starts
 the engine and the gateway together.
 
@@ -425,6 +425,11 @@ and a pass late by more than a period starts the schedule again from now. On Win
 waitable timer, since a sleep there ends on the system timer's 15.625 ms tick, which made 30 passes 21
 (performance_review.md). The spectrogram's rows wait for a page up to 2000 rows; beyond that they are trimmed back to
 2000 once 500 more have come, in one move. CivetWeb runs with `tcp_nodelay`, so that a small message goes at once.
+`--persist-rate` (0.5 to 100, 10 by default) is the number of persistence pictures a second the gateway asks of the
+engine (Section 24.5). A page gets at most one scope trace, one spectrum and one picture per pass, so a picture rate
+near the pass rate beats against it: on the Windows computer 60 pictures a second arrived as 43 to 54 a second at 60
+passes and as 59.6 at 120 (performance_review.md, Faster frame rates). For $N$ pictures a second the passes should be
+about $2N$.
 
 The gateway reaches the engine through the engine's own headers (Sections 2 to 6) and serves
 `frontend/web` at `/static/`, the page at `/`, the generator page at `/generator` (Section 8.1), the Files page at
@@ -508,6 +513,13 @@ header, little-endian:
 | 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
+
+A scope trace's `x0` (kinds 1 and 5) holds the fraction of a frame at which the trigger's interpolated crossing
+fell, so it changes from trace to trace within one frame interval. The pages draw the time axis from the trigger
+position set (the main page's `tpos` × span; the preview's tenth of its span), not from a trace's `x0`, and each
+trace at its own `x0` on that axis: the trace moves by the fraction and keeps its crossing on t = 0, while the axis,
+its grid and the t = 0 line stand still. An axis taken from each trace's `x0` would cancel the fraction and move
+the t = 0 line by up to one frame instead (`page_logic_check.js` checks both).
 
 A lock-in message (kind 4) carries the lock-in stream's new frames as the gateway's reader got them: `channels` is
 16 ($X$ and $Y$ of demodulators 1 to 8, in that order, Section 16.2), `points` the frames, `x0` the first frame's
@@ -2253,8 +2265,8 @@ held output ring that fills keeps the output index equal to the device's play po
 
 ### 15.4 The level limit in the state record
 
-The engine holds every output sample within a level limit that is set when it starts (`--limit-dbfs`, −6 dBFS by
-default; `engine/apps/engine_main.cpp`) and holds a tone's or a source's amplitude at it, but no client can read the
+The engine holds every output sample within a level limit that is set when it starts (`--limit-dbfs`, 0 dBFS, full
+scale, by default, the user's decision; −6 dBFS before; `engine/apps/engine_main.cpp`; plan, Table 18) and holds a tone's or a source's amplitude at it, but no client can read the
 limit: the generator page's sum block can only say that it exists, and a level held at the limit shows only in the
 applied level of a reply. Requested of the engine executable (the command path) and of the state record (the engine
 core): the limit in dBFS as a 64-bit float in the state record, or in the reply of code 43 if the layout should not
@@ -3835,7 +3847,14 @@ The engine publishes a picture at its next poll after a setting or a clear, and 
 counted in seconds of capture, while traces are counted, and, with a length in seconds, while the picture still fades
 (until its brightest pixel lies below half a step). The encoding costs a square root per pixel: $1600 \times 800$
 pixels of 8 channels at 10 pictures a second would be $10^8$ a second, so the gateway asks for the plot's size rather
-than the largest.
+than the largest. Each picture is due one interval $1/r$ after the last one was due, $r$ being the rate of code 39, not
+one interval after the poll that published it, so that polls coarser than the interval do not stretch it; after a
+setting, a clear or a pause in the traces the schedule starts again from the next poll. The engine's main loop polls
+every 2 ms, kept to the millisecond on Windows by a high-resolution waitable timer (`plat_sleep_ms_precise`): a plain
+sleep there ends on the system timer's 15.625 ms tick, which held the scope's traces to about 64 a second and, with the
+schedule restarted at every picture, 30 pictures a second to 22. The encoding reads each channel's buffer of hits twice
+(8 bytes per pixel); for $1168 \times 219$ pixels and two channels it cost the engine about 4 to 7 % of a core at 30
+pictures a second, 9 to 12 % at 60 and 21 % at 100 on the Windows computer.
 
 ### 24.5 The gateway and the page
 
@@ -3845,7 +3864,8 @@ pixels, the width rounded down to a multiple of 4; each channel's range is the p
 channel's factor (Section 22.6), so that the rows match the axis whatever the units; `seq` numbers the page's settings.
 The page sends the message when any of these change, and Clear persistence sends it again.
 
-**Gateway to engine.** One code 39 per distinct level range among the channels (usually one), the last with a new tag.
+**Gateway to engine.** One code 39 per distinct level range among the channels (usually one), the last with a new tag,
+at the gateway's `--persist-rate` (10 pictures a second by default).
 The gateway sends the settings again after every scope setting it sends, so that a new trigger, span or mode starts
 the picture again as on an oscilloscope, and to every engine it finds, off as well, since an engine keeps its last
 setting from an earlier gateway.

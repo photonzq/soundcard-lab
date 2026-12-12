@@ -38,7 +38,7 @@ constexpr uint32_t FLAG_ZERO_RUNS = 1u << 8;
 static const int kScopePoints = 8192;           // the engine's scope slot holds this many values per channel
 static const double kAutoTimeoutS = 0.25;
 static const double kSpectrumPublishS = 1.0 / 30.0;  // the shortest time between two spectra the engine publishes
-static const double kPersistRateHz = 10.0;           // pictures per second of capture, at most
+static double g_persist_rate = 10.0;  // persistence pictures per second of capture, at most (--persist-rate)
 
 // The trigger's names by the engine's codes (trigger.h: TriggerType, TriggerSlope, TriggerMode, PulseCondition) and the
 // window, average and cross-spectrum names by theirs (spectrum.h: WindowKind, AverageMode, CrossForm; processing.h).
@@ -166,12 +166,14 @@ bool main_spectrum_cross_command(yyjson_mut_val* c, MainCmd* out) {
     return true;
 }
 
+void main_set_persist_rate(double rate) { g_persist_rate = rate; }
+
 std::vector<MainCmd> main_persist_commands(yyjson_mut_val* c, const std::vector<PersistRange>& ranges, double tag) {
     std::vector<MainCmd> out;
     const int64_t width = jint(c, "width", 0), height = jint(c, "height", 0);
     const bool on = jbool(c, "on", false) && width >= kPersistMinSize && height >= kPersistMinSize && !ranges.empty();
     if (!on) {
-        out.push_back({CMD_PERSIST_SET, {0.0, kPersistRateHz, 0.0, 0.0, tag}, {0, 0, 0, 0}});
+        out.push_back({CMD_PERSIST_SET, {0.0, g_persist_rate, 0.0, 0.0, tag}, {0, 0, 0, 0}});
         return out;
     }
     const int64_t flags = PERSIST_ON | (jstr(c, "count", "record") == "sample" ? PERSIST_PER_SAMPLE : 0) |
@@ -191,7 +193,7 @@ std::vector<MainCmd> main_persist_commands(yyjson_mut_val* c, const std::vector<
     }
     for (size_t i = 0; i < keys.size(); ++i) {
         const bool last = i + 1 == keys.size();
-        out.push_back({CMD_PERSIST_SET, {length, kPersistRateHz, keys[i].lo, keys[i].hi, last ? tag : 0.0},
+        out.push_back({CMD_PERSIST_SET, {length, g_persist_rate, keys[i].lo, keys[i].hi, last ? tag : 0.0},
                        {width, height, flags, masks[i]}});
     }
     return out;
