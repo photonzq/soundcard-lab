@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -599,6 +600,18 @@ bool record_handle(const char* kind, const Msg* m) {
     return true;
 }
 
+// Whether two listings are the same document (both absent counts as the same).
+static bool same_json(const Json& a, const Json& b) {
+    if (!a || !b) return !a && !b;
+    size_t la = 0, lb = 0;
+    char* sa = yyjson_write(a.get(), 0, &la);
+    char* sb = yyjson_write(b.get(), 0, &lb);
+    const bool same = sa != nullptr && sb != nullptr && la == lb && std::memcmp(sa, sb, la) == 0;
+    std::free(sa);
+    std::free(sb);
+    return same;
+}
+
 void record_tick(double t) {
     if (g_scanning || t < g_next_scan) return;
     g_next_scan = t + 0.5;
@@ -621,6 +634,11 @@ void record_tick(double t) {
             }
         }
         gw_lock();
+        // the state is sent again at once only when the recordings changed; the free space alone goes with the
+        // state of the next second (performance_review.md: the scan marked it changed twice a second)
+        bool changed = !due.empty() || !same_json(g_running, active);
+        if (folder == g_settings.dir)
+            changed = changed || g_listed_folder != folder || !same_json(g_finished, done);
         g_running = std::move(active);
         if (folder == g_settings.dir) {
             g_finished = std::move(done);
@@ -634,7 +652,7 @@ void record_tick(double t) {
             for (const auto& file : sides) export_sidecar(job.folder, file, job.format == "wav" ? "auto" : job.format);
         }
         g_scanning = false;
-        G->state_dirty = true;
+        if (changed) G->state_dirty = true;
     });
 }
 

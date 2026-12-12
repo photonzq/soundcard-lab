@@ -56,8 +56,9 @@ let clock = 0;
 const timers = [];
 const sockets = [];
 class FakeSocket {
-    constructor(url) { this.url = url; this.sent = []; sockets.push(this); }
+    constructor(url) { this.url = url; this.sent = []; this.closed = false; sockets.push(this); }
     send(m) { this.sent.push(JSON.parse(m)); }
+    close() { this.closed = true; }
 }
 const sandbox = {
     console, JSON, Math, String, Number, Boolean, URL, Event: class { constructor(t) { this.type = t; } },
@@ -94,11 +95,15 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "header.js"), 
 console.log("header");
 check("this page's link marked (index of the marked link)", links.findIndex(a => a.attrs["aria-current"] === "page"), 1, 0);
 check("a folding box left open is open again (1 = yes)", fold.open ? 1 : 0, 1, 0);
+// no page registered a connection (this stand-in page has none): the header opens its own after a second
+check("no page connection registered: no connection of the header's own at once (count)", sockets.length, 0, 0);
+advance(1000);
+check("  one of its own after a second (count)", sockets.length, 1, 0);
 const ws = sockets[0];
 ws.onopen();
 const v = ws.sent[0];
-check("the header's connection asks for no traces (1 = yes)",
-      v.type === "views" && !v.scope && !v.spectrum && !v.spectrogram ? 1 : 0, 1, 0);
+check("the header's connection asks for no traces and no readout (1 = yes)",
+      v.type === "views" && !v.scope && !v.spectrum && !v.spectrogram && v.readout === false ? 1 : 0, 1, 0);
 const stream = n => ({counters: {clipped_samples: n}});
 const state = (extra) => Object.assign({type: "state", tone: {on: false}, sources: [], fra_phase: "idle",
                                         input: stream(0), output: stream(0)}, extra);
@@ -426,6 +431,75 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     check("header.js: the lists' part after the current page's, before the information icons' (1 = yes)",
           at("the titles of the lists") > at("the current page") &&
           at("the titles of the lists") < at("information icons") ? 1 : 0, 1, 0);
+
+    // ---- one connection per tab (performance_review.md) ----------------------------------------------------------
+    console.log("one connection per tab");
+    {
+        const ids3 = {"hdr-output": node({}), "hdr-clip-in": badge(), "hdr-clip-out": badge(),
+                      "status": node({textContent: "", className: ""})};
+        const own3 = [], timers3 = [];
+        let clock3 = 0;
+        class Sock3 {
+            constructor() { this.sent = []; this.closed = false; own3.push(this); }
+            send(m) { this.sent.push(JSON.parse(m)); }
+            close() { this.closed = true; }
+        }
+        const pageSocket = () => {
+            const ls = {message: [], close: []};
+            return {ls, addEventListener: (t, fn) => (ls[t] = ls[t] || []).push(fn),
+                    fire: (t, ev) => (ls[t] || []).forEach(fn => fn(ev))};
+        };
+        const early = pageSocket();
+        const sandbox3 = Object.assign({}, sandbox, {
+            document: {getElementById: id => ids3[id] || null, querySelector: () => node({}),
+                       querySelectorAll: () => []},
+            window: {localStorage: {getItem: () => null, setItem: () => {}}},
+            Date: {now: () => clock3},
+            setTimeout: (fn, ms) => { timers3.push({at: clock3 + ms, fn, every: 0}); return timers3.length; },
+            clearTimeout: id => { if (timers3[id - 1]) timers3[id - 1].fn = null; },
+            setInterval: (fn, ms) => { timers3.push({at: clock3 + ms, fn, every: ms}); return timers3.length; },
+            WebSocket: Sock3,
+            scmSockets: [early],  // the page's connection, registered before header.js runs
+        });
+        const advance3 = ms => {
+            const end = clock3 + ms;
+            for (;;) {
+                const due = timers3.filter(t => t.fn && t.at <= end).sort((a, b) => a.at - b.at)[0];
+                if (!due) break;
+                clock3 = due.at;
+                const fn = due.fn;
+                if (due.every) due.at += due.every; else due.fn = null;
+                fn();
+            }
+            clock3 = end;
+        };
+        vm.createContext(sandbox3);
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "header.js"), "utf8"), sandbox3,
+                        {filename: "header.js"});
+        advance3(3000);
+        check("a page's registered connection: the header opens none of its own (count)", own3.length, 0, 0);
+        early.fire("message", {data: JSON.stringify(state({}))});
+        check("  the state on it reaches the header: the output icon drawn (1 = yes)",
+              ids3["hdr-output"].textContent === "\uE74F" ? 1 : 0, 1, 0);
+        early.fire("message", {data: '{"type":"readout","broken": '});  // not a state: not even parsed
+        early.fire("message", {data: new ArrayBuffer(8)});  // a binary trace: left alone
+        check("  the other messages are left unparsed (no error; 1 = yes)", 1, 1, 0);
+        early.fire("close", {});
+        check("  the page's connection closing says the gateway is not reachable (1 = yes)",
+              ids3["hdr-output"].title === "The gateway is not reachable" ? 1 : 0, 1, 0);
+        // a page that registers after the header's own connection opened: its connection replaces it
+        const sandbox4 = Object.assign({}, sandbox3, {scmSockets: undefined});
+        vm.createContext(sandbox4);
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "header.js"), "utf8"), sandbox4,
+                        {filename: "header.js"});
+        const before = own3.length;
+        advance3(1000);
+        check("no page connection: the header's own after a second (count)", own3.length - before, 1, 0);
+        const late = pageSocket();
+        vm.runInContext("globalThis.scmSockets", sandbox4).push(late);
+        check("  a page registering later closes it and is listened to instead (1 = yes)",
+              own3[own3.length - 1].closed && late.ls.message.length === 1 ? 1 : 0, 1, 0);
+    }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exit(failed.length ? 1 : 0);

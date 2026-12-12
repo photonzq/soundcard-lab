@@ -445,6 +445,9 @@ async def run(args, run_state):
         await page.send(type="spectrum", nfft=8192, window="hann", average="linear", length_by="unbounded")
         # Frames of the new settings (480 values in 10 ms at 48 kHz, 4097 bins), then a state sent after them: before
         # the new settings take effect, the spectrum of the old ones is offered and then withdrawn at the restart.
+        # Those sizes are also the defaults, so the frames cannot tell the old settings from the new: a second first,
+        # in which the restart (within two hops, under 0.2 s) is over (performance_review.md).
+        await asyncio.sleep(1.0)
         try:
             await page.wait(lambda: page.points[1] == round(0.01 * rate) and page.points[2] == 8192 // 2 + 1, 15,
                             "scope and spectrum frames of the new settings")

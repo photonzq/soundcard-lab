@@ -28,6 +28,13 @@ Opening the page from another device
     ssh -L 8765:127.0.0.1:8765 <user>@<this computer>
   and open http://127.0.0.1:8765/ there.
 
+  Over Wi-Fi, a wireless adapter that saves power sleeps between packets, so a page waits up to a few hundred
+  milliseconds whenever little is being sent; the live traces keep it awake, but a click on a quiet page waits for it.
+  On a computer on mains power, set the adapter to maximum performance where Windows offers it: Control Panel, Power
+  Options, Change plan settings, Change advanced power settings, Wireless Adapter Settings, Power Saving Mode, Maximum
+  Performance. Some adapters offer a power-saving setting of their own instead, in Device Manager, the adapter's
+  Advanced tab. The device that opens the page may save power too.
+
 Stopping
   Press Ctrl+C in the window, or close it. The engine ramps its output down and puts back any audio setting it changed,
   and the gateway closes its pages. If either program stops by itself, the other is stopped too.

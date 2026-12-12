@@ -268,8 +268,9 @@ function showDiff() {
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
+    (globalThis.scmSockets ||= []).push(ws);  // the header listens for the state on this connection (header.js)
     ws.onopen = () => {
-        send({type: "views", scope: false, spectrum: false, spectrogram: false, filter: true});
+        send({type: "views", scope: false, spectrum: false, spectrogram: false, filter: true, readout: false});
         if (ready) schedulePreview();
     };
     ws.onmessage = ev => {

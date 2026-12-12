@@ -266,6 +266,35 @@ static void check_json_text(const std::string& name, const std::string& text, yy
     if (ad) yyjson_doc_free(ad);
 }
 
+// The output readout against the reference: every value within 1e-9, except each channel's freq_hz, which the gateway
+// measures from the crossings with the spectrum's peak as the hint, as the main page's readout does, where the
+// reference took it from a zero-padded FFT: two estimators of one frequency, compared within 1e-4 relative
+// (performance_review.md). The rest is then compared with the reference's frequencies in place.
+static void check_out_readout(const std::string& name, const std::string& text, yyjson_val* ref) {
+    yyjson_doc* ad = yyjson_read(text.data(), text.size(), 0);
+    yyjson_mut_doc* md = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* a = ad ? yyjson_val_mut_copy(md, yyjson_doc_get_root(ad)) : nullptr;
+    yyjson_val* rc = J(ref, "channels");
+    yyjson_mut_val* ac = a ? yyjson_mut_obj_get(a, "channels") : nullptr;
+    if (ac != nullptr && rc != nullptr && yyjson_mut_arr_size(ac) == yyjson_arr_size(rc)) {
+        for (size_t c = 0; c < yyjson_arr_size(rc); ++c) {
+            yyjson_mut_val* av = yyjson_mut_obj_get(yyjson_mut_arr_get(ac, c), "freq_hz");
+            yyjson_val* rv = J(yyjson_arr_get(rc, c), "freq_hz");
+            if (av != nullptr && rv != nullptr && yyjson_mut_is_num(av) && yyjson_is_num(rv)) {
+                const double y = yyjson_get_num(rv);
+                check_num(name + ".channels[" + std::to_string(c) + "].freq_hz, from the crossings with a hint",
+                          yyjson_mut_get_num(av), y, 1e-4 * std::fabs(y));
+                yyjson_mut_set_real(av, y);
+            }
+        }
+    }
+    yyjson_doc* back = a != nullptr ? yyjson_mut_val_imut_copy(a, nullptr) : nullptr;
+    check_json(name, back != nullptr ? yyjson_doc_get_root(back) : nullptr, ref, 1e-9, 1e-9, false);
+    if (back != nullptr) yyjson_doc_free(back);
+    yyjson_mut_doc_free(md);
+    if (ad != nullptr) yyjson_doc_free(ad);
+}
+
 // The state message's preview field.
 static void check_preview_field(const std::string& name, yyjson_val* ref) {
     const std::string st = gw_state_message();
@@ -477,7 +506,7 @@ static void check_monitor() {
                 check_int(sname + " (check without an output stream): monitor closed",
                           preview_monitor() == nullptr ? 1 : 0, 1);
                 check_preview_field(sname + " (check): state field preview", J(r, "preview"));
-                check_json_text(sname + " (check): out_readout", preview_readout_text(), J(r, "readout"), 1e-9, 1e-9, false);
+                check_out_readout(sname + " (check): out_readout", preview_readout_text(), J(r, "readout"));
             } else if (J(s, "tick") != nullptr) {
                 gw_forget_cached(V_OUT_SCOPE);
                 gw_forget_cached(V_OUT_SPECTRUM);
@@ -485,7 +514,7 @@ static void check_monitor() {
                 t += 0.05;
                 check_frame(sname + " (tick): kind 5, the output's trace", gw_cached(V_OUT_SCOPE), J(r, "scope"), 0.0);
                 check_frame(sname + " (tick): kind 6, the output's spectrum", gw_cached(V_OUT_SPECTRUM), J(r, "spectrum"), 2e-5);
-                check_json_text(sname + " (tick): out_readout", preview_readout_text(), J(r, "readout"), 1e-9, 1e-9, false);
+                check_out_readout(sname + " (tick): out_readout", preview_readout_text(), J(r, "readout"));
                 check_preview_field(sname + " (tick): state field preview", J(r, "preview"));
             }
         }

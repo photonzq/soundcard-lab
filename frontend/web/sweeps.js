@@ -761,8 +761,10 @@ function onReply(m) {
 
 function connect() {
     socket = new WebSocket(`ws://${location.host}/ws`);
+    (globalThis.scmSockets ||= []).push(socket);  // the header listens for the state on this connection (header.js)
     socket.onopen = () => {
-        socket.send(JSON.stringify({type: "views", sweep: true, scope: false, spectrum: false, spectrogram: false}));
+        socket.send(JSON.stringify({type: "views", sweep: true, scope: false, spectrum: false, spectrogram: false,
+                                    readout: false}));
         showState();
     };
     socket.onmessage = ev => {

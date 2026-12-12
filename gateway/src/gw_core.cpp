@@ -594,10 +594,60 @@ static std::string state_message() {
     return text;
 }
 
+// ---- the loop's pace ---------------------------------------------------------------------------------------------------
+// Each pass starts one period after the last deadline, so that the passes keep their rate whatever each takes; a pass
+// late by more than a period starts the schedule again from now instead of catching up in a burst. On Windows a sleep
+// ends on the system timer's tick, 15.625 ms unless a program asks for less, which made the period of 1/30 s last
+// 46.9 ms (21 passes a second): the wait there is a high-resolution waitable timer, as the engine's WASAPI thread uses
+// (performance_review.md, "The gateway runs at 21 passes a second on Windows").
+#if defined(_WIN32) && !defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002  // Windows 10 1803 and later; older systems refuse it
+#endif
+class Pacer {
+public:
+    explicit Pacer(double period) : period_(period), next_(mono_seconds()) {
+#ifdef _WIN32
+        timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (timer_ == nullptr) timer_ = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+#endif
+    }
+    ~Pacer() {
+#ifdef _WIN32
+        if (timer_ != nullptr) CloseHandle(timer_);
+#endif
+    }
+    Pacer(const Pacer&) = delete;
+    Pacer& operator=(const Pacer&) = delete;
+    void wait() {
+        next_ += period_;
+        const double now = mono_seconds();
+        if (next_ < now - period_) next_ = now;
+        const double left = next_ - now;
+        if (left <= 0) return;
+#ifdef _WIN32
+        if (timer_ != nullptr) {
+            LARGE_INTEGER due;
+            due.QuadPart = -static_cast<LONGLONG>(left * 1e7);  // relative, in units of 100 ns
+            if (SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE) &&
+                WaitForSingleObject(timer_, INFINITE) == WAIT_OBJECT_0)
+                return;
+        }
+#endif
+        std::this_thread::sleep_for(std::chrono::duration<double>(left));
+    }
+
+private:
+    double period_, next_;
+#ifdef _WIN32
+    HANDLE timer_ = nullptr;
+#endif
+};
+
 // ---- the main loop ----------------------------------------------------------------------------------------------------
 
 static void pump() {
-    double t_retry = 0, t_state = 0, t_readout = 0, t_check = 0, t_sources = 0;
+    double t_retry = 0, t_state = 0, t_readout = 0, t_check = 0, t_sources = 0, t_avail = 0;
+    Pacer pacer(G->period);
     while (true) {
         const double t = mono_seconds();
         gw_lock();
@@ -636,15 +686,22 @@ static void pump() {
                         meters_tick(t);
                         filter_tick(t);
                     }
-                    if (page_count() > 0 && t >= t_readout) {
+                    // the readout only to the connections that show it (the view "readout", on unless a page
+                    // says otherwise), and built only while one does (performance_review.md)
+                    if (view_wanted(V_READOUT) && t >= t_readout) {
                         t_readout = t + 0.2;
-                        send_all(main_readout(), false);
+                        send_view(V_READOUT, main_readout(), false);
                     }
                 }
                 if (G->engine) preview_tick(t);
             }
         }
         record_tick(t);
+        // the traces offered changed (a result arrived, or a restart withdrew one): the state at once
+        if (page_count() > 0 && t >= t_avail) {
+            t_avail = t + 0.2;
+            if (files_available_changed()) G->state_dirty = true;
+        }
         if (page_count() > 0 && (G->state_dirty || t >= t_state)) {
             t_state = t + 1.0;
             G->state_dirty = false;
@@ -655,8 +712,7 @@ static void pump() {
             json_store_compact(&G->store);
         }
         gw_unlock();
-        double left = G->period - (mono_seconds() - t);
-        if (left > 0) std::this_thread::sleep_for(std::chrono::duration<double>(left));
+        pacer.wait();
     }
 }
 

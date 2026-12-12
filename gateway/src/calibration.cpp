@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -803,16 +804,32 @@ void restore_eq_from_cal() {
     }
 }
 
+// The calibration files' names, read from a cache while the folder's .json files keep their names, sizes and
+// times: the state lists them on every send, and reading and parsing each file then cost a millisecond or so per
+// file under the gateway's lock (performance_review.md). A file written, added, removed or renamed is read again.
 std::vector<std::string> list_cal_files() {
+    static std::mutex cache_mu;
+    static std::string cache_key;
+    static std::vector<std::string> cache_names;
     std::vector<std::string> out;
     std::error_code ec;
     const fs::path dir = cal_folder();
     if (!fs::exists(dir, ec)) return out;
     std::vector<fs::path> paths;
+    std::string key = dir.string();
     for (const auto& ent : fs::directory_iterator(dir, ec)) {
         std::string ext = ent.path().extension().string();
         for (char& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        if (ent.is_regular_file(ec) && ext == ".json") paths.push_back(ent.path());
+        if (ent.is_regular_file(ec) && ext == ".json") {
+            paths.push_back(ent.path());
+            std::error_code e2;
+            key += "\n" + ent.path().filename().string() + "|" + std::to_string(ent.file_size(e2)) + "|" +
+                   std::to_string(static_cast<long long>(ent.last_write_time(e2).time_since_epoch().count()));
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lk(cache_mu);
+        if (key == cache_key) return cache_names;
     }
     std::sort(paths.begin(), paths.end(), [](const fs::path& x, const fs::path& y) {
         std::string a = x.string(), b = y.string();
@@ -832,6 +849,9 @@ std::vector<std::string> list_cal_files() {
         }
         yyjson_doc_free(doc);
     }
+    std::lock_guard<std::mutex> lk(cache_mu);
+    cache_key = key;
+    cache_names = out;
     return out;
 }
 

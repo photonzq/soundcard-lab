@@ -142,12 +142,22 @@ between the two Wi-Fi figures fits the Wi-Fi power saving of the Linux machine (
 a second the radio sleeps between them and each ping waits for it to wake, while the pages' stream of about 1 MB/s keeps
 it awake. Bandwidth is not the limit: 1 MB/s is 8 Mbit/s on a link of several hundred.
 
-On the main page, Wi-Fi doubled the spread of the spectrogram messages' intervals (standard deviation 8.5 ms against
-4.2 ms, largest 83 ms against 53 ms) and drew 55.6 frames a second against 58.0; the scope traces arrived as often.
-Every page receives a state message several times a second, which also keeps the radio awake, so a click is answered
-within the streaming figures, about 10 to 40 ms; the ping figures are what a page would see if the gateway sent
-nothing for a second or more. With power saving switched off on the Linux machine the Wi-Fi figures should come
-closer to the cable's; that was not measured.
+On the main page, Wi-Fi doubled the spread of the spectrogram messages' intervals (standard deviation 8.5 ms against 4.2
+ms, largest 83 ms against 53 ms) and drew 55.6 frames a second against 58.0; the scope traces arrived as often. Every
+page received a state message several times a second (before the fixes below), which also kept the radio awake, so a
+click is answered within the streaming figures, about 10 to 40 ms; the ping figures are what a page would see if the
+gateway sent nothing for a second or more. With power saving switched off on the Linux machine the Wi-Fi figures should
+come closer to the cable's, and they did.
+
+With power saving switched off on the Linux machine (NetworkManager, `wifi.powersave = 2`; the installation notes say
+how), the idle ping over Wi-Fi averaged 7 ms with a largest of 71 ms (60 pings, none lost), against 69 ms and 303 ms
+before; the cable gave 2 ms and 8 ms. Profiled again over Wi-Fi with the fixed gateway, the main page drew 58.7 frames a
+second (55.6 before), the spectrogram messages' intervals had a standard deviation of 6.1 ms (8.5 ms) and a largest of
+76 ms (83 ms), and the Lock-in stream came 29.5 times a second with a largest interval of 73 ms. The HTTP round trip,
+timed before any page was open, was 10.8 ms (median), 114 ms (95th percentile) and 140 ms (largest), against 11.6, 19.9
+and 43.2 ms before: with nothing streaming, the link's own delays remain, from the laptop's adapter or the shared air,
+which a run of 50 requests cannot tell apart. Over Wi-Fi, a click on a page then waits about 10 ms in most cases and up
+to a few tens of milliseconds, a tenth of a second at worst.
 
 ## Other findings of the review
 
@@ -197,7 +207,7 @@ free)") after any engine has run, until the object is removed.
 
 ## What to do first
 
-Ranked by benefit for effort; each is small:
+Ranked by benefit for effort; each is small. The first five are done (below, After the first five fixes):
 
 1. The gateway's timing on Windows (a 1 ms timer and an absolute deadline): 30 passes instead of 21, the main page at
    58 drawn frames instead of 43, the lock-in stream at 30 messages a second instead of 8.
@@ -209,6 +219,43 @@ Ranked by benefit for effort; each is small:
 
 Then the queues (by bytes, reported drops, the 5 s give-up), the persistence pictures, the Lock-in page's per-pixel
 drawing and the Meters page's layouts, and the engine's directory object on Linux.
+
+## After the first five fixes
+
+The five fixes of the list above were made together: the gateway's loop paced by a deadline, with a high-resolution
+waitable timer on Windows; the state sent again by the folder scan only when the recordings changed, the calibration
+list kept in a cache, and the header listening on its page's connection instead of opening its own; the readout as a
+view that only the main page and the Meters page ask for; the spectrogram's waiting rows trimmed 500 at a time; the
+output preview's frequency hint and CivetWeb's `tcp_nodelay` (interfaces.md, Section 8). Measured again the same way,
+with the same browser flags:
+
+| | Windows, local: before | after | Linux, cable: before | after |
+|---|---|---|---|---|
+| Main page: drawn frames per second, of 60 | 43.5 | 59.9 | 58.0 | 58.0 |
+| Spectrogram messages: interval mean, standard deviation (ms) | 46.3, 2.7 | 33.3, 1.3 | 33.4, 4.2 | 33.3, 3.0 (30 s) |
+| Scope traces: interval mean (ms) | 46.5 | 33.6 | 45.4 | 38.3 (30 s) |
+| Lock-in page: stream messages per second, drawn frames per second | 8.1, 8.5 | 29.9, 29.9 | 29.4, 23.5 | 29.6, 29.7 (30 s) |
+| State messages per second, per page | 5.9 | 1.8 | 5.9 | 1.8 |
+| A page without traces (FRA): data received (kB/s) | 120 | 26 | 143 | 31 |
+| Files page: data received (kB/s) | 160 | 55 | 219 | 62 |
+| HTTP round trip: median, 95th percentile, largest (ms) | 4.6, 21.3, 46.1 | 2.7, 3.7, 4.0 | 4.4, 6.4, 7.3 | 4.8, 6.2, 16.5 |
+| Main page: browser CPU (% of one core) | 114 | 124 | 100 | 102 |
+| All pages at once: browser CPU (% of one core) | 149 | 147 | 182 | 83 |
+| Gateway with no page, after its backlog filled (% of one core) | 10.9 | 1.1 | 6.7 | not measured |
+
+On Windows the gateway now makes its 30 passes: the main page draws every frame, the scope and the spectrogram arrive
+every 33 ms with half the spread, and the Lock-in page receives and draws its stream 30 times a second instead of 8. The
+main page's browser CPU rose with the frames it draws. On both systems a page that shows no traces receives a fifth of
+what it did, and the readout goes to the two pages that show it. The state still comes about 1.8 times a second instead
+of once: something else marks it changed about once a second, which is the next thing to find. The preview's output
+readout now takes its frequency from the crossings with the spectrum's peak as the hint; it agreed with the reference's
+FFT within 2e-5 relative in the reference's cases.
+
+In the first Linux run after the fixes the main page and the Lock-in page each had one gap of about half a second. The
+gateway's log shows the cause: twice the engine's heartbeat lapsed, the gateway let the engine go and connected again,
+sending its settings anew. The run before the fixes had the same lapses (18 log lines), the Wi-Fi run and a later run of
+30 s none; a second run of the two pages showed no gap (largest intervals 67 and 68 ms). This belongs to the engine on
+Linux and is not changed by these fixes; why its heartbeat lapses is open.
 
 ## Repeating the measurements
 
