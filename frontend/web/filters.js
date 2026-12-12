@@ -387,9 +387,16 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
     const tr = traces().filter(t => t.p[tKey]);
     if (!tr.length) { Pl.frame("s", yUnit); Pl.message("no time response"); return; }
     let t0 = Infinity, t1 = 0, lo = Infinity, hi = -Infinity;
+    // A linear plot whose first sample stands more than ten times above all that follows (a high-pass's direct term) is
+    // scaled to what follows, and that sample drawn clipped at the edge with its value beside it (ui_audit.md, ACT-10).
+    let spike = null;
     for (const t of tr) {
         t0 = Math.min(t0, t.p[tKey][0] || 1e-9); t1 = Math.max(t1, t.p[tKey][t.p[tKey].length - 1]);
-        for (const v of t.p[yKey]) if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+        const ys = t.p[yKey], rest = ys.slice(1).filter(v => v !== null);
+        const restMax = rest.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+        const skip = !log && ys.length > 2 && ys[0] !== null && restMax > 0 && Math.abs(ys[0]) > 10 * restMax;
+        if (skip) spike = spike === null || Math.abs(ys[0]) > Math.abs(spike) ? ys[0] : spike;
+        for (const v of skip ? rest : ys) if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     }
     const pad = 0.08 * (hi - lo || 1);
     const r = {lo: lo - pad, hi: hi + pad};
@@ -410,6 +417,12 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
     Pl.clip();
     for (const t of tr) line(Pl, t.p[tKey], t.p[yKey], X, Y, t.color, t.dash);
     Pl.unclip();
+    if (spike !== null) {  // the clipped first sample's value, at the top (or bottom) edge beside it
+        const c = Pl.ctx;
+        c.fillStyle = cssVar("--text2"); c.textAlign = "left"; c.textBaseline = spike > 0 ? "top" : "bottom";
+        c.fillText(`t = 0: ${fmt(spike, Math.abs(spike) / 100)} ${yUnit}, off scale`, Pl.m.l + 6,
+                   spike > 0 ? Pl.m.t + 2 : Pl.m.t + Pl.ph - 2);
+    }
     Pl.frame(log ? "" : timeAxis.unit, "");
     samplesAxis(Pl, X, t0, t1, log, yUnit);
 }

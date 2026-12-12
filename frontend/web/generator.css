@@ -289,3 +289,9 @@ dialog.gf-dialog .form {
     align-items: center;
     gap: 4px;
 }
+
+/* In a window under 1300 px the preview's headings wrap their scale controls and links to a second line rather than cut
+   them, the right column being too narrow for "Output in time" with both scales and Save CSV (ui_audit.md, ACT-6). */
+@media (max-width: 1300px) {
+    .plots > .panel.plot > .plot-head { flex-wrap: wrap; row-gap: 2px; }
+}

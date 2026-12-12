@@ -101,6 +101,7 @@ static int64_t g_device_run;
 // the stepped sine started from this page: its run, role and the settings it belongs to
 static bool g_pending;
 static int64_t g_pending_run;
+static std::vector<int64_t> g_started_runs;  // the runs this service started, newest last (impedance_started_run)
 static std::string g_pending_role, g_pending_settings;
 static int64_t g_pending_u1, g_pending_u2;
 static int g_pending_page;  // the page whose request started it: the replies at its end answer that page (reply.h)
@@ -1008,6 +1009,8 @@ static bool measure(yyjson_val* role_v) {
     if (cmd_ok(&r)) {
         g_pending = true;
         g_pending_run = static_cast<int64_t>(r.results[0]);
+        g_started_runs.push_back(g_pending_run);
+        if (g_started_runs.size() > 32) g_started_runs.erase(g_started_runs.begin());
         g_pending_role = role;
         g_pending_settings = settings_now_text();
         g_pending_u1 = g_cfg.u1;
@@ -1829,3 +1832,7 @@ void impedance_set_spot_on(bool on) { g_spot_on = on; }
 std::string impedance_result_text() { return g_result; }
 std::string impedance_spot_text() { return g_spot_last; }
 std::string impedance_status_text() { return g_last_status; }
+
+bool impedance_started_run(int64_t run) {
+    return run > 0 && std::find(g_started_runs.begin(), g_started_runs.end(), run) != g_started_runs.end();
+}

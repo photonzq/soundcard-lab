@@ -453,6 +453,9 @@ canvas {
     width: auto;
 }
 
+/* A count after its words, its box's room kept on the right, so that it does not stand apart from them (ACT-5). */
+.fw.fw-left { text-align: left; }
+
 /* A tick box in a form starts at its field column's left edge, as the tick-box groups do (ui_audit.md, REN-16). */
 .form > input[type="checkbox"] { justify-self: start; }
 

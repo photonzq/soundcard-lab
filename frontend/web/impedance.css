@@ -30,7 +30,9 @@
 .imp-entries #imp-r-c, .imp-entries #imp-r-l, .imp-entries #imp-std-c, .imp-entries #imp-std-l { width: 4.5em; }
 /* R's value, its unit and what it has besides on one line (ui_audit.md, REN-10); the C or L field on the next. */
 .imp-entries td.imp-r-cell { white-space: nowrap; }
-.imp-entries td.imp-r-cell input { width: 5.5em; }
+.imp-entries td.imp-r-cell input { width: 4.5em; }
+/* the resistor's label on one line beside them (ACT-11) */
+.imp-entries td:first-child { white-space: nowrap; }
 
 .imp-schematic svg { display: block; width: 100%; max-width: 320px; height: auto; margin: 2px 0 6px; }
 .imp-schematic text { font: 12px var(--sans); fill: var(--text); }  /* the page's text font (style.css) */

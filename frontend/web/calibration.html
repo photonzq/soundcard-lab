@@ -26,7 +26,8 @@
 .cal-cell-tone { width: 4.5em; }
 /* In a window under 1300 px the curve's name takes 8 em (its whole text in its title), so that the row fits the panel
    without scrolling sideways (ui_audit.md, REN-12). */
-@media (max-width: 1300px) { .cal-cell-curve { width: 8em; } .cal-table input[type=number] { width: 5em; } }
+@media (max-width: 1300px) { .cal-cell-curve { width: 8em; } .cal-table input[type=number] { width: 5em; }
+    .cal-table th, .cal-table td { padding: 2px 4px; } }  /* ACT-12: the last pixels of the curves' row */
 .cal-csv-off { visibility: hidden; }  /* a curve's Save CSV keeps its room while the input has no curve */
 /* An output's one tone button (CAL-11) holds "Start tone" (about 75 px) and "Stop tone" in one width, so that the
    row's "playing" or "off" beside it does not move when the label changes. */

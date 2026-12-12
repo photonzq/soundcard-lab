@@ -1434,18 +1434,22 @@ function drawPolar() {
     const sq = square(P);
     const X = x => sq.ox + (x + r) / (2 * r) * sq.side, Y = y => sq.oy + (r - y) / (2 * r) * sq.side;
     c.lineWidth = 1;
-    for (const [q, lab] of grid) {
+    grid.forEach(([q, lab], i) => {
         const px = Math.round(X(q)) + 0.5, py = Math.round(Y(q)) + 0.5;
         c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
         c.beginPath(); c.moveTo(px, sq.oy); c.lineTo(px, sq.oy + sq.side); c.stroke();
         c.beginPath(); c.moveTo(sq.ox, py); c.lineTo(sq.ox + sq.side, py); c.stroke();
         c.fillStyle = cssVar("--text2");
-        // the bottom labels centred on their grid lines, but kept inside the canvas: the range ends on a grid line
+        // the bottom labels centred on their grid lines, but kept inside the canvas; the first starts at the square's
+        // corner and the last ends at the other, so that the first does not sit under the left axis's lowest label
+        // (ui_audit.md, ACT-9)
         const half = c.measureText(lab).width / 2 + 2;
-        c.textAlign = "center"; c.textBaseline = "top";
-        c.fillText(lab, Math.max(half, Math.min(P.w - half, px)), sq.oy + sq.side + 6);
+        c.textBaseline = "top";
+        if (i === 0) { c.textAlign = "left"; c.fillText(lab, sq.ox, sq.oy + sq.side + 6); }
+        else if (i === grid.length - 1) { c.textAlign = "right"; c.fillText(lab, sq.ox + sq.side, sq.oy + sq.side + 6); }
+        else { c.textAlign = "center"; c.fillText(lab, Math.max(half, Math.min(P.w - half, px)), sq.oy + sq.side + 6); }
         c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(lab, sq.ox - 6, py);
-    }
+    });
     c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip();
     on.forEach(j => {
         c.strokeStyle = demodColour(j);

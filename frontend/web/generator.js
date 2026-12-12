@@ -1800,7 +1800,7 @@ function showOutReadout(m) {
         const fi = `${n} points \u00b7 bin ${FftDialog.fmtHz(m.bin_hz)} \u00b7 ` +
             `ENBW ${FftDialog.fmtHz(FftDialog.enbwBins($("pv-window").value) * m.bin_hz)} \u00b7 ` +
             // the count last, in its fixed box, so that "frames" needs no singular (ui_audit.md, REN-5)
-            `FFT frames averaged ${fnum(m.segments, 4, 0, false)}`;
+            `FFT frames averaged ${fnum(m.segments, 4, 0, false).replace('class="fw"', 'class="fw fw-left"')}`;
         showIn($("pf-info"), fi);
         $("pf-info").title = fi;
     }
