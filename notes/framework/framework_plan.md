@@ -7599,7 +7599,7 @@ changes later.
 
 | Setting | Cases | Taken |
 |---|---|---|
-| Where it is computed | The gateway, from every sample; the page, from the scope's traces; the engine, with a command and a results slot | The gateway (Figures 110 and 111) |
+| Where it is computed | The gateway, from every sample; the page, from the scope's traces; the engine, with a command and a results slot | The gateway (Figures 113 and 114) |
 | Bins | 64 to 4096, powers of two (Daqarta 512, HP 4 to 1024) | 256 at first |
 | Range | Full scale, $\pm 1$ FS; symmetric spans down to $\pm 10^{-5}$ FS in steps of 1, 2 and 5; fitted to the signal, the smallest span that holds $\lvert\mu\rvert + 6\sigma$ of every channel shown | Full scale at first, with a Fit button |
 | Time | Until cleared; the last second; the last ten seconds | Until cleared at first |
