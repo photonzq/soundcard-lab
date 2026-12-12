@@ -99,6 +99,7 @@ class Page:
         self.results = []  # fra_result messages
         self.impulses = []  # fra_impulse messages
         self.harmonics = []  # fra_harmonics messages (Section 13.3)
+        self.rooms = []  # fra_room messages (Section 13.4)
         self.gates = {}  # fra_gate messages by revision
         self.replies = []  # fra_reply messages
 
@@ -128,6 +129,8 @@ class Page:
                     self.impulses.append(m)
                 elif t == "fra_harmonics":
                     self.harmonics.append(m)
+                elif t == "fra_room":
+                    self.rooms.append(m)
                 elif t == "fra_gate":
                     self.gates[m.get("revision")] = m
                 elif t == "fra_reply":
@@ -413,6 +416,50 @@ def harmonics_checks(h, L, low, high, stepped_res):
                           f"{len(near)} frequencies (dB)", med, 3.0)
 
 
+def room_checks(rm, run_id, rate, low, high, tail_s):
+    """The room-acoustic parameters from the swept impulse (interfaces.md, Section 13.4)."""
+    check("room: run matches the impulse's", rm.get("run", -1), run_id, 0)
+    check("room: sample_rate (Hz)", rm.get("sample_rate", 0), rate, 0)
+    check("room: decay_step_ms", rm.get("decay_step_ms", math.nan), 5.0, 1e-9)
+    check("room: end_ms at most the sweep's tail (1 = yes)",
+          float(rm.get("start_ms", 0) < rm.get("end_ms", -1) <= 1000.0 * tail_s + 1.0), 1.0, 0)
+    labels = ("63", "125", "250", "500", "1k", "2k", "4k", "8k")
+    hi = min(high, 0.45 * rate)
+    expected = ["broadband"] + [
+        labels[m + 4] for m in range(-4, 4)
+        if 1000.0 * (10.0 ** (0.3 * m - 0.15)) >= low and 1000.0 * (10.0 ** (0.3 * m + 0.15)) <= hi
+    ]
+    bands = rm.get("bands") or []
+    got = [b.get("label") for b in bands]
+    check(f"room: bands {expected} (1 = exact match; got {got})", float(got == expected), 1.0, 0)
+    print("  room parameters (band, EDT, T20, T30, C80, D50, Ts, INR, crossing):")
+    bad_decay = bad_rules = 0
+    for b in bands:
+        dc = b.get("decay_db") or []
+        if not dc or abs(dc[0]) > 1e-6 or any(dc[i + 1] > dc[i] + 0.02 for i in range(len(dc) - 1)):
+            bad_decay += 1
+        inr = b.get("inr_db")
+        if not finite(inr) or not finite(b.get("crossing_ms")) or b["crossing_ms"] <= 0:
+            bad_rules += 1
+        if finite(inr) and inr < 35.0 and b.get("t20_s") is not None:
+            bad_rules += 1
+        if finite(inr) and inr < 45.0 and b.get("t30_s") is not None:
+            bad_rules += 1
+        for k in ("edt_s", "t20_s", "t30_s"):
+            if b.get(k) is not None and not (finite(b[k]) and b[k] > 0):
+                bad_rules += 1
+        if b.get("d50") is not None and not (finite(b["d50"]) and 0.0 <= b["d50"] <= 1.0):
+            bad_rules += 1
+        fv = lambda key, fmt_s: fmt_s.format(b[key]) if finite(b.get(key)) else "-"
+        print(f"    {b.get('label', '?'):9s} EDT {fv('edt_s', '{:.3f}')} s, T20 {fv('t20_s', '{:.3f}')} s, "
+              f"T30 {fv('t30_s', '{:.3f}')} s, C80 {fv('c80_db', '{:.2f}')} dB, "
+              f"D50 {fv('d50', '{:.2f}')}, Ts {fv('ts_ms', '{:.1f}')} ms, "
+              f"INR {fv('inr_db', '{:.1f}')} dB, xing {fv('crossing_ms', '{:.0f}')} ms"
+              + (f" [{b['note']}]" if b.get("note") else ""))
+    check("room: bands with invalid decay curve (count)", bad_decay, 0, 0)
+    check("room: bands violating INR or physical bounds (count)", bad_rules, 0, 0)
+
+
 async def run(args, url):
     async with ClientSession() as http:
         t0 = time.monotonic()
@@ -580,6 +627,13 @@ async def run(args, url):
             if hm:
                 harmonics_checks(hm[-1], L, low, high, stepped_res)
 
+            # ---- room acoustics from the swept impulse (Section 13.4) --------------------------------------------
+            await page.wait(lambda: any(m.get("run") == run_id for m in page.rooms), 5, "swept: fra_room")
+            rm = [m for m in page.rooms if m.get("run") == run_id]
+            check("swept: fra_room for the run (count)", len(rm), 1, 0)
+            if rm:
+                room_checks(rm[-1], run_id, rate, low, high, tail_s)
+
             # ---- gates: the noise before the origin, then the page's first gate round the peak ------------------
             ms = 1000.0 / rate
             peak_ms, first_ms, end_ms = peak * ms, first * ms, end * ms
@@ -644,7 +698,7 @@ async def run(args, url):
             task2 = asyncio.create_task(page2.pump())
             await page2.send(type="views", scope=False, spectrum=False, spectrogram=False, fra=True)
             try:
-                await page2.wait(lambda: page2.results and page2.impulses, 3, "replay")
+                await page2.wait(lambda: page2.results and page2.impulses and page2.rooms, 3, "replay")
             except TimeoutError:
                 pass
             check("second page: newest fra_result replayed within 3 s (its run; the stepped run's)",
@@ -652,6 +706,8 @@ async def run(args, url):
                   page.results[-1].get("run", -2) if page.results else -2, 0)
             check("second page: newest fra_impulse replayed within 3 s (its run; the swept run's)",
                   page2.impulses[-1].get("run", -1) if page2.impulses else -1, run_id, 0)
+            check("second page: newest fra_room replayed within 3 s (its run; the swept run's)",
+                  page2.rooms[-1].get("run", -1) if page2.rooms else -1, run_id, 0)
             task2.cancel()
             await ws2.close()
         finally:
