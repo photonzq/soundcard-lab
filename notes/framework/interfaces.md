@@ -2148,6 +2148,14 @@ the scatter of the measuring window's segments, -30 dB where no response stands 
 mode the first gain and phase are H1; with one input, H2 and the coherence are missing. A missing value is NaN in the mapping and `null` in
 the JSON. A run's status ends in `complete`, `cancelled` or `failed`, and the engine keeps it until the next start.
 
+The FRA page plots the SNR (row 10, or `snr_db` of a gated response) in a panel of its own on a scale of its own, so
+that runs compare: 0 dB at the bottom, lower only for points below it (to the step below the lowest point), the top
+the next multiple of 10 dB above the highest point and at least 40 dB, a grid every 10 dB, every 20 dB past a span of
+100 dB. The Coherence, SNR and Distortion panels fold to their heading with a minimize button at the right of the
+heading (the main page's ChromeMinimize U+E921, ChromeRestore U+E923 when folded); each panel's state is kept in the
+browser (`scm-ui:/fra:minimized-coherence`, `-snr`, `-distortion`) and restored when the page opens (the user's
+choices).
+
 The coherence is the magnitude-squared coherence of the stepped sine with two inputs (`fra_stepped_pair` in
 `engine/src/fra.cpp`). At each test frequency $f$ the step's measuring window is cut into $M = 4$ equal segments; in
 segment $m$ each input is fitted, with Hann weights, to $A \sin(\varphi(n) + \theta)$ with $\varphi$ the exact phase
