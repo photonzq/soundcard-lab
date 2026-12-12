@@ -3931,7 +3931,8 @@ download them.
 | `set_input` | `input`, `v_dmm`, `x_rms_fs` (optional) | $K_\mathrm{in} = V_\mathrm{DMM}/x_\mathrm{rms}$; without `x_rms_fs`, the last `read` of that input; refused with "read input n first" (and "; the last reading is of input m") when there is none or it is of another input |
 | `set_spl` | `input`, `l_cal_db`, `level_dbfs` (optional) | $L_\mathrm{FS} = L_\mathrm{cal} - L_\mathrm{dBFS}$ (plan, Eq. 79); without `level_dbfs`, the last `read` of that input, refused as for `set_input` |
 | `set_sensitivity` | `input`, `s_v_per_pa` | $L_\mathrm{FS}$ from $S$ and the input's $K$ (Eq. 79) |
-| `curve_from_fra` | `input` | The latest single-channel FRA result, gain and phase, as the input's loopback curve |
+| `curve_from_fra` | `input`, `run` (optional) | The latest single-channel FRA result, gain and phase, as the input's loopback curve; with `run`, refused unless the latest such result is that run ("refused: input n: the FRA result changed since the preview (run 12, now 13); preview it again") |
+| `curve_preview` | `input`, `from` (`fra` or `file`), `run` (optional, with `fra`), `source`, `file`, `text` (with `file`), `range_rule`, `boost_limit_db` | Reads the curve as `curve_from_fra` or `curve_csv` would, designs the equaliser it would load (the rule and limit given, the compensation's tolerance, the sections the input's filter leaves) and sends `calibration_preview` to the page that asked; stores nothing and reloads nothing. Refused as those actions are; an equaliser that cannot be designed is no refusal, the preview then has no equaliser and says why |
 | `curve_csv` | `input`, `source`, `file`, `text` | Reads a curve, or a microphone file with its sensitivity |
 | `curve_settings` | `input`, `range_rule`, `boost_limit_db`, `clear` | Sets the rule and the limit, or removes the curve |
 | `compensation` | `on`, `tolerance_db` | Designs and loads the equalisers, or removes them |
@@ -3967,7 +3968,25 @@ not be designed again at a new rate), `error` for a refusal; `channel` the input
 request leaves the other panels' replies as they were. An equaliser that cannot be designed again at a new rate is the
 gateway's own reply, without a tag, a warning in `compensation`. `message` repeats the last reply of any panel, also of
 an action no panel sends; and `reading` (the last `read`). And the message `calibration_view` to the Calibration page:
-per input with a curve, `f`, the target in dB and the equaliser's realised response in dB.
+per input with a curve, `channel`, `f` (200 frequencies from 10 Hz to $0.45 f_s$, log-spaced), `target_db`,
+`realised_db` (the equaliser's response, null without one), `curve_f` and `curve_db` (the curve's own points), and on
+the grid `f`:
+
+- `response_db`: the curve, $C_\mathrm{dB}(f) - C_\mathrm{dB}(f_\mathrm{cal})$, interpolated linearly in $\log f$ as
+  the target is, null outside the curve's first and last frequency;
+- `response_deg`: the curve's phase, unwrapped over its points, interpolated linearly in $\log f$ and wrapped to
+  $(-180°, 180°]$; null outside the curve's range, and all null when a point of the curve has no phase;
+- `realised_deg`: the equaliser's phase, $\arg H_\mathrm{eq}(f)$ in degrees, null without an equaliser;
+- `compensated_db` and `compensated_deg`: the input as the compensation leaves it, `response_db` + `realised_db` and
+  `response_deg` + `realised_deg` (wrapped), null where either part is null. Within the curve's range
+  `compensated_db` lies within the equaliser's largest error of 0 dB, wherever the boost limit does not cut the target.
+
+`calibration_preview` goes only to the page that sent `curve_preview`: `input`, `source` (`loopback`, `csv` or
+`mic`), `file`, `run` (the FRA run, null for a file), `points`, `f_lo`, `f_hi`, `range_rule`, `boost_limit_db`,
+`biquads` and `max_error_db` (null without an equaliser), `design_error` (why there is no equaliser, or null), `note`
+(what applying would also do, such as a microphone file's sensitivity line setting $L_\mathrm{FS}$, or empty), and the
+traces of `calibration_view` for the candidate curve: `f`, `target_db`, `realised_db`, `response_db`, `response_deg`,
+`realised_deg`, `compensated_db`, `compensated_deg`.
 
 ### 22.5 The Calibration page
 
@@ -3976,8 +3995,9 @@ Calibration as the ninth. Its panels: the file (name, note, calibration frequenc
 the CSV imports and exports); outputs (per output, a tone at the calibration frequency and level, the DMM's reading,
 $K_\mathrm{out}$); inputs (per input, a reading of the tone, the DMM's reading, $K_\mathrm{in}$); sound pressure (per
 input, the calibrator's level and its reading, or the microphone's sensitivity, giving $L_\mathrm{FS}$); curves (per
-input, from the latest FRA result, a CSV or a microphone file; the range rule; the boost limit; a plot of the target and
-the equaliser); the compensation (on or off, the tolerance); and the volume settings against the file's, with the
+input, from the latest FRA result, a CSV or a microphone file, each previewed before it applies; the range rule; the
+boost limit; a small curve per row; a plot of the curves, the targets, the equalisers and the compensated result, in
+gain and in phase); the compensation (on or off, the tolerance); and the volume settings against the file's, with the
 warning (the panel "Volume settings"). The output's Set K sends no level: the gateway takes the level the tone plays at.
 Each output row has one button, "Start tone" or "Stop tone" from the state's `tone` as on the main page, the level
 played in its title; Start tone asks first while tone 1 plays on another output ("Tone 1 plays on output 2. Move it to
@@ -4012,6 +4032,30 @@ gateway keeps the kind only as the curve's label. The volume panel names each op
 readable" where the system gives none, "slider at 0" below -120 dB; "No streams." only without a stream. The plot's key
 names each input in its traces' colour on one line. The links read "Save CSV:", the import row is labelled "Import CSV",
 and the values are written through `setText`.
+
+**A curve is previewed before it applies.** From FRA and a curve file send `curve_preview` with the row's range rule
+and boost limit as they stand, so that the calibration changes only when the user has seen what the curve does. The
+gateway's `calibration_preview` is drawn on the plot, and a line under the curves table, which keeps its room while
+empty (`.msg-line`), reads "Preview of input n: FRA run 12, 301 points, 20 Hz to 20 kHz; 6 biquads within 0.081 dB"
+(the design error instead of the equaliser, in the caution colour; the note after "; "), cut with an ellipsis and whole
+in its title, with Apply and Discard beside it. Apply sends `curve_from_fra` with the previewed `run`, or `curve_csv`
+with the file's text and name, and closes the preview; Discard closes it. One input is previewed at a time: a new From
+FRA or file replaces the preview, and a change of the previewed row's rule or limit (once a typed limit is valid) asks
+for the preview again, a file's text being kept by the page. A refusal goes to the panel's line as any reply does.
+
+**A small curve per row.** Each row of the curves table shows its curve's `response_db` in a fixed 64 × 20 px box
+beside the curve's description, empty while the input has no curve: the curve within its range, a faint 0 dB line,
+the scale symmetric about 0 dB at the smallest of ±3, ±6, ±12 or ±24 dB that holds the curve (larger values clipped),
+named in the box's title ("input 1's curve, ±6 dB"). The box never changes the row's height or the columns' widths.
+
+**The plot shows the curves, the targets, the equalisers and the result, in gain and in phase.** Its heading is
+"Curves and equalisers", and a list Show beside it offers "Curve and result" (the default: `response` solid,
+`compensated` dotted), "Target and equaliser" (`target` dashed, `realised` dash-dotted) and "All"; the choice is kept
+in the browser (`scm-ui:calibration:show`). Two parts share the frequency axis: gain in dB above, phase in degrees
+below from -180° to 180° in steps of 90°, the target having no phase. Each input is drawn in its trace colour. While a
+preview is open, the stored traces of every input, the previewed one's included, are drawn at 35 % opacity and the
+preview's at full, and the key names "preview of input n" last. The phase part says "No phase in the curves" when no
+trace drawn has phase, and the plot says "No curve yet" with neither a curve nor a preview.
 
 ### 22.6 Units on the other pages
 
@@ -4061,6 +4105,14 @@ the engine; `calibration_page_check.js`; and live: the scale at two Windows volu
 of an output calibrated with a DMM and read back through the input.
 
 As built: `calibration_check.py` (the calculations), `calibration_gateway_check.py` (the gateway's actions, the equaliser loaded with the input filter, the FRA and lock-in factors, `filter.compensation`, the volume warning, the files), `calibration_export_check.py` (the exports), `calibration_page_check.js` (the Calibration page), `lockin_units_check.js` and the units checks added to `page_logic_check.js`, `meters_page_check.js`, `generator_page_check.js` and `fra_math_check.js`; live, `volume_live_check.py` and `calibration_end_to_end_check.py` (the chain of Eq. (77) with stand-in DMM readings through the speaker and the microphone, the spectrum's CSV in dBV, the equaliser in the engine against SciPy, the page). The scale at two Windows volume settings needs a change of a system setting and a real DMM for the chain; both wait for the user.
+
+The preview of a curve and the plot's new traces: `gateway/checks/calibration_check.cpp` (`curve_preview` stores and
+reloads nothing and answers only the page that asked; its equaliser is the one that applying the same curve loads; the
+`run` pin; `response_db` 0 dB at $f_\mathrm{cal}$ and null outside the curve's range; `compensated_db` within the
+largest error over the range; the phase of a pure delay unwrapped and wrapped back), `calibration_page_check.js` (the
+preview line, Apply and Discard, a new preview on a change of the row's rule or limit, the thumbnails' scale, the Show
+list and its stored choice), and the rendered page with stand-in messages in headless Edge (no element moves when a
+preview opens or closes).
 
 ## 23. The pass-through and the control outputs
 
