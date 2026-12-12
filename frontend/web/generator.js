@@ -177,7 +177,7 @@ const outputsOf = mask => { const o = []; for (let j = 0; j < 32; j++) if (mask 
 // gives their rms, K a / sqrt 2. A square or pulse (isPulse) shows its peak to peak, 2 K a, instead (the user's
 // decision): the engine's pulse of duty d runs from -2ad to 2a(1 - d), so K a is half its peak to peak and its true
 // peak depends on the duty.
-const PEAK_KINDS = ["wave", "mls"];
+const PEAK_KINDS = ["wave", "mls", "table"];
 const isPulse = (kind, shape) => kind === "wave" && Number(shape) === 0;
 
 // How a block's levels show: in the units of the first output it plays on (u.ch), with u.off the dB added to a level in
@@ -234,8 +234,12 @@ function voltText(v) {
 // While many harmonics pass (N = 0.45 fs / f of them), the square loses about the fraction 1 / (pi^2 N d (1 - d)) of
 // its power and the sawtooth 6 / (pi^2 N), half that in rms. The sequence is played sample by sample, not filtered,
 // so its rms is a exactly. The bubble beside the dialog's rms says this in short.
-function peakRms(kind, shape, duty) {
+function peakRms(kind, shape, duty, rec) {
     if (kind === "mls") return 1;
+    if (kind === "table") {
+        if (rec && rec.table_peak > 0 && rec.table_rms > 0) return rec.table_rms / rec.table_peak;
+        return null;
+    }
     const sh = Number(shape);
     if (kind !== "wave" || !(duty > 0 && duty < 1) || ![0, 1, 2].includes(sh)) return null;
     return sh === 0 ? 2 * Math.sqrt(duty * (1 - duty)) : 1 / Math.sqrt(3);
@@ -248,7 +252,7 @@ function levelText(dbfs, kind, u, rec) {
     if (!u.volts) return `${db(dbfs)} dBFS`;
     const peak = PEAK_KINDS.includes(kind), v = u.k * 10 ** (dbfs / 20) / (peak ? 1 : Math.SQRT2);
     if (!peak) return `${db(dbfs + u.off)} ${u.unit}, ${voltText(v)} rms`;
-    const sub = rec ? rec.sub : 0, r = peakRms(kind, sub, rec ? rec.duty : 0.5);
+    const sub = rec ? rec.sub : 0, r = peakRms(kind, sub, rec ? rec.duty : 0.5, rec);
     const head = isPulse(kind, sub) ? `${voltText(2 * v)} p-p` : `${voltText(v)} peak`;
     return `${db(dbfs + u.off)} ${u.unit}, ${head}` + (r === null ? "" : `, ${voltText(v * r)} rms`);
 }
@@ -695,6 +699,20 @@ function sourceSummary(s, u = unitsOf(s), inRow = false) {
         much = `${lvl} per tone`;
         break;
     case "mls": what = `Maximum-length sequence, order ${s.order}`; break;
+    case "table": {
+        const nm = s.table_name || "none loaded";
+        if (!s.table_len) {
+            what = "Arbitrary waveform (none loaded)";
+            break;
+        }
+        if (Number(s.sub) === 0) {
+            what = `Arb (${nm}), ${hz(s.freq)}`;
+            much = lvl + phaseText(s.phase_deg);
+        } else {
+            what = `Arb (${nm}), ${Number(s.sub) === 2 ? "once" : "loop"}`;
+        }
+        break;
+    }
     case "dc": what = "DC"; much = u.volts ? voltText(s.value * u.k) : `${s.value} FS`; break;
     case "pass":
         what = inRow ? (s.sub === 1 ? "Raw" : "Filtered") :
@@ -1028,8 +1046,177 @@ function showDiagram(m) {
 // ---- the dialogs ---------------------------------------------------------------------------------------------------
 
 const SUB_FIELD = {wave: "d-shape", sweep: "d-sweep", white: "d-dist", periodic: "d-colour", multitone: "d-phases",
-                   pass: "d-ring", control: "d-cq"};
+                   pass: "d-ring", control: "d-cq", table: "d-tbl-play"};
 const CQ_NAMES = ["X", "Y", "R", "Phase", "Controller output"];
+const arbPreviewCache = new Map();  // slot -> {sig, samples}
+let arbFilesLoaded = false;
+
+function drawArbWave(samples) {
+    const cv = $("d-tbl-wave");
+    if (!cv || typeof cv.getContext !== "function") return;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    const W = cv.width || 320, H = cv.height || 54;
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = "#cccccc";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, H / 2);
+    ctx.lineTo(W, H / 2);
+    ctx.stroke();
+    if (!Array.isArray(samples) || samples.length < 2) return;
+    let peak = 0;
+    for (const v of samples) if (Math.abs(v) > peak) peak = Math.abs(v);
+    const scale = peak > 0 ? (H / 2 - 4) / Math.max(peak, 1e-12) : 0;
+    ctx.strokeStyle = (typeof getComputedStyle === "function" &&
+        getComputedStyle(document.documentElement).getPropertyValue("--accent-dark1").trim()) || "#005a9e";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let i = 0; i < samples.length; i++) {
+        const x = (i / (samples.length - 1)) * (W - 2) + 1;
+        const y = H / 2 - samples[i] * scale;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+}
+
+function showTableInfo(s) {
+    const el = $("d-tbl-info");
+    if (!el) return;
+    if (!s || !s.table_len) {
+        lineText(el, "No waveform loaded yet.");
+        drawArbWave([]);
+        return;
+    }
+    const parts = [s.table_name || "waveform", `${s.table_len} samples`];
+    if (s.table_play_rate > 0) {
+        const dur = s.table_len / s.table_play_rate;
+        parts[1] += dur < 1 ? ` (${(dur * 1000).toFixed(2)} ms)` : ` (${dur.toFixed(3)} s)`;
+    }
+    if (s.table_format) parts.push(s.table_format);
+    if (s.table_crest > 0) parts.push(`crest ${Number(s.table_crest).toFixed(2)}`);
+    parts.push(s.table_normalize ? "normalised" : `raw peak ${Number(s.table_peak || 0).toFixed(3)} FS`);
+    if (s.table_note) parts.push(s.table_note);
+    lineText(el, parts.join(" · "));
+    const sig = `${s.table_name}|${s.table_len}|${s.table_peak}|${s.table_note}`;
+    const cached = editing !== null ? arbPreviewCache.get(editing) : null;
+    if (cached && cached.sig === sig) {
+        drawArbWave(cached.samples);
+    } else if (editing !== null && typeof fetch === "function") {
+        const slot = editing;
+        fetch(`/api/generator/table/preview?slot=${slot}`).then(r => r.json()).then(d => {
+            if (d && d.ok && Array.isArray(d.samples)) {
+                arbPreviewCache.set(slot, {sig, samples: d.samples});
+                if (editing === slot) drawArbWave(d.samples);
+            }
+        }).catch(() => {});
+    }
+}
+
+function tableSourceFields() {
+    if (!$("d-tbl-src")) return;
+    showFields("tblsrc", $("d-tbl-src").value);
+    if ($("d-tbl-src").value === "folder" && !arbFilesLoaded) refreshArbFiles();
+    keepInside($("src-dialog"));
+}
+
+function tablePlayFields() {
+    if ($("d-kind").value !== "table") return;
+    const cycle = $("d-tbl-play").value === "0";
+    for (const id of ["d-freq", "d-phase"]) {
+        if ($(id)) $(id).hidden = !cycle;
+        const lab = document.querySelector ? document.querySelector(`label[for="${id}"]`) : null;
+        if (lab) lab.hidden = !cycle;
+    }
+}
+
+function setArbMsg(text, cls = "") {
+    if (!$("d-tbl-msg")) return;
+    $("d-tbl-msg").textContent = text || "";
+    $("d-tbl-msg").title = text || "";
+    $("d-tbl-msg").className = "small" + (cls ? " " + cls : "");
+}
+
+function refreshArbFiles() {
+    if (typeof fetch !== "function" || !$("d-tbl-folder-file")) return;
+    fetch("/api/generator/files").then(r => r.json()).then(d => {
+        arbFilesLoaded = true;
+        const sel = $("d-tbl-folder-file"), keep = sel.value;
+        sel.innerHTML = "";
+        const files = (d && d.ok && Array.isArray(d.files)) ? d.files : [];
+        if (!files.length) {
+            const o = new Option("No WAV, recording or CSV files in data folder", "");
+            o.disabled = true;
+            sel.add(o);
+            return;
+        }
+        for (const f of files) sel.add(new Option(f.label || f.name, f.name));
+        if (files.some(f => f.name === keep)) sel.value = keep;
+    }).catch(() => setArbMsg("Could not list data folder files.", "status-error"));
+}
+
+function applyArbReply(res) {
+    if (!res || !res.ok) {
+        setArbMsg((res && res.error) || "Could not load waveform.", "status-error");
+        return;
+    }
+    if (editing !== null && Array.isArray(res.preview)) {
+        const sig = `${res.name}|${res.len}|${res.peak}|${res.note || ""}`;
+        arbPreviewCache.set(editing, {sig, samples: res.preview});
+        drawArbWave(res.preview);
+    }
+    if (res.sub !== undefined && $("d-tbl-play")) {
+        $("d-tbl-play").value = String(res.sub);
+        delete $("d-tbl-play").dataset.edited;
+        tablePlayFields();
+    }
+    if (res.warning) setArbMsg(res.warning, "status-warning");
+    else setArbMsg(res.note || `Loaded ${res.name} (${res.len} samples).`, "");
+    keepInside($("src-dialog"));
+}
+
+async function postArbJson(payload) {
+    if (typeof fetch !== "function" || editing === null) return;
+    setArbMsg("Loading...", "");
+    try {
+        const r = await fetch("/api/generator/table", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(Object.assign({slot: editing}, payload)),
+        });
+        applyArbReply(await r.json());
+    } catch (e) {
+        setArbMsg("Request failed.", "status-error");
+    }
+}
+
+async function uploadArbFile() {
+    if (typeof fetch !== "function" || editing === null) return;
+    const inp = $("d-tbl-file");
+    const file = inp && inp.files && inp.files[0];
+    if (!file) {
+        setArbMsg("Choose a WAV, CSV or TXT file first.", "status-error");
+        return;
+    }
+    setArbMsg("Uploading...", "");
+    try {
+        const qs = new URLSearchParams({
+            slot: String(editing),
+            name: file.name,
+            channel: $("d-tbl-ch").value,
+            rate_mode: $("d-tbl-rate").value,
+            normalize: $("d-tbl-norm").checked ? "1" : "0",
+        });
+        const r = await fetch(`/api/generator/table?${qs}`, {
+            method: "POST",
+            headers: {"Content-Type": "application/octet-stream"},
+            body: await file.arrayBuffer(),
+        });
+        applyArbReply(await r.json());
+    } catch (e) {
+        setArbMsg("Upload failed.", "status-error");
+    }
+}
 
 // The open dialogs follow the gateway at every state message (usability review 3.4): a field keeps the user's value
 // while it has focus, and after typing until its change is sent ("edited"), so that an edit here never sends back
@@ -1040,7 +1227,7 @@ function follow(id, value, prop = "value") {
     if (String(el[prop]) !== String(value)) el[prop] = value;
 }
 
-const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-level",
+const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-tbl-play", "d-freq", "d-freq2", "d-level",
                        "d-volts", "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period",
                        "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon", "d-tones", "t-freq", "t-level", "t-volts",
                        "t-phase", "d-input", "d-ring", "d-gain", "d-cq", "d-demod", "d-scale", "d-offset",
@@ -1071,8 +1258,13 @@ function loadSource(k, fresh) {
     inputOptions();
     follow("d-input", String(s.input)); follow("d-gain", s.gain_db); follow("d-demod", String(s.demod));
     follow("d-scale", s.scale); follow("d-offset", s.offset);
+    if (s.table_rate_mode && $("d-tbl-rate")) follow("d-tbl-rate", s.table_rate_mode);
+    if (s.table_channel !== undefined && $("d-tbl-ch")) follow("d-tbl-ch", String(s.table_channel));
+    if (s.table_normalize !== undefined && $("d-tbl-norm")) follow("d-tbl-norm", !!s.table_normalize, "checked");
+    if (fresh) setArbMsg("", "");
+    if (s.kind === "table" || $("d-kind").value === "table") showTableInfo(s);
     if (fresh || $("d-kind").value !== kindBefore) kindFields();
-    else sourceUnitLabels();
+    else { tablePlayFields(); sourceUnitLabels(); }
 }
 
 // The source's fields for its kind, and its level labelled peak or rms as the kind takes it (usability review 6.3).
@@ -1085,6 +1277,11 @@ function kindFields() {
     for (const id of ["d-kind", "d-kind-lab"]) $(id).hidden = inRow;
     if (inRow) for (const id of ["d-input", "d-input-lab"]) $(id).hidden = true;
     for (const o of $("d-kind").options) if (o.value === "pass") o.hidden = !inRow && kind !== "pass";
+    if (kind === "table") {
+        tablePlayFields();
+        tableSourceFields();
+        if (state && editing !== null) showTableInfo(state.sources[editing]);
+    }
     sourceUnitLabels();
     keepInside($("src-dialog"));  // a kind with more fields can take the dialog past the window's bottom
 }
@@ -1129,7 +1326,8 @@ function sourceUnitLabels() {
 // level, shape and duty, so that it follows what is typed there before the gateway's state comes back.
 function sourceRmsText() {
     const u = dlgUnits, kind = $("d-kind").value;
-    const r = u.volts && !$("d-volts").hidden ? peakRms(kind, $("d-shape").value, num("d-duty", NaN) / 100) : null;
+    const rec = state && editing !== null ? state.sources[editing] : null;
+    const r = u.volts && !$("d-volts").hidden ? peakRms(kind, $("d-shape").value, num("d-duty", NaN) / 100, rec) : null;
     const fs = readField("d-level", NaN), show = r !== null && isFinite(fs);
     for (const id of ["d-vrms", "d-vrms-lab"]) $(id).hidden = !show;
     setText($("d-vrms"), show ? voltText(u.k * 10 ** (fs / 20) * r) : "");
@@ -1460,7 +1658,7 @@ function triggerEntries(m) {
     const srcRows = shownRows(m).filter(i => i >= 1 && i <= SOURCES && inputOf(i) < 0).sort((a, b) => a - b);
     for (const i of srcRows) {
         const s = m.sources && m.sources[i - 1];
-        if (s && PHASE_KINDS.includes(s.kind))
+        if (s && (PHASE_KINDS.includes(s.kind) || (s.kind === "table" && Number(s.sub) === 0)))
             out.push({value: `gen:source:${i - 1}`, text: `${rowName(i)}, phase`, name: rowName(i)});
     }
     return out;
@@ -1932,6 +2130,34 @@ $("row-add").addEventListener("click", addRow);
  "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp", "d-ring", "d-input", "d-gain",
  "d-cq", "d-demod", "d-scale", "d-offset"].forEach(id =>
     $(id).addEventListener("change", () => { if (dialogOk()) { send(dialogMessage()); sentDialog(); } }));
+if ($("d-tbl-play")) $("d-tbl-play").addEventListener("change", () => {
+    tablePlayFields();
+    if (dialogOk()) { send(dialogMessage()); sentDialog(); }
+});
+if ($("d-tbl-src")) $("d-tbl-src").addEventListener("change", tableSourceFields);
+if ($("d-tbl-refresh")) $("d-tbl-refresh").addEventListener("click", refreshArbFiles);
+if ($("d-tbl-upload-btn")) $("d-tbl-upload-btn").addEventListener("click", uploadArbFile);
+if ($("d-tbl-folder-btn")) $("d-tbl-folder-btn").addEventListener("click", () => {
+    const f = $("d-tbl-folder-file").value;
+    if (!f) { setArbMsg("Choose a file from the data folder first.", "status-error"); return; }
+    postArbJson({mode: "folder", file: f, channel: parseInt($("d-tbl-ch").value, 10) || 0,
+                 rate_mode: $("d-tbl-rate").value, normalize: $("d-tbl-norm").checked});
+});
+if ($("d-tbl-preset-btn")) $("d-tbl-preset-btn").addEventListener("click", () => {
+    postArbJson({mode: "preset", preset: $("d-tbl-preset").value, normalize: $("d-tbl-norm").checked});
+});
+if ($("d-tbl-text-btn")) $("d-tbl-text-btn").addEventListener("click", () => {
+    const t = $("d-tbl-text").value;
+    if (!t.trim()) { setArbMsg("Enter at least two numeric samples.", "status-error"); return; }
+    postArbJson({mode: "text", text: t, normalize: $("d-tbl-norm").checked});
+});
+["d-tbl-rate", "d-tbl-norm"].forEach(id => {
+    if ($(id)) $(id).addEventListener("change", () => {
+        if (state && editing !== null && state.sources[editing] && state.sources[editing].table_len > 0) {
+            postArbJson({mode: "reprepare", rate_mode: $("d-tbl-rate").value, normalize: $("d-tbl-norm").checked});
+        }
+    });
+});
 for (const id of DIALOG_FIELDS) if ($(id)) $(id).addEventListener("input", () => { $(id).dataset.edited = "1"; });
 // The level typed in volts or in dB (Section 22.6): each field shows what the other was set to, and the level goes to
 // the gateway in dBFS.
