@@ -1,9 +1,10 @@
 """Live check of the FRA beside other signals (notes/framework/interfaces.md, Section 8.5), against the engine directly
-(no gateway, no browser). It starts its own engine (both streams in shared mode) and refuses to start while another
-engine runs. On output 2 alone it plays a 20 Hz tone above the level limit, so that output 2 is held at the limit
-throughout; then it starts a stepped frequency response on output 1 (eight points, 300 Hz to 5 kHz, -24 dBFS, from the
-speakers to input 1), which the engine used to refuse while anything played; while the response is measured it starts a
-second tone on output 2, which used to be refused too. It checks that both are accepted and that the measurement does
+(no gateway, no browser). It starts its own engine (both streams in shared mode, with --limit-dbfs -6, since the
+default limit is full scale) and refuses to start while another engine runs. On output 2 alone it plays a 20 Hz tone
+above that limit, so that output 2 is held at the limit throughout; then it starts a stepped frequency response on
+output 1 (eight points, 300 Hz to 5 kHz, -24 dBFS, from the speakers to input 1), which the engine used to refuse
+while anything played; while the response is measured it starts a second tone on output 2, which used to be
+refused too. It checks that both are accepted and that the measurement does
 not fail on the clipping of output 2, which is not one of its outputs. Whether the response completes depends on the
 path from the speakers to the microphone; the check reports the outcome and its message. About ten seconds of sound,
 mostly the 20 Hz tone, which laptop speakers barely play. At the end the engine is stopped with SHUTDOWN.
@@ -95,7 +96,8 @@ def main():
     logdir = Path(tempfile.mkdtemp(prefix="scm-fra-parallel-"))
     print(f"engine {bindir / programs.ENGINE}; logs in {logdir}")
     elog = open(logdir / "engine.txt", "w")
-    proc = subprocess.Popen([str(bindir / programs.ENGINE), "--capture-shared", "--render-shared"], stdout=elog,
+    proc = subprocess.Popen([str(bindir / programs.ENGINE), "--capture-shared", "--render-shared",
+                             "--limit-dbfs", "-6"], stdout=elog,
                             stderr=subprocess.STDOUT)
     try:
         t0 = time.monotonic()

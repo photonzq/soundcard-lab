@@ -2223,8 +2223,8 @@ held output ring that fills keeps the output index equal to the device's play po
 
 ### 15.4 The level limit in the state record
 
-The engine holds every output sample within a level limit that is set when it starts (`--limit-dbfs`, −6 dBFS by
-default; `engine/apps/engine_main.cpp`) and holds a tone's or a source's amplitude at it, but no client can read the
+The engine holds every output sample within a level limit that is set when it starts (`--limit-dbfs`, 0 dBFS, full
+scale, by default, the user's decision; −6 dBFS before; `engine/apps/engine_main.cpp`; plan, Table 18) and holds a tone's or a source's amplitude at it, but no client can read the
 limit: the generator page's sum block can only say that it exists, and a level held at the limit shows only in the
 applied level of a reply. Requested of the engine executable (the command path) and of the state record (the engine
 core): the limit in dBFS as a 64-bit float in the state record, or in the reply of code 43 if the layout should not

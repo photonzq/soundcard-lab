@@ -778,7 +778,7 @@ and leaves the values to the time of building and testing (Table 18).
 | Result slots | Number and size per results mapping | Memory of the results mapping |
 | Output queue (timer-driven render) | 20 ms, 100 ms, 200 ms | How long the render thread may be late before the output runs dry, against the output latency of Eq. (16), which matters only for a feedback output; the exclusive driver of the built-in loudspeakers added 35 to 100 ms to the queue requested (Section 18) |
 | Output ramp | 2 ms, 10 ms, 50 ms | Shorter ramps follow parameter changes faster; longer ramps make smaller clicks at start, stop and steps |
-| Output level limit | $-20$, $-6$ or 0 dBFS | Protection of loudspeakers, amplifiers and the device under test, against the largest stimulus available |
+| Output level limit | $-20$, $-6$ or 0 dBFS; 0 dBFS by default, the user's decision ("don't limit it") | Protection of loudspeakers, amplifiers and the device under test, against the largest stimulus available. At 0 dBFS nothing is held below full scale, and full scale itself is still held (a 32-bit float sample above 1 would wrap in an exclusive-mode integer format); a lower limit is chosen per run with the engine's `--limit-dbfs` (until the code was changed the default was −6 dBFS) |
 
 ## 16. The first build and its tests
 
