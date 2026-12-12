@@ -7,17 +7,26 @@
 //   (preview_open, preview_tick, gw_handle for the preview messages, preview_check); after each step the binary
 //   messages of kinds 5 and 6 (header and values), the out_readout message and the state message's preview field;
 // - the handling of the preview message (gateway.py, _preview_message): the settings after each of a list of messages
-//   with values out of range or of the wrong type.
+//   with values out of range or of the wrong type;
+// - the phase trigger (interfaces.md, Section 8.9), which the Python code did not have and so has no frozen reference:
+//   the trace's first frame and x0 from a stand-in's phase references against the contract's formula (phases of 0, 90
+//   and 237.5 degrees, periods of a non-integer number of frames), the requests for the reference (on a new choice,
+//   once a second, after a tone command), the fallback to the level trigger with its note when code 77 is refused or not
+//   answered, and the validation of the phase trigger's settings.
 //
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; a comparison of a JSON
 // object prints one line with the count of values that agree and the largest error, and a line for each value that does
 // not. At the end the count of failures; the exit code is 1 if any check failed.
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gw.h"
@@ -295,12 +304,31 @@ static void check_out_readout(const std::string& name, const std::string& text, 
     if (ad != nullptr) yyjson_doc_free(ad);
 }
 
-// The state message's preview field.
+// The state message's preview field against the frozen reference. The fields the phase trigger added (interfaces.md,
+// Section 8.9) are not in that reference: they are taken out and checked on their own, the reference's messages having
+// no phase trigger: gen_ref "tone", gen_number 0 and gen_phase_deg 0 (the defaults), trigger_used "free" for a free
+// running preview and "level" otherwise, and an empty trigger_note.
 static void check_preview_field(const std::string& name, yyjson_val* ref) {
     const std::string st = gw_state_message();
     yyjson_doc* sd = yyjson_read(st.data(), st.size(), 0);
     yyjson_val* p = sd ? J(yyjson_doc_get_root(sd), "preview") : nullptr;
-    check_json(name, p, ref, 1e-12, 1e-12, true);
+    yyjson_mut_doc* md = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* mp = p ? yyjson_val_mut_copy(md, p) : nullptr;
+    if (mp != nullptr) {
+        const std::string trig = Str(p, "trigger"), used = Str(p, "trigger_used"), note = Str(p, "trigger_note");
+        const std::string want = trig == "free" ? "free" : "level";
+        const bool ok = used == want && note.empty() && J(p, "trigger_note") != nullptr && Str(p, "gen_ref") == "tone" &&
+                        I(p, "gen_number") == 0 && D(p, "gen_phase_deg") == 0.0;
+        report(ok, name + ": the phase trigger's fields", "trigger_used " + used + ", note \"" + note + "\", " +
+                   Str(p, "gen_ref") + " " + std::to_string(I(p, "gen_number")) + ", " + num_text(D(p, "gen_phase_deg")),
+               "trigger_used " + want + ", note \"\", tone 0, 0", ok ? 0 : 1, 0);
+        for (const char* k : {"gen_ref", "gen_number", "gen_phase_deg", "trigger_used", "trigger_note"})
+            yyjson_mut_obj_remove_key(mp, k);
+    }
+    yyjson_doc* back = mp != nullptr ? yyjson_mut_val_imut_copy(mp, nullptr) : nullptr;
+    check_json(name, back ? yyjson_doc_get_root(back) : nullptr, ref, 1e-12, 1e-12, true);
+    if (back) yyjson_doc_free(back);
+    yyjson_mut_doc_free(md);
     if (sd) yyjson_doc_free(sd);
 }
 
@@ -546,11 +574,417 @@ static void check_messages() {
     yyjson_doc_free(doc);
 }
 
+// ---- the phase trigger (interfaces.md, Section 8.9) -----------------------------------------------------------------------
+//
+// These checks have no frozen reference: they compute their references from the contract's formula. A stand-in for the
+// engine answers code 77 with a chosen reference, or refuses it, or does not answer; it also answers the tone commands
+// and counts the code 77 requests.
+
+static const double kTwo64 = 18446744073709551616.0;  // 2^64
+
+struct StandIn {
+    int mode;  // 0: answer code 77; 1: refuse it with code 3; 2: refuse it with code 2; 3: no answer
+    uint64_t n0, phase0, step;
+    int requests;  // code 77 requests
+    int64_t kind, number;  // the last request's iargs
+    int tone_sets;
+};
+static StandIn g_si = {0, 0, 0, 0, 0, -1, -1, 0};
+
+// The stand-in for the engine (gw_cmd calls it without the lock; the check reads its counts after taking the lock).
+static void stand_in(uint32_t code, uint32_t, const std::vector<double>&, const std::vector<int64_t>& iargs, const char*,
+                     CmdResult* out) {
+    std::memset(out, 0, sizeof(*out));
+    if (code == CMD_GEN_REFERENCE) {
+        ++g_si.requests;
+        g_si.kind = iargs.size() > 0 ? iargs[0] : -1;
+        g_si.number = iargs.size() > 1 ? iargs[1] : -1;
+        if (g_si.mode == 0) {  // as engine_main.cpp writes it: four doubles
+            out->status = CS_DONE;
+            out->results[0] = static_cast<double>(g_si.n0);
+            out->results[1] = static_cast<double>(g_si.phase0 >> 32);
+            out->results[2] = static_cast<double>(g_si.phase0 & 0xffffffffull);
+            out->results[3] = static_cast<double>(g_si.step);
+            std::snprintf(out->reply, sizeof(out->reply), "phase reference");
+        } else if (g_si.mode == 1) {
+            out->status = CS_FAILED;
+            out->result_code = 3;
+            std::snprintf(out->reply, sizeof(out->reply), "no phase: not playing");
+        } else if (g_si.mode == 2) {
+            out->status = CS_FAILED;
+            out->result_code = 2;
+            std::snprintf(out->reply, sizeof(out->reply), "no such tone");
+        } else {
+            out->status = -1;
+            out->result_code = -1;
+            std::snprintf(out->reply, sizeof(out->reply), "no answer from the engine");
+        }
+        return;
+    }
+    if (code == CMD_TONE_SET) ++g_si.tone_sets;
+    out->status = CS_DONE;
+    out->results[1] = 0.1;
+    std::snprintf(out->reply, sizeof(out->reply), "done");
+}
+
+// The phase-reference requests run as tasks, which take the lock: it is released until they are done.
+static void wait_preview_tasks() {
+    gw_unlock();
+    for (int k = 0; k < 5000; ++k) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (preview_tasks() == 0) break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    gw_lock();
+}
+
+static void preview_text(const std::string& name, const std::string& text) {
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    if (d == nullptr) {
+        report(false, name + ": message parsed", "no", "yes", 1, 0);
+        return;
+    }
+    handle_message(name, yyjson_doc_get_root(d));
+    yyjson_doc_free(d);
+}
+
+static std::string state_preview_str(const char* key) {
+    const std::string st = gw_state_message();
+    yyjson_doc* sd = yyjson_read(st.data(), st.size(), 0);
+    std::string v = sd ? Str(J(yyjson_doc_get_root(sd), "preview"), key) : "(no state)";
+    if (sd) yyjson_doc_free(sd);
+    return v;
+}
+
+static double state_preview_num(const char* key) {
+    const std::string st = gw_state_message();
+    yyjson_doc* sd = yyjson_read(st.data(), st.size(), 0);
+    double v = sd ? D(J(yyjson_doc_get_root(sd), "preview"), key) : kNaN;
+    if (sd) yyjson_doc_free(sd);
+    return v;
+}
+
+static void check_str(const std::string& name, const std::string& v, const std::string& r) {
+    report(v == r, name, "\"" + v + "\"", "\"" + r + "\"", v == r ? 0 : 1, 0);
+}
+
+// The reference's trigger time from the contract's formula, found by stepping m rather than as the gateway does:
+// t_m = n0 + ((phi - phi0) mod 2^64) / s + m 2^64 / s, the newest whose trace, from floor(t_m) + 1 - P for N frames,
+// lies within the history [base, end).
+static bool formula_trigger(uint64_t n0, uint64_t phi0, uint64_t s, uint64_t phi, int64_t base, int64_t end, int64_t N,
+                            int64_t P, double* t, int64_t* s0) {
+    const double per = kTwo64 / static_cast<double>(s);
+    const double a = static_cast<double>(static_cast<uint64_t>(phi - phi0)) / static_cast<double>(s);
+    const double top = static_cast<double>(end - N + P);
+    long long m = static_cast<long long>(std::floor((top - static_cast<double>(n0) - a) / per)) + 2;
+    for (int k = 0; k < 16; ++k, --m) {
+        const double tm = static_cast<double>(n0) + a + static_cast<double>(m) * per;
+        const int64_t st = static_cast<int64_t>(std::floor(tm)) + 1 - P;
+        if (st >= base && st + N <= end) {
+            *t = tm;
+            *s0 = st;
+            return true;
+        }
+    }
+    return false;
+}
+
+// The trace's header: x0 from the newest kind-5 message.
+static bool trace_x0(double* x0) {
+    const std::string* data = gw_cached(V_OUT_SCOPE);
+    if (data == nullptr || data->size() < 32) return false;
+    std::memcpy(x0, data->data() + 16, 8);
+    return true;
+}
+
+static float trace_value0() {
+    const std::string* data = gw_cached(V_OUT_SCOPE);
+    float f = 0.0f;
+    if (data != nullptr && data->size() >= 36) std::memcpy(&f, data->data() + 32, 4);
+    return f;
+}
+
+static void check_phase_trigger() {
+    gw_set_command_hook(stand_in);
+    const std::string pid = std::to_string(getpid_());
+    // An output of two channels at 48 kHz: channel 1 a sine (the values of the trace's first frame are compared with
+    // it), channel 2 silent, so that the level trigger on output 2 finds nothing while the phase trigger still works.
+    Case c;
+    c.rate = 48000;
+    c.channels = 2;
+    c.capacity = 131072;
+    c.largest = 480;
+    c.block_capacity = 1024;
+    c.block = 480;
+    c.noise = 0;
+    c.seed = 1;
+    c.signal = {Chan{0.5, 1000.3, 0.25, 0.0, 0.0}, Chan{0.0, 1000.0, 0.0, 0.0, 0.0}};
+    ShmRing ring;
+    std::memset(&ring, 0, sizeof(ring));
+    const std::string name = "scm-preview-phase-check-" + pid;
+    char err[160] = "";
+    const uint64_t bytes = stream_layout(c.capacity, c.channels, c.block_capacity).total_bytes;
+    ring.ok = shm_create(&ring.m, name.c_str(), bytes, err, sizeof(err)) &&
+              stream_init(ring.m.base, bytes, 1, c.rate, c.channels, c.capacity, c.largest, c.block_capacity, &ring.v);
+    report(ring.ok, "phase trigger: output ring in shared memory", ring.ok ? "made" : err, "made", ring.ok ? 0 : 1, 0);
+    if (!ring.ok) return;
+
+    preview_init();
+    gw_forget_cached(V_OUT_SCOPE);
+    gw_forget_cached(V_OUT_SPECTRUM);
+    preview_text("phase trigger: settings", R"({"type":"preview","span":0.005,"trigger":"auto","channel":0,"level":0,"pixels":1000})");
+    const bool opened = preview_open(name.c_str(), 1);
+    report(opened, "phase trigger: monitor opened", opened ? "yes" : "no", "yes", opened ? 0 : 1, 0);
+    if (!opened) {
+        shm_close(&ring.m);
+        return;
+    }
+    double t = 5000.0;
+    preview_tick(t);  // the reader starts at the ring's write count
+    t += 0.05;
+    wait_preview_tasks();
+
+    // The phase in 1/2^64 of a cycle: 0, 90 and 360 degrees.
+    check_int("phase units of 0 degrees", static_cast<int64_t>(preview_phase_units(0.0)), 0);
+    report(preview_phase_units(90.0) == (1ull << 62), "phase units of 90 degrees",
+           std::to_string(preview_phase_units(90.0)), std::to_string(1ull << 62), 0, 0);
+    check_int("phase units of 360 degrees (a full cycle is 0)", static_cast<int64_t>(preview_phase_units(360.0)), 0);
+
+    // Three references: the steps of 1000.3 Hz, 438.71 Hz and 3000 Hz at 48 kHz (periods of 47.9856..., 109.4116...
+    // and exactly 16 frames), as the engine sends them, a double each (the stand-in's double of the step is what the
+    // gateway gets, so the formula below takes that value); the phase phi0 holding at a frame before the history, after
+    // it (a reference of the future: m < 0) and at its start.
+    struct RefCase {
+        const char* label;
+        const char* ref;
+        int number;
+        double freq, deg;
+        uint64_t phase0;
+        int64_t n0_offset;  // n0 from the history's end
+    };
+    const RefCase cases[] = {
+        {"tone 2, 1000.3 Hz, 90 degrees, n0 in the past", "tone", 1, 1000.3, 90.0, 0x123456789ABCDEF0ull, -20000},
+        {"source 3, 438.71 Hz, 237.5 degrees, n0 in the future", "source", 2, 438.71, 237.5, 0xF00DCAFE12345678ull, 7777},
+        {"tone 1, 3000 Hz (16 frames), 0 degrees, n0 at the start", "tone", 0, 3000.0, 0.0, 0ull, -24000},
+    };
+    uint64_t written = 0;
+    for (const RefCase& rc : cases) {
+        const std::string cn = std::string("phase trigger ") + rc.label;
+        ring_put(&ring, c, 24000);  // half a second of output
+        written += 24000;
+        const int64_t end_before = static_cast<int64_t>(written);
+        g_si.mode = 0;
+        g_si.step = static_cast<uint64_t>(static_cast<double>(
+            static_cast<uint64_t>(std::llround(rc.freq / static_cast<double>(c.rate) * kTwo64))));
+        g_si.phase0 = rc.phase0;
+        g_si.n0 = static_cast<uint64_t>(end_before + rc.n0_offset);
+        g_si.requests = 0;
+        char msg[256];
+        std::snprintf(msg, sizeof(msg),
+                      R"({"type":"preview","trigger":"generator","gen_ref":"%s","gen_number":%d,"gen_phase_deg":%.17g})",
+                      rc.ref, rc.number, rc.deg);
+        preview_text(cn + ": message", msg);
+        wait_preview_tasks();
+        check_int(cn + ": code 77 asked once for the new choice", g_si.requests, 1);
+        check_int(cn + ": iargs[0] (0 a tone, 1 a source)", g_si.kind, std::string(rc.ref) == "source" ? 1 : 0);
+        check_int(cn + ": iargs[1] (its number)", g_si.number, rc.number);
+        gw_forget_cached(V_OUT_SCOPE);
+        monitor_resend(preview_monitor());
+        preview_tick(t);
+        t += 0.05;
+        wait_preview_tasks();
+        OutputMonitor* mon = preview_monitor();
+        const ScopeHistory& h = mon->scope.history;
+        const int64_t end = static_cast<int64_t>(h.end_index), base = end - static_cast<int64_t>(h.n);
+        const int64_t N = std::max<int64_t>(2, static_cast<int64_t>(std::nearbyint(0.005 * c.rate)));
+        const int64_t P = static_cast<int64_t>(std::nearbyint(0.1 * static_cast<double>(N)));
+        double tm = 0.0;
+        int64_t s0 = 0;
+        // the chosen phase in 1/2^64 of a cycle (the degrees here are below 360, so the rounding stays below 2^64)
+        const uint64_t phi = static_cast<uint64_t>(std::nearbyint(rc.deg / 360.0 * kTwo64));
+        const bool have = formula_trigger(g_si.n0, g_si.phase0, g_si.step, phi, base, end, N, P, &tm, &s0);
+        report(have, cn + ": the formula has a trigger time in the history", have ? "yes" : "no", "yes", have ? 0 : 1, 0);
+        check_int(cn + ": history end (frames written)", end, end_before);
+        check_int(cn + ": scope mode generator", mon->scope.mode, SCOPE_GENERATOR);
+        check_int(cn + ": triggered", mon->scope.triggered ? 1 : 0, 1);
+        check_int(cn + ": the trace's first frame floor(t_m) + 1 - P", mon->scope.last_first_index, s0);
+        double x0 = kNaN;
+        const bool sent = trace_x0(&x0);
+        report(sent, cn + ": trace sent", sent ? "yes" : "no", "yes", sent ? 0 : 1, 0);
+        check_num(cn + ": x0 = (s0 - t_m) / rate (s)", x0, (static_cast<double>(s0) - tm) / c.rate, 1e-12);
+        // the trigger time as the trace gives it, s0 - x0 rate, and the phase the reference has there
+        const double t_tr = static_cast<double>(mon->scope.last_first_index) - x0 * c.rate;
+        double ph = std::fmod(static_cast<double>(g_si.phase0) / kTwo64 * 360.0 +
+                                  (t_tr - static_cast<double>(g_si.n0)) * static_cast<double>(g_si.step) / kTwo64 * 360.0,
+                              360.0);
+        if (ph < 0) ph += 360.0;
+        double dph = std::fabs(ph - rc.deg);
+        dph = std::min(dph, 360.0 - dph);
+        report(dph <= 1e-6, cn + ": the reference's phase at the trigger (degrees)", num_text(ph), num_text(rc.deg), dph, 1e-6);
+        std::vector<float> f0;
+        synth(c, static_cast<uint64_t>(s0), 1, &f0);
+        check_num(cn + ": the trace's first value is output 1 at frame s0", trace_value0(), f0[0], 0.0);
+        check_str(cn + ": state trigger_used", state_preview_str("trigger_used"), "generator");
+        check_str(cn + ": state trigger_note", state_preview_str("trigger_note"), "");
+    }
+
+    // Once a second while the preview shows a phase trigger: the first tick asked at 5000 s; a tick at 5000.7 s asks
+    // nothing, one at 5001.2 s asks again.
+    {
+        g_si.requests = 0;
+        preview_tick(t + 0.5);
+        wait_preview_tasks();
+        const int early = g_si.requests;
+        preview_tick(t + 1.0);
+        wait_preview_tasks();
+        check_int("phase trigger: requests at a tick less than a second after the last request", early, 0);
+        check_int("phase trigger: requests at a tick a second or more after it", g_si.requests, 1);
+        t += 1.05;
+    }
+
+    // A tone command re-asks while the phase trigger is chosen, and does not with the level trigger.
+    {
+        std::shared_ptr<EngineLink> keep = G->engine;
+        G->engine = std::shared_ptr<EngineLink>(new EngineLink(), [](EngineLink*) {});  // asked only whether there is one
+        g_si.requests = 0;
+        g_si.tone_sets = 0;
+        preview_text("phase trigger: tone 1 on", R"({"type":"tone","on":true,"freq_hz":1000,"dbfs":-20})");
+        wait_preview_tasks();
+        check_int("phase trigger: the tone command reached the stand-in", g_si.tone_sets, 1);
+        check_int("phase trigger: code 77 asked again after the tone command", g_si.requests, 1);
+        preview_text("phase trigger: level trigger", R"({"type":"preview","trigger":"auto"})");
+        wait_preview_tasks();
+        g_si.requests = 0;
+        preview_text("phase trigger: tone 1 off", R"({"type":"tone","on":false})");
+        wait_preview_tasks();
+        check_int("phase trigger: no code 77 after a tone command with the level trigger", g_si.requests, 0);
+        check_str("phase trigger: state trigger_used with auto", state_preview_str("trigger_used"), "level");
+        G->engine = keep;
+    }
+
+    // The fallback: code 77 refused (code 3: the tone does not play, the source keeps no phase or does not play; code
+    // 2: another refusal, with the engine's reply) or not answered. The preview then triggers on the level of output
+    // `channel` and says so.
+    struct FallCase {
+        const char* label;
+        int mode;
+        const char* msg;
+        const char* note;
+    };
+    const FallCase falls[] = {
+        {"tone 2 refused (code 3)", 1,
+         R"({"type":"preview","trigger":"generator","gen_ref":"tone","gen_number":1,"channel":0})",
+         "Tone 2 does not play: level trigger on output 1."},
+        {"source 3 refused (code 3)", 1,
+         R"({"type":"preview","trigger":"generator","gen_ref":"source","gen_number":2,"channel":0})",
+         "Source 3 keeps no phase or does not play: level trigger on output 1."},
+        {"tone 4 refused (code 2)", 2,
+         R"({"type":"preview","trigger":"generator","gen_ref":"tone","gen_number":3,"channel":1})",
+         "The engine refused the phase request for tone 4 (no such tone): level trigger on output 2."},
+        {"tone 1 not answered", 3,
+         R"({"type":"preview","trigger":"generator","gen_ref":"tone","gen_number":0,"channel":0})",
+         "The engine did not answer the phase request: level trigger on output 1."},
+    };
+    for (const FallCase& fc : falls) {
+        const std::string cn = std::string("fallback, ") + fc.label;
+        g_si.mode = fc.mode;
+        g_si.requests = 0;
+        preview_text(cn + ": message", fc.msg);
+        wait_preview_tasks();
+        check_int(cn + ": code 77 asked", g_si.requests, 1);
+        check_str(cn + ": state trigger_used", state_preview_str("trigger_used"), "level");
+        check_str(cn + ": state trigger_note", state_preview_str("trigger_note"), fc.note);
+        check_int(cn + ": scope mode auto (the level trigger)", preview_monitor()->scope.mode, SCOPE_AUTO);
+    }
+    // The level trigger in the fallback finds the sine's rising crossing of 0 on output 1, as with "auto".
+    {
+        g_si.mode = 1;
+        preview_text("fallback trace: message",
+                     R"({"type":"preview","trigger":"generator","gen_ref":"tone","gen_number":1,"channel":0,"level":0})");
+        wait_preview_tasks();
+        ring_put(&ring, c, 4800);
+        gw_forget_cached(V_OUT_SCOPE);
+        preview_tick(t);
+        t += 0.05;
+        wait_preview_tasks();
+        OutputMonitor* mon = preview_monitor();
+        check_int("fallback trace: triggered on the level", mon->scope.triggered ? 1 : 0, 1);
+        double x0 = kNaN;
+        trace_x0(&x0);
+        // the level trigger's x0 = (floor(c) + 1 - P - c) / rate lies above -P / rate by at most a frame (the crossing
+        // c between two frames)
+        const double xp = -std::nearbyint(0.1 * std::nearbyint(0.005 * c.rate)) / c.rate;
+        const bool in = x0 > xp && x0 <= xp + 1.0 / c.rate;
+        report(in, "fallback trace: x0 within a frame above -P / rate", num_text(x0), num_text(xp),
+               in ? 0.0 : std::fabs(x0 - xp), 1.0 / c.rate);
+    }
+    // The answer comes back: the phase trigger is in use again and the note goes.
+    {
+        g_si.mode = 0;
+        preview_tick(t + 2.0);  // the once-a-second request
+        t += 2.05;
+        wait_preview_tasks();
+        check_str("fallback ended: state trigger_used", state_preview_str("trigger_used"), "generator");
+        check_str("fallback ended: state trigger_note", state_preview_str("trigger_note"), "");
+    }
+    preview_engine_lost();
+    check_str("engine lost: the reference is forgotten (trigger_used)", state_preview_str("trigger_used"), "level");
+    check_str("engine lost: the note says the phase is not read yet", state_preview_str("trigger_note"),
+              "The phase of tone 2 has not been read from the engine yet: level trigger on output 1.");
+    shm_close(&ring.m);
+    gw_set_command_hook(nullptr);
+}
+
+// The phase trigger's settings: kept within their ranges, unknown values ignored (as the other fields).
+static void check_phase_settings() {
+    gw_set_command_hook(stand_in);
+    g_si.mode = 1;
+    preview_init();
+    struct Step {
+        const char* msg;
+        const char* trigger;
+        const char* ref;
+        double number, deg;
+    };
+    const Step steps[] = {
+        {R"({"type":"preview","trigger":"generator"})", "generator", "tone", 0, 0},
+        {R"({"type":"preview","trigger":"phase"})", "generator", "tone", 0, 0},
+        {R"({"type":"preview","gen_number":9})", "generator", "tone", 3, 0},
+        {R"({"type":"preview","gen_ref":"source","gen_number":9})", "generator", "source", 7, 0},
+        {R"({"type":"preview","gen_ref":"bogus"})", "generator", "source", 7, 0},
+        {R"({"type":"preview","gen_ref":"tone"})", "generator", "tone", 3, 0},
+        {R"({"type":"preview","gen_number":-2})", "generator", "tone", 0, 0},
+        {R"({"type":"preview","gen_number":2.7})", "generator", "tone", 2, 0},
+        {R"({"type":"preview","gen_number":"x"})", "generator", "tone", 2, 0},
+        {R"({"type":"preview","gen_ref":5})", "generator", "tone", 2, 0},
+        {R"({"type":"preview","gen_phase_deg":400})", "generator", "tone", 2, 360},
+        {R"({"type":"preview","gen_phase_deg":-5})", "generator", "tone", 2, 0},
+        {R"({"type":"preview","gen_phase_deg":123.25})", "generator", "tone", 2, 123.25},
+        {R"({"type":"preview","gen_phase_deg":"abc"})", "generator", "tone", 2, 123.25},
+        {R"({"type":"preview","trigger":"free"})", "free", "tone", 2, 123.25},
+    };
+    for (const Step& s : steps) {
+        const std::string name = std::string("settings after ") + s.msg;
+        preview_text(name, s.msg);
+        wait_preview_tasks();
+        const std::string got = state_preview_str("trigger") + ", " + state_preview_str("gen_ref") + " " +
+                                num_text(state_preview_num("gen_number")) + ", " +
+                                num_text(state_preview_num("gen_phase_deg"));
+        const std::string want = std::string(s.trigger) + ", " + s.ref + " " + num_text(s.number) + ", " + num_text(s.deg);
+        check_str(name, got, want);
+    }
+    check_str("settings: free running, trigger_used", state_preview_str("trigger_used"), "free");
+    gw_set_command_hook(nullptr);
+    preview_init();
+}
+
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
     check_messages();
     check_monitor();
+    check_phase_trigger();
+    check_phase_settings();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

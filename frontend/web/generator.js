@@ -1326,7 +1326,15 @@ function spectrumTop(pu) {
     return 10 * Math.ceil(m / 10 - 1e-9) || 0;
 }
 
-const trigChannel = () => $("pv-trig").value === "free" ? 0 : parseInt($("pv-trig").value.split(":")[1], 10) || 0;
+// The Trigger list's values (Section 8.9): "free"; "auto:N", the rising edge of output N; "gen:tone:k" and
+// "gen:source:k", the phase of tone k (0 to 3) or of source slot k (0 to 7). A phase choice falls back to the level
+// trigger on the output of the last "auto:" choice (output 1 if none), at the trigger level (lastAuto).
+const trigKind = v => v === "free" ? "free" : /^gen:/.test(v) ? "gen" : "auto";
+let lastAuto = 0;
+const trigChannel = () => {
+    const v = $("pv-trig").value, k = trigKind(v);
+    return k === "free" ? 0 : k === "gen" ? lastAuto : parseInt(v.split(":")[1], 10) || 0;
+};
 
 // The trigger level's field: sent in FS, shown in FS or in V of the output it triggers on.
 function trigConv() {
@@ -1376,25 +1384,68 @@ function previewUnitTexts() {
 const vrangeValues = () => Array.from($("pv-vrange").options).filter(o => !o.hidden).map(o => parseFloat(o.value))
     .filter(v => v > 0).sort((a, b) => a - b);
 
-function setTriggerOptions(C) {
-    const sel = $("pv-trig");
-    if (sel.options.length === C + 1) return;
+// The source kinds that keep a phase (Section 8.9): a sine and a waveform (square, triangle, sawtooth). The others,
+// the noises, the sweep, the multitone, the sequence, DC, a pass-through and a control output, offer no phase choice.
+const PHASE_KINDS = ["sine", "wave"];
+
+// The Trigger list's entries for a state: free running, the rising edge of each output, then the phase of tones 1 to 4
+// and of each source row of the diagram (not an input's row) whose kind keeps a phase, by the page's names of the
+// rows. Without an output stream there is no preview, and only free running is offered.
+function triggerEntries(m) {
+    const C = m && m.output ? m.output.channels : 0, out = [{value: "free", text: "Free running", name: ""}];
+    for (let j = 0; j < C; j++) out.push({value: `auto:${j}`, text: `Output ${j + 1}, rising edge`, name: `Output ${j + 1}`});
+    if (!C) return out;
+    for (let k = 0; k <= XTONES; k++) out.push({value: `gen:tone:${k}`, text: `Tone ${k + 1}, phase`, name: `Tone ${k + 1}`});
+    const srcRows = shownRows(m).filter(i => i >= 1 && i <= SOURCES && inputOf(i) < 0).sort((a, b) => a - b);
+    for (const i of srcRows) {
+        const s = m.sources && m.sources[i - 1];
+        if (s && PHASE_KINDS.includes(s.kind))
+            out.push({value: `gen:source:${i - 1}`, text: `${rowName(i)}, phase`, name: rowName(i)});
+    }
+    return out;
+}
+let trigEntries = triggerEntries(null), trigSig = "free=Free running";
+// The trigger phase in degrees, 0 to 360, as sent (gen_phase_deg).
+const gphase = () => Math.min(360, Math.max(0, num("pv-gphase", 0)));
+const trigEntry = v => trigEntries.find(e => e.value === v);
+
+// The list is rebuilt only when its entries change, and never while it has the focus (an open list would close under
+// the user). The choice is kept while it is offered; a choice no longer offered becomes the rising edge of the last
+// output chosen (or output 1, or free running without outputs), and a phase choice that went is sent again so that the
+// gateway follows the list.
+function setTriggerOptions(m) {
+    const sel = $("pv-trig"), entries = triggerEntries(m);
+    const sig = entries.map(e => `${e.value}=${e.text}`).join("|");
+    if (sig === trigSig || (typeof document !== "undefined" && document.activeElement === sel)) return;
+    const C = m && m.output ? m.output.channels : 0;
+    if (lastAuto >= C) lastAuto = 0;
+    trigEntries = entries;
+    trigSig = sig;
     const keep = sel.value;
     sel.innerHTML = "";
-    sel.add(new Option("Free running", "free"));
-    for (let j = 0; j < C; j++) sel.add(new Option(`Output ${j + 1}, rising edge`, `auto:${j}`));
-    sel.value = keep;
-    if (sel.value !== keep) sel.value = C > 0 ? "auto:0" : "free";
+    for (const e of entries) sel.add(new Option(e.text, e.value));
+    if (entries.some(e => e.value === keep)) sel.value = keep;
+    else {
+        sel.value = C > 0 ? `auto:${lastAuto}` : "free";
+        if (synced && trigKind(keep) === "gen") {
+            previewFields();
+            sendPreview();
+        }
+    }
 }
 
 function previewFields() {
-    const trig = $("pv-trig").value, span = parseFloat($("pv-span").value);
-    showFields("pvtrig", trig === "free" ? "" : "auto");
+    const trig = $("pv-trig").value, span = parseFloat($("pv-span").value), kind = trigKind(trig);
+    if (kind === "auto") lastAuto = parseInt(trig.split(":")[1], 10) || 0;
+    showFields("pvtrig", kind === "free" ? "" : kind);
     triggerField();
     const avg = parseInt($("pv-avg").value, 10), tc = trigConv(), level = readField("pv-level", 0);
+    const at = tc.key === "FS" ? `${cell(level, 2)} FS` : voltText(tc.show(level));
+    const ge = kind === "gen" ? trigEntry(trig) : null;
     $("pv-sum").textContent = `Preview: ${span >= 1 ? span + " s" : span * 1000 + " ms"}, ` +
-        (trig === "free" ? "free running" : `trigger on output ${parseInt(trig.split(":")[1], 10) + 1} at ` +
-         (tc.key === "FS" ? `${cell(level, 2)} FS` : voltText(tc.show(level)))) +
+        (kind === "free" ? "free running" : kind === "gen" ?
+         `trigger on ${ge ? ge.name : "the generator"}'s phase at ${Number(gphase().toPrecision(6))}°, else on output ` +
+         `${lastAuto + 1} at ${at}` : `trigger on output ${lastAuto + 1} at ${at}`) +
         `; FFT ${$("pv-nfft").value} points, ${WINDOW_NAMES[$("pv-window").value]}` + pvEnbwText() + "; " +
         (avg > 0 ? `exponential average of ${avg}` : "no average");
     $("pv-sum").title = $("pv-sum").textContent;
@@ -1432,12 +1483,19 @@ function showPvFft() {
 }
 
 // The trigger level goes to the gateway in FS whatever the units shown (Section 22.6).
+// A phase choice (Section 8.9) sends trigger "generator" with gen_ref, gen_number and gen_phase_deg, and channel and
+// level for its fallback: the output of the last "auto:" choice, at the trigger level.
 function sendPreview() {
-    const trig = $("pv-trig").value;
-    send({type: "preview", span: parseFloat($("pv-span").value), trigger: trig === "free" ? "free" : "auto",
-          channel: trig === "free" ? 0 : parseInt(trig.split(":")[1], 10), level: readField("pv-level", 0),
-          nfft: parseInt($("pv-nfft").value, 10), window: $("pv-window").value, average: parseInt($("pv-avg").value, 10),
-          pixels: Math.max(100, Math.round(timePlot.pw * timePlot.dpr))});
+    const trig = $("pv-trig").value, kind = trigKind(trig);
+    const m = {type: "preview", span: parseFloat($("pv-span").value),
+               trigger: kind === "gen" ? "generator" : kind, channel: trigChannel(), level: readField("pv-level", 0)};
+    if (kind === "gen") {
+        const [, ref, n] = trig.split(":");
+        Object.assign(m, {gen_ref: ref, gen_number: parseInt(n, 10), gen_phase_deg: gphase()});
+    }
+    send(Object.assign(m, {nfft: parseInt($("pv-nfft").value, 10), window: $("pv-window").value,
+                           average: parseInt($("pv-avg").value, 10),
+                           pixels: Math.max(100, Math.round(timePlot.pw * timePlot.dpr))}));
 }
 
 function outputRate() {
@@ -1511,13 +1569,18 @@ function drawTime() {
     const tick = yTickText(ymin, ystep, pre.scale);
     for (let i = 0; i <= 8; i++) P.gridY(Y(ymin + i * ystep), i % 2 === 0 ? tick(i) : null);
     P.clip();
-    if ($("pv-trig").value !== "free") {  // the trigger's time and level, the level in the plot's units
+    const tk = trigKind($("pv-trig").value);
+    if (tk !== "free") {  // the trigger's time and level, the level in the plot's units
         c.strokeStyle = cssVar("--marker");
         c.lineWidth = 1;
         const tx = Math.round(P.m.l + X(0)) + 0.5;
         const ty = Math.round(P.m.t + Y(readField("pv-level", 0) * pu.k(trigChannel()))) + 0.5;
         c.beginPath(); c.moveTo(tx, P.m.t); c.lineTo(tx, P.m.t + P.ph); c.stroke();
-        c.beginPath(); c.moveTo(P.m.l, ty); c.lineTo(P.m.l + P.pw, ty); c.stroke();
+        // a phase trigger has no level; its fallback's level is drawn while the fallback is in use
+        const used = state && state.preview ? state.preview.trigger_used : "";
+        if (tk === "auto" || used === "level") {
+            c.beginPath(); c.moveTo(P.m.l, ty); c.lineTo(P.m.l + P.pw, ty); c.stroke();
+        }
     }
     if (timeFrame) {
         const f = timeFrame;
@@ -1643,16 +1706,31 @@ function staleHeadings() {
     $("pf-info").title = "";
 }
 
+// The time plot's status line (#pt-info, one line in the heading that takes the room left and cuts its text with an
+// ellipsis, style.css: text that comes or goes moves nothing): free running, triggered (on a tone's or source's phase
+// while the phase trigger is in use) or waiting for a trigger, the frames the gateway missed, and the gateway's
+// trigger_note when it falls back (Section 8.9), "Tone 2 does not play: level trigger on output 1."
+function trigStatus(m) {
+    const trig = $("pv-trig").value, p = state && state.preview ? state.preview : {};
+    let ti = "free running";
+    if (trig !== "free") {
+        const ge = trigKind(trig) === "gen" ? trigEntry(trig) : null;
+        ti = !m.triggered ? "waiting for a trigger" :
+            ge && p.trigger_used === "generator" ? `triggered on ${ge.name}'s phase` : "triggered";
+    }
+    if (m.missed_frames) ti += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
+    if (p.trigger_note) ti += ` · ${p.trigger_note}`;
+    showIn($("pt-info"), ti);
+    $("pt-info").title = ti;
+}
+
 function showOutReadout(m) {
     lastReadout = m;
     const ch = m.channels || [];
     outTable(ch, false);
     showIn($("pv-meas-note"), ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output.` : "");
     $("pv-meas-about-i").hidden = !ch.length;  // what the largest tone is: in the information bubble
-    let ti = $("pv-trig").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
-    if (m.missed_frames) ti += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
-    showIn($("pt-info"), ti);
-    $("pt-info").title = ti;
+    trigStatus(m);
     if (m.bin_hz) {
         const n = Math.round(outputRate() / m.bin_hz);
         const fi = `${n} points \u00b7 bin ${FftDialog.fmtHz(m.bin_hz)} \u00b7 ` +
@@ -1682,14 +1760,18 @@ function showState(m) {
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     GenFilter.update(m);  // the generator filters applied (Section 25.5), which the diagram's filter boxes show
     showDiagram(m);
-    setTriggerOptions(m.output ? m.output.channels : 0);
+    setTriggerOptions(m);
     previewUnitTexts();  // a new output stream can have outputs without a factor
     if (synced && triggerField()) previewFields();  // or put the trigger on an output of another factor
     if (!synced) {
         const p = m.preview;
         $("pv-span").value = String(p.span);
-        $("pv-trig").value = p.trigger === "free" ? "free" : `auto:${p.channel}`;
-        if ($("pv-trig").value === "") $("pv-trig").value = "free";
+        // a phase trigger's channel is its fallback's, the output of the last level choice
+        if (p.trigger !== "free" && trigEntry(`auto:${p.channel}`)) lastAuto = p.channel;
+        const want = p.trigger === "free" ? "free" :
+            p.trigger === "generator" ? `gen:${p.gen_ref}:${p.gen_number}` : `auto:${p.channel}`;
+        $("pv-trig").value = trigEntry(want) ? want : trigEntry(`auto:${lastAuto}`) ? `auto:${lastAuto}` : "free";
+        $("pv-gphase").value = String(Number.isFinite(p.gen_phase_deg) ? p.gen_phase_deg : 0);
         writeField("pv-level", p.level, trigConv());
         $("pv-nfft").value = String(p.nfft);
         $("pv-window").value = p.window;
@@ -1698,6 +1780,7 @@ function showState(m) {
         synced = true;
         sendPreview();  // this page's plot width
     }
+    if (lastReadout && !staleSince) trigStatus(lastReadout);  // the gateway's trigger_note as soon as it changes
     showUnitsInfo();
     showDialogs();
     openPending();
@@ -1896,7 +1979,7 @@ $("t-start").addEventListener("click", () => send(toneMessage({on: !curTone().on
 $("t-close").addEventListener("click", () => $("tone-dialog").close());
 // The filter editor (genfilter.js) sends through this page's connection; the filter boxes open it.
 GenFilter.init({send});
-["pv-span", "pv-trig", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
+["pv-span", "pv-trig", "pv-gphase", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
     previewFields();
     timeFrame = null;
     sendPreview();

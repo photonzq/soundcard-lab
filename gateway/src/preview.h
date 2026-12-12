@@ -23,8 +23,11 @@ constexpr double kMonitorMeasureSeconds = 0.5;
 
 // The preview's settings as the monitor takes them (gateway.py, prev_cfg; interfaces.md, Section 8, message
 // `preview`): span (s), trigger ("auto": a rising edge through `level` on output `channel`, free-running after a third
-// of a second without one; "free": the newest span), channel, level (FS), nfft, window (a name of WINDOWS), average (0:
-// the latest FFT frame; N > 0: exponential average with a time constant of N frames), pixels.
+// of a second without one; "generator": the phase of a tone or source, Section 8.9; "free": the newest span), channel,
+// level (FS), nfft, window (a name of WINDOWS), average (0: the latest FFT frame; N > 0: exponential average with a
+// time constant of N frames), pixels, and for "generator" gen_ref ("tone" or "source"), gen_number (0 to 3 for a tone,
+// 0 to 7 for a source slot) and gen_phase_deg (the trigger phase, 0 to 360 degrees). With "generator", channel and level
+// are the fallback's.
 struct PreviewCfg {
     double span;
     std::string trigger;
@@ -34,6 +37,15 @@ struct PreviewCfg {
     std::string window;
     double average;
     double pixels;
+    std::string gen_ref;
+    double gen_number;
+    double gen_phase_deg;
+};
+
+// A tone's or source's phase reference as code 77 gives it (interfaces.md, Section 8.9): the phase phase0 (1/2^64 of a
+// cycle) holds at output frame index0 and advances by step per frame.
+struct PreviewPhaseRef {
+    uint64_t index0, phase0, step;
 };
 
 // The output monitor (monitor.py, OutputMonitor): a scope trace, an averaged spectrum and readout measurements of the
@@ -60,8 +72,12 @@ struct OutputMonitor {
 // mapping then closed.
 bool monitor_open(OutputMonitor* mon, StreamMap* stream);
 void monitor_close(OutputMonitor* mon);
-// The settings (monitor.py, configure). Segments overlap by half.
-void monitor_configure(OutputMonitor* mon, const PreviewCfg& cfg);
+// The settings (monitor.py, configure). Segments overlap by half. With the trigger "generator" and a reference, the
+// scope triggers on the reference's phase gen_phase_deg; with "generator" and no reference (null), on the level, as
+// "auto" (the fallback).
+void monitor_configure(OutputMonitor* mon, const PreviewCfg& cfg, const PreviewPhaseRef* ref = nullptr);
+// The trigger phase in 1/2^64 of a cycle: gen_phase_deg / 360 of a cycle, rounded, 360 degrees being 0.
+uint64_t preview_phase_units(double deg);
 // The frames since the last poll, up to four seconds of them (catching up if more than a second is waiting).
 void monitor_poll(OutputMonitor* mon);
 // A trace not sent yet, or null. Without new frames there is no new trace.
@@ -89,3 +105,8 @@ OutputMonitor* preview_monitor();
 bool preview_open(const char* name, uint32_t generation);
 // The "out_readout" text message (gateway.py, _out_readout).
 std::string preview_readout_text();
+// The generator part sent a tone or source command (wiring.cpp connects it): with a phase trigger chosen, the preview
+// asks for the phase reference again (interfaces.md, Section 8.9).
+void preview_generator_command();
+// The phase-reference requests still running (tasks of their own), for checks that wait for them.
+int preview_tasks();

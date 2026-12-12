@@ -49,8 +49,14 @@ struct GenHooks {
     bool (*sweep_uses_source)(int k);
     const char* (*fra_phase)();
     const char* (*delta_source)();
+    void (*output_command)();
 };
-static GenHooks g_hooks = {nullptr, nullptr, nullptr, nullptr};
+static GenHooks g_hooks = {nullptr, nullptr, nullptr, nullptr, nullptr};
+
+// A tone or source command was sent (gen_set_output_command_hook).
+static void output_command_sent() {
+    if (g_hooks.output_command) g_hooks.output_command();
+}
 
 // ---- small helpers ------------------------------------------------------------------------------------------------------
 
@@ -331,6 +337,7 @@ void gen_set_sweep_hooks(bool (*uses_tone0)(), bool (*uses_source)(int k)) {
 
 void gen_set_fra_phase_hook(const char* (*fra_phase)()) { g_hooks.fra_phase = fra_phase; }
 void gen_set_delta_source_hook(const char* (*delta_source)()) { g_hooks.delta_source = delta_source; }
+void gen_set_output_command_hook(void (*sent)()) { g_hooks.output_command = sent; }
 
 static const char* fra_phase() { return g_hooks.fra_phase ? g_hooks.fra_phase() : "idle"; }
 
@@ -546,6 +553,7 @@ static void tone_send(GenTone& t, uint32_t target, bool on, const std::string& l
     } else {
         return;
     }
+    output_command_sent();
     if (cmd_ok(&r)) {
         t.on = on;
         t.applied_dbfs = on && r.results[1] > 0 ? 20.0 * std::log10(r.results[1]) : NAN;
@@ -716,6 +724,7 @@ void gen_source_message(const Msg* m) {
             return;
         }
         CmdResult r = gw_cmd(CMD_SOURCE_BURST, static_cast<uint32_t>(k), {period, on_s});
+        output_command_sent();
         if (cmd_ok(&r)) {
             s.burst_period = period;
             s.burst_on = on_s;
@@ -728,6 +737,7 @@ void gen_source_message(const Msg* m) {
     yyjson_val* onv = mget(m, "on");
     if (onv != nullptr && yyjson_is_bool(onv) && !yyjson_get_bool(onv)) {
         CmdResult r = gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k));
+        output_command_sent();
         if (cmd_ok(&r)) {
             s.on = false;
             s.applied_db = NAN;
@@ -763,6 +773,7 @@ void gen_source_message(const Msg* m) {
                 s.message += std::string("; bursts refused (") + rb.reply + "), so it plays continuously";
             }
         }
+        output_command_sent();  // after the bursts too, so that the reference is asked for once the source plays
     }
 }
 

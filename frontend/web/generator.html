@@ -79,12 +79,14 @@
                         <option value="0.5">500 ms</option>
                         <option value="1">1 s</option>
                     </select>
-                    <label for="pv-trig">Trigger</label>
+                    <label for="pv-trig">Trigger<button type="button" class="info" id="pv-trig-help-i" data-info="pv-trig-help" aria-label="Information">&#xE946;</button><span id="pv-trig-help" class="info-pop" popover="manual">Output N, rising edge: the trace starts where that output rises through the trigger level. Tone k, phase and Source n, phase: the trace starts where that tone or source passes the trigger phase, which the generator itself gives, so the phase trigger needs no signal at the outputs. 0 degrees is a sine's rising zero crossing and a waveform's start of cycle. When the chosen tone or source does not play, or is a pass-through, noise or a sweep, the preview falls back to the rising edge of the output last chosen in this list (Output 1 if none), at the trigger level set, and says so beside the time plot's heading.</span></label>
                     <select id="pv-trig">
                         <option value="free">Free running</option>
                     </select>
-                    <label id="pv-level-lab" for="pv-level" data-pvtrig="auto">Trigger level (FS)</label>
-                    <input id="pv-level" data-pvtrig="auto" type="number" min="-1" max="1" step="0.01" value="0">
+                    <label id="pv-gphase-lab" for="pv-gphase" data-pvtrig="gen">Trigger phase (degrees)</label>
+                    <input id="pv-gphase" data-pvtrig="gen" type="number" min="0" max="360" step="any" value="0">
+                    <label id="pv-level-lab" for="pv-level" data-pvtrig="auto gen">Trigger level (FS)</label>
+                    <input id="pv-level" data-pvtrig="auto gen" type="number" min="-1" max="1" step="0.01" value="0">
                     <label for="pv-vrange">Vertical range</label>
                     <select id="pv-vrange" data-persist>
                         <option value="auto" selected>Auto (min/max)</option>
