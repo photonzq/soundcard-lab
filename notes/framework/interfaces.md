@@ -4317,7 +4317,8 @@ and the state record 5840 from layout version 7). One writer, the engine's main 
 | 1792 | 16 × 1216 | Controls: `name` (64), `kind` (0 unknown, 1 analog, 2 digital), `place` (0 a card's mixer element, 1 Windows' endpoint level, 2 PipeWire's volume), `writable`, `db_known`, `step_count`, `value_step`, `node` (the codec node, −1 unknown), `set_by_engine`, `min_db`, `max_db`, `value_db` (64-bit floats), `where` (64 bytes: what the kind was read from), `in_path` (it acts on the microphone in use), a reserved word, `step_db` (128 64-bit floats, the dB of each position, lowest first; none when `step_count` is 0) |
 | 21248 | 8 × 208 | Microphones, PipeWire's input routes: `name` (96), `description` (96), `available` (0 no, 1 yes, 2 unknown), `active`, `index`, `device` |
 
-The source codes are 0 not used, 1 ok, 2 missing, 3 timeout, 4 failed, 5 output not readable, 6 not applied.
+The source codes are 0 not used, 1 ok, 2 missing, 3 timeout, 4 failed, 5 output not readable, 6 not applied, 7 the
+engine's input connected to something that is not a microphone's source.
 
 ### 28.2 What the engine lists and sets
 
@@ -4360,7 +4361,17 @@ the program did instead and how to fix it, in full sentences, never a bare "fail
   "gave no answer within 3 s and was stopped", with the same consequence, and "check that PipeWire runs for this user:
   systemctl --user status pipewire". An exit with an error: "ended with exit code N" or "was ended by signal N", the
   first line of its error output in quotation marks, the consequence, and the same check. Output not readable: what
-  was missing from it (not JSON, no default source, the source's device or routes not found).
+  was missing from it (not JSON, no default source, the source's device or routes not found); a source found through
+  the link of the engine's capture stream is named "the source … linked to the engine's capture stream", not the
+  default source. When that link leads to a node that is not a source, PipeWire records something other than a
+  microphone for the engine, which is no fault of the tool: code 7. For an output (`Audio/Sink`) the message says that
+  PipeWire has connected the engine's input to the monitor of that output, so that the program records its playback,
+  not a microphone, and shows no input gains; that this happens when the microphone's source has no available route
+  or when the monitor is chosen as the input; and to choose an available microphone or plug one in. Another node is
+  named with its class. The microphone in use then reads "the monitor of <output>, not a microphone", no card control
+  is listed, and the total is null. PipeWire's tools are read again every fifth second after codes 5 and 7, as when
+  they answer, so that the controls follow when a microphone is connected again; after a missing tool, a time-out or
+  an error exit only an open or code 67 runs them again.
 - **The codec's description.** Missing or unreadable: the kinds of the card's controls are then unknown, and the
   message says so and which file was read; a card without one (a USB device) is no failure, its controls being of
   unknown kind by definition.
@@ -4398,7 +4409,7 @@ The state's `input_controls` is `null` when the engine gives no mapping, and oth
   `where`;
 - `routes`: for each, `name`, `description`, `available` (`"yes"`, `"no"`, `"unknown"`), `active`;
 - `sources`: for each of `"pipewire"`, `"codec"` and `"mixer"`, `part`, `status` (`"not_used"`, `"ok"`, `"missing"`,
-  `"timeout"`, `"failed"`, `"bad_output"`, `"not_applied"`), `tool`, `message`;
+  `"timeout"`, `"failed"`, `"bad_output"`, `"not_applied"`, `"wrong_source"`), `tool`, `message`;
 - `message`: the reply to the page's last request.
 
 The page's message is `{"type": "input_controls", "action": ...}`: `"refresh"` (code 67); `"set"` with `index` and

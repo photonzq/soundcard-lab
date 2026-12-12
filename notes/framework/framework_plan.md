@@ -6766,9 +6766,14 @@ route's gains (`Internal Mic Boost` $+36$ dB, `Mic Boost` 0 dB), but the convert
 headset's, 0x08 (stream tag 1; 0x11 stayed at 0): the sound still came from the headset, now without its analog
 boost, under the label "Internal Microphone". WirePlumber also moved the engine's capture stream from the
 microphone source to the output's monitor (`alsa_output…analog-stereo`), so that the engine recorded its own
-playback; the engine reported its PipeWire source as unreadable and kept the microphone in use from the card's jacks
-("Mic, in its jack"). Setting the headset's route back restored its gains and the stream's link to the microphone
-source; the engine's PipeWire reading came back with **Refresh**. So on this machine a route alone cannot choose the
+playback. The engine first reported its PipeWire source as unreadable and took the microphone from the card's jacks;
+it now tells this state as its own (source status 7, interfaces Section 28.3). Run again with that change, the
+dialog showed, within one five-second rereading of PipeWire, the microphone as "the monitor of Built-in Audio Analog
+Stereo, not a microphone", no card gains and no total, and the message that PipeWire records the output's playback for
+the program. Setting the headset's route back restored its gains and the stream's link to the microphone source, and
+the controls followed at the next rereading, about 2 s later, without **Refresh**: "Microphone", $+66$ dB. Until that
+rereading, the dialog shows the mixer's new values under the route read last. So on this machine a route alone cannot
+choose the
 microphone, and the engine is right to refuse a route that PipeWire marks not available. Choosing either microphone
 whatever the jack says would need the driver's automatic switching off (the hint `auto_mic=no`, a setting of the
 machine made once with root), which gives the card an input selector, and engine support for that selector; neither
