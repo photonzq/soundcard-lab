@@ -83,6 +83,21 @@
 /* The spot's values after Stop: the last reading, in the disabled text colour, not shown as live (IMP-31). */
 .imp-readout.imp-stale td { color: var(--text-disabled); }
 
+/* Loudspeaker Thiele-Small collapsible panel (Section 49). */
+#imp-ts-details { margin-top: 0; }
+.imp-ts-summary { cursor: pointer; user-select: none; list-style-position: outside; }
+.imp-ts-heading { font-size: 14px; font-weight: 600; }
+.imp-ts-body { margin-top: 6px; }
+.imp-ts-sweeps { border-collapse: collapse; width: 100%; margin: 6px 0 4px; }
+.imp-ts-sweeps td { padding: 2px 6px 2px 0; vertical-align: middle; }
+.imp-ts-sweeps td.imp-ts-sw-name { white-space: nowrap; font-size: 12px; }
+.imp-ts-sweeps td.imp-ts-sw-status { width: 100%; max-width: 0; }
+.imp-ts-sweeps td.imp-ts-sw-btns { white-space: nowrap; padding-right: 0; }
+.imp-ts-sweeps td.imp-ts-sw-btns button { margin-left: 3px; }
+#imp-ts-table { width: 100%; font-family: var(--mono); margin-top: 4px; }
+#imp-ts-table td:not(.num) { font-family: var(--sans); width: 7.2em; }
+#imp-ts-table td.num { overflow: hidden; text-overflow: ellipsis; }
+
 @media (max-width: 1100px) {
     .imp-main { display: block; overflow-y: auto; }
     .imp-main aside, .imp-main aside.imp-cal { width: auto; margin-bottom: 6px; }
