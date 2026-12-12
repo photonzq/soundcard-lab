@@ -453,10 +453,11 @@ static void sgram_segment_done(Spectrogram* g, uint64_t end_index) {
         g->after_break = false;
         std::fill(g->acc.begin(), g->acc.end(), 0.0);
         g->acc_n = 0;
-        if (g->flags.size() > static_cast<size_t>(kSgramPendingMax)) {
-            g->rows.erase(g->rows.begin(), g->rows.begin() + B);
-            g->flags.erase(g->flags.begin());
-            g->times.erase(g->times.begin());
+        if (g->flags.size() > static_cast<size_t>(kSgramPendingMax + kSgramPendingSlack)) {
+            const size_t drop = g->flags.size() - static_cast<size_t>(kSgramPendingMax);
+            g->rows.erase(g->rows.begin(), g->rows.begin() + static_cast<std::ptrdiff_t>(drop * B));
+            g->flags.erase(g->flags.begin(), g->flags.begin() + static_cast<std::ptrdiff_t>(drop));
+            g->times.erase(g->times.begin(), g->times.begin() + static_cast<std::ptrdiff_t>(drop));
         }
     }
     const uint32_t keep = N - g->hop;

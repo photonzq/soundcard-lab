@@ -375,9 +375,10 @@ function onSnapClick(ev) {
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
+    (globalThis.scmSockets ||= []).push(ws);  // the header listens for the state on this connection (header.js)
     ws.onopen = () => {
         optsSynced = false;
-        send({type: "views", scope: false, spectrum: false, spectrogram: false});  // the state only
+        send({type: "views", scope: false, spectrum: false, spectrogram: false, readout: false});  // the state only
     };
     ws.onmessage = ev => {
         if (typeof ev.data !== "string") return;

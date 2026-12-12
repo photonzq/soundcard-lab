@@ -665,11 +665,12 @@ function refillChannels() {
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
+    (globalThis.scmSockets ||= []).push(ws);  // the header listens for the state on this connection (header.js)
     ws.onopen = () => {
         // the stale clock starts at the first connection, so that a page to which no meters message ever comes says
         // so after a few intervals instead of nothing (ui_audit.md, MTR-21)
         if (!lastMetersAt) lastMetersAt = Date.now();
-        send({type: "views", scope: false, spectrum: false, spectrogram: false, meters: true});
+        send({type: "views", scope: false, spectrum: false, spectrogram: false, meters: true, readout: true});
         send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
         send({type: "meters", harmonics: harmSetting()});  // the setting kept in this browser (Section 26.6)
     };

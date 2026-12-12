@@ -1093,7 +1093,7 @@ function sendSpectrogram() {
 
 function sendViews() {
     send({type: "views", scope: $("show-scope").checked, spectrum: $("show-spectrum").checked,
-          spectrogram: $("show-spectrogram").checked, persist: $("show-scope").checked});
+          spectrogram: $("show-spectrogram").checked, persist: $("show-scope").checked, readout: true});
 }
 
 function outputMask() {
@@ -1998,6 +1998,7 @@ function showMeasurements(m, stale) {
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
+    (globalThis.scmSockets ||= []).push(ws);  // the header listens for the state on this connection (header.js)
     ws.binaryType = "arraybuffer";
     ws.onopen = () => { synced = false; notSentShown = false; };
     ws.onmessage = ev => {

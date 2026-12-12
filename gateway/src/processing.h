@@ -156,6 +156,9 @@ void scope_forget_last(Scope* s);
 // the partial average are dropped, and the next row is flagged as following a break.
 constexpr int kSgramMaxRowsPerS = 100;
 constexpr int kSgramPendingMax = 2000;
+// Rows beyond kSgramPendingMax wait until there are this many more, then the oldest go in one move: dropping one
+// row per new row moved the whole backlog 93.75 times a second (performance_review.md).
+constexpr int kSgramPendingSlack = kSgramPendingMax / 4;
 extern const double kSgramOverlaps[4];  // 0, 0.5, 0.75, 0.875
 
 struct Spectrogram {

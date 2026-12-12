@@ -439,7 +439,7 @@
         sock = new WebSocket(`ws://${location.host}/ws`);
         sock.onopen = () => {
             // the state only; sent past send(), which answers the user's own requests
-            sock.send(JSON.stringify({type: "views", scope: false, spectrum: false, spectrogram: false}));
+            sock.send(JSON.stringify({type: "views", scope: false, spectrum: false, spectrogram: false, readout: false}));
         };
         sock.onmessage = ev => {
             if (typeof ev.data !== "string") return;

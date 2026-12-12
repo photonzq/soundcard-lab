@@ -12,13 +12,15 @@
 
 struct mg_connection;
 
-// The views a page can show (gateway.py, VIEWS), as bits of a mask.
+// The views a page can show (gateway.py, VIEWS), as bits of a mask. V_READOUT is the main page's measurements every
+// 0.2 s (the message readout): on by default, so that a connection that never says otherwise keeps it, and asked
+// off by the pages that do not show it (performance_review.md).
 enum View {
     V_SCOPE = 0, V_SPECTRUM, V_SPECTROGRAM, V_OUT_SCOPE, V_OUT_SPECTRUM, V_LOCKIN, V_FRA, V_METERS, V_IMPEDANCE,
-    V_FILTER, V_CALIBRATION, V_PERSIST, V_SWEEP, V_COUNT
+    V_FILTER, V_CALIBRATION, V_PERSIST, V_SWEEP, V_READOUT, V_COUNT
 };
 extern const char* const kViewNames[V_COUNT];
-constexpr unsigned kDefaultViews = (1u << V_SCOPE) | (1u << V_SPECTRUM) | (1u << V_SPECTROGRAM);
+constexpr unsigned kDefaultViews = (1u << V_SCOPE) | (1u << V_SPECTRUM) | (1u << V_SPECTROGRAM) | (1u << V_READOUT);
 
 bool server_start(const char* host, int port, const char* web_dir, char* err, size_t errlen);
 void server_stop();

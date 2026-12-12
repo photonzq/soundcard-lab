@@ -277,6 +277,31 @@ sudo pacman -S --needed otf-latinmodern-math
 
 Restart the browser after installing; `fc-list | grep -i math` lists the math fonts the system has.
 
+### 6. Wi-Fi power saving, when the page is opened over Wi-Fi (suggested)
+
+A wireless card that saves power sleeps between packets, so a page opened from another computer over Wi-Fi waits up to
+a few hundred milliseconds whenever little is being sent. On the Linux machine of these notes the idle round trip went
+from 69 ms on average (303 ms at worst) to 7 ms (71 ms) with NetworkManager's power saving off; a cable gave 2 ms
+(8 ms). The live traces keep the card awake, but a click on a quiet page waits for it. On a computer on mains power,
+switch it off for every Wi-Fi connection:
+
+```bash
+printf '[connection]\nwifi.powersave = 2\n' | sudo tee /etc/NetworkManager/conf.d/wifi-powersave-off.conf
+```
+
+```bash
+sudo systemctl restart NetworkManager
+```
+
+or for one connection only (`nmcli connection show` lists the names; 2 means off, 3 on):
+
+```bash
+sudo nmcli connection modify "<connection name>" 802-11-wireless.powersave 2 && sudo nmcli connection up "<connection name>"
+```
+
+The file in `conf.d` is read after Ubuntu's own `default-wifi-powersave-on.conf` (the names are read in alphabetical
+order), so it wins without that file being edited. `iw dev <device> get power_save` (package `iw`) shows the state.
+
 ## Building and checking on Linux
 
 From this folder, configure and build with the Linux presets. The default target builds the engine program and

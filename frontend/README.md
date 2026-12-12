@@ -639,8 +639,11 @@ through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 USER@HOST`, then `--url http:
 & "C:\ProgramData\anaconda3\python.exe" frontend\tools\perf_profile.py --url http://ADDRESS:8765 --remote-cmd "ssh USER@ADDRESS python3 -" --json perf-remote.json
 ```
 
-`--pages main lockin` limits the pages (by name: main, generator, lockin, fra, sweeps, impedance, meters, files, filters, calibration), `--seconds` sets the window (15 s; a longer one shows the rare stalls of a
-wireless link), `--fps` the gateway's frame rate with `--local`, `--with-output` opens the output stream with `--local`,
-and `--gpu` lets the browser draw on the GPU; without it the canvases are drawn on the CPU, as in the checks, which
-costs more than in a desktop browser. `python frontend/tools/perf_sampler.py 15` on the gateway's computer prints the
-engine's and the gateway's CPU and memory over 15 s by itself.
+`--pages main lockin` limits the pages (by name: main, generator, lockin, fra, sweeps, impedance, meters, files,
+filters, calibration), `--seconds` sets the window (15 s; a longer one shows the rare stalls of a wireless link),
+`--fps` the gateway's frame rate with `--local`, `--with-output` opens the output stream with `--local`, `--set
+main:persist=records:32` sets a control of a page by its id before the measurement, as a user's choice (the scope's
+persistence here; repeat it for more controls), and `--gpu` lets the browser draw on the GPU; without it the canvases
+are drawn on the CPU, as in the checks, which costs more than in a desktop browser. `python
+frontend/tools/perf_sampler.py 15` on the gateway's computer prints the engine's and the gateway's CPU and memory over
+15 s by itself.

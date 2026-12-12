@@ -1727,10 +1727,12 @@ function unitsChanged() {
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
+    (globalThis.scmSockets ||= []).push(ws);  // the header listens for the state on this connection (header.js)
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
         synced = false;
-        send({type: "views", scope: false, spectrum: false, spectrogram: false, out_scope: true, out_spectrum: true});
+        send({type: "views", scope: false, spectrum: false, spectrogram: false, out_scope: true, out_spectrum: true,
+              readout: false});
     };
     ws.onmessage = ev => {
         if (typeof ev.data === "string") {

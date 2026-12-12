@@ -1042,6 +1042,16 @@ void files_init() {
     server_route("/api/download/snapshots", files_download_route);
 }
 
+// Whether the traces offered (files.available) changed since the last call: the state then goes out at once, so
+// that the Files page offers what the gateway has (performance_review.md, After the first five fixes).
+bool files_available_changed() {
+    static std::vector<std::string> last;
+    std::vector<std::string> now = traces_available();
+    if (now == last) return false;
+    last = std::move(now);
+    return true;
+}
+
 bool files_handle(const char* kind, const Msg* m) {
     if (std::strcmp(kind, "files") != 0) return false;
     files_message(m);
