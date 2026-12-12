@@ -474,10 +474,15 @@ function interpAt(p, key, f) {
 // Numbers in fixed formats (interfaces.md, Section 9; ui_audit.md, FLT-8, FLT-9): a frequency in Hz with one decimal,
 // a gain in dB with two (a minus only where negative, as fnum writes it), a phase in degrees with one, a time in ms with three, so that the readouts keep their
 // widths as the values change; "-" for a value that does not exist (fixedText of plot.js).
-const fHz = f => fixedText(f, 1) + " Hz";
-const fDb = v => (v === null || v === undefined || !isFinite(v) ? "-" : fixedText(v, 2) + " dB");
-const fMs = s => (s === null || s === undefined || !isFinite(s) ? "-" : fixedText(s * 1e3, 3) + " ms");
-const fPct = v => (v === null || v === undefined || !isFinite(v) ? "-" : fixedText(v, 2) + " %");
+// The unit is in each row's name, the two columns sharing it, and each value is fitted to the 10 characters a column
+// holds in the side bar (fitText: fewer decimals, then scientific notation; interfaces.md, Section 9.4; ui_audit.md,
+// LAY-8).
+const RO_CHARS = 10;
+const fitRo = (v, dec) => (v === null || v === undefined || !isFinite(v) ? "-" : fitText(v, dec, RO_CHARS));
+const fHz = f => fitRo(f, 1);
+const fDb = v => fitRo(v, 2);
+const fMs = s => (s === null || s === undefined || !isFinite(s) ? "-" : fitRo(s * 1e3, 3));
+const fPct = v => fitRo(v, 2);
 
 // The readouts' table (filters.html): six rows that are always there, a column for the applied filter and one for the
 // filter being edited, "-" where a value does not exist (no such side, no filter, a design with a problem); the edited

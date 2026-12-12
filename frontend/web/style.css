@@ -509,6 +509,25 @@ table.counters th.num {
     text-align: right;
 }
 
+/* A table of values in a fixed layout (interfaces.md, Section 9.4): the page gives its columns' widths in characters of
+   the monospaced font, in which the numbers are drawn, each with a character of space; names and headings in the
+   system font; the values fitted to their columns (fitText), a cell clipping as the last resort, its whole text shown
+   on hover (Section 9.6). */
+table.fixed-values {
+    table-layout: fixed;
+    font-family: var(--mono);
+}
+table.fixed-values td, table.fixed-values th {
+    padding: 0 1ch 0 0;
+}
+table.fixed-values th, table.fixed-values td:not(.num) {
+    font-family: var(--sans);
+}
+table.fixed-values td.num {
+    white-space: nowrap;
+    overflow: hidden;
+}
+
 /* The main page's measurements tables in a fixed layout (interfaces.md, Section 9.4): widths set by app.js in characters
    of the monospaced font, so that no value moves a column; the label column keeps the Windows font, wraps a long
    label and stays in place while the channel columns scroll sideways in their box (.mt-scroll). Its background is

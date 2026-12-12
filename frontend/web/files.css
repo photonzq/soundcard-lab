@@ -1,10 +1,16 @@
 /* The Files page (files.html): the rules that only this page uses. The rules that several pages share are in
    style.css, which the page loads first (ui_audit.md, SHR-21). */
 
-/* The Files page's names (recordings, snapshots) are never broken at their hyphens (usability review 4.4). */
-#rec-files td:first-child, #snap-files td:first-child { white-space: nowrap; }
-/* The Files page's tables keep their columns while a recording grows (ui_audit.md, FIL-7): the Size column at least
-   eleven characters of the monospaced font ("12345.6 MB"), the action cells (Zip, Delete) in the text font, on one
-   line, at the right. */
-#rec-files td.num, #snap-files td.num { width: 11ch; }
+/* The Files page's tables in a fixed layout within their panel (ui_audit.md, FIL-7, LAY-9): the columns of the
+   colgroup that files.js writes, the name taking the room left, the streams or files half the table (wrapped: they
+   hold their export links), Size eleven characters of the monospaced font ("12345.6 MB", 6.5em), the actions (Zip,
+   Delete) 9em, on one line, at the right. A name is never broken at its hyphens (usability review 4.4); a name longer
+   than its column is cut with an ellipsis and shown whole on hover (the user's choice, LAY-9; interfaces.md,
+   Section 9.6). */
+#rec-files, #snap-files { table-layout: fixed; }
+#rec-files col.f-what, #snap-files col.f-what { width: 50%; }
+#rec-files col.f-size, #snap-files col.f-size { width: 6.5em; }
+#rec-files col.f-act, #snap-files col.f-act { width: 9em; }
+#rec-files td:first-child, #snap-files td:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rec-files td.num, #snap-files td.num { white-space: nowrap; overflow: hidden; }
 #rec-files td.act, #snap-files td.act { text-align: right; white-space: nowrap; }

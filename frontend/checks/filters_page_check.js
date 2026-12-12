@@ -379,8 +379,14 @@ deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA, summary: "high-pas
          preview: {cfg: cfgB, summary: "high-pass 40 Hz", problems: ["the design is not stable"], plots: null}});
 const ro = id => elements[`f-ro-${id}`].textContent;
 check(`FLT-8: the applied column (${["enbw", "settle", "hp", "lp", "over", "rise"].map(r => ro(r + "-a")).join(" | ")}) (1 = fixed formats)`,
-      ro("enbw-a") === "19980.5 Hz" && ro("settle-a") === "0.500 ms" && ro("hp-a") === "-3.01 dB" && ro("lp-a") === "-3.00 dB" &&
-      ro("over-a") === "0.34 %" && ro("rise-a") === "0.018 ms" ? 1 : 0, 1, 0);
+      ro("enbw-a") === "19980.5" && ro("settle-a") === "0.500" && ro("hp-a") === "-3.01" && ro("lp-a") === "-3.00" &&
+      ro("over-a") === "0.34" && ro("rise-a") === "0.018" ? 1 : 0, 1, 0);
+// LAY-8: the units in the rows' names, the values fitted to 10 characters
+check("LAY-8: each row's name carries its unit (1 = Hz, ms, dB, dB, %, ms)",
+      /Noise bandwidth \(Hz\)/.test(html) && /Settles to 80 dB \(ms\)/.test(html) && /high-pass corner \(dB\)</.test(html) &&
+      /low-pass corner \(dB\)</.test(html) && /overshoot \(%\)</.test(html) && /10 to 90 % \(ms\)</.test(html) ? 1 : 0, 1, 0);
+check(`LAY-8: a settling time of 1234.5678 s fitted to 10 characters, a decimal dropped ("${run("fMs(1234.5678)")}"; ` +
+      "1 = 1234567.80)", run("fMs(1234.5678)") === "1234567.80" ? 1 : 0, 1, 0);
 check("FLT-8: the edited column with a problem: every row '-', the problem under the table (1 = yes)",
       ["enbw", "settle", "hp", "lp", "over", "rise"].every(r => ro(r + "-e") === "-") &&
       elements["f-problem"].textContent === "Being edited: the design is not stable" ? 1 : 0, 1, 0);
@@ -391,7 +397,7 @@ const noLp = Object.assign({}, plotsA, {gain_at_corner_db: {highpass: -3.0103}, 
 deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA, summary: "high-pass 20 Hz", plots: noLp},
          preview: {cfg: cfgA, summary: "high-pass 20 Hz", problems: [], plots: noLp}});
 check("FLT-8: without a low-pass its rows read '-', the rows stay (1 = yes)",
-      ro("lp-a") === "-" && ro("over-e") === "-" && ro("rise-a") === "-" && ro("hp-e") === "-3.01 dB" &&
+      ro("lp-a") === "-" && ro("over-e") === "-" && ro("rise-a") === "-" && ro("hp-e") === "-3.01" &&
       elements["f-problem"].textContent === "" ? 1 : 0, 1, 0);
 
 // FLT-9: the cursor's readout in the heading of the plot the pointer is on, in fixed formats, "being edited" as the legend.

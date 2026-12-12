@@ -16,6 +16,7 @@
 .filter-readouts { table-layout: fixed; }
 .filter-readouts th:first-child { width: 42%; }
 .filter-readouts td:first-child { white-space: normal; }  /* fixed names: wrapping moves nothing */
+.filter-readouts td.num { white-space: nowrap; overflow: hidden; }  /* values fitted (filters.js); a clip the last resort */
 .f-oneline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .form > .f-wide { grid-column: 1 / -1; }
 .legend-line { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--ch1); vertical-align: middle;
@@ -129,12 +130,12 @@
             <h2>Readouts</h2>
             <table class="counters small filter-readouts" id="f-readouts">
                 <tr><th></th><th class="num" id="f-ro-applied">Applied</th><th class="num" id="f-ro-edited">Being edited</th></tr>
-                <tr><td title="Noise bandwidth">Noise bandwidth</td><td class="num" id="f-ro-enbw-a">-</td><td class="num" id="f-ro-enbw-e">-</td></tr>
-                <tr><td title="Settles (80 dB)">Settles (80 dB)</td><td class="num" id="f-ro-settle-a">-</td><td class="num" id="f-ro-settle-e">-</td></tr>
-                <tr><td title="Gain at the high-pass corner">At the high-pass corner</td><td class="num" id="f-ro-hp-a">-</td><td class="num" id="f-ro-hp-e">-</td></tr>
-                <tr><td title="Gain at the low-pass corner">At the low-pass corner</td><td class="num" id="f-ro-lp-a">-</td><td class="num" id="f-ro-lp-e">-</td></tr>
-                <tr><td title="The low-pass step's overshoot">Low-pass overshoot</td><td class="num" id="f-ro-over-a">-</td><td class="num" id="f-ro-over-e">-</td></tr>
-                <tr><td title="The low-pass step's rise, 10 to 90 %">Low-pass rise, 10 to 90 %</td><td class="num" id="f-ro-rise-a">-</td><td class="num" id="f-ro-rise-e">-</td></tr>
+                <tr><td title="Noise bandwidth (Hz)">Noise bandwidth (Hz)</td><td class="num" id="f-ro-enbw-a">-</td><td class="num" id="f-ro-enbw-e">-</td></tr>
+                <tr><td title="Settles to 80 dB (ms)">Settles to 80 dB (ms)</td><td class="num" id="f-ro-settle-a">-</td><td class="num" id="f-ro-settle-e">-</td></tr>
+                <tr><td title="Gain at the high-pass corner (dB)">At the high-pass corner (dB)</td><td class="num" id="f-ro-hp-a">-</td><td class="num" id="f-ro-hp-e">-</td></tr>
+                <tr><td title="Gain at the low-pass corner (dB)">At the low-pass corner (dB)</td><td class="num" id="f-ro-lp-a">-</td><td class="num" id="f-ro-lp-e">-</td></tr>
+                <tr><td title="The low-pass step's overshoot (%)">Low-pass overshoot (%)</td><td class="num" id="f-ro-over-a">-</td><td class="num" id="f-ro-over-e">-</td></tr>
+                <tr><td title="The low-pass step's rise, 10 to 90 % (ms)">Low-pass rise, 10 to 90 % (ms)</td><td class="num" id="f-ro-rise-a">-</td><td class="num" id="f-ro-rise-e">-</td></tr>
             </table>
             <p id="f-problem" class="small msg-line-2 status-error"></p>
         </div>
