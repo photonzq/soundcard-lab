@@ -105,6 +105,8 @@ for (const m of html.matchAll(/<\w+\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {  // other 
 elements.scope = Object.assign(elements.scope, mockCanvas(800, 300));
 elements.spectrum = Object.assign(elements.spectrum, mockCanvas(800, 300));
 elements.spectrogram = Object.assign(elements.spectrogram, mockCanvas(800, 300));
+// the cross box's correlation and the spectrogram's slices (Section 51)
+for (const id of ["corr-plot", "sg-slice-row", "sg-slice-bin"]) elements[id] = Object.assign(elements[id], mockCanvas(300, 150));
 
 const sent = [];
 const intervals = [];
@@ -2094,6 +2096,152 @@ console.log("the tone generator's level knob");
     deliver(JSON.stringify(state0));
     check(`REN-3: the empty plots' text once the input gives samples again ("${run("noDataText()")}"; 1 = 'no data')`,
           run("noDataText()") === "no data" ? 1 : 0, 1, 0);
+}
+
+// ---- correlation, band power, clipped frames, spectrogram slices and pulse rows (framework_plan.md, Section 51) -----
+console.log("correlation, band power, clipped frames, slices and pulse rows");
+{
+    const specState = over => fresh({spectrum: Object.assign({}, baseState.spectrum, over)});
+    // A spectrum frame of two channels and the cross row: the cross row holds a correlation peaking at lag +37 frames
+    // (index 37 + (points - 1) / 2), the channels -120 dBFS.
+    const points = 4097, half = (points - 1) / 2;
+    const vals = new Float32Array(3 * points).fill(-120);
+    for (let i = 0; i < points; i++) vals[2 * points + i] = Math.exp(-0.5 * ((i - half - 37) / 3) ** 2);
+    const corrFrame = () => frame(2, 3, points, 2, 0, 48000 / 8192, vals);
+    const sctx = elements.spectrum.getContext("2d"), cctx = elements["corr-plot"].getContext("2d");
+    const crossStrokes = ctx => (ctx.strokes || []).filter(s => s === "--cross").length;
+
+    // the real part: the spectrum draws the cross row, and the cursor names it
+    deliver(JSON.stringify(specState({cross: "real"})));
+    sctx.strokes = [];
+    deliver(corrFrame());
+    check("cross form real: the spectrum draws the cross row (strokes in --cross, at least 1)",
+          crossStrokes(sctx) >= 1 ? 1 : 0, 1, 0);
+    run("hover = {plot: 'spectrum', x: 400, y: 100}; specCursor()");
+    check("cross form real: the spectrum's cursor reads the cross row (1 = 'Cross' in it)",
+          /Cross/.test(elements["spec-cursor"].innerHTML) ? 1 : 0, 1, 0);
+
+    // a correlation form: the spectrum leaves the cross row out, the box draws it, the cursor leaves it out
+    deliver(JSON.stringify(specState({cross: "correlation"})));
+    elements.cross.value = "correlation";  // the user's choice in the box (the state follows it)
+    fire("cross");
+    const lastSpec = sent.filter(m => m.type === "spectrum").pop();
+    check("choosing Correlation sends cross 'correlation' (1 = yes)", lastSpec && lastSpec.cross === "correlation" ? 1 : 0, 1, 0);
+    check(`cross form correlation: the box's summary ("${elements["cross-sum"].textContent}")`,
+          elements["cross-sum"].textContent.startsWith("Cross-spectrum: correlation, channels 1 and 2") ? 1 : 0, 1, 0);
+    check("  the spectrum's noise line hidden under a correlation form (1 = hidden)", elements["cross-info"].hidden ? 1 : 0, 1, 0);
+    sctx.strokes = []; cctx.strokes = [];
+    deliver(corrFrame());
+    check("cross form correlation: the spectrum draws no cross row (strokes in --cross)", crossStrokes(sctx), 0, 0);
+    check("  the cross box draws it (strokes in --cross, at least 1)", crossStrokes(cctx) >= 1 ? 1 : 0, 1, 0);
+    run("hover = {plot: 'spectrum', x: 400, y: 100}; specCursor()");
+    check("  the spectrum's cursor leaves it out (1 = no 'Cross')", /Cross/.test(elements["spec-cursor"].innerHTML) ? 0 : 1, 1, 0);
+    run("hover = null");
+    const lag = 37.25;
+    deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 8, target: 0,
+        run_state: "running", rejected: 0,
+        correlation: {form: "correlation", lag_frames: lag, delay_s: lag / 48000, peak: 0.998, a: 0, b: 1}}));
+    const ci = elements["corr-info"].textContent;
+    check(`the delay line ("${ci}"): Ch 2 against Ch 1, ${(lag / 48).toFixed(4)} ms, ${lag.toFixed(2)} frames, peak 0.998 (1 = yes)`,
+          /Ch 2 against Ch 1:/.test(ci) && ci.includes((lag / 48).toFixed(4)) && ci.includes(lag.toFixed(2)) &&
+          ci.includes("0.998") ? 1 : 0, 1, 0);
+    check("no noise line under a correlation form (cross-info empty)", elements["cross-info"].textContent.length, 0, 0);
+    deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 8, target: 0,
+        run_state: "running", correlation: {form: "correlation", lag_frames: null, delay_s: null, peak: null, a: 0, b: 1}}));
+    check(`no positive value: the line says so ("${elements["corr-info"].textContent}")`,
+          /No peak/.test(elements["corr-info"].textContent) ? 1 : 0, 1, 0);
+    // the lag range: ±1 ms of the 42.7 ms either side; the x labels of the plot in ms
+    elements["corr-span"].value = "0.001";
+    cctx.texts = [];
+    fire("corr-span");
+    check(`lag range ±1 ms: the plot's x labels reach ±1 ms (${(cctx.texts || []).join(" ")}; 1 = '-1.0', '1.0' and 'ms')`,
+          ["-1.0", "1.0", "ms"].every(t => (cctx.texts || []).includes(t)) ? 1 : 0, 1, 0);
+    elements["corr-span"].value = "0";
+    fire("corr-span");
+
+    // clipped frames left out: the box sends reject_overload, the line gives the count
+    elements["avg-reject"].checked = true;
+    let n0 = sent.length;
+    fire("avg-reject");
+    const sm = sent.slice(n0).filter(m => m.type === "spectrum").pop();
+    check("Leave out clipped FFT frames sends reject_overload true (1 = yes)", sm && sm.reject_overload === true ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(specState({cross: "off", reject_overload: true})));
+    deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 8, target: 0,
+        run_state: "running", rejected: 5}));
+    check(`the count left out ("${elements["avg-rejected"].textContent}")`,
+          /Clipped FFT frames left out:\s*5$/.test(elements["avg-rejected"].textContent) ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(specState({cross: "off", reject_overload: false})));
+    check("another page's change follows into the box (1 = unchecked)", elements["avg-reject"].checked ? 0 : 1, 1, 0);
+
+    // band power: 900 to 1100 Hz over five bins at -10 dBFS inside and one just outside
+    const df = 48000 / 8192, bvals = new Float32Array(2 * points).fill(-300);
+    const kIn = [154, 155, 156, 157, 158], kOut = 188;  // 902.3 .. 925.8 Hz in, 1101.6 Hz out
+    for (const k of kIn) bvals[k] = -10;
+    bvals[kOut] = -10;
+    for (const k of kIn) bvals[points + k] = -30;
+    elements["band-on"].checked = true;
+    elements["band-lo"].value = "900"; elements["band-hi"].value = "1100";
+    fire("band-on");
+    deliver(frame(2, 2, points, 0, 0, df, bvals));
+    const enbw = run("spectrumEnbw()"), want = 10 * Math.log10(5 * 0.1 / enbw);
+    check(`band power, channel 1: 10 log10(5 x 0.1 / ENBW ${enbw.toFixed(4)}) dBFS`,
+          run("bandPowers(specFrame, 900, 1100)[0].db"), want, 1e-9);
+    check("band power, channel 2: 20 dB lower", run("bandPowers(specFrame, 900, 1100)[1].db"), want - 20, 1e-9);
+    const bi = elements["band-info"].textContent;
+    check(`the box's line ("${bi}"): ${want.toFixed(2)} dBFS and the rms ${(Math.pow(10, want / 20) / Math.SQRT2).toFixed(4)} FS`,
+          bi.includes(want.toFixed(2) + " dBFS") && bi.includes((Math.pow(10, want / 20) / Math.SQRT2).toFixed(4)) ? 1 : 0, 1, 0);
+    check(`the summary ("${elements["band-sum"].textContent}")`,
+          elements["band-sum"].textContent === "Band power: 900 Hz to 1.1 kHz" ? 1 : 0, 1, 0);
+    elements["band-hi"].value = "800";
+    fire("band-hi");
+    check(`edges the wrong way round are named ("${elements["band-info"].textContent}")`,
+          /upper edge/.test(elements["band-info"].textContent) ? 1 : 0, 1, 0);
+    elements["band-on"].checked = false;
+    elements["band-hi"].value = "1100";
+    fire("band-on");
+
+    // spectrogram slices: the point under the pointer, a click holds it, another releases it
+    elements["sg-slices"].checked = true;
+    fire("sg-slices");
+    check("Slices at the cursor shows the slices' box (1 = shown)", elements["sg-slices-box"].hidden ? 0 : 1, 1, 0);
+    const P = run("sgramPlot"), x = P.m.l + P.pw / 2, y = P.m.t + P.ph / 4;
+    elements.spectrogram.dispatch("pointermove", {clientX: x, clientY: y});
+    const info = elements["sg-slice-info"].textContent;
+    check(`under the pointer: the slices' line names a row and a bin ("${info}")`,
+          /^Row .* s, bin .* Hz; a click holds it$/.test(info) || run("sg.count") === 0 ? 1 : 0, 1, 0);
+    elements.spectrogram.dispatch("click", {clientX: x, clientY: y});
+    check("a click holds the point (1 = held)", run("sgPin") ? 1 : 0, 1, 0);
+    const held = run("JSON.stringify(sgPin)");
+    elements.spectrogram.dispatch("pointermove", {clientX: x + 50, clientY: y + 30});
+    check("the held point stays while the pointer moves (1 = same)", run("JSON.stringify(sgPin)") === held ? 1 : 0, 1, 0);
+    // the pointer is at half the plot's width and a quarter of its height: in the waterfall (frequency across, time
+    // down) the frequency at half the axis and a quarter of the span's age; in the classic layout (time across, the
+    // newest at the right, frequency up) the frequency at three quarters of the axis and half the span's age
+    const pt = JSON.parse(held), sm2 = run("sgMap"), wf = elements["sg-orient"].value === "waterfall";
+    check(`the held point is the pointer's frequency (Hz, ${wf ? "waterfall" : "classic"} layout)`,
+          pt.fr, sm2.ax.at(wf ? 0.5 : 0.75), 1e-9 * sm2.ax.fmax);
+    check("and its age (s)", pt.age, sm2.span * (wf ? 0.25 : 0.5), 1e-9);
+    elements.spectrogram.dispatch("click", {clientX: x, clientY: y});
+    check("another click releases it (1 = released)", run("sgPin") ? 0 : 1, 1, 0);
+    elements["sg-slices"].checked = false;
+    fire("sg-slices");
+    check("off: the box hidden again (1 = hidden)", elements["sg-slices-box"].hidden ? 1 : 0, 1, 0);
+
+    // pulse rows of the waveform table, times with the row's prefix
+    const wave = {mean: 0.05, rms: 0.287, ac_rms: 0.283, max: 0.4527, min: -0.3515, pp: 0.8042, crest: 1.576,
+                  rms_dbfs: -7.83, freq_hz: 1000.294, low: -0.347487, high: 0.448719, rise_s: 0.000293927,
+                  fall_s: 0.00029452, overshoot_pct: 0.505051, width_s: 0.000499084, duty_pct: 49.9231};
+    deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 4, target: 0,
+        complete: false, hold: false, data_seconds: 1, source: "engine", run_state: "running",
+        measurements: {waveform: [wave, Object.assign({}, wave, {rise_s: null, duty_pct: null})], spectrum: []}}));
+    const cellOf = (label, c) => (mtCellsOf("m-wave", label)[c] || {}).t;
+    for (const [label, c, want2] of [["Low level (FS)", 0, "-0.3475"], ["High level (FS)", 0, "0.4487"],
+                                    ["Rise time (µs)", 0, "293.927"], ["Rise time (µs)", 1, "-"],
+                                    ["Fall time (µs)", 0, "294.520"], ["Overshoot (%)", 0, "0.51"],
+                                    ["Pulse width (µs)", 0, "499.084"], ["Duty cycle (%)", 0, "49.92"],
+                                    ["Duty cycle (%)", 1, "-"]])
+        check(`pulse row ${label}, channel ${c + 1}: "${cellOf(label, c)}" (1 = "${want2}")`,
+              cellOf(label, c) === want2 ? 1 : 0, 1, 0);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

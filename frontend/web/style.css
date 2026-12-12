@@ -750,3 +750,10 @@ button.hdr-icon {
     padding-right: 6px;
     align-self: center;
 }
+
+/* The cross box's correlation against lag and the spectrogram's slices (framework_plan.md, Section 51): plots of a
+   fixed height, outside the panels' flexible canvas. */
+canvas.side-plot { flex: none; height: 150px; }
+#sg-slices-box { flex: none; }
+#sg-slices-box .slices { display: flex; gap: 8px; height: 150px; }
+#sg-slices-box .slices canvas { flex: 1; min-width: 0; height: 100%; }
