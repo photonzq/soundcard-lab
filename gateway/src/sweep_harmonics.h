@@ -16,6 +16,7 @@ struct SweepHarmonic {
     double low_hz, high_hz;   // its range (Eq. 148); low > high when it is read nowhere
     double offset_ms;         // -1000 L ln k: its place relative to the linear response
     std::vector<double> dbc;  // its level at each frequency (dB re the fundamental), NaN outside its range
+    std::vector<double> noise_dbc;  // the noise floor of that reading (Eq. 151), NaN outside its range or without one
 };
 
 struct SweepHarmonics {
@@ -29,6 +30,8 @@ struct SweepHarmonics {
     double resolution_hz = 0.0;                         // 1 / (w + p)
     std::vector<double> freq_hz;                        // f_j = f1 2^(j/24) up to f2
     std::vector<double> thd_dbc;                        // Eq. (149), NaN where no harmonic is read
+    std::vector<double> thd_noise_dbc;                  // the THD's floor, from the same harmonics' floors
+    double noise_from_ms = 0.0;                         // where the noise window starts (ms from the origin), NaN: none
     std::vector<SweepHarmonic> harmonics;               // k = 2 .. K
     std::vector<int> cut;                               // the harmonics whose window starts before the first frame
     bool filter_corrected = false;

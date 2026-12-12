@@ -410,16 +410,23 @@ function showResult(data) {
 }
 
 // The sweep's harmonics for the impulse shown (interfaces.md, Section 13.3), as rows laid out as the stepped result's:
-// the frequencies in row 0, the THD in row 6 and the 2nd to the 5th harmonic in rows 7 to 10, NaN where not read;
-// null when the impulse shown has none.
+// the frequencies in row 0, the THD in row 6 and the 2nd to the 5th harmonic in rows 7 to 10, then the noise floors of
+// the 2nd to the 5th in rows 11 to 14 and the THD's in row 15 (plan, Eq. 151), NaN where not read; null when the
+// impulse shown has none.
 function harmonicsShown() {
     const h = sweepHarmonics;
     if (!h || !impulse || h.run !== impulse.run) return null;
     const rows = [h.freq_hz.map(Number)];
     const nan = () => rows[0].map(() => NaN);
-    for (let r = 1; r <= 10; ++r) rows[r] = nan();
-    rows[6] = h.thd_dbc.map(v => (v === null ? NaN : v));
-    for (const hk of h.harmonics) if (hk.k >= 2 && hk.k <= 5) rows[5 + hk.k] = hk.dbc.map(v => (v === null ? NaN : v));
+    const num = v => (v === null || v === undefined ? NaN : v);
+    for (let r = 1; r <= 15; ++r) rows[r] = nan();
+    rows[6] = h.thd_dbc.map(num);
+    if (h.thd_noise_dbc) rows[15] = h.thd_noise_dbc.map(num);
+    for (const hk of h.harmonics) {
+        if (hk.k < 2 || hk.k > 5) continue;
+        rows[5 + hk.k] = hk.dbc.map(num);
+        if (hk.noise_dbc) rows[9 + hk.k] = hk.noise_dbc.map(num);
+    }
     return {rows, message: h.message || "", run: h.run};
 }
 
@@ -443,6 +450,7 @@ function displayResult() {
     el("legend").hidden = el("coherence-panel").hidden = !dual;
     el("distortion-panel").hidden = !hasDistortion;
     el("dist-csv").hidden = !swept;
+    el("dist-noise-key").hidden = !swept;
     el("dist-note").hidden = !swept;
     el("dist-note").textContent = harmonics ? harmonics.message : "";
     el("dist-note").title = el("dist-note").textContent;
@@ -863,8 +871,10 @@ function redraw() {
             item.unit = micro ? "µs" : "ms";
             traces = traces.map(t => t.map(v => (Number.isFinite(v) ? v * (micro ? 1e6 : 1e3) : null)));
         }
-        const values = traces.flat().filter(Number.isFinite);
-        if (distortion && swept && !values.length) {
+        // a sweep's 2nd harmonic's noise floor (Eq. 151), drawn dashed with the harmonics and inside the plot's range
+        const noise = distortion && swept ? src.rows[11] : null;
+        const values = traces.flat().concat(noise || []).filter(Number.isFinite);
+        if (distortion && swept && !traces.flat().some(Number.isFinite)) {
             p.frame("Hz", item.unit);
             p.message(src.message || "No harmonics read in this band");
             item.readout.innerHTML = "";
@@ -939,6 +949,21 @@ function redraw() {
                 else c.stroke();
             }
         }
+        if (noise) {
+            c.strokeStyle = cssVar("--text2");
+            c.lineWidth = 1.5;
+            c.setLineDash([5, 4]);
+            c.beginPath();
+            let open = false;
+            for (const [n, value] of noise.entries()) {
+                if (!Number.isFinite(value)) { open = false; continue; }
+                const x = p.m.l + xpos(frequencies[n]), y = p.m.t + ypos(value);
+                if (open) c.lineTo(x, y); else c.moveTo(x, y);
+                open = true;
+            }
+            c.stroke();
+            c.setLineDash([]);
+        }
         if (margins && (item.id === "magnitude" || phase))
             drawMargins(p, item, margins, xpos, ypos, domain, marginsUnity());
         if (at !== null && at < frequencies.length) {
@@ -954,6 +979,7 @@ function redraw() {
                 const label = item.labels ? item.labels[i] : (dual && traces.length > 1 ? "H" + (i + 1) + " " : "");
                 return label + fnum(Number.isFinite(value) ? value : null, 4, 2, true);
             });
+            if (noise) val.push("noise " + fnum(Number.isFinite(noise[at]) ? noise[at] : null, 4, 2, true));
             // fixed-width fields (interfaces.md, Section 9): hertz with one decimal, values with two, "-" where a
             // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
             item.readout.innerHTML = fnum(frequencies[at], 5, 1, false) + " Hz, " + val.join(", ") + " " + item.unit;
@@ -1169,13 +1195,15 @@ const csvName = unit => unit.toLowerCase().replace(/ /g, "_").replace("/", "_per
 const csvCalibration = () => '"' + (CalUnits.calibration()?.name || "(unsaved)").replace(/"/g, '""') + '"';
 
 // The Distortion plot's own Save CSV for a synchronised sweep's harmonics (Section 13.3), on their frequencies, which
-// are not the gated response's: the THD and the 2nd to the 5th harmonic in dBc, empty where not read.
+// are not the gated response's: the THD and the 2nd to the 5th harmonic in dBc, then their noise floors (plan,
+// Eq. 151), empty where not read.
 el("dist-csv").addEventListener("click", () => {
     const h = harmonicsShown();
     if (!h) return;
-    const columns = [0, 6, 7, 8, 9, 10].map(r => h.rows[r]);
+    const columns = [0, 6, 7, 8, 9, 10, 15, 11, 12, 13, 14].map(r => h.rows[r]);
     const lines = h.rows[0].map((_, n) => columns.map(c => (Number.isFinite(c[n]) ? c[n] : "")).join(","));
-    const text = ["frequency_hz,thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc,hd5_dbc", ...lines, ""].join("\r\n");
+    const text = ["frequency_hz,thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc,hd5_dbc,thd_noise_dbc,hd2_noise_dbc,hd3_noise_dbc," +
+                  "hd4_noise_dbc,hd5_noise_dbc", ...lines, ""].join("\r\n");
     const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
     downloadFile(url, "fra-run-" + h.run + "-harmonics.csv");
     setTimeout(() => URL.revokeObjectURL(url), 1000);

@@ -17,6 +17,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -120,7 +121,10 @@ static Sim simulate(double seconds) {
 
 // The response of y to x by the engine's regularised division, kept from `before_s` ahead of the origin (or L ln 6 by
 // default) to 0.6 s after it, as an impulse result of the run `run` (excitation 0, complete).
-static FraImpulse deconvolve(const Sim& s, const std::vector<double>& y, int64_t delay, double before_s = -1.0) {
+// With noise_sigma > 0, white Gaussian noise of that standard deviation (FS) is added over the whole record, as a
+// room's noise is.
+static FraImpulse deconvolve(const Sim& s, const std::vector<double>& y, int64_t delay, double before_s = -1.0,
+                             double noise_sigma = 0.0) {
     const auto before = static_cast<int64_t>(std::llround(0.1 * kFs)), tail = static_cast<int64_t>(std::llround(0.5 * kFs));
     const int64_t record = before + delay + static_cast<int64_t>(s.x.size()) + tail;
     uint32_t nfft = 4;
@@ -129,6 +133,11 @@ static FraImpulse deconvolve(const Sim& s, const std::vector<double>& y, int64_t
     for (size_t i = 0; i < s.x.size(); ++i) {
         xr[static_cast<size_t>(before) + i] = s.x[i];
         yr[static_cast<size_t>(before + delay) + i] = y[i];
+    }
+    if (noise_sigma > 0.0) {
+        std::mt19937 rng(12345);
+        std::normal_distribution<double> gauss(0.0, noise_sigma);
+        for (int64_t i = 0; i < record; ++i) yr[static_cast<size_t>(i)] += gauss(rng);
     }
     FftRealD* f = fft_reald_create(nfft);
     fft_reald_forward(f, xr.data(), X.data(), work.data());
@@ -383,6 +392,66 @@ int main() {
             check_text("message", yyjson_get_str(yyjson_obj_get(o, "message")), "");
         }
         yyjson_doc_free(doc);
+    }
+
+    std::printf("the noise floor (Eq. 151) and the window's cap (Eq. 146)\n");
+    {
+        check("the noise window found at the end of the tail (1 = yes)", std::isfinite(h.noise_from_ms) ? 1 : 0, 1, 0);
+        check("  it starts n = w + p before the impulse's end (ms)", h.noise_from_ms,
+              1000.0 * static_cast<double>(imp.end_frame - std::llround(w * kFs) - std::llround(p * kFs)) / kFs, 1e-9);
+        double highest = -1e9;
+        for (const SweepHarmonic& hk : h.harmonics)
+            for (double v : hk.noise_dbc)
+                if (std::isfinite(v)) highest = std::max(highest, v);
+        // the smallest harmonic, the 5th, lies at -82.2 dBc: the floor without noise at least 6 dB under it keeps it
+        // within 1 dB (10 log10(1 + 10^-0.6) = 0.97 dB); it reads within 0.1 dB above
+        check("noiseless: the highest floor of any harmonic, at most -88.2 dBc (dBc)", std::min(highest, -88.2), highest,
+              0);
+        // white noise over the whole record, the floor near -68 dBc for the 2nd harmonic at 1 kHz (Eq. 151)
+        const SweepHarmonics hn = sweep_harmonics(deconvolve(sim, sim.y, 1234, -1.0, 1e-3), nullptr);
+        const double df_n = kFs / 32768.0;  // the transform of a window of 64.3 ms at 48 kHz
+        std::vector<double> err2, err5;
+        for (size_t i = 0; i < hn.freq_hz.size(); ++i) {
+            const SweepHarmonic &h2 = hn.harmonics[0], &h5 = hn.harmonics[3];
+            if (std::isfinite(h2.dbc[i]) && std::isfinite(h2.noise_dbc[i]) && 2 * hn.freq_hz[i] <= 0.40 * kFs &&
+                h2.noise_dbc[i] <= 20 * std::log10(exact_hd(2)) - 10) {
+                const double expect = 10 * std::log10(exact_hd(2) * exact_hd(2) + std::pow(10.0, h2.noise_dbc[i] / 10));
+                err2.push_back(std::fabs(h2.dbc[i] - expect));
+            }
+            const double bins5 = 5 * hn.freq_hz[i] * (std::pow(2.0, 1.0 / 48) - std::pow(2.0, -1.0 / 48)) / df_n;
+            if (std::isfinite(h5.dbc[i]) && std::isfinite(h5.noise_dbc[i]) && bins5 >= 16 &&
+                h5.noise_dbc[i] >= 20 * std::log10(exact_hd(5)) + 10)
+                err5.push_back(std::fabs(h5.dbc[i] - h5.noise_dbc[i]));
+        }
+        const auto median = [](std::vector<double> v) {
+            if (v.empty()) return kNaN;
+            std::sort(v.begin(), v.end());
+            return v[v.size() / 2];
+        };
+        std::printf("    (2nd harmonic 10 dB or more above its floor at %zu frequencies; 5th 10 dB or more below at %zu)\n",
+                    err2.size(), err5.size());
+        check("noise: frequencies where the 2nd stands 10 dB or more above its floor, at least 20", std::min<double>(
+              static_cast<double>(err2.size()), 20), 20, 0);
+        // the window's noise and the noise window are independent draws of the same noise: the band powers of 1/24 of
+        // an octave scatter by about 1 dB, the reading is the power sum of the level and its window's noise
+        check("noise: the 2nd against the power sum of its level and its floor, median |difference| (dB)", median(err2),
+              0, 1.0);
+        check("noise: frequencies where the 5th lies 10 dB or more under its floor, at least 20",
+              std::min<double>(static_cast<double>(err5.size()), 20), 20, 0);
+        // two independent readings of the same noise over 16 bins or more: each scatters by 4.3/sqrt(16) = 1.1 dB,
+        // their difference by 1.5 dB, its median magnitude about 1 dB
+        check("noise: the 5th, far under its floor, reads the floor over bands of 16 bins or more: median |difference| "
+              "(dB)", median(err5), 0, 2.0);
+        // the window's cap: an 8 s sweep would give w = 0.8 L ln(5/4) = 0.21 s
+        const Sim long_sim = simulate(8.0);
+        const SweepHarmonics hl = sweep_harmonics(deconvolve(long_sim, long_sim.y, 1234), nullptr);
+        check("an 8 s sweep: L (s)", long_sim.L, 1.15, 1e-12);
+        check("  its window at the cap, 100 ms (ms)", hl.window_ms, 100.0, 1e-9);
+        check("  p = w/5 (ms)", hl.pre_ms, 20.0, 1e-9);
+        int read = 0;
+        double worst = 0.0;
+        for (const SweepHarmonic& hk : hl.harmonics) worst = std::max(worst, worst_error(hl, hk, &read));
+        check("  its levels against the polynomial's, largest |difference| over the harmonics (dB)", worst, 0, 0.2);
     }
 
     std::printf("the poll: fra_impulse, then fra_harmonics, and their replay to a new subscriber\n");

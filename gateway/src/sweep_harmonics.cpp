@@ -14,6 +14,7 @@ const double kPi = 3.14159265358979323846;
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
 const double kFadeS = 0.02;        // the sweep's raised-cosine fades at both ends (engine, prepare_sweep)
 const int kPointsPerOctave = 24;   // Eq. (147)
+const double kMaxWindowS = 0.1;    // the cap on w (Eq. 146), so that a longer sweep lowers the noise floor (Eq. 151)
 
 // The least power of two of at least v (at most 2^30).
 uint32_t pow2_at_least(uint64_t v) {
@@ -76,8 +77,9 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
         h.message = "No harmonics: the band is less than an octave.";
         return h;
     }
-    // Eq. (146): one window for every response, from t_k - p to t_k + w, half-Hann tapers of p at both ends.
-    const double w = 0.8 * L * std::log(static_cast<double>(K) / (K - 1)), p = w / 5.0;
+    // Eq. (146): one window for every response, from t_k - p to t_k + w, half-Hann tapers of p at both ends; w at
+    // most 0.1 s, since the noise in a window grows with its length while the response's energy does not (Eq. 151).
+    const double w = std::min(0.8 * L * std::log(static_cast<double>(K) / (K - 1)), kMaxWindowS), p = w / 5.0;
     h.window_ms = 1000.0 * w;
     h.pre_ms = 1000.0 * p;
     h.resolution_hz = 1.0 / (w + p);
@@ -124,6 +126,24 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
         pw.resize(nfft / 2 + 1);
         for (size_t b = 0; b < pw.size(); ++b) pw[b] = spec[2 * b] * spec[2 * b] + spec[2 * b + 1] * spec[2 * b + 1];
     }
+    // The noise window (Eq. 151): the last n frames of the impulse result, the end of the decay tail, where neither
+    // the response nor a harmonic lies; none when it would reach back into the linear response's window.
+    std::vector<double> noise;
+    h.noise_from_ms = kNaN;
+    const int64_t noise_start = imp.end_frame - n;
+    if (noise_start >= t1 - np + n) {
+        std::fill(x.begin(), x.end(), 0.0);
+        const auto off = static_cast<size_t>(noise_start - imp.first_frame);
+        for (int64_t i = 0; i < n; ++i)
+            x[static_cast<size_t>(i)] = static_cast<double>(imp.samples[off + static_cast<size_t>(i)]) *
+                                        taper[static_cast<size_t>(i)];
+        if (fft_reald_forward(plan, x.data(), spec.data(), work.data()) == 0) {
+            noise.resize(nfft / 2 + 1);
+            for (size_t b = 0; b < noise.size(); ++b)
+                noise[b] = spec[2 * b] * spec[2 * b] + spec[2 * b + 1] * spec[2 * b + 1];
+            h.noise_from_ms = 1000.0 * static_cast<double>(noise_start) / fs;
+        }
+    }
     fft_reald_destroy(plan);
 
     // The frequencies (Eq. 147) and the range of every harmonic (Eq. 148).
@@ -139,7 +159,7 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
     }
     std::vector<double> p1(m);
     for (size_t i = 0; i < m; ++i) p1[i] = band_power(power[1], df, h.freq_hz[i]);
-    std::vector<double> sum(m, 0.0);
+    std::vector<double> sum(m, 0.0), noise_sum(m, 0.0);
     std::vector<int> count(m, 0);
     bool any = false;
     for (int k = 2; k <= K; ++k) {
@@ -149,6 +169,7 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
         hk.low_hz = f_lo;
         hk.high_hz = f2 * std::exp(-kFadeS / L) / k;
         hk.dbc.assign(m, kNaN);
+        hk.noise_dbc.assign(m, kNaN);
         const bool present = !power[static_cast<size_t>(k)].empty();
         if (present && unfilter != nullptr) {
             std::vector<double> kf(m);
@@ -162,21 +183,30 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
             const double pk = band_power(power[static_cast<size_t>(k)], df, k * f);
             if (!(p1[i] > 0.0) || !std::isfinite(pk)) continue;
             double hd = std::sqrt(pk / p1[i]);
+            double fl = noise.empty() ? kNaN : std::sqrt(band_power(noise, df, k * f) / p1[i]);
             if (unfilter != nullptr) {
                 const double a = std::abs(F1[i]), b = std::abs(Fk[i]);
                 hd = b > 0.0 ? hd * a / b : kNaN;
+                fl = b > 0.0 ? fl * a / b : kNaN;
             }
             if (!std::isfinite(hd) || !(hd > 0.0)) continue;
             hk.dbc[i] = 20.0 * std::log10(hd);
             sum[i] += hd * hd;
             ++count[i];
+            if (std::isfinite(fl) && fl > 0.0) {
+                hk.noise_dbc[i] = 20.0 * std::log10(fl);
+                noise_sum[i] += fl * fl;
+            }
             any = true;
         }
         h.harmonics.push_back(std::move(hk));
     }
     h.thd_dbc.assign(m, kNaN);
-    for (size_t i = 0; i < m; ++i)
+    h.thd_noise_dbc.assign(m, kNaN);
+    for (size_t i = 0; i < m; ++i) {
         if (count[i] > 0) h.thd_dbc[i] = 10.0 * std::log10(sum[i]);
+        if (count[i] > 0 && noise_sum[i] > 0.0) h.thd_noise_dbc[i] = 10.0 * std::log10(noise_sum[i]);
+    }
     if (!h.cut.empty()) {
         h.message = (h.cut.size() == 1 ? "Harmonic " : "Harmonics ") + list_text(h.cut) +
                     " cut: the response kept is too short. Shorten the tail or the sweep.";
@@ -208,6 +238,8 @@ yyjson_mut_val* sweep_harmonics_json(yyjson_mut_doc* d, const SweepHarmonics& h)
     jset_num_or_null(d, o, "resolution_hz", h.highest >= 2 ? h.resolution_hz : kNaN);
     jset_val(d, o, "freq_hz", numbers(h.freq_hz));
     jset_val(d, o, "thd_dbc", numbers(h.thd_dbc));
+    jset_val(d, o, "thd_noise_dbc", numbers(h.thd_noise_dbc));
+    jset_num_or_null(d, o, "noise_from_ms", h.noise_from_ms);
     yyjson_mut_val* hs = yyjson_mut_arr(d);
     for (const SweepHarmonic& hk : h.harmonics) {
         yyjson_mut_val* e = yyjson_mut_obj(d);
@@ -216,6 +248,7 @@ yyjson_mut_val* sweep_harmonics_json(yyjson_mut_doc* d, const SweepHarmonics& h)
         jset_num(d, e, "high_hz", hk.high_hz);
         jset_num(d, e, "offset_ms", hk.offset_ms);
         jset_val(d, e, "dbc", numbers(hk.dbc));
+        jset_val(d, e, "noise_dbc", numbers(hk.noise_dbc));
         yyjson_mut_arr_append(hs, e);
     }
     jset_val(d, o, "harmonics", hs);
