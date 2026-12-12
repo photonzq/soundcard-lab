@@ -142,12 +142,22 @@ between the two Wi-Fi figures fits the Wi-Fi power saving of the Linux machine (
 a second the radio sleeps between them and each ping waits for it to wake, while the pages' stream of about 1 MB/s keeps
 it awake. Bandwidth is not the limit: 1 MB/s is 8 Mbit/s on a link of several hundred.
 
-On the main page, Wi-Fi doubled the spread of the spectrogram messages' intervals (standard deviation 8.5 ms against
-4.2 ms, largest 83 ms against 53 ms) and drew 55.6 frames a second against 58.0; the scope traces arrived as often.
-Every page receives a state message several times a second, which also keeps the radio awake, so a click is answered
-within the streaming figures, about 10 to 40 ms; the ping figures are what a page would see if the gateway sent
-nothing for a second or more. With power saving switched off on the Linux machine the Wi-Fi figures should come
-closer to the cable's; that was not measured.
+On the main page, Wi-Fi doubled the spread of the spectrogram messages' intervals (standard deviation 8.5 ms against 4.2
+ms, largest 83 ms against 53 ms) and drew 55.6 frames a second against 58.0; the scope traces arrived as often. Every
+page received a state message several times a second (before the fixes below), which also kept the radio awake, so a
+click is answered within the streaming figures, about 10 to 40 ms; the ping figures are what a page would see if the
+gateway sent nothing for a second or more. With power saving switched off on the Linux machine the Wi-Fi figures should
+come closer to the cable's, and they did.
+
+With power saving switched off on the Linux machine (NetworkManager, `wifi.powersave = 2`; the installation notes say
+how), the idle ping over Wi-Fi averaged 7 ms with a largest of 71 ms (60 pings, none lost), against 69 ms and 303 ms
+before; the cable gave 2 ms and 8 ms. Profiled again over Wi-Fi with the fixed gateway, the main page drew 58.7 frames a
+second (55.6 before), the spectrogram messages' intervals had a standard deviation of 6.1 ms (8.5 ms) and a largest of
+76 ms (83 ms), and the Lock-in stream came 29.5 times a second with a largest interval of 73 ms. The HTTP round trip,
+timed before any page was open, was 10.8 ms (median), 114 ms (95th percentile) and 140 ms (largest), against 11.6, 19.9
+and 43.2 ms before: with nothing streaming, the link's own delays remain, from the laptop's adapter or the shared air,
+which a run of 50 requests cannot tell apart. Over Wi-Fi, a click on a page then waits about 10 ms in most cases and up
+to a few tens of milliseconds, a tenth of a second at worst.
 
 ## Other findings of the review
 
