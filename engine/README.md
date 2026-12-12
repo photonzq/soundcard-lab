@@ -340,6 +340,21 @@ The cards and their devices are listed by `aplay -l` and `arecord -l` (package `
 whether its audio threads got real-time priority (`--rt-priority`, 80 by default, 0 for normal priority). Ctrl+C, or
 `kill -INT` or `kill -TERM` of its process, stops it.
 
+### Starting both on Linux
+
+`start.sh` at the repository's root starts the engine and the gateway from the preset builds and opens the page; Ctrl+C,
+closing the terminal, or either program ending stops both, each as on its own Ctrl+C (the engine ramps its output
+down; the gateway closes its pages), and one that has not stopped 10 s later is ended outright. An engine that already
+runs is used and left running. It needs `setsid` (package util-linux) and finds `pgrep` (procps) and `xdg-open`
+(xdg-utils) when they are there; a missing one is named with what it costs.
+
+```bash
+./start.sh --shared
+```
+
+`--port`, `--host`, `--no-browser`, `--preset` (another preset build) and `--engine-arg ARG` (repeated) work as for the
+package's launcher; `./start.sh --help` lists them.
+
 ### The gateway on Linux
 
 The gateway builds with its own presets in `../gateway`:

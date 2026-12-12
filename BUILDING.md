@@ -57,8 +57,11 @@ The gateway builds HDF5 exports when CMake finds HDF5's C library and builds wit
 
 On Windows, `start.ps1` at the repository's root starts the engine and the gateway from the release builds, opens the
 page and stops both when the gateway ends (`frontend/README.md`, "Building and starting", lists its options). On Linux,
-start the engine, then the gateway (`engine/README.md`, "Running the engine on Linux" and "The gateway on Linux"). The
-page is `http://127.0.0.1:8765/`.
+`./start.sh` at the repository's root does the same from the `linux-release` builds: Ctrl+C, closing the terminal, or
+either program ending stops both, each as on its own Ctrl+C, and an engine that already runs is used and left running
+(`./start.sh --help` lists its options: `--shared`, `--port`, `--host`, `--no-browser`, `--preset`, `--engine-arg`).
+Each program can also be started by hand (`engine/README.md`, "Running the engine on Linux" and "The gateway on
+Linux"). The page is `http://127.0.0.1:8765/`.
 
 The gateway listens on 127.0.0.1 unless `--host` says otherwise. With `--host 0.0.0.0` every device on the network can
 open the pages and control the instrument: the gateway asks for no password. Use it on a trusted network only, or reach
