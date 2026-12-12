@@ -26,13 +26,13 @@ from pathlib import Path
 
 import numpy as np
 from aiohttp import ClientSession, WSMsgType, web
-from scipy import signal
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from page_render_check import EDGE, Cdp, free_port, stop_edge  # noqa: E402
 from scm_client import programs  # noqa: E402
+from scm_client import genfilter as GF  # noqa: E402
 from processing_checks import FakeStream  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
@@ -88,38 +88,31 @@ def preview_messages():
     return scope, spec, readout
 
 
-# Applied filters of the stand-in state (interfaces.md, Section 25.5): per slot the blocks, the summary and the
-# sections, with the filter as SciPy sections at the stand-in's rate, from which the stand-in answers a box's preview
-# on the gateway's grid (600 points from 10 Hz to 0.45 fs), as the gateway's genfilter_view.
-FILTERS = {
-    "source2": ([{"kind": "highpass", "bypass": False, "type": "butterworth", "order": 2, "corner_hz": 20}],
-                "high-pass 20 Hz (Butterworth, order 2)", 1,
-                lambda: signal.butter(2, 20, "highpass", fs=RATE, output="sos")),
-    "source4": ([{"kind": "lowpass", "bypass": False, "type": "butterworth", "order": 8, "corner_hz": 5000}],
-                "low-pass 5 kHz (Butterworth, order 8)", 4,
-                lambda: signal.butter(8, 5000, "lowpass", fs=RATE, output="sos")),
-    "source6": ([{"kind": "notch", "bypass": False, "freq_hz": 50, "q": 5}], "notch 50 Hz, Q 5", 1,
-                lambda: signal.tf2sos(*signal.iirnotch(50, 5, fs=RATE))),
-}
+# Applied filters of the stand-in state (interfaces.md, Section 25.5): per slot the blocks, designed at the stand-in's
+# rate by scm_client/genfilter.py, the gateway's twin, whose summary and sections the state lists and whose plots (the
+# log grid from 10 Hz to 0.45 fs with the poles' and zeros' frequencies, Section 25.4) the stand-in answers to a box's
+# preview, as the gateway's genfilter_view. The notch is narrow (Q 30): its null lies between the log grid's points.
+FILTERS = {s: GF.design(b, float(RATE)) for s, b in {
+    "source2": [{"kind": "highpass", "bypass": False, "type": "butterworth", "order": 2, "corner_hz": 20}],
+    "source4": [{"kind": "lowpass", "bypass": False, "type": "butterworth", "order": 8, "corner_hz": 5000}],
+    "source6": [{"kind": "notch", "bypass": False, "freq_hz": 50, "q": 30}],
+}.items()}
 
 
 def filters_state():
-    return {s: {"blocks": b, "summary": t, "sections": n, "parallel": 0, "taps": 0, "delay_ms": 0.0,
-                "streaming_ok": True, "message": "", "loaded": True, "fs": float(RATE)}
-            for s, (b, t, n, _) in FILTERS.items()}
+    return {s: {"blocks": d["blocks"], "summary": d["summary"], "sections": d["sections"], "parallel": d["parallel"],
+                "taps": d["length"], "delay_ms": d["delay_ms"], "streaming_ok": d["streaming_ok"], "message": "",
+                "loaded": True, "fs": float(RATE)}
+            for s, d in FILTERS.items()}
 
 
 def filter_view(slot):
-    """The gateway's answer to a preview of a slot's applied blocks: its summary and its magnitude in dB."""
-    blocks, summary, n, sos = FILTERS[slot]
-    f = np.logspace(1, np.log10(0.45 * RATE), 600)
-    _, h = signal.sosfreqz(sos(), worN=f, fs=RATE)
-    mag = [round(float(v), 4) if np.isfinite(v) else None for v in 20 * np.log10(np.maximum(np.abs(h), 1e-300))]
-    return json.dumps({"type": "genfilter_view", "slot": slot, "fs": float(RATE), "output": True, "ok": True,
-                       "summary": summary, "sections": n, "parallel": 0, "taps": 0, "delay_ms": 0.0,
-                       "streaming_ok": True, "problems": [], "f": [float(x) for x in f], "mag_db": mag,
-                       "phase_deg": [0.0] * len(f), "gd_ms": [0.0] * len(f),
-                       "roots": {"poles": [], "zeros": [], "blocks": []}})
+    """The gateway's answer to a preview of a slot's applied blocks: its design's figures and plots."""
+    d = FILTERS[slot]
+    return json.dumps(dict({"type": "genfilter_view", "slot": slot, "fs": float(RATE), "output": True, "ok": True,
+                            "summary": d["summary"], "sections": d["sections"], "parallel": d["parallel"],
+                            "taps": d["length"], "delay_ms": d["delay_ms"], "streaming_ok": d["streaming_ok"],
+                            "problems": [], "roots": {"poles": [], "zeros": [], "blocks": []}}, **GF.plots(d)))
 
 
 def state_message():
@@ -238,11 +231,12 @@ GEOMETRY = """(function () {
 CURVES = """(function () {
   return [...document.querySelectorAll('#diagram .filter-box')].map(b => {
     const r = b.getBoundingClientRect(), s = b.querySelector('.filter-curve'), c = s.getBoundingClientRect();
-    const pts = (s.querySelector('polyline').getAttribute('points') || '').split(' ').filter(p => p).length;
+    const xy = (s.querySelector('polyline').getAttribute('points') || '').split(' ').filter(p => p)
+      .map(p => p.split(',').map(Number));
     const right = Math.max(...[...b.querySelectorAll('.filter-text')].map(e => e.getBoundingClientRect().right));
-    return {label: b.getAttribute('aria-label'), has: b.classList.contains('has-curve'), n: pts, w: c.width,
+    return {label: b.getAttribute('aria-label'), has: b.classList.contains('has-curve'), n: xy.length, w: c.width,
             h: c.height, inside: c.left >= r.left && c.right <= r.right && c.top >= r.top && c.bottom <= r.bottom,
-            gap: c.left - right};
+            gap: c.left - right, low: Math.max(0, ...xy.map(p => p[1]))};
   });
 })()"""
 
@@ -374,6 +368,10 @@ async def run(args, out, received):
               bool(sized) and all(abs(c["w"] - 48) < 0.5 and abs(c["h"] - 36) < 0.5 and c["inside"] and c["gap"] >= 4
                                   for c in sized),
               ", ".join(f"{c['label']} {c['w']:.0f}x{c['h']:.0f} gap {c['gap']:.1f}" for c in sized))
+        notch = next((c for c in cv if c["label"] == "Input 1: filter"), None)
+        check("Input 1's narrow notch (50 Hz, Q 30) reaches the curve's bottom, -60 dB: its null is a point of the "
+              "preview's grid (lowest y, px; bottom 35)", notch is not None and notch["low"] >= 34.95,
+              f"{notch['low'] if notch else None}")
         asked = [m.get("slot") for m in received if m.get("type") == "genfilter"]
         check("one preview asked for per filter, one after another", sorted(asked) == sorted(FILTERS), str(asked))
         lay = await cdp.js(LAYOUT)
