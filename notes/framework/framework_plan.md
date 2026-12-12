@@ -6912,10 +6912,16 @@ The package's `licenses/` folder holds the licence of every component the progra
 Open Font License 1.1, the release's unmodified files) and the icon font (MIT), HDF5 (its BSD-style licence, in two
 files) and zlib. The static Microsoft runtime and GCC's runtime under its Runtime Library Exception ask for no notice.
 
-The program has no licence of its own yet: the repository holds no `LICENSE` file. Until it has one, nobody may
-redistribute it, and the build says so with a warning. Choosing it is the user's decision; once a `LICENSE` file is at
-the repository's root, the build puts it into the package as `licenses/soundcard-LICENSE.txt`. The ASIO build of the
-engine stays off in a package: with the Steinberg SDK under its GPLv3 option it would put the package under GPLv3.
+The program itself is under the MIT licence, as the user chose, with the copyright line "2026 soundcardlab
+project": the `LICENSE` file at the repository's root, which the build puts into the package as
+`licenses/soundcardlab-LICENSE.txt`. MIT fits every component above, since each of their licences lets a program that
+contains them be licensed as its authors choose, on condition that the components' notices go with it, which the
+`licenses/` folder does; none of them asks for the program's sources or for a licence like its own. The parts that
+need no notice are named in the index for the record: the MD5 code of L. Peter Deutsch (a zlib-style licence that only
+appreciates an acknowledgement) and the SHA-1 code of Steve Reid (public domain) that CivetWeb compiles in for the
+WebSocket handshake, and the spectrogram's colour maps, which their authors released under CC0. The ASIO build of the
+engine stays off in a package: with the Steinberg SDK under its GPLv3 option that build would have to be distributed
+under GPLv3, which the MIT code allows but the package as a whole would then carry.
 
 ### 38.5 Building a package
 
@@ -6939,7 +6945,8 @@ the console window (on Linux SIGHUP, as a closing terminal sends it), and by end
 end the launcher within 20 s, leave no program of the package running, and let the engine stop as on its own Ctrl+C
 (it prints `stopped`) and, but for the third way, the gateway too (it logs `gateway stopped`).
 
-Both checks pass on both systems except for the program's own licence (Section 38.4). On Windows the three ways took
+Both checks pass on both systems; until the licence was chosen they reported its file missing (Section 38.4), and
+the Windows check of the package with it passes in full. On Windows the three ways took
 3.5 to 5.9 s from the start of the launcher to its end; on Linux 1.2 to 2.2 s. The check of the Linux archive after
 the scrub of step 3 above was not repeated, because another session's engine was running on the test machine; the
 change since the passing run touches only the text that HDF5 compiles in. All 17 check programs of the gateway pass
@@ -6947,7 +6954,8 @@ on the package build, with its static runtime and static HDF5.
 
 ### 38.7 What remains
 
-1. **The program's own licence**: the user's choice (Section 38.4).
+1. **The licence in the sources.** The program is under MIT (Section 38.4); the source files carry no licence line
+   of their own, which MIT does not require, the `LICENSE` file at the root covering them.
 2. **Builds in CI.** A workflow on GitHub can build both archives on every tagged commit, run the check programs
    (the live checks need a sound card and stay a manual step) and attach the archives to a release. A Linux build in
    an older distribution (Ubuntu 22.04, glibc 2.35) would widen the systems the package runs on.

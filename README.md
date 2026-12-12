@@ -27,5 +27,5 @@ and its recorder in `bin/`, the pages in `web/`, the licences in `licenses/`, an
 starts both programs, opens the page and stops both together. On Windows run `packaging\build_deps_windows.cmd` once
 (static HDF5 and zlib), then `packaging\build_package_windows.cmd`; on Linux `packaging/build_deps_linux.sh` and
 `packaging/build_package_linux.sh`. `packaging/package_check_windows.py` and `package_check_linux.py` check an
-archive. The design and what remains open, including the program's own licence, are in
+archive. The program is under the MIT licence (`LICENSE`). The design and what remains open are in
 `notes/framework/framework_plan.md`, Section 38.
