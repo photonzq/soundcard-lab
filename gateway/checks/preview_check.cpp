@@ -7,12 +7,15 @@
 //   (preview_open, preview_tick, gw_handle for the preview messages, preview_check); after each step the binary
 //   messages of kinds 5 and 6 (header and values), the out_readout message and the state message's preview field;
 // - the handling of the preview message (gateway.py, _preview_message): the settings after each of a list of messages
-//   with values out of range or of the wrong type;
-// - the phase trigger (interfaces.md, Section 8.9), which the Python code did not have and so has no frozen reference:
-//   the trace's first frame and x0 from a stand-in's phase references against the contract's formula (phases of 0, 90
-//   and 237.5 degrees, periods of a non-integer number of frames), the requests for the reference (on a new choice,
-//   once a second, after a tone command), the fallback to the level trigger with its note when code 77 is refused or not
-//   answered, and the validation of the phase trigger's settings.
+//   with values out of range or of the wrong type. The state's preview records in both reference files also carry the
+//   phase trigger's fields with the values these steps give them (gen_ref "tone", gen_number 0, gen_phase_deg 0,
+//   trigger_used "free" or "level", an empty trigger_note, a null next_trace_s), added after the Python implementation;
+// - the phase trigger (interfaces.md, Section 8.9), which the Python code did not have, so that these checks compute
+//   their own references from the contract's formula: the trace's first frame and x0 from a stand-in's phase
+//   references (phases of 0, 90 and 237.5 degrees, periods of a non-integer number of frames), the requests for the
+//   reference (on a new choice, once a second, after a tone command), the fallback to the level trigger with its note
+//   when code 77 is refused or not answered, the slow tones' held trace and next_trace_s and its release (a change of
+//   the phase, the step or the span), and the validation of the phase trigger's settings.
 //
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; a comparison of a JSON
 // object prints one line with the count of values that agree and the largest error, and a line for each value that does
@@ -304,31 +307,13 @@ static void check_out_readout(const std::string& name, const std::string& text, 
     if (ad != nullptr) yyjson_doc_free(ad);
 }
 
-// The state message's preview field against the frozen reference. The fields the phase trigger added (interfaces.md,
-// Section 8.9) are not in that reference: they are taken out and checked on their own, the reference's messages having
-// no phase trigger: gen_ref "tone", gen_number 0 and gen_phase_deg 0 (the defaults), trigger_used "free" for a free
-// running preview and "level" otherwise, and an empty trigger_note.
+// The state message's preview field against the reference (written by the earlier Python implementation, with the
+// phase trigger's fields added since: gen_ref, gen_number, gen_phase_deg, trigger_used, trigger_note, next_trace_s).
 static void check_preview_field(const std::string& name, yyjson_val* ref) {
     const std::string st = gw_state_message();
     yyjson_doc* sd = yyjson_read(st.data(), st.size(), 0);
     yyjson_val* p = sd ? J(yyjson_doc_get_root(sd), "preview") : nullptr;
-    yyjson_mut_doc* md = yyjson_mut_doc_new(nullptr);
-    yyjson_mut_val* mp = p ? yyjson_val_mut_copy(md, p) : nullptr;
-    if (mp != nullptr) {
-        const std::string trig = Str(p, "trigger"), used = Str(p, "trigger_used"), note = Str(p, "trigger_note");
-        const std::string want = trig == "free" ? "free" : "level";
-        const bool ok = used == want && note.empty() && J(p, "trigger_note") != nullptr && Str(p, "gen_ref") == "tone" &&
-                        I(p, "gen_number") == 0 && D(p, "gen_phase_deg") == 0.0;
-        report(ok, name + ": the phase trigger's fields", "trigger_used " + used + ", note \"" + note + "\", " +
-                   Str(p, "gen_ref") + " " + std::to_string(I(p, "gen_number")) + ", " + num_text(D(p, "gen_phase_deg")),
-               "trigger_used " + want + ", note \"\", tone 0, 0", ok ? 0 : 1, 0);
-        for (const char* k : {"gen_ref", "gen_number", "gen_phase_deg", "trigger_used", "trigger_note"})
-            yyjson_mut_obj_remove_key(mp, k);
-    }
-    yyjson_doc* back = mp != nullptr ? yyjson_mut_val_imut_copy(mp, nullptr) : nullptr;
-    check_json(name, back ? yyjson_doc_get_root(back) : nullptr, ref, 1e-12, 1e-12, true);
-    if (back) yyjson_doc_free(back);
-    yyjson_mut_doc_free(md);
+    check_json(name, p, ref, 1e-12, 1e-12, true);
     if (sd) yyjson_doc_free(sd);
 }
 
@@ -576,7 +561,7 @@ static void check_messages() {
 
 // ---- the phase trigger (interfaces.md, Section 8.9) -----------------------------------------------------------------------
 //
-// These checks have no frozen reference: they compute their references from the contract's formula. A stand-in for the
+// These checks compute their own references from the contract's formula. A stand-in for the
 // engine answers code 77 with a chosen reference, or refuses it, or does not answer; it also answers the tone commands
 // and counts the code 77 requests.
 
@@ -935,6 +920,187 @@ static void check_phase_trigger() {
     gw_set_command_hook(nullptr);
 }
 
+// A slow tone: a period (5 s or 30 s) longer than the scope's history of 2.2 s less the span, so that most polls find no
+// t_m with a full trace. Once a phase-triggered trace was taken, those polls keep it (same first frame and x0, no new
+// trace, triggered false) and the state gives next_trace_s, the seconds until the next t_m's trace is complete; the
+// once-a-second re-read of the same tone (index0 and phase0 moved along the phase line) keeps the hold; a change of the
+// chosen phase, of the step or of the span lets it go, and the scope then runs free after 10 polls without a trigger,
+// as before the first phase-triggered trace.
+enum SlowRelease { RELEASE_PHASE, RELEASE_STEP, RELEASE_SPAN };
+static void slow_tone(const char* label, double period_s, double deg, SlowRelease release, int ring_no) {
+    const std::string cn = std::string("slow tone ") + label;
+    Case c;
+    c.rate = 48000;
+    c.channels = 2;
+    c.capacity = 131072;
+    c.largest = 4800;
+    c.block_capacity = 4096;
+    c.block = 4800;
+    c.noise = 0;
+    c.seed = 1;
+    c.signal = {Chan{0.5, 1000.3, 0.25, 0.0, 0.0}, Chan{0.0, 1000.0, 0.0, 0.0, 0.0}};
+    ShmRing ring;
+    std::memset(&ring, 0, sizeof(ring));
+    const std::string name = "scm-preview-slow-check-" + std::to_string(getpid_()) + "-" + std::to_string(ring_no);
+    char err[160] = "";
+    const uint64_t bytes = stream_layout(c.capacity, c.channels, c.block_capacity).total_bytes;
+    ring.ok = shm_create(&ring.m, name.c_str(), bytes, err, sizeof(err)) &&
+              stream_init(ring.m.base, bytes, 1, c.rate, c.channels, c.capacity, c.largest, c.block_capacity, &ring.v);
+    report(ring.ok, cn + ": output ring in shared memory", ring.ok ? "made" : err, "made", ring.ok ? 0 : 1, 0);
+    if (!ring.ok) return;
+    preview_init();
+    gw_forget_cached(V_OUT_SCOPE);
+    gw_forget_cached(V_OUT_SPECTRUM);
+    preview_text(cn + ": settings", R"({"type":"preview","span":0.005,"trigger":"auto","channel":0,"level":0,"pixels":1000})");
+    if (!preview_open(name.c_str(), 1)) {
+        report(false, cn + ": monitor opened", "no", "yes", 1, 0);
+        shm_close(&ring.m);
+        return;
+    }
+    double t = 7000.0 + 100.0 * ring_no;
+    preview_tick(t);  // the reader starts at the ring's write count (frame 0)
+    t += 0.05;
+    wait_preview_tasks();
+
+    // The reference: the step of the period (as the engine sends it, a double), and phase0 such that the chosen phase
+    // falls at frame 30000.5, with n0 = 0.
+    const double rate = static_cast<double>(c.rate);
+    g_si.mode = 0;
+    g_si.step = static_cast<uint64_t>(static_cast<double>(
+        static_cast<uint64_t>(std::llround(kTwo64 / (period_s * rate)))));
+    const uint64_t phi = static_cast<uint64_t>(std::nearbyint(deg / 360.0 * kTwo64));
+    g_si.n0 = 0;
+    g_si.phase0 = phi - static_cast<uint64_t>(std::llround(30000.5 * static_cast<double>(g_si.step)));
+    char msg[200];
+    std::snprintf(msg, sizeof(msg),
+                  R"({"type":"preview","trigger":"generator","gen_ref":"tone","gen_number":1,"gen_phase_deg":%.17g})", deg);
+    preview_text(cn + ": message", msg);
+    wait_preview_tasks();
+
+    OutputMonitor* mon = preview_monitor();
+    const int64_t N = std::max<int64_t>(2, static_cast<int64_t>(std::nearbyint(0.005 * rate)));
+    const int64_t P = static_cast<int64_t>(std::nearbyint(0.1 * static_cast<double>(N)));
+    const double per = kTwo64 / static_cast<double>(g_si.step);
+    auto end_now = [&]() { return static_cast<int64_t>(mon->scope.history.end_index); };
+    auto base_now = [&]() { return end_now() - static_cast<int64_t>(mon->scope.history.n); };
+    // The seconds until the next trace is complete, from the formula: the first t_m at or after lim = end - N + P,
+    // found by stepping m, and its trace's end floor(t_m) + 1 - P + N.
+    auto formula_wait = [&]() {
+        const double lim = static_cast<double>(end_now() - N + P);
+        const double a = static_cast<double>(static_cast<uint64_t>(phi - g_si.phase0)) / static_cast<double>(g_si.step);
+        double tm = static_cast<double>(g_si.n0) + a;
+        long long m = static_cast<long long>(std::floor((lim - tm) / per)) - 2;
+        while (static_cast<double>(g_si.n0) + a + static_cast<double>(m) * per < lim) ++m;
+        tm = static_cast<double>(g_si.n0) + a + static_cast<double>(m) * per;
+        return (std::floor(tm) + 1.0 - static_cast<double>(P) + static_cast<double>(N) - static_cast<double>(end_now())) / rate;
+    };
+    auto put_tick = [&](uint64_t frames, double at) {
+        ring_put(&ring, c, frames);
+        preview_tick(at);
+        wait_preview_tasks();
+    };
+
+    // Half a second of output at a time: at 24000 frames no trace fits yet; at 48000 the trace of t_m = 30000.5.
+    put_tick(24000, t);
+    t += 0.05;
+    put_tick(24000, t);
+    t += 0.05;
+    double tm = 0.0;
+    int64_t s0 = 0;
+    formula_trigger(g_si.n0, g_si.phase0, g_si.step, phi, base_now(), end_now(), N, P, &tm, &s0);
+    check_int(cn + ": the phase-triggered trace's first frame", mon->scope.last_first_index, s0);
+    check_num(cn + ": its x0 (s)", mon->scope.last.x0, (static_cast<double>(s0) - tm) / rate, 1e-12);
+    check_int(cn + ": triggered", mon->scope.triggered ? 1 : 0, 1);
+    // Later polls while t_m = 30000.5 is still in the history give its trace again; then it leaves the history
+    // (at 144000 frames the history starts at 38400) and the trace is held.
+    for (int k = 0; k < 4; ++k) {
+        put_tick(24000, t);
+        t += 0.05;
+    }
+    const uint64_t id = mon->scope.last_id;
+    const double x0 = mon->scope.last.x0;
+    put_tick(24000, t);
+    t += 0.05;
+    check_int(cn + ": t_m no longer in the history (history start after the trace's first frame)",
+              base_now() > s0 ? 1 : 0, 1);
+    check_int(cn + ": held, no new trace", static_cast<int64_t>(mon->scope.last_id), static_cast<int64_t>(id));
+    check_int(cn + ": held, the first frame unchanged", mon->scope.last_first_index, s0);
+    check_num(cn + ": held, x0 unchanged (s)", mon->scope.last.x0, x0, 0.0);
+    check_int(cn + ": held, triggered false", mon->scope.triggered ? 1 : 0, 0);
+    check_str(cn + ": held, state trigger_used", state_preview_str("trigger_used"), "generator");
+    check_str(cn + ": held, state trigger_note", state_preview_str("trigger_note"), "");
+    check_num(cn + ": held, state next_trace_s (s)", state_preview_num("next_trace_s"), formula_wait(), 1.0 / rate);
+
+    // The once-a-second re-read of the same tone: index0 and phase0 moved along the phase line.
+    g_si.n0 += 100003;
+    g_si.phase0 += 100003ull * g_si.step;
+    g_si.requests = 0;
+    put_tick(24000, t + 1.5);  // a second after the last request: asked again
+    t += 1.55;
+    put_tick(24000, t);
+    t += 0.05;
+    check_int(cn + ": re-read, code 77 asked again", g_si.requests, 1);
+    check_int(cn + ": re-read, still held (no new trace)", static_cast<int64_t>(mon->scope.last_id), static_cast<int64_t>(id));
+    check_int(cn + ": re-read, the first frame unchanged", mon->scope.last_first_index, s0);
+    check_int(cn + ": re-read, triggered false", mon->scope.triggered ? 1 : 0, 0);
+    check_num(cn + ": re-read, state next_trace_s (s)", state_preview_num("next_trace_s"), formula_wait(), 1.0 / rate);
+    // More than the 10 polls after which the scope would run free without the hold.
+    for (int k = 0; k < 12; ++k) {
+        put_tick(2400, t);
+        t += 0.05;
+    }
+    check_int(cn + ": 12 more polls, still held (no new trace)", static_cast<int64_t>(mon->scope.last_id),
+              static_cast<int64_t>(id));
+    check_int(cn + ": 12 more polls, the first frame unchanged", mon->scope.last_first_index, s0);
+    check_num(cn + ": 12 more polls, state next_trace_s (s)", state_preview_num("next_trace_s"), formula_wait(),
+              1.0 / rate);
+
+    // The release: a new chosen phase (5 degrees later), a new step at the next re-read (a period of 1.1 times the old)
+    // or a new span (6 ms: 288 frames, 29 before the trigger). Each is chosen so that no t_m has a full trace within the
+    // next 10 polls, which then show the behaviour without a hold.
+    int64_t N_after = N;
+    if (release == RELEASE_STEP) {
+        g_si.step = static_cast<uint64_t>(static_cast<double>(
+            static_cast<uint64_t>(std::llround(kTwo64 / (1.1 * period_s * rate)))));
+        put_tick(4800, t + 1.5);  // asked again; the answer applies after this poll
+        t += 1.55;
+    } else if (release == RELEASE_PHASE) {
+        std::snprintf(msg, sizeof(msg), R"({"type":"preview","gen_phase_deg":%.17g})", deg + 5.0);
+        preview_text(cn + ": new phase", msg);
+        wait_preview_tasks();
+    } else {
+        preview_text(cn + ": new span", R"({"type":"preview","span":0.006})");
+        wait_preview_tasks();
+        N_after = static_cast<int64_t>(std::nearbyint(0.006 * rate));
+    }
+    const char* how = release == RELEASE_STEP    ? "after a step change"
+                      : release == RELEASE_PHASE ? "after a phase change"
+                                                 : "after a span change";
+    for (int k = 1; k <= 10; ++k) {
+        put_tick(2400, t);
+        t += 0.05;
+        if (k == 9)
+            check_int(cn + " " + how + ": 9 polls without a trigger keep the last trace (no new one)",
+                      static_cast<int64_t>(mon->scope.last_id), static_cast<int64_t>(id));
+    }
+    check_int(cn + " " + how + ": the 10th poll runs free (a new trace)", mon->scope.last_id != id ? 1 : 0, 1);
+    check_int(cn + " " + how + ": its first frame is end - N (N of the present span)", mon->scope.last_first_index,
+              end_now() - N_after);
+    check_int(cn + " " + how + ": its points, the present span's", static_cast<int64_t>(mon->scope.last.points), N_after);
+    check_int(cn + " " + how + ": triggered false", mon->scope.triggered ? 1 : 0, 0);
+    preview_engine_lost();
+    shm_close(&ring.m);
+}
+
+static void check_slow_tones() {
+    gw_set_command_hook(stand_in);
+    slow_tone("of 5 s at 45 degrees, released by a phase change", 5.0, 45.0, RELEASE_PHASE, 1);
+    slow_tone("of 30 s at 200 degrees, released by a step change", 30.0, 200.0, RELEASE_STEP, 2);
+    slow_tone("of 5 s at 300 degrees, released by a step change", 5.0, 300.0, RELEASE_STEP, 3);
+    slow_tone("of 5 s at 120 degrees, released by a span change", 5.0, 120.0, RELEASE_SPAN, 4);
+    gw_set_command_hook(nullptr);
+}
+
 // The phase trigger's settings: kept within their ranges, unknown values ignored (as the other fields).
 static void check_phase_settings() {
     gw_set_command_hook(stand_in);
@@ -984,6 +1150,7 @@ int main() {
     check_messages();
     check_monitor();
     check_phase_trigger();
+    check_slow_tones();
     check_phase_settings();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);

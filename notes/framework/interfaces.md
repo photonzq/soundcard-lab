@@ -1402,8 +1402,19 @@ output `channel` at `level`, as the level choice does, and says so. The state's 
 (`generator`, `level` or `free`) and `trigger_note`, empty with the trigger chosen and otherwise a sentence such as "Tone
 2 does not play: level trigger on output 1." The page shows the note in the preview's status line, whose room is kept.
 
+**Slow tones.** For a tone whose period exceeds the preview's history less its span (about 2.2 s), no trigger time
+fits most of the time. Once a phase-triggered trace has been taken for the present reference, the preview keeps it until
+the next trigger time yields a full trace, instead of running free; the state's `preview` record gives `next_trace_s`,
+the seconds until then, and `null` otherwise, and the status line shows "next phase crossing in N s". A new reference
+(the tone or source changed, its frequency or phase changed, or the chosen phase changed) releases the held trace; the
+once-a-second reading of the same reference does not.
+
+**Saved with the traces.** The Files page saves `gen_ref`, `gen_number` and `gen_phase_deg` with the preview's other
+settings, and they are in the gateway's default state (`tone`, 0, 0).
+
 **Checks.** `preview_check` (gateway): the trigger times from a stand-in reference, the trace's first frame and $x_0$
-against the formula, the fallback when code 77 refuses, and the settings' validation. `generator_page_check.js`: the
+against the formula, the fallback when code 77 refuses, the held trace and `next_trace_s` of a slow tone, and the
+settings' validation; `files_check`: the saved settings. `generator_page_check.js`: the
 Trigger list's entries, the phase field shown for a phase choice, the messages sent and the fallback note.
 
 ## 9. Colours and fonts of the page

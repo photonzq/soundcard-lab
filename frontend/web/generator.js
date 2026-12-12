@@ -1717,7 +1717,8 @@ function staleHeadings() {
 // The time plot's status line (#pt-info, one line in the heading that takes the room left and cuts its text with an
 // ellipsis, style.css: text that comes or goes moves nothing): free running, triggered (on a tone's or source's phase
 // while the phase trigger is in use) or waiting for a trigger, the frames the gateway missed, and the gateway's
-// trigger_note when it falls back (Section 8.9), "Tone 2 does not play: level trigger on output 1."
+// trigger_note when it falls back (Section 8.9), "Tone 2 does not play: level trigger on output 1.", after the wait
+// for the next phase crossing (next_trace_s) when there is one.
 function trigStatus(m) {
     const trig = $("pv-trig").value, p = state && state.preview ? state.preview : {};
     let ti = "free running";
@@ -1727,6 +1728,11 @@ function trigStatus(m) {
             ge && p.trigger_used === "generator" ? `triggered on ${ge.name}'s phase` : "triggered";
     }
     if (m.missed_frames) ti += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
+    // the wait for the next phase crossing while the last phase-triggered trace is held (next_trace_s, a slow tone):
+    // one decimal, whole seconds above 10 s; before the note
+    const w = p.next_trace_s;
+    if (typeof w === "number" && isFinite(w))
+        ti += ` · next phase crossing in ${w > 10 ? Math.round(w) : fixedText(w, 1)} s`;
     if (p.trigger_note) ti += ` · ${p.trigger_note}`;
     showIn($("pt-info"), ti);
     $("pt-info").title = ti;

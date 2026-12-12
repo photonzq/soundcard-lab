@@ -152,7 +152,9 @@ yyjson_mut_val* spectrum_settings(yyjson_mut_doc* d) {
 }
 
 yyjson_mut_val* preview_settings_copy(yyjson_mut_doc* d) {
-    return settings_copy(d, "preview", {"span", "trigger", "channel", "level", "nfft", "window", "average", "pixels"},
+    return settings_copy(d, "preview",
+                         {"span", "trigger", "channel", "level", "gen_ref", "gen_number", "gen_phase_deg", "nfft",
+                          "window", "average", "pixels"},
                          "open");
 }
 

@@ -113,7 +113,9 @@ struct ScopeAccepted {
 // frame, so the chosen phase phi recurs at t_m = index0 + ((phi - phi0) mod 2^64) / step + m 2^64 / step, the times of
 // the engine's generator trigger with no output-to-input offset (trig_generator_next, engine/src/trigger.cpp). The
 // newest t_m with the pre-trigger frames before it and a full span after it is shown; no sample is examined. Without a
-// reference, or with no such t_m in the history, it behaves as auto without a trigger.
+// reference, or with no such t_m in the history before a phase-triggered trace was taken for the present reference, it
+// behaves as auto without a trigger. After one was taken (a slow tone, whose period is longer than the history less
+// the span), that trace stays until the next t_m gives a full trace, and next_trace_s says how long that takes.
 struct Scope {
     double rate;
     uint32_t channels;
@@ -145,13 +147,22 @@ struct Scope {
     // the generator mode's phase reference and the chosen phase (1/2^64 of a cycle)
     bool has_ref;
     uint64_t ref_index0, ref_phase0, ref_step, ref_phase;
+    // A phase-triggered trace was taken for the present reference: while no t_m fits, that trace stays (a slow tone)
+    // instead of the free-running one. Let go when the reference changes (scope_set_reference) and when the span or the
+    // pre-trigger position changes (scope_configure).
+    bool gen_held;
+    // While the generator mode waits (no t_m fits now), the seconds until the history holds the next full trace; NaN
+    // otherwise.
+    double next_trace_s;
 };
 
 void scope_init(Scope* s, double rate, uint32_t channels);
 // The settings; NaN leaves a number as it is, -1 a mode or a slope.
 void scope_configure(Scope* s, double span, int mode, double level, double channel, int slope, double position,
                      double holdoff);
-// The generator mode's phase reference (has false: none, step 0 counting as none) and the chosen phase.
+// The generator mode's phase reference (has false: none, step 0 counting as none) and the chosen phase. A change of
+// has, of the step or of the phase, or a new (index0, phase0) off the old phase line (a phase jump), lets the held
+// trace go; the same reference read again (index0 and phase0 moved along the line) keeps it.
 void scope_set_reference(Scope* s, bool has, uint64_t index0, uint64_t phase0, uint64_t step, uint64_t phase);
 // The first time t_m at or after t of the reference's phase `phase` (the formula above, as trig_generator_next
 // computes it); -1 for a step of 0.

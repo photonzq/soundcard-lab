@@ -1168,7 +1168,7 @@ static bool load(const char* name, std::string* text, yyjson_doc** doc) {
     std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/" + name;
     std::ifstream in(path, std::ios::binary);
     if (!in) {
-        std::printf("FAIL cannot read %s (frozen reference data: restore it from the repository; gateway/README.md, Checks)\n", name);
+        std::printf("FAIL cannot read %s (reference data: restore it from the repository; gateway/README.md, Checks)\n", name);
         return false;
     }
     std::ostringstream ss;

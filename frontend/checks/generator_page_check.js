@@ -1732,6 +1732,24 @@ console.log("the preview's phase trigger");
         gen_phase_deg: 90, channel: 1, level: 0.25, trigger_used: "generator", trigger_note: ""})));
     check(`the phase trigger in use: "triggered on Tone 2's phase", no note ("${pt.textContent}")`,
           pt.textContent === "triggered on Tone 2's phase" && !pt.hidden ? 1 : 0, 1, 0);
+    // the held trace of a slow tone: the wait for the next phase crossing (next_trace_s), before any note
+    const held = (s, note2) => deliver(JSON.stringify(phState({1: {kind: "white"}}, {trigger: "generator",
+        gen_ref: "tone", gen_number: 1, gen_phase_deg: 90, channel: 1, level: 0.25, trigger_used: "generator",
+        trigger_note: note2 || "", next_trace_s: s})));
+    held(6.24);
+    check(`next_trace_s 6.24: "next phase crossing in 6.2 s" after the usual text ("${pt.textContent}")`,
+          pt.textContent === "triggered on Tone 2's phase · next phase crossing in 6.2 s" &&
+          pt.title === pt.textContent && !pt.hidden ? 1 : 0, 1, 0);
+    held(37.6);
+    check(`next_trace_s 37.6: whole seconds above 10 s, "in 38 s" ("${pt.textContent}")`,
+          pt.textContent === "triggered on Tone 2's phase · next phase crossing in 38 s" ? 1 : 0, 1, 0);
+    held(null);
+    check(`next_trace_s null: no wait shown ("${pt.textContent}")`,
+          pt.textContent === "triggered on Tone 2's phase" && !pt.hidden ? 1 : 0, 1, 0);
+    held(6.24, note);
+    check(`the wait and the note together: the wait first ("${pt.textContent}")`,
+          pt.textContent === `triggered on Tone 2's phase · next phase crossing in 6.2 s · ${note}` ? 1 : 0, 1, 0);
+    held(null);
     // the line is one line in the heading that takes the room left and cuts its text: the note comes and goes without
     // moving anything (style.css)
     const style = fs.readFileSync(path.join(WEB, "style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");

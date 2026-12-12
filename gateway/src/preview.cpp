@@ -498,7 +498,8 @@ bool preview_handle(const char* kind, const Msg* m) {
 }
 
 // The preview field of the state message: the settings (the phase trigger's with their defaults until a page sets
-// them), with open, rate and bin_hz while the monitor is open, and the trigger in use with its note (Section 8.9).
+// them), with open, rate and bin_hz while the monitor is open, and the trigger in use with its note and, while the phase
+// trigger waits for a full trace, next_trace_s (Section 8.9).
 void preview_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     yyjson_mut_val* p = jcopy(d, S());
     const PreviewCfg c = preview_cfg();
@@ -509,6 +510,10 @@ void preview_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     trigger_in_use(&used, &note);
     jset_str(d, p, "trigger_used", used.c_str());
     jset_str(d, p, "trigger_note", note.c_str());
+    // While the phase trigger is in use and waits for a t_m with a full trace (a slow tone), the seconds until the
+    // output has it; null otherwise.
+    jset_num_or_null(d, p, "next_trace_s",
+                     g_open && used == "generator" ? g_mon.scope.next_trace_s : std::numeric_limits<double>::quiet_NaN());
     if (g_open) {
         jset_bool(d, p, "open", true);
         jset_int(d, p, "rate", static_cast<int64_t>(g_mon.stream->rate));
