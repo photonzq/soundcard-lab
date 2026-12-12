@@ -70,6 +70,7 @@ struct FastOut {
 struct FastPending {  // the settings handed over in one piece
     FastConfig cfg[kFastDemods];
     double delta;
+    bool retune[kFastDemods];  // the last change of cfg[j] was a retune (fast_retune), not a Set
 };
 
 struct FastLockin {
@@ -113,6 +114,12 @@ bool fast_set(FastLockin* f, uint32_t j, const FastConfig* c);
 // Why fast_set would refuse a setting, naming the setting at fault; null when it accepts it (fast_set uses this).
 const char* fast_problem(const FastLockin* f, uint32_t j, const FastConfig* c);
 void fast_off(FastLockin* f, uint32_t j);
+// Command thread: retune fast demodulator j's fixed oscillator to freq (Hz) (command 76; interfaces.md, Section 16.8).
+// The capture thread takes it at its next packet as a retune: the oscillator's phase goes on, the section and the
+// one-period mean keep their state (the mean's length follows the new frequency), and the output is not valid until
+// the section has settled again. Returns null, or why it refused: j not on, not on a fixed oscillator, or the
+// frequency out of range (fast_problem's reasons).
+const char* fast_retune(FastLockin* f, uint32_t j, double freq);
 void fast_set_delta(FastLockin* f, double delta);
 // Before a capture thread starts on a new stream (no capture thread runs): its rate, and every setting applied again
 // at the first packet.

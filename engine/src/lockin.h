@@ -64,6 +64,8 @@ struct Demodulator {
     bool enabled;
     DemodConfig cfg;
     uint64_t osc_step;
+    uint64_t osc_base;        // the fixed oscillator's phase at index 0: P(n) = osc_base + osc_step n (0 after a Set;
+                              // a retune moves it so that the phase goes on without a jump)
     uint64_t offset_phase;    // phi_0 and, for sine references, a quarter cycle, as a 64-bit phase
     double alpha;
     double zr[4], zi[4];
@@ -114,6 +116,13 @@ void lockin_free(LockinBank* k);
 // Set demodulator j and start its filter again; returns false for an invalid setting. *enbw (Hz) and *settle (s, to
 // 99 %) receive the filter's noise bandwidth and settling time if not null. The bank's output rate is chosen again.
 bool lockin_set_demod(LockinBank* k, uint32_t j, const DemodConfig* c, double* enbw, double* settle);
+// Retune demodulator j's fixed oscillator to freq (Hz) from capture index `index` on (command 76, LOCKIN_RETUNE;
+// interfaces.md, Section 16.8): the phase goes on without a jump, the first-order sections keep their state (the output
+// moves to the new frequency's component as the filter follows), the settled flag waits a settling time again, and the
+// statistics go on. A synchronous mean, a whole number of periods long, starts again at its new length (*restarted
+// true), and the bank's output rate is chosen again. Returns null, or why it refused, changing nothing: j not a
+// demodulator that is on, its reference not a fixed oscillator, or freq not above 0 and h freq not below fs / 2.
+const char* lockin_retune(LockinBank* k, uint32_t j, double freq, uint64_t index, bool* restarted);
 // Why lockin_set_demod and lockin_set_pll would refuse a setting, naming the setting at fault; null when they accept it.
 // The setters use these checks themselves.
 const char* lockin_demod_problem(const LockinBank* k, uint32_t j, const DemodConfig* c);

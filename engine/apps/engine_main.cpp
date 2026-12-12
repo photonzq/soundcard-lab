@@ -89,6 +89,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_LOCKIN_OFF: return "LOCKIN_OFF";
     case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
     case CMD_LOCKIN_RESET: return "LOCKIN_RESET";
+    case CMD_LOCKIN_RETUNE: return "LOCKIN_RETUNE";
     case CMD_LOCKIN_STATS: return "LOCKIN_STATS";
     case CMD_COUNTERS_RESET: return "COUNTERS_RESET";
     case CMD_PLL_SET: return "PLL_SET";
@@ -1889,6 +1890,48 @@ int main(int argc, char** argv) {
                 reply(r, 0, reset ? (window > 0.0 ? "statistics window set and started again" : "statistics started again")
                                   : "statistics window set");
                 live_lockin_snapshot(&live);
+                break;
+            }
+            case CMD_LOCKIN_RETUNE: {  // a fixed oscillator retuned live (interfaces.md, Section 16.8)
+                const uint32_t j = r->target;
+                const double freq = r->args[0];
+                if (r->iargs[0] == 1) {
+                    const char* problem = fast_retune(g_fast, j, freq);
+                    if (problem) {
+                        DETAIL("requested: fast demodulator %u retuned to %g Hz; half the sample rate is %g Hz", j, freq,
+                               0.5 * g_fast->fs);
+                        fail(r, &status, 3, problem);
+                        break;
+                    }
+                    r->results[0] = static_cast<double>(nco_step(freq, g_fast->fs)) / kTwoTo64 * g_fast->fs;
+                    r->results[1] = 0.0;
+                    if (live_ready && live.lockin_on) live_lockin_snapshot(&live);
+                    reply(r, 0, "retuned");
+                    break;
+                }
+                if (r->iargs[0] != 0) {
+                    fail(r, &status, 2, "kind must be 0 bank or 1 fast");
+                    break;
+                }
+                if (!live_ready || !live.lockin_on) {
+                    fail(r, &status, 1, "no lock-in");
+                    break;
+                }
+                LockinBank* k = live_lockin(&live);
+                bool restarted = false;
+                const char* problem = lockin_retune(k, j, freq, k->next_index, &restarted);
+                if (problem) {
+                    DETAIL("requested: demodulator %u retuned to %g Hz; half the sample rate is %g Hz", j, freq,
+                           0.5 * k->fs);
+                    fail(r, &status, 3, problem);
+                    break;
+                }
+                lockin_keep[j].c.freq = freq;  // a stream that starts again sets the demodulator at its new frequency
+                if (restarted) lockin_stream_follow(&host, &live, &lockin_stream_rate);
+                live_lockin_snapshot(&live);
+                r->results[0] = static_cast<double>(k->d[j].osc_step) / kTwoTo64 * k->fs;
+                r->results[1] = restarted ? 1.0 : 0.0;
+                reply(r, 0, restarted ? "retuned, mean started again" : "retuned");
                 break;
             }
             case CMD_FAST_SET:

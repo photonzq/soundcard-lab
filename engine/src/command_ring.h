@@ -51,6 +51,9 @@ enum CommandCode : uint32_t {
     CMD_LOCKIN_RESET = 53,
     CMD_PLL_SET = 54,
     CMD_PLL_OFF = 55,
+    // A fixed oscillator retuned live (Section 16.8): target the demodulator, iargs[0] 0 the bank's, 1 a fast one;
+    // args[0] the frequency (Hz). The phase goes on and the filter keeps its state (a synchronous mean starts again).
+    CMD_LOCKIN_RETUNE = 76,
     // The statistics of every demodulator: args[0] the window (s; 0 keeps it), iargs[0] bit 0 starts them again.
     // The filters keep running; a window that changes keeps the newest outputs that fit.
     CMD_LOCKIN_STATS = 65,
