@@ -44,6 +44,9 @@ enum CommandCode : uint32_t {
                            // limit (dB); the offset is measured again
     CMD_PASS_STATUS = 45,  // target 0: state, L, D = L + Delta, missing frames; target 1: least offset, headroom,
                            // its minimum, drift (frames)
+    // Arbitrary waveform table for a source slot (gen_commands.h, ArbTableShmHeader): target is the source slot 0 .. 7,
+    // iargs[0] length in samples (2 .. kMaxArbTable), iargs[1] load number (> 0), text the shared-memory mapping name.
+    CMD_TABLE_LOAD = 46,
     // The lock-in (Section 16.4).
     CMD_LOCKIN_SET = 50,
     CMD_LOCKIN_OFF = 51,

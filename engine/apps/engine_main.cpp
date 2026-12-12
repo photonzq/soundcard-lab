@@ -85,6 +85,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_SOURCE_STATUS: return "SOURCE_STATUS";
     case CMD_PASS_SET: return "PASS_SET";
     case CMD_PASS_STATUS: return "PASS_STATUS";
+    case CMD_TABLE_LOAD: return "TABLE_LOAD";
     case CMD_LOCKIN_SET: return "LOCKIN_SET";
     case CMD_LOCKIN_OFF: return "LOCKIN_OFF";
     case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
@@ -947,6 +948,11 @@ int main(int argc, char** argv) {
     int tone_owner[kMaxTones], source_owner[kMaxSourceSlots];
     for (int& t : tone_owner) t = -1;
     for (int& s : source_owner) s = -1;
+    struct ArbSlot {
+        std::vector<float> samples;
+        int64_t load_id = 0;
+    };
+    ArbSlot arb_slots[kMaxSourceSlots];
     double delta = 0.0;  // n_in = n_out + delta (command 35)
     uint64_t harmonics_requests = 0;  // code 97's requests accepted so far: each result carries its number
     // The meters' harmonic readings follow their reference tone (Section 26.6): whenever the tone's published phase
@@ -1401,6 +1407,21 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "demodulator out of range");
                     break;
                 }
+                if (q.kind == SRK_TABLE) {
+                    const ArbSlot& slot = arb_slots[r->target];
+                    if (slot.samples.size() < 2) {
+                        fail(r, &status, 3, "no table loaded");
+                        break;
+                    }
+                    if (r->iargs[2] > 0 && slot.load_id != r->iargs[2]) {
+                        DETAIL("requested: source %u table load %lld; staged is %lld", r->target,
+                               static_cast<long long>(r->iargs[2]), static_cast<long long>(slot.load_id));
+                        fail(r, &status, 3, "table load mismatch");
+                        break;
+                    }
+                    q.table_data = slot.samples.data();
+                    q.table_len = static_cast<uint32_t>(slot.samples.size());
+                }
                 if (!passing && std::fabs(q.amplitude) > limit) {  // peak, rms or value: held at the level limit
                     DETAIL("clipped: source %u level %g -> %g FS (the level limit, %.2f dBFS)", r->target, q.amplitude,
                            q.amplitude < 0.0 ? -limit : limit, 20.0 * std::log10(limit));
@@ -1504,6 +1525,65 @@ int main(int argc, char** argv) {
                 r->results[2] = static_cast<double>(gf_bank_bits(&gfbank));  // bit f: filter slot f has a filter
                 reply(r, 0, "status");
                 break;
+            case CMD_TABLE_LOAD: {
+                if (r->target >= kMaxSourceSlots) {
+                    fail(r, &status, 2, "source number out of range");
+                    break;
+                }
+                const int64_t len = r->iargs[0];
+                const int64_t load_id = r->iargs[1];
+                if (len < 2 || len > static_cast<int64_t>(kMaxArbTable)) {
+                    DETAIL("requested: source %u table length %lld (allowed 2 to %u)", r->target,
+                           static_cast<long long>(len), kMaxArbTable);
+                    fail(r, &status, 3, "table length out of range");
+                    break;
+                }
+                char name[sizeof(r->text) + 1];
+                std::memcpy(name, r->text, sizeof(r->text));
+                name[sizeof(r->text)] = 0;
+                if (name[0] == 0) {
+                    fail(r, &status, 3, "no table mapping name");
+                    break;
+                }
+                SharedMapping tm = {};
+                char terr[128] = {};
+                if (!shm_open_existing(&tm, name, terr, sizeof(terr))) {
+                    DETAIL("table mapping '%s': %s", name, terr);
+                    fail(r, &status, 3, "table mapping not found");
+                    break;
+                }
+                const uint64_t need = sizeof(ArbTableShmHeader) + static_cast<uint64_t>(len) * sizeof(float);
+                bool ok = tm.bytes >= need;
+                const ArbTableShmHeader* hdr = ok ? static_cast<const ArbTableShmHeader*>(tm.base) : nullptr;
+                ok = ok && std::memcmp(hdr->magic, kMagicArbTable, sizeof(kMagicArbTable)) == 0 &&
+                     hdr->version == kArbTableVersion && hdr->length == static_cast<uint32_t>(len);
+                if (!ok) {
+                    shm_close(&tm);
+                    fail(r, &status, 3, "bad table mapping header");
+                    break;
+                }
+                const float* src_samples = reinterpret_cast<const float*>(static_cast<const char*>(tm.base) +
+                                                                          sizeof(ArbTableShmHeader));
+                bool finite = true;
+                for (int64_t i = 0; i < len; ++i) {
+                    if (!std::isfinite(src_samples[i])) {
+                        finite = false;
+                        break;
+                    }
+                }
+                if (!finite) {
+                    shm_close(&tm);
+                    fail(r, &status, 3, "table contains non-finite value");
+                    break;
+                }
+                arb_slots[r->target].samples.assign(src_samples, src_samples + len);
+                arb_slots[r->target].load_id = load_id;
+                shm_close(&tm);
+                r->results[0] = static_cast<double>(load_id);
+                r->results[1] = static_cast<double>(len);
+                reply(r, 0, "table loaded");
+                break;
+            }
             case CMD_GEN_FILTER_LOAD:
             case CMD_GEN_FILTER_TAPS:
             case CMD_GEN_FILTER_APPLY:

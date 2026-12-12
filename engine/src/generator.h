@@ -165,6 +165,7 @@ struct Source {
     // Phases counted from output frame 0 rather than from the source's start (interfaces.md, Section 8.6): a
     // natively played table reads sample n mod L. Tones and waves carry it in their phase (see gen_commands.cpp).
     uint32_t coherent;
+    uint32_t from_start;  // 1: native table starts at sample 0 at start_index rather than frame 0 (SRK_TABLE)
     // The filter of the source's slot (gen_filter.h): a tone's or DC's response, a stepped sine's per step, a streaming
     // kind's filters; the memory it owns travels with the source. All zero: unfiltered.
     GfSource gf;
@@ -216,7 +217,8 @@ int gen_add_sweep(Generator* g, uint32_t channel_mask, SweepKind kind, double f1
                   double amplitude, uint64_t fade, uint64_t period, uint64_t start_index);
 // The table is copied. TABLE_NATIVE plays it frame by frame; the others play one table cycle at freq_hz.
 int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint32_t length, TablePlay play,
-                  double freq_hz, double amplitude, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
+                  double freq_hz, double amplitude, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames,
+                  double phase_rad = 0.0);
 // Periodic noise of period `length` (a power of two): flat (pink = false) or falling 3 dB per octave between f_lo
 // and f_hi, random phases from the seed, scaled to the rms; played natively, so an FFT of `length` frames sees every
 // bin of the band and no leakage.

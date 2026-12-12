@@ -279,7 +279,8 @@ int gen_add_sweep(Generator* g, uint32_t channel_mask, SweepKind kind, double f1
 }
 
 int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint32_t length, TablePlay play,
-                  double freq_hz, double amplitude, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames) {
+                  double freq_hz, double amplitude, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames,
+                  double phase_rad) {
     if (length < 2 || play > TABLE_HARMONIC || (play != TABLE_NATIVE && !(freq_hz > 0.0)) ||
         (play == TABLE_HARMONIC && length < 3))
         return -1;
@@ -294,7 +295,7 @@ int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint3
     s->table = copy;
     s->table_len = length;
     s->table_play = play;
-    if (play != TABLE_NATIVE) tone_init(&s->tone, start_index, 0.0, freq_hz, g->sample_rate);
+    if (play != TABLE_NATIVE) tone_init(&s->tone, start_index, phase_rad, freq_hz, g->sample_rate);
     if (play == TABLE_HARMONIC) {
         // C_k = A_k - i B_k of t(phi) = sum_k A_k cos(2 pi k phi) + B_k sin(2 pi k phi), k = 1 .. (length - 1) / 2,
         // from the double-precision FFT, X_k = sum_n t_n exp(-2 pi i k n / L) = (L / 2) C_k; the mean and the Nyquist
