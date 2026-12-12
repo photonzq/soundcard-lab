@@ -1,6 +1,6 @@
 @echo off
 rem Builds the Windows package (notes/framework/framework_plan.md, Section 38): the engine, the gateway, the recorder and
-rem the launcher with the static runtime and static HDF5, then soundcard-<version>-windows-x64.zip in the build folder
+rem the launcher with the static runtime and static HDF5, then soundcardlab-<version>-windows-x64.zip in the build folder
 rem %USERPROFILE%\soundcard-package-build\windows. Run packaging\build_deps_windows.cmd once before, for HDF5 and zlib.
 rem Needs Visual Studio's C++ tools, CMake and Ninja.
 setlocal

@@ -1,5 +1,5 @@
 // Checks of the generator part (generator.cpp, genfilter.cpp, genfilter_design.cpp) against the Python gateway: the
-// reference values come from gateway/tools/gen_reference.py (gateway/checks/data/gen_design.json and
+// reference values came from notes/framework/scripts_archive/gateway_port/reference_tools/gen_reference.py (gateway/checks/data/gen_design.json and
 // gen_messages.json). One line per check: ok or FAIL, the name, the value, the reference, the error and the
 // tolerance; at the end the number that failed, and exit code 1 if any failed.
 //
@@ -866,8 +866,8 @@ int main() {
     yyjson_doc* dd = read_file(dir + "gen_design.json");
     yyjson_doc* mdoc = read_file(dir + "gen_messages.json");
     if (dd == nullptr || mdoc == nullptr) {
-        std::printf("FAIL  reference files: gateway/checks/data/gen_design.json and gen_messages.json (run "
-                    "gateway/tools/gen_reference.py)\n");
+        std::printf("FAIL  reference files: gateway/checks/data/gen_design.json and gen_messages.json are missing; they are frozen (restore them from "
+                    "the repository; gateway/README.md, Checks)\n");
         return 1;
     }
     yyjson_val* root = yyjson_doc_get_root(dd);

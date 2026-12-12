@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(soundcard VERSION 0.1.0 LANGUAGES C CXX)
+project(soundcardlab VERSION 0.1.0 LANGUAGES C CXX)
 
 # The whole program as one build, for a package to redistribute (notes/framework/framework_plan.md, Section 38): the
 # engine, the gateway with its recorder, the launcher, the pages and the licences, installed into one folder that runs
@@ -8,7 +8,7 @@ project(soundcard VERSION 0.1.0 LANGUAGES C CXX)
 #
 #   cmake --preset package-windows          (or package-linux)
 #   cmake --build --preset package-windows
-#   cmake --build --preset package-windows --target package    -> soundcard-<version>-<system>.zip (.tar.gz)
+#   cmake --build --preset package-windows --target package    -> soundcardlab-<version>-<system>.zip (.tar.gz)
 
 # ---- the version: the project's, with the commit it was built from ---------------------------------------------------
 set(SCM_VERSION "${PROJECT_VERSION}")
@@ -43,7 +43,7 @@ add_subdirectory(gateway)
 add_subdirectory(launcher)
 
 # ---- the package's folder --------------------------------------------------------------------------------------------
-#   soundcard            the launcher (soundcard.exe on Windows)
+#   soundcardlab            the launcher (soundcardlab.exe on Windows)
 #   bin/                 engine, gateway, recorder
 #   web/                 the pages
 #   licenses/            the program's licence and every component's
@@ -54,7 +54,7 @@ install(DIRECTORY frontend/web/ DESTINATION web)
 
 set(SCM_LICENSES "${CMAKE_CURRENT_SOURCE_DIR}/licenses")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
-    install(FILES LICENSE DESTINATION licenses RENAME soundcard-LICENSE.txt)
+    install(FILES LICENSE DESTINATION licenses RENAME soundcardlab-LICENSE.txt)
 else()
     message(WARNING "There is no LICENSE file at the repository's root: the package carries no licence of its own, "
                     "and nobody may redistribute it until it has one.")
@@ -83,7 +83,7 @@ else()
 endif()
 
 # ---- the archive -----------------------------------------------------------------------------------------------------
-set(CPACK_PACKAGE_NAME "soundcard")
+set(CPACK_PACKAGE_NAME "soundcardlab")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 if(WIN32)
     set(scm_system "windows-x64")
@@ -93,7 +93,7 @@ else()
     set(CPACK_GENERATOR "TGZ")
 endif()
 string(REPLACE "+" "-" scm_file_version "${SCM_VERSION}")
-set(CPACK_PACKAGE_FILE_NAME "soundcard-${scm_file_version}-${scm_system}")
+set(CPACK_PACKAGE_FILE_NAME "soundcardlab-${scm_file_version}-${scm_system}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)  # the archive unpacks into one folder of that name
 set(CPACK_STRIP_FILES ON)
 include(CPack)

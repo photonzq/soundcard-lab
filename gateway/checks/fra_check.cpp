@@ -1,5 +1,5 @@
 // Checks of the FRA part (src/fra_calc.cpp, src/fra.cpp) against the Python code it ports (frontend/scm_client/fra.py
-// and frontend/gateway.py), using reference values written by gateway/tools/fra_reference.py into checks/data/fra_calc.json.
+// and frontend/gateway.py), using reference values written by notes/framework/scripts_archive/gateway_port/reference_tools/fra_reference.py into checks/data/fra_calc.json.
 //
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; exits 1 if any failed.
 // Does not start the engine.

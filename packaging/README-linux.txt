@@ -1,4 +1,4 @@
-Sound-card measurement program for Linux
+soundcardlab: a sound-card measurement program for Linux
 
 A spectrum analyser, oscilloscope, signal generator, lock-in amplifier, frequency-response analyser and meters that use
 a PC audio interface as the digitiser. The program runs as two processes, the engine (the sound card's streams and the
@@ -31,16 +31,25 @@ A headset's microphone that is not recorded
   setting.
 
 Starting
-  Run ./soundcard in a terminal. It starts the engine and the gateway, whose messages show in the terminal, and opens
+  Run ./soundcardlab in a terminal. It starts the engine and the gateway, whose messages show in the terminal, and opens
   the page (http://127.0.0.1:8765/) in the default browser through xdg-open.
 
-  ./soundcard --shared               the input and the output through PipeWire's or PulseAudio's shared device, so
-                                     that other programs keep using the sound card (by default the engine opens the
-                                     card itself, exclusively)
-  ./soundcard --port 8766            another port for the page
-  ./soundcard --no-browser           does not open the page
-  ./soundcard --engine-arg --help    passes an option to the engine (bin/engine --help lists them)
-  ./soundcard --help                 all options
+  ./soundcardlab --shared               the input and the output through PipeWire's or PulseAudio's shared device, so
+                                        that other programs keep using the sound card (by default the engine opens the
+                                        card itself, exclusively)
+  ./soundcardlab --port 8766            another port for the page
+  ./soundcardlab --host 0.0.0.0         the page open to other devices on the network (see below)
+  ./soundcardlab --no-browser           does not open the page
+  ./soundcardlab --engine-arg --help    passes an option to the engine (bin/engine --help lists them)
+  ./soundcardlab --help                 all options
+
+Opening the page from another device
+  With --host 0.0.0.0 other computers and phones on the network open the page at
+  http://<this computer's address>:8765/ (a firewall may need port 8765 opened). The gateway asks for no password, so
+  everyone on that network can then control the instrument and what it plays: use it on a trusted network only. An
+  SSH tunnel is safer and needs no --host: on the other computer run
+    ssh -L 8765:127.0.0.1:8765 <user>@<this computer>
+  and open http://127.0.0.1:8765/ there.
 
 Stopping
   Press Ctrl+C in the terminal, or close it. The engine ramps its output down and the gateway closes its pages. If
@@ -51,7 +60,7 @@ Your data
   files in $XDG_RUNTIME_DIR, and the programs share memory through /dev/shm while they run.
 
 Folders
-  soundcard   the launcher
-  bin/        engine, gateway, recorder (each can also be started by hand; --help lists its options)
-  web/        the pages
-  licenses/   the program's licence and those of the components it contains
+  soundcardlab   the launcher
+  bin/           engine, gateway, recorder (each can also be started by hand; --help lists its options)
+  web/           the pages
+  licenses/      the program's licence and those of the components it contains

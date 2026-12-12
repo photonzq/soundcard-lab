@@ -1,5 +1,5 @@
 // Checks of the meters' port (meters.cpp) against the Python code, from the reference values
-// gateway/tools/filter_reference.py writes into gateway/checks/data/filter_meters.json:
+// notes/framework/scripts_archive/gateway_port/reference_tools/filter_reference.py wrote into gateway/checks/data/filter_meters.json:
 //   1. meters.decode on synthetic results of the meters slot: 48 columns with a harmonic reading, 48 without one,
 //      and 32 columns (results layout 2, no harmonics), with levels of no signal and flags;
 //   2. the gateway's meters messages through a stand-in for the engine (gw_set_command_hook): the interval, the

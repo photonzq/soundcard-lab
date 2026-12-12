@@ -74,9 +74,9 @@ static void say(const char* fmt, const char* a = "", const char* b = "") {
 
 static void usage() {
     std::printf(
-        "Starts the sound-card measurement program: the engine and the gateway from bin/, and the page in the default\n"
-        "browser. Ctrl+C, or closing this window, stops both.\n\n"
-        "usage: soundcard [--port 8765] [--host 127.0.0.1] [--shared] [--no-browser] [--engine-arg ARG ...]\n\n"
+        "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
+        "in the default browser. Ctrl+C, or closing this window, stops both.\n\n"
+        "usage: soundcardlab [--port 8765] [--host 127.0.0.1] [--shared] [--no-browser] [--engine-arg ARG ...]\n\n"
         "  --port N          the gateway's port; the page is http://127.0.0.1:N/\n"
         "  --host H          the address the gateway listens on (0.0.0.0: other devices too)\n"
         "  --shared          the input and the output in shared mode, so that other programs keep using them\n"
@@ -103,7 +103,7 @@ static int parse(int argc, char** argv, Options* o) {
         } else if (a == "--engine-arg" && i + 1 < argc) {
             o->engine_args.push_back(argv[++i]);
         } else if (a == "--version") {
-            std::printf("soundcard %s\n", SCM_VERSION);
+            std::printf("soundcardlab %s\n", SCM_VERSION);
             return 0;
         } else {
             usage();

@@ -1,5 +1,7 @@
 # The gateway, ported from the Python gateway
 
+*Archived. This is the note of the gateway's port from the Python gateway, kept as it was when the port ended. The gateway as it is now is described in `gateway/README.md`, and building and checking in `BUILDING.md` at the repository's root.*
+
 The gateway (`gateway/`) is the program between the engine and the pages (`frontend/web`), compiled so that a small
 machine can run the program without Python (`notes/framework/framework_plan.md`, Section 36). It was ported from the
 Python gateway, `frontend/gateway.py` and the services of `frontend/scm_client`, with one rule: it behaves as the

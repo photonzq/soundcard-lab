@@ -11,7 +11,7 @@ The launcher runs in a hidden console of its own, its output (and its programs',
 It plays nothing; the engine opens the default devices in shared mode. No other engine may run. Each check prints its
 value and reference.
 
-    python packaging/package_check_windows.py <soundcard-...-windows-x64.zip> [--port 8899]
+    python packaging/package_check_windows.py <soundcardlab-...-windows-x64.zip> [--port 8899]
 """
 import argparse
 import ctypes
@@ -154,19 +154,19 @@ def main():
     print("1. The archive's layout")
     check("the archive unpacks into one folder", len(tops) == 1, ", ".join(d.name for d in tops))
     root = tops[0]
-    for rel in ("soundcard.exe", "bin/engine.exe", "bin/gateway.exe", "bin/recorder.exe", "web/index.html",
+    for rel in ("soundcardlab.exe", "bin/engine.exe", "bin/gateway.exe", "bin/recorder.exe", "web/index.html",
                 "README.txt", "VERSION", "licenses/README.txt", "licenses/HDF5-COPYING.txt",
                 "licenses/CivetWeb-LICENSE.md", "licenses/SciPy-LICENSE.txt"):
         check(f"{rel} is there", (root / rel).is_file())
-    check("the program's own licence is there (licenses/soundcard-LICENSE.txt)",
-          (root / "licenses" / "soundcard-LICENSE.txt").is_file())
-    v = subprocess.run([str(root / "soundcard.exe"), "--version"], capture_output=True, text=True).stdout.strip()
-    check("soundcard.exe --version names the package's version", v == (root / "VERSION").read_text().strip(), v)
+    check("the program's own licence is there (licenses/soundcardlab-LICENSE.txt)",
+          (root / "licenses" / "soundcardlab-LICENSE.txt").is_file())
+    v = subprocess.run([str(root / "soundcardlab.exe"), "--version"], capture_output=True, text=True).stdout.strip()
+    check("soundcardlab.exe --version names the package's version", v == (root / "VERSION").read_text().strip(), v)
 
     log_dir = Path(tempfile.mkdtemp(prefix="scm-package-logs-"))
-    run_case("2. Stopping by Ctrl+C", root / "soundcard.exe", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")
-    run_case("3. Stopping by closing the window", root / "soundcard.exe", root, a.port, log_dir / "close.txt", "close")
-    run_case("4. The gateway ended outright", root / "soundcard.exe", root, a.port, log_dir / "kill.txt",
+    run_case("2. Stopping by Ctrl+C", root / "soundcardlab.exe", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")
+    run_case("3. Stopping by closing the window", root / "soundcardlab.exe", root, a.port, log_dir / "close.txt", "close")
+    run_case("4. The gateway ended outright", root / "soundcardlab.exe", root, a.port, log_dir / "kill.txt",
              "kill-gateway")
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)

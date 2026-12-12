@@ -1,5 +1,5 @@
 // Checks of the input filter's port (input_filter.cpp, filter_design.cpp) against the Python code, from the reference
-// values gateway/tools/filter_reference.py writes into gateway/checks/data/filter_*.json:
+// values notes/framework/scripts_archive/gateway_port/reference_tools/filter_reference.py wrote into gateway/checks/data/filter_*.json:
 //   1. SciPy's designs: butter and bessel (norm "mag") to zeros, poles, gain and sections, besselap, the analog Bessel;
 //   2. sosfilt with sosfilt_zi, lfilter, lfilter_zi, freqz, sosfreqz, brentq, numpy.roots and the array helpers;
 //   3. input_filter.py's designs at 44.1, 48, 96 and 192 kHz (every family, orders 1 to 8, both sides, the Gaussian
@@ -838,7 +838,7 @@ int main() {
     yyjson_doc* da = load("filter_analysis.json");
     yyjson_doc* dm = load("filter_messages.json");
     if (dd == nullptr || da == nullptr || dm == nullptr) {
-        std::printf("failed: the reference files are missing (run gateway/tools/filter_reference.py)\n");
+        std::printf("failed: the reference files are missing; they are frozen in gateway/checks/data (restore them from the repository; gateway/README.md, Checks)\n");
         return 1;
     }
     scipy_checks(get(yyjson_doc_get_root(dd), "scipy"));

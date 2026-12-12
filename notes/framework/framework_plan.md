@@ -5906,7 +5906,8 @@ process of its own, as the Python recorder is.
 
 The compiled gateway lives in `gateway/` on the branch `cpp-gateway`. On the development computer the branch is
 checked out in its own work tree, beside the main checkout, so that the main checkout stays usable while the port
-proceeds. `gateway/PORTING.md` states the rules each part follows; this section records what was built, how it was
+proceeds. The port's note (`gateway/PORTING.md`, archived as `scripts_archive/gateway_port/PORTING.md`; the gateway's
+current description is `gateway/README.md`) states the rules each part follows; this section records what was built, how it was
 checked, and what remains.
 
 **The structure.** The gateway is one process, `gateway.exe`, with the recorder beside it as `recorder.exe`. It
@@ -6220,7 +6221,7 @@ build the compiled gateway with presets as the engine is built, and to start bot
 and the 16 checks that tested those directly (the 13 that loaded `gateway.py`, the export, recordings and sweep
 stand-in checks). Their behaviour is checked by the compiled gateway's check programs (Table 75) and the live checks of
 Table 76. In all 33 files and 12 540 lines went; the repository's history keeps them up to commit `eed46f5`, and
-`gateway/PORTING.md` names the C++ file that ports each module.
+The port's note, archived as `scripts_archive/gateway_port/PORTING.md`, names the C++ file that ports each module.
 
 **What stays in Python.** `frontend/scm_client` keeps 17 modules, 4 133 lines: the engine access (`layout`,
 `atomics`, `shm`, `engine`, `reader`, `results`) and the reference computations the checks judge results by
@@ -6232,7 +6233,8 @@ itself does not.
 gateway (ten in `gateway/tools`) moved to `scripts_archive/gateway_port/reference_tools/`, and the data they wrote
 stays in `gateway/checks/data` as it is. A deliberate change of the gateway's behaviour now changes its reference data
 with it, by hand or through a check of its own, and says why. The two scripts that use only the check library
-(`calibration_reference.py`, `eqfit_reference.py`) still run.
+(`calibration_reference.py`, `eqfit_reference.py`) moved there as well later, with the port's note; the gateway's
+current description is `gateway/README.md`.
 
 **Building and starting.** `gateway/CMakePresets.json` builds into `%LOCALAPPDATA%\soundcard-gateway-build\<preset>`
 (`msvc-release`, `msvc-debug`), beside the engine's `soundcard-engine-build`. The checks find `gateway.exe` there, or
@@ -6242,7 +6244,7 @@ gateway answers, and stops both on Ctrl+C or when the window closes; an engine a
 
 **The contract and the notes.** `interfaces.md` names the compiled gateway as the gateway (Sections 1 and 8) and
 `recorder.exe` as the recorder (Section 15.5); later sections that name a Python module of the gateway are left as
-written, with Section 8 pointing to `gateway/PORTING.md` for the C++ file. The recording guide moved to
+written, with Section 8 pointing to the port's note (now archived) for the C++ file. The recording guide moved to
 `gateway/recorder/recording_guide.md`. `frontend/README.md` describes the pages, the check library, building and
 starting, and the checks that remain.
 
@@ -6796,7 +6798,7 @@ statically.
 ### 38.1 What the package holds
 
 The package is one folder, packed as a zip archive on Windows and a gzipped tar archive on Linux, named
-`soundcard-<version>-<system>`. The version is the project's (0.1.0) followed by the commit it was built from, as
+`soundcardlab-<version>-<system>`. The version is the project's (0.1.0) followed by the commit it was built from, as
 `git describe` gives it, so that a report can be traced to its source. Table 78 lists the folder.
 
 *Table 78. The package's folder, with the sizes of the build of the commit 45992cb (Windows: MSVC 14.52; Linux: GCC
@@ -6804,7 +6806,7 @@ The package is one folder, packed as a zip archive on Windows and a gzipped tar 
 
 | Path | What it is | Windows | Linux |
 |---|---|---|---|
-| `soundcard` (`.exe`) | The launcher (Section 38.2) | 0.21 MB | 0.23 MB |
+| `soundcardlab` (`.exe`) | The launcher (Section 38.2) | 0.21 MB | 0.23 MB |
 | `bin/engine` | The engine | 0.78 MB | 1.09 MB |
 | `bin/gateway` | The gateway, with HDF5 and zlib linked in | 5.44 MB | 8.39 MB |
 | `bin/recorder` | The recorder, which the gateway starts | 0.64 MB | 2.02 MB |
@@ -6820,7 +6822,7 @@ CMake's packager (CPack) packs it. The engine and the gateway keep their own bui
 
 The engine and the gateway are two processes on purpose (Section 36.4), so a package needs something that starts both,
 opens the page, and stops both together. Three designs were weighed. The chosen design (Figure 102) is a small
-launcher program, `soundcard`, that does what `start.ps1` does. The limited design (Figure 103) keeps scripts only: a
+launcher program, `soundcardlab`, that does what `start.ps1` does. The limited design (Figure 103) keeps scripts only: a
 command file calling `start.ps1` on Windows and a shell script on Linux; it needs no new code, but PowerShell's
 execution policy can refuse the script on a managed computer, and a script cannot pass the console's events on as
 reliably. The rejected design (Figure 104) lets the gateway start the engine as its child; it gives one program to
@@ -6912,10 +6914,16 @@ The package's `licenses/` folder holds the licence of every component the progra
 Open Font License 1.1, the release's unmodified files) and the icon font (MIT), HDF5 (its BSD-style licence, in two
 files) and zlib. The static Microsoft runtime and GCC's runtime under its Runtime Library Exception ask for no notice.
 
-The program has no licence of its own yet: the repository holds no `LICENSE` file. Until it has one, nobody may
-redistribute it, and the build says so with a warning. Choosing it is the user's decision; once a `LICENSE` file is at
-the repository's root, the build puts it into the package as `licenses/soundcard-LICENSE.txt`. The ASIO build of the
-engine stays off in a package: with the Steinberg SDK under its GPLv3 option it would put the package under GPLv3.
+The program itself is under the MIT licence, as the user chose, with the copyright line "2026 soundcardlab
+project": the `LICENSE` file at the repository's root, which the build puts into the package as
+`licenses/soundcardlab-LICENSE.txt`. MIT fits every component above, since each of their licences lets a program that
+contains them be licensed as its authors choose, on condition that the components' notices go with it, which the
+`licenses/` folder does; none of them asks for the program's sources or for a licence like its own. The parts that
+need no notice are named in the index for the record: the MD5 code of L. Peter Deutsch (a zlib-style licence that only
+appreciates an acknowledgement) and the SHA-1 code of Steve Reid (public domain) that CivetWeb compiles in for the
+WebSocket handshake, and the spectrogram's colour maps, which their authors released under CC0. The ASIO build of the
+engine stays off in a package: with the Steinberg SDK under its GPLv3 option that build would have to be distributed
+under GPLv3, which the MIT code allows but the package as a whole would then carry.
 
 ### 38.5 Building a package
 
@@ -6925,7 +6933,9 @@ into `%USERPROFILE%\soundcard-deps`), then `packaging\build_package_windows.cmd`
 compiler, CMake, Ninja, pkg-config and ALSA's headers, `packaging/build_deps_linux.sh` once, then
 `packaging/build_package_linux.sh` (preset `package-linux`, into `~/soundcard-package-build/linux`). The new build and
 dependency folders are in the user's folder, not in `%LOCALAPPDATA%`, where folders a program of this desktop app
-creates are visible to that app alone.
+creates are visible to that app alone. `BUILDING.md` at the repository's root gives these steps with the development
+builds and the checks that need no sound card; it and this section name the same scripts and folders, and a change to
+the scripts changes both.
 
 ### 38.6 How the package is checked
 
@@ -6939,15 +6949,26 @@ the console window (on Linux SIGHUP, as a closing terminal sends it), and by end
 end the launcher within 20 s, leave no program of the package running, and let the engine stop as on its own Ctrl+C
 (it prints `stopped`) and, but for the third way, the gateway too (it logs `gateway stopped`).
 
-Both checks pass on both systems except for the program's own licence (Section 38.4). On Windows the three ways took
-3.5 to 5.9 s from the start of the launcher to its end; on Linux 1.2 to 2.2 s. The check of the Linux archive after
-the scrub of step 3 above was not repeated, because another session's engine was running on the test machine; the
-change since the passing run touches only the text that HDF5 compiles in. All 17 check programs of the gateway pass
-on the package build, with its static runtime and static HDF5.
+Both checks pass in full on both systems, the program's licence included (Section 38.4). On Windows the three ways
+took 3.5 to 5.9 s from the start of the launcher to its end; on Linux 1.2 to 2.2 s. All 17 check programs of the
+gateway pass on the package build of each system, with its static runtime and static HDF5.
+
+**The Linux pipeline from a clean start.** The Linux steps of `BUILDING.md` were run as written on the test machine
+(Ubuntu 24.04, GCC 13.3), from a fresh clone of the commit b45d814, with the sources, the dependencies, the builds and
+the logs all on a USB drive (`~/soundcard-deps` a link to an empty folder there, so that nothing was reused).
+`packaging/build_deps_linux.sh` downloaded zlib and HDF5, matched both SHA-256 sums and built them in 65 s;
+`packaging/build_package_linux.sh` built the programs and wrote `soundcardlab-0.1.0-b45d814-linux-x86_64.tar.gz`
+(5.5 MB) in 109 s, with the version clean of uncommitted changes and no warning. None of the archive's 64 files holds
+a folder of the build machine, the drive's mount point or the host's name: HDF5's source names read
+`hdf5-1.14.6/src/H5A.c`, so the trimming holds through the linked folder. `packaging/package_check_linux.py` then
+passed in full, and so did the 17 check programs of the gateway. One detail of running on a shared test machine: the
+package check and `recorder_check` refuse to run while another engine runs there, as they must, and waited for an
+engine left by another program.
 
 ### 38.7 What remains
 
-1. **The program's own licence**: the user's choice (Section 38.4).
+1. **The licence in the sources.** The program is under MIT (Section 38.4); the source files carry no licence line
+   of their own, which MIT does not require, the `LICENSE` file at the root covering them.
 2. **Builds in CI.** A workflow on GitHub can build both archives on every tagged commit, run the check programs
    (the live checks need a sound card and stay a manual step) and attach the archives to a release. A Linux build in
    an older distribution (Ubuntu 22.04, glibc 2.35) would widen the systems the package runs on.
@@ -6955,8 +6976,9 @@ on the package build, with its static runtime and static HDF5.
    the README says how to pass it. An Authenticode signature removes it.
 4. **Installers.** A `.deb` package from the same install rules, an installer for Windows, and an arm64 build for
    small boards, as the user needs them.
-5. **The names.** The launcher and the archives are called `soundcard`; the product's name is the user's to choose,
-   and a few lines of the root `CMakeLists.txt` and `launcher/CMakeLists.txt` change it.
+5. **The name.** The user named the program soundcardlab: the launcher, the archives and the licence file carry it.
+   The folders the programs keep their data and status in (`soundcard-recordings`, `soundcard-recorder`,
+   `soundcard-engine`) keep their names, so that users' data stays where it is.
 
 ## References
 

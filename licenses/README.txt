@@ -1,6 +1,6 @@
 Licences of this package
 
-soundcard-LICENSE.txt   the program itself (the engine, the gateway, the recorder, the launcher and the pages)
+soundcardlab-LICENSE.txt   the program itself (the engine, the gateway, the recorder, the launcher and the pages)
 
 The program contains, or contains code derived from, these components, each under its own licence:
 
@@ -16,6 +16,11 @@ scm-icons-LICENSE.txt   The pages' icon font (MIT licence, Microsoft Corporation
 HDF5-COPYING.txt        HDF5 (BSD-style licence, The HDF Group): the HDF5 exports, linked into the gateway and the
 HDF5-COPYING_LBNL.txt   recorder; the second file covers the parts Lawrence Berkeley National Laboratory contributed.
 zlib-LICENSE.txt        zlib (zlib licence): HDF5's deflate compression.
+
+These need no notice and are named for the record: CivetWeb compiles in L. Peter Deutsch's MD5 (zlib-style licence,
+Aladdin Enterprises) and Steve Reid's SHA-1 (public domain) for the WebSocket handshake; the spectrogram's colour maps
+viridis, magma and inferno (N. J. Smith, S. van der Walt, E. Firing) and cividis (J. R. Nunez, C. R. Anderton,
+R. S. Renslow) are copied from matplotlib, and their authors released them under CC0.
 
 The Windows programs are linked with Microsoft's static C and C++ runtime; the Linux programs with GCC's static C++
 runtime under the GCC Runtime Library Exception. Neither asks for a notice in the package.
