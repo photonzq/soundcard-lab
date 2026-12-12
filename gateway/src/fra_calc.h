@@ -28,6 +28,7 @@ struct FraImpulse {
     bool has_unfilter;    // unfilter holds the input filter's H_response / H_reference as set during this run
     FilterRatio unfilter;
     std::vector<float> samples;
+    std::vector<float> noise;  // the noise impulse on the same frames (the slot's second channel), or empty (plan 43)
 };
 
 // Gated frequency response from a saved impulse (ImpulseResponse.gate, plus optional filter / calibration corrections).
@@ -42,6 +43,9 @@ struct FraGateResult {
     std::vector<double> mag_db;
     std::vector<double> phase_deg;            // NaN where Python emits None
     std::vector<double> unwrapped_phase_deg;  // NaN where Python emits None
+    // The SNR of each point in dB (plan Section 43.6, Eq. 152): |H|^2 over the gated noise impulse's power averaged over
+    // +-1/12 octave (at least the bin and its two neighbours); empty when the impulse has no noise impulse.
+    std::vector<double> snr_db;
 };
 
 // Unpack RES_IMPULSE (ImpulseResultInfo at byte 152 and float32 samples). Returns false if the header or length is bad.

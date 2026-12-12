@@ -390,7 +390,7 @@ std::vector<std::string> fra_columns(bool dual, bool normalized) {
     else if (normalized)
         head = {"frequency_hz", "relative_gain_db", "relative_phase_deg", "unused_db", "unused_deg", "unused"};
     else head = {"frequency_hz", "gain_db", "phase_deg", "unused_db", "unused_deg", "unused"};
-    for (const char* c : {"thd_dbc", "hd2_dbc", "hd3_dbc", "hd4_dbc"}) head.push_back(c);
+    for (const char* c : {"thd_dbc", "hd2_dbc", "hd3_dbc", "hd4_dbc", "snr_db"}) head.push_back(c);
     return head;
 }
 
@@ -417,7 +417,8 @@ bool trace_fra(Trace* t) {
     t->columns = cols;
     t->title = "Frequency response, stepped sine, run " + str_of(get(r, "run")) +
                ": frequency, gain and phase (H1 and H2 with a reference input, with the coherence), THD and harmonics "
-               "in dBc; empty where the engine has no value" +
+               "in dBc" + std::string(yyjson_mut_arr_size(rows) > 10 ? ", SNR in dB" : "") +
+               "; empty where the engine has no value" +
                std::string(truthy(get(r, "partial")) ? "; partial: the points measured before the run ended or so far"
                                                      : "");
     t->unit = "";
@@ -453,12 +454,18 @@ bool trace_fra_gated(Trace* t) {
     if (start == nullptr || end == nullptr || !yyjson_mut_is_num(start) || !yyjson_mut_is_num(end)) return false;
     *t = trace_new(TRACE_TABLE);
     transpose_rows(get(g, "rows"), get(g, "unwrapped_phase_deg"), t);
-    copy_info(t, g, {"rows", "unwrapped_phase_deg", "type"});
+    // the SNR as a last column where the impulse had a noise impulse (plan Section 43.6)
+    yyjson_mut_val* snr = get(g, "snr_db");
+    const bool with_snr = snr != nullptr && yyjson_mut_is_arr(snr) && yyjson_mut_arr_size(snr) >= t->rows.size();
+    if (with_snr)
+        for (size_t i = 0; i < t->rows.size(); ++i) t->rows[i].push_back(cell_of_json(yyjson_mut_arr_get(snr, i)));
+    copy_info(t, g, {"rows", "unwrapped_phase_deg", "snr_db", "type"});
     t->title = "Frequency response, gated impulse, run " + str_of(get(g, "run")) + ", gate " +
                pyfmt("%.3f", yyjson_mut_get_num(start)) + " to " + pyfmt("%.3f", yyjson_mut_get_num(end)) +
-               " ms: frequency, gain, phase and unwrapped phase";
+               " ms: frequency, gain, phase and unwrapped phase" + std::string(with_snr ? ", SNR (dB)" : "");
     t->unit = "";
     t->columns = {"frequency_hz", "gain_db", "phase_deg", "unwrapped_phase_deg"};
+    if (with_snr) t->columns.push_back("snr_db");
     return true;
 }
 
