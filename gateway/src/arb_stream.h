@@ -30,16 +30,16 @@ struct StreamFileInfo {
 bool stream_probe(const std::string& path, StreamFileInfo* info);
 
 // Frames of a probed file at any position. Not thread-safe; one per feeder.
-class StreamReader {
+class StreamFileReader {
 public:
-    StreamReader() = default;
-    ~StreamReader();
-    StreamReader(const StreamReader&) = delete;
-    StreamReader& operator=(const StreamReader&) = delete;
-    StreamReader(StreamReader&& o) noexcept : f_(o.f_), info_(std::move(o.info_)), raw_(std::move(o.raw_)) {
+    StreamFileReader() = default;
+    ~StreamFileReader();
+    StreamFileReader(const StreamFileReader&) = delete;
+    StreamFileReader& operator=(const StreamFileReader&) = delete;
+    StreamFileReader(StreamFileReader&& o) noexcept : f_(o.f_), info_(std::move(o.info_)), raw_(std::move(o.raw_)) {
         o.f_ = nullptr;
     }
-    StreamReader& operator=(StreamReader&& o) noexcept {
+    StreamFileReader& operator=(StreamFileReader&& o) noexcept {
         if (this != &o) {
             close();
             f_ = o.f_;

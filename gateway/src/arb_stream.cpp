@@ -212,9 +212,9 @@ bool stream_probe(const std::string& path, StreamFileInfo* info) {
 
 // ---- reader ---------------------------------------------------------------------------------------------------------
 
-StreamReader::~StreamReader() { close(); }
+StreamFileReader::~StreamFileReader() { close(); }
 
-bool StreamReader::open(const StreamFileInfo& info, std::string* err) {
+bool StreamFileReader::open(const StreamFileInfo& info, std::string* err) {
     close();
     f_ = open_read(info.path);
     if (f_ == nullptr) {
@@ -225,12 +225,12 @@ bool StreamReader::open(const StreamFileInfo& info, std::string* err) {
     return true;
 }
 
-void StreamReader::close() {
+void StreamFileReader::close() {
     if (f_ != nullptr) std::fclose(f_);
     f_ = nullptr;
 }
 
-uint64_t StreamReader::read(uint64_t pos, uint64_t n, std::vector<float>* out) {
+uint64_t StreamFileReader::read(uint64_t pos, uint64_t n, std::vector<float>* out) {
     out->clear();
     if (f_ == nullptr || pos >= info_.frames) return 0;
     n = std::min(n, info_.frames - pos);

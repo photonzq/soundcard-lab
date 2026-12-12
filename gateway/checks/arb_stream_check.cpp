@@ -189,7 +189,7 @@ void check_formats(const fs::path& dir) {
             check(std::string(c.name) + ": the reference decodes (1 = yes)", 0, 1, 0);
             continue;
         }
-        StreamReader r;
+        StreamFileReader r;
         std::string err;
         r.open(info, &err);
         std::vector<float> got;
@@ -226,7 +226,7 @@ void check_formats(const fs::path& dir) {
         check("a recording: frames, channels and rate",
               static_cast<double>(info.frames) * 1e6 + info.channels * 1e5 + info.sample_rate, 5000.0 * 1e6 + 396000.0,
               0);
-        StreamReader r;
+        StreamFileReader r;
         std::string err;
         r.open(info, &err);
         std::vector<float> got;

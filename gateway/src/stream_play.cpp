@@ -26,7 +26,7 @@ std::atomic<int64_t> g_open_seq{1};
 // One file and the ring channels it fills: read, its channels picked, resampled into a queue of output frames.
 struct Feed {
     StreamFileInfo info;
-    StreamReader reader;
+    StreamFileReader reader;
     StreamResampler rs;
     std::string src, label, note;  // the file as asked for (a recording's sidecar), its name, a note on its rate
     std::vector<int> cols;       // the file's channels it plays (0-based, -1 the mix), one per ring channel below
@@ -227,7 +227,7 @@ static void feeder(StreamPlayer* p) {
     }
 }
 
-static void sp_free(StreamPlayer* p) {
+void StreamPlayerFree::operator()(StreamPlayer* p) const {
     if (p == nullptr) return;
     {
         std::lock_guard<std::mutex> lk(p->mu);
@@ -241,7 +241,7 @@ static void sp_free(StreamPlayer* p) {
 }
 
 StreamPlayerPtr sp_prepare(const StreamRequest& req, std::string* mapping, int64_t* open_id, std::string* err) {
-    StreamPlayerPtr none(nullptr, sp_free);
+    StreamPlayerPtr none;
     const double out = req.out_rate;
     if (!(out > 0.0)) {
         *err = "no output stream";
@@ -252,7 +252,7 @@ StreamPlayerPtr sp_prepare(const StreamRequest& req, std::string* mapping, int64
         *err = "a playback holds 1 to " + std::to_string(kPlaybackMaxChannels) + " channels";
         return none;
     }
-    StreamPlayerPtr p(new StreamPlayer(), sp_free);
+    StreamPlayerPtr p(new StreamPlayer());
     p->out_rate = out;
     p->loop = req.loop;
     char buf[200];

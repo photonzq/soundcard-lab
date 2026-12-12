@@ -51,7 +51,10 @@ struct StreamStatusView {
     std::vector<int> file_of;           // each ring channel's file
 };
 
-using StreamPlayerPtr = std::unique_ptr<StreamPlayer, void (*)(StreamPlayer*)>;
+struct StreamPlayerFree {
+    void operator()(StreamPlayer* p) const;  // stops the feeder and closes the gateway's view of the mapping
+};
+using StreamPlayerPtr = std::unique_ptr<StreamPlayer, StreamPlayerFree>;
 
 // Probe the files, make the mapping, route each channel and fill it ahead (about a second, synchronously). On success
 // the mapping's name and the player's number are what CMD_STREAM_OPEN sends. Call sp_run once the engine plays it.
