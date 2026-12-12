@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
 
 #include "record_files.h"
 
@@ -229,8 +231,20 @@ static void write_loop(StreamRecorder* r) {
         err = write_error_text(errno);
         failed = true;
     }
-    if (failed) {  // a failing disk: the copy step sees it through the status
+    if (failed) {  // a failing disk, or a file at its file system's limit: the copy step sees it through the status
+        // What reached the sample file is a prefix of the frames written, which may end inside a frame (FAT32 stops a
+        // file at 4 GiB - 1 byte) or reach past the frames counted (part of the write that failed). The file keeps its
+        // whole frames and the sidecar counts exactly those, so that the file, the sidecar and an export agree.
+        std::error_code ec;
+        const std::filesystem::path path = fs_path(rec_path(r, ".f32"));
+        const uint64_t size = std::filesystem::file_size(path, ec);
+        uint64_t whole = 0;
+        if (!ec) {
+            whole = size / r->frame_bytes;
+            if (whole * r->frame_bytes != size) std::filesystem::resize_file(path, whole * r->frame_bytes, ec);
+        }
         std::lock_guard<std::mutex> lock(r->mu);
+        if (!ec) r->written_frames = whole;
         r->error = err;
         r->has_error = true;
         r->ended = "write error";

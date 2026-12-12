@@ -2560,6 +2560,16 @@ is what `recorder.exe --stop PID` does), a file `DIR/NAME.stop`, Ctrl+C in its c
 then lack the final sidecar). The recorder ends a stream's recording by itself when the engine stops or when the
 stream is reopened.
 
+**A write that fails.** A full disk, or a file at its file system's size limit (FAT32 stops a file at $2^{32} - 1$
+bytes, 3.1 h of a stereo stream at 48 kHz; exFAT, NTFS, ext4, btrfs and ZFS have no such limit for a recording), ends
+that stream's recording: its writer stops, `ended` becomes `write error` and `error` the system's text (on Linux
+`OSError: [Errno 27] File too large` at a size limit, `[Errno 28] No space left on device` on a full disk). The sample
+file keeps the whole frames that reached it, cut back to the last whole frame, and the sidecar's `frames` and
+`last_index` count exactly those, so that the file, the sidecar and an export agree; the export of such a recording
+works as of any other. A stream of the same recorder that has not failed goes on, the process exits when its last
+stream has ended, and the engine, the gateway and other recorders are not affected (plan Section 41.6). A WAV is not
+written during a recording, only by an export afterwards, which chooses RF64 past the WAV's limit.
+
 **Length, buffers and space.** A recording has no length limit of its own: without `--seconds` it runs until it is
 stopped, and its memory does not grow with its length, because the recorder writes what it copies. Two buffers lie in
 the path, and they decide only how long a stall may last before frames are lost:
