@@ -1913,6 +1913,11 @@ page requests the readout only when a panel or trend uses it. It keeps its meter
 active while hidden. The Lock-in page continues accepting frames while hidden, subject to Hold and the
 usual history limits. A return to the page refreshes the readouts from the newest snapshot.
 
+A plot whose canvas was resized is drawn at once, in the resize observer's callback, rather than in the next frame the
+setting allows (`request.now` of the scheduler): a resize empties the canvas, and the browser runs resize observers
+after the frame's animation-frame callbacks, so a plot left for the next frame showed empty for a frame, and for as
+long as a window or a separator was dragged. Only the resized plot is drawn then.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared

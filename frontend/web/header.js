@@ -20,14 +20,21 @@
     // line keeps the page's first text, "connecting to the gateway".
     const UNREACHABLE = "the gateway is not reachable";
     let lastStatus = null;  // the last call, read by the checks
+    // The connection's own trouble (below): the gateway's report that it dropped messages for this page because the
+    // link is slower than the data, or a stall the header found. It is shown beside whatever the status says, as a
+    // warning, until `until` (a few seconds after the last report), so that a status written by every state message
+    // does not hide it (interfaces.md, Section 8, the queue's report).
+    let linkNote = {text: "", until: 0};
     function status(text, level, pageState, detail, fromState) {
         const s = lastStatus = {text: text || "", level: level || "ok", pageState: pageState || "", detail: detail || "",
                                 fromState: Boolean(fromState)};
         const line = $("status");
         if (!line) return;
-        const trouble = s.level === "warning" || s.level === "error" ? s.text : "";
+        const mine = s.level === "warning" || s.level === "error" ? s.text : "";
+        const link = linkNote.text && Date.now() < linkNote.until ? linkNote.text : "";
+        const trouble = [mine, link].filter(Boolean).join(" · ");
         const shown = [s.pageState, trouble].filter(Boolean).join(" · ");
-        const cls = trouble ? "status-" + s.level : s.pageState ? "accent-text" : "";
+        const cls = trouble ? "status-" + (s.level === "error" ? "error" : "warning") : s.pageState ? "accent-text" : "";
         const title = trouble && s.detail ? `${shown} (${s.detail})` : shown;
         if (line.textContent !== shown) line.textContent = shown;
         if (line.className !== cls) line.className = cls;
@@ -262,15 +269,57 @@
         outputIcon("none", "The gateway is not reachable");
         lastState = null;
     }
+    // The connection over a slow or unreliable link (a WAN, a VPN). TCP resends what a link loses, so a loss shows as a
+    // stall: nothing arrives, and a connection that a VPN or a NAT dropped can stay "open" for minutes before the
+    // browser says it closed. The gateway sends the state at least once a second (interfaces.md, Section 8), so a page
+    // that has received nothing for STALL_MS closes its connection, which makes it connect again and receive the newest
+    // state; the line says why meanwhile. The gateway's report of messages it dropped for this page (type "queue")
+    // is shown the same way.
+    const STALL_MS = 6000;
+    let lastMessageAt = 0;
+    function note(text, ms) {
+        linkNote = {text, until: Date.now() + ms};
+        if (lastStatus) status(lastStatus.text, lastStatus.level, lastStatus.pageState, lastStatus.detail,
+                               lastStatus.fromState);
+    }
+    function onQueue(m) {
+        const n = Number(m.dropped) || 0;
+        if (n > 0) note(`the connection is slower than the data: ${n} ${n === 1 ? "message" : "messages"} dropped`, 3000);
+    }
+    setInterval(() => {
+        const ws = pageSocket;
+        if (!ws || ws.readyState !== 1 || !lastMessageAt || Date.now() - lastMessageAt < STALL_MS) return;
+        lastMessageAt = 0;
+        note(`nothing from the gateway for ${STALL_MS / 1000} s; connecting again`, STALL_MS);
+        try { ws.close(); } catch { /* already closing */ }
+    }, 1000);
+    // The page's redraw limit of the Display settings (display.js) goes to the gateway, which then sends this page's
+    // newest-only views at most that often (interfaces.md, Section 8): frames a page would not draw are not sent, which
+    // spares a slow link and a small server. 0: no limit.
+    function sendRate(ws) {
+        const D = globalThis.ScmDisplay;
+        if (!D || !ws || ws.readyState !== 1) return;
+        try { ws.send(JSON.stringify({type: "display", max_rate: D.settings.redraw || 0})); } catch { /* closing */ }
+    }
+    globalThis.ScmDisplay?.onChange(() => sendRate(pageSocket));
     function onText(data) {
-        if (typeof data !== "string" || !data.startsWith('{"type":"state"')) return;
+        if (typeof data !== "string") return;
+        if (data.startsWith('{"type":"queue"')) { onQueue(JSON.parse(data)); return; }
+        if (!data.startsWith('{"type":"state"')) return;
         show(JSON.parse(data));
     }
     function attach(ws) {
         if (!ws || typeof ws.addEventListener !== "function") return;
         pageSocket = ws;
-        ws.addEventListener("message", ev => { if (pageSocket === ws) onText(ev.data); });
+        lastMessageAt = Date.now();
+        ws.addEventListener("message", ev => {
+            if (pageSocket !== ws) return;
+            lastMessageAt = Date.now();
+            onText(ev.data);
+        });
         ws.addEventListener("close", () => { if (pageSocket === ws) lost(); });
+        if (ws.readyState === 1) sendRate(ws);
+        else ws.addEventListener("open", () => { if (pageSocket === ws) sendRate(ws); });
         if (own) {  // a page registered late: its connection replaces the header's own
             const o = own;
             own = null;
