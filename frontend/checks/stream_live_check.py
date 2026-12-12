@@ -486,13 +486,17 @@ async def run_features(page, tap, fs, data_dir, sess, base):
     await page.send(stream_row(slot=0, stream_file=dpath.name, channels=1, on=True))
     await page.wait_for(lambda: page.row(0)["on"], 8.0)
     await asyncio.sleep(0.5)
-    _, d, _ = await tap.take(1.0, fs)
-    x = d[:, 0].astype(np.float64)
+    _, d, _ = await tap.take(1.2, fs)
+    # one whole second (997 Hz on a bin of 1 Hz), Hann window, the peak by Gaussian interpolation (a parabola through
+    # the log magnitudes, whose bias for a Hann window is far below the 0.05 Hz asked for); a frame count that is not a
+    # whole number of seconds put the tone between bins, where a plain parabola erred by up to 0.05 Hz
+    x = d[:fs, 0].astype(np.float64)
     n = len(x)
     w = np.hanning(n)
     spec = np.abs(np.fft.rfft(x * w))
     k = int(np.argmax(spec[1:])) + 1
-    kf = k + 0.5 * (spec[k - 1] - spec[k + 1]) / (spec[k - 1] - 2 * spec[k] + spec[k + 1])  # parabolic peak
+    la, lb, lc = np.log(spec[k - 1]), np.log(spec[k]), np.log(spec[k + 1])
+    kf = k + 0.5 * (la - lc) / (la - 2 * lb + lc)
     check(f"D: a {other_fs} Hz file resampled to {fs} Hz: the tone's frequency (Hz)", kf * fs / n, 997.0, 0.05)
     check("D: ... its peak level (dBFS)", 20.0 * math.log10(math.sqrt(2.0) * float(np.sqrt(np.mean(x * x)))), -15.0, 0.02)
     check("D: the row says it was resampled (1 = yes)", 1 if "resampled" in page.row(0).get("stream_note", "") else 0, 1, 0)
