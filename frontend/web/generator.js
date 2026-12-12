@@ -81,8 +81,8 @@ const requestPlots = ScmDisplay.scheduler(["time", "freq", "editor"], due => {
     if (due.has("editor")) GenFilter.paint();
 });
 
-const timePlot = new Plot($("ptime"), 14, () => requestDraw("time"));
-const freqPlot = new Plot($("pfreq"), 14, () => requestDraw("freq"));
+const timePlot = new Plot($("ptime"), 14, () => requestPlots.now("time"));  // at once: the resize emptied it
+const freqPlot = new Plot($("pfreq"), 14, () => requestPlots.now("freq"));
 
 // ---- helpers ------------------------------------------------------------------------------------------------------
 
