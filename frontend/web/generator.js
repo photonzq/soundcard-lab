@@ -954,9 +954,11 @@ function showDiagram(m) {
         $("out-counters-msg").className = "small status-error";
         const c = m.output.counters;
         // the readouts through showIn (plot.js): a selection in them stays while values arrive (usability review 7)
-        showIn($("out-table"), Object.keys(c).map(k =>
-            `<tr><td>${k.replace(/_/g, " ")}</td><td class="num">${c[k]}</td></tr>`).join("") +
-            `<tr><td>measured rate (Hz)</td><td class="num">${m.output.measured_rate_hz.toFixed(2)}</td></tr>`);
+        // a fixed layout (interfaces.md, Section 9.4; ui_audit.md, LAY-7): the names take the room left, each count a
+        // column of 12 characters and a character of space, a longer one fitted in it (fitText)
+        showIn($("out-table"), `<colgroup><col><col style="width: 13ch"></colgroup>` + Object.keys(c).map(k =>
+            `<tr><td>${k.replace(/_/g, " ")}</td><td class="num">${fitText(Number(c[k]), 0, 12)}</td></tr>`).join("") +
+            `<tr><td>measured rate (Hz)</td><td class="num">${fitText(m.output.measured_rate_hz, 2, 12)}</td></tr>`);
     } else {
         $("out-sum").textContent = "Output stream: none";
         $("out-sum").title = $("out-sum").textContent;
@@ -1683,8 +1685,14 @@ function outTable(ch, stale) {
     const n = ch.length || Math.max(1, pu.C);
     const cols = Array.from({length: n}, (_, c) => (stale ? {} : ch[c] || {}));
     const lin = (v, c) => times(v, pu.k(c) / pre.scale);  // a value in FS in the rows' unit, V with its prefix or FS
-    const head = "<tr><th></th>" + cols.map((_, c) =>
+    // a fixed layout (interfaces.md, Section 9.4; ui_audit.md, LAY-6): the names 16 characters wide, wrapped; a column
+    // of 10 characters and a character of space per output, each value fitted to it (fitText, its full value on hover)
+    $("pv-table").style.width = `${16 + 11 * n}ch`;
+    const head = `<colgroup><col style="width: 16ch">` + cols.map(() => `<col style="width: 11ch">`).join("") +
+        "</colgroup><tr><th></th>" + cols.map((_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Output ${c + 1}</th>`).join("") + "</tr>";
+    const cell = (v, dec) => v === null || v === undefined || !Number.isFinite(Number(v)) ? "-" :
+        fitText(Number(v), dec, 10);
     const row = (name, f) => `<tr><td>${name}</td>` + cols.map((x, c) => `<td class="num">${f(x, c)}</td>`).join("") +
         "</tr>";
     showIn($("pv-table"), head +

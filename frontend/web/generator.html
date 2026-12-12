@@ -48,7 +48,7 @@
         </div>
         <details id="out-box">
             <summary id="out-sum" class="summary-line">Output stream: none</summary>
-            <table class="counters" id="out-table"></table>
+            <table class="counters fixed-values" id="out-table"></table>
             <div class="buttons"><button id="out-counters-reset" title="Sets the output stream's counts (packets, underruns, frames skipped, clipped samples) back to zero; the engine zeroes them at the next block it renders">Reset counters</button></div>
             <p id="out-counters-msg" class="small"></p>
         </details>
@@ -150,7 +150,7 @@
             <div class="buttons" style="margin-top: 8px"><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
             <p class="small" data-snapshot-msg></p>
             <p class="small msg-slot"><span id="pv-meas-note"></span><button type="button" class="info" id="pv-meas-about-i" data-info="pv-meas-about" aria-label="Information" hidden>&#xE946;</button><span id="pv-meas-about" class="info-pop" popover="manual">The largest tone is the strongest line of the spectrum above 10 Hz, in dBFS of a sine's peak.</span></p>
-            <table class="counters" id="pv-table"></table>
+            <table class="counters fixed-values" id="pv-table"></table>
         </div>
     </section>
 </main>
@@ -363,6 +363,7 @@
 <script src="/static/genfilter.js"></script>
 <script src="/static/generator.js"></script>
 <script src="/static/save.js"></script>
+<script src="/static/splitter.js"></script>
 <script src="/static/header.js"></script>
 </body>
 </html>

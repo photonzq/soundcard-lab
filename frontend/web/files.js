@@ -295,7 +295,7 @@ function showListing(d) {
         return `<tr><td>${esc(r.name)}</td>` +
                `<td class="small">${streams}</td><td class="num">${size(r.bytes)}</td><td class="act">${act}</td></tr>`;
     });
-    rebuild($("rec-files"), recs.length ? "<tr><th>Recording</th><th>Streams</th><th class=\"num\">Size</th><th></th></tr>" +
+    rebuild($("rec-files"), recs.length ? "<colgroup><col><col class=\"f-what\"><col class=\"f-size\"><col class=\"f-act\"></colgroup><tr><th>Recording</th><th>Streams</th><th class=\"num\">Size</th><th></th></tr>" +
         recs.join("") : "<tr><td class=\"small\">No recordings in this folder.</td></tr>");
     const snaps = d.snapshots.map(s => {
         const files = s.files.map(f => link(`/api/download/snapshots/${s.name}/${f.file}`, f.file)).join(" ");
@@ -304,7 +304,7 @@ function showListing(d) {
                `<td class="act">${link(`/api/zip/snapshot/${s.name}`, "Zip", "Every file of this snapshot in one zip")} ` +
                `<button data-act="delete_snapshot" data-name="${esc(s.name)}">Delete</button></td></tr>`;
     });
-    rebuild($("snap-files"), snaps.length ? "<tr><th>Snapshot</th><th>Files</th><th class=\"num\">Size</th><th></th></tr>" +
+    rebuild($("snap-files"), snaps.length ? "<colgroup><col><col class=\"f-what\"><col class=\"f-size\"><col class=\"f-act\"></colgroup><tr><th>Snapshot</th><th>Files</th><th class=\"num\">Size</th><th></th></tr>" +
         snaps.join("") : "<tr><td class=\"small\">No saved snapshots in this folder.</td></tr>");
 }
 

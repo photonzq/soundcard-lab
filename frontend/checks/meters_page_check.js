@@ -1010,9 +1010,12 @@ const deep = e => [...e.children.map(deep), e.textContent].filter(Boolean).join(
 const rowsOf = () => H.byId("mt-harm-table").querySelectorAll("tr").map(r => r.querySelectorAll("td").map(deep));
 const hr = rowsOf();
 check("the table: a heading row and a row per channel, shown", !H.byId("mt-harm").hidden ? hr.length : -1, 3, 0);
+// the fundamental's unit in its heading, every channel being in dBFS (interfaces.md, Section 9.4; ui_audit.md, LAY-3)
+const harmHeads = () => H.byId("mt-harm-table").querySelectorAll("th").map(deep);
 check("  channel 1: f, the fundamental in dBFS, the phase, THD in dB and %, harmonics 2 to 5 (1 = yes)",
-      JSON.stringify(hr[1]) === JSON.stringify(["Ch 1", "1000.00", "-20.50 dBFS", "12.50", "-60.00", "0.1000", "-70.0",
-                                                "-61.0", "-", "-90.0"]) ? 1 : 0, 1, 0);
+      JSON.stringify(hr[1]) === JSON.stringify(["Ch 1", "1000.00", "-20.50", "12.50", "-60.00", "0.1000", "-70.0",
+                                                "-61.0", "-", "-90.0"]) && harmHeads()[2] === "Fundamental (dBFS)" ? 1 : 0,
+      1, 0);
 console.log(`    (row: ${hr[1].join(" | ")})`);
 check(`  channel 2: no reading, naming the tone ("${hr[2][1]}") (1 = yes)`,
       hr[2].length === 2 && hr[2][1] === "no reading (tone 3 off or changing)" ? 1 : 0, 1, 0);
@@ -1022,7 +1025,8 @@ H.byId("mt-units").fire("change");
 const hv = rowsOf()[1];
 check("in dBV: the fundamental plus 20 log10(K / sqrt 2) (dBV)", parseFloat(hv[2]), -20.5 + 20 * Math.log10(K1 / Math.SQRT2),
       0.006);
-check("  its unit dBV (1 = yes)", / dBV$/.test(hv[2]) ? 1 : 0, 1, 0);
+check(`  its unit dBV, in its cell or in the heading ("${hv[2]}", "${harmHeads()[2]}"; 1 = yes)`,
+      / dBV$/.test(hv[2]) || harmHeads()[2] === "Fundamental (dBV)" ? 1 : 0, 1, 0);
 H.deliver({type: "state", status: "engine running", level: "ok",
            meters_harmonics: {on: true, tone: 2, window: "hann", active: false, message: "harmonics refused: no meters"}});
 check("a refusal from the engine shows beside the setting (1 = yes)",

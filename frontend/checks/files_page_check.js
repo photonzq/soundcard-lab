@@ -108,9 +108,13 @@ check("FIL-7: the ended recording's Delete is enabled (1 = yes)",
 check("FIL-7: no 'recording' mark beside the name; the Streams cell says it (1 = yes)",
       runRow.startsWith("<td>rec-run</td>") && runRow.includes("input: recording") ? 1 : 0, 1, 0);
 const css = fs.readFileSync(path.join(WEB, "files.css"), "utf8");
-check("FIL-7: files.css gives the Size cells a least width and the action cells one line at the right (1 = yes)",
-      /#rec-files td\.num, #snap-files td\.num \{ width: 11ch; \}/.test(css) &&
-      /#rec-files td\.act, #snap-files td\.act \{ text-align: right; white-space: nowrap; \}/.test(css) ? 1 : 0, 1, 0);
+check("FIL-7, LAY-9: files.css gives a fixed layout, Size 11 characters (6.5em), the actions one line at the right, " +
+      "a long name cut with an ellipsis (1 = yes)",
+      /#rec-files, #snap-files \{ table-layout: fixed; \}/.test(css) &&
+      /#rec-files col\.f-size, #snap-files col\.f-size \{ width: 6\.5em; \}/.test(css) &&
+      /#rec-files td\.act, #snap-files td\.act \{ text-align: right; white-space: nowrap; \}/.test(css) &&
+      /#rec-files td:first-child, #snap-files td:first-child \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/
+          .test(css) ? 1 : 0, 1, 0);
 const n0 = sent.length;
 run("onFolderClick")({target: {dataset: {act: "delete_recording", name: "rec-run"}, disabled: true}});
 check("FIL-7: a click on the disabled Delete asks nothing and sends nothing (questions + messages)",

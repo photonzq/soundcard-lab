@@ -241,6 +241,37 @@ aside {
     scrollbar-gutter: stable;
 }
 
+/* The movable separator between the plots and a side bar (splitter.js; interfaces.md, Section 9.5): it lies in the 6 px
+   gap of the row (its negative margins give the gap back), shows the resize cursor, and a 2 px line in the accent
+   colour while it is hovered or has the keyboard's focus. While it is dragged only the guide line moves; the side bar
+   takes its width when the button is released. */
+.splitter {
+    flex: none;
+    width: 6px;
+    margin: 0 -6px;
+    position: relative;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+}
+.splitter::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 2px;
+}
+.splitter:hover::after, .splitter:focus-visible::after { background: var(--accent-dark1); }
+.splitter-guide {
+    position: fixed;
+    width: 2px;
+    background: var(--accent-dark1);
+    pointer-events: none;
+    z-index: 1000;
+}
+body.splitter-dragging { cursor: col-resize; user-select: none; }
+
 /* Reserved message lines (ui_audit.md): keep height fixed so status, reply and warning text never shifts controls. */
 .msg-line {
     min-height: 16px;
@@ -476,6 +507,25 @@ table.counters th {
 
 table.counters th.num {
     text-align: right;
+}
+
+/* A table of values in a fixed layout (interfaces.md, Section 9.4): the page gives its columns' widths in characters of
+   the monospaced font, in which the numbers are drawn, each with a character of space; names and headings in the
+   system font; the values fitted to their columns (fitText), a cell clipping as the last resort, its whole text shown
+   on hover (Section 9.6). */
+table.fixed-values {
+    table-layout: fixed;
+    font-family: var(--mono);
+}
+table.fixed-values td, table.fixed-values th {
+    padding: 0 1ch 0 0;
+}
+table.fixed-values th, table.fixed-values td:not(.num) {
+    font-family: var(--sans);
+}
+table.fixed-values td.num {
+    white-space: nowrap;
+    overflow: hidden;
 }
 
 /* The main page's measurements tables in a fixed layout (interfaces.md, Section 9.4): widths set by app.js in characters

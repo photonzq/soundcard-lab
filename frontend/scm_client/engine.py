@@ -15,6 +15,36 @@ from .shm import Mapping
 DIRECTORY_NAME = "Local\\scm-engine" if os.name == "nt" else f"/scm-{os.getuid()}-engine"
 
 
+def process_running(pid):
+    """Whether a process of this number runs: on Windows its handle's exit code, elsewhere signal 0 (a process of
+    another user counts too). Number 0, which an engine writes into its directory when it stops, never runs."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = wintypes.DWORD()
+            return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 class EngineGone(Exception):
     pass
 
@@ -128,6 +158,10 @@ class Engine:
         if bytes(d["magic"]) != L.MAGIC_DIRECTORY or int(d["layout_version"]) != L.DIRECTORY_VERSION:
             raise EngineGone("directory of another layout")
         self.pid = int(d["engine_pid"])
+        # A crashed engine leaves its mappings behind on Linux, and an engine that stopped leaves process number 0 in a
+        # directory a client still holds: neither is an engine to attach to (interfaces.md, Section 2, rule 5).
+        if not process_running(self.pid):
+            raise EngineGone("the engine named in the directory has stopped")
         try:
             self.ctl = Mapping(_text(bytes(d["control_mapping"])))
             self.cmd = Mapping(_text(bytes(d["command_mapping"])))

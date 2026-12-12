@@ -6,7 +6,7 @@
 
 const $ = id => document.getElementById(id);
 const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, FLAG_CROSS = 2;
-const FLAG_ZERO_RUNS = 256;  // a persistence picture's bytes are zero-run coded (interfaces.md, Section 24.5)
+const FLAG_ZERO_RUNS = 1 << 16;  // a persistence picture's bytes are zero-run coded (interfaces.md, Sections 8, 24.5)
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
 
@@ -1844,9 +1844,12 @@ function showState(m) {
     if (m.input) {
         // every counter, also at zero, so that the table keeps its rows as counts come and go (ui_audit.md, MAIN-6)
         const rows = Object.entries(m.input.counters).filter(([k]) => k !== "packets")
-            .map(([k, v]) => `<tr><td>${k.replace(/_/g, " ")}</td><td class="num">${v}</td></tr>`).join("");
+            .map(([k, v]) => `<tr><td>${k.replace(/_/g, " ")}</td><td class="num">${fitText(Number(v), 0, 12)}</td></tr>`)
+            .join("");
         e += `<div>Input packets: ${fnum(m.input.counters.packets, 10, 0, false)}</div>`;
-        if (rows) e += `<table class="counters">${rows}</table>`;
+        // a fixed layout (interfaces.md, Section 9.4; ui_audit.md, LAY-7): each count a column of 12 characters
+        if (rows) e += `<table class="counters fixed-values"><colgroup><col><col style="width: 13ch"></colgroup>` +
+            `${rows}</table>`;
     }
     if (m.last_error) e += `<div class="status-error">${esc(m.last_error)}</div>`;
     showIn($("engine"), e);

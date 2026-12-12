@@ -32,9 +32,10 @@ static const double kNaN = std::numeric_limits<double>::quiet_NaN();
 // Binary messages (interfaces.md, Section 8): kinds and flags of the header.
 enum { KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7 };
 enum { FLAG_MINMAX = 1, FLAG_CROSS = 2 };  // FLAG_CROSS, spectrum: the last row is the cross-spectrum of the pair
-// A persistence picture whose bytes are zero-run coded (zero_runs.h; interfaces.md, Section 24.5); a bit above the
-// engine's result flags, which the picture's message carries as they are.
-constexpr uint32_t FLAG_ZERO_RUNS = 1u << 8;
+// A persistence picture whose bytes are zero-run coded (zero_runs.h; interfaces.md, Section 24.5). The gateway's own
+// flags start at bit 16 (Section 8): bits 0 to 15 are left to the engine's result flags, which the picture's message
+// carries as they are and which grow upward (RESF_PARTIAL took bit 8).
+constexpr uint32_t FLAG_ZERO_RUNS = 1u << 16;
 static const int kScopePoints = 8192;           // the engine's scope slot holds this many values per channel
 static const double kAutoTimeoutS = 0.25;
 static const double kSpectrumPublishS = 1.0 / 30.0;  // the shortest time between two spectra the engine publishes

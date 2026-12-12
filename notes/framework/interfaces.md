@@ -162,7 +162,9 @@ Readers follow these rules:
 
 Every run of the engine uses fresh mapping names, so a client finds the current ones through a mapping with a fixed
 name, `Local\scm-engine` (the prefix `scm` is a placeholder until the program has a name). The engine creates it, or
-opens the one an earlier run left behind while a client still held it, and overwrites it at start-up.
+opens the one an earlier run left behind while a client still held it, and overwrites it at start-up. When it stops it
+withdraws the entry (`engine_dir_withdraw`): if the entry still names it, it writes 0 into `engine_pid`, so that a client
+still holding the mapping reads that no engine runs, and on Linux it removes the mapping's name (Section 27.1).
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
@@ -174,8 +176,11 @@ opens the one an earlier run left behind while a client still held it, and overw
 | 32 | `control_mapping` | 96 bytes | Name of the control mapping, zero-terminated |
 | 128 | `command_mapping` | 96 bytes | Name of the command mapping, zero-terminated |
 
-The mapping is 4096 bytes long. A client reads it under the sequence count, then attaches to the two mappings it
-names and checks that the control header's process ID equals `engine_pid`.
+The mapping is 4096 bytes long. A client reads it under the sequence count, checks that a process with the number
+`engine_pid` runs (0 never does; a crashed engine's number no longer does), then attaches to the two mappings it names
+and checks that the control header's process ID equals `engine_pid`. The gateway (`gateway/src/engine_link.cpp`) and
+the client package (`scm_client/engine.py`, `process_running`) do so; both say "the engine named in the directory has
+stopped" otherwise.
 
 One engine runs per Windows session: the directory mapping's name is fixed, so a second engine that starts while one
 runs takes the directory over (or fails to open a device the first holds in exclusive mode). A client that started an
@@ -511,7 +516,7 @@ header, little-endian:
 | 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
-| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it) |
+| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
@@ -1479,6 +1484,11 @@ installed, Cambria Math on Windows. The program ships no math font (the user's c
 Noto Sans Math alone the formulas are drawn in one font but their brackets and braces do not stretch (ui_audit.md,
 LCK-19, IMP-23, SHR-11).
 
+The units' symbols outside Latin-1 (Ω, √, the minus of the formulas) are not in Selawik, the page's own text font
+for Linux: the browser takes them from the system's fonts, which on the Linux test machine (Ubuntu 24.04) are Noto
+Sans for text and DejaVu Sans Mono for values; both hold them, and a render there with the page's stylesheet showed
+"1.2346 kΩ", "µV/√Hz", "FS²/Hz" and "°" drawn in both fonts. A new symbol is to be checked the same way.
+
 Every displayed value and all text inside the plots use a fixed-width font, on every page, so that digits keep their
 places as the values change: `"Cascadia Mono", Consolas, monospace` (on Linux the system's monospaced font, DejaVu Sans
 Mono on Ubuntu, whose "0" is 2.8 % wider, kept so: the user's choice, SHR-12; Cascadia Mono is the monospaced font that
@@ -1507,8 +1517,10 @@ programs), ASCII wherever possible, and for the trigger level decimals that foll
 - **The width comes from a box, not from characters.** `fw(text, width)` in `plot.js` (copied in `lockin.js`) puts the
   text in a `span` of class `fw`, an inline block `width` characters of the monospaced font wide, with the text
   right-aligned. `fnum(v, int, dec, signed)` gives `v` with `dec` decimals in a box wide enough for `int` integer digits
-  and, if `signed`, a sign; a value that needs more room widens its box rather than being cut. Copying the value copies
-  only the number.
+  and, if `signed`, a sign. The box keeps its width whatever the value (the user's choice, ui_audit.md, LAY-1): a value
+  that needs more room is fitted in it by `fitText`, with fewer decimals while it is too long and then in scientific
+  notation, and the box's title holds the full value; only a box of fewer than 5 characters, which cannot hold
+  scientific notation, widens for such a value. Copying the value copies only the number.
 - **ASCII only in numbers.** The minus is the hyphen-minus `-` (no U+2212), a missing value is `-`, an infinite one
   `inf` or `-inf` (`fixedText`), and `-0.00` is shown as `0.00`. Separators between fields in a readout are commas.
 - **Values that span many decades** (the lock-in's R, X, Y, their means and deviations, the controller's measured value,
@@ -1729,6 +1741,19 @@ slots with channels in different units (13, 24 and 24). `measure_table_shots.py`
 renders the side column in a headless Edge with two channels, values a million times larger, eight channels scrolled
 and the intermodulation rows, and reports the widths and any cell whose content overflows (none).
 
+The other tables of values follow the same rule (ui_audit.md, LAY-2 to LAY-9). A shared class, `table.fixed-values` in
+`style.css`, gives a table the fixed layout in characters of the monospaced font, names and headings in the system
+font and value cells that clip as the last resort; the page sets the columns' widths. The Generator page's output
+readout table has a names column of 16 characters and one of 10 + 1 per output, its values fitted; the stream counters
+tables (the main page's engine panel, the Generator's output) give each count 12 + 1 characters. The Meters page's
+harmonics table takes its widths from the cells' number boxes, the fundamental's unit in its heading where the channels
+share it; a meter's digits are sized from its box's fixed width and from the longest unit its setting can show (a
+prefix counted on V and Pa), so they keep their size as the value or its prefix changes. The Impedance page's spot and
+cursor tables are sized in characters of the monospaced font for values of up to 12 characters. The Filters page's
+readouts carry their units in the rows' names and fit each value to the 10 characters a column holds in the side bar.
+The Files page's tables keep within their panel, a long name cut with an ellipsis and shown whole on hover (the user's
+choice).
+
 The Lock-in page's readout and statistics tables follow the same rule. They had fixed widths already, but in
 characters of the system font, while the numbers are drawn in the wider monospaced font, less 8 px of padding, so a
 value in scientific notation ran into its neighbour. Both tables now take their widths in characters of the
@@ -1743,6 +1768,49 @@ is 20em wide, cut with an ellipsis and its full text in the tooltip, "State" fol
 2.2em + 74ch + 8em + 20em + 7.5em, about 1135 px; the statistics table, its Unit column 8em, about 537 px. `lockin_units_check.js` checks `lockinFit`; `lockin_table_shots.py`
 (`scripts_archive/measure_table`) renders both tables with the values of a laptop's microphone and with values too
 long for their columns, and reports any cell whose content overflows (none).
+
+### 9.5 A movable separator between the plots and each side bar
+
+Every page lays out its plots and its side bars in one row, the side bars at fixed widths (320 px, the Impedance
+page's calibration 470 px). The user asked for the boundary to be movable, provided it costs no performance;
+`splitter.js`, loaded on every page before `header.js`, puts a separator between the plots and each side bar of the
+row (the FRA, Impedance, Files and Sweeps pages have one on the left; the Sweeps page one on each side; the Generator
+page none).
+
+1. **No cost while dragging.** While the separator is dragged only a guide line, 2 px in the accent colour, moves; the
+   side bar takes its new width once, when the button is released, so the plots are laid out and drawn again once, as
+   after a change of the window's size, and the main page sends the scope's width once.
+2. **The width kept.** The width chosen is kept per page and side bar in the browser's storage
+   (`scm-ui:<page>:side-width-<n>`, beside the folding boxes of `header.js`). A double click on the separator, or Home
+   while it has the keyboard's focus, gives the side bar its usual width again; the arrow keys move the separator by
+   16 px.
+3. **Limits.** A side bar keeps at least 80 % of its usual width, since its forms are laid out for it, and the plots
+   at least 400 px; a side bar takes at most 60 % of the row. A width kept from a wider window is held within the
+   limits of the window as it is, and the width chosen comes back when the window does.
+4. **A narrow window.** Where a page stacks its side bar above the plots (the FRA and Sweeps pages below 720 px, the
+   Impedance page below 1100 px), the separator hides and the side bar takes the page's own width.
+5. **Its look.** The separator lies in the 6 px gap of the row, shows the resize cursor, and a 2 px line in the accent
+   colour while it is hovered or has the focus; it has the role `separator` and its width as `aria-valuenow`.
+
+`splitter_check.py` (`scripts_archive/splitter`) checks it in a headless Edge with the pages served from disk.
+
+### 9.6 Clipped text shown whole on hover
+
+The user's rule: wherever a text can be cut, resting the pointer on it shows the whole text. The pages cut text in
+many places so that a line keeps its room (an ellipsis on a summary, a message line or a table cell, a clamp of two
+lines, a table cell that clips, a text field narrower than its value), and most of them set a title of their own; the
+rule closes the rest for every page at once. `header.js`, which every page loads, handles the pointer coming over an
+element: for that element and up to three around it, the first that cuts its text (its content wider or taller than
+its box where it hides the rest, `text-overflow: ellipsis`, or `-webkit-line-clamp`; for a text field, a value wider
+than the field) and has no title of its own gets its whole text as its title, kept in `data-clip-title`; once the text
+fits again on a later hover, that title is removed. A title the page sets itself, on the element or nearer the pointer,
+is never overwritten, and the lists keep their own routine (the selected option's text, above). Nothing runs until the
+pointer moves over an element, and then only a few style reads, so the rule costs nothing while the page draws.
+
+`clip_titles_check.py` (`scripts_archive/splitter`) checks it on every page in a headless Edge with the pages served
+from disk: each element that can cut its text, with a text far too long for it, shows that text as its title on
+hover; a text field longer than it shows, its value; a text that fits again loses the title; and a title of the page's
+own is kept.
 
 ## 10. Results computed by the engine: the results mapping
 
@@ -3990,7 +4058,7 @@ setting from an earlier gateway.
 **Gateway to page.** Binary messages of kind 7 to the pages that ask for the view `persist` (the main page asks for it
 with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points` $= W H$, `flags`, `x0`, `dx`), then
 32 bytes (width, height, generation and flags as 32-bit unsigned integers; the traces counted and the page's `seq` as
-64-bit floats), then the bytes. When the header's `flags` has bit 8 (256) set, the bytes are zero-run coded
+64-bit floats), then the bytes. When the header's `flags` has bit 16 (65536) set, the bytes are zero-run coded
 (`gateway/src/zero_runs.h`): tokens of the number of zero bytes and the number of literal bytes that follow, both
 unsigned LEB128 (7 bits per byte, least significant first, the high bit set on every byte but the last), then the
 literal bytes, until the picture's $C\,W\,H$ bytes ($C$ = `channels`) are filled; a literal may hold gaps of up to two zeros, which a token of their
@@ -4736,11 +4804,16 @@ user's id keeps each user's engine apart. The engine creates the objects with mo
 removes them with `shm_unlink` when it stops.
 
 An object stays in `/dev/shm` until its name is removed, whoever still maps it, and this makes two rules that Windows
-does not need. The directory mapping is opened if it exists, and its name is left in place when the engine stops, as a
-client's handle keeps the mapping on Windows, so that a client holding it sees the next engine's entry. And an engine
-that ended without stopping (a crash, `SIGKILL`) leaves its objects behind: the next engine of the same user removes,
-at its start, every object named `<prefix>-<kind>-<pid>-…`, `<kind>` three letters, whose process no longer runs, and
-prints how many it removed. A mapping is refused if its object belongs to another user.
+does not need. The directory mapping is opened if it exists, and the engine removes its name when it stops, after
+writing 0 into its `engine_pid` (Section 3): a stopped engine leaves nothing in `/dev/shm`, a client still holding the
+old mapping reads that no engine runs, and a client finds the next engine by opening the name again, as it does at
+every connection. (Before, the name was left in place, as a client's handle keeps the mapping on Windows, and every
+stopped engine left `/scm-<uid>-engine` behind.) And an engine that ended without stopping (a crash, `SIGKILL`) leaves
+its objects behind, the directory naming a process that no longer runs: clients check that process (Section 3), the
+next engine overwrites the directory, and at its start it removes every object named `<prefix>-<kind>-<pid>-…`,
+`<kind>` three letters, whose process no longer runs, and prints how many it removed. A mapping is refused if its
+object belongs to another user. Checks: `platform_checks` (`check_engine_directory`), `engine_link_check`,
+`frontend/checks/engine_client_check.py`.
 
 A client opens a mapping with `shm_open(name, O_RDWR, 0)` and takes its length from `fstat`; from Python it opens the
 file `/dev/shm/<name without the leading slash>` and maps it with `mmap.mmap(fd, length)`. The rules of Section 2 hold
