@@ -1991,17 +1991,59 @@ function cell(v, digits) {
     return v === null || v === undefined ? "-" : fixedText(Number(v), digits);
 }
 
+// ---- The measurements tables in a fixed layout (interfaces.md, Section 9.4) ----------------------------------------
+// The two tables share one set of column widths that never depend on the values: a column of row labels, MT_LABEL
+// characters of the monospaced font wide, its long labels wrapped, and one column per channel holding the value in
+// MT_NUM characters, right-aligned, then a unit slot as wide as the longest unit the settings can give (mtUnitSlot).
+// The widths change only with the channel count, the unit system and the calibration. A value is shown with its
+// row's decimals, fewer while it needs more than MT_NUM characters, then in scientific notation (mtFit); its full
+// value is the cell's tooltip. More channels than the panel holds scroll sideways, the labels staying in place.
+const MT_LABEL = 24, MT_NUM = 10;
+function mtFit(v, dec) {
+    if (v === null || v === undefined || Number.isNaN(v)) return "-";
+    let d = dec, t = fixedText(v, d);
+    while (t.length > MT_NUM && d > 0) t = fixedText(v, --d);
+    if (t.length <= MT_NUM) return t;
+    return sciText(v, Math.max(0, MT_NUM - 6 - (v < 0 ? 1 : 0)));
+}
+
+// The longest unit the tables can show with the settings in force, counting a prefix (mV, µV/√Hz) on the units that
+// take one, so that a value moving between prefixes does not widen the slot.
+function mtUnitSlot(n) {
+    let w = "bits".length;
+    for (let c = 0; c < Math.max(1, n); c++) {
+        const lin = linUnit(c), pre = chanFactor(c) === null ? 0 : 1;
+        w = Math.max(w, lvlUnit(c).length, densUnit(c).length, lin.length + pre);
+        if (CalUnits.system() !== "fs") w = Math.max(w, (lin + "/√Hz").length + pre);
+    }
+    return w;
+}
+
+// One cell: {v, dec, unit} for a value, or {text, title, unit} for a short code; v null for none.
+function mtCell(c) {
+    const t = c.text !== undefined ? c.text : mtFit(c.v, c.dec);
+    const unit = c.unit || "";
+    const full = c.title !== undefined ? c.title :
+        Number.isFinite(c.v) ? `${+c.v.toPrecision(10)}${unit ? " " + unit : ""}` : "";
+    return `<td class="num"${full ? ` title="${full}"` : ""}><span class="mt-n">${t}</span>` +
+        `<span class="mt-u">${unit}</span></td>`;
+}
+
 // Intermodulation rows of the spectrum table, shown when a channel holds two tones (notes/framework/interfaces.md,
-// Section 18): the method chosen from the tones' frequency ratio, the tones, and the figures of that method.
+// Section 18): the method as a short code (its name in the tooltip), the two tones, and the figures of that method.
 const IM_METHOD = {modulation: "Modulation (SMPTE, DIN)", difference: "Difference frequency (CCIF)",
                    power: "Power method"};
-function intermodRows(row, sp) {
-    const im = f => x => x.intermod ? f(x.intermod) : "-";
-    return row("Intermodulation", sp, im(i => IM_METHOD[i.method] || i.method)) +
-        row("Tones (Hz)", sp, im(i => `${cell(i.f_low_hz, 1)} and ${cell(i.f_high_hz, 1)}`)) +
-        row("IMD (%)", sp, im(i => cell(i.imd_pct, 4))) + row("IMD (dB)", sp, im(i => cell(i.imd_db, 1))) +
-        row("Second order, d2 (%)", sp, im(i => cell(i.d2_pct, 4))) +
-        row("Third order, d3 (%)", sp, im(i => cell(i.d3_pct, 4)));
+const IM_CODE = {modulation: "SMPTE/DIN", difference: "CCIF", power: "Power"};
+function intermodRows(row, num, sp) {
+    const im = get => x => x && x.intermod ? get(x.intermod) : null;
+    return row("Intermodulation", sp, x => {
+        const m = x && x.intermod ? x.intermod.method : null;
+        return m ? {text: IM_CODE[m] || m, title: IM_METHOD[m] || m, unit: ""} : {text: "-", title: "", unit: ""};
+    }) +
+        row("Tone 1", sp, num("Hz", 1, im(i => i.f_low_hz))) + row("Tone 2", sp, num("Hz", 1, im(i => i.f_high_hz))) +
+        row("IMD", sp, num("%", 4, im(i => i.imd_pct))) + row("IMD", sp, num("dB", 1, im(i => i.imd_db))) +
+        row("Second order, d2", sp, num("%", 4, im(i => i.d2_pct))) +
+        row("Third order, d3", sp, num("%", 4, im(i => i.d3_pct)));
 }
 
 // The measurements of the readout as two tables, one column per input channel. The tables keep their rows as the
@@ -2013,83 +2055,92 @@ function showMeasurements(m, stale) {
     const ms0 = m.measurements || {waveform: [], spectrum: []};
     const ms = stale ? {waveform: ms0.waveform.map(() => null), spectrum: ms0.spectrum.map(() => null)} : ms0;
     const n = Math.max(ms.waveform.length, ms.spectrum.length);
-    const head = "<tr><th></th>" + Array.from({length: n}, (_, c) =>
+    const slot = mtUnitSlot(n), colCh = MT_NUM + 1 + slot;
+    const cols = `<colgroup><col style="width: ${MT_LABEL}ch">` +
+        Array.from({length: n}, () => `<col style="width: ${colCh}ch">`).join("") + "</colgroup>";
+    const head = cols + `<tr><th class="mt-label"></th>` + Array.from({length: n}, (_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Channel ${c + 1}</th>`).join("") + "</tr>";
-    const row = (name, list, f) => `<tr><td>${name}</td>` + Array.from({length: n}, (_, c) =>
-        `<td class="num">${list[c] ? f(list[c]) : "-"}</td>`).join("") + "</tr>";
-    // Rows in the units chosen (interfaces.md, Section 22.6): the name carries the unit the columns share, or, where
-    // the calibration converts some channels and not others, the units found ("V or FS") and each cell its own. A row
-    // of values in volts or pascals (valueOf gives each channel's value in its unit) takes one SI prefix for its
-    // channels (rowPrefixes), and f gets the scale to divide by; any other row has scale 1.
-    const urow = (name, list, unitOf, f, valueOf) => {
-        const base = Array.from({length: n}, (_, c) => unitOf(c));
-        const pre = valueOf ? rowPrefixes(name, base, base.map((_, c) => list[c] ? valueOf(list[c], c) : null)) :
-            base.map(unit => ({scale: 1, unit}));
-        const units = pre.map(p => p.unit), same = new Set(units).size <= 1;
-        return `<tr><td>${name} (${[...new Set(units)].join(" or ")})</td>` + Array.from({length: n}, (_, c) => {
-            const t = list[c] ? f(list[c], c, pre[c].scale) : "-";
-            return `<td class="num">${t === "-" || same ? t : `${t} ${units[c]}`}</td>`;
-        }).join("") + "</tr>";
+    // A row: cellOf(x, c) gives channel c's cell from its measurement x (null where it has none).
+    const row = (name, list, cellOf) => `<tr><td class="mt-label">${name}</td>` + Array.from({length: n}, (_, c) =>
+        mtCell(cellOf(list[c] || null, c))).join("") + "</tr>";
+    // A number: its unit (a string, or one per channel), decimals, and get(x, c), null or undefined for none.
+    const num = (unit, dec, get) => (x, c) => {
+        const v = x ? get(x, c) : null;
+        return {v: v === undefined || v === null ? null : Number(v), dec,
+                unit: typeof unit === "function" ? unit(c) : unit};
     };
-    // values: v = K x, with the decimals that full scale has, fewer by the row's prefix (prefixDecimals); levels:
-    // dBFS plus the channel's offset
-    const linValue = key => (x, c) => x[key] == null ? null : x[key] * linFactor(c);
-    const vrow = (name, list, key, dec) => urow(name, list, linUnit, (x, c, s) => {
-        const v = linValue(key)(x, c);
-        return cell(v === null ? null : v / s, prefixDecimals(unitDecimals(linFactor(c), dec), s));
-    }, linValue(key));
-    const lvl = (key, dec) => (x, c) => cell(x[key] == null ? null : x[key] + lvlOffset(c), dec);
+    const key = k => x => x[k];
+    // Values in volts or pascals (interfaces.md, Section 22.6): v = K x with the decimals full scale has, fewer by the
+    // row's prefix (prefixDecimals), the channels of one unit in one prefix (rowPrefixes); a channel left in full scale
+    // reads FS. Levels: dBFS plus the channel's offset.
+    const vrow = (name, list, k, dec) => {
+        const base = Array.from({length: n}, (_, c) => linUnit(c));
+        const vals = base.map((_, c) => list[c] && list[c][k] != null ? list[c][k] * linFactor(c) : null);
+        const pre = rowPrefixes(name + "|" + k, base, vals);
+        return row(name, list, (x, c) => ({v: vals[c] === null ? null : vals[c] / pre[c].scale,
+            dec: prefixDecimals(unitDecimals(linFactor(c), dec), pre[c].scale), unit: pre[c].unit}));
+    };
+    const lrow = (name, list, k, dec) =>
+        row(name, list, num(lvlUnit, dec, (x, c) => x[k] == null ? null : x[k] + lvlOffset(c)));
     const w = ms.waveform;
-    showIn($("m-wave"), w.length ? head +
-        vrow("DC", w, "mean", 5) + vrow("RMS", w, "rms", 5) +
-        urow("RMS", w, lvlUnit, lvl("rms_dbfs", 2)) + vrow("AC RMS", w, "ac_rms", 5) +
-        vrow("Maximum", w, "max", 4) + vrow("Minimum", w, "min", 4) +
-        vrow("Peak to peak", w, "pp", 4) + row("Crest factor", w, x => cell(x.crest, 3)) +
-        row("Frequency (Hz)", w, x => cell(x.freq_hz, 2)) : "");
     const sp = ms.spectrum;
-    const h = k => x => { const e = (x.harmonics || []).find(y => y.n === k); return e ? cell(e.dbc, 1) : "-"; };
+    const tableWidth = `${MT_LABEL + n * colCh}ch`;
+    for (const id of ["m-wave", "m-spec"]) if ($(id).style) $(id).style.width = tableWidth;
+    showIn($("m-wave"), w.length ? head +
+        vrow("DC", w, "mean", 5) + vrow("RMS", w, "rms", 5) + lrow("RMS level", w, "rms_dbfs", 2) +
+        vrow("AC RMS", w, "ac_rms", 5) + vrow("Maximum", w, "max", 4) + vrow("Minimum", w, "min", 4) +
+        vrow("Peak to peak", w, "pp", 4) + row("Crest factor", w, num("", 3, key("crest"))) +
+        row("Frequency", w, num("Hz", 2, key("freq_hz"))) : "");
+    const h = k => x => { const e = (x.harmonics || []).find(y => y.n === k); return e ? e.dbc : null; };
     // a row per harmonic up to the Harmonics setting H (the 2nd to the (H+1)-th, usability review 9), whatever the
     // measurement reports (MAIN-6)
     const nh = (state && state.measure && state.measure.harmonics > 0 ? state.measure.harmonics : 9) + 1;
     let harmonicRows = "";
-    for (let k = 2; k <= nh; k++) harmonicRows += row(`Harmonic ${k} (dBc)`, sp, h(k));
+    for (let k = 2; k <= nh; k++) harmonicRows += row(`Harmonic ${k}`, sp, num("dBc", 1, h(k)));
     // The noise density in dB (densOffset, densUnit) and, in physical units, also as K 10^(L/20) in V/sqrt(Hz) or
     // Pa/sqrt(Hz), the plan's Table 55, with the row's prefix (nV/√Hz) and four significant figures; a channel left
     // in full scale shows FS/sqrt(Hz) there, in scientific notation as before.
     for (const [group, has] of [["dynamic", x => x.dynamic_range_db != null], ["intermod", x => x.intermod],
                                 ["multitone", x => x.multitone], ["crosstalk", x => x.crosstalk]])
         if (sp.some(x => x && has(x))) keptGroups.add(group);
-    const dens = (x, c) => cell(x.noise_density_db == null ? null : x.noise_density_db + densOffset(c), 1);
     const densValue = (x, c) => x.noise_density_db == null ? null :
         linFactor(c) * Math.pow(10, x.noise_density_db / 20);
-    const densLin = (x, c, s) => {
-        const v = densValue(x, c);
-        if (v === null) return "-";
-        if (chanFactor(c) === null) return sciText(v, 3);
-        return fixedText(v / s, sigDecimals(v / s));
+    const densLinRow = () => {
+        const base = Array.from({length: n}, (_, c) => linUnit(c) + "/√Hz");
+        const vals = base.map((_, c) => sp[c] ? densValue(sp[c], c) : null);
+        const pre = rowPrefixes("Noise density|lin", base, vals);
+        return row("Noise density", sp, (x, c) => {
+            const v = vals[c];
+            if (v === null || chanFactor(c) === null)
+                return {text: v === null ? "-" : sciText(v, 3), unit: pre[c].unit,
+                        title: v === null ? "" : `${+v.toPrecision(10)} ${pre[c].unit}`};
+            return {v: v / pre[c].scale, dec: sigDecimals(v / pre[c].scale), unit: pre[c].unit};
+        });
     };
+    const mt = k => x => x.multitone ? x.multitone[k] : null;
     showIn($("m-spec"), sp.length ? head +
-        row("Fundamental (Hz)", sp, x => cell(x.f1_hz, 3)) + urow("Level", sp, lvlUnit, lvl("level_dbfs", 2)) +
-        row("THD (%)", sp, x => cell(x.thd_pct, 4)) + row("THD (dB)", sp, x => cell(x.thd_db, 1)) +
-        row("THD+N (%)", sp, x => cell(x.thdn_pct, 4)) + row("THD+N (dB)", sp, x => cell(x.thdn_db, 1)) +
-        row("SINAD (dB)", sp, x => cell(x.sinad_db, 1)) + row("SNR (dB)", sp, x => cell(x.snr_db, 1)) +
-        row("ENOB, full scale (bits)", sp, x => cell(x.enob, 2)) +
-        urow("Noise in band", sp, lvlUnit, lvl("noise_dbfs", 1)) +
-        urow("Noise density", sp, densUnit, dens) +
-        (CalUnits.system() !== "fs" ? urow("Noise density", sp, c => linUnit(c) + "/√Hz", densLin, densValue) : "") +
-        urow("Noise, A-weighted", sp, lvlUnit, lvl("noise_a_dbfs", 1)) +
-        row("SNR, A-weighted (dB)", sp, x => cell(x.snr_a_db, 1)) +
+        row("Fundamental", sp, num("Hz", 3, key("f1_hz"))) + lrow("Level", sp, "level_dbfs", 2) +
+        row("THD", sp, num("%", 4, key("thd_pct"))) + row("THD", sp, num("dB", 1, key("thd_db"))) +
+        row("THD+N", sp, num("%", 4, key("thdn_pct"))) + row("THD+N", sp, num("dB", 1, key("thdn_db"))) +
+        row("SINAD", sp, num("dB", 1, key("sinad_db"))) + row("SNR", sp, num("dB", 1, key("snr_db"))) +
+        row("ENOB, full scale", sp, num("bits", 2, key("enob"))) +
+        lrow("Noise in band", sp, "noise_dbfs", 1) +
+        row("Noise density", sp, num(densUnit, 1, (x, c) => x.noise_density_db == null ? null :
+            x.noise_density_db + densOffset(c))) +
+        (CalUnits.system() !== "fs" ? densLinRow() : "") +
+        lrow("Noise, A-weighted", sp, "noise_a_dbfs", 1) +
+        row("SNR, A-weighted", sp, num("dB", 1, key("snr_a_db"))) +
         (keptGroups.has("dynamic") ?
-            row("Dynamic range, tone at -60 dBFS (dB)", sp, x => cell(x.dynamic_range_db, 1)) +
-            row("Dynamic range, A-weighted (dB)", sp, x => cell(x.dynamic_range_a_db, 1)) : "") +
+            row("Dynamic range, tone at -60 dBFS", sp, num("dB", 1, key("dynamic_range_db"))) +
+            row("Dynamic range, A-weighted", sp, num("dB", 1, key("dynamic_range_a_db"))) : "") +
         harmonicRows +
-        (keptGroups.has("intermod") ? intermodRows(row, sp) : "") +
+        (keptGroups.has("intermod") ? intermodRows(row, num, sp) : "") +
         (keptGroups.has("multitone") ?
-            row("Multitone tones", sp, x => x.multitone ? String(x.multitone.tones) : "-") +
-            row("Multitone TD+N (%)", sp, x => x.multitone ? cell(x.multitone.tdn_pct, 4) : "-") +
-            row("Multitone TD+N (dB)", sp, x => x.multitone ? cell(x.multitone.tdn_db, 1) : "-") : "") +
+            row("Multitone tones", sp, num("", 0, mt("tones"))) +
+            row("Multitone TD+N", sp, num("%", 4, mt("tdn_pct"))) +
+            row("Multitone TD+N", sp, num("dB", 1, mt("tdn_db"))) : "") +
         (keptGroups.has("crosstalk") ?
-            row("Crosstalk (dB)", sp, x => x.crosstalk ? cell(x.crosstalk.db, 1) : "-") : "") : "");
+            row("Crosstalk", sp, num("dB", 1, x => x.crosstalk ? x.crosstalk.db : null)) : "") : "");
     if (stale) return;  // checkStale writes the source line: since when there have been no data
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
     // Kept short: who computed the tables, and their band only where it is not the one set (the band's summary gives

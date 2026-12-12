@@ -478,6 +478,55 @@ table.counters th.num {
     text-align: right;
 }
 
+/* The main page's measurements tables in a fixed layout (interfaces.md, Section 9.4): widths set by app.js in characters
+   of the monospaced font, so that no value moves a column; the label column keeps the Windows font, wraps a long
+   label and stays in place while the channel columns scroll sideways in their box (.mt-scroll). Its background is
+   the panel's over the page's, as the panel draws it, so that scrolled numbers pass under it unseen. */
+.mt-scroll {
+    overflow-x: auto;
+}
+
+table.mtable {
+    table-layout: fixed;
+    font-family: var(--mono);
+}
+
+table.mtable td, table.mtable th {
+    padding: 0;
+}
+
+table.mtable .mt-label {
+    font-family: var(--sans);
+    font-weight: normal;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: linear-gradient(var(--panel), var(--panel)), var(--page);
+    padding-right: 1ch;
+    overflow-wrap: anywhere;
+}
+
+table.mtable td.num, table.mtable th.num {
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+table.mtable th.num {
+    font-family: var(--sans);
+}
+
+table.mtable .mt-n {
+    display: inline-block;
+    width: 10ch;
+    text-align: right;
+}
+
+table.mtable .mt-u {
+    display: inline-block;
+    padding-left: 1ch;
+    text-align: left;
+}
+
 /* Links: WinUI's HyperlinkButton uses AccentTextFillColorPrimary in the light theme [U10]. */
 a {
     color: var(--accent-dark2);
