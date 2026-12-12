@@ -146,7 +146,17 @@ Readers follow these rules:
    piece of the present read carries, because a gap or a silent packet ends the frames copied, marks the first piece
    of the next read (`blocks_pieces`' `break_owed`, kept by `reader_poll` in `stream_reader.h` and by
    `scm_client/reader.py`).
-5. Treat the engine as gone when the heartbeat in the control header has not changed for three heartbeat intervals.
+5. Treat the engine as gone or not answering when the heartbeat in the control header has not changed for three
+   heartbeat intervals. The gateway tells the two apart: while the engine process it attached to still runs (on
+   Windows a handle on that process, opened when it attached; on Linux `kill(pid, 0)`) and the directory still names
+   that engine's control mapping and pid, the engine is busy or paused, so the gateway keeps the link and every setting
+   the engine holds, shows "the engine is not answering; waiting for it, settings kept" at the warning level and
+   carries on when the heartbeat moves again. Once that process has ended, or the directory names another engine, it
+   lets the engine go, and the next engine it finds gets every setting again (`gateway/src/engine_link.cpp`,
+   `engine_same_runs`). A client attaches only to an engine whose process runs, since on Linux a killed engine leaves
+   its mappings and the directory behind (Section 27.1). Check: `gateway/checks/engine_link_check.cpp`, with a stand-in
+   engine in the check's own process whose heartbeat stops for 0.5 s, a directory changed to name another engine, a
+   child process standing in for the engine and killed, and a pid that names no process.
 
 ## 3. Finding the engine: the directory mapping
 
