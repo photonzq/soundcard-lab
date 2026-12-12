@@ -575,7 +575,8 @@ this computer:
 - 120 passes, 60 pictures a second: pictures at the display's rate, scope traces about 94 a second (more than a 60 Hz
   display shows), main thread about 61 %, browser about 200 %, engine about 12 %, gateway about 6 %.
 
-On the Linux computer the matrix is not measured yet: it was in use when this was run. What is left on the engine's
+The matrix was run on the Windows computer only; on the Linux computer the engine's loop already kept its 2 ms, so
+there only the pictures' schedule and the new option apply. What is left on the engine's
 side is the same as for the persistence (What is left, above): keeping the brightest pixel up to date as traces are
 added would save one of the two passes over the hits per picture, which matters more at high picture rates.
 
