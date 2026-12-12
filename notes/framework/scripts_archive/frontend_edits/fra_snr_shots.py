@@ -1,4 +1,4 @@
-"""Screenshots of the FRA page's SNR panel (framework_plan.md, Section 44) and its information bubble, from the pages
+"""Screenshots of the FRA page's SNR panel (framework_plan.md, Section 45) and its information bubble, from the pages
 served statically (no engine, no gateway), in a headless Microsoft Edge with a fresh temporary profile. The page is
 given a made-up stepped result of 20 points, 100 Hz to 10 kHz, with an SNR row, through its own showResult.
 Usage: python fra_snr_shots.py <repository root> <out dir>"""

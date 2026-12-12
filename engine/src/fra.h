@@ -60,7 +60,7 @@ bool fra_stepped_point(const float* x, uint32_t x_stride, const float* y, uint32
                        uint64_t n, uint64_t ref_index0, uint64_t ref_phase0, uint64_t ref_step, double ref_amplitude,
                        uint64_t win_start, uint64_t win_len, uint32_t n_harm, SteppedPoint* out);
 
-// The signal-to-noise ratio of a stepped-sine point (plan Section 44.2, Eqs. 147 and 148): the measuring window
+// The signal-to-noise ratio of a stepped-sine point (plan Section 45.2, Eqs. 150 and 151): the measuring window
 // [win_start, win_start + win_len) is cut into M equal segments, M = min(16, max(4, floor(c / 4))) with c the cycles of
 // the test frequency in the window, and each is fitted as fra_stepped_point fits the whole window, giving H_m = Y_m / X_m
 // (x null: X_m is ref_amplitude at the reference's phase). Returns (M - 2) / (M - 1) |mean H_m|^2 / v - 1, with v the
@@ -71,7 +71,7 @@ double fra_stepped_snr(const float* x, uint32_t x_stride, const float* y, uint32
                        uint64_t n, uint64_t ref_index0, uint64_t ref_phase0, uint64_t ref_step, double ref_amplitude,
                        uint64_t win_start, uint64_t win_len, uint32_t* segments);
 
-// The noise impulse of a periodic run (plan Section 44.3, Eqs. 150 and 151): xm and ym the means of the periods (as
+// The noise impulse of a periodic run (plan Section 45.3, Eqs. 153 and 154): xm and ym the means of the periods (as
 // given to fra_periodic_deconvolve), dx and dy their alternating sums (dx null: a reference without noise, taken from
 // the output). Over the N bins, H = Ym conj(Xm) / (|Xm|^2 + eps) as in fra_periodic_deconvolve, and the noise
 // dH = (Dy - H Dx) conj(Xm) / (|Xm|^2 + eps), whose inverse transform goes to noise_ir (n values). False as

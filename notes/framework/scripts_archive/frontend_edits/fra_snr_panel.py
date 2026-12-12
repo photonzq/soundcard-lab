@@ -1,4 +1,4 @@
-"""Insert the FRA page's SNR panel (framework_plan.md, Section 44) after its Coherence panel, with the information bubble
+"""Insert the FRA page's SNR panel (framework_plan.md, Section 45) after its Coherence panel, with the information bubble
 in the Coherence bubble's style: plain text and MathML. Writes frontend/web/fra.html in place; a panel inserted
 before is replaced.
 Run:  python fra_snr_panel.py <path to frontend/web/fra.html>

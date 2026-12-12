@@ -257,7 +257,7 @@ deliver(steppedRes);
 check("FRA-6: stimulus level formatted to 2 decimals (1 = yes)",
       $("result-info").textContent.includes("-28.57 dBFS") && !$("result-info").textContent.includes("-28.57289") ? 1 : 0, 1, 0);
 check("FRA-9: filtered stepped result shows filtered-note (0 = not hidden)", shown("filtered-note") ? 0 : 1, 0, 0);
-// The SNR panel (framework_plan.md, Section 44): hidden for a result without row 10, shown with it
+// The SNR panel (framework_plan.md, Section 45): hidden for a result without row 10, shown with it
 check("SNR: a stepped result without the SNR row hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
 deliver({...steppedRes, rows: [...steppedRes.rows, [42.5, 61.25]]});
 check("SNR: a stepped result with the SNR row shows the SNR panel (1 = shown)", $("snr-panel").hidden ? 0 : 1, 1, 0);

@@ -454,7 +454,7 @@ bool trace_fra_gated(Trace* t) {
     if (start == nullptr || end == nullptr || !yyjson_mut_is_num(start) || !yyjson_mut_is_num(end)) return false;
     *t = trace_new(TRACE_TABLE);
     transpose_rows(get(g, "rows"), get(g, "unwrapped_phase_deg"), t);
-    // the SNR as a last column where the impulse had a noise impulse (plan Section 44.6)
+    // the SNR as a last column where the impulse had a noise impulse (plan Section 45.6)
     yyjson_mut_val* snr = get(g, "snr_db");
     const bool with_snr = snr != nullptr && yyjson_mut_is_arr(snr) && yyjson_mut_arr_size(snr) >= t->rows.size();
     if (with_snr)

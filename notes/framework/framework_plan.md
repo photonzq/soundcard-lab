@@ -7928,7 +7928,122 @@ Table 84 lists the decisions with their cases and consequences; none is made.
 | Debug symbols | None, as now | A crash dump cannot be read |
 | | Built, kept beside each release, not shipped | A crash dump can be read; the package unchanged |
 
-## 44. The signal-to-noise ratio of a measured frequency response
+## 44. A time channel: a GPS pulse recorded beside the signal (planned)
+
+A recording now gives each sample's UTC through the computer's clock (Section 41.7), to about a millisecond. Some
+measurements need more: lining up recordings made on different computers to within a sample, timing an event against a
+GPS-timed instrument, or following the card's rate second by second. This section notes how far the computer's clock
+can go, and the design that goes below a sample, for later; nothing of it is built.
+
+The unit of the comparison is one sample period,
+
+$$T_s = \frac{1}{f_s} = \frac{1}{48\,000\ \mathrm{s^{-1}}} = 20.8\ \mathrm{\mu s}, \tag{145}$$
+
+at the rate $f_s$ of 48 kHz (5.2 µs at 192 kHz).
+
+### 44.1 How precisely the computer's clock gives a sample's time
+
+A sample's UTC goes through three links (Figure 117): from the sound at the converter to the packet's time on the
+engine's packet clock, from that clock to the computer's clock, and from the computer's clock to UTC.
+
+**The computer's clock against UTC** is as good as the way it is kept (Table 85). The Linux test machine runs Ubuntu's
+default, `systemd-timesyncd`, a simple time client that does no filtering, against public servers: a few milliseconds,
+2.9 ms of jitter at its last poll (Section 41.5).
+
+*Table 85. How closely the computer's clock follows UTC, by how it is kept; typical values.*
+
+| How the clock is kept | Typical accuracy | What limits it |
+|---|---|---|
+| `systemd-timesyncd` to public servers (the test machine) | a few ms (2.9 ms of jitter, Section 41.5) | no filtering; network paths of unequal delay, which no time client can see |
+| chrony to public servers | a few ms; 2 to 3 ms most of the time, with excursions to about 8 ms, in chrony's test [TS1, Section 1] | the same paths |
+| chrony to a stratum-1 server on the local network, software timestamps | stable to about 2 µs, with a constant error of about 5 µs, in chrony's example [TS1, Section 2] | software timestamps of unequal delay |
+| the same with hardware timestamps in the network cards (`hwtimestamp`) | stable to a few tens of ns; about 250 ns against the server's reference if the PCIe latency's error stays below 100 ns [TS1, Section 3]; sub-microsecond "might be possible" [TS2, Section 2.7] | the PCIe bus between the CPU and the network card |
+| PTP (IEEE 1588) with hardware timestamps throughout | tens to hundreds of ns | the hardware |
+| a GPS PPS wired to the computer (kernel PPS and chrony) | about a microsecond | interrupt latency |
+
+**The sample against the packet's time** is the harder link, and no time service improves it. The packets' times scatter
+about a straight line by 7.3 µs rms for the input on the Windows test computer and by 606 µs (input) and 67 µs (output)
+on the Linux test machine, where the engine takes them in software when its thread wakes (Section 41.7); a fit over many
+packets averages that down. Two fixed offsets do not average: the instant a driver's time refers to (the transfer, or
+the buffer's edge), which belongs to the driver, and the converter's own delay, the group delay of a delta-sigma
+converter's digital filter and of its analog filters, which audio converters' datasheets give as tens of sample periods
+and which is not known for the test machines' cards. Both are the same in every recording of a device at a rate, so a
+loopback measurement against a reference calibrates them once.
+
+So the computer's clock itself can be held to a few microseconds of a stratum-1 server on the local network, and well
+below with hardware timestamps; with the time service of today it is a few milliseconds. A sample's UTC through that
+clock is then limited by the other link: the packets' scatter, averaged, and the driver's time and the converter's
+delay, which only a calibration against a reference removes. Even with a perfect clock it does not go reliably below a
+sample without that calibration, and the calibration holds only for that device at that rate.
+
+![Figure 117](figures/framework_time_clock.png)
+
+*Figure 117. A sample's UTC through the computer's clock, as built (Section 41.7): the converter, the driver's packet
+time, the recorder's anchors and the computer's clock kept by NTP. Limited: the converter's delay and the driver's time
+stay unknown.*
+
+### 44.2 The time channel
+
+The reference goes into the audio itself (Figure 118): a GPS receiver's pulse per second (PPS), attenuated to an input's
+level, on a spare input channel beside the signal. Both channels pass through the same converter on the same clock, so
+the converter's delay, the driver's time, the operating system and the time service all drop out of the signal's time
+against the pulse. What is left is the delay between the two channels, nothing for a converter that samples both at
+once, and measurable by feeding one signal to both inputs; and the GPS receiver's own accuracy against UTC, tens of
+nanoseconds in a timing receiver's specification.
+
+Each pulse's edge is found finer than a sample by fitting the channel's known response to an edge (its step response,
+differentiated by the input's AC coupling, which the template includes) to the recorded samples. For a known waveform in
+white noise, the delay's standard deviation is about
+
+$$\sigma_t \approx \frac{1}{2\pi\,\beta\,\mathrm{SNR}}, \tag{146}$$
+
+with $\beta$ the edge's rms bandwidth, below the band's upper limit, and SNR the ratio of its amplitude to the noise's rms.
+With $\beta = 10$ kHz and an SNR of $10^3$ (60 dB),
+
+$$\sigma_t \approx \frac{1}{2\pi \times 10^4\ \mathrm{s^{-1}} \times 10^3} = 16\ \mathrm{ns},$$
+
+$1/1300$ of a sample at 48 kHz. Mismatch between the template and the real edge will set the real limit, likely 0.1 to
+1 µs, still 20 to 200 times finer than a sample. The edges also give the card's rate each second, from the fractional
+sample indices $n_k$ and $n_{k+1}$ of two consecutive edges one second apart:
+
+$$f_\mathrm{card} = \frac{n_{k+1} - n_k}{1\ \mathrm{s}}, \qquad \frac{\sigma_f}{f_\mathrm{card}} \approx \frac{\sqrt{2}\,\sigma_t}{1\ \mathrm{s}} = \sqrt{2} \times 16\ \mathrm{ns} / 1\ \mathrm{s} = 0.023\ \mathrm{ppm}, \tag{147}$$
+
+against the 19 ppm offset and its drift that Section 41.5 found. A pulse marks where a second begins, not which one: the
+computer's clock, within milliseconds, names it, or a time code does (the GPS receiver's NMEA sentences on a serial
+port, or IRIG-B recorded as audio).
+
+The sidecar would carry a list of the edges: each edge's fractional index in the recording and the UTC second it begins,
+with the channel and the fit's residual. Any sample's UTC then follows by interpolating between the edges around it, and
+the card's drift between them is in the data.
+
+![Figure 118](figures/framework_time_pps.png)
+
+*Figure 118. The time channel, planned: a GPS receiver's PPS, attenuated, on a spare input beside the signal, through the
+same converter on the same clock; each pulse's edge fitted in the recording, the second named by the computer's clock,
+the edges with their UTC seconds in the sidecar. The converter's delay cancels between the two channels.*
+
+A third design locks the card's sample clock itself to a GPS-disciplined reference through a word-clock input
+(Figure 119). The rate is then exact, but the start of the recording still needs a pulse or a time code, and only interfaces
+with a word-clock input can take it; it complements the time channel rather than replacing it.
+
+![Figure 119](figures/framework_time_wordclock.png)
+
+*Figure 119. The sample clock locked to a GPS-disciplined word clock. Limited: it needs an interface with a word-clock
+input, and a pulse or a time code for the epoch.*
+
+### 44.3 Choices to make when it is built
+
+*Table 86. The time channel's open choices.*
+
+| Choice | Cases | What follows from them |
+|---|---|---|
+| The channel | One input of a stereo pair; a channel of a multichannel interface | A stereo card keeps one channel for the signal |
+| The pulse's level | A resistive attenuator from the receiver's 3.3 V or 5 V logic to a line input at about −20 dBFS | A margin below clipping; a microphone input, with its bias, does not suit |
+| Finding the edge | A template of the channel's response, fitted; or a threshold crossing, interpolated | The template reaches the bound of Eq. (146); the crossing is simpler and coarser |
+| Where it is found | The recorder, as the recording runs; an export step afterwards | Live, the sidecar carries the edges at once; afterwards, the fit can be changed and run again |
+| Naming the second | The computer's clock; the receiver's NMEA sentences; IRIG-B as audio | The computer's clock needs only to be within half a second; NMEA and IRIG-B need no network |
+
+## 45. The signal-to-noise ratio of a measured frequency response
 
 A frequency response is only as good as its weakest points: where the device attenuates, where the stimulus has little
 energy, or where hum and room noise sit, a measured gain and phase can be mostly noise while looking like any other
@@ -7940,14 +8055,14 @@ and the external trigger. The user chose the noise that falls on the measured re
 device's broadband noise, and a panel of its own on the FRA page, like the Coherence panel. This section defines the
 number, gives the estimator of each method, and lists the choices made.
 
-### 44.1 The ratio of the response to the noise of its own estimate
+### 45.1 The ratio of the response to the noise of its own estimate
 
 Each method estimates the complex response $H(f)$ at its frequencies, a stepped sine at its test frequencies and an
 impulse method on the bins of the gated impulse response. Noise that is not locked to the stimulus adds an error
 $\Delta H(f)$ to that estimate. The signal-to-noise ratio shown is
 
 $$
-\mathrm{SNR}(f) = \frac{|H(f)|^2}{\mathrm{E}\,|\Delta H(f)|^2} , \tag{145}
+\mathrm{SNR}(f) = \frac{|H(f)|^2}{\mathrm{E}\,|\Delta H(f)|^2} , \tag{148}
 $$
 
 the power of the response over the expected power of its error, both at the same frequency and after everything the
@@ -7959,14 +8074,14 @@ deviations of the gain $G = 20 \log_{10} |H|$ and of the phase $\varphi = \arg H
 
 $$
 \sigma_G = \frac{20}{\ln 10} \frac{1}{\sqrt{2\,\mathrm{SNR}}}\ \mathrm{dB}, \qquad
-\sigma_\varphi = \frac{180^\circ}{\pi} \frac{1}{\sqrt{2\,\mathrm{SNR}}} . \tag{146}
+\sigma_\varphi = \frac{180^\circ}{\pi} \frac{1}{\sqrt{2\,\mathrm{SNR}}} . \tag{149}
 $$
 
 An SNR of 20 dB ($10^2$) gives $\sigma_G = 8.686/\sqrt{200} = 0.61$ dB and $\sigma_\varphi = 57.3^\circ/\sqrt{200} =
 4.1^\circ$; 40 dB gives 0.061 dB and $0.41^\circ$; 60 dB gives 0.0061 dB and $0.041^\circ$. The page's information
 bubble gives these three cases so that the user can read the panel as error bars.
 
-### 44.2 The stepped sine: the scatter of the response between segments of the window
+### 45.2 The stepped sine: the scatter of the response between segments of the window
 
 At each test frequency $f$ the stepped sine fits the response input $y$, and with two inputs the reference input $x$,
 over its measuring window of $W$ frames with Hann weights (interfaces.md, Section 13, `fra_stepped_point` and `fra_stepped_pair` in
@@ -7977,16 +8092,16 @@ $m$ is $H_m = Y_m / X_m$, so that with two inputs the noise on both inputs count
 
 $$
 \bar H = \frac{1}{M} \sum_{m=1}^{M} H_m , \qquad
-\hat v = \frac{1}{M (M - 1)} \sum_{m=1}^{M} |H_m - \bar H|^2 , \tag{147}
+\hat v = \frac{1}{M (M - 1)} \sum_{m=1}^{M} |H_m - \bar H|^2 , \tag{150}
 $$
 
 $\hat v$ estimates the variance of $\bar H$ without bias. For Gaussian noise $\hat v / \mathrm{E}\,\hat v$ is
 distributed as $\chi^2_{2(M-1)} / (2(M - 1))$, so that $\mathrm{E}\,(1/\hat v) = (M-1) / ((M-2)\,\mathrm{E}\,\hat v)$,
 while $\mathrm{E}\,|\bar H|^2 = |H|^2 + \mathrm{E}\,\hat v$ and $\bar H$ is independent of $\hat v$. The SNR shown is the
-estimate whose expected value is Eq. (145):
+estimate whose expected value is Eq. (148):
 
 $$
-\widehat{\mathrm{SNR}} = \frac{M - 2}{M - 1} \cdot \frac{|\bar H|^2}{\hat v} - 1 . \tag{148}
+\widehat{\mathrm{SNR}} = \frac{M - 2}{M - 1} \cdot \frac{|\bar H|^2}{\hat v} - 1 . \tag{151}
 $$
 
 The segments' mean has the same white-noise variance as the whole window's fit, which the page plots as the gain and
@@ -7994,29 +8109,29 @@ phase: a Hann window of $W$ frames has an equivalent noise bandwidth of $1.5 f_s
 $1.5 f_s M / W$, and the mean of $M$ independent segments divides that by $M$:
 
 $$
-B_\mathrm{whole} = \frac{1.5 f_s}{W} = \frac{1}{M} \cdot \frac{1.5 f_s}{W / M} . \tag{149}
+B_\mathrm{whole} = \frac{1.5 f_s}{W} = \frac{1}{M} \cdot \frac{1.5 f_s}{W / M} . \tag{152}
 $$
 
-So Eq. (148) is the SNR of the plotted point, under the assumption that the noise is flat over the segments' bandwidth
+So Eq. (151) is the SNR of the plotted point, under the assumption that the noise is flat over the segments' bandwidth
 $1.5 f_s M / W$. A narrow interference that the whole window rejects but a segment does not, such as mains hum a few
 hertz from a low test frequency, lowers the SNR shown below the point's true one; the panel errs on the safe side. The
 segment count is $M = \min(16, \max(4, \lfloor c/4 \rfloor))$ with $c = W f / f_s$ the cycles of the test frequency in
 the window, so that every segment holds at least four cycles where it can (the window holds at least 16 cycles at the
 lowest frequency, `prepare_steps` in `engine/src/fra_run.cpp`). The fit already removes the tone's own image at $-f$ exactly (`demod_result`, a
 two-term least-squares fit), so the tone does not leak into the scatter; an offset and the harmonics leak through the
-Hann window's sidelobes at four cycles or more by less than $-45$ dB of their own level. The estimate of Eq. (148) has
+Hann window's sidelobes at four cycles or more by less than $-45$ dB of their own level. The estimate of Eq. (151) has
 $2(M - 1)$ degrees of freedom, so it scatters by about $+2.0/-3.7$ dB (one standard deviation of $\hat v$) for $M = 4$
 and $+1.0/-1.3$ dB for $M = 16$. A point with no response above the noise has an estimate at or below zero; the
-engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise". Figure 117 shows the
+engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise". Figure 120 shows the
 design.
 
-![Figure 117](figures/framework_snr_stepped.png)
+![Figure 120](figures/framework_snr_stepped.png)
 
-*Figure 117. The chosen design for the stepped sine: the measuring window gives the plotted point by one fit, and the
-same fit on each of $M$ segments gives the scatter from which the SNR row follows (Eqs. 147 and 148). Drawing:
+*Figure 120. The chosen design for the stepped sine: the measuring window gives the plotted point by one fit, and the
+same fit on each of $M$ segments gives the scatter from which the SNR row follows (Eqs. 150 and 151). Drawing:
 `scripts_archive/fig_fra_snr.py`.*
 
-### 44.3 The periodic excitations: the alternating sum of the periods
+### 45.3 The periodic excitations: the alternating sum of the periods
 
 The periodic noises and the MLS average $P$ periods (Section 40, Eq. 124). Their noise follows from the same periods
 with alternating signs: the responses of consecutive periods are equal and cancel in pairs, while the noise does not.
@@ -8024,7 +8139,7 @@ With $P' = 2 \lfloor P/2 \rfloor$, the even number of periods used,
 
 $$
 d_y[n] = \sqrt{\frac{P'}{P}} \cdot \frac{1}{P'} \sum_{p=1}^{P'} (-1)^p\, y[n_0 + pN + n] , \qquad n = 0, \dots, N-1 ,
-\tag{150}
+\tag{153}
 $$
 
 holds only noise, of the same variance as the noise in the mean $\bar y$ of Eq. (124): $\sigma^2/P'$ times $P'/P$.
@@ -8032,28 +8147,28 @@ The reference gives $d_x$ in the same way; a reference taken from the output is 
 order in the noise, Eq. (125) changes by
 
 $$
-\Delta H_k = \frac{(D_{y,k} - H_k D_{x,k})\, \bar X_k^*}{|\bar X_k|^2 + \varepsilon_k} , \tag{151}
+\Delta H_k = \frac{(D_{y,k} - H_k D_{x,k})\, \bar X_k^*}{|\bar X_k|^2 + \varepsilon_k} , \tag{154}
 $$
 
 with $D_{y,k}$ and $D_{x,k}$ the transforms of $d_y$ and $d_x$ over the $N$ frames. Its inverse transform is the noise
 impulse response: an impulse response of the noise alone, with the same statistics as the noise in the measured one,
 which the run stores beside it on the same frames. A run of one period ($P = 1$) has no second period to compare and no
 SNR. A response that changes from period to period, a device still warming up, shows as noise, which is what it is to
-the averaged result. Figure 118 shows the design.
+the averaged result. Figure 121 shows the design.
 
-![Figure 118](figures/framework_snr_periodic.png)
+![Figure 121](figures/framework_snr_periodic.png)
 
-*Figure 118. The chosen design for the periodic excitations: beside the mean of the periods and its division, the
-periods summed with alternating signs and divided to first order (Eqs. 150 and 151) give the noise impulse, which the
+*Figure 121. The chosen design for the periodic excitations: beside the mean of the periods and its division, the
+periods summed with alternating signs and divided to first order (Eqs. 153 and 154) give the noise impulse, which the
 gateway gates as it gates the impulse. Drawing: `scripts_archive/fig_fra_snr.py`.*
 
-### 44.4 The sweeps: the noise after the impulse, from a longer record
+### 45.4 The sweeps: the noise after the impulse, from a longer record
 
 A synchronised or linear sweep is divided as a whole record (interfaces.md, Section 13, `fra_sweep_deconvolve`). Noise on the response
 input at record frame $u$ and frequency $f$ lands in the impulse response at frame
 
 $$
-t = u - u_0 - \tau(f) , \tag{152}
+t = u - u_0 - \tau(f) , \tag{155}
 $$
 
 with $u_0$ the record frame at which the sweep arrives and $\tau(f)$ the frames from the sweep's start to the moment it
@@ -8066,39 +8181,39 @@ sweep's last frequency, with $T_s$ the sweep's frames. The record of $R = b + s 
 $s$, tail $T_t$) ends at frame $R$, so the run records
 
 $$
-E = a + L - (R - u_0 - T_s) \tag{153}
+E = a + L - (R - u_0 - T_s) \tag{156}
 $$
 
 more frames after it, during which the output is silent. The origin $u_0$ comes from the streams' time stamps, as for
 the single-input sweep; where they give none, the run takes the latest origin the record allows, $u_0 = R - T_s$. The
 noise impulse is the impulse response's frames $[a, a + L)$, stored on the frames $[-b, a)$, from the same division of
-the longer record. With $u_0 = b + \ell$, $\ell$ the path's latency, Eq. (153) gives $E = L + \ell$: at the page's
+the longer record. With $u_0 = b + \ell$, $\ell$ the path's latency, Eq. (156) gives $E = L + \ell$: at the page's
 default settings, a 2 s sweep with a 1 s tail and a search of about 0.53 s at 48 kHz, $L = 0.1 + 0.53 + 1 = 1.63$ s and
 the run takes about 1.7 s longer, 3.6 s becoming 5.3 s. A record that would then pass the engine's limit for a sweep
 (`kMaxSweepRecord`, $2^{20}$ frames) gives no SNR rather than a refusal. Two designs were rejected. The noise in the
 impulse response's own tail, past the frames kept, without a longer record, lacks the noise of the sweep's last
-frequencies there (Eq. 152), so it would make the end of the band look cleaner than it is (Figure 120; Section 44.8
+frequencies there (Eq. 155), so it would make the end of the band look cleaner than it is (Figure 123; Section 45.8
 measures it at 0.14 of the true noise from 2 to 9 kHz). The input of the moments before the run, which the ring still
-holds, costs no time but holds whatever the user played before pressing Start. Figure 119 shows the chosen design.
+holds, costs no time but holds whatever the user played before pressing Start. Figure 122 shows the chosen design.
 
-![Figure 119](figures/framework_snr_sweep.png)
+![Figure 122](figures/framework_snr_sweep.png)
 
-*Figure 119. The chosen design for the sweeps: the record goes on in silence for $E$ frames (Eq. 153), the longer
+*Figure 122. The chosen design for the sweeps: the record goes on in silence for $E$ frames (Eq. 156), the longer
 record is divided as a whole, and the frames right after the impulse are the noise impulse. Drawing:
 `scripts_archive/fig_fra_snr.py`.*
 
-![Figure 120](figures/framework_snr_sweep_tail.png)
+![Figure 123](figures/framework_snr_sweep_tail.png)
 
-*Figure 120. The rejected design: the same frames from the record as it was lack the noise of the sweep's last
+*Figure 123. The rejected design: the same frames from the record as it was lack the noise of the sweep's last
 frequencies, so the top of the band would look cleaner than it is. Drawing: `scripts_archive/fig_fra_snr.py`.*
 
-### 44.5 The external trigger: the frames before the trigger
+### 45.5 The external trigger: the frames before the trigger
 
 The external trigger records $b$ frames before the trigger and the tail after it, $L = b + T_t$ frames. Its noise
 impulse is the $L$ frames before those, still in the ring: as recorded with one input, and divided by the triggered
 reference's spectrum, as the impulse is, with two. A ring that no longer holds them gives no SNR.
 
-### 44.6 The SNR of a gated response
+### 45.6 The SNR of a gated response
 
 The gateway gates the noise impulse with the same gate as the impulse (`fra_impulse_gate`, interfaces.md, Section 13), giving $N(f)$
 on the same bins as $H(f)$. One bin's $|N(f)|^2$ scatters as an exponential variable, by $\pm 100$ % of its mean, so
@@ -8106,49 +8221,49 @@ the gateway averages the noise power over the bins within $\pm 1/12$ octave of e
 two neighbours:
 
 $$
-\widehat{\mathrm{SNR}}(f) = \frac{|H(f)|^2}{\langle |N|^2 \rangle_{f/2^{1/12} \le f' \le 2^{1/12} f}} . \tag{154}
+\widehat{\mathrm{SNR}}(f) = \frac{|H(f)|^2}{\langle |N|^2 \rangle_{f/2^{1/12} \le f' \le 2^{1/12} f}} . \tag{157}
 $$
 
 The gain plotted is not averaged that way; the page's smoothing, when chosen, applies to the gain alone as before.
 
-### 44.7 Interface
+### 45.7 Interface
 
-The stepped result's slot gains an eleventh row (`kFraRows` = 11): the SNR of Eq. (148) in dB, missing where the point
+The stepped result's slot gains an eleventh row (`kFraRows` = 11): the SNR of Eq. (151) in dB, missing where the point
 is missing. The impulse slot holds two channels where it held one: the impulse response, then the noise impulse on the
 same frames; `channels` = 1 where the run has no noise estimate. Both slots grow, so the results mapping's layout
 version becomes 4. The gateway passes row 10 on in `fra_result`, adds `snr_db` to `fra_gate`, and adds an `snr_db`
 column to both CSV files. The FRA page shows an SNR panel, against frequency in dB, with an information bubble, for
-every method that has an estimate; its information bubble gives the definition, Eq. (146) with its three cases, and
+every method that has an estimate; its information bubble gives the definition, Eq. (149) with its three cases, and
 each method's estimator with its equations. The bubble is long, so every information bubble now stops at 400 px high
-and scrolls inside (the user's choice; interfaces.md, Section 9.3). Table 85 lists the estimators.
+and scrolls inside (the user's choice; interfaces.md, Section 9.3). Table 87 lists the estimators.
 
-*Table 85. The noise estimate of each method, its cost and when it is missing.*
+*Table 87. The noise estimate of each method, its cost and when it is missing.*
 
 | Method | Noise from | Extra measuring time | Missing when |
 |---|---|---|---|
-| Stepped sine, one or two inputs | Scatter of $H_m$ between $M$ segments of the window (Eqs. 147, 148) | None | The point is missing |
-| Periodic noise, MLS | Alternating sum of the periods (Eqs. 150, 151) | None | One period averaged |
-| Synchronised and linear sweeps | Frames $[a, a+L)$ of the division of a longer record (Eqs. 152, 153) | $E$ frames, about $L$ plus the latency | Longer record passes $2^{20}$ frames |
+| Stepped sine, one or two inputs | Scatter of $H_m$ between $M$ segments of the window (Eqs. 150, 151) | None | The point is missing |
+| Periodic noise, MLS | Alternating sum of the periods (Eqs. 153, 154) | None | One period averaged |
+| Synchronised and linear sweeps | Frames $[a, a+L)$ of the division of a longer record (Eqs. 155, 156) | $E$ frames, about $L$ plus the latency | Longer record passes $2^{20}$ frames |
 | External trigger | The $L$ frames before the trigger | None | Ring no longer holds them |
 
-### 44.8 What was checked
+### 45.8 What was checked
 
 The check program `engine_diagnostics/fra_snr_checks.cpp` compares each estimator with the error that Gaussian white
 noise of known level actually leaves on the response, over many trials with fixed seeds, through the engine's own
-functions; Table 86 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
+functions; Table 88 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
 $|\hat H - H|^2$ of the whole window's fit over 4000 trials, at an SNR near 30 dB; the error itself agrees with the
 Hann window's $6\sigma^2/(W A^2)$ within 2 %. For the periodic excitation (white, order 13, a delay and a two-tap filter)
 the reference is the response's error power over the bins of 200 Hz to 8 kHz in 20 trials. For the synchronised sweep
-(1 s, 100 Hz to 10 kHz, the record of Eq. 153 with $b = 0.1$ s, a search of 0.2 s, a tail of 0.2 s and a latency of
+(1 s, 100 Hz to 10 kHz, the record of Eq. 156 with $b = 0.1$ s, a search of 0.2 s, a tail of 0.2 s and a latency of
 0.05 s) the reference is the error of the impulse on $[-b, a)$ against a noiseless run, in three bands, over 4 trials.
 The gateway's `fra_check` adds a unit impulse with a noise impulse of $\sigma = 10^{-3}$ on 4096 frames: the noise power
-read back from the SNR of Eq. (154) is 1.006 times $\sigma^2 n$, the expected power of every bin, and the gain is the
+read back from the SNR of Eq. (157) is 1.006 times $\sigma^2 n$, the expected power of every bin, and the gain is the
 same with and without the noise impulse. The page's `fra_page_check.js` checks that the panel shows for a result with an
 SNR and hides without one, for the stepped and the gated results, and the value at the cursor. Not yet checked: a run on
 the sound card, since another session's engine held the engine directory when this was built, and the external
 trigger's noise, which needs an outside pulse.
 
-*Table 86. Each estimator's mean against the error that the noise actually leaves (ratio; 1 is exact).*
+*Table 88. Each estimator's mean against the error that the noise actually leaves (ratio; 1 is exact).*
 
 | Case | Ratio | Tolerance |
 |---|---|---|
@@ -8164,7 +8279,7 @@ trigger's noise, which needs an outside pulse.
 | Sweep, longer record, 2 to 9 kHz | 1.018 | 0.15 |
 | Sweep, rejected design (no longer record), 150 to 500 Hz / 0.5 to 2 kHz / 2 to 9 kHz | 0.939 / 0.771 / 0.139 | under 0.5 at the top |
 
-### 44.9 Choices made, which the user may change
+### 45.9 Choices made, which the user may change
 
 - The segment count of the stepped sine, $M = \min(16, \max(4, \lfloor c/4 \rfloor))$: more segments give a steadier
   estimate but fewer cycles per segment.
@@ -8421,3 +8536,13 @@ trigger's noise, which needs an outside pulse.
   pulse-width code kept and phase modulation added; §2, p. 2, legacy receivers with a crystal filter at 60 kHz and an
   envelope detector; §2.1, p. 2, antipodal binary phase-shift keying, a binary one as a 180° reversal of the
   carrier's phase. https://www.nist.gov/document/nist-enhanced-wwvb-broadcast-format-101-2013-11-06pdf
+- [TS1] chrony, Examples, last updated 2026-08-27: Section 1, "Client using public servers" (the system clock
+  usually within a few milliseconds, significantly worse on asymmetric routes; 2 to 3 ms most of the time in the test,
+  excursions to about 8 ms); Section 2, "Client using local server and software timestamping" (stable to about 2 µs, a
+  constant error of about 5 µs from asymmetric software timestamps); Section 3, "Client using local server and hardware
+  timestamping" (stable to a few tens of nanoseconds; about 250 ns against the server's reference clock if the error of
+  asymmetric PCIe latency is not larger than 100 ns). https://chrony-project.org/examples.html
+- [TS2] chrony, Frequently Asked Questions, last updated 2026-08-27: Section 2.7, "How can I improve the accuracy of
+  the system clock with NTP sources?" (the `hwtimestamp` directive; with hardware timestamping, good switches and short
+  polling, sub-microsecond accuracy and stability of a few tens of nanoseconds might be possible).
+  https://chrony-project.org/faq.html

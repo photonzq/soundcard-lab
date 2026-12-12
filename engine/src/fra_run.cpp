@@ -133,7 +133,7 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, const FraResultIn
     const uint32_t slot = impulse ? kImpulseSlot : kFraResultSlot;
     ResultBuffer* b = results_begin(run.results, slot);
     b->kind = impulse ? RES_IMPULSE : RES_RESPONSE;
-    // the impulse slot's second channel is the noise impulse, when the run has one (plan Section 44)
+    // the impulse slot's second channel is the noise impulse, when the run has one (plan Section 45)
     const bool noise = impulse && !run.noise.empty() && run.noise.size() == run.impulse.size();
     b->channels = impulse ? (noise ? 2u : 1u) : kFraRows;
     b->points = impulse ? static_cast<uint32_t>(run.impulse.size()) : run.points;
@@ -260,7 +260,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             if (p.harmonics >= 3) h3_dbc[k] = to_dbc(p.harmonic[1]);
             if (p.harmonics >= 4) h4_dbc[k] = to_dbc(p.harmonic[2]);
         };
-        // The point's SNR from the scatter of its window's segments (plan Section 44.2, Eq. 148), in dB; a point with
+        // The point's SNR from the scatter of its window's segments (plan Section 45.2, Eq. 151), in dB; a point with
         // no response above the noise (an estimate at or below 0.001) is stored as -30 dB, a noiseless one as 200 dB.
         const auto keep_snr = [&](double snr) {
             if (std::isnan(snr)) return;
@@ -424,8 +424,8 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     const auto before = static_cast<int64_t>(plan.before);
     const auto after = static_cast<int64_t>(search + plan.tail);
     const int64_t length = before + after;
-    // The noise (plan Section 44.4): the frames [after, after + length) of the impulse response hold the noise of every
-    // frequency, and no response, when the record reaches E = after + u0 frames past its end (Eq. 153, with u0 the
+    // The noise (plan Section 45.4): the frames [after, after + length) of the impulse response hold the noise of every
+    // frequency, and no response, when the record reaches E = after + u0 frames past its end (Eq. 156, with u0 the
     // sweep's arrival, or the latest arrival the record allows, R - T_s, where the time stamps give none). The run
     // records them while the output is silent and divides the longer record as a whole; a record that would pass
     // kMaxSweepRecord or the ring, an interrupted or clipped stretch, gives no noise estimate rather than a failure.
@@ -570,9 +570,9 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
     const auto silent = [](const std::vector<double>& v) {
         return std::none_of(v.begin(), v.end(), [](double value) { return std::abs(value) > 1e-6; });
     };
-    // The noise (plan Section 44.3): the alternating sums of the periods, sy and sx, after each period, and their values
+    // The noise (plan Section 45.3): the alternating sums of the periods, sy and sx, after each period, and their values
     // ey and ex after the latest even count of periods. For the mean of `count` periods, d = e / sqrt(P' count) with
-    // P' = 2 floor(count / 2) holds noise of the mean's variance and no response (Eq. 150); its division (Eq. 151) goes
+    // P' = 2 floor(count / 2) holds noise of the mean's variance and no response (Eq. 153); its division (Eq. 154) goes
     // to run.noise on the frames of run.impulse. A reference taken from the output is periodic and has no noise (dx
     // null). Returns false, and leaves run.noise empty, for one period or a failed division.
     std::vector<double> sy(N, 0.0), sx(recorded ? N : 0, 0.0), ey(N, 0.0), ex(recorded ? N : 0, 0.0), dy(N), dx;
@@ -631,7 +631,7 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
         for (uint64_t i = 0; i < N; ++i) y[i] += captured[i * in_ch + info.response_channel];
         if (recorded)
             for (uint64_t i = 0; i < N; ++i) x[i] += captured[i * in_ch + info.reference_channel];
-        const double sign = (p & 1u) ? -1.0 : 1.0;  // (-1)^p of Eq. (150)
+        const double sign = (p & 1u) ? -1.0 : 1.0;  // (-1)^p of Eq. (153)
         for (uint64_t i = 0; i < N; ++i) sy[i] += sign * captured[i * in_ch + info.response_channel];
         if (recorded)
             for (uint64_t i = 0; i < N; ++i) sx[i] += sign * captured[i * in_ch + info.reference_channel];
@@ -724,7 +724,7 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
             const uint64_t n = before + tail;
             run.done.store(1, std::memory_order_relaxed);
             run.state.store(FRA_MEASURING, std::memory_order_release);
-            // The noise (plan Section 44.5): the n frames before the recorded ones, read now while the ring still holds
+            // The noise (plan Section 45.5): the n frames before the recorded ones, read now while the ring still holds
             // them; none if it does not, or if they clipped.
             std::vector<float> pre;
             bool have_pre = first >= n && read_window(run, input, first - n, n, data, blocks) &&
