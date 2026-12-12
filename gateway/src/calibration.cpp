@@ -1237,7 +1237,18 @@ bool latest_fra_curve(int ch, int64_t want_run, std::vector<CalCurvePoint>* pts_
     return true;
 }
 
-bool do_curve_from_fra(int ch, int64_t want_run, std::string* say_out, std::string* err) {
+// A curve action's optional range rule and boost limit (as curve_settings takes them), so that Apply loads exactly what
+// its preview showed (interfaces.md, Section 22.4); absent, the curve keeps the input's earlier ones.
+void take_rule_limit(const Msg* m, CalCurveData* c) {
+    const std::string rr = mstr(m, "range_rule", "");
+    if (rr == "taper" || rr == "hold") c->range_rule = rr;
+    if (mhas(m, "boost_limit_db")) {
+        double b = kNaN;
+        c->boost_limit_db = (parse_json_num(mget(m, "boost_limit_db"), &b) && b > 0.0) ? b : kNaN;
+    }
+}
+
+bool do_curve_from_fra(int ch, int64_t want_run, const Msg* m, std::string* say_out, std::string* err) {
     struct {
         std::vector<CalCurvePoint> pts;
         int response = 0;
@@ -1255,6 +1266,7 @@ bool do_curve_from_fra(int ch, int64_t want_run, std::string* say_out, std::stri
     e.curve.points = d.pts;
     e.curve.range_rule = old_rule;
     e.curve.boost_limit_db = old_blim;
+    take_rule_limit(m, &e.curve);  // the preview's rule and limit, when Apply sends them
     if (!design_channel(ch, true, err)) return false;
     const std::string note =
         d.response == ch ? "" : (" (measured on input " + std::to_string(d.response + 1) + ")");
@@ -1719,7 +1731,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         int64_t want_run = -1;  // the run a preview showed: Apply takes that one or none (Section 22.4)
         double rv = kNaN;
         if (mhas(m, "run") && parse_json_num(mget(m, "run"), &rv) && rv >= 0.0) want_run = static_cast<int64_t>(rv);
-        return do_curve_from_fra(ch, want_run, say_out, err);
+        return do_curve_from_fra(ch, want_run, m, say_out, err);
     }
 
     if (action == "curve_preview") {
@@ -1761,6 +1773,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         e.curve.points = got.points;
         e.curve.range_rule = old_rule;
         e.curve.boost_limit_db = old_blim;
+        take_rule_limit(m, &e.curve);  // the preview's rule and limit, when Apply sends them
         e.curve.sensitivity_dbfs = got.has_sensitivity_dbfs ? got.sensitivity_dbfs : kNaN;
         e.curve.sens_factor_db = got.has_sens_factor_db ? got.sens_factor_db : kNaN;
 

@@ -30,6 +30,17 @@
 .cal-tone-btn { min-width: 6em; }
 #cal-files { min-width: 10em; max-width: 100%; flex: 1 1 0; }  /* the Calibration page's saved files: not a sliver while empty, never wider than the panel */
 #cal-comp-tol { width: 6em; }
+/* The preview line under the curves table (interfaces.md, Section 22.5): its text one reserved line, Apply and Discard
+   keeping their room while no preview is open, so that nothing moves when one opens or closes. */
+.cal-preview { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.cal-preview > .msg-line { flex: 1 1 0; min-width: 0; margin: 0; }
+.cal-preview-off > button { visibility: hidden; }
+/* A curve's small plot: a fixed box that never changes the row's height or the columns' widths. */
+.cal-thumb { display: inline-block; width: 64px; height: 20px; overflow: hidden; vertical-align: middle; }
+/* Gain above, phase below, on one frequency axis: the phase part smaller; the panel taller than one plot's minimum. */
+#cal-plot-panel { min-height: 300px; }
+.cal-phase { flex: 0.6 1 0; }
+#cal-show { flex: 0 0 auto; }
 </style>
 </head>
 <body>
@@ -85,16 +96,18 @@
             <p id="cal-spl-msg" class="small msg-line" role="status"></p>
         </section>
         <section class="panel">
-            <h2>Response curves<button type="button" class="info" id="cal-curve-about-i" data-info="cal-curve-about" aria-label="Information">&#xE946;</button><span id="cal-curve-about" class="info-pop" popover="manual">A curve is the device's response, which the equaliser removes, normalised to 0 dB at the calibration frequency. From FRA takes the latest single-channel FRA result, measured through a loopback cable; a file is a CSV of frequency, dB and optionally phase, or a microphone's correction file in REW's format, whose sensitivity line sets the full-scale level. Outside the curve's range the correction tapers to 0 dB over a third of an octave or holds the edge value; a boost limit caps the gain the equaliser may add. Save CSV downloads an input's curve as the gateway holds it.</span></h2>
+            <h2>Response curves<button type="button" class="info" id="cal-curve-about-i" data-info="cal-curve-about" aria-label="Information">&#xE946;</button><span id="cal-curve-about" class="info-pop" popover="manual">A curve is the device's response, which the equaliser removes, normalised to 0 dB at the calibration frequency. From FRA takes the latest single-channel FRA result, measured through a loopback cable; a file is a CSV of frequency, dB and optionally phase, or a microphone's correction file in REW's format, whose sensitivity line sets the full-scale level. Either is first shown as a preview, on the plot and on the line under the table, with the equaliser it would give; Apply makes it the input's curve, Discard drops it, and nothing changes before Apply. A change of the previewed row's rule or limit previews it again. The small plot beside each curve shows its shape, scaled to ±3, ±6, ±12 or ±24 dB as its tooltip says. Outside the curve's range the correction tapers to 0 dB over a third of an octave or holds the edge value; a boost limit caps the gain the equaliser may add. Save CSV downloads an input's curve as the gateway holds it.</span></h2>
             <div class="cal-tables"><table class="cal-table">
-                <thead><tr><th>Input</th><th>Curve</th><th></th><th></th><th>Outside its range</th><th>Boost limit (dB)</th><th></th><th></th><th></th></tr></thead>
+                <thead><tr><th>Input</th><th>Curve</th><th></th><th></th><th></th><th>Outside its range</th><th>Boost limit (dB)</th><th></th><th></th><th></th></tr></thead>
                 <tbody id="cal-curves"></tbody>
             </table></div>
+            <div id="cal-preview" class="cal-preview cal-preview-off"><span id="cal-preview-text" class="small msg-line" role="status"></span><button type="button" id="cal-preview-apply">Apply</button><button type="button" id="cal-preview-discard">Discard</button></div>
             <p id="cal-curves-msg" class="small msg-line" role="status"></p>
         </section>
-        <section class="panel plot">
-            <div class="plot-head"><h2>Target and equaliser<button type="button" class="info" id="cal-plot-about-i" data-info="cal-plot-about" aria-label="Information">&#xE946;</button><span id="cal-plot-about" class="info-pop" popover="manual">Per input with a curve: dashed, the target (the inverted curve with its range rule and limit); solid, the equaliser's response. Its error is counted over the curve's range only.</span></h2><span id="cal-plot-info" class="small shrink"></span></div>
-            <canvas id="cal-plot" aria-label="Each input's target and its equaliser's response against frequency"></canvas>
+        <section class="panel plot" id="cal-plot-panel">
+            <div class="plot-head"><h2>Curves and equalisers<button type="button" class="info" id="cal-plot-about-i" data-info="cal-plot-about" aria-label="Information">&#xE946;</button><span id="cal-plot-about" class="info-pop" popover="manual">Per input with a curve, in its colour: solid, the curve (the device's response, 0 dB at the calibration frequency, within its range); dotted, the result, the curve with the equaliser applied, which is what the compensation leaves; dashed, the target (the inverted curve with its range rule and limit); dash-dotted, the equaliser's response. Show picks the curve and the result, the target and the equaliser, or all. Gain is above and phase below, where the curve has phase; the target has none. While a preview is open it is drawn in full and the curves in force faintly. The equaliser's largest error is counted at its own fitting frequencies over the curve's range, so the result can stray a little further between them, near a corner of a curve given at few points.</span></h2><span id="cal-plot-info" class="small shrink"></span><label for="cal-show" class="small">Show</label><select id="cal-show"><option value="result">Curve and result</option><option value="eq">Target and equaliser</option><option value="all">All</option></select></div>
+            <canvas id="cal-plot" aria-label="Each input's curve, result, target and equaliser in gain against frequency"></canvas>
+            <canvas id="cal-phase" class="cal-phase" aria-label="Each input's curve, result and equaliser in phase against frequency"></canvas>
         </section>
     </section>
     <aside>

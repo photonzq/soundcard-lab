@@ -3931,9 +3931,9 @@ download them.
 | `set_input` | `input`, `v_dmm`, `x_rms_fs` (optional) | $K_\mathrm{in} = V_\mathrm{DMM}/x_\mathrm{rms}$; without `x_rms_fs`, the last `read` of that input; refused with "read input n first" (and "; the last reading is of input m") when there is none or it is of another input |
 | `set_spl` | `input`, `l_cal_db`, `level_dbfs` (optional) | $L_\mathrm{FS} = L_\mathrm{cal} - L_\mathrm{dBFS}$ (plan, Eq. 79); without `level_dbfs`, the last `read` of that input, refused as for `set_input` |
 | `set_sensitivity` | `input`, `s_v_per_pa` | $L_\mathrm{FS}$ from $S$ and the input's $K$ (Eq. 79) |
-| `curve_from_fra` | `input`, `run` (optional) | The latest single-channel FRA result, gain and phase, as the input's loopback curve; with `run`, refused unless the latest such result is that run ("refused: input n: the FRA result changed since the preview (run 12, now 13); preview it again") |
+| `curve_from_fra` | `input`, `run`, `range_rule`, `boost_limit_db` (each optional) | The latest single-channel FRA result, gain and phase, as the input's loopback curve; with `run`, refused unless the latest such result is that run ("refused: input n: the FRA result changed since the preview (run 12, now 13); preview it again"); the rule and limit as `curve_settings` takes them, the input's earlier ones without them |
 | `curve_preview` | `input`, `from` (`fra` or `file`), `run` (optional, with `fra`), `source`, `file`, `text` (with `file`), `range_rule`, `boost_limit_db` | Reads the curve as `curve_from_fra` or `curve_csv` would, designs the equaliser it would load (the rule and limit given, the compensation's tolerance, the sections the input's filter leaves) and sends `calibration_preview` to the page that asked; stores nothing and reloads nothing. Refused as those actions are; an equaliser that cannot be designed is no refusal, the preview then has no equaliser and says why |
-| `curve_csv` | `input`, `source`, `file`, `text` | Reads a curve, or a microphone file with its sensitivity |
+| `curve_csv` | `input`, `source`, `file`, `text`, `range_rule` and `boost_limit_db` (optional) | Reads a curve, or a microphone file with its sensitivity; the rule and limit as for `curve_from_fra` |
 | `curve_settings` | `input`, `range_rule`, `boost_limit_db`, `clear` | Sets the rule and the limit, or removes the curve |
 | `compensation` | `on`, `tolerance_db` | Designs and loads the equalisers, or removes them |
 | `import_csv` | `part`, `text` | Reads factors or SPL offsets |
@@ -4042,7 +4042,8 @@ gateway's `calibration_preview` is drawn on the plot, and a line under the curve
 empty (`.msg-line`), reads "Preview of input n: FRA run 12, 301 points, 20 Hz to 20 kHz; 6 biquads within 0.081 dB"
 (the design error instead of the equaliser, in the caution colour; the note after "; "), cut with an ellipsis and whole
 in its title, with Apply and Discard beside it. Apply sends `curve_from_fra` with the previewed `run`, or `curve_csv`
-with the file's text and name, and closes the preview; Discard closes it. One input is previewed at a time: a new From
+with the file's text and name, each with the preview's rule and limit, so that the equaliser loaded is the one shown,
+and closes the preview; Discard closes it. One input is previewed at a time: a new From
 FRA or file replaces the preview, and a change of the previewed row's rule or limit (once a typed limit is valid) asks
 for the preview again, a file's text being kept by the page. A refusal goes to the panel's line as any reply does.
 

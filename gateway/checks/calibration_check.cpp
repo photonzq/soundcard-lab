@@ -1153,7 +1153,41 @@ int main() {
         double top = -1e9;
         for (double v : num_array(pr, "target_db")) top = std::max(top, v);
         check_num("preview with a limit: the target's largest value at most the limit", std::min(top, 1.5), top, 1e-9);
+        const std::vector<double> held_real = num_array(pr, "realised_db");
         if (pd) yyjson_doc_free(pd);
+        // Apply with the preview's rule and limit loads that preview's equaliser, and the curve keeps them
+        g_sent.clear();
+        handle_cal_from(file_msg("curve_csv", 0, "rew.txt", rew, R"("range_rule":"hold","boost_limit_db":1.5)"), 7);
+        {
+            yyjson_doc* hd = last_of("calibration_view");
+            yyjson_val* hin = hd ? yyjson_arr_get(yyjson_obj_get(yyjson_doc_get_root(hd), "inputs"), 0) : nullptr;
+            const std::vector<double> applied = num_array(hin, "realised_db");
+            double worst = applied.size() == held_real.size() && !held_real.empty() ? 0.0 : nan;
+            for (size_t i = 0; i < applied.size() && i < held_real.size(); ++i)
+                worst = std::max(worst, std::fabs(applied[i] - held_real[i]));
+            check_num("Apply with the preview's rule and limit: its equaliser equals the preview's (dB)", worst, 0.0,
+                      1e-9);
+            if (hd) yyjson_doc_free(hd);
+            yyjson_doc* sd = cal_state_doc();
+            yyjson_val* ins =
+                sd ? yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(sd), "calibration"), "inputs") : nullptr;
+            std::string rule_kept = "(none)";
+            double lim_kept = nan;
+            size_t i, n;
+            yyjson_val* e;
+            if (ins && yyjson_is_arr(ins)) {
+                yyjson_arr_foreach(ins, i, n, e) {
+                    yyjson_val* cv = yyjson_obj_get(e, "curve");
+                    if (yyjson_get_int(yyjson_obj_get(e, "channel")) == 0 && cv && yyjson_is_obj(cv)) {
+                        rule_kept = sget(cv, "range_rule");
+                        lim_kept = nget(cv, "boost_limit_db");
+                    }
+                }
+            }
+            check_str("Apply with the preview's rule: the curve's range_rule", rule_kept, "hold");
+            check_num("Apply with the preview's limit: the curve's boost_limit_db", lim_kept, 1.5, 0.0);
+            if (sd) yyjson_doc_free(sd);
+        }
 
         // the phase of a pure delay (1 ms), wrapped in the file, unwrapped and wrapped back on the grid
         std::string delay;
