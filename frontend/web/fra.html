@@ -76,6 +76,11 @@
                         <input id="fra-high" type="number" min="10" step="any" value="10000" required>
                         <label for="fra-points" data-fra-step>Log-spaced points</label>
                         <input id="fra-points" type="number" min="2" max="127" value="20" data-fra-step required>
+                        <label for="fra-level-kind" data-fra-impulse data-fra-periodic hidden>Level set as<button type="button" class="info" id="fra-level-kind-help-i" data-info="fra-level-kind-help" aria-label="Information">&#xE946;</button><span id="fra-level-kind-help" class="info-pop" popover="manual">Peak: the largest sample the stimulus plays. RMS: its rms level in dB relative to the rms of a full-scale sine (AES17), so a sine's rms level and its peak level are the same number. A noise stimulus's peak lies above its rms by its crest factor (about 11.5 to 12 dB for the periodic noises), an MLS's peak 3.01 dB below. The run refuses an rms whose peak would pass the level limit, and the result line gives both levels as played.</span></label>
+                        <select id="fra-level-kind" data-fra-impulse data-fra-periodic hidden disabled>
+                            <option value="peak">Peak</option>
+                            <option value="rms">RMS</option>
+                        </select>
                         <label for="fra-level" data-fra-generated>Stimulus peak (dBFS)</label>
                         <input id="fra-level" type="number" min="-75" max="0" step="0.5" value="-24" data-fra-generated required>
                         <label for="fra-settle" data-fra-step>Settle (ms)</label>
@@ -86,19 +91,19 @@
                         <input id="fra-sweep" type="number" min="0.25" max="8" step="any" value="2" data-fra-impulse data-fra-sweep required disabled hidden>
                         <label for="fra-order" data-fra-impulse data-fra-periodic hidden>Sequence order</label>
                         <input id="fra-order" type="number" min="10" max="17" value="15" data-fra-impulse data-fra-periodic required disabled hidden>
-                        <label for="fra-repeats" data-fra-impulse data-fra-periodic hidden>Periods played</label>
-                        <input id="fra-repeats" type="number" min="1" max="8" value="4" data-fra-impulse data-fra-periodic required disabled hidden>
+                        <label for="fra-repeats" data-fra-impulse data-fra-periodic hidden>Periods averaged<button type="button" class="info" id="fra-repeats-help-i" data-info="fra-repeats-help" aria-label="Information">&#xE946;</button><span id="fra-repeats-help" class="info-pop" popover="manual">The stimulus plays one more period first, which lets the device settle and is not used. The periods that follow are averaged sample by sample, which lowers noise not locked to the stimulus by 3 dB for every doubling, and the impulse response is one period long, computed on the period's own frequency bins. A response longer than the period, less the path's delay, folds onto its start: raise the order for a longer response.</span></label>
+                        <input id="fra-repeats" type="number" min="1" max="64" value="4" data-fra-impulse data-fra-periodic required disabled hidden>
                         <label for="fra-timeout" data-fra-impulse data-fra-external hidden>Trigger timeout (s)</label>
                         <input id="fra-timeout" type="number" min="0.25" max="60" step="any" value="10" data-fra-impulse data-fra-external required disabled hidden>
                         <label for="fra-trigger" data-fra-impulse data-fra-external hidden>Trigger level (FS)</label>
                         <input id="fra-trigger" type="number" min="-0.999" max="0.999" step="any" value="0.05" data-fra-impulse data-fra-external required disabled hidden>
-                        <label for="fra-tail" data-fra-impulse hidden>Decay tail (s)</label>
-                        <input id="fra-tail" type="number" min="0.05" max="5" step="any" value="1" data-fra-impulse required disabled hidden>
+                        <label for="fra-tail" data-fra-impulse data-fra-aperiodic hidden>Decay tail (s)</label>
+                        <input id="fra-tail" type="number" min="0.05" max="5" step="any" value="1" data-fra-impulse data-fra-aperiodic required disabled hidden>
                     </div>
                 </fieldset>
                 <div class="fra-settings">
                     <div class="form">
-                        <label for="fra-units">Units<button type="button" class="info" id="fra-units-about-i" data-info="fra-units-about" aria-label="Information">&#xE946;</button><span id="fra-units-about" class="info-pop" popover="manual">Full scale until another unit is chosen here; the choice is kept for this page. Volts: the gain is in V/V, the response input's K over the output's K, or over the reference input's K with two inputs (plan, Eq. 82). Sound pressure: an input with a full-scale SPL reads in pascals, so the gain is in Pa/V over the same K. Where a factor is missing the gain stays in FS/FS. With several stimulus outputs the first one's K is used. The impulse response scales with the gain; the phase, group delay, coherence, distortion and a gain normalized at 1 kHz do not change. Loop margins are found on the gain in V/V once both factors are known, since a loop gain is a ratio of voltages, and otherwise on the gain in FS/FS; their 0 dB is the dashed line. Stimulus levels may be typed in dBV or dBu, the rms of the sine at the first output; the page sends them in dBFS, and a noise stimulus stays in dBFS.</span></label>
+                        <label for="fra-units">Units<button type="button" class="info" id="fra-units-about-i" data-info="fra-units-about" aria-label="Information">&#xE946;</button><span id="fra-units-about" class="info-pop" popover="manual">Full scale until another unit is chosen here; the choice is kept for this page. Volts: the gain is in V/V, the response input's K over the output's K, or over the reference input's K with two inputs (plan, Eq. 82). Sound pressure: an input with a full-scale SPL reads in pascals, so the gain is in Pa/V over the same K. Where a factor is missing the gain stays in FS/FS. With several stimulus outputs the first one's K is used. The impulse response scales with the gain; the phase, group delay, coherence, distortion and a gain normalized at 1 kHz do not change. Loop margins are found on the gain in V/V once both factors are known, since a loop gain is a ratio of voltages, and otherwise on the gain in FS/FS; their 0 dB is the dashed line. Stimulus levels may be typed in dBV or dBu, the rms of the sine at the first output; the page sends them in dBFS. A noise or MLS stimulus set by its peak stays in dBFS; set by its rms it converts as a sine does.</span></label>
                         <select id="fra-units"></select>
                         <p id="fra-units-warn" class="small msg-line status-warning units-line"></p>
                     </div>
