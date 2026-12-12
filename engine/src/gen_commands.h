@@ -90,6 +90,9 @@ enum SourceRequestKind : uint32_t {
                        // (FS per unit), offset (FS)
     SRK_TABLE = 13,    // arbitrary waveform table loaded with CMD_TABLE_LOAD: sub = 0 cycle (TABLE_HARMONIC),
                        // 1 native rate looping (TABLE_NATIVE), 2 native rate once (TABLE_NATIVE, one-shot)
+    SRK_STREAM = 14,   // the playback ring opened with CMD_STREAM_OPEN (playback.h): amplitude = the gain; a one-
+                       // channel ring plays on every output of the mask, a two-channel one channel 1 on the mask's
+                       // lowest output and channel 2 on its next
 };
 
 struct SourceRequest {
@@ -115,6 +118,7 @@ struct SourceRequest {
     double tone_amp[4];     // multitone: peak amplitudes
     const float* table_data;  // SRK_TABLE: borrowed on command thread
     uint32_t table_len;       // SRK_TABLE: sample count
+    struct PlaybackView* play;  // SRK_STREAM: the view the source reads (its users are counted by the caller)
 };
 
 struct ToneReference {

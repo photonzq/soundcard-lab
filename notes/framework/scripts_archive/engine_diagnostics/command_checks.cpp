@@ -21,6 +21,7 @@
 #include "live.h"
 #include "meters.h"
 #include "nco.h"
+#include "playback.h"
 #include "results_layout.h"
 #include "shm_layout.h"
 
@@ -1288,6 +1289,249 @@ static void check_arb_table() {
     gf_bank_free(&b);
 }
 
+// The streaming source (SRC_STREAM, SRK_STREAM; playback.h, Section 48.2): a playback ring in process memory standing
+// in for the client's mapping, written between blocks as the gateway's feeder writes it, and rendered block by block as
+// output_render renders it.
+struct StreamRig {
+    Block mem;
+    PlaybackView view;
+    std::vector<float> src;  // the client's frames (interleaved), written in order
+    uint64_t written = 0;    // frames of src written so far
+};
+
+static void stream_rig(StreamRig* r, uint64_t capacity, uint32_t channels, uint32_t fs) {
+    const uint64_t bytes = playback_bytes(capacity, channels);
+    r->mem = block_alloc(bytes);
+    std::memset(r->mem.p, 0, bytes);
+    r->view.map = SharedMapping{};
+    playback_init(r->mem.p, bytes, capacity, channels, fs, &r->view.ring);
+    Ring check_view;
+    check("the client's header is accepted (1 = yes)", playback_attach(r->mem.p, bytes, &check_view) == nullptr, 1, 0);
+    r->view.hdr = static_cast<PlaybackHeader*>(r->mem.p);
+    r->view.users.store(0);
+    r->view.open_id = 1;
+    r->view.slot = 0;
+}
+
+// Write as many of the client's frames as the ring has room for, at most `most`.
+static uint64_t stream_feed(StreamRig* r, uint64_t most = UINT64_MAX) {
+    const uint32_t C = r->view.ring.channels;
+    const uint64_t left = r->src.size() / C - r->written;
+    uint64_t n = std::min({ring_space(&r->view.ring), left, most});
+    if (n == 0) return 0;
+    ring_write(&r->view.ring, r->src.data() + r->written * C, n);
+    r->written += n;
+    return n;
+}
+
+static void stream_blocks(GenCommandQueue* q, Generator* g, uint64_t* n, uint32_t blocks, std::vector<float>* out,
+                          StreamRig* feed = nullptr) {
+    const uint32_t C = g->channels;
+    std::vector<float> buf(480 * C);
+    for (uint32_t b = 0; b < blocks; ++b) {
+        if (feed != nullptr) stream_feed(feed);
+        gen_commands_apply(q, g, *n);
+        gen_render(g, *n, 480, buf.data());
+        out->insert(out->end(), buf.begin(), buf.end());
+        *n += 480;
+        gen_commands_reclaim(q);
+    }
+}
+
+static bool stream_start(GenCommandQueue* q, Generator* staging, StreamRig* r, uint32_t mask, double gain,
+                         double fade_s, const char** why) {
+    SourceRequest sr = {};
+    sr.kind = SRK_STREAM;
+    sr.channel_mask = mask;
+    sr.amplitude = gain;
+    sr.fade_s = fade_s;
+    sr.play = &r->view;
+    Source s = {};
+    double info = 0.0;
+    if (!gen_commands_build(staging, &sr, 480, &s, &info, why)) return false;
+    s.play->users.fetch_add(1);  // as engine_main.cpp does after the build
+    GenCommand c = {};
+    c.kind = GC_SOURCE_SET;
+    c.tone = 0;
+    c.source = s;
+    if (!gen_commands_post(q, &c)) {
+        gen_source_release(&c.source);
+        return false;
+    }
+    return true;
+}
+
+static void check_stream() {
+    std::printf("SRK_STREAM: exact frames through the ring, pause, underrun, flush, gain, end of file, stereo\n");
+    const uint32_t fs = 48000, R = 480;
+    const double kSine = 2.0 * kPiD * 1000.0 / fs;
+    {  // refusals
+        Generator staging;
+        gen_init(&staging, 1, fs);
+        SourceRequest sr = {};
+        sr.kind = SRK_STREAM;
+        sr.channel_mask = 1;
+        sr.amplitude = 1.0;
+        Source s = {};
+        double info = 0.0;
+        const char* why = "";
+        check("a stream without a ring is refused (1 = yes)",
+              !gen_commands_build(&staging, &sr, R, &s, &info, &why) && said(why, "no stream opened"), 1, 0);
+        gen_free(&staging);
+    }
+    // one channel, no ramp at the start, gain 1: every output frame is the client's frame, through 3 ring lengths
+    {
+        Generator staging, g;
+        gen_init(&staging, 1, fs);
+        gen_init(&g, 1, fs);
+        GenCommandQueue* q = new GenCommandQueue;
+        gen_commands_init(q, R);
+        StreamRig rig;
+        stream_rig(&rig, 1u << 14, 1, fs);
+        const uint64_t total = 200000;
+        rig.src.resize(total);
+        for (uint64_t k = 0; k < total; ++k)  // distinct values, so that a frame read twice or skipped shows
+            rig.src[k] = static_cast<float>(0.5 * std::sin(kSine * k) + 1e-6 * static_cast<double>(k % 97));
+        stream_feed(&rig);
+        const char* why = "";
+        check("the stream source starts (1 = yes)", stream_start(q, &staging, &rig, 1, 1.0, -1.0, &why), 1, 0);
+        check("its view has one user", rig.view.users.load(), 1, 0);
+        uint64_t n = 0;
+        std::vector<float> y;
+        stream_blocks(q, &g, &n, 100, &y, &rig);  // 48000 frames > 3 ring lengths
+        const uint64_t s0 = rig.view.hdr->start_index.load();
+        check("the first frame plays at the source's start (output index 0)", static_cast<double>(s0), 0, 0);
+        double worst = 0.0;
+        for (uint64_t i = 0; i < y.size(); ++i) worst = std::max(worst, std::fabs(double{y[i]} - rig.src[i]));
+        check("every frame of 48000 equals the client's frame (largest difference)", worst, 0.0, 0.0);
+        check("the read count is the frames played", static_cast<double>(rig.view.ring.counts->read_count.load()),
+              static_cast<double>(y.size()), 0);
+        check("state: playing", rig.view.hdr->state.load(), PLAY_PLAYING, 0);
+        check("no underrun with the ring kept full", static_cast<double>(rig.view.hdr->underruns.load()), 0, 0);
+
+        // pause: a ramp of R frames, then nothing read; play again: the frames go on where they stopped
+        rig.view.hdr->command.store(PLAY_PAUSE);
+        const uint64_t before = rig.view.ring.counts->read_count.load();
+        std::vector<float> p;
+        stream_blocks(q, &g, &n, 4, &p, &rig);
+        const uint64_t paused_at = rig.view.ring.counts->read_count.load();
+        check("a pause reads the ramp's frames, then none", static_cast<double>(paused_at - before), R, 0);
+        check("state: paused", rig.view.hdr->state.load(), PLAY_PAUSED, 0);
+        check("silent after the ramp (peak of the last 3 blocks)", peak(p, R, p.size()), 0.0, 0.0);
+        check("the ramp out has no click (largest step; a 1 kHz sine of 0.5 steps 0.065)", largest_step(p, 0, R + 2),
+              0.0, 0.07);
+        rig.view.hdr->command.store(PLAY_RUN);
+        std::vector<float> resumed;
+        stream_blocks(q, &g, &n, 4, &resumed, &rig);
+        check("play again: the ramp in has no click (largest step)", largest_step(resumed, 0, 2 * R), 0.0, 0.07);
+        check("after the ramp in, the next frames are the client's, in order (difference at the 2nd block)",
+              std::fabs(double{resumed[R]} - rig.src[paused_at + R]), 0.0, 0.0);
+        check("state: playing again", rig.view.hdr->state.load(), PLAY_PLAYING, 0);
+
+        // underrun: the client stops writing; the ring runs low, the stream ramps out before it runs dry
+        std::vector<float> dry;
+        stream_blocks(q, &g, &n, 60, &dry);  // up to 28800 frames without a write: the ring holds 16384
+        check("the ring running low counts one underrun", static_cast<double>(rig.view.hdr->underruns.load()), 1, 0);
+        check("state: starved", rig.view.hdr->state.load(), PLAY_STARVED, 0);
+        check("no frame was played as a gap (the ramp came first)",
+              static_cast<double>(rig.view.hdr->starved_frames.load()), 0, 0);
+        check("the ramp out on running low has no click (largest step)", largest_step(dry, 0, dry.size()), 0.0, 0.07);
+        const uint64_t left = rig.view.ring.counts->write_count.load() - rig.view.ring.counts->read_count.load();
+        check("frames are left in the ring for the ramp (fewer than a block and a ramp)",
+              left < 2u * R ? 1 : 0, 1, 0);
+        std::vector<float> back;
+        stream_blocks(q, &g, &n, 4, &back, &rig);  // the client writes again
+        check("writing again resumes it: state playing", rig.view.hdr->state.load(), PLAY_PLAYING, 0);
+        check("... without a click (largest step)", largest_step(back, 0, back.size()), 0.0, 0.07);
+
+        // flush (a seek): ramp out, the ring emptied once silent, then the new position's frames play
+        rig.view.hdr->flush_request.store(1);
+        std::vector<float> f;
+        stream_blocks(q, &g, &n, 2, &f);  // the client waits for the flush before writing
+        check("the flush is done once silent", static_cast<double>(rig.view.hdr->flush_done.load()), 1, 0);
+        check("the ring is empty after the flush",
+              static_cast<double>(rig.view.ring.counts->write_count.load() - rig.view.ring.counts->read_count.load()),
+              0, 0);
+        check("state after the flush: waiting for frames (starved)", rig.view.hdr->state.load(), PLAY_STARVED, 0);
+        const uint64_t mark = rig.view.ring.counts->read_count.load();
+        std::vector<float> fresh(8192);
+        for (size_t k = 0; k < fresh.size(); ++k) fresh[k] = 0.25f;
+        ring_write(&rig.view.ring, fresh.data(), fresh.size());
+        std::vector<float> after;
+        stream_blocks(q, &g, &n, 8, &after);
+        check("the new position's frames play after their ramp in (value at the 3rd block)", after[2 * R], 0.25, 0.0);
+        check("frames read since the flush", static_cast<double>(rig.view.ring.counts->read_count.load() - mark),
+              8 * R, 0);
+        check("the low-water mark after a flush counts no underrun",
+              static_cast<double>(rig.view.hdr->underruns.load()), 1, 0);
+
+        // the client's gain: 0.5, reached linearly over one block
+        playback_set_gain(rig.view.hdr, 0.5f);
+        std::vector<float> half;
+        stream_blocks(q, &g, &n, 2, &half);
+        check("gain 0.5: the second block plays 0.125", half[R + 10], 0.125, 0.0);
+        check("... reached over the first block (its last frame)", half[R - 1], 0.125, 1e-7);
+
+        // the end of the file: the last frames play, then the source ends and its view loses its user
+        std::vector<float> tail(1000, -0.25f);
+        ring_write(&rig.view.ring, tail.data(), tail.size());
+        rig.view.hdr->eof.store(1);
+        std::vector<float> end;
+        stream_blocks(q, &g, &n, 12, &end);
+        check("state: ended", rig.view.hdr->state.load(), PLAY_ENDED, 0);
+        check("every frame was read",
+              static_cast<double>(rig.view.ring.counts->write_count.load() - rig.view.ring.counts->read_count.load()),
+              0, 0);
+        check("the source has ended: its slot no longer plays (1 = yes)", (q->slot_playing.load() & 1u) == 0, 1, 0);
+        check("its view has no user left", rig.view.users.load(), 0, 0);
+        check("the end of the file is no underrun", static_cast<double>(rig.view.hdr->underruns.load()), 1, 0);
+        gen_commands_free(q);
+        delete q;
+        gen_free(&g);
+        gen_free(&staging);
+        block_free(&rig.mem);
+    }
+    // two channels: channel 1 on the mask's lowest output, channel 2 on its next; with one output, channel 1 only
+    {
+        Generator staging, g;
+        gen_init(&staging, 3, fs);
+        gen_init(&g, 3, fs);
+        GenCommandQueue* q = new GenCommandQueue;
+        gen_commands_init(q, R);
+        StreamRig rig;
+        stream_rig(&rig, 1u << 13, 2, fs);
+        const uint64_t frames = 4800;
+        rig.src.resize(2 * frames);
+        for (uint64_t k = 0; k < frames; ++k) {
+            rig.src[2 * k] = static_cast<float>(0.3 * std::sin(kSine * k));
+            rig.src[2 * k + 1] = static_cast<float>(-0.2 * std::cos(kSine * k));
+        }
+        stream_feed(&rig);
+        rig.view.hdr->eof.store(1);
+        const char* why = "";
+        check("a two-channel stream on outputs 2 and 3 starts (1 = yes)",
+              stream_start(q, &staging, &rig, 0b110, 1.0, -1.0, &why), 1, 0);
+        uint64_t n = 0;
+        std::vector<float> y;
+        stream_blocks(q, &g, &n, 12, &y);
+        double w1 = 0.0, w2 = 0.0, w0 = 0.0;
+        for (uint64_t k = 0; k < frames; ++k) {
+            w0 = std::max(w0, std::fabs(double{y[3 * k]}));
+            w1 = std::max(w1, std::fabs(double{y[3 * k + 1]} - rig.src[2 * k]));
+            w2 = std::max(w2, std::fabs(double{y[3 * k + 2]} - rig.src[2 * k + 1]));
+        }
+        check("output 1 stays silent", w0, 0.0, 0.0);
+        check("output 2 is channel 1 exactly (largest difference)", w1, 0.0, 0.0);
+        check("output 3 is channel 2 exactly (largest difference)", w2, 0.0, 0.0);
+        check("its view has no user once it ended", rig.view.users.load(), 0, 0);
+        gen_commands_free(q);
+        delete q;
+        gen_free(&g);
+        gen_free(&staging);
+        block_free(&rig.mem);
+    }
+}
+
 int main() {
     std::printf("checks of the command path\n");
     check_layout();
@@ -1301,6 +1545,7 @@ int main() {
     check_gen_filter_commands();
     check_harmonics_command();
     check_arb_table();
+    check_stream();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

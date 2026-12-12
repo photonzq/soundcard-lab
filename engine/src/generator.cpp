@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "fft.h"
+#include "playback.h"
 
 static const double kPi = 3.14159265358979323846;
 
@@ -113,6 +114,9 @@ void gen_init(Generator* g, uint32_t channels, uint32_t sample_rate) {
 
 void gen_free(Generator* g) {
     for (uint32_t i = 0; i < g->n_sources; ++i) {
+        if (g->src[i].kind == SRC_STREAM && g->src[i].play != nullptr)  // the view loses its user (playback.h)
+            g->src[i].play->users.fetch_sub(1, std::memory_order_acq_rel);
+        g->src[i].play = nullptr;
         std::free(g->src[i].steps);
         std::free(g->src[i].table);
         std::free(g->src[i].coef);
@@ -220,6 +224,27 @@ int gen_add_pass(Generator* g, uint32_t channel_mask, uint32_t input, uint32_t r
     if (!s) return -1;
     s->pass_input = input;
     s->pass_ring = ring;
+    return static_cast<int>(g->n_sources++);
+}
+
+int gen_add_stream(Generator* g, PlaybackView* play, const uint32_t* out_masks, double amplitude, uint64_t start_index,
+                   uint64_t stop_index, uint32_t ramp_frames) {
+    if (play == nullptr || play->hdr == nullptr || out_masks == nullptr) return -1;
+    const uint32_t C = play->ring.channels;
+    if (C == 0 || C > kPlaybackMaxChannels) return -1;
+    const uint32_t mask = out_masks[0] | (C > 1 ? out_masks[1] : 0u);
+    Source* s = new_source(g, SRC_STREAM, mask, amplitude, start_index, stop_index, ramp_frames);
+    if (!s) return -1;
+    s->play = play;
+    s->play_out[0] = out_masks[0];
+    s->play_out[1] = C > 1 ? out_masks[1] : 0u;
+    s->play_channels = C;
+    s->play_ramp = ramp_frames > 0 ? ramp_frames : std::max<uint32_t>(1, static_cast<uint32_t>(0.01 * g->sample_rate));
+    s->play_pos = s->play_ramp;  // the start's ramp is the envelope's; the pause ramp starts open
+    const double g0 = playback_gain(play->hdr);
+    s->play_gain = std::isfinite(g0) && g0 >= 0.0 ? g0 : 0.0;
+    s->play_flush_seen = play->hdr->flush_request.load(std::memory_order_acquire);
+    s->play_low_water = static_cast<uint32_t>(0.05 * g->sample_rate);  // 50 ms past the block and the ramp
     return static_cast<int>(g->n_sources++);
 }
 
@@ -689,11 +714,118 @@ static void add_to_channels(float* frame, uint32_t channels, uint32_t mask, doub
         if (mask & (1u << c)) frame[c] += static_cast<float>(v);
 }
 
+// A stream (SRC_STREAM; playback.h): this block's frames from the playback ring, read once, at most one ring frame per
+// output frame. The client's pause and flush and a ring that runs low (fewer frames than the block and a ramp, while
+// the end of the file has not been written) ramp the stream out over the source's ramp time with a raised cosine; a
+// paused or starved stream reads nothing, so the file's position holds. A starved one resumes, ramping in, once the ring
+// holds the block, the ramp and a low-water mark of 50 ms more; running low while it plays counts an underrun, waiting
+// for the first frames after a flush does not. A flush empties the ring once silent and says so. The
+// gain the client sets moves linearly over the block. A one-channel ring passes through the slot's streaming filter
+// (gen_filter.h); a two-channel one plays unfiltered, channel c onto the outputs of play_out[c]. Once the end of the
+// file has been played, the source ends (its stop index is set, so the generator removes it after the ramp).
+static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out, uint32_t ch) {
+    PlaybackView* view = s->play;
+    if (view == nullptr || frames == 0) return;
+    PlaybackHeader* h = view->hdr;
+    Ring* r = &view->ring;
+    const uint32_t C = s->play_channels;
+    uint64_t rd = r->counts->read_count.load(std::memory_order_relaxed);  // this thread's own count
+    uint64_t avail = r->counts->write_count.load(std::memory_order_acquire) - rd;
+    const bool eof = h->eof.load(std::memory_order_acquire) != 0;
+    const uint64_t request = h->flush_request.load(std::memory_order_acquire);
+    const bool flushing = request != s->play_flush_seen;
+    const bool paused = h->command.load(std::memory_order_relaxed) != PLAY_RUN;
+    const bool run = !paused && !flushing;
+    const uint32_t ramp = s->play_ramp;
+    if (run && !eof) {
+        if (!s->play_starving && avail < static_cast<uint64_t>(frames) + ramp) {
+            s->play_starving = 1;
+            if (s->play_pos > 0)  // it was playing: the client fell behind
+                h->underruns.store(h->underruns.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        } else if (s->play_starving && avail >= static_cast<uint64_t>(frames) + ramp + s->play_low_water) {
+            s->play_starving = 0;
+        }
+    } else if (eof) {
+        s->play_starving = 0;
+    }
+    const bool on = run && !s->play_starving;
+    double g1 = playback_gain(h);
+    if (!(std::isfinite(g1) && g1 >= 0.0)) g1 = s->play_gain;
+    const double g0 = s->play_gain;
+    const bool filtered = C == 1 && (s->gf.stream != nullptr || s->gf.fade_frames != 0);
+    uint64_t starved = 0, first_read = UINT64_MAX;
+    for (uint32_t i = 0; i < frames; ++i) {
+        const uint64_t n = first + i;
+        if (n < s->start_index) continue;
+        if (s->play_pos == 0 && !on) {  // silent: nothing read
+            if (filtered) {  // the filter's own response still plays out
+                const double v = gf_stream_value(&s->gf, s, n, 0.0);
+                if (v != 0.0) add_to_channels(out + static_cast<size_t>(i) * ch, ch, s->play_out[0], v);
+            }
+            continue;
+        }
+        double x0 = 0.0, x1 = 0.0;
+        if (avail > 0) {
+            const float* f = ring_frame(r, rd);
+            x0 = f[0];
+            if (C > 1) x1 = f[1];
+            if (first_read == UINT64_MAX) first_read = n;
+            ++rd;
+            --avail;
+        } else if (!eof) {
+            ++starved;
+        }
+        if (on && s->play_pos < ramp) ++s->play_pos;
+        else if (!on && s->play_pos > 0) --s->play_pos;
+        const double shape = s->play_pos >= ramp ? 1.0
+                             : 0.5 - 0.5 * std::cos(kPi * static_cast<double>(s->play_pos) / ramp);
+        const double w = static_cast<double>(i + 1) / frames;
+        const double a = s->amplitude * (g0 + (g1 - g0) * w) * shape * envelope(s, n);
+        float* row = out + static_cast<size_t>(i) * ch;
+        double v0 = a * x0;
+        if (filtered) v0 = gf_stream_value(&s->gf, s, n, v0);
+        if (v0 != 0.0) add_to_channels(row, ch, s->play_out[0], v0);
+        if (C > 1 && a * x1 != 0.0) add_to_channels(row, ch, s->play_out[1], a * x1);
+    }
+    r->counts->read_count.store(rd, std::memory_order_release);
+    s->play_gain = g1;
+    if (starved > 0)
+        h->starved_frames.store(h->starved_frames.load(std::memory_order_relaxed) + starved, std::memory_order_relaxed);
+    if (first_read != UINT64_MAX && h->start_index.load(std::memory_order_relaxed) == UINT64_MAX)
+        h->start_index.store(first_read, std::memory_order_relaxed);
+    if (flushing && s->play_pos == 0) {  // silent: drop every frame written for the old position
+        rd = r->counts->write_count.load(std::memory_order_acquire);
+        r->counts->read_count.store(rd, std::memory_order_release);
+        avail = 0;
+        s->play_flush_seen = request;
+        s->play_starving = 1;  // waits, silent and without an underrun, for the new position's frames
+        h->flush_done.store(request, std::memory_order_release);
+    }
+    PlaybackState state;
+    if (eof && !flushing && r->counts->write_count.load(std::memory_order_acquire) == rd) {
+        state = PLAY_ENDED;
+        if (s->stop_index == UINT64_MAX) s->stop_index = first + frames;
+    } else if (first + frames <= s->start_index) {
+        state = PLAY_WAITING;
+    } else if (s->play_pos > 0) {
+        state = PLAY_PLAYING;
+    } else if (paused || flushing) {
+        state = PLAY_PAUSED;
+    } else {
+        state = s->play_starving ? PLAY_STARVED : PLAY_PLAYING;
+    }
+    h->state.store(state, std::memory_order_release);
+}
+
 void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
     const uint32_t ch = g->channels;
     std::memset(out, 0, static_cast<size_t>(frames) * ch * sizeof(float));
     for (uint32_t si = 0; si < g->n_sources; ++si) {
         Source* s = &g->src[si];
+        if (s->kind == SRC_STREAM) {
+            stream_render(s, first, frames, out, ch);
+            continue;
+        }
         if (s->kind == SRC_TONE || s->kind == SRC_WAVE || (s->kind == SRC_TABLE && s->table_play != TABLE_NATIVE))
             tone_fold(&s->tone, first);
         for (uint32_t i = 0; i < frames; ++i) {
