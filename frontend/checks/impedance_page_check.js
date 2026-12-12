@@ -697,6 +697,64 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     deliver(stateMsg());
     check("IMP-38: the input type's label is not written again while it stays the same (writes)", labWrites, 0, 0);
 
+    // ---- Section 49: Loudspeaker Thiele-Small collapsible panel -----------------------------------------------------
+    console.log("Loudspeaker Thiele-Small panel (Section 49)");
+    deliver({type: "impedance_result", f: []});
+    check("T/S: Use sweep buttons disabled without a device sweep (1 = disabled)",
+          $("ts-cap-free").disabled && $("ts-cap-loaded").disabled ? 1 : 0, 1, 0);
+    check("T/S: Save T/S CSV disabled without a result (1 = disabled)", $("ts-csv").disabled ? 1 : 0, 1, 0);
+    check("T/S: Added mass / box inputs hidden in Free-air mode (1 = hidden)",
+          $("ts-mass").hidden && $("ts-vb").hidden && $("ts-loaded-row").hidden ? 1 : 0, 1, 0);
+    deliver({type: "impedance_result", run: 4, measured_at: now, mode: "series", r: {ohm: 10}, used: ["thru"], skipped: [],
+             set_name: "", f: [20, 42, 100, 1000], rep: Object.fromEntries(keys.map(k => [k, [8, 60, 8, 12]])),
+             raw_re: [8, 60, 8, 10], raw_im: [2, 0, -2, 10], flags: [0, 0, 0, 0], flag_names: {},
+             z_re: [8, 60, 8, 10], z_im: [2, 0, -2, 10], params: {}, coherence: [1, 1, 1, 1],
+             h_re: [0.5, 0.8, 0.5, 0.5], h_im: [0, 0, 0, 0]});
+    check("T/S: Use sweep enabled once a device sweep is present (0 = enabled)",
+          $("ts-cap-free").disabled ? 1 : 0, 0, 0);
+    socket.sent.length = 0;
+    $("ts-cap-free").click();
+    checkText("T/S: clicking Use sweep sends capture_free", JSON.stringify(socket.sent.at(-1) || {}),
+              JSON.stringify({type: "impedance_ts", action: "capture_free"}));
+    socket.sent.length = 0;
+    $("ts-method").value = "mass";
+    $("ts-method").dispatch("change");
+    check("T/S: switching to Added mass shows Madd input and loaded row (1 = shown)",
+          !$("ts-mass").hidden && $("ts-vb").hidden && !$("ts-loaded-row").hidden ? 1 : 0, 1, 0);
+    checkText("T/S: method change sends impedance_ts settings", JSON.stringify(socket.sent.at(-1) || {}),
+              JSON.stringify({type: "impedance_ts", action: "settings", method: "mass"}));
+    socket.sent.length = 0;
+    $("ts-dd").value = "132";
+    $("ts-dd").dispatch("change");
+    checkText("T/S: entering Dd clears Sd and sends both", JSON.stringify(socket.sent.at(-1) || {}),
+              JSON.stringify({type: "impedance_ts", action: "settings", diameter_mm: 132, sd_cm2: null}));
+    err = deliver({
+        type: "impedance_ts",
+        cfg: {method: "mass", fit_mode: "model", re_ohm: 6.2, diameter_mm: 132, sd_cm2: null, added_mass_g: 20, box_volume_l: null},
+        free: {run: 4, measured_at: now - 5, points: 41, f_lo: 20, f_hi: 20000},
+        loaded: {run: 5, measured_at: now - 2, points: 41, f_lo: 20, f_hi: 20000},
+        result: {
+            ok: true, tier: 2, method_used: "mass", fit_used: "model", re_source: "entered", used_lr2: false,
+            rms_error_pct: 0.12, re_ohm: 6.2, fs_hz: 41.94, zmax_ohm: 67.3, r0: 10.85, f1_hz: 36.2, f2_hz: 48.7,
+            qms: 5.58, qes: 0.567, qts: 0.515, le_mh: 1.8, le_1k_mh: 1.75, le_10k_mh: 1.8, r2_ohm: null, l2_mh: null,
+            ebp_hz: 73.9, fs_loaded_hz: 28.9, zmax_loaded_ohm: 49.5, qms_loaded: 8.1, qes_loaded: 0.82, qts_loaded: 0.75,
+            compliance_shift_pct: 0.2, sd_cm2: 136.8, mms_g: 18.0, cms_mm_per_n: 0.80, rms_kg_per_s: 0.85,
+            vas_l: 21.25, bl_tm: 7.20, eta0_pct: 0.27, spl_1w_db: 86.5, spl_283v_db: 87.6, warnings: [],
+            fit_f: [20, 42, 100, 1000], fit_abs: [8, 60, 8, 12], fit_phase_deg: [14, 0, -14, 45],
+        },
+        message: "", level: "ok",
+    });
+    check("T/S: impedance_ts message renders without exception (1 = none)", err ? 0 : 1, 1, 0);
+    check("T/S: Save T/S CSV enabled when result ok (0 = enabled)", $("ts-csv").disabled ? 1 : 0, 0, 0);
+    check("T/S: Clear buttons enabled when sweeps captured (0 = enabled)",
+          $("ts-clr-free").disabled || $("ts-clr-loaded").disabled ? 1 : 0, 0, 0);
+    check("T/S: readout table shows fs, Qts, Vas, Bl, SPL (1 = yes)",
+          /41\.94 Hz/.test($("ts-table").innerHTML) && /0\.515/.test($("ts-table").innerHTML) &&
+          /21\.25 L/.test($("ts-table").innerHTML) && /7\.200 T·m/.test($("ts-table").innerHTML) &&
+          /87\.60 dB/.test($("ts-table").innerHTML) ? 1 : 0, 1, 0);
+    checkText("T/S: |Z| cursor hint notes T/S fit overlay when active", $("abs-cursor").textContent,
+              "dashed: uncorrected / T/S fit");
+
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;
 })();

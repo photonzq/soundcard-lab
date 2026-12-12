@@ -1392,8 +1392,8 @@ its own track.
 *Figure 17. The 67 features of 16 established programs and of HP's dynamic signal analysers, by area, with the state
 of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
 engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42), the harmonics from a
-synchronised sweep (Section 46), room-acoustic parameters from an impulse response (Section 47) and short arbitrary
-waveforms (Section 48): built and offered to the user (a feature built in part counts
+synchronised sweep (Section 46), room-acoustic parameters from an impulse response (Section 47), short arbitrary
+waveforms (Section 48) and loudspeaker Thiele–Small parameters (Section 49): built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1402,7 +1402,7 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 49 are built and offered to the user.
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 51 are built and offered to the user.
 The main page gives the oscilloscope with its measurements on the trace, the frequency from its crossings and its
 persistence, the averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers
 waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, short arbitrary waveforms from
@@ -1416,7 +1416,8 @@ synchronised sweep (Section 46) and ISO 3382 room-acoustic parameters and Schroe
 impulse response (Section 47); it gates the impulse response, shows the phase, smooths the
 magnitude in fractional octaves, and exports CSV and WAV files; it also reads a loop's gain and phase margins and the
 group delay off a response, and sweeps the test tone's level for distortion against level (Section 28). The Impedance
-page measures an impedance against a reference resistor, with the series and parallel component values, and the
+page measures an impedance against a reference resistor, with the series and parallel component values and loudspeaker
+Thiele–Small parameter extraction (Section 49), and the
 Filters page sets a high-pass and a low-pass ahead of the measurements (Section 27). The Calibration page turns full
 scale into volts per input and output, into pascals with a calibrator or a microphone's sensitivity and correction
 file, and compensates the interface's loopback curve (Section 29). The recorder records the input and the output from
@@ -1426,7 +1427,7 @@ histogram of the samples with their statistics (Section 42), and the lock-in's d
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
 input. Another 1 exists in the engine as code but is not yet offered, because no command or page reaches it: the
-automation interface that scripts could use. The remaining 17 are still to build.
+automation interface that scripts could use. The remaining 15 are still to build.
 Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
 the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
@@ -1515,7 +1516,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | **Impedance** | | | |
 | Impedance with a reference resistor and calibration | VA [M1, zrlc]; LIMP [M4, §2.1, p. 4; §4.7, pp. 27–28]; Daqarta [M5, dw_0o0z]; REW [M6, impedancemeasurement.html] | Built | The Impedance page, `frontend/scm_client/impedance.py`, on the stepped sine |
 | Component values (L, C, Q, D) | VA [M1, zrlc]; partly LIMP [M4, §6, p. 44]; Daqarta [M5, dw_0o0z]; partly REW, model fits [M6, impedancemeasurement.html] | Built | The Impedance page's series and parallel values, `frontend/scm_client/impedance.py` |
-| Loudspeaker Thiele–Small parameters | LIMP [M4, pp. 33–36]; REW [M6, thielesmall.html] | To build | The impedance |
+| Loudspeaker Thiele–Small parameters | LIMP [M4, pp. 33–36]; REW [M6, thielesmall.html] | Built | Section 49: free-air, added-mass and closed-box T/S extraction (LR-2 complex model fit and 3-point) on `/impedance`, `gateway/src/ts_params.cpp` |
 | **Acoustics** | | | |
 | Microphone correction and SPL calibration | VA [M1, calibration]; ARTA [M2, pp. 21–22]; Daqarta [M5, dw_00uu]; REW [M6, calfiles.html] | Built | Section 29: the calibrator or the sensitivity, the correction file's equaliser |
 | Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | Built | Section 47: octave bands, Lundeby truncation, Schroeder decay, EDT, T20, T30, C50, C80, D50, Ts |
@@ -8816,6 +8817,57 @@ compares the architectures considered.
 3. **Transport UI on the Generator page (or dedicated Player row):** Play / Pause / Stop buttons, seek scrubber with
    `mm:ss / mm:ss` readout, Loop toggle, channel mapping selector (Stereo 1→1, 2→2 vs Mono mix), rate-mismatch option,
    level/dBFS control, and a compact ring buffer fill & underrun indicator.
+
+## 49. Loudspeaker Thiele–Small parameters
+
+Loudspeaker Thiele–Small (T/S) parameter extraction is implemented as pure gateway post-processing on calibrated complex
+impedance sweeps $Z(f)$ from the Impedance page (`/impedance`), requiring zero engine changes (`gateway/src/ts_params.h`,
+`gateway/src/ts_params.cpp`).
+
+**Single-sweep extraction (Tier 1: free-air sweep).** Valid non-`NO_SIGNAL` points are filtered and sorted by frequency.
+Mechanical resonance $f_s$ is located among interior local maxima of $|Z(f)|$ whose phase falls across the peak
+(preventing a high-frequency voice-coil inductive rise $|Z(20\,\mathrm{kHz})| > Z_\mathrm{max}(f_s)$ from being mistaken
+for $f_s$), with log-frequency quadratic peak refinement and crossings $f_1 < f_s < f_2$ at $R_0 = \sqrt{R_e Z_\mathrm{max}}$.
+Two extraction modes are offered:
+
+- **Complex model fit (default).** Reuses the gateway's bounded Trust-Region Reflective solver (`lsq_trf`,
+  `gateway/src/lsq_trf.h`) to minimise relative complex residuals $|Z_\mathrm{mod}(j\omega) - Z_\mathrm{meas}(j\omega)|/|Z_\mathrm{meas}(j\omega)|$
+  against the standard LR-2 voice-coil impedance model:
+  $$Z(j\omega) = R_e + j\omega L_e + \frac{j\omega L_2 R_2}{R_2 + j\omega L_2} + \frac{R_{es}}{1 + j Q_{ms}\left(\frac{f}{f_s} - \frac{f_s}{f}\right)},$$
+  where $Q_{es} = Q_{ms} R_e / R_{es}$ and $Q_{ts} = Q_{ms} Q_{es}/(Q_{ms} + Q_{es})$. A two-stage fit first solves the
+  pure-$L_e$ model and then warm-starts the LR-2 eddy-current branch ($R_2 \parallel L_2$) when high-frequency coverage
+  extends past $5 f_s$ ($\ge 10$ points), accepting LR-2 only when it reduces cost and contributes $L_2 > 1\,\mu\mathrm{H}$.
+  Entering a DC multimeter $R_e$ holds $R_e$ fixed; leaving $R_e$ blank fits $R_e$ directly from the sweep. This removes
+  the high-frequency $L_e$ skew and coarse log-grid peak bias of the 3-point method.
+- **3-point algebraic.** Computes $r_0 = Z_\mathrm{max}/R_e$, $Q_{ms} = f_s\sqrt{r_0}/(f_2 - f_1)$,
+  $Q_{es} = Q_{ms}/(r_0 - 1)$, $Q_{ts}$, and $L_e(1\,\mathrm{kHz}), L_e(10\,\mathrm{kHz}) = \operatorname{Im}(Z)/(2\pi f)$.
+
+Both modes also report EBP $= f_s / Q_{es}$, the relative complex RMS fit residual (%), and a dense fitted curve for
+optional overlay on the $|Z|$ and Phase plots.
+
+**Two-sweep mechanical and motor extraction (Tier 2).** When a second loaded sweep is captured (holding $R_e$ locked to
+the free-air value), either of the two classic methods computes the remaining mechanical, motor and acoustic parameters
+(dry air at 20 °C: $\rho_0 = 1.204\,\mathrm{kg/m}^3$, $c_0 = 343.2\,\mathrm{m/s}$, $p_\mathrm{ref} = 20\,\mu\mathrm{Pa}$):
+
+- **Added mass ($M_\mathrm{add}$ in g, $f_s' < f_s$):**
+  $$M_{ms} = \frac{M_\mathrm{add}}{(f_s/f_s')^2 - 1}, \quad C_{ms} = \frac{1}{(2\pi f_s)^2 M_{ms}}, \quad R_{ms} = \frac{2\pi f_s M_{ms}}{Q_{ms}}, \quad Bl = \sqrt{\frac{2\pi f_s M_{ms} R_e}{Q_{es}}},$$
+  with a suspension compliance-shift diagnostic $\Delta C_{ms} = 100\,(f_s' Q_{es}' / (f_s Q_{es}) - 1)$% warning when
+  $|\Delta C_{ms}| > 15\%$. Given cone diameter $D_d$ or effective area $S_d$, $V_{as} = \rho_0 c_0^2 S_d^2 C_{ms}$,
+  $\eta_0 = 4\pi^2 f_s^3 V_{as}/(c_0^3 Q_{es})$, $\mathrm{SPL}_{1\mathrm{W},1\mathrm{m}} = 10\log_{10}(\rho_0 c_0 \eta_0 / (2\pi p_\mathrm{ref}^2))$,
+  and $\mathrm{SPL}_{2.83\mathrm{V},1\mathrm{m}} = \mathrm{SPL}_{1\mathrm{W},1\mathrm{m}} + 10\log_{10}(8 / R_e)$.
+- **Closed box ($V_b$ in L, $f_c > f_s$):**
+  $$V_{as} = V_b\left(\frac{f_c Q_{ec}}{f_s Q_{es}} - 1\right),$$
+  which cancels the unknown air-load mass shift in the test enclosure, immediately giving $V_{as}$, $\eta_0$ and
+  sensitivity even before $S_d$ is entered, and yielding $C_{ms}, M_{ms}, R_{ms}, Bl$ once $D_d$ or $S_d$ is given.
+
+**Protocol, UI and checks.** The gateway exposes view-scoped `impedance_ts` WebSocket messages (`capture_free`,
+`capture_loaded`, `clear_free`, `clear_loaded`, `settings`) and `GET /impedance/ts.csv` (`gateway/src/impedance.cpp`),
+leaving `state.impedance` unchanged. On `/impedance`, a collapsible **Loudspeaker Thiele–Small** `<details>` panel
+(state persisted in `localStorage`) provides method/fit selection, optional $R_e$/$D_d$/$S_d$/$M_\mathrm{add}$/$V_b$
+entries, sweep capture/clear controls, fitted-curve overlay on $|Z|$ and Phase, a fixed-width readout table, and CSV
+export. `gateway/checks/ts_params_check.cpp` runs 78 checks covering pure-$L_e$ free-air (including $|Z(20\,\mathrm{kHz})| > Z_\mathrm{max}$),
+auto-$R_e$, 3-point, added-mass, closed-box with air-load mass, LR-2 eddy-current recovery, coarse 31-point noisy sweeps,
+edge-case refusals, and gateway WebSocket/CSV integration; `frontend/checks/impedance_page_check.js` adds 13 UI checks.
 
 ## References
 

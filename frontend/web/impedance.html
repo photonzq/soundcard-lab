@@ -255,6 +255,61 @@
             <p id="imp-set-info" class="small"></p>
             <p id="imp-sets-message" class="small msg-line-2" role="status"></p>
         </section>
+        <section class="panel" id="imp-ts-panel">
+            <details id="imp-ts-details">
+                <summary class="imp-ts-summary"><span class="imp-ts-heading">Loudspeaker Thiele–Small</span><button type="button" class="info" id="imp-ts-help-i" data-info="imp-ts-help" aria-label="Information">&#xE946;</button><span id="imp-ts-help" class="info-pop info-math" popover="manual">Extracts loudspeaker Thiele–Small parameters from calibrated impedance sweeps. Capture a free-air sweep for <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>R</mi><mi>e</mi></msub><mo>&#x0002C;</mo><msub><mi>f</mi><mi>s</mi></msub><mo>&#x0002C;</mo><msub><mi>Q</mi><mrow><mi>m</mi><mi>s</mi></mrow></msub><mo>&#x0002C;</mo><msub><mi>Q</mi><mrow><mi>e</mi><mi>s</mi></mrow></msub><mo>&#x0002C;</mo><msub><mi>Q</mi><mrow><mi>t</mi><mi>s</mi></mrow></msub><mo>&#x0002C;</mo><msub><mi>L</mi><mi>e</mi></msub></mrow></math>, and EBP (<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mi>s</mi></msub><mo>&#x0002F;</mo><msub><mi>Q</mi><mrow><mi>e</mi><mi>s</mi></mrow></msub></mrow></math>). For <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>M</mi><mrow><mi>m</mi><mi>s</mi></mrow></msub><mo>&#x0002C;</mo><msub><mi>C</mi><mrow><mi>m</mi><mi>s</mi></mrow></msub><mo>&#x0002C;</mo><msub><mi>R</mi><mrow><mi>m</mi><mi>s</mi></mrow></msub><mo>&#x0002C;</mo><msub><mi>V</mi><mrow><mi>a</mi><mi>s</mi></mrow></msub><mo>&#x0002C;</mo><mi>B</mi><mi>l</mi><mo>&#x0002C;</mo><msub><mi>&#x003B7;</mi><mn>0</mn></msub></mrow></math> and sensitivity, choose Added mass (stick a known mass <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>M</mi><mrow><mi mathvariant="normal">a</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">d</mi></mrow></msub></mrow></math> to the cone to lower <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mi>s</mi></msub></mrow></math> by 20–50%) or Closed box (mount in a sealed test box of net volume <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>V</mi><mi>b</mi></msub></mrow></math>) and capture a second sweep. Complex model fit fits the LR-2 voice-coil impedance model <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>Z</mi><mo stretchy="false">&#x00028;</mo><mi>j</mi><mi>&#x003C9;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><msub><mi>R</mi><mi>e</mi></msub><mo>&#x0002B;</mo><mi>j</mi><mi>&#x003C9;</mi><msub><mi>L</mi><mi>e</mi></msub><mo>&#x0002B;</mo><mo stretchy="false">&#x00028;</mo><mi>j</mi><mi>&#x003C9;</mi><msub><mi>L</mi><mn>2</mn></msub><mo>&#x02225;</mo><msub><mi>R</mi><mn>2</mn></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><mfrac><mrow><msub><mi>R</mi><mrow><mi>e</mi><mi>s</mi></mrow></msub></mrow><mrow><mn>1</mn><mo>&#x0002B;</mo><mi>j</mi><msub><mi>Q</mi><mrow><mi>m</mi><mi>s</mi></mrow></msub><mo stretchy="false">&#x00028;</mo><mi>f</mi><mo>&#x0002F;</mo><msub><mi>f</mi><mi>s</mi></msub><mo>&#x02212;</mo><msub><mi>f</mi><mi>s</mi></msub><mo>&#x0002F;</mo><mi>f</mi><mo stretchy="false">&#x00029;</mo></mrow></mfrac></mrow></math> to the full complex sweep; 3-point algebraic uses the classic crossings at <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msqrt><mrow><msub><mi>R</mi><mi>e</mi></msub><msub><mi>Z</mi><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">x</mi></mrow></msub></mrow></msqrt></mrow></math>. Entering a DC multimeter <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>R</mi><mi>e</mi></msub></mrow></math> is recommended; leaving it blank fits <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>R</mi><mi>e</mi></msub></mrow></math> from the sweep. Air properties: 1.204 kg/m³ and 343.2 m/s (20 °C).</span></summary>
+                <div class="imp-ts-body">
+                    <div class="form">
+                        <label for="imp-ts-method">Method</label>
+                        <select id="imp-ts-method">
+                            <option value="free">Free-air only</option>
+                            <option value="mass">Added mass</option>
+                            <option value="box">Closed box</option>
+                        </select>
+                        <label for="imp-ts-fit">Extraction</label>
+                        <select id="imp-ts-fit">
+                            <option value="model">Complex model fit</option>
+                            <option value="three_point">3-point algebraic</option>
+                        </select>
+                        <label for="imp-ts-re">DC resistance Re (Ω)</label>
+                        <input id="imp-ts-re" type="number" min="0.01" max="10000" step="any" placeholder="auto">
+                        <label for="imp-ts-dd">Cone diameter Dd (mm)</label>
+                        <input id="imp-ts-dd" type="number" min="5" max="2000" step="any" placeholder="for Vas / SPL">
+                        <label for="imp-ts-sd">Piston area Sd (cm²)</label>
+                        <input id="imp-ts-sd" type="number" min="0.2" max="30000" step="any" placeholder="from Dd">
+                        <label for="imp-ts-mass" id="imp-ts-mass-label" hidden>Added mass Madd (g)</label>
+                        <input id="imp-ts-mass" type="number" min="0.05" max="5000" step="any" placeholder="e.g. 20" hidden>
+                        <label for="imp-ts-vb" id="imp-ts-vb-label" hidden>Test box volume Vb (L)</label>
+                        <input id="imp-ts-vb" type="number" min="0.05" max="5000" step="any" placeholder="e.g. 15" hidden>
+                        <label for="imp-ts-overlay">Overlay fitted curve</label>
+                        <input id="imp-ts-overlay" type="checkbox" checked data-persist>
+                    </div>
+                    <table class="imp-ts-sweeps">
+                        <tr>
+                            <td class="imp-ts-sw-name">Free-air</td>
+                            <td class="imp-ts-sw-status"><div id="imp-ts-free-status" class="small msg-line">not captured</div></td>
+                            <td class="imp-ts-sw-btns">
+                                <button id="imp-ts-cap-free" type="button" disabled title="Capture the current device sweep as the free-air measurement">Use sweep</button>
+                                <button id="imp-ts-clr-free" type="button" disabled title="Clear the captured free-air sweep">Clear</button>
+                            </td>
+                        </tr>
+                        <tr id="imp-ts-loaded-row" hidden>
+                            <td class="imp-ts-sw-name" id="imp-ts-loaded-name">Added mass</td>
+                            <td class="imp-ts-sw-status"><div id="imp-ts-loaded-status" class="small msg-line">not captured</div></td>
+                            <td class="imp-ts-sw-btns">
+                                <button id="imp-ts-cap-loaded" type="button" disabled title="Capture the current device sweep as the loaded measurement">Use sweep</button>
+                                <button id="imp-ts-clr-loaded" type="button" disabled title="Clear the captured loaded sweep">Clear</button>
+                            </td>
+                        </tr>
+                    </table>
+                    <p id="imp-ts-message" class="small msg-line-2" role="status"></p>
+                    <table id="imp-ts-table" class="imp-readout imp-ts-table"></table>
+                    <div class="buttons imp-save">
+                        <button id="imp-ts-csv" type="button" disabled title="Save the extracted Thiele–Small parameters as a CSV file">Save T/S CSV</button>
+                    </div>
+                </div>
+            </details>
+        </section>
     </aside>
 </main>
 <script src="/static/display.js"></script>

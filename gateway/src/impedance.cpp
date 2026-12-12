@@ -32,6 +32,7 @@
 #include "gw.h"
 #include "impedance_calc.h"
 #include "modules.h"
+#include "ts_params.h"
 
 static const double kNaN = std::numeric_limits<double>::quiet_NaN();
 
@@ -126,6 +127,17 @@ static std::string g_level;
 static std::string g_sets;  // the calibration sets as listed (JSON text of an array)
 static bool g_sets_listed;
 static std::string g_err;  // the text of the error that stopped a handler (the Python code's exception)
+
+// Thiele-Small parameter extraction state (Section 49; interfaces.md, Section 13.2):
+// kept separate from state.impedance and broadcast as its own view-scoped "impedance_ts" message.
+static TsConfig g_ts_cfg;
+static bool g_ts_has_free = false, g_ts_has_loaded = false;
+static TsSweep g_ts_free, g_ts_loaded;
+static TsResult g_ts_res;
+static std::string g_ts_msg;     // latest serialized "impedance_ts" JSON message
+static std::string g_ts_note;    // panel message text
+static std::string g_ts_level = "ok";
+static double g_ts_computed_at = 0.0;
 
 static ImpedanceHooks g_hooks;
 static double (*g_clock)() = nullptr;
@@ -1498,6 +1510,246 @@ bool impedance_zma(std::string* text) {
 
 bool impedance_has_result() { return g_has_arrays; }
 
+// ---- Thiele-Small parameter extraction (Section 49; interfaces.md, Section 13.2) -------------------------------------
+
+static yyjson_mut_val* ts_sweep_summary(yyjson_mut_doc* d, bool have, const TsSweep& sw) {
+    if (!have || sw.f.empty()) return yyjson_mut_null(d);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_int(d, o, "run", sw.run);
+    jset_num(d, o, "measured_at", sw.measured_at);
+    jset_int(d, o, "points", static_cast<int64_t>(sw.f.size()));
+    jset_num_or_null(d, o, "f_lo", imp_nanmin(sw.f));
+    jset_num_or_null(d, o, "f_hi", imp_nanmax(sw.f));
+    return o;
+}
+
+static yyjson_mut_val* ts_cfg_json(yyjson_mut_doc* d) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "method", g_ts_cfg.method);
+    jset_str(d, o, "fit_mode", g_ts_cfg.fit_mode);
+    jset_num_or_null(d, o, "re_ohm", g_ts_cfg.re_ohm > 0.0 ? g_ts_cfg.re_ohm : kNaN);
+    jset_num_or_null(d, o, "diameter_mm", g_ts_cfg.diameter_mm > 0.0 ? g_ts_cfg.diameter_mm : kNaN);
+    jset_num_or_null(d, o, "sd_cm2", g_ts_cfg.sd_cm2 > 0.0 ? g_ts_cfg.sd_cm2 : kNaN);
+    jset_num_or_null(d, o, "added_mass_g", g_ts_cfg.added_mass_g > 0.0 ? g_ts_cfg.added_mass_g : kNaN);
+    jset_num_or_null(d, o, "box_volume_l", g_ts_cfg.box_volume_l > 0.0 ? g_ts_cfg.box_volume_l : kNaN);
+    return o;
+}
+
+static RVec abs_of(const CVec& z) {
+    RVec out(z.size());
+    for (size_t i = 0; i < z.size(); ++i) out[i] = cfinite(z[i]) ? cabs(z[i]) : kNaN;
+    return out;
+}
+
+static RVec phase_deg_of(const CVec& z) {
+    static constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+    RVec out(z.size());
+    for (size_t i = 0; i < z.size(); ++i)
+        out[i] = cfinite(z[i]) ? std::atan2(z[i].im, z[i].re) * kRadToDeg : kNaN;
+    return out;
+}
+
+static std::string ts_build_message() {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* m = yyjson_mut_obj(d);
+    jset_str(d, m, "type", "impedance_ts");
+    jset_val(d, m, "cfg", ts_cfg_json(d));
+    jset_val(d, m, "free", ts_sweep_summary(d, g_ts_has_free, g_ts_free));
+    jset_val(d, m, "loaded", ts_sweep_summary(d, g_ts_has_loaded, g_ts_loaded));
+    if (g_ts_res.ok) {
+        const TsSweepFit& f = g_ts_res.free_fit;
+        yyjson_mut_val* r = yyjson_mut_obj(d);
+        jset_bool(d, r, "ok", true);
+        jset_int(d, r, "tier", g_ts_res.tier);
+        jset_str(d, r, "method_used", g_ts_res.method_used);
+        jset_str(d, r, "fit_used", f.fit_used);
+        jset_str(d, r, "re_source", f.re_source);
+        jset_bool(d, r, "used_lr2", f.used_lr2);
+        jset_num_or_null(d, r, "rms_error_pct", f.rms_error_pct);
+        jset_num_or_null(d, r, "re_ohm", f.re_ohm);
+        jset_num_or_null(d, r, "fs_hz", f.fs_hz);
+        jset_num_or_null(d, r, "zmax_ohm", f.zmax_ohm);
+        jset_num_or_null(d, r, "r0", f.r0);
+        jset_num_or_null(d, r, "f1_hz", f.f1_hz);
+        jset_num_or_null(d, r, "f2_hz", f.f2_hz);
+        jset_num_or_null(d, r, "qms", f.qms);
+        jset_num_or_null(d, r, "qes", f.qes);
+        jset_num_or_null(d, r, "qts", f.qts);
+        jset_num_or_null(d, r, "le_mh", f.le_mh);
+        jset_num_or_null(d, r, "le_1k_mh", f.le_1k_mh);
+        jset_num_or_null(d, r, "le_10k_mh", f.le_10k_mh);
+        jset_num_or_null(d, r, "r2_ohm", f.r2_ohm);
+        jset_num_or_null(d, r, "l2_mh", f.l2_mh);
+        jset_num_or_null(d, r, "ebp_hz", g_ts_res.ebp_hz);
+        if (g_ts_res.has_loaded && g_ts_res.loaded_fit.ok) {
+            const TsSweepFit& l = g_ts_res.loaded_fit;
+            jset_num_or_null(d, r, "fs_loaded_hz", l.fs_hz);
+            jset_num_or_null(d, r, "zmax_loaded_ohm", l.zmax_ohm);
+            jset_num_or_null(d, r, "qms_loaded", l.qms);
+            jset_num_or_null(d, r, "qes_loaded", l.qes);
+            jset_num_or_null(d, r, "qts_loaded", l.qts);
+            jset_num_or_null(d, r, "compliance_shift_pct", g_ts_res.compliance_shift_pct);
+            jset_val(d, r, "fit_loaded_f", jlist(d, l.fit_f));
+            jset_val(d, r, "fit_loaded_abs", jlist(d, abs_of(l.fit_z)));
+            jset_val(d, r, "fit_loaded_phase_deg", jlist(d, phase_deg_of(l.fit_z)));
+        } else {
+            jset_null(d, r, "fs_loaded_hz");
+            jset_null(d, r, "zmax_loaded_ohm");
+            jset_null(d, r, "qms_loaded");
+            jset_null(d, r, "qes_loaded");
+            jset_null(d, r, "qts_loaded");
+            jset_null(d, r, "compliance_shift_pct");
+        }
+        jset_num_or_null(d, r, "sd_cm2", g_ts_res.sd_cm2);
+        jset_num_or_null(d, r, "mms_g", g_ts_res.mms_g);
+        jset_num_or_null(d, r, "cms_mm_per_n", g_ts_res.cms_mm_per_n);
+        jset_num_or_null(d, r, "rms_kg_per_s", g_ts_res.rms_kg_per_s);
+        jset_num_or_null(d, r, "vas_l", g_ts_res.vas_l);
+        jset_num_or_null(d, r, "bl_tm", g_ts_res.bl_tm);
+        jset_num_or_null(d, r, "eta0_pct", g_ts_res.eta0_pct);
+        jset_num_or_null(d, r, "spl_1w_db", g_ts_res.spl_1w_db);
+        jset_num_or_null(d, r, "spl_283v_db", g_ts_res.spl_283v_db);
+        jset_val(d, r, "warnings", jstrs(d, g_ts_res.warnings));
+        jset_val(d, r, "fit_f", jlist(d, f.fit_f));
+        jset_val(d, r, "fit_abs", jlist(d, abs_of(f.fit_z)));
+        jset_val(d, r, "fit_phase_deg", jlist(d, phase_deg_of(f.fit_z)));
+        jset_val(d, m, "result", r);
+    } else {
+        jset_null(d, m, "result");
+    }
+    jset_str(d, m, "message", g_ts_note);
+    jset_str(d, m, "level", g_ts_level);
+    std::string text = json_text(d, m);
+    yyjson_mut_doc_free(d);
+    return text;
+}
+
+static void send_ts(int page) {
+    if (g_ts_msg.empty()) g_ts_msg = ts_build_message();
+    if (page < 0) send_view(V_IMPEDANCE, g_ts_msg, false);
+    else if (page > 0) send_page(page, g_ts_msg, false);
+}
+
+static void ts_recompute(const std::string& override_note = "", const char* override_level = nullptr) {
+    if (g_ts_has_free) {
+        g_ts_res = ts_compute(g_ts_cfg, &g_ts_free, g_ts_has_loaded ? &g_ts_loaded : nullptr);
+        g_ts_computed_at = now_s();
+    } else {
+        g_ts_res = TsResult();
+    }
+    if (override_level != nullptr) {
+        g_ts_note = override_note;
+        g_ts_level = override_level;
+    } else if (!g_ts_has_free) {
+        g_ts_note.clear();
+        g_ts_level = "ok";
+    } else if (!g_ts_res.ok) {
+        g_ts_note = g_ts_res.error;
+        g_ts_level = "error";
+    } else if (!g_ts_res.warnings.empty()) {
+        g_ts_note = g_ts_res.warnings.front();
+        g_ts_level = "warning";
+    } else {
+        g_ts_note.clear();
+        g_ts_level = "ok";
+    }
+    g_ts_msg = ts_build_message();
+    send_ts(-1);
+}
+
+static double ts_opt_pos(yyjson_val* v, double lo, double hi) {
+    if (v == nullptr || yyjson_is_null(v)) return 0.0;
+    if (yyjson_is_str(v)) {
+        const std::string s = py_strip(yyjson_get_str(v));
+        if (s.empty()) return 0.0;
+        char* end = nullptr;
+        double x = std::strtod(s.c_str(), &end);
+        if (end == s.c_str() || !std::isfinite(x) || x <= 0.0) return 0.0;
+        return std::min(std::max(x, lo), hi);
+    }
+    if (yyjson_is_num(v)) {
+        double x = yyjson_get_num(v);
+        if (!std::isfinite(x) || x <= 0.0) return 0.0;
+        return std::min(std::max(x, lo), hi);
+    }
+    return 0.0;
+}
+
+static bool ts_handle(const Msg* m) {
+    yyjson_val* actv = mget(m, "action");
+    std::string act = actv != nullptr && yyjson_is_str(actv) ? yyjson_get_str(actv) : "";
+    if (act == "hello") {
+        send_ts(m->page);
+        return true;
+    }
+    if (act == "settings") {
+        yyjson_val* v = mget(m, "method");
+        if (vstr_is(v, "free") || vstr_is(v, "mass") || vstr_is(v, "box")) g_ts_cfg.method = yyjson_get_str(v);
+        v = mget(m, "fit_mode");
+        if (vstr_is(v, "model") || vstr_is(v, "three_point")) g_ts_cfg.fit_mode = yyjson_get_str(v);
+        if ((v = mget(m, "re_ohm")) != nullptr) g_ts_cfg.re_ohm = ts_opt_pos(v, 0.01, 10000.0);
+        if ((v = mget(m, "diameter_mm")) != nullptr) g_ts_cfg.diameter_mm = ts_opt_pos(v, 5.0, 2000.0);
+        if ((v = mget(m, "sd_cm2")) != nullptr) g_ts_cfg.sd_cm2 = ts_opt_pos(v, 0.2, 30000.0);
+        if ((v = mget(m, "added_mass_g")) != nullptr) g_ts_cfg.added_mass_g = ts_opt_pos(v, 0.05, 5000.0);
+        if ((v = mget(m, "box_volume_l")) != nullptr) g_ts_cfg.box_volume_l = ts_opt_pos(v, 0.05, 5000.0);
+        ts_recompute();
+        return true;
+    }
+    if (act == "capture_free") {
+        if (!g_has_arrays || !g_has_device || g_arrays.f.empty()) {
+            ts_recompute("Measure the device first before capturing the free-air sweep.", "error");
+            return true;
+        }
+        g_ts_free = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, g_device_run, g_device_t};
+        g_ts_has_free = true;
+        ts_recompute();
+        return true;
+    }
+    if (act == "capture_loaded") {
+        if (!g_has_arrays || !g_has_device || g_arrays.f.empty()) {
+            ts_recompute("Measure the device first before capturing the loaded sweep.", "error");
+            return true;
+        }
+        g_ts_loaded = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, g_device_run, g_device_t};
+        g_ts_has_loaded = true;
+        ts_recompute();
+        return true;
+    }
+    if (act == "clear_free") {
+        g_ts_has_free = false;
+        g_ts_free = TsSweep();
+        ts_recompute();
+        return true;
+    }
+    if (act == "clear_loaded") {
+        g_ts_has_loaded = false;
+        g_ts_loaded = TsSweep();
+        ts_recompute();
+        return true;
+    }
+    if (act == "clear_all") {
+        g_ts_has_free = false;
+        g_ts_has_loaded = false;
+        g_ts_free = TsSweep();
+        g_ts_loaded = TsSweep();
+        ts_recompute();
+        return true;
+    }
+    return true;
+}
+
+bool impedance_ts_csv(std::string* text) {
+    if (!g_ts_res.ok) return false;
+    std::string note = "free-air run " + std::to_string(g_ts_free.run) + ", measured " +
+                       local_time(g_ts_free.measured_at, "%Y-%m-%dT%H:%M:%S");
+    if (g_ts_has_loaded) {
+        note += "; loaded run " + std::to_string(g_ts_loaded.run) + ", measured " +
+                local_time(g_ts_loaded.measured_at, "%Y-%m-%dT%H:%M:%S");
+    }
+    *text = ts_csv_text(g_ts_cfg, g_ts_res, note);
+    return true;
+}
+
 // The corrected sweep as a Files-page trace (a table), naming the set and the skipped steps.
 yyjson_mut_val* impedance_trace(yyjson_mut_doc* d) {
     if (!g_has_arrays || !g_has_device) return nullptr;
@@ -1586,6 +1838,21 @@ static int r_result(mg_connection* c, bool csv) {
 static int r_csv(mg_connection* c, void*) { return r_result(c, true); }
 static int r_zma(mg_connection* c, void*) { return r_result(c, false); }
 
+static int r_ts_csv(mg_connection* c, void*) {
+    std::string text, stamp;
+    gw_lock();
+    bool ok = impedance_ts_csv(&text);
+    if (ok) stamp = local_time(g_ts_computed_at > 0.0 ? g_ts_computed_at : now_s(), "%Y%m%d-%H%M%S");
+    gw_unlock();
+    if (!ok) {
+        http_send(c, 404, "text/plain; charset=utf-8", "No Thiele-Small result yet.");
+        return 404;
+    }
+    std::string disp = "Content-Disposition: attachment; filename=\"thiele-small-" + stamp + ".csv\"\r\n";
+    http_send(c, 200, "text/csv; charset=utf-8", text, disp.c_str());
+    return 200;
+}
+
 static int r_current_set(mg_connection* c, void*) {
     gw_lock();
     std::string name = g_cfg.set_name.empty() ? "unsaved" : g_cfg.set_name;
@@ -1648,9 +1915,19 @@ void impedance_init() {
     g_level = "ok";
     g_sets = "[]";
     g_sets_listed = false;
+    g_ts_cfg = TsConfig();
+    g_ts_has_free = g_ts_has_loaded = false;
+    g_ts_free = TsSweep();
+    g_ts_loaded = TsSweep();
+    g_ts_res = TsResult();
+    g_ts_msg.clear();
+    g_ts_note.clear();
+    g_ts_level = "ok";
+    g_ts_computed_at = 0.0;
     server_route("/impedance$", r_page);
     server_route("/impedance/result.csv$", r_csv);
     server_route("/impedance/result.zma$", r_zma);
+    server_route("/impedance/ts.csv$", r_ts_csv);
     server_route("/impedance/set/current.json$", r_current_set);
     server_route("/impedance/sets/", r_set_file);
 }
@@ -1669,6 +1946,7 @@ static std::string failed_what(const std::string& act) {
 }
 
 bool impedance_handle(const char* kind, const Msg* m) {
+    if (std::strcmp(kind, "impedance_ts") == 0) return ts_handle(m);
     if (std::strcmp(kind, "impedance") != 0) return false;
     yyjson_val* actv = mget(m, "action");
     std::string act = actv != nullptr && yyjson_is_str(actv) ? yyjson_get_str(actv) : "";
@@ -1809,12 +2087,13 @@ void impedance_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, m, "impedance", o);
 }
 
-// A page asked for the impedance view: the latest result at once, then the latest status and spot reading.
+// A page asked for the impedance view: the latest result at once, then the latest status, spot and T/S state.
 void impedance_views_added(int page, unsigned added) {
     if (!(added >> V_IMPEDANCE & 1u)) return;
     send_result(page);
     if (!g_last_status.empty()) send_page(page, g_last_status, false);
     if (!g_spot_last.empty()) send_page(page, g_spot_last, false);
+    send_ts(page);
 }
 
 // ---- hooks and the checks' access --------------------------------------------------------------------------------------
@@ -1827,5 +2106,6 @@ void impedance_set_folder(const std::string& dir) {
 }
 void impedance_set_spot_on(bool on) { g_spot_on = on; }
 std::string impedance_result_text() { return g_result; }
+std::string impedance_ts_text() { return g_ts_msg.empty() ? ts_build_message() : g_ts_msg; }
 std::string impedance_spot_text() { return g_spot_last; }
 std::string impedance_status_text() { return g_last_status; }

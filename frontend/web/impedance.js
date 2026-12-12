@@ -7,7 +7,7 @@
 const $ = name => document.getElementById("imp-" + name);
 const STEPS = ["thru", "open", "short", "load"];
 const STEP_NAMES = {thru: "Thru", open: "Open", short: "Short", load: "Load", device: "device"};
-let socket, deviceState, imp = null, result = null, cursor = null, spot = null;
+let socket, deviceState, imp = null, result = null, cursor = null, spot = null, ts = null;
 let pinned = false;  // a click on a plot pinned the cursor (ui_audit.md, IMP-32)
 let status = {run: 0, phase: "idle", done: 0, total: 0, role: null};
 const SUPPRESSION = 8;     // the flag bit of a representation's value made unreliable by a large Q or D
@@ -562,6 +562,7 @@ function showState() {
     $("csv").disabled = $("zma").disabled = !has;
     showCalibration();
     showSets();
+    showTs();
 }
 
 // ---- the plots -----------------------------------------------------------------------------------------------------
@@ -698,17 +699,20 @@ function drawResponse() {
         if (name === "nyquist") { drawNyquist(p); continue; }
         const xpos = freqAxis(p, f);
         const [main, raw] = series[name];
-        const values = main.concat(raw || []).filter(Number.isFinite);
+        const tsOverlay = tsOverlayCurve(name);
+        const values = main.concat(raw || [], tsOverlay ? tsOverlay.y : []).filter(Number.isFinite);
         const [ypos, unit] = name === "abs" ? logAxis(p, values, "Ω") : linearAxis(p, values, units[name]);
         p.frame("Hz", unit);
         p.clip();
         if (raw) drawTrace(p, f, raw, null, cssVar(TRACES[1]), true, xpos, ypos);
+        if (tsOverlay) drawTrace(p, tsOverlay.f, tsOverlay.y, null, cssVar(TRACES[2]), true, xpos, ypos);
         drawTrace(p, f, main, flags, cssVar(TRACES[0]), false, xpos, ypos);
         if (cursor !== null) cursorLine(p, Math.round(p.m.l + xpos(f[cursor])));
         p.unclip();
         const key = name === "abs" ? "abs" : name === "phase" ? "phase_deg" : name === "primary" ? k1 : k2;
+        const defaultHint = raw ? (tsOverlay ? "dashed: uncorrected / T/S fit" : "dashed: uncorrected") : "";
         put($(name + "-cursor"), cursor !== null ? cursorFrequency(f, cursor) + ": " + quantity(key, result.rep[key][cursor]) +
-            (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : (raw ? "dashed: uncorrected" : ""));
+            (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : defaultHint);
     }
     showCursorTable();
     if (imp) showDefinitions(imp.cfg.mode, imp.used);
@@ -949,6 +953,135 @@ function drawStrip() {
     p.unclip();
 }
 
+// ---- Loudspeaker Thiele-Small parameters (Section 49; interfaces.md, Section 13.2) ----------------------------------
+
+function sendTs(m) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type: "impedance_ts", ...m}));
+}
+function optNum(el) {
+    const s = String(el.value ?? "").trim();
+    if (!s) return null;
+    const v = Number(s);
+    return Number.isFinite(v) && v > 0 ? v : null;
+}
+function setOptVal(el, v) {
+    if (focused(el)) return;
+    const next = v === null || v === undefined || !Number.isFinite(Number(v)) ? "" : String(v);
+    if (String(el.value) !== next) el.value = next;
+}
+function tsOverlayCurve(plotName) {
+    if ((plotName !== "abs" && plotName !== "phase") || !$("ts-overlay")?.checked) return null;
+    const r = ts?.result;
+    if (!r?.ok || !r.fit_f?.length) return null;
+    const y = plotName === "abs" ? r.fit_abs : r.fit_phase_deg;
+    return y?.length === r.fit_f.length ? {f: r.fit_f, y} : null;
+}
+function tsSweepText(sw) {
+    if (!sw) return "not captured";
+    const when = ago(sw.measured_at);
+    const range = Number.isFinite(sw.f_lo) && Number.isFinite(sw.f_hi) ? `, ${hz(sw.f_lo)}–${hz(sw.f_hi)}` : "";
+    return `run ${sw.run}${when ? " (" + when + ")" : ""}, ${sw.points} pts${range}`;
+}
+function tsFmt(v, unit, digits = 4) {
+    if (v === null || v === undefined || !Number.isFinite(v)) return "-";
+    if (unit === "dB" || unit === "%" || unit === "") return v.toPrecision(digits) + (unit ? " " + unit : "");
+    return v.toPrecision(digits) + " " + unit;
+}
+function showTs() {
+    const method = ts?.cfg?.method || $("ts-method")?.value || "free";
+    const fitMode = ts?.cfg?.fit_mode || $("ts-fit")?.value || "model";
+    if (ts?.cfg) {
+        setVal($("ts-method"), method);
+        setVal($("ts-fit"), fitMode);
+        setOptVal($("ts-re"), ts.cfg.re_ohm);
+        setOptVal($("ts-dd"), ts.cfg.diameter_mm);
+        setOptVal($("ts-sd"), ts.cfg.sd_cm2);
+        setOptVal($("ts-mass"), ts.cfg.added_mass_g);
+        setOptVal($("ts-vb"), ts.cfg.box_volume_l);
+    }
+    const isMass = method === "mass", isBox = method === "box";
+    $("ts-mass").hidden = $("ts-mass-label").hidden = !isMass;
+    $("ts-vb").hidden = $("ts-vb-label").hidden = !isBox;
+    $("ts-loaded-row").hidden = !(isMass || isBox);
+    put($("ts-loaded-name"), isBox ? "Closed box" : "Added mass");
+
+    const hasSweep = Boolean(result?.f?.length);
+    $("ts-cap-free").disabled = !hasSweep;
+    $("ts-cap-loaded").disabled = !hasSweep;
+    $("ts-clr-free").disabled = !ts?.free;
+    $("ts-clr-loaded").disabled = !ts?.loaded;
+    put($("ts-free-status"), tsSweepText(ts?.free));
+    put($("ts-loaded-status"), tsSweepText(ts?.loaded));
+
+    const r = ts?.result;
+    $("ts-csv").disabled = !Boolean(r?.ok);
+    const kind = ts?.level === "error" || ts?.level === "warning" ? ts.level : null;
+    const msgText = ts?.message || "";
+    const msgTitle = r?.warnings?.length ? r.warnings.join("\n") : msgText;
+    showLine($("ts-message"), msgText, kind, "small msg-line-2");
+    if ($("ts-message").title !== msgTitle) $("ts-message").title = msgTitle;
+
+    const ok = Boolean(r?.ok);
+    const cells = [
+        ["Re", ok ? tsFmt(r.re_ohm, "Ω", 4) : "-"], ["fs", ok ? tsFmt(r.fs_hz, "Hz", 4) : "-"],
+        ["Zmax", ok ? tsFmt(r.zmax_ohm, "Ω", 4) : "-"], ["Qms", ok ? tsFmt(r.qms, "", 4) : "-"],
+        ["Qes", ok ? tsFmt(r.qes, "", 4) : "-"], ["Qts", ok ? tsFmt(r.qts, "", 4) : "-"],
+        ["Le", ok ? tsFmt(r.le_mh, "mH", 4) : "-"], ["Le (1 kHz)", ok ? tsFmt(r.le_1k_mh, "mH", 4) : "-"],
+        ["EBP", ok ? tsFmt(r.ebp_hz, "Hz", 4) : "-"], ["Fit RMS", ok ? tsFmt(r.rms_error_pct, "%", 3) : "-"],
+    ];
+    if (ok && r.used_lr2) cells.push(["L2", tsFmt(r.l2_mh, "mH", 3)], ["R2", tsFmt(r.r2_ohm, "Ω", 3)]);
+    if (isMass || isBox || (ok && r.tier >= 2)) {
+        cells.push(
+            [isBox ? "fc" : "fs'", ok ? tsFmt(r.fs_loaded_hz, "Hz", 4) : "-"],
+            ["Sd", ok ? tsFmt(r.sd_cm2, "cm²", 4) : "-"],
+            ["Mms", ok ? tsFmt(r.mms_g, "g", 4) : "-"],
+            ["Cms", ok ? tsFmt(r.cms_mm_per_n, "mm/N", 4) : "-"],
+            ["Rms", ok ? tsFmt(r.rms_kg_per_s, "kg/s", 4) : "-"],
+            ["Vas", ok ? tsFmt(r.vas_l, "L", 4) : "-"],
+            ["Bl", ok ? tsFmt(r.bl_tm, "T·m", 4) : "-"],
+            ["η0", ok ? tsFmt(r.eta0_pct, "%", 3) : "-"],
+            ["SPL 1 W", ok ? tsFmt(r.spl_1w_db, "dB", 4) : "-"],
+            ["SPL 2.83 V", ok ? tsFmt(r.spl_283v_db, "dB", 4) : "-"],
+        );
+        if (ok && Number.isFinite(r.compliance_shift_pct)) {
+            cells.push(["ΔCms", (r.compliance_shift_pct >= 0 ? "+" : "") + r.compliance_shift_pct.toFixed(1) + " %"], ["", ""]);
+        }
+    }
+    const rows = [];
+    for (let k = 0; k < cells.length; k += 2) {
+        const [n1, v1] = cells[k], [n2, v2] = cells[k + 1] || ["", ""];
+        rows.push(`<tr><td>${n1}</td><td class="num" title="${esc(v1)}">${esc(v1)}</td>` +
+                  `<td>${n2}</td><td class="num" title="${esc(v2)}">${esc(v2)}</td></tr>`);
+    }
+    showIn($("ts-table"), rows.join(""));
+}
+$("ts-method").addEventListener("change", () => { showTs(); sendTs({action: "settings", method: $("ts-method").value}); });
+$("ts-fit").addEventListener("change", () => sendTs({action: "settings", fit_mode: $("ts-fit").value}));
+$("ts-re").addEventListener("change", () => sendTs({action: "settings", re_ohm: optNum($("ts-re"))}));
+$("ts-dd").addEventListener("change", () => {
+    const v = optNum($("ts-dd"));
+    if (v !== null) $("ts-sd").value = "";
+    sendTs({action: "settings", diameter_mm: v, sd_cm2: v !== null ? null : optNum($("ts-sd"))});
+});
+$("ts-sd").addEventListener("change", () => {
+    const v = optNum($("ts-sd"));
+    if (v !== null) $("ts-dd").value = "";
+    sendTs({action: "settings", sd_cm2: v, diameter_mm: v !== null ? null : optNum($("ts-dd"))});
+});
+$("ts-mass").addEventListener("change", () => sendTs({action: "settings", added_mass_g: optNum($("ts-mass"))}));
+$("ts-vb").addEventListener("change", () => sendTs({action: "settings", box_volume_l: optNum($("ts-vb"))}));
+$("ts-overlay").addEventListener("change", () => redraw());
+$("ts-cap-free").addEventListener("click", () => sendTs({action: "capture_free"}));
+$("ts-cap-loaded").addEventListener("click", () => sendTs({action: "capture_loaded"}));
+$("ts-clr-free").addEventListener("click", () => sendTs({action: "clear_free"}));
+$("ts-clr-loaded").addEventListener("click", () => sendTs({action: "clear_loaded"}));
+$("ts-csv").addEventListener("click", () => download("/impedance/ts.csv"));
+try {
+    const det = $("ts-details");
+    if (localStorage.getItem("scm:imp-ts-open") === "1") det.open = true;
+    det.addEventListener("toggle", () => { try { localStorage.setItem("scm:imp-ts-open", det.open ? "1" : "0"); } catch (_) {} });
+} catch (_) {}
+
 // ---- the connection ------------------------------------------------------------------------------------------------
 
 function connect() {
@@ -969,6 +1102,7 @@ function connect() {
         } else if (m.type === "impedance_result") showResult(m);
         else if (m.type === "impedance_status") showStatus(m);
         else if (m.type === "impedance_spot") showSpot(m);
+        else if (m.type === "impedance_ts") { ts = m; showTs(); redraw(); }
     });
     socket.addEventListener("close", () => {
         deviceState = null;
@@ -982,7 +1116,8 @@ drawSchematic("series");
 $("schematic").dataset.mode = "series";
 for (const l of [["r-label", "r"], ["std-label", "std"], ["u1-label", "u1"], ["u2-label", "u2"]])
     $(l[0]).innerHTML = IMPEDANCE_MATH.labels[l[1]];
+showTs();
 redraw();
 connect();
-setInterval(() => { if (imp) showCalibration(); }, 5000);  // the steps' ages
+setInterval(() => { if (imp) showCalibration(); if (ts) showTs(); }, 5000);  // the steps' ages
 setInterval(showSpotState, 1000);  // a spot reading that stops coming is marked (IMP-31)
