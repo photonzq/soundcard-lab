@@ -54,8 +54,8 @@ void put(char* dst, size_t n, const char* src, size_t len) {
 }
 
 const CodecControl* control_of(const CodecInfo* c, const char* element) {
-    char want[80];
-    std::snprintf(want, sizeof(want), "%s Volume", element);
+    char want[sizeof(CodecControl::name) + 32];  // an element's name and " Volume"; a longer one matches no control
+    if (std::snprintf(want, sizeof(want), "%s Volume", element) >= static_cast<int>(sizeof(want))) return nullptr;
     for (int i = 0; i < c->ncontrols; ++i)
         if (std::strcmp(c->controls[i].name, want) == 0) return &c->controls[i];
     return nullptr;

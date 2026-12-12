@@ -701,10 +701,12 @@ static const char* const kFileNewline = "\r\n";  // Path.write_text's newline on
 static const char* const kFileNewline = "\n";
 #endif
 
+#ifdef _WIN32  // file names compared without case on Windows only
 static std::string lower(std::string s) {
     for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     return s;
 }
+#endif
 
 static std::string u8(const std::filesystem::path& p) {
     std::u8string u = p.u8string();

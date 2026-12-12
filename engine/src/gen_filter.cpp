@@ -502,7 +502,7 @@ static const char* prepare_wave(const GenFilter* f, Source* s) {
 // A table played frame by frame: one period filtered circularly in double (Eq. 90), with the amplitude, rounded once.
 static const char* prepare_native(const GenFilter* f, Source* s) {
     const uint32_t L = s->table_len;
-    double* in = static_cast<double*>(std::malloc(static_cast<size_t>(L) * sizeof(double)));
+    double* in = static_cast<double*>(std::calloc(L, sizeof(double)));
     double* out = static_cast<double*>(std::malloc(static_cast<size_t>(L) * sizeof(double)));
     bool ok = in != nullptr && out != nullptr;
     if (ok) {

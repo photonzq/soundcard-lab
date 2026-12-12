@@ -672,10 +672,14 @@ int main(int argc, char** argv) {
     SharedMapping dev_map;
     std::memset(&dev_map, 0, sizeof(dev_map));
     {
-        char dev_name[96];
-        std::snprintf(dev_name, sizeof(dev_name), "%s-dev-%u-%llu", plat_name_prefix(), host.pid,
-                      static_cast<unsigned long long>(host.start_utc_100ns));
-        if (shm_create(&dev_map, dev_name, device_list_bytes(), err, sizeof(err))) {
+        char dev_name[sizeof(host.state.devices_mapping)];  // the name as the state record publishes it, whole
+        const bool fits = std::snprintf(dev_name, sizeof(dev_name), "%s-dev-%u-%llu", plat_name_prefix(), host.pid,
+                                        static_cast<unsigned long long>(host.start_utc_100ns)) <
+                          static_cast<int>(sizeof(dev_name));
+        if (!fits) {
+            std::printf("device list mapping: its name is longer than %d characters\n",
+                        static_cast<int>(sizeof(dev_name)) - 1);
+        } else if (shm_create(&dev_map, dev_name, device_list_bytes(), err, sizeof(err))) {
             device_list_init(dev_map.base);
             if (device_list_refresh(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr, err,
                                     sizeof(err)) < 0)

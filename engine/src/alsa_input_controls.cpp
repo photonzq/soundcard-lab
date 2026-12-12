@@ -58,6 +58,20 @@ void set_status(int which, int code, const char* tool, const char* message) {
     std::snprintf(s->message, sizeof(s->message), "%s", message != nullptr ? message : "");
 }
 
+// src cut to at most cap - 1 bytes at a character's start, with "..." when it is cut, so that a long PipeWire description
+// leaves the rest of a sentence its room.
+void cut_text(char* dst, size_t cap, const char* src) {
+    const size_t len = std::strlen(src);
+    if (len < cap) {
+        std::memcpy(dst, src, len + 1);
+        return;
+    }
+    size_t keep = cap - 4;
+    while (keep > 0 && (static_cast<unsigned char>(src[keep]) & 0xC0) == 0x80) --keep;  // not inside a character
+    std::memcpy(dst, src, keep);
+    std::memcpy(dst + keep, "...", 4);
+}
+
 bool read_file(const char* path, std::string* out, int* err) {
     out->clear();
     FILE* f = std::fopen(path, "rb");
@@ -109,19 +123,21 @@ int run_pw_dump() {
         // Not a fault of the tool: PipeWire records something other than a microphone for the engine. The card's
         // gains do not act on that, so none are shown as the input's.
         char msg[448];
+        char desc[85];  // the description in the room the sentence leaves in the status's 448 bytes
+        cut_text(desc, sizeof(desc), g.pw.linked_description);
         if (std::strcmp(g.pw.linked_class, "Audio/Sink") == 0)
             std::snprintf(msg, sizeof(msg),
                           "PipeWire has connected the engine's input to the monitor of the output %s, so the program "
                           "records that output's playback, not a microphone, and shows no input gains. This happens when "
                           "the microphone's source has no available route, or when the monitor is chosen as the input. "
                           "Choose an available microphone or plug one in; the program follows when one is connected.",
-                          g.pw.linked_description);
+                          desc);
         else
             std::snprintf(msg, sizeof(msg),
                           "PipeWire has connected the engine's input to %s (%s), which is not a microphone's source, so "
                           "the program records that and shows no input gains. Connect the input to a microphone in the "
                           "desktop's sound settings, or reopen the input.",
-                          g.pw.linked_description, g.pw.linked_class);
+                          desc, g.pw.linked_class);
         set_status(kSourcePipeWire, SRC_WRONG_SOURCE, "pw-dump", msg);
         return -1;
     }
@@ -520,10 +536,12 @@ void read_card(int card, bool shared) {
     if (shared) {
         if (g.pw_ok && g.pw.active >= 0)
             std::snprintf(g.mic_text, sizeof(g.mic_text), "%s", g.pw.routes[g.pw.active].description);
-        else if (!g.pw_ok && g.pw.wrong_source)
+        else if (!g.pw_ok && g.pw.wrong_source) {
+            char desc[63];  // the description in the room the text leaves in its 96 bytes
+            cut_text(desc, sizeof(desc), g.pw.linked_description);
             std::snprintf(g.mic_text, sizeof(g.mic_text), "%s%s, not a microphone",
-                          std::strcmp(g.pw.linked_class, "Audio/Sink") == 0 ? "the monitor of " : "",
-                          g.pw.linked_description);
+                          std::strcmp(g.pw.linked_class, "Audio/Sink") == 0 ? "the monitor of " : "", desc);
+        }
         add_pipewire_record();
     }
 }

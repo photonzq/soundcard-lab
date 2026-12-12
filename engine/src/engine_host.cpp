@@ -11,7 +11,7 @@
 uint64_t host_utc_now_100ns() { return plat_utc_100ns(); }
 
 bool host_create_control(EngineHost* h, uint64_t event_capacity, uint64_t heartbeat_ms, char* err, size_t errlen) {
-    std::memset(h, 0, sizeof(*h));
+    std::memset(static_cast<void*>(h), 0, sizeof(*h));  // all zero, atomics included, before any thread runs
     h->pid = plat_pid();
     h->start_utc_100ns = host_utc_now_100ns();
     char name[96];
@@ -44,7 +44,7 @@ static int open_slot(EngineHost* h, const StreamSizing* s, uint32_t direction, c
         return -1;
     }
     StreamSlot* sl = &h->slots[slot];
-    std::memset(sl, 0, sizeof(*sl));
+    std::memset(static_cast<void*>(sl), 0, sizeof(*sl));  // a free slot, used by no thread
     const uint64_t capacity = next_pow2(static_cast<uint64_t>(s->ring_seconds * s->sample_rate));
     uint64_t min_packet = s->min_packet_frames ? s->min_packet_frames : 1;
     const uint64_t blocks = next_pow2(2 * (capacity / min_packet) + 16);  // Eq. (6), with a factor 2 of margin
@@ -54,9 +54,13 @@ static int open_slot(EngineHost* h, const StreamSizing* s, uint32_t direction, c
         return -1;
     }
     uint32_t generation = ++h->generation;
-    char name[96];
-    std::snprintf(name, sizeof(name), "%s-str-%u-%llu-%u", plat_name_prefix(), h->pid,
-                  static_cast<unsigned long long>(h->start_utc_100ns), generation);
+    char name[sizeof(StreamStatus::stream_mapping)];  // the name as the state record publishes it, whole
+    if (std::snprintf(name, sizeof(name), "%s-str-%u-%llu-%u", plat_name_prefix(), h->pid,
+                      static_cast<unsigned long long>(h->start_utc_100ns), generation) >= static_cast<int>(sizeof(name))) {
+        std::snprintf(err, errlen, "the stream mapping's name is longer than %d characters",
+                      static_cast<int>(sizeof(name)) - 1);
+        return -1;
+    }
     StreamLayout L = stream_layout(capacity, s->channels, blocks);
     if (!shm_create(&sl->map, name, L.total_bytes, err, errlen)) return -1;
     if (!stream_init(sl->map.base, sl->map.bytes, generation, s->sample_rate, s->channels, capacity,

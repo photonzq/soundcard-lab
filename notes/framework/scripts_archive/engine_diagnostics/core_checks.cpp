@@ -447,7 +447,7 @@ static void check_welch() {
 static void check_end_to_end() {
     std::printf("end to end: test source with injected faults, reader, spectrum\n");
     TestSourceConfig cfg;
-    std::memset(&cfg, 0, sizeof(cfg));
+    std::memset(static_cast<void*>(&cfg), 0, sizeof(cfg));
     cfg.sample_rate = 48000;
     cfg.channels = 2;
     cfg.packet_frames = 480;
@@ -563,7 +563,7 @@ static void check_gap_at_poll_end() {
 // without zeros or new sessions; with a tolerance of 0 the same stream is cut into gaps and sessions.
 static uint64_t run_jitter_source(uint64_t tolerance, Ingest* in, TestStream* t) {
     TestSourceConfig cfg;
-    std::memset(&cfg, 0, sizeof(cfg));
+    std::memset(static_cast<void*>(&cfg), 0, sizeof(cfg));
     cfg.sample_rate = 48000;
     cfg.channels = 2;
     cfg.packet_frames = 480;
@@ -632,7 +632,7 @@ static void check_jitter_and_repeats() {
 static void check_time_rule() {
     std::printf("the time rule against a stale buffer\n");
     TestSourceConfig cfg;
-    std::memset(&cfg, 0, sizeof(cfg));
+    std::memset(static_cast<void*>(&cfg), 0, sizeof(cfg));
     cfg.sample_rate = 48000;
     cfg.channels = 1;
     cfg.packet_frames = 480;
@@ -698,7 +698,7 @@ static void check_time_stamps() {
                           {"the first packet's stamp 5 s early", 0, 240000, 1, 1}};
     for (const Case& k : cases) {
         TestSourceConfig cfg;
-        std::memset(&cfg, 0, sizeof(cfg));
+        std::memset(static_cast<void*>(&cfg), 0, sizeof(cfg));
         cfg.sample_rate = 48000;
         cfg.channels = 1;
         cfg.packet_frames = 480;
@@ -998,7 +998,7 @@ static void check_output_loopback() {
 static void check_live() {
     std::printf("live processing: scope and spectrum into the results mapping\n");
     TestSourceConfig cfg;
-    std::memset(&cfg, 0, sizeof(cfg));
+    std::memset(static_cast<void*>(&cfg), 0, sizeof(cfg));
     cfg.sample_rate = 48000;
     cfg.channels = 2;
     cfg.packet_frames = 480;
@@ -1254,7 +1254,7 @@ static void check_live_persist() {
     // crossing gives a trace, at 48 + 144 k frames; the last whose post-trigger frames lie within the second is
     // k = 332, so 333 traces are counted.
     TestSourceConfig cfg;
-    std::memset(&cfg, 0, sizeof(cfg));
+    std::memset(static_cast<void*>(&cfg), 0, sizeof(cfg));
     cfg.sample_rate = 48000;
     cfg.channels = 2;
     cfg.packet_frames = 480;

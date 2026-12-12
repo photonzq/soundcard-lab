@@ -519,7 +519,7 @@ static void check_coherence() {
     check("multitone 2 posted 3360 frames later (1 = yes)", post_source(&q, &staging, 3, m, nullptr), 1, 0);
     render(10);  // both ramped in
     double largest = 0;
-    for (int b = 0; b < 10; ++b) {
+    for (int blk = 0; blk < 10; ++blk) {
         gen_commands_apply(&q, &g, n);
         gen_render(&g, n, 480, buf.data());
         for (uint32_t i = 0; i < 480; ++i) largest = std::fmax(largest, std::fabs(double{buf[2 * i]} - buf[2 * i + 1]));
@@ -545,7 +545,7 @@ static void check_coherence() {
     check("square 2 posted 2400 frames later (1 = yes)", post_source(&q, &staging, 5, w, nullptr), 1, 0);
     render(10);
     largest = 0;
-    for (int b = 0; b < 10; ++b) {
+    for (int blk = 0; blk < 10; ++blk) {
         gen_commands_apply(&q, &g, n);
         gen_render(&g, n, 480, buf.data());
         for (uint32_t i = 0; i < 480; ++i) largest = std::fmax(largest, std::fabs(double{buf[2 * i]} - buf[2 * i + 1]));

@@ -382,7 +382,7 @@ static void ring_put(ShmRing* r, const Case& c, uint64_t n) {
     while (n > 0) {
         const uint64_t m = n < c.block ? n : c.block;
         const uint64_t w = ring_write_count(&r->v.ring);
-        record(r, m, w == 0 ? BLK_SESSION_START : 0);
+        record(r, m, w == 0 ? static_cast<uint32_t>(BLK_SESSION_START) : 0u);
         synth(c, w, m, &f);
         ring_write(&r->v.ring, f.data(), m);
         n -= m;
