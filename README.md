@@ -11,8 +11,21 @@ filtering, lock-in and frequency-response measurements, and pulse-height analysi
 | `notes/framework/` | The framework plan for the first version, `framework_plan.md`, with its figures, scripts (`scripts_archive/`, indexed in its README) and the records of the first build's tests. Its downloaded sources (`notes/framework/sources/`) are kept locally as well. |
 | `engine/` | The native engine prototype in C++ (see `engine/README.md`). |
 | `gateway/` | The gateway, a compiled program between the engine and the pages, and its recorder (see `gateway/PORTING.md`). |
+| `launcher/` | The launcher of a package, `soundcard`, which starts the engine and the gateway and stops them together. |
+| `packaging/` | The scripts that build a package and its static libraries, the package's README and its checks. |
+| `licenses/` | The licences of the components the programs contain, copied into a package. |
 | `frontend/` | The pages (`web/`), their checks and the live checks, and the Python check library (see `frontend/README.md`). |
 
 ## Building
 
 Windows first. See `engine/README.md` for the engine's build commands and the tools they need, and `frontend/README.md` for building the gateway and starting both with `start.ps1`.
+
+## A package to redistribute
+
+`packaging/` builds a folder that runs wherever it is unpacked, with nothing else to install: the engine, the gateway
+and its recorder in `bin/`, the pages in `web/`, the licences in `licenses/`, and a small launcher, `soundcard`, that
+starts both programs, opens the page and stops both together. On Windows run `packaging\build_deps_windows.cmd` once
+(static HDF5 and zlib), then `packaging\build_package_windows.cmd`; on Linux `packaging/build_deps_linux.sh` and
+`packaging/build_package_linux.sh`. `packaging/package_check_windows.py` and `package_check_linux.py` check an
+archive. The design and what remains open, including the program's own licence, are in
+`notes/framework/framework_plan.md`, Section 38.
