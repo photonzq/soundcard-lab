@@ -666,12 +666,13 @@ static void check_gen_filter_commands() {
     check("2 parallel of 1 section",
           said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 2, 0, false, true, &code), "more parallel than sections"), 1,
           0);
-    check("4 taps (even)",
-          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 0, 4, false, true, &code), "taps: 0 or odd, at most 4095"), 1,
-          0);
-    check("4097 taps",
-          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 0, 4097, false, true, &code), "taps: 0 or odd, at most 4095"),
+    // any number of taps (plan Section 62): 10, of which 8 and 9 are not staged, passes the length rule and is
+    // refused only as not staged, so slot 4 keeps its filter
+    check("10 taps (even): refused only as not staged",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 0, 10, false, true, &code), "not all staged under this load"),
           1, 0);
+    check("4097 taps",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 0, 4097, false, true, &code), "taps: 0 to 4095"), 1, 0);
     check("designed for 44.1 kHz on a 48 kHz output",
           said(gf_bank_apply(&b, q, &staging, 4, 44100.0, 1, 8, 0, 0, false, true, &code), "designed for another rate"),
           1, 0);

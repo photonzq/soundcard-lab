@@ -6,6 +6,8 @@
 #include <cstring>
 #include <thread>
 
+#include "vector_kernels.h"
+
 bool filter_init(InputFilter* f, StreamViews* out, uint32_t channels, double fs, uint64_t largest_write,
                  EventRing* events, uint32_t stream_id) {
     std::memset(static_cast<void*>(f), 0, sizeof(*f));
@@ -73,12 +75,9 @@ const char* filter_check(const FilterChannelConfig* c, double* max_pole) {
         if (!(p < 1.0)) return "a section is not finite or not stable";
         if (p > pm) pm = p;
     }
-    double sum = 0.0;
-    for (uint32_t i = 0; i < c->n_taps; ++i) {
+    // any finite taps (plan Section 62): the Gaussian's sum of 1 is not asked of others, a high-pass's sums to 0
+    for (uint32_t i = 0; i < c->n_taps; ++i)
         if (!std::isfinite(c->taps[i])) return "an FIR tap is not finite";
-        sum += c->taps[i];
-    }
-    if (c->n_taps > 0 && !(std::fabs(sum - 1.0) < 1e-9)) return "the FIR taps do not sum to 1";
     if (max_pole) *max_pole = pm;
     return nullptr;
 }
@@ -218,9 +217,7 @@ static inline double run_channel(FilterChannelState* s, double x) {
         s->hist[s->pos] = x;
         s->hist[s->pos + n] = x;
         const double* h = s->hist + s->pos;  // h[k] = x[t - k]
-        double y = 0.0;
-        for (uint32_t k = 0; k < n; ++k) y += s->taps[k] * h[k];
-        x = y;
+        x = vk_dot(s->taps, h, n);  // with the processor's vector instructions (plan Section 62)
     }
     return x;
 }
