@@ -107,6 +107,9 @@ dialog.ic-dialog {
    persistence's count has a box of its own beside it (app.js). */
 .plot-head > #scope-info { flex: 0 1 13em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .plot-head > #scope-persist { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The triggered average's count (plan Section 52): a slot of 22 em whatever it says, so that "waiting for a trigger"
+   and "averaged 37 of 64 traces, complete" do not move what follows; cut with an ellipsis where out of room. */
+.plot-head > #scope-avg { flex: 0 1 22em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The spectrum's and the spectrogram's heading lines give way where the heading is out of room (MAIN-17 (c)). */
 .plot-head > #spec-info, .plot-head > #sgram-info { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The vertical range's box keeps its 9 characters; a longer text ("±0.002 V or FS") is cut there, its text in its

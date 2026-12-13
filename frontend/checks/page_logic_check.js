@@ -2298,5 +2298,81 @@ console.log("correlation, band power, clipped frames, slices and pulse rows");
     }
 }
 
+// ---- the triggered averages: the Scope panel's Averaging and the spectrum's vector modes (framework_plan.md, Section 52)
+console.log("the triggered averages");
+{
+    const lastOf = type => sent.filter(m => m.type === type).pop();
+    // the Scope's Averaging list sends its settings
+    elements.savg.value = "linear:count";
+    elements["savg-count"].value = "16";
+    fire("savg");
+    let m = lastOf("scope_average");
+    check("Averaging linear, 16 triggers: sent mode, length and count (1 = yes)",
+          m && m.mode === "linear" && m.length_by === "count" && m.count === 16 ? 1 : 0, 1, 0);
+    fire("savg-restart");
+    check("Restart averaging sends action restart (1 = yes)", lastOf("scope_average").action === "restart" ? 1 : 0, 1, 0);
+    // the state's scope_average decides what the list shows, on every page
+    const withAvg = sa => fresh({scope_average: Object.assign({mode: "off", length_by: "count", count: 64, hold: false,
+                                                               message: ""}, sa)});
+    deliver(JSON.stringify(withAvg({mode: "exponential", count: 8, hold: true})));
+    check(`the state's exponential average of 8, stopped: the list ("${elements.savg.value}"), the count ` +
+          `("${elements["savg-count"].value}"), the button ("${elements["savg-hold"].textContent}")`,
+          elements.savg.value === "exponential:count" && elements["savg-count"].value === "8" &&
+          elements["savg-hold"].textContent === "Continue averaging" ? 1 : 0, 1, 0);
+    fire("savg-hold");
+    check("Continue averaging sends action continue (1 = yes)", lastOf("scope_average").action === "continue" ? 1 : 0, 1, 0);
+    // the count in the Scope's heading, from the readout
+    deliver(JSON.stringify(withAvg({mode: "linear", count: 64})));
+    const readout = extra => JSON.stringify(Object.assign({type: "readout", peaks: [], triggered: true, missed_frames: 0,
+        segments: 4, target: 0, run_state: "running"}, extra));
+    deliver(readout({scope_average: {mode: "linear", records: 37, target: 64, complete: false, held: false, skipped: 2,
+                                     showing: true}}));
+    const head = elements["scope-avg"].textContent.replace(/\s+/g, " ");
+    check(`the heading's count ("${head}"; 1 = 'averaged 37 of 64 traces')`,
+          !elements["scope-avg"].hidden && head === "averaged 37 of 64 traces" ? 1 : 0, 1, 0);
+    check(`  its title names the traces not added ("${elements["scope-avg"].title}")`,
+          /2 triggered traces not added/.test(elements["scope-avg"].title) ? 1 : 0, 1, 0);
+    deliver(readout({scope_average: {mode: "linear", records: 0, target: 64, complete: false, held: false, skipped: 0,
+                                     showing: false}}));
+    check(`no record yet: "${elements["scope-avg"].textContent}"`,
+          elements["scope-avg"].textContent === "averaging: waiting for a trigger" ? 1 : 0, 1, 0);
+    deliver(readout({scope_average: {mode: "linear", records: 64, target: 64, complete: true, held: false, skipped: 0,
+                                     showing: true},
+        measurements: {waveform: [{mean: 0, rms: 0.35, ac_rms: 0.35, max: 0.5, min: -0.5, pp: 1, crest: 1.41,
+                                   rms_dbfs: -3, freq_hz: 1000}], spectrum: []}, source: "engine"}));
+    check(`the measurements' source names the average ("${elements["m-source"].textContent}")`,
+          /triggered average/.test(elements["m-source"].textContent) ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(withAvg({mode: "off"})));
+    deliver(readout({}));
+    check("averaging off: the heading's box hidden (1 = hidden)", elements["scope-avg"].hidden ? 1 : 0, 1, 0);
+
+    // the spectrum's vector modes: listed only with Trigger with scope; sent as vector with the power average's name
+    const vecOpts = () => elements.avg.options.filter(o => o.value[0] === "v");
+    elements["spec-triggered"].checked = false;
+    fire("spec-triggered");
+    check("not triggered: the three vector modes hidden (1 = yes)",
+          vecOpts().length === 3 && vecOpts().every(o => o.hidden) ? 1 : 0, 1, 0);
+    elements["spec-triggered"].checked = true;
+    fire("spec-triggered");
+    check("triggered: the vector modes listed (1 = yes)", vecOpts().every(o => !o.hidden) ? 1 : 0, 1, 0);
+    elements.avg.value = "vlinear:count";
+    fire("avg");
+    m = lastOf("spectrum");
+    check("Vector, FFT frames sends average linear, vector true, triggered (1 = yes)",
+          m.average === "linear" && m.vector === true && m.triggered === true && m.length_by === "count" ? 1 : 0, 1, 0);
+    elements["spec-triggered"].checked = false;
+    fire("spec-triggered");
+    m = lastOf("spectrum");
+    check(`unticking Trigger with scope turns it into Linear, FFT frames ("${elements.avg.value}"), sent without vector`,
+          elements.avg.value === "linear:count" && m.vector === false ? 1 : 0, 1, 0);
+    // the averaging line of a vector average
+    deliver(JSON.stringify(fresh({spectrum: Object.assign({}, baseState.spectrum,
+        {average: "linear", length_by: "count", count: 64, triggered: true, vector: true})})));
+    deliver(readout({segments: 64, target: 64, equivalent_segments: 64, complete: true}));
+    const st = elements["avg-state"].textContent.replace(/\s+/g, " ");
+    check(`vector average of 64: the line ("${st}"; 1 = 64 of 64 and 18.1 dB)`,
+          /Vector: 64 of 64 FFT frames; noise not locked to the trigger about 18\.1 dB down, complete/.test(st) ? 1 : 0, 1, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);
