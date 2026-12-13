@@ -25,7 +25,7 @@ enum CommandCode : uint32_t {
     CMD_SCOPE_OFF = 32,
     CMD_SPECTRUM_SET = 33,
     CMD_SPECTRUM_CLEAR = 34,
-    CMD_DELTA_SET = 35,
+    CMD_DELTA_SET = 35,  // measured: iargs = input generation/session, output generation/session; manual: zeros
     CMD_SPECTRUM_OFF = 36,
     CMD_SPECTRUM_CROSS = 37,
     CMD_SPECTRUM_HOLD = 38,

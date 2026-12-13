@@ -242,8 +242,11 @@ check("exclusive output: the same for the output (1 = yes)",
       optVals("out-rate") === RATES.join(",") && elements["out-rate"].value === "48000" && !elements["out-rate"].disabled ?
       1 : 0, 1, 0);
 nSent = sent.length;
+const beforeInputRate = confirms.length;
 elements["in-rate"].value = "192000";
 fire("in-rate");
+check("a linked input rate change warns about the playing output (1 = yes)",
+      confirms.length === beforeInputRate + 1 && confirms[beforeInputRate].includes("stops the tone") ? 1 : 0, 1, 0);
 let lastMsg = sent[sent.length - 1];
 check("192 kHz chosen for the input: input exclusive on the same device at 192000 Hz (1 = yes)",
       sent.length === nSent + 1 && lastMsg.type === "input" && lastMsg.action === "exclusive" &&
@@ -258,7 +261,7 @@ check("192 kHz chosen for the output: output exclusive on the same device at 192
       lastMsg.device === "hw:CARD=E2x2,DEV=0" && lastMsg.rate === 192000 ? 1 : 0, 1, 0);
 check("  it reopens the output, so it asks first while a source plays, as any change of the output (prompts)",
       confirms.length - nConfRate, 1, 0);
-confirms.length = nConfRate;  // the later checks count prompts from the start
+confirms.length = beforeInputRate;  // the later checks count prompts from the start
 deliver(JSON.stringify(state0));
 check("shared mode: the Rate list holds the stream's rate alone and is off (1 = yes)",
       optVals("in-rate") === "48000" && elements["in-rate"].disabled && optVals("out-rate") === "48000" &&

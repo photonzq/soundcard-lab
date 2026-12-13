@@ -2015,10 +2015,19 @@ function selectedOutput(how) {
 // asks first when either holds something, naming it (usability review 5.3); the gateway reports "reopening the input"
 // until the engine answers.
 function reopenInput(action, device, rate) {
+    // A rate change on a common ALSA card also recreates the generator.
+    const output = state && state.output;
+    const linked = rate && device && device.startsWith("hw:CARD=") && output &&
+        output.share_mode === "exclusive" && device.split(",")[0] === (output.device_id || "").split(",")[0];
+    const playing = linked && ((state.tone && state.tone.on) || (state.tones || []).some(t => t && t.on) ||
+        (state.sources || []).some(s => s.on || s.playing));
     const lost = [];
     if (lastSegments > 1) lost.push(`the average of ${lastSegments} FFT frames`);
     if (sg.count > 0 && $("show-spectrogram").checked) lost.push("the spectrogram's history");
-    if (lost.length && !confirm(`Reopening the input restarts ${lost.join(" and ")}. Reopen it?`)) {
+    const warnings = [];
+    if (lost.length) warnings.push(`Reopening the input restarts ${lost.join(" and ")}.`);
+    if (playing) warnings.push("Changing the rate on this card stops the tone and the signal sources.");
+    if (warnings.length && !confirm(warnings.join(" ") + " Reopen it?")) {
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         showDevices(state);  // back to the device and mode in use
         return;

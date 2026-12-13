@@ -262,8 +262,10 @@ static bool parse(int argc, char** argv, Options* o) {
         else if (!std::strcmp(a, "--render-device"))
             device_option(argv[++i], &o->render_device, o->render_name, sizeof(o->render_name));
         else if (!std::strcmp(a, "--rate")) {
-            const double v = std::atof(argv[++i]);
-            if (v != 0 && !(v >= 8000 && v <= 768000)) return false;
+            char* end = nullptr;
+            const char* text = argv[++i];
+            const double v = std::strtod(text, &end);
+            if (end == text || *end || !(v >= 8000 && v <= 768000) || v != std::floor(v)) return false;
             o->rate = static_cast<uint32_t>(std::llround(v));
         }
         else if (!std::strcmp(a, "--buffer-ms")) o->buffer_ms = std::atof(argv[++i]);
@@ -583,7 +585,7 @@ static bool input_reopen(Input* in, EngineHost* host, const Options& o, const wc
     std::wcsncpy(new_id, device != nullptr ? device : old_id, 255);
     new_id[255] = 0;
     input_close(in, host);
-    if (rate != 0) g_rate_req[0] = rate;
+    if (rate != 0 || std::wcscmp(old_id, new_id) != 0) g_rate_req[0] = rate;
     if (input_open(in, host, o, new_id, share, processing, sysfx_held, err, errlen)) {
         input_start(in, host);
         return true;
@@ -700,6 +702,28 @@ int main(int argc, char** argv) {
     if (!have_cap_id && !o.no_capture) std::printf("capture endpoint: %s; the engine runs without an input; plug the device in, refresh the device list and choose it on the main page\n", err);
     bool have_ren_id = device_id_at(true, o.render_device, o.render_name, ren_id, 256, err, sizeof(err));
     if (!have_ren_id && !o.no_render) std::printf("render endpoint: %s; the engine runs without an output; plug the device in, refresh the device list and choose it on the main page\n", err);
+    // Probe before opening either exclusive PCM. ALSA cannot probe a busy endpoint a second time.
+    // The device list (Section 17.6): every active endpoint, for the page's device selectors.
+    SharedMapping dev_map;
+    std::memset(&dev_map, 0, sizeof(dev_map));
+    {
+        char dev_name[sizeof(host.state.devices_mapping)];  // the name as the state record publishes it, whole
+        const bool fits = std::snprintf(dev_name, sizeof(dev_name), "%s-dev-%u-%llu", plat_name_prefix(), host.pid,
+                                        static_cast<unsigned long long>(host.start_utc_100ns)) <
+                          static_cast<int>(sizeof(dev_name));
+        if (!fits) {
+            std::printf("device list mapping: its name is longer than %d characters\n",
+                        static_cast<int>(sizeof(dev_name)) - 1);
+        } else if (shm_create(&dev_map, dev_name, device_list_bytes(), err, sizeof(err))) {
+            device_list_init(dev_map.base);
+            if (device_list_refresh(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr, err,
+                                    sizeof(err)) < 0)
+                std::printf("device list: %s\n", err);
+            std::snprintf(host.state.devices_mapping, sizeof(host.state.devices_mapping), "%s", dev_name);
+        } else {
+            std::printf("device list mapping: %s\n", err);
+        }
+    }
     if (!o.no_capture && have_cap_id) {
         if (input_open(&in, &host, o, cap_id, o.capture_share, o.processing, false, err, sizeof(err)))
             print_stream("input", in.ws);
@@ -797,27 +821,6 @@ int main(int argc, char** argv) {
             std::printf("render stream: %s; the engine runs without an output; plug the device in, refresh the device list and choose it on the main page\n", err);
     }
 
-    // The device list (Section 17.6): every active endpoint, for the page's device selectors.
-    SharedMapping dev_map;
-    std::memset(&dev_map, 0, sizeof(dev_map));
-    {
-        char dev_name[sizeof(host.state.devices_mapping)];  // the name as the state record publishes it, whole
-        const bool fits = std::snprintf(dev_name, sizeof(dev_name), "%s-dev-%u-%llu", plat_name_prefix(), host.pid,
-                                        static_cast<unsigned long long>(host.start_utc_100ns)) <
-                          static_cast<int>(sizeof(dev_name));
-        if (!fits) {
-            std::printf("device list mapping: its name is longer than %d characters\n",
-                        static_cast<int>(sizeof(dev_name)) - 1);
-        } else if (shm_create(&dev_map, dev_name, device_list_bytes(), err, sizeof(err))) {
-            device_list_init(dev_map.base);
-            if (device_list_refresh(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr, err,
-                                    sizeof(err)) < 0)
-                std::printf("device list: %s\n", err);
-            std::snprintf(host.state.devices_mapping, sizeof(host.state.devices_mapping), "%s", dev_name);
-        } else {
-            std::printf("device list mapping: %s\n", err);
-        }
-    }
     // The input's controls (interfaces.md, Section 28): the gains, their kinds, the microphones and the channel map.
     SharedMapping ic_map;
     std::memset(&ic_map, 0, sizeof(ic_map));
@@ -843,6 +846,8 @@ int main(int argc, char** argv) {
         if (dev_map.base != nullptr)
             device_list_mark(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr);
     };
+
+    devices_mark();
 
     // ---- results mapping and live processing (interfaces.md, Sections 10 and 11) -------------------------------------
     Live live;
@@ -1177,6 +1182,41 @@ int main(int argc, char** argv) {
         pass_attach();
         devices_mark();
         controls_update(true, true);
+        host_publish_state(&host);
+        return ok;
+    };
+    // A shared hardware clock makes a rate change one operation. Close playback first and
+    // restore capture before playback if the second half fails. The old generator is gone
+    // even on rollback, so the gateway must clear its playing flags in either case.
+    auto reopen_pair = [&](const wchar_t* input_id, const wchar_t* output_id, uint32_t rate) {
+        const std::wstring old_in(in.ws.id), old_out(rs.id);
+        const uint32_t old_in_rate = g_rate_req[0], old_out_rate = g_rate_req[1];
+        const ShareMode old_in_share = in.share, old_out_share = render_share;
+        const ProcessingMode old_processing = in.processing;
+        for (int& k : tone_owner) k = -1;
+        for (int& k : source_owner) k = -1;
+        if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) scope.tone_step = ~0ull;
+        render_close();
+        bool ok = reopen_input(input_id, SHARE_EXCLUSIVE, PROC_RAW, sysfx_held, err, sizeof(err), rate);
+        if (ok) {
+            g_rate_req[1] = rate;
+            ok = render_open(output_id, SHARE_EXCLUSIVE, err, sizeof(err));
+            if (!ok) {
+                char why[160];
+                g_rate_req[0] = old_in_rate;
+                if (!reopen_input(old_in.c_str(), old_in_share, old_processing, sysfx_held, why, sizeof(why)))
+                    std::printf("restoring input: %s\n", why);
+            }
+        }
+        if (!ok) {
+            std::printf("changing rate: %s\n", err);
+            g_rate_req[1] = old_out_rate;
+            char why[160];
+            if (!render_open(old_out.c_str(), old_out_share, why, sizeof(why)))
+                std::printf("restoring output: %s\n", why);
+        }
+        if (rslot >= 0) render_start();
+        devices_mark();
         host_publish_state(&host);
         return ok;
     };
@@ -1534,6 +1574,16 @@ int main(int argc, char** argv) {
                 reply(r, 0, r->iargs[0] == CROSS_OFF ? "cross-spectrum off" : "cross-spectrum set");
                 break;
             case CMD_DELTA_SET:
+                // A measurement may finish behind a queued reopen. Check its stream pair at
+                // execution time as well as in the gateway. Manual offsets omit these keys.
+                if (r->iargs[0] && (in.slot < 0 || rslot < 0 ||
+                    host_status(&host, in.slot)->generation != r->iargs[0] ||
+                    host_status(&host, in.slot)->session != r->iargs[1] ||
+                    host_status(&host, rslot)->generation != r->iargs[2] ||
+                    host_status(&host, rslot)->session != r->iargs[3])) {
+                    fail(r, &status, 6, "streams changed during burst");
+                    break;
+                }
                 if (!std::isfinite(r->args[0])) {
                     fail(r, &status, 3, "offset out of range");
                     break;
@@ -1715,6 +1765,7 @@ int main(int argc, char** argv) {
                     host.slots[rslot].views.ring.counts->write_count.load(std::memory_order_acquire));
                 r->results[1] = q.amplitude;
                 r->results[2] = info;
+                r->results[3] = host_status(&host, rslot)->generation;
                 reply(r, 0, text);
                 break;
             }
@@ -1731,6 +1782,10 @@ int main(int argc, char** argv) {
                 GenCommand c = {};
                 c.tone = r->target;
                 if (r->code == CMD_SOURCE_OFF) {
+                    if (r->iargs[0] && r->iargs[0] != host_status(&host, rslot)->generation) {
+                        fail(r, &status, 6, "output changed during burst");
+                        break;
+                    }
                     c.kind = GC_SOURCE_OFF;
                 } else {
                     c.kind = GC_SOURCE_BURST;
@@ -2549,7 +2604,7 @@ int main(int argc, char** argv) {
                 ShareMode sh = m == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
                 ProcessingMode pm = m == 1 ? PROC_DEFAULT : PROC_RAW;
                 const double rq = r->args[0];  // the exclusive-mode rate to ask (Hz); 0 keeps the one asked so far
-                if (rq != 0 && !(rq >= 8000 && rq <= 768000)) {
+                if (rq != 0 && (!(rq >= 8000 && rq <= 768000) || rq != std::floor(rq))) {
                     fail(r, &status, 3, "rate out of range");
                     break;
                 }
@@ -2589,34 +2644,20 @@ int main(int argc, char** argv) {
                 const uint32_t rate = static_cast<uint32_t>(std::llround(rq));
                 const bool linked = rate != 0 && sh == SHARE_EXCLUSIVE && rslot >= 0 &&
                                     render_share == SHARE_EXCLUSIVE && same_card(other ? dev : in.ws.id, rs.id);
-                wchar_t out_id[256];
-                std::wcsncpy(out_id, rs.id, 255);
-                out_id[255] = 0;
                 if (linked) {
-                    for (int& k : tone_owner) k = -1;  // the generator is made again: every tone and source stops
-                    for (int& k : source_owner) k = -1;
-                    if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) scope.tone_step = ~0ull;
-                    render_close();
+                    const std::wstring out_id(rs.id);
+                    if (reopen_pair(other ? dev : nullptr, out_id.c_str(), rate)) {
+                        r->results[0] = in.slot;
+                        reply(r, 0, "input and output reopened");
+                    } else {
+                        fail(r, &status, 6, "rate change failed, stopped");
+                    }
+                    break;
                 }
                 const bool in_ok = reopen_input(other ? dev : nullptr, sh, pm, sysfx_held, err, sizeof(err), rate);
-                if (linked) {
-                    const uint32_t out_old = g_rate_req[1];
-                    if (in_ok) g_rate_req[1] = rate;
-                    char e2[160];
-                    if (!render_open(out_id, render_share, e2, sizeof(e2))) {
-                        std::printf("reopening the output at the input's rate: %s\n", e2);
-                        g_rate_req[1] = out_old;
-                        if (!render_open(out_id, render_share, e2, sizeof(e2)))
-                            std::printf("the output could not be reopened: %s\n", e2);
-                    }
-                    if (rslot >= 0) render_start();
-                    devices_mark();
-                    host_publish_state(&host);
-                }
                 if (in_ok) {
                     r->results[0] = in.slot;
-                    reply(r, 0, linked ? "input and output reopened" :
-                                (m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw")));
+                    reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
                 } else {
                     std::printf("reopening the input: %s\n", err);
                     fail(r, &status, 6, "reopen failed; input as before");
@@ -2757,7 +2798,7 @@ int main(int argc, char** argv) {
                 }
                 const ShareMode sh = r->iargs[0] == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
                 const double rq = r->args[0];  // the exclusive-mode rate to ask (Hz); 0 keeps the one asked so far
-                if (rq != 0 && !(rq >= 8000 && rq <= 768000)) {
+                if (rq != 0 && (!(rq >= 8000 && rq <= 768000) || rq != std::floor(rq))) {
                     fail(r, &status, 3, "rate out of range");
                     break;
                 }
@@ -2787,19 +2828,23 @@ int main(int argc, char** argv) {
                 std::wcsncpy(old_id, rs.id, 255);
                 old_id[255] = 0;
                 if (!device_id_of_text(r->text, sizeof(r->text), dev, 256)) std::wcsncpy(dev, old_id, 256);
+                const uint32_t rate = static_cast<uint32_t>(rq);
+                if (rate && sh == SHARE_EXCLUSIVE && in.slot >= 0 && in.share == SHARE_EXCLUSIVE &&
+                    same_card(dev, in.ws.id)) {
+                    if (reopen_pair(nullptr, dev, rate)) {
+                        r->results[0] = rslot;
+                        reply(r, 0, "output and input reopened");
+                    } else {
+                        fail(r, &status, 6, "rate change failed, stopped");
+                    }
+                    break;
+                }
                 const ShareMode old_share = render_share;
                 for (int& k : tone_owner) k = -1;  // the generator is made again: every tone and source stops
                 for (int& k : source_owner) k = -1;
                 if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) scope.tone_step = ~0ull;
                 render_close();
-                // A new rate on a card that the input also uses in exclusive mode: the input is opened again at that
-                // rate while the output is closed, then the output (same_card).
-                const uint32_t rate = static_cast<uint32_t>(std::llround(rq));
-                const bool linked = rate != 0 && sh == SHARE_EXCLUSIVE && in.slot >= 0 &&
-                                    in.share == SHARE_EXCLUSIVE && same_card(dev, in.ws.id);
-                if (linked && !reopen_input(nullptr, in.share, in.processing, sysfx_held, err, sizeof(err), rate))
-                    std::printf("reopening the input at the output's rate: %s\n", err);
-                if (rq != 0) g_rate_req[1] = rate;
+                if (rate != 0 || std::wcscmp(dev, old_id) != 0) g_rate_req[1] = rate;
                 bool ok = render_open(dev, sh, err, sizeof(err));
                 if (!ok) {
                     std::printf("reopening the output: %s\n", err);
@@ -2812,8 +2857,7 @@ int main(int argc, char** argv) {
                 host_publish_state(&host);
                 if (ok) {
                     r->results[0] = rslot;
-                    reply(r, 0, sh != SHARE_EXCLUSIVE ? "output shared" :
-                                (linked ? "output and input reopened" : "output exclusive"));
+                    reply(r, 0, sh == SHARE_EXCLUSIVE ? "output exclusive" : "output shared");
                 } else {
                     fail(r, &status, 6, rslot >= 0 ? "reopen failed; output as before" : "reopen failed; no output");
                 }

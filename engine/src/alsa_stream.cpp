@@ -144,7 +144,9 @@ int audio_open(AlsaStream* s, const StreamConfig* cfg, char* err, size_t errlen)
         return -1;
     }
     unsigned rate = cfg->rate != 0 ? cfg->rate : kAlsaSharedRate;
-    e = snd_pcm_hw_params_set_rate_near(pcm, hw, &rate, nullptr);
+    // Never silently substitute a neighbouring rate for an explicit measurement rate.
+    e = !shared && cfg->rate ? snd_pcm_hw_params_set_rate(pcm, hw, rate, 0)
+                             : snd_pcm_hw_params_set_rate_near(pcm, hw, &rate, nullptr);
     if (e < 0) {
         fail(err, errlen, "rate", e);
         snd_pcm_close(pcm);

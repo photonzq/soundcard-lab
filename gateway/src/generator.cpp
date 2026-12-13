@@ -1326,7 +1326,8 @@ static void input_message(const Msg* m) {
     G->input_message = reply_or_status(r);
     // a new rate on a card the output also uses reopened the output too (code 60, interfaces.md, Section 17.6): the
     // engine made the generator again, so every tone and source has stopped, as after an output reopen
-    if (ok && std::strcmp(r.reply, "input and output reopened") == 0) outputs_off(true);
+    if (std::strcmp(r.reply, "input and output reopened") == 0 ||
+        std::strcmp(r.reply, "rate change failed, stopped") == 0) outputs_off(true);
 }
 
 static void outputs_off(bool clear_messages) {

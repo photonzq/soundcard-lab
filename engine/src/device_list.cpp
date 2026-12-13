@@ -48,6 +48,18 @@ int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t
                     if (fs[k].rate == kDeviceRates[b]) r.exclusive_rates |= 1u << b;
             utf8_of(d.id, r.id, sizeof(r.id));
             std::snprintf(r.name, sizeof(r.name), "%s", d.name);
+            // Refresh cannot open a hardware PCM already in exclusive use. Keep its last
+            // successful probe only for the same active endpoint and direction.
+            if (nf < 0) {
+                const auto* header = static_cast<DeviceListHeader*>(base);
+                const auto* old = device_list_records(base);
+                for (uint32_t j = 0; j < header->count; ++j) {
+                    if (!old[j].in_use || old[j].direction != r.direction || std::strcmp(old[j].id, r.id)) continue;
+                    r.exclusive_formats = old[j].exclusive_formats;
+                    r.exclusive_rates = old[j].exclusive_rates;
+                    break;
+                }
+            }
             out.push_back(r);
         }
     }
