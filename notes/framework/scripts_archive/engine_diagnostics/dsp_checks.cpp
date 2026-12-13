@@ -1637,9 +1637,18 @@ static void check_lockin() {
             }
             return got;
         };
+        // and the outputs that depart by more than 1e-4, printed: how many, and the first ones with their R / R0
         const auto departure = [&](const std::vector<LockinOutput>& o) {
             double e = 0.0;
-            for (const LockinOutput& q : o) e = std::fmax(e, std::fabs(std::hypot(q.xy[0], q.xy[1]) - R0) / R0);
+            size_t bad = 0;
+            for (size_t i = 0; i < o.size(); ++i) {
+                const double d = std::fabs(std::hypot(o[i].xy[0], o[i].xy[1]) - R0) / R0;
+                e = std::fmax(e, d);
+                if (d > 1e-4 && bad++ < 4)
+                    std::printf("    output %zu after the change (capture index %llu): R / R0 = %.6f\n", i,
+                                static_cast<unsigned long long>(o[i].index), std::hypot(o[i].xy[0], o[i].xy[1]) / R0);
+            }
+            std::printf("    outputs departing by more than 1e-4: %zu of %zu\n", bad, o.size());
             return e;
         };
         feed(0, 2 * kFs);  // its own settling, 0.5 s, well within the first 2 s
