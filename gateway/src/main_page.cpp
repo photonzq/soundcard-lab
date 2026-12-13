@@ -53,6 +53,10 @@ static_assert(WIN_BLACKMAN_HARRIS_7 == 4 && AVG_NONE == 3 && CROSS_REAL == 2, "s
 // ---- the part's state ---------------------------------------------------------------------------------------------------
 
 static uint64_t g_res_scope_n = 0, g_res_spec_n = 0, g_res_persist_n = 0;  // numbers of the results last read
+// the scope's triggered average at full rate (slot 9, plan Section 52), for the measurements and the CSV
+static uint64_t g_res_avg_n = 0;
+static Result g_avg_res;
+static bool g_have_avg_res = false;
 static Result g_scope_res, g_spec_res, g_scratch;
 static std::string g_coded;  // the latest persistence picture's zero-run coding, its buffer kept between pictures
 static bool g_have_scope_res = false, g_have_spec_res = false;
@@ -87,6 +91,11 @@ static void result_take(Result* dst, Result* src) {
 }
 
 const Result* main_scope_result() { return G->results != nullptr && g_have_scope_res ? &g_scope_res : nullptr; }
+const Result* main_scope_average_result() {
+    // the full-rate average while the scope's newest result is the average (plan Section 52)
+    return G->results != nullptr && g_have_scope_res && (g_scope_res.h.flags & RESF_AVERAGED) && g_have_avg_res
+               ? &g_avg_res : nullptr;
+}
 const Result* main_spectrum_result() { return G->results != nullptr && g_have_spec_res ? &g_spec_res : nullptr; }
 const std::vector<PersistRange>& main_persist_ranges() { return g_persist_ranges; }
 const std::string& main_scope_state() { return g_scope_state; }
@@ -146,7 +155,10 @@ MainCmd main_spectrum_command(yyjson_mut_val* c, double fs) {
     cmd.code = CMD_SPECTRUM_SET;
     const int64_t avg = std::max(0, index_of(kAverageModes, 4, jstr(c, "average", "none"))) |
                         (jbool(c, "triggered", false) ? (1 << 16) : 0) |
-                        (jbool(c, "reject_overload", false) ? (1 << 17) : 0);  // Section 51
+                        (jbool(c, "reject_overload", false) ? (1 << 17) : 0) |  // Section 51
+        // the vector average (Section 52): only of triggered frames, and not with peak hold
+        (jbool(c, "vector", false) && jbool(c, "triggered", false) && jstr(c, "average", "none") != "peak" ?
+             (1 << 18) : 0);
     cmd.args = {jnum(c, "overlap", 0.5), kSpectrumPublishS};
     cmd.iargs = {jint(c, "nfft", 8192), std::max(0, window_code(jstr(c, "window", "flattop").c_str())), avg,
                  main_spectrum_count(c, fs)};
@@ -166,6 +178,17 @@ bool main_spectrum_cross_command(yyjson_mut_val* c, MainCmd* out) {
     out->args.clear();
     out->iargs = {form, a, b};
     return true;
+}
+
+// The scope's triggered average (code 48; plan Section 52): action 0 sets the mode and count and starts it again.
+MainCmd main_scope_average_command(yyjson_mut_val* c, int64_t action) {
+    static const char* const kSavgModes[] = {"off", "linear", "exponential"};
+    const int64_t mode = std::max(0, index_of(kSavgModes, 3, jstr(c, "mode", "off")));
+    const int64_t count = mode == 1 && jstr(c, "length_by", "count") == "unbounded" ? 0 : jint(c, "count", 64);
+    MainCmd cmd;
+    cmd.code = CMD_SCOPE_AVERAGE;
+    cmd.iargs = {action, mode, count};
+    return cmd;
 }
 
 void main_set_persist_rate(double rate) { g_persist_rate = rate; }
@@ -211,6 +234,8 @@ static void forget(const char* slot) {
     if (std::strcmp(slot, "scope") == 0) {
         g_res_scope_n = n;
         g_have_scope_res = false;
+        g_res_avg_n = results_published(G->results, "scope_average");
+        g_have_avg_res = false;
     } else {
         g_res_spec_n = n;
         g_have_spec_res = false;
@@ -292,6 +317,18 @@ static void spectrum_set() {
     G->state_dirty = true;
 }
 
+static void scope_average_set() {
+    if (G->results == nullptr || !has_slot("scope_average")) {
+        say("scope_average", jstr(S("scope_average"), "mode", "off") != "off" ? "averaging needs the engine" : "");
+        return;
+    }
+    CmdResult r = send_cmd(main_scope_average_command(S("scope_average"), 0));
+    if (cmd_ok(&r) && jbool(S("scope_average"), "hold", false)) gw_cmd(CMD_SCOPE_AVERAGE, 0, {}, {1, 0, 0});
+    forget("scope");
+    say("scope_average", gw_said(r));
+    G->state_dirty = true;
+}
+
 void main_engine_setup() {
     // Every setting to an engine just found (gateway.py, _engine_setup, its first part).
     gw_cmd(CMD_DELTA_SET, 0, {jnum(S("scope"), "delta", 0.0)});
@@ -299,6 +336,7 @@ void main_engine_setup() {
         gw_cmd(CMD_SCOPE_OFF);
     else
         scope_set();  // with the persistence, when it is on
+    scope_average_set();  // off as well: an engine may keep an average from an earlier gateway (Section 52)
     if (g_scope_state == "stopped" || !jbool(S("persist"), "on", false))
         persist_set();  // off as well: an engine may keep it on from an earlier gateway
     spectrum_set();
@@ -361,6 +399,7 @@ void main_init() {
     store_default("spectrogram", "spectrogram");
     store_default("measure", "measure");
     store_default("persist", "persist");
+    store_default("scope_average", "scope_average");
     g_scope_state = "running";
     g_persist_tag = 0;
     g_persist_ranges.clear();
@@ -474,6 +513,11 @@ static void send_engine_traces() {
             G->state_dirty = true;
             if (!(h.flags & RESF_STOPPED))  // free-running Single: the first trace, then the scope stops
                 gw_spawn([]() { gw_cmd(CMD_SCOPE_OFF); });
+        }
+        if ((h.flags & RESF_AVERAGED) && results_read_slot(G->results, "scope_average", g_res_avg_n, &g_scratch)) {
+            result_take(&g_avg_res, &g_scratch);  // the full-rate average beside it (Section 52)
+            g_have_avg_res = true;
+            g_res_avg_n = g_avg_res.number;
         }
         std::string data = bin_header(KIND_SCOPE, h.channels, h.points, (h.flags & RESF_MINMAX) ? FLAG_MINMAX : 0, h.x0, h.dx);
         bin_append_f32s(&data, g_scope_res.f32(), static_cast<size_t>(h.channels) * h.points);
@@ -638,10 +682,20 @@ std::string main_readout() {
             hints.push_back(ms[c].valid ? ms[c].f1_hz : kNaN);
         }
     }
-    // The raw frames of the trace shown, for the waveform measurements (gateway.py, _trace_frames).
+    // The raw frames of the trace shown, for the waveform measurements (gateway.py, _trace_frames); while the scope
+    // shows the triggered average, its full-rate frames (slot 9, Section 52).
     if (live && g_have_scope_res && G->stream != nullptr) {
         std::vector<float> x;
-        if (stream_copy_range(G->stream, g_scope_res.h.first_index, g_scope_res.h.end_index, &x)) {
+        const Result* avg = main_scope_average_result();
+        bool have = false;
+        if (avg != nullptr) {
+            const uint32_t ch = avg->h.channels, n = avg->h.points;
+            x.resize(static_cast<size_t>(ch) * n);
+            for (uint32_t c = 0; c < ch; ++c)
+                for (uint32_t i = 0; i < n; ++i) x[static_cast<size_t>(i) * ch + c] = avg->f32()[static_cast<size_t>(c) * n + i];
+            have = ch == G->stream->channels;
+        }
+        if (have || (avg == nullptr && stream_copy_range(G->stream, g_scope_res.h.first_index, g_scope_res.h.end_index, &x))) {
             const uint32_t ch = G->stream->channels;
             const uint64_t frames = ch ? x.size() / ch : 0;
             if (frames >= 2) {
@@ -649,6 +703,21 @@ std::string main_readout() {
                                                             hints.data(), static_cast<uint32_t>(hints.size()));
                 for (const MeasWaveform& m : w) yyjson_mut_arr_append(wav, meas_waveform_json(d, &m));
             }
+        }
+    }
+    if (live && g_have_scope_res) {  // the scope's triggered average, while it is on (Section 52)
+        ScopeResultInfo si;
+        std::memcpy(&si, g_scope_res.raw_header + 152, sizeof(si));
+        if (si.mode != 0) {
+            yyjson_mut_val* sa = yyjson_mut_obj(d);
+            jset_str(d, sa, "mode", si.mode == 2 ? "exponential" : "linear");
+            jset_int(d, sa, "records", static_cast<int64_t>(si.records));
+            jset_int(d, sa, "target", si.count);
+            jset_bool(d, sa, "complete", si.complete != 0);
+            jset_bool(d, sa, "held", si.held != 0);
+            jset_int(d, sa, "skipped", static_cast<int64_t>(si.skipped));
+            jset_bool(d, sa, "showing", (g_scope_res.h.flags & RESF_AVERAGED) != 0);
+            jset_val(d, o, "scope_average", sa);
         }
     }
     if (live) {
@@ -800,6 +869,7 @@ struct SpecKeys {
     double overlap, seconds;
     bool triggered;
     bool reject_overload;
+    bool vector;
 };
 
 static SpecKeys spec_keys(yyjson_mut_val* c) {
@@ -818,6 +888,7 @@ static SpecKeys spec_keys(yyjson_mut_val* c) {
     k.pair_b = two ? yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 1)) : 1;
     k.triggered = jbool(c, "triggered", false);
     k.reject_overload = jbool(c, "reject_overload", false);
+    k.vector = jbool(c, "vector", false);
     return k;
 }
 
@@ -850,13 +921,14 @@ static void spectrum_message(const Msg* m) {
     }
     if (mhas(m, "triggered")) jset_bool(d, c, "triggered", mbool(m, "triggered", false));
     if (mhas(m, "reject_overload")) jset_bool(d, c, "reject_overload", mbool(m, "reject_overload", false));
+    if (mhas(m, "vector")) jset_bool(d, c, "vector", mbool(m, "vector", false));
     const SpecKeys now = spec_keys(c);
     const bool nfft_changed = now.nfft != before.nfft;
     const bool changed = nfft_changed || now.window != before.window || now.overlap != before.overlap ||
                          now.average != before.average || now.length_by != before.length_by ||
                          now.count != before.count || now.seconds != before.seconds || now.cross != before.cross ||
                          now.pair_a != before.pair_a || now.pair_b != before.pair_b || now.triggered != before.triggered ||
-                         now.reject_overload != before.reject_overload;
+                         now.reject_overload != before.reject_overload || now.vector != before.vector;
     const std::string action = mstr(m, "action", "");
     if (G->results != nullptr) {
         if (changed) spectrum_set();
@@ -880,9 +952,44 @@ static void spectrum_message(const Msg* m) {
     if (nfft_changed) gen_tone_nfft_changed();  // a tone locked to an FFT bin moves with the FFT length
 }
 
+// The scope's triggered average (Section 52): its settings, and `action` restart, stop or continue.
+static void scope_average_message(const Msg* m) {
+    yyjson_mut_doc* d = SD();
+    yyjson_mut_val* c = S("scope_average");
+    static const char* const kSavgModes[] = {"off", "linear", "exponential"};
+    static const char* const kSavgBy[] = {"count", "unbounded"};
+    const std::string mode0 = jstr(c, "mode", "off"), by0 = jstr(c, "length_by", "count");
+    const int64_t count0 = jint(c, "count", 64);
+    if (mstr_in(m, "mode", kSavgModes, 3)) jset_str(d, c, "mode", mstr(m, "mode", ""));
+    if (mstr_in(m, "length_by", kSavgBy, 2)) jset_str(d, c, "length_by", mstr(m, "length_by", ""));
+    if (mhas(m, "count"))
+        jset_int(d, c, "count", static_cast<int64_t>(clampd(mnum(m, "count", static_cast<double>(count0)), 1.0, 1e6)));
+    const bool changed = jstr(c, "mode", "off") != mode0 || jstr(c, "length_by", "count") != by0 ||
+                         jint(c, "count", 64) != count0;
+    const std::string action = mstr(m, "action", "");
+    if (changed) {
+        jset_bool(d, c, "hold", false);
+        scope_average_set();
+    }
+    if (G->results == nullptr) return;
+    if (action == "restart") {
+        CmdResult r = send_cmd(main_scope_average_command(c, 3));
+        jset_bool(d, c, "hold", false);
+        forget("scope");
+        say("scope_average", gw_said(r));
+    } else if (action == "stop" || action == "continue") {
+        CmdResult r = send_cmd(main_scope_average_command(c, action == "stop" ? 1 : 2));
+        jset_bool(d, c, "hold", action == "stop");
+        say("scope_average", gw_said(r));
+    }
+    G->state_dirty = true;
+}
+
 bool main_handle(const char* kind, const Msg* m) {
     if (std::strcmp(kind, "scope") == 0)
         scope_message(m);
+    else if (std::strcmp(kind, "scope_average") == 0)
+        scope_average_message(m);
     else if (std::strcmp(kind, "persist") == 0)
         persist_message(m);
     else if (std::strcmp(kind, "spectrogram") == 0)
@@ -930,6 +1037,7 @@ void main_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, m, "spectrogram", sg);
     jset_val(d, m, "measure", jcopy(d, S("measure")));
     jset_val(d, m, "persist", jcopy(d, S("persist")));
+    jset_val(d, m, "scope_average", jcopy(d, S("scope_average")));
 }
 
 // ---- hooks for other parts ----------------------------------------------------------------------------------------------

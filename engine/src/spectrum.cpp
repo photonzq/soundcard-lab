@@ -79,8 +79,9 @@ bool welch_init(Welch* s, const WelchConfig* cfg) {
     s->spec_b = static_cast<double*>(std::malloc((n + 2) * sizeof(double)));
     s->acc = static_cast<double*>(std::calloc(size_t{bins} * cfg->channels, sizeof(double)));
     s->xacc = static_cast<double*>(std::calloc(2 * size_t{bins}, sizeof(double)));
+    s->vacc = static_cast<double*>(std::calloc(2 * size_t{bins} * cfg->channels, sizeof(double)));
     if (!s->fft || !s->window || !s->segment || !s->buf || !s->work || !s->spec || !s->spec_a || !s->spec_b ||
-        !s->acc || !s->xacc || !window_fill_d(cfg->window, n, s->window)) {
+        !s->acc || !s->xacc || !s->vacc || !window_fill_d(cfg->window, n, s->window)) {
         welch_free(s);
         return false;
     }
@@ -102,6 +103,7 @@ void welch_free(Welch* s) {
     std::free(s->spec_b);
     std::free(s->acc);
     std::free(s->xacc);
+    std::free(s->vacc);
     std::free(s->wcorr);
     std::memset(s, 0, sizeof(*s));
 }
@@ -109,6 +111,7 @@ void welch_free(Welch* s) {
 void welch_clear(Welch* s) {
     std::memset(s->acc, 0, size_t{welch_bins(s)} * s->cfg.channels * sizeof(double));
     std::memset(s->xacc, 0, 2 * size_t{welch_bins(s)} * sizeof(double));
+    std::memset(s->vacc, 0, 2 * size_t{welch_bins(s)} * s->cfg.channels * sizeof(double));
     s->segments = 0;
     s->rejected = 0;
     s->fill = 0;
@@ -136,11 +139,26 @@ static void process_segment(Welch* s) {
         for (uint32_t i = 0; i < n; ++i) s->buf[i] = (x[i] - mean) * s->window[i];
         fft_reald_forward(s->fft, s->buf, s->spec, s->work);
         double* a = s->acc + size_t{c} * bins;
-        for (uint32_t k = 0; k < bins; ++k) {
-            double re = s->spec[2 * k], im = s->spec[2 * k + 1], p = re * re + im * im;
-            if (replace) a[k] = p;
-            else if (mode == AVG_PEAK_HOLD) a[k] = p > a[k] ? p : a[k];
-            else a[k] += (p - a[k]) * w;
+        if (s->cfg.vector) {
+            // the complex spectrum rotated to the trigger, X_k exp(-i 2 pi k shift / n), averaged as a complex
+            // number; the power row is the power of that mean (Section 52)
+            double* v = s->vacc + 2 * size_t{c} * bins;
+            const double step = -2.0 * 3.14159265358979323846 * s->shift / n;
+            for (uint32_t k = 0; k < bins; ++k) {
+                const double cr = std::cos(step * k), ci = std::sin(step * k);
+                const double re = s->spec[2 * k] * cr - s->spec[2 * k + 1] * ci;
+                const double im = s->spec[2 * k] * ci + s->spec[2 * k + 1] * cr;
+                if (replace) { v[2 * k] = re; v[2 * k + 1] = im; }
+                else { v[2 * k] += (re - v[2 * k]) * w; v[2 * k + 1] += (im - v[2 * k + 1]) * w; }
+                a[k] = v[2 * k] * v[2 * k] + v[2 * k + 1] * v[2 * k + 1];
+            }
+        } else {
+            for (uint32_t k = 0; k < bins; ++k) {
+                double re = s->spec[2 * k], im = s->spec[2 * k + 1], p = re * re + im * im;
+                if (replace) a[k] = p;
+                else if (mode == AVG_PEAK_HOLD) a[k] = p > a[k] ? p : a[k];
+                else a[k] += (p - a[k]) * w;
+            }
         }
         if (s->cross_form != CROSS_OFF) {
             if (c == s->cross_a) std::memcpy(s->spec_a, s->spec, (n + 2) * sizeof(double));

@@ -32,10 +32,11 @@ const sliceRowPlot = new Plot($("sg-slice-row"), 10, () => drawMarked.now("spect
 const sliceBinPlot = new Plot($("sg-slice-bin"), 10, () => drawMarked.now("spectrogram"));
 corrPlot.m.l = sliceRowPlot.m.l = sliceBinPlot.m.l = 48;
 
-// The frequency axis shared by the spectrum and the spectrogram (plot.js), linear or logarithmic as the Display
-// panel says.
+// The frequency axis shared by the spectrum and the spectrogram (plot.js), linear or logarithmic and from the lowest
+// to the highest frequency as the Display panel says.
 function freqAxis(rate, df) {
-    return freqAxisOf($("xaxis").value === "log", rate, df);
+    const [lo, hi] = freqLimits($("f-lo"), $("f-hi"));
+    return freqAxisOf($("xaxis").value === "log", rate, df, lo, hi);
 }
 
 function inputRate() {
@@ -122,6 +123,42 @@ const sigDecimals = v => Math.min(6, Math.max(0, 3 - Math.floor(Math.log10(Math.
 // number of the unit for the axis's labels, and the list keeps its ten steps. With no channel converted the list
 // keeps its full-scale meaning. Channels the calibration cannot convert are drawn in FS on the same axis and named so.
 const scopeChannels = () => scopeFrame ? scopeFrame.channels : inputChannels();
+
+// The scope's channels shown (README, Display): a tickbox per input channel beside Scope, in the trace's colour; a
+// channel unticked is not drawn, not counted in Auto's range and left out of the persistence picture. Its trigger and
+// its measurements stay. Kept in the browser per page, as the plots' layout is.
+const scopeHidden = new Set();
+let scopeChsBuilt = -1;
+function scopeShows(ch) { return !scopeHidden.has(ch); }
+function scopeChannelBoxes(n) {
+    if (n === scopeChsBuilt) return;
+    if (scopeChsBuilt < 0) {  // the first time: the channels hidden before the reload
+        for (const v of (recalled("scope-hidden") || "").split(",")) if (v !== "" && v >= 0) scopeHidden.add(+v);
+    }
+    scopeChsBuilt = n;
+    const items = [];
+    for (let ch = 0; n > 1 && ch < n; ch++) {  // one channel: nothing to choose
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.id = `scope-ch-${ch}`;
+        cb.checked = scopeShows(ch);
+        cb.addEventListener("change", () => {
+            if (cb.checked) scopeHidden.delete(ch); else scopeHidden.add(ch);
+            remember("scope-hidden", [...scopeHidden].sort((a, b) => a - b).join(","));
+            persistCache = null;  // the picture painted again without the channel
+            requestDraw();
+        });
+        const lab = document.createElement("label");
+        lab.title = `Show channel ${ch + 1} in the scope`;
+        const key = document.createElement("span");
+        key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colour of its trace
+        key.textContent = String(ch + 1);
+        lab.append(cb, key);
+        items.push(lab, " ");
+    }
+    $("scope-chs").replaceChildren(...items);
+}
+
 
 function scopeScale() {
     const fs = listValues($("vrange"));  // ascending
@@ -213,6 +250,7 @@ function scopeAutoRange(frame) {
     let lo = Infinity, hi = -Infinity;
     const d = frame.data, n = frame.points || d.length, nch = frame.channels || 1;
     for (let ch = 0; ch < nch; ch++) {
+        if (!scopeShows(ch)) continue;  // Auto holds the channels shown
         const k = linFactor(ch), end = Math.min(d.length, (ch + 1) * n);
         for (let i = ch * n; i < end; i++) {
             const v = d[i] * k;
@@ -332,6 +370,7 @@ function drawScope() {
     if (scopeFrame && !picture) {  // the newest trace, which the persistence picture replaces
         const f = scopeFrame;
         for (let ch = 0; ch < f.channels; ch++) {
+            if (!scopeShows(ch)) continue;  // a channel unticked beside Scope
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
             const k = linFactor(ch);  // v = K x (interfaces.md, Section 22.6)
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
@@ -341,9 +380,23 @@ function drawScope() {
         }
     }
     P.unclip();
+    // The mini legend at the plot's top left, as the Lock-in's strip chart has it: each channel drawn, in its colour.
+    if (scopeFrame && scopeFrame.channels > 1) {
+        c.font = FONT;
+        c.textAlign = "left";
+        c.textBaseline = "top";
+        let k = 0;
+        for (let ch = 0; ch < scopeFrame.channels; ch++) {
+            if (!scopeShows(ch)) continue;
+            c.fillStyle = cssVar(TRACES[ch % TRACES.length]);
+            c.fillText(`Ch ${ch + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k++);
+        }
+    }
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
     scopeCursor();
     if (!scopeFrame) P.message(noDataText());
+    else if (!Array.from({length: scopeFrame.channels}, (_, ch) => ch).some(scopeShows))
+        P.message("No channel ticked beside Scope in the Display panel");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(xUnit, yp.unit || sharedUnit(scopeUnitRows()));
@@ -498,6 +551,7 @@ function persistCanvas(f, now) {
     let first = f.rowFirst, end = f.rowEnd;
     // the lit bytes of channel ch from offset `at` of its picture, `count` of them from src[from]
     const paint = (ch, at, src, from, count) => {
+        if (!scopeShows(ch)) return;  // a channel unticked beside Scope
         const t = tables[ch];
         for (let j = 0; j < count; j++) {
             const v = src[from + j];
@@ -790,7 +844,8 @@ function sgPrepare() {
     const P = sgramPlot, waterfall = $("sg-orient").value === "waterfall";
     const F = Math.max(1, Math.round((waterfall ? P.pw : P.ph) * P.dpr));
     const s = sgScale();  // new units or a new calibration repaint too
-    const key = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("sg-cmap").value, $("sg-top").value,
+    const key = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value, $("sg-cmap").value,
+                 $("sg-top").value,
                  $("sg-bottom").value, inputRate(), s.off, s.shift].join(",");
     if (key === sg.key) return;
     sg.key = key;
@@ -1218,18 +1273,21 @@ function sendMeasure() {
 
 function sendSpectrum(extra) {
     if (!extra || extra.action !== "stop") { specSingleArmed = false; specSingleSkip = 0; specSingleFreeze = false; }
-    const [average, lengthBy] = $("avg").value.split(":");
+    const [kind, lengthBy] = $("avg").value.split(":");
+    const vector = kind[0] === "v", average = vector ? kind.slice(1) : kind;  // the vector averages (Section 52)
     send(Object.assign({type: "spectrum", nfft: parseInt($("nfft").value, 10), window: $("window").value,
                         overlap: parseFloat($("overlap").value), average, length_by: lengthBy, count: parseInt($("avg-count").value, 10) || 1,
                         seconds: parseFloat($("avg-seconds").value) || 1, cross: $("cross").value,
                         pair: [parseInt($("cross-a").value || "0", 10), parseInt($("cross-b").value || "1", 10)],
-                        triggered: $("spec-triggered").checked, reject_overload: $("avg-reject").checked},
+                        triggered: $("spec-triggered").checked, reject_overload: $("avg-reject").checked, vector},
                        extra || {}));
 }
 
 // The averaging's box (interfaces.md, Section 9.1): only the length the mode uses, Restart only where an average can
 // start again, and a summary line that names the mode until the first readout states the progress.
 const AVG_TEXT = {"linear:unbounded": "linear, until stopped", "linear:count": "linear, a number of FFT frames",
+                  "vlinear:count": "vector, a number of FFT frames", "vlinear:unbounded": "vector, until stopped",
+                  "vexponential:count": "vector, exponential",
                   "linear:seconds": "linear, a duration", "exponential:count": "exponential",
                   "exponential:seconds": "exponential", "peak:unbounded": "peak hold",
                   "none:unbounded": "latest FFT frame only"};
@@ -1854,7 +1912,10 @@ function optText(id) {
 
 function showSummaries(m) {
     const sys = CalUnits.system();
-    const sDisp = `${optText("xaxis")} frequency axis` +
+    fitFreqLists($("f-hi"), inputRate());  // no highest frequency above half the input's rate offered
+    const range = $("f-lo").value === "auto" && $("f-hi").value === "half" ? "" :
+        `, ${optText("f-lo")} to ${optText("f-hi").replace(/^Half/, "half")}`;
+    const sDisp = `${optText("xaxis")} frequency axis${range}` +
         (sys !== "fs" ? ", " + CalUnits.SYSTEMS[sys].label.replace(/^./, ch => ch.toLowerCase()) : "") +
         (m.running === false ? ", held" : "");
     putText($("sum-display"), sDisp, sDisp);
@@ -1931,6 +1992,7 @@ function showState(m) {
     CalUnits.update(m);  // the calibration in force; a change redraws (unitsChanged)
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     showOffset(m);
+    scopeChannelBoxes(inputChannels());
     if (!synced) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;
@@ -1950,12 +2012,14 @@ function showState(m) {
         $("overlap").value = String(m.spectrum.overlap);
         $("m-flo").value = m.measure.f_lo; $("m-fhi").value = m.measure.f_hi; $("m-harm").value = m.measure.harmonics;
         const avg = m.spectrum.average, by = (avg === "peak" || avg === "none") ? "unbounded" : m.spectrum.length_by;
-        $("avg").value = avg + ":" + (avg === "exponential" && by === "unbounded" ? "count" : by);
+        $("avg").value = (m.spectrum.vector && m.spectrum.triggered && avg !== "peak" && avg !== "none" ? "v" : "") +
+            avg + ":" + (avg === "exponential" && by === "unbounded" ? "count" : by);
         $("avg-count").value = m.spectrum.count;
         $("avg-seconds").value = m.spectrum.seconds;
         $("cross").value = m.spectrum.cross;
         $("avg-reject").checked = !!m.spectrum.reject_overload;
         $("spec-triggered").checked = !!m.spectrum.triggered;
+        vectorOptions();
         averagingInputs();
         crossFields();
         $("sg-nfft").value = String(m.spectrogram.nfft);
@@ -1972,6 +2036,7 @@ function showState(m) {
     }
     if (!actionNotes.has("scope-msg")) showReply("scope-msg", own(m, "scope.message", m.scope.message));
     showReply("persist-msg", m.persist && m.persist.on ? own(m, "persist.message", m.persist.message) : "");
+    followScopeAverage(m);
     showReply("spec-msg", own(m, "spectrum.message", m.spectrum.message));
     const nin = m.input ? m.input.channels : 0;
     setOptions($("tchan"), nin, i => "Channel " + (i + 1));
@@ -2150,6 +2215,7 @@ function showReadout(m) {
     showIn($("scope-info"), si);
     $("scope-info").title = si;
     persistCount();
+    showScopeAverage(m);
     const missed = m.missed_frames || 0;
     showIn($("scope-missed"), missed > 0 ? `${fnum(missed, 6, 0, false)} frames missed by the gateway` : "");
     $("scope-missed").title = missed > 0 ? `${missed} frames of the input missed by the gateway since its reader ` +
@@ -2165,7 +2231,13 @@ function showReadout(m) {
     const avgText = box => {
         const n = box(m.segments, cw, 0), N = box(m.target, cw, 0), secs = box(m.data_seconds, 3, 1);
         let t;
-        if (sp.average === "none") t = "Latest FFT frame only";
+        if (sp.vector && sp.triggered && sp.average !== "none") {  // the vector average (Section 52)
+            const mEq = m.equivalent_segments > 0 ? m.equivalent_segments : m.segments;
+            const down = mEq > 0 ? box(10 * Math.log10(mEq), 2, 1) : box(null, 2, 1);
+            t = sp.average === "exponential" ? `Vector, exponential, time constant ${N} FFT frames; ${n} so far` :
+                m.target > 0 ? `Vector: ${n} of ${N} FFT frames` : `Vector: ${n} FFT frames, until stopped`;
+            t += `; noise not locked to the trigger about ${down} dB down`;
+        } else if (sp.average === "none") t = "Latest FFT frame only";
         else if (sp.average === "peak") t = `Peak hold over ${n} FFT frames`;
         else if (sp.average === "exponential") t = `Exponential, time constant ${N} FFT frames; ${n} so far`;
         else if (m.target > 0) t = `Linear: ${n} of ${N} FFT frames (${secs} s of data)`;
@@ -2424,7 +2496,8 @@ function showMeasurements(m, stale) {
     // Kept short: who computed the tables, and their band only where it is not the one set (the band's summary gives
     // that; ui_audit.md, MAIN-14), with both in the title. The units are in the Display summary and the Units list,
     // whose tooltip names the calibration; the definitions are in the Measurements bubble.
-    const who = m.source === "engine" ? "By the engine" : "By the gateway";
+    const who = (m.source === "engine" ? "By the engine" : "By the gateway") +
+        (m.scope_average && m.scope_average.showing ? ", the waveform's of the triggered average" : "");
     const bandText = band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz` : "";
     const set = state && state.measure ? state.measure : null;
     const asSet = band && set && Math.abs(band[0] - set.f_lo) < 0.05 && Math.abs(band[1] - set.f_hi) < 0.05;
@@ -2530,7 +2603,7 @@ refreshScopeY = scaleControl("scope-y", {values: () => VRANGE_VALUES,
     set: v => setField($("vrange"), v), text: v => v === "auto" ? "Auto" : listText($("vrange"), v),
     // Auto's range is drawn in the axis's units; the steps go through the list's values (scopeListOf)
     auto: () => scopeAuto ? scopeListOf(Math.max(Math.abs(scopeAuto.ymin), Math.abs(scopeAuto.ymax))) : null});
-$("xaxis").addEventListener("change", requestDraw);
+["xaxis", "f-lo", "f-hi"].forEach(id => $(id).addEventListener("change", requestDraw));
 // Use the side-panel options as the only source of limits. scaleControl steps positive values,
 // so step through one-based positions in ascending order, including for negative dB levels.
 const spectralScales = [];
@@ -2614,7 +2687,11 @@ $("spec-single").addEventListener("click", () => {
 ["cross", "cross-a", "cross-b"].forEach(id => $(id).addEventListener("change", () => crossFields()));
 $("rta-on").addEventListener("change", () => { rtaFields(); requestDraw(); });
 $("rta-bands").addEventListener("change", () => { updateSpecInfo(); requestDraw(); });
-$("spec-triggered").addEventListener("change", () => { updateSpecInfo(); sendSpectrum(); });
+$("spec-triggered").addEventListener("change", () => { vectorOptions(); updateSpecInfo(); sendSpectrum(); });
+$("savg").addEventListener("change", () => { savgFields(); sendScopeAverage(); });
+$("savg-count").addEventListener("change", () => sendScopeAverage());
+$("savg-restart").addEventListener("click", () => sendScopeAverage({action: "restart"}));
+$("savg-hold").addEventListener("click", () => sendScopeAverage({action: savgHeld ? "continue" : "stop"}));
 function syncSgChanBtn() {
     const btn = $("sg-chan-btn"), sel = $("sg-chan");
     if (!btn || !sel) return;
@@ -3039,6 +3116,77 @@ function sgCursor() {
     out.innerHTML = parts.join(", ");
 }
 
+// ---- the scope's triggered average (framework_plan.md, Section 52) ----------------------------------------------------
+//
+// The Scope panel's Averaging list follows the gateway's state (scope_average), not the page's own memory, so that every
+// page shows the average that runs; its count sits in a box of fixed width in the Scope's heading.
+let savgHeld = false;
+function savgFields() {
+    const [mode, by] = $("savg").value.split(":");
+    showFields("savg", mode === "off" ? "" : by);
+    showFields("savgon", mode === "off" ? "" : "on");
+}
+function sendScopeAverage(extra) {
+    const [mode, by] = $("savg").value.split(":");
+    send(Object.assign({type: "scope_average", mode, length_by: by,
+                        count: Math.max(1, parseInt($("savg-count").value, 10) || 1)}, extra || {}));
+}
+function followScopeAverage(m) {
+    const sa = m.scope_average;
+    if (!sa) return;
+    const v = sa.mode === "off" ? "off:count" : sa.mode + ":" + (sa.mode === "exponential" ? "count" : sa.length_by);
+    if (document.activeElement !== $("savg") && $("savg").value !== v) $("savg").value = v;
+    if (document.activeElement !== $("savg-count") && $("savg-count").value !== String(sa.count))
+        $("savg-count").value = String(sa.count);
+    savgHeld = !!sa.hold;
+    putText($("savg-hold"), savgHeld ? "Continue averaging" : "Stop averaging");
+    savgFields();
+    showReply("savg-msg", sa.mode !== "off" ? own(m, "scope_average.message", sa.message) : "");
+}
+// The count in the Scope's heading, from the readout; numbers in boxes of fixed width (interfaces.md, Section 9).
+function showScopeAverage(m) {
+    const el = $("scope-avg");
+    const on = !!(state && state.scope_average && state.scope_average.mode !== "off");
+    if (el.hidden !== !on) el.hidden = !on;
+    if (!on) return;
+    const sa = m.scope_average;
+    let text, plain;
+    if ($("tmode").value === "free") text = plain = "averaging: no trigger in free running";
+    else if (!sa || !sa.records) text = plain = "averaging: waiting for a trigger";
+    else {
+        const w = Math.max(3, String(sa.target || sa.records).length);
+        const n = fnum(sa.records, w, 0, false), N = fnum(sa.target, w, 0, false);
+        if (sa.mode === "exponential") {
+            text = `averaged ${n} traces, time constant ${N}`;
+            plain = `averaged ${sa.records} traces, time constant ${sa.target}`;
+        } else if (sa.target > 0) {
+            text = `averaged ${n} of ${N} traces`;
+            plain = `averaged ${sa.records} of ${sa.target} traces`;
+        } else {
+            text = `averaged ${n} traces`;
+            plain = `averaged ${sa.records} traces`;
+        }
+        const tail = sa.complete ? ", complete" : sa.held ? ", stopped" : "";
+        text += tail;
+        plain += tail;
+    }
+    showIn(el, text);
+    el.title = plain + (sa && sa.skipped ? `; ${sa.skipped} triggered traces not added (a gap in the data)` : "");
+}
+
+// The spectrum's vector averages, listed only while the frames are triggered (Section 52); unticking Trigger with
+// scope turns a vector mode into its power counterpart, which the gateway is then sent.
+function vectorOptions() {
+    const trig = $("spec-triggered").checked;
+    for (const o of $("avg").options || []) if (o.value && o.value[0] === "v") o.hidden = !trig;
+    if (!trig && $("avg").value[0] === "v") {
+        $("avg").value = $("avg").value.slice(1);
+        averagingInputs();
+        return true;
+    }
+    return false;
+}
+
 // ---- correlation, band power and spectrogram slices (framework_plan.md, Section 51) ---------------------------------
 //
 // The cross box's correlation forms: the engine puts the pair's correlation against lag in the cross row, from lag
@@ -3341,6 +3489,8 @@ CalUnits.attach($("units"), {kinds: ["input"], warn: $("units-warn")});
 CalUnits.onChange(unitsChanged);
 
 averagingInputs();
+vectorOptions();
+savgFields();
 crossFields();
 rtaFields();
 bandFields();

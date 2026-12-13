@@ -29,7 +29,7 @@ its documentation (codes at the end). Plan sections are those of `framework_plan
 | Area | Capability | HP model and source | Here | Where it is here, or what is missing |
 |---|---|---|---|---|
 | Spectrum | Averaged spectrum: rms (linear), exponential, peak hold | 35670A (DS15 pp. 2–3) | Built | Main page, Averaging: linear over frames or a duration, exponential, peak hold |
-| Spectrum | Time (vector) averaging of triggered records, overload reject, preview and accept | 35670A (DS15 pp. 2–3) | Partly | Clipped FFT frames can be left out of the spectrum average and counted (Section 51.2); no vector averaging of triggered time records or preview and accept |
+| Spectrum | Time (vector) averaging of triggered records, overload reject, preview and accept | 35670A (DS15 pp. 2–3) | Partly | The scope's triggered average of time records and the spectrum's vector average of triggered frames (Section 52), clipped FFT frames left out and counted (Section 51.2); no preview and accept of single records |
 | Spectrum | Zoom FFT: any centre frequency, down to 122 µHz resolution | 35670A (DS15 p. 3) | Partly | Single frequencies by the lock-in and the harmonic demodulator; the whole-band FFT up to its longest length; no band chosen by centre and span |
 | Spectrum | Log-resolution FFT, 80 proportional filters per decade | 3562A (D13 p. 630) | Partly | Fractional-octave bands and a logarithmic axis from the FFT |
 | Spectrum | Real-time octave bands to ANSI S1.11 Order 3 Type 1-D, equal-confidence averaging | 35670A option 1D1 (DS15 p. 8) | Partly | Bands summed from the FFT's bins, not a standards-conforming filter bank |

@@ -156,9 +156,16 @@
                     </select>
                     <label for="pv-fmin">Lowest frequency</label>
                     <select id="pv-fmin" data-persist>
+                        <option value="auto">Auto</option>
                         <option value="10">10 Hz</option>
                         <option value="20">20 Hz</option>
                         <option value="100" selected>100 Hz</option>
+                    </select>
+                    <label for="pv-fmax">Highest frequency</label>
+                    <select id="pv-fmax" data-persist>
+                        <option value="10000">10 kHz</option>
+                        <option value="20000">20 kHz</option>
+                        <option value="half" selected>Half the rate</option>
                     </select>
                     <label for="pv-bottom">Spectrum bottom</label>
                     <select id="pv-bottom" data-persist>

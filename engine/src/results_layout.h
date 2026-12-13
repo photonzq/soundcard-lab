@@ -22,14 +22,15 @@
 constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // Version 3 added slot 8 (harmonics) after the others, so that no other slot moved, and widened the meters' rows.
 // Version 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan
-// Section 45.
-constexpr uint32_t kResultsLayoutVersion = 4;
-constexpr uint32_t kMaxResultSlots = 9;
+// Section 45. Version 5 added slot 9 (the scope's triggered average at full rate) after the others, plan Section 52.
+constexpr uint32_t kResultsLayoutVersion = 5;
+constexpr uint32_t kMaxResultSlots = 10;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
-                             RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9 };
+                             RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9,
+                             RES_SCOPE_AVG = 10 };
 constexpr uint32_t kFraMaxPoints = 128;
 constexpr uint32_t kFraRows = 11;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc, SNR dB
 // RES_IMPULSE (slot 4): channel 0 the impulse response, channel 1 the noise impulse on the same frames (plan Section 45);
@@ -54,6 +55,11 @@ constexpr uint32_t kPersistSlot = 7;
 // kHarmonicsColumns per input channel of the stream, the slot's max_points counting 32-bit units.
 // HarmonicsResultInfo sits at byte 152 of its buffer header; first_index and end_index give the range used.
 constexpr uint32_t kHarmonicsSlot = 8;
+// RES_SCOPE_AVG (slot 9): the scope's triggered average at full rate (scope_average.h; plan Section 52), one row of
+// `points` = the span's frames per input channel, sample 0 at x0 = -pre / fs from the trigger, written while the
+// average runs, at most ten times a second. ScopeResultInfo sits at byte 152 of its buffer header, as of the
+// scope's results (slot 0).
+constexpr uint32_t kScopeAvgSlot = 9;
 constexpr uint32_t kHarmonicsColumns = 25;
 enum HarmonicsColumn : uint32_t {
     HC_VALID = 0,      // 1 if the row holds a result of this request, else 0 (and the whole row 0)
@@ -127,6 +133,19 @@ struct SpectrumResultInfo {
     uint64_t rejected_segments;  // segments left out for a clipped sample since the average started
 };
 static_assert(sizeof(SpectrumResultInfo) == 8);
+
+// RES_SCOPE (slot 0) and RES_SCOPE_AVG (slot 9) metadata at byte 152 of ResultBuffer: the scope's triggered average
+// (plan Section 52). mode 0 when the average is off.
+struct ScopeResultInfo {
+    uint64_t records;     // records in the average
+    uint64_t skipped;     // triggered records not added: a break in their frames, or their frames overwritten
+    uint64_t generation;  // incremented at every setting and restart of the average
+    uint32_t mode;        // 0 off, 1 linear, 2 exponential (ScopeAverageMode)
+    uint32_t count;       // linear: records in a complete average (0: until stopped); exponential: time constant
+    uint32_t held;        // 1 while stopped by the user
+    uint32_t complete;    // 1 when a linear average of `count` records is complete
+};
+static_assert(sizeof(ScopeResultInfo) == 40);
 // A RES_LOCKIN result's values are 64-bit floats: `points` counts them per row, and the slot's max_points counts
 // 32-bit units (two per value). Bytes 160 to 223 of its buffer header hold the lock-in stream's mapping name.
 
@@ -141,6 +160,7 @@ enum ResultFlags : uint32_t {
     RESF_FILTERED = 1u << 7,    // scope, spectrum, meters, FRA: computed from the filtered input (input_filter.h)
     RESF_PARTIAL = 1u << 8,     // FRA, impulse: a run's result while it measures (and after it was cancelled or failed):
                                 // the stepped points measured so far, or the impulse of the periods averaged so far
+    RESF_AVERAGED = 1u << 9,    // scope: the values are the triggered average (ScopeResultInfo at byte 152)
 };
 
 enum SpectrumScaling : uint32_t {

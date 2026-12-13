@@ -1026,6 +1026,46 @@ static void check_gateway() {
         for (const MainCmd& c : cmds) got.push_back({c.code, c.args, c.iargs});
         check_commands("persist " + std::to_string(i), got, J(v, "commands"));
     }
+    // The triggered averages (framework_plan.md, Section 52): code 48's arguments for each setting, and bit 18 of
+    // code 33's iargs[2] only for a vector average of triggered frames without peak hold.
+    {
+        struct SavgCase {
+            const char* mode;
+            const char* by;
+            int64_t count, action, want_mode, want_count;
+        };
+        for (const SavgCase& k : {SavgCase{"linear", "count", 64, 0, 1, 64}, SavgCase{"linear", "unbounded", 64, 0, 1, 0},
+                                  SavgCase{"exponential", "count", 16, 0, 2, 16}, SavgCase{"off", "count", 64, 0, 0, 64},
+                                  SavgCase{"linear", "count", 64, 1, 1, 64}, SavgCase{"linear", "count", 64, 3, 1, 64}}) {
+            yyjson_mut_val* cfg = yyjson_mut_obj(d);
+            jset_str(d, cfg, "mode", k.mode);
+            jset_str(d, cfg, "length_by", k.by);
+            jset_int(d, cfg, "count", k.count);
+            const MainCmd c = main_scope_average_command(cfg, k.action);
+            const std::string nm = std::string("scope average ") + k.mode + ", " + k.by + ", action " + std::to_string(k.action);
+            check_int(nm + ": code 48", c.code, CMD_SCOPE_AVERAGE);
+            check_int(nm + ": iargs[0], the action", c.iargs.size() > 0 ? c.iargs[0] : -1, k.action);
+            check_int(nm + ": iargs[1], the mode", c.iargs.size() > 1 ? c.iargs[1] : -1, k.want_mode);
+            check_int(nm + ": iargs[2], the count (0: until stopped)", c.iargs.size() > 2 ? c.iargs[2] : -1, k.want_count);
+        }
+        struct VecCase {
+            bool vector, triggered;
+            const char* average;
+            int64_t bit;
+        };
+        for (const VecCase& k : {VecCase{true, true, "linear", 1}, VecCase{true, true, "exponential", 1},
+                                 VecCase{true, false, "linear", 0}, VecCase{true, true, "peak", 0},
+                                 VecCase{false, true, "linear", 0}}) {
+            yyjson_mut_val* cfg = yyjson_mut_obj(d);
+            jset_bool(d, cfg, "vector", k.vector);
+            jset_bool(d, cfg, "triggered", k.triggered);
+            jset_str(d, cfg, "average", k.average);
+            const MainCmd c = main_spectrum_command(cfg, 48000.0);
+            check_int(std::string("spectrum, vector ") + (k.vector ? "on" : "off") + ", " +
+                          (k.triggered ? "triggered" : "not triggered") + ", " + k.average + ": bit 18 (1 = set)",
+                      (c.iargs[2] >> 18) & 1, k.bit);
+        }
+    }
 
     // the page messages, through gw_handle, with the commands sent and the state fields after each
     gw_set_command_hook(stand_in);

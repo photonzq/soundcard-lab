@@ -72,6 +72,7 @@ add_library(engine_core STATIC
     src/meters.cpp
     src/passthrough.cpp
     src/persistence.cpp
+    src/scope_average.cpp
     src/vector_kernels.cpp
     src/input_filter.cpp
     src/codec_parse.cpp

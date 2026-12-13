@@ -764,6 +764,86 @@ check("log spectrum axis labels 20 Hz (1 = yes)", axLog.ticks.some(t => t.f === 
 check("RTA bands cover tightly from <=20 Hz to >=24000 Hz (1 = yes)",
       bands[0].flo <= 20 && bands[bands.length - 1].fhi >= 24000 ? 1 : 0, 1, 0);
 
+// ---- the lowest and highest frequency of the spectrum and the spectrogram (README, Display) -------------------------
+check("the lists open on Auto and Half the rate (1 = today's range)",
+      elements["f-lo"].value === "auto" && elements["f-hi"].value === "half" ? 1 : 0, 1, 0);
+check("the lowest frequency offers Auto and 10 Hz to 1 kHz",
+      elements["f-lo"].options.map(o => o.value).join(",") === "auto,10,20,50,100,200,500,1000" ? 1 : 0, 1, 0);
+check("the highest frequency offers 1 to 20 kHz and half the rate",
+      elements["f-hi"].options.map(o => o.value).join(",") === "1000,2000,5000,10000,20000,half" ? 1 : 0, 1, 0);
+const axRange = sandbox.freqAxisOf(true, 48000, 48000 / 8192, 100, 10000);
+check("100 Hz to 10 kHz: the log axis's ends (fmin + fmax, Hz)", axRange.fmin + axRange.fmax, 10100, 0);
+check("100 Hz to 10 kHz: tight at both edges (frac(100) + 1 - frac(10000))",
+      axRange.frac(100) + 1 - axRange.frac(10000), 0, 1e-12);
+check("a highest frequency above half the rate draws to half the rate (Hz)",
+      sandbox.freqAxisOf(true, 32000, 32000 / 8192, undefined, 20000).fmax, 16000, 0);
+check("a lowest frequency at or above the highest is not taken: log falls back to 20 Hz",
+      sandbox.freqAxisOf(true, 48000, 48000 / 8192, 1000, 1000).fmin, 20, 0);
+check("... and linear to 0 Hz", sandbox.freqAxisOf(false, 48000, 48000 / 8192, 1000, 500).fmin, 0, 0);
+check("Auto and Half the rate read as no limit (1 = both undefined)",
+      run("freqLimits({value: 'auto'}, {value: 'half'}).every(v => v === undefined)") ? 1 : 0, 1, 0);
+run("fitFreqLists(document.getElementById('f-hi'), 16000)");
+check("at 16 kHz, 10 and 20 kHz are not offered while half the rate is chosen (1 = yes)",
+      elements["f-hi"].options.filter(o => o.hidden).map(o => o.value).join(",") === "10000,20000" ? 1 : 0, 1, 0);
+run("fitFreqLists(document.getElementById('f-hi'), 48000)");
+check("at 48 kHz every choice is offered again", elements["f-hi"].options.filter(o => o.hidden).length, 0, 0);
+elements["f-lo"].value = "100";
+elements["f-hi"].value = "10000";
+run("showSummaries(state || {})");
+check(`the Display summary names a range once one is chosen ("${elements["sum-display"].textContent}") (1 = yes)`,
+      / to /.test(elements["sum-display"].textContent) ? 1 : 0, 1, 0);
+elements["f-lo"].value = "auto";
+elements["f-hi"].value = "half";
+run("showSummaries(state || {})");
+check(`... and none while Auto and Half the rate stand ("${elements["sum-display"].textContent}") (1 = none)`,
+      / to /.test(elements["sum-display"].textContent) ? 0 : 1, 1, 0);
+
+// ---- the scope's channels shown and its mini legend (README, Display) -----------------------------------------------
+{
+    const small = 0.1, big = 0.9;  // channel 1 and channel 2's amplitudes, FS
+    const vals = new Float32Array(2 * 480).map((_, i) => (i < 480 ? small : big) * Math.sin(i / 10));
+    deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, vals));
+    run("scopeChannelBoxes(2)");
+    const boxes = (elements["scope-chs"].options || []).filter(o => typeof o === "object");
+    check("a tickbox per input channel beside Scope (2 channels)", boxes.length, 2, 0);
+    const box = n => Object.entries(elements).find(([, e]) => e.id === `scope-ch-${n}`);
+    const tick = (n, on) => { const [key, e] = box(n); e.checked = on; (listeners[key] || []).forEach(fn => fn()); };
+    const sctx = elements.scope.getContext();
+    const drawn = () => {
+        sctx.texts = [];
+        sctx.strokes = [];
+        run("drawScope()");
+        return {texts: sctx.texts, strokes: sctx.strokes};
+    };
+    let d = drawn();
+    check("both ticked: both traces drawn (1 = --ch1 and --ch2 stroked)",
+          d.strokes.includes("--ch1") && d.strokes.includes("--ch2") ? 1 : 0, 1, 0);
+    check(`both ticked: the legend names both, as on the Lock-in page (${d.texts.filter(t => /^Ch /.test(t))})`,
+          d.texts.includes("Ch 1") && d.texts.includes("Ch 2") ? 1 : 0, 1, 0);
+    const prevRange = elements["vrange"].value;
+    elements["vrange"].value = "auto";
+    const autoTop = () => run("scopeAutoRange(scopeFrame).ymax");
+    check("Auto holds the larger channel 2 while it is shown (top at least 0.9 FS)", autoTop() >= big ? 1 : 0, 1, 0);
+    tick(1, false);
+    d = drawn();
+    check("channel 2 unticked: its trace is not drawn (1 = --ch1 only)",
+          d.strokes.includes("--ch1") && !d.strokes.includes("--ch2") ? 1 : 0, 1, 0);
+    check(`channel 2 unticked: the legend names channel 1 only (${d.texts.filter(t => /^Ch /.test(t))})`,
+          d.texts.includes("Ch 1") && !d.texts.includes("Ch 2") ? 1 : 0, 1, 0);
+    check("channel 2 unticked: Auto holds channel 1 alone (top below 0.5 FS)", autoTop() < 0.5 ? 1 : 0, 1, 0);
+    tick(0, false);
+    d = drawn();
+    check("no channel ticked: no trace, and the plot says why (1 = yes)",
+          !d.strokes.includes("--ch1") && !d.strokes.includes("--ch2") &&
+          d.texts.some(t => /No channel ticked/.test(t)) ? 1 : 0, 1, 0);
+    tick(0, true);
+    tick(1, true);
+    d = drawn();
+    check("both ticked again: both drawn (1 = yes)", d.strokes.includes("--ch1") && d.strokes.includes("--ch2") ? 1 : 0, 1, 0);
+    elements["vrange"].value = prevRange;
+    deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));
+}
+
 // ---- triggered spectrum checkbox -------------------------------------------------------------------------------------
 check("trigger with scope is unticked by default (0 = off)", elements["spec-triggered"].checked ? 1 : 0, 0, 0);
 elements["spec-triggered"].checked = true;
@@ -1385,8 +1465,9 @@ check("dB SPL: spectrum top (dB SPL)", run("specMap.top"), 120, 0);
 deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)), {calibration: calibration(0.5)})));
 choose("dbv");
 st = texts("scopePlot");
+// (the mini legend's lines are exactly "Ch n"; an axis label naming a channel is anything else with "Ch 1" in it)
 check("both channels with K: the scope axis says V alone (1 = yes)",
-      st.includes("V") && !st.some(t => /Ch 1/.test(t)) ? 1 : 0, 1, 0);
+      st.includes("V") && !st.some(t => /Ch 1/.test(t) && !/^Ch \d+$/.test(t)) ? 1 : 0, 1, 0);
 check("both channels with K: the cross-spectrum's offset, the mean of the two (dB)", run("crossOffset()"),
       (DBV1 + 20 * Math.log10(0.5 / Math.SQRT2)) / 2, 1e-12);
 st = texts("specPlot");
@@ -2494,6 +2575,82 @@ console.log("correlation, band power, clipped frames, slices and pulse rows");
         check("Run spectrum while stopped sends continue (1 = yes)",
               sent.length === before + 1 && lastSent().type === "spectrum" && lastSent().action === "continue" ? 1 : 0, 1, 0);
     }
+}
+
+// ---- the triggered averages: the Scope panel's Averaging and the spectrum's vector modes (framework_plan.md, Section 52)
+console.log("the triggered averages");
+{
+    const lastOf = type => sent.filter(m => m.type === type).pop();
+    // the Scope's Averaging list sends its settings
+    elements.savg.value = "linear:count";
+    elements["savg-count"].value = "16";
+    fire("savg");
+    let m = lastOf("scope_average");
+    check("Averaging linear, 16 triggers: sent mode, length and count (1 = yes)",
+          m && m.mode === "linear" && m.length_by === "count" && m.count === 16 ? 1 : 0, 1, 0);
+    fire("savg-restart");
+    check("Restart averaging sends action restart (1 = yes)", lastOf("scope_average").action === "restart" ? 1 : 0, 1, 0);
+    // the state's scope_average decides what the list shows, on every page
+    const withAvg = sa => fresh({scope_average: Object.assign({mode: "off", length_by: "count", count: 64, hold: false,
+                                                               message: ""}, sa)});
+    deliver(JSON.stringify(withAvg({mode: "exponential", count: 8, hold: true})));
+    check(`the state's exponential average of 8, stopped: the list ("${elements.savg.value}"), the count ` +
+          `("${elements["savg-count"].value}"), the button ("${elements["savg-hold"].textContent}")`,
+          elements.savg.value === "exponential:count" && elements["savg-count"].value === "8" &&
+          elements["savg-hold"].textContent === "Continue averaging" ? 1 : 0, 1, 0);
+    fire("savg-hold");
+    check("Continue averaging sends action continue (1 = yes)", lastOf("scope_average").action === "continue" ? 1 : 0, 1, 0);
+    // the count in the Scope's heading, from the readout
+    deliver(JSON.stringify(withAvg({mode: "linear", count: 64})));
+    const readout = extra => JSON.stringify(Object.assign({type: "readout", peaks: [], triggered: true, missed_frames: 0,
+        segments: 4, target: 0, run_state: "running"}, extra));
+    deliver(readout({scope_average: {mode: "linear", records: 37, target: 64, complete: false, held: false, skipped: 2,
+                                     showing: true}}));
+    const head = elements["scope-avg"].textContent.replace(/\s+/g, " ");
+    check(`the heading's count ("${head}"; 1 = 'averaged 37 of 64 traces')`,
+          !elements["scope-avg"].hidden && head === "averaged 37 of 64 traces" ? 1 : 0, 1, 0);
+    check(`  its title names the traces not added ("${elements["scope-avg"].title}")`,
+          /2 triggered traces not added/.test(elements["scope-avg"].title) ? 1 : 0, 1, 0);
+    deliver(readout({scope_average: {mode: "linear", records: 0, target: 64, complete: false, held: false, skipped: 0,
+                                     showing: false}}));
+    check(`no record yet: "${elements["scope-avg"].textContent}"`,
+          elements["scope-avg"].textContent === "averaging: waiting for a trigger" ? 1 : 0, 1, 0);
+    deliver(readout({scope_average: {mode: "linear", records: 64, target: 64, complete: true, held: false, skipped: 0,
+                                     showing: true},
+        measurements: {waveform: [{mean: 0, rms: 0.35, ac_rms: 0.35, max: 0.5, min: -0.5, pp: 1, crest: 1.41,
+                                   rms_dbfs: -3, freq_hz: 1000}], spectrum: []}, source: "engine"}));
+    check(`the measurements' source names the average ("${elements["m-source"].textContent}")`,
+          /triggered average/.test(elements["m-source"].textContent) ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(withAvg({mode: "off"})));
+    deliver(readout({}));
+    check("averaging off: the heading's box hidden (1 = hidden)", elements["scope-avg"].hidden ? 1 : 0, 1, 0);
+
+    // the spectrum's vector modes: listed only with Trigger with scope; sent as vector with the power average's name
+    const vecOpts = () => elements.avg.options.filter(o => o.value[0] === "v");
+    elements["spec-triggered"].checked = false;
+    fire("spec-triggered");
+    check("not triggered: the three vector modes hidden (1 = yes)",
+          vecOpts().length === 3 && vecOpts().every(o => o.hidden) ? 1 : 0, 1, 0);
+    elements["spec-triggered"].checked = true;
+    fire("spec-triggered");
+    check("triggered: the vector modes listed (1 = yes)", vecOpts().every(o => !o.hidden) ? 1 : 0, 1, 0);
+    elements.avg.value = "vlinear:count";
+    fire("avg");
+    m = lastOf("spectrum");
+    check("Vector, FFT frames sends average linear, vector true, triggered (1 = yes)",
+          m.average === "linear" && m.vector === true && m.triggered === true && m.length_by === "count" ? 1 : 0, 1, 0);
+    elements["spec-triggered"].checked = false;
+    fire("spec-triggered");
+    m = lastOf("spectrum");
+    check(`unticking Trigger with scope turns it into Linear, FFT frames ("${elements.avg.value}"), sent without vector`,
+          elements.avg.value === "linear:count" && m.vector === false ? 1 : 0, 1, 0);
+    // the averaging line of a vector average
+    deliver(JSON.stringify(fresh({spectrum: Object.assign({}, baseState.spectrum,
+        {average: "linear", length_by: "count", count: 64, triggered: true, vector: true})})));
+    deliver(readout({segments: 64, target: 64, equivalent_segments: 64, complete: true}));
+    const st = elements["avg-state"].textContent.replace(/\s+/g, " ");
+    check(`vector average of 64: the line ("${st}"; 1 = 64 of 64 and 18.1 dB)`,
+          /Vector: 64 of 64 FFT frames; noise not locked to the trigger about 18\.1 dB down, complete/.test(st) ? 1 : 0, 1, 0);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

@@ -61,6 +61,8 @@ struct WelchConfig {
     AverageMode average;     // AVG_LINEAR when zero-initialised
     uint32_t average_count;  // N: the linear average stops at N segments (0: never); the exponential's time constant
     bool reject_overload;    // leave out of the average a segment holding a sample at or above 0.999 FS
+    bool vector;             // average the complex spectra, each rotated to its trigger (welch_set_shift), not the
+                             // powers: the power of the FFT of the time-averaged frame (Section 52)
 };
 
 struct Welch {
@@ -78,6 +80,8 @@ struct Welch {
     double* spec_b;   // nfft + 2: of channel b
     double* acc;      // channels * (nfft / 2 + 1): the running average of |X_k|^2
     double* xacc;     // 2 * (nfft / 2 + 1): the running average of conj(X_a) X_b (re, im)
+    double* vacc;     // vector average: channels * 2 * (nfft / 2 + 1), the running average of X_k (re, im)
+    double shift;     // vector average: frames from the trigger to the next segment's start, 0 to 1
     CrossForm cross_form;
     uint32_t cross_a, cross_b;
     bool held;
@@ -127,6 +131,9 @@ double welch_equivalent_segments(const Welch* s);
 
 // Hold (true) or continue (false) the average.
 void welch_hold(Welch* s, bool held);
+// The vector average: the next segment starts `frames` (0 to 1) after its trigger; its spectrum is rotated by
+// exp(-i 2 pi k frames / nfft) before it is averaged, which aligns it to the trigger to a fraction of a frame.
+inline void welch_set_shift(Welch* s, double frames) { s->shift = frames; }
 
 // Average the cross-spectrum of channels a and b (form CROSS_MAGNITUDE or CROSS_REAL), or stop (CROSS_OFF); the
 // average starts again. Returns false for a channel out of range or a = b.

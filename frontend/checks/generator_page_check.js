@@ -1055,8 +1055,11 @@ check("Spectrum bottom's -100 dB below a top of 10 dBV reads '-90 dBV' (1 = yes)
 check(`the preview spectrum's defaults: lowest frequency ${elements["pv-fmin"].value} Hz, bottom ` +
       `${elements["pv-bottom"].value} dB (1 = 100 Hz and -150 dB)`,
       elements["pv-fmin"].value === "100" && elements["pv-bottom"].value === "-150" ? 1 : 0, 1, 0);
-check("the lowest frequency offers 10, 20 and 100 Hz", elements["pv-fmin"].options.map(o => o.value).join(",") ===
-      "10,20,100" ? 1 : 0, 1, 0);
+check("the lowest frequency offers Auto, 10, 20 and 100 Hz", elements["pv-fmin"].options.map(o => o.value).join(",") ===
+      "auto,10,20,100" ? 1 : 0, 1, 0);
+check("the highest frequency offers 10 kHz, 20 kHz and half the rate, half the rate first chosen",
+      elements["pv-fmax"].options.map(o => o.value).join(",") === "10000,20000,half" &&
+      elements["pv-fmax"].value === "half" ? 1 : 0, 1, 0);
 check("Vertical range in V, ranges past 1 offered (1 = '±1 V', '±20 V' shown)",
       elements["pv-vrange"].options.find(o => o.value === "1").text === "±1 V" &&
       !elements["pv-vrange"].options.find(o => o.value === "20").hidden ? 1 : 0, 1, 0);

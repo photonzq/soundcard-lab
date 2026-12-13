@@ -198,8 +198,13 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   mode, Windows' sound settings, and, on a device without a raw input, switching the enhancements off with your
   consent, put back when the engine closes); otherwise each panel is folded to its device and mode
   (`notes/framework/interfaces.md`, Sections 17.3 and 17.6).
-- **Display**: which of the three plots are shown (a hidden plot is not sent by the gateway), the frequency axis of
-  the spectrum and the spectrogram (logarithmic or linear), and Hold, which stops all traces.
+- **Display**: which of the three plots are shown (a hidden plot is not sent by the gateway), with a tickbox per input
+  channel beside Scope, in the trace's colour, that hides the channel's scope trace (it then also leaves Auto's
+  vertical range and the persistence picture; its trigger and measurements stay; kept in the browser; the scope names
+  the channels it draws at its top left in their colours, as the Lock-in page's strip chart does), the frequency axis of
+  the spectrum and the spectrogram (logarithmic or linear) with its lowest frequency (Auto: 20 Hz logarithmic, 0 Hz
+  linear; or 10 Hz to 1 kHz) and its highest (1 to 20 kHz, or half the rate, the default; none above half the rate is
+  offered), and Hold, which stops all traces.
 - **Window controls**: each plot panel has the Windows caption buttons. Minimize folds the panel to its title and
   keeps it receiving data, so the spectrogram's history goes on growing; Maximize gives the panel the whole plot area
   while the others keep running unseen; Close stops the gateway sending that plot (the Show boxes reopen it).
@@ -311,8 +316,8 @@ preview at the right (`notes/framework/interfaces.md`, Section 8.1).
 - **Preview**: the trace and the spectrum of the frames the engine hands the device, after the sum and the limit,
   read from the engine's output ring only while a generator page is open; a folded box sets the span, the trigger (a
   rising edge on an output, or free running), the vertical range, the FFT length, the window, the averaging and the
-  axes (the spectrum from 100 Hz to half the rate and from 0 to -150 dBFS until another lowest frequency, 10 or 20 Hz,
-  or another bottom is chosen); a table gives per output the rms, peak, crest factor, DC, frequency and the strongest tone.
+  axes (the spectrum from 100 Hz to half the rate and from 0 to -150 dBFS until another lowest frequency (Auto, 10 or
+  20 Hz), highest frequency (10 or 20 kHz) or bottom is chosen); a table gives per output the rms, peak, crest factor, DC, frequency and the strongest tone.
 - **Filters** (`notes/framework/interfaces.md`, Section 25): each row's filter box, between its block and the buses,
   reads "No filter" or the active blocks in short with their sections, taps and delay, and "(not loaded)" when the
   engine does not have the filter. A click on it opens the filter editor (`genfilter.js`) beside it, a dialog of its

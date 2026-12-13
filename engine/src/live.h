@@ -21,6 +21,7 @@
 #include "meters.h"
 #include "persistence.h"
 #include "results_layout.h"
+#include "scope_average.h"
 #include "spectrum.h"
 #include "stream_reader.h"
 #include "trigger.h"
@@ -49,6 +50,7 @@ struct Live {
     bool spectrum_triggered;
     bool trig_spec_pending;
     uint64_t trig_spec_start;
+    double trig_spec_shift;    // frames from the trigger to trig_spec_start, 0 to 1
     float* trig_spec_buf;      // max_nfft * channels
     Welch welch;
     bool welch_ready;
@@ -95,6 +97,20 @@ struct Live {
     double persist_last_fade;    // the fade of the latest snapshot
     double persist_tag;          // the client's number for its latest setting
     uint64_t persist_lost;       // traces not counted because their frames were overwritten or contain a break
+    // The scope's triggered average (scope_average.h; plan Section 52): the triggers wait in a queue until the frames
+    // their record needs (kAvgHalf beyond the trace's end) have arrived.
+    bool savg_ready;             // the slot and the buffers exist (live_savg_init)
+    uint32_t savg_slot;
+    ScopeAverage savg;
+    float* savg_rec;             // a record: (max_trace_frames + 2 kAvgHalf) * channels
+    float* savg_out;             // the average as interleaved frames: max_trace_frames * channels
+    double savg_queue[64];       // trigger times waiting for their frames, oldest first
+    uint32_t savg_q_head, savg_q_count;
+    bool savg_dirty;             // records added since the average was last published
+    bool savg_force;             // publish at the next poll (a setting, a stop or a restart)
+    double savg_last_trigger;    // the newest record's trigger time
+    uint64_t savg_next_view;     // capture index from which the averaged trace may be published again
+    uint64_t savg_next_full;     // and the full-rate average
 };
 
 // The results slots must exist in the mapping: scope_slot of kind RES_SCOPE with max_points >= the largest
@@ -156,6 +172,15 @@ void live_meters_harmonics_reference(Live* L, bool playing, const DemodRef* ref,
 // on, the scope takes every trigger whose trace does not overlap the one before; while it is off, one trigger at a time
 // (trigger.h, scope_every_trace).
 bool live_persist_init(Live* L, uint32_t persist_slot);
+// The scope's triggered average (scope_average.h; plan Section 52): live_savg_init checks the slot (kind RES_SCOPE_AVG,
+// max_points of at least max_trace_frames) and allocates the buffers; live_scope_average sets the mode and count and
+// starts the average again (it starts again too at every change of the scope's trigger, span or position). While
+// it is on, every triggered trace that does not overlap the one before is taken (as for the persistence), resampled
+// to its trigger time and added; the scope's slot then holds the average, reduced as a trace is, once it has a record.
+bool live_savg_init(Live* L, uint32_t slot);
+bool live_scope_average(Live* L, ScopeAverageMode mode, uint32_t count);
+void live_scope_average_hold(Live* L, bool held);
+void live_scope_average_restart(Live* L);
 bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double tag);
 
 // Read, process and publish; returns the number of results published.
@@ -163,11 +188,11 @@ uint32_t live_poll(Live* L);
 
 // Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence and the
 // harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h).
-constexpr uint32_t kLiveSlots = 9;
+constexpr uint32_t kLiveSlots = 10;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
-                               ResultSlotRequest out[kLiveSlots]) {
+                               ResultSlotRequest out[kLiveSlots], uint32_t max_trace_frames = 0) {
     out[0] = {RES_SCOPE, stream_slot, channels, max_scope_points, "scope"};
     out[1] = {RES_SPECTRUM, stream_slot, channels + 1, max_nfft / 2 + 1, "spectrum"};  // + 1: the cross row
     out[2] = {RES_LOCKIN, stream_slot, kLockinRows, 2 * kLockinColumns, "lockin"};
@@ -178,4 +203,6 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[kPersistSlot] = {RES_PERSIST, stream_slot, channels < kPersistMaxChannels ? channels : kPersistMaxChannels,
                          kPersistMaxWidth * kPersistMaxHeight / 4, "persist"};
     out[kHarmonicsSlot] = {RES_HARMONICS, stream_slot, channels, 2 * kHarmonicsColumns, "harmonics"};
+    out[kScopeAvgSlot] = {RES_SCOPE_AVG, stream_slot, channels, max_trace_frames > 0 ? max_trace_frames : max_scope_points,
+                          "scope_average"};
 }

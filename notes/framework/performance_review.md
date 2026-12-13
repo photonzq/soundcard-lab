@@ -818,6 +818,63 @@ dialog, and the defaults stay Automatic and full density.
   scripts' drawing and the commits off the main thread: the largest change of all, and a help only where a core is to
   spare beside the engine.
 
+## The frame-rate benchmark again on the Linux computer
+
+The user asked for the full benchmark on the Linux computer again once the engine's persistence and lock-in had been
+sped up (The engine on weak computers) and the pages had taken their display pacing (The pages on weak computers), so
+that the table of "On the Linux computer" says what the program does now. The matrix is the same: `perf_matrix.py`'s
+15 cases, 15 s each, the engine and the gateway on the Linux computer built from main at e0b8d3f (the engine in shared
+mode on PipeWire's default devices, the input the headset microphone's noise), the gateway started again for each
+case, the main page in a headless Edge on the Windows laptop drawing on the CPU (`scripts_archive/perf_matrix_remote.sh`).
+Only the wireless half was run: the direct cable's adapter had come off the laptop, and its first case had already run
+over a link that went down, so the cable half was abandoned. The wireless network had its power saving off, as since
+"Wi-Fi". The earlier values in the table are the wireless ones of "On the Linux computer".
+
+| `--fps` | Persistence | `--persist-rate` | Pictures received, earlier → now | Scope traces received, earlier → now | Drawn frames | Received (kB/s) | Spectrogram interval sd (ms) | Main thread (%), earlier → now | Browser CPU (%) | Engine CPU (%), earlier → now | Gateway CPU (%), earlier → now |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 30 | off | - | - | 23.5 → 27.3 | 54.8 | 922 | 8.6 | 13.0 → 23.6 | 88 | 3.3 → 4.3 | 1.3 → 1.6 |
+| 30 | 32 traces | 10 | 9.9 → 10.0 | 22.4 → 27.9 | 53.9 | 970 | 8.9 | 14.5 → 25.1 | 80 | 4.7 → 4.5 | 1.7 → 1.9 |
+| 30 | 32 traces | 20 | 17.6 → 19.3 | 21.9 → 27.3 | 51.5 | 1012 | 9.9 | 15.6 → 28.6 | 92 | 5.5 → 5.4 | 2.0 → 2.0 |
+| 30 | 32 traces | 30 | 23.3 → 26.9 | 23.2 → 27.3 | 53.0 | 1049 | 12.2 | 17.0 → 29.1 | 90 | 6.3 → 5.5 | 2.2 → 2.3 |
+| 30 | infinite | 10 | 9.9 → 9.5 | 23.0 → 24.8 | 55.4 | 939 | 7.6 | 15.2 → 20.3 | 73 | 4.7 → 5.5 | 1.7 → 1.9 |
+| 30 | infinite | 30 | 23.2 → 26.3 | 22.0 → 26.4 | 47.7 | 1042 | 26.7 | 16.6 → 39.3 | 110 | 6.3 → 4.7 | 2.1 → 2.3 |
+| 60 | off | - | - | 37.3 → 48.8 | 54.3 | 1009 | 15.7 | 17.9 → 37.0 | 137 | 3.4 → 4.1 | 1.8 → 1.9 |
+| 60 | 32 traces | 10 | 10.0 → 10.0 | 37.1 → 48.1 | 58.6 | 1051 | 9.7 | 21.3 → 44.1 | 130 | 4.6 → 4.7 | 2.1 → 2.2 |
+| 60 | 32 traces | 30 | 25.8 → 28.3 | 37.5 → 45.7 | 58.8 | 1129 | 8.1 | 24.2 → 53.6 | 154 | 6.5 → 4.7 | 2.6 → 2.6 |
+| 60 | 32 traces | 60 | 39.8 → 47.1 | 39.7 → 47.1 | 58.2 | 1224 | 9.1 | 29.8 → 62.2 | 171 | 8.1 → 4.7 | 3.2 → 3.2 |
+| 60 | infinite | 30 | 26.6 → 29.1 | 41.2 → 47.7 | 56.7 | 1142 | 11.5 | 29.0 → 64.6 | 172 | 6.5 → 4.6 | 2.6 → 2.7 |
+| 60 | infinite | 60 | 39.9 → 47.5 | 39.7 → 47.0 | 56.5 | 1227 | 13.0 | 66.0 → 69.7 | 176 | 8.4 → 4.7 | 3.9 → 3.1 |
+| 120 | off | - | - | 45.6 → 55.0 | 59.6 | 1032 | 8.3 | 31.1 → 65.3 | 152 | 3.4 → 4.2 | 2.2 → 2.3 |
+| 120 | 32 traces | 60 | 44.4 → 48.4 | 51.6 → 55.3 | 58.7 | 1267 | 9.5 | 37.7 → 66.7 | 189 | 8.3 → 4.5 | 3.3 → 3.5 |
+| 120 | 32 traces | 100 | 56.1 → 56.3 | 55.4 → 55.7 | 57.9 | 1304 | 9.7 | 55.0 → 71.9 | 203 | 9.4 → 4.5 | 3.6 → 3.6 |
+
+![Figure 4](figures/performance_linux_again.png)
+
+Figure 4. The benchmark on the Linux computer over the wireless network, earlier (grey, dashed) and with main e0b8d3f (blue), persistence off (0) and at 32 traces. Left: the engine's share of a core against the persistence pictures asked for a second. Right: how busy the page's renderer main thread was. The values are those of the table above (`scripts_archive/fig_perf_linux_again.py`).
+
+**The engine.** Its share of a core no longer grows with the pictures asked for: 4.1 % to 5.5 % in every case, where
+the earlier run went from 3.3 % without persistence to 8.1 % to 9.4 % at 60 and 100 pictures a second. That is what
+the persistence encoder's change predicts, since it now reads only the rows a trace touched and encodes them with
+vector instructions (0.27 ms a full picture with AVX on this computer, The engine on weak computers). Without
+persistence the engine used 4.1 % to 4.3 %, against 3.3 % to 3.4 % before.
+
+**What reaches the page.** The scope's traces came 25 to 28 a second at 30 passes (22 to 24 before), 46 to 49 at 60
+(37 to 41) and 55 to 56 at 120 (46 to 55), and the pictures as asked up to 20 a second, then 26 to 29 of 30, 47 to 48 of 60
+and 56 of 100 (23 to 27, 40 to 44 and 56 before). The earlier text traced the ceiling to the triggers that the
+headset microphone's noise gives the scope, about 42 to 47 a second; the ceiling is now near 55. Either the noise gave
+more triggers on this day or the engine's shorter work per trace leaves fewer of them unanswered; this run does not
+separate the two. The data stayed between 0.92 MB/s and 1.30 MB/s.
+
+**The page.** The page's main thread was busier than before: 20 % to 39 % at 30 passes (13 % to 17 % before), 37 % to
+70 % at 60 (18 % to 66 %) and 65 % to 72 % at 120 (31 % to 55 %), with 48 to 60 frames drawn a second (51 to 60
+before) and the spectrogram's intervals spread 7.6 ms to 26.7 ms (4.4 ms to 17.3 ms). The pages' new display code is an
+unlikely cause: the section above measured the main page's own work before and after it on the Linux computer, at the
+full clock and with the same animation-frame loop, and found the main thread busy 18.8 % before and 17.3 % after. That
+leaves the 15 % to 30 % more traces the page handled here and the laptop's other load, since other sessions of work
+were running builds and checks on it during the run; a profile of the main page alone on an otherwise idle laptop
+(`perf_profile.py --pages main --cpu-profile`) would separate the two. The gateway
+used 1.6 % to 3.6 % of a core, as before (1.3 % to 3.9 %).
+
 ## Repeating the measurements
 
 ```powershell

@@ -53,4 +53,7 @@ int64_t main_persist_tag();
 // The engine's scope trace and spectrum read last (gateway.py, scope_res and spec_res), null when there is none; for
 // the Files page.
 const Result* main_scope_result();
+// The scope's triggered average at full rate (slot 9) while the scope shows it, else null (plan Section 52).
+const Result* main_scope_average_result();
+MainCmd main_scope_average_command(yyjson_mut_val* scope_average_cfg, int64_t action);
 const Result* main_spectrum_result();
