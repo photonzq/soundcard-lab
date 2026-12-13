@@ -102,6 +102,7 @@ void welch_free(Welch* s) {
     std::free(s->spec_b);
     std::free(s->acc);
     std::free(s->xacc);
+    std::free(s->wcorr);
     std::memset(s, 0, sizeof(*s));
 }
 
@@ -109,6 +110,7 @@ void welch_clear(Welch* s) {
     std::memset(s->acc, 0, size_t{welch_bins(s)} * s->cfg.channels * sizeof(double));
     std::memset(s->xacc, 0, 2 * size_t{welch_bins(s)} * sizeof(double));
     s->segments = 0;
+    s->rejected = 0;
     s->fill = 0;
     s->have_index = false;
 }
@@ -176,8 +178,16 @@ uint32_t welch_feed(Welch* s, const sample_t* frames, uint64_t n_frames, uint64_
         for (uint32_t c = 0; c < ch; ++c) s->segment[size_t{c} * n + s->fill] = fr[c];
         if (++s->fill == n) {
             if (!s->held && !welch_complete(s)) {
-                process_segment(s);
-                ++done;
+                // a segment that clipped is counted and left out, when the user asks for it (Section 51)
+                bool clipped = false;
+                if (s->cfg.reject_overload)
+                    for (size_t i = 0; i < size_t{n} * ch && !clipped; ++i) clipped = !(std::fabs(s->segment[i]) < 0.999f);
+                if (clipped) {
+                    ++s->rejected;
+                } else {
+                    process_segment(s);
+                    ++done;
+                }
             }
             // Keep the last nfft - hop samples: the segments stay on the hop grid whether or not they were added.
             const uint32_t keep = n - s->cfg.hop;
@@ -240,13 +250,66 @@ double welch_equivalent_segments(const Welch* s) {
 void welch_hold(Welch* s, bool held) { s->held = held; }
 
 bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b) {
-    if (form != CROSS_OFF && (a >= s->cfg.channels || b >= s->cfg.channels || a == b || form > CROSS_REAL))
+    if (form != CROSS_OFF && (a >= s->cfg.channels || b >= s->cfg.channels || a == b || form > CROSS_CORRELATION_PHAT))
         return false;
     s->cross_form = form;
     s->cross_a = a;
     s->cross_b = b;
     welch_clear(s);
     return true;
+}
+
+void welch_correlation(Welch* s, bool phat, double* out) {
+    const uint32_t n = s->cfg.nfft, bins = n / 2 + 1, quarter = n / 4;
+    if (s->segments == 0 || s->cross_form == CROSS_OFF) {
+        for (uint32_t i = 0; i < bins; ++i) out[i] = 0.0;
+        return;
+    }
+    // The window's circular autocorrelation, once: |W_k|^2 transformed back, over its value at lag 0. The windowed
+    // segments' correlation is the signals' correlation times this, which lowers the peak at large lags and pulls it
+    // towards lag 0; dividing by it removes both.
+    if (s->wcorr == nullptr) {
+        s->wcorr = static_cast<double*>(std::malloc(n * sizeof(double)));
+        if (s->wcorr == nullptr) {
+            for (uint32_t i = 0; i < bins; ++i) out[i] = 0.0;
+            return;
+        }
+        fft_reald_forward(s->fft, s->window, s->spec, s->work);
+        for (uint32_t k = 0; k < bins; ++k) {
+            s->spec[2 * k] = s->spec[2 * k] * s->spec[2 * k] + s->spec[2 * k + 1] * s->spec[2 * k + 1];
+            s->spec[2 * k + 1] = 0.0;
+        }
+        fft_reald_inverse(s->fft, s->spec, s->wcorr);
+        const double w0 = s->wcorr[0] > 0.0 ? s->wcorr[0] : 1.0;
+        for (uint32_t i = 0; i < n; ++i) s->wcorr[i] /= w0;
+    }
+    double big = 0.0;
+    for (uint32_t k = 0; k < bins; ++k)
+        big = std::fmax(big, std::hypot(s->xacc[2 * k], s->xacc[2 * k + 1]));
+    for (uint32_t k = 0; k < bins; ++k) {
+        double re = s->xacc[2 * k], im = s->xacc[2 * k + 1];
+        if (phat) {  // unit magnitude; a bin far below the largest carries no phase worth keeping
+            const double m = std::hypot(re, im);
+            if (m > 1e-12 * big) { re /= m; im /= m; } else { re = 0.0; im = 0.0; }
+        }
+        s->spec[2 * k] = re;
+        s->spec[2 * k + 1] = im;
+    }
+    fft_reald_inverse(s->fft, s->spec, s->buf);  // x_n = (1/N) sum_k X_k e^{+2 pi i k n / N}
+    double norm = 1.0;
+    if (!phat) {  // the mean power of each channel: (1/N) sum over the whole spectrum of |X_k|^2, as the inverse at lag 0
+        const double* aa = s->acc + size_t{s->cross_a} * bins;
+        const double* bb = s->acc + size_t{s->cross_b} * bins;
+        double pa = aa[0] + aa[bins - 1], pb = bb[0] + bb[bins - 1];
+        for (uint32_t k = 1; k + 1 < bins; ++k) { pa += 2.0 * aa[k]; pb += 2.0 * bb[k]; }
+        norm = std::sqrt((pa / n) * (pb / n));
+        if (!(norm > 0.0)) norm = 1.0;
+    }
+    for (uint32_t i = 0; i < bins; ++i) {
+        const uint32_t j = (i + n - quarter) % n;  // lag i - n/4, modulo n
+        const double c = s->wcorr[j] > 1e-3 ? s->wcorr[j] : 1e-3;
+        out[i] = s->buf[j] / norm / c;
+    }
 }
 
 void welch_cross(const Welch* s, bool density, double* out) {

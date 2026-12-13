@@ -1393,7 +1393,10 @@ its own track.
 of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
 engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42), the harmonics from a
 synchronised sweep (Section 46), room-acoustic parameters from an impulse response (Section 47), short arbitrary
-waveforms (Section 48) and loudspeaker Thiele–Small parameters (Section 49): built and offered to the user (a feature built in part counts
+waveforms, file playback from disk and the J-test (Section 48), loudspeaker Thiele–Small parameters (Section 49) and
+the eight additions of Section 51 (two-input correlation, clipped-frame rejection, band power, spectrogram slices,
+pulse measurements, Nyquist and Nichols plots, a stored FRA response with difference and ratio, and FRA limit lines):
+built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1402,12 +1405,15 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 51 are built and offered to the user.
-The main page gives the oscilloscope with its measurements on the trace, the frequency from its crossings and its
-persistence, the averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 54 are built and offered to the user.
+The main page gives the oscilloscope with its measurements on the trace (including IEEE 181 pulse parameters, Section 51.5),
+the frequency from its crossings and its persistence, the averaged spectrum with fractional-octave bands, band power
+(Section 51.3), clipped-frame rejection (Section 51.2) and two-input correlation against lag (Section 51.1), and the
+spectrogram with spectrum and time slices at the cursor (Section 51.4). The generator page offers
 waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, short arbitrary waveforms from
-files, recordings, text or presets (Section 48), bursts and a tone locked to an
-FFT bin. The gateway's measurements give THD and harmonic levels, THD+N, SNR, SINAD and ENOB, the dynamic range with a
+files, recordings, text or presets (Section 48), long files and recordings played from disk with two or more files
+kept sample-aligned (Section 48.2), the J-test in 16 and 24 bits (Section 48.3), bursts and a tone locked to an FFT
+bin. The gateway's measurements give THD and harmonic levels, THD+N, SNR, SINAD and ENOB, the dynamic range with a
 $-60$ dBFS tone, intermodulation by the modulation and difference-frequency methods, multitone distortion and noise,
 and the crosstalk between channels (interface note, Section 18). The frequency-response page measures stepped-sine
 responses with distortion against frequency, and impulse responses from sweeps, periodic noise and maximum-length
@@ -1415,7 +1421,8 @@ sequences, against a second channel with its coherence, with the harmonics' leve
 synchronised sweep (Section 46) and ISO 3382 room-acoustic parameters and Schroeder decay curves from any complete
 impulse response (Section 47); it gates the impulse response, shows the phase, smooths the
 magnitude in fractional octaves, and exports CSV and WAV files; it also reads a loop's gain and phase margins and the
-group delay off a response, and sweeps the test tone's level for distortion against level (Section 28). The Impedance
+group delay off a response, draws Nyquist and Nichols loop plots (Section 51.6), stores a response for overlay,
+difference or ratio and checks upper and lower CSV limit lines with pass or fail (Section 51.7), and sweeps the test tone's level for distortion against level (Section 28). The Impedance
 page measures an impedance against a reference resistor, with the series and parallel component values and loudspeaker
 Thiele–Small parameter extraction (Section 49), and the
 Filters page sets a high-pass and a low-pass ahead of the measurements (Section 27). The Calibration page turns full
@@ -1427,7 +1434,7 @@ histogram of the samples with their statistics (Section 42), and the lock-in's d
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
 input. Another 1 exists in the engine as code but is not yet offered, because no command or page reaches it: the
-automation interface that scripts could use. The remaining 15 are still to build.
+automation interface that scripts could use. The remaining 12 are still to build.
 Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
 the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
@@ -1437,16 +1444,12 @@ Spectrum Lab, the QA40x application and Friture) and two in part (REW and MATAA)
 the loss at its sample index, as this program's capture does.
 
 **The next items.** Ranked by the number of the 16 programs that offer them, a partial offer counted as half, the
-features still to build lead with math on traces and user functions (13.5 of 16, all four programs surveyed in full),
-then long-term logging with alarms (9.5), limit lines with pass or fail (7.0), the dither, J-test and jitter signals
-(6.5, three and a half of the four surveyed in full), the decay views of a response (6.5) and automated test runs with
-reports (6.0). Of the features in the engine, the automation interface (10.0) needs
-commands and pages; short arbitrary waveforms are built (Section 48), with the streaming playback ring for long files
-planned in Section 48.2. Math on traces and limit lines need no change to the engine or
-the gateway: a stored reference trace, the difference or ratio of the live trace and the reference, and arithmetic
-between channels can all be done in the page, on the traces it already receives. The J-test and dither signals are a
-new kind of source in the generator. The remaining parts of rows counted as built are a zoom FFT, AM and FM in the
-generator, the delay between two inputs, the minimum phase of a response, the analysis of a recording through the
+features still to build lead with long-term logging with alarms (9.5 of 16), the decay views of a response (6.5)
+and automated test runs with reports (6.0). Of the features in the engine, the automation interface (10.0) needs
+commands and pages; short arbitrary waveforms, file playback from disk and the J-test are built (Section 48), and
+stored-response math and CSV limit lines on the FRA page are built in part (Section 51.7). Dither, the part of the
+test signals' row still open, belongs to the output's conversion to the device's word length. The remaining parts of rows counted as built are a zoom FFT, AM and FM in the
+generator, dither on the output, general trace arithmetic and spectrum limit lines, the minimum phase of a response, the analysis of a recording through the
 measurements, and the import of FRD and ZMA files.
 
 Table 29 cites the place in the documentation for the four programs surveyed in full. The marks of the other twelve
@@ -1485,7 +1488,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Arbitrary waveform from a file or a table | VA [M1, generator]; Daqarta [M5, dw_0gii] | Built, short tables | Section 48: `CMD_TABLE_LOAD`, `SRK_TABLE` (harmonic cycle, native loop and one-shot, WAV/RF64/CSV/recordings); streaming playback ring for long files planned in Section 48.2 |
 | Modulation and bursts | Partly VA, amplitude modulation [M1, generator]; Daqarta [M5, dw_0gii]; partly REW, tone bursts [M6, siggen.html] | Built, bursts | The generator page's bursts (interface note, `source` with `burst`); AM and FM to build |
 | Tone locked to an FFT bin | Partly VA, in the impedance meter [M1, zrlc]; Daqarta [M5, dw_0d0t]; REW [M6, siggen.html] | Built | The tone's lock to the spectrum's bins, main and generator pages |
-| Dither and test signals (J-test, jitter) | VA, dither [M1, generator]; ARTA, dither and a jitter signal [M2, §2, pp. 26–27]; partly Daqarta, fewer output bits [M5, dw_0gbb]; REW, J-test [M6, siggen.html] | To build | `src/generator.cpp` |
+| Dither and test signals (J-test, jitter) | VA, dither [M1, generator]; ARTA, dither and a jitter signal [M2, §2, pp. 26–27]; partly Daqarta, fewer output bits [M5, dw_0gbb]; REW, J-test [M6, siggen.html] | Built in part: the J-test, 16 and 24 bit, exact at its word length (Section 48.3); dither on the output to build | `gateway/src/arb_table.cpp` (the presets), the short tables of Section 48.1 |
 | **Distortion and noise** | | | |
 | THD and harmonic levels | VA [M1, distortion]; ARTA [M2, §2, p. 32]; Daqarta [M5, dw_0d0t]; REW [M6, spectrum.html] | Built | `frontend/scm_client/measure.py` (interface note, Section 18) |
 | THD+N | As for THD | Built | `frontend/scm_client/measure.py` (interface note, Section 18) |
@@ -1534,10 +1537,10 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | **Robustness, processing and test runs** | | | |
 | Reports lost input buffers | Partly REW, which takes a clock adjustment above 250 ppm as a sign of dropouts [M6, analysis.html] | Built | Gap records and events of the capture (Section 4) |
 | Digital filters on the signal | VA [M1, filters] | Built | The input filter and the Filters page (Section 27) |
-| Math on traces and user functions | VA, channel combinations [M1, uncertainty]; ARTA, arithmetic on overlays [M2, §6.1.5, p. 102]; Daqarta [M5, dw_0o0d, dw_0omm]; REW, trace arithmetic [M6, arithmetic.html] | To build | The gateway or the page |
-| Delay finder between two signals | Partly VA, a normalised cross-correlation [M1, spectrum]; ARTA [M2, §4.5, p. 75]; partly Daqarta, a calibrated duplex delay [M5, dw_0udd]; REW [M6, makingmeasurements.html, graph_allspl.html] | Built, output to input | The Lock-in page's offset measurement with a noise burst (interface note, `delta`), `src/xcorr.cpp`; the delay between two inputs to add |
+| Math on traces and user functions | VA, channel combinations [M1, uncertainty]; ARTA, arithmetic on overlays [M2, §6.1.5, p. 102]; Daqarta [M5, dw_0o0d, dw_0omm]; REW, trace arithmetic [M6, arithmetic.html] | Built in part: stored response overlay, difference (dB) and ratio on the FRA page (Section 51.7); general trace arithmetic and user functions to build | `frontend/web/fra.js` |
+| Delay finder between two signals | Partly VA, a normalised cross-correlation [M1, spectrum]; ARTA [M2, §4.5, p. 75]; partly Daqarta, a calibrated duplex delay [M5, dw_0udd]; REW [M6, makingmeasurements.html, graph_allspl.html] | Built: output to input on the Lock-in page (`delta`, `src/xcorr.cpp`), and two-input correlation against lag (plain and phase-transformed) on the main page (Section 51.1) | `engine/src/spectrum.cpp`, `gateway/src/measure.cpp`, `frontend/web/app.js` |
 | Long-term logging with alarms | VA [M1, recorder]; partly ARTA, SPL logging [M2, §9.2, p. 170]; Daqarta [M5, dw_oojj]; partly REW, the SPL logger [M6, splmeter.html] | To build | The recorder, the results mapping |
-| Limit lines and pass/fail | Daqarta, spectrum limits [M5, dw_0sll]; partly VA, alarms on readings [M1, neural-analyser]; partly REW, through its API [M6, api.html] | To build | The page and the automation interface |
+| Limit lines and pass/fail | Daqarta, spectrum limits [M5, dw_0sll]; partly VA, alarms on readings [M1, neural-analyser]; partly REW, through its API [M6, api.html] | Built in part: CSV upper and lower limit lines with failing points circled and pass/fail verdict on the FRA magnitude (Section 51.7); spectrum limits to build | `frontend/web/fra.js` |
 | Automated test runs and reports | Partly Daqarta, macros [M5, dw_oooo]; partly REW, through its API [M6, api.html] | To build | The command ring; Section 21 for the interface test |
 
 **What most rows need first.** Three requirements recur in every program and stand behind most rows of Table 29, so
@@ -8706,7 +8709,7 @@ the five octave bands 250 Hz to 4 kHz (63 Hz, 125 Hz and 8 kHz have edges outsid
   30.3 and 34.5 dB (crossings 80–138 ms), so $T_{20}$ and $T_{30}$ are withheld with the INR note; a louder sweep, a
   longer sweep or a dedicated microphone raises the INR above 35–45 dB for full $T_{20}$ and $T_{30}$ estimates.
 
-## 48. Arbitrary waveforms: short tables and planned streaming playback
+## 48. Arbitrary waveforms: short tables and file playback from disk
 
 Arbitrary playback in an audio measurement program covers two distinct jobs with different real-time requirements:
 
@@ -8714,14 +8717,13 @@ Arbitrary playback in an audio measurement program covers two distinct jobs with
    custom test pulses, CSV/text waveforms, and short clips up to a few seconds. These are small enough to live in RAM,
    deterministic as functions of the output index, and integrate directly with the Generator page's source slots,
    generator filters (Section 31), bursts and phase-triggered output preview.
-2. **Long WAV / streaming playback (`SRC_STREAM` + playback ring, planned).** Multi-minute or multi-gigabyte mono and
-   stereo WAV/RF64 files played from disk like an audio player (with play/pause, seek, loop, elapsed time and stereo
-   routing), as well as real-time arbitrary streams generated by Python clients or replayed from the Files page's
-   recordings. Holding an entire 10-minute stereo 48 kHz WAV in RAM would take ~230 MB (~920 MB at 192 kHz) and still
+2. **Long WAV / streaming playback (`SRC_STREAM` + playback ring, built).** Multi-minute or multi-gigabyte mono and
+   stereo WAV/RF64 files and recordings played from disk like an audio player (with play/pause, seek, loop, elapsed
+   time and each channel on its own outputs), two or more files kept sample-aligned, and a ring a client could fill. Holding an entire 10-minute stereo 48 kHz WAV in RAM would take ~230 MB (~920 MB at 192 kHz) and still
    provide no seek, pause or stereo channel mapping.
 
-Phase 1 (short tables) is built and verified below; Phase 2 (streaming playback ring) is designed in Section 48.2 so it
-can be built cleanly without changing the short-table contract.
+Both are built: the short tables in Section 48.1, the file playback in Section 48.2, which leaves the short-table
+contract unchanged. The J-test, a short table of exact samples, is Section 48.3.
 
 ### 48.1 Short arbitrary tables (`CMD_TABLE_LOAD` and `SRK_TABLE`)
 
@@ -8780,53 +8782,309 @@ recorded `.f32` sidecar measures 800.000 Hz, a raw binary upload of ch 2 measure
 measures 1000.000 Hz, `rate_mode = "refuse"` returns HTTP 400, `reprepare` switches to native length cleanly, and a
 0.1 s one-shot ends automatically with `"ended"`.
 
-### 48.2 Planned design: streaming playback ring (`SRC_STREAM`) for long WAV files and clients
+### 48.2 File playback from disk: a playback ring filled ahead by the gateway (`SRC_STREAM`)
 
-To play long multi-channel WAV/RF64 files from disk like an audio player — and let Python clients or offline analyses
-stream arbitrary real-time signals into the DAC — Phase 2 adds a dedicated **`SRC_STREAM`** source backed by a
-lock-free single-producer, single-consumer **playback ring** in shared memory (reusing `engine/src/ring.h`). Table 91
-compares the architectures considered.
+A measurement program has to play recorded material as well as signals it computes: a test file of many minutes (a
+programme excerpt for a loudspeaker's long-term test, a voice file for a speech-transmission measurement, a stimulus
+made in another program), a stereo file whose two channels go to two outputs, or two one-channel files, one for each
+output, that must stay sample-aligned. A short table cannot hold these: ten minutes of a stereo file at 48 kHz are
+about 230 MB in memory, and a table has no pause, no seek and one channel. The user asked for long WAV files from disk,
+for a two-channel file to appear as two sources on the Generator page that route like any other, and for two separate
+files to play one on each channel. This section describes the design as built; Table 91 weighs it against the
+alternatives, and Figures 135 to 137 draw them.
 
-*Table 91. Streaming playback of long audio files and client signals: architectures weighed and the recommended design.*
+*Table 91. Playback of long audio files and client signals: architectures weighed.*
 
-| Option | How it works | Trade-offs | Recommendation |
+| Option | How it works | Trade-offs | Verdict |
 |---|---|---|---|
-| **A. Client-fed SHM playback ring (`SRC_STREAM`)** | Engine creates or opens a lock-free SPSC `Ring` (e.g. 262 144 interleaved float32 frames, ~5.5 s at 48 kHz, 1–2+ channels) and reads frames in `gen_render`. Gateway runs a background feeder thread that decodes WAV/RF64/`.f32` chunks from disk, resamples continuously across chunk boundaries, and pushes frames ahead of the play head. | Render thread stays 100% real-time, lock-free, zero-I/O and zero-allocation; level limiter, preview, filters and recording work unchanged; **Python clients and the Files page get live streaming / recording replay for free** through the exact same ring. | **Recommended** (matches Section 18 and `generator.h`) |
-| B. Engine-side disk reader thread | Engine opens a file path on a private worker thread and fills an internal ring. | Keeps SHM untouched for local files, but pushes file-format decoding and resampling into the real-time engine, cannot handle browser uploads without gateway spooling, and provides no streaming path for Python clients. | Not taken |
-| C. Raise `SRC_TABLE` RAM cap | Load whole long WAVs into `SRC_TABLE`. | 10 min stereo 48 kHz = 230 MB (920 MB at 192 kHz); mono only; no seek, pause or live progress; stalls while resampling the whole file upfront. | Not taken |
+| **A. Client-fed playback ring (`SRC_STREAM`)** | The gateway makes a lock-free single-producer, single-consumer ring in shared memory (`engine/src/playback.h`, on `ring.h`) of up to 8 channels and fills it ahead from a feeder thread that reads the files, picks their channels and resamples them; the render thread plays one ring frame per output frame. | The render thread stays free of input and output, file formats and allocation; the level limit, the preview and the recording see the stream as any other source; a Python client could fill the same ring. | **Built** (Figure 135) |
+| B. Engine-side disk reader thread | The engine opens a file path on a worker thread and fills a private ring. | Puts file formats and resampling into the real-time program, cannot take a file sent from the browser without the gateway spooling it, and gives other clients no way in. | Not taken (Figure 137) |
+| C. Raise the table's limit | Long files decoded whole into `SRC_TABLE`. | 230 MB for 10 min of stereo at 48 kHz (920 MB at 192 kHz), one channel, no seek or pause, a stall while the whole file is resampled. | Not taken (Figure 136) |
 
-**Recommended engine contract (`SRC_STREAM`):**
+![Figure 135](figures/framework_stream_ring.png)
 
-1. **Shared-memory playback ring (`PlaybackMapping`):** One per streaming slot (or one dedicated playback stream slot
-   first, e.g. `scm-play-<pid>-<gen>`), holding a `PlaybackHeader` (magic `"SCMPLY01"`, version 1, `channels`,
-   `sample_rate`, `capacity`, `atomic<uint64_t> generation`, `atomic<uint32_t> state` [stopped / playing / paused /
-   draining], `atomic<uint64_t> underruns`, `atomic<uint64_t> frames_played`) plus a `RingCounts` and interleaved
-   `float32` frame ring (`capacity = 262144` frames, ~2 MB stereo).
-2. **Real-time render behaviour (`SRC_STREAM` in `generator.cpp`):**
-   - Sums channel `c` of each playback frame onto output channel `map[c]` (default identity: Ch 1 → Out 1, Ch 2 → Out 2,
-     or mono-to-mask when the stream has 1 channel), scaled by `amplitude` (linear gain).
-   - Smooth raised-cosine ramp (`ramp_frames`, default 10 ms) on play, pause, seek flush, EOF drain, and underrun (if
-     `write_count - read_count < frames`, ramp to zero over the available frames, increment `underruns`, and resume with
-     a ramp-in once the feeder refills above a low-water mark such as 50 ms).
-   - Marked as a streaming filter kind (`gf_streaming_kind`) so per-slot IIR/FIR generator filters apply continuously.
-3. **Click-free seek and pause:** On seek, the gateway increments `generation` (or posts `CMD_STREAM_SEEK`), waits for
-   the engine's 10 ms ramp-out to finish (one render block + ramp), resets `read_count = write_count = 0`, seeks the
-   file reader, refills ~200 ms of frames, and sets `state = playing` so the render thread ramps cleanly into the new
-   position without blocking or clicking.
+*Figure 135. The chosen design: the gateway's feeder thread reads one or several files, picks the channels each row
+plays and resamples them into a playback ring in shared memory, written ahead; the engine's render thread plays one
+frame of the ring per output frame, each channel on its own outputs with its own gain, and ramps at a pause, a seek
+and an underrun. Drawing: `scripts_archive/fig_stream_playback.py`.*
 
-**Recommended gateway feeder & UI design:**
+![Figure 136](figures/framework_stream_table.png)
 
-1. **Dual file sources (matching Phase 1 options):**
-   - **Data folder / Files page:** Opens `.wav`, `.rf64`, or recorded `.json` + `.f32` directly from disk with zero copy
-     (multi-GB RF64 files start in milliseconds), plus a **Play** shortcut from the Files page's recording table.
-   - **Browser upload:** Streams large uploads straight to a temporary file on the gateway (`mg_read` loop writing to
-     disk instead of buffering the entire upload in `std::string`) and deletes the temp file when closed or replaced.
-2. **Streaming resampler with all three rate policies:** Replace the single-buffer resampler with a stateful chunked
-   Kaiser-sinc / polyphase resampler that preserves the 48-tap overlap tail across chunk boundaries, keeping the same
-   three user options (`resample`, `native`, `refuse`).
-3. **Transport UI on the Generator page (or dedicated Player row):** Play / Pause / Stop buttons, seek scrubber with
-   `mm:ss / mm:ss` readout, Loop toggle, channel mapping selector (Stereo 1→1, 2→2 vs Mono mix), rate-mismatch option,
-   level/dBFS control, and a compact ring buffer fill & underrun indicator.
+*Figure 136. A limited design: the whole file decoded into a table in memory and played natively, which holds a few
+seconds at most and has no pause or seek. Drawing: `scripts_archive/fig_stream_playback.py`.*
+
+![Figure 137](figures/framework_stream_engine.png)
+
+*Figure 137. A rejected design: a reader thread in the engine decodes and resamples the file, which puts file formats
+and resampling into the real-time program and leaves uploads and other clients out. Drawing:
+`scripts_archive/fig_stream_playback.py`.*
+
+**The playback ring.** For each start the gateway makes a fresh mapping `scm-play-<pid>-<n>` holding a header (Table
+96) and a ring of `float32` frames of $N_c$ channels, $1 \le N_c \le 8$. Its capacity $C$, in frames, is the smallest
+power of two that holds $T_r = 4$ s at the output's rate $f_s$, within $2^{12} \le C \le 2^{22}$:
+
+$$
+C = 2^{\lceil \log_2 (T_r f_s) \rceil}, \qquad M = 4\,\mathrm{B} \times C N_c, \tag{174}
+$$
+
+with $M$ the memory of the ring. At $f_s = 48$ kHz, $T_r f_s = 192\,000$ frames, so $C = 2^{18} = 262\,144$ frames,
+5.46 s, and for a stereo file $M = 4\,\mathrm{B} \times 262\,144 \times 2 = 2$ MiB (8 MiB for 8 channels). The ring is
+the lossless kind of `ring.h`: the gateway alone moves the write count and the render thread alone the read count, and
+the gateway writes only into the room the render thread has freed, so that no frame is ever overwritten before it is
+played.
+
+*Table 96. The playback ring's header (`PlaybackHeader`, `engine/src/playback.h`); the frames follow at a 64-byte
+boundary.*
+
+| Field | Written by | Meaning |
+|---|---|---|
+| `magic`, `version` | gateway, once | `"SCMPLY01"`, 1 |
+| `channels`, `capacity`, `sample_rate`, `data_offset` | gateway, once | $N_c$, $C$, the rate the frames were made for, where the frames start |
+| `command` | gateway | 0 play, 1 pause |
+| `eof` | gateway | 1 once every frame of every file has been written (no loop) |
+| `flush_request` | gateway | raised by one for each seek |
+| `gain_bits[8]`, `out_mask[8]` | gateway | each channel's gain (`float` bits, linear) and outputs (bit $c$: output $c + 1$; 0 none), read at every block |
+| `state` | render thread | 0 waiting, 1 playing, 2 paused, 3 starved (ramped out for lack of frames, or waiting after a seek), 4 ended |
+| `flush_done` | render thread | equals `flush_request` once the ring was emptied for it |
+| `underruns`, `starved_frames` | render thread | times the ring ran low while playing; output frames played as zeros for want of a frame |
+| `start_index` | render thread | the output index of the first frame played |
+| `counts` | both | `write_count` (gateway), `read_count` (render thread), `hold` set |
+
+**The engine's side.** Code 47 (`STREAM_OPEN`) names the mapping and the gateway's number for it; the engine's command
+thread opens it, checks the header and keeps its own view, staged for the source slot. Code 40 with kind 14
+(`SRK_STREAM`) then starts a source on the staged view: the source counts as the view's user until its memory goes
+back to the command thread (`gen_commands.cpp`, `drop_play`), and the engine closes a view only once no source uses it
+and no slot stages it, so that the render thread never reads an unmapped ring. At each block of $B$ frames the source
+takes $A$, the frames the ring holds, and plays at most one ring frame per output frame. While the gateway asks it to
+play and the files have not ended, it holds back as soon as the ring runs low, and starts again once it has refilled:
+
+$$
+\text{ramp out when } A < B + R, \qquad \text{play again when } A \ge B + R + W, \qquad W = 0.05\,f_s, \tag{175}
+$$
+
+with $R$ the source's ramp in frames (10 ms, 480 frames at 48 kHz, when the row's ramp is 0, which starts the file at
+its first frame without a fade) and $W$ a low-water margin of 50 ms. The first condition leaves the $R$ frames that a
+ramp out needs, so that running low never cuts the output: with $B = R = 480$, the ramp starts while $A \ge 480$
+frames remain. Running low while playing counts one underrun; waiting for the first frames after a seek does not. A
+pause, a seek and running low all fade with a raised cosine over $R$ frames,
+
+$$
+g_p = \tfrac{1}{2} - \tfrac{1}{2}\cos\!\left(\frac{\pi p}{R}\right), \qquad p = 0, 1, \ldots, R, \tag{176}
+$$
+
+where $p$ counts the frames into the fade and moves by one for each frame played, so that a paused stream has read
+exactly the $R$ frames of its fade and its position holds. Each channel $c$ plays on the outputs and with the gain its
+header entries give; a change made between blocks moves over the next block of $B$ frames,
+
+$$
+\begin{aligned}
+g_c(i) &= g_{c,0} + \left(g_{c,1} - g_{c,0}\right) w_i, \qquad w_i = \frac{i + 1}{B}, \\
+y_{\text{left}}(i) &= v(i)\,(1 - w_i), \qquad y_{\text{reached}}(i) = v(i)\,w_i,
+\end{aligned} \tag{177}
+$$
+
+where $g_{c,0}$ and $g_{c,1}$ are the gains before and after the change, $i$ the frame within the block, $v(i)$ the
+channel's frame with its gain, and $y_{\text{left}}$ and $y_{\text{reached}}$ what the outputs it leaves and those it
+reaches receive; an output kept in both masks receives $v(i)$ itself. A seek is a handshake: the gateway raises
+`flush_request` and stops writing; the source fades out, then sets the read count to the write count (the ring is
+empty), answers in `flush_done` and waits, silent, for the new position's frames, which it fades in once
+Eq. (175) lets it. Once `eof` is set and the ring is empty, the source sets its own stop index and the generator
+removes it, so the row reports "ended". A ring of one channel passes through the slot's streaming filter
+(Section 31); a ring of more channels plays unfiltered.
+
+**The gateway's side.** A file is probed from its headers (`gateway/src/arb_stream.cpp`): WAV and RF64 files with
+PCM samples of 8, 16, 24 or 32 bits or IEEE floats of 32 or 64 bits, `WAVE_FORMAT_EXTENSIBLE` included, chunks such as
+`LIST` passed over, and a data size a writer never filled in (0 or the largest value) taken to the file's end; and the
+recordings' sidecar `.json` with their raw `float32` frames. A reader then reads the frames at any position with
+64-bit offsets. The player (`stream_play.cpp`) groups the ring's channels by file, reads each file in chunks of 8192
+frames, picks the channels its rows play (a channel, or the mean of all), and resamples each file to the output's rate
+with a resampler that keeps its state from one chunk to the next. Output frame $m$ lies at the input position $x_m$,
+
+$$
+\begin{aligned}
+x_m &= \lambda + m\,\frac{f_{\text{in}}}{f_{\text{out}}}, \qquad
+y_m = \frac{\sum_i k(x_m - i)\,s_i}{\sum_i k(x_m - i)}, \\
+k(x) &= \rho\,\mathrm{sinc}(\rho x)\,\frac{I_0\!\left(\beta\sqrt{1 - (x/h)^2}\right)}{I_0(\beta)},
+\end{aligned} \tag{178}
+$$
+
+with $s_i$ the file's samples (zero before the file's start and after its end), $\lambda$ the zeros put before the
+first sample, $i$ running from $\lceil x_m - h\rceil$ to $\lfloor x_m + h\rfloor$, $\beta = 9$, the cutoff
+$\rho = 0.96\min(1, f_{\text{out}}/f_{\text{in}})$ in units of the input's Nyquist frequency,
+$h = 24/\min(1, f_{\text{out}}/f_{\text{in}})$ input samples, $\mathrm{sinc}(u) = \sin(\pi u)/(\pi u)$, and $I_0$ the
+modified Bessel function. Dividing by the sum of the weights is what the short tables' resampler does
+(Section 48.1), so the two agree. The kernel is tabulated at 512 points per input sample and interpolated linearly,
+and the output frames depend only on the file, not on how it was cut into chunks. For 44.1 to 48 kHz, $h = 24$ and each
+output frame takes 48 or 49 taps per channel. A file whose rate differs from the output's is resampled, played
+natively at the output's rate (faster or slower, with a note), or refused, as the leading row's setting says.
+
+The feeder thread wakes every $T_w = 20$ ms and writes whenever the ring has room for an eighth of it, up to 16 384
+frames a write. A file that ends while another of the group still plays gives silence on its channels; with Loop, each file
+starts again from its first frame without a gap and without resetting its resampler. While the feeder keeps up, the
+frames read ahead $T_a$ and the stall it survives $T_s$ follow from the eighth:
+
+$$
+\frac{7C/8}{f_s} - T_w \le T_a \le \frac{C}{f_s}, \qquad T_s \approx \frac{7C/8 - B - R}{f_s}, \tag{179}
+$$
+
+which at 48 kHz, with $B = R = 480$ frames, gives $T_a$ between $229\,376/48\,000 - 0.020 = 4.76$ s and 5.46 s and
+$T_s \approx (229\,376 - 960)/48\,000 = 4.76$ s: the disk or the network drive behind the data folder may pause for
+nearly five seconds without a gap. The position shown is $t = t_0 + (r - r_0)/f_s$, with $r$ the read count and $t_0$, $r_0$ the
+position and read count at the start or the last seek, taken modulo the first file's length while looping.
+
+**Rows that play together.** On the Generator page a row of kind "File playback" plays one channel of one file and is
+wired on the diagram like any other source. Rows that play together form a group led by one of them (`stream_with`);
+the gateway plays the group as one engine source in the leading row's slot, its ring channels in the order of the
+rows, so they start in the same output frame and share the pause, the seek and Loop. Started from its first channel, a
+file of two or more channels gives its second channel a row of its own that plays with it, on the next output; a
+second file for another output is a row of its own set to play with the first. A row's outputs and gain change while it
+plays (the header's entries); another file, channel or partner restarts the group where it was. Switching the leading
+row off stops the group; switching another row off mutes it. Files on this computer reach the gateway through an upload
+route that writes them as they arrive to the system's temporary folder, so that a file of any length is never held in
+memory; they are removed when the gateway stops.
+
+**Checks.** `command_checks.cpp` (`check_stream`, 45 checks) renders a stream against a ring in process memory written
+between blocks as the feeder writes it: every frame of 48 000, through three ring lengths, equals the client's; a pause
+reads exactly the $R$ frames of its fade and then none, without a step larger than the signal's own; running low counts
+one underrun, plays no frame as a gap and resumes when written again; a flush empties the ring and the new frames play;
+a gain of 0.5 is reached over one block; the end of the file ends the source and frees its view; two channels play on
+their own outputs exactly, and moving one to another output fades it over one block within $1.5 \times 10^{-8}$.
+`gateway/checks/arb_stream_check.cpp` (94 checks) reads every sample format and a recording in chunks of odd sizes and
+compares them with the short tables' whole-file decoder (identical); resamples 44.1 to 48 kHz in chunks of 1 to 8191
+frames with the same frames as in one chunk, an interior error of $9.6 \times 10^{-6}$ on a 1 kHz sine of 0.5 and an
+agreement of $1.4 \times 10^{-6}$ with `arb_resample`; leaves a 35 kHz tone at $-114$ dB when resampling 96 to 48 kHz;
+and runs the feeder against a stand-in render thread: two one-channel files on two channels, frame for frame with
+silence after the shorter one, a two-channel file's channels swapped and looped two and a half times frame for frame,
+and a seek. `frontend/checks/generator_page_check.js` checks the dialog, the second row's tick box, "Plays with", the
+transport and the upload. `frontend/checks/stream_live_check.py` plays files through its own engine and gateway and
+compares the engine's output ring with them frame by frame: on Windows (shared output at 48 kHz) all 26 of its checks
+pass, a two-channel file with its second row frame for frame on both outputs, silence and a held position while
+paused, the frames continuing in order after play, a seek to 20 s, a gain of $-6.02$ dB (exactly half), the end ending
+both rows, two one-channel files on the same frame on every output frame, a loop wrapping from the file's last frame to
+its first, a 44.1 kHz file at 997.02 Hz and $-15.00$ dBFS after resampling, and an uploaded file frame for frame.
+
+**The minimarathon.** A file played without a break for ten minutes, as the user asked: `stream_live_check.py --pure
+--minutes 10 --level-dbfs -15` writes a float32 two-channel file of tones at 997 Hz and 1499 Hz, each at $-15$ dBFS
+peak, plays it with its second channel on a new row (outputs 1 and 2) through the engine and gateway it starts, and
+compares every frame the engine rendered with the file's, reading the output ring every 20 ms. Each second it records
+the position, the frames read ahead, the underruns and the frames compared, differing and missed, and the engine's and
+the gateway's processor use (`psutil`, in % of one core). Table 97 gives the results, Figure 138 the
+Windows run's record.
+
+*Table 97. The minimarathon: ten minutes of a two-channel file at $-15$ dBFS, every frame compared with the file.
+Read ahead: least and mean in the steady state (from 3 s to 7 s before the end, outside the prefill and the final
+drain); processor and memory: over the same seconds.*
+
+| Computer | $f_s$ (Hz) | Frames in the file | Frames compared | Differing | Missed by the reader | Underruns | Gap frames | Read ahead (s) | Engine (% of a core) | Gateway (% of a core) | Gateway memory (MB) | Ended by itself |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Windows | 48000 | 28,800,000 | 28,800,000 | 0 | 0 | 0 | 0 | 4.75 / 5.11 | 3.98 | 1.36 | 26 to 31 | yes |
+
+![Figure 138](figures/framework_stream_minimarathon.png)
+
+*Figure 138. The minimarathon on Windows: the frames read ahead in the ring (top) and the engine's and the
+gateway's processor use (bottom) against the position in the file. Drawing: `scripts_archive/fig_stream_playback.py`
+from the run's record.*
+
+On Windows (shared output, 48 kHz, the computer's speakers) every one of the 28 800 000 frames of both outputs was the file's, the reader missed none, and the ring never ran low: in the steady state it held 4.75 s to 5.46 s, where Eq. (179) gives 4.76 s to 5.46 s (the 10 ms below is a wake of the feeder later than its 20 ms). In the last 5 s the ring drained, as it must once the file's last frame was written, and the rows ended by themselves. The engine used 4.0 % of a core on average and the gateway 1.4 % (both measured once a second; the peaks of 15 % and 9 % are single seconds), and the gateway's memory stayed between 26 MB and 31 MB for the whole run.
+
+### 48.3 The J-test: Dunn's exact samples as a preset
+
+A digital audio interface carries a converter's clock with its data, and a receiver that recovers the clock from the
+data transitions takes on jitter that depends on the data itself: on a long cable the transitions after runs of zeros
+move later than those after ones. The J-test is the signal that provokes this data jitter as strongly as a simple
+signal can, so that a receiver's or a DAC's sensitivity to it shows as lines in the spectrum of its analog output
+[J1, Sections 2.5 and 2.6, printed pages 3 and 4]. REW and several of the programs of Table 29 offer it, and the bench
+analysers generate it with "no amplitude control, since the signal definition specifies exact data values" and with
+dither switched off [J2, p. 9-14]. It therefore belongs among the short tables of Section 48.1, played sample for
+sample, not among the generator's computed sources.
+
+**The definition.** Dunn and Dennis define it in 24-bit words at 48 kHz as a square wave of period 4 samples,
+`C00000 C00000 400000 400000`, added to a square wave of one LSB with values 0 and $-1$ that repeats every 192
+samples, giving the 192-sample cycle `C00000 C00000 400000 400000` ($\times 24$) `BFFFFF BFFFFF 3FFFFF 3FFFFF`
+($\times 24$) [J1, Section 2.6, printed page 4]. For a word length of $b$ bits, in full-scale units (full scale 1),
+
+$$
+\begin{aligned}
+x[n] &= \frac{s[n]\,2^{b-2} - \ell[n]}{2^{b-1}}, \\
+s[n] &= \begin{cases} -1, & n \bmod 4 \in \{0, 1\} \\ +1, & n \bmod 4 \in \{2, 3\} \end{cases}, \qquad
+\ell[n] = \begin{cases} 0, & n \bmod 192 < 96 \\ 1, & n \bmod 192 \ge 96 \end{cases},
+\end{aligned} \tag{180}
+$$
+
+so that the high-level square wave takes half of full scale, $\pm 2^{b-2}$ LSB, and the second half of the cycle reads
+$-2^{b-2} - 1$ and $2^{b-2} - 1$ LSB: in 24 bits $-4\,194\,305$ and $4\,194\,303$, which in two's complement turns
+`C00000` into `BFFFFF` and `400000` into `3FFFFF`, so that the 22 low bits of every word change together at $f_s/192$.
+That coherent change of the ones' density is what moves the interface's transitions [J1, Section 2.6]. The 16-bit
+form follows from the same construction, `C000 C000 4000 4000` ($\times 24$) `BFFF BFFF 3FFF 3FFF` ($\times 24$);
+the paper prints the 24-bit form only.
+
+**Its spectrum.** A square wave of period 4 sampled at the instants above has the samples of a sine at $f_s/4$ at the
+phases $\pm 45°$ and $\pm 135°$, so its peak is $\sqrt{2}$ times the samples' magnitude; the square wave of period
+$P = 192$ has odd harmonics only. With $a = 2^{-b}$, half an LSB in full-scale units,
+
+$$
+\begin{aligned}
+L_{f_s/4} &= 20\log_{10}\!\left(\sqrt{2}\,\frac{2^{b-2}}{2^{b-1}}\right) = 20\log_{10}\frac{\sqrt{2}}{2} = -3.01\ \mathrm{dBFS}, \\
+L_k &= 20\log_{10}\frac{4a}{P\sin(\pi k/P)}\ \mathrm{dBFS}, \quad k \text{ odd},
+\end{aligned} \tag{181}
+$$
+
+where $L_k$ is the level of the line at $k f_s/192$ as a sine's peak, and the mean is $-\tfrac12$ LSB. For $k = 1$ in
+24 bits, $4a/(P\sin(\pi/P)) = 4 \times 2^{-24}/(192 \times 0.016\,362) = 7.59 \times 10^{-8}$, $-142.40$ dBFS; in 16
+bits $-94.23$ dBFS. Table 98 gives the lines nearest the high-level tone and the lowest. A jitter of the converter's
+clock with peak-to-peak amplitude $J$ at the angular frequency $\omega_j$ puts sidebands at $\omega_i \pm \omega_j$
+around a tone at $\omega_i$, each at the ratio
+
+$$
+R_j = 20\log_{10}\frac{J\,\omega_i}{4}\ \mathrm{dB} \tag{182}
+$$
+
+to the tone [J1, Section 3.1, printed page 5, Model 1]; at $f_i = f_s/4 = 12$ kHz, a pair of sidebands at $-120$ dBc
+means $J = 4 \times 10^{-6}/(2\pi \times 12\,000) = 53$ ps. The data jitter the J-test provokes lies at $f_s/192$ and
+its odd multiples, so its sidebands fall at $(48 \pm k)\,f_s/192$, the very frequencies of the LSB square wave's own
+harmonics: Stereophile marks their levels and reads the components that stand above them as jitter [J3, J4]; since a
+sideband adds to a line as a vector, a line can also read below its level. Stereophile reads 16-bit data at 44.1 kHz
+in a window of $\pm 3.5$ kHz about 11.025 kHz and labels the tone "at $-6$ dBFS" [J4], which matches the samples'
+magnitude, half of full scale ($-6.02$ dB), rather than the sine's peak.
+
+*Table 98. The J-test's lines (Eq. 181): the high-level tone, the first harmonic of the LSB square wave, and the
+harmonics beside the tone ($k = 47$ and $49$ are $f_s/4 \mp f_s/192$); dBFS as a sine's peak. The check
+`arb_table_check.cpp` computes the levels of $k = 1$, 33 and 63 from the preset's samples within 0.01 dB.*
+
+| Line | Frequency | 16 bit (dBFS) | 24 bit (dBFS) |
+|---|---|---|---|
+| high-level tone | $f_s/4$ | $-3.01$ | $-3.01$ |
+| $k = 1$ | $f_s/192$ | $-94.23$ | $-142.40$ |
+| $k = 3$ | $3 f_s/192$ | $-103.77$ | $-151.94$ |
+| $k = 33$ | $33 f_s/192$ | $-124.18$ | $-172.34$ |
+| $k = 47$ | $f_s/4 - f_s/192$ | $-126.80$ | $-174.96$ |
+| $k = 49$ | $f_s/4 + f_s/192$ | $-127.08$ | $-175.25$ |
+| $k = 63$ | $63 f_s/192$ | $-128.62$ | $-176.79$ |
+
+**In this program.** The Generator page's arbitrary-waveform presets "J-test, 24 bit" and "J-test, 16 bit" load the
+192-sample cycle of Eq. (180) at the output's rate (`arb_preset`, `jtest24` and `jtest16`) and play it as a native loop
+at a level of 0 dB, without normalisation, which would scale the LSB; the reply sets the dialog's level, playback and
+Normalise box to match. Every value is exact in float32 ($0.5 - 2^{-23}$ needs 24 significant bits), so the engine's
+output ring holds Dunn's words exactly, and a device of that word length receives them bit for bit when the output is
+opened in exclusive mode at that length (WASAPI exclusive, or ALSA `hw:`); a shared output passes through the
+system's mixer, and the engine converts to an integer format without dither (interfaces, Section 12). A level other
+than 0 dB, or a level limit below 0 dBFS, changes the words and so the test. At rates other than 44.1 and 48 kHz the
+192-sample definition puts the components at $f_s/4$ and $f_s/192$ (500 Hz at 96 kHz), which no source read here
+measures. A new output rate makes the preset again at that rate, as for the DIM presets. To read a converter's
+jitter, play the J-test into it and look at its analog output in the main page's spectrum, beside Table 98.
+
+**Checks.** `gateway/checks/arb_table_check.cpp` checks both presets: 192 samples at the output's rate, every sample
+Dunn's word exactly (16 and 24 bits), the $f_s/4$ line at $-3.0103$ dBFS, the lines $k = 1$, 33 and 63 at Eq. (181)'s
+levels, no even line besides $f_s/4$, a mean of $-\tfrac12$ LSB, and the samples unchanged when prepared without
+normalisation. `frontend/checks/generator_page_check.js` checks the presets offered and the reply's level, playback
+and Normalise box. `frontend/checks/arb_live_check.py` (part 6) loads `jtest24` through the gateway's route and finds,
+over one second of the engine's output ring, every frame equal to Dunn's 24-bit word in order (Windows, 48 kHz).
+
+*References.* [J1] J. Dunn and I. Dennis, "The Diagnosis and Solution of Jitter-Related Problems in Digital Audio
+Systems", AES 96th Convention, Amsterdam, February 1994, preprint 3868. [J2] Audio Precision, *System Two User's
+Manual for APWIN version 2*, 1999, Chapter 9, "Special J-Test", p. 9-14 (the 2700 Series manual, 2004, pp. 114-115,
+reads the same). [J3] J. Atkinson, "A Case of the Jitters", *Stereophile*, 1 January 2009, and its Figures 1 and 2.
+[J4] J. Atkinson, "Jitterbuggin' 2020 Measurements", *Stereophile*, 2020, Figures 1 to 6.
 
 ## 49. Loudspeaker Thiele–Small parameters
 
@@ -9102,6 +9360,369 @@ going. The pages gain the header's note that a program holds the instrument.
 | The SCPI parser | `scpi-parser`, vendored; one written for the subset needed | The library covers SCPI's syntax; an own parser covers exactly the command tree, with no outside code |
 | Ports | 5025 and 4880, the conventions; others set by option | The conventions are what VISA tools expect |
 | Versions | `/api/v1/` frozen once published, changes as `/api/v2/`; SCPI commands only added | Programs written once keep working |
+
+## 51. Eight additions on what the program already computes
+
+The comparison with HP's dynamic signal analysers (`hp_dsa_comparison.md`, Section 6) found eight gaps whose
+computation is mostly there already: the delay and correlation between two inputs, the rejection of clipped frames
+from the spectrum's average, a band's power on the spectrum, slices of the spectrogram, the rise time and the other
+pulse measurements of the scope's trace, the Nyquist and Nichols plots of a response, a stored response with its
+difference and ratio, and limit lines with a pass or fail verdict. The user asked for all eight. This section gives
+what each computes, where, and how it was checked; the contract is in interfaces.md, Section 30.
+
+### 51.1 The delay between two inputs: the correlation from the averaged cross-spectrum
+
+The engine already averages the complex products of the two channels' transforms for the cross-spectrum (Section 14
+of interfaces.md). With $X_{a,k}^{(j)}$ and $X_{b,k}^{(j)}$ the transforms of the windowed segment $j$ of channels
+$a$ and $b$, $j = 1, \ldots, m$, the averaged products are
+
+$$
+\bar G_k = \frac{1}{m} \sum_{j=1}^{m} X_{a,k}^{(j)*}\, X_{b,k}^{(j)} , \qquad
+\bar P_{a,k} = \frac{1}{m} \sum_{j=1}^{m} \lvert X_{a,k}^{(j)} \rvert^2 , \tag{183}
+$$
+
+and $\bar P_{b,k}$ alike, with the weights of the average chosen in the Averaging box. Two new forms of the cross row
+transform them back to lag. The plain form is a correlation coefficient:
+
+$$
+\rho(\tau) = \frac{\dfrac{1}{N} \displaystyle\sum_{k=0}^{N-1} \bar G_k\, e^{\,i 2\pi k \tau / N}}
+{c_w(\tau)\, \sqrt{\bar P_a\, \bar P_b}} , \tag{184}
+$$
+
+with $N$ the FFT length, the sum over the whole two-sided spectrum ($\bar G_{N-k} = \bar G_k^{*}$), and
+
+$$
+\bar P_a = \frac{1}{N} \sum_{k=0}^{N-1} \bar P_{a,k} , \qquad
+c_w(\tau) = \frac{\sum_{n} w_n\, w_{(n + \tau) \bmod N}}{\sum_{n} w_n^2} , \tag{185}
+$$
+
+$w_n$ being the window. Why each factor is there follows from what the sums are. By the convolution theorem the
+numerator of Eq. (184) is the circular correlation of the two windowed segments,
+$\sum_n w_n x_a[n]\, w_{n+\tau} x_b[n + \tau]$, averaged over the segments. For stationary signals its expected value
+is $R_{ab}(\tau) \sum_n w_n w_{n+\tau}$, the signals' correlation $R_{ab}(\tau) = \mathrm{E}\,x_a[n]\,x_b[n + \tau]$
+times the window's own correlation: the window lowers the peak at large lags and pulls a broad peak towards lag 0.
+By Parseval's theorem $\bar P_a = \sum_n w_n^2 x_a[n]^2$ averaged, of expected value $\sigma_a^2 \sum_n w_n^2$. Dividing
+by $c_w(\tau)$ and by the square root of the two powers therefore leaves
+
+$$
+\mathrm{E}\,\rho(\tau) \approx \frac{R_{ab}(\tau)}{\sigma_a \sigma_b} ,
+$$
+
+the correlation coefficient of the two inputs at lag $\tau$ (the approximation is the ratio of expectations). A
+positive lag means that channel $b$ is later. The lags run from $-N/4$ to $N/4$ frames, $N/2 + 1$ values, the size
+of the spectrum's row; with $N = 8192$ at 48 kHz that is $\pm 2048/48000 = \pm 42.7$ ms. When channel $b$ carries
+channel $a$'s signal $c$ delayed by $\tau_0$ plus noise $e$ of its own,
+
+$$
+\rho(\tau_0) = \frac{\sigma_c^2}{\sigma_c \sqrt{\sigma_c^2 + \sigma_e^2}} = \frac{1}{\sqrt{1 + \sigma_e^2/\sigma_c^2}} ,
+\tag{186}
+$$
+
+so the height of the peak is the share of the power the channels have in common: 1 for one signal delayed, and
+$1/\sqrt{1 + 1} = 0.7071$ with noise of equal power on one channel.
+
+The second form, the phase transform, keeps only the phase of each bin:
+
+$$
+\rho_\mathrm{PHAT}(\tau) = \frac{1}{c_w(\tau)} \cdot \frac{1}{N} \sum_{k=0}^{N-1}
+\frac{\bar G_k}{\lvert \bar G_k \rvert}\, e^{\,i 2\pi k \tau / N} , \tag{187}
+$$
+
+with bins below $10^{-12}$ of the largest $\lvert \bar G_k \rvert$ set to zero. Every frequency counts alike, so a delay
+gives a sharp peak whatever the signal's colour, where the plain form's peak is as broad as the signal's own
+correlation. Figure 141 shows both on low-passed noise.
+
+The cross row then holds $\rho(\tau)$, linear, not in dB (Table 99). The gateway finds the peak's lag to a fraction of
+a frame with a parabola through the largest value $\rho_0$ at index $i$ and its neighbours $\rho_{-1}$ and
+$\rho_{+1}$. A parabola $r(x) = \alpha x^2 + \beta x + \gamma$ through $x = -1, 0, 1$ has
+$\gamma = \rho_0$, $\beta = (\rho_{+1} - \rho_{-1})/2$ and $\alpha = (\rho_{-1} - 2\rho_0 + \rho_{+1})/2$, so its vertex
+lies at $x = -\beta/(2\alpha)$:
+
+$$
+\delta = \frac{\rho_{-1} - \rho_{+1}}{2\,(\rho_{-1} - 2\rho_0 + \rho_{+1})} , \qquad
+\hat\rho = \rho_0 - \frac{(\rho_{-1} - \rho_{+1})\,\delta}{4} , \qquad
+\tau_d = \frac{i - N/4 + \delta}{f_s} , \tag{188}
+$$
+
+used only where $\alpha < 0$ (a maximum). The readout's `correlation` gives $\tau_d$ in seconds, the lag
+$i - N/4 + \delta$ in frames and the height $\hat\rho$. For a sampled parabola the vertex is exact: the gateway's check
+places it at 37.3 and $-12.75$ frames to within $6 \times 10^{-7}$ frames, the error of the 32-bit values.
+
+*Table 99. What the spectrum's cross row holds in each form (`cross_form` of the result, command 37's `iargs[0]`).*
+
+| Form | Name in the state | The row |
+|---|---|---|
+| 0 | `off` | No cross row |
+| 1 | `magnitude` | $10 \log_{10}(2\lvert G_{ab} \rvert)$ in the result's scaling, $-300$ where not positive |
+| 2 | `real` | $10 \log_{10}(2 \max(\mathrm{Re}\,G_{ab}, 0^+))$, $-300$ where not positive |
+| 3 | `correlation` | $\rho(\tau)$ of Eq. (184), linear, lags $-N/4$ to $N/4$ |
+| 4 | `correlation_phat` | $\rho_\mathrm{PHAT}(\tau)$ of Eq. (187), linear, the same lags |
+
+The design runs in the engine, on the average the spectrum already keeps (Figure 139): the correlation costs one
+inverse transform per published spectrum, and it inherits the averaging, so its noise falls as the frames add up. The
+alternative, the correlation of one scope trace worked out in the page (Figure 140), was rejected: a trace is reduced
+to pixels for drawing, one trace has no average, and the page would repeat a transform the engine has already done.
+
+![Figure 139](figures/framework_corr_engine.png)
+
+*Figure 139. The chosen design: the segments of the spectrum, their averaged cross products and powers, one inverse
+transform (plain or of the phase only), the window's own correlation divided out, and the peak found by the gateway
+for the cross box. Drawing: `scripts_archive/low_hanging/fig_low_hanging.py`.*
+
+![Figure 140](figures/framework_corr_page.png)
+
+*Figure 140. The rejected design: the correlation of one scope trace in the page, without the spectrum's average.*
+
+![Figure 141](figures/framework_corr_example.png)
+
+*Figure 141. The plain correlation, Eq. (184), and the phase transform, Eq. (187), of low-passed noise (a first-order
+low-pass, pole at 0.95) with channel $b$ later by 37 frames, $N = 4096$, Hann window, 119 frames averaged, computed
+with the engine's definitions in numpy. Both peak at lag 37 with heights 1.000 and 1.001; the plain peak is 28 frames
+wide at half height, the phase transform's 2 frames. The engine's check on the same kind of signal gives the same
+widths.*
+
+On the main page the cross box offers "Correlation (delay)" and "Correlation, phase transform". While one is chosen
+the spectrum leaves the cross row out, the box draws $\rho$ against lag in ms with the peak's lag dashed, a list sets
+the lag range (the whole range, $\pm 10$, $\pm 1$ or $\pm 0.1$ ms), and a line under it gives the delay in ms and in
+frames and the peak's height. The phase transform's scale follows its largest value, since its height depends on the
+band the channels share. The Files page offers the trace `correlation`, the row against lag in seconds. In the active
+check through the air, with the computer's two microphones, the phase transform peaked at $-0.11$ ms ($-5.3$ frames),
+the plain form beside the room's 57 Hz hum at $-0.08$ ms with a height of 0.94.
+
+### 51.2 Clipped frames left out of the spectrum's average
+
+A frame that clipped carries the clipping's harmonics across the whole band, and a linear average keeps them. With the
+power of bin $k$ averaged over $m$ frames, $\bar P_k = \frac{1}{m}\sum_j P_k^{(j)}$, one frame that adds $P_c$ above a
+floor $P_0$ raises the average at that bin by
+
+$$
+\Delta L = 10 \log_{10}\!\left(1 + \frac{P_c}{m P_0}\right) \mathrm{dB} . \tag{189}
+$$
+
+Clipping products 60 dB above the floor ($P_c/P_0 = 10^6$) in an average of $m = 100$ frames give
+$10 \log_{10}(1 + 10^6/100) = 10 \log_{10}(10\,001) = 40.0$ dB, so a single clipped frame spoils a long average. With
+"Skip clipped frames" on, the engine tests each segment as it completes, before the window and the removal of the
+mean, and leaves it out of the average when
+
+$$
+\max_{c,\,n} \lvert x_c[n] \rvert \ge 0.999\ \mathrm{FS} \tag{190}
+$$
+
+over every channel of the stream, $0.999$ FS being $20 \log_{10} 0.999 = -0.0087$ dBFS (Figure 142). The segments
+keep their places on the hop grid, so the segments that are added are the same as without the test. The count of
+segments left out since the average started is published in the spectrum's own info at byte 152 of its result, as
+every result kind keeps its own info there (interfaces.md, Section 30.2), and the Averaging box shows it on a line of
+its own. The flag is bit 17 of code 33's `iargs[2]`; a change starts the average again.
+
+![Figure 142](figures/framework_clip_skip.png)
+
+*Figure 142. The chosen design: each complete segment is tested for a sample at full scale before it is added; the
+ones that clipped are counted instead, and the count reaches the page with the spectrum.*
+
+### 51.3 A band's power on the spectrum
+
+Each bin's level $L_k$ of the spectrum is the power of a sine centred on that bin, a full-scale sine reading 0 dBFS. A
+sine's power $P$ spreads over the bins through the window's transform $W$: in the spectrum's scaling the bins hold
+$P\,\lvert W(k - k_0) \rvert^2 / \lvert W(0) \rvert^2$, and by Parseval's theorem
+
+$$
+\sum_k \frac{\lvert W(k - k_0) \rvert^2}{\lvert W(0) \rvert^2} = \frac{N \sum_n w_n^2}{(\sum_n w_n)^2} = B ,
+$$
+
+the window's equivalent noise bandwidth in bins. Noise spreads the same way. The power in a band from $f_1$ to $f_2$ is
+therefore
+
+$$
+L_\mathrm{band} = 10 \log_{10}\!\left( \frac{1}{B} \sum_{f_1 \le k\,\Delta f \le f_2} 10^{L_k/10} \right) \mathrm{dBFS} ,
+\tag{191}
+$$
+
+over the bins whose centres lie in the band, and its rms
+
+$$
+x_\mathrm{rms} = \frac{10^{L_\mathrm{band}/20}}{\sqrt 2}\ \mathrm{FS} \tag{192}
+$$
+
+(a full-scale sine, 0 dBFS, has an rms of $1/\sqrt 2$ FS), times the channel's volts or pascals per full scale where
+the calibration converts it. The Band power box shows a line per input channel, the level in the units chosen and the
+rms to four significant figures, and the band is shaded on the spectrum. The page's check gives five bins at
+$-10$ dBFS in a band of 900 Hz to 1.1 kHz with the flat-top window, $B = 3.7703$:
+$10 \log_{10}(5 \times 0.1 / 3.7703) = -8.774$ dBFS, the page's value to $10^{-9}$. A tone within a few bins of an
+edge counts only in part, and the cross row is not counted.
+
+### 51.4 Slices of the spectrogram
+
+With "Slices at the cursor" on, two plots under the spectrogram show the row under the pointer, its level against
+frequency on the spectrogram's frequency axis, and the bin under the pointer, its level against time over the history
+shown, the newest row at the right. Both take the colour scale's top and bottom as their range, in the channel's
+units. A click on the spectrogram holds the point, marked with a cross, and another click lets the slices follow the
+pointer again. A held point keeps its place on the plot, a fixed age and frequency, so while the rows move on it shows
+the row that many seconds old; Hold plots stops them. The slices and the spectrogram share the panel's height
+equally. Nothing new is computed: the page reads the rows it already keeps.
+
+### 51.5 Rise time, overshoot, pulse width and duty cycle
+
+The gateway adds pulse measurements to each channel's waveform measurements (interfaces.md, Section 18), from the same
+frames $x_n$ of the scope's trace, following IEEE 181. The state levels are the modes of the two halves of a histogram
+of 100 bins from the trace's minimum to its maximum, $\Delta = (x_\mathrm{max} - x_\mathrm{min})/100$ wide: with $b_L$
+the fullest bin below the middle and $b_H$ the fullest above,
+
+$$
+L = x_\mathrm{min} + \left(b_L + \tfrac12\right) \Delta , \qquad H = x_\mathrm{min} + \left(b_H + \tfrac12\right)\Delta ,
+\qquad A = H - L . \tag{193}
+$$
+
+A level $v$ is crossed between frames $n$ and $n + 1$ at the interpolated frame
+
+$$
+t = n + \frac{v - x_n}{x_{n+1} - x_n} . \tag{194}
+$$
+
+The rise time runs from the first upward crossing of $L + 0.1A$ to the next upward crossing of $L + 0.9A$, the fall
+time from the first downward crossing of $L + 0.9A$ to the next downward crossing of $L + 0.1A$, and the pulse width
+from the first upward crossing of $L + 0.5A$ to the next downward one, each divided by $f_s$; then
+
+$$
+\text{overshoot} = \frac{x_\mathrm{max} - H}{A} \cdot 100\ \% , \qquad
+\text{duty cycle} = t_\mathrm{width}\, f \cdot 100\ \% , \tag{195}
+$$
+
+with $f$ the trace's frequency of Section 18. A duty cycle above 100 % means that the first pulse's width and the
+frequency do not belong to one pulse train, and none is given.
+
+A trace counts as a pulse train only when its two levels are more than a tenth of its peak to peak apart and
+
+$$
+\frac{1}{n_\mathrm{frames}} \,\Big\lvert \big\{ n : \lvert x_n - L \rvert \le 0.1 A \ \text{or}\ \lvert x_n - H \rvert \le 0.1A \big\} \Big\rvert
+\ \ge\ \frac12 , \tag{196}
+$$
+
+that is, when at least half of its samples sit within a tenth of the step of one of the levels; otherwise every pulse
+value, the levels included, is none and the table shows "-". A sine fails this on purpose: its levels lie near $\pm A_s$,
+so the condition asks for $\lvert \sin\theta \rvert \ge 0.8$, and with $\theta$ uniform over a period that holds for
+$1 - \frac{2}{\pi}\arcsin 0.8 = 1 - 0.5903 = 0.41$ of the samples, under one half. Noise fails it by more. The
+trapezoid of the gateway's check (Figure 143) passes with 95 %.
+
+![Figure 143](figures/framework_pulse_levels.png)
+
+*Figure 143. The pulse measurements on the trapezoid train of the gateway's check: low $-0.4$ FS, high $0.6$ FS, a
+rise over 20 frames with a one-frame spike to 0.7 FS at its top, a fall over 10 frames, a period of 480 frames at
+48 kHz. The histogram's levels are the centres of bins 0 and 90, $L = -0.3945$ and $H = 0.5955$ FS, so $A = 0.99$ FS;
+the crossings of 10, 50 and 90 % of the step are marked.*
+
+For that trapezoid the closed forms are: a rise of $20 \times 0.8 \times 0.99 = 15.84$ frames, $15.84/48000 = 330.0\ \mu$s;
+a fall of $10 \times 0.8 \times 0.99 = 7.92$ frames, $165.0\ \mu$s; the 50 % level $L + 0.495 = 0.1005$ FS crossed upwards
+at $50 + 20 \times 0.5005 = 60.01$ and downwards at $220 + 10 \times 0.4995 = 224.995$, a width of 164.985 frames or
+3.4372 ms; an overshoot of $(0.7 - 0.5955)/0.99 = 10.56$ %; and a duty cycle of $164.985/480 = 34.37$ %. The gateway's
+check reads each of these to within $10^{-6}$ of a frame. The measurements table shows the rows Low level, High level,
+Rise time, Fall time, Overshoot, Pulse width and Duty cycle, the times with the prefix of the row's largest value
+(µs or ms), and the measurements CSV gains the same seven rows.
+
+### 51.6 Nyquist and Nichols plots of a response
+
+The FRA page's "Loop plot" list beside the phase plot's controls shows a panel with one of two plots of the response
+shown, from its gain $G_k$ in dB and its unwrapped phase $\varphi_k$, in the ratio the loop margins use (V/V where the
+calibration converts both channels, FS/FS otherwise; Section 28). The Nyquist plot draws
+
+$$
+\mathrm{Re}\,H_k = 10^{G_k/20} \cos\varphi_k , \qquad \mathrm{Im}\,H_k = 10^{G_k/20} \sin\varphi_k \tag{197}
+$$
+
+on equal scales, with the unit circle dashed and the critical point $-1$, or $+1$ when Loop margins says the loop is
+unstable at 0° (the response is then the ratio across an injection point, minus the loop gain). The Nichols plot draws
+$G_k$ against $\varphi_k$, with critical points at 0 dB and at the unstable phase plus every multiple of 360° in view.
+Above the plot the page gives the curve's nearest approach to the critical point $c$ and the sensitivity's peak it
+implies:
+
+$$
+d_\mathrm{min} = \min_k \lvert H_k - c \rvert , \qquad
+\lvert S \rvert_\mathrm{max} = \frac{1}{d_\mathrm{min}} , \qquad
+20 \log_{10} \lvert S \rvert_\mathrm{max} = -20 \log_{10} d_\mathrm{min}\ \mathrm{dB} , \tag{198}
+$$
+
+since for a loop gain $L$ the sensitivity is $S = 1/(1 + L)$ and $\lvert 1 + L \rvert$ is the distance from $-1$. For a
+point $-0.5$ at 1 kHz the page's check reads $d_\mathrm{min} = 0.500$ and a peak of $-20 \log_{10} 0.5 = 6.02$ dB. The
+pointer on either plot moves the frequency cursor of every plot of the page to the nearest point, and the panel's line
+gives that point's real and imaginary parts, or its gain and phase. A Range list limits the Nyquist plot to a square
+of $\pm 2$, $\pm 5$ or $\pm 20$ around the origin, for a loop with a large gain at low frequencies.
+
+### 51.7 A stored response, its difference and ratio, and limit lines
+
+**Store and Compare.** Store keeps the gain $G_s$ and the unwrapped phase $\varphi_s$ of the response shown (its H1 with
+a reference input), with its frequencies, in this browser for the FRA page, until Clear or another Store. The
+results after it are drawn with it. The stored response is read at the new result's frequencies $f$ by straight lines
+against the logarithm of the frequency between its two neighbouring frequencies $f_i \le f \le f_{i+1}$,
+
+$$
+G_s(f) = G_{s,i} + \frac{\log_{10} f - \log_{10} f_i}{\log_{10} f_{i+1} - \log_{10} f_i}\,\bigl(G_{s,i+1} - G_{s,i}\bigr) ,
+\tag{199}
+$$
+
+and alike for $\varphi_s$, with none beyond its first and last frequency or next to a point without a value. Overlay
+draws it dotted under the response, its phase moved by the multiple of 360° that brings it nearest the response's.
+Difference draws
+
+$$
+\Delta G = G - G_s = 20 \log_{10} \frac{\lvert H \rvert}{\lvert H_s \rvert}\ \mathrm{dB} , \qquad
+\Delta\varphi = \bigl((\varphi - \varphi_s + 180^\circ) \bmod 360^\circ\bigr) - 180^\circ , \tag{200}
+$$
+
+and Ratio draws $\lvert H \rvert / \lvert H_s \rvert = 10^{\Delta G / 20}$ with the same $\Delta\varphi$. The page's check
+stores a flat response, takes the next one 1 dB higher and 5° later, and reads 1.00 dB, $-5.00°$ and
+$10^{1/20} = 1.12$.
+
+**Limit lines.** "Limits…" reads a CSV file of the frequency in Hz, an upper and a lower limit in dB of the
+magnitude's unit as shown; an empty field or a dash is no limit there, a first line of names is skipped, and the
+frequencies must rise. Between two lines a limit runs straight against $\log_{10} f$ as in Eq. (199). The magnitude
+checked is the result's own, H1 unsmoothed, in the units chosen, at each measured frequency $f_k$; with $U(f)$ and
+$D(f)$ the upper and lower limits where defined,
+
+$$
+\text{point } k \text{ fails} \iff G_k > U(f_k)\ \text{or}\ G_k < D(f_k) , \qquad
+\text{the run passes} \iff \text{no point fails} . \tag{201}
+$$
+
+The limits are drawn on the magnitude plot in the error colour, the points that fail are circled, and a line names the
+file, the verdict, the points checked and the worst excess with its frequency, in the success or the error colour. For
+the page's check, limits of 1, 2 and 3 dB up and $-1$, none and $-3$ dB down at 100 Hz, 1 kHz and 10 kHz, and a result of
+0, 0, 2.5, 0 and $-4$ dB at five frequencies from 100 Hz to 10 kHz: 2.5 dB at 1 kHz is 0.5 dB above, $-4$ dB at 10 kHz
+1.00 dB below the $-3$ dB limit, the worst, so the run fails at 2 of 5 points.
+
+### 51.8 What was checked
+
+*Table 100. The checks of the eight additions. All passed on the merged code; the time checks of `core_checks` failed
+once under load and passed when run again, as before.*
+
+| Check | Program | What it shows | Result |
+|---|---|---|---|
+| Correlation of white noise delayed by +37 and $-120$ frames | `spectrum_extras_checks` | Both forms peak at the delay with height 1 | Lags exact; heights 0.999998 (plain), 1.0005 to 1.006 (phase transform), tolerance 0.03 |
+| The same with independent noise of equal power | `spectrum_extras_checks` | Eq. (186): $1/\sqrt 2$ | 0.7077 against 0.7071 |
+| Low-passed noise delayed by 37 frames | `spectrum_extras_checks`, Figure 141 | The phase transform's peak is narrower | Half-height widths 2 and 28 frames |
+| Clipped segments, 5 of 20 at 0.9995 FS | `spectrum_extras_checks` | Left out and counted; all 20 with the test off; the count restarts | 15 averaged, 5 counted; 20 and 0; 0 |
+| The parabola's vertex at 37.3, $-12.75$ and 0 frames; a row without a positive value; a peak at the first lag | `main_check` | Eq. (188) and its limits | Within $6 \times 10^{-7}$ frames; none; $-100$ exactly |
+| The trapezoid of Figure 143; a constant; a sine | `main_check` | Eqs. (193) to (196) in closed form | Levels within $10^{-8}$ FS, times within $10^{-11}$ s; none for the constant and the sine |
+| The waveform cases of the reference data | `main_check` against `reference_pulse_reject.py` | The pulse values computed separately in numpy | 1 of 30 channels a pulse train; all agree |
+| The readout's `rejected`, the state's `reject_overload`, the CSV rows and settings, the trace `correlation` | `main_check`, `preview_check`, `files_check` | The reference data, updated for the new keys | All 26 gateway check programs pass |
+| The result header's layout | `layout_check.py` | Each kind's own info starts at byte 152; `SpectrumResultInfo` | 241 comparisons, no problem |
+| The cross box, the clipped frames, the band power, the slices, the pulse rows | `page_logic_check.js` | Sent messages, readouts and drawing | All pass |
+| Store, Difference, Ratio, Overlay; the limits' file and verdict; Nyquist and Nichols | `fra_page_check.js` | Readouts at the cursor, the verdict's text and colour, Eq. (198) | All pass |
+| Every page with the tone through the air, at 1536 × 864 and 1100 × 760 | `render_low_hanging.py`, by eye | Layout and readings while measuring | Read; the FRA result's line, the slices' height, the Nyquist plot's height and the pulse rows for noise were corrected from it |
+
+### 51.9 Choices made, which the user may change
+
+*Table 101. The choices made in building the eight additions.*
+
+| Choice | Made | Other cases |
+|---|---|---|
+| The clip threshold of Eq. (190) | 0.999 FS on any channel of the stream | Only the pair or channel shown; a threshold the user sets |
+| The lag range | $\pm N/4$ frames, the spectrum row's size | $\pm N/2$ in a row of its own, at twice the values |
+| The phase transform's floor | Bins under $10^{-12}$ of the largest set to zero | A floor relative to the noise, or a weighting between the two forms |
+| What counts as a pulse train, Eq. (196) | Half of the samples within $0.1A$ of a level | Pulse values for every trace, as many oscilloscopes give them; another share |
+| The duty cycle | None above 100 % | The width over the mean period between rising crossings |
+| The band's bins | Those whose centres lie in the band | The edge bins weighted by the part inside |
+| Where the stored response and the limits live | This browser, for the FRA page | A file on the gateway, shared by every browser |
+| Limit lines | On the FRA magnitude only | On the phase, on the spectrum |
+| The slices' held point | A fixed place on the plot (age and frequency) | A fixed row, moving with the data |
 
 ## References
 

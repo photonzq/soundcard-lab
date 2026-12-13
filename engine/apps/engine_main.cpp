@@ -31,6 +31,7 @@
 #include "input_controls_platform.h"
 #include "live.h"
 #include "passthrough.h"
+#include "playback.h"
 #include "platform.h"
 #include "sysfx.h"
 
@@ -86,6 +87,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_PASS_SET: return "PASS_SET";
     case CMD_PASS_STATUS: return "PASS_STATUS";
     case CMD_TABLE_LOAD: return "TABLE_LOAD";
+    case CMD_STREAM_OPEN: return "STREAM_OPEN";
     case CMD_LOCKIN_SET: return "LOCKIN_SET";
     case CMD_LOCKIN_OFF: return "LOCKIN_OFF";
     case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
@@ -954,6 +956,25 @@ int main(int argc, char** argv) {
         int64_t load_id = 0;
     };
     ArbSlot arb_slots[kMaxSourceSlots];
+    // The playback rings of streaming sources (playback.h; Section 48.2): every view the engine holds, and the one each
+    // source slot's next SRK_STREAM source takes. A view leaves its slot when a source starts on it; one that no slot
+    // stages and no source uses is closed (the render thread hands a source back by lowering its users).
+    std::vector<PlaybackView*> play_views;
+    PlaybackView* play_staged[kMaxSourceSlots] = {};
+    const auto play_collect = [&]() {
+        for (size_t i = 0; i < play_views.size();) {
+            PlaybackView* v = play_views[i];
+            bool staged = false;
+            for (PlaybackView* s : play_staged) staged = staged || s == v;
+            if (staged || v->users.load(std::memory_order_acquire) != 0) {
+                ++i;
+                continue;
+            }
+            shm_close(&v->map);
+            delete v;
+            play_views.erase(play_views.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    };
     double delta = 0.0;  // n_in = n_out + delta (command 35)
     uint64_t harmonics_requests = 0;  // code 97's requests accepted so far: each result carries its number
     // The meters' harmonic readings follow their reference tone (Section 26.6): whenever the tone's published phase
@@ -1235,6 +1256,7 @@ int main(int argc, char** argv) {
                 const uint32_t window = static_cast<uint32_t>(r->iargs[1]);
                 const uint32_t average = r->iargs[2] & 0xFF, scaling = (r->iargs[2] >> 8) & 0xFF;
                 const bool triggered = (r->iargs[2] & (1u << 16)) != 0;
+                const bool reject = (r->iargs[2] & (1u << 17)) != 0;  // leave clipped segments out (Section 51)
                 if (c.nfft < 16 || c.nfft > kMaxNfft) {
                     DETAIL("requested: FFT length %u; allowed: 16 to %u", c.nfft, static_cast<unsigned>(kMaxNfft));
                     fail(r, &status, 3, "FFT length out of range");
@@ -1262,6 +1284,7 @@ int main(int argc, char** argv) {
                 c.detrend_mean = true;
                 c.average = static_cast<AverageMode>(average);
                 c.average_count = static_cast<uint32_t>(r->iargs[3]);
+                c.reject_overload = reject;
                 if (!live_set_spectrum(&live, &c, static_cast<SpectrumScaling>(scaling), frames_of(r->args[1], fs_in),
                                        triggered)) {
                     fail(r, &status, 3, "FFT length too long for results");
@@ -1291,7 +1314,7 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, "no input stream");
                     break;
                 }
-                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_REAL) {
+                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_CORRELATION_PHAT) {
                     fail(r, &status, 3, "cross form out of range");
                     break;
                 }
@@ -1364,6 +1387,25 @@ int main(int argc, char** argv) {
                     break;
                 default: break;
                 }
+                if (q.kind == SRK_STREAM) {  // the slot's staged playback ring (CMD_STREAM_OPEN)
+                    PlaybackView* v = play_staged[r->target];
+                    if (v == nullptr) {
+                        fail(r, &status, 3, "no stream opened");
+                        break;
+                    }
+                    if (r->iargs[2] > 0 && v->open_id != r->iargs[2]) {
+                        DETAIL("requested: source %u stream %lld; staged is %lld", r->target,
+                               static_cast<long long>(r->iargs[2]), static_cast<long long>(v->open_id));
+                        fail(r, &status, 3, "stream open mismatch");
+                        break;
+                    }
+                    if (r->args[1] > 10.0 * (1.0 + 1e-9)) {
+                        DETAIL("requested: stream gain %.2f dB; at most +20 dB", 20.0 * std::log10(r->args[1]));
+                        fail(r, &status, 3, "gain above +20 dB");
+                        break;
+                    }
+                    q.play = v;
+                }
                 q.freq = r->args[0];
                 q.amplitude = r->args[1];
                 q.duty = r->args[2] > 0.0 ? r->args[2] : 0.5;
@@ -1375,7 +1417,8 @@ int main(int argc, char** argv) {
                 q.period_s = r->args[6];
                 q.phase_rad = r->args[7];
                 const char* text = "source set";
-                const bool passing = q.kind == SRK_PASS || q.kind == SRK_CONTROL;  // a gain or a scale, not a level
+                // a gain or a scale, not a level (a stream's samples pass the output's level limit one by one)
+                const bool passing = q.kind == SRK_PASS || q.kind == SRK_CONTROL || q.kind == SRK_STREAM;
                 if (q.kind == SRK_PASS) {
                     if (in.slot < 0) {
                         fail(r, &status, 3, "no input stream");
@@ -1455,6 +1498,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, why);
                     break;
                 }
+                if (src.kind == SRC_STREAM && src.play != nullptr)  // released below if it cannot be posted
+                    src.play->users.fetch_add(1, std::memory_order_acq_rel);
                 // the filter of the source's slot (interfaces.md, Section 25.3): a streaming kind with a longer FIR
                 // than the render thread runs is refused here
                 if (const char* refused = gf_bank_prepare(&gfbank, kGfSourceSlot0 + r->target, &src)) {
@@ -1472,6 +1517,7 @@ int main(int argc, char** argv) {
                     break;
                 }
                 gf_bank_started(&gfbank, kGfSourceSlot0 + r->target, &q, queue);
+                if (q.kind == SRK_STREAM) play_staged[r->target] = nullptr;  // its source holds it from now on
                 source_owner[r->target] = static_cast<int>(r->client);
                 r->results[0] = static_cast<double>(
                     host.slots[rslot].views.ring.counts->write_count.load(std::memory_order_acquire));
@@ -1583,6 +1629,47 @@ int main(int argc, char** argv) {
                 r->results[0] = static_cast<double>(load_id);
                 r->results[1] = static_cast<double>(len);
                 reply(r, 0, "table loaded");
+                break;
+            }
+            case CMD_STREAM_OPEN: {
+                if (r->target >= kMaxSourceSlots) {
+                    fail(r, &status, 2, "source number out of range");
+                    break;
+                }
+                const int64_t open_id = r->iargs[0];
+                char name[sizeof(r->text) + 1];
+                std::memcpy(name, r->text, sizeof(r->text));
+                name[sizeof(r->text)] = 0;
+                if (open_id <= 0 || name[0] == 0) {
+                    fail(r, &status, 3, "no stream number or name");
+                    break;
+                }
+                PlaybackView* v = new PlaybackView();
+                char perr[128] = {};
+                if (!shm_open_existing(&v->map, name, perr, sizeof(perr))) {
+                    DETAIL("playback mapping '%s': %s", name, perr);
+                    delete v;
+                    fail(r, &status, 3, "stream mapping not found");
+                    break;
+                }
+                if (const char* why = playback_attach(v->map.base, v->map.bytes, &v->ring)) {
+                    DETAIL("playback mapping '%s': %s", name, why);
+                    shm_close(&v->map);
+                    delete v;
+                    fail(r, &status, 3, why);
+                    break;
+                }
+                v->hdr = static_cast<PlaybackHeader*>(v->map.base);
+                v->users.store(0, std::memory_order_relaxed);
+                v->open_id = open_id;
+                v->slot = r->target;
+                play_views.push_back(v);
+                play_staged[r->target] = v;  // a view staged before and never started is closed below
+                play_collect();
+                r->results[0] = static_cast<double>(open_id);
+                r->results[1] = static_cast<double>(v->hdr->capacity);
+                r->results[2] = static_cast<double>(v->hdr->channels);
+                reply(r, 0, "stream opened");
                 break;
             }
             case CMD_GEN_FILTER_LOAD:
@@ -2573,6 +2660,7 @@ int main(int argc, char** argv) {
             }
         }
         if (queue != nullptr) gen_commands_reclaim(queue);
+        play_collect();
         if (t - t_state >= 100) {
             t_state = t;
             host_publish_state(&host);
@@ -2696,6 +2784,11 @@ int main(int argc, char** argv) {
     pass_detach();
     input_close(&in, &host);
     render_close();
+    for (PlaybackView* v : play_views) {  // no render thread reads them any more
+        shm_close(&v->map);
+        delete v;
+    }
+    play_views.clear();
     gf_bank_free(&gfbank);
     if (journal[0] && sysfx_restore_all(journal, err, sizeof(err)) < 0)  // the engine stops: put every change back
         std::printf("could not put the enhancements back now (%s); the next start will\n", err);

@@ -26,8 +26,11 @@ and SPL, the loopback curve), demodulation through the lock-in's amplitude and p
 through the lock-in's demodulators and the harmonic meters, the generator's bursts, the output-to-input offset measured
 on the Lock-in page, impedance and component values on the Impedance page, the input filter, the histogram of the
 samples on the Meters page (Section 42), the harmonics from a synchronised sweep on the FRA page (Section 46),
-ISO 3382 room-acoustic parameters on the FRA page (Section 47), short arbitrary waveforms on the Generator page
-(Section 48), and loudspeaker Thiele-Small parameters on the Impedance page (Section 49). A
+ISO 3382 room-acoustic parameters on the FRA page (Section 47), short arbitrary waveforms, file playback from disk and
+the J-test on the Generator page (Section 48), loudspeaker Thiele-Small parameters on the Impedance page (Section
+49), and the eight additions of Section 51 (two-input correlation, clipped-frame rejection, band power, spectrogram
+slices, pulse measurements, Nyquist and Nichols plots, a stored FRA response with difference and ratio, and FRA limit
+lines). A
 feature built in part
 counts as built, with what is left named in Table 29 of the plan, as for demodulation and minimum phase.
 """
@@ -66,7 +69,7 @@ AREAS = [
         ("Arbitrary waveform",                   "Y N Y N  P Y Y Y N  Y P Y  N N N Y  Y", "B"),
         ("Modulation and bursts",                "P N Y P  N Y Y N N  Y P P  P P N P  P", "B"),
         ("Tone locked to an FFT bin",            "P N Y Y  N N Y P N  N N Y  N N N Y  P", "B"),
-        ("Dither, J-test, jitter signal",        "Y Y P Y  N P Y N P  N N Y  N N N N  N", "T"),
+        ("Dither, J-test, jitter signal",        "Y Y P Y  N P Y N P  N N Y  N N N N  N", "B"),
     ]),
     ("Distortion and noise", [
         ("THD and harmonic levels",              "Y Y Y Y  Y Y Y P Y  N P Y  N N N Y  Y", "B"),
@@ -121,10 +124,10 @@ AREAS = [
     ("Robustness, processing, test runs", [
         ("Reports lost input buffers",           "N N N P  N N Y N N  Y N Y  N Y N P  Y", "B"),
         ("Digital filters on the signal",        "Y N N N  Y P N N N  Y Y P  P N N N  P", "B"),
-        ("Math on traces, user functions",       "Y Y Y Y  Y Y Y P P  Y Y Y  Y P N Y  Y", "T"),
+        ("Math on traces, user functions",       "Y Y Y Y  Y Y Y P P  Y Y Y  Y P N Y  Y", "B"),
         ("Delay finder between signals",         "P Y P Y  Y Y P Y N  N N Y  Y Y P P  Y", "B"),
         ("Long-term logging with alarms",        "Y P Y P  Y Y Y Y N  Y P N  P P N N  P", "T"),
-        ("Limit lines, pass/fail",               "P N Y P  P Y P P N  P N Y  P N N P  Y", "T"),
+        ("Limit lines, pass/fail",               "P N Y P  P Y P P N  P N Y  P N N P  Y", "B"),
         ("Automated test runs and reports",      "N N P P  P P Y N Y  P N Y  N N N P  Y", "T"),
     ]),
 ]

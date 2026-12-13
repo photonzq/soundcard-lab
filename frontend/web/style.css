@@ -620,6 +620,7 @@ a {
 header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .page-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
 #hdr-health { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#hdr-health-clear { flex: none; min-width: 0; padding: 0 5px; height: 20px; font-size: 13px; line-height: 1; }
 #hdr-rec { color: var(--error); font-weight: 600; font-variant-numeric: tabular-nums; }
 #hdr-rec, #hdr-rec-stop { white-space: nowrap; flex: none; }
 #hdr-rec-stop { padding: 0 5px; height: 20px; font-size: 12px; }
@@ -750,3 +751,19 @@ button.hdr-icon {
     padding-right: 6px;
     align-self: center;
 }
+
+/* The cross box's correlation against lag and the spectrogram's slices (framework_plan.md, Section 51): plots of a
+   fixed height, outside the panels' flexible canvas. */
+canvas.side-plot { flex: none; height: 150px; }
+/* the slices take as much of the panel's height as the spectrogram, so that neither is squeezed out */
+#sg-slices-box { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+#sg-slices-box[hidden] { display: none; }
+#sg-slices-box .slices { flex: 1 1 0; min-height: 0; display: flex; gap: 8px; }
+#sg-slices-box .slices canvas { flex: 1; min-width: 0; height: 100%; }
+
+/* The FRA page's Store, Compare and Limits row (framework_plan.md, Section 51): its lines cut with an ellipsis, so
+   that a longer verdict never moves the buttons. */
+.fra-tools { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.fra-tools .value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* the loop plot taller than the others: a Nyquist plot keeps equal scales on both axes */
+#fra-polar-panel { min-height: 420px; }

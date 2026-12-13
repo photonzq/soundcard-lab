@@ -61,10 +61,11 @@ table.li-read-table td:not(.num), table.li-stats-table td:not(.num) { font-famil
 table.li-read-table td, table.li-read-table th, table.li-stats-table td, table.li-stats-table th { padding: 0 1ch 0 0; }
 table.li-read-table td.num, table.li-stats-table td.num { white-space: nowrap; overflow: hidden; }
 table.li-read-table td:nth-child(9) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Each table is as wide as its columns (the sum of lockin.html's colgroup), not the panel's width, so no column
-   stretches over the free room: the readout table 2.2em + 74ch + 8em + 20em + 7.5em, the statistics table
-   2.2em + 48ch + 8em. */
-table.li-read-table { width: calc(37.7em + 74ch); }
+/* Each table is bounded to the width its columns need, not stretched across free room on wide monitors, while the
+   flexible "Input, reference" column (<col> with auto width) shrinks cleanly with ellipsis so normal desktop widths
+   (1301 px and up) do not show a horizontal scrollbar: fixed columns sum to 15.2em + 74ch, capped at 35.2em + 74ch
+   (giving "Input, reference" up to 20em) with a 20em + 74ch floor. The statistics table is 2.2em + 48ch + 8em. */
+table.li-read-table { width: min(100%, calc(35.2em + 74ch)); min-width: calc(20em + 74ch); }
 table.li-stats-table { width: calc(10.2em + 48ch); }
 table.li-read-table td:nth-child(10), table.li-read-table th:nth-child(10) {
     white-space: nowrap;
@@ -77,7 +78,7 @@ table.li-read-table td:nth-child(11) { white-space: nowrap; }
    class li-sub), their columns are dropped, and the Unit column narrows to 5em, so that the table fits the panel:
    2.2em + 74ch + 5em. */
 @media (max-width: 1300px) {
-    table.li-read-table { width: calc(7.2em + 74ch); }
+    table.li-read-table { width: calc(7.2em + 74ch); min-width: 0; }
     table.li-read-table col:nth-child(9) { width: 5em !important; }
     table.li-read-table col:nth-child(10), table.li-read-table col:nth-child(11) { width: 0 !important; visibility: collapse; }
     table.li-read-table th:nth-child(10), table.li-read-table th:nth-child(11),

@@ -199,9 +199,15 @@
     const line = document.querySelector(".header-line");
     line?.insertAdjacentHTML("afterbegin",
         '<span id="hdr-health" class="small"></span>' +
+        '<button id="hdr-health-clear" type="button" title="Clear stream counters (gaps, underruns, clipped samples)" aria-label="Clear stream counters" hidden>&times;</button>' +
         '<a id="hdr-rec" href="/files" target="scm-files" hidden></a>' +
         '<button id="hdr-rec-stop" type="button" hidden>Stop recording</button>');
-    const health = $("hdr-health"), recLink = $("hdr-rec"), recStop = $("hdr-rec-stop");
+    const health = $("hdr-health"), healthClear = $("hdr-health-clear"), recLink = $("hdr-rec"), recStop = $("hdr-rec-stop");
+    healthClear?.addEventListener("click", () => {
+        const socket = pageSocket || own;
+        if (socket?.readyState === 1)
+            socket.send(JSON.stringify({type: "counters", action: "reset", streams: "both"}));
+    });
     let recordingPid = null;
     recStop?.addEventListener("click", () => {
         const socket = pageSocket || own;
@@ -218,7 +224,9 @@
         const text = summary.filter(Boolean).join(" · ");
         put(health, "textContent", text);
         put(health, "title", text + (input ? " · Input buffer " + input.buffer_frames + " frames" : ""));
+        const hasBreaks = !!(gaps || underruns || (m?.status && /\bbreaks\b/i.test(m.status)));
         health.classList.toggle("status-warning", !!(gaps || underruns));  // (a toggle to the same state writes nothing)
+        put(healthClear, "hidden", !hasBreaks);
 
         const active = (m?.record?.running || []).filter(r => r.alive &&
             (!r.streams.length || r.streams.some(s => !s.ended)));

@@ -1278,7 +1278,10 @@ function lockinFit(v, dec, max) {
 // are on and then written cell by cell (showTable).
 const readTable = {el: $("li-read"), key: null, trs: [], cells: []};
 // A window under 1300 px: each demodulator's "Input, reference" and state on a line of their own (lockin.css, REN-9).
-const narrowReadout = () => typeof matchMedia === "function" && matchMedia("(max-width: 1300px)").matches;
+const narrowReadoutMq = typeof matchMedia === "function" ? matchMedia("(max-width: 1300px)") : null;
+const narrowReadout = () => !!(narrowReadoutMq && narrowReadoutMq.matches);
+if (narrowReadoutMq && typeof narrowReadoutMq.addEventListener === "function")
+    narrowReadoutMq.addEventListener("change", () => { if (snap) showReadouts(snap); });
 // That line: an empty cell under the number, the description across six columns, the state across two.
 function readSubRow(cells) {
     const tr = document.createElement("tr");

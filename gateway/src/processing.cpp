@@ -31,7 +31,9 @@ static const int kTerms[kProcWindows] = {1, 2, 4, 5, 7};
 
 const char* const kAverageModes[4] = {"linear", "exponential", "peak", "none"};
 const char* const kLengths[3] = {"unbounded", "count", "seconds"};
-const char* const kCrossKinds[3] = {"off", "magnitude", "real"};
+// the cross row's forms; the two correlations are the engine's only (Section 51): the gateway's own spectrum, for an
+// engine without a results mapping, treats them as off
+const char* const kCrossKinds[5] = {"off", "magnitude", "real", "correlation", "correlation_phat"};
 
 int name_index(const char* const* names, int n, const char* s) {
     if (s == nullptr) return -1;

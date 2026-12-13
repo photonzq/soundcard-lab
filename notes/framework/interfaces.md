@@ -776,7 +776,7 @@ active recorder by PID. With several recordings, the link shows a count and File
    `scope`, `spectrum`, `spectrogram` and `readout` false; a page that registers later replaces it.
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
    `details` element with an id, and the value of every control marked `data-persist` (restored with a `change`
-   event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the smoothing and the phase wrap. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
+   event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis, lowest frequency and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the smoothing and the phase wrap. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
 7. **The lists' titles.** Every list (`<select>`) whose title the page does not set itself shows its selected option's
    text as its title, so that a text cut by a narrow list can be read: `header.js` writes it when the user picks an
    option (a `change` event on the document, in the capture phase) and once a second for a value a script set, and marks
@@ -2276,9 +2276,7 @@ index with raised-cosine ramps, and an optional burst gate (on for a number of f
 | Periodic noise | White or pink in a band, on the bins of a period of $2^k$ frames, random phases, exact rms | period, band, rms, seed |
 | Multitone | Tones on the bins of a period of $2^k$ frames, with Schroeder, random or zero phases | period, frequencies, amplitudes, phases |
 | Maximum-length sequence | Period $2^m - 1$, values $\pm$ amplitude, orders 2 to 20 | order, amplitude |
-
-Still to come: a playback ring in shared memory that a client fills ahead of the play position, for Python functions,
-one-liners and files.
+| Stream | Frames a client writes ahead into a playback ring (Section 12.1), one per output frame, up to 8 channels each on its own outputs; not a function of the index | the ring, each channel's outputs and gain, the ramp |
 
 **Precision.** Every source is computed in double precision and rounded once to the 32-bit float output, whose
 rounding lies about 150 dB below the amplitude, under the step of a 24-bit converter (about $-138$ dBFS). Sines come
@@ -2293,7 +2291,7 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 
 | Code | Name | Arguments | Effect |
 |---|---|---|---|
-| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence, 11 pass-through and 12 control output with the arguments of Section 23.1, 13 arbitrary table `SRK_TABLE`) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases; table: 0 cycle harmonic up to 4096 samples, 1 native rate loop up to 262 144 samples, 2 native rate one-shot), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$), order, or table load number (kind 13), `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs | Starts the source with a ramp, or replaces it with a cross-fade |
+| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence, 11 pass-through and 12 control output with the arguments of Section 23.1, 13 arbitrary table `SRK_TABLE`, 14 file playback `SRK_STREAM` of Section 12.1: `args[1]` an overall gain (0 to 10), `args[5]` the ramp, `iargs[1]` the outputs the client means to use, `iargs[2]` the ring's number) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases; table: 0 cycle harmonic up to 4096 samples, 1 native rate loop up to 262 144 samples, 2 native rate one-shot), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$), order, or table load number (kind 13), `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs | Starts the source with a ramp, or replaces it with a cross-fade |
 | 41 | `SOURCE_OFF` | none | Ramps the source out |
 | 42 | `SOURCE_BURST` | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | Gates the source |
 | 46 | `TABLE_LOAD` | `iargs[0]` length (2 to 262 144), `iargs[1]` load number ($> 0$), `text` name of a shared-memory mapping holding `ArbTableShmHeader` (magic `"SCMTBL01"`, `uint32` version 1, `uint32` length) followed by `length` `float32` samples | Stages an arbitrary waveform table for `SOURCE_SET` kind 13 on source slot `target` |
@@ -2303,6 +2301,55 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 - `GET /api/generator/files` lists `.wav`/`.rf64`, `.csv`/`.txt`, and recording stream sidecars (`.json` + `.f32`) in the active recordings/data folder.
 - `POST /api/generator/table` accepts either a raw file upload (`Content-Type: application/octet-stream`, query parameters `slot`, `name`, `channel`, `rate_mode`, `normalize`) or JSON (`mode`: `"folder"`, `"preset"`, `"text"`, or `"reprepare"`). WAV/RF64 supports PCM 8/16/24/32, IEEE float 32/64 and `WAVE_FORMAT_EXTENSIBLE`, with channel selection (`0..N-1` or `-1` mono mix). When a file's sample rate differs from the output stream's rate, `rate_mode` chooses `"resample"` (Kaiser-windowed sinc, $\beta = 9$), `"native"` (no resampling), or `"refuse"` (HTTP 400). `normalize` scales peak magnitude to 1.0 so `level_db` sets the exact peak dBFS.
 - `GET /api/generator/table/preview?slot=k` returns up to 256 decimated samples for the miniature waveform preview in the Source dialog.
+- The presets `jtest24` and `jtest16` (`mode: "preset"`) are the J-test of the plan's Section 48.3: 192 samples at the output's rate, loaded without normalisation whatever `normalize` says; the reply adds `level_db: 0` and `sub: 1`, so that the page plays the words unchanged as a native loop.
+
+### 12.1 File playback from disk
+
+A playback ring (framework plan, Section 48.2; `../../engine/src/playback.h`) carries frames that a client writes
+ahead of the output, which the render thread plays one per output frame. The gateway uses it for files read from
+disk; any client may make one.
+
+| Code | Name | Arguments | Effect |
+|---|---|---|---|
+| 47 | `STREAM_OPEN` | target the source slot 0 to 7, `iargs[0]` the client's number for the ring ($> 0$), `text` the name of a mapping the client made | The engine opens the mapping, checks its header and stages it for the slot; results: the number, the capacity in frames, the channels. Refusals: "stream mapping not found", "not a playback mapping", "playback channels out of range", "playback capacity out of range", "playback mapping too small", "playback ring has no hold" |
+| 40 | `SOURCE_SET`, kind 14 | `iargs[2]` the staged ring's number (0: whichever is staged), `args[1]` an overall gain up to 10 (+20 dB), `args[5]` the ramp (s; below 0 none), `iargs[1]` the outputs the client means to use | Starts a stream on the staged ring; refused with "no stream opened", "stream open mismatch" or "gain above +20 dB". A ring plays in one source only |
+
+**The mapping.** A header of Table 96 of the plan (`PlaybackHeader`: magic `"SCMPLY01"`, version 1, `channels` 1 to
+8, `capacity` a power of two from $2^{12}$ to $2^{22}$ frames, `sample_rate`, `data_offset`; the client's `command`,
+`eof`, `flush_request`, `gain_bits[8]` and `out_mask[8]`; the render thread's `state`, `flush_done`, `underruns`,
+`starved_frames` and `start_index`; and the ring's counts with its hold set), then `capacity` interleaved `float32`
+frames. The client writes frames only into the room the render thread has freed (`ring_space` with the hold), sets each
+channel's outputs and gain before code 47 and may change them at any block, writes 1 to `command` to pause and 0 to
+play, raises `flush_request` for a seek and writes again only once `flush_done` equals it, and sets `eof` once every
+frame has been written. The render thread fades a pause, a flush and a ring that runs low (fewer than a block and a ramp
+of frames while `eof` is 0) with a raised cosine of the ramp's length (10 ms when the ramp is 0), resumes when the ring
+holds a block, a ramp and 50 ms more, fades a changed gain or routing over one block, and ends the source once `eof` is
+set and the ring is empty. A one-channel ring passes through the slot's streaming filter (Section 25); a ring of more
+channels plays unfiltered.
+
+**The Generator page's rows (`kind: "stream"`).** A row plays one channel of one file. Its fields in the `source`
+message and in the state's `sources` are `stream_file` (a name in the data folder, or `"upload:<n>"`), `stream_channel`
+(`"1"`, `"2"`, ... or `"mix"`), `stream_with` (the slot of the row it plays with, $-1$ to lead), `stream_rate_mode`
+(`"resample"`, `"native"` or `"refuse"`, the leading row's counts), `stream_loop` (the leading row's), `gain_db` and
+`ramp_ms`; `on: true` with `stream_pair: true` on a leading row playing the first channel of a file of two or more
+channels gives the second channel a row of its own on the next output. The state adds `stream_label`, `stream_lead`,
+`stream_state` (`"starting"`, `"playing"`, `"paused"`, `"buffering"`, `"seeking"`, `"ended"`, `"stopped"`),
+`stream_position_s`, `stream_duration_s`, `stream_fill_s` (seconds read ahead), `stream_underruns`,
+`stream_starved_frames`, `stream_paused`, `stream_error`, and for the row's file `stream_format`, `stream_file_rate`,
+`stream_file_channels`, `stream_file_s` and `stream_note`. While a group plays the state is sent once a second, and
+the page moves the position on between states. A row's `channels` and `gain_db` change while it plays; another
+`stream_file`, `stream_channel` or `stream_with` restarts the group where it was; `on: false` stops the group on the
+leading row and mutes another row. Bursts do not apply.
+
+**The transport.** `{type: "stream", slot, action}` acts on the group of the row `slot`: `"pause"`, `"play"` (which
+starts a stopped group at `position_s`), `"seek"` with `position_s` in seconds of the files, and `"loop"` with `loop`.
+The answer is the leading row's message.
+
+**Routes.** `GET /api/generator/files` gives each WAV/RF64 file's `rate`, `channels` and `duration_s` from its headers
+(null if they cannot be read), and each recording's `duration_s`. `POST /api/generator/stream_upload?name=<file name>`
+takes a WAV or RF64 file as the request's body, writes it to the system's temporary folder as it arrives, and answers
+`{ok, file: "upload:<n>", label, format, channels, rate, duration_s}`, or `{ok: false, error}` with status 400; the
+files are removed when the gateway stops.
 
 Sources that own memory (periodic noise, multitone, maximum-length sequence, table, stepped sine) must be built
 outside the render thread: the command thread calls the `gen_add_*` function on a staging generator, hands the
@@ -5792,6 +5839,100 @@ with a tone from the built-in speaker to the microphone: the messages' layout an
 of wall time, the sums, the RMS against the meters' over the same second, the excess kurtosis against a sine with the
 room's noise, a range of half the tone's amplitude holding a third of the samples above and a third below, Hold,
 Clear, 4096 bins, the refusals, no message with the view off, and the gateway's processor time (plan, Section 42).
+
+## 30. Eight additions on what the program already computes
+
+The contract of the eight additions of `framework_plan.md`, Section 51: correlation against lag from the spectrum's
+averaged cross-spectrum, clipped-frame rejection in the spectrum average, band power and spectrogram slices on the main
+page, pulse measurements on the scope's trace, and Nyquist/Nichols plots, stored-response comparison and CSV limit lines
+on the FRA page.
+
+### 30.1 Correlation against lag between two inputs
+
+**Engine.** `CMD_SPECTRUM_CROSS` (code 37) accepts `iargs[0]` in `0..4` (`CrossForm`, `engine/src/spectrum.h`): `0` off,
+`1` magnitude $|G_{ab}|$, `2` real part $\max(\mathrm{Re}\,G_{ab}, 0^+)$, `3` plain correlation $\rho(\tau)$
+(`CROSS_CORRELATION`) and `4` phase-transform correlation $\rho_\mathrm{PHAT}(\tau)$ (`CROSS_CORRELATION_PHAT`). For
+forms `3` and `4`, `publish_spectrum` writes `welch_correlation(w, phat, L->cross)` into the cross row (`rows = ch + 1`,
+`RESF_CROSS` set, `ResultBuffer.cross_form` = 3 or 4): `nfft / 2 + 1` linear 32-bit floats at lags
+$-N/4, \ldots, +N/4$ frames (index $i$ at lag $i - N/4$ frames; a positive lag means channel $b$ is later than
+channel $a$), divided by the window's circular autocorrelation clamped below at $10^{-3}$. Bins below $10^{-12}$ of the
+largest $|G_{ab}|$ are zeroed before the phase transform's inverse FFT.
+
+**Gateway and Files.** `state.spectrum.cross` accepts `"off"`, `"magnitude"`, `"real"`, `"correlation"` and
+`"correlation_phat"` (the gateway's fallback spectrum without an engine results mapping treats the correlation forms as
+`"off"`). When `cross_form` is `3` or `4`, `main_readout` adds `"correlation": {"form", "lag_frames", "delay_s",
+"peak", "a", "b"}` using `meas_correlation_peak` (parabolic three-point interpolation around the maximum positive lag;
+fields `null` when no positive peak exists). On the Files page, `trace_spectrum` omits a correlation cross row and
+`trace_correlation` exposes it as the trace key `"correlation"` (`TRACE_TIME`, `x0 = -floor(points/2) / sample_rate`,
+`dx = 1 / sample_rate`, column `"correlation"`, unit `""`).
+
+**Main page.** The Cross-spectrum box offers `"Correlation (delay)"` and `"Correlation, phase transform"`. While one is
+selected, the spectrum plot hides the cross row, the box reveals a fixed-height lag canvas (`canvas.side-plot`) with a
+range selector (full range, $\pm 10$, $\pm 1$, $\pm 0.1$ ms) and a two-line readout of delay in ms, lag in frames, and
+peak height.
+
+### 30.2 Clipped frames left out of the spectrum's average
+
+**Engine.** `CMD_SPECTRUM_SET` (code 33) reads `iargs[2]` bit 17 (`1u << 17`) as `WelchConfig.reject_overload`. When set,
+`welch_feed` checks every sample across all channels of each completed segment before windowing or detrending and leaves
+the segment out of the average whenever any sample fails `|x| < 0.999f`, incrementing `Welch.rejected` while preserving
+the hop grid. `welch_clear` resets `rejected` to 0. `publish_spectrum` copies `SpectrumResultInfo` (8 bytes:
+`uint64_t rejected_segments`) into `ResultBuffer` at byte 152 (`pad`), leaving the shared 152-byte result header
+unchanged; `frontend/scm_client/layout.py` and `layout_check.py` verify both `SpectrumResultInfo` and byte 152.
+
+**Gateway and Main page.** `state.spectrum.reject_overload` (default `false`) toggles bit 17 and restarts the average on
+change; `spectrum_settings` in saved traces includes it. `main_readout` reads `SpectrumResultInfo` at byte 152 and
+publishes `"rejected"` (integer). The Averaging box offers "Skip clipped frames" (`#avg-reject`) and shows the count of
+skipped frames on its own line.
+
+### 30.3 Band power and spectrogram slices on the main page
+
+**Band power.** The Band power box (`#band-box`) lets the user enable a band (`#band-on`) with lower and upper bounds
+`#band-lo` and `#band-hi` in Hz, shaded on the spectrum plot. For each input channel (excluding any cross row), the page
+sums $10^{L_k/10}$ over bins whose centres fall in $[f_1, f_2]$, divides by `enbw_bins`, reports the band level in the
+active display unit and the rms $10^{L_\mathrm{band}/20}/\sqrt{2}$ (converted to V or Pa when calibrated) to four
+significant figures.
+
+**Spectrogram slices.** Checking "Slices at the cursor" (`#sg-slices`) opens `#sg-slices-box` below the spectrogram
+(sharing the panel height equally with the spectrogram) with two canvases: the spectrum slice of the row under the
+pointer and the time slice of the frequency bin under the pointer across the visible history, both using the colour
+scale's top and bottom in the channel's units. Clicking the spectrogram holds the cursor at that age and frequency
+(marked with a cross); a second click releases it.
+
+### 30.4 Pulse measurements on the scope's trace
+
+**Gateway.** `MeasWaveform` (`gateway/src/measure.h`, `meas_pulse` in `measure.cpp`) adds `low`, `high`, `rise_s`,
+`fall_s`, `overshoot_pct`, `width_s` and `duty_pct` (serialized in `meas_waveform_json` as numbers or `null`). State
+levels are the lower- and upper-half modes of a 100-bin histogram between `min` and `max`; all seven fields stay `null`
+unless `high - low > 0.1 * pp` and at least half of the samples lie within `0.1 * (high - low)` of `low` or `high`.
+Rise (10 to 90 %), fall (90 to 10 %) and width (50 % rising to 50 % falling) linearly interpolate crossings; `duty_pct`
+is `width_s * freq_hz * 100`, omitted if outside `(0, 100]`. `kWaveformRows` in `files.cpp` adds the same seven rows to
+the `measurements` CSV export.
+
+**Main page.** The Measurements table displays Low level, High level, Rise time, Fall time, Overshoot, Pulse width and
+Duty cycle, scaling times to µs or ms by the row's largest value and showing `"-"` when `null`.
+
+### 30.5 FRA page: loop plots, stored response and limit lines
+
+**Nyquist and Nichols loop plots.** The Loop plot selector (`#fra-loop`: `off`, `nyquist`, `nichols`) beside the phase
+controls opens `#fra-polar-panel` (`min-height: 420px`) plotting the displayed response in the loop-margin ratio (V/V
+when calibrated, FS/FS otherwise). Nyquist draws $\mathrm{Im}\,H$ vs $\mathrm{Re}\,H$ on equal axes with the unit circle
+dashed, a Range selector (auto, $\pm 2$, $\pm 5$, $\pm 20$) and the critical point at $-1$ (or $+1$ when loop margins
+mark 0° as unstable); Nichols draws gain (dB) vs unwrapped phase with critical points at 0 dB and the unstable phase
+modulo 360°. Above the plot, the page reports the nearest approach $d_\mathrm{min}$ and implied sensitivity peak
+$-20\log_{10} d_\mathrm{min}$ dB; moving the pointer synchronizes the page's frequency cursor to the nearest point.
+
+**Store and Compare.** `#fra-store`, `#fra-store-clear` and `#fra-compare` (`overlay`, `difference`, `ratio`) keep a
+copy of the shown response's gain, unwrapped phase and frequencies in the browser for the FRA page. The stored curve is
+interpolated linearly in $\log_{10} f$ onto each new result's frequencies (omitted outside its span): `overlay` draws it
+dotted under the live response (phase shifted by multiples of 360° to sit nearest), `difference` plots $G - G_s$ (dB)
+and $\Delta\varphi \in [-180^\circ, 180^\circ]$, and `ratio` plots $10^{(G-G_s)/20}$ with the same $\Delta\varphi$.
+
+**Limit lines.** `#fra-limits-load` reads a CSV/TXT file (`frequency,upper,lower`, commas/semicolons/tabs, optional
+header row, blank or `"-"` for an omitted bound, strictly rising frequencies) and linearly interpolates each bound in
+$\log_{10} f$ against the unsmoothed H1 magnitude in the shown unit. Bounds draw in the error colour, failing points are
+circled, and `#fra-limits-info` shows the filename, Pass/Fail verdict, points checked, failing count and worst excess
+with its frequency.
 
 ## References
 

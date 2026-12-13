@@ -763,6 +763,16 @@ function sourceSummary(s, u = unitsOf(s), inRow = false) {
         }
         break;
     }
+    case "stream": {
+        const ch = s.stream_channel === "mix" ? "mix" : `ch ${s.stream_channel || 1}`;
+        what = s.stream_file ? `File ${s.stream_label || s.stream_file}, ${ch}` : "File playback (no file chosen)";
+        much = `Gain ${Number(s.gain_db || 0).toFixed(1)} dB`;
+        if (streamPlays(s))
+            much += `, ${s.stream_paused ? "paused" : s.stream_state} ${clockText(s.stream_position_s)} / ` +
+                    clockText(s.stream_duration_s);
+        if (Number(s.stream_with) >= 0) much += `, with Source ${Number(s.stream_with) + 1}`;
+        break;
+    }
     case "dc": what = "DC"; much = u.volts ? voltText(s.value * u.k) : `${s.value} FS`; break;
     case "pass":
         what = inRow ? (s.sub === 1 ? "Raw" : "Filtered") :
@@ -1258,6 +1268,11 @@ function applyArbReply(res) {
         $("d-freq").value = String(res.freq);
         delete $("d-freq").dataset.edited;
     }
+    if (res.level_db !== undefined) {  // a preset that plays at gain 1 (the J-tests, Section 48.3), unnormalised
+        writeField("d-level", res.level_db, levelConv(dlgUnits));
+        delete $("d-level").dataset.edited;
+        if ($("d-tbl-norm")) $("d-tbl-norm").checked = !!res.normalize;
+    }
     if (res.warning) setArbMsg(res.warning, "status-warning");
     else setArbMsg(res.note || `Loaded ${res.name} (${res.len} samples).`, "");
     keepInside($("src-dialog"));
@@ -1309,6 +1324,161 @@ async function uploadArbFile() {
 // The open dialogs follow the gateway at every state message (usability review 3.4): a field keeps the user's value
 // while it has focus, and after typing until its change is sent ("edited"), so that an edit here never sends back
 // values another page has changed since. Opening a dialog drops the edits of the one before.
+// ---- file playback (kind "stream"; plan Section 48.2, interfaces.md Section 12.1) ---------------------------------------
+// The data folder's WAV files and recordings and the files sent from this computer, by the name the gateway knows them
+// by, with their channels, rate and length; the position last reported and when, so that the shown position moves on
+// between the gateway's states (once a second); whether the slider is being dragged.
+const streamFiles = new Map();
+let streamFilesLoaded = false, streamClock = null, seekHeld = false;
+
+function clockText(s) {
+    if (!Number.isFinite(s) || s < 0) return "–";
+    const m = Math.floor(s / 60), r = s - 60 * m;
+    return `${m}:${r < 9.95 ? "0" : ""}${r.toFixed(1)}`;
+}
+
+function streamFileLabel(name, f) {
+    const parts = [];
+    if (f.channels) parts.push(`${f.channels} ch`);
+    if (f.rate) parts.push(`${+(f.rate / 1000).toFixed(3)} kHz`);
+    if (f.duration_s) parts.push(clockText(f.duration_s));
+    return `${f.label || name}${parts.length ? ` (${parts.join(", ")})` : ""}`;
+}
+
+function setStreamMsg(text, cls = "") {
+    const e = $("d-str-msg");
+    e.textContent = text || "";
+    e.title = text || "";
+    e.className = "small msg-line" + (cls ? " " + cls : "");
+}
+
+function refreshStreamFiles() {
+    if (typeof fetch !== "function") return;
+    fetch("/api/generator/files").then(r => r.json()).then(d => {
+        streamFilesLoaded = true;
+        const files = d && d.ok && Array.isArray(d.files) ? d.files : [];
+        for (const f of files)
+            if (f.kind === "wav" || f.kind === "recording")
+                streamFiles.set(f.name, {label: f.name, channels: f.channels, rate: f.rate, duration_s: f.duration_s});
+        fillStreamFiles();
+        streamKindFields();
+    }).catch(() => setStreamMsg("Could not list the data folder's files.", "status-error"));
+}
+
+function fillStreamFiles() {
+    const sel = $("d-str-file");
+    const want = sel.dataset.edited ? sel.value : (state && editing !== null ? state.sources[editing].stream_file : sel.value);
+    sel.innerHTML = "";
+    sel.add(new Option(streamFiles.size ? "Choose a file" : "No WAV file or recording in the data folder", ""));
+    for (const [name, f] of streamFiles) sel.add(new Option(streamFileLabel(name, f), name));
+    if (want && !streamFiles.has(want)) sel.add(new Option(want, want));  // one the gateway names and the list lacks
+    sel.value = want || "";
+}
+
+// The chosen file's channels (1 while unknown).
+function streamChannels() {
+    const f = streamFiles.get($("d-str-file").value);
+    return f && f.channels ? f.channels : 1;
+}
+
+// The channel list for the chosen file, "Plays with" listing the other file playback rows that lead, the second row's
+// tick box for a file of two or more channels played from its first, and the rate and Loop, which a leading row sets.
+function streamKindFields() {
+    if (!streamFilesLoaded) refreshStreamFiles();
+    const n = streamChannels(), ch = $("d-str-ch"), keep = ch.value;
+    const want = [...Array(n).keys()].map(c => String(c + 1)).concat(n > 1 ? ["mix"] : []);
+    if ([...ch.options].map(o => o.value).join() !== want.join()) {
+        ch.innerHTML = "";
+        for (const v of want) ch.add(new Option(v === "mix" ? "Mix to mono" : `Channel ${v}`, v));
+        ch.value = want.includes(keep) ? keep : "1";
+    }
+    const w = $("d-str-with"), keepW = w.value, opts = [["-1", "Its own transport"]];
+    if (state) state.sources.forEach((s, k) => {
+        if (k !== editing && s.kind === "stream" && Number(s.stream_with) < 0 && inputOf(k + 1) < 0)
+            opts.push([String(k), rowName(k + 1)]);
+    });
+    if ([...w.options].map(o => o.value + o.text).join() !== opts.map(o => o[0] + o[1]).join()) {
+        w.innerHTML = "";
+        for (const [v, t] of opts) w.add(new Option(t, v));
+        w.value = opts.some(o => o[0] === keepW) ? keepW : "-1";
+    }
+    const leads = w.value === "-1";
+    for (const id of ["d-str-pair", "d-str-pair-lab"]) put($(id), "hidden", !(leads && n > 1 && ch.value === "1"));
+    for (const id of ["d-str-rate", "d-str-rate-lab", "d-str-loop", "d-str-loop-lab"]) put($(id), "hidden", !leads);
+}
+
+function streamMessage() {
+    return {stream_file: $("d-str-file").value, stream_channel: $("d-str-ch").value,
+            stream_with: parseInt($("d-str-with").value, 10), stream_rate_mode: $("d-str-rate").value,
+            stream_loop: $("d-str-loop").checked, gain_db: num("d-str-gain", 0),
+            stream_pair: !$("d-str-pair").hidden && $("d-str-pair").checked};
+}
+
+const streamPlays = s => !!s.stream_state && !["stopped", "ended", "replaced"].includes(s.stream_state);
+
+function updateStreamClock() {
+    const c = streamClock;
+    const pos = c ? Math.min(c.dur || Infinity, c.pos + (c.moving ? (Date.now() - c.at) / 1000 : 0)) : 0;
+    const dur = c ? c.dur : 0;
+    put($("d-str-pos"), "textContent", `${clockText(pos)} / ${clockText(dur)}`);
+    if (!seekHeld) $("d-str-seek").value = dur > 0 ? String(Math.round(1000 * pos / dur)) : "0";
+}
+
+// The row's file, transport and status in the dialog, following the gateway (fields being edited are kept).
+function showStream(s, fresh) {
+    if (fresh) setStreamMsg("");
+    if (s.stream_file && s.stream_file.startsWith("upload:") && !streamFiles.has(s.stream_file))
+        streamFiles.set(s.stream_file, {label: `${s.stream_label || s.stream_file} (sent)`,
+                                        channels: s.stream_file_channels, rate: s.stream_file_rate,
+                                        duration_s: s.stream_file_s});
+    if ([...$("d-str-file").options].every(o => o.value !== (s.stream_file || ""))) fillStreamFiles();
+    follow("d-str-file", s.stream_file || "");
+    streamKindFields();
+    follow("d-str-ch", s.stream_channel || "1");
+    follow("d-str-with", String(s.stream_with ?? -1));
+    follow("d-str-gain", s.gain_db);
+    follow("d-str-rate", s.stream_rate_mode || "resample");
+    follow("d-str-loop", !!s.stream_loop, "checked");
+    streamKindFields();
+    const plays = streamPlays(s);
+    put($("d-str-play"), "textContent", plays && !s.stream_paused ? "Pause" : "Play");
+    streamClock = plays ? {pos: s.stream_position_s || 0, at: Date.now(), dur: s.stream_duration_s || 0,
+                           moving: s.stream_state === "playing" && !s.stream_paused} : null;
+    updateStreamClock();
+    const info = [];
+    if (s.stream_format)
+        info.push(`${s.stream_format}, ${s.stream_file_channels} ch, ${+(s.stream_file_rate / 1000).toFixed(3)} kHz`);
+    if (s.stream_note) info.push(s.stream_note);
+    if (plays) info.push(`${s.stream_paused ? "paused" : s.stream_state}, ${(s.stream_fill_s || 0).toFixed(1)} s read ahead, ` +
+                         `underruns ${s.stream_underruns || 0}`);
+    put($("d-str-info"), "textContent", info.join(" · "));
+    $("d-str-info").title = $("d-str-info").textContent;
+    if (s.stream_error) setStreamMsg(s.stream_error, "status-error");
+}
+
+function sendStreamFile() {
+    const f = $("d-str-upload").files && $("d-str-upload").files[0];
+    if (!f) {
+        setStreamMsg("Choose a WAV or RF64 file first.", "status-error");
+        return;
+    }
+    setStreamMsg(`Sending ${f.name} …`);
+    fetch("/api/generator/stream_upload?name=" + encodeURIComponent(f.name), {method: "POST", body: f})
+        .then(r => r.json()).then(res => {
+            if (!res || !res.ok) {
+                setStreamMsg((res && res.error) || "The file was not taken.", "status-error");
+                return;
+            }
+            streamFiles.set(res.file, {label: `${res.label} (sent)`, channels: res.channels, rate: res.rate,
+                                       duration_s: res.duration_s});
+            fillStreamFiles();
+            $("d-str-file").value = res.file;
+            streamKindFields();
+            setStreamMsg(`${res.label}: ${res.format}, ${res.channels} ch, ${clockText(res.duration_s)}`);
+            if (dialogOk()) { send(dialogMessage()); sentDialog(); }
+        }).catch(() => setStreamMsg("The file could not be sent.", "status-error"));
+}
+
 function follow(id, value, prop = "value") {
     const el = $(id);
     if (document.activeElement === el || el.dataset.edited || Knob.holds(el)) return;
@@ -1319,7 +1489,8 @@ const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-
                        "d-volts", "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period",
                        "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon", "d-tones", "t-freq", "t-level", "t-volts",
                        "t-phase", "d-input", "d-ring", "d-gain", "d-cq", "d-demod", "d-scale", "d-offset",
-                       "d-pmargin", "d-platency", "d-plimit"];
+                       "d-pmargin", "d-platency", "d-plimit", "d-str-file", "d-str-ch", "d-str-with", "d-str-gain",
+                       "d-str-rate"];
 
 function sentDialog() {
     for (const id of DIALOG_FIELDS) if ($(id)) delete $(id).dataset.edited;
@@ -1351,6 +1522,7 @@ function loadSource(k, fresh) {
     if (s.table_normalize !== undefined && $("d-tbl-norm")) follow("d-tbl-norm", !!s.table_normalize, "checked");
     if (fresh) setArbMsg("", "");
     if (s.kind === "table" || $("d-kind").value === "table") showTableInfo(s);
+    if (s.kind === "stream" || $("d-kind").value === "stream") showStream(s, fresh);
     if (fresh || $("d-kind").value !== kindBefore) kindFields();
     else { tablePlayFields(); sourceUnitLabels(); }
 }
@@ -1370,6 +1542,7 @@ function kindFields() {
         tableSourceFields();
         if (state && editing !== null) showTableInfo(state.sources[editing]);
     }
+    if (kind === "stream") streamKindFields();
     sourceUnitLabels();
     keepInside($("src-dialog"));  // a kind with more fields can take the dialog past the window's bottom
 }
@@ -1463,7 +1636,7 @@ function dialogMessage() {
     const kind = $("d-kind").value, sub = SUB_FIELD[kind];
     const level = readField("d-level", -20);
     const tones = $("d-tones").value.split(/[\s,;]+/).map(parseFloat).filter(isFinite).slice(0, 4).map(f => [f, level]);
-    return {type: "source", slot: editing, kind, sub: sub ? parseInt($(sub).value, 10) : 0,
+    const m = {type: "source", slot: editing, kind, sub: sub ? parseInt($(sub).value, 10) : 0,
             freq: num("d-freq", 1000), freq2: num("d-freq2", 10000), level_db: level, value: readField("d-value", 0),
             duty: num("d-duty", 50) / 100, phase_deg: num("d-phase", 0), length: num("d-length", 1),
             fade_ms: num("d-fade", 10), repeat: num("d-repeat", 0), period: parseInt($("d-period").value, 10),
@@ -1471,6 +1644,8 @@ function dialogMessage() {
             ramp_ms: num("d-ramp", 10), tones, burst_period: num("d-bperiod", 0), burst_on: num("d-bon", 0),
             input: parseInt($("d-input").value, 10) || 0, gain_db: num("d-gain", 0),
             demod: parseInt($("d-demod").value, 10) || 0, scale: num("d-scale", 1), offset: num("d-offset", 0)};
+    if (kind === "stream") Object.assign(m, streamMessage());
+    return m;
 }
 
 // The pass-through's inputs: one option per channel of the input stream.
@@ -1919,7 +2094,8 @@ function plotKey(which) {
     if (which === "time")
         return [!!o, pu.lin, outs, state && state.preview ? state.preview.trigger_used : "", $("pv-span").value,
                 $("pv-trig").value, lastAuto, $("pv-level").value, $("pv-vrange").value].join("|");
-    return [!!o, o ? o.rate : 0, pu.unit, outs, $("pv-xaxis").value, $("pv-bottom").value].join("|");
+    return [!!o, o ? o.rate : 0, pu.unit, outs, $("pv-xaxis").value, $("pv-fmin").value,
+            $("pv-bottom").value].join("|");
 }
 
 function drawTime() {
@@ -2011,7 +2187,9 @@ function drawFreq() {
     if (!P.visible) return;
     P.begin();
     const rate = specFrame ? 2 * specFrame.dx * (specFrame.points - 1) : outputRate();
-    const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192);
+    // from the lowest frequency chosen (100 Hz by default) to half the rate, on either axis
+    const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192,
+                          parseFloat($("pv-fmin").value) || 100);
     const pu = previewUnits(), top = spectrumTop(pu), bottom = top + parseFloat($("pv-bottom").value);
     const X = f => ax.frac(f) * P.pw;
     const Y = v => (top - v) / (top - bottom) * P.ph;
@@ -2200,6 +2378,123 @@ function parseFrame(buf) {
     return f;
 }
 
+// ---- output device selector (same controls and protocol as the main page's Output panel) ----------------------------
+const onLinux = m => !!(m && m.platform === "linux");
+const isCard = d => !!d && (d.rate === 0 || String(d.id).startsWith("hw:"));
+const shortName = name => String(name).replace(/\s*\(.*\)\s*$/, "");
+const outModeName = s => (!s ? "" : s.share_mode === "exclusive" ? "Exclusive" : "Shared");
+const LINUX_OUT_MODES = {
+    shared: ["Shared", "Shared with other programs through PipeWire's default output"],
+    exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"],
+};
+let outModesLinux = false, outDeviceKey = "", outRefreshAsked = null, outRefreshNote = null;
+
+function wordOutMode(linux) {
+    if (linux === outModesLinux) return;
+    const sel = $("out-mode");
+    if (sel) for (const o of sel.options) {
+        if (o.windowsWords === undefined) o.windowsWords = [o.text, o.title];
+        [o.text, o.title] = (linux && LINUX_OUT_MODES[o.value]) || o.windowsWords;
+    }
+    outModesLinux = linux;
+}
+
+function cardId(list, id) {
+    const d = list.find(x => x.id === id);
+    return d ? isCard(d) : String(id).startsWith("hw:");
+}
+
+function linuxOutDevice(list, select, exclusive) {
+    if (!exclusive) {
+        const d = list.find(x => !isCard(x));
+        return d ? d.id : "default";
+    }
+    const chosen = list.find(x => x.id === select.value);
+    if (isCard(chosen)) return chosen.id;
+    const card = list.find(x => isCard(x) && x.exclusive) || list.find(isCard);
+    return card ? card.id : "";
+}
+
+function fillOutDevices(select, list) {
+    const key = JSON.stringify(list.map(d => [d.id, d.name, d.default]));
+    if (key !== outDeviceKey && document.activeElement !== select) {
+        select.innerHTML = "";
+        for (const d of list) select.add(new Option(d.name + (d.default ? " (default)" : ""), d.id));
+        outDeviceKey = key;
+    }
+    const used = list.find(d => d.in_use);
+    if (used && document.activeElement !== select && select.value !== used.id) select.value = used.id;
+    const cur = list.find(d => d.id === select.value);
+    put(select, "title", cur ? cur.name : "");
+    return used || null;
+}
+
+function outReplyKind(text) {
+    const t = text || "";
+    if (!t) return null;
+    if (/^output (exclusive|shared)/.test(t)) return null;
+    if (/undone$/.test(t)) return "warning";
+    return "error";
+}
+
+function showOutputDevice(m) {
+    const sel = $("out-device"), outMode = $("out-mode");
+    if (!sel || !outMode) return;
+    const dv = m.devices || {inputs: [], outputs: []};
+    const linux = onLinux(m);
+    wordOutMode(linux);
+    if (outRefreshAsked !== null && m.devices && m.devices.refreshes > outRefreshAsked) {
+        outRefreshNote = {text: `Device list refreshed: ${dv.inputs.length} inputs, ${dv.outputs.length} outputs.`,
+                          at: Date.now()};
+        outRefreshAsked = null;
+    }
+    const rt = outRefreshNote && Date.now() - outRefreshNote.at < 6000 ? outRefreshNote.text : "";
+    put($("out-refresh-note"), "textContent", rt);
+    put($("out-refresh-note"), "title", rt);
+    const rep = own(m, "output_message", m.output_message), rk = outReplyKind(rep);
+    const repText = rk !== null ? rep : "";
+    put($("out-reply"), "textContent", repText);
+    put($("out-reply"), "title", repText);
+    put($("out-reply"), "className", "small msg-line" + (rk ? " status-" + rk : ""));
+    const used = fillOutDevices(sel, dv.outputs);
+    const out = m.output;
+    if (!out) {
+        put($("out-line"), "textContent", "No output stream.");
+        put($("out-summary"), "textContent", "none");
+        put($("out-summary"), "title", "No output stream");
+        return;
+    }
+    if (document.activeElement !== outMode && outMode.value !== out.share_mode) outMode.value = out.share_mode;
+    const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
+                              : !(used && !used.exclusive);
+    if (document.activeElement !== outMode) {
+        for (const o of outMode.options)
+            if (o.value === "exclusive" && o.disabled !== !exclusiveOk) o.disabled = !exclusiveOk;
+    }
+    put($("out-line"), "textContent",
+        `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${outModeName(out)}.`);
+    put($("out-summary"), "textContent", shortName(out.device) + " \u2014 " + outModeName(out));
+    put($("out-summary"), "title", out.device);
+}
+
+function sendOutput(how) {
+    const playing = state && ((state.tone && state.tone.on) ||
+        (state.tones || []).some(t => t && t.on) ||
+        (state.sources || []).some(x => x.on || x.playing));
+    if (playing && !confirm("Changing the output stops the tone and the signal sources. Change it?")) {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        showOutputDevice(state);
+        return;
+    }
+    let mode = $("out-mode").value, device = $("out-device").value;
+    if (onLinux(state)) {
+        const list = state.devices ? state.devices.outputs : [];
+        if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
+        else device = linuxOutDevice(list, $("out-device"), mode === "exclusive");
+    }
+    send({type: "output", mode, device});
+}
+
 function showState(m) {
     state = m;
     if (document.hidden) return;  // kept, and shown when the tab shows again (sendViews)
@@ -2208,6 +2503,7 @@ function showState(m) {
     CalUnits.update(m);
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     GenFilter.update(m);  // the generator filters applied (Section 25.5), which the diagram's filter boxes show
+    showOutputDevice(m);
     showDiagram(m);
     setTriggerOptions(m);
     previewUnitTexts();  // a new output stream can have outputs without a factor
@@ -2324,6 +2620,12 @@ function connect() {
 
 // ---- controls ------------------------------------------------------------------------------------------------------
 
+$("out-mode").addEventListener("change", () => sendOutput("mode"));
+$("out-device").addEventListener("change", () => sendOutput("device"));
+$("out-refresh").addEventListener("click", () => {
+    outRefreshAsked = state && state.devices ? state.devices.refreshes : 0;
+    send({type: "devices", action: "refresh"});
+});
 $("out-counters-reset").addEventListener("click", () => send({type: "counters", action: "reset", streams: "output"}));
 // The counters' table is filled while its box is open (showCounters): at once when it is opened.
 $("out-box").addEventListener("toggle", () => { if (state && !document.hidden) showCounters(state); });
@@ -2374,6 +2676,36 @@ if ($("d-tbl-text-btn")) $("d-tbl-text-btn").addEventListener("click", () => {
         }
     });
 });
+// File playback (Section 12.1): a changed file, channel, partner, gain or rate goes to the gateway (a row that plays
+// takes the gain and routing at once, and another file, channel or partner from where it is); Loop, Play/Pause and the
+// slider are the group's transport. The position moves on between the gateway's states.
+$("d-str-refresh").addEventListener("click", refreshStreamFiles);
+$("d-str-send").addEventListener("click", sendStreamFile);
+["d-str-file", "d-str-ch", "d-str-with", "d-str-gain", "d-str-rate"].forEach(id => $(id).addEventListener("change", () => {
+    streamKindFields();
+    if (dialogOk()) { send(dialogMessage()); sentDialog(); }
+}));
+$("d-str-loop").addEventListener("change", () => {
+    if (editing !== null) send({type: "stream", slot: editing, action: "loop", loop: $("d-str-loop").checked});
+});
+$("d-str-play").addEventListener("click", () => {
+    const s = state && editing !== null ? state.sources[editing] : null;
+    if (!s) return;
+    if (!streamPlays(s)) { if (dialogOk()) send(Object.assign(dialogMessage(), {on: true})); }
+    else send({type: "stream", slot: editing, action: s.stream_paused ? "play" : "pause"});
+});
+$("d-str-seek").addEventListener("input", () => {
+    seekHeld = true;
+    const d = streamClock ? streamClock.dur : 0;
+    put($("d-str-pos"), "textContent", `${clockText(d * $("d-str-seek").value / 1000)} / ${clockText(d)}`);
+});
+$("d-str-seek").addEventListener("change", () => {
+    seekHeld = false;
+    const d = streamClock ? streamClock.dur : 0;
+    if (d > 0 && editing !== null)
+        send({type: "stream", slot: editing, action: "seek", position_s: d * $("d-str-seek").value / 1000});
+});
+setInterval(() => { if ($("src-dialog").open && $("d-kind").value === "stream" && !seekHeld) updateStreamClock(); }, 250);
 for (const id of DIALOG_FIELDS) if ($(id)) $(id).addEventListener("input", () => { $(id).dataset.edited = "1"; });
 // The level typed in volts or in dB (Section 22.6): each field shows what the other was set to, and the level goes to
 // the gateway in dBFS.
@@ -2506,7 +2838,7 @@ refreshTimeY = scaleControl("pv-y", {values: vrangeValues,
     get: () => $("pv-vrange").value === "auto" ? "auto" : parseFloat($("pv-vrange").value),
     set: v => setField($("pv-vrange"), v), text: v => v === "auto" ? "Auto" : listText($("pv-vrange"), v),
     auto: () => previewAuto ? Math.max(Math.abs(previewAuto.ymin), Math.abs(previewAuto.ymax)) : null});
-["pv-xaxis", "pv-bottom"].forEach(id => $(id).addEventListener("change", () => requestDraw("freq")));
+["pv-xaxis", "pv-fmin", "pv-bottom"].forEach(id => $(id).addEventListener("change", () => requestDraw("freq")));
 // Folded boxes keep their open state for the page's session (Section 9.1, item 4).
 if (typeof sessionStorage !== "undefined") {
     document.querySelectorAll("details[id]").forEach(d => {
