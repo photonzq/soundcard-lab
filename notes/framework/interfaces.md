@@ -1505,7 +1505,9 @@ them; a must-deliver message counts toward the backlog and pushes time series ou
 2 MiB is about 2 s of the main page's 0.9 MB/s, so that a LAN connection rides out a resent packet or a pause of the
 radio of that length without losing a row (5.4 s of the spectrogram's 386 kB/s), and it is small against a small
 board's memory (eight pages, 16 MiB). On a slow link the time series reach the page as late as the budget takes to
-drain: 2 MiB at half of 3 Mbit/s (the lanes' turns) is 11 s, and the rows beyond that are dropped. The memory a page
+drain: 2 MiB at half of 3 Mbit/s (the lanes' turns) is 11 s, and the rows beyond that are dropped. Measured with a
+page that reads at a fixed rate (performance_review.md, The server end and slow links): the spectrogram's rows 14 to
+15 s late at 2 Mbit/s, and 48 s late and still rising after a minute at 0.5 Mbit/s. The memory a page
 holds is therefore its newest-only frames, the budget, and must-deliver messages beyond the budget for at most 5 s
 (stalls, below); a backlog past 8 budgets (16 MiB) with more than one message waiting gives the page up at once.
 
