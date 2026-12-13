@@ -264,8 +264,14 @@ static void persist_set() {
 
 static void scope_set() {
     const std::string mode = main_scope_mode(S("scope"), g_scope_state);
+    const bool armed = g_scope_state == "armed";
+    // In Single mode, snapshot the published count BEFORE sending CMD_SCOPE_SET: otherwise the engine can fire the
+    // single trigger and publish the RESF_STOPPED trace before send_cmd returns, and forget("scope") afterwards would
+    // discard that one trace and leave the page stuck in "single: waiting for a trigger".
+    if (armed) forget("scope");
     CmdResult r = send_cmd(main_scope_command(S("scope"), mode.c_str()));
-    forget("scope");
+    if (!armed) forget("scope");
+    else if (!cmd_ok(&r)) g_scope_state = "stopped";
     say("scope", gw_said(r));
     G->state_dirty = true;
     if (jbool(S("persist"), "on", false)) persist_set();  // new scope settings start the picture again (Section 24.4)

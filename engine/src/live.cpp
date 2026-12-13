@@ -188,7 +188,12 @@ static void publish_scope(Live* L, const ScopeTrace* t) {
     const uint32_t ch = L->channels;
     const uint64_t K = L->in->hdr->largest_write_frames;
     LossyCopy c = ring_copy_lossy(&L->in->ring, t->first_index, t->frames, K, L->trace);
-    if (c.frames == 0 || c.first_index != t->first_index) return;  // the trace's start was already overwritten
+    if (c.frames == 0 || c.first_index != t->first_index) {
+        // The trace's start was overwritten before it could be copied; in Single mode re-arm so the scope never stays
+        // silently stopped without publishing a trace.
+        if (L->scope.cfg.mode == TRIG_SINGLE && L->scope.stopped) scope_arm(&L->scope);
+        return;
+    }
     const uint64_t frames = c.frames;
     ResultBuffer* b = results_begin(L->res, L->scope_slot);
     float* v = results_values(b);
