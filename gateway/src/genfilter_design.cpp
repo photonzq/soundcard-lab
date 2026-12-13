@@ -1634,7 +1634,7 @@ static std::vector<double> plot_grid(const GfDesign& d, int points) {
 // turn by 360 degrees every 1/delay hertz and hide the rest; it stays in the group delay, which is the sections' (from
 // their derivatives) plus that delay. Any other FIR keeps its own delay in the phase (where that turns by more than
 // half a turn between neighbouring points, the unwrapped phase cannot follow it), and its group delay is
-// Re(sum n h[n] e^{-i w n} / sum h[n] e^{-i w n}) (plan, Section 63); a point where its sum is within 1e-9 of the
+// Re(sum n h[n] e^{-i w n} / sum h[n] e^{-i w n}) (plan, Section 64); a point where its sum is within 1e-9 of the
 // taps' sum of magnitudes counts as a null as a section's zero does. At a point on a section's zero (its numerator within 1e-9 of its coefficients' sum of magnitudes, a
 // notch's null) the level is the floor, -300 dB, and the phase and the group delay are not defined (NaN, null in the
 // JSON); the phase is unwrapped over the other points.

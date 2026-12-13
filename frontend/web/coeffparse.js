@@ -1,5 +1,5 @@
 // Filter coefficients designed by other tools, read from pasted text or a text file (interfaces.md, Section 32;
-// framework_plan.md, Section 63), and the fields that edit them, shared by the generator filter's "coefficients"
+// framework_plan.md, Section 64), and the fields that edit them, shared by the generator filter's "coefficients"
 // block (filterblocks.js) and the Filters page's imported part (filters.js). The gateway checks the numbers again and
 // makes the filter from them (gateway/src/coeff_import.cpp); the page only turns text into numbers.
 //

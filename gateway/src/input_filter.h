@@ -2,7 +2,7 @@
 // low-pass ahead of the measurements (a port of frontend/scm_client/input_filter.py), and what other parts of the
 // gateway use of the filter in force: its response for the FRA's correction (Section 20.4) and the loading of the
 // calibration's equalisers with it (Section 22.2). Besides the two sides it takes an imported part (interfaces.md,
-// Section 32; framework_plan.md, Section 63): coefficients designed by another tool at the input's rate, its sections
+// Section 32; framework_plan.md, Section 64): coefficients designed by another tool at the input's rate, its sections
 // chained after the sides' and its taps run with the Gaussian low-pass's (convolved, at most 255 taps together).
 #pragma once
 

@@ -1,4 +1,4 @@
-"""The generator filter's "coefficients" block and its FIR of any shape (plan Section 63): genfilter_design.h/.cpp
+"""The generator filter's "coefficients" block and its FIR of any shape (plan Section 64): genfilter_design.h/.cpp
 take the block (coeff_import.h does the reading and checking), mark a design whose FIR is neither symmetric nor
 antisymmetric as not linear phase (no constant delay: delay_ms null), and plot such an FIR from its complex sum;
 genfilter.cpp writes a delay that is not finite as null. Run once from the repository's root."""
@@ -46,7 +46,7 @@ typedef std::array<double, 6> GfRow;"""),
 };""",
      """    std::vector<std::array<double, 2>> points;  // response: [f, dB]
     int64_t taps;
-    CoeffSet coeffs;  // coefficients (plan Section 63)
+    CoeffSet coeffs;  // coefficients (plan Section 64)
 };"""),
     ("""    int sections, parallel, length;
     double delay_ms;""",
@@ -129,7 +129,7 @@ static int kind_index(const std::string& k) {
 // turn by 360 degrees every 1/delay hertz and hide the rest; it stays in the group delay, which is the sections' (from
 // their derivatives) plus that delay. Any other FIR keeps its own delay in the phase (where that turns by more than
 // half a turn between neighbouring points, the unwrapped phase cannot follow it), and its group delay is
-// Re(sum n h[n] e^{-i w n} / sum h[n] e^{-i w n}) (plan, Section 63); a point where its sum is within 1e-9 of the
+// Re(sum n h[n] e^{-i w n} / sum h[n] e^{-i w n}) (plan, Section 64); a point where its sum is within 1e-9 of the
 // taps' sum of magnitudes counts as a null as a section's zero does."""),
     ("""    double c = d.length ? (d.length - 1) / 2.0 : 0.0;
     for (size_t i = 0; i < np; ++i) {""",
@@ -181,7 +181,7 @@ edit("gateway/src/genfilter.cpp", [
     ("""    jset_int(doc, o, "taps", d.length);
     jset_num(doc, o, "delay_ms", d.delay_ms);""",
      """    jset_int(doc, o, "taps", d.length);
-    jset_num_or_null(doc, o, "delay_ms", d.delay_ms);  // null: not linear phase (plan Section 63)"""),
+    jset_num_or_null(doc, o, "delay_ms", d.delay_ms);  // null: not linear phase (plan Section 64)"""),
     ("""        jset_num(d, o, "delay_ms", ds.delay_ms);""",
      """        jset_num_or_null(d, o, "delay_ms", ds.delay_ms);"""),
 ])

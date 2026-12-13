@@ -1,4 +1,4 @@
-"""The Filters page check's part of the coefficient import (plan Section 63), after page_checks_coeff_import.py: the
+"""The Filters page check's part of the coefficient import (plan Section 64), after page_checks_coeff_import.py: the
 stand-in elements can hold children (the editor fills the panel's grid), and checks of the panel Imported
 coefficients: the input's rate for a new import, taps typed and sent, the fields disabled while it is off, another
 form, Apply, and Revert to an applied filter that has an imported part. Run once from the repository's root."""

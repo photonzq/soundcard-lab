@@ -1,4 +1,4 @@
-"""The input filter's imported part (plan Section 63): FilterCfg gains `imported` (on, the coefficients of
+"""The input filter's imported part (plan Section 64): FilterCfg gains `imported` (on, the coefficients of
 coeff_import.h and the reason they could not be read); the design adds its sections after the high-pass and low-pass
 and keeps its taps, which the response, the time responses, the settling time and the engine (code 98, the count in
 args[2] of code 91, the Gaussian convolved in) all use; the settings JSON carries `imported` only while it is on, and
@@ -22,7 +22,7 @@ edit("gateway/src/input_filter.h", [
     ("""// calibration's equalisers with it (Section 22.2).
 #pragma once""",
      """// calibration's equalisers with it (Section 22.2). Besides the two sides it takes an imported part (interfaces.md,
-// Section 32; framework_plan.md, Section 63): coefficients designed by another tool at the input's rate, its sections
+// Section 32; framework_plan.md, Section 64): coefficients designed by another tool at the input's rate, its sections
 // chained after the sides' and its taps run with the Gaussian low-pass's (convolved, at most 255 taps together).
 #pragma once"""),
     ("""#include "filter_design.h"
@@ -79,7 +79,7 @@ edit("gateway/src/input_filter.cpp", [
      """// The limits are the user's (Section 27.10): corners from 0.1 Hz to 0.45 f_s, orders 1 to 8, the low-pass above the
 // high-pass, and at most 255 FIR taps.
 //
-// The imported part (framework_plan.md, Section 63) holds coefficients designed elsewhere at the input's rate
+// The imported part (framework_plan.md, Section 64) holds coefficients designed elsewhere at the input's rate
 // (coeff_import.h): its sections follow the sides' in the chain, and its taps, with the Gaussian's convolved in when
 // both are on, go to the engine tap by tap (code 98) in place of the Gaussian's width."""),
     ("""    c.lowpass = {false, "butterworth", 8, 20000.0};
@@ -101,7 +101,7 @@ bool filter_cfg_on(const FilterCfg& c) { return c.highpass.on || c.lowpass.on ||
     return c;
 }""",
      """        side_from(yyjson_obj_get(cfg, "lowpass"), kLowpassTypes, 4, &c.lowpass);
-        yyjson_val* im = yyjson_obj_get(cfg, "imported");  // the imported part (plan Section 63)
+        yyjson_val* im = yyjson_obj_get(cfg, "imported");  // the imported part (plan Section 64)
         if (im != nullptr && yyjson_is_obj(im)) {
             c.imported.on = vtruth(yyjson_obj_get(im, "on"));
             CoeffSet s;
@@ -211,7 +211,7 @@ std::vector<double> filter_fir_taps(const FilterDesign& d) {
     ("""static std::vector<double> row_args(const FilterRow& r) { return std::vector<double>(r.v, r.v + 5); }""",
      """static std::vector<double> row_args(const FilterRow& r) { return std::vector<double>(r.v, r.v + 5); }
 
-// A design's FIR into the engine (plan Section 63): with imported taps, every tap of filter_fir_taps (the Gaussian
+// A design's FIR into the engine (plan Section 64): with imported taps, every tap of filter_fir_taps (the Gaussian
 // convolved in) through code 98 under the load number, and apply's args become fs, 0 (no width), the taps' count;
 // without, apply's args stay fs and the Gaussian's width. The refusal's text, or "".
 static std::string send_taps(const FilterDesign& d, int64_t load, std::vector<double>* apply_args) {

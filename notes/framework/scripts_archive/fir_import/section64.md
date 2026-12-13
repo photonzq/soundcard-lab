@@ -1,12 +1,12 @@
-## 63. Filter coefficients from other tools, and an FIR of any shape
+## 64. Filter coefficients from other tools, and an FIR of any shape
 
 Until now the generator filter (Section 31) and the input filter (Section 27) made every filter from their own blocks,
 so a filter designed in pyfda, SciPy, MATLAB or Octave had to be rebuilt by hand from high-passes, peaks and shelves,
 which is rarely possible exactly. The user asked to generalise the engine's FIR first and then to import coefficients,
-and to consider what a general FIR costs and how that cost is kept low. Table 121 gives the user's choices. This
-section describes what was symmetric before and is general now (63.1), what a general FIR costs and the measures
-against that cost (63.2), the coefficients in the gateway (63.3), the pages (63.4), the checks (63.5), and what is
-left for later (63.6). The contract is interfaces.md, Section 32.
+and to consider what a general FIR costs and how that cost is kept low. Table 124 gives the user's choices. This
+section describes what was symmetric before and is general now (64.1), what a general FIR costs and the measures
+against that cost (64.2), the coefficients in the gateway (64.3), the pages (64.4), the checks (64.5), and what is
+left for later (64.6). The contract is interfaces.md, Section 32.
 
 | Question | The user's choice |
 |---|---|
@@ -15,9 +15,9 @@ left for later (63.6). The contract is interfaces.md, Section 32.
 | The ways in | Pasted text, and a CSV or text file read into the same box. Not NumPy `.npz` or MATLAB `.mat` files |
 | The FIR | Generalised first: any length and shape, with the performance impact considered and mitigated |
 
-*Table 121. The user's choices for the coefficient import.*
+*Table 124. The user's choices for the coefficient import.*
 
-### 63.1 What was symmetric, and what is general now
+### 64.1 What was symmetric, and what is general now
 
 Four places assumed the FIR's shape. The engine's generator filter could hold any taps, and its streaming convolution
 and its response at the tones' and tables' bins were already general sums, but `gf_bank_apply` refused an even length
@@ -41,11 +41,11 @@ so the imaginary parts of $S$ cancel in pairs and $S$ is real; for an antisymmet
 parts cancel and $S$ is imaginary:
 
 $$
-H(\omega) = e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \cos\big(\omega (n-c)\big) \quad \text{(symmetric)}, \tag{239}
+H(\omega) = e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \cos\big(\omega (n-c)\big) \quad \text{(symmetric)}, \tag{245}
 $$
 
 $$
-H(\omega) = -i\, e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \sin\big(\omega (n-c)\big) \quad \text{(antisymmetric)}. \tag{240}
+H(\omega) = -i\, e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \sin\big(\omega (n-c)\big) \quad \text{(antisymmetric)}. \tag{246}
 $$
 
 Both have the constant group delay of $c$ samples, $(L-1)/(2 f_s)$ seconds, and the gateway calls both linear phase.
@@ -56,7 +56,7 @@ $\varphi = \arg H = \mathrm{Im} \ln H$ and $dH/d\omega = -i \sum_n n\, h[n]\, e^
 
 $$
 \tau(\omega) = -\frac{d\varphi}{d\omega} = -\mathrm{Im}\,\frac{dH/d\omega}{H}
-= \mathrm{Re}\, \frac{\sum_{n} n\, h[n]\, e^{-i\omega n}}{\sum_{n} h[n]\, e^{-i\omega n}} \ \text{samples}, \tag{241}
+= \mathrm{Re}\, \frac{\sum_{n} n\, h[n]\, e^{-i\omega n}}{\sum_{n} h[n]\, e^{-i\omega n}} \ \text{samples}, \tag{247}
 $$
 
 which the gateway evaluates about the centre, so that the two sums do not grow with $n$:
@@ -69,10 +69,10 @@ Where $\lvert S \rvert$ falls within $10^{-9}$ of $\sum_n \lvert h[n] \rvert$ (a
 does: the level is the floor and the phase and the group delay are not defined there.
 
 The `response` block keeps its odd number of taps. It is a design of its own (Eq. 94) whose symmetric taps make
-$H(\pi) = 0$ for an even length: Eq. (239) at $\omega = \pi$ gives $\cos(\pi(n-c))$ with $n - c$ a half-integer,
+$H(\pi) = 0$ for an even length: Eq. (245) at $\omega = \pi$ gives $\cos(\pi(n-c))$ with $n - c$ a half-integer,
 whose terms cancel in pairs, so an even-length response block could not reach a level at $f_s/2$.
 
-### 63.2 What a general FIR costs, and how the cost is kept low
+### 64.2 What a general FIR costs, and how the cost is kept low
 
 Neither filter used the symmetry before: a symmetric FIR can fold its taps,
 $h[n]\,(x[k-n] + x[k-L+1+n])$, and halve the multiplications, but both filters ran the plain sum. So allowing any shape
@@ -80,7 +80,7 @@ costs nothing by itself. What does cost is the direct convolution, $L$ multiply-
 $t_\mathrm{frame}(L)$ the time of one output frame, the share of one core taken at the rate $f_s$ is
 
 $$
-\eta = t_\mathrm{frame}(L)\, f_s . \tag{242}
+\eta = t_\mathrm{frame}(L)\, f_s . \tag{248}
 $$
 
 For 1023 taps, the streaming kinds' limit, the plain loop took $t_\mathrm{frame} = 1012$ ns, so
@@ -90,7 +90,7 @@ $\eta = 1012 \times 10^{-9}\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}} = 0.0486
 AVX with two 256-bit accumulators, NEON on Arm, and the plain loop otherwise), now used by the generator filter's
 streaming FIR (`gf_stream_run`) and the input filter's FIR. It uses no fused multiply-add, so that its result depends
 only on the order of the sum. The same 1023 taps take 253 ns with SSE2 and 126 ns with AVX: $\eta = 0.60\ \%$ at 48 kHz
-and 2.42 % at 192 kHz with AVX, 8.0 times less than before. Table 122 and Figure 160 give the times measured by
+and 2.42 % at 192 kHz with AVX, 8.0 times less than before. Table 125 and Figure 162 give the times measured by
 `engine/diagnostics/simd_checks --time` (the median of seven runs of $64 \times 4096$ frames each, after one warm-up
 run; one channel, 64-bit floats, on an x86-64 laptop with AVX).
 
@@ -101,21 +101,21 @@ run; one channel, 64-bit floats, on an x86-64 laptop with AVX).
 | 1023 (streaming kinds' limit) | 1012 | 253 | 126 | 4.86 / 19.4 % | 0.60 / 2.42 % | 8.0 |
 | 4095 (generator filter's limit) | 4187 | 1095 | 826 | 20.1 / 80.4 % | 3.96 / 15.9 % | 5.1 |
 
-*Table 122. The time of one FIR output frame and the share of a core it takes by Eq. (242), per channel. At 31 taps
+*Table 125. The time of one FIR output frame and the share of a core it takes by Eq. (248), per channel. At 31 taps
 the loop's overhead dominates; at 4095 taps the 64 KiB of taps and history no longer fit the first-level cache, and
 AVX gains less.*
 
-![Figure 160](figures/framework_fir_cost.png)
+![Figure 162](figures/framework_fir_cost.png)
 
-*Figure 160. The time of one FIR output frame against the FIR's length for the plain loop and the two x86 kernels, with
-1 % of a core at 48 kHz and at 192 kHz (dashed), from Table 122.*
+*Figure 162. The time of one FIR output frame against the FIR's length for the plain loop and the two x86 kernels, with
+1 % of a core at 48 kHz and at 192 kHz (dashed), from Table 125.*
 
 The vector sum adds its terms in another order than the plain loop, so its result differs by rounding. For the sum
 $s = \sum_{k=1}^{n} a_k b_k$ in any order, the computed $\hat{s}$ obeys the standard bound
 
 $$
 \lvert \hat{s} - s \rvert \le \gamma_n \sum_{k=1}^{n} \lvert a_k b_k \rvert, \qquad
-\gamma_n = \frac{n u}{1 - n u}, \quad u = 2^{-53}, \tag{243}
+\gamma_n = \frac{n u}{1 - n u}, \quad u = 2^{-53}, \tag{249}
 $$
 
 so for $n = 4095$, $\gamma_n = 4095 \times 1.11 \times 10^{-16} = 4.5 \times 10^{-13}$ at most. `simd_checks` compares
@@ -124,7 +124,7 @@ $1.11 \times 10^{-15}$ of $\sum \lvert a_k b_k \rvert$, and the plain loop's own
 
 The second measure is the limits, which stay: the input filter holds at most 255 taps, the streaming kinds at most
 1023, and the tones and tables never run the FIR per frame (they apply $H$ at their bins, Section 31), so a 4095-tap
-FIR costs them one evaluation of $H$ per bin when the source is built. Table 122 shows that the AVX kernel keeps every
+FIR costs them one evaluation of $H$ per bin when the source is built. Table 125 shows that the AVX kernel keeps every
 case the limits allow under 2.5 % of a core per channel at 192 kHz.
 
 Two further measures were weighed and not built. An FFT convolution by overlap-save would cost, with an FFT of
@@ -133,7 +133,7 @@ operations for each of the forward and inverse real FFTs and $3N$ for the produc
 
 $$
 F_\mathrm{os} \approx \frac{5 N \log_2 N + 3N}{N - L + 1} \ \text{operations per output}, \qquad
-F_\mathrm{direct} = 2L . \tag{244}
+F_\mathrm{direct} = 2L . \tag{250}
 $$
 
 For $L = 1023$, $N = 2048$: $F_\mathrm{os} = (5 \times 2048 \times 11 + 3 \times 2048)/1026 = 116$ against 2046, about
@@ -146,7 +146,7 @@ streaming FIRs are ever wanted. The second measure not built is trimming an impo
 change neither the response nor the delay (leading zeros are a delay and would have to stay); whether to do it is the
 user's decision.
 
-### 63.3 The coefficients in the gateway
+### 64.3 The coefficients in the gateway
 
 Both filters read coefficients with `gateway/src/coeff_import.h` and `.cpp`. A set holds `form` (`sos`, `zpk` or
 `fir`), `fs_hz` (the rate it was designed at), `gain`, `label` (for example the file's name) and the form's own list:
@@ -174,7 +174,7 @@ parallel group), and it shares the 16 sections with them and with the calibratio
 it works out its share (`sections_left`). Its taps run with the Gaussian low-pass's when both are on, convolved:
 
 $$
-L = L_g + L_i - 1 \le 255, \qquad L_g = 2\lceil 4\sigma \rceil + 1 , \tag{245}
+L = L_g + L_i - 1 \le 255, \qquad L_g = 2\lceil 4\sigma \rceil + 1 , \tag{251}
 $$
 
 with $L_i$ the imported taps and $\sigma$ the Gaussian's width in frames; a sum above 255 is refused with both named.
@@ -185,7 +185,7 @@ engine and in the gateway alike. The FRA's correction for a measurement on the f
 response, which now includes the imported part. The Filters page's passband reference, at which the phase is referred
 to zero, is for an imported part alone the frequency of its largest gain on the plot's grid.
 
-### 63.4 The pages
+### 64.4 The pages
 
 `frontend/web/coeffparse.js` turns text into numbers for both pages and makes the fields that edit a set. It reads
 the forms other tools print: NumPy's `array([...])` with or without `dtype`, Python lists of lists, MATLAB's matrices
@@ -206,24 +206,24 @@ that such an FIR keeps its delay in the phase. On the Filters page the panel "Im
 in the heading as the two sides have, follows the low-pass's; its settings go with the sides' in every preview and
 Apply, its fields are disabled while it is off, a preset leaves it as it is, and Revert takes back the applied one.
 
-### 63.5 What was checked
+### 64.5 What was checked
 
 | Check | What it shows | Result |
 |---|---|---|
-| `engine/diagnostics/simd_checks` | The dot product of every kernel against the plain loop at 54 lengths, within $\gamma_n$ of Eq. (243); the timings of Table 122 | Passed; largest difference $1.11 \times 10^{-15}$ of $\sum \lvert a_k b_k \rvert$ |
+| `engine/diagnostics/simd_checks` | The dot product of every kernel against the plain loop at 54 lengths, within $\gamma_n$ of Eq. (249); the timings of Table 125 | Passed; largest difference $1.11 \times 10^{-15}$ of $\sum \lvert a_k b_k \rvert$ |
 | `engine/diagnostics/dsp_checks` | An FIR of 256 taps that is neither symmetric nor of odd length: its response at the bins against its impulse response's DFT, and the streaming filter against a direct convolution | Passed (597 checks); $1.35 \times 10^{-15}$; streaming $1.86 \times 10^{-9}$ in 32-bit and $2.01 \times 10^{-13}$ in 64-bit |
 | `engine/diagnostics/command_checks` | An even FIR no longer refused for its length, 4097 taps refused ("taps: 0 to 4095") | Passed |
 | `engine/diagnostics/input_filter_check.py` | Six raw taps that sum to 0 and are not symmetric (a high-pass FIR), through the engine's input filter, against a convolution with the first frame held | 21 of 21 pass; $7.45 \times 10^{-9}$ against $2 \times 10^{-7}$ |
-| `gateway/checks/coeff_import_check` | Against SciPy (`coeff_reference.py`): elliptic sections with an $a_0$ of 2 and a gain; Chebyshev and odd-order elliptic zeros and poles, shuffled; a minimum-phase, an even symmetric and an antisymmetric FIR; three blocks together; ten refusals; the plots' level, phase and group delay by Eqs. (239) to (241); the input filter's design, response, settling, signal and settings; the commands 90, 98 and 91 | 184 checks, 0 failed; sections and responses within $10^{-9}$ |
-| `frontend/checks/coeffparse_check.js` | The parser on the forms of Section 63.4, what it refuses, its limits, and the editor's text read back to the same numbers | All passed |
+| `gateway/checks/coeff_import_check` | Against SciPy (`coeff_reference.py`): elliptic sections with an $a_0$ of 2 and a gain; Chebyshev and odd-order elliptic zeros and poles, shuffled; a minimum-phase, an even symmetric and an antisymmetric FIR; three blocks together; ten refusals; the plots' level, phase and group delay by Eqs. (245) to (247); the input filter's design, response, settling, signal and settings; the commands 90, 98 and 91 | 184 checks, 0 failed; sections and responses within $10^{-9}$ |
+| `frontend/checks/coeffparse_check.js` | The parser on the forms of Section 64.4, what it refuses, its limits, and the editor's text read back to the same numbers | All passed |
 | `genfilter_page_check.js`, `filters_page_check.js` | The coefficients block (taps, zeros and poles in MATLAB's form, a line that cannot be read, sections with scale values, a view without a delay) and the panel Imported coefficients (off, on, typed taps, gain, form, Apply, Revert) | All passed |
 | Every check program of the engine, the gateway and the pages | Nothing else changed | All passed |
 
-*Table 123. The checks of the coefficient import and the general FIR.*
+*Table 126. The checks of the coefficient import and the general FIR.*
 
-### 63.6 What is left for later
+### 64.6 What is left for later
 
-An FFT convolution for streaming FIRs longer than 1023 taps (Eq. 244) is not built, for the latency it adds; the
+An FFT convolution for streaming FIRs longer than 1023 taps (Eq. 250) is not built, for the latency it adds; the
 polynomial form $b, a$ and NumPy or MATLAB binary files are not offered, as the user decided; trimming an imported
 FIR's trailing zeros waits for the user's decision; and the import has been checked without sound, against SciPy and
 through stand-ins for the engine, not yet with a device playing an imported filter.

@@ -1,6 +1,6 @@
 // Filter coefficients designed by other tools (pyfda, SciPy, MATLAB's Filter Designer, Octave) for the generator
 // filter's "coefficients" block (interfaces.md, Section 25) and the input filter's imported part (Section 20); both
-// are described in interfaces.md, Section 32, and framework_plan.md, Section 63.
+// are described in interfaces.md, Section 32, and framework_plan.md, Section 64.
 //
 // A set holds one of three forms, each at the sample rate it was designed for:
 //

@@ -26,7 +26,7 @@
 // The limits are the user's (Section 27.10): corners from 0.1 Hz to 0.45 f_s, orders 1 to 8, the low-pass above the
 // high-pass, and at most 255 FIR taps.
 //
-// The imported part (framework_plan.md, Section 63) holds coefficients designed elsewhere at the input's rate
+// The imported part (framework_plan.md, Section 64) holds coefficients designed elsewhere at the input's rate
 // (coeff_import.h): its sections follow the sides' in the chain, and its taps, with the Gaussian's convolved in when
 // both are on, go to the engine tap by tap (code 98) in place of the Gaussian's width.
 #include "input_filter.h"
@@ -250,7 +250,7 @@ FilterCfg filter_normalize(yyjson_val* cfg) {
     if (cfg != nullptr && yyjson_is_obj(cfg)) {
         side_from(yyjson_obj_get(cfg, "highpass"), kHighpassTypes, 2, &c.highpass);
         side_from(yyjson_obj_get(cfg, "lowpass"), kLowpassTypes, 4, &c.lowpass);
-        yyjson_val* im = yyjson_obj_get(cfg, "imported");  // the imported part (plan Section 63)
+        yyjson_val* im = yyjson_obj_get(cfg, "imported");  // the imported part (plan Section 64)
         if (im != nullptr && yyjson_is_obj(im)) {
             c.imported.on = vtruth(yyjson_obj_get(im, "on"));
             CoeffSet s;
@@ -1002,7 +1002,7 @@ static std::string join(const std::vector<std::string>& v) {
 
 static std::vector<double> row_args(const FilterRow& r) { return std::vector<double>(r.v, r.v + 5); }
 
-// A design's FIR into the engine (plan Section 63): with imported taps, every tap of filter_fir_taps (the Gaussian
+// A design's FIR into the engine (plan Section 64): with imported taps, every tap of filter_fir_taps (the Gaussian
 // convolved in) through code 98 under the load number, and apply's args become fs, 0 (no width), the taps' count;
 // without, apply's args stay fs and the Gaussian's width. The refusal's text, or "".
 static std::string send_taps(const FilterDesign& d, int64_t load, std::vector<double>* apply_args) {

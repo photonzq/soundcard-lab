@@ -1,5 +1,5 @@
-"""Two inline formulas of plan Section 63 crossed a line break: the group delay about the centre becomes a display
-equation, and the roots' form [Re, Im] stays on one line. Applied to section63.md and to framework_plan.md. Run once
+"""Two inline formulas of plan Section 64 crossed a line break: the group delay about the centre becomes a display
+equation, and the roots' form [Re, Im] stays on one line. Applied to section64.md and to framework_plan.md. Run once
 from the repository's root."""
 from pathlib import Path
 
@@ -19,7 +19,7 @@ Where $\\lvert S \\rvert$ falls within $10^{-9}$ of $\\sum_n \\lvert h[n] \\rver
      """`sos` as rows $b_0\\, b_1\\, b_2\\, a_0\\, a_1\\, a_2$ as SciPy and MATLAB write them, `zeros` and `poles` as
 $[\\mathrm{Re}, \\mathrm{Im}]$, or `fir`."""),
 ]
-for rel in ["notes/framework/scripts_archive/fir_import/section63.md", "notes/framework/framework_plan.md"]:
+for rel in ["notes/framework/scripts_archive/fir_import/section64.md", "notes/framework/framework_plan.md"]:
     p = Path(rel)
     raw = p.read_bytes().decode("utf-8")
     crlf = "\r\n" in raw

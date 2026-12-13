@@ -1,4 +1,4 @@
-"""The FIRs' sums with the processor's vector instructions (plan Section 63, the cost of any taps): vk_dot in
+"""The FIRs' sums with the processor's vector instructions (plan Section 64, the cost of any taps): vk_dot in
 vector_kernels (the plain loop, SSE2, AVX chosen at run time, NEON), used by the generator's streaming FIR
 (gf_stream_run) and the input filter's FIR; simd_checks compares every kind with the plain loop and times them at 31 to
 4095 taps. Run once from the repository's root; refuses if an anchor is missing."""
@@ -24,7 +24,7 @@ def patch(rel, pairs):
 
 patch("engine/src/vector_kernels.h", [
     ("""// The kind vk_sqrt_u8 uses on this processor, and a kind's name.""",
-     """// The FIRs' sum (gen_filter.cpp, gf_stream_run; input_filter.cpp, the FIR; plan Section 63): sum over i < n of
+     """// The FIRs' sum (gen_filter.cpp, gf_stream_run; input_filter.cpp, the FIR; plan Section 64): sum over i < n of
 // a[i] b[i] in double. The vector kinds keep four (SSE2, NEON) or eight (AVX) partial sums, without fused multiply-adds,
 // so their result differs from the plain loop's only by rounding, at most about n eps times the sum of |a[i] b[i]|.
 double vk_dot(const double* a, const double* b, uint32_t n);
@@ -36,7 +36,7 @@ bool vk_dot_kind(VectorKind kind, const double* a, const double* b, uint32_t n, 
 
 patch("engine/src/vector_kernels.cpp", [
     ("""VectorKind detect() {""",
-     """// ---- the FIRs' sum (plan Section 63) -------------------------------------------------------------------------------
+     """// ---- the FIRs' sum (plan Section 64) -------------------------------------------------------------------------------
 
 double dot_scalar(const double* a, const double* b, uint32_t n) {
     double s = 0.0;
@@ -139,7 +139,7 @@ patch("engine/src/gen_filter.cpp", [
         for (uint32_t m = 0; m < L; ++m) y += s->fir[m] * h[m];
         x = y;""",
      """        const double* h = s->hist + s->pos;  // h[m] = x[n - m]
-        x = vk_dot(s->fir, h, L);  // with the processor's vector instructions (plan Section 63)"""),
+        x = vk_dot(s->fir, h, L);  // with the processor's vector instructions (plan Section 64)"""),
 ])
 patch("engine/src/input_filter.cpp", [
     ("""        const double* h = s->hist + s->pos;  // h[k] = x[t - k]
@@ -147,7 +147,7 @@ patch("engine/src/input_filter.cpp", [
         for (uint32_t k = 0; k < n; ++k) y += s->taps[k] * h[k];
         x = y;""",
      """        const double* h = s->hist + s->pos;  // h[k] = x[t - k]
-        x = vk_dot(s->taps, h, n);  // with the processor's vector instructions (plan Section 63)"""),
+        x = vk_dot(s->taps, h, n);  // with the processor's vector instructions (plan Section 64)"""),
 ])
 
 patch("engine/src/gen_filter.cpp", [

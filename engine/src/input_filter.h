@@ -5,7 +5,7 @@
 // that they are finite and stable and runs them, per channel, in the transposed direct form II (framework plan,
 // Eq. 58): a cascade, then a parallel group whose outputs are summed (the step-invariant Bessel low-pass, a sum of
 // first- and second-order terms, which avoids computing its zeros), then an FIR: the Gaussian linear-phase FIR,
-// whose taps are made here from its width, or any taps the gateway loads (code 98; plan Section 63).
+// whose taps are made here from its width, or any taps the gateway loads (code 98; plan Section 64).
 // The capture thread takes a new set at the start of a packet, starts the changed channels from the steady state of
 // their first frame (no step from a dc offset) and marks a break in the filtered ring there, and a second break at
 // the first packet after the filter has settled (by 80 dB, Eq. 64). Every break of the raw ring is copied, and the

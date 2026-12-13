@@ -2967,7 +2967,7 @@ static void gf_report(const char* kind, double out_err, double dbl_err) {
 
 static int64_t gf_mod(int64_t n, int64_t L) { return ((n % L) + L) % L; }
 
-// A FIR of an even length that is not symmetric (plan Section 63): 256 taps decaying as 0.97^m, one of them negative,
+// A FIR of an even length that is not symmetric (plan Section 64): 256 taps decaying as 0.97^m, one of them negative,
 // as an imported minimum-phase design might be.
 static std::vector<double> gf_asym_fir() {
     std::vector<double> h(256);
@@ -2986,7 +2986,7 @@ static void check_gen_filter_response() {
                         gf_new(nullptr, 0, nullptr, 0, asym.data(), 256)};
     const char* names[5] = {"sections (high-pass 20 Hz, peaking 1 kHz)", "a parallel group after the high-pass",
                             "a 255-tap FIR", "sections, a parallel group and an FIR",
-                            "a 256-tap FIR that is not symmetric (plan Section 63)"};
+                            "a 256-tap FIR that is not symmetric (plan Section 64)"};
     const double freqs[7] = {5.0, 20.0, 50.0, 1000.0, 3000.0, 15000.0, 23900.0};
     const uint32_t N = 60000;  // the slowest pole decays by 0.998999^60000 = e^-60
     for (int i = 0; i < 5; ++i) {
@@ -3242,7 +3242,7 @@ static void check_gen_filter_streaming() {
         check("white noise: the streaming filter in double against it (largest)", ed, 0.0, kGfDoubleTol);
         gen_free(&g);
     }
-    // White noise through a FIR of an even length that is not symmetric (plan Section 63), the vector sum's path
+    // White noise through a FIR of an even length that is not symmetric (plan Section 64), the vector sum's path
     {
         const std::vector<double> asym = gf_asym_fir();
         GenFilter* Fa = gf_new(kGfSos, 3, nullptr, 0, asym.data(), 256);

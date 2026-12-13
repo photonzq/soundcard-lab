@@ -5300,7 +5300,7 @@ next, until it is switched off.
 A filter is a cascade of at most 48 second-order sections, of which the last $P \le 8$ may form a parallel group (the
 cascade's output enters each, and their outputs add, as in the input filter's step-invariant Bessel form, Section 20.1),
 followed by an optional FIR of at most 4095 taps of any length and shape (the gateway combines the FIR blocks into
-one; plan Section 63). Its
+one; plan Section 64). Its
 transfer function is $H(z) = H_\mathrm{ser}(z)\,H_\mathrm{par}(z)\,H_\mathrm{fir}(z)$ (plan, Eq. 86). Sections run in
 direct form II transposed with 64-bit state, as the input filter's do.
 
@@ -6484,7 +6484,7 @@ and the count in the heading (`scope-avg`); the list follows the state. The spec
 ## 32. Filter coefficients designed by other tools
 
 The generator filter (Section 25) and the input filter (Section 20) take coefficients designed with another tool, such
-as pyfda, SciPy, MATLAB or Octave, so that a filter made there need not be rebuilt from blocks (plan, Section 63). Both
+as pyfda, SciPy, MATLAB or Octave, so that a filter made there need not be rebuilt from blocks (plan, Section 64). Both
 read them with the same code (`gateway/src/coeff_import.h` and `.cpp`) and edit them with the same page fields
 (`frontend/web/coeffparse.js`).
 
@@ -6526,7 +6526,7 @@ The refusals, after the part's name:
 | "the coefficients are not finite" | A value that overflowed in the division or the product |
 
 An FIR is linear phase when its taps are symmetric or antisymmetric within $10^{-9}$ of the largest tap's size; it then
-has the constant delay $(L-1)/(2 f_s)$ (plan, Eqs. 239 and 240).
+has the constant delay $(L-1)/(2 f_s)$ (plan, Eqs. 245 and 246).
 
 ### 32.2 The generator filter's block
 
@@ -6535,7 +6535,7 @@ cascade in the blocks' order and its taps the FIR (convolved with the other FIR 
 25.1. Its summary reads, for example, "coefficients, 6 second-order sections (ellip.csv)", "coefficients, 5 zeros and
 5 poles" or "coefficients, FIR, 64 taps, not linear phase", and a refusal names it ("block 1 (coefficients): …"). When
 the filter's FIR is not linear phase, `delay_ms` is null in the view and in `generator.filters`, `phase_deg` keeps the
-FIR's own delay, and `gd_ms` is the group delay of plan Eq. (241); a point where the FIR's sum $S$ is within $10^{-9}$ of
+FIR's own delay, and `gd_ms` is the group delay of plan Eq. (247); a point where the FIR's sum $S$ is within $10^{-9}$ of
 $\sum \lvert h[n] \rvert$ counts as a null, as a section's zero does. The Generator page's block list offers
 "Coefficients (imported)"; its design line and filter box read "64 taps, not linear phase" for such an FIR.
 

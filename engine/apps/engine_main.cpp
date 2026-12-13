@@ -1945,7 +1945,7 @@ int main(int argc, char** argv) {
                 reply(r, 0, "section staged");
                 break;
             }
-            case CMD_FILTER_TAPS: {  // eight FIR taps into the staging area (plan Section 63)
+            case CMD_FILTER_TAPS: {  // eight FIR taps into the staging area (plan Section 64)
                 const int64_t k = r->iargs[0], id = r->iargs[1];
                 if (k < 0 || k >= static_cast<int64_t>(kFilterMaxTaps)) {
                     fail(r, &status, 3, "tap number out of range");
@@ -2004,7 +2004,7 @@ int main(int argc, char** argv) {
                     }
                     chc.n_parallel = static_cast<uint32_t>(r->iargs[3]);  // the last of the n are summed
                     std::memcpy(chc.sos, fstage.sos, sizeof(double) * 5 * static_cast<size_t>(n));
-                    // args[2]: the staged taps' count (code 98), any taps, in place of the Gaussian (plan Section 63)
+                    // args[2]: the staged taps' count (code 98), any taps, in place of the Gaussian (plan Section 64)
                     const double nt_d = r->args[2];
                     if (!(nt_d >= 0.0 && nt_d <= static_cast<double>(kFilterMaxTaps)) || nt_d != std::floor(nt_d)) {
                         fail(r, &status, 3, "tap count out of range");

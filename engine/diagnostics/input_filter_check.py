@@ -15,7 +15,7 @@ What is compared:
   5. The block records: a break (BLK_FILTER_BREAK) on the first record after each change and on the first record at
      or after the settled index; the gap copied with BLK_GAP and zeros; no resyncs.
   6. Off: after FILTER_OFF the ring is the raw input again, bit for bit.
-  8. Raw taps (plan Section 63): six taps that are not symmetric and sum to 0, a high-pass FIR, against a direct
+  8. Raw taps (plan Section 64): six taps that are not symmetric and sum to 0, a high-pass FIR, against a direct
      convolution with the first frame held before the start.
   7. The gateway's design (frontend/scm_client/input_filter.py) of a fourth-order Butterworth high-pass at 20 Hz
      chained with an eighth-order step-invariant Bessel low-pass at 20 kHz, whose sections the engine sums (its
@@ -184,7 +184,7 @@ def main():
           60 + 4, 0)
     check("high-pass and parallel step-invariant Bessel: largest error against SciPy", float(np.max(np.abs(y - ref))),
           0.0, 2e-7)
-    # ---- case E: raw taps, not symmetric, summing to 0 (plan Section 63) ----
+    # ---- case E: raw taps, not symmetric, summing to 0 (plan Section 64) ----
     fs, C, K, P = 96000.0, 1, 480, 480
     raw = np.array([0.5, -0.3, -0.25, 0.1, -0.08, 0.03])
     lines = [f"stream {C} {fs} {K} {1 << 16} 4096", f"taps {len(raw)} " + " ".join(repr(float(v)) for v in raw),

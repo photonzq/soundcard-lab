@@ -860,3 +860,24 @@ vert`, so the row is one line again. | Historical |
 | `floor_flicker/windows_merge.py` | After merging main: the default window in `state_defaults.inc`'s own line and `windows_reference.py` on main's reference data. | Historical |
 | `floor_flicker/windows_section63.py` | This branch's references moved from Section 61 to Section 63, only on the lines it added. | Historical |
 | `floor_flicker/windows_docs.py` | Section 63, Section 60.1's default, the references [A4], [A12] to [A15], [D8] and [D9], `interfaces.md`'s window passages and these rows. | Historical |
+| `fir_import/engine_general_fir.py` | The engine's FIR of any shape: the generator filter's taps of any length up to 4095, the input filter's taps loaded with the new code 98 (`FILTER_TAPS`, their count in `args[2]` of code 91) and `filter_check` without the sum of 1 (plan Section 64.1). | Historical |
+| `fir_import/engine_fir_dot.py` | The dot-product kernels `vk_dot` (plain, SSE2, AVX, NEON, chosen at run time) in `engine/src/vector_kernels.cpp`, used by `gf_stream_run` and the input filter's FIR (Section 64.2). | Historical |
+| `fir_import/simd_checks_dot.py` | `engine/diagnostics/simd_checks`: the dot product of every kernel against the plain loop within Eq. (249), and the FIR timings of Table 125. | Historical |
+| `fir_import/command_checks_taps.py` | `engine/diagnostics/command_checks`: an even FIR refused only as not staged, 4097 taps refused. | Historical |
+| `fir_import/dsp_checks_asym_fir.py` | `engine/diagnostics/dsp_checks`: an FIR of 256 taps that is neither symmetric nor of odd length, its response at the bins and its streaming filter. | Historical |
+| `fir_import/input_filter_raw_taps_check.py` | `filter_feed_tool`'s line `taps` and the raw-taps case of `input_filter_check.py` (six taps summing to 0, not symmetric). | Historical |
+| `fir_import/gateway_coeff_generator.py` | The generator filter's `coefficients` block in `genfilter_design.h`/`.cpp` (reading in `coeff_import.cpp`), `linear_phase` and `delay_ms` null, the plots of an FIR of any shape by Eqs. (245) to (247). | Historical |
+| `fir_import/gateway_coeff_input_filter.py` | The input filter's imported part in `input_filter.h`/`.cpp`: settings, design, response, signal, settling, codes 98 and 91, the preview request and the settings JSON. | Historical |
+| `fir_import/coeff_reference.py` | The reference data of `gateway/checks/coeff_import_check.cpp`: SciPy's designs as another tool hands them over and what the gateway should make of them (maintained, not frozen). | `gateway/checks/data/coeff_import.json` |
+| `fir_import/pages_coeff_import.py` | The pages: the kind `coefficients` in `filterblocks.js`, `genfilter.js`'s rate for a new block and a design without a delay, the Filters page's panel Imported coefficients, `style.css`. | Historical |
+| `fir_import/page_checks_coeff_import.py` | The page checks: nine kinds and the coefficients block in `genfilter_page_check.js`, `coeffparse.js` loaded by the generator checks, `document.createElement` in `filters_page_check.js`. | Historical |
+| `fir_import/filters_check_coeff_import.py` | The Filters page check's part: elements that hold children, and the panel Imported coefficients (off, on, taps, gain, form, Apply, Revert). | Historical |
+| `fir_import/renumber_section_63.py` | The first renumbering, from 62 to 63 after main took 62: the lines this work added that cite it, and the two replies of code 91 cut to 31 characters. | Historical |
+| `fir_import/renumber_section_64.py` | The second, from 63 to 64 after main took 63 (equations 245 to 251, tables 124 to 126, figure 162), with the section and these rows inserted again after the rebase. | Historical |
+| `fir_import/fig_fir_cost.py` | Figure 162 of plan Section 64: the time of one FIR output frame against its length for the plain loop and the SSE2 and AVX kernels (Table 125). | Figure 162, `framework_fir_cost` |
+| `fir_import/notes_fir_import.py` | Inserted the plan section and interfaces Section 32 from the two markdown files beside it, updated interfaces Sections 20 and 25, and added these rows (before the second renumbering). | Historical |
+| `fir_import/notes_fir_math_lines.py` | Two inline formulas of the plan section that crossed a line break: the group delay about the centre as a display equation, the roots' form on one line. | Historical |
+| `fir_import/section64.md` | The text of plan Section 64, as inserted. | Plan |
+| `fir_import/section32_interfaces.md` | The text of interfaces Section 32, as inserted. | Interfaces |
+| `gateway/checks/coeff_import_check.cpp` | The checks of plan Section 64 in the gateway: both parts against SciPy, the refusals, the plots, the input filter's signal and commands. | 184 checks |
+| `frontend/checks/coeffparse_check.js` | The checks of the coefficients' text parser (Section 64.4). | All passed |

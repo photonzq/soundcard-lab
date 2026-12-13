@@ -1,4 +1,4 @@
-"""Inserts plan Section 63 from section63.md and interfaces Section 32 from section32_interfaces.md (both beside this
+"""Inserts plan Section 64 from section64.md and interfaces Section 32 from section32_interfaces.md (both beside this
 script, before each file's References), updates interfaces Sections 20.1, 20.5, 25.1, 25.3 and 25.4 for code 98, the
 imported part and the coefficients block, adds the scripts' rows to scripts_archive/README.md and the parser check to
 frontend/README.md. Run once from the repository's root."""
@@ -30,7 +30,7 @@ def before_last_references(rel, text):
     print("inserted into", rel)
 
 
-before_last_references("notes/framework/framework_plan.md", (HERE / "section63.md").read_text(encoding="utf-8"))
+before_last_references("notes/framework/framework_plan.md", (HERE / "section64.md").read_text(encoding="utf-8"))
 before_last_references("notes/framework/interfaces.md", (HERE / "section32_interfaces.md").read_text(encoding="utf-8"))
 
 edit("notes/framework/interfaces.md", [
@@ -58,7 +58,7 @@ and 91), `off` sends code 92.""",
 98 and 91), `off` sends code 92."""),
     ("""followed by an optional FIR of at most 4095 taps (an odd number; the gateway combines the FIR blocks into one).""",
      """followed by an optional FIR of at most 4095 taps of any length and shape (the gateway combines the FIR blocks into
-one; plan Section 63)."""),
+one; plan Section 64)."""),
     ("""`iargs[3]` taps $L$ (0, or odd up to 4095)""", """`iargs[3]` taps $L$ (0 to 4095, any shape)"""),
     ("""$P > 8$ or $P > S$, $L$ even or above 4095,""", """$P > 8$ or $P > S$, $L$ above 4095,"""),
     (""""taps: 0 or odd, at most 4095",""", """"taps: 0 to 4095","""),
@@ -73,28 +73,28 @@ is not linear phase keeps its own delay in `phase_deg` (Section 32.2)."""),
 ])
 
 ROWS = [
-    ("engine_general_fir.py", "The engine's FIR of any shape: the generator filter's taps of any length up to 4095, the input filter's taps loaded with the new code 98 (`FILTER_TAPS`, their count in `args[2]` of code 91) and `filter_check` without the sum of 1 (plan Section 63.1).", "Historical"),
-    ("engine_fir_dot.py", "The dot-product kernels `vk_dot` (plain, SSE2, AVX, NEON, chosen at run time) in `engine/src/vector_kernels.cpp`, used by `gf_stream_run` and the input filter's FIR (Section 63.2).", "Historical"),
-    ("simd_checks_dot.py", "`engine/diagnostics/simd_checks`: the dot product of every kernel against the plain loop within Eq. (243), and the FIR timings of Table 122.", "Historical"),
+    ("engine_general_fir.py", "The engine's FIR of any shape: the generator filter's taps of any length up to 4095, the input filter's taps loaded with the new code 98 (`FILTER_TAPS`, their count in `args[2]` of code 91) and `filter_check` without the sum of 1 (plan Section 64.1).", "Historical"),
+    ("engine_fir_dot.py", "The dot-product kernels `vk_dot` (plain, SSE2, AVX, NEON, chosen at run time) in `engine/src/vector_kernels.cpp`, used by `gf_stream_run` and the input filter's FIR (Section 64.2).", "Historical"),
+    ("simd_checks_dot.py", "`engine/diagnostics/simd_checks`: the dot product of every kernel against the plain loop within Eq. (249), and the FIR timings of Table 125.", "Historical"),
     ("command_checks_taps.py", "`engine/diagnostics/command_checks`: an even FIR refused only as not staged, 4097 taps refused.", "Historical"),
     ("dsp_checks_asym_fir.py", "`engine/diagnostics/dsp_checks`: an FIR of 256 taps that is neither symmetric nor of odd length, its response at the bins and its streaming filter.", "Historical"),
     ("input_filter_raw_taps_check.py", "`filter_feed_tool`'s line `taps` and the raw-taps case of `input_filter_check.py` (six taps summing to 0, not symmetric).", "Historical"),
-    ("gateway_coeff_generator.py", "The generator filter's `coefficients` block in `genfilter_design.h`/`.cpp` (reading in `coeff_import.cpp`), `linear_phase` and `delay_ms` null, the plots of an FIR of any shape by Eqs. (239) to (241).", "Historical"),
+    ("gateway_coeff_generator.py", "The generator filter's `coefficients` block in `genfilter_design.h`/`.cpp` (reading in `coeff_import.cpp`), `linear_phase` and `delay_ms` null, the plots of an FIR of any shape by Eqs. (245) to (247).", "Historical"),
     ("gateway_coeff_input_filter.py", "The input filter's imported part in `input_filter.h`/`.cpp`: settings, design, response, signal, settling, codes 98 and 91, the preview request and the settings JSON.", "Historical"),
     ("coeff_reference.py", "The reference data of `gateway/checks/coeff_import_check.cpp`: SciPy's designs as another tool hands them over and what the gateway should make of them (maintained, not frozen).", "`gateway/checks/data/coeff_import.json`"),
     ("pages_coeff_import.py", "The pages: the kind `coefficients` in `filterblocks.js`, `genfilter.js`'s rate for a new block and a design without a delay, the Filters page's panel Imported coefficients, `style.css`.", "Historical"),
     ("page_checks_coeff_import.py", "The page checks: nine kinds and the coefficients block in `genfilter_page_check.js`, `coeffparse.js` loaded by the generator checks, `document.createElement` in `filters_page_check.js`.", "Historical"),
     ("filters_check_coeff_import.py", "The Filters page check's part: elements that hold children, and the panel Imported coefficients (off, on, taps, gain, form, Apply, Revert).", "Historical"),
     ("renumber_section_63.py", "Section 62 became 63 after main took 62: the lines this work added that cite it, and the two replies of code 91 cut to 31 characters.", "Historical"),
-    ("fig_fir_cost.py", "Figure 160 of plan Section 63: the time of one FIR output frame against its length for the plain loop and the SSE2 and AVX kernels (Table 122).", "Figure 160, `framework_fir_cost`"),
-    ("notes_fir_import.py", "Inserts plan Section 63 and interfaces Section 32 from the two markdown files beside it, updates interfaces Sections 20 and 25, and adds these rows.", "Historical"),
-    ("section63.md", "The text of plan Section 63, as inserted.", "Plan"),
+    ("fig_fir_cost.py", "Figure 162 of plan Section 64: the time of one FIR output frame against its length for the plain loop and the SSE2 and AVX kernels (Table 125).", "Figure 162, `framework_fir_cost`"),
+    ("notes_fir_import.py", "Inserts plan Section 64 and interfaces Section 32 from the two markdown files beside it, updates interfaces Sections 20 and 25, and adds these rows.", "Historical"),
+    ("section64.md", "The text of plan Section 64, as inserted.", "Plan"),
     ("section32_interfaces.md", "The text of interfaces Section 32, as inserted.", "Interfaces"),
 ]
 rows = "\n".join(f"| `fir_import/{n}` | {d} | {o} |" for n, d, o in ROWS)
-rows += ("\n| `gateway/checks/coeff_import_check.cpp` | The checks of plan Section 63 in the gateway: both parts against "
+rows += ("\n| `gateway/checks/coeff_import_check.cpp` | The checks of plan Section 64 in the gateway: both parts against "
          "SciPy, the refusals, the plots, the input filter's signal and commands. | 184 checks |"
-         "\n| `frontend/checks/coeffparse_check.js` | The checks of the coefficients' text parser (Section 63.4). | All passed |")
+         "\n| `frontend/checks/coeffparse_check.js` | The checks of the coefficients' text parser (Section 64.4). | All passed |")
 p = Path("notes/framework/scripts_archive/README.md")
 raw = p.read_bytes().decode("utf-8")
 crlf = "\r\n" in raw

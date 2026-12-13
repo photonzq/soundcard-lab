@@ -1,4 +1,4 @@
-"""Adds to engine/diagnostics/dsp_checks.cpp an even-length FIR that is not symmetric (plan Section 63): 256 decaying
+"""Adds to engine/diagnostics/dsp_checks.cpp an even-length FIR that is not symmetric (plan Section 64): 256 decaying
 taps with one negative tap, whose H(f) is checked against the DFT of its impulse response, and white noise through
 it in the streaming form (the vector sum vk_dot) against the double-double offline filter. Run once from the
 repository's root."""
@@ -17,7 +17,7 @@ def rep(a, b):
 
 
 rep("""static void check_gen_filter_response() {""",
-    """// A FIR of an even length that is not symmetric (plan Section 63): 256 taps decaying as 0.97^m, one of them negative,
+    """// A FIR of an even length that is not symmetric (plan Section 64): 256 taps decaying as 0.97^m, one of them negative,
 // as an imported minimum-phase design might be.
 static std::vector<double> gf_asym_fir() {
     std::vector<double> h(256);
@@ -39,7 +39,7 @@ rep("""    GenFilter* fl[4] = {gf_new(kGfSos, 3, nullptr, 0, nullptr, 0), gf_new
                         gf_new(nullptr, 0, nullptr, 0, asym.data(), 256)};
     const char* names[5] = {"sections (high-pass 20 Hz, peaking 1 kHz)", "a parallel group after the high-pass",
                             "a 255-tap FIR", "sections, a parallel group and an FIR",
-                            "a 256-tap FIR that is not symmetric (plan Section 63)"};""")
+                            "a 256-tap FIR that is not symmetric (plan Section 64)"};""")
 rep("""    for (int i = 0; i < 4; ++i) {
         DdFilter d(fl[i]);
         std::vector<double> h(N);""",
@@ -56,7 +56,7 @@ rep("""        std::free(s);
         check("white noise: the streaming filter in double against it (largest)", ed, 0.0, kGfDoubleTol);
         gen_free(&g);
     }
-    // White noise through a FIR of an even length that is not symmetric (plan Section 63), the vector sum's path
+    // White noise through a FIR of an even length that is not symmetric (plan Section 64), the vector sum's path
     {
         const std::vector<double> asym = gf_asym_fir();
         GenFilter* Fa = gf_new(kGfSos, 3, nullptr, 0, asym.data(), 256);

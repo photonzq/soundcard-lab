@@ -1,4 +1,4 @@
-"""Figure 160 of plan Section 63: the time of one FIR output frame against the number of taps, for the plain loop both
+"""Figure 162 of plan Section 64: the time of one FIR output frame against the number of taps, for the plain loop both
 filters ran before (scalar) and the dot-product kernels of engine/src/vector_kernels.cpp (SSE2, AVX), as
 engine/diagnostics/simd_checks --time measured them on an x86-64 laptop with AVX (median of seven runs of 64 x 4096
 frames each, after one warm-up run; one channel, 64-bit floats). The dashed lines are 1 % of one core at 48 kHz and

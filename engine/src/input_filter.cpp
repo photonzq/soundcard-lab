@@ -75,7 +75,7 @@ const char* filter_check(const FilterChannelConfig* c, double* max_pole) {
         if (!(p < 1.0)) return "a section is not finite or not stable";
         if (p > pm) pm = p;
     }
-    // any finite taps (plan Section 63): the Gaussian's sum of 1 is not asked of others, a high-pass's sums to 0
+    // any finite taps (plan Section 64): the Gaussian's sum of 1 is not asked of others, a high-pass's sums to 0
     for (uint32_t i = 0; i < c->n_taps; ++i)
         if (!std::isfinite(c->taps[i])) return "an FIR tap is not finite";
     if (max_pole) *max_pole = pm;
@@ -217,7 +217,7 @@ static inline double run_channel(FilterChannelState* s, double x) {
         s->hist[s->pos] = x;
         s->hist[s->pos + n] = x;
         const double* h = s->hist + s->pos;  // h[k] = x[t - k]
-        x = vk_dot(s->taps, h, n);  // with the processor's vector instructions (plan Section 63)
+        x = vk_dot(s->taps, h, n);  // with the processor's vector instructions (plan Section 64)
     }
     return x;
 }

@@ -1,4 +1,4 @@
-"""Reference data for the imported coefficients (plan Section 63; interfaces.md, Section 32): designs made with SciPy
+"""Reference data for the imported coefficients (plan Section 64; interfaces.md, Section 32): designs made with SciPy
 as another tool would make them, and what the gateway should make of them, written to
 gateway/checks/data/coeff_import.json for gateway/checks/coeff_import_check.cpp.
 

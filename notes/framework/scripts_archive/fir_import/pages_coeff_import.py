@@ -1,4 +1,4 @@
-"""The pages' coefficient import (plan Section 63): the generator filter's block list (filterblocks.js) gains the kind
+"""The pages' coefficient import (plan Section 64): the generator filter's block list (filterblocks.js) gains the kind
 "coefficients" edited with CoeffParse.editor (coeffparse.js), genfilter.js gives a new block the rate of its view and
 shows a design that is not linear phase without a delay, the Filters page gains the panel "Imported coefficients"
 whose settings go with the sides', and style.css lays out the boxes. Run once from the repository's root."""
