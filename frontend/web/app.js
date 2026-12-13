@@ -31,6 +31,15 @@ const corrPlot = new Plot($("corr-plot"), 10, () => drawMarked.now("corr"));
 const sliceRowPlot = new Plot($("sg-slice-row"), 10, () => drawMarked.now("spectrogram"));
 const sliceBinPlot = new Plot($("sg-slice-bin"), 10, () => drawMarked.now("spectrogram"));
 corrPlot.m.l = sliceRowPlot.m.l = sliceBinPlot.m.l = 48;
+// The scope's and the spectrum's zooms (interfaces.md, Section 9.8, "The scope and the spectrum"): views of what the
+// plots receive; a zoom of the scope's time asks for more points (scopePixels).
+const scopeZoom = zoomButtons("scope", new Zoom(scopePlot, {onChange: scopeZoomed}));
+const specZoom = zoomButtons("spectrum", new Zoom(specPlot, {onChange: () => requestDraw("spectrum")}));
+let scopeYKey = null, specXLog = null, specYKey = null;  // what their axes showed when last drawn
+function scopeZoomed() {
+    requestDraw("scope");
+    if (synced && scopePixels() !== sentScopePixels) sendScope();  // more points, or the plot's width again at Home
+}
 // Zooming (interfaces.md, Section 9.8): the correlation and the two slices zoom each on its own, with the buttons in the
 // small heading above each. The bin slice's time streams: its view is kept in absolute time (drawSlices).
 const corrZoom = zoomButtons("corr-plot", new Zoom(corrPlot, {onChange: () => requestDraw("corr")}));
@@ -200,10 +209,14 @@ function plotLegend(P, entries) {
     c.font = FONT;
     c.textAlign = "left";
     c.textBaseline = "top";
+    let widest = 0;
     entries.forEach(([text, colour], k) => {
         c.fillStyle = cssVar(colour);
         c.fillText(text, P.m.l + 8, P.m.t + 6 + 16 * k);
+        const tm = c.measureText(text);
+        widest = Math.max(widest, tm && tm.width ? tm.width : 7 * text.length);
     });
+    if (entries.length) P.legendRight = P.m.l + 8 + widest;  // "zoomed" goes right of it (plot.js, zoomedMark)
 }
 
 
@@ -358,33 +371,50 @@ function drawScope() {
     // (ui_audit.md, MAIN-20)
     if ($("scope-y-val").title !== $("scope-y-val").textContent) $("scope-y-val").title = $("scope-y-val").textContent;
     if (!P.visible) return;
-    const {ymin, ymax} = scopeYBounds(scopeFrame);
+    const home = scopeYBounds(scopeFrame);
+    const spanHome = parseFloat($("span").value), x0Home = -parseFloat($("tpos").value) * spanHome;
+    // The view (Section 9.8): the time from the trigger over the span and the vertical range unless zoomed; another
+    // unit on the axis drops the y view (the scale controls drop their axis's view). The cursor, the trigger's lines
+    // and the persistence picture's level range follow the axes as drawn (scopeMap, lastScopeY).
+    const yKey = sharedUnit(scopeUnitRows());
+    if (scopeYKey !== null && scopeYKey !== yKey) scopeZoom.reset("y");
+    scopeYKey = yKey;
+    const view = scopeZoom.view({x: [x0Home, x0Home + spanHome], y: [home.ymin, home.ymax]});
+    const [ymin, ymax] = view.y;
     const yp = scopeAxisPrefix(ymin, ymax);  // the axis's labels in mV for a range of +-2 mV
-    const ystep = (ymax - ymin) / 8;
-    const tick = yTickText(ymin, ystep, yp.scale);
-    const yLabels = Array.from({length: 9}, (_, i) => i % 2 === 0 ? tick(i) : null);
+    let yValues, yLabels;
+    if (view.yZoomed) {  // a 1-2-5 step over the view, every line labelled
+        const t = linearTicks(ymin, ymax, 8);
+        yValues = t.values;
+        yLabels = t.values.map(v => fmt(v / yp.scale, t.step / yp.scale));
+    } else {
+        const ystep = (ymax - ymin) / 8;
+        const tick = yTickText(ymin, ystep, yp.scale);
+        yValues = Array.from({length: 9}, (_, i) => ymin + i * ystep);
+        yLabels = Array.from({length: 9}, (_, i) => i % 2 === 0 ? tick(i) : null);
+    }
     // the left margin holds the widest label, at least the usual 60 px ("-0.00010" is wider; MAIN-17 (d))
     P.m.l = labelMargin(P, yLabels, 60);
     P.begin();
     lastScopeY = {ymin, ymax};
     levelSteps();
-    const span = parseFloat($("span").value);
+    const span = view.x[1] - view.x[0];
     // The axis starts at the trigger position set, not at the trace's first frame: the engine interpolates the
     // crossing between two frames and gives the trace's own x0 to the fraction of a frame (trigger.h), so the trace,
     // drawn at its x0, moves by that fraction and its crossing stays on t = 0, while the axis, the t = 0 line and the
     // grid stand still. Taken from the trace, the axis would cancel the fraction and the t = 0 line would wander by up
     // to one frame instead.
-    const x0 = -parseFloat($("tpos").value) * span;
+    const x0 = view.x[0];
     const timeAxis = Engineering.time(span), xs = 1 / timeAxis.scale, xUnit = timeAxis.unit;
     scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp};
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
     // grid lines at the multiples of a tenth of the span counted from the trigger (t = 0), labels on the even ones,
     // so that 0 is labelled whatever the trigger position (ui_audit.md, REN-1)
-    const tenth = span / 10;
+    const tenth = view.xZoomed ? niceStep(span, 10) : span / 10;  // zoomed: a 1-2-5 step, labelled every other line
     for (let k = Math.ceil(x0 / tenth - 1e-9); k <= Math.floor((x0 + span) / tenth + 1e-9); k++)
         P.gridX(X(k * tenth), k % 2 === 0 ? fmt(k * tenth * xs, tenth * xs) : null);
-    for (let i = 0; i <= 8; i++) P.gridY(Y(ymin + i * ystep), yLabels[i]);
+    for (let i = 0; i < yValues.length; i++) P.gridY(Y(yValues[i]), yLabels[i]);
     P.clip();
     // The zero lines, a grey a little darker than the grid, so that they guide the eye without drawing it: y = 0
     // whenever the vertical range holds it, and t = 0, the trigger time, when the scope triggers.
@@ -752,14 +782,32 @@ function drawSpectrum() {
     if (!P.visible) return;
     P.begin();
     const rate = inputRate();
-    const ax = freqAxis(rate, specFrame ? specFrame.dx : rate / 8192);
-    const sc = specScale(), top = sc.top + Number($("ytop").value), bottom = sc.top + Number($("ybottom").value);
+    const axHome = freqAxis(rate, specFrame ? specFrame.dx : rate / 8192);
+    const sc = specScale(), topHome = sc.top + Number($("ytop").value), bottomHome = sc.top + Number($("ybottom").value);
+    // The view (Section 9.8): the frequency axis and Top to Bottom unless zoomed; another kind of axis drops the x
+    // view, another unit the y view (the lists From and To, Top and Bottom drop their axis's view). The cursor, the
+    // traces, the octave bands and the band power's shading follow the axis as drawn (specMap).
+    const yKey = sharedUnit(sc.rows);
+    if (specXLog !== null && specXLog !== axHome.log) specZoom.reset("x");
+    if (specYKey !== null && specYKey !== yKey) specZoom.reset("y");
+    specXLog = axHome.log;
+    specYKey = yKey;
+    const view = specZoom.view({x: [axHome.fmin, axHome.fmax], xlog: axHome.log, y: [bottomHome, topHome]});
+    const ax = view.xZoomed ? {...axHome, fmin: view.x[0], fmax: view.x[1],
+                                frac: f => axisFraction(view.x, axHome.log, f), at: u => axisValue(view.x, axHome.log, u)}
+        : axHome;
+    const [bottom, top] = view.y;
     specMap = {ax, top, bottom, rows: sc.rows};
     const X = f => ax.frac(f) * P.pw;
     const Y = db => (top - db) / (top - bottom) * P.ph;
-    frequencyGrid(P, ax);
-    const dy = (top - bottom) > 100 ? 20 : 10;
-    for (let db = top; db >= bottom; db -= dy) P.gridY(Y(db), fmt(db, dy));
+    if (view.xZoomed) zoomFrequencyGrid(P, view.x, axHome.log); else frequencyGrid(P, ax);
+    if (view.yZoomed) {
+        const t = linearTicks(bottom, top, 6);
+        for (const v of t.values) P.gridY(Y(v), fmt(v, t.step));
+    } else {
+        const dy = (top - bottom) > 100 ? 20 : 10;
+        for (let db = top; db >= bottom; db -= dy) P.gridY(Y(db), fmt(db, dy));
+    }
     P.clip();
     drawBand(P, ax, X);
     // the traces drawn, for the legend: [text, colour variable]; null without a frame
@@ -785,7 +833,7 @@ function drawSpectrum() {
             for (let ch = 0; ch < f.channels; ch++) {
                 if (ch === crossRow || !specShows(ch)) continue;  // a channel unticked beside Spectrum
                 const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-                let bands = octaveBands(f, d, enbw, b, ax.fmin);
+                let bands = octaveBands(f, d, enbw, b, axHome.fmin);  // the bands of the whole axis, drawn in the view
                 // the density view: each band's power per hertz of its width
                 if (densityView()) bands = bands.map(q => ({...q, db: q.db - 10 * Math.log10(q.fhi - q.flo)}));
                 drawOctaveBands(P, ax, X, Yof(ch, 0), bands, cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
@@ -1068,7 +1116,15 @@ function requestDraw(which) {
 // envelope requested from the gateway. Use the native width for that request.
 // A resize redraws; it sends the scope's settings only when the scope's width in device pixels changed, which sets
 // how the engine reduces a trace (usability review 4.2), not at every change of another panel's size.
-const scopePixels = () => Math.max(100, Math.round(scopePlot.pw * (window.devicePixelRatio || 1)));
+// The points asked for: the plot's width in device pixels, and while the time is zoomed that times the span over the
+// view's width, at most the trace's own samples and 32768, so that the part shown keeps a point (or a minimum-maximum
+// pair) per pixel (interfaces.md, Section 9.8; the user's choice).
+const scopePixels = () => {
+    const base = Math.max(100, Math.round(scopePlot.pw * (window.devicePixelRatio || 1))), x = scopeZoom.group.x;
+    if (!x) return base;
+    const span = parseFloat($("span").value), samples = Math.ceil(span * inputRate());
+    return Math.max(base, Math.min(32768, samples, Math.round(base * span / (x[1] - x[0]))));
+};
 let sentScopePixels = 0;
 function onResize(which) {
     drawMarked.now(which);  // at once: the resize emptied the canvas (display.js, now)
@@ -2658,7 +2714,11 @@ $("tmode").addEventListener("change", triggerFields);
 // One button for Run and Stop (Section 9.1, item 3): it reads what the scope does now.
 $("scope-run").addEventListener("click", () => sendScope($("scope-run").textContent === "Stop scope" ? "stop" : "run"));
 $("scope-single").addEventListener("click", () => sendScope("single"));
-$("vrange").addEventListener("change", requestDraw);
+$("vrange").addEventListener("change", () => { scopeZoom.reset("y"); requestDraw(); });  // its scale control (Section 9.8)
+$("span").addEventListener("change", () => {  // the time span: the x view goes, and the points asked for with it
+    scopeZoom.reset("x");
+    if (synced && scopePixels() !== sentScopePixels) sendScope();
+});
 // The scope's scale controls in its heading (interfaces.md, Section 9.2): they step the side panel's Time span and
 // Vertical range lists through their 1-2-5 values, and those lists' own handlers send the span and redraw.
 const SPAN_VALUES = listValues($("span")), VRANGE_VALUES = listValues($("vrange"));
@@ -2669,7 +2729,8 @@ refreshScopeY = scaleControl("scope-y", {values: () => VRANGE_VALUES,
     set: v => setField($("vrange"), v), text: v => v === "auto" ? "Auto" : listText($("vrange"), v),
     // Auto's range is drawn in the axis's units; the steps go through the list's values (scopeListOf)
     auto: () => scopeAuto ? scopeListOf(Math.max(Math.abs(scopeAuto.ymin), Math.abs(scopeAuto.ymax))) : null});
-["xaxis", "f-lo", "f-hi"].forEach(id => $(id).addEventListener("change", requestDraw));
+["xaxis", "f-lo", "f-hi"].forEach(id => $(id).addEventListener("change", () => { specZoom.reset("x"); requestDraw(); }));
+["ytop", "ybottom"].forEach(id => $(id).addEventListener("change", () => specZoom.reset("y")));  // Top and Bottom
 // Use the side-panel options as the only source of limits. scaleControl steps positive values,
 // so step through one-based positions in ascending order, including for negative dB levels.
 const spectralScales = [];
@@ -3029,7 +3090,7 @@ function scopePointerInPlot(pt) {
 scopePlot.canvas.style.touchAction = "none";
 scopePlot.canvas.addEventListener("pointerdown", e => {
     if (e.button !== undefined && e.button !== 0) return;
-    if (!scopeTriggerDraggable()) return;
+    if (!scopeTriggerDraggable() || scopeZoom.active) return;  // Zoom on: the rectangle, not the trigger (Section 9.8)
     const pt = scopeEventY(e);
     if (!scopePointerInPlot(pt)) return;
     // only a press within 8 px of a level line grabs it (the hover cursor's rule); a click elsewhere, to read a value or
@@ -3058,6 +3119,7 @@ scopePlot.canvas.addEventListener("pointermove", e => {
         requestDraw();
         return;
     }
+    if (scopeZoom.active) return;  // the crosshair pointer of Zoom stays
     if (!scopeTriggerDraggable() || !scopePointerInPlot(pt)) {
         scopePlot.canvas.style.cursor = "";
         return;
@@ -3578,6 +3640,7 @@ sgramPlot.canvas.addEventListener("click", e => {  // a click holds the slices' 
 
 for (const [name, P] of [["scope", scopePlot], ["spectrum", specPlot], ["spectrogram", sgramPlot]]) {
     P.canvas.addEventListener("pointermove", e => {
+        if (P.zoom && P.zoom.drag) return;  // a zoom's rectangle being dragged: the crosshair waits
         const r = P.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         const inPlot = x >= P.m.l && x <= P.m.l + P.pw && y >= P.m.t && y <= P.m.t + P.ph;
         const left = hover ? hover.plot : null;
