@@ -251,6 +251,10 @@ static std::string dstr(yyjson_val* o, const char* key, const char* def) {
     return v != nullptr && yyjson_is_str(v) ? std::string(yyjson_get_str(v), yyjson_get_len(v)) : def;
 }
 
+// A tone's or a source's outputs when its record names none: outputs 1 and 2 (a mask; 0 would be every output), as in
+// state_defaults.inc (framework_plan.md, Section 67: the user's choice of channels 1 and 2 by default).
+static const int64_t kDefaultOutputs = 3;
+
 static void tone_from(yyjson_val* o, GenTone* t, double freq) {
     t->on = dbool(o, "on", false);
     t->freq_hz = dnum(o, "freq_hz", freq);
@@ -258,7 +262,7 @@ static void tone_from(yyjson_val* o, GenTone* t, double freq) {
     t->lock_fft_bin = dbool(o, "lock_fft_bin", false);
     t->fft_bin = dint(o, "fft_bin", -1);
     t->dbfs = dnum(o, "dbfs", -20.0);
-    t->channels = dint(o, "channels", 0);
+    t->channels = dint(o, "channels", kDefaultOutputs);
     t->applied_dbfs = dnum(o, "applied_dbfs", NAN);
     t->message = dstr(o, "message", "");
     t->phase_deg = dnum(o, "phase_deg", 0.0);
@@ -291,7 +295,7 @@ static void source_from(yyjson_val* o, GenSource* s) {
     } else {
         s->tones.push_back({1000.0, -20.0});
     }
-    s->channels = dint(o, "channels", 0);
+    s->channels = dint(o, "channels", kDefaultOutputs);
     s->on = dbool(o, "on", false);
     s->gain_db = dnum(o, "gain_db", 0.0);
     s->input = dint(o, "input", 0);

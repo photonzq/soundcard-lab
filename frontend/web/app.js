@@ -152,17 +152,27 @@ const scopeChannels = () => scopeFrame ? scopeFrame.channels : inputChannels();
 
 // The channels a plot shows (README, Display): a tickbox per input channel beside the plot's name in the Display panel,
 // in the trace's colour, in the element `<name>-chs`; a channel unticked is not drawn. Kept in the browser per page
-// under `<name>-hidden` (the channels unticked, from 0), as the plots' layout is. `word` names the plot in the
-// tickboxes' tooltips; `changed` runs after a tick.
+// under `<name>-hidden` (the channels unticked, from 0), as the plots' layout is. Until a box is ticked or unticked
+// (nothing kept in the browser), a stream with more than DEFAULT_CHANNELS channels shows its first DEFAULT_CHANNELS
+// only (framework_plan.md, Section 67): an interface that lists loopback or other channels beside its two analog ones
+// starts with those two. `word` names the plot in the tickboxes' tooltips; `changed` runs after a tick.
+const DEFAULT_CHANNELS = 2;  // the user's choice (framework_plan.md, Section 67)
 function channelTicks(name, word, changed) {
     const hidden = new Set();
     let built = -1;
+    let chosen = false;  // a box ticked or unticked, on this page or before the reload (an empty list kept counts)
     // with one channel there is no tickbox, so a channel hidden while there were more is shown again
     const shows = ch => built <= 1 || !hidden.has(ch);
     function build(n) {
         if (n === built) return;
         if (built < 0) {  // the first time: the channels hidden before the reload
-            for (const v of (recalled(name + "-hidden") || "").split(",")) if (v !== "" && v >= 0) hidden.add(+v);
+            const kept = recalled(name + "-hidden");
+            chosen = kept !== null && kept !== undefined;
+            for (const v of (kept || "").split(",")) if (v !== "" && v >= 0) hidden.add(+v);
+        }
+        if (!chosen) {  // the default, again for each channel count until a choice is made
+            hidden.clear();
+            for (let ch = DEFAULT_CHANNELS; ch < n; ch++) hidden.add(ch);
         }
         built = n;
         const items = [];
@@ -172,6 +182,7 @@ function channelTicks(name, word, changed) {
             cb.id = `${name}-ch-${ch}`;
             cb.checked = shows(ch);
             cb.addEventListener("change", () => {
+                chosen = true;
                 if (cb.checked) hidden.delete(ch); else hidden.add(ch);
                 remember(name + "-hidden", [...hidden].sort((a, b) => a - b).join(","));
                 changed();
@@ -190,17 +201,22 @@ function channelTicks(name, word, changed) {
 }
 
 // The scope's: a channel unticked is not drawn, not counted in Auto's range and left out of the persistence picture.
-// Its trigger and its measurements stay.
+// Its trigger stays; its column in the Measurements tables goes when the spectrum does not show it either.
 const scopeTicks = channelTicks("scope", "scope", () => {
     persistCache = null;  // the picture painted again without the channel
     requestDraw();
+    redrawReadout();
 });
 const scopeShows = scopeTicks.shows;
 const scopeChannelBoxes = scopeTicks.build;
 
-// The spectrum's: a channel unticked is not drawn, in the octave bands too. The cross-spectrum row keeps its own box
-// (Cross, in the Spectrum panel), and the cursor's readout and the measurements keep every channel, as the scope's do.
-const specTicks = channelTicks("spec", "spectrum", () => requestDraw());
+// The spectrum's: a channel unticked is not drawn, in the octave bands too, nor listed in the largest-tones line. The
+// cross-spectrum row keeps its own box (Cross, in the Spectrum panel), and the cursor's readout keeps every channel.
+// The Measurements tables show the channels the scope or the spectrum shows (Section 67).
+const specTicks = channelTicks("spec", "spectrum", () => {
+    requestDraw();
+    redrawReadout();
+});
 const specShows = specTicks.shows;
 
 // The mini legend at a plot's top left, as the Lock-in's strip chart has it: [text, colour variable] per trace drawn.
@@ -2353,12 +2369,18 @@ function showPeaks(m, stale) {
     const bin = state && state.spectrum.bin_hz ? state.spectrum.bin_hz : 1;
     const dec = Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(bin))));
     if (!stale) $("peaks").title = "";
-    showIn($("peaks"), ((m && m.peaks) || []).map(p =>
+    showIn($("peaks"), ((m && m.peaks) || []).filter(p => specShows(p.channel)).map(p =>
         `<p><span style="color: var(${TRACES[p.channel % TRACES.length]})">Channel ${p.channel + 1}</span>: largest ` +
         `tone ${fnum(stale ? null : p.freq_hz, 5, dec, false)} Hz, ` +
         `${fnum(stale || p.level_dbfs == null ? null : p.level_dbfs + lvlOffset(p.channel) + specShift(specFrame), 3, 2,
                 true)} ` +
         `${perHz(lvlUnit(p.channel))}</p>`).join(""));
+}
+
+// The largest-tones line and the Measurements tables again from the last readout, after a channel was ticked or
+// unticked beside Scope or Spectrum (Section 67).
+function redrawReadout() {
+    if (lastReadout) { showPeaks(lastReadout, !!staleSince); showMeasurements(lastReadout, !!staleSince); }
 }
 
 function showReadout(m) {
@@ -2464,17 +2486,16 @@ function mtFit(v, dec) {
 }
 
 // Whether the channels' units differ, from the settings alone: a channel's linear, level and density units.
-function mtMixed(n) {
+function mtMixed(cs) {  // cs: the channels in the tables
     const sig = c => [linUnit(c), lvlUnit(c), densUnit(c)].join("|");
-    for (let c = 1; c < n; c++) if (sig(c) !== sig(0)) return true;
-    return false;
+    return cs.some(c => sig(c) !== sig(cs[0]));
 }
 
 // The longest unit the tables can show with the settings in force, counting a prefix (mV, µV/√Hz) on the units that
 // take one, so that a value moving between prefixes does not widen the slot.
-function mtUnitSlot(n) {
+function mtUnitSlot(cs) {  // cs: the channels in the tables
     let w = "bits".length;
-    for (let c = 0; c < Math.max(1, n); c++) {
+    for (const c of cs.length ? cs : [0]) {
         const lin = linUnit(c), pre = chanFactor(c) === null ? 0 : 1;
         w = Math.max(w, lvlUnit(c).length, densUnit(c).length, lin.length + pre);
         if (CalUnits.system() !== "fs") w = Math.max(w, (lin + "/√Hz").length + pre);
@@ -2519,15 +2540,18 @@ function showMeasurements(m, stale) {
     const ms0 = m.measurements || {waveform: [], spectrum: []};
     const ms = stale ? {waveform: ms0.waveform.map(() => null), spectrum: ms0.spectrum.map(() => null)} : ms0;
     const n = Math.max(ms.waveform.length, ms.spectrum.length);
-    const mixed = mtMixed(n), slot = mixed ? mtUnitSlot(n) : 0, colCh = MT_NUM + 1 + (mixed ? slot + 1 : 0);
+    // the columns: the channels the scope or the spectrum shows (Section 67); the units and the prefixes follow them
+    const cs = Array.from({length: n}, (_, c) => c).filter(c => scopeShows(c) || specShows(c));
+    const shownCol = c => cs.includes(c);
+    const mixed = mtMixed(cs), slot = mixed ? mtUnitSlot(cs) : 0, colCh = MT_NUM + 1 + (mixed ? slot + 1 : 0);
     const cols = `<colgroup><col style="width: ${MT_LABEL}ch">` +
-        Array.from({length: n}, () => `<col style="width: ${colCh}ch">`).join("") + "</colgroup>";
-    const head = cols + `<tr><th class="mt-label"></th>` + Array.from({length: n}, (_, c) =>
+        cs.map(() => `<col style="width: ${colCh}ch">`).join("") + "</colgroup>";
+    const head = cols + `<tr><th class="mt-label"></th>` + cs.map(c =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Channel ${c + 1}</th>`).join("") + "</tr>";
     // A row: cellOf(x, c) gives channel c's cell from its measurement x (null where it has none). Its label carries
     // the unit where the channels share them, the cells where they do not.
     const row = (name, list, cellOf) => {
-        const cells = Array.from({length: n}, (_, c) => cellOf(list[c] || null, c));
+        const cells = cs.map(c => cellOf(list[c] || null, c));
         const unit = cells.length ? cells[0].unit || "" : "";
         const label = !mixed && unit ? `${name} (${unit})` : name;
         return `<tr><td class="mt-label">${label}</td>` + cells.map(c => mtCell(c, mixed)).join("") + "</tr>";
@@ -2544,7 +2568,7 @@ function showMeasurements(m, stale) {
     // reads FS. Levels: dBFS plus the channel's offset.
     const vrow = (name, list, k, dec) => {
         const base = Array.from({length: n}, (_, c) => linUnit(c));
-        const vals = base.map((_, c) => list[c] && list[c][k] != null ? list[c][k] * linFactor(c) : null);
+        const vals = base.map((_, c) => shownCol(c) && list[c] && list[c][k] != null ? list[c][k] * linFactor(c) : null);
         const pre = rowPrefixes(name + "|" + k, base, vals);
         return row(name, list, (x, c) => ({v: vals[c] === null ? null : vals[c] / pre[c].scale,
             dec: prefixDecimals(unitDecimals(linFactor(c), dec), pre[c].scale), unit: pre[c].unit}));
@@ -2553,7 +2577,7 @@ function showMeasurements(m, stale) {
         row(name, list, num(lvlUnit, dec, (x, c) => x[k] == null ? null : x[k] + lvlOffset(c)));
     // Times with the SI prefix of the row's largest value (µs, ms), kept as rowPrefixes keeps a unit's prefix.
     const trow = (name, list, k) => {
-        const vals = Array.from({length: n}, (_, c) => list[c] && list[c][k] != null ? list[c][k] : null);
+        const vals = Array.from({length: n}, (_, c) => shownCol(c) && list[c] && list[c][k] != null ? list[c][k] : null);
         const mags = vals.filter(Number.isFinite).map(Math.abs), key = "time|" + name, last = rowScales.get(key);
         const [scale, pre] = Engineering.prefixFor(mags.length ? Math.max(...mags) : (last || 0), last);
         if (mags.length) rowScales.set(key, scale);
@@ -2561,13 +2585,13 @@ function showMeasurements(m, stale) {
     };
     const w = ms.waveform;
     const sp = ms.spectrum;
-    const tableWidth = `${MT_LABEL + n * colCh}ch`;
+    const tableWidth = `${MT_LABEL + cs.length * colCh}ch`;
     for (const id of ["m-wave", "m-spec"]) {
         if (!$(id).style) continue;
         $(id).style.width = tableWidth;
         if ($(id).style.setProperty) $(id).style.setProperty("--mt-unit", `${slot}ch`);
     }
-    showIn($("m-wave"), w.length ? head +
+    showIn($("m-wave"), w.length && cs.length ? head +
         vrow("DC", w, "mean", 5) + vrow("RMS", w, "rms", 5) + lrow("RMS level", w, "rms_dbfs", 2) +
         vrow("AC RMS", w, "ac_rms", 5) + vrow("Maximum", w, "max", 4) + vrow("Minimum", w, "min", 4) +
         vrow("Peak to peak", w, "pp", 4) + row("Crest factor", w, num("", 3, key("crest"))) +
@@ -2592,7 +2616,7 @@ function showMeasurements(m, stale) {
         linFactor(c) * Math.pow(10, x.noise_density_db / 20) / Math.SQRT2;  // re a full-scale sine's rms, 1/sqrt 2
     const densLinRow = () => {
         const base = Array.from({length: n}, (_, c) => linUnit(c) + "/√Hz");
-        const vals = base.map((_, c) => sp[c] ? densValue(sp[c], c) : null);
+        const vals = base.map((_, c) => shownCol(c) && sp[c] ? densValue(sp[c], c) : null);
         const pre = rowPrefixes("Noise density|lin", base, vals);
         return row("Noise density", sp, (x, c) => {
             const v = vals[c];
@@ -2604,7 +2628,7 @@ function showMeasurements(m, stale) {
     };
     const mt = k => x => x.multitone ? x.multitone[k] : null;
     const dm = k => x => x.dim ? x.dim[k] : null;
-    showIn($("m-spec"), sp.length ? head +
+    showIn($("m-spec"), sp.length && cs.length ? head +
         row("Fundamental", sp, num("Hz", 3, key("f1_hz"))) + lrow("Level", sp, "level_dbfs", 2) +
         row("THD", sp, num("%", 4, key("thd_pct"))) + row("THD", sp, num("dB", 1, key("thd_db"))) +
         row("THD+N", sp, num("%", 4, key("thdn_pct"))) + row("THD+N", sp, num("dB", 1, key("thdn_db"))) +

@@ -2853,5 +2853,71 @@ deliver(JSON.stringify(noIn));
 check("  and stays disabled while the list holds none (1 = yes)", elements["in-reopen"].disabled === true ? 1 : 0, 1, 0);
 deliver(JSON.stringify(state0));
 
+// ---- channels 1 and 2 by default on a stream with more (framework_plan.md, Section 67) ------------------------------
+console.log("channels 1 and 2 by default on a stream with more");
+{
+    // a plot's tickboxes with no choice made (nothing kept in the browser, none ticked on the page)
+    run('globalThis.t67 = channelTicks("t67", "test", () => {})');
+    const shown = n => Array.from({length: n}, (_, c) => c).filter(c => run(`t67.shows(${c})`)).map(c => c + 1).join(",");
+    const box = n => Object.entries(elements).filter(([, e]) => e.id === `t67-ch-${n}`).at(-1);
+    const tick = (n, on) => { const [key, e] = box(n); e.checked = on; (listeners[key] || []).forEach(fn => fn()); };
+    run("t67.build(6)");
+    check(`six channels, no choice made: channels ${shown(6)} shown (1 = "1,2")`, shown(6) === "1,2" ? 1 : 0, 1, 0);
+    check("  their boxes: 1 and 2 ticked, 3 to 6 unticked (1 = yes)",
+          [0, 1].every(n => box(n)[1].checked) && [2, 3, 4, 5].every(n => !box(n)[1].checked) ? 1 : 0, 1, 0);
+    run("t67.build(2)");
+    check(`two channels, no choice made: both shown (${shown(2)})`, shown(2) === "1,2" ? 1 : 0, 1, 0);
+    run("t67.build(6)");
+    check(`six again: the default again (${shown(6)}; 1 = "1,2")`, shown(6) === "1,2" ? 1 : 0, 1, 0);
+    tick(3, true);
+    check(`channel 4 ticked: channels ${shown(6)} shown (1 = "1,2,4")`, shown(6) === "1,2,4" ? 1 : 0, 1, 0);
+    run("t67.build(8)");
+    check(`a choice made stays when the count changes (eight channels: ${shown(8)}; 1 = "1,2,4,7,8")`,
+          shown(8) === "1,2,4,7,8" ? 1 : 0, 1, 0);
+}
+{
+    // the Measurements tables and the largest-tones line follow the plots' choice
+    const sbox = (name, n) => Object.entries(elements).filter(([, e]) => e.id === `${name}-ch-${n}`).at(-1);
+    const stick = (name, n, on) => {
+        const [key, e] = sbox(name, n);
+        e.checked = on;
+        (listeners[key] || []).forEach(fn => fn());
+    };
+    run("scopeChannelBoxes(4)");
+    run("specTicks.build(4)");
+    for (const name of ["scope", "spec"]) for (let n = 0; n < 4; n++) stick(name, n, true);
+    const chs = [0, 1, 2, 3];
+    deliver(JSON.stringify({type: "readout", triggered: true, missed_frames: 0, segments: 4, target: 0,
+        complete: false, hold: false, data_seconds: 1.0, source: "engine", run_state: "running",
+        peaks: chs.map(c => ({channel: c, freq_hz: 1000, level_dbfs: -20})),
+        measurements: {
+            waveform: chs.map(() => ({mean: 0, rms: 0.07, ac_rms: 0.07, max: 0.1, min: -0.1, pp: 0.2, crest: 1.414,
+                                      rms_dbfs: -20, freq_hz: 1000})),
+            spectrum: chs.map(() => ({f1_hz: 1000, level_dbfs: -20, harmonics: [{n: 2, dbc: -80}], thd_pct: 0.01,
+                thd_db: -80, thdn_pct: 0.02, thdn_db: -74, sinad_db: 74, snr_db: 75, enob: 12, noise_dbfs: -95,
+                noise_density_db: -140, noise_a_dbfs: -97, snr_a_db: 77, band_hz: [20, 20000]}))}}));
+    const columns = id => mtCols(id).length - 1;  // the first column holds the labels
+    const peakChannels = () => [...elements["peaks"].innerHTML.matchAll(/Channel (\d+)/g)].map(x => +x[1]).join(",");
+    check("four channels shown in both plots: four columns in both tables",
+          columns("m-wave") === 4 && columns("m-spec") === 4 ? 4 : -1, 4, 0);
+    check(`  and the largest-tones line lists all four (${peakChannels()})`, peakChannels() === "1,2,3,4" ? 1 : 0, 1, 0);
+    stick("scope", 3, false);
+    stick("spec", 3, false);
+    check("channel 4 unticked beside Scope and Spectrum: its column goes at once (columns)", columns("m-spec"), 3, 0);
+    stick("spec", 2, false);
+    check("channel 3 unticked beside Spectrum only: its column stays, as the scope shows it (columns)",
+          columns("m-spec"), 3, 0);
+    check(`  and the largest-tones line lists the spectrum's channels only (${peakChannels()}; 1 = "1,2")`,
+          peakChannels() === "1,2" ? 1 : 0, 1, 0);
+    stick("scope", 2, false);
+    check("channel 3 unticked beside both: two columns, and both tables keep one width",
+          columns("m-wave") === 2 && columns("m-spec") === 2 &&
+          elements["m-wave"].style.width === elements["m-spec"].style.width ? 2 : -1, 2, 0);
+    for (const name of ["scope", "spec"]) for (let n = 0; n < 2; n++) stick(name, n, false);
+    check("no channel shown in either plot: both tables empty (1 = yes)",
+          elements["m-wave"].innerHTML === "" && elements["m-spec"].innerHTML === "" ? 1 : 0, 1, 0);
+    for (const name of ["scope", "spec"]) for (let n = 0; n < 4; n++) stick(name, n, true);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);
