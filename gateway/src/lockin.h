@@ -121,10 +121,12 @@ void lockin_apply_calibration(LockinSnapshot* s);
 typedef void (*LockinHistoryAdd)(uint64_t first, uint64_t step, double rate, double index_rate, const float* data,
                                  uint64_t frames, uint32_t channels);
 typedef void (*LockinHistorySeconds)(double seconds);
-// clear: the Lock-in page's Clear CSV, after its question (plan Section 54).
+// clear: the Lock-in page's Clear CSV, after its question (plan Section 54); record: its Start saving / Stop saving
+// (plan Section 56).
 typedef void (*LockinHistoryClear)();
+typedef void (*LockinHistoryRecord)(bool on);
 void lockin_set_history_hooks(LockinHistoryAdd add, LockinHistorySeconds set_seconds,
-                              LockinHistoryClear clear = nullptr);
+                              LockinHistoryClear clear = nullptr, LockinHistoryRecord record = nullptr);
 // The impedance page's spot mode (impedanceweb.py, on_lockin): called with each new snapshot.
 typedef void (*LockinSnapshotHook)(const LockinSnapshot* s);
 void lockin_set_snapshot_hook(LockinSnapshotHook hook);

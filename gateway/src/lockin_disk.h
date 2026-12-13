@@ -45,6 +45,7 @@ struct LockinDiskSegment {
 
 struct LockinDisk {
     bool enabled = false;      // off in the check programs unless they switch it on (files_lockin_disk_enable)
+    bool recording = false;    // the page's Start saving / Stop saving, off at the start (plan Section 56)
     std::string dir;           // the folder of the segments; empty until the first frames
     double seconds = 36000.0;  // the length kept
     double rate = 0.0;         // the newest frames' output rate; 0 until known
@@ -89,6 +90,10 @@ void lkd_set_seconds(LockinDisk* h, double seconds);
 void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, int64_t step, double rate, double index_rate,
              const float* data, uint64_t frames, uint32_t channels);
 void lkd_clear(LockinDisk* h);
+// Start or stop saving (plan Section 56). Stopping writes the block being gathered and keeps the files for Save CSV;
+// starting again appends to them, a gap in the indices where the stream ran unsaved, unless the rules above start the
+// history again (a new capture, another index rate, another folder).
+void lkd_set_recording(LockinDisk* h, bool on);
 // The frames within the length kept (gathered ones included) and the bytes on disk.
 uint64_t lkd_frames(const LockinDisk* h);
 uint64_t lkd_bytes(const LockinDisk* h);

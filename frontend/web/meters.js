@@ -929,26 +929,35 @@ function sendLogTraces() {
 
 // The box under the trend's tools: the length, what is kept, and why the gateway cannot write, from the state's
 // meters_log; a gateway without it leaves Save CSV to this page's hour. Written only when it changes (LCK-34).
-let logShown = null;
+let logShown = null, logRecShown = null;
 function showLog(lg) {
     const h = lg ? lg.seconds : undefined;
     const input = $("mt-log-h");
     if (h === undefined || h === null) {
         setText($("mt-log-sum"), "Log for Save CSV: this page's last hour (the gateway keeps none)");
         if (!input.disabled) input.disabled = true;
+        if (!$("mt-log-rec").disabled) $("mt-log-rec").disabled = true;
         setText($("mt-log-info"), "");
         setText($("mt-log-err"), "");
         return;
     }
     if (input.disabled) input.disabled = false;
+    // saving to disk is the page's choice, off when the gateway starts (plan Section 56)
+    const rec = !!lg.recording, btn = $("mt-log-rec");
+    if (btn.disabled) btn.disabled = false;
+    if (logRecShown !== rec) {
+        logRecShown = rec;
+        btn.textContent = rec ? "Stop saving" : "Start saving";
+        btn.setAttribute("aria-pressed", rec ? "true" : "false");
+    }
     if (document.activeElement !== input) {
         const v = String(+(h / 3600).toPrecision(6));
         if (input.value !== v) input.value = v;
     }
-    setText($("mt-log-sum"), `Log for Save CSV: ${+(h / 3600).toPrecision(4)} h`);
-    const parts = [`${fnum(lg.kept || 0, 10, 0, false)} values kept`,
-                   `${lg.traces || 0} trace${lg.traces === 1 ? "" : "s"} logged now`];
-    if (lg.bytes) parts.push(`${fnum(lg.bytes / 1e6, 6, 1, false)} MB on disk`);
+    setText($("mt-log-sum"), `Log for Save CSV: ${+(h / 3600).toPrecision(4)} h, ${rec ? "saving" : "not saving"}`);
+    const parts = !rec && !lg.kept ? ["not saving: Save CSV writes the last hour this page holds"] :
+        [`${fnum(lg.kept || 0, 10, 0, false)} values kept`, `${lg.traces || 0} trace${lg.traces === 1 ? "" : "s"} logged now`];
+    if (lg.bytes && (rec || lg.kept)) parts.push(`${fnum(lg.bytes / 1e6, 6, 1, false)} MB on disk`);
     const info = parts.join(", ");
     if (info !== logShown) {
         logShown = info;
@@ -1350,8 +1359,7 @@ function trendCsv() {
 
 function saveCsv() {
     const lg = lastState && lastState.meters_log;
-    if (lg && !lg.error) {  // the gateway's log from disk, converted as this page shows the values
-        if (!lg.kept) return trendSay("Nothing to save yet.");
+    if (lg && !lg.error && lg.kept) {  // the gateway's log from disk, converted as this page shows the values
         const physical = CalUnits.system() !== "fs";
         const q = physical ? `?conv=${encodeURIComponent(JSON.stringify(logConversions()))}` +
             `&cal=${encodeURIComponent(CalUnits.describe())}` : "";
@@ -1448,6 +1456,11 @@ $("mt-tr-clear").addEventListener("click", () => {
     scheduleTrend();
 });
 $("mt-tr-csv").addEventListener("click", saveCsv);
+$("mt-log-rec").addEventListener("click", () => {  // Start saving / Stop saving (plan Section 56)
+    const lg = lastState && lastState.meters_log;
+    if (!lg) return;
+    send({type: "meters", log_record: !lg.recording});
+});
 $("mt-log-clear").addEventListener("click", () => {
     const lg = lastState && lastState.meters_log;
     if (!lg) return trendSay("This gateway keeps no log; the trend's Clear clears this page's values.");

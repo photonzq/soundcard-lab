@@ -20,6 +20,8 @@ void files_lockin_history_add(uint64_t first, uint64_t step, double rate, double
 void files_lockin_history_clear();
 // The history on disk on or off (the gateway program switches it on; the check programs leave it off).
 void files_lockin_disk_enable(bool on);
+// The Lock-in page's Start saving / Stop saving: the history written to disk or not (plan Section 56).
+void files_lockin_history_record(bool on);
 // The length of the lock-in history in seconds (filesweb.py, set_lockin_history): held within 10 to 3600 s in memory,
 // or within 10 s and 1000 h with the history on disk; NaN keeps the length (Python's _num with the history's own
 // length as the default).

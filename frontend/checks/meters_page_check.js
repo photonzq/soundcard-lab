@@ -1392,7 +1392,7 @@ const logState = over => ({type: "state", status: "engine running", level: "ok",
                                                      over || {})});
 L.deliver(logState());
 check("the gateway's log: 10 h in the box and its summary (1 = yes)",
-      L.byId("mt-log-h").value === "10" && L.byId("mt-log-sum").textContent === "Log for Save CSV: 10 h" &&
+      L.byId("mt-log-h").value === "10" && L.byId("mt-log-sum").textContent === "Log for Save CSV: 10 h, not saving" &&
       L.byId("mt-log-h").disabled === false ? 1 : 0, 1, 0);
 check("  the values kept, the traces and the megabytes on disk (1 = yes)",
       /values kept, 1 trace logged now, .*MB on disk$/.test(L.byId("mt-log-info").textContent) ? 1 : 0, 1, 0);
@@ -1403,7 +1403,7 @@ check("Save CSV takes the gateway's log from disk, in full scale (1 = yes)",
       link && link.href === "/api/trace/meters_log.csv" && link.clicked === 1 && L.blobs.length === nBlobs ? 1 : 0, 1, 0);
 L.deliver(logState({kept: 0}));
 L.byId("mt-tr-csv").fire("click");
-check("  with nothing kept yet it says so (1 = yes)", L.byId("mt-tr-info").textContent === "Nothing to save yet." ? 1 : 0,
+check("  with nothing kept anywhere it says so (1 = yes)", L.byId("mt-tr-info").textContent === "Nothing to save yet." ? 1 : 0,
       1, 0);
 L.deliver(logState({error: "the log could not be written to D:/data/meters_log (the disk may be full)"}));
 check("a log that cannot be written: the reason on its own line (1 = yes)",
@@ -1436,6 +1436,27 @@ const SEP = "The trend plot on this page and the gateway's log behind the trend'
             "each keeps its own values, and clearing one leaves the other.";
 check("the hover texts of Save CSV, Clear and Clear CSV say the buffers are separate (1 = yes)",
       ["mt-tr-csv", "mt-tr-clear", "mt-log-clear"].every(id => L.byId(id).title.includes(SEP)) ? 1 : 0, 1, 0);
+// Start saving / Stop saving: off when the gateway starts (plan Section 56)
+L.deliver(logState({recording: false, kept: 0, bytes: 0}));
+check("saving off: the button reads Start saving and is enabled (1 = yes)",
+      L.byId("mt-log-rec").textContent === "Start saving" && !L.byId("mt-log-rec").disabled ? 1 : 0, 1, 0);
+check("  the line says what Save CSV writes (1 = yes)",
+      L.byId("mt-log-info").textContent === "not saving: Save CSV writes the last hour this page holds" ? 1 : 0, 1, 0);
+const nBlobs2 = L.blobs.length;
+L.byId("mt-tr-csv").fire("click");
+check("  Save CSV with nothing recorded writes this page's hour (1 = a Blob)", L.blobs.length === nBlobs2 + 1 ? 1 : 0, 1, 0);
+const nRec = L.sent.length;
+L.byId("mt-log-rec").fire("click");
+check("Start saving sends log_record true (1 = yes)", L.sent.length === nRec + 1 && L.sent[nRec].log_record === true ? 1 : 0, 1, 0);
+L.deliver(logState({recording: true}));
+check("saving: the button reads Stop saving, the summary says saving (1 = yes)",
+      L.byId("mt-log-rec").textContent === "Stop saving" &&
+      L.byId("mt-log-sum").textContent === "Log for Save CSV: 10 h, saving" ? 1 : 0, 1, 0);
+L.byId("mt-log-rec").fire("click");
+check("Stop saving sends log_record false (1 = yes)", L.sent[L.sent.length - 1].log_record === false ? 1 : 0, 1, 0);
+check("the button's hover text: off at the start, kept on stop, continued with a gap (1 = yes)",
+      /off when the gateway starts/.test(L.byId("mt-log-rec").title) && /keeps what was written/.test(L.byId("mt-log-rec").title) &&
+      /continues it, with a gap/.test(L.byId("mt-log-rec").title) ? 1 : 0, 1, 0);
 // under dBV the link carries each trace's conversion and the calibration
 L.deliver(Object.assign(stateWith(calOf(K1, LFS1)), {meters_log: logState().meters_log}));
 L.byId("mt-units").value = "dbv";

@@ -94,8 +94,14 @@ int main() {
     check("files while off", seg_files(dir), 0, 0);
     check("frames while off", static_cast<double>(lkd_frames(&h)), 0, 0);
 
-    std::printf("rows, and a demodulator without values\n");
+    std::printf("saving off at the start: the disk on, nothing written until Start saving (plan Section 56)\n");
     h.enabled = true;
+    add(&h, folder, 0, 10, 0x5);
+    check("frames while not saving", static_cast<double>(lkd_frames(&h)), 0, 0);
+    check("  files while not saving", seg_files(dir), 0, 0);
+    lkd_set_recording(&h, true);
+
+    std::printf("rows, and a demodulator without values\n");
     add(&h, folder, 1000, 50, 0x5);  // demodulators 1 and 3
     add(&h, folder, 1050, 30, 0x1);  // demodulator 1 only: the same block, NaN for demodulator 3
     check("frames kept, gathered and not yet written", static_cast<double>(lkd_frames(&h)), 80, 0);
@@ -227,6 +233,23 @@ int main() {
     rows(&h, {0});
     check("  its files", seg_files(dir), 1, 0);
 
+    std::printf("Stop saving keeps the recording; Start saving continues it, with a gap\n");
+    lkd_clear(&h);
+    lkd_set_seconds(&h, 36000.0);
+    add(&h, folder, 0, 100, 0x1);
+    lkd_set_recording(&h, false);
+    check("after Stop saving: the block gathered is written (files)", seg_files(dir), 1, 0);
+    check("  the frames kept for Save CSV", static_cast<double>(lkd_frames(&h)), 100, 0);
+    add(&h, folder, 100, 100, 0x1);
+    check("  frames that come while not saving are not written", static_cast<double>(lkd_frames(&h)), 100, 0);
+    lkd_set_recording(&h, true);
+    add(&h, folder, 200, 100, 0x1);
+    check("after Start saving: appended to the recording", static_cast<double>(lkd_frames(&h)), 200, 0);
+    r = rows(&h, {0});
+    check_text("  the last row before the gap: index 99", r.size() > 99 ? r[99] : "", expect_row(99, 100.0, {0}, 0x1));
+    check_text("  the first row after it: index 200, a gap of 1 s", r.size() > 100 ? r[100] : "",
+               expect_row(200, 100.0, {0}, 0x1));
+
     std::printf("another data folder; the files of an earlier run\n");
     const fs::path other = base / "other";
     fs::create_directories(other / "lockin_history");
@@ -243,6 +266,7 @@ int main() {
     std::printf("a folder that cannot be written\n");
     LockinDisk bad;
     bad.enabled = true;
+    bad.recording = true;
     std::ofstream(base / "a_file") << "x";
     add(&bad, (base / "a_file").string(), 0, 10, 0x1);  // its "lockin_history" would lie inside a file
     check("a view when the block cannot be written (1 = taken)", lkd_view(&bad, &v) ? 1 : 0, 0, 0);

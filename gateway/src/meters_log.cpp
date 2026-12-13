@@ -277,7 +277,7 @@ void mlog_set_seconds(MetersLog* h, double seconds) {
 }
 
 void mlog_sample(MetersLog* h, const std::string& folder, const char* source, const std::string& message, double t) {
-    if (!h->enabled || folder.empty() || h->page_keys.empty()) return;
+    if (!h->enabled || !h->recording || folder.empty() || h->page_keys.empty()) return;
     const std::string dir = fs_text(fs_path(folder) / "meters_log");
     if (dir != h->dir) {  // a new data folder (or the first values): start there, without an earlier run's files
         drop_all(h);
@@ -304,6 +304,14 @@ void mlog_sample(MetersLog* h, const std::string& folder, const char* source, co
     h->has_last = true;
     if (h->pend.back().t - h->pend.front().t >= pend_seconds(h) || h->pend.size() >= kPendRecords) flush_pending(h);
     trim(h);
+}
+
+void mlog_set_recording(MetersLog* h, bool on) {
+    if (h->recording && !on) {
+        flush_pending(h);
+        if (h->cur != nullptr) std::fflush(h->cur);
+    }
+    h->recording = on;
 }
 
 void mlog_clear(MetersLog* h) {

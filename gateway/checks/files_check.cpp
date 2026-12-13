@@ -970,11 +970,22 @@ static void check_disk_csv(int port, const std::string& data) {
     yyjson_mut_val* l0 = yyjson_mut_obj(d0);
     files_lockin_history_state(d0, l0);
     const double start_s = yyjson_mut_get_real(yyjson_mut_obj_get(l0, "history_s"));
+    const bool start_rec = yyjson_mut_get_bool(yyjson_mut_obj_get(l0, "history_recording"));
     yyjson_mut_doc_free(d0);
+    files_lockin_history_add(4000, 1, 100.0, 0.0, frames.data(), 200, 16);  // not saving: not written
+    yyjson_mut_doc* d1 = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* l1 = yyjson_mut_obj(d1);
+    files_lockin_history_state(d1, l1);
+    const uint64_t unsaved = yyjson_mut_get_uint(yyjson_mut_obj_get(l1, "history_kept"));
+    yyjson_mut_doc_free(d1);
+    files_lockin_history_clear();
+    files_lockin_history_record(true);  // the page's Start saving (plan Section 56)
     files_lockin_history_seconds(36000.0);
     files_lockin_history_add(5000, 1, 100.0, 0.0, frames.data(), 200, 16);
     gw_unlock();
     check_num("the history on disk at the start, before any page set it (s): 10 h", start_s, 36000.0, 0.0);
+    check_int("saving is off at the start (1 = on)", start_rec ? 1 : 0, 0);
+    check_int("  frames written while not saving", static_cast<int64_t>(unsaved), 0);
     Reply r = http(port, "GET", "/api/trace/lockin_stream.csv");
     check_int("the history from disk: HTTP status", r.status, 200);
     check_int("the history from disk: file name",
@@ -1059,7 +1070,14 @@ static void meters_from(int page, const std::string& text) {
 static void check_meters_log(int port) {
     gw_lock();
     meters_log_enable(true);
+    const bool mrec0 = meters_log()->recording;
     gw_unlock();
+    check_int("the meters log: saving off at the start (1 = on)", mrec0 ? 1 : 0, 0);
+    meters_from(4, R"({"type": "meters", "log_record": true})");
+    gw_lock();
+    const bool mrec1 = meters_log()->recording;
+    gw_unlock();
+    check_int("  log_record true starts it (1 = on)", mrec1 ? 1 : 0, 1);
     meters_from(4, R"({"type": "meters", "log_traces": [{"key": "rms|0|dBFS", "reading": "rms", "ch": 0, "unit": "dBFS",)"
                    R"( "weighting": "a", "time": "f", "title": "Channel 1: RMS"}]})");
     const std::string mm = R"({"type": "meters", "channels": [{"rms": 0.5, "levels": {}}]})";

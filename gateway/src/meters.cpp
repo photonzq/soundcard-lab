@@ -382,6 +382,10 @@ static bool log_message(const Msg* m) {
         mlog_clear(&g_mlog);
         any = true;
     }
+    if (mhas(m, "log_record")) {  // the page's Start saving / Stop saving (plan Section 56)
+        mlog_set_recording(&g_mlog, mbool(m, "log_record", false));
+        any = true;
+    }
     if (any) G->state_dirty = true;
     return any;
 }
@@ -486,6 +490,7 @@ void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         jset_val(d, lg, "bytes", yyjson_mut_uint(d, mlog_bytes(&g_mlog)));
         jset_int(d, lg, "traces", static_cast<int64_t>(mlog_traces_now(&g_mlog)));
         jset_str(d, lg, "error", g_mlog.error);
+        jset_bool(d, lg, "recording", g_mlog.recording);
         jset_val(d, m, "meters_log", lg);
     }
 }

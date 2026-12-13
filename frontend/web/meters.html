@@ -81,6 +81,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
 #mt-harm-table th { overflow: hidden; }  /* a heading's word too long for its column clips, shown whole on hover */
 #mt-harm-table td.num { white-space: nowrap; overflow: hidden; }
 #mt-harm-table .mt-harm-unit { padding-left: 1ch; }
+#mt-log-rec { min-width: 8em; }  /* one width for Start saving and Stop saving (plan Section 56) */
 #mt-log-info, #mt-log-err { min-height: 16px; margin: 2px 0; white-space: nowrap; overflow: hidden;
     text-overflow: ellipsis; }
 </style>
@@ -170,6 +171,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
                             <option value="3600">1 h</option>
                         </select></span>
                     <button type="button" id="mt-tr-clear" title="Clears the trend plot's values on this page, after asking; the traces stay and collect again. The trend plot on this page and the gateway's log behind the trend's Save CSV are separate buffers: each keeps its own values, and clearing one leaves the other.">Clear</button>
+                    <button type="button" id="mt-log-rec" aria-pressed="false" title="Starts or stops the gateway's log of the trend's traces behind Save CSV, written to the data folder for as long as Log for Save CSV says; saving is off when the gateway starts. Stop saving keeps what was written for Save CSV, and Start saving again continues it, with a gap. While nothing is recorded, Save CSV writes the last hour this page holds.">Start saving</button>
                     <button type="button" id="mt-tr-csv" title="The gateway's log of the trend's traces, kept on disk for as long as Log for Save CSV says, in the units shown. The trend plot on this page and the gateway's log behind the trend's Save CSV are separate buffers: each keeps its own values, and clearing one leaves the other.">Save CSV</button>
                     <button type="button" id="mt-log-clear" title="Deletes the gateway's log behind Save CSV, after asking. The trend plot on this page and the gateway's log behind the trend's Save CSV are separate buffers: each keeps its own values, and clearing one leaves the other. The trend plot is not cleared.">Clear CSV</button>
                     <span id="mt-tr-info" class="small value" role="status"></span>

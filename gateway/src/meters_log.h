@@ -56,6 +56,7 @@ struct MlogSegment {
 
 struct MetersLog {
     bool enabled = false;      // off in the check programs unless they switch it on
+    bool recording = false;    // the page's Start saving / Stop saving, off at the start (plan Section 56)
     std::string dir;           // the folder of the segments; empty until the first values
     double seconds = 36000.0;  // the length kept
     std::vector<MlogTrace> traces;            // every trace logged since the gateway started, by number
@@ -101,6 +102,9 @@ void mlog_sample(MetersLog* h, const std::string& folder, const char* source, co
 // and for mlog_sample.
 double mlog_value(const MlogTrace& tr, const char* source, const std::string& message, bool* fed);
 void mlog_clear(MetersLog* h);
+// Start or stop saving (plan Section 56): stopping writes the records gathered and keeps the files for Save CSV;
+// starting again appends to them, a gap in the times where nothing was saved.
+void mlog_set_recording(MetersLog* h, bool on);
 // The records within the length kept (gathered ones included) and the bytes on disk.
 uint64_t mlog_records(const MetersLog* h);
 uint64_t mlog_bytes(const MetersLog* h);

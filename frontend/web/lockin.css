@@ -37,6 +37,8 @@
 .li-state-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The history line for Save CSV (LCK-34): one line; the note of the gateway's frame limit on a reserved line of its own. */
 #li-hist-info, #li-hist-cap { min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Start saving / Stop saving keeps one width, so that its label's change moves nothing (plan Section 56). */
+#li-strip-rec { min-width: 8em; }
 #li-refn-label {
     min-height: 40px;
     display: flex;

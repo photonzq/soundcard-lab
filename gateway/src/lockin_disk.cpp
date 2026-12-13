@@ -211,7 +211,9 @@ void lkd_set_seconds(LockinDisk* h, double seconds) {
 
 void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, int64_t step, double rate, double index_rate,
              const float* data, uint64_t frames, uint32_t channels) {
-    if (!h->enabled || frames == 0 || folder.empty() || step < 1 || !(rate > 0.0) || !(index_rate >= 0.0)) return;
+    if (!h->enabled || !h->recording || frames == 0 || folder.empty() || step < 1 || !(rate > 0.0) ||
+        !(index_rate >= 0.0))
+        return;
     const std::string dir = fs_text(fs_path(folder) / "lockin_history");
     if (dir != h->dir) {  // a new data folder (or the first frames): start there, without an earlier run's files
         drop_all(h);
@@ -260,6 +262,14 @@ void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, int64_t st
         h->pend_values.size() * sizeof(float) >= kBlockBytes)
         flush_pending(h);
     trim(h);
+}
+
+void lkd_set_recording(LockinDisk* h, bool on) {
+    if (h->recording && !on) {
+        flush_pending(h);
+        if (h->cur != nullptr) std::fflush(h->cur);
+    }
+    h->recording = on;
 }
 
 void lkd_clear(LockinDisk* h) {

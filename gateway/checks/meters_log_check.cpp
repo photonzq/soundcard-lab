@@ -129,8 +129,13 @@ int main() {
     check("records while off", static_cast<double>(mlog_records(&h)), 0, 0);
     check("files while off", seg_files(dir), 0, 0);
 
-    std::printf("the pages' traces: their union, each once\n");
+    std::printf("saving off at the start: nothing written until Start saving (plan Section 56)\n");
     h.enabled = true;
+    mlog_sample(&h, folder, "meters", mm, 1000.0);
+    check("records while not saving", static_cast<double>(mlog_records(&h)), 0, 0);
+    mlog_set_recording(&h, true);
+
+    std::printf("the pages' traces: their union, each once\n");
     mlog_set_page_traces(&h, 1, {trace("rms", 0, "dBFS"), trace("level", 0, "dBFS")});
     mlog_set_page_traces(&h, 2, {trace("rms", 0, "dBFS"), trace("peak_freq", 0, "Hz")});
     check("traces logged now: three, one shown by both pages", static_cast<double>(mlog_traces_now(&h)), 3, 0);
@@ -192,6 +197,21 @@ int main() {
     check("segment files: about 11 seconds' worth", seg_files(dir), 11, 1);
     check("the state's count of records, counted from the files' spans", static_cast<double>(mlog_records(&h)), 101, 2);
 
+    std::printf("Stop saving keeps the log; Start saving continues it, with a gap\n");
+    mlog_clear(&h);
+    mlog_set_seconds(&h, 36000.0);
+    mlog_sample(&h, folder, "meters", mm, t0);
+    mlog_set_recording(&h, false);
+    check("after Stop saving: the records gathered are written (files)", seg_files(dir), 1, 0);
+    mlog_sample(&h, folder, "meters", mm, t0 + 1.0);
+    check("  a value while not saving is not written (records)", static_cast<double>(mlog_records(&h)), 1, 0);
+    mlog_set_recording(&h, true);
+    mlog_sample(&h, folder, "meters", mm, t0 + 2.0);
+    rows = csv_lines(&h);
+    check("after Start saving: appended (rows)", static_cast<double>(rows.size()) - 1, 2, 0);
+    check_text("  the second row at 2 s, the gap kept", rows.size() > 2 ? rows[2].substr(0, 30) : "",
+               "2025-12-13T00:00:02.000Z,2.000");
+
     std::printf("another data folder; the files of an earlier run\n");
     const fs::path other = base / "other";
     fs::create_directories(other / "meters_log");
@@ -206,6 +226,7 @@ int main() {
     std::printf("a folder that cannot be written\n");
     MetersLog bad;
     bad.enabled = true;
+    bad.recording = true;
     mlog_set_page_traces(&bad, 1, {trace("rms", 0, "FS")});
     std::ofstream(base / "a_file") << "x";
     mlog_sample(&bad, (base / "a_file").string(), "meters", mm, t0);

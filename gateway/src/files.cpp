@@ -1313,6 +1313,8 @@ void files_lockin_history_clear() {
 
 void files_lockin_disk_enable(bool on) { g_lockin_disk.enabled = on; }
 
+void files_lockin_history_record(bool on) { lkd_set_recording(&g_lockin_disk, on); }
+
 void files_lockin_history_seconds(double seconds) {
     if (!g_lockin_disk.enabled) {  // the memory ring only (the check programs): its length, 10 s to 1 h, as before
         if (std::isnan(seconds)) seconds = g_lockin_history.seconds;
@@ -1389,4 +1391,7 @@ void files_lockin_history_state(yyjson_mut_doc* d, yyjson_mut_val* lockin) {
     jset_bool(d, lockin, "history_capped", failed);
     jset_val(d, lockin, "history_bytes", yyjson_mut_uint(d, lkd_bytes(&k)));
     jset_str(d, lockin, "history_error", failed ? k.error + "; Save CSV gives the last 10 minutes, kept in memory" : "");
+    // saving is the page's choice, off at the start; while nothing is recorded Save CSV gives the memory ring's frames
+    jset_bool(d, lockin, "history_recording", k.recording);
+    jset_val(d, lockin, "history_recent", yyjson_mut_uint(d, g_lockin_history.n));
 }

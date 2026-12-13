@@ -901,6 +901,38 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
     check("  its hover text says the buffers are separate (1 = yes)",
           /separate buffers/.test(pageEls["li-strip-clear"].title) && /not cleared/.test(pageEls["li-strip-clear"].title) ? 1 : 0, 1, 0);
 
+    // Start saving / Stop saving: off when the gateway starts (framework_plan.md, Section 56)
+    check("saving: a gateway without history_recording leaves the button disabled (1 = yes)",
+          pageEls["li-strip-rec"].disabled ? 1 : 0, 1, 0);
+    const recCfg = (rec, kept) => lcfg2({history_s: 36000, history_frames: 3600000, history_kept: kept,
+        history_capped: false, history_bytes: kept ? 1000 : 0, history_error: "", history_recording: rec,
+        history_recent: 600});
+    stateM(recCfg(false, 0));
+    check("saving off: the button enabled (1 = yes)", pageEls["li-strip-rec"].disabled ? 0 : 1, 1, 0);
+    checkText("saving off: the button", text("li-strip-rec"), "Start saving");
+    checkText("saving off: the summary", text("li-hist-sum"), "History for Save CSV: 10 h, not saving");
+    checkText("saving off, nothing recorded: what Save CSV gives", text("li-hist-info"),
+              "not saving: Save CSV gives the last 10 minutes kept in memory");
+    sentNow();
+    pageEls["li-strip-rec"].dispatch("click");
+    check("Start saving sends history_record true",
+          sentNow().filter(m => m.type === "lockin" && m.history_record === true).length, 1, 0);
+    stateM(recCfg(true, 50));
+    checkText("saving: the button", text("li-strip-rec"), "Stop saving");
+    checkText("saving: the summary", text("li-hist-sum"), "History for Save CSV: 10 h, saving");
+    check(`saving: the line names the frames kept ("${text("li-hist-info")}"; 1 = yes)`,
+          /50 kept so far/.test(text("li-hist-info").replace(/\s+/g, " ")) ? 1 : 0, 1, 0);
+    pageEls["li-strip-rec"].dispatch("click");
+    check("Stop saving sends history_record false",
+          sentNow().filter(m => m.type === "lockin" && m.history_record === false).length, 1, 0);
+    stateM(recCfg(false, 50));
+    check(`saving stopped with frames recorded: the line still names them (1 = yes)`,
+          /50 kept so far/.test(text("li-hist-info").replace(/\s+/g, " ")) ? 1 : 0, 1, 0);
+    check("the button's hover text: off at the start, kept on stop, continued with a gap (1 = yes)",
+          /off when the gateway starts/.test(pageEls["li-strip-rec"].title) &&
+          /keeps what was written/.test(pageEls["li-strip-rec"].title) &&
+          /continues it, with a gap/.test(pageEls["li-strip-rec"].title) ? 1 : 0, 1, 0);
+
     // LCK-3: the PLL's and the fast demodulator's replies under the number selected, as the demodulator's
     chooseIn("li-pll", "0");
     chooseIn("li-f-n", "0");
