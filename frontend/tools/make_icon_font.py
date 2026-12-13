@@ -1,12 +1,12 @@
 """Writes frontend/web/fonts/scm-icons.woff2, the icon font "SCM Icons" that stands in for the Windows icon fonts
 (Segoe Fluent Icons, Segoe MDL2 Assets) where they are missing, and frontend/web/fonts/scm-icons-LICENSE.txt beside it.
-It holds the nine private-use code points the pages use, each with the Segoe code point and an outline drawn from
+It holds the twelve private-use code points the pages use, each with the Segoe code point and an outline drawn from
 Microsoft's Fluent UI System Icons (MIT licence; github.com/microsoft/fluentui-system-icons, folder assets/, the
 16 px regular style), with the metrics of the Segoe icon fonts: 2048 units per em, every glyph advancing 2048, ascent
 2048 and descent 0 in hhea and OS/2, every outline inside the em above the baseline. Sources:
 notes/framework/interfaces.md, Section 9.
 
-The argument is a folder holding the nine SVG files named in ICONS (ic_fluent_<name>_16_regular.svg, as in the
+The argument is a folder holding the twelve SVG files named in ICONS (ic_fluent_<name>_16_regular.svg, as in the
 repository's assets/<Icon Name>/SVG/ folders) and the repository's LICENSE, which is copied unchanged beside the font;
 --commit names the repository's commit they were taken from, written into the font's name table.
 
@@ -17,7 +17,7 @@ Segoe Fluent Icons glyph at the same code point, and moved to that glyph's centr
 the Fluent icons keep a margin of 1 to 3 px of 16 that the Segoe glyphs do not, most of all the caption glyphs.
 The output does not depend on the time of the build.
 
-    python frontend/tools/make_icon_font.py <folder with the nine SVGs and LICENSE> --commit <commit> [--fit]
+    python frontend/tools/make_icon_font.py <folder with the twelve SVGs and LICENSE> --commit <commit> [--fit]
 """
 import argparse
 import re
@@ -48,6 +48,10 @@ ICONS = (
     (0xE922, "ChromeMaximize", "ic_fluent_square_16_regular.svg"),
     (0xE923, "ChromeRestore", "ic_fluent_square_multiple_16_regular.svg"),
     (0xE946, "Info", "ic_fluent_info_16_regular.svg"),
+    # the zoom buttons of the plots (interfaces.md, Section 9.8)
+    (0xE71E, "Zoom", "ic_fluent_search_16_regular.svg"),
+    (0xE7A7, "Undo", "ic_fluent_arrow_undo_16_regular.svg"),
+    (0xE80F, "Home", "ic_fluent_home_16_regular.svg"),
 )
 # Bounding boxes (xMin, yMin, xMax, yMax, font units of 2048) of the Segoe Fluent Icons glyphs, version 1.54 of
 # Windows 11, measured with fontTools' BoundsPen; used only by --fit.
@@ -61,6 +65,9 @@ SEGOE_BOX = {
     0xE922: (0, 0, 2048, 2048),
     0xE923: (0, 0, 2048, 2048),
     0xE946: (0, 128, 1920, 2048),
+    0xE71E: (128, 128, 1920, 1920),
+    0xE7A7: (256, 0, 1920, 2048),
+    0xE80F: (128, 128, 1920, 2046),
 }
 WEB = Path(__file__).resolve().parents[1] / "web" / "fonts"
 FIXED_TIME = 3786912000  # head.created and head.modified: 2024-01-01 00:00 UTC in seconds since 1904, for a stable file
@@ -161,7 +168,7 @@ def build(folder, commit, fit=False, icons=ICONS, family="SCM Icons"):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("folder", type=Path, help="folder with the nine Fluent SVGs and the repository's LICENSE")
+    ap.add_argument("folder", type=Path, help="folder with the twelve Fluent SVGs and the repository's LICENSE")
     ap.add_argument("--commit", required=True, help="the repository's commit the files were taken from (40 hex digits)")
     ap.add_argument("--fit", action="store_true", help="scale each outline to the Segoe glyph's extent")
     a = ap.parse_args()

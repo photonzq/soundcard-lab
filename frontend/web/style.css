@@ -349,9 +349,9 @@ body.splitter-dragging { cursor: col-resize; user-select: none; }
 }
 
 /* The icon font (interfaces.md, Section 9): Segoe Fluent Icons on Windows 11 or Segoe MDL2 Assets on Windows 10 [U9];
-   where neither is installed, "SCM Icons" from fonts/: the nine code points the pages use, with outlines from
+   where neither is installed, "SCM Icons" from fonts/: the twelve code points the pages use, with outlines from
    Microsoft's Fluent UI System Icons (MIT licence, fonts/scm-icons-LICENSE.txt) and the Segoe icon fonts' metrics,
-   built by frontend/tools/make_icon_font.py. Its unicode-range is those nine, which both Segoe icon fonts hold, so
+   built by frontend/tools/make_icon_font.py. Its unicode-range is those twelve, which both Segoe icon fonts hold, so
    Windows never fetches it, and no other font's private-use glyphs stand in for them. */
 :root {
     --icons: "Segoe Fluent Icons", "Segoe MDL2 Assets", "SCM Icons";
@@ -361,7 +361,7 @@ body.splitter-dragging { cursor: col-resize; user-select: none; }
     font-family: "SCM Icons";
     src: url("fonts/scm-icons.woff2") format("woff2");
     font-display: block;
-    unicode-range: U+E713, U+E720, U+E74F, U+E767, U+E8BB, U+E921-E923, U+E946;
+    unicode-range: U+E713, U+E71E, U+E720, U+E74F, U+E767, U+E7A7, U+E80F, U+E8BB, U+E921-E923, U+E946;
 }
 
 /* Information icons (interfaces.md, Section 9.3): the Info glyph (U+E946) of the same icon font as a compact button
@@ -767,3 +767,33 @@ canvas.side-plot { flex: none; height: 150px; }
 .fra-tools .value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* the loop plot taller than the others: a Nyquist plot keeps equal scales on both axes */
 #fra-polar-panel { min-height: 420px; }
+
+/* The zoom of a plot (interfaces.md, Section 9.8): Zoom, Undo and Home at the right of the plot's heading, before its
+   scale controls, glyphs of the icon font on the browser's buttons sized as the scale controls' buttons. Zoom while on
+   is drawn as a primary button (the accent stroke and fill of .button-primary), its pressed state. The rectangle being
+   dragged is a 1 px outline in the accent fill colour without a fill, laid over the canvas. */
+.zoom-tools {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+}
+.zoom-tools + .scales { margin-left: 8px; }
+.zoom-tools button {
+    font-family: var(--icons);
+    font-size: 12px;
+    line-height: 16px;
+    min-width: 24px;
+}
+.zoom-tools button[aria-pressed="true"] {
+    --button-stroke: var(--accent-dark1, #385C9E);
+    --button-fill: color-mix(in srgb, var(--button-stroke) 20%, white);
+}
+.zoom-host { position: relative; }
+.zoom-rect {
+    position: absolute;
+    box-sizing: border-box;
+    border: 1px solid var(--accent-dark1, #385C9E);
+    pointer-events: none;
+}
+.zoom-rect[hidden] { display: none; }

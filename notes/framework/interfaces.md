@@ -1669,15 +1669,16 @@ still wider by 1.3 % (regular) or 1.1 % (semibold) or more, at most 4.8 %. Selaw
 feature. The metric overrides give it Segoe UI's ascent and descent, 2210 and 514 units of 2048 (Selawik's own are 2027
 and 431), and no line gap. Characters outside Selawik's map, among them the Greek letters and U+2212, come from the
 system's font. The figures come from `scripts_archive/ui_fixes/font_widths.py`. The icon glyphs take `"Segoe Fluent
-Icons", "Segoe MDL2 Assets", "SCM Icons"` (`--icons`): "SCM Icons" (`fonts/scm-icons.woff2`) holds the nine code points
+Icons", "Segoe MDL2 Assets", "SCM Icons"` (`--icons`): "SCM Icons" (`fonts/scm-icons.woff2`) holds the twelve code points
 the pages use, each with the outline of a Fluent UI System Icons icon [U12] in the 16 px regular style, scaled about its
 centre, the same in both directions, so that its larger side equals that of the Segoe Fluent Icons glyph at the same
 code point (`--fit`, the user's choice after a render on Linux; the speakers then stand somewhat taller than Segoe's):
 Info U+E946 (`info`), Mute U+E74F (`speaker_mute`), Volume U+E767 (`speaker_2`), Microphone U+E720 (`mic`),
 ChromeMinimize U+E921 (`line_horizontal_1`), ChromeMaximize U+E922 (`square`), ChromeRestore U+E923 (`square_multiple`),
-ChromeClose U+E8BB (`dismiss`) and Setting U+E713 (`settings`), with the Segoe icon fonts' metrics (2048 units per em,
+ChromeClose U+E8BB (`dismiss`), Setting U+E713 (`settings`), and for the zoom of the plots (Section 9.8) Zoom U+E71E
+(`search`), Undo U+E7A7 (`arrow_undo`) and Home U+E80F (`home`), with the Segoe icon fonts' metrics (2048 units per em,
 every advance 2048, ascent 2048, descent 0), built by `frontend/tools/make_icon_font.py`; its `unicode-range` is those
-nine. The gateway serves `fonts/` with `Cache-Control: max-age=86400`. Controls are the browser's own (buttons, fields,
+twelve. The gateway serves `fonts/` with `Cache-Control: max-age=86400`. Controls are the browser's own (buttons, fields,
 lists, check boxes), with the accent colour given to them through the CSS `accent-color` property and no other
 decoration. Formulas are MathML, which the browser lays out with a math font, one with an OpenType MATH table: `math {
 font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", math; }` takes the first one

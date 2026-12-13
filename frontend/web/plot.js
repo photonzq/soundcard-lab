@@ -905,9 +905,35 @@ class Zoom {
     }
 }
 
-// Wires a plot's heading buttons <prefix>-zoom, <prefix>-undo and <prefix>-home to a Zoom.
+// The three buttons of a plot's heading (Section 9.8): glyph, title and label.
+const ZOOM_BUTTONS = [
+    ["zoom", "\uE71E", "Zoom: drag a rectangle over the plot"],
+    ["undo", "\uE7A7", "Undo the last zoom"],
+    ["home", "\uE80F", "Show the whole range"],
+];
+
+// Wires a plot's heading buttons <prefix>-zoom, <prefix>-undo and <prefix>-home to a Zoom. Where the page's HTML has
+// none, they are made in a span.zoom-tools in the heading of the plot's panel (the .plot-head beside its canvas),
+// before its scale controls.
 function zoomButtons(prefix, zoom) {
     const get = id => (typeof document !== "undefined" && document ? document.getElementById(id) : null);
+    const canvas = zoom.plot.canvas, panel = canvas && canvas.parentElement;
+    const head = panel && panel.querySelector ? panel.querySelector(":scope > .plot-head") : null;
+    if (!get(prefix + "-zoom") && head && document.createElement) {
+        const tools = document.createElement("span");
+        tools.className = "zoom-tools";
+        for (const [part, glyph, text] of ZOOM_BUTTONS) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.id = prefix + "-" + part;
+            b.textContent = glyph;
+            b.title = text;
+            b.setAttribute("aria-label", text);
+            tools.appendChild(b);
+        }
+        const scales = head.querySelector(":scope > .scales");
+        if (scales) head.insertBefore(tools, scales); else head.appendChild(tools);
+    }
     zoom.buttons = {zoom: get(prefix + "-zoom"), undo: get(prefix + "-undo"), home: get(prefix + "-home")};
     const {zoom: z, undo, home} = zoom.buttons;
     if (z) z.addEventListener("click", () => zoom.setActive(!zoom.active));
