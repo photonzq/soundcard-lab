@@ -154,11 +154,18 @@
                         <option value="lin">Linear</option>
                         <option value="log" selected>Logarithmic</option>
                     </select>
+                    <label for="pv-fmin">Lowest frequency</label>
+                    <select id="pv-fmin" data-persist>
+                        <option value="10">10 Hz</option>
+                        <option value="20">20 Hz</option>
+                        <option value="100" selected>100 Hz</option>
+                    </select>
                     <label for="pv-bottom">Spectrum bottom</label>
                     <select id="pv-bottom" data-persist>
                         <option value="-100">-100 dBFS</option>
                         <option value="-140">-140 dBFS</option>
-                        <option value="-180" selected>-180 dBFS</option>
+                        <option value="-150" selected>-150 dBFS</option>
+                        <option value="-180">-180 dBFS</option>
                         <option value="-220">-220 dBFS</option>
                     </select>
                 </div>

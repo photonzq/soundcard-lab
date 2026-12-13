@@ -1051,6 +1051,12 @@ check("its top tick label is the range's top in mV, without decimals (1 = yes)",
       tctx.texts.includes(String(Math.round(autoTop * 1000))) ? 1 : 0, 1, 0);
 check("Spectrum bottom's -100 dB below a top of 10 dBV reads '-90 dBV' (1 = yes)",
       elements["pv-bottom"].options.find(o => o.value === "-100").text === "-90 dBV" ? 1 : 0, 1, 0);
+// The preview's spectrum opens from 100 Hz to half the rate and from its top down 150 dB (README, Generator page)
+check(`the preview spectrum's defaults: lowest frequency ${elements["pv-fmin"].value} Hz, bottom ` +
+      `${elements["pv-bottom"].value} dB (1 = 100 Hz and -150 dB)`,
+      elements["pv-fmin"].value === "100" && elements["pv-bottom"].value === "-150" ? 1 : 0, 1, 0);
+check("the lowest frequency offers 10, 20 and 100 Hz", elements["pv-fmin"].options.map(o => o.value).join(",") ===
+      "10,20,100" ? 1 : 0, 1, 0);
 check("Vertical range in V, ranges past 1 offered (1 = '±1 V', '±20 V' shown)",
       elements["pv-vrange"].options.find(o => o.value === "1").text === "±1 V" &&
       !elements["pv-vrange"].options.find(o => o.value === "20").hidden ? 1 : 0, 1, 0);
