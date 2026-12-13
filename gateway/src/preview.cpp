@@ -208,7 +208,7 @@ PreviewCfg preview_cfg() {
     p.trigger = jstr(c, "trigger", "auto");
     p.channel = jnum(c, "channel", 0);
     p.level = jnum(c, "level", 0.0);
-    p.nfft = jnum(c, "nfft", 8192);
+    p.nfft = jnum(c, "nfft", 32768);
     p.window = jstr(c, "window", "blackmanharris7");
     p.average = jnum(c, "average", 0);
     p.pixels = jnum(c, "pixels", 1000);
@@ -472,7 +472,7 @@ static void preview_message(const Msg* m) {
     if (mhas(m, "nfft")) {
         // Python's int() truncates toward zero; anything outside 256 .. 65536 fails the test below anyway, so only
         // values within it are converted (a cast of a value beyond the integer's range is undefined).
-        const double v = mnum(m, "nfft", jnum(c, "nfft", 8192));
+        const double v = mnum(m, "nfft", jnum(c, "nfft", 32768));
         if (v >= 256.0 && v < 65537.0) {
             const int64_t n = static_cast<int64_t>(v);
             if ((n & (n - 1)) == 0 && n >= 256 && n <= (1 << 16)) jset_int(d, c, "nfft", n);

@@ -48,8 +48,9 @@ struct HistAccum {
     HistBlock current;  // the block being filled
     double missed = 0;  // frames the reader missed since the last clear
 };
-// Settings out of range (bins not a power of two from 64 to 4096, not -1 <= lo < hi <= 1, window_s not 0, 1 or 10, no
-// channels or rate) are refused with false and nothing changed.
+// Settings out of range (no bins, not -1 <= lo < hi <= 1, window_s below 0, blocks over 512 MB, no channels or rate)
+// are refused with false and nothing changed. Any number of bins and any time (plan Section 57): over window_s the
+// blocks are max(0.1 s, window_s / 100) long.
 bool hist_init(HistAccum* h, uint32_t channels, uint32_t bins, double lo, double hi, double window_s, double rate);
 void hist_clear(HistAccum* h);
 // n frames of `stride` interleaved channels, of which the first h->channels are counted.

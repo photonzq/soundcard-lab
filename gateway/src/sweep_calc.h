@@ -34,10 +34,12 @@ bool sweep_measure_point(const double* x, size_t n, double fs, double freq_hz, d
 
 // ---- the steps -----------------------------------------------------------------------------------------------------
 
-constexpr int kSweepMaxSteps = 2000;
-constexpr double kSweepSettleMin = 0.01, kSweepSettleMax = 10.0;  // s
-constexpr double kSweepDwellMin = 0.02, kSweepDwellMax = 5.0;     // s
-constexpr double kSweepLevelMin = -140.0, kSweepLevelMax = 0.0;   // dBFS
+// Any number of steps, settle and dwell, and any level up to full scale (plan Section 57): the steps only below a
+// memory guard, the dwell only inside the input ring the sweep reads (run_sweep refuses it by name), the times inside
+// 10^9 s so that their frame counts stay in 64 bits.
+constexpr int kSweepMaxSteps = 10000000;
+constexpr double kSweepTimeMax = 1e9;     // s
+constexpr double kSweepLevelMax = 0.0;   // dBFS, full scale
 constexpr int kSweepMaxHarmonics = 10;
 constexpr int kSweepTwinSlots = 6;  // two tones play on the first free one of engine sources 0 to 5 (Source 1 to 6);
                                     // 6 and 7 are the inputs' rows and are never taken

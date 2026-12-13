@@ -1169,11 +1169,21 @@ static void check_arb_table() {
         const char* why = "";
         check("SRK_TABLE without data refused (1 = yes)",
               !gen_commands_build(&staging, &r, R, &s, &info, &why) && said(why, "no table loaded"), 1, 0);
-        std::vector<float> big(5000, 0.1f);
+        std::vector<float> two(2, 0.1f);
+        r.table_data = two.data();
+        r.table_len = 2;
+        check("SRK_TABLE cycle of 2 samples refused (1 = yes)",
+              !gen_commands_build(&staging, &r, R, &s, &info, &why) && said(why, "cycle table: at least 3 samples"), 1, 0);
+        std::vector<float> big(5000, 0.1f);  // any length now (plan Section 57); each frame sums at most 2047 harmonics
         r.table_data = big.data();
         r.table_len = static_cast<uint32_t>(big.size());
-        check("SRK_TABLE cycle > 4096 samples refused (1 = yes)",
-              !gen_commands_build(&staging, &r, R, &s, &info, &why) && said(why, "cycle table: 3 to 4096 samples"), 1, 0);
+        {
+            Source t = {};
+            check("SRK_TABLE cycle of 5000 samples built (1 = yes)", gen_commands_build(&staging, &r, R, &t, &info, &why),
+                  1, 0);
+            check("  its harmonics kept, (5000 - 1) / 2", static_cast<double>(t.n_coef), 2499, 0);
+            gen_source_release(&t);
+        }
         r.sub = 3;
         check("SRK_TABLE sub=3 refused (1 = yes)",
               !gen_commands_build(&staging, &r, R, &s, &info, &why) && said(why, "table play mode out of range"), 1, 0);

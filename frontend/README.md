@@ -323,7 +323,8 @@ preview at the right (`notes/framework/interfaces.md`, Section 8.1).
   the accent colour, through the sum and level limit (with the count of clipped samples) to the output device.
 - **Preview**: the trace and the spectrum of the frames the engine hands the device, after the sum and the limit,
   read from the engine's output ring only while a generator page is open; a folded box sets the span, the trigger (a
-  rising edge on an output, or free running), the vertical range, the FFT length, the window, the averaging and the
+  rising edge on an output, or free running), the vertical range, the FFT length (32768 points at first), the window,
+  the averaging and the
   axes (the spectrum from 100 Hz to half the rate and from 0 to -150 dBFS until another lowest frequency (Auto, 10 or
   20 Hz), highest frequency (10 or 20 kHz) or bottom is chosen); a table gives per output the rms, peak, crest factor, DC, frequency and the strongest tone.
 - **Filters** (`notes/framework/interfaces.md`, Section 25): each row's filter box, between its block and the buses,
@@ -461,7 +462,7 @@ conversions between pixels and values, the four rules of the rectangle, equal sc
 Escape, the buttons alone and shared, the click after a rectangle and the grids of any range. The second starts no
 engine or gateway: it serves the pages itself, opens them in a headless Microsoft Edge with a fresh temporary profile,
 gives the FRA, Filters, Impedance, Calibration and Sweeps pages, the generator's filter editor, and the main page's
-correlation and slices, the Meters trend and histogram, the Impedance strip chart and the lock-in's plots made-up
+scope, spectrum, correlation and slices, the Meters trend and histogram, the Impedance strip chart and the lock-in's plots made-up
 results and data, drags rectangles over their plots with the mouse, checks each view against its rectangle within
 1 px and that a streaming time holds still while zoomed, and saves screenshots (in a new temporary folder, or `--out`;
 `--pages` runs some of them).

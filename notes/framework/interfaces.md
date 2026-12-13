@@ -15,7 +15,7 @@ another part's files is listed here before it is made.
 |---|---|---|
 | Engine core and streams | `engine/src/*` except those below | Control and stream mappings (Section 2), output ring, results mapping and live processing (Sections 10 and 11), generator sources (Section 12), frequency-response methods (Section 13) |
 | Engine command path | `engine/src/command_ring.h`, `engine/src/engine_dir.h`, `engine/src/engine_dir.cpp`, `engine/src/gen_commands.h`, `engine/src/gen_commands.cpp`, `engine/src/shm_access.cpp`, `engine/apps/engine_main.cpp` | Directory mapping, command mapping, helper library, the commands the engine executable executes (Sections 3 to 6) |
-| Engine diagnostics | [Engine diagnostics archive](scripts_archive/engine_diagnostics/) | Optional native checks, layout dump, FFT demo and loopback probe |
+| Engine diagnostics | [Engine diagnostics](../../engine/diagnostics/) | Optional native checks, layout dump, FFT demo and loopback probe |
 | Front end | `frontend/` | Gateway and page protocol (Section 8), page colours and fonts (Section 9), measurements (Section 18) |
 | Gateway | `gateway/` | The gateway and the recorder as compiled programs (Sections 8 and 15.5; plan Section 36) |
 
@@ -267,13 +267,13 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 42 | `SOURCE_BURST` | source number | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | none | Gates the source (not a sweep, Section 1) |
 | 44 | `PASS_SET` | none | the pass-through's margin, latency and gain limit (Section 23.2) | none | Sets the pass-through and measures its offset again |
 | 45 | `PASS_STATUS` | 0 or 1 | none | the state, the offset, the latency, the missing frames; the least offset, the headroom and the drift (Section 23.2) | Reads the pass-through's status |
-| 46 | `TABLE_LOAD` | source number 0 to 7 | `iargs[0]` length in samples (2 to 262 144), `iargs[1]` load number ($> 0$), `text` shared-memory mapping name (`ArbTableShmHeader` + `length` float32 samples; Section 12) | `results[0]`: load number, `results[1]`: sample count | Copies a finite float32 waveform table into the command thread's staging buffer for source slot `target` |
+| 46 | `TABLE_LOAD` | source number 0 to 7 | `iargs[0]` length in samples (2 or more, inside its 32 bits), `iargs[1]` load number ($> 0$), `text` shared-memory mapping name (`ArbTableShmHeader` + `length` float32 samples; Section 12) | `results[0]`: load number, `results[1]`: sample count | Copies a finite float32 waveform table into the command thread's staging buffer for source slot `target` |
 | 43 | `SOURCE_STATUS` | none | none | `results[0]`: bit $k$ set while source number $k$ plays, `results[1]`: source changes dropped because the generator was full | The command path's query, so that a client sees a sweep played once end by itself |
-| 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). Leaving an endpoint whose enhancements the engine switched off puts them back first |
+| 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). It also reopens an input whose device was lost or whose stream failed (Section 8.12), on the lost endpoint unless `text` names another, and opens an input when none is open, on the endpoint named or the default (answering as a reopen, or "open failed; no input"). Leaving an endpoint whose enhancements the engine switched off puts them back first |
 | 61 | `SYSFX_DISABLE` | none (the engine's input) | `iargs[0]` = 1: the user agreed to this change (Section 17.3) | `results[0]`: the endpoint's value afterwards (1 disabled, 0 enabled, $-1$ not set) | Switches the device's enhancements off and reopens the input; puts them back at once if the reopened stream still lists an effect (`result_code` 9). Refused without consent (7) or when the write is refused (8) |
 | 62 | `SYSFX_RESTORE` | none (the engine's input) | none | `results[0]`: as for 61 | Puts the device's enhancements back as they were and reopens the input |
 | 63 | `DEVICES_REFRESH` | none | none | `results[0]`: endpoints listed | Lists the active endpoints again into the device list (Section 17.6), for example after a device was plugged in |
-| 64 | `OUTPUT_REOPEN` | none (the engine's output) | `iargs[0]`: 0 shared, 2 exclusive; `text`: an endpoint identifier, empty for the same endpoint | `results[0]`: the output's new stream slot | Closes the output and opens it again as asked, with the generator made again for its channels and rate, so every tone and source stops; if that fails, opens it as it was (`result_code` 6) |
+| 64 | `OUTPUT_REOPEN` | none (the engine's output) | `iargs[0]`: 0 shared, 2 exclusive; `text`: an endpoint identifier, empty for the same endpoint | `results[0]`: the output's new stream slot | Closes the output and opens it again as asked, with the generator made again for its channels and rate, so every tone and source stops; if that fails, opens it as it was (`result_code` 6). It also reopens an output whose device was lost or whose stream failed (Section 8.12), on the lost endpoint unless `text` names another, and opens an output when none is open, on the endpoint named or the default (answering as a reopen, or "open failed; no output") |
 | 67 | `INPUT_CONTROLS_REFRESH` | none (the engine's input) | none | `results[0]`: controls listed; `results[1]`: microphones (routes) listed | Reads the input's controls again, with PipeWire's tools and the codec's description (Section 28.2) |
 | 68 | `INPUT_CONTROL_SET` | none (the engine's input) | `iargs[0]`: the control's index in the list; `args[0]`: the gain in dB, the nearest position taken | `results[0]`: the value read back, dB | Sets one control (Section 28.4) |
 | 69 | `INPUT_ROUTE_SET` | none (the engine's input) | `text`: PipeWire's route name | none | Chooses the microphone in shared mode (Section 28.4) |
@@ -456,19 +456,19 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 
 | `type` | Fields |
 |---|---|
-| `scope` | `span` (s, 0.0001 to 1), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `slope` (`rising` or `falling`), `position` (fraction of the span before the trigger, 0 to 1), `holdoff` (s, 0 to 1: after an accepted trigger, crossings within this time are ignored; triggers are accepted in time order over all the data), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs), `action` (`run`; `stop`, which keeps the last trace; `single`, which arms the scope, shows the first trigger after the arming and stops; in free-running mode `single` takes the first full span after the arming) |
-| `spectrum` | `nfft` (a power of two from 256 to 262144), `window` (`rect`, `hann`, `blackmanharris`, `blackmanharris7` (7 terms) or `flattop`), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 10^7), `seconds`, `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
+| `scope` | `span` (s, 0.0001 to 10; framework_plan.md, Section 57), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `slope` (`rising` or `falling`), `position` (fraction of the span before the trigger, 0 to 1), `holdoff` (s, 0 or more: after an accepted trigger, crossings within this time are ignored; triggers are accepted in time order over all the data), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs), `action` (`run`; `stop`, which keeps the last trace; `single`, which arms the scope, shows the first trigger after the arming and stops; in free-running mode `single` takes the first full span after the arming) |
+| `spectrum` | `nfft` (a power of two from 256 to 524288), `window` (`rect`, `hann`, `blackmanharris`, `blackmanharris7` (7 terms) or `flattop`), `overlap` (from 0 up to below 1 of a segment; the page offers 0, 0.5, 0.75, 0.875, 0.9375 and 0.96875), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 2^32 − 1, the engine's 32 bits), `seconds` (above 0), `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
 | `tone` | `index` (absent or 0: the tone generator, tone 1; 1 to 3: tones 2 to 4, Section 8.5, without `lock_fft_bin`), `phase_deg` (the phase at output frame 0, Section 8.6; absent: kept), `on` (true or false), `freq_hz` (the frequency asked for), `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all), `lock_fft_bin` (true: the gateway plays the bin centre nearest to `freq_hz` in the live spectrum, $f = k f_s / N_\mathrm{fft}$ with $k = \mathrm{round}(f_\mathrm{asked} N_\mathrm{fft} / f_s)$ held to $1 \le k \le N_\mathrm{fft}/2 - 1$, so that a rectangular window shows the tone without leakage; when the spectrum's `nfft` changes the gateway snaps again from the frequency asked for and, if the tone plays, sets it again) |
 | `fra_outputs` | `mask`: the outputs the frequency-response excitation plays on (bit $c$ = output $c+1$; 0 is ignored). Section 8.5 |
 | `scope`, further fields | `trigger` (`edge`, `window`, `pulse` or `generator`), `slope` may also be `either`, `hysteresis` (FS), `low` and `high` (the window, FS), `window_when` (`exit` or `enter`), `pulse_negative` (true or false), `pulse_condition` (`shorter`, `longer`, `inside` or `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3), `gen_phase_deg` (the trigger phase in degrees), `delta` (the offset $\Delta$ in frames, code 35; it sets the gateway's one offset, the `delta` record of the state, as set by hand). With the engine's results, `action` `single` in free-running mode takes the first trace and then stops the scope |
-| `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
-| `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 to 50) |
+| `spectrogram` | `nfft` (a power of two from 16 to 2^24; the page offers 16 to 1048576), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
+| `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 or more; the measurement stops at the band's top and at Nyquist) |
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone`, `mls`, or `pass` and `control` with the fields of Section 23.5), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
 | `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` and `histogram` (Section 29) are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once. While its tab is hidden (`document.hidden`) the main page asks for no `scope`, `spectrum` or `persist`, whose newest frame is all it would draw, and for them again when the tab shows; the spectrogram's rows and the readout keep coming (Section 24.5) |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`, `file_seconds` (the seconds of that stream until its sample file reaches the folder's file-size limit, null when the file system has none) and `wav_seconds` (until it passes the WAV export's limit, after which the export writes RF64); `free_bytes` of the folder's disk; `file_limit_bytes` (the largest file the folder's file system holds, $2^{32} - 1$ on FAT, or null) and `file_system` (its name where known: `FAT32` and the other FAT names on Windows, `FAT` or `exFAT` on Linux, or null); `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
-| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
+| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536; 32768 at first, the user's choice, 8192 before), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s: 10 to 3 600 000, that is up to 1000 h, with the history on disk as the gateway program keeps it, 10 to 3600 in memory alone as the check programs keep it; Section 8.2; may come without `action`); `history_record` (true or false: the page's Start saving or Stop saving, the history written to disk or not; off when the gateway starts; framework_plan.md, Section 56); `history_clear` (true: delete the history behind Save CSV, on disk and in memory, the Lock-in page's Clear CSV after its question; the strip chart is the page's own and is not touched; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
 `lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8). `phase` for demodulator `index` and `fast_phase` for fast demodulator `index`, with `phase_deg`: the phase offset set live, code 78 (Section 16.9) |
@@ -1150,7 +1150,7 @@ single-channel one does not. The level limit applies to each channel's sum, so s
 leave it less room before clipping. A tone that follows a PLL's frequency would be new in the render thread and is not
 built.
 
-**Checks.** `scripts_archive/engine_diagnostics/core_checks.cpp` (held samples counted per channel: a burst beyond the
+**Checks.** `engine/diagnostics/core_checks.cpp` (held samples counted per channel: a burst beyond the
 limit on output 2 is counted there and not on output 1, and the channels add up to the stream's count);
 `frontend/checks/fra_outputs_check.py` (the gateway without the engine: the shared outputs, the warning, the state row,
 the packed output argument, tones 2 to 4); `generator_page_check.js` (the thirteen rows, the excitation's row and its
@@ -1200,7 +1200,7 @@ source's `phase_deg` (`SOURCE_SET` `args[7]`) has the same meaning now. On the g
 ("Sine, 1 kHz, −20.0 dBFS, 90°"); the relative phase of two rows is the difference of their fields. A per-output shift
 of one signal is two sources of the same frequency on different outputs.
 
-**Checks.** `scripts_archive/engine_diagnostics/command_checks.cpp` (two tones of one frequency started 3360 frames
+**Checks.** `engine/diagnostics/command_checks.cpp` (two tones of one frequency started 3360 frames
 apart keep a quarter cycle exactly, also 48 million frames later; a restarted tone, a phase change to 180° and a retune
 land on their phases from the origin; two copies of one multitone table and of one square wave started apart agree
 sample by sample); `frontend/checks/fra_outputs_check.py` (the gateway sends the phase in radians, and keeps it when a
@@ -1242,8 +1242,8 @@ window list so that the two pages' orders are kept; a line `fft-basis` that stat
 Hz (input); Flat top, ENBW 3.77 bins; overlap 50 %." (for the preview "(output)" and "overlap 50 % (fixed)"), or "No input stream
 yet: the frequencies and times follow once it runs." while the rate is unknown; the table `fft-table`; and `fft-close`.
 
-**The table** has one row per length the panel offers: 1024 to 262144 points for the spectrum (262144 is the engine's
-largest, `kMaxNfft`), 256 to 16384 for the spectrogram, 1024 to 65536 for the preview. Its columns are given in Table
+**The table** has one row per length the panel offers: 1024 to 524288 points for the spectrum (524288 is the engine's
+largest, `kMaxNfft`), 16 to 1048576 for the spectrogram, 1024 to 65536 for the preview. Its columns are given in Table
 8.7, with $N$ the length in points, $f_s$ the sample rate of the stream the spectrum is taken from (the input for the
 spectrum and the spectrogram, the output for the preview), $E$ the window's equivalent noise bandwidth in bins and $o$
 the overlap as a fraction. The length is a button in its cell, so that the keyboard reaches each row; the current row's
@@ -1288,11 +1288,11 @@ engine's state, so that they describe the spectrum on the plot; the buttons and 
 **Checks.** `frontend/checks/page_logic_check.js`, part "FFT length and window", at 48000 Hz: the buttons read the
 length and the window, and the lines under them, the spectrum's heading and the folded box's summary give the bin and
 the ENBW (5.859 Hz and 22.09 Hz for 8192 points with the flat top; 23.44 Hz and 35.16 Hz for the spectrogram's 2048
-points with Hann); a length button opens the dialog, not as a modal one; the spectrum's table has nine rows, 1024 to
-262144 points, and its 262144 row reads bin 0.1831 Hz, ENBW 0.6904 Hz, segment 5.46 s and a new frame every 2.73 s;
+points with Hann); a length button opens the dialog, not as a modal one; the spectrum's table has ten rows, 1024 to
+524288 points, and its 262144 row reads bin 0.1831 Hz, ENBW 0.6904 Hz, segment 5.46 s and a new frame every 2.73 s;
 the basis line names the input's rate and the overlap; a clicked row sends the spectrum's settings with its length and
 the button follows; the dialog's window list sends the window (65536 points with Hann: bin 0.7324 Hz, ENBW 1.099 Hz);
-the spectrogram's button retargets the open dialog (seven rows, 256 to 16384, "New row every", the 2048 row current with
+the spectrogram's button retargets the open dialog (17 rows, 16 to 1048576, "New row every", the 2048 row current with
 a row every 10.7 ms at 75 % overlap), and a clicked row sends the spectrogram's settings; Escape shuts the dialog. The
 expected values are computed in the check from the formulas of Table 8.7, not taken from the page.
 `frontend/checks/generator_page_check.js` does the same for the preview: the buttons and the line under them, the
@@ -1657,6 +1657,39 @@ a page is given up and their times, and a large newest-only frame that gives up 
 fade aged by its time in the cache, in a copy. `replies_check` (through the server on a loopback port): the page
 message first, also while messages go to every page, the latest trace second, and replies only to the connection that
 asked.
+
+### 8.12 A lost audio device
+
+When the input's or the output's device is lost (unplugged; WASAPI's `AUDCLNT_E_DEVICE_INVALIDATED`, ALSA's
+`-ENODEV`) or its stream fails while the engine runs, the engine keeps running (framework_plan.md, Section 61). It
+writes the event `EV_DEVICE_LOST` (or the stream's error) as before, joins the stream's thread and leaves the stream's
+slot open in the state `ST_DEVICE_LOST` ("device lost" in the state message's `input.state` or `output.state`) or
+`ST_ERROR` ("error"). The stream's mapping, the results mapping and the live processing stay as they were, so every
+result, download, snapshot and log keeps answering with what the engine had. A running FRA is cancelled; after a lost
+output the tones and sources stop, and the codes that play something (tone, sources, generator filters, controller,
+FRA) are refused with "output device disconnected", the FRA also with "input device disconnected" (a command's reply
+holds 31 characters).
+Codes 60 and 64 reopen the lost stream, the lost endpoint unless `text` names another; a reopened input replaces the
+results kept with new ones.
+
+The gateway's status, which every page shows in its header, is then at the level `error` and names the device: "the
+input device was disconnected (<device>)", "the output device was disconnected (<device>)", or "the input and output
+devices were disconnected (<input>; <output>)", and "the input stream failed (<device>)" for an error; `status_detail`
+says that the engine keeps running with the results it had and that the device comes back with Reopen. It comes before
+the input's other conditions. The main page's Input and Output panels and the Generator page's output have a Reopen
+button beside "Refresh the device list", enabled while that stream is "device lost" or "error" (it reads "Reopen")
+and while no such stream is open and the device list holds one (it reads "Open"); its width stays one. It sends the
+device selected in the Device list with its mode, as choosing it does: `{type: "input", action, device}` and
+`{type: "output", mode, device}`; after a loss the input's asks first, since the results kept are replaced.
+
+An engine whose endpoint is missing at the start (the interface unplugged, an index that names none) says so and runs
+on without that stream (framework_plan.md, Section 62); codes 60 and 64 open one later. While no input is open, the
+gateway's status reads "no input device open" (level `warning`), its `status_detail` saying to plug the device in,
+refresh the device list and choose it in the main page's Input panel.
+
+For checks, the environment variable `SCM_TEST_DEVICE_LOSS=input:S` or `output:S` makes the engine end that stream S
+seconds after its start as a lost device would (the thread stopped, `EV_DEVICE_LOST` written, the loop's end
+`LOOP_DEVICE_LOST`); `frontend/checks/device_loss_live_check.py` uses it.
 
 ## 9. Colours and fonts of the page
 
@@ -2132,8 +2165,9 @@ that stream after them.
 
 **Which plots.** Every plot drawn with `Plot` (`plot.js`) that is not the main page's scope, spectrum or spectrogram
 or the generator page's preview, which keep their scale controls (Section 9.2) and their streams. The user has since
-asked (2026-12-13) for the scope and the spectrum to have the zoom too, next; how it meets their scale controls,
-cursors and trigger is to be written here before they are built:
+asked (2026-12-13) for the scope and the spectrum to have the zoom too; how it meets their scale controls, cursors and
+trigger is in "The scope and the spectrum" below. The spectrogram and the generator's preview keep their scale controls
+alone:
 
 | Page | Plots | x axis | Shared x |
 |---|---|---|---|
@@ -2241,6 +2275,31 @@ keeps the page's own automatic range over the values in the time drawn. Values t
 view empty. The spectrogram's ring starting again (another FFT length, row interval or channel) drops the bin slice's x
 view, since its time starts again.
 
+**The scope and the spectrum.** Each zooms on its own, its buttons in its heading before its scale controls. A zoom is
+a view of what the plot receives: Time span, the trigger and its position, the Vertical range, the FFT and the
+frequency lists stay as set, and a scale control pressed (Time span or Vertical range with their "-", "+" and Auto,
+the lists From and To, the axis's kind, the spectrum's Top and Bottom) drops the view of its axis, as another unit
+drops the y view. The scope's home is the time from the trigger over the span and the Vertical range (or Auto's); its
+x is not a time that streams: it counts from each trace's trigger, so a view holds as traces come. The spectrum's
+home is its frequency axis (logarithmic or linear) and its Top and Bottom.
+
+- *The scope's detail.* The gateway sends a trace reduced to the plot's width (`pixels`, Section 8: above two values
+  per pixel as minimum-maximum pairs), which a stretched view would show as coarse steps. As the user chose, while x is
+  zoomed the page asks for the plot's width in device pixels times the span over the view's width, at most the trace's
+  own samples and 32768, so that the part shown keeps a point or a pair per pixel; Home asks for the width again. The
+  frames sent grow with the zoom, which a slow link feels.
+- *The scope's persistence.* As the user chose, a y view is sent to the engine as the picture's level range, so that the
+  picture stays sharp in level, and an x view crops the picture to the time shown and stretches it, coarser in time; the
+  picture's width stays the plot's. A picture of the earlier range is not drawn once the range changes (its settings'
+  number, Section 24.4), so the plot shows no picture until the engine's next one.
+- *Cursors and the trigger.* The crosshairs' readouts and the trigger's level lines, with their handles and the edge
+  markers of levels outside the view, follow the axes as drawn (`scopeMap`, `specMap`), so a level can be dragged on a
+  zoomed scope; the drag does not start while Zoom is on.
+- *The mark.* The mini legend takes the plot area's top left, so "zoomed" sits just right of it (plotLegend records
+  its right edge).
+- *The spectrum's drawing.* The traces, the octave bands (computed as at home and drawn in the view) and the band
+  power's shading are drawn over the view's frequencies, the grid from `zoomFrequencyGrid`.
+
 **A second y axis.** The Meters trend can show a second unit on a right-hand axis. A rectangle that takes y takes the
 same rows of pixels on the second axis (`home.y2`, `yView2`); Undo, Home and the dropping of y act on both.
 
@@ -2298,17 +2357,19 @@ both kinds of axis, the four rules of the rectangle, Zoom turning off after a re
 x, Undo, Home, the dropping of a view, Escape, the buttons alone and shared, the click after a rectangle, a second y
 axis, an x axis that streams, and the grids; `frontend/checks/zoom_render_check.py`, in a headless Microsoft Edge with
 a fresh temporary profile and no engine or gateway, serves the pages itself, gives the six pages of results and the
-main, Meters, Impedance (strip chart) and lock-in pages made-up data, drags rectangles over their canvases with the
-mouse, checks each view against its rectangle within 1 px, the shared x, the equal scales, the second axis, time that
-holds still while zoomed and follows at Home, the views dropped and the page gestures kept out, and saves a screenshot
-of each stage (`--pages` runs some of them).
+main (the scope, the spectrum, the correlation and the slices), Meters, Impedance (strip chart) and lock-in pages
+made-up data, drags rectangles over their canvases with the mouse, checks each view against its rectangle within 1 px,
+the shared x, the equal scales, the second axis, time that holds still while zoomed and follows at Home, the scope's
+points asked for, the axes its cursor, trigger and persistence picture read, the views dropped and the page gestures
+kept out, and saves a screenshot of each stage (`--pages` runs some of them).
 
 **Order of work.** `Zoom` and its check; then the plots of results (FRA, Filters, the generator's filter editor,
 Impedance, Calibration, Sweeps); then the main page's correlation and slices, the histogram, and the plots that stream.
 Built so far: `Zoom` and both checks, the plots of results on all six pages, and the plots that stream and the others
 in the table: the cross box's correlation, the spectrogram's slices, the Meters trend and histogram, the Impedance
-strip chart, and the lock-in's strip chart, X-Y plot and phasor diagram. Next, at the user's request: the scope and the
-spectrum.
+strip chart, and the lock-in's strip chart, X-Y plot and phasor diagram; then, at the user's request, the scope and the
+spectrum as "The scope and the spectrum" above describes. A zoomed scope's grid has a 1-2-5 step over the view on both
+axes (time labelled on every other line, as at home); its points asked for are `scopePixels()`.
 
 ## 10. Results computed by the engine: the results mapping
 
@@ -2483,7 +2544,7 @@ first version). Times are given in seconds and converted to frames by the engine
 | 30 | `SCOPE_SET` | `args[0]` span (s), `args[1]` fraction of the span before the trigger (0 to 1), `args[2]` level, `args[3]` hysteresis, `args[4]` holdoff (s), `args[5]` auto time-out (s), `args[6]` window low or pulse `width_min` (s), `args[7]` window high or pulse `width_max` (s); `iargs[0]` = type + 256 × slope + 65536 × mode + 2^24 × (window: 0 exit, 1 enter; pulse: condition) + 2^32 × (pulse: 1 negative), `iargs[1]` trigger channel, `iargs[2]` `max_points`, `iargs[3]` generator trigger: tone number (0 to 3) + 256 × the trigger phase in 1/65536 of a cycle | `results[0]`: span in frames | Sets the scope and arms it |
 | 31 | `SCOPE_ARM` | none | none | Arms the scope again; in single mode it takes its next trace |
 | 32 | `SCOPE_OFF` | none | none | Stops publishing traces |
-| 33 | `SPECTRUM_SET` | `args[0]` overlap (0 to 0.875), `args[1]` shortest time between two published spectra (s); `iargs[0]` `nfft` (16 to 262144), `iargs[1]` window code (0 to 4), `iargs[2]` average code + 256 × scaling, `iargs[3]` count $N$ | `results[0]`: bin spacing (Hz), `results[1]`: the hop in frames | Sets the spectrum and starts the average again; the hop is $\mathrm{round}(n_\mathrm{fft}(1 - \mathrm{overlap}))$, at least 1 (`welch_hop_from_overlap`), the same rule as the page's |
+| 33 | `SPECTRUM_SET` | `args[0]` overlap (0 to below 1), `args[1]` shortest time between two published spectra (s); `iargs[0]` `nfft` (16 to 524288), `iargs[1]` window code (0 to 4), `iargs[2]` average code + 256 × scaling, `iargs[3]` count $N$ | `results[0]`: bin spacing (Hz), `results[1]`: the hop in frames | Sets the spectrum and starts the average again; the hop is $\mathrm{round}(n_\mathrm{fft}(1 - \mathrm{overlap}))$, at least 1 (`welch_hop_from_overlap`), the same rule as the page's |
 | 34 | `SPECTRUM_CLEAR` | none | none | Starts the average again |
 | 35 | `DELTA_SET` | `args[0]` the offset $\Delta$ in frames, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, as the loopback probe measures it | none | Sets the offset that the generator trigger (and later the lock-in's reference) uses |
 | 36 | `SPECTRUM_OFF` | none | none | Stops publishing spectra |
@@ -2497,9 +2558,9 @@ The functions exist in the engine core; wiring them into the engine executable i
 (Section 1):
 
 1. After opening the capture stream, create the results mapping with `host_create_results(&host, capture_slot,
-   max_scope_points, max_nfft, ...)` (for example 8192 points and 262144), which also writes its name into the state
+   max_scope_points, max_nfft, ...)` (for example 131072 points and 524288), which also writes its name into the state
    record, and set up the processor with `live_init(&live, &host.slots[capture_slot].views, results, 0, 1,
-   max_trace_frames, max_nfft)`, with `max_trace_frames` the longest span (1 s of frames).
+   max_trace_frames, max_nfft)`, with `max_trace_frames` the longest span (10 s of frames, at most the input ring less 0.1 s: `live_max_trace_frames`).
 2. In the thread that executes the commands, call `live_poll(&live)` at least every 5 ms.
 3. Execute codes 30 to 36 in that thread by filling a `LiveScopeSettings` or a `WelchConfig` and calling
    `live_set_scope`, `live_scope_arm`, `live_scope_off`, `live_set_spectrum` (with the hop from
@@ -2546,7 +2607,7 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 | 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence, 11 pass-through and 12 control output with the arguments of Section 23.1, 13 arbitrary table `SRK_TABLE`, 14 file playback `SRK_STREAM` of Section 12.1: `args[1]` an overall gain (0 to 10), `args[5]` the ramp, `iargs[1]` the outputs the client means to use, `iargs[2]` the ring's number) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases; table: 0 cycle harmonic up to 4096 samples, 1 native rate loop up to 262 144 samples, 2 native rate one-shot), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$), order, or table load number (kind 13), `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs | Starts the source with a ramp, or replaces it with a cross-fade |
 | 41 | `SOURCE_OFF` | none | Ramps the source out |
 | 42 | `SOURCE_BURST` | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | Gates the source |
-| 46 | `TABLE_LOAD` | `iargs[0]` length (2 to 262 144), `iargs[1]` load number ($> 0$), `text` name of a shared-memory mapping holding `ArbTableShmHeader` (magic `"SCMTBL01"`, `uint32` version 1, `uint32` length) followed by `length` `float32` samples | Stages an arbitrary waveform table for `SOURCE_SET` kind 13 on source slot `target` |
+| 46 | `TABLE_LOAD` | `iargs[0]` length (2 or more, inside its 32 bits), `iargs[1]` load number ($> 0$), `text` name of a shared-memory mapping holding `ArbTableShmHeader` (magic `"SCMTBL01"`, `uint32` version 1, `uint32` length) followed by `length` `float32` samples | Stages an arbitrary waveform table for `SOURCE_SET` kind 13 on source slot `target` |
 
 **Gateway arbitrary waveform routes (`kind = "table"`).** The Generator page loads short arbitrary tables (up to 262 144 samples, ~5.5 s at 48 kHz) into source slots 0 to 5 via three HTTP routes before starting them with WebSocket `source` (`kind: "table"`, `sub: 0` cycle harmonic, `1` native loop, `2` native once):
 
@@ -2564,7 +2625,7 @@ disk; any client may make one.
 | Code | Name | Arguments | Effect |
 |---|---|---|---|
 | 47 | `STREAM_OPEN` | target the source slot 0 to 7, `iargs[0]` the client's number for the ring ($> 0$), `text` the name of a mapping the client made | The engine opens the mapping, checks its header and stages it for the slot; results: the number, the capacity in frames, the channels. Refusals: "stream mapping not found", "not a playback mapping", "playback channels out of range", "playback capacity out of range", "playback mapping too small", "playback ring has no hold" |
-| 40 | `SOURCE_SET`, kind 14 | `iargs[2]` the staged ring's number (0: whichever is staged), `args[1]` an overall gain up to 10 (+20 dB), `args[5]` the ramp (s; below 0 none), `iargs[1]` the outputs the client means to use | Starts a stream on the staged ring; refused with "no stream opened", "stream open mismatch" or "gain above +20 dB". A ring plays in one source only |
+| 40 | `SOURCE_SET`, kind 14 | `iargs[2]` the staged ring's number (0: whichever is staged), `args[1]` an overall gain (any finite gain, 0 or more), `args[5]` the ramp (s; below 0 none), `iargs[1]` the outputs the client means to use | Starts a stream on the staged ring; refused with "no stream opened", "stream open mismatch" or "gain not a finite number". A ring plays in one source only |
 
 **The mapping.** A header of Table 96 of the plan (`PlaybackHeader`: magic `"SCMPLY01"`, version 1, `channels` 1 to
 8, `capacity` a power of two from $2^{12}$ to $2^{22}$ frames, `sample_rate`, `data_offset`; the client's `command`,
@@ -2675,7 +2736,7 @@ to sockets subscribed to the `fra` view and replays the latest result to a new s
 
 Excitation codes are 0 synchronized logarithmic sweep, 1 linear sweep, 2 periodic white noise, 3 periodic pink
 noise, 4 MLS, 5 periodic speech-shaped noise and 6 external trigger. The periodic modes (2 to 5) have a period of
-$N = 2^m$ samples for the noise modes or $2^m-1$ samples for MLS, where $m$ is the order (10 to 17), and play $P + 1$
+$N = 2^m$ samples for the noise modes or $2^m-1$ samples for MLS, where $m$ is the order (4 to 20, the period at most the impulse result's 524288 frames), and play $P + 1$
 periods: one lead-in period, not used, and the $P$ periods averaged (1 to 65535), ramped in over 5 ms at the start and out
 after the last period. The run reads periods 1 to $P$ one at a time, averages the response and the reference frame by
 frame, and divides the means on the period's own bins (framework_plan.md, Section 40, Eqs. 124 and 125); the impulse
@@ -2781,7 +2842,7 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   and 8: 8 on $U_1$, 7 on $U_2$ with its ratio to 8, both on the generator tone with the phase offset 0. Each lock-in
   snapshot's demodulator 7 is then $H_m$, corrected as a sweep point at the tone's frequency and sent as
   `impedance_spot`. Stopping turns both demodulators off and the tone off, unless it played before the spot mode
-  started. The lock-in page shows demodulators 7 and 8 while the spot mode runs. The page keeps the spot readings of the last hour, draws one quantity against time over a span of 30 s to 1 h, and saves them as CSV (every quantity from the latest ratio and from its mean, the spread of $|Z|$ and the flags, against time).
+  started. The lock-in page shows demodulators 7 and 8 while the spot mode runs. The page keeps the spot readings of the last hour and draws one quantity against time over a span of 30 s to 1 h. Save spot CSV takes `/impedance/spot.csv` when the lock-in's recording holds frames of demodulator 7 (framework_plan.md, Section 57): every frame, its time in the recording's time base, the spot frequency and the calibration set at the download, $Z$ and every quantity of Eq. 27 from the ratio, without settled, overload, mean or flags columns. Otherwise it saves the page's readings (every quantity from the latest ratio and from its mean, the spread of $|Z|$ and the flags, against time). The Spot panel's Start saving / Stop saving drives the lock-in's recording (`lockin` with `history_record`) and follows `lockin.history_recording`.
 - **Fixture calibration sets.** A set is a JSON file `impedance_sets/<name>.json` in the data folder: `format`
   (`soundcard-impedance-calibration`), `version` (1), `name`, `comment`, `saved_at`, `settings` (the present settings
   when saved), `cfg` (the mode, the inputs, the input type, the outputs, the level, the sweep, `r`, `std`, `skip`,
@@ -2790,7 +2851,9 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
 - **Routes.** `GET /impedance` (the page), `/impedance/result.csv` (the corrected sweep with every quantity of Eq. 27,
   the coherence, the flags and $H_m$, after comment lines naming the run, the mode, $R$, the standard, the set and the
   skipped steps), `/impedance/result.zma` (frequency, $|Z|$ and phase), `/impedance/ts.csv` (extracted loudspeaker
-  Thiele–Small parameters and diagnostics, 404 without a valid T/S fit), `/impedance/sets/{name}.json` (a saved set)
+  Thiele–Small parameters and diagnostics, 404 without a valid T/S fit), `/impedance/spot.csv` (the spot readings
+  from the lock-in's recording, written as read; 404, HEAD included, without frames of demodulator 7),
+  `/impedance/sets/{name}.json` (a saved set)
   and `/impedance/set/current.json` (the present steps as a set). The Files page's snapshots carry the corrected sweep
   as the trace `impedance`, its title naming the set and the skipped steps.
 - **Loudspeaker Thiele–Small parameters (`gateway/src/ts_params.{h,cpp}`).** A collapsible **Loudspeaker Thiele–Small**
@@ -2849,7 +2912,7 @@ the FRA's slot (`fra`) and in the impulse slot (`impulse`). The run's worker pub
 **In the gateway.** The gateway appends each window's columns to its own table of the run; a window beyond the
 columns it holds leaves a gap, which its next status command asks for at the next tick. It divides $H_1$ by the 1 kHz
 value and sends the whole table, a result still lacking columns as partial; a large table's partial results go out at
-most every $2.5 	imes 10^{-4}$ s per column (about 4000 columns a second), a complete one always. A partial stepped
+most every $2.5 \times 10^{-4}$ s per column (about 4000 columns a second), a complete one always. A partial stepped
 result goes to the pages as `fra_result` with `"partial": true`, and a partial
 impulse as `fra_impulse` with `"partial": true`, which the gated reply `fra_gate` carries as well; the field is left
 out of a complete result, which is unchanged. The Impedance page's step takes complete results only. The Calibration
@@ -3697,7 +3760,7 @@ one section".
 
 **Checks** (each prints its value, the reference, the error and the tolerance):
 
-- `scripts_archive/engine_diagnostics/dsp_checks.cpp`, `check_lockin_means` and `check_fast_mean`, at 48 kHz with
+- `engine/diagnostics/dsp_checks.cpp`, `check_lockin_means` and `check_fast_mean`, at 48 kHz with
   $D = 480$: a line at $f_r + f_\mathrm{out}$ leaves $2.5 \times 10^{-12}$ of itself with $K = 1$ and with $K = 2$
   (picking would leave $-46.0$ dB); the 1 Hz wobble from a line at $f_r + 1.01 f_\mathrm{out}$ is $-86.19$ dB with
   $K = 1$ and $-126.28$ dB with $K = 2$, as Eq. (55) times the section predicts to $7 \times 10^{-5}$ dB; $K = 2$ from
@@ -3763,7 +3826,7 @@ state reports it and the page's field follows, and the panel's line says "demodu
 settings in force stay", and a message without `freq_hz` sends nothing and reads "...: refused: no frequency given; the
 settings in force stay".
 
-**Checks.** `check_lockin_retune` in `scripts_archive/engine_diagnostics/dsp_checks.cpp`, on two tones (0.2 FS at
+**Checks.** `check_lockin_retune` in `engine/diagnostics/dsp_checks.cpp`, on two tones (0.2 FS at
 1000 Hz, 0.1 FS at 1500 Hz): settled at 1000 Hz with $R = 0.2/\sqrt{2}$; retuned to 1500 Hz with the phase at the retune
 frame kept exactly in all 64 bits, the step 1500 Hz's, the sections' state and the statistics kept, the settled flag
 waiting; 2 s later $R = 0.1/\sqrt{2}$ to $4 \times 10^{-9}$ and $\theta$ the fresh Set's less the base to
@@ -3830,7 +3893,7 @@ stopping there (Section 8.8). A step sends `phase` or `fast_phase` when the demo
 no other change of its form waiting, and otherwise marks the field for Set demodulator or Set fast demodulator, as
 typing does.
 
-**Checks.** `check_lockin_phase` in `scripts_archive/engine_diagnostics/dsp_checks.cpp`, on a tone of 0.2 FS at 1 kHz
+**Checks.** `check_lockin_phase` in `engine/diagnostics/dsp_checks.cpp`, on a tone of 0.2 FS at 1 kHz
 whose $\theta$ is 0.7 rad with the offset 0: the bank's demodulator (four sections of 50 ms) set to 0.7 rad turns its
 latest output at once ($Y = 5 \times 10^{-10}$ FS), stays settled, and one time constant later reads $Y$ at the same
 $5 \times 10^{-10}$ FS and $X = R = 0.2/\sqrt{2}$ to $2 \times 10^{-9}$; $0.7 + 2\pi$ is kept as 0.7 rad; a phase set
@@ -4799,7 +4862,7 @@ reaches the jack only as its changes; a control output needs an output coupled d
 
 | Code | Name | Arguments | Results | Effect |
 |---|---|---|---|---|
-| 44 | `PASS_SET` | `args[0]` margin $T_m$ (s, above 0 and at most 0.05), `args[1]` latency (s; 0: the least the interface allows plus the margin; otherwise the latency $D/f_s$ from input jack to output jack, at most half the input ring), `args[2]` gain limit (dB, $-60$ to 40) | none | The settings; the engine measures the offset again (the sources play silence for one second). The gain limit holds for pass-through sources started after it. The engine starts with 2 ms, 0 and 0 dB |
+| 44 | `PASS_SET` | `args[0]` margin $T_m$ (s, above 0 and at most half the input ring), `args[1]` latency (s; 0: the least the interface allows plus the margin; otherwise the latency $D/f_s$ from input jack to output jack, at most half the input ring), `args[2]` gain limit (dB, any finite value) | none | The settings; the engine measures the offset again (the sources play silence for one second). The gain limit holds for pass-through sources started after it. The engine starts with 2 ms, 0 and 0 dB |
 | 45 | `PASS_STATUS` | target 0 or 1 | target 0: `results[0]` the state (0 off, 1 measuring, 2 playing, 3 refused, 4 no input, 5 the rates differ), `results[1]` $L$ (frames), `results[2]` $D = L + \Delta$ (frames, with the $\Delta$ of code 35), `results[3]` missing frames played as silence since $L$ was chosen; target 1: `results[0]` the least offset measured (frames), `results[1]` the headroom (frames), `results[2]` its smallest value since $L$ was chosen, `results[3]` the drift (frames) | Reads the status the render thread published at its last block; "status busy, ask again" (`result_code` 4) if no consistent copy was had |
 
 A latency set by the user gives $L = \mathrm{round}(\mathrm{latency} \cdot f_s - \Delta)$ with the $\Delta$ of code
@@ -4875,7 +4938,7 @@ unit), Offset (FS) and Ramp. The explanations sit behind information icons.
 
 ### 23.7 Checks
 
-`engine_diagnostics/pass_checks.cpp`: a software loopback in memory with the render path, checking the least offset and
+`engine/diagnostics/pass_checks.cpp`: a software loopback in memory with the render path, checking the least offset and
 $L$, silence while measuring, the output equal to the gain times the input $L$ frames earlier to the bit, the ramp-in,
 a gap and a break (silence on their frames, raised-cosine ramps either side, one event at the right index), a late
 capture (the frames not written counted as missing), a latency set and refused, rates that differ, a drifting clock (one
@@ -5510,7 +5573,7 @@ a filtered tone, wave, periodic noise and white noise played and read back from 
 applied offline.
 
 As built, the engine's checks are `dsp_checks.cpp` and `command_checks.cpp` in
-`notes/framework/scripts_archive/engine_diagnostics`, with the filters that `gen_filter_coefficients.py` designs there
+`engine/diagnostics`, with the filters that `gen_filter_coefficients.py` designs there
 (a fourth-order Butterworth high-pass at 20 Hz, a peaking section, a 255-tap FIR, a parallel group, and for DC a shelf
 and an inverting section). The steady state of every exact kind is the filter run in double-double arithmetic from
 48 000 frames before the compared window. A step across a change is held to the bound
@@ -5646,9 +5709,9 @@ stepped sine's rows; `command_checks`, code 97 and code 82; `meters_checks`, the
 frequency (Hz); the user gives a list of levels (start, stop, step in dB) and a list of frequencies (start, stop,
 points per decade, or one frequency), and the order: the levels inside the frequencies (a family of level sweeps, one
 per frequency) or the frequencies inside the levels (a family of frequency sweeps, one per level). One level or one
-frequency gives a plain sweep of the other. At most 2000 steps.
+frequency gives a plain sweep of the other. At most $10^7$ steps (a memory guard).
 
-For each step the runner sets the stimulus, waits the settling time the user sets (10 ms to 10 s), takes the block of
+For each step the runner sets the stimulus, waits the settling time the user sets (0 s or more), takes the block of
 the dwell's length from the input (raw or filtered, as chosen), and measures it:
 
 - the harmonics, from code 97 on the response input and, if set, the reference input, with the window chosen and the
@@ -5703,15 +5766,15 @@ for the view `sweep`, and the state message carries `sweep` (`running`, `run`, `
 page's sweep row, Section 8.1), which the shared header's output indicator names as "sweep". The
 Sweeps page takes `state.sweep` as the authority on whether a sweep runs (releasing a missed end and resetting its run
 tracking when a restarted gateway starts counting from 0 again). The
-levels run from the start up to the stop in the step given (one level when start and stop are equal), from $-140$ to
-0 dBFS; the frequencies are spaced evenly on a logarithmic axis with both ends included,
+levels run from the start up to the stop in the step given (one level when start and stop are equal), at or below
+0 dBFS (full scale); the frequencies are spaced evenly on a logarithmic axis with both ends included,
 $n = \max(2, \lceil p \log_{10}(f_2/f_1) \rceil + 1)$ of them for $p$ points per decade. One frequency makes a
 sweep of level and one level a sweep of frequency, whatever order is asked. A start is refused, with the reason, without an engine or an
 input stream, while a sweep or an FRA measurement runs, when the engine has no harmonics slot, when the output's rate
 differs from the input's, for the filtered input without a filtered stream, for a tone outside the main page's
 measurement band or a twin tone outside $f_\mathrm{lo}$ to $0.49 f_s$, for a dwell of fewer than 4 periods of the
-lowest tone, a settling time outside 10 ms to 10 s, a dwell outside 20 ms to 5 s, $K$ outside 2 to 10, more than 2000
-steps, a reference equal to the response, and for a step beyond an output limit (named), a limit without the output's
+lowest tone, a settling time below 0 s, a dwell of 0 s, $K$ outside 2 to 10, more than $10^7$ steps (a dwell longer
+than the input ring is refused when the run opens it), a reference equal to the response, and for a step beyond an output limit (named), a limit without the output's
 calibration, or a power limit without a load.
 
 Tone 0 plays with code 20 at the step's frequency and peak $10^{L/20}$, phase 0 at output frame 0, on the outputs'
@@ -5805,7 +5868,7 @@ gateway's message is in the message line only. The pointer reads the nearest poi
 frequency, which name its curve, and its value. The device line names the output and input devices and, while they share
 it, their rate; when the rates differ the warning line says "Rates differ: output 44100 Hz, input 48000 Hz." (ahead of
 the sweep's own warning) and Run stays disabled. A field error the page gives itself (the levels, the frequencies, more
-than 2000 steps, one input as response and reference) stays on the message line only while the fields give it. While the
+than $10^7$ steps, one input as response and reference) stays on the message line only while the fields give it. While the
 sweep shown is running, Save CSV's title says that it saves the points measured so far, without the readings. The stop
 rules' summary writes "gain -3 dB" with the hyphen-minus. The levels in the plots and the readings follow the units: the
 generator's at the first output ticked, the received and the reference levels at their inputs, the gain in V/V
@@ -6197,9 +6260,10 @@ directly, and verify the microphone route and combined gain readback after switc
 The Meters page shows a histogram of the input's samples (framework plan, Section 42): how the values of each channel are
 distributed over a range, with their statistics. The gateway computes it, from every sample, while a page asks for it.
 
-**Page to gateway.** `{"type": "histogram", "bins", "lo", "hi", "window_s", "hold", "seq"}` sets it: `bins` from 64 to
-4096, a power of two; `lo` and `hi` the range in full scale, $-1 \le$ `lo` $<$ `hi` $\le 1$; `window_s` 0 to count until
-cleared, or 1 or 10 to count over the last seconds; `hold` true to stop counting and keep what was counted; `seq` the
+**Page to gateway.** `{"type": "histogram", "bins", "lo", "hi", "window_s", "hold", "seq"}` sets it: `bins` any number from 1 (the page
+offers 16 to 65536); `lo` and `hi` the range in full scale, $-1 \le$ `lo` $<$ `hi` $\le 1$; `window_s` 0 to count until
+cleared, or any time above 0 to count over the last seconds, kept in at most 100 blocks of
+$\max(0.1\ \mathrm{s}, w / 100)$ (bins over a time whose blocks need more than 512 MB are refused); `hold` true to stop counting and keep what was counted; `seq` the
 page's number for the settings, which the messages carry back. A change of `bins`, `lo`, `hi` or `window_s` starts the
 histogram again; so does `{"type": "histogram", "action": "clear"}`. Settings out of range are refused, and the reply
 says why in the state's `histogram.message`. The page asks for the view `histogram` while its panel is open.

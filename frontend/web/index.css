@@ -142,3 +142,5 @@ dialog.ic-dialog {
 .plot-chs { margin-left: 2px; display: inline-block; white-space: nowrap; }
 .plot-chs label { margin-right: 2px; }
 .plot-chs input { margin-left: 2px; margin-right: 1px; }
+/* Open and Reopen keep one width, so that the label's change moves nothing (plan Section 62). */
+#in-reopen, #out-reopen { min-width: 5.5em; }

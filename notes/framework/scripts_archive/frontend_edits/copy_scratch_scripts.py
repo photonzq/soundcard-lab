@@ -23,7 +23,8 @@ NAMES = ["debug_gateway.py", "debug_hold.py", "edit_91.py", "edit_app.py", "edit
          "edit_docs_zoom_built.py", "edit_archive_zoom_rows.py",
          "edit_plot_zoom_y2.py", "edit_main_zoom.py", "edit_meters_strip_zoom.py", "edit_plot_zoom_section.py",
          "edit_lockin_zoom.py", "edit_zoom_check_copies.py", "render_streams_sections.py", "edit_docs_zoom_streams.py",
-         "edit_archive_zoom_streams_rows.py"]
+         "edit_archive_zoom_streams_rows.py", "edit_docs_zoom_scope_design.py", "edit_scope_spectrum_zoom.py",
+         "render_scope_section.py", "edit_docs_zoom_scope_built.py"]
 
 
 def variants(path):

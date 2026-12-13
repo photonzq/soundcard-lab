@@ -60,6 +60,7 @@ class Plot {
     begin() {
         const c = this.ctx;
         this.lastLabelY = this.lastLabelXEnd = undefined;  // label thinning starts afresh (roomX, roomY)
+        this.legendRight = undefined;  // a mini legend's right edge, where one is drawn (the main page's plotLegend)
         c.fillStyle = this.backdrop;  // the canvas is opaque: the colour behind it instead of clearing
         c.fillRect(0, 0, this.w, this.h);
         c.fillStyle = cssVar("--plot");
@@ -147,11 +148,13 @@ class Plot {
         const c = this.ctx, text = "zoomed";
         c.font = FONT;
         const tm = c.measureText(text), w = (tm && tm.width ? tm.width : 7 * text.length) + 12;
+        // at the top left of the plot area, or just right of a mini legend there (interfaces.md, Section 9.8)
+        const x = Math.max(this.m.l + 4, this.legendRight === undefined ? 0 : this.legendRight + 8);
         c.fillStyle = cssVar("--plot");
-        c.fillRect(this.m.l + 4, this.m.t + 2, w, 18);
+        c.fillRect(x, this.m.t + 2, w, 18);
         c.fillStyle = cssVar("--text2");
         c.textAlign = "left"; c.textBaseline = "top";
-        c.fillText(text, this.m.l + 10, this.m.t + 5);
+        c.fillText(text, x + 6, this.m.t + 5);
     }
 
     clip() {

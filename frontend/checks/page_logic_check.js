@@ -1995,7 +1995,7 @@ console.log("FFT length and window");
     fire("nfft-pick");
     check("the length button opens the dialog (1 = yes)", elements["fft-dialog"].open ? 1 : 0, 1, 0);
     let tbl = elements["fft-table"].innerHTML;
-    check("the spectrum's table: a row per length, 1024 to 262144", (tbl.match(/<tr data-n=/g) || []).length, 9, 0);
+    check("the spectrum's table: a row per length, 1024 to 524288", (tbl.match(/<tr data-n=/g) || []).length, 10, 0);
     check("the 262144 row: bin 0.1831 Hz, ENBW 0.6904 Hz, segment 5.46 s, a new frame every 2.73 s (1 = yes)",
           /<tr data-n="262144">.*?0\.1831 Hz.*?0\.6904 Hz.*?5\.46 s.*?2\.73 s/.test(tbl) ? 1 : 0, 1, 0);
     check(`the basis line: the input's rate and the overlap set on the page ("${elements["fft-basis"].textContent}")`,
@@ -2019,8 +2019,8 @@ console.log("FFT length and window");
 
     fire("sg-nfft-pick");
     tbl = elements["fft-table"].innerHTML;
-    check("the spectrogram's button retargets the open dialog: a row per length, 256 to 16384",
-          (tbl.match(/<tr data-n=/g) || []).length, 7, 0);
+    check("the spectrogram's button retargets the open dialog: a row per length, 16 to 1048576",
+          (tbl.match(/<tr data-n=/g) || []).length, 17, 0);
     check("the spectrogram's table heads its last column 'New row every' (1 = yes)",
           tbl.includes("<th>New row every</th>") ? 1 : 0, 1, 0);
     check("the 2048 row is marked current and a new row comes every 10.7 ms at 75 % overlap (1 = yes)",
@@ -2760,6 +2760,54 @@ console.log("the triggered averages");
     check(`vector average of 64: the line ("${st}"; 1 = 64 of 64 and 18.1 dB)`,
           /Vector: 64 of 64 FFT frames; noise not locked to the trigger about 18\.1 dB down, complete/.test(st) ? 1 : 0, 1, 0);
 }
+
+// ---- Reopen after a lost device (framework_plan.md, Section 61) --------------------------------------------------------
+deliver(JSON.stringify(state0));
+check("Reopen: disabled while the input and the output run (1 = yes)",
+      elements["in-reopen"].disabled === true && elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
+const lostIn = JSON.parse(JSON.stringify(state0));
+lostIn.input.state = "device lost";
+deliver(JSON.stringify(lostIn));
+check("Reopen: the input's enabled once its device is lost, the output's still disabled (1 = yes)",
+      elements["in-reopen"].disabled === false && elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
+let nReopen = sent.length;
+const qReopen = confirms.length;
+fire("in-reopen");
+check("Reopen asks first, saying the kept results are replaced (1 = yes)",
+      confirms.length === qReopen + 1 && /save what you need first/.test(confirms[qReopen]) ? 1 : 0, 1, 0);
+const reIn = sent.slice(nReopen).filter(m => m.type === "input").pop();
+check("  then sends the input in the mode shown, on the device selected (1 = yes)",
+      reIn && reIn.action === elements["in-mode"].value && reIn.device === elements["in-device"].value ? 1 : 0, 1, 0);
+check("  the button reads Reopen after a loss (1 = yes)", elements["in-reopen"].textContent === "Reopen" ? 1 : 0, 1, 0);
+const lostOut = JSON.parse(JSON.stringify(state0));
+lostOut.output.state = "error";
+deliver(JSON.stringify(lostOut));
+check("Reopen: the output's enabled once its stream failed (1 = yes)", elements["out-reopen"].disabled === false ? 1 : 0, 1, 0);
+nReopen = sent.length;
+fire("out-reopen");
+const reOut = sent.slice(nReopen).filter(m => m.type === "output").pop();
+check("  and sends the output in the mode shown, on the device selected (1 = yes)",
+      reOut && reOut.device === elements["out-device"].value && reOut.mode === elements["out-mode"].value ? 1 : 0, 1, 0);
+deliver(JSON.stringify(state0));
+check("Reopen: disabled again once both run (1 = yes)",
+      elements["in-reopen"].disabled === true && elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
+// no input open, the device list holding one (plan Section 62): "Open", which opens the device selected
+const noIn = JSON.parse(JSON.stringify(state0));
+delete noIn.input;
+noIn.devices = {inputs: [{id: "in-1", name: "USB interface", in_use: false}], outputs: [], refreshes: 2};
+deliver(JSON.stringify(noIn));
+check("Open: enabled while no input is open and the list holds a device, and reads Open (1 = yes)",
+      elements["in-reopen"].disabled === false && elements["in-reopen"].textContent === "Open" ? 1 : 0, 1, 0);
+nReopen = sent.length;
+const qOpen = confirms.length;
+fire("in-reopen");
+const opened = sent.slice(nReopen).filter(m => m.type === "input").pop();
+check("  it opens the device selected without asking (1 = yes)",
+      opened && opened.device === elements["in-device"].value && confirms.length === qOpen ? 1 : 0, 1, 0);
+noIn.devices.inputs = [];
+deliver(JSON.stringify(noIn));
+check("  and stays disabled while the list holds none (1 = yes)", elements["in-reopen"].disabled === true ? 1 : 0, 1, 0);
+deliver(JSON.stringify(state0));
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

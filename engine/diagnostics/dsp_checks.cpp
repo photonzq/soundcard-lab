@@ -3704,10 +3704,11 @@ static void check_fra_replies() {
     const auto add = [&](const char* what, const FraSettings& cfg, const char* expected) {
         cases.push_back({what, cfg, expected});
     };
-    c = stepped; c.low_hz = 5.0; add("start at 5 Hz", c, "Start: 10 Hz or more.");
+    c = stepped; c.low_hz = 0.0; add("start at 0 Hz", c, "Start: above 0 Hz.");
     c = stepped; c.high_hz = 50.0; add("stop below the start", c, "Stop must be above start.");
     c = stepped; c.high_hz = 30000.0; add("stop at 30 kHz, 48 kHz rate", c, "Stop must be below Nyquist.");
-    c = stepped; c.level_dbfs = -80.0; add("stimulus peak -80 dBFS", c, "Stimulus: -75 dBFS or more.");
+    c = stepped; c.level_dbfs = -std::numeric_limits<double>::infinity();
+    add("stimulus peak of minus infinity dBFS", c, "Stimulus level must be finite.");
     c = stepped; c.level_dbfs = 3.0; add("stimulus peak +3 dBFS", c, "Stimulus above the level limit.");
     c = stepped; c.output_mask = 4u; add("output 3 of 2", c, "Invalid stimulus outputs.");
     c = stepped; c.response = 5; add("response input 6 of 2", c, "No such response input.");
@@ -3715,16 +3716,16 @@ static void check_fra_replies() {
     c = stepped; c.reference = 0; add("reference input = response input", c, "Choose two different inputs.");
     c = stepped; c.points = 1; add("1 point", c, "Points: at least 2.");
     c = stepped; c.points = 4294967295; add("4294967295 points", c, "Too many points for the range.");
-    c = stepped; c.settle_s = 0.005; add("settle 5 ms", c, "Settle: 10 to 2000 ms.");
-    c = stepped; c.dwell_s = 3.0; add("dwell 3 s", c, "Minimum dwell: 50 to 2000 ms.");
+    c = stepped; c.settle_s = 0.004; add("settle 4 ms, under the 5 ms ramp", c, "Settle: at least 5 ms.");
+    c = stepped; c.dwell_s = 0.0; add("dwell 0 s", c, "Minimum dwell: above 0 ms.");
     c = stepped; c.low_hz = 100.0; c.high_hz = 100.0001; c.points = 100;
     add("100 points between 100 and 100.0001 Hz", c, "Too many points for the range.");
-    c = swept; c.tail_s = 6.0; add("sweep: tail 6 s", c, "Decay tail: 0.05 to 5 s.");
-    c = swept; c.high_hz = 105.0; add("sweep: 100 to 105 Hz", c, "Stop must be 10 Hz above start.");
+    c = swept; c.tail_s = 0.0; add("sweep: tail 0 s", c, "Decay tail: above 0 s.");
+    c = swept; c.high_hz = 100.0; add("sweep: 100 to 100 Hz", c, "Stop must be above start.");
     c = swept; c.excitation = 7; add("sweep: excitation 7", c, "Unknown excitation.");
-    c = swept; c.excitation = 4; c.order = 9; add("MLS of order 9", c, "Sequence order: 10 to 17.");
+    c = swept; c.excitation = 4; c.order = 3; add("MLS of order 3", c, "Sequence order: 4 to 20.");
     c = swept; c.excitation = 4; c.order = 12; c.points = 65536; add("MLS averaged 65536 times", c, "Periods averaged: 1 to 65535.");
-    c = swept; c.sweep_s = 0.1; add("sweep of 0.1 s", c, "Sweep: 0.25 to 8 s.");
+    c = swept; c.sweep_s = 0.0; add("sweep of 0 s", c, "Sweep: above 0 s.");
     c = swept; c.excitation = 4; c.order = 17; c.points = 8;  // a period of 131071 frames, an input ring of 131072
     add("MLS of order 17 into an input ring of 131072 frames", c, "Period too long for buffers.");
     c = swept; c.excitation = 2; c.order = 12; c.points = 4; c.level_rms = true; c.level_dbfs = -1.0;
@@ -3761,13 +3762,13 @@ static void check_fra_replies() {
         StreamViews i = input;
         return fra_start_external(run, cfg, i);
     };
-    c = ext; c.sweep_s = 0.1; check_fra_text("external: timeout 0.1 s", external(c, in.v), "Trigger timeout: 0.25 to 60 s.");
-    c = ext; c.tail_s = 0.01; check_fra_text("external: tail 10 ms", external(c, in.v), "Decay tail: 0.05 to 5 s.");
+    c = ext; c.sweep_s = 0.0; check_fra_text("external: timeout 0 s", external(c, in.v), "Trigger timeout: above 0 s.");
+    c = ext; c.tail_s = 0.0; check_fra_text("external: tail 0 s", external(c, in.v), "Decay tail: above 0 s.");
     c = ext; c.trigger_level = 0.0; check_fra_text("external: trigger level 0", external(c, in.v),
                                                     "Trigger level: 1e-5 to 1 FS.");
-    c = ext; c.low_hz = 5.0; check_fra_text("external: start at 5 Hz", external(c, in.v), "Start: 10 Hz or more.");
-    c = ext; c.high_hz = 105.0; check_fra_text("external: 100 to 105 Hz", external(c, in.v),
-                                                "Stop must be 10 Hz above start.");
+    c = ext; c.low_hz = 0.0; check_fra_text("external: start at 0 Hz", external(c, in.v), "Start: above 0 Hz.");
+    c = ext; c.high_hz = 100.0; check_fra_text("external: 100 to 100 Hz", external(c, in.v),
+                                                "Stop must be above start.");
     c = ext; c.high_hz = 30000.0; check_fra_text("external: stop at 30 kHz", external(c, in.v),
                                                   "Stop must be below Nyquist.");
     c = ext; c.response = 5; check_fra_text("external: response input 6 of 2", external(c, in.v),

@@ -1,4 +1,4 @@
-# The archive subdirectory is excluded from the routine build in engine/CMakeLists.txt.
+# The engine's check programs and tools: engine/CMakeLists.txt adds this folder excluded from the routine build.
 # The checks fill commands and settings as aggregates that name their first fields only, the rest zero by design.
 if(NOT MSVC)
     add_compile_options(-Wno-missing-field-initializers)

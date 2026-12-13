@@ -35,8 +35,9 @@ constexpr uint32_t kRetireQueue = 64;    // a power of two
 // Arbitrary waveform table shared-memory transfer (CMD_TABLE_LOAD = 46).
 constexpr char kMagicArbTable[8] = {'S', 'C', 'M', 'T', 'B', 'L', '0', '1'};
 constexpr uint32_t kArbTableVersion = 1;
-constexpr uint32_t kMaxArbTable = 262144;         // ~5.46 s at 48 kHz (1 MB of float32)
-constexpr uint32_t kMaxArbHarmonicTable = 4096;   // cycle mode (TABLE_HARMONIC): at most 2047 harmonics
+// A table's length is limited only by its 32-bit field and memory (plan Section 57); in cycle mode any length is
+// kept, and each frame sums at most kMaxCycleHarmonics of its harmonics (generator.h).
+constexpr uint32_t kMaxArbTable = 0xFFFFFFFFu - 1u;
 
 struct ArbTableShmHeader {
     char magic[8];

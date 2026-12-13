@@ -362,7 +362,10 @@ static void check_stream() {
     if (slot < 0) {
         close_stream();
         close_results();
-        gw_set_status("the engine has no input stream", "warning");
+        // an engine without an input (none at its start, or none chosen yet) opens one on code 60 (plan Section 62)
+        gw_set_status("no input device open", "warning",
+                      "The engine runs without an input. Plug the device in, press Refresh the device list in the main "
+                      "page's Input panel, and choose it in its Device list.");
         return;
     }
     const StreamStatus& s = G->state.streams[slot];
@@ -430,6 +433,30 @@ static void check_stream() {
     static const char* const kSilentWhy = "Every sample of every input channel is exactly zero. A muted capture switch "
         "(alsamixer, F4 for the capture controls) or a disconnected input gives zeros.";
 #endif
+    // A lost device (plan Section 61): the engine keeps running, the stream's slot open in "device lost" or "error"
+    // with every result as it was, so the status names the device and what to do, before the input's other conditions.
+    const int oslot = gw_output_slot();
+    const StreamStatus* os = oslot >= 0 ? &G->state.streams[oslot] : nullptr;
+    const bool in_gone = s.stream_state == ST_DEVICE_LOST || s.stream_state == ST_ERROR;
+    const bool out_gone = os != nullptr && (os->stream_state == ST_DEVICE_LOST || os->stream_state == ST_ERROR);
+    if (in_gone || out_gone) {
+        const std::string in_name = field_text(s.device_name, sizeof(s.device_name));
+        const std::string out_name = os != nullptr ? field_text(os->device_name, sizeof(os->device_name)) : "";
+        std::string text;
+        if (in_gone && out_gone)
+            text = "the input and output devices were disconnected (" + in_name + "; " + out_name + ")";
+        else if (in_gone)
+            text = std::string(s.stream_state == ST_DEVICE_LOST ? "the input device was disconnected (" : "the input stream failed (") +
+                   in_name + ")";
+        else
+            text = std::string(os->stream_state == ST_DEVICE_LOST ? "the output device was disconnected (" : "the output stream failed (") +
+                   out_name + ")";
+        gw_set_status(text, "error",
+                      "The engine keeps running with the results it had, so every result, log and snapshot can still be "
+                      "saved. Reconnect the device, then press Reopen in the main page's Input or Output panel, or "
+                      "choose another device there.");
+        return;
+    }
     if (std::strcmp(state, "running") != 0)
         gw_set_status(std::string("input stream ") + state, "warning");
     else if (silent)
@@ -856,7 +883,7 @@ static void handle(const char* kind, const Msg* m) {
         yyjson_val* v = mget(m, "max_rate");
         if (v != nullptr && yyjson_is_num(v)) {
             const double r = yyjson_get_num(v);
-            if (!std::isnan(r)) set_page_rate(m->page, r < 0.0 ? 0.0 : r > 120.0 ? 120.0 : r);
+            if (!std::isnan(r)) set_page_rate(m->page, r < 0.0 ? 0.0 : r);  // no upper bound (plan Section 57)
         }
         return;
     } else if (main_handle(kind, m) || preview_handle(kind, m) || gen_handle(kind, m) || lockin_handle(kind, m) ||

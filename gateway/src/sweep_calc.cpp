@@ -109,8 +109,8 @@ bool sweep_level_list(double start, double stop, double step, std::vector<double
         *err = "the start level must not lie above the stop level";
         return false;
     }
-    if (stop > kSweepLevelMax || start < kSweepLevelMin) {
-        *err = "the levels must lie from " + sweep_fmt_g(kSweepLevelMin) + " to " + sweep_fmt_g(kSweepLevelMax) + " dBFS";
+    if (stop > kSweepLevelMax) {
+        *err = "the levels must lie at or below " + sweep_fmt_g(kSweepLevelMax) + " dBFS (full scale)";
         return false;
     }
     if (start == stop) {
@@ -123,7 +123,7 @@ bool sweep_level_list(double start, double stop, double step, std::vector<double
     }
     const double nf = std::floor((stop - start) / step + 1e-9) + 1;
     if (nf > kSweepMaxSteps) {
-        *err = "at most " + std::to_string(kSweepMaxSteps) + " levels";
+        *err = "at most " + std::to_string(kSweepMaxSteps) + " levels (a memory guard)";
         return false;
     }
     const int64_t n = static_cast<int64_t>(nf);
@@ -153,7 +153,7 @@ bool sweep_freq_list(double start, bool has_stop, double stop, double per_decade
     const double decades = std::log10(stop / start);
     const double nf = std::max(2.0, std::ceil(per_decade * decades - 1e-9) + 1);
     if (nf > kSweepMaxSteps) {
-        *err = "at most " + std::to_string(kSweepMaxSteps) + " frequencies";
+        *err = "at most " + std::to_string(kSweepMaxSteps) + " frequencies (a memory guard)";
         return false;
     }
     const int64_t n = static_cast<int64_t>(nf);
@@ -174,7 +174,7 @@ bool sweep_step_list(const std::vector<double>& levels, const std::vector<double
     const size_t total = levels.size() * freqs.size();
     if (total > static_cast<size_t>(kSweepMaxSteps)) {
         *err = std::to_string(levels.size()) + " levels by " + std::to_string(freqs.size()) + " frequencies make " +
-               std::to_string(total) + " steps; at most " + std::to_string(kSweepMaxSteps);
+               std::to_string(total) + " steps; at most " + std::to_string(kSweepMaxSteps) + " (a memory guard)";
         return false;
     }
     if (order == "levels_inner") {

@@ -29,8 +29,10 @@
 #include <sstream>
 
 #include "civetweb.h"
+#include "files.h"
 #include "gw.h"
 #include "impedance_calc.h"
+#include "lockin_disk.h"
 #include "modules.h"
 #include "ts_params.h"
 
@@ -509,9 +511,12 @@ static void settings_apply(yyjson_val* m) {
         double* val;
         double lo, hi;
     };
-    Clamp clamps[] = {{"dbfs", &c.dbfs, -75.0, 0.0},          {"low_hz", &c.low_hz, 1.0, 1e6},
-                      {"high_hz", &c.high_hz, 1.0, 1e6},      {"settle_ms", &c.settle_ms, 10.0, 2000.0},
-                      {"dwell_ms", &c.dwell_ms, 50.0, 2000.0}, {"spot_hz", &c.spot_hz, 1.0, 1e6},
+    // only the genuine bounds (plan Section 57): full scale, the 5 ms ramp a step's settle holds; the engine refuses a
+    // frequency at or below 0 Hz or at Nyquist, a dwell at 0 and one too long for the rings
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    Clamp clamps[] = {{"dbfs", &c.dbfs, -kInf, 0.0},        {"low_hz", &c.low_hz, 0.0, kInf},
+                      {"high_hz", &c.high_hz, 0.0, kInf},   {"settle_ms", &c.settle_ms, 5.0, kInf},
+                      {"dwell_ms", &c.dwell_ms, 0.0, kInf}, {"spot_hz", &c.spot_hz, 0.0, kInf},
                       {"spot_tau", &c.spot_tau, 1e-3, 100.0}};
     for (const Clamp& k : clamps)
         if ((v = oget(m, k.key)) != nullptr) *k.val = std::min(std::max(vnum(v, *k.val), k.lo), k.hi);
@@ -1838,6 +1843,113 @@ static int r_result(mg_connection* c, bool csv) {
     return 200;
 }
 
+// Save spot CSV from the lock-in history on disk (framework_plan.md, Section 57; the user's choices): demodulator 7's
+// ratio U2/U1 frame by frame, corrected with the calibration in force and at the spot frequency now set, outside the
+// gateway's lock, written as it is read. HEAD answers 200 or 404 only; 404 when the recording holds no frames of it,
+// and the page then saves its own readings of the last hour.
+static int r_spot_csv(mg_connection* c, void*) {
+    const mg_request_info* ri = mg_get_request_info(c);
+    const bool head_only = ri != nullptr && ri->request_method != nullptr && std::strcmp(ri->request_method, "HEAD") == 0;
+    LockinDiskView view;
+    double kept_s = 0.0;
+    ImpStep st[IMP_STEPS];
+    bool use[IMP_STEPS] = {};
+    bool series = true, pchip = false;
+    ImpElement r_spec, std_spec;
+    std::string input_type, mode, set_name, used_text;
+    double f = 0.0;
+    gw_lock();
+    const bool have = files_lockin_disk_view(&view, &kept_s);
+    if (have) {  // the correction's inputs, copied: the rows are computed without the lock
+        const std::vector<std::string> used = used_steps();
+        for (int s = 0; s < IMP_STEPS; ++s)
+            if (std::find(used.begin(), used.end(), kImpSteps[s]) != used.end()) {
+                st[s].f = g_steps[s].f;
+                st[s].h = g_steps[s].h;
+                use[s] = true;
+            }
+        for (const std::string& u : used) used_text += (used_text.empty() ? "" : " ") + u;
+        series = is_series();
+        pchip = g_cfg.interp == "pchip";
+        r_spec = g_cfg.r;
+        std_spec = g_cfg.std_;
+        input_type = g_cfg.input_type;
+        mode = g_cfg.mode;
+        set_name = g_cfg.set_name;
+        f = g_cfg.spot_hz;
+    }
+    gw_unlock();
+    const auto release = [] {
+        gw_lock();
+        files_lockin_disk_release();
+        gw_unlock();
+    };
+    if (!have) {
+        http_send(c, 404, "text/plain; charset=utf-8", "No lock-in history on disk.");
+        return 404;
+    }
+    LockinDiskScan scan;
+    if (!lkd_scan(view, &scan) || !scan.has[kSpotDemods[0]] || !(f > 0.0)) {
+        release();
+        http_send(c, 404, "text/plain; charset=utf-8", "No spot readings in the lock-in history.");
+        return 404;
+    }
+    const std::string stamp = local_time(now_s(), "%Y%m%d-%H%M%S");
+    mg_printf(c, "HTTP/1.1 200 OK\r\nContent-Type: text/csv; charset=utf-8\r\nContent-Disposition: attachment; "
+                 "filename=\"impedance-spot-%s.csv\"\r\nConnection: close\r\n\r\n", stamp.c_str());
+    if (head_only) {
+        release();
+        return 200;
+    }
+    const auto g = [](double x) {
+        if (!std::isfinite(x)) return std::string();
+        char b[32];
+        std::snprintf(b, sizeof(b), "%.10g", x);
+        return std::string(b);
+    };
+    std::string out = "# impedance spot readings from the lock-in history on disk (framework_plan.md, Section 57): "
+                      "demodulator 7's ratio U2/U1, frame by frame, corrected with the calibration in force at the "
+                      "download\r\n# mode " + mode + "; R " + g(r_spec.ohm) + " ohm; steps used: " +
+                      (used_text.empty() ? "none" : used_text) + "; calibration set: " +
+                      (set_name.empty() ? "(not saved)" : set_name) + "; frequency: the spot frequency set now, " +
+                      g(f) + " Hz; the history keeps " + g(kept_s) + " s; the time is the history's (time_s)\r\n" +
+                      "# no settled, overload, mean or flags columns: the recording holds the ratio only\r\n" +
+                      "time_s,frequency_hz,z_re,z_im";
+    for (int k = 0; k < IMP_REP_COUNT; ++k) out += std::string(",") + kImpRepNames[k];
+    out += "\r\n";
+    const ImpStep* steps[IMP_STEPS];
+    for (int s = 0; s < IMP_STEPS; ++s) steps[s] = use[s] ? &st[s] : nullptr;
+    std::vector<int64_t> idx;
+    CVec h;
+    bool sent = true;
+    // corrected and written 8192 frames at a time
+    const auto flush_rows = [&]() {
+        if (idx.empty()) return sent;
+        const RVec fv(idx.size(), f);
+        const ImpResult res = imp_correct(series, fv, h, steps, r_spec, std_spec, input_type, pchip);
+        const ImpRep rep = imp_representations(fv, res.z);
+        for (size_t i = 0; i < idx.size(); ++i) {
+            out += g(static_cast<double>(idx[i]) / view.per_s) + "," + g(f) + "," + g(res.z[i].re) + "," +
+                   g(res.z[i].im);
+            for (int k = 0; k < IMP_REP_COUNT; ++k) out += "," + g(rep.v[k][i]);
+            out += "\r\n";
+        }
+        idx.clear();
+        h.clear();
+        sent = mg_write(c, out.data(), out.size()) == static_cast<int>(out.size());  // false: the client went away
+        out.clear();
+        return sent;
+    };
+    lkd_each_frame(view, kSpotDemods[0], [&](int64_t i, float x, float y) {
+        idx.push_back(i);
+        h.push_back(cx(static_cast<double>(x), static_cast<double>(y)));
+        return idx.size() < 8192 || flush_rows();
+    });
+    flush_rows();
+    release();
+    return 200;
+}
+
 static int r_csv(mg_connection* c, void*) { return r_result(c, true); }
 static int r_zma(mg_connection* c, void*) { return r_result(c, false); }
 
@@ -1931,6 +2043,7 @@ void impedance_init() {
     server_route("/impedance/result.csv$", r_csv);
     server_route("/impedance/result.zma$", r_zma);
     server_route("/impedance/ts.csv$", r_ts_csv);
+    server_route("/impedance/spot.csv$", r_spot_csv);  // Save spot CSV from the lock-in history (plan Section 57)
     server_route("/impedance/set/current.json$", r_current_set);
     server_route("/impedance/sets/", r_set_file);
 }

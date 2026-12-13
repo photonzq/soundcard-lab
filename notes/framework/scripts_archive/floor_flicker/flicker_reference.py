@@ -7,11 +7,15 @@ Arguments: the folder floor_flicker_tool wrote (frames_1000.csv, frames_997.csv,
 Plain checks, one at a time, each printing its value, reference, error and tolerance:
   1. The engine's window coefficients (read from spectrum.cpp) give SciPy's periodic flat-top and 4-term
      Blackman-Harris windows.
-  2. My transcription of Heinzel's flat-top windows (Heinzel, Ruediger and Schilling 2002, Eqs. 166, 170, 174 and 178)
-     gives the NENBW and flatness the report prints for them (Eqs. 167, 169, 171, 173, 175, 177, 179, 181).
-  3. Every FFT frame's band levels from SciPy against the engine's frames_*.csv.
+  2. My transcription of Heinzel's flat-top windows (Heinzel, Ruediger and Schilling 2002, Section D.3, Eqs. 166 to
+     197) gives what the report prints for each: the NENBW, the flatness, the highest sidelobe and its offset, and for
+     the windows called D the condition 1 + sum c_k = 0 (Eq. 161). HFT169D's printed coefficients (Eq. 182, eight
+     decimals) meet neither the printed sidelobe level nor Eq. 161 exactly; the check states the bounds the printed
+     precision allows and what the last coefficient would have to be.
+  3. Every FFT frame's band levels from SciPy against the engine's frames_*.csv (all eight windows the engine has).
   4. Three frames' spectra against the engine's spectra_1000.csv, bin by bin.
-Then the projection: the same frames through HFT95, HFT90D, HFT116D and HFT144D, which the engine does not have.
+Then the projection: the same frames through every window, including Heinzel's HFT95 and HFT169D to HFT248D, which the
+engine does not have.
 """
 import argparse
 import csv
@@ -90,16 +94,27 @@ def continuous_response(c, f):
     return np.sin(np.pi * f) / np.pi * s
 
 
-def highest_sidelobe(c):
-    """The highest sidelobe beyond the first zero (at as many bins as the window has terms): (level dB, offset)."""
-    first_zero = len(c) + 1
-    f = np.arange(first_zero + 5e-4, 60.0, 1e-3)
+def peak_in(c, lo, hi):
+    """The largest |W| between lo and hi bins (off the whole bins), refined: (level dB, offset)."""
+    f = np.arange(lo + 5e-4, hi, 1e-3)
     r = np.abs(continuous_response(c, f))
     i = int(np.argmax(r))
     fine = np.arange(f[i] - 2e-3, f[i] + 2e-3, 1e-6)
     rf = np.abs(continuous_response(c, fine))
     j = int(np.argmax(rf))
     return 20 * np.log10(rf[j]), fine[j]
+
+
+def highest_sidelobe(c):
+    """The highest sidelobe beyond the first zero (at as many bins as the window has terms) up to 60 bins. The flat
+    tops are equiripple, many sidelobes within a few hundredths of a dB of the highest, so its offset is not the
+    report's; sidelobe_at gives the one the report locates."""
+    return peak_in(c, len(c) + 1, 60.0)
+
+
+def sidelobe_at(c, at):
+    """The sidelobe whose peak lies within 0.3 bins of the offset the report gives."""
+    return peak_in(c, at - 0.3, at + 0.3)
 
 
 def tone(f0, seconds=SECONDS):
@@ -154,7 +169,8 @@ def main():
                           np.max(np.abs(ft_engine - windows.flattop(N, sym=False))), 0, 1e-12)
     failures += not check("4-term Blackman-Harris: largest difference from scipy.signal.windows.blackmanharris",
                           np.max(np.abs(bh_engine - windows.blackmanharris(N, sym=False))), 0, 1e-12)
-    failures += not check("flat top: w(0)", windows.flattop(N, sym=False)[0], -4.21052e-4, 1e-9)
+    # a0 - a1 + a2 - a3 + a4 of SciPy's coefficients, exactly -0.000421051 in decimals
+    failures += not check("flat top: w(0)", windows.flattop(N, sym=False)[0], -4.21051e-4, 1e-15)
 
     print("2. Heinzel's flat-top windows as transcribed, against the values the report prints for them")
     print("   (flatness: the windows are equiripple, +e near 0.32 bins and -e at 0.5 bins, and the report prints one")
@@ -166,13 +182,28 @@ def main():
         r = response_db(w, np.linspace(0, 0.5, 501))
         failures += not check(f"{name}: flatness, largest |deviation| within half a bin (dB)", np.max(np.abs(r)),
                               abs(flat_ref), 2e-4)
-        level, at = highest_sidelobe(c)
-        failures += not check(f"{name}: highest sidelobe (dB)", level, psll_ref, 0.1)
-        failures += not check(f"{name}: its offset (bins)", at, at_ref, 0.01)
+        # HFT169D: its eight-decimal coefficients (Eq. 182) can each be off by 5e-9, so 1 + sum c_k by up to 7 x 5e-9
+        # (c_0 = 1 is exact), and W(f) = sin(pi f) / pi sum_m c_m f / (f^2 - m^2) near its highest sidelobe (10.41
+        # bins, where the seven factors f / (f^2 - m^2), m = 1 .. 7, add to 0.858) by up to 5e-9 x 0.858 / pi
+        # = 1.37e-9, against the printed sidelobe's 10^(-169.5 / 20) = 3.35e-9: from +3.0 to -4.6 dB. The others carry
+        # more digits than their sidelobes need.
+        loose = name == "HFT169D"
+        level, at = sidelobe_at(c, at_ref)
+        failures += not check(f"{name}: the sidelobe near {at_ref} bins (dB)", level, psll_ref, 3.0 if loose else 0.1)
+        failures += not check(f"{name}: its offset (bins)", at, at_ref, 0.02 if loose else 0.01)
+        top, top_at = highest_sidelobe(c)
+        failures += not check(f"{name}: no sidelobe higher, up to 60 bins (highest, at {top_at:.2f} bins, dB)",
+                              max(top, psll_ref), psll_ref, 3.0 if loose else 0.1)
         if name.endswith("D"):
-            failures += not check(f"{name}: w(0) = 1 + sum c_k (Eq. 161)", 1 + sum(c), 0, 1e-12)
+            failures += not check(f"{name}: w(0) = 1 + sum c_k (Eq. 161)", 1 + sum(c), 0, 3.5e-8 if loose else 1e-12)
         else:
             print(f"       w(0) = 1 + sum c_k = {1 + sum(c):.7f} (not continuous at the ends)")
+        if loose:
+            fixed = list(c)
+            fixed[-1] -= 1 + sum(c)  # the last coefficient that meets Eq. 161 exactly
+            lv, lat = sidelobe_at(fixed, at_ref)
+            print(f"       with c_7 = {fixed[-1]:.8f}, which meets Eq. 161, the sidelobe near {at_ref} bins is "
+                  f"{lv:.2f} dB at {lat:.3f} bins")
 
     all_windows = {
         "rectangular": np.ones(N),
@@ -182,7 +213,7 @@ def main():
         "blackman-harris-7": windows.general_cosine(N, coef["bh7"], sym=False),
     }
     for name, (c, *_rest) in HEINZEL.items():
-        all_windows[name] = heinzel_window(c)
+        all_windows[name.lower()] = heinzel_window(c)  # the engine's names: hft90d, hft116d, hft144d
     ft = all_windows["flattop"]
     print(f"   scipy flat top: NENBW {N * np.sum(ft ** 2) / np.sum(ft) ** 2:.4f} bins, flatness at half a bin "
           f"{response_db(ft, [0.5])[0]:.4f} dB, w(0)/mean {ft[0] / np.mean(ft):.3e}")

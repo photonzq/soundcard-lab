@@ -2195,8 +2195,10 @@ int r_gen_table(mg_connection* conn, void*) {
         return 409;
     }
     s.kind = "table";
-    // If a long WAV/recording exceeds the cycle harmonic limit (4096 samples) while sub==0, default to native loop.
-    if (s.sub == 0 && prep.samples.size() > kMaxArbHarmonicTable) s.sub = 1;
+    // A long WAV or recording uploaded while the row is in cycle mode starts as a native loop, which it nearly always
+    // is; cycle mode stays available for a table of any length (plan Section 57).
+    constexpr size_t kCycleDefaultMax = 4096;
+    if (s.sub == 0 && prep.samples.size() > kCycleDefaultMax) s.sub = 1;
     const bool is_dim = mode == "preset" && (preset_param == "dim30" || preset_param == "dim100");
     bool have_preset_freq = false;
     double preset_freq = 0.0;

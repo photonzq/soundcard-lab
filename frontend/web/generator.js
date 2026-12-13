@@ -2224,7 +2224,9 @@ function drawFreq() {
     // (half the rate by default), on either axis; no highest frequency above half the rate offered
     fitFreqLists($("pv-fmax"), rate);
     const [lo, hi] = freqLimits($("pv-fmin"), $("pv-fmax"));
-    const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192, lo, hi);
+    // before the first frame, the bin of the length chosen
+    const ax = freqAxisOf($("pv-xaxis").value === "log", rate,
+                          specFrame ? specFrame.dx : rate / (parseInt($("pv-nfft").value, 10) || 32768), lo, hi);
     const pu = previewUnits(), top = spectrumTop(pu), bottom = top + parseFloat($("pv-bottom").value);
     const X = f => ax.frac(f) * P.pw;
     const Y = v => (top - v) / (top - bottom) * P.ph;
@@ -2472,7 +2474,22 @@ function outReplyKind(text) {
     return "error";
 }
 
+// Open / Reopen (plan Sections 61 and 62): enabled while a stream is lost or failed, the engine running on with its
+// results ("Reopen"), and while none is open and the device list holds a device ("Open"); it opens the device selected
+// in the Device list, in the mode shown, as choosing it there does: the list cannot, since a device already selected
+// changes nothing when chosen again.
+const streamGone = s => !!s && (s.state === "device lost" || s.state === "error");
+function showReopen(id, s, devices) {
+    const el = $(id);
+    if (!el) return;
+    const on = streamGone(s) || (!s && (devices || []).length > 0);
+    if (el.disabled !== !on) el.disabled = !on;
+    const label = s ? "Reopen" : "Open";
+    if (el.textContent !== label) el.textContent = label;
+}
+
 function showOutputDevice(m) {
+    showReopen("out-reopen", m.output, (m.devices || {}).outputs);
     const sel = $("out-device"), outMode = $("out-mode");
     if (!sel || !outMode) return;
     const dv = m.devices || {inputs: [], outputs: []};
@@ -2521,13 +2538,19 @@ function sendOutput(how) {
         showOutputDevice(state);
         return;
     }
+    send(Object.assign({type: "output"}, selectedOutput(how)));
+}
+
+// The device selected with its mode (how: "device" when the device was chosen, "mode" when the mode was); on Linux a
+// card with exclusive mode and PipeWire's default with shared mode.
+function selectedOutput(how) {
     let mode = $("out-mode").value, device = $("out-device").value;
     if (onLinux(state)) {
         const list = state.devices ? state.devices.outputs : [];
         if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
         else device = linuxOutDevice(list, $("out-device"), mode === "exclusive");
     }
-    send({type: "output", mode, device});
+    return {mode, device};
 }
 
 function showState(m) {
@@ -2657,6 +2680,7 @@ function connect() {
 
 $("out-mode").addEventListener("change", () => sendOutput("mode"));
 $("out-device").addEventListener("change", () => sendOutput("device"));
+$("out-reopen").addEventListener("click", () => send(Object.assign({type: "output"}, selectedOutput("device"))));
 $("out-refresh").addEventListener("click", () => {
     outRefreshAsked = state && state.devices ? state.devices.refreshes : 0;
     send({type: "devices", action: "refresh"});

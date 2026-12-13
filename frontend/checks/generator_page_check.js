@@ -2293,5 +2293,20 @@ console.log("the preview's phase trigger");
           !dg().some(e => e.className.split(" ").includes("held")) && !juncs().some(c => c.disabled) ? 1 : 0, 1, 0);
 }
 
+// ---- Reopen after a lost output device (framework_plan.md, Section 61) --------------------------------------------------
+{
+    const lost = JSON.parse(stateMsg(stream("output", 2), srcs));
+    deliver(JSON.stringify(lost));
+    check("Reopen: disabled while the output runs (1 = yes)", elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
+    lost.output.state = "device lost";
+    deliver(JSON.stringify(lost));
+    check("Reopen: enabled once the output device is lost (1 = yes)", elements["out-reopen"].disabled === false ? 1 : 0, 1, 0);
+    const n = sent.length;
+    fire(elements["out-reopen"], "click");
+    const re = sent.slice(n).map(x => typeof x === "string" ? JSON.parse(x) : x).filter(x => x.type === "output").pop();
+    check("  and sends the output in the mode shown, on the device selected (1 = yes)",
+          re && re.device === elements["out-device"].value && re.mode === elements["out-mode"].value ? 1 : 0, 1, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

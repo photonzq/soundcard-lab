@@ -454,16 +454,16 @@ yes(`SWP-17: the stop level corrected: the field error goes ("${P.byId("sw-messa
     P.byId("sw-message").textContent === "" && !/status-/.test(P.byId("sw-message").className));
 P.set("sw-lstart", "-100");
 P.set("sw-lstop", "0");
-P.set("sw-lstep", "0.01");
+P.set("sw-lstep", "0.000005");
 P.click("sw-start");
-yes(`over 2000 steps: said ("${P.byId("sw-message").textContent}"), nothing sent`, P.sent.length === nSent &&
-    /at most 2000/.test(P.byId("sw-message").textContent));
-P.set("sw-lstep", "0.04");
-yes(`SWP-17: still over 2000 steps: the error follows the fields ("${P.byId("sw-message").textContent}")`,
-    P.byId("sw-message").textContent === "2501 levels by 1 frequency make 2501 steps; at most 2000." &&
+yes(`over 10^7 steps (the memory guard): said ("${P.byId("sw-message").textContent}"), nothing sent`,
+    P.sent.length === nSent && /at most 10000000/.test(P.byId("sw-message").textContent));
+P.set("sw-lstep", "0.000009");
+yes(`SWP-17: still over 10^7 steps: the error follows the fields ("${P.byId("sw-message").textContent}")`,
+    P.byId("sw-message").textContent === "11111112 levels by 1 frequency make 11111112 steps; at most 10000000." &&
     /status-error/.test(P.byId("sw-message").className));
 P.set("sw-lstep", "2");
-yes("SWP-17: within 2000 steps again: the error goes", P.byId("sw-message").textContent === "");
+yes("SWP-17: within 10^7 steps again: the error goes", P.byId("sw-message").textContent === "");
 P.set("sw-reference", "1");
 P.click("sw-start");
 yes(`SWP-17: the same response and reference input: said ("${P.byId("sw-message").textContent}"), nothing sent`,

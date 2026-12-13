@@ -2,6 +2,7 @@
 #include "histogram.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 
@@ -88,11 +89,21 @@ uint32_t hist_bin(double x, double lo, double hi, uint32_t bins, int* where) {
     return k >= static_cast<double>(bins) ? bins - 1 : static_cast<uint32_t>(k);  // x = hi: the last bin
 }
 
-static bool power_of_two_bins(uint32_t b) { return b >= 64 && b <= 4096 && (b & (b - 1)) == 0; }
+// Any number of bins and any time (plan Section 57). Over a time of T seconds the histogram keeps blocks of
+// max(0.1 s, T / 100), so that the time is followed to 1 % with at most 100 blocks; the blocks' counts must fit in
+// kHistMemory bytes.
+constexpr double kHistMemory = 512.0 * 1024 * 1024;
+static double hist_block_seconds(double window_s) { return std::max(0.1, window_s / 100.0); }
+static size_t hist_ring_blocks(double window_s) {
+    return window_s > 0 ? static_cast<size_t>(std::ceil(window_s / hist_block_seconds(window_s) - 1e-9)) : 0;
+}
+static bool hist_fits(uint32_t channels, uint32_t bins, double window_s) {
+    return (static_cast<double>(hist_ring_blocks(window_s)) + 2.0) * channels * (bins + 4.0) * 8.0 <= kHistMemory;
+}
 
 bool hist_init(HistAccum* h, uint32_t channels, uint32_t bins, double lo, double hi, double window_s, double rate) {
-    if (channels == 0 || !(rate > 0) || !power_of_two_bins(bins) || !(lo >= -1.0) || !(hi <= 1.0) || !(lo < hi) ||
-        !(window_s == 0.0 || window_s == 1.0 || window_s == 10.0))
+    if (channels == 0 || !(rate > 0) || bins < 1 || !(lo >= -1.0) || !(hi <= 1.0) || !(lo < hi) ||
+        !(window_s >= 0.0 && window_s <= 1e12) || !hist_fits(channels, bins, window_s))
         return false;
     h->channels = channels;
     h->bins = bins;
@@ -100,10 +111,10 @@ bool hist_init(HistAccum* h, uint32_t channels, uint32_t bins, double lo, double
     h->hi = hi;
     h->window_s = window_s;
     h->rate = rate;
-    h->block_frames = std::max<uint64_t>(1, static_cast<uint64_t>(std::llround(0.1 * rate)));
+    h->block_frames = std::max<uint64_t>(1, static_cast<uint64_t>(std::llround(hist_block_seconds(window_s) * rate)));
     hist_block_init(&h->total, channels, bins);
     hist_block_init(&h->current, channels, bins);
-    const size_t cap = window_s > 0 ? static_cast<size_t>(std::llround(window_s * 10.0)) : 0;
+    const size_t cap = hist_ring_blocks(window_s);
     h->ring.assign(cap, HistBlock());
     for (HistBlock& b : h->ring) hist_block_init(&b, channels, bins);
     h->ring_next = h->ring_count = 0;
@@ -262,16 +273,20 @@ bool histogram_handle(const char* kind, const Msg* m) {
     if (mhas(m, "window_s")) s.window_s = mnum(m, "window_s", s.window_s);
     if (mhas(m, "hold")) s.hold = mbool(m, "hold", s.hold);
     if (mhas(m, "seq")) s.seq = mnum(m, "seq", s.seq);
-    if (!power_of_two_bins(s.bins)) {
-        g_message = "bins refused: a power of two from 64 to 4096";
+    if (s.bins < 1) {
+        g_message = "bins refused: at least 1";
         return true;
     }
     if (!(s.lo >= -1.0 && s.hi <= 1.0 && s.lo < s.hi)) {
         g_message = "range refused: from -1 to 1 FS, its low end below its high end";
         return true;
     }
-    if (!(s.window_s == 0.0 || s.window_s == 1.0 || s.window_s == 10.0)) {
-        g_message = "time refused: until cleared (0), the last second (1) or the last ten seconds (10)";
+    if (!(s.window_s >= 0.0 && s.window_s <= 1e12)) {
+        g_message = "time refused: until cleared (0) or the last seconds (above 0)";
+        return true;
+    }
+    if (G->stream != nullptr && !hist_fits(G->stream->channels, s.bins, s.window_s)) {
+        g_message = "refused: these bins over this time need more than 512 MB; fewer bins or a shorter time";
         return true;
     }
     const bool restart = s.bins != g_set.bins || s.lo != g_set.lo || s.hi != g_set.hi || s.window_s != g_set.window_s;

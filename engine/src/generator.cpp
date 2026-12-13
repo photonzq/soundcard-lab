@@ -678,7 +678,8 @@ static double harmonic_value(const Generator* g, const Source* s, uint64_t n) {
     const uint64_t P = tone_phase_at(&s->tone, n), step = tone_step_at(&s->tone, n);
     const double f = static_cast<double>(step) / kTwoTo64;  // cycles per frame
     if (!(f > 0.0)) return 0.0;
-    uint32_t K = s->n_coef;
+    // at most the harmonics below 0.45 fs, and kMaxCycleHarmonics a frame (the render thread's budget; plan Section 57)
+    uint32_t K = s->n_coef < kMaxCycleHarmonics ? s->n_coef : kMaxCycleHarmonics;
     const double kmax = 0.45 / f;
     if (kmax < K) K = static_cast<uint32_t>(kmax);
     if (K == 0) return 0.0;

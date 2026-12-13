@@ -242,12 +242,25 @@ int main() {
     std::printf("settings refused\n");
     {
         HistAccum h;
-        check("bins 100, not a power of two (1 = refused)", hist_init(&h, 1, 100, -1, 1, 0, 48000) ? 0 : 1, 1, 0);
-        check("bins 8192, too many", hist_init(&h, 1, 8192, -1, 1, 0, 48000) ? 0 : 1, 1, 0);
+        check("no bins (1 = refused)", hist_init(&h, 1, 0, -1, 1, 0, 48000) ? 0 : 1, 1, 0);
         check("low end above the high end", hist_init(&h, 1, 256, 0.5, 0.2, 0, 48000) ? 0 : 1, 1, 0);
         check("a range beyond full scale", hist_init(&h, 1, 256, -2, 1, 0, 48000) ? 0 : 1, 1, 0);
-        check("the last 5 s", hist_init(&h, 1, 256, -1, 1, 5, 48000) ? 0 : 1, 1, 0);
+        check("a time below 0 s", hist_init(&h, 1, 256, -1, 1, -1, 48000) ? 0 : 1, 1, 0);
+        check("65536 bins over a day on 16 channels: blocks over 512 MB", hist_init(&h, 16, 65536, -1, 1, 86400, 48000)
+              ? 0 : 1, 1, 0);
         check("good settings accepted (1 = accepted)", hist_init(&h, 1, 256, -1, 1, 10, 48000) ? 1 : 0, 1, 0);
+    }
+
+    std::printf("any number of bins and any time (plan Section 57)\n");
+    {
+        HistAccum h;
+        check("100 bins, not a power of two (1 = accepted)", hist_init(&h, 1, 100, -1, 1, 0, 48000) ? 1 : 0, 1, 0);
+        check("8192 bins (1 = accepted)", hist_init(&h, 1, 8192, -1, 1, 0, 48000) ? 1 : 0, 1, 0);
+        check("the last 5 s (1 = accepted)", hist_init(&h, 1, 256, -1, 1, 5, 48000) ? 1 : 0, 1, 0);
+        check("  its blocks: 50 of 0.1 s", static_cast<double>(h.ring.size()), 50, 0);
+        check("the last hour (1 = accepted)", hist_init(&h, 2, 1024, -1, 1, 3600, 48000) ? 1 : 0, 1, 0);
+        check("  its blocks: 100", static_cast<double>(h.ring.size()), 100, 0);
+        check("  each 36 s long (frames)", static_cast<double>(h.block_frames), 36.0 * 48000, 0);
     }
 
     std::printf("%d of %d checks failed\n", g_failed, g_count);

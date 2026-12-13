@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "frontend"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "frontend"))
 from scm_client import input_filter as IF  # noqa: E402  the gateway's design
 
 BLK_GAP, BLK_SESSION_START, BLK_FILTER_BREAK = 1 << 3, 1 << 5, 1 << 9

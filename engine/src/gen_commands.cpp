@@ -529,8 +529,7 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
             REFUSE("no table loaded");
         if (!level_ok) REFUSE("level must be 0 or more");
         if (r->sub == 0) {
-            if (r->table_len < 3 || r->table_len > kMaxArbHarmonicTable)
-                REFUSE("cycle table: 3 to 4096 samples");
+            if (r->table_len < 3) REFUSE("cycle table: at least 3 samples");
             if (!(r->freq > 0.0 && r->freq < nyq)) REFUSE("frequency not in 0 to fs/2");
             n = gen_add_table(st, mask, r->table_data, r->table_len, TABLE_HARMONIC, r->freq, r->amplitude, 0,
                               UINT64_MAX, ramp, r->phase_rad);

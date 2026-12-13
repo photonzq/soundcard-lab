@@ -163,8 +163,8 @@ static_assert(sizeof(kFraWaitTrigger) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraAnalyzing) <= sizeof(CommandRecord::reply),
               "an FRA reply holds at most 31 characters");
 
-constexpr uint32_t kScopePoints = 8192;   // values per channel of a scope result (the gateway asks for 2 per pixel)
-constexpr uint32_t kMaxNfft = 262144;     // longest spectrum segment
+constexpr uint32_t kScopePoints = 131072;  // values per channel of a scope result (the gateway asks for 2 per pixel)
+constexpr uint32_t kMaxNfft = 524288;      // longest spectrum segment (plan Section 57: both enlarged)
 constexpr double kAutoTimeoutS = 0.25;    // auto trigger: an untriggered trace after this long without a trigger
 
 struct Options {
@@ -550,6 +550,7 @@ int main(int argc, char** argv) {
     // ---- streams -------------------------------------------------------------------------------------------------
     AudioStream rs = {};
     Input in;
+    in.ws = AudioStream{};  // no endpoint until one opens (an engine may run without an input: plan Section 62)
     in.slot = -1;
     int rslot = -1;
     bool sysfx_held = false;  // the engine holds the input endpoint's enhancements off
@@ -571,18 +572,18 @@ int main(int argc, char** argv) {
         return 1;
     }
     bool have_gen = false;
+    // An endpoint missing at the start (the interface unplugged, an index that names none) leaves the engine running
+    // without that stream; codes 60 and 64 open one later (plan Section 62).
     wchar_t cap_id[256], ren_id[256];
-    if (!device_id_at(false, o.capture_device, cap_id, 256, err, sizeof(err)) ||
-        !device_id_at(true, o.render_device, ren_id, 256, err, sizeof(err))) {
-        std::printf("%s\n", err);
-        return 1;
-    }
-    if (!o.no_capture) {
-        if (!input_open(&in, &host, o, cap_id, o.capture_share, o.processing, false, err, sizeof(err))) {
-            std::printf("capture stream: %s\n", err);
-            return 1;
-        }
-        print_stream("input", in.ws);
+    bool have_cap_id = device_id_at(false, o.capture_device, cap_id, 256, err, sizeof(err));
+    if (!have_cap_id && !o.no_capture) std::printf("capture endpoint: %s; the engine runs without an input; plug the device in, refresh the device list and choose it on the main page\n", err);
+    bool have_ren_id = device_id_at(true, o.render_device, ren_id, 256, err, sizeof(err));
+    if (!have_ren_id && !o.no_render) std::printf("render endpoint: %s; the engine runs without an output; plug the device in, refresh the device list and choose it on the main page\n", err);
+    if (!o.no_capture && have_cap_id) {
+        if (input_open(&in, &host, o, cap_id, o.capture_share, o.processing, false, err, sizeof(err)))
+            print_stream("input", in.ws);
+        else
+            std::printf("capture stream: %s; the engine runs without an input; plug the device in, refresh the device list and choose it on the main page\n", err);
     }
     // The output: opened, started and closed by these steps, so that it can be reopened on another endpoint (code 64).
     // The generator, its staging copy and the command queue are made for the output's channels and rate, and made
@@ -666,12 +667,13 @@ int main(int argc, char** argv) {
             have_gen = false;
         }
     };
-    if (!o.no_render) {
-        if (!render_open(ren_id, o.render_share, err, sizeof(err))) {
-            std::printf("render stream: %s\n", err);
-            return 1;
-        }
-        print_stream("output", rs);
+    // An output whose device was lost stays open, its thread ended (plan Section 61): it plays nothing until reopened.
+    auto output_running = [&]() { return rslot >= 0 && rend.load() < 0; };
+    if (!o.no_render && have_ren_id) {
+        if (render_open(ren_id, o.render_share, err, sizeof(err)))
+            print_stream("output", rs);
+        else
+            std::printf("render stream: %s; the engine runs without an output; plug the device in, refresh the device list and choose it on the main page\n", err);
     }
 
     // The device list (Section 17.6): every active endpoint, for the page's device selectors.
@@ -850,7 +852,8 @@ int main(int argc, char** argv) {
     auto live_attach = [&]() -> bool {
         if (in.slot < 0) return false;
         char e[256];
-        max_trace = in.ws.rate;  // the longest trace: 1 s
+        // the longest trace: 10 s, at most the input's ring less 0.1 s (live_max_trace_frames; plan Section 57)
+        max_trace = live_max_trace_frames(in.ws.rate, host.slots[in.slot].views.ring.capacity);
         fs_in = static_cast<double>(in.ws.rate);
         void* res = host_create_results(&host, in.slot, kScopePoints, kMaxNfft, e, sizeof(e));
         if (res == nullptr) {
@@ -1053,6 +1056,20 @@ int main(int argc, char** argv) {
         host_publish_state(&host);
         return ok;
     };
+    // SCM_TEST_DEVICE_LOSS=input:S or output:S: that stream ends S seconds after the start as a lost device would,
+    // to check the path below without unplugging anything (plan Section 61).
+    int loss_test = -1;  // 0 the input, 1 the output; -1 none
+    uint64_t loss_test_ms = 0;
+    if (const char* lt = std::getenv("SCM_TEST_DEVICE_LOSS")) {
+        const bool output = std::strncmp(lt, "output:", 7) == 0;
+        if (output || std::strncmp(lt, "input:", 6) == 0) {
+            loss_test = output ? 1 : 0;
+            loss_test_ms = now_ms() + static_cast<uint64_t>(1000.0 * std::atof(lt + (output ? 7 : 6)));
+            std::printf("test: the %s stream will end as a lost device would, at SCM_TEST_DEVICE_LOSS=%s\n",
+                        output ? "output" : "input", lt);
+        }
+    }
+    bool in_lost_said = false, out_lost_said = false;  // the loss of the stream now open has been dealt with
     while (!g_stop.load() && !shutdown) {
         observe_stop();
         fra_poll(fra, queue, host.results);
@@ -1076,8 +1093,8 @@ int main(int argc, char** argv) {
                 break;
             case CMD_TONE_SET:
             case CMD_TONE_OFF: {
-                if (rslot < 0) {
-                    fail(r, &status, 1, "no output stream");
+                if (!output_running()) {
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 if (r->target >= kMaxTones) {
@@ -1259,10 +1276,11 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (action == 0) {
-                    if (mode < 0 || mode > SAVG_EXPONENTIAL || count < 0 || count > 1000000 ||
+                    if (mode < 0 || mode > SAVG_EXPONENTIAL || count < 0 || count > 4294967295ll ||
                         (mode == SAVG_EXPONENTIAL && count < 1)) {
-                        DETAIL("requested: mode %lld (0 off, 1 linear, 2 exponential), count %lld (0 to 1000000; the "
-                               "exponential's at least 1)", static_cast<long long>(mode), static_cast<long long>(count));
+                        DETAIL("requested: mode %lld (0 off, 1 linear, 2 exponential), count %lld (0 to 4294967295, "
+                               "32 bits; the exponential's at least 1)", static_cast<long long>(mode),
+                               static_cast<long long>(count));
                         fail(r, &status, 3, "average mode or count out of range");
                         break;
                     }
@@ -1309,8 +1327,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "FFT length out of range");
                     break;
                 }
-                if (!(overlap >= 0.0 && overlap <= 0.875)) {
-                    DETAIL("requested: overlap %g; allowed: 0 to 0.875", overlap);
+                if (!(overlap >= 0.0 && overlap < 1.0)) {  // the hop at least one frame (plan Section 57)
+                    DETAIL("requested: overlap %g; allowed: 0 to below 1", overlap);
                     fail(r, &status, 3, "overlap out of range");
                     break;
                 }
@@ -1408,8 +1426,8 @@ int main(int argc, char** argv) {
                 reply(r, 0, "offset set");
                 break;
             case CMD_SOURCE_SET: {
-                if (rslot < 0) {
-                    fail(r, &status, 1, "no output stream");
+                if (!output_running()) {
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 if (r->target >= kMaxSourceSlots) {
@@ -1453,9 +1471,9 @@ int main(int argc, char** argv) {
                         fail(r, &status, 3, "stream open mismatch");
                         break;
                     }
-                    if (r->args[1] > 10.0 * (1.0 + 1e-9)) {
-                        DETAIL("requested: stream gain %.2f dB; at most +20 dB", 20.0 * std::log10(r->args[1]));
-                        fail(r, &status, 3, "gain above +20 dB");
+                    if (!(std::isfinite(r->args[1]) && r->args[1] >= 0.0)) {  // any gain (plan Section 57)
+                        DETAIL("requested: stream gain %g (linear); it must be finite and not negative", r->args[1]);
+                        fail(r, &status, 3, "gain not a finite number");
                         break;
                     }
                     q.play = v;
@@ -1494,10 +1512,6 @@ int main(int argc, char** argv) {
                         DETAIL("requested: gain %.2f dB; the gain limit is %.2f dB (command 44)",
                                20.0 * std::log10(q.amplitude), pass_gain_limit_db);
                         fail(r, &status, 3, "gain above the gain limit");
-                        break;
-                    }
-                    if (q.amplitude > 0.0 && q.amplitude < 1e-3 * (1.0 - 1e-9)) {
-                        fail(r, &status, 3, "gain below -60 dB");
                         break;
                     }
                 }
@@ -1582,8 +1596,8 @@ int main(int argc, char** argv) {
             }
             case CMD_SOURCE_OFF:
             case CMD_SOURCE_BURST: {
-                if (rslot < 0) {
-                    fail(r, &status, 1, "no output stream");
+                if (!output_running()) {
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 if (r->target >= kMaxSourceSlots) {
@@ -1617,8 +1631,8 @@ int main(int argc, char** argv) {
                 break;
             }
             case CMD_SOURCE_STATUS:
-                if (rslot < 0) {
-                    fail(r, &status, 1, "no output stream");
+                if (!output_running()) {
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 r->results[0] = static_cast<double>(queue->slot_playing.load(std::memory_order_relaxed));
@@ -1730,8 +1744,8 @@ int main(int argc, char** argv) {
             case CMD_GEN_FILTER_TAPS:
             case CMD_GEN_FILTER_APPLY:
             case CMD_GEN_FILTER_OFF: {  // a filter on each generator source (interfaces.md, Section 25.3)
-                if (rslot < 0) {
-                    fail(r, &status, 1, "no output stream");
+                if (!output_running()) {
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 if (r->target >= kGfSlots) {
@@ -1773,8 +1787,10 @@ int main(int argc, char** argv) {
             }
             case CMD_PASS_SET: {  // the pass-through's settings (interfaces.md, Section 23.2)
                 const double margin = r->args[0], latency = r->args[1], glim = r->args[2];
-                if (!(margin > 0.0 && margin <= 0.05)) {
-                    fail(r, &status, 3, "margin not in 0 to 50 ms");
+                if (!(margin > 0.0 && margin <= 0.5 * o.ring_seconds)) {  // as the latency (plan Section 57)
+                    DETAIL("requested: margin %g s; above 0 and at most half the input ring, %g s", margin,
+                           0.5 * o.ring_seconds);
+                    fail(r, &status, 3, "margin out of range");
                     break;
                 }
                 if (!(latency >= 0.0 && latency <= 0.5 * o.ring_seconds)) {
@@ -1782,8 +1798,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "latency out of range");
                     break;
                 }
-                if (!(glim >= -60.0 && glim <= 40.0)) {
-                    fail(r, &status, 3, "gain limit not in -60 to 40 dB");
+                if (!std::isfinite(glim)) {  // any gain limit (plan Section 57)
+                    fail(r, &status, 3, "gain limit not a number");
                     break;
                 }
                 pass_cfg.margin_s = margin;
@@ -2305,8 +2321,8 @@ int main(int argc, char** argv) {
                     c.out_min = r->args[3];
                     c.out_max = r->args[4];
                     c.slew = r->args[5];
-                    if (rslot < 0) {
-                        fail(r, &status, 1, "no output stream to act on");
+                    if (!output_running()) {
+                        fail(r, &status, 1, rslot < 0 ? "no output stream to act on" : "output device disconnected");
                         break;
                     }
                     if (!ctl_set(g_ctl, &c)) {
@@ -2360,13 +2376,28 @@ int main(int argc, char** argv) {
                     fail(r, &status, 6, "cancel the FRA sweep first");
                     break;
                 }
-                if (in.slot < 0) {
-                    fail(r, &status, 1, "no input stream");
-                    break;
-                }
                 const int64_t m = r->iargs[0];
                 ShareMode sh = m == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
                 ProcessingMode pm = m == 1 ? PROC_DEFAULT : PROC_RAW;
+                if (in.slot < 0) {  // no input open: open one, on the endpoint named or the default (plan Section 62)
+                    wchar_t dev[256];
+                    if (!device_id_of_text(r->text, sizeof(r->text), dev, 256)) dev[0] = 0;
+                    if (input_open(&in, &host, o, dev, sh, pm, false, err, sizeof(err))) {
+                        input_start(&in, &host);
+                        live_attach();
+                        pass_attach();
+                        devices_mark();
+                        controls_update(true, true);
+                        host_publish_state(&host);
+                        print_stream("input", in.ws);
+                        r->results[0] = in.slot;
+                        reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
+                    } else {
+                        std::printf("opening the input: %s\n", err);
+                        fail(r, &status, 6, "open failed; no input");
+                    }
+                    break;
+                }
                 wchar_t dev[256];
                 const bool other = device_id_of_text(r->text, sizeof(r->text), dev, 256) && std::wcscmp(dev, in.ws.id) != 0;
                 if (other && sysfx_held) {  // the enhancements were switched off on the endpoint the input leaves
@@ -2516,11 +2547,26 @@ int main(int argc, char** argv) {
                     fail(r, &status, 6, "cancel the FRA sweep first");
                     break;
                 }
-                if (rslot < 0) {
-                    fail(r, &status, 1, "no output stream");
+                const ShareMode sh = r->iargs[0] == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
+                if (rslot < 0) {  // no output open: open one, on the endpoint named or the default (plan Section 62)
+                    wchar_t dev[256];
+                    if (!device_id_of_text(r->text, sizeof(r->text), dev, 256)) dev[0] = 0;
+                    for (int& k : tone_owner) k = -1;
+                    for (int& k : source_owner) k = -1;
+                    if (render_open(dev, sh, err, sizeof(err))) {
+                        render_start();
+                        pass_attach();  // the pass-through's input, now that an output plays it
+                        devices_mark();
+                        host_publish_state(&host);
+                        print_stream("output", rs);
+                        r->results[0] = rslot;
+                        reply(r, 0, sh == SHARE_EXCLUSIVE ? "output exclusive" : "output shared");
+                    } else {
+                        std::printf("opening the output: %s\n", err);
+                        fail(r, &status, 6, "open failed; no output");
+                    }
                     break;
                 }
-                const ShareMode sh = r->iargs[0] == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
                 wchar_t dev[256], old_id[256];
                 std::wcsncpy(old_id, rs.id, 255);
                 old_id[255] = 0;
@@ -2558,6 +2604,11 @@ int main(int argc, char** argv) {
                 const bool external = excitation == 6;
                 if (!live_ready || (!external && rslot < 0)) {
                     fail(r, &status, 1, "FRA needs input and output");
+                    break;
+                }
+                if (in.end.load() >= 0 || (!external && !output_running())) {
+                    fail(r, &status, 1, in.end.load() >= 0 ? "input device disconnected"
+                                                           : "output device disconnected");
                     break;
                 }
                 if (fra.worker.joinable()) {
@@ -2866,9 +2917,51 @@ int main(int argc, char** argv) {
             else
                 vol_out.valid = false;
         }
-        if ((in.slot >= 0 && in.end.load() >= 0) || (rslot >= 0 && rend.load() >= 0)) {
-            std::printf("a stream ended (input %d, output %d)\n", in.end.load(), rend.load());
-            break;
+        if (loss_test >= 0 && t >= loss_test_ms) {  // SCM_TEST_DEVICE_LOSS: as the platform's loop does on a lost device
+            if (loss_test == 0 && in.slot >= 0 && in.end.load() < 0) {
+                in.stop.store(1);
+                if (in.thread.joinable()) in.thread.join();
+                event_write(&host.control.events, static_cast<uint32_t>(in.slot), EV_DEVICE_LOST,
+                            ring_write_count(&host.slots[in.slot].views.ring), 0, 0, 0, 0, nullptr);
+                in.end.store(LOOP_DEVICE_LOST);
+            } else if (loss_test == 1 && rslot >= 0 && rend.load() < 0) {
+                rstop.store(1);
+                if (render.joinable()) render.join();
+                event_write(&host.control.events, static_cast<uint32_t>(rslot), EV_DEVICE_LOST, 0, 0, 0, 0, 0, nullptr);
+                rend.store(LOOP_DEVICE_LOST);
+            }
+            loss_test = -1;
+        }
+        // A stream whose device was lost, or that failed, while the engine runs (plan Section 61): its slot stays open
+        // in that state with its mappings, the results and the live processing as they were, so that every result can
+        // still be read and exported; the engine keeps running, and codes 60 and 64 reopen the stream.
+        if (in.slot < 0 || in.end.load() < 0) in_lost_said = false;
+        if (rslot < 0 || rend.load() < 0) out_lost_said = false;
+        if (in.slot >= 0 && in.end.load() >= 0 && !in_lost_said) {
+            const bool lost = in.end.load() == LOOP_DEVICE_LOST;
+            if (in.thread.joinable()) in.thread.join();
+            host_status(&host, in.slot)->stream_state = lost ? ST_DEVICE_LOST : ST_ERROR;
+            fra_cancel(fra, queue);  // a measurement without its input
+            if (fra.worker.joinable()) fra.worker.join();
+            std::printf("the input %s (%s, code 0x%lx): the engine keeps running with the results it has; reconnect "
+                        "the device and reopen the input, or choose another\n",
+                        lost ? "device was disconnected" : "stream failed", in.ws.name, static_cast<unsigned long>(in.hr));
+            host_publish_state(&host);
+            in_lost_said = true;
+        }
+        if (rslot >= 0 && rend.load() >= 0 && !out_lost_said) {
+            const bool lost = rend.load() == LOOP_DEVICE_LOST;
+            if (render.joinable()) render.join();
+            host_status(&host, rslot)->stream_state = lost ? ST_DEVICE_LOST : ST_ERROR;
+            fra_cancel(fra, queue);  // a measurement without its output
+            if (fra.worker.joinable()) fra.worker.join();
+            for (int& k : tone_owner) k = -1;  // nothing plays until the output is reopened
+            for (int& k : source_owner) k = -1;
+            std::printf("the output %s (%s, code 0x%lx): the engine keeps running; reconnect the device and reopen the "
+                        "output, or choose another\n",
+                        lost ? "device was disconnected" : "stream failed", rs.name, static_cast<unsigned long>(rhr));
+            host_publish_state(&host);
+            out_lost_said = true;
         }
         // 2 ms between rounds while the processing runs, kept to the millisecond also on Windows, whose Sleep would
         // make it 15.6 ms and hold the scope's traces and the persistence's pictures to about 64 a second

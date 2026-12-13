@@ -1339,6 +1339,14 @@ void files_lockin_disk_enable(bool on) { g_lockin_disk.enabled = on; }
 
 void files_lockin_history_record(bool on) { lkd_set_recording(&g_lockin_disk, on); }
 
+bool files_lockin_disk_view(LockinDiskView* v, double* seconds) {
+    if (!lkd_view(&g_lockin_disk, v)) return false;
+    if (seconds != nullptr) *seconds = g_lockin_disk.seconds;
+    return true;
+}
+
+void files_lockin_disk_release() { lkd_release(&g_lockin_disk); }
+
 void files_lockin_history_seconds(double seconds) {
     if (!g_lockin_disk.enabled) {  // the memory ring only (the check programs): its length, 10 s to 1 h, as before
         if (std::isnan(seconds)) seconds = g_lockin_history.seconds;

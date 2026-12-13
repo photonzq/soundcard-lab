@@ -514,7 +514,9 @@ void spectrogram_configure(Spectrogram* g, double nfft, const char* window, doub
     double n_ov = g->overlap;
     if (!std::isnan(nfft)) {
         int64_t n = static_cast<int64_t>(nfft);
-        if ((n & (n - 1)) == 0 && n >= 256 && n <= 16384) n_nfft = static_cast<uint32_t>(n);
+        // any power of two from 16 (plan Section 57); a row's bytes times the rows a second stay the same at any
+        // length, and 2^24 keeps the transform's buffers in reason
+        if (n > 0 && (n & (n - 1)) == 0 && n >= 16 && n <= (1 << 24)) n_nfft = static_cast<uint32_t>(n);
     }
     int wk = window_code(window);
     if (wk >= 0) n_win = wk;
@@ -672,13 +674,14 @@ void spectrum_free(Spectrum* s) {
 void spectrum_configure(Spectrum* s, double nfft, int window_kind, int mode, int length_by, double count,
                         double seconds, int cross, bool has_pair, double pair_a, double pair_b, double overlap) {
     bool setup = false, clear = false;
-    if (!std::isnan(overlap) && overlap >= 0.0 && overlap <= 0.875 && overlap != s->overlap) {
+    // the ranges of the main page's message (plan Section 57): overlap below 1, count 32 bits, time above 0
+    if (!std::isnan(overlap) && overlap >= 0.0 && overlap < 1.0 && overlap != s->overlap) {
         s->overlap = overlap;
         setup = true;
     }
     if (!std::isnan(nfft)) {
         int64_t n = static_cast<int64_t>(nfft);
-        if ((n & (n - 1)) == 0 && n >= 256 && n <= (1 << 18) && n != s->nfft) {
+        if ((n & (n - 1)) == 0 && n >= 256 && n <= (1 << 19) && n != s->nfft) {  // the engine's 524288
             s->nfft = static_cast<uint32_t>(n);
             setup = true;
         }
@@ -692,8 +695,8 @@ void spectrum_configure(Spectrum* s, double nfft, int window_kind, int mode, int
         clear = true;
     }
     if (length_by >= 0 && length_by <= 2) s->length_by = length_by;
-    if (!std::isnan(count)) s->count = static_cast<int64_t>(clampd(std::trunc(count), 1.0, 1e7));
-    if (!std::isnan(seconds)) s->seconds = clampd(seconds, 1e-3, 86400.0);
+    if (!std::isnan(count)) s->count = static_cast<int64_t>(clampd(std::trunc(count), 1.0, 4294967295.0));
+    if (!std::isnan(seconds)) s->seconds = clampd(seconds, 1e-9, 1e12);
     if (cross >= 0 && cross <= 2 && cross != s->cross) {
         s->cross = cross;
         clear = true;
