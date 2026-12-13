@@ -69,6 +69,9 @@ enum CommandCode : uint32_t {
     // iargs[1] its number. results: [0] the output index at which the phase holds, [1] and [2] the phase's high and
     // low 32 bits (2^64 = one cycle), [3] the phase step per frame (as a double).
     CMD_GEN_REFERENCE = 77,
+    // A phase offset set live (Section 16.9): target the demodulator, iargs[0] 0 the bank's, 1 a fast one; args[0] the
+    // phase offset (rad). The filter's states turn with it, so that the output does not settle again.
+    CMD_LOCKIN_PHASE = 78,
     // The statistics of every demodulator: args[0] the window (s; 0 keeps it), iargs[0] bit 0 starts them again.
     // The filters keep running; a window that changes keeps the newest outputs that fit.
     CMD_LOCKIN_STATS = 65,

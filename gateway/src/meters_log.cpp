@@ -175,7 +175,7 @@ std::string iso_utc(double t) {
 #else
     gmtime_r(&tt, &tm);
 #endif
-    char buf[40];
+    char buf[96];  // room for every field at an int's widest, which gcc's -Wformat-truncation assumes
     std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
                   tm.tm_hour, tm.tm_min, tm.tm_sec, static_cast<int>(frac));
     return buf;

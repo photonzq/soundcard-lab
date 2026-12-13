@@ -1,4 +1,4 @@
-r"""The spectrum's density view, the main page's side (framework_plan.md, Section 58; the user's choices of 13 December
+r"""The spectrum's density view, the main page's side (framework_plan.md, Section 60; the user's choices of 13 December
 2026): a Units list beside the spectrum's scale (dBFS per bin, or dBFS/sqrt(Hz)), kept by the page as the scale's
 lists are; in the density view the spectrum, its cross-spectrum row, the octave bands (as band power per hertz), the
 spectrogram and its slices, the cursors, the peak list and the spectrum's Save CSV (?units=density) take
@@ -53,14 +53,14 @@ const densConverts = ch => CalUnits.system() !== "fs" && chanOffset(ch) !== null
 const densOffset = ch => densConverts(ch) ? chanOffset(ch) + DENSITY_SINE_DB : 0;
 const densUnit = ch => densConverts(ch) ? lvlUnit(ch) + "/√Hz" : "dB re FS²/Hz";
 """, """// The noise density of the measurements is in dBFS/sqrt(Hz), a full-scale sine's power (0.5 FS^2) in 1 Hz as 0 dB
-// (framework_plan.md, Section 58), the reference of the spectrum's levels: it takes the level's offset of Eq. (76) or
+// (framework_plan.md, Section 60), the reference of the spectrum's levels: it takes the level's offset of Eq. (76) or
 // (79) as a level does, giving dB relative to 1 V/sqrt(Hz) (0.7746 V/sqrt(Hz) for dBu, 20 uPa/sqrt(Hz) for dB SPL). In
 // V/sqrt(Hz) or Pa/sqrt(Hz) it is K 10^(L/20) / sqrt 2, the rms of a full-scale sine being 1/sqrt 2 FS.
 const densConverts = ch => CalUnits.system() !== "fs" && chanOffset(ch) !== null;
 const densOffset = ch => densConverts(ch) ? chanOffset(ch) : 0;
 const densUnit = ch => densConverts(ch) ? lvlUnit(ch) + "/√Hz" : "dBFS/√Hz";
 
-// The spectrum's density view (framework_plan.md, Section 58): dBFS/sqrt(Hz), a full-scale sine's power in 1 Hz as
+// The spectrum's density view (framework_plan.md, Section 60): dBFS/sqrt(Hz), a full-scale sine's power in 1 Hz as
 // 0 dB. A value in dBFS per bin less 10 log10 of the window's noise bandwidth in Hz (ENBW in bins times the bin width)
 // is the density of broadband noise, the same whatever the FFT length and window; a tone reads lower by that amount.
 // The page converts what it draws and shows; the engine and the gateway keep dBFS per bin, so the measurements, the
@@ -113,7 +113,7 @@ const specShift = f => densityShift(spectrumEnbw(), f ? f.dx : (state && state.s
                 drawOctaveBands(P, ax, X, Yof(ch), bands, cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
             }
         } else {""", """        // Each row's levels in the units chosen: dBFS plus the channel's offset (interfaces.md, Section 22.6), and in the
-        // density view the spectrum's shift (framework_plan.md, Section 58).
+        // density view the spectrum's shift (framework_plan.md, Section 60).
         const Yof = (ch, shift = sc.shift) => {
             const o = (ch === crossRow ? (crossOffset() ?? 0) : lvlOffset(ch)) + shift;
             return o === 0 ? Y : db => Y(db + o);
@@ -153,7 +153,7 @@ const specShift = f => densityShift(spectrumEnbw(), f ? f.dx : (state && state.s
 }
 """, """function sgScale() {
     const ch = sg.cap ? sg.channel : parseInt($("sg-chan").value || "0", 10) || 0;
-    // the density view (framework_plan.md, Section 58): the spectrogram's own window and bin width
+    // the density view (framework_plan.md, Section 60): the spectrogram's own window and bin width
     const sgWin = state && state.spectrogram ? state.spectrogram.window : $("sg-window").value;
     const binHz = sg.dx || (inputRate() / (parseInt($("sg-nfft").value, 10) || 8192));
     const dens = densityShift(FftDialog.enbwBins(sgWin), binHz);
@@ -174,7 +174,7 @@ const specShift = f => densityShift(spectrumEnbw(), f ? f.dx : (state && state.s
     # ---- the Units list: everything shown follows at once, and the Save CSV link asks for the same units
     ("""$("rta-bands").addEventListener("change", () => { updateSpecInfo(); requestDraw(); });
 """, """$("rta-bands").addEventListener("change", () => { updateSpecInfo(); requestDraw(); });
-// The spectrum's Units (framework_plan.md, Section 58): the plots, the scale lists' texts, the cursors and the peaks
+// The spectrum's Units (framework_plan.md, Section 60): the plots, the scale lists' texts, the cursors and the peaks
 // follow at once (unitsChanged), and the Save CSV link asks the gateway for the same units.
 let specCsvHref = null;  // the link's path as last set (the element's href reads back as a full address)
 function specCsvLink() {

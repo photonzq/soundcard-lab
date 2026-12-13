@@ -1,4 +1,4 @@
-r"""The spectrum's density view, the gateway's side (framework_plan.md, Section 58; the user's choices of 13 December
+r"""The spectrum's density view, the gateway's side (framework_plan.md, Section 60; the user's choices of 13 December
 2026): the readout's noise density in dBFS/sqrt(Hz), a full-scale sine's power in 1 Hz as 0 dB (10 log10 2 = 3.01 dB
 above the former dB re FS^2/Hz), the measurements CSV's unit and the calibrated rows that follow from it (dBV, dBu and
 dB SPL per sqrt(Hz)), and the spectrum's Save CSV in dBFS/sqrt(Hz) when asked with ?units=density (each value less
@@ -31,17 +31,17 @@ edit("gateway/src/measure.cpp", [
     ("""// - the noise as an rms level in the band (dBFS) and as a mean one-sided density (dB relative to FS^2/Hz);
 """, """// - the noise as an rms level in the band (dBFS) and as a mean one-sided density in dBFS/sqrt(Hz): dB relative to a
 //   full-scale sine's power (0.5 FS^2) in 1 Hz, the reference of converter datasheets' noise spectral density and of
-//   the spectrum's density view (framework_plan.md, Section 58);
+//   the spectrum's density view (framework_plan.md, Section 60);
 """),
     ("""    out.noise_density_db = p_noise > 0 ? db10(p_noise / bw) : kNaN;
-""", """    out.noise_density_db = p_noise > 0 ? db10(p_noise / bw) + db10(2.0) : kNaN;  // re 0.5 FS^2/Hz (Section 58)
+""", """    out.noise_density_db = p_noise > 0 ? db10(p_noise / bw) + db10(2.0) : kNaN;  // re 0.5 FS^2/Hz (Section 60)
 """),
 ])
 
 edit("frontend/scm_client/measure.py", [
     ("""    - the noise as an rms level in the band (dBFS) and as a mean one-sided density (dB relative to FS^2/Hz);
 """, """    - the noise as an rms level in the band (dBFS) and as a mean one-sided density in dBFS/sqrt(Hz), dB relative to
-      a full-scale sine's power (0.5 FS^2) in 1 Hz (framework_plan.md, Section 58);
+      a full-scale sine's power (0.5 FS^2) in 1 Hz (framework_plan.md, Section 60);
 """),
     ("""        "noise_density_db": _db(p_noise / bw) if p_noise > 0 else None,
 """, """        "noise_density_db": _db(p_noise / bw) + _db(2.0) if p_noise > 0 else None,
@@ -66,7 +66,7 @@ edit("gateway/src/files.cpp", [
 edit("gateway/src/calexport.h", [
     ("""// - a density in dB re 1 FS^2/Hz plus 20 log10 K gives dB re 1 V^2/Hz;
 """, """// - a density in dBFS/sqrt(Hz), a full-scale sine's power in 1 Hz as 0 dB, takes the level's offsets: dBV/sqrt(Hz)
-//   (dB re 1 V/sqrt(Hz)), dBu/sqrt(Hz) and dB SPL/sqrt(Hz) (framework_plan.md, Section 58);
+//   (dB re 1 V/sqrt(Hz)), dBu/sqrt(Hz) and dB SPL/sqrt(Hz) (framework_plan.md, Section 60);
 """),
 ])
 
@@ -77,7 +77,7 @@ Units levels(const CalExportSource& cal, Trace* t, const char* prefix, const cha
     Units units;
     const bool input = kind[0] == 'i';
 """, """// A frequency trace in dBFS: per channel dBV and dBu (and dB SPL for an input with L_FS). A spectrum in its density
-// view (dBFS/sqrt(Hz), framework_plan.md Section 58) takes the same offsets, each unit per sqrt(Hz).
+// view (dBFS/sqrt(Hz), framework_plan.md Section 60) takes the same offsets, each unit per sqrt(Hz).
 Units levels(const CalExportSource& cal, Trace* t, const char* prefix, const char* kind) {
     std::vector<std::pair<std::string, std::vector<double>>> added;
     Units units;
@@ -121,7 +121,7 @@ Units levels(const CalExportSource& cal, Trace* t, const char* prefix, const cha
 edit("gateway/src/files.h", [
     ("""std::vector<std::pair<std::string, Trace>> files_traces(const std::vector<std::string>& keys);
 """, """// What a page's Save CSV asks beyond the key: the spectrum in its density view (?units=density, framework_plan.md
-// Section 58), dBFS/sqrt(Hz) instead of dBFS per bin.
+// Section 60), dBFS/sqrt(Hz) instead of dBFS per bin.
 struct TraceOptions {
     bool spectrum_density = false;
 };
@@ -157,7 +157,7 @@ edit("gateway/src/files.cpp", [
     // a correlation row is against lag, not frequency: it is a trace of its own (trace_correlation, Section 51)
     const bool correlation = (h.flags & RESF_CROSS) != 0 && (h.cross_form == 3 || h.cross_form == 4);
     const bool cross = (h.flags & RESF_CROSS) != 0 && !correlation;
-    // The density view (framework_plan.md, Section 58): each value less 10 log10 of the window's noise bandwidth in Hz
+    // The density view (framework_plan.md, Section 60): each value less 10 log10 of the window's noise bandwidth in Hz
     // (ENBW in bins times the bin width), so that broadband noise reads in dBFS/sqrt(Hz), a full-scale sine's power in
     // 1 Hz as 0 dB, whatever the FFT length and window; the cross row the same; -300 stays.
     const double enbw_hz = h.enbw_bins * h.dx;
@@ -225,7 +225,7 @@ edit("gateway/src/files.cpp", [
         std::lock_guard<std::mutex> lock(G->mu);
         got = files_traces({key});
 """, """        // Copy the values and settings together; the CSV text and the HTTP write follow without the lock. The main
-        // page's Save CSV of the spectrum adds ?units=density in its density view (framework_plan.md, Section 58).
+        // page's Save CSV of the spectrum adds ?units=density in its density view (framework_plan.md, Section 60).
         TraceOptions options;
         options.spectrum_density = key == "spectrum" && query_var(request, "units") == "density";
         std::lock_guard<std::mutex> lock(G->mu);

@@ -238,7 +238,7 @@ async def run(args, out):
               json.dumps(frames))
         check("cross-spectrum row received", bool(frames and frames["cross"]), json.dumps(frames))
         await cdp.shot(out / "2_tone_cross_waterfall.png")
-        # The spectrum's density view with the cross-spectrum on (framework_plan.md, Section 58): the axis, the cross
+        # The spectrum's density view with the cross-spectrum on (framework_plan.md, Section 60): the axis, the cross
         # row and the spectrogram per sqrt(Hz), the scale's top moved with the shift, the Save CSV link asking for the
         # density and the gateway's file in dBFS/sqrt(Hz)
         await cdp.js(f"{SET}('spec-units', 'density')")

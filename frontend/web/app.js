@@ -31,6 +31,12 @@ const corrPlot = new Plot($("corr-plot"), 10, () => drawMarked.now("corr"));
 const sliceRowPlot = new Plot($("sg-slice-row"), 10, () => drawMarked.now("spectrogram"));
 const sliceBinPlot = new Plot($("sg-slice-bin"), 10, () => drawMarked.now("spectrogram"));
 corrPlot.m.l = sliceRowPlot.m.l = sliceBinPlot.m.l = 48;
+// Zooming (interfaces.md, Section 9.8): the correlation and the two slices zoom each on its own, with the buttons in the
+// small heading above each. The bin slice's time streams: its view is kept in absolute time (drawSlices).
+const corrZoom = zoomButtons("corr-plot", new Zoom(corrPlot, {onChange: () => requestDraw("corr")}));
+const rowZoom = zoomButtons("sg-slice-row", new Zoom(sliceRowPlot, {onChange: () => requestDraw("spectrogram")}));
+const binZoom = zoomButtons("sg-slice-bin", new Zoom(sliceBinPlot, {onChange: () => requestDraw("spectrogram")}));
+let corrForm = null, rowLog = null, sliceUnit = null;  // what the zoomed axes showed when last drawn
 
 // The frequency axis shared by the spectrum and the spectrogram (plot.js), linear or logarithmic and from the lowest
 // to the highest frequency as the Display panel says.
@@ -69,14 +75,14 @@ const lvlOffset = ch => chanOffset(ch) ?? 0;
 const lvlUnit = ch => chanOffset(ch) === null ? "dBFS" : CalUnits.SYSTEMS[CalUnits.system()].level;
 
 // The noise density of the measurements is in dBFS/sqrt(Hz), a full-scale sine's power (0.5 FS^2) in 1 Hz as 0 dB
-// (framework_plan.md, Section 58), the reference of the spectrum's levels: it takes the level's offset of Eq. (76) or
+// (framework_plan.md, Section 60), the reference of the spectrum's levels: it takes the level's offset of Eq. (76) or
 // (79) as a level does, giving dB relative to 1 V/sqrt(Hz) (0.7746 V/sqrt(Hz) for dBu, 20 uPa/sqrt(Hz) for dB SPL). In
 // V/sqrt(Hz) or Pa/sqrt(Hz) it is K 10^(L/20) / sqrt 2, the rms of a full-scale sine being 1/sqrt 2 FS.
 const densConverts = ch => CalUnits.system() !== "fs" && chanOffset(ch) !== null;
 const densOffset = ch => densConverts(ch) ? chanOffset(ch) : 0;
 const densUnit = ch => densConverts(ch) ? lvlUnit(ch) + "/√Hz" : "dBFS/√Hz";
 
-// The spectrum's density view (framework_plan.md, Section 58): dBFS/sqrt(Hz), a full-scale sine's power in 1 Hz as
+// The spectrum's density view (framework_plan.md, Section 60): dBFS/sqrt(Hz), a full-scale sine's power in 1 Hz as
 // 0 dB. A value in dBFS per bin less 10 log10 of the window's noise bandwidth in Hz (ENBW in bins times the bin width)
 // is the density of broadband noise, the same whatever the FFT length and window; a tone reads lower by that amount.
 // The page converts what it draws and shows; the engine and the gateway keep dBFS per bin, so the measurements, the
@@ -135,39 +141,69 @@ const sigDecimals = v => Math.min(6, Math.max(0, 3 - Math.floor(Math.log10(Math.
 // keeps its full-scale meaning. Channels the calibration cannot convert are drawn in FS on the same axis and named so.
 const scopeChannels = () => scopeFrame ? scopeFrame.channels : inputChannels();
 
-// The scope's channels shown (README, Display): a tickbox per input channel beside Scope, in the trace's colour; a
-// channel unticked is not drawn, not counted in Auto's range and left out of the persistence picture. Its trigger and
-// its measurements stay. Kept in the browser per page, as the plots' layout is.
-const scopeHidden = new Set();
-let scopeChsBuilt = -1;
-function scopeShows(ch) { return !scopeHidden.has(ch); }
-function scopeChannelBoxes(n) {
-    if (n === scopeChsBuilt) return;
-    if (scopeChsBuilt < 0) {  // the first time: the channels hidden before the reload
-        for (const v of (recalled("scope-hidden") || "").split(",")) if (v !== "" && v >= 0) scopeHidden.add(+v);
+// The channels a plot shows (README, Display): a tickbox per input channel beside the plot's name in the Display panel,
+// in the trace's colour, in the element `<name>-chs`; a channel unticked is not drawn. Kept in the browser per page
+// under `<name>-hidden` (the channels unticked, from 0), as the plots' layout is. `word` names the plot in the
+// tickboxes' tooltips; `changed` runs after a tick.
+function channelTicks(name, word, changed) {
+    const hidden = new Set();
+    let built = -1;
+    // with one channel there is no tickbox, so a channel hidden while there were more is shown again
+    const shows = ch => built <= 1 || !hidden.has(ch);
+    function build(n) {
+        if (n === built) return;
+        if (built < 0) {  // the first time: the channels hidden before the reload
+            for (const v of (recalled(name + "-hidden") || "").split(",")) if (v !== "" && v >= 0) hidden.add(+v);
+        }
+        built = n;
+        const items = [];
+        for (let ch = 0; n > 1 && ch < n; ch++) {  // one channel: nothing to choose
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.id = `${name}-ch-${ch}`;
+            cb.checked = shows(ch);
+            cb.addEventListener("change", () => {
+                if (cb.checked) hidden.delete(ch); else hidden.add(ch);
+                remember(name + "-hidden", [...hidden].sort((a, b) => a - b).join(","));
+                changed();
+            });
+            const lab = document.createElement("label");
+            lab.title = `Show channel ${ch + 1} in the ${word}`;
+            const key = document.createElement("span");
+            key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colour of its trace
+            key.textContent = String(ch + 1);
+            lab.append(cb, key);
+            items.push(lab, " ");
+        }
+        $(name + "-chs").replaceChildren(...items);
     }
-    scopeChsBuilt = n;
-    const items = [];
-    for (let ch = 0; n > 1 && ch < n; ch++) {  // one channel: nothing to choose
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.id = `scope-ch-${ch}`;
-        cb.checked = scopeShows(ch);
-        cb.addEventListener("change", () => {
-            if (cb.checked) scopeHidden.delete(ch); else scopeHidden.add(ch);
-            remember("scope-hidden", [...scopeHidden].sort((a, b) => a - b).join(","));
-            persistCache = null;  // the picture painted again without the channel
-            requestDraw();
-        });
-        const lab = document.createElement("label");
-        lab.title = `Show channel ${ch + 1} in the scope`;
-        const key = document.createElement("span");
-        key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colour of its trace
-        key.textContent = String(ch + 1);
-        lab.append(cb, key);
-        items.push(lab, " ");
-    }
-    $("scope-chs").replaceChildren(...items);
+    return {shows, build};
+}
+
+// The scope's: a channel unticked is not drawn, not counted in Auto's range and left out of the persistence picture.
+// Its trigger and its measurements stay.
+const scopeTicks = channelTicks("scope", "scope", () => {
+    persistCache = null;  // the picture painted again without the channel
+    requestDraw();
+});
+const scopeShows = scopeTicks.shows;
+const scopeChannelBoxes = scopeTicks.build;
+
+// The spectrum's: a channel unticked is not drawn, in the octave bands too. The cross-spectrum row keeps its own box
+// (Cross, in the Spectrum panel), and the cursor's readout and the measurements keep every channel, as the scope's do.
+const specTicks = channelTicks("spec", "spectrum", () => requestDraw());
+const specShows = specTicks.shows;
+
+// The mini legend at a plot's top left, as the Lock-in's strip chart has it: [text, colour variable] per trace drawn.
+function plotLegend(P, entries) {
+    const c = P.ctx;
+    c.font = FONT;
+    c.textAlign = "left";
+    c.textBaseline = "top";
+    entries.forEach(([text, colour], k) => {
+        c.fillStyle = cssVar(colour);
+        c.fillText(text, P.m.l + 8, P.m.t + 6 + 16 * k);
+    });
 }
 
 
@@ -397,17 +433,9 @@ function drawScope() {
     }
     P.unclip();
     // The mini legend at the plot's top left, as the Lock-in's strip chart has it: each channel drawn, in its colour.
-    if (scopeFrame && scopeFrame.channels > 1) {
-        c.font = FONT;
-        c.textAlign = "left";
-        c.textBaseline = "top";
-        let k = 0;
-        for (let ch = 0; ch < scopeFrame.channels; ch++) {
-            if (!scopeShows(ch)) continue;
-            c.fillStyle = cssVar(TRACES[ch % TRACES.length]);
-            c.fillText(`Ch ${ch + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k++);
-        }
-    }
+    if (scopeFrame && scopeFrame.channels > 1)
+        plotLegend(P, Array.from({length: scopeFrame.channels}, (_, ch) => ch).filter(scopeShows)
+            .map(ch => [`Ch ${ch + 1}`, TRACES[ch % TRACES.length]]));
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
     scopeCursor();
     if (!scopeFrame) P.message(noDataText());
@@ -734,12 +762,19 @@ function drawSpectrum() {
     for (let db = top; db >= bottom; db -= dy) P.gridY(Y(db), fmt(db, dy));
     P.clip();
     drawBand(P, ax, X);
+    // the traces drawn, for the legend: [text, colour variable]; null without a frame
+    let legend = null, inputRows = 0;
     if (specFrame) {
         const f = specFrame;
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;  // the cross-spectrum comes last
         const corrRow = crossRow >= 0 && corrShown() ? crossRow : -1;  // a correlation: the cross box draws it
+        inputRows = crossRow >= 0 ? f.channels - 1 : f.channels;
+        legend = [];
+        for (let ch = 0; ch < inputRows; ch++) if (specShows(ch)) legend.push([`Ch ${ch + 1}`, TRACES[ch % TRACES.length]]);
+        if (crossRow >= 0 && corrRow < 0 && !$("rta-on").checked) legend.push(["Cross", "--cross"]);
+        if (inputRows < 2 && crossRow < 0) legend = [];  // one trace: nothing to tell apart
         // Each row's levels in the units chosen: dBFS plus the channel's offset (interfaces.md, Section 22.6), and in the
-        // density view the spectrum's shift (framework_plan.md, Section 58).
+        // density view the spectrum's shift (framework_plan.md, Section 60).
         const Yof = (ch, shift = sc.shift) => {
             const o = (ch === crossRow ? (crossOffset() ?? 0) : lvlOffset(ch)) + shift;
             return o === 0 ? Y : db => Y(db + o);
@@ -748,7 +783,7 @@ function drawSpectrum() {
             const b = parseInt($("rta-bands").value, 10) || 3;
             const enbw = spectrumEnbw();
             for (let ch = 0; ch < f.channels; ch++) {
-                if (ch === crossRow) continue;
+                if (ch === crossRow || !specShows(ch)) continue;  // a channel unticked beside Spectrum
                 const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
                 let bands = octaveBands(f, d, enbw, b, ax.fmin);
                 // the density view: each band's power per hertz of its width
@@ -757,7 +792,7 @@ function drawSpectrum() {
             }
         } else {
             for (let ch = 0; ch < f.channels; ch++) {
-                if (ch === corrRow) continue;
+                if (ch === corrRow || (ch !== crossRow && !specShows(ch))) continue;  // unticked beside Spectrum
                 const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
                 c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
                 c.lineWidth = 1;
@@ -769,8 +804,11 @@ function drawSpectrum() {
         }
     }
     P.unclip();
+    if (legend && legend.length) plotLegend(P, legend);
     specCursor();
     if (!specFrame) P.message(noDataText());
+    else if (inputRows > 0 && legend && !legend.length && Array.from({length: inputRows}, (_, ch) => ch).every(ch => !specShows(ch)))
+        P.message("No channel ticked beside Spectrum in the Display panel");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(ax.unit, sharedUnit(sc.rows));
@@ -786,7 +824,7 @@ function drawSpectrum() {
 
 const sg = {
     bins: 0, dx: 0, rowInterval: 0, channel: 0, cap: 0,
-    rows: null, flags: null, head: 0, count: 0,
+    rows: null, flags: null, head: 0, count: 0, total: 0,  // total: the rows since the last reset (the bin slice's time)
     img: document.createElement("canvas"), ictx: null, line: null,
     F: 0, key: "", lo: null, hi: null, w: null, lut: null, scale: null,
 };
@@ -797,7 +835,7 @@ sg.ictx = sg.img.getContext("2d");
 // dBFS and take the channel's offset (off) as they are painted (interfaces.md, Section 22.6).
 function sgScale() {
     const ch = sg.cap ? sg.channel : parseInt($("sg-chan").value || "0", 10) || 0;
-    // the density view (framework_plan.md, Section 58): the spectrogram's own window and bin width
+    // the density view (framework_plan.md, Section 60): the spectrogram's own window and bin width
     const sgWin = state && state.spectrogram ? state.spectrogram.window : $("sg-window").value;
     const binHz = sg.dx || (inputRate() / (parseInt($("sg-nfft").value, 10) || 8192));
     const dens = densityShift(FftDialog.enbwBins(sgWin), binHz);
@@ -812,7 +850,8 @@ function sgReset(bins, dx, rowInterval, channel) {
     sg.bins = bins; sg.dx = dx; sg.rowInterval = rowInterval; sg.channel = channel;
     sg.rows = new Float32Array(sg.cap * bins);
     sg.flags = new Uint8Array(sg.cap);
-    sg.head = 0; sg.count = 0;
+    sg.head = 0; sg.count = 0; sg.total = 0;
+    binZoom.reset("x");  // the bin slice's absolute time starts again: its x view goes
     sg.key = "";  // repaint
 }
 
@@ -898,6 +937,7 @@ function sgAddRows(buf) {
         if (painted) sgPaintRow(sg.head);
         sg.head = (sg.head + 1) % sg.cap;
         sg.count = Math.min(sg.count + 1, sg.cap);
+        sg.total++;
     }
     if (!painted) sg.key = "";
 }
@@ -2017,6 +2057,7 @@ function showState(m) {
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     showOffset(m);
     scopeChannelBoxes(inputChannels());
+    specTicks.build(inputChannels());
     if (!synced) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;
@@ -2712,7 +2753,7 @@ $("spec-single").addEventListener("click", () => {
 ["cross", "cross-a", "cross-b"].forEach(id => $(id).addEventListener("change", () => crossFields()));
 $("rta-on").addEventListener("change", () => { rtaFields(); requestDraw(); });
 $("rta-bands").addEventListener("change", () => { updateSpecInfo(); requestDraw(); });
-// The spectrum's Units (framework_plan.md, Section 58): the plots, the scale lists' texts, the cursors and the peaks
+// The spectrum's Units (framework_plan.md, Section 60): the plots, the scale lists' texts, the cursors and the peaks
 // follow at once (unitsChanged), and the Save CSV link asks the gateway for the same units.
 let specCsvHref = null;  // the link's path as last set (the element's href reads back as a full address)
 function specCsvLink() {
@@ -3286,19 +3327,32 @@ function drawCorrelation() {
         for (let i = i0; i <= i1; i++) big = Math.max(big, Math.abs(d[i]));
         ymax = big > 0 ? niceAbove(big) : 1;
     }
-    const X = t => (t + span) / (2 * span) * P.pw, Y = v => (ymax - v) / (2 * ymax) * P.ph;
-    const xs = niceStep(2 * span, 4);
-    for (let t = Math.ceil(-span / xs - 1e-9) * xs; t <= span * (1 + 1e-9); t += xs)
-        P.gridX(X(t), fmt(t / tAx.scale, xs / tAx.scale));
-    for (let k = -2; k <= 2; k++) P.gridY(Y(k * ymax / 2), fmt(k * ymax / 2, ymax / 2));
+    // the view (Section 9.8): the lag range and the values' range unless zoomed; another form of the correlation
+    // drops the y view (the Lag range list drops the x view)
+    const form = state && state.spectrum ? state.spectrum.cross : "";
+    if (corrForm !== null && corrForm !== form) corrZoom.reset("y");
+    corrForm = form;
+    const view = corrZoom.view({x: [-span, span], y: [-ymax, ymax]});
+    const [x0, x1] = view.x, [y0, y1] = view.y;
+    const tView = view.xZoomed ? Engineering.time(Math.max(Math.abs(x0), Math.abs(x1))) : tAx;
+    const X = t => (t - x0) / (x1 - x0) * P.pw, Y = v => (y1 - v) / (y1 - y0) * P.ph;
+    const xs = niceStep(x1 - x0, 4);
+    for (let t = Math.ceil(x0 / xs - 1e-9) * xs; t <= x1 + xs * 1e-9; t += xs)
+        P.gridX(X(t), fmt(t / tView.scale, xs / tView.scale));
+    if (view.yZoomed) {
+        const yt = linearTicks(y0, y1, 4);
+        for (const v of yt.values) P.gridY(Y(v), fmt(v, yt.step));
+    } else for (let k = -2; k <= 2; k++) P.gridY(Y(k * ymax / 2), fmt(k * ymax / 2, ymax / 2));
     P.clip();
     if (d) {
+        // the lags in the view, from the one at or left of its left edge to the one at or right of its right edge
+        const j0 = Math.max(0, Math.floor(half + x0 * rate)), j1 = Math.min(n - 1, Math.ceil(half + x1 * rate));
         c.strokeStyle = cssVar("--cross");
         c.lineWidth = 1;
-        valuePath(P, i1 - i0 + 1, i => X((i0 + i - half) / rate), i => d[i0 + i], Y);
+        if (j1 >= j0) valuePath(P, j1 - j0 + 1, i => X((j0 + i - half) / rate), i => d[j0 + i], Y);
         c.stroke();
         const k = lastReadout && lastReadout.correlation;
-        if (k && Number.isFinite(k.delay_s) && Math.abs(k.delay_s) <= span) {  // the peak the readout gives
+        if (k && Number.isFinite(k.delay_s) && k.delay_s >= x0 && k.delay_s <= x1) {  // the peak the readout gives
             const x = Math.round(P.m.l + X(k.delay_s)) + 0.5;
             c.strokeStyle = cssVar("--marker");
             c.setLineDash([3, 3]);
@@ -3309,7 +3363,7 @@ function drawCorrelation() {
     P.unclip();
     if (!d) P.message(f ? "no correlation yet" : noDataText());
     if (staleSince) P.stale(staleText());
-    P.frame(tAx.unit, "");
+    P.frame(tView.unit, "");
 }
 
 // The readout's delay line: channel b's delay against channel a, positive when b is later, in ms and in frames, and
@@ -3440,19 +3494,33 @@ function drawSlices() {
     };
     const colour = cssVar(TRACES[sg.channel % TRACES.length]);
     const hint = sg.count === 0 ? noDataText() : "point at the spectrogram";
+    // the level grid of a zoomed y axis, a 1-2-5 step over the view (Section 9.8)
+    const zoomedLevels = (P, Y, lo, hi) => {
+        const t = linearTicks(lo, hi, 5);
+        for (const v of t.values) P.gridY(Y(v), fmt(v, t.step));
+    };
+    // another level unit drops both slices' y views, another kind of frequency axis the row slice's x view
+    if (sliceUnit !== null && sliceUnit !== s.unit) { rowZoom.reset("y"); binZoom.reset("y"); }
+    sliceUnit = s.unit;
+    if (rowLog !== null && rowLog !== ax.log) rowZoom.reset("x");
+    rowLog = ax.log;
     {  // the row: level against frequency
         const P = sliceRowPlot, c = P.ctx;
         if (P.visible) {
             P.begin();
-            const Y = db => (s.top - db) / (s.top - s.bottom) * P.ph, X = fr => ax.frac(fr) * P.pw;
-            frequencyGrid(P, ax);
-            yGrid(P, Y);
+            // the view (Section 9.8): the spectrogram's frequency axis and level range unless zoomed
+            const view = rowZoom.view({x: [ax.fmin, ax.fmax], xlog: ax.log, y: [s.bottom, s.top]});
+            const [lo, hi] = view.y, vax = view.xZoomed ? {...ax, fmin: view.x[0], fmax: view.x[1]} : ax;
+            const Y = db => (hi - db) / (hi - lo) * P.ph;
+            const X = view.xZoomed ? fr => axisFraction(view.x, ax.log, fr) * P.pw : fr => ax.frac(fr) * P.pw;
+            if (view.xZoomed) zoomFrequencyGrid(P, view.x, ax.log); else frequencyGrid(P, ax);
+            if (view.yZoomed) zoomedLevels(P, Y, lo, hi); else yGrid(P, Y);
             P.clip();
             if (haveRow) {
                 const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
                 c.strokeStyle = colour;
                 c.lineWidth = 1;
-                spectrumPath(P, ax, X, db => Y(db + s.off), {x0: 0, dx: sg.dx, points: sg.bins},
+                spectrumPath(P, vax, X, db => Y(db + s.off), {x0: 0, dx: sg.dx, points: sg.bins},
                              sg.rows.subarray(slot * sg.bins, (slot + 1) * sg.bins), true);
                 c.stroke();
             }
@@ -3465,16 +3533,23 @@ function drawSlices() {
         const P = sliceBinPlot, c = P.ctx;
         if (P.visible) {
             P.begin();
-            const tAx = Engineering.time(span), tst = niceStep(span, 4);
-            const Y = db => (s.top - db) / (s.top - s.bottom) * P.ph, X = t => (t + span) / span * P.pw;
-            for (let t = 0; t <= span + 1e-9; t += tst) P.gridX(X(-t), fmt(-t / tAx.scale, tst / tAx.scale));
-            yGrid(P, Y);
+            // the view (Section 9.8): time streams, so the axis is in absolute time (the rows since the ring's last
+            // reset times the row interval), ending at the newest row; while x is zoomed the view stays and the plot
+            // stops following. The labels are the ages from the newest row.
+            const newest = Math.max(0, sg.total - 1) * sg.rowInterval;
+            const view = binZoom.view({x: [newest - span, newest], y: [s.bottom, s.top]});
+            const [x0, x1] = view.x, [lo, hi] = view.y, w = x1 - x0;
+            const tAx = Engineering.time(w), tst = niceStep(w, 4);
+            const Y = db => (hi - db) / (hi - lo) * P.ph, X = t => (t - x0) / w * P.pw;
+            for (let a = Math.ceil((x0 - newest) / tst - 1e-9) * tst; a <= x1 - newest + tst * 1e-9; a += tst)
+                P.gridX(X(newest + a), fmt(a / tAx.scale, tst / tAx.scale));
+            if (view.yZoomed) zoomedLevels(P, Y, lo, hi); else yGrid(P, Y);
             P.clip();
             if (bin >= 0 && sg.count > 0) {
                 const first = (sg.head - sg.count + sg.cap) % sg.cap;
                 c.strokeStyle = colour;
                 c.lineWidth = 1;
-                valuePath(P, sg.count, j => X(-(sg.count - 1 - j) * sg.rowInterval),
+                valuePath(P, sg.count, j => X((sg.total - sg.count + j) * sg.rowInterval),
                           j => sg.rows[((first + j) % sg.cap) * sg.bins + bin] + s.off, Y);
                 c.stroke();
             }
@@ -3490,7 +3565,7 @@ function drawSlices() {
 }
 
 $("avg-reject").addEventListener("change", () => { averagingInputs(); sendSpectrum(); });
-$("corr-span").addEventListener("change", () => requestDraw("corr"));
+$("corr-span").addEventListener("change", () => { corrZoom.reset("x"); requestDraw("corr"); });  // its scale control
 ["band-on", "band-lo", "band-hi"].forEach(id => $(id).addEventListener("change", bandFields));
 $("sg-slices").addEventListener("change", sliceFields);
 sgramPlot.canvas.addEventListener("click", e => {  // a click holds the slices' point, another releases it

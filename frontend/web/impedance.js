@@ -579,6 +579,9 @@ const requestDraw = ScmDisplay.scheduler(["response", "strip"], due => {
     if (due.has("strip")) drawStrip();
 });
 const stripPlot = new Plot($("strip"), 18, () => requestDraw("strip"), {boxedAxes: true});
+// The strip chart's zoom (interfaces.md, Section 9.8): its time streams, so its x view is kept in absolute time.
+const stripZoom = zoomButtons("imp-strip", new Zoom(stripPlot, {onChange: () => requestDraw("strip")}));
+let stripKey = null;  // the quantity the strip chart last drew
 // Zooming (interfaces.md, Section 9.8): the four plots over frequency share one x view and one list of steps; the
 // complex plane zooms on its own, as the linear plot it is drawn as.
 const impZoom = new ZoomGroup();
@@ -914,7 +917,7 @@ $("spot-start").addEventListener("click", () => {
 });
 $("spot-stop").addEventListener("click", () => send({action: "spot_stop"}));
 $("strip-q").addEventListener("change", () => requestDraw("strip"));
-$("strip-span").addEventListener("change", () => requestDraw("strip"));
+$("strip-span").addEventListener("change", () => { stripZoom.reset("x"); requestDraw("strip"); });  // its scale control
 // The spot readings kept, as CSV: the time, the frequency, the state, every quantity of Eq. (27) from the latest ratio
 // and from its mean over the statistics window, the spread of |Z| and the flags.
 $("spot-csv").addEventListener("click", () => {
@@ -997,15 +1000,28 @@ function drawStrip() {
     if (!p.visible) return;
     const key = $("strip-q").value;
     p.begin();
+    // The time drawn (Section 9.8): it streams, so it is kept in absolute time, ending at the newest reading of the
+    // quantity; while x is zoomed the view stays and the chart stops following. Another quantity drops the y view (the
+    // span list the x view).
+    if (stripKey !== null && stripKey !== key) stripZoom.reset("y");
+    stripKey = key;
     const span = stripSpan();
-    const pts = strip.filter(([t, m]) => Number.isFinite(m.now[key]) && t >= strip.at(-1)[0] - span)
-        .map(([t, m]) => [t, m.now]);
-    if (!pts.length) { p.frame("s", UNITS[key]); p.message("No reading yet"); return; }
-    const now = pts.at(-1)[0];
-    const x = t => p.pw * (1 - (now - t) / span);
-    const dt = niceStep(span, 6);
-    for (let s = 0; s <= span + 1e-9; s += dt) p.gridX(x(now - s), s === 0 ? "0" : "-" + s);
-    const [ypos, unit] = linearAxis(p, pts.map(([, q]) => q[key]), UNITS[key]);
+    let newest = null;
+    for (let i = strip.length - 1; i >= 0 && newest === null; i--) if (Number.isFinite(strip[i][1].now[key])) newest = strip[i][0];
+    if (newest === null) { p.frame("s", UNITS[key]); p.message("No reading yet"); return; }
+    const [t0, t1] = stripZoom.group.x || [newest - span, newest];
+    const pts = strip.filter(([t, m]) => Number.isFinite(m.now[key]) && t >= t0 && t <= t1).map(([t, m]) => [t, m.now]);
+    if (!pts.length) { p.frame("s", UNITS[key]); p.message("No reading in the time shown"); return; }
+    // the view: that time, and the range of the readings in it unless zoomed
+    const yHome = linearHome(pts.map(([, q]) => q[key]), UNITS[key]);
+    const view = stripZoom.view({x: [newest - span, newest], y: [yHome.lo, yHome.hi]});
+    const [x0, x1] = view.x, w = x1 - x0;
+    const x = t => p.pw * (t - x0) / w;
+    const dt = niceStep(w, 6);
+    // the labels are the seconds before the newest reading, on the multiples of the step in the time drawn
+    for (let s = Math.ceil((x0 - newest) / dt - 1e-9) * dt; s <= x1 - newest + dt * 1e-9; s += dt)
+        p.gridX(x(newest + s), fmt(s, dt));
+    const [ypos, unit] = linearGrid(p, yHome, view.y, view.yZoomed, UNITS[key]);
     p.frame("s", unit);
     p.clip();
     const c = p.ctx;

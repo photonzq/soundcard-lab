@@ -1,4 +1,4 @@
-r"""The gateway's reference data brought up to the noise density in dBFS/sqrt(Hz) (framework_plan.md, Section 58): every
+r"""The gateway's reference data brought up to the noise density in dBFS/sqrt(Hz) (framework_plan.md, Section 60): every
 computed noise_density_db (main_measure.json, main_gateway.json's readout, sweep_calc.json) gains 10 log10 2, as the
 gateway and scm_client/measure.py now add it; the measurements CSV's row label becomes "noise density (dBFS/sqrt(Hz))"
 (files_traces.json, files_snapshots.json; the stand-in readout that the CSV's values come from stays as it is); in

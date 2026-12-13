@@ -471,7 +471,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s: 10 to 3 600 000, that is up to 1000 h, with the history on disk as the gateway program keeps it, 10 to 3600 in memory alone as the check programs keep it; Section 8.2; may come without `action`); `history_record` (true or false: the page's Start saving or Stop saving, the history written to disk or not; off when the gateway starts; framework_plan.md, Section 56); `history_clear` (true: delete the history behind Save CSV, on disk and in memory, the Lock-in page's Clear CSV after its question; the strip chart is the page's own and is not touched; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
-`lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8) |
+`lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8). `phase` for demodulator `index` and `fast_phase` for fast demodulator `index`, with `phase_deg`: the phase offset set live, code 78 (Section 16.9) |
 | `delta` | `action`: `measure` (the gateway plays a white-noise burst from a free source number on `outputs`, a channel mask with 0 for all, at `level_db` dBFS rms for `seconds`, and finds $\Delta$ by correlating the output ring's frames with the input ring's on channel `input`, from 0, in a window of 0.25 s round the coarse value from the two rings' time stamps, widened to 1 s when the peak lies at its edge or is not clear; the fraction of a frame comes from the slope of the cross-spectrum's phase once the integer lag is removed; the result is accepted when the peak is at least 2 times the largest correlation more than 2 ms away from it (lowered from 3 by the user's decision for a noisy room; correct measurements through the room had ratios from 2.07 to 3.62, the one wrong one 1.01) (through the room the same sound arrives again 0.5 to 1 ms after the main peak, which counts as part of it), and then goes to the engine by code 35), or `set` (`frames`, by hand). `level_db` ($-60$ to $-6$), `seconds` (0.1 to 2), `outputs` and `input` are kept for the next measurement. One offset serves the lock-in and the scope's generator trigger (framework_plan.md, Section 24.5) |
 | `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
 | `output` | `mode` (`shared` or `exclusive`), `device` (an endpoint identifier; empty: the same one): code 64; the tone and the sources stop. Section 17.6 |
@@ -719,7 +719,7 @@ The HTTP routes, all answering 404 for a name that is not there:
 | Route | Answer |
 |---|---|
 | `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`, `wav`, true when the WAV export exists, is newer than the sidecar and is at least the samples' length plus its 58-byte header, `wav_exporting` and `h5_exporting`, true while the gateway exports the stream to WAV or HDF5 (a link's export or the Record panel's); `wav_done` and `h5_done`, the share of the samples' length that the export's temporary file (OUT.PID.SERIAL.tmp, renamed when complete) holds while it runs, 1 once the file is written, or null), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
-| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with eleven named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, `snr_db`, the names of the FRA page's Export CSV; a result of ten rows has no `snr_db`), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for (with an `snr_db` column when it has one), `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links. `spectrum.csv?units=density` gives the spectrum in dBFS/sqrt(Hz), each value less $10\log_{10}$ of the window's noise bandwidth in Hz, −300 kept, with `units` and `enbw_hz` in its info (the main page's density view, plan Section 58) |
+| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with eleven named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, `snr_db`, the names of the FRA page's Export CSV; a result of ten rows has no `snr_db`), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for (with an `snr_db` column when it has one), `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links. `spectrum.csv?units=density` gives the spectrum in dBFS/sqrt(Hz), each value less $10\log_{10}$ of the window's noise bandwidth in Hz, −300 kept, with `units` and `enbw_hz` in its info (the main page's density view, plan Section 60) |
 | `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
 | `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
 | `GET /api/h5/NAME_STREAM.json` | A finished recording's stream as HDF5 (Section 15.5), exported beside the recording first if it has not been; a second request while an export of the same stream to that format runs is answered 409 |
@@ -811,7 +811,7 @@ active recorder by PID. With several recordings, the link shows a count and File
    `scope`, `spectrum`, `spectrogram` and `readout` false; a page that registers later replaces it.
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
    `details` element with an id, and the value of every control marked `data-persist` (restored with a `change`
-   event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the lowest and highest frequency, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis, lowest and highest frequency and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the smoothing and the phase wrap. The main page's scope channel tickboxes beside Scope, made for the input's channels, are kept by the page itself under `scm-ui:/:plot-scope-hidden` (the channels unticked, from 0), as the plots' layout is. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
+   event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the lowest and highest frequency, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis, lowest and highest frequency and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the smoothing and the phase wrap. The main page's channel tickboxes beside Scope and beside Spectrum, made for the input's channels, are kept by the page itself under `scm-ui:/:plot-scope-hidden` and `scm-ui:/:plot-spec-hidden` (the channels unticked, from 0), as the plots' layout is; with one input channel there is no tickbox and the channel is shown. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
 7. **The lists' titles.** Every list (`<select>`) whose title the page does not set itself shows its selected option's
    text as its title, so that a text cut by a narrow list can be read: `header.js` writes it when the user picks an
    option (a `change` event on the document, in the capture phase) and once a second for a value a script set, and marks
@@ -1332,7 +1332,8 @@ held as the whole number $N = \mathrm{round}(v \cdot 10^d)$, kept within $\lceil
 $\lfloor v_\mathrm{max} 10^d \rfloor$. The dialog shows as many digits above the point as the bound of larger
 magnitude has, grouped by three, the leading zeros grey, and before them a sign where the range reaches below 0 (a
 minus, a plus, or a figure space at 0). A step of the digit of $10^p$ adds $\pm 10^{p+d}$ to $N$, so that it carries
-into the digits above; a step past a bound stops at the bound and says so. A digit is chosen by a click, by the arrow
+into the digits above; a step past a bound stops at the bound and says so, except for a phase, which goes round:
+its whole number is taken into $(N_\mathrm{min}, N_\mathrm{max}]$ by whole turns of $N_\mathrm{max} - N_\mathrm{min}$, so that 180.001° reads −179.999° (`wrap` in the target; the step's text is written "Step 1°", without a space). A digit is chosen by a click, by the arrow
 keys Left and Right, or by the wheel over it; + and −, the arrow keys Up and Down and the wheel (up raises) step it.
 Each step writes the field with $d$ decimals and calls the page's `apply`, which does what a typed change of the field
 does (Table 8.8). A value between the grid's points is first taken to the nearest one: a step of 1 mHz from 1000.0004
@@ -1352,6 +1353,8 @@ open dialog (`Knob.refresh` at each state message).
 |---|---|---|---|---|---|
 | Lock-in: a demodulator's Frequency (`li-freq`) | `li-freq-knob` | Hz | 1 mHz | 0.001 Hz to the last millihertz below $f_s/(2h)$, $f_s$ the input's rate, $h$ the form's harmonic | `retune` (Section 16.8) when the demodulator is on, on a fixed oscillator, set by this gateway and with no other change of its form waiting; otherwise the field waits for Set demodulator, marked as edited |
 | Lock-in: a fast demodulator's Frequency (`li-f-freq`) | `li-f-freq-knob` | Hz | 1 mHz | the same with its harmonic | `fast_retune` likewise; otherwise the field waits for Set fast demodulator |
+| Lock-in: a demodulator's Phase offset (`li-phase`) | `li-phase-knob` | ° | 0.001° | −180° to 180°, going round at the bounds | `phase` (Section 16.9) when the demodulator is on, set by this gateway and with no other change of its form waiting; otherwise the field waits for Set demodulator, marked as edited |
+| Lock-in: a fast demodulator's Phase offset (`li-f-phase`) | `li-f-phase-knob` | ° | 0.001° | the same | `fast_phase` likewise; otherwise the field waits for Set fast demodulator |
 | Lock-in: a PLL's start frequency (`li-pf`) | `li-pf-knob` | Hz | 1 mHz | 0 (the PLL finds it) to the last millihertz below $f_s/2$ | the field waits for Start PLL |
 | Main page: the tone generator's Frequency (`freq`) | `freq-knob` | Hz | 1 mHz | 1 Hz to the last millihertz below half the output's rate | a playing tone: the tone message (a cross-fade, Section 8.6); a tone that is off: kept for Start tone, marked as edited |
 | Main page: the tone generator's Peak level (`level`) | `level-knob` | dBFS | 0.01 dB | −160 to 0 dBFS | the same |
@@ -2128,7 +2131,9 @@ over one axis share their x zoom, Zoom turns off after each rectangle, and the p
 that stream after them.
 
 **Which plots.** Every plot drawn with `Plot` (`plot.js`) that is not the main page's scope, spectrum or spectrogram
-or the generator page's preview, which keep their scale controls (Section 9.2) and their streams:
+or the generator page's preview, which keep their scale controls (Section 9.2) and their streams. The user has since
+asked (2026-12-13) for the scope and the spectrum to have the zoom too, next; how it meets their scale controls,
+cursors and trigger is to be written here before they are built:
 
 | Page | Plots | x axis | Shared x |
 |---|---|---|---|
@@ -2222,12 +2227,33 @@ Nichols are switched or the ratio they are in changes, or a Range is chosen (the
 the impulse's view at Full record (or Fit gate), its y when its unit changes; on the Filters page the phase's y at
 Wrapped; in the filter editor the map's view at another plane; on the Impedance page the primary's and secondary's y
 at another representation; on the Sweeps page the shared x at another axis kind or unit, a plot's y at another unit.
-Dropping a view also empties its group's list of steps. A plot whose x axis streams (a strip chart, the meters' trend) stops following time while x is zoomed, and
-follows it again at Home; a y zoom alone keeps it following.
+Dropping a view also empties its group's list of steps. A plot whose x axis streams (a strip chart, the meters' trend)
+stops following time while x is zoomed, and follows it again at Home; a y zoom alone keeps it following.
+
+**Time that streams, as built.** Such a plot hands the zoom its home range in absolute time, ending at its newest value:
+the Meters trend in the values' own times (seconds of the clock), the Impedance strip chart in the readings' times, the
+lock-in strip chart in the history's frame times, and the spectrogram's bin slice in rows since its ring was last
+reset times the row interval (`sg.total`). An x view is then a fixed stretch of that time, so that while x is zoomed
+the picture holds still as values arrive, and its labels count back from the newest value (from now on the trend), so
+that they say how long ago what is shown happened. The values after a view that ends before the newest are neither
+drawn nor taken into the y range, except the first, which carries the line to the edge; a y axis that is not zoomed
+keeps the page's own automatic range over the values in the time drawn. Values that leave the plot's buffer leave the
+view empty. The spectrogram's ring starting again (another FFT length, row interval or channel) drops the bin slice's x
+view, since its time starts again.
+
+**A second y axis.** The Meters trend can show a second unit on a right-hand axis. A rectangle that takes y takes the
+same rows of pixels on the second axis (`home.y2`, `yView2`); Undo, Home and the dropping of y act on both.
 
 **Zoomed, not whole.** A plot drawn over a view shows "zoomed" at the top left of its area in the secondary text
 colour on the plot area's colour, so that part of a range is not taken for all of it; the top right is where a held
-plot shows "held" (usability review 6.8).
+plot shows "held" (usability review 6.8). The lock-in page places it otherwise (see Code below).
+
+**What drops a view on the pages that stream.** The cross box's Lag range drops the correlation's x view, another
+form of the cross-spectrum its y view; another kind of frequency axis drops the row slice's x view, another level unit
+both slices' y views; the trend's span drops its x view, another pair of axis units its y views; the histogram's
+range, Fit and units drop its x view, its Plot and scale lists its y view; the Impedance strip chart's span drops its x
+view, another quantity its y view; the lock-in strip chart's time span drops its x view, its y scale control, another
+quantity, other lines or another unit its y view; another unit drops the X-Y plot's and the phasor diagram's views.
 
 **The grid under a zoom.** An axis that is not zoomed keeps its page's own grid. A zoomed logarithmic frequency axis
 has the lines of `logTicks`: over a decade or more the 1, 2 and 5 of each decade, labelled as on the whole axis; over a
@@ -2248,27 +2274,41 @@ drawn unjoined and showed as dashes where the trace is steep; each column is now
 in the order they come and joined to the column before.
 
 **Code.** In `plot.js`, a class `Zoom` made by `new Zoom(plot, {equal, group, onChange})`, kept as `plot.zoom`:
-`view(home)`, with home = {x, y, xlog, ylog}, returns {x, y, zoomed, xZoomed, yZoomed}, the range to draw and which
-axes are drawn over a view; `xAt(px)` and `yAt(py)` give the value under a pixel of the last draw; `reset(axis)` drops
+`view(home)`, with home = {x, y, xlog, ylog} and y2, y2log for a second y axis, returns {x, y, zoomed, xZoomed,
+yZoomed, y2, y2Zoomed}, the range to draw and which axes are drawn over a view; `xAt(px)` and `yAt(py)` give the value under a pixel of the last draw; `reset(axis)` drops
 an axis's view and its group's steps, drawing nothing; `undo()` and `home()` act on its group (`ZoomGroup`).
 `zoomButtons(prefix, zoom)`, or with a list of a group's Zooms under one heading, wires the heading's buttons
 `<prefix>-zoom`, `<prefix>-undo` and `<prefix>-home`, making them where the page's HTML has none. `linearTicks(a, b, n)`,
-`logTicks(a, b)` and `zoomFrequencyTicks(a, b, pixelsPerDecade)` give the grid of any range, so that the pages work
-their grids out from the range they draw. A page script declares no top-level name that `plot.js` declares: the Sweeps
+`logTicks(a, b)` and `zoomFrequencyTicks(a, b, pixelsPerDecade)` give the grid of any range, and
+`zoomFrequencyGrid(P, range, log)` draws a zoomed frequency axis along x, so that the pages work their grids out from the
+range they draw. The zoom buttons go into the plot's heading before its `.scales` group, else before its first single
+`.scale` control (the lock-in's strip chart), else before its window buttons; a plot without a heading of its own (the
+cross box's correlation, the spectrogram's two slices, the Meters trend and histogram) has an empty `.plot-head` above
+its canvas for them. A page script declares no top-level name that `plot.js` declares: the Sweeps
 page's own `logTicks` (the 1, 2 and 5 of each decade) replaced the one of `plot.js` until it was renamed `decadeTicks`.
-`lockin.js` does not load `plot.js` (Section 9.2), so it gets the same code or starts to load the file. Two checks:
-`frontend/checks/zoom_logic_check.js`, in Node against stand-ins, covers the pixel-to-value conversions on both kinds
-of axis, the four rules of the rectangle, Zoom turning off after a rectangle, the equal scales, the shared x, Undo,
-Home, the dropping of a view, Escape, the buttons alone and shared, the click after a rectangle and the grids;
-`frontend/checks/zoom_render_check.py`, in a headless Microsoft Edge with a fresh temporary profile and no engine or
-gateway, serves the pages itself, gives the six pages of results made-up results, drags rectangles over their canvases
-with the mouse, checks each view against its rectangle within 1 px, the shared x, the equal scales, the views dropped
-and the page gestures kept out, and saves a screenshot of each stage.
+`lockin.js` does not load `plot.js` (Section 9.2): both declare `class Plot`. As the user chose, it holds its own copy
+of the zoom code, the section of `plot.js` from its heading to its end marker, the same text; the grids of zoomed
+frequency axes stay after the marker, in `plot.js` only. Its own `Plot` draws "zoomed" with `zoomedMark(right, top)`
+at the top right of the plot area, left of "held" while held, since the strip chart's names of its lines take the top
+left; the phasor diagram puts it at the bottom right of its square, whose top corners hold the names and the unit.
+The X-Y plot and the phasor diagram draw in a centred square, so their zooms are given a stand-in for the square's
+place (`polarSquare`, `phasorSquare`) that each drawing updates. Two checks: `frontend/checks/zoom_logic_check.js`, in
+Node against stand-ins, first compares the two copies' text and then runs on each: the pixel-to-value conversions on
+both kinds of axis, the four rules of the rectangle, Zoom turning off after a rectangle, the equal scales, the shared
+x, Undo, Home, the dropping of a view, Escape, the buttons alone and shared, the click after a rectangle, a second y
+axis, an x axis that streams, and the grids; `frontend/checks/zoom_render_check.py`, in a headless Microsoft Edge with
+a fresh temporary profile and no engine or gateway, serves the pages itself, gives the six pages of results and the
+main, Meters, Impedance (strip chart) and lock-in pages made-up data, drags rectangles over their canvases with the
+mouse, checks each view against its rectangle within 1 px, the shared x, the equal scales, the second axis, time that
+holds still while zoomed and follows at Home, the views dropped and the page gestures kept out, and saves a screenshot
+of each stage (`--pages` runs some of them).
 
 **Order of work.** `Zoom` and its check; then the plots of results (FRA, Filters, the generator's filter editor,
 Impedance, Calibration, Sweeps); then the main page's correlation and slices, the histogram, and the plots that stream.
-Built so far: `Zoom` and both checks, and the plots of results on all six pages, every plot named in the table for
-them except the Impedance strip chart, which streams.
+Built so far: `Zoom` and both checks, the plots of results on all six pages, and the plots that stream and the others
+in the table: the cross box's correlation, the spectrogram's slices, the Meters trend and histogram, the Impedance
+strip chart, and the lock-in's strip chart, X-Y plot and phasor diagram. Next, at the user's request: the scope and the
+spectrum.
 
 ## 10. Results computed by the engine: the results mapping
 
@@ -2360,7 +2400,7 @@ power scaling it is $10 \log_{10}(2P)$ with $P$ the one-sided power in the bin i
 $A$ centred on a bin reads $20 \log_{10} A$ and a full-scale sine reads 0 dBFS; a sine between bins reads lower by the
 window's scalloping loss, and noise of density $S$ reads $10 \log_{10}(2 S\,\mathrm{ENBW}\,\Delta f)$. In the density
 scaling it is the one-sided density $10 \log_{10} S$ in dB relative to FS²/Hz; no page asks for it, since the main
-page's density view converts the power scaling itself (plan, Section 58). A bin with no power reads $-300$. The
+page's density view converts the power scaling itself (plan, Section 60). A bin with no power reads $-300$. The
 cross row, when flag bit 5 is set, follows the channels' rows in the same scaling: $10 \log_{10}(2\lvert G_{ab}\rvert)$ or
 $10 \log_{10}(2\,\mathrm{Re}\,G_{ab})$ in the power scaling, with $G_{ab}$ one-sided in FS², so that a sine common to both
 channels compares with the channels' rows, and $-300$ where the value is not positive.
@@ -3470,7 +3510,7 @@ the header fields that only scopes and spectra use stay zero.
 |---|---|---|---|---|---|
 | 50 | `LOCKIN_SET` | demodulator 0 to 7 | `iargs[0]` = input mode (0 one channel, 1 difference) + 256 × channel $a$ + 65536 × channel $b$; `iargs[1]` = reference (0 generator tone, 1 fixed oscillator, 2 PLL) + 256 × tone or PLL number; `iargs[2]` = harmonic + 256 × poles (0 synchronous mean) + 65536 × periods of the synchronous mean; `iargs[3]` ratio demodulator (−1 none); `args[0]` oscillator frequency (Hz), `args[1]` phase offset (rad), `args[2]` $\tau$ (s), `args[3]` the bank's output rate asked for (Hz), `args[4]` statistics window (s), `args[5]` the bank's number of means $K$ before each output (1 or 2; 0 keeps it; any other value is refused, "means must be 1 or 2"; Section 16.7) | `results[0]` equivalent noise bandwidth (Hz), `results[1]` settling to 99 % (s), `results[2]` the bank's output rate (Hz), `results[3]` decimation factor $D$ | Sets the demodulator (`lockin_set_demod`, with the tone's `ToneState` for a generator reference) and starts its filter again; a change of $K$ (`lockin_set_means`) starts every demodulator's filter again first; if the bank's rate changed, the engine creates a new lock-in stream (`host_create_lockin_stream`, `live_lockin_stream`) |
 | 51 | `LOCKIN_OFF` | demodulator | none | none | Removes it from the bank |
-| 52 | `LOCKIN_AUTOPHASE` | demodulator | none | `results[0]` the new phase offset (rad) | Sets the phase offset to the mean phase over the statistics window |
+| 52 | `LOCKIN_AUTOPHASE` | demodulator | `iargs[0]` 0 to ask for Auto phase, 1 to read how it stands | `results[0]` the phase offset in force (rad, $-\pi$ to $\pi$ after an Auto phase), `results[1]` the time a wait still needs (s), `results[2]` the state: 0 none, 1 applied, 2 waiting | Sets the phase offset so that the mean phase of the newest 10 time constants of settled outputs (10 lengths of a synchronous mean; a ratio waits for its divisor to settle too) becomes 0 (the user's choice; framework_plan.md, Section 58): at once when they are in hand ("phase offset set"), otherwise the engine waits for them ("averaging 10 tau") and applies it at the end of the packet that completes them. A Set, Off or Restart of the demodulator, a restart of every filter and a change of the means cancel a wait; a retune starts its sums again and the wait goes on. A read changes nothing and says "phase offset set", "averaging 10 tau" or "no auto phase"; "applied" holds from the request until the next Set, Off or Restart |
 | 53 | `LOCKIN_RESET` | demodulator 0 to 7, or −1 for all | none | none | For 0 to 7, starts that demodulator's filter and statistics again without disturbing the other demodulators or any PLL's lock ("filters started again"); for −1, starts every enabled demodulator's filter again and breaks every PLL's lock ("all filters and PLLs restarted"); an off or out-of-range target is refused ("no such demodulator") |
 | 65 | `LOCKIN_STATS` | 0 (all demodulators) | `args[0]` statistics window (s; 0 keeps it); `iargs[0]` bit 0: start the statistics again | none | Sets every demodulator's statistics window (`lockin_set_stats`), keeping the newest outputs that fit the new window, and empties the statistics on request; the filters keep running. A demodulator set again after a stream reopens keeps the window |
 | 54 | `PLL_SET` | PLL 0 or 1 | `iargs[0]` input channel; `args[0]` starting frequency (Hz; 0: from the zero crossings), `args[1]` loop noise bandwidth (Hz), `args[2]` lock limit of the phase error rms (rad), `args[3]` smallest reference amplitude (FS rms) | `results[0]` starting frequency used (Hz) | Starts the loop |
@@ -3503,7 +3543,7 @@ snapshot columns 5 to 8). The user set this layout: the statistics belong to the
 also the engine's statistics window: a change sends `stats` with the new window (command 65), and the page shows the
 gateway's `stats_window`, so every open page and the engine agree. Clear empties the history of both plots and starts
 the engine's statistics again (`stats` with `reset`), without starting the filters again; a `set` also starts them again
-(the bank chooses its rate anew). Auto-phase uses the mean phase over the same window. Beside the strip chart is a
+(the bank chooses its rate anew). Auto phase does not use this window: it takes the mean phase of the newest 10 time constants of settled outputs (command 52) from sums the engine keeps for it, whatever the window and its Clear. While the engine waits for them, the gateway asks for Auto phase's state every half second and the demodulator's reply line says the time left ("demodulator 1: Auto phase averaging the newest 10 time constants, 13 s left"), to the page that asked; when it applies, the gateway stores the new offset and the reply line says "phase offset set". Beside the strip chart is a
 square $X$-$Y$ plot with equal scales, whose trail has a persistence of its own (seconds, or 0 to keep everything until
 Clear) and fades with age linearly, exponentially or not at all, and below it a phasor diagram of each demodulator's
 present $R\angle\theta$ (circles of constant $R$, spokes every 30°, 0° along $+X$, angles anticlockwise), and a side
@@ -3755,6 +3795,56 @@ frequency. The pages in a headless Edge: three quick presses of + on the 0.1 Hz 
 1500.4 Hz stored and as the snapshot's reference (the first press sent at once, the last after 50 ms), and the field
 showed it once the state had followed.
 
+### 16.9 A phase offset set live
+
+The user asked for the phase offsets on the same knob as the frequencies and the levels (Section 8.8). A knob steps a
+value many times a second, and a Set builds the demodulator anew, its filter zeroed and its settling started again, so
+each step turns the phase of a demodulator that runs instead, as a bench lock-in does when its phase is turned.
+
+**What a turn does.** With $\phi_0$ the phase offset in force and $\phi_0'$ the new one, the output $X + iY$ is
+multiplied by $e^{-i(\phi_0' - \phi_0)}$, and so is everything that holds it: the filter's states, the synchronous
+mean's buffer, the means before each output, the latest output, the statistics window's history and Auto phase's sums
+(Section 16.4, code 52) in the bank, and the section's states and the one-period mean's history and running sum in a
+fast demodulator. The output therefore goes on in the new phase at once, without settling again: a component at the
+reference's frequency reads $R$ unchanged and $\theta' = \theta - (\phi_0' - \phi_0)$. The offset is kept from $-\pi$ to
+$\pi$. A demodulator of the bank turns between two packets, when the command is handled; a fast demodulator takes the
+new phase at its next packet with its handover, as it takes a retune (Section 16.8), and both are taken live when they
+come before the same packet. A waiting Auto phase is cancelled: the offset is the user's now. The engine keeps the new
+offset in the settings it applies again when a stream starts again, and so does the fast demodulators' handover.
+
+| Code | Name | Target | Arguments | Results | Effect |
+|---|---|---|---|---|---|
+| 78 | `LOCKIN_PHASE` | demodulator 0 to 7, or fast demodulator 0 or 1 | `iargs[0]` 0 a demodulator of the bank, 1 a fast demodulator; `args[0]` the phase offset (rad) | `results[0]` the phase offset in force (rad, $-\pi$ to $\pi$) | Turns the demodulator's phase as above; reply "phase set"; refused with "no such demodulator", "demodulator is off", "phase offset is not a number", "no lock-in", "kind must be 0 bank or 1 fast", and for a fast demodulator "no such fast demodulator" or "fast demodulator is off"; a refusal changes nothing |
+
+**The page messages.** `{type: "lockin", action: "phase", index, phase_deg}` for demodulator `index`, and
+`fast_phase` for fast demodulator `index`, send command 78 with the phase in radians. When the engine accepts it the
+gateway stores the phase asked for, taken to −180 to 180 degrees, in the demodulator's settings
+(`state.lockin.demods[index].phase_deg`, `state.lockin.fast[index].phase_deg`), so that the state reports it and the
+page's field follows; it drops a waiting Auto phase of that demodulator, and the panel's line says "demodulator 1: phase
+offset set to 30.250°". A refusal reads "demodulator 1: refused: demodulator is off; the settings in force stay", and a
+message without `phase_deg` sends nothing and reads "...: refused: no phase given; the settings in force stay".
+
+**The knob.** The Lock-in page's Phase offset fields (`li-phase`, `li-f-phase`) have the knob's button (`li-phase-knob`,
+`li-f-phase-knob`); the dialog steps the phase to 0.001° from −180° to 180° and goes round at those bounds instead of
+stopping there (Section 8.8). A step sends `phase` or `fast_phase` when the demodulator is on, set by this gateway, with
+no other change of its form waiting, and otherwise marks the field for Set demodulator or Set fast demodulator, as
+typing does.
+
+**Checks.** `check_lockin_phase` in `scripts_archive/engine_diagnostics/dsp_checks.cpp`, on a tone of 0.2 FS at 1 kHz
+whose $\theta$ is 0.7 rad with the offset 0: the bank's demodulator (four sections of 50 ms) set to 0.7 rad turns its
+latest output at once ($Y = 5 \times 10^{-10}$ FS), stays settled, and one time constant later reads $Y$ at the same
+$5 \times 10^{-10}$ FS and $X = R = 0.2/\sqrt{2}$ to $2 \times 10^{-9}$; $0.7 + 2\pi$ is kept as 0.7 rad; a phase set
+while Auto phase waits cancels it; an off demodulator, NaN and demodulator 9 are refused, changing nothing. A fast
+demodulator (a one-period mean and a section of 20 ms) turned to 0.7 rad stays valid at the next packet, its frames
+since the Set going on, with $Y = 5 \times 10^{-10}$ FS; a retune and a new phase before one packet are both taken live
+(the accumulator goes on at the new step); a Set after them starts the accumulator at 0 at the Set's phase.
+`gateway/checks/lockin_check.cpp`, `check_phase`: command 78 with 30.25° in radians for the bank and with `iargs[0]` 1
+for fast demodulator 2, 190° stored as −170°, the panels' lines, a message without `phase_deg` refused, and a phase set
+while Auto phase waits stopping the gateway's questions. `frontend/checks/lockin_units_check.js`, part "the frequency
+knob": the phase knob's title, the digits "000.000" behind the blank room of the sign, "Step 1°", a step sent at once, the 100°
+digit going round from 201° to −159° and from −259° to 101° with no bound reported, a step waiting for Set demodulator
+while another change of the form waits, and the fast demodulator's `fast_phase`.
+
 ## 17. Windows' processing on a shared-mode input
 
 In shared mode Windows can pass an input through the endpoint's audio processing objects before the engine sees it:
@@ -3980,7 +4070,7 @@ bandwidth in bins and $h$ the half width of its main lobe in bins (1 rectangular
 - the noise $P_N$ is the mean of $P_k$ over the band's bins outside the fundamental's and the harmonics' lobes and a
   guard of $h$ more bins on each side, times the band's bins, divided by $B$; $\mathrm{SNR} = P_1/P_N$; the noise also
   as an rms level $10 \log_{10}(2 P_N)$ dBFS and as a mean density $10 \log_{10}(2 P_N/\Delta f_\mathrm{band})$ in
-  dBFS/√Hz, a full-scale sine's power in 1 Hz as 0 dB (plan, Section 58);
+  dBFS/√Hz, a full-scale sine's power in 1 Hz as 0 dB (plan, Section 60);
 - ENOB referred to full scale, $(\mathrm{SINAD}_\mathrm{FS} - 1.76)/6.02$ with
   $\mathrm{SINAD}_\mathrm{FS} = 10 \log_{10}(0.5/(P_\mathrm{band} - P_1))$, which equals the usual ENOB for a full-scale
   tone and refers a weaker tone's noise and distortion to full scale;
@@ -4618,7 +4708,7 @@ Every page shows full-scale units until the user picks physical ones on that pag
 browser. A page offers only what the calibration in force allows: V, dBV and dBu where the channel has $K$, dB SPL and
 Pa where it has $L_\mathrm{FS}$, and shows the warning while `volume_ok` is false. The conversions are those of the
 plan's Eqs. (75), (76) and (79): the scope's traces and measurements in V; the spectrum's levels in dBV, dBu or dB SPL,
-and in its density view (plan, Section 58) in dBV/√Hz, dBu/√Hz or dB SPL/√Hz, and the measurements' noise density in
+and in its density view (plan, Section 60) in dBV/√Hz, dBu/√Hz or dB SPL/√Hz, and the measurements' noise density in
 V/√Hz; the meters' readings in V, dBV, dBu or dB SPL; the lock-in's $X$, $Y$ and $R$ in V rms,
 multiplied by $K_\mathrm{in} H_\mathrm{eq}(h f_r)$, the factor that the lock-in message gives per demodulator as `cal`
 ($[\mathrm{re}, \mathrm{im}]$, null without $K$); the generator's levels shown in V rms and dBu at the connector, and set in

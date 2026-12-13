@@ -134,7 +134,7 @@ Units linear(const CalExportSource& cal, Trace* t, const char* prefix, const cha
 }
 
 // A frequency trace in dBFS: per channel dBV and dBu (and dB SPL for an input with L_FS). A spectrum in its density
-// view (dBFS/sqrt(Hz), framework_plan.md Section 58) takes the same offsets, each unit per sqrt(Hz).
+// view (dBFS/sqrt(Hz), framework_plan.md Section 60) takes the same offsets, each unit per sqrt(Hz).
 Units levels(const CalExportSource& cal, Trace* t, const char* prefix, const char* kind) {
     std::vector<std::pair<std::string, std::vector<double>>> added;
     Units units;

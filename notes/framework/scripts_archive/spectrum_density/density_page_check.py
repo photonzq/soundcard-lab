@@ -1,5 +1,5 @@
 r"""page_logic_check.js after the measurements table's noise density moved to dBFS/sqrt(Hz), a full-scale sine's power
-in 1 Hz as 0 dB (framework_plan.md, Section 58): the stand-in readout's -138 dB is now in that unit, so in dBV/sqrt(Hz)
+in 1 Hz as 0 dB (framework_plan.md, Section 60): the stand-in readout's -138 dB is now in that unit, so in dBV/sqrt(Hz)
 it takes the level's offset 20 log10(K/sqrt 2) (no 3.01 dB more), in dB SPL/sqrt(Hz) L_FS, in V/sqrt(Hz) and
 Pa/sqrt(Hz) the factor times 10^(L/20) / sqrt 2; the labels read dBFS/sqrt(Hz), and the unit slot follows the longest
 unit, 8 characters ("dBFS/sqrt(Hz)" as the page writes it) instead of 12. Run once from the repository's root:

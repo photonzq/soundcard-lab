@@ -10864,7 +10864,151 @@ with the frequencies rising from 200 Hz to 10 kHz and the 1 kHz column at $3.6 \
 $-3.3 \times 10^{-6}$°. B, which first saw only the newest window, and C both ended with tables identical to A's
 (largest difference 0). All checks passed.
 
-## 58. The spectrum in density units
+## 58. Auto phase from the newest 10 time constants of settled outputs
+
+Auto phase sets a demodulator's phase offset so that its phase reads 0, after which $X$ carries the whole component
+and $Y$ only noise. A phase taken from a noisy estimate leaves a fixed error in every later $X$ and $Y$, so the estimate
+should be averaged. The user found that Auto phase seemed to take the immediate value and asked that it take the phase
+averaged over several time constants instead.
+
+**What it did.** Command 52 took the mean of $X + iY$ over the outputs in the statistics window, which is the strip
+chart's time span (30 s at first; interfaces.md, Section 16.5), and turned the offset by its argument. That window's
+history starts again at a Set of the demodulator, at Restart, at Clear and when the output rate changes, and nothing
+asked for a least length. Pressed a moment after a Set, Auto phase therefore averaged a fraction of a time constant
+while the output still rose from the filter's start, which is the immediate value. The window also follows the strip
+chart and not the filter, so a span shorter than a few time constants gave much the same.
+
+**The user's choices.** The average covers 10 time constants $\tau$ of outputs taken after the filter has settled (10
+lengths of a synchronous mean). When fewer are in hand, Auto phase waits for them and applies on its own; meanwhile the
+demodulator's reply line says the time left, and a Set, Off or Restart of the demodulator cancels the wait. Only the
+newest $10\tau$ are averaged, also when the statistics window holds more, so that the phase follows a device whose
+phase drifts.
+
+**How much 10 time constants gain.** A demodulator's output is its input's component near the reference, filtered by
+$n$ first-order sections of time constant $\tau$, whose power response is
+$\lvert H_n(f) \rvert^2 = [1 + (2\pi f \tau)^2]^{-n}$. Noise of flat one-sided density $S$ near 0 Hz gives the
+immediate output's $Y$ a variance $S B_n$, where $B_n = \int_0^\infty \lvert H_n(f) \rvert^2\, df$ is the equivalent
+noise bandwidth. The mean over a time $T$ multiplies the response by $\mathrm{sinc}(fT) = \sin(\pi f T) / (\pi f T)$.
+For a component of amplitude $R$ well above the noise the phase error is $\sigma_\theta \approx \sigma_Y / R$, so the
+ratio of the mean's phase error to the immediate output's is
+
+$$
+\rho_n(T) = \frac{\sigma_{\theta,T}}{\sigma_{\theta,0}}
+= \left[ \frac{\int_0^\infty \lvert H_n(f) \rvert^2\, \mathrm{sinc}^2(fT)\, df}{\int_0^\infty \lvert H_n(f) \rvert^2\, df}
+\right]^{1/2} . \tag{233}
+$$
+
+For $T$ long against the filter's memory, the sinc lets through only frequencies near 0, where $\lvert H_n \rvert = 1$,
+and $\int_0^\infty \mathrm{sinc}^2(fT)\, df = 1/(2T)$, so that
+
+$$
+\rho_n(T) \to \frac{1}{\sqrt{2 T B_n}} , \qquad
+B_n = \frac{\Gamma(n - \tfrac{1}{2})}{4 \sqrt{\pi}\, \Gamma(n)\, \tau} . \tag{234}
+$$
+
+For $n$ = 1 to 4 sections, Eq. (234) gives $B_n = 1/(4\tau)$, $1/(8\tau)$, $3/(32\tau)$ and $5/(64\tau)$. With one
+section and $T = 10\tau$ the limit is $1/\sqrt{2 \times 10\tau \times 1/(4\tau)} = 1/\sqrt{5} = 0.447$, and the full
+integral of Eq. (233), evaluated numerically, gives 0.424. With the default four sections the limit is
+$1/\sqrt{2 \times 10 \times 5/64} = 0.800$ and the integral gives 0.707: four sections already average over about
+$1/(2 B_4) = 6.4\tau$, so 10 time constants gain less than they do after one section. For a synchronous mean of length
+$L$, $B = 1/(2L)$, and 10 lengths give 0.311. Table 115 gives Eq. (233) for averages of 5 to 50 time constants.
+
+**Table 115.** The phase error of Auto phase's mean over $T$ relative to the immediate output's, $\rho_n(T)$ of
+Eq. (233), evaluated numerically (`scripts_archive/engine_edits/autophase_gain_numbers.py`); for the synchronous mean,
+$T$ in its lengths.
+
+| Filter | $T = 5\tau$ | $10\tau$ (the user's choice) | $20\tau$ | $50\tau$ |
+|---|---|---|---|---|
+| 1 section | 0.57 | 0.42 | 0.31 | 0.20 |
+| 2 sections | 0.75 | 0.58 | 0.43 | 0.28 |
+| 3 sections | 0.83 | 0.66 | 0.49 | 0.32 |
+| 4 sections (the default) | 0.87 | 0.71 | 0.53 | 0.35 |
+| Synchronous mean | 0.43 | 0.31 | 0.22 | 0.14 |
+
+**The engine's sums.** Each demodulator keeps sums of $X$ and $Y$ of its settled outputs for Auto phase alone, apart
+from the statistics window, so that neither the window's length nor its Clear limits them. An output counts as settled
+as the settled flag does (the chain's settling to 99 % since the filter started, and $K + 1$ blocks of the means since
+the last change of $D$), and for a ratio the divisor's output must be settled too. Each output enters weighted by the
+$D$ frames it stands for, so that a change of the output rate leaves the sums a mean over time. The sums are kept in 40
+blocks of $10\tau / 40 = \tau/4$ and one that fills, in a ring that drops the oldest; Auto phase adds the newest blocks
+until they cover $10\tau$, which takes $10\tau$ to $10.25\tau$, and turns the offset by the argument of the sum. The
+turn rotates everything that holds the output (the filter's states, the synchronous mean's buffer, the means before
+each output, the latest output, the statistics window's history and these sums), so that the output goes on in the new
+phase without settling again. A Set, Off or Restart of the demodulator, a restart of every filter and a change of the
+means empty the sums and cancel a wait. A retune empties them, since they hold the old frequency's outputs, and a wait
+goes on.
+
+**Applied at once, or at the end of a packet.** With $10\tau$ of settled outputs in hand, command 52 applies Auto phase
+at once. Otherwise the engine marks it waiting and `lockin_feed` applies it at the end of the packet whose outputs
+complete the sums. The end of the packet matters: `lockin_feed` takes the oscillator's and the generator's phase once
+per packet as it starts, so a new offset within a packet would leave the rest of that packet demodulated at the old
+phase while the filter's states had already turned. The first build applied it at once within the packet, and
+`dsp_checks` measured a kick of $4.2 \times 10^{-4}$ FS on an output of 0.14 FS, still there 0.2 s ($4\tau$) later;
+applied at the packet's end, the error is $1.7 \times 10^{-7}$ FS, the size the 10 time constants' own error leaves.
+While it waits, the time still needed is
+
+$$
+t_{\mathrm{left}} = \frac{\max\!\left(0,\ N_s - (n - n_0)\right) + \max\!\left(0,\ N_{10} - N_{\mathrm{have}}\right)}{f_s} ,
+\tag{235}
+$$
+
+with $N_s$ the chain's settling time in frames (the divisor's too for a ratio, whichever is longer), $n$ the next
+capture index, $n_0$ the capture index at which the filter started, $N_{10} = 10 \tau f_s$ the frames to average and
+$N_{\mathrm{have}}$ the frames the sums cover. Command 52 with `iargs[0]` = 1 reads the state, the offset and
+$t_{\mathrm{left}}$ without changing anything.
+
+**The gateway and the page.** When the engine's reply says it waits, the gateway follows it: every half second, on a
+thread of its own, it reads Auto phase's state; it says the time left in the demodulator's reply line when the whole
+seconds change; and when Auto phase applies it stores the new offset, which the Lock-in page's phase field takes up, and
+says "phase offset set". These replies go to the page that asked. A Set, Off or Restart of the demodulator drops the
+wait in the gateway as in the engine, and so does the end of the engine's results. The Auto phase button's tooltip and
+the strip chart's information bubble say the new rule.
+
+**Checks.** `check_autophase` in `dsp_checks.cpp` uses a fixed oscillator at 1 kHz, four sections of 50 ms and 100
+outputs a second, at which the chain settles in 0.512 s. Asked 0.25 s after the Set, Auto phase waits and needs
+$0.512 - 0.25 + 0.5 = 0.762$ s by Eq. (235). Fed until 50 ms short, it still waits with 0.05 s left; 100 ms later it
+has applied on its own, at the tone's phase of 0.4 rad within $1.2 \times 10^{-6}$ rad. That residue is the start-up
+transient of the $2f$ term, which the first section passes at about $1/(4\pi f \tau) = 1/628$ of its size and which has
+not quite died when the filter counts as settled. With the tone's phase stepped from 0.4 to −1.1 rad 1.5 s before the
+request, Auto phase gives −1.09999952 rad, the phase after the step, while the 3 s statistics window's mean phase, the
+rule before, reads −0.2176 rad. With a statistics window of 0.1 s, a fifth of $10\tau$, it still applies at once. A
+Restart, a restart of every filter and a Set each cancel a wait. A retune keeps it waiting, with the settling from the
+retune and $10\tau$ to go. The generator check's Auto phase now applies at once from its 3 s of tone. In
+`gateway/checks/lockin_check.cpp`, `check_autophase_wait` uses a stand-in engine that waits twice and then applies.
+The first reply line says 13 s left (12.3 s rounded up), the first tick asks nothing, half a second later the gateway
+asks with `iargs[0]` = 1 and says 12 s, and then it stores 0.6 rad as 34.377°. It says "phase offset set" and asks
+nothing more. A Restart while it waits stops the questions. `dsp_checks` (563 checks), `command_checks` (294),
+`core_checks`, `fra_periodic_checks` (45), all 29 gateway check programs, `lockin_check` included (645), and the page
+checks pass. It has not been tried live.
+
+## 59. The lock-in's phase offsets on the knob, turned live
+
+The user asked that the Lock-in page's phase offsets get the same entry panel as the frequencies and the levels, the
+knob dialog of interfaces.md, Section 8.8, built on the existing code. A knob steps a value many times a second, and a
+Set builds a demodulator anew, its filter zeroed and its settling started again (0.5 s for four sections of 50 ms), so
+a phase stepped through Set would leave the output settling after every step. Each step therefore turns the phase of a
+demodulator that runs, as a bench lock-in does, and otherwise waits for the panel's Set as typing does.
+
+**The design.** The knob dialog (`knob.js`) gains a target option `wrap`: the phase goes round at −180° and 180° instead
+of stopping at a bound, and the step's text writes the degree sign without a space. The Lock-in page's Phase offset
+fields of the demodulator and of the fast demodulator get the knob's button, and their targets send the page messages
+`phase` and `fast_phase`, throttled to one per 50 ms as the frequency's are. The gateway sends command 78,
+`LOCKIN_PHASE`, stores the phase taken to −180° to 180° and drops a waiting Auto phase. The engine turns the bank's
+demodulator with the turn that Auto phase uses (Section 58): the filter's states, the synchronous mean's buffer, the
+means before each output, the latest output, the statistics' history and Auto phase's sums. A fast demodulator takes the
+new phase at its next packet with a flag beside the retune's, turning its section's states and its one-period mean's
+history and sum; a retune and a new phase before the same packet are both taken live. The contract is
+interfaces.md, Section 16.9.
+
+**Checks.** `check_lockin_phase` (dsp_checks), `check_phase` (lockin_check, 660 checks with it) and the phase knob in
+`lockin_units_check.js`, as interfaces.md, Section 16.9 lists them; on a tone whose $\theta$ is 0.7 rad, the bank's
+demodulator turned to 0.7 rad reads $Y = 5 \times 10^{-10}$ FS at once and one time constant later, still settled, and
+a fast demodulator stays valid with the same $Y$ at its next packet. `scripts_archive/knob/phase_knob_shot.py` renders
+the field with its button and the dialog going round from 201° to −159°. All engine and page checks pass; of the
+gateway's check programs, `engine_link_check` and `recorder_check` could not run their stand-in engine while another
+engine ran on the computer and are not touched by this change. It has not been tried live.
+
+## 60. The spectrum in density units
 
 A noise measurement is read as a spectral density, in volts per root hertz, and a spectrum in power per bin does not
 give one directly: its noise floor falls by 3 dB for every doubling of the FFT length and moves with the window's
@@ -10877,7 +11021,7 @@ measurements table's noise density used dB relative to 1 FS²/Hz. The user chose
 0 dB, with the measurements table following it; the spectrogram, the spectrum's Save CSV and the cursor and peak
 readouts following the choice; the conversion in the page; and building it at once.
 
-### 58.1 From the power per bin to the density
+### 60.1 From the power per bin to the density
 
 The engine's spectrum (scaling 0) gives each bin $m$ as $L_\mathrm{p} = 10\log_{10}(2P_m)$ dBFS, with $P_m$ the bin's
 one-sided power in FS², the power spectrum of [A4], Section 9, Eq. (23), p. 15, so that a sine of peak amplitude $A$
@@ -10888,7 +11032,7 @@ bin width ([A4], Eqs. (21) and (22), p. 14, and Eq. (24), p. 16). With a full-sc
 
 $$
 L_\mathrm{d} = 10\log_{10}\frac{P_m / B_N}{0.5\ \mathrm{FS^2/Hz}} = L_\mathrm{p} - 10\log_{10}\frac{B_N}{1\ \mathrm{Hz}} ,
-\qquad B_N = \mathrm{NENBW}\,\Delta f , \tag{233}
+\qquad B_N = \mathrm{NENBW}\,\Delta f , \tag{236}
 $$
 
 in dBFS/√Hz: ten times the logarithm of a power density is twenty times that of the amplitude density, which is its
@@ -10907,7 +11051,7 @@ An octave band's level is its band power $L_\mathrm{band}$ in dBFS; in the densi
 density:
 
 $$
-L_\mathrm{band,d} = L_\mathrm{band} - 10\log_{10}\frac{f_\mathrm{hi} - f_\mathrm{lo}}{1\ \mathrm{Hz}} , \tag{234}
+L_\mathrm{band,d} = L_\mathrm{band} - 10\log_{10}\frac{f_\mathrm{hi} - f_\mathrm{lo}}{1\ \mathrm{Hz}} , \tag{237}
 $$
 
 where $f_\mathrm{lo}$ and $f_\mathrm{hi}$ are the band's edges: the 1/3-octave band at 1 kHz runs from
@@ -10916,7 +11060,7 @@ power. With a calibration the level offsets of Eqs. (76) and (79) apply as they 
 relative to 1 V/√Hz), dBu/√Hz and dB SPL/√Hz, and the voltage noise density is
 
 $$
-e_n = K\,\frac{10^{L_\mathrm{d}/20}}{\sqrt{2}}\ \mathrm{V/\sqrt{Hz}} , \tag{235}
+e_n = K\,\frac{10^{L_\mathrm{d}/20}}{\sqrt{2}}\ \mathrm{V/\sqrt{Hz}} , \tag{238}
 $$
 
 with $K$ the input's V/FS (Eq. 75), the $\sqrt 2$ being a full-scale sine's rms of $1/\sqrt2$ FS. For $K = 2$ V/FS and
@@ -10925,18 +11069,18 @@ measurements' noise density takes the same reference: $10\log_{10}(2 P_N/\Delta 
 $P_N$ the noise power over the band and $\Delta f_\mathrm{band}$ its width, 3.01 dB above the former dB re FS²/Hz; in
 V/√Hz it is unchanged.
 
-### 58.2 What follows the choice
+### 60.2 What follows the choice
 
 The Units list beside the spectrum's scale (dBFS per bin or dBFS/√Hz) is the page's own, kept by the browser as the
-scale's lists are, and its bubble gives the rule. Table 115 lists what follows it.
+scale's lists are, and its bubble gives the rule. Table 116 lists what follows it.
 
-*Table 115. What the main page's Units list changes.*
+*Table 116. What the main page's Units list changes.*
 
 | Item | In the density view (dBFS/√Hz) |
 |---|---|
-| The spectrum's channel rows | Shifted by $-10\log_{10} B_N$ (Eq. 233), $B_N$ from the window in force and the bin width |
+| The spectrum's channel rows | Shifted by $-10\log_{10} B_N$ (Eq. 236), $B_N$ from the window in force and the bin width |
 | The cross-spectrum row (magnitude, real part) | The same shift; the correlation forms unchanged |
-| The octave bands (RTA) | Each band's mean density (Eq. 234) |
+| The octave bands (RTA) | Each band's mean density (Eq. 237) |
 | The spectrogram and its slices | Shifted by its own $-10\log_{10}(\mathrm{NENBW}\,\Delta f)$, from its own window and bin width |
 | The scale's top and the lists' texts | The top moves by the shift rounded up to 10 dB; the lists name dBFS/√Hz |
 | The cursors and the peak list | The shifted value, per √Hz |
@@ -10948,16 +11092,16 @@ The page converts what it draws, with the noise bandwidth of the window in force
 bin width of the frame; the engine and the gateway keep the power scaling, so the measurements, the band power and the
 peak finding are untouched. The gateway converts only the spectrum's Save CSV, when the link asks with
 `?units=density`; a snapshot of the Files page keeps dBFS per bin, with `enbw_bins` and the bin width in its info, from
-which Eq. (233) gives the density. The engine's own density scaling stays unused.
+which Eq. (236) gives the density. The engine's own density scaling stays unused.
 
-### 58.3 What was checked
+### 60.3 What was checked
 
 `frontend/checks/page_logic_check.js` switches the Units list to dBFS/√Hz and back: the spectrum's shift is
 $-10\log_{10}(3.7703 \times 5.859375) = -13.4423$ dB to $10^{-12}$, the scale's top $-10$, the axis and the list's
 texts in dBFS/√Hz ($-170$ dBFS/√Hz at the bottom), the Save CSV link with `?units=density`, the spectrogram's offset
 $-10\log_{10}(1.5 \times 23.4375) = -15.4600$ dB more, the peak list's $-20$ dBFS tone at $-33.44$ dBFS/√Hz, and every
 one as before back at dBFS per bin; its measurements table reads the noise density in dBFS/√Hz, dBV/√Hz, dBu/√Hz and
-dB SPL/√Hz and, by Eq. (235), 178.0 nV/√Hz. `gateway/checks/files_check.cpp` fetches the spectrum's Save CSV with and
+dB SPL/√Hz and, by Eq. (238), 178.0 nV/√Hz. `gateway/checks/files_check.cpp` fetches the spectrum's Save CSV with and
 without `?units=density` from the stand-in mappings: `enbw_hz` equals NENBW times the bin width, the unit line reads
 dBFS/sqrt(Hz), every value is the power file's less $10\log_{10}$ `enbw_hz` (largest error 0), and the two −300 values
 stay. `frontend/checks/processing_checks.py` gives white noise's density as $-120.774$ dBFS/√Hz against

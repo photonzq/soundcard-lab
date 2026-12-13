@@ -443,7 +443,7 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
       outside the fundamental: the effective resolution referred to full scale (equal to the usual ENOB for a
       full-scale tone);
     - the noise as an rms level in the band (dBFS) and as a mean one-sided density in dBFS/sqrt(Hz), dB relative to
-      a full-scale sine's power (0.5 FS^2) in 1 Hz (framework_plan.md, Section 58);
+      a full-scale sine's power (0.5 FS^2) in 1 Hz (framework_plan.md, Section 60);
     - the same noise A-weighted (every bin's power times the A-weighting's power gain), and the SNR against it with
       the fundamental weighted too;
     - the dynamic range of AES17, measured with a tone at -60 dBFS: 10 log10(0.5 / (band power - P1)), which is

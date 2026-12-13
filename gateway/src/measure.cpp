@@ -638,7 +638,7 @@ MeasCorrelation meas_correlation_peak(const float* r, uint32_t n, uint32_t cente
 //   tone);
 // - the noise as an rms level in the band (dBFS) and as a mean one-sided density in dBFS/sqrt(Hz): dB relative to a
 //   full-scale sine's power (0.5 FS^2) in 1 Hz, the reference of converter datasheets' noise spectral density and of
-//   the spectrum's density view (framework_plan.md, Section 58);
+//   the spectrum's density view (framework_plan.md, Section 60);
 // - the same noise A-weighted (every bin's power times the A-weighting's power gain), and the SNR against it with the
 //   fundamental weighted too;
 // - the dynamic range of AES17, measured with a tone at -60 dBFS: 10 log10(0.5 / (band power - P1)), which is THD+N
@@ -739,7 +739,7 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
     out.snr_db = p_noise > 0 ? db10(p1 / p_noise) : kNaN;
     out.enob = !std::isnan(sinad_fs) ? (sinad_fs - 1.76) / 6.02 : kNaN;
     out.noise_dbfs = p_noise > 0 ? db10(2.0 * p_noise) : kNaN;
-    out.noise_density_db = p_noise > 0 ? db10(p_noise / bw) + db10(2.0) : kNaN;  // re 0.5 FS^2/Hz (Section 58)
+    out.noise_density_db = p_noise > 0 ? db10(p_noise / bw) + db10(2.0) : kNaN;  // re 0.5 FS^2/Hz (Section 60)
     out.noise_a_dbfs = p_noise_a > 0 ? db10(2.0 * p_noise_a) : kNaN;
     out.snr_a_db = p_noise_a > 0 ? db10(p1 * a_weighting_power(f1) / p_noise_a) : kNaN;
     out.dynamic_range_db = near_60 ? sinad_fs : kNaN;

@@ -1,4 +1,4 @@
-r"""page_logic_check.js: checks of the spectrum's density view (framework_plan.md, Section 58), after "full scale
+r"""page_logic_check.js: checks of the spectrum's density view (framework_plan.md, Section 60), after "full scale
 again": with Units at dBFS/sqrt(Hz) the spectrum's shift is -10 log10(ENBW x bin width), the scale's top the shift
 rounded up to 10 dB, the axis and the scale lists per sqrt(Hz), the Save CSV link asks for ?units=density, the
 spectrogram's offset takes its own window and bin width, and the peak list reads the shifted level per sqrt(Hz); back
@@ -14,7 +14,7 @@ s = s.replace("\r\n", "\n")
 anchor = """check("full scale again: the density in dBFS/sqrt(Hz) as before (channel 1)",
       cellNum("m-spec", "Noise density (dBFS/\\u221aHz)", 0), -138, 0);
 """
-add = r"""// The spectrum's density view (framework_plan.md, Section 58): dBFS/sqrt(Hz), each value less 10 log10(ENBW x bin).
+add = r"""// The spectrum's density view (framework_plan.md, Section 60): dBFS/sqrt(Hz), each value less 10 log10(ENBW x bin).
 {
     const enbw = run("spectrumEnbw()"), bin = run("state.spectrum.bin_hz"), shift = -10 * Math.log10(enbw * bin);
     const top = 10 * Math.ceil(shift / 10 - 1e-9) + 0;

@@ -1,4 +1,4 @@
-r"""files_check.cpp: the spectrum's Save CSV in the density view (framework_plan.md, Section 58), against the same CSV
+r"""files_check.cpp: the spectrum's Save CSV in the density view (framework_plan.md, Section 60), against the same CSV
 without it: GET /api/trace/spectrum.csv?units=density gives the unit dBFS/sqrt(Hz), the info's enbw_hz (ENBW in bins
 times the bin width, both from the power file's info), and every value the power file's less 10 log10(enbw_hz), -300
 kept. Run once from the repository's root:
@@ -60,7 +60,7 @@ static double info_num(const CsvText& t, const std::string& key) {
     return NAN;
 }
 
-// The spectrum's Save CSV in the density view (framework_plan.md, Section 58) against the power file.
+// The spectrum's Save CSV in the density view (framework_plan.md, Section 60) against the power file.
 static void check_spectrum_density(int port) {
     const Reply pw = http(port, "GET", "/api/trace/spectrum.csv");
     const Reply dn = http(port, "GET", "/api/trace/spectrum.csv?units=density");

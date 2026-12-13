@@ -290,7 +290,7 @@ static double info_num(const CsvText& t, const std::string& key) {
     return NAN;
 }
 
-// The spectrum's Save CSV in the density view (framework_plan.md, Section 58) against the power file.
+// The spectrum's Save CSV in the density view (framework_plan.md, Section 60) against the power file.
 static void check_spectrum_density(int port) {
     const Reply pw = http(port, "GET", "/api/trace/spectrum.csv");
     const Reply dn = http(port, "GET", "/api/trace/spectrum.csv?units=density");

@@ -31,7 +31,7 @@ void files_lockin_history_seconds(double seconds);
 
 // The traces of the keys that can be made now, annotated with the calibration (FilesService.traces); the lock held.
 // What a page's Save CSV asks beyond the key: the spectrum in its density view (?units=density, framework_plan.md
-// Section 58), dBFS/sqrt(Hz) instead of dBFS per bin.
+// Section 60), dBFS/sqrt(Hz) instead of dBFS per bin.
 struct TraceOptions {
     bool spectrum_density = false;
 };

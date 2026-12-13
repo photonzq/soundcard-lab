@@ -1,5 +1,5 @@
 r"""Follow-up to density_reference.py: gateway/checks/data/files_calexport.json, the calibration export's synthetic
-cases, brought up to the noise density in dBFS/sqrt(Hz) (framework_plan.md, Section 58). In every case whose table
+cases, brought up to the noise density in dBFS/sqrt(Hz) (framework_plan.md, Section 60). In every case whose table
 has the row "noise density (dB re FS^2/Hz)" the input row is relabelled "noise density (dBFS/sqrt(Hz))", and in the
 expected CSV the label likewise, and the single added row in dB re 1 V^2/Hz is replaced by the rows calexport.cpp now
 adds in its place, dBV, dBu and dB SPL per sqrt(Hz), computed as it computes them from the case's calibration

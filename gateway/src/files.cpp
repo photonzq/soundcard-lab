@@ -227,7 +227,7 @@ bool trace_spectrum(Trace* t, bool density) {
     // a correlation row is against lag, not frequency: it is a trace of its own (trace_correlation, Section 51)
     const bool correlation = (h.flags & RESF_CROSS) != 0 && (h.cross_form == 3 || h.cross_form == 4);
     const bool cross = (h.flags & RESF_CROSS) != 0 && !correlation;
-    // The density view (framework_plan.md, Section 58): each value less 10 log10 of the window's noise bandwidth in Hz
+    // The density view (framework_plan.md, Section 60): each value less 10 log10 of the window's noise bandwidth in Hz
     // (ENBW in bins times the bin width), so that broadband noise reads in dBFS/sqrt(Hz), a full-scale sine's power in
     // 1 Hz as 0 dB, whatever the FFT length and window; the cross row the same; -300 stays.
     const double enbw_hz = h.enbw_bins * h.dx;
@@ -1179,7 +1179,7 @@ int files_trace_route(mg_connection* conn, void*) {
     std::vector<std::pair<std::string, Trace>> got;
     {
         // Copy the values and settings together; the CSV text and the HTTP write follow without the lock. The main
-        // page's Save CSV of the spectrum adds ?units=density in its density view (framework_plan.md, Section 58).
+        // page's Save CSV of the spectrum adds ?units=density in its density view (framework_plan.md, Section 60).
         TraceOptions options;
         options.spectrum_density = key == "spectrum" && query_var(request, "units") == "density";
         std::lock_guard<std::mutex> lock(G->mu);

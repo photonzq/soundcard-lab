@@ -72,6 +72,7 @@ struct FastPending {  // the settings handed over in one piece
     FastConfig cfg[kFastDemods];
     double delta;
     bool retune[kFastDemods];  // the last change of cfg[j] was a retune (fast_retune), not a Set
+    bool rephase[kFastDemods];  // its phase offset was set live (fast_rephase) since the last Set
 };
 
 struct FastLockin {
@@ -122,6 +123,11 @@ void fast_off(FastLockin* f, uint32_t j);
 // the section has settled again. Returns null, or why it refused: j not on, not on a fixed oscillator, or the
 // frequency out of range (fast_problem's reasons).
 const char* fast_retune(FastLockin* f, uint32_t j, double freq);
+// Command thread: set fast demodulator j's phase offset live to `phase` (rad, taken to -pi to pi; command 78;
+// interfaces.md, Section 16.9). The capture thread takes it at its next packet: the section's states and the one-period
+// mean's history turn with it, so that the output goes on in the new phase and stays valid. A retune and a new phase
+// before the same packet are both taken live. Returns null, or why it refused: j not on, or the phase not a number.
+const char* fast_rephase(FastLockin* f, uint32_t j, double phase);
 void fast_set_delta(FastLockin* f, double delta);
 // Before a capture thread starts on a new stream (no capture thread runs): its rate, and every setting applied again
 // at the first packet.

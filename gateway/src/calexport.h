@@ -8,7 +8,7 @@
 // - a level in dBFS, a full-scale sine reading 0 dBFS, plus 20 log10(K/sqrt 2) gives dBV, plus 2.2185 dB more gives dBu
 //   (Eq. 76), and plus L_FS gives dB SPL;
 // - a density in dBFS/sqrt(Hz), a full-scale sine's power in 1 Hz as 0 dB, takes the level's offsets: dBV/sqrt(Hz)
-//   (dB re 1 V/sqrt(Hz)), dBu/sqrt(Hz) and dB SPL/sqrt(Hz) (framework_plan.md, Section 58);
+//   (dB re 1 V/sqrt(Hz)), dBu/sqrt(Hz) and dB SPL/sqrt(Hz) (framework_plan.md, Section 60);
 // - a frequency response's gain in dB plus 20 log10(K_response/K_output) gives the gain in V/V against the generator, or
 //   plus 20 log10(K_response/K_reference) with a reference input (Eq. 82);
 // - the lock-in's X + iY in FS rms times the gateway's factor K_in H_eq(h f_r) gives V rms (Section 22.6).

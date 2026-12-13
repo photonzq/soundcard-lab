@@ -35,8 +35,10 @@ readings and recorded data keep their own settings.
 
 ## Building and starting
 
-The engine and the gateway are built with their presets, from a "Developer PowerShell for VS" window (the engine's
-targets `engine` and `shm_access`, `engine/README.md`; the gateway's `gateway` and `recorder`, `gateway/README.md`):
+`.\build.ps1` at the repository's root builds both in one command, from any PowerShell (BUILDING.md, "A development
+build"). By hand, the engine and the gateway are built with their presets, from a "Developer PowerShell for VS" window
+(the engine's targets `engine` and `shm_access`, `engine/README.md`; the gateway's `gateway` and `recorder`,
+`gateway/README.md`):
 
 ```powershell
 Push-Location engine
@@ -204,7 +206,10 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
 - **Display**: which of the three plots are shown (a hidden plot is not sent by the gateway), with a tickbox per input
   channel beside Scope, in the trace's colour, that hides the channel's scope trace (it then also leaves Auto's
   vertical range and the persistence picture; its trigger and measurements stay; kept in the browser; the scope names
-  the channels it draws at its top left in their colours, as the Lock-in page's strip chart does), the frequency axis of
+  the channels it draws at its top left in their colours, as the Lock-in page's strip chart does), and one beside
+  Spectrum that hides the channel's spectrum, in the octave bands too (the cross-spectrum row keeps its own box,
+  Cross; the cursor's readout and the measurements keep every channel; kept in the browser; the spectrum names the
+  traces it draws, the cross-spectrum included, at its top left in their colours), the frequency axis of
   the spectrum and the spectrogram (logarithmic or linear) with its lowest frequency (Auto: 20 Hz logarithmic, 0 Hz
   linear; or 10 Hz to 1 kHz) and its highest (1 to 20 kHz, or half the rate, the default; none above half the rate is
   offered), and Hold, which stops all traces.
@@ -455,9 +460,11 @@ check the zoom of the plots (interfaces.md, Section 9.8). The first runs `plot.j
 conversions between pixels and values, the four rules of the rectangle, equal scales, the shared x, Undo, Home,
 Escape, the buttons alone and shared, the click after a rectangle and the grids of any range. The second starts no
 engine or gateway: it serves the pages itself, opens them in a headless Microsoft Edge with a fresh temporary profile,
-gives the FRA, Filters, Impedance, Calibration and Sweeps pages and the generator's filter editor made-up results,
-drags rectangles over their plots with the mouse, checks each view against its rectangle within 1 px, and saves
-screenshots (in a new temporary folder, or `--out`).
+gives the FRA, Filters, Impedance, Calibration and Sweeps pages, the generator's filter editor, and the main page's
+correlation and slices, the Meters trend and histogram, the Impedance strip chart and the lock-in's plots made-up
+results and data, drags rectangles over their plots with the mouse, checks each view against its rectangle within
+1 px and that a streaming time holds still while zoomed, and saves screenshots (in a new temporary folder, or `--out`;
+`--pages` runs some of them).
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\page_render_check.py

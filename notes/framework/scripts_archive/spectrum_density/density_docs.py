@@ -1,4 +1,5 @@
-r"""framework_plan.md Section 58 (the spectrum in density units: Eqs. 233 to 235, Table 115, Figure 158) before the
+r"""framework_plan.md Section 58 as first written (the spectrum in density units: Eqs. 233 to 235, Table 115, Figure 158;
+renumbered Section 60, Eqs. 236 to 238, Table 116 by density_merge_renumber.py when main had taken them) before the
 References, and interfaces.md where the density view and the noise density's new reference touch it: the trace
 route's ?units=density (Section 8.2), the measurements table's unit slot (Section 9.4), the readout's noise density
 (the measurements' definitions), the engine's unused density scaling (Section 10's spectrum values), the main page's
@@ -141,7 +142,7 @@ edit("notes/framework/framework_plan.md", [
 
 edit("notes/framework/interfaces.md", [
     ("""`lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links |""",
-     """`lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links. `spectrum.csv?units=density` gives the spectrum in dBFS/sqrt(Hz), each value less $10\\log_{10}$ of the window's noise bandwidth in Hz, −300 kept, with `units` and `enbw_hz` in its info (the main page's density view, plan Section 58) |"""),
+     """`lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links. `spectrum.csv?units=density` gives the spectrum in dBFS/sqrt(Hz), each value less $10\\log_{10}$ of the window's noise bandwidth in Hz, −300 kept, with `units` and `enbw_hz` in its info (the main page's density view, plan Section 60) |"""),
     ("""   channel alike, each row's channels share its unit, and the label carries it: "Level (dBFS)", "Noise density
    (dB re FS²/Hz)", "THD (%)" and "THD (dB)".""", """   channel alike, each row's channels share its unit, and the label carries it: "Level (dBFS)", "Noise density
    (dBFS/√Hz)", "THD (%)" and "THD (dB)"."""),
@@ -151,13 +152,13 @@ edit("notes/framework/interfaces.md", [
    column is 10 + 1 + 8 + 1 = 20 characters and the tables scroll."""),
     ("""  as an rms level $10 \\log_{10}(2 P_N)$ dBFS and as a mean density $10 \\log_{10}(P_N/\\Delta f_\\mathrm{band})$ dB relative
   to FS²/Hz;""", """  as an rms level $10 \\log_{10}(2 P_N)$ dBFS and as a mean density $10 \\log_{10}(2 P_N/\\Delta f_\\mathrm{band})$ in
-  dBFS/√Hz, a full-scale sine's power in 1 Hz as 0 dB (plan, Section 58);"""),
+  dBFS/√Hz, a full-scale sine's power in 1 Hz as 0 dB (plan, Section 60);"""),
     ("""scaling it is the one-sided density $10 \\log_{10} S$ in dB relative to FS²/Hz. A bin with no power reads $-300$.""",
      """scaling it is the one-sided density $10 \\log_{10} S$ in dB relative to FS²/Hz; no page asks for it, since the main
-page's density view converts the power scaling itself (plan, Section 58). A bin with no power reads $-300$."""),
+page's density view converts the power scaling itself (plan, Section 60). A bin with no power reads $-300$."""),
     ("""plan's Eqs. (75), (76) and (79): the scope's traces and measurements in V; the spectrum's levels in dBV, dBu or dB SPL
 and its density in V/√Hz;""", """plan's Eqs. (75), (76) and (79): the scope's traces and measurements in V; the spectrum's levels in dBV, dBu or dB SPL,
-and in its density view (plan, Section 58) in dBV/√Hz, dBu/√Hz or dB SPL/√Hz, and the measurements' noise density in
+and in its density view (plan, Section 60) in dBV/√Hz, dBu/√Hz or dB SPL/√Hz, and the measurements' noise density in
 V/√Hz;"""),
     ("""   | Main | Octave bands | The IEC 61260-1 bands and the power summed per band |""",
      """   | Main | Octave bands | The IEC 61260-1 bands and the power summed per band |

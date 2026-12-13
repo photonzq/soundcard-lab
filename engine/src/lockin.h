@@ -61,6 +61,12 @@ struct DemodConfig {
     int32_t ratio_to;         // -1, or the demodulator whose result divides this one's
 };
 
+// Auto phase (lockin_autophase): the mean phase of the newest kAutophaseTaus time constants of settled outputs (as
+// many lengths of a synchronous mean), the user's choice, summed in kAutophaseBlocks blocks and one filling.
+constexpr double kAutophaseTaus = 10.0;
+constexpr uint32_t kAutophaseBlocks = 40;
+enum LockinAutophase : uint32_t { LOCKIN_AP_NONE = 0, LOCKIN_AP_APPLIED = 1, LOCKIN_AP_WAITING = 2 };
+
 struct Demodulator {
     bool enabled;
     DemodConfig cfg;
@@ -91,6 +97,12 @@ struct Demodulator {
     uint64_t out_index;
     double* hist;             // stats_window of outputs (re, im)
     uint32_t nw, hpos, hcount;
+    // Auto phase: the settled outputs' X and Y, each weighted by the D frames it stands for, summed in blocks of
+    // ap_block frames, a ring of kAutophaseBlocks + 1 whose newest (ap_head) fills; ap_need frames are averaged
+    double ap_r[kAutophaseBlocks + 1], ap_i[kAutophaseBlocks + 1], ap_n[kAutophaseBlocks + 1];
+    uint32_t ap_head, ap_used;
+    double ap_block, ap_need;
+    uint32_t ap_state;        // LockinAutophase
 };
 
 struct LockinOutput {
@@ -156,8 +168,24 @@ const char* lockin_reset_command(LockinBank* k, int32_t target, uint64_t index);
 // Process frames first .. first + n - 1 (interleaved, `channels` per frame) that follow on from the previous call (a
 // jump in `first` restarts the filters); store up to max_out outputs in out and return how many.
 uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_t n, LockinOutput* out, uint32_t max_out);
-// Set demodulator j's phase offset so that the mean phase over its statistics window becomes 0; returns the new offset.
-double lockin_autophase(LockinBank* k, uint32_t j);
+// Auto phase (command 52; interfaces.md, Section 16.4): set demodulator j's phase offset so that its mean phase over the
+// newest kAutophaseTaus time constants of settled outputs (as many lengths of a synchronous mean; a ratio waits for its
+// divisor to settle too) becomes 0. The filter's states, the means, the statistics' history and these sums turn with
+// it, so that the output does not settle again. With that much in hand it applies at once and returns
+// LOCKIN_AP_APPLIED; otherwise it waits (LOCKIN_AP_WAITING), and lockin_feed applies it as soon as the newest settled
+// outputs cover the time (at the end of the packet that completes them). A Set, Off or Restart of j, a restart of every filter and a change of the means cancel a wait
+// (LOCKIN_AP_NONE); a retune starts the sums again and the wait goes on. LOCKIN_AP_NONE for a demodulator that is off.
+LockinAutophase lockin_autophase(LockinBank* k, uint32_t j);
+// A phase offset set live (command 78; interfaces.md, Section 16.9): demodulator j's offset becomes `phase` (rad,
+// taken to -pi to pi) at once, and the filter's states, the means, the latest output, the statistics' history and Auto
+// phase's sums turn with it, so that the output goes on in the new phase without settling again. A waiting Auto phase
+// is cancelled: the offset is the user's now. Returns null, or why it refused ("no such demodulator", "demodulator is
+// off", "phase offset is not a number"), changing nothing.
+const char* lockin_set_phase(LockinBank* k, uint32_t j, double phase);
+// Auto phase's state for demodulator j: waiting, applied (since the last request, until a Set, Off or Restart), or none;
+// *offset the phase offset in force (rad, -pi to pi after an Auto phase), *left_s while it waits the time still needed
+// (s: the settling still to come and the settled outputs still missing; 0 otherwise). Either pointer may be null.
+LockinAutophase lockin_autophase_state(const LockinBank* k, uint32_t j, double* offset, double* left_s);
 // Mean and standard deviation of X and Y over the statistics window.
 void lockin_stats(const LockinBank* k, uint32_t j, double* mx, double* my, double* sx, double* sy);
 // The statistics window of every demodulator that is on (s; window <= 0 keeps it), keeping the newest outputs that
