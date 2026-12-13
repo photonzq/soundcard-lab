@@ -758,7 +758,8 @@ class Zoom {
 
     get zoomed() { return this.group.x !== null || this.yView !== null; }
 
-    // The range to draw: home = {x: [a, b], y: [c, d], xlog, ylog}. Returns {x, y, zoomed}.
+    // The range to draw: home = {x: [a, b], y: [c, d], xlog, ylog}. Returns {x, y, zoomed, xZoomed, yZoomed}: the
+    // ranges, and whether the plot or each axis is drawn over a view (on equal scales a zoom moves both axes).
     view(home) {
         const xlog = !!home.xlog, ylog = !!home.ylog;
         this.homeRange = {x: home.x.slice(), y: home.y.slice(), xlog, ylog};
@@ -772,7 +773,9 @@ class Zoom {
         }
         this.last = {x, y, xlog, ylog};
         this.refreshButtons();
-        return {x: x.slice(), y: y.slice(), zoomed: this.zoomed};
+        const both = this.equal && this.zoomed;
+        return {x: x.slice(), y: y.slice(), zoomed: this.zoomed,
+                xZoomed: both || this.group.x !== null, yZoomed: both || this.yView !== null};
     }
 
     // The value under a pixel of the last draw; px and py count from the canvas's left and top (offsetX, offsetY).
@@ -913,11 +916,12 @@ const ZOOM_BUTTONS = [
 ];
 
 // Wires a plot's heading buttons <prefix>-zoom, <prefix>-undo and <prefix>-home to a Zoom. Where the page's HTML has
-// none, they are made in a span.zoom-tools in the heading of the plot's panel (the .plot-head beside its canvas),
-// before its scale controls.
+// none, they are made in a span.zoom-tools in the heading of the plot's panel (the .plot-head of the .panel that holds
+// the canvas, or of the canvas's parent), before its scale controls (.scales) or else its window buttons (.caption).
 function zoomButtons(prefix, zoom) {
     const get = id => (typeof document !== "undefined" && document ? document.getElementById(id) : null);
-    const canvas = zoom.plot.canvas, panel = canvas && canvas.parentElement;
+    const canvas = zoom.plot.canvas;
+    const panel = canvas && ((canvas.closest && canvas.closest(".panel")) || canvas.parentElement);
     const head = panel && panel.querySelector ? panel.querySelector(":scope > .plot-head") : null;
     if (!get(prefix + "-zoom") && head && document.createElement) {
         const tools = document.createElement("span");
@@ -931,8 +935,8 @@ function zoomButtons(prefix, zoom) {
             b.setAttribute("aria-label", text);
             tools.appendChild(b);
         }
-        const scales = head.querySelector(":scope > .scales");
-        if (scales) head.insertBefore(tools, scales); else head.appendChild(tools);
+        const before = head.querySelector(":scope > .scales") || head.querySelector(":scope > .caption");
+        if (before) head.insertBefore(tools, before); else head.appendChild(tools);
     }
     zoom.buttons = {zoom: get(prefix + "-zoom"), undo: get(prefix + "-undo"), home: get(prefix + "-home")};
     const {zoom: z, undo, home} = zoom.buttons;
@@ -962,4 +966,18 @@ function logTicks(a, b) {
             if (v >= a * (1 - 1e-9) && v <= b * (1 + 1e-9)) out.push(v);
         }
     return out;
+}
+
+// The grid of a zoomed logarithmic frequency axis from a to b Hz: [f, label] for each of logTicks's lines. Over a decade
+// or more the labels are those of the whole axis (logFrequencyLabel, which labels the 1, 2 and 5 of a decade where
+// there is room); over less, every line has a label, to the decade's digit (3k) or to the linear grid's step (1.25k),
+// and Plot.gridX leaves out the labels that would overlap.
+function zoomFrequencyTicks(a, b, pixelsPerDecade) {
+    const values = logTicks(a, b), decades = Math.log10(b / a);
+    if (decades >= 1) return values.map(f => [f, logFrequencyLabel(f, pixelsPerDecade)]);
+    const step = decades < 0.3 ? linearTicks(a, b, 5).step : null;
+    return values.map(f => {
+        const s = step ?? Math.pow(10, Math.floor(Math.log10(f) + 1e-10));
+        return [f, f >= 1000 ? fmt(f / 1000, s / 1000) + "k" : fmt(f, s)];
+    });
 }
