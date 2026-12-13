@@ -834,6 +834,12 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   **Fixed** in 2d8dad9. Written only when it changes; the note on a reserved line of its own.
 - **LCK-35 (header).** A long status or the clipping badges wrap the header at 1280 px, moving the page down.
   **Fixed** in 8ee957d.
+- **LCK-36.** The strip chart's heading ran past its panel's right edge in a window narrower than about 1500 px, into
+  the X-Y plot (23 px at 1440 px, 78 px at 1366 px, 278 px at 1100 px), and its information icon was squeezed to 2 px.
+  **Fixed** in d530cd88. Gaps of 4 px, Start saving as wide as its longer label (6.4em, from 8em), the time span field
+  4em (from 5em): one line from a window of about 1430 px. Narrower, the scale controls and Clear take a second line
+  together at the right. An information icon in any plot heading keeps its width. Measured with the page served
+  statically (`scripts_archive/lockin_bar/lockin_bar_measure.py`): nothing past the panel at 1920 to 1100 px.
 
 Two passages of `interfaces.md` lag the page: Section 9.3 item 3 quotes an older loop text, and Section 9 claims the fixed
 formats keep the table columns still (LCK-6 shows they do not).

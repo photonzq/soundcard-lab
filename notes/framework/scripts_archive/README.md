@@ -929,3 +929,11 @@ the repository root as their argument unless a row says otherwise.
 | `channel_default/notes_channel_default.py` | Inserts plan Section 68 from `section68.md`, interfaces Section 8.3's rows of the header and the default masks of the `tone` and `source` messages, the README's Display entry and these rows. | Historical |
 | `channel_default/section68.md` | The text of plan Section 68, as inserted. | Plan |
 | `channel_default/renumber_section_68.py` | Renumbered this work from Section 67 to 68 (Table 132 to 133, Figure 164 to 168) after main took Section 67, in the files this work changed or wrote; `section67.md` became `section68.md`. | Historical |
+
+## The Lock-in strip chart's heading (`lockin_bar/`)
+
+| Script | What it did | Status |
+|---|---|---|
+| `lockin_bar/lockin_bar_measure.py` | The Lock-in page served statically (no gateway) in a headless browser at several window widths: how far the strip chart heading's items reach past its right edge, its height, each item's width and the saving button's width with either label; screenshots. `BAR_WIDTHS` picks the widths and `BAR_CSS` injects rules to try. Arguments: the pages' folder, `frontend/checks` and an output folder. | `ui_audit.md`, LCK-36 |
+| `lockin_bar/edit_lockin_bar.py` | The heading tightened (`lockin.css`, `lockin.html`) and the information icons of plot headings kept at their width (`style.css`). Argument: the repository root. | Historical |
+| `lockin_bar/notes_lockin_bar.py` | Added LCK-36 to `ui_audit.md` and these rows. Argument: the repository root. | Historical |
