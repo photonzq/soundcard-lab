@@ -867,6 +867,99 @@ process.exitCode = failed.length ? 1 : 0;
               !info().includes("measuring:") && !info().includes("incomplete") ? 1 : 0, 1, 0);
     }
 
+    // ---- loop plots, a stored response and limit lines (framework_plan.md, Section 51) ------------------------------
+    console.log("loop plots, a stored response and limit lines (Section 51)");
+    {
+        const run = code => vm.runInContext(code, sandbox);
+        const fr = [100, 316.2277660168, 1000, 3162.277660168, 10000];
+        const none = () => fr.map(() => null);
+        const res = (n, gains, phases) => ({type: "fra_result", run: n, method: "stepped", output: 0, response: 0,
+            reference: -1, normalized: false, level_dbfs: -20, settle_ms: 70, dwell_ms: 240, sample_rate: 48000,
+            rows: [fr, gains, phases, none(), none(), none(), none(), none(), none(), none()]});
+        // the interpolation against log f, and the limits' file
+        check("interpLog: halfway in log f between 0 and 2 dB is 1 dB", run("interpLog([100, 1000], [0, 2], 316.2277660168)"), 1, 1e-9);
+        check("interpLog: beyond the last point there is none (1 = null)", run("interpLog([100, 1000], [0, 2], 1001)") === null ? 1 : 0, 1, 0);
+        check("interpLog: next to a gap there is none (1 = null)", run("interpLog([100, 1000], [0, null], 500)") === null ? 1 : 0, 1, 0);
+        const text = "frequency,upper,lower\n100,1,-1\n1000,2,\n10000,3,-3\n";
+        const parsed = run(`JSON.stringify(parseLimits(${JSON.stringify(text)}))`);
+        checkText("parseLimits: a line of names skipped, an empty field is no limit", parsed,
+                  JSON.stringify({f: [100, 1000, 10000], upper: [1, 2, 3], lower: [-1, null, -3]}));
+        checkText("parseLimits: an upper limit below the lower one is refused",
+                  run(`parseLimits("100;1;2").error`), "line 1: the upper limit lies below the lower one");
+        checkText("parseLimits: frequencies that do not rise are refused",
+                  run(`parseLimits("1000\\t1\\n100\\t1").error`), "the frequencies must rise from line to line");
+
+        // the verdict: 2.5 dB at 1 kHz is 0.5 dB above 2 dB; -4 dB at 10 kHz is 1 dB below -3 dB, the worst
+        deliver(res(20, [0, 0, 2.5, 0, -4], [-90, -90, -90, -90, -90]));
+        run(`applyLimits(parseLimits(${JSON.stringify(text)}), "mask.csv")`);
+        checkText("limits: the run fails, the worst point named", $("limits-info").textContent,
+                  "Limits mask.csv: fail at 2 of 5 points, worst 1.00 dB below at 10.000 kHz");
+        check("  in the error colour (1 = yes)", $("limits-info").className.includes("status-error") ? 1 : 0, 1, 0);
+        deliver(res(21, [0, 0, 0, 0, 0], [-10, -20, -30, -40, -50]));
+        checkText("limits: the next run passes", $("limits-info").textContent, "Limits mask.csv: pass, 5 points");
+        check("  in the success colour (1 = yes)", $("limits-info").className.includes("status-ok") ? 1 : 0, 1, 0);
+        run(`applyLimits(parseLimits("x"), "empty.csv")`);
+        checkText("limits: a file without limits is named and the old limits stay", $("limits-info").textContent,
+                  "Limits not read from empty.csv: no limits in the file");
+        $("limits-clear").dispatch("click");
+        checkText("limits: Clear forgets them", $("limits-info").textContent, "");
+
+        // Store, then the next run 1 dB higher and 5° later: difference, ratio, overlay at the cursor
+        $("store").dispatch("click");
+        checkText("Store keeps the result shown", $("stored-info").textContent, "Stored: run 21, stepped, 5 points");
+        deliver(res(22, [1, 1, 1, 1, 1], [-15, -25, -35, -45, -55]));
+        const at = (mode, id) => {
+            $("compare").value = mode;
+            $("compare").dispatch("change");
+            run("cursor = 2; redraw()");
+            return $(id + "-cursor").textContent;
+        };
+        const md = at("difference", "magnitude"), pd = at("difference", "phase");
+        check(`Difference: the magnitude reads 1 dB re stored ("${md}"; 1 = yes)`,
+              md.includes("1.00") && md.endsWith("dB re stored") ? 1 : 0, 1, 0);
+        check(`Difference: the phase reads -5° re stored ("${pd}"; 1 = yes)`,
+              pd.includes("-5.00") && pd.endsWith("° re stored") ? 1 : 0, 1, 0);
+        const mr = at("ratio", "magnitude");
+        check(`Ratio: the magnitude reads 10^(1/20) = 1.12 times the stored ("${mr}"; 1 = yes)`,
+              mr.includes("1.12") && mr.endsWith("× stored") ? 1 : 0, 1, 0);
+        const mo = at("overlay", "magnitude");
+        check(`Overlay: the readout gives the response and the stored value ("${mo}"; 1 = yes)`,
+              mo.includes("1.00") && mo.includes("stored") && mo.includes("0.00") && mo.endsWith(" dB") ? 1 : 0, 1, 0);
+        $("store-clear").dispatch("click");
+        checkText("Clear forgets the stored response", $("stored-info").textContent, "Nothing stored");
+
+        // Nyquist: -0.5 at 1 kHz is the nearest approach to -1, at 0.5, a sensitivity peak of 6.02 dB
+        const half = 20 * Math.log10(0.5);
+        deliver(res(23, [-40, -30, half, -30, -40], [180, 180, 180, 180, 180]));
+        $("loop").value = "nyquist";
+        $("loop").dispatch("change");
+        check("Loop plot Nyquist shows its panel (1 = shown)", $("polar-panel").hidden ? 0 : 1, 1, 0);
+        run('requestDraw("polar")');
+        checkText("Nyquist: the nearest approach to -1 and the sensitivity's peak", $("polar-info").textContent,
+                  "Nearest to \u22121: 0.500 at 1.000 kHz, sensitivity peak 6.02 dB");
+        // the pointer on the 1 kHz point moves the cursor of every plot there
+        const pts = run("JSON.stringify(polarMap.pts)");
+        const q = JSON.parse(pts)[2], P = run("polarPlot");
+        run("cursor = null");
+        elements["fra-polar"].dispatch("pointermove", {offsetX: q[0] + P.m.l + 1, offsetY: q[1] + P.m.t - 1});
+        check("the pointer on the 1 kHz point sets the cursor there (index)", run("cursor"), 2, 0);
+        const pc = $("polar-cursor").textContent;
+        check(`  the loop plot's readout: Re -0.5, Im 0 ("${pc}"; 1 = yes)`,
+              pc.includes("Re -0.5000") && /Im\s+[-]?0\.0000/.test(pc) ? 1 : 0, 1, 0);
+        // Nichols: the critical point at -180° and 0 dB is labelled
+        $("loop").value = "nichols";
+        $("loop").dispatch("change");
+        const ctx = elements["fra-polar"].getContext();
+        ctx.texts = [];
+        run('requestDraw("polar")');
+        checkText("Nichols: the title", $("polar-title").textContent, "Nichols plot");
+        check(`Nichols: the critical point labelled -180° (texts ${ctx.texts.filter(t => t.endsWith("°")).join(" ")}; 1 = yes)`,
+              ctx.texts.includes("-180°") || ctx.texts.includes("180°") ? 1 : 0, 1, 0);
+        $("loop").value = "off";
+        $("loop").dispatch("change");
+        check("Loop plot Off hides the panel (1 = hidden)", $("polar-panel").hidden ? 1 : 0, 1, 0);
+    }
+
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;
 })();

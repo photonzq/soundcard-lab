@@ -81,8 +81,8 @@ const requestPlots = ScmDisplay.scheduler(["time", "freq", "editor"], due => {
     if (due.has("editor")) GenFilter.paint();
 });
 
-const timePlot = new Plot($("ptime"), 14, () => requestDraw("time"));
-const freqPlot = new Plot($("pfreq"), 14, () => requestDraw("freq"));
+const timePlot = new Plot($("ptime"), 14, () => requestPlots.now("time"));  // at once: the resize emptied it
+const freqPlot = new Plot($("pfreq"), 14, () => requestPlots.now("freq"));
 
 // ---- helpers ------------------------------------------------------------------------------------------------------
 
@@ -2094,7 +2094,8 @@ function plotKey(which) {
     if (which === "time")
         return [!!o, pu.lin, outs, state && state.preview ? state.preview.trigger_used : "", $("pv-span").value,
                 $("pv-trig").value, lastAuto, $("pv-level").value, $("pv-vrange").value].join("|");
-    return [!!o, o ? o.rate : 0, pu.unit, outs, $("pv-xaxis").value, $("pv-bottom").value].join("|");
+    return [!!o, o ? o.rate : 0, pu.unit, outs, $("pv-xaxis").value, $("pv-fmin").value, $("pv-fmax").value,
+            $("pv-bottom").value].join("|");
 }
 
 function drawTime() {
@@ -2186,7 +2187,11 @@ function drawFreq() {
     if (!P.visible) return;
     P.begin();
     const rate = specFrame ? 2 * specFrame.dx * (specFrame.points - 1) : outputRate();
-    const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192);
+    // from the lowest frequency chosen (100 Hz by default; Auto: 20 Hz logarithmic, 0 Hz linear) to the highest
+    // (half the rate by default), on either axis; no highest frequency above half the rate offered
+    fitFreqLists($("pv-fmax"), rate);
+    const [lo, hi] = freqLimits($("pv-fmin"), $("pv-fmax"));
+    const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192, lo, hi);
     const pu = previewUnits(), top = spectrumTop(pu), bottom = top + parseFloat($("pv-bottom").value);
     const X = f => ax.frac(f) * P.pw;
     const Y = v => (top - v) / (top - bottom) * P.ph;
@@ -2375,6 +2380,123 @@ function parseFrame(buf) {
     return f;
 }
 
+// ---- output device selector (same controls and protocol as the main page's Output panel) ----------------------------
+const onLinux = m => !!(m && m.platform === "linux");
+const isCard = d => !!d && (d.rate === 0 || String(d.id).startsWith("hw:"));
+const shortName = name => String(name).replace(/\s*\(.*\)\s*$/, "");
+const outModeName = s => (!s ? "" : s.share_mode === "exclusive" ? "Exclusive" : "Shared");
+const LINUX_OUT_MODES = {
+    shared: ["Shared", "Shared with other programs through PipeWire's default output"],
+    exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"],
+};
+let outModesLinux = false, outDeviceKey = "", outRefreshAsked = null, outRefreshNote = null;
+
+function wordOutMode(linux) {
+    if (linux === outModesLinux) return;
+    const sel = $("out-mode");
+    if (sel) for (const o of sel.options) {
+        if (o.windowsWords === undefined) o.windowsWords = [o.text, o.title];
+        [o.text, o.title] = (linux && LINUX_OUT_MODES[o.value]) || o.windowsWords;
+    }
+    outModesLinux = linux;
+}
+
+function cardId(list, id) {
+    const d = list.find(x => x.id === id);
+    return d ? isCard(d) : String(id).startsWith("hw:");
+}
+
+function linuxOutDevice(list, select, exclusive) {
+    if (!exclusive) {
+        const d = list.find(x => !isCard(x));
+        return d ? d.id : "default";
+    }
+    const chosen = list.find(x => x.id === select.value);
+    if (isCard(chosen)) return chosen.id;
+    const card = list.find(x => isCard(x) && x.exclusive) || list.find(isCard);
+    return card ? card.id : "";
+}
+
+function fillOutDevices(select, list) {
+    const key = JSON.stringify(list.map(d => [d.id, d.name, d.default]));
+    if (key !== outDeviceKey && document.activeElement !== select) {
+        select.innerHTML = "";
+        for (const d of list) select.add(new Option(d.name + (d.default ? " (default)" : ""), d.id));
+        outDeviceKey = key;
+    }
+    const used = list.find(d => d.in_use);
+    if (used && document.activeElement !== select && select.value !== used.id) select.value = used.id;
+    const cur = list.find(d => d.id === select.value);
+    put(select, "title", cur ? cur.name : "");
+    return used || null;
+}
+
+function outReplyKind(text) {
+    const t = text || "";
+    if (!t) return null;
+    if (/^output (exclusive|shared)/.test(t)) return null;
+    if (/undone$/.test(t)) return "warning";
+    return "error";
+}
+
+function showOutputDevice(m) {
+    const sel = $("out-device"), outMode = $("out-mode");
+    if (!sel || !outMode) return;
+    const dv = m.devices || {inputs: [], outputs: []};
+    const linux = onLinux(m);
+    wordOutMode(linux);
+    if (outRefreshAsked !== null && m.devices && m.devices.refreshes > outRefreshAsked) {
+        outRefreshNote = {text: `Device list refreshed: ${dv.inputs.length} inputs, ${dv.outputs.length} outputs.`,
+                          at: Date.now()};
+        outRefreshAsked = null;
+    }
+    const rt = outRefreshNote && Date.now() - outRefreshNote.at < 6000 ? outRefreshNote.text : "";
+    put($("out-refresh-note"), "textContent", rt);
+    put($("out-refresh-note"), "title", rt);
+    const rep = own(m, "output_message", m.output_message), rk = outReplyKind(rep);
+    const repText = rk !== null ? rep : "";
+    put($("out-reply"), "textContent", repText);
+    put($("out-reply"), "title", repText);
+    put($("out-reply"), "className", "small msg-line" + (rk ? " status-" + rk : ""));
+    const used = fillOutDevices(sel, dv.outputs);
+    const out = m.output;
+    if (!out) {
+        put($("out-line"), "textContent", "No output stream.");
+        put($("out-summary"), "textContent", "none");
+        put($("out-summary"), "title", "No output stream");
+        return;
+    }
+    if (document.activeElement !== outMode && outMode.value !== out.share_mode) outMode.value = out.share_mode;
+    const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
+                              : !(used && !used.exclusive);
+    if (document.activeElement !== outMode) {
+        for (const o of outMode.options)
+            if (o.value === "exclusive" && o.disabled !== !exclusiveOk) o.disabled = !exclusiveOk;
+    }
+    put($("out-line"), "textContent",
+        `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${outModeName(out)}.`);
+    put($("out-summary"), "textContent", shortName(out.device) + " \u2014 " + outModeName(out));
+    put($("out-summary"), "title", out.device);
+}
+
+function sendOutput(how) {
+    const playing = state && ((state.tone && state.tone.on) ||
+        (state.tones || []).some(t => t && t.on) ||
+        (state.sources || []).some(x => x.on || x.playing));
+    if (playing && !confirm("Changing the output stops the tone and the signal sources. Change it?")) {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        showOutputDevice(state);
+        return;
+    }
+    let mode = $("out-mode").value, device = $("out-device").value;
+    if (onLinux(state)) {
+        const list = state.devices ? state.devices.outputs : [];
+        if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
+        else device = linuxOutDevice(list, $("out-device"), mode === "exclusive");
+    }
+    send({type: "output", mode, device});
+}
+
 function showState(m) {
     state = m;
     if (document.hidden) return;  // kept, and shown when the tab shows again (sendViews)
@@ -2383,6 +2505,7 @@ function showState(m) {
     CalUnits.update(m);
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     GenFilter.update(m);  // the generator filters applied (Section 25.5), which the diagram's filter boxes show
+    showOutputDevice(m);
     showDiagram(m);
     setTriggerOptions(m);
     previewUnitTexts();  // a new output stream can have outputs without a factor
@@ -2499,6 +2622,12 @@ function connect() {
 
 // ---- controls ------------------------------------------------------------------------------------------------------
 
+$("out-mode").addEventListener("change", () => sendOutput("mode"));
+$("out-device").addEventListener("change", () => sendOutput("device"));
+$("out-refresh").addEventListener("click", () => {
+    outRefreshAsked = state && state.devices ? state.devices.refreshes : 0;
+    send({type: "devices", action: "refresh"});
+});
 $("out-counters-reset").addEventListener("click", () => send({type: "counters", action: "reset", streams: "output"}));
 // The counters' table is filled while its box is open (showCounters): at once when it is opened.
 $("out-box").addEventListener("toggle", () => { if (state && !document.hidden) showCounters(state); });
@@ -2711,7 +2840,7 @@ refreshTimeY = scaleControl("pv-y", {values: vrangeValues,
     get: () => $("pv-vrange").value === "auto" ? "auto" : parseFloat($("pv-vrange").value),
     set: v => setField($("pv-vrange"), v), text: v => v === "auto" ? "Auto" : listText($("pv-vrange"), v),
     auto: () => previewAuto ? Math.max(Math.abs(previewAuto.ymin), Math.abs(previewAuto.ymax)) : null});
-["pv-xaxis", "pv-bottom"].forEach(id => $(id).addEventListener("change", () => requestDraw("freq")));
+["pv-xaxis", "pv-fmin", "pv-fmax", "pv-bottom"].forEach(id => $(id).addEventListener("change", () => requestDraw("freq")));
 // Folded boxes keep their open state for the page's session (Section 9.1, item 4).
 if (typeof sessionStorage !== "undefined") {
     document.querySelectorAll("details[id]").forEach(d => {

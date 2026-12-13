@@ -158,7 +158,10 @@ bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling,
 }
 
 void live_spectrum_clear(Live* L) {
-    if (L->welch_ready) welch_clear(&L->welch);
+    if (L->welch_ready) {
+        welch_clear(&L->welch);
+        welch_hold(&L->welch, false);
+    }
     L->trig_spec_pending = false;
     L->published_segments = 0;
     L->last_spectrum_end = 0;
@@ -188,7 +191,12 @@ static void publish_scope(Live* L, const ScopeTrace* t) {
     const uint32_t ch = L->channels;
     const uint64_t K = L->in->hdr->largest_write_frames;
     LossyCopy c = ring_copy_lossy(&L->in->ring, t->first_index, t->frames, K, L->trace);
-    if (c.frames == 0 || c.first_index != t->first_index) return;  // the trace's start was already overwritten
+    if (c.frames == 0 || c.first_index != t->first_index) {
+        // The trace's start was overwritten before it could be copied; in Single mode re-arm so the scope never stays
+        // silently stopped without publishing a trace.
+        if (L->scope.cfg.mode == TRIG_SINGLE && L->scope.stopped) scope_arm(&L->scope);
+        return;
+    }
     const uint64_t frames = c.frames;
     ResultBuffer* b = results_begin(L->res, L->scope_slot);
     float* v = results_values(b);
@@ -257,7 +265,13 @@ static void publish_spectrum(Live* L) {
     uint32_t rows = ch, flags = welch_complete(w) ? RESF_COMPLETE : 0u;
     if (w->held) flags |= RESF_HELD;
     if (L->filtered_active) flags |= RESF_FILTERED;
-    if (w->cross_form != CROSS_OFF) {
+    if (w->cross_form == CROSS_CORRELATION || w->cross_form == CROSS_CORRELATION_PHAT) {
+        // The cross row as the pair's correlation against lag, linear, lags -nfft/4 .. nfft/4 (Section 51)
+        welch_correlation(w, w->cross_form == CROSS_CORRELATION_PHAT, L->cross);
+        for (uint32_t i = 0; i < bins; ++i) v[ch * bins + i] = static_cast<float>(L->cross[i]);
+        rows = ch + 1;
+        flags |= RESF_CROSS;
+    } else if (w->cross_form != CROSS_OFF) {
         // The cross row: |G_ab| or max(Re G_ab, 0+), in the same scaling as the channels' rows.
         const bool density = L->scaling == SCALE_DENSITY_DB;
         welch_cross(w, density, L->cross);
@@ -279,6 +293,9 @@ static void publish_spectrum(Live* L) {
     b->cross_b = w->cross_b;
     b->hop = w->cfg.hop;
     b->equivalent_segments = welch_equivalent_segments(w);
+    SpectrumResultInfo sinfo = {};
+    sinfo.rejected_segments = w->rejected;
+    std::memcpy(b->pad, &sinfo, sizeof(sinfo));  // the spectrum's own info at byte 152 (Section 51)
     b->first_index = w->acc_first_index;
     b->end_index = w->acc_end_index;
     b->trigger_time = 0.0;

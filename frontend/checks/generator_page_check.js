@@ -1051,6 +1051,15 @@ check("its top tick label is the range's top in mV, without decimals (1 = yes)",
       tctx.texts.includes(String(Math.round(autoTop * 1000))) ? 1 : 0, 1, 0);
 check("Spectrum bottom's -100 dB below a top of 10 dBV reads '-90 dBV' (1 = yes)",
       elements["pv-bottom"].options.find(o => o.value === "-100").text === "-90 dBV" ? 1 : 0, 1, 0);
+// The preview's spectrum opens from 100 Hz to half the rate and from its top down 150 dB (README, Generator page)
+check(`the preview spectrum's defaults: lowest frequency ${elements["pv-fmin"].value} Hz, bottom ` +
+      `${elements["pv-bottom"].value} dB (1 = 100 Hz and -150 dB)`,
+      elements["pv-fmin"].value === "100" && elements["pv-bottom"].value === "-150" ? 1 : 0, 1, 0);
+check("the lowest frequency offers Auto, 10, 20 and 100 Hz", elements["pv-fmin"].options.map(o => o.value).join(",") ===
+      "auto,10,20,100" ? 1 : 0, 1, 0);
+check("the highest frequency offers 10 kHz, 20 kHz and half the rate, half the rate first chosen",
+      elements["pv-fmax"].options.map(o => o.value).join(",") === "10000,20000,half" &&
+      elements["pv-fmax"].value === "half" ? 1 : 0, 1, 0);
 check("Vertical range in V, ranges past 1 offered (1 = '±1 V', '±20 V' shown)",
       elements["pv-vrange"].options.find(o => o.value === "1").text === "±1 V" &&
       !elements["pv-vrange"].options.find(o => o.value === "20").hidden ? 1 : 0, 1, 0);
@@ -2167,6 +2176,46 @@ console.log("the preview's phase trigger");
           up && up.url === "/api/generator/stream_upload?name=my%20take.wav" && up.opts.method === "POST" &&
           up.opts.body.name === "my take.wav" ? 1 : 0, 1, 0);
     elements["src-dialog"].close();
+}
+
+// Output device selector on the generator page
+{
+    console.log("output device selector");
+    const st = JSON.parse(JSON.stringify(run("state")));
+    st.tone.on = false;
+    st.sources.forEach(s => { s.on = false; s.playing = false; });
+    st.output.device = "Speakers (USB DAC)";
+    st.output.share_mode = "shared";
+    st.devices = {
+        refreshes: 1,
+        inputs: [{id: "in-1", name: "Mic (USB DAC)", default: true, in_use: true, exclusive: true}],
+        outputs: [
+            {id: "out-1", name: "Speakers (USB DAC)", default: true, in_use: true, exclusive: true},
+            {id: "out-2", name: "Headphones (Built-in)", default: false, in_use: false, exclusive: false},
+        ],
+    };
+    deliver(JSON.stringify(st));
+    check("output device dropdown filled with both outputs (count)", elements["out-device"].options.length, 2, 0);
+    check("output device selected is the one in use (1 = yes)", elements["out-device"].value === "out-1" ? 1 : 0, 1, 0);
+    check("output summary shows short device name and mode (1 = yes)",
+          elements["out-summary"].textContent === "Speakers \u2014 Shared" ? 1 : 0, 1, 0);
+    elements["out-device"].value = "out-2";
+    fire(elements["out-device"], "change");
+    let om = sent.filter(x => x.type === "output").pop();
+    check("changing output device sends output message with new id and mode (1 = yes)",
+          om && om.device === "out-2" && om.mode === "shared" ? 1 : 0, 1, 0);
+    elements["out-mode"].value = "exclusive";
+    fire(elements["out-mode"], "change");
+    om = sent.filter(x => x.type === "output").pop();
+    check("changing output mode sends output message with exclusive (1 = yes)",
+          om && om.mode === "exclusive" && om.device === "out-2" ? 1 : 0, 1, 0);
+    fire(elements["out-refresh"], "click");
+    const dm = sent.filter(x => x.type === "devices").pop();
+    check("Refresh sends devices refresh (1 = yes)", dm && dm.action === "refresh" ? 1 : 0, 1, 0);
+    st.devices.refreshes = 2;
+    deliver(JSON.stringify(st));
+    check("after refresh: note reports input and output counts (1 = yes)",
+          elements["out-refresh-note"].textContent === "Device list refreshed: 1 inputs, 2 outputs." ? 1 : 0, 1, 0);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

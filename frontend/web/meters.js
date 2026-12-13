@@ -1373,7 +1373,7 @@ $("mt-tr-clear").addEventListener("click", () => {
 $("mt-tr-csv").addEventListener("click", saveCsv);
 ["mt-harm-on", "mt-harm-tone", "mt-harm-window"].forEach(id => $(id).addEventListener("change", sendHarmonics));
 trendBox.addEventListener("toggle", scheduleTrend);
-trendPlot = new Plot($("mt-tr-plot"), 16, scheduleTrend);
+trendPlot = new Plot($("mt-tr-plot"), 16, () => requestDraw.now("trend"));  // at once after a resize
 setInterval(trendTick, 1000);  // the time axis moves on while no values arrive
 setInterval(checkStale, 1000);
 // The units of the readings (interfaces.md, Section 22.6): full scale until the user picks others here; the choice

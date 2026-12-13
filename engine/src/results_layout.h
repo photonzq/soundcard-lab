@@ -117,6 +117,12 @@ struct HarmonicsResultInfo {
     double delta;          // the offset Delta (frames) the tone's phase was taken with; 0 without a reference
 };
 static_assert(sizeof(HarmonicsResultInfo) == 64);
+
+// RES_SPECTRUM metadata at byte 152 of ResultBuffer (framework_plan.md, Section 51).
+struct SpectrumResultInfo {
+    uint64_t rejected_segments;  // segments left out for a clipped sample since the average started
+};
+static_assert(sizeof(SpectrumResultInfo) == 8);
 // A RES_LOCKIN result's values are 64-bit floats: `points` counts them per row, and the slot's max_points counts
 // 32-bit units (two per value). Bytes 160 to 223 of its buffer header hold the lock-in stream's mapping name.
 
@@ -190,12 +196,13 @@ struct ResultBuffer {  // 256 bytes, then the values
     uint32_t nfft;              // spectrum: segment length
     uint32_t trigger_channel;   // scope
     uint64_t trace_frames;      // scope: frames in the trace before any reduction to min-max pairs
-    uint32_t cross_form;        // spectrum: 0 no cross row, 1 |G_ab|, 2 max(Re G_ab, 0+) (CrossForm, spectrum.h)
+    uint32_t cross_form;        // spectrum: 0 no cross row, 1 |G_ab|, 2 max(Re G_ab, 0+), 3 and 4 the correlation
+                                // against lag, plain and phase-transformed (CrossForm, spectrum.h)
     uint32_t cross_a;           // spectrum: the pair's channels, G_ab = conj(X_a) X_b
     uint32_t cross_b;
     uint32_t hop;               // spectrum: frames between segment starts
     double equivalent_segments; // spectrum: the equivalent count of averaged segments (2N - 1 for a settled exponential)
-    uint8_t pad[256 - 152];
+    uint8_t pad[256 - 152];     // from byte 152: the kind's own info (FraResultInfo, SpectrumResultInfo, ...)
 };
 static_assert(sizeof(ResultBuffer) == kResultBufferHeaderBytes, "result buffer size");
 static_assert(offsetof(ResultBuffer, trace_frames) == 120, "result buffer layout");

@@ -64,6 +64,15 @@ display.set({redraw: 20});
 stored = null;
 onStorage({key: null});
 assert.equal(display.settings.redraw, 0);
+// now(): a resized plot is drawn at once with whatever else is marked, and the frame already asked for finds
+// nothing marked (a resize empties the canvas before the browser paints).
+const nowDraws = [];
+const resized = display.scheduler(["a", "b"], dirty => nowDraws.push([...dirty]));
+resized("a");
+resized.now("b");
+assert.deepEqual(nowDraws, [["a", "b"]]);
+frame(200);
+assert.deepEqual(nowDraws[1], []);
 const denied = {get localStorage() { throw Error("disabled"); }};
 vm.runInNewContext(script, denied);
 denied.ScmDisplay.set({redraw: 15});

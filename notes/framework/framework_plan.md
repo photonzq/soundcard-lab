@@ -1393,7 +1393,9 @@ its own track.
 of each in this program as committed up to the calibration of Section 29, the persistence's frame-rate work, the
 engine's directory withdrawal (performance_review.md), the histogram of the samples (Section 42), the harmonics from a
 synchronised sweep (Section 46), room-acoustic parameters from an impulse response (Section 47), short arbitrary
-waveforms, file playback from disk and the J-test (Section 48) and loudspeaker Thiele–Small parameters (Section 49):
+waveforms, file playback from disk and the J-test (Section 48), loudspeaker Thiele–Small parameters (Section 49) and
+the eight additions of Section 51 (two-input correlation, clipped-frame rejection, band power, spectrogram slices,
+pulse measurements, Nyquist and Nichols plots, a stored FRA response with difference and ratio, and FRA limit lines):
 built and offered to the user (a feature built in part counts
 as built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
@@ -1403,9 +1405,11 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 52 are built and offered to the user.
-The main page gives the oscilloscope with its measurements on the trace, the frequency from its crossings and its
-persistence, the averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 54 are built and offered to the user.
+The main page gives the oscilloscope with its measurements on the trace (including IEEE 181 pulse parameters, Section 51.5),
+the frequency from its crossings and its persistence, the averaged spectrum with fractional-octave bands, band power
+(Section 51.3), clipped-frame rejection (Section 51.2) and two-input correlation against lag (Section 51.1), and the
+spectrogram with spectrum and time slices at the cursor (Section 51.4). The generator page offers
 waveforms and noise, sweeps, multitones and periodic noise, maximum-length sequences, short arbitrary waveforms from
 files, recordings, text or presets (Section 48), long files and recordings played from disk with two or more files
 kept sample-aligned (Section 48.2), the J-test in 16 and 24 bits (Section 48.3), bursts and a tone locked to an FFT
@@ -1417,7 +1421,8 @@ sequences, against a second channel with its coherence, with the harmonics' leve
 synchronised sweep (Section 46) and ISO 3382 room-acoustic parameters and Schroeder decay curves from any complete
 impulse response (Section 47); it gates the impulse response, shows the phase, smooths the
 magnitude in fractional octaves, and exports CSV and WAV files; it also reads a loop's gain and phase margins and the
-group delay off a response, and sweeps the test tone's level for distortion against level (Section 28). The Impedance
+group delay off a response, draws Nyquist and Nichols loop plots (Section 51.6), stores a response for overlay,
+difference or ratio and checks upper and lower CSV limit lines with pass or fail (Section 51.7), and sweeps the test tone's level for distortion against level (Section 28). The Impedance
 page measures an impedance against a reference resistor, with the series and parallel component values and loudspeaker
 Thiele–Small parameter extraction (Section 49), and the
 Filters page sets a high-pass and a low-pass ahead of the measurements (Section 27). The Calibration page turns full
@@ -1429,7 +1434,7 @@ histogram of the samples with their statistics (Section 42), and the lock-in's d
 demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the delay from the output
 to the input with a noise burst. The capture's gap records report lost input buffers, and the test source simulates an
 input. Another 1 exists in the engine as code but is not yet offered, because no command or page reaches it: the
-automation interface that scripts could use. The remaining 14 are still to build.
+automation interface that scripts could use. The remaining 12 are still to build.
 Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
 the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
@@ -1439,14 +1444,12 @@ Spectrum Lab, the QA40x application and Friture) and two in part (REW and MATAA)
 the loss at its sample index, as this program's capture does.
 
 **The next items.** Ranked by the number of the 16 programs that offer them, a partial offer counted as half, the
-features still to build lead with math on traces and user functions (13.5 of 16, all four programs surveyed in full),
-then long-term logging with alarms (9.5), limit lines with pass or fail (7.0), the decay views of a response (6.5)
+features still to build lead with long-term logging with alarms (9.5 of 16), the decay views of a response (6.5)
 and automated test runs with reports (6.0). Of the features in the engine, the automation interface (10.0) needs
-commands and pages; short arbitrary waveforms, file playback from disk and the J-test are built (Section 48). Math on traces and limit lines need no change to the engine or
-the gateway: a stored reference trace, the difference or ratio of the live trace and the reference, and arithmetic
-between channels can all be done in the page, on the traces it already receives. Dither, the part of the
+commands and pages; short arbitrary waveforms, file playback from disk and the J-test are built (Section 48), and
+stored-response math and CSV limit lines on the FRA page are built in part (Section 51.7). Dither, the part of the
 test signals' row still open, belongs to the output's conversion to the device's word length. The remaining parts of rows counted as built are a zoom FFT, AM and FM in the
-generator, dither on the output, the delay between two inputs, the minimum phase of a response, the analysis of a recording through the
+generator, dither on the output, general trace arithmetic and spectrum limit lines, the minimum phase of a response, the analysis of a recording through the
 measurements, and the import of FRD and ZMA files.
 
 Table 29 cites the place in the documentation for the four programs surveyed in full. The marks of the other twelve
@@ -1534,10 +1537,10 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | **Robustness, processing and test runs** | | | |
 | Reports lost input buffers | Partly REW, which takes a clock adjustment above 250 ppm as a sign of dropouts [M6, analysis.html] | Built | Gap records and events of the capture (Section 4) |
 | Digital filters on the signal | VA [M1, filters] | Built | The input filter and the Filters page (Section 27) |
-| Math on traces and user functions | VA, channel combinations [M1, uncertainty]; ARTA, arithmetic on overlays [M2, §6.1.5, p. 102]; Daqarta [M5, dw_0o0d, dw_0omm]; REW, trace arithmetic [M6, arithmetic.html] | To build | The gateway or the page |
-| Delay finder between two signals | Partly VA, a normalised cross-correlation [M1, spectrum]; ARTA [M2, §4.5, p. 75]; partly Daqarta, a calibrated duplex delay [M5, dw_0udd]; REW [M6, makingmeasurements.html, graph_allspl.html] | Built, output to input | The Lock-in page's offset measurement with a noise burst (interface note, `delta`), `src/xcorr.cpp`; the delay between two inputs to add |
+| Math on traces and user functions | VA, channel combinations [M1, uncertainty]; ARTA, arithmetic on overlays [M2, §6.1.5, p. 102]; Daqarta [M5, dw_0o0d, dw_0omm]; REW, trace arithmetic [M6, arithmetic.html] | Built in part: stored response overlay, difference (dB) and ratio on the FRA page (Section 51.7); general trace arithmetic and user functions to build | `frontend/web/fra.js` |
+| Delay finder between two signals | Partly VA, a normalised cross-correlation [M1, spectrum]; ARTA [M2, §4.5, p. 75]; partly Daqarta, a calibrated duplex delay [M5, dw_0udd]; REW [M6, makingmeasurements.html, graph_allspl.html] | Built: output to input on the Lock-in page (`delta`, `src/xcorr.cpp`), and two-input correlation against lag (plain and phase-transformed) on the main page (Section 51.1) | `engine/src/spectrum.cpp`, `gateway/src/measure.cpp`, `frontend/web/app.js` |
 | Long-term logging with alarms | VA [M1, recorder]; partly ARTA, SPL logging [M2, §9.2, p. 170]; Daqarta [M5, dw_oojj]; partly REW, the SPL logger [M6, splmeter.html] | To build | The recorder, the results mapping |
-| Limit lines and pass/fail | Daqarta, spectrum limits [M5, dw_0sll]; partly VA, alarms on readings [M1, neural-analyser]; partly REW, through its API [M6, api.html] | To build | The page and the automation interface |
+| Limit lines and pass/fail | Daqarta, spectrum limits [M5, dw_0sll]; partly VA, alarms on readings [M1, neural-analyser]; partly REW, through its API [M6, api.html] | Built in part: CSV upper and lower limit lines with failing points circled and pass/fail verdict on the FRA magnitude (Section 51.7); spectrum limits to build | `frontend/web/fra.js` |
 | Automated test runs and reports | Partly Daqarta, macros [M5, dw_oooo]; partly REW, through its API [M6, api.html] | To build | The command ring; Section 21 for the interface test |
 
 **What most rows need first.** Three requirements recur in every program and stand behind most rows of Table 29, so
@@ -9360,6 +9363,369 @@ going. The pages gain the header's note that a program holds the instrument.
 | The SCPI parser | `scpi-parser`, vendored; one written for the subset needed | The library covers SCPI's syntax; an own parser covers exactly the command tree, with no outside code |
 | Ports | 5025 and 4880, the conventions; others set by option | The conventions are what VISA tools expect |
 | Versions | `/api/v1/` frozen once published, changes as `/api/v2/`; SCPI commands only added | Programs written once keep working |
+
+## 51. Eight additions on what the program already computes
+
+The comparison with HP's dynamic signal analysers (`hp_dsa_comparison.md`, Section 6) found eight gaps whose
+computation is mostly there already: the delay and correlation between two inputs, the rejection of clipped frames
+from the spectrum's average, a band's power on the spectrum, slices of the spectrogram, the rise time and the other
+pulse measurements of the scope's trace, the Nyquist and Nichols plots of a response, a stored response with its
+difference and ratio, and limit lines with a pass or fail verdict. The user asked for all eight. This section gives
+what each computes, where, and how it was checked; the contract is in interfaces.md, Section 30.
+
+### 51.1 The delay between two inputs: the correlation from the averaged cross-spectrum
+
+The engine already averages the complex products of the two channels' transforms for the cross-spectrum (Section 14
+of interfaces.md). With $X_{a,k}^{(j)}$ and $X_{b,k}^{(j)}$ the transforms of the windowed segment $j$ of channels
+$a$ and $b$, $j = 1, \ldots, m$, the averaged products are
+
+$$
+\bar G_k = \frac{1}{m} \sum_{j=1}^{m} X_{a,k}^{(j)*}\, X_{b,k}^{(j)} , \qquad
+\bar P_{a,k} = \frac{1}{m} \sum_{j=1}^{m} \lvert X_{a,k}^{(j)} \rvert^2 , \tag{183}
+$$
+
+and $\bar P_{b,k}$ alike, with the weights of the average chosen in the Averaging box. Two new forms of the cross row
+transform them back to lag. The plain form is a correlation coefficient:
+
+$$
+\rho(\tau) = \frac{\dfrac{1}{N} \displaystyle\sum_{k=0}^{N-1} \bar G_k\, e^{\,i 2\pi k \tau / N}}
+{c_w(\tau)\, \sqrt{\bar P_a\, \bar P_b}} , \tag{184}
+$$
+
+with $N$ the FFT length, the sum over the whole two-sided spectrum ($\bar G_{N-k} = \bar G_k^{*}$), and
+
+$$
+\bar P_a = \frac{1}{N} \sum_{k=0}^{N-1} \bar P_{a,k} , \qquad
+c_w(\tau) = \frac{\sum_{n} w_n\, w_{(n + \tau) \bmod N}}{\sum_{n} w_n^2} , \tag{185}
+$$
+
+$w_n$ being the window. Why each factor is there follows from what the sums are. By the convolution theorem the
+numerator of Eq. (184) is the circular correlation of the two windowed segments,
+$\sum_n w_n x_a[n]\, w_{n+\tau} x_b[n + \tau]$, averaged over the segments. For stationary signals its expected value
+is $R_{ab}(\tau) \sum_n w_n w_{n+\tau}$, the signals' correlation $R_{ab}(\tau) = \mathrm{E}\,x_a[n]\,x_b[n + \tau]$
+times the window's own correlation: the window lowers the peak at large lags and pulls a broad peak towards lag 0.
+By Parseval's theorem $\bar P_a = \sum_n w_n^2 x_a[n]^2$ averaged, of expected value $\sigma_a^2 \sum_n w_n^2$. Dividing
+by $c_w(\tau)$ and by the square root of the two powers therefore leaves
+
+$$
+\mathrm{E}\,\rho(\tau) \approx \frac{R_{ab}(\tau)}{\sigma_a \sigma_b} ,
+$$
+
+the correlation coefficient of the two inputs at lag $\tau$ (the approximation is the ratio of expectations). A
+positive lag means that channel $b$ is later. The lags run from $-N/4$ to $N/4$ frames, $N/2 + 1$ values, the size
+of the spectrum's row; with $N = 8192$ at 48 kHz that is $\pm 2048/48000 = \pm 42.7$ ms. When channel $b$ carries
+channel $a$'s signal $c$ delayed by $\tau_0$ plus noise $e$ of its own,
+
+$$
+\rho(\tau_0) = \frac{\sigma_c^2}{\sigma_c \sqrt{\sigma_c^2 + \sigma_e^2}} = \frac{1}{\sqrt{1 + \sigma_e^2/\sigma_c^2}} ,
+\tag{186}
+$$
+
+so the height of the peak is the share of the power the channels have in common: 1 for one signal delayed, and
+$1/\sqrt{1 + 1} = 0.7071$ with noise of equal power on one channel.
+
+The second form, the phase transform, keeps only the phase of each bin:
+
+$$
+\rho_\mathrm{PHAT}(\tau) = \frac{1}{c_w(\tau)} \cdot \frac{1}{N} \sum_{k=0}^{N-1}
+\frac{\bar G_k}{\lvert \bar G_k \rvert}\, e^{\,i 2\pi k \tau / N} , \tag{187}
+$$
+
+with bins below $10^{-12}$ of the largest $\lvert \bar G_k \rvert$ set to zero. Every frequency counts alike, so a delay
+gives a sharp peak whatever the signal's colour, where the plain form's peak is as broad as the signal's own
+correlation. Figure 141 shows both on low-passed noise.
+
+The cross row then holds $\rho(\tau)$, linear, not in dB (Table 99). The gateway finds the peak's lag to a fraction of
+a frame with a parabola through the largest value $\rho_0$ at index $i$ and its neighbours $\rho_{-1}$ and
+$\rho_{+1}$. A parabola $r(x) = \alpha x^2 + \beta x + \gamma$ through $x = -1, 0, 1$ has
+$\gamma = \rho_0$, $\beta = (\rho_{+1} - \rho_{-1})/2$ and $\alpha = (\rho_{-1} - 2\rho_0 + \rho_{+1})/2$, so its vertex
+lies at $x = -\beta/(2\alpha)$:
+
+$$
+\delta = \frac{\rho_{-1} - \rho_{+1}}{2\,(\rho_{-1} - 2\rho_0 + \rho_{+1})} , \qquad
+\hat\rho = \rho_0 - \frac{(\rho_{-1} - \rho_{+1})\,\delta}{4} , \qquad
+\tau_d = \frac{i - N/4 + \delta}{f_s} , \tag{188}
+$$
+
+used only where $\alpha < 0$ (a maximum). The readout's `correlation` gives $\tau_d$ in seconds, the lag
+$i - N/4 + \delta$ in frames and the height $\hat\rho$. For a sampled parabola the vertex is exact: the gateway's check
+places it at 37.3 and $-12.75$ frames to within $6 \times 10^{-7}$ frames, the error of the 32-bit values.
+
+*Table 99. What the spectrum's cross row holds in each form (`cross_form` of the result, command 37's `iargs[0]`).*
+
+| Form | Name in the state | The row |
+|---|---|---|
+| 0 | `off` | No cross row |
+| 1 | `magnitude` | $10 \log_{10}(2\lvert G_{ab} \rvert)$ in the result's scaling, $-300$ where not positive |
+| 2 | `real` | $10 \log_{10}(2 \max(\mathrm{Re}\,G_{ab}, 0^+))$, $-300$ where not positive |
+| 3 | `correlation` | $\rho(\tau)$ of Eq. (184), linear, lags $-N/4$ to $N/4$ |
+| 4 | `correlation_phat` | $\rho_\mathrm{PHAT}(\tau)$ of Eq. (187), linear, the same lags |
+
+The design runs in the engine, on the average the spectrum already keeps (Figure 139): the correlation costs one
+inverse transform per published spectrum, and it inherits the averaging, so its noise falls as the frames add up. The
+alternative, the correlation of one scope trace worked out in the page (Figure 140), was rejected: a trace is reduced
+to pixels for drawing, one trace has no average, and the page would repeat a transform the engine has already done.
+
+![Figure 139](figures/framework_corr_engine.png)
+
+*Figure 139. The chosen design: the segments of the spectrum, their averaged cross products and powers, one inverse
+transform (plain or of the phase only), the window's own correlation divided out, and the peak found by the gateway
+for the cross box. Drawing: `scripts_archive/low_hanging/fig_low_hanging.py`.*
+
+![Figure 140](figures/framework_corr_page.png)
+
+*Figure 140. The rejected design: the correlation of one scope trace in the page, without the spectrum's average.*
+
+![Figure 141](figures/framework_corr_example.png)
+
+*Figure 141. The plain correlation, Eq. (184), and the phase transform, Eq. (187), of low-passed noise (a first-order
+low-pass, pole at 0.95) with channel $b$ later by 37 frames, $N = 4096$, Hann window, 119 frames averaged, computed
+with the engine's definitions in numpy. Both peak at lag 37 with heights 1.000 and 1.001; the plain peak is 28 frames
+wide at half height, the phase transform's 2 frames. The engine's check on the same kind of signal gives the same
+widths.*
+
+On the main page the cross box offers "Correlation (delay)" and "Correlation, phase transform". While one is chosen
+the spectrum leaves the cross row out, the box draws $\rho$ against lag in ms with the peak's lag dashed, a list sets
+the lag range (the whole range, $\pm 10$, $\pm 1$ or $\pm 0.1$ ms), and a line under it gives the delay in ms and in
+frames and the peak's height. The phase transform's scale follows its largest value, since its height depends on the
+band the channels share. The Files page offers the trace `correlation`, the row against lag in seconds. In the active
+check through the air, with the computer's two microphones, the phase transform peaked at $-0.11$ ms ($-5.3$ frames),
+the plain form beside the room's 57 Hz hum at $-0.08$ ms with a height of 0.94.
+
+### 51.2 Clipped frames left out of the spectrum's average
+
+A frame that clipped carries the clipping's harmonics across the whole band, and a linear average keeps them. With the
+power of bin $k$ averaged over $m$ frames, $\bar P_k = \frac{1}{m}\sum_j P_k^{(j)}$, one frame that adds $P_c$ above a
+floor $P_0$ raises the average at that bin by
+
+$$
+\Delta L = 10 \log_{10}\!\left(1 + \frac{P_c}{m P_0}\right) \mathrm{dB} . \tag{189}
+$$
+
+Clipping products 60 dB above the floor ($P_c/P_0 = 10^6$) in an average of $m = 100$ frames give
+$10 \log_{10}(1 + 10^6/100) = 10 \log_{10}(10\,001) = 40.0$ dB, so a single clipped frame spoils a long average. With
+"Skip clipped frames" on, the engine tests each segment as it completes, before the window and the removal of the
+mean, and leaves it out of the average when
+
+$$
+\max_{c,\,n} \lvert x_c[n] \rvert \ge 0.999\ \mathrm{FS} \tag{190}
+$$
+
+over every channel of the stream, $0.999$ FS being $20 \log_{10} 0.999 = -0.0087$ dBFS (Figure 142). The segments
+keep their places on the hop grid, so the segments that are added are the same as without the test. The count of
+segments left out since the average started is published in the spectrum's own info at byte 152 of its result, as
+every result kind keeps its own info there (interfaces.md, Section 30.2), and the Averaging box shows it on a line of
+its own. The flag is bit 17 of code 33's `iargs[2]`; a change starts the average again.
+
+![Figure 142](figures/framework_clip_skip.png)
+
+*Figure 142. The chosen design: each complete segment is tested for a sample at full scale before it is added; the
+ones that clipped are counted instead, and the count reaches the page with the spectrum.*
+
+### 51.3 A band's power on the spectrum
+
+Each bin's level $L_k$ of the spectrum is the power of a sine centred on that bin, a full-scale sine reading 0 dBFS. A
+sine's power $P$ spreads over the bins through the window's transform $W$: in the spectrum's scaling the bins hold
+$P\,\lvert W(k - k_0) \rvert^2 / \lvert W(0) \rvert^2$, and by Parseval's theorem
+
+$$
+\sum_k \frac{\lvert W(k - k_0) \rvert^2}{\lvert W(0) \rvert^2} = \frac{N \sum_n w_n^2}{(\sum_n w_n)^2} = B ,
+$$
+
+the window's equivalent noise bandwidth in bins. Noise spreads the same way. The power in a band from $f_1$ to $f_2$ is
+therefore
+
+$$
+L_\mathrm{band} = 10 \log_{10}\!\left( \frac{1}{B} \sum_{f_1 \le k\,\Delta f \le f_2} 10^{L_k/10} \right) \mathrm{dBFS} ,
+\tag{191}
+$$
+
+over the bins whose centres lie in the band, and its rms
+
+$$
+x_\mathrm{rms} = \frac{10^{L_\mathrm{band}/20}}{\sqrt 2}\ \mathrm{FS} \tag{192}
+$$
+
+(a full-scale sine, 0 dBFS, has an rms of $1/\sqrt 2$ FS), times the channel's volts or pascals per full scale where
+the calibration converts it. The Band power box shows a line per input channel, the level in the units chosen and the
+rms to four significant figures, and the band is shaded on the spectrum. The page's check gives five bins at
+$-10$ dBFS in a band of 900 Hz to 1.1 kHz with the flat-top window, $B = 3.7703$:
+$10 \log_{10}(5 \times 0.1 / 3.7703) = -8.774$ dBFS, the page's value to $10^{-9}$. A tone within a few bins of an
+edge counts only in part, and the cross row is not counted.
+
+### 51.4 Slices of the spectrogram
+
+With "Slices at the cursor" on, two plots under the spectrogram show the row under the pointer, its level against
+frequency on the spectrogram's frequency axis, and the bin under the pointer, its level against time over the history
+shown, the newest row at the right. Both take the colour scale's top and bottom as their range, in the channel's
+units. A click on the spectrogram holds the point, marked with a cross, and another click lets the slices follow the
+pointer again. A held point keeps its place on the plot, a fixed age and frequency, so while the rows move on it shows
+the row that many seconds old; Hold plots stops them. The slices and the spectrogram share the panel's height
+equally. Nothing new is computed: the page reads the rows it already keeps.
+
+### 51.5 Rise time, overshoot, pulse width and duty cycle
+
+The gateway adds pulse measurements to each channel's waveform measurements (interfaces.md, Section 18), from the same
+frames $x_n$ of the scope's trace, following IEEE 181. The state levels are the modes of the two halves of a histogram
+of 100 bins from the trace's minimum to its maximum, $\Delta = (x_\mathrm{max} - x_\mathrm{min})/100$ wide: with $b_L$
+the fullest bin below the middle and $b_H$ the fullest above,
+
+$$
+L = x_\mathrm{min} + \left(b_L + \tfrac12\right) \Delta , \qquad H = x_\mathrm{min} + \left(b_H + \tfrac12\right)\Delta ,
+\qquad A = H - L . \tag{193}
+$$
+
+A level $v$ is crossed between frames $n$ and $n + 1$ at the interpolated frame
+
+$$
+t = n + \frac{v - x_n}{x_{n+1} - x_n} . \tag{194}
+$$
+
+The rise time runs from the first upward crossing of $L + 0.1A$ to the next upward crossing of $L + 0.9A$, the fall
+time from the first downward crossing of $L + 0.9A$ to the next downward crossing of $L + 0.1A$, and the pulse width
+from the first upward crossing of $L + 0.5A$ to the next downward one, each divided by $f_s$; then
+
+$$
+\text{overshoot} = \frac{x_\mathrm{max} - H}{A} \cdot 100\ \% , \qquad
+\text{duty cycle} = t_\mathrm{width}\, f \cdot 100\ \% , \tag{195}
+$$
+
+with $f$ the trace's frequency of Section 18. A duty cycle above 100 % means that the first pulse's width and the
+frequency do not belong to one pulse train, and none is given.
+
+A trace counts as a pulse train only when its two levels are more than a tenth of its peak to peak apart and
+
+$$
+\frac{1}{n_\mathrm{frames}} \,\Big\lvert \big\{ n : \lvert x_n - L \rvert \le 0.1 A \ \text{or}\ \lvert x_n - H \rvert \le 0.1A \big\} \Big\rvert
+\ \ge\ \frac12 , \tag{196}
+$$
+
+that is, when at least half of its samples sit within a tenth of the step of one of the levels; otherwise every pulse
+value, the levels included, is none and the table shows "-". A sine fails this on purpose: its levels lie near $\pm A_s$,
+so the condition asks for $\lvert \sin\theta \rvert \ge 0.8$, and with $\theta$ uniform over a period that holds for
+$1 - \frac{2}{\pi}\arcsin 0.8 = 1 - 0.5903 = 0.41$ of the samples, under one half. Noise fails it by more. The
+trapezoid of the gateway's check (Figure 143) passes with 95 %.
+
+![Figure 143](figures/framework_pulse_levels.png)
+
+*Figure 143. The pulse measurements on the trapezoid train of the gateway's check: low $-0.4$ FS, high $0.6$ FS, a
+rise over 20 frames with a one-frame spike to 0.7 FS at its top, a fall over 10 frames, a period of 480 frames at
+48 kHz. The histogram's levels are the centres of bins 0 and 90, $L = -0.3945$ and $H = 0.5955$ FS, so $A = 0.99$ FS;
+the crossings of 10, 50 and 90 % of the step are marked.*
+
+For that trapezoid the closed forms are: a rise of $20 \times 0.8 \times 0.99 = 15.84$ frames, $15.84/48000 = 330.0\ \mu$s;
+a fall of $10 \times 0.8 \times 0.99 = 7.92$ frames, $165.0\ \mu$s; the 50 % level $L + 0.495 = 0.1005$ FS crossed upwards
+at $50 + 20 \times 0.5005 = 60.01$ and downwards at $220 + 10 \times 0.4995 = 224.995$, a width of 164.985 frames or
+3.4372 ms; an overshoot of $(0.7 - 0.5955)/0.99 = 10.56$ %; and a duty cycle of $164.985/480 = 34.37$ %. The gateway's
+check reads each of these to within $10^{-6}$ of a frame. The measurements table shows the rows Low level, High level,
+Rise time, Fall time, Overshoot, Pulse width and Duty cycle, the times with the prefix of the row's largest value
+(µs or ms), and the measurements CSV gains the same seven rows.
+
+### 51.6 Nyquist and Nichols plots of a response
+
+The FRA page's "Loop plot" list beside the phase plot's controls shows a panel with one of two plots of the response
+shown, from its gain $G_k$ in dB and its unwrapped phase $\varphi_k$, in the ratio the loop margins use (V/V where the
+calibration converts both channels, FS/FS otherwise; Section 28). The Nyquist plot draws
+
+$$
+\mathrm{Re}\,H_k = 10^{G_k/20} \cos\varphi_k , \qquad \mathrm{Im}\,H_k = 10^{G_k/20} \sin\varphi_k \tag{197}
+$$
+
+on equal scales, with the unit circle dashed and the critical point $-1$, or $+1$ when Loop margins says the loop is
+unstable at 0° (the response is then the ratio across an injection point, minus the loop gain). The Nichols plot draws
+$G_k$ against $\varphi_k$, with critical points at 0 dB and at the unstable phase plus every multiple of 360° in view.
+Above the plot the page gives the curve's nearest approach to the critical point $c$ and the sensitivity's peak it
+implies:
+
+$$
+d_\mathrm{min} = \min_k \lvert H_k - c \rvert , \qquad
+\lvert S \rvert_\mathrm{max} = \frac{1}{d_\mathrm{min}} , \qquad
+20 \log_{10} \lvert S \rvert_\mathrm{max} = -20 \log_{10} d_\mathrm{min}\ \mathrm{dB} , \tag{198}
+$$
+
+since for a loop gain $L$ the sensitivity is $S = 1/(1 + L)$ and $\lvert 1 + L \rvert$ is the distance from $-1$. For a
+point $-0.5$ at 1 kHz the page's check reads $d_\mathrm{min} = 0.500$ and a peak of $-20 \log_{10} 0.5 = 6.02$ dB. The
+pointer on either plot moves the frequency cursor of every plot of the page to the nearest point, and the panel's line
+gives that point's real and imaginary parts, or its gain and phase. A Range list limits the Nyquist plot to a square
+of $\pm 2$, $\pm 5$ or $\pm 20$ around the origin, for a loop with a large gain at low frequencies.
+
+### 51.7 A stored response, its difference and ratio, and limit lines
+
+**Store and Compare.** Store keeps the gain $G_s$ and the unwrapped phase $\varphi_s$ of the response shown (its H1 with
+a reference input), with its frequencies, in this browser for the FRA page, until Clear or another Store. The
+results after it are drawn with it. The stored response is read at the new result's frequencies $f$ by straight lines
+against the logarithm of the frequency between its two neighbouring frequencies $f_i \le f \le f_{i+1}$,
+
+$$
+G_s(f) = G_{s,i} + \frac{\log_{10} f - \log_{10} f_i}{\log_{10} f_{i+1} - \log_{10} f_i}\,\bigl(G_{s,i+1} - G_{s,i}\bigr) ,
+\tag{199}
+$$
+
+and alike for $\varphi_s$, with none beyond its first and last frequency or next to a point without a value. Overlay
+draws it dotted under the response, its phase moved by the multiple of 360° that brings it nearest the response's.
+Difference draws
+
+$$
+\Delta G = G - G_s = 20 \log_{10} \frac{\lvert H \rvert}{\lvert H_s \rvert}\ \mathrm{dB} , \qquad
+\Delta\varphi = \bigl((\varphi - \varphi_s + 180^\circ) \bmod 360^\circ\bigr) - 180^\circ , \tag{200}
+$$
+
+and Ratio draws $\lvert H \rvert / \lvert H_s \rvert = 10^{\Delta G / 20}$ with the same $\Delta\varphi$. The page's check
+stores a flat response, takes the next one 1 dB higher and 5° later, and reads 1.00 dB, $-5.00°$ and
+$10^{1/20} = 1.12$.
+
+**Limit lines.** "Limits…" reads a CSV file of the frequency in Hz, an upper and a lower limit in dB of the
+magnitude's unit as shown; an empty field or a dash is no limit there, a first line of names is skipped, and the
+frequencies must rise. Between two lines a limit runs straight against $\log_{10} f$ as in Eq. (199). The magnitude
+checked is the result's own, H1 unsmoothed, in the units chosen, at each measured frequency $f_k$; with $U(f)$ and
+$D(f)$ the upper and lower limits where defined,
+
+$$
+\text{point } k \text{ fails} \iff G_k > U(f_k)\ \text{or}\ G_k < D(f_k) , \qquad
+\text{the run passes} \iff \text{no point fails} . \tag{201}
+$$
+
+The limits are drawn on the magnitude plot in the error colour, the points that fail are circled, and a line names the
+file, the verdict, the points checked and the worst excess with its frequency, in the success or the error colour. For
+the page's check, limits of 1, 2 and 3 dB up and $-1$, none and $-3$ dB down at 100 Hz, 1 kHz and 10 kHz, and a result of
+0, 0, 2.5, 0 and $-4$ dB at five frequencies from 100 Hz to 10 kHz: 2.5 dB at 1 kHz is 0.5 dB above, $-4$ dB at 10 kHz
+1.00 dB below the $-3$ dB limit, the worst, so the run fails at 2 of 5 points.
+
+### 51.8 What was checked
+
+*Table 100. The checks of the eight additions. All passed on the merged code; the time checks of `core_checks` failed
+once under load and passed when run again, as before.*
+
+| Check | Program | What it shows | Result |
+|---|---|---|---|
+| Correlation of white noise delayed by +37 and $-120$ frames | `spectrum_extras_checks` | Both forms peak at the delay with height 1 | Lags exact; heights 0.999998 (plain), 1.0005 to 1.006 (phase transform), tolerance 0.03 |
+| The same with independent noise of equal power | `spectrum_extras_checks` | Eq. (186): $1/\sqrt 2$ | 0.7077 against 0.7071 |
+| Low-passed noise delayed by 37 frames | `spectrum_extras_checks`, Figure 141 | The phase transform's peak is narrower | Half-height widths 2 and 28 frames |
+| Clipped segments, 5 of 20 at 0.9995 FS | `spectrum_extras_checks` | Left out and counted; all 20 with the test off; the count restarts | 15 averaged, 5 counted; 20 and 0; 0 |
+| The parabola's vertex at 37.3, $-12.75$ and 0 frames; a row without a positive value; a peak at the first lag | `main_check` | Eq. (188) and its limits | Within $6 \times 10^{-7}$ frames; none; $-100$ exactly |
+| The trapezoid of Figure 143; a constant; a sine | `main_check` | Eqs. (193) to (196) in closed form | Levels within $10^{-8}$ FS, times within $10^{-11}$ s; none for the constant and the sine |
+| The waveform cases of the reference data | `main_check` against `reference_pulse_reject.py` | The pulse values computed separately in numpy | 1 of 30 channels a pulse train; all agree |
+| The readout's `rejected`, the state's `reject_overload`, the CSV rows and settings, the trace `correlation` | `main_check`, `preview_check`, `files_check` | The reference data, updated for the new keys | All 26 gateway check programs pass |
+| The result header's layout | `layout_check.py` | Each kind's own info starts at byte 152; `SpectrumResultInfo` | 241 comparisons, no problem |
+| The cross box, the clipped frames, the band power, the slices, the pulse rows | `page_logic_check.js` | Sent messages, readouts and drawing | All pass |
+| Store, Difference, Ratio, Overlay; the limits' file and verdict; Nyquist and Nichols | `fra_page_check.js` | Readouts at the cursor, the verdict's text and colour, Eq. (198) | All pass |
+| Every page with the tone through the air, at 1536 × 864 and 1100 × 760 | `render_low_hanging.py`, by eye | Layout and readings while measuring | Read; the FRA result's line, the slices' height, the Nyquist plot's height and the pulse rows for noise were corrected from it |
+
+### 51.9 Choices made, which the user may change
+
+*Table 101. The choices made in building the eight additions.*
+
+| Choice | Made | Other cases |
+|---|---|---|
+| The clip threshold of Eq. (190) | 0.999 FS on any channel of the stream | Only the pair or channel shown; a threshold the user sets |
+| The lag range | $\pm N/4$ frames, the spectrum row's size | $\pm N/2$ in a row of its own, at twice the values |
+| The phase transform's floor | Bins under $10^{-12}$ of the largest set to zero | A floor relative to the noise, or a weighting between the two forms |
+| What counts as a pulse train, Eq. (196) | Half of the samples within $0.1A$ of a level | Pulse values for every trace, as many oscilloscopes give them; another share |
+| The duty cycle | None above 100 % | The width over the mean period between rising crossings |
+| The band's bins | Those whose centres lie in the band | The edge bins weighted by the part inside |
+| Where the stored response and the limits live | This browser, for the FRA page | A file on the gateway, shared by every browser |
+| Limit lines | On the FRA magnitude only | On the phase, on the spectrum |
+| The slices' held point | A fixed place on the plot (age and frequency) | A fixed row, moving with the data |
 
 ## References
 

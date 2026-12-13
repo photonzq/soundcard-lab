@@ -159,6 +159,9 @@ RESULT_BUFFER = _struct([
     ("average", "<u4", 92), ("average_count", "<u4", 96), ("scaling", "<u4", 100), ("enbw_bins", "<f8", 104),
     ("nfft", "<u4", 112), ("trigger_channel", "<u4", 116), ("trace_frames", "<u8", 120), ("cross_form", "<u4", 128),
     ("cross_a", "<u4", 132), ("cross_b", "<u4", 136), ("hop", "<u4", 140), ("equivalent_segments", "<f8", 144)], 256)
+# A spectrum result's own info at byte 152 of its buffer header (SpectrumResultInfo; framework_plan.md, Section 51).
+SPECTRUM_INFO_OFFSET = 152
+SPECTRUM_INFO = _struct([("rejected_segments", "<u8", 0)], 8)
 RESULT_SEQ = 0
 RES_SCOPE, RES_SPECTRUM, RES_RESPONSE = 1, 2, 3
 RESF_MINMAX, RESF_TRIGGERED, RESF_BREAK, RESF_COMPLETE = 1 << 0, 1 << 1, 1 << 2, 1 << 3
@@ -241,6 +244,7 @@ CHECKED = {
     "ClientSlot": CLIENT_SLOT, "CommandRecord": COMMAND_RECORD, "ResultsHeader": RESULTS_HEADER,
     "ResultSlotInfo": RESULT_SLOT_INFO, "ResultBuffer": RESULT_BUFFER, "DeviceListHeader": DEVICE_LIST_HEADER,
     "DeviceRecord": DEVICE_RECORD, "PersistResultInfo": PERSIST_INFO, "HarmonicsResultInfo": HARMONICS_INFO,
+    "SpectrumResultInfo": SPECTRUM_INFO,
 }
 EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic words read through the helper library)
     ("StateRecord", "seq"): STATE_RECORD_SEQ, ("StateRecord", "fields"): STATE_RECORD_FIELDS,
@@ -253,6 +257,7 @@ EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic wor
     ("ClientSlot", "in_use"): CLIENT_IN_USE, ("ClientSlot", "heartbeat"): CLIENT_HEARTBEAT,
     ("CommandRecord", "seq"): RECORD_SEQ, ("CommandRecord", "status"): RECORD_STATUS,
     ("ResultSlotControl", "published"): SLOT_PUBLISHED, ("DeviceListHeader", "seq"): DEVICE_LIST_SEQ,
+    ("ResultBuffer", "pad"): SPECTRUM_INFO_OFFSET,  # byte 152: each kind's own info (FRA, persistence, ...)
 }
 SIZES = {"StateRecord": 5840, "RingCounts": 128, "ResultSlotControl": 64}
 CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VERSION,

@@ -36,8 +36,9 @@
 namespace {
 
 // The traces of the Files page (filesweb.py, TRACES), in the order a snapshot takes them.
-const char* const kTraceKeys[] = {"scope",  "spectrum",      "measurements", "out_scope", "out_spectrum", "fra",
-                                  "fra_impulse", "fra_gated", "lockin",       "lockin_stream", "meters",    "impedance"};
+const char* const kTraceKeys[] = {"scope",       "spectrum",  "correlation", "measurements",  "out_scope", "out_spectrum",
+                                  "fra",         "fra_impulse", "fra_gated", "lockin",        "lockin_stream", "meters",
+                                  "impedance"};
 // The engine's window codes as the spectrum's info names them (filesweb.py, WINDOW_NAMES).
 const char* const kWindowCodeNames[] = {"rect", "hann", "blackmanharris", "flattop", "blackmanharris7"};
 
@@ -148,7 +149,7 @@ yyjson_mut_val* scope_settings(yyjson_mut_doc* d) {
 
 yyjson_mut_val* spectrum_settings(yyjson_mut_doc* d) {
     return settings_copy(d, "spectrum", {"nfft", "window", "overlap", "average", "length_by", "count", "seconds",
-                                         "cross", "pair", "hold", "triggered"}, "");
+                                         "cross", "pair", "hold", "triggered", "reject_overload"}, "");
 }
 
 yyjson_mut_val* preview_settings_copy(yyjson_mut_doc* d) {
@@ -202,7 +203,9 @@ bool trace_spectrum(Trace* t) {
     const Result* r = main_spectrum_result();
     if (r == nullptr) return false;
     const ResultBuffer& h = r->h;
-    const bool cross = (h.flags & RESF_CROSS) != 0;
+    // a correlation row is against lag, not frequency: it is a trace of its own (trace_correlation, Section 51)
+    const bool correlation = (h.flags & RESF_CROSS) != 0 && (h.cross_form == 3 || h.cross_form == 4);
+    const bool cross = (h.flags & RESF_CROSS) != 0 && !correlation;
     *t = trace_new(TRACE_FREQUENCY);
     t->title = "Spectrum: one-sided power of the input in dBFS (a full-scale sine reads 0 dBFS); a cross row holds the "
                "cross-spectrum of the pair; -300 stands for a value that is not positive";
@@ -211,10 +214,11 @@ bool trace_spectrum(Trace* t) {
     t->dx = h.dx;
     const size_t n = h.points;
     const size_t have = r->values.size() / sizeof(float);
-    t->values.assign(h.channels, std::vector<double>(n));
-    for (uint32_t c = 0; c < h.channels; ++c)
+    const uint32_t rows = correlation ? h.channels - 1 : h.channels;
+    t->values.assign(rows, std::vector<double>(n));
+    for (uint32_t c = 0; c < rows; ++c)
         for (size_t i = 0; i < n && c * n + i < have; ++i) t->values[c][i] = r->f32()[c * n + i];
-    const uint32_t plain = h.channels > (cross ? 1u : 0u) ? h.channels - (cross ? 1u : 0u) : 0u;
+    const uint32_t plain = rows > (cross ? 1u : 0u) ? rows - (cross ? 1u : 0u) : 0u;
     t->columns = chan_names(plain, "ch");
     if (cross) t->columns.push_back("cross");
     put_str(t, "source", "engine");
@@ -222,6 +226,38 @@ bool trace_spectrum(Trace* t) {
     put_str(t, "window", h.window < 5 ? kWindowCodeNames[h.window] : std::to_string(h.window));
     put_uint(t, "segments", h.segments);
     put_real(t, "enbw_bins", h.enbw_bins);
+    put_real(t, "sample_rate", h.sample_rate);
+    put(t, "settings", spectrum_settings(t->doc.get()));
+    return true;
+}
+
+// The correlation of the input pair against lag (cross forms 3 and 4, framework_plan.md Section 51): the spectrum
+// result's cross row holds it from lag -nfft/4 to +nfft/4 frames; a positive lag means the second input is later.
+bool trace_correlation(Trace* t) {
+    const Result* r = main_spectrum_result();
+    if (r == nullptr) return false;
+    const ResultBuffer& h = r->h;
+    if ((h.flags & RESF_CROSS) == 0 || (h.cross_form != 3 && h.cross_form != 4) || h.channels < 1) return false;
+    const size_t n = h.points;
+    const size_t have = r->values.size() / sizeof(float);
+    const size_t at = static_cast<size_t>(h.channels - 1) * n;
+    if (at + n > have || h.sample_rate <= 0.0) return false;
+    *t = trace_new(TRACE_TIME);
+    t->title = h.cross_form == 4
+                   ? "Correlation of the input pair with the phase transform (only the cross-spectrum's phase), "
+                     "against lag; a positive lag means the second input is later"
+                   : "Correlation coefficient of the input pair against lag; a positive lag means the second input "
+                     "is later";
+    t->unit = "";
+    t->x0 = -static_cast<double>(n / 2) / h.sample_rate;
+    t->dx = 1.0 / h.sample_rate;
+    t->values.assign(1, std::vector<double>(n));
+    for (size_t i = 0; i < n; ++i) t->values[0][i] = r->f32()[at + i];
+    t->columns = {"correlation"};
+    put_str(t, "source", "engine");
+    put_str(t, "form", h.cross_form == 4 ? "correlation_phat" : "correlation");
+    put_int(t, "nfft", h.nfft);
+    put_uint(t, "segments", h.segments);
     put_real(t, "sample_rate", h.sample_rate);
     put(t, "settings", spectrum_settings(t->doc.get()));
     return true;
@@ -236,7 +272,10 @@ struct RowSpec {
 const RowSpec kWaveformRows[] = {{"mean", "DC", "FS"}, {"rms", "RMS", "FS"}, {"rms_dbfs", "RMS", "dBFS"},
                                  {"ac_rms", "AC RMS", "FS"}, {"max", "maximum", "FS"}, {"min", "minimum", "FS"},
                                  {"pp", "peak to peak", "FS"}, {"crest", "crest factor", ""},
-                                 {"freq_hz", "frequency", "Hz"}};
+                                 {"freq_hz", "frequency", "Hz"}, {"low", "low level", "FS"},
+                                 {"high", "high level", "FS"}, {"rise_s", "rise time, 10 to 90 %", "s"},
+                                 {"fall_s", "fall time, 90 to 10 %", "s"}, {"overshoot_pct", "overshoot", "%"},
+                                 {"width_s", "pulse width at 50 %", "s"}, {"duty_pct", "duty cycle", "%"}};
 const RowSpec kSpectrumRows[] = {{"f1_hz", "fundamental", "Hz"}, {"level_dbfs", "fundamental level", "dBFS"},
                                  {"thd_pct", "THD", "%"}, {"thd_db", "THD", "dB"}, {"thdn_pct", "THD+N", "%"},
                                  {"thdn_db", "THD+N", "dB"}, {"sinad_db", "SINAD", "dB"}, {"snr_db", "SNR", "dB"},
@@ -707,6 +746,7 @@ bool trace_impedance(Trace* t) {
 bool build_trace(const std::string& key, Trace* t) {
     if (key == "scope") return trace_scope(t);
     if (key == "spectrum") return trace_spectrum(t);
+    if (key == "correlation") return trace_correlation(t);
     if (key == "measurements") return trace_measurements(t);
     if (key == "out_scope") return trace_out_scope(t);
     if (key == "out_spectrum") return trace_out_spectrum(t);
@@ -729,6 +769,8 @@ std::vector<std::string> traces_available() {
     if (main_spectrum_result() != nullptr) {
         out.insert("spectrum");
         out.insert("measurements");
+        const ResultBuffer& h = main_spectrum_result()->h;
+        if ((h.flags & RESF_CROSS) != 0 && (h.cross_form == 3 || h.cross_form == 4)) out.insert("correlation");
     }
     if (preview_monitor() != nullptr) {
         out.insert("out_scope");

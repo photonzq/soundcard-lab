@@ -674,6 +674,150 @@ an embedded processor.
 changes from another tab and missing or invalid local storage. The page checks cover the history
 buffers, missing samples and numerical readouts.
 
+### How the pages were measured on a slower processor
+
+Everything ran on the Linux mini PC itself (Intel Core i7-7567U, two cores with four threads, up to 4.0 GHz): the
+engine (input only, nothing played), the gateway and a headless Chrome drawing its canvases on the processor
+(`--disable-gpu`, as in the checks), with `frontend/tools/perf_profile.py --local`. For a slower processor every core's
+clock was capped at 2000, 1200 and 800 MHz for a run (`--clock`, the helper `frontend/tools/scm-cpu-cap.sh`, full
+speed again after each run), which slows every part, the browser's threads, the engine and the gateway, as a slower
+processor would, while the memory and the network keep their speed. A clock does not stand for a given board; what a
+Raspberry Pi gives has to be measured on one. `--cpu-profile` gave each page's scripts by function and `--trace` the
+browser's own work by thread and event. The runs are `scripts_archive/perf/weak_nuc_runs.sh` before the changes (the
+pages of 839bb21) and `weak_nuc_runs_after.sh` after them (the pages of main with the resized plots drawn at once),
+with `weak_results_tables.py` for the tables. Each number is one run of 15 s; between two runs of the same case the
+browser's share moved by up to about 5 points of a core. Headless Chrome did not use the processor's graphics on this
+computer even with `--gpu`, so a browser that composites on a GPU was not measured.
+
+The profiler counts the page's frames with an animation-frame loop of its own, which keeps the browser producing a
+frame for every display frame and adds work: on the main page after the changes the renderer's main thread was busy
+17.3 % with the loop and 16.0 % without it (`--no-frames`), the browser 48 % against 41 % of a core. The tables keep the
+loop, so that before and after compare like with like; the last rows of the main page's table are without it.
+
+### Where a page's time went
+
+Before the changes, at the full clock, the main page's renderer main thread was busy 18.8 %: its own scripts 45 ms a
+second and the browser's work outside them 126 ms a second. The trace showed where the browser's work went: 75 ms a
+second of `Commit` on the main thread, the handing over of every changed canvas to the compositor, and 140 ms a second of
+`SoftwareRenderer::DoDrawQuad` on the compositor's thread, the page composited again in software for every frame in
+which a plot changed. Both scale with how often a canvas changes and how large it is, not with the page's code. The main
+page changed a canvas in all 60 of the display's frames a second, since its scope (about 26 a second), its spectrogram
+(30) and its spectrum (11.7) arrive at different times and each was drawn in the frame after it came. Its scripts'
+largest items were the readouts' parsing and comparing (`morphNodes`, `selectionIn`, `showIn`: 13 ms a second
+together), the spectrogram's colour bar (6.2 ms a second) and the spectrogram's rows (3.7 ms a second); the grid's
+lines and labels came to about 4 ms a second, too little for a cache of their own.
+
+The other pages cost the main thread 1 to 7 % each with their default settings. A reading of their code found what
+grows with their data: the Lock-in page's strip chart and X-Y plot drew every frame of their history (up to 100 000
+frames for each of 16 lines), the Meters page laid the page out once for every panel at every message, the Sweeps and
+FRA pages redrew all their plots at every pointer move (171.5 ms per pointer move for a gated FRA result of 1800 points
+with 1/3-octave smoothing, timed with the checks' stand-ins in Node), and no page but the main one did anything about a
+hidden tab. Two latent faults came to light: `lockin.js` declared a `fitText` of its own for canvas text that replaced
+`plot.js`'s, so that `fnum` would have thrown on a value too long for its box; it is now `fitCanvasText`.
+
+A resize empties a canvas, and the browser runs resize observers after the frame's drawing, so a plot whose redraw went
+through the scheduler showed empty for a frame after every resize, and for as long as a window or a separator was
+dragged (the Sweeps and FRA pages had drawn at once before). The resized plot is now drawn at once (interfaces.md,
+Section 9.7).
+
+### Measured after the changes
+
+Every page at the full clock, before and after (the main thread in percent of the time; the page's scripts and the
+browser's own work on the main thread from the CPU profile, in milliseconds a second; the browser's processes in
+percent of one core):
+
+| Page | Main thread (%), before → after | Page scripts (ms/s), before → after | Browser's own work on the main thread (ms/s), before → after | Browser, all processes (%), before → after |
+|---|---|---|---|---|
+| main (`/`) | 18.8 → 17.3 | 45.1 → 34.3 | 126 → 124 | 56 → 48 |
+| Generator | 3.5 → 3.0 | 2.5 → 0.6 | 28 → 24 | 14 → 12 |
+| Lock-in | 6.8 → 5.5 | 7.9 → 3.5 | 56 → 48 | 30 → 23 |
+| FRA | 4.7 → 4.5 | 0.9 → 0.8 | 42 → 40 | 17 → 19 |
+| Sweeps | 3.7 → 3.5 | 0.8 → 0.8 | 31 → 36 | 13 → 12 |
+| Impedance | 3.9 → 3.7 | 2.3 → 1.9 | 34 → 29 | 14 → 13 |
+| Meters | 6.2 → 5.4 | 13.6 → 3.9 | 37 → 45 | 22 → 18 |
+| Files | 1.2 → 1.1 | 2.0 → 1.2 | 7 → 7 | 9 → 14 |
+| Filters | 4.5 → 4.1 | 0.7 → 0.7 | 43 → 39 | 14 → 13 |
+| Calibration | 2.8 → 2.5 | 0.9 → 0.9 | 20 → 21 | 12 → 11 |
+| all ten pages open at once | | | | 90 → 68 |
+
+With their default settings the pages that draw little changed little: what is left of them is the browser's own work,
+which no script reduces, and their differences of a few points are within the runs' spread. The pages that draw all the
+time saved most in the browser's processes (the main page 8, the Lock-in page 7 and the Meters page 4 points of a
+core), and all ten pages open at once 22 points. The pages' scripts fell by a quarter on the main page
+($45.1 \to 34.3$ ms/s), by more than half on the Lock-in page ($7.9 \to 3.5$) and by more than two thirds on the
+Meters page ($13.6 \to 3.9$); the Sweeps and FRA pages' savings are in their pointer moves and results, which these
+idle runs do not exercise.
+
+The main page with the display settings, at the full clock:
+
+| Main page | Main thread (%) | Page scripts (ms/s) | Browser, all processes (%) | Received (kB/s) |
+|---|---|---|---|---|
+| before, as the data come | 18.8 | 45.1 | 56 | 916 |
+| after, as the data come | 17.3 | 34.3 | 48 | 912 |
+| after, at most 30 a second | 17.0 | 33.8 | 48 | 907 |
+| after, at most 15 a second | 14.1 | 26.2 | 41 | 909 |
+| after, display of density 2 | 39.6 | 35.8 | 73 | 905 |
+| after, density 2, low-power drawing | 16.6 | 33.4 | 48 | 913 |
+| after, without the profiler's frame loop | 16.0 | - | 41 | 911 |
+| after, at most 15, without the profiler's frame loop | 12.4 | - | 34 | 910 |
+
+A limit of 30 changes little, since no plot's data come faster than 30 times a second; 15 a second takes the main
+thread from 17.3 to 14.1 % and the browser from 48 to 41 % of a core. A display of density 2 has four times the canvas
+pixels and more than doubled the main thread ($39.6 / 17.3 = 2.3$); low-power drawing brings it back to the density-1
+figure (16.6 %). The trace shows the same in the browser's own work:
+
+| Thread: event (ms/s of own time) | Before | After | After, at most 15 a second | After, without the frame loop | After, at most 15, without the frame loop |
+|---|---|---|---|---|---|
+| main thread: `Commit` | 75 | 69 | 59 | 59 | 48 |
+| compositor: `SoftwareRenderer::DoDrawQuad` | 140 | 66 | 44 | 52 | 38 |
+| main thread: `FunctionCall` (the scripts) | 56 | 40 | 34 | 42 | 31 |
+| main thread, busy | 237 | 215 | 179 | 199 | 159 |
+| compositor's thread, busy | 169 | 92 | 63 | 77 | 53 |
+
+The opaque canvases halved the compositor's software drawing ($140 \to 66$ ms/s) at the same redraw rate; the limit of
+15 takes it to 38 to 44. The renderer's `Commit` changed least: 59 ms a second as the data come and 48 at most 15 a
+second, without the loop. If each of the 15 redraws a second carries a commit of the three plots, one commit costs about
+$48 / 15 = 3.2$ ms, the copying of the three canvases' pixels; it is the part that a board's slower memory would make
+dearer, and the part that only smaller or fewer canvas changes reduce. Figure 3 and the table under it show the main
+page as the processor's clock was lowered.
+
+![Figure 3](figures/performance_weak_clocks.png)
+
+Figure 3. The main page (30 passes a second, persistence off) on the Linux mini PC with every processor's clock capped
+at 4000, 2000, 1200 and 800 MHz, headless Chrome drawing on the processor: left, the renderer's main thread; right, the
+browser's processes in percent of one core; before the changes, after them with the plots drawn as the data come, and
+after them with at most 15 redraws a second. One run per point. Drawing: `scripts_archive/perf/fig_weak_clocks.py`.
+
+| Clock (MHz) | Main thread (%), before → after → after at most 15 | Browser (%), before → after → after at most 15 | Frames drawn (/s), before → after | Engine (%), before → after |
+|---|---|---|---|---|
+| 4000 | 18.8 → 17.1 → 13.7 | 55 → 48 → 41 | 60.1 → 60.2 | 3.1 → 3.1 |
+| 2000 | 30.3 → 27.7 → 23.4 | 78 → 65 → 68 | 60.1 → 60.1 | 5.2 → 5.0 |
+| 1200 | 53.0 → 44.7 → 37.5 | 131 → 105 → 91 | 58.9 → 60.1 | 8.5 → 8.2 |
+| 800 | 76.2 → 72.0 → 59.4 | 184 → 163 → 138 | 43.6 → 57.1 | 13.2 → 12.9 |
+
+A fifth of the clock made the main thread $76.2 / 18.8 = 4.1$ times as busy before the changes, a little less than the
+five times of a clock five times slower, since the memory kept its speed. At 800 MHz the page drew 43.6 frames a second
+before the changes (the main thread was late for more than a quarter of the display's frames) and 57.1 after them; the
+browser needed 1.84 cores before, 1.63 after and 1.38 with at most 15 redraws a second, on a computer of two cores and
+four threads, beside the engine's 13 % and the gateway's 6 %. (The frames counted as drawn include those in which the
+spectrogram painted a row into its picture off the page.) On a board whose cores are slower still, the limit of 15 and
+low-power drawing are the settings that keep the page within its processor; they are the user's to set in the Display
+dialog, and the defaults stay Automatic and full density.
+
+### What was not done, and why
+
+- **The spectra reduced to the plot's columns in the gateway**, as it does the scope's trace: the spectrum's frame has
+  evenly spaced bins that the page uses whole (the octave bands, the cursor's readings, the saved spectrum), so a
+  reduced frame would need a new format and a full spectrum on request, and the page already paints the spectrogram's
+  rows at its pixel columns (`sgColumns`, `sgPaintRow`). On the mini PC the whole path costs the page about 6 ms a
+  second of script (`spectrumPath` 2.5, `sgPaintRow` 3.7); the saving would be mostly the link's 0.77 MB a second, for
+  which the rate limit below does more.
+- **A cached layer for the grid and the labels**: measured at about 4 ms a second, and copying a cached full-size layer
+  costs a software compositor about as much as drawing the lines.
+- **Drawing the plots in a worker** (`OffscreenCanvas` with `transferControlToOffscreen`), which would take the
+  scripts' drawing and the commits off the main thread: the largest change of all, and a help only where a core is to
+  spare beside the engine.
+
 ## The frame-rate benchmark again on the Linux computer
 
 The user asked for the full benchmark on the Linux computer again once the engine's persistence and lock-in had been
@@ -704,9 +848,9 @@ over a link that went down, so the cable half was abandoned. The wireless networ
 | 120 | 32 traces | 60 | 44.4 → 48.4 | 51.6 → 55.3 | 58.7 | 1267 | 9.5 | 37.7 → 66.7 | 189 | 8.3 → 4.5 | 3.3 → 3.5 |
 | 120 | 32 traces | 100 | 56.1 → 56.3 | 55.4 → 55.7 | 57.9 | 1304 | 9.7 | 55.0 → 71.9 | 203 | 9.4 → 4.5 | 3.6 → 3.6 |
 
-![Figure 3](figures/performance_linux_again.png)
+![Figure 4](figures/performance_linux_again.png)
 
-Figure 3. The benchmark on the Linux computer over the wireless network, earlier (grey, dashed) and with main e0b8d3f (blue), persistence off (0) and at 32 traces. Left: the engine's share of a core against the persistence pictures asked for a second. Right: how busy the page's renderer main thread was. The values are those of the table above (`scripts_archive/fig_perf_linux_again.py`).
+Figure 4. The benchmark on the Linux computer over the wireless network, earlier (grey, dashed) and with main e0b8d3f (blue), persistence off (0) and at 32 traces. Left: the engine's share of a core against the persistence pictures asked for a second. Right: how busy the page's renderer main thread was. The values are those of the table above (`scripts_archive/fig_perf_linux_again.py`).
 
 **The engine.** Its share of a core no longer grows with the pictures asked for: 4.1 % to 5.5 % in every case, where
 the earlier run went from 3.3 % without persistence to 8.1 % to 9.4 % at 60 and 100 pictures a second. That is what
@@ -723,11 +867,12 @@ separate the two. The data stayed between 0.92 MB/s and 1.30 MB/s.
 
 **The page.** The page's main thread was busier than before: 20 % to 39 % at 30 passes (13 % to 17 % before), 37 % to
 70 % at 60 (18 % to 66 %) and 65 % to 72 % at 120 (31 % to 55 %), with 48 to 60 frames drawn a second (51 to 60
-before) and the spectrogram's intervals spread 7.6 ms to 26.7 ms (4.4 ms to 17.3 ms). Three causes can share this: the
-15 % to 30 % more traces it handled, the pages' new display code (the shared frame clock of `display.js`, which
-schedules every plot that changed in one frame), and other programs on the laptop, where other sessions of work were
-running builds and checks during the run. A profile of the main page alone (`perf_profile.py --pages main
---cpu-profile`, on an otherwise idle laptop) would tell them apart; it is the next measurement to make. The gateway
+before) and the spectrogram's intervals spread 7.6 ms to 26.7 ms (4.4 ms to 17.3 ms). The pages' new display code is an
+unlikely cause: the section above measured the main page's own work before and after it on the Linux computer, at the
+full clock and with the same animation-frame loop, and found the main thread busy 18.8 % before and 17.3 % after. That
+leaves the 15 % to 30 % more traces the page handled here and the laptop's other load, since other sessions of work
+were running builds and checks on it during the run; a profile of the main page alone on an otherwise idle laptop
+(`perf_profile.py --pages main --cpu-profile`) would separate the two. The gateway
 used 1.6 % to 3.6 % of a core, as before (1.3 % to 3.9 %).
 
 ## Repeating the measurements

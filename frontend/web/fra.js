@@ -44,20 +44,22 @@ const plots = [
     {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "2nd ", "3rd ", "4th "]},
 ].map(config => ({
     ...config,
-    plot: new Plot(el(config.id), 18, () => requestDraw(config.id), {boxedAxes: true}),
+    plot: new Plot(el(config.id), 18, () => requestDraw.now(config.id), {boxedAxes: true}),  // at once
     readout: el(config.id + "-cursor"),
 }));
-const roomPlot = new Plot(el("room-decay"), 18, () => requestDraw("room"), {boxedAxes: true});
-const impulsePlot = new Plot(el("impulse"), 20, () => requestDraw("impulse"), {boxedAxes: true});
+const roomPlot = new Plot(el("room-decay"), 18, () => requestDraw.now("room"), {boxedAxes: true});
+const impulsePlot = new Plot(el("impulse"), 20, () => requestDraw.now("impulse"), {boxedAxes: true});
+const polarPlot = new Plot(el("polar"), 18, () => requestDraw.now("polar"), {boxedAxes: true});  // Nyquist or Nichols
 
 // Coalesce changes to the response and the gate. A gate drag only needs the impulse canvas.
 const RESPONSE_PLOTS = plots.map(item => item.id);
-const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room"], due => {
+const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room", "polar"], due => {
     if (due.has("room")) drawRoomDecay();
+    if (due.has("polar")) drawPolar();
     if (due.has("impulse")) drawImpulse();
     if (RESPONSE_PLOTS.some(id => due.has(id))) drawResponse(due);
 });
-function redraw() { requestDraw(RESPONSE_PLOTS); }
+function redraw() { requestDraw([...RESPONSE_PLOTS, "polar"]); }
 
 // What the page writes, written only when it changes: every write of a text, a class, a title or a state makes the
 // browser work out the page's style and layout again, which on a slow processor is much of what a status message costs
@@ -577,6 +579,9 @@ function displayResult() {
     put(el("gate-panel"), "hidden", !swept || !impulseSamples);
     put(el("impulse-panel"), "hidden", !swept || !impulseSamples);
     put(el("delay-panel"), "hidden", !el("show-delay").checked || !data);
+    put(el("polar-panel"), "hidden", el("loop").value === "off" || !data);
+    put(el("store"), "disabled", !data);
+    showLimits();  // the verdict of the result shown
     put(el("margins-info"), "hidden", el("margins").value === "off" || !data);
     put(el("export"), "disabled", !data);
     let info;
@@ -615,7 +620,7 @@ function displayResult() {
     put(el("result-info"), "textContent", info);
     put(el("result-info"), "title", info);
     showUnitsNote(unitsNote(gainScale(data), data));
-    requestDraw([...RESPONSE_PLOTS, "impulse"]);
+    requestDraw([...RESPONSE_PLOTS, "impulse", "polar"]);
     showRoom();
 }
 
@@ -1107,6 +1112,352 @@ function drawMargins(p, item, margins, xpos, ypos, domain, unityDb) {
     c.restore();
 }
 
+// ---- loop plots, a stored response and limit lines (framework_plan.md, Section 51) ----------------------------------
+
+// The page's own memory in this browser: the stored response and the limits, as JSON; nothing where storage is denied.
+const memory = {
+    get(key) { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (_) { return null; } },
+    set(key, v) {
+        try { if (v === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(v)); } catch (_) {}
+    },
+};
+const STORED_KEY = "scm-ui:/fra:stored", LIMITS_KEY = "scm-ui:/fra:limits";
+let stored = memory.get(STORED_KEY);  // {run, method, f, db, deg}: H1's gain in dB of the raw ratio, unwrapped phase
+let limits = memory.get(LIMITS_KEY);  // {name, f, upper, lower}: dB of the magnitude as shown, null for none
+let limitsProblem = "";               // why the last file was refused
+let polarMap = null;                  // the loop plot's points as last drawn (plot-area pixels), for the pointer
+
+const wrapOrNull = v => (Number.isFinite(v) ? wrap180(v) : null);  // fra_math.js's wrap180, a gap kept a gap
+const hzText = f => (f >= 1000 ? (f / 1000).toFixed(3) + " kHz" : f.toFixed(1) + " Hz");
+function niceUp(v) {  // the smallest of 1, 2 and 5 times a power of ten at or above v
+    const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+}
+
+// The value at f of points (fs rising, vs with nulls), linear against log10 f; null outside fs and next to a null.
+function interpLog(fs, vs, f) {
+    const n = fs.length;
+    if (!(f > 0) || n === 0 || f < fs[0] || f > fs[n - 1]) return null;
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fs[mid] <= f) lo = mid; else hi = mid; }
+    if (f === fs[lo]) return Number.isFinite(vs[lo]) ? vs[lo] : null;
+    if (f === fs[hi]) return Number.isFinite(vs[hi]) ? vs[hi] : null;
+    if (!Number.isFinite(vs[lo]) || !Number.isFinite(vs[hi])) return null;
+    const t = (Math.log10(f) - Math.log10(fs[lo])) / (Math.log10(fs[hi]) - Math.log10(fs[lo]));
+    return vs[lo] + t * (vs[hi] - vs[lo]);
+}
+
+// ---- Store and Compare ----
+
+function storeResult() {
+    if (!result) return;
+    const rows = result.rows, anchor = result.normalized ? rows[0].indexOf(1000) : -1;
+    const deg = result.unwrapped_phase_deg ?? unwrapPhase(rows[2], anchor);
+    const order = rows[0].map((_, n) => n).filter(n => rows[0][n] > 0).sort((a, b) => rows[0][a] - rows[0][b]);
+    stored = {run: result.run, method: result.method, f: order.map(n => rows[0][n]),
+              db: order.map(n => (Number.isFinite(rows[1][n]) ? rows[1][n] : null)),
+              deg: order.map(n => (Number.isFinite(deg[n]) ? deg[n] : null))};
+    memory.set(STORED_KEY, stored);
+    showStored();
+    redraw();
+}
+
+function showStored() {
+    put(el("store-clear"), "disabled", !stored);
+    const text = stored ? `Stored: run ${stored.run}, ${stored.method === "impulse" ? "swept" : "stepped"}, ` +
+        `${stored.f.length} points` : "Nothing stored";
+    put(el("stored-info"), "textContent", text);
+    put(el("stored-info"), "title", text);
+}
+
+// The magnitude or phase plot's comparison with the stored response: {ref} to draw under the response (Overlay), or
+// {trace} to draw in place of it (Difference, Ratio); null without a stored response or on another plot.
+function compared(item, frequencies, rows, anchor, scaleDb, wrapped, smooth) {
+    const phase = item.id === "phase";
+    if (!stored || !(phase || item.id === "magnitude")) return null;
+    const mode = el("compare").value;
+    const s = frequencies.map(f => interpLog(stored.f, phase ? stored.deg : stored.db, f));
+    const cur = phase ? (result.unwrapped_phase_deg ?? unwrapPhase(rows[2], anchor)) : rows[1];
+    if (mode === "overlay") {
+        if (!phase) return {mode, ref: s.map(v => (v === null ? null : v + scaleDb))};
+        if (wrapped) return {mode, ref: s.map(wrapOrNull)};
+        // the stored phase on the branch of the response's, so that the two unwrapped curves lie together
+        const gaps = cur.map((v, n) => (Number.isFinite(v) && s[n] !== null ? v - s[n] : null)).filter(v => v !== null);
+        const turn = gaps.length ? 360 * Math.round(gaps.reduce((a, v) => a + v, 0) / gaps.length / 360) : 0;
+        return {mode, ref: s.map(v => (v === null ? null : v + turn))};
+    }
+    let d = cur.map((v, n) => (Number.isFinite(v) && s[n] !== null ? v - s[n] : null));
+    if (phase) return {mode, trace: d.map(wrapOrNull)};
+    if (smooth > 0) d = smoothFractionalOctave(frequencies, d, smooth);
+    return {mode, trace: mode === "ratio" ? d.map(v => (Number.isFinite(v) ? 10 ** (v / 20) : null)) : d};
+}
+
+// ---- limit lines ----
+
+// {f, upper, lower} from the text of a CSV file, or {error}.
+function parseLimits(text) {
+    const f = [], upper = [], lower = [];
+    const val = t => {
+        const s = (t || "").trim();
+        if (s === "" || s === "-") return null;
+        const v = Number(s);
+        return Number.isFinite(v) ? v : NaN;
+    };
+    for (const [i, line] of String(text).split(/\r?\n/).entries()) {
+        const s = line.trim();
+        if (!s || s.startsWith("#")) continue;
+        const cells = s.split(/[,;\t]/);
+        const fr = Number(cells[0].trim());
+        if (cells[0].trim() === "" || !Number.isFinite(fr)) {
+            if (f.length === 0) continue;  // a line of names before the first limit
+            return {error: `line ${i + 1}: "${cells[0].trim()}" is not a frequency`};
+        }
+        const u = val(cells[1]), l = val(cells[2]);
+        if (Number.isNaN(u) || Number.isNaN(l)) return {error: `line ${i + 1}: a limit that is not a number`};
+        if (!(fr > 0)) return {error: `line ${i + 1}: the frequency must lie above 0 Hz`};
+        if (u !== null && l !== null && u < l) return {error: `line ${i + 1}: the upper limit lies below the lower one`};
+        f.push(fr); upper.push(u); lower.push(l);
+    }
+    if (f.length === 0) return {error: "no limits in the file"};
+    for (let k = 1; k < f.length; k++) if (!(f[k] > f[k - 1])) return {error: "the frequencies must rise from line to line"};
+    return {f, upper, lower};
+}
+
+function applyLimits(parsed, name) {
+    if (parsed.error) limitsProblem = `Limits not read from ${name}: ${parsed.error}`;
+    else {
+        limits = {name, f: parsed.f, upper: parsed.upper, lower: parsed.lower};
+        memory.set(LIMITS_KEY, limits);
+        limitsProblem = "";
+    }
+    showLimits();
+    redraw();
+}
+
+// The run's verdict: the points with a limit (n), those outside (out) and the worst; null without limits or result.
+function limitVerdict() {
+    if (!limits || !result) return null;
+    const f = result.rows[0], g = result.rows[1], db = gainScale(result).db;
+    let n = 0, out = 0, worst = null;
+    const outside = [];
+    f.forEach((fr, i) => {
+        if (!Number.isFinite(g[i])) return;
+        const v = g[i] + db, u = interpLog(limits.f, limits.upper, fr), l = interpLog(limits.f, limits.lower, fr);
+        if (u === null && l === null) return;
+        n++;
+        const by = u !== null && v > u ? v - u : l !== null && v < l ? l - v : 0;
+        if (by > 0) {
+            out++;
+            outside.push(i);
+            if (!worst || by > worst.by) worst = {by, f: fr, above: u !== null && v > u};
+        }
+    });
+    return {n, out, worst, outside};
+}
+
+function showLimits() {
+    put(el("limits-clear"), "disabled", !limits);
+    const info = el("limits-info");
+    let text = "", cls = "small value";
+    if (limitsProblem) { text = limitsProblem; cls += " status-error"; }
+    else if (limits) {
+        const v = limitVerdict();
+        if (!v) text = `Limits ${limits.name}: no measurement yet`;
+        else if (v.n === 0) text = `Limits ${limits.name}: no measured frequency within them`;
+        else if (v.out === 0) { text = `Limits ${limits.name}: pass, ${v.n} points`; cls += " status-ok"; }
+        else {
+            text = `Limits ${limits.name}: fail at ${v.out} of ${v.n} points, worst ${v.worst.by.toFixed(2)} dB ` +
+                   `${v.worst.above ? "above" : "below"} at ${hzText(v.worst.f)}`;
+            cls += " status-error";
+        }
+    }
+    put(info, "textContent", text);
+    put(info, "title", text);
+    put(info, "className", cls);
+}
+
+// The limits on the magnitude plot, at their own frequencies (a straight line against log f between them), and the
+// points outside circled.
+function drawLimits(p, xpos, ypos, fMin, fMax) {
+    if (!limits) return;
+    const c = p.ctx;
+    c.save();
+    c.strokeStyle = cssVar("--error");
+    c.lineWidth = 1;
+    for (const key of ["upper", "lower"]) {
+        const vs = limits[key];
+        c.beginPath();
+        let open = false;
+        for (let k = 0; k < limits.f.length; k++) {
+            if (vs[k] === null) { open = false; continue; }
+            const x = p.m.l + xpos(limits.f[k]), y = p.m.t + ypos(vs[k]);
+            if (open) c.lineTo(x, y); else c.moveTo(x, y);
+            open = true;
+        }
+        c.stroke();
+    }
+    const v = limitVerdict(), f = result.rows[0], db = gainScale(result).db;
+    for (const i of v ? v.outside : []) {
+        if (f[i] < fMin || f[i] > fMax) continue;
+        c.beginPath();
+        c.arc(p.m.l + xpos(f[i]), p.m.t + ypos(result.rows[1][i] + db), 5, 0, 2 * Math.PI);
+        c.stroke();
+    }
+    c.restore();
+}
+
+// ---- Nyquist and Nichols ----
+
+// The loop's points: per series (H1, and H2 with a reference) {f, db, deg} or null, in the ratio of the loop margins
+// (marginsShift), the unstable phase, and the nearest approach to the critical point (+1 or -1) on H1.
+function loopPoints(r) {
+    const rows = r.rows, f = rows[0], shift = marginsShift();
+    const dual = r.reference >= 0 && r.method !== "impulse";
+    const anchor = r.normalized ? f.indexOf(1000) : -1;
+    const critical = el("margins").value === "0" ? 0 : -180;
+    const series = (dual ? [[1, 2], [3, 4]] : [[1, 2]]).map(([g, ph], i) => {
+        const deg = i === 0 && r.unwrapped_phase_deg ? r.unwrapped_phase_deg : unwrapPhase(rows[ph], anchor);
+        return f.map((fr, n) => (Number.isFinite(rows[g][n]) && Number.isFinite(deg[n]) ?
+            {f: fr, db: rows[g][n] + shift, deg: deg[n]} : null));
+    });
+    const cx = critical === 0 ? 1 : -1;
+    let nearest = null;
+    for (const q of series[0]) {
+        if (!q) continue;
+        const m = 10 ** (q.db / 20), a = q.deg * Math.PI / 180;
+        const d = Math.hypot(m * Math.cos(a) - cx, m * Math.sin(a));
+        if (!nearest || d < nearest.d) nearest = {d, f: q.f};
+    }
+    return {series, critical, nearest, unit: gainScale(r).unit === "V/V" ? "V/V" : "FS/FS"};
+}
+
+function criticalMark(c, x, y, label) {
+    c.save();
+    c.strokeStyle = c.fillStyle = cssVar("--error");
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(x - 6, y); c.lineTo(x + 6, y); c.moveTo(x, y - 6); c.lineTo(x, y + 6);
+    c.stroke();
+    c.font = FONT;
+    c.textAlign = "left"; c.textBaseline = "bottom";
+    c.fillText(label, x + 5, y - 4);
+    c.restore();
+}
+
+function drawPolar() {
+    const p = polarPlot, kind = el("loop").value;
+    if (kind === "off" || !p.visible) return;
+    p.begin();
+    polarMap = null;
+    put(el("polar-title"), "textContent", kind === "nyquist" ? "Nyquist plot" : "Nichols plot");
+    put(el("polar-range-label"), "hidden", kind !== "nyquist");
+    const data = result ? loopPoints(result) : null;
+    const all = data ? data.series.flat().filter(Boolean) : [];
+    if (!all.length) {
+        p.frame("", "");
+        p.message(result ? "No point with both gain and phase" : "No measurement yet");
+        putText(el("polar-cursor"), "");
+        putText(el("polar-info"), "");
+        return;
+    }
+    const {series, critical, nearest, unit} = data, c = p.ctx;
+    let at;
+    if (kind === "nyquist") {
+        const re = q => 10 ** (q.db / 20) * Math.cos(q.deg * Math.PI / 180);
+        const im = q => 10 ** (q.db / 20) * Math.sin(q.deg * Math.PI / 180);
+        let r = Number(el("polar-range").value) || 0;
+        if (!(r > 0)) r = niceUp(1.1 * Math.max(1.2, ...all.map(q => Math.max(Math.abs(re(q)), Math.abs(im(q))))));
+        const side = Math.min(p.pw, p.ph), xr = r * p.pw / side, yr = r * p.ph / side;  // equal scales
+        const X = x => (x + xr) / (2 * xr) * p.pw, Y = y => (yr - y) / (2 * yr) * p.ph;
+        // a grid step of its own along each axis, the wider one with more lines
+        const sx = niceStep(2 * xr, Math.max(4, Math.round(8 * xr / Math.max(xr, yr)))), sy = niceStep(2 * yr, 4);
+        for (let x = Math.ceil(-xr / sx - 1e-9) * sx; x <= xr * (1 + 1e-9); x += sx) p.gridX(X(x), fmt(x, sx));
+        for (let y = Math.ceil(-yr / sy - 1e-9) * sy; y <= yr * (1 + 1e-9); y += sy) p.gridY(Y(y), fmt(y, sy));
+        at = q => [X(re(q)), Y(im(q))];
+        p.clip();
+        c.strokeStyle = cssVar("--text2");
+        c.lineWidth = 1;
+        c.setLineDash([4, 4]);
+        c.beginPath();
+        c.ellipse(p.m.l + X(0), p.m.t + Y(0), X(1) - X(0), Y(0) - Y(1), 0, 0, 2 * Math.PI);
+        c.stroke();
+        c.setLineDash([]);
+        criticalMark(c, p.m.l + X(critical === 0 ? 1 : -1), p.m.t + Y(0), critical === 0 ? "+1" : "−1");
+    } else {
+        const degs = all.map(q => q.deg), dbs = all.map(q => q.db);
+        const mid = (Math.min(...degs) + Math.max(...degs)) / 2;
+        const near = critical + 360 * Math.round((mid - critical) / 360);  // the critical point nearest the curve
+        let x0 = Math.min(...degs, near) - 10, x1 = Math.max(...degs, near) + 10;
+        const xs = x1 - x0 > 720 ? 180 : x1 - x0 > 270 ? 90 : 45;
+        x0 = Math.floor(x0 / xs) * xs;
+        x1 = Math.ceil(x1 / xs) * xs;
+        let y0 = Math.min(0, ...dbs), y1 = Math.max(0, ...dbs);
+        const ys = niceStep(Math.max(10, y1 - y0), 6);
+        y0 = Math.floor(y0 / ys) * ys;
+        y1 = Math.max(Math.ceil(y1 / ys) * ys, ys);  // a step above 0 dB, so that the critical points stand clear
+        if (y0 >= 0) y0 = -ys;
+        const X = d => (d - x0) / (x1 - x0) * p.pw, Y = v => (y1 - v) / (y1 - y0) * p.ph;
+        for (let d = x0; d <= x1 + 1e-9; d += xs) p.gridX(X(d), fmt(d, xs));
+        for (let v = y0; v <= y1 + 1e-9; v += ys) p.gridY(Y(v), fmt(v, ys));
+        at = q => [X(q.deg), Y(q.db)];
+        p.clip();
+        for (let d = critical + 360 * Math.ceil((x0 - critical) / 360); d <= x1; d += 360)
+            criticalMark(c, p.m.l + X(d), p.m.t + Y(0), fmt(d, 1) + "°");
+    }
+    const swept = result.method === "impulse";
+    series.forEach((pts, i) => {
+        c.strokeStyle = c.fillStyle = cssVar(TRACES[i]);
+        c.lineWidth = 1.5;
+        c.setLineDash(i === 1 ? [5, 4] : []);
+        c.beginPath();
+        let open = false;
+        for (const q of pts) {
+            if (!q) { open = false; continue; }
+            const [x, y] = at(q);
+            if (open) c.lineTo(p.m.l + x, p.m.t + y); else c.moveTo(p.m.l + x, p.m.t + y);
+            open = true;
+        }
+        c.stroke();
+        c.setLineDash([]);
+        if (!swept && i === 0)
+            for (const q of pts) {
+                if (!q) continue;
+                const [x, y] = at(q);
+                c.beginPath(); c.arc(p.m.l + x, p.m.t + y, 2.2, 0, 2 * Math.PI); c.fill();
+            }
+    });
+    // the first and the last frequency of H1, so that the direction of the curve reads
+    const ends = series[0].filter(Boolean);
+    c.fillStyle = cssVar("--text2");
+    c.font = FONT;
+    c.textAlign = "left"; c.textBaseline = "top";
+    for (const q of [ends[0], ends[ends.length - 1]]) {
+        const [x, y] = at(q);
+        c.fillText(hzText(q.f), p.m.l + x + 4, p.m.t + y + 3);
+    }
+    polarMap = {pts: series[0].map(q => (q ? at(q) : null))};
+    const q = cursor !== null ? series[0][cursor] : null;
+    if (q) {
+        const [x, y] = at(q);
+        c.strokeStyle = cssVar("--frame");
+        c.lineWidth = 1.5;
+        c.beginPath(); c.arc(p.m.l + x, p.m.t + y, 5, 0, 2 * Math.PI); c.stroke();
+        const m = 10 ** (q.db / 20), a = q.deg * Math.PI / 180;
+        const values = kind === "nyquist" ?
+            `Re ${fnum(m * Math.cos(a), 3, 4, true)}, Im ${fnum(m * Math.sin(a), 3, 4, true)} ${unit}` :
+            `${fnum(q.db, 4, 2, true)} dB, ${fnum(q.deg, 4, 1, true)}°`;
+        putHtml(el("polar-cursor"), cursorHz(q.f, Engineering.spacingAt(result.rows[0], cursor)) + ", " + values);
+    } else putText(el("polar-cursor"), "");
+    put(el("polar-cursor"), "title", el("polar-cursor").textContent);
+    p.unclip();
+    if (kind === "nyquist") p.frame("Re, " + unit, "Im, " + unit);
+    else p.frame("°", "dB");
+    const info = nearest ? `Nearest to ${critical === 0 ? "+1" : "−1"}: ${nearest.d.toFixed(3)} at ` +
+        `${hzText(nearest.f)}, sensitivity peak ${(-20 * Math.log10(nearest.d)).toFixed(2)} dB` : "";
+    putText(el("polar-info"), info);
+    put(el("polar-info"), "title", info);
+}
+
 function drawResponse(due) {
     const margins = marginsNow();
     // The gain in the units chosen (Section 22.6; Eq. 82): 20 log10(ratio) added to the gain rows, H1 and H2 alike,
@@ -1158,6 +1509,13 @@ function drawResponse(due) {
                 rows[row].map(v => (Number.isFinite(v) ? v + scale.db : v)) : rows[row];
             return smooth > 0 ? smoothFractionalOctave(frequencies, values, smooth) : values;
         });
+        // the stored response (Section 51): drawn under the response, or the response relative to it in its place
+        const cmp = compared(item, frequencies, rows, anchor, scale.db, wrapped, smooth);
+        const relative = !!cmp && cmp.mode !== "overlay", ref = cmp && cmp.ref ? cmp.ref : null;
+        if (relative) traces = [cmp.trace];
+        if (phase) item.unit = relative ? "° re stored" : "°";
+        else if (item.id === "magnitude" && relative) item.unit = cmp.mode === "ratio" ? "× stored" : "dB re stored";
+        const limited = item.id === "magnitude" && !relative && !!limits;  // limit lines on the magnitude
         if (delay) {
             const largest = traces.flat().reduce((a, v) => (Number.isFinite(v) ? Math.max(a, Math.abs(v)) : a), 0);
             const timeAxis = Engineering.time(largest || 1e-6);
@@ -1166,7 +1524,10 @@ function drawResponse(due) {
         }
         // a sweep's 2nd harmonic's noise floor (Eq. 166), drawn dashed with the harmonics and inside the plot's range
         const noise = distortion && swept ? src.rows[11] : null;
-        const values = traces.flat().concat(noise || []).filter(Number.isFinite);
+        const [spanLo, spanHi] = freqSpan(result, swept);
+        const limitValues = limited ? limits.f.flatMap((fr, k) => (fr >= spanLo && fr <= spanHi ?
+            [limits.upper[k], limits.lower[k]] : [])) : [];
+        const values = traces.flat().concat(noise || []).concat(ref || []).concat(limitValues).filter(Number.isFinite);
         if (distortion && swept && !traces.flat().some(Number.isFinite)) {
             p.frame("Hz", item.unit);
             p.message(src.message || "No harmonics read in this band");
@@ -1211,6 +1572,23 @@ function drawResponse(due) {
             p.gridY(ypos(value), item.unit === "γ²" ? String(Math.round(100 * value) / 100) : fmt(value, dy));
         p.clip();
         const c = p.ctx;
+        if (ref) {  // the stored response, dotted under the response
+            c.strokeStyle = cssVar("--text2");
+            c.lineWidth = 1.5;
+            c.setLineDash([2, 3]);
+            c.beginPath();
+            let open = false, last = null;
+            for (const [n, value] of ref.entries()) {
+                if (!Number.isFinite(value)) { open = false; continue; }
+                const x = p.m.l + xpos(frequencies[n]), y = p.m.t + ypos(value);
+                if (open && !(wrapped && Math.abs(value - last) > 180)) c.lineTo(x, y); else c.moveTo(x, y);
+                open = true;
+                last = value;
+            }
+            c.stroke();
+            c.setLineDash([]);
+        }
+        if (limited) drawLimits(p, xpos, ypos, fMin, fMax);
         for (const [series, trace] of traces.entries()) {
             const color = cssVar(TRACES[series]);
             c.strokeStyle = c.fillStyle = color;
@@ -1268,7 +1646,7 @@ function drawResponse(due) {
             c.stroke();
             c.setLineDash([]);
         }
-        if (margins && (item.id === "magnitude" || phase))
+        if (margins && !relative && (item.id === "magnitude" || phase))
             drawMargins(p, item, margins, xpos, ypos, domain, marginsUnity());
         if (at !== null && at < frequencies.length) {
             const x = p.m.l + xpos(frequencies[at]);
@@ -1284,6 +1662,7 @@ function drawResponse(due) {
                 return label + fnum(Number.isFinite(value) ? value : null, 4, 2, true);
             });
             if (noise) val.push("noise " + fnum(Number.isFinite(noise[at]) ? noise[at] : null, 4, 2, true));
+            if (ref) val.push("stored " + fnum(Number.isFinite(ref[at]) ? ref[at] : null, 4, 2, true));
             // fixed-width fields (interfaces.md, Section 9): hertz with at least one decimal, values with two, "-" where a
             // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
             putHtml(item.readout, cursorHz(frequencies[at], Engineering.spacingAt(frequencies, at)) +
@@ -1454,6 +1833,47 @@ el("wrap-phase").addEventListener("change", redraw);
 el("margins").addEventListener("change", redraw);
 el("show-delay").addEventListener("change", displayResult);
 el("smooth")?.addEventListener("change", redraw);
+el("loop").addEventListener("change", displayResult);
+el("polar-range").addEventListener("change", () => requestDraw("polar"));
+el("compare").addEventListener("change", redraw);
+el("store").addEventListener("click", storeResult);
+el("store-clear").addEventListener("click", () => {
+    stored = null;
+    memory.set(STORED_KEY, null);
+    showStored();
+    redraw();
+});
+el("limits-load").addEventListener("click", () => el("limits-file").click());
+el("limits-file").addEventListener("change", async () => {
+    const file = el("limits-file").files && el("limits-file").files[0];
+    if (!file) return;
+    applyLimits(parseLimits(await file.text()), file.name);
+    el("limits-file").value = "";  // the same file again is a change
+});
+el("limits-clear").addEventListener("click", () => {
+    limits = null;
+    limitsProblem = "";
+    memory.set(LIMITS_KEY, null);
+    showLimits();
+    redraw();
+});
+// the pointer on the loop plot moves the frequency cursor to the nearest point of H1, for every plot
+polarPlot.canvas.addEventListener("pointermove", event => {
+    if (!polarMap) return;
+    const x = event.offsetX - polarPlot.m.l, y = event.offsetY - polarPlot.m.t;
+    let best = null, distance = Infinity;
+    polarMap.pts.forEach((q, n) => {
+        if (!q) return;
+        const d = Math.hypot(q[0] - x, q[1] - y);
+        if (d < distance) { distance = d; best = n; }
+    });
+    if (best === null || best === cursor) return;
+    cursor = best;
+    redraw();
+});
+polarPlot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
+showStored();
+showLimits();
 el("excitation").addEventListener("change", showState);
 el("level-kind").addEventListener("change", showState);  // the level field's label and unit follow (syncLevelFields)
 // Run is a plain button: Enter in a field must not start a measurement, which plays the stimulus. The form only

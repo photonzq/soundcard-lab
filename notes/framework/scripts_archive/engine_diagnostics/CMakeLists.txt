@@ -19,6 +19,7 @@ add_engine_diagnostic(dsp_checks engine_core)
 add_engine_diagnostic(simd_checks engine_core)
 add_engine_diagnostic(fra_periodic_checks engine_core)
 add_engine_diagnostic(fra_snr_checks engine_core)
+add_engine_diagnostic(spectrum_extras_checks engine_core)
 add_engine_diagnostic(meters_checks engine_core)
 add_engine_diagnostic(pass_checks engine_core)
 add_engine_diagnostic(filter_feed_tool engine_core)
@@ -32,7 +33,7 @@ if(NOT WIN32)
     target_sources(input_controls_checks PRIVATE ${PROJECT_SOURCE_DIR}/src/tool_run_posix.cpp)
     target_compile_definitions(input_controls_checks PRIVATE SCM_HAVE_TOOL_RUN=1)
 endif()
-add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks simd_checks fra_periodic_checks fra_snr_checks meters_checks pass_checks filter_feed_tool
+add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks simd_checks fra_periodic_checks fra_snr_checks spectrum_extras_checks meters_checks pass_checks filter_feed_tool
                   platform_checks layout_dump input_controls_checks)
 
 if(WIN32)

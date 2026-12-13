@@ -13,7 +13,14 @@ starts that computer's gateway again with the case's rates, written with {fps} a
 The engine must run there already and keep running. The restart command is split as a POSIX shell would (single
 quotes keep the remote command in one piece) and run without a shell, so that it reads the same on Windows, whose
 shell would take the quotes, the redirections and the caret itself. Each profile's JSON goes to --out, the summary to
---out/summary.json, and a table to the console."""
+--out/summary.json, and a table to the console.
+
+On Linux with --local, --clocks 4000 2000 1200 800 repeats the cases with every CPU's clock capped at each value in MHz
+(perf_profile.py --clock, which sets full speed again after each run), the page's cost against the processor's speed;
+--cpus, --cpu-profile, --cpu-throttle and --set are handed to perf_profile.py as they are (--set main:hdr-redraw=15:
+the plots redrawn at most 15 times a second, display.js).
+
+    python frontend/tools/perf_matrix.py --local --only fps30_off --clocks 4000 2000 1200 800 --cpu-profile --out perf-clocks"""
 import argparse
 import json
 import shlex
@@ -71,17 +78,29 @@ def main():
     ap.add_argument("--restart-cmd", default=None, help="with --url: restarts the gateway there, {fps} and {rate} filled")
     ap.add_argument("--seconds", type=float, default=15.0)
     ap.add_argument("--only", nargs="*", default=None, help="run only the cases with these names")
+    ap.add_argument("--clocks", nargs="*", default=None, metavar="MHZ",
+                    help="Linux, --local: repeat the cases with every CPU's clock capped at each value")
+    ap.add_argument("--cpus", default=None, help="handed to perf_profile.py --cpus (a taskset list)")
+    ap.add_argument("--cpu-profile", action="store_true", help="handed to perf_profile.py")
+    ap.add_argument("--cpu-throttle", type=float, default=None, help="handed to perf_profile.py")
+    ap.add_argument("--set", action="append", default=[], metavar="PAGE:ID=VALUE",
+                    help="handed to perf_profile.py (repeatable), e.g. main:hdr-redraw=15")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     if not args.local and not args.url:
         ap.error("give --local or --url")
+    if args.clocks and not args.local:
+        ap.error("--clocks caps this computer's clock: use it with --local")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     summary, last_rates = [], None
-    for fps, persist, rate in CASES:
+    runs = [(c, case) for c in (args.clocks or [None]) for case in CASES]
+    for clock, (fps, persist, rate) in runs:
         name = case_name(fps, persist, rate)
         if args.only and name not in args.only:
             continue
+        if clock:
+            name += f"_clock{clock}"
         if args.url and args.restart_cmd and (fps, rate) != last_rates:
             subprocess.run(shlex.split(args.restart_cmd.format(fps=fps, rate=rate)), check=True)
             last_rates = (fps, rate)
@@ -92,28 +111,41 @@ def main():
         cmd += ["--local"] if args.local else ["--url", args.url] + (["--remote-cmd", args.remote_cmd] if args.remote_cmd else [])
         if persist != "off":
             cmd += ["--set", f"main:persist={persist}"]
+        if clock:
+            cmd += ["--clock", str(clock)]
+        if args.cpus:
+            cmd += ["--cpus", args.cpus]
+        if args.cpu_profile:
+            cmd += ["--cpu-profile"]
+        if args.cpu_throttle:
+            cmd += ["--cpu-throttle", str(args.cpu_throttle)]
+        for s in args.set:
+            cmd += ["--set", s]
         print(f"== {name}", flush=True)
         p = subprocess.run(cmd, capture_output=True, text=True)
         if p.returncode != 0 or not (out / f"{name}.json").exists():
             print(p.stdout[-2000:], p.stderr[-2000:])
-            summary.append({"case": name, "fps": fps, "persist": persist, "rate": rate, "error": p.returncode})
+            summary.append({"case": name, "fps": fps, "persist": persist, "rate": rate, "clock": clock,
+                            "error": p.returncode})
             continue
         m = metrics(json.loads((out / f"{name}.json").read_text(encoding="utf-8")))
-        summary.append({"case": name, "fps": fps, "persist": persist, "rate": rate, **m})
+        summary.append({"case": name, "fps": fps, "persist": persist, "rate": rate, "clock": clock, **m})
         print(f"   drawn {m['drawn_per_s']:.1f}/s, scope {m['scope_per_s']:.1f}/s, pictures {m['pictures_per_s']:.1f}/s "
               f"x {m['picture_kB']:.1f} kB, rx {m['rx_kB_per_s']:.0f} kB/s, main {m['main_busy_pct']:.1f} %, browser "
               f"{m['browser_cpu_pct']:.0f} %, engine {fmt(m['engine_cpu_pct'])} %, gateway {fmt(m['gateway_cpu_pct'])} %",
               flush=True)
         (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print()
-    print("| --fps | Persistence | --persist-rate | Drawn /s | Scope /s | Pictures /s | Picture kB | Received kB/s | "
-          "Spectrogram sd, max (ms) | Main thread % | Browser % | Engine % | Gateway % |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| Clock (MHz) | --fps | Persistence | --persist-rate | Drawn /s | Scope /s | Pictures /s | Picture kB | "
+          "Received kB/s | Spectrogram sd, max (ms) | Main thread % | Browser % | Engine % | Gateway % |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for s in summary:
+        clock = s.get("clock") or "full"
         if "error" in s:
-            print(f"| {s['fps']} | {s['persist']} | {s['rate']} | failed ({s['error']}) |")
+            print(f"| {clock} | {s['fps']} | {s['persist']} | {s['rate']} | failed ({s['error']}) |")
             continue
-        print(f"| {s['fps']} | {s['persist']} | {'-' if s['persist'] == 'off' else s['rate']} | {s['drawn_per_s']:.1f} | "
+        print(f"| {clock} | {s['fps']} | {s['persist']} | {'-' if s['persist'] == 'off' else s['rate']} | "
+              f"{s['drawn_per_s']:.1f} | "
               f"{s['scope_per_s']:.1f} | {s['pictures_per_s']:.1f} | {s['picture_kB']:.1f} | {s['rx_kB_per_s']:.0f} | "
               f"{fmt(s['spectrogram_sd_ms'])}, {fmt(s['spectrogram_max_ms'], 0)} | {s['main_busy_pct']:.1f} | "
               f"{s['browser_cpu_pct']:.0f} | {fmt(s['engine_cpu_pct'])} | {fmt(s['gateway_cpu_pct'])} |")

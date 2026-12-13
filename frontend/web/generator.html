@@ -46,6 +46,22 @@
             <p id="diag-refusals" class="small status-error"></p>
             <p id="diag-warnings" class="small status-warning"></p>
         </div>
+        <details id="out-fold">
+            <summary class="summary-line">Output: <span id="out-summary" class="small">none</span></summary>
+            <div class="form out-form">
+                <label for="out-device">Device</label>
+                <select id="out-device"></select>
+                <label for="out-mode">Mode</label>
+                <select id="out-mode">
+                    <option value="shared">Shared</option>
+                    <option value="exclusive">Exclusive</option>
+                </select>
+            </div>
+            <p id="out-line" class="small value"></p>
+            <div class="buttons"><button type="button" id="out-refresh">Refresh the device list</button></div>
+            <p id="out-reply" class="small msg-line"></p>
+            <p id="out-refresh-note" class="small msg-line"></p>
+        </details>
         <details id="out-box">
             <summary id="out-sum" class="summary-line">Output stream: none</summary>
             <table class="counters fixed-values" id="out-table"></table>
@@ -138,11 +154,25 @@
                         <option value="lin">Linear</option>
                         <option value="log" selected>Logarithmic</option>
                     </select>
+                    <label for="pv-fmin">Lowest frequency</label>
+                    <select id="pv-fmin" data-persist>
+                        <option value="auto">Auto</option>
+                        <option value="10">10 Hz</option>
+                        <option value="20">20 Hz</option>
+                        <option value="100" selected>100 Hz</option>
+                    </select>
+                    <label for="pv-fmax">Highest frequency</label>
+                    <select id="pv-fmax" data-persist>
+                        <option value="10000">10 kHz</option>
+                        <option value="20000">20 kHz</option>
+                        <option value="half" selected>Half the rate</option>
+                    </select>
                     <label for="pv-bottom">Spectrum bottom</label>
                     <select id="pv-bottom" data-persist>
                         <option value="-100">-100 dBFS</option>
                         <option value="-140">-140 dBFS</option>
-                        <option value="-180" selected>-180 dBFS</option>
+                        <option value="-150" selected>-150 dBFS</option>
+                        <option value="-180">-180 dBFS</option>
                         <option value="-220">-220 dBFS</option>
                     </select>
                 </div>

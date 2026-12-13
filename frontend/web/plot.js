@@ -469,6 +469,23 @@ function logFrequencyLabel(f, pixelsPerDecade) {
     return f >= 1000 ? Number((f / 1000).toPrecision(6)) + "k" : String(Number(f.toPrecision(6)));
 }
 
+// The lowest and highest frequency lists of a spectrum's display (interfaces.md, Section 8): the values chosen in Hz,
+// undefined for "auto" (the axis's default lowest) and "half" (half the rate).
+function freqLimits(loSel, hiSel) {
+    const lo = parseFloat(loSel ? loSel.value : ""), hi = parseFloat(hiSel ? hiSel.value : "");
+    return [lo > 0 ? lo : undefined, hi > 0 ? hi : undefined];
+}
+
+// Hide the highest-frequency choices above half the rate; the one chosen stays shown, and draws to half the rate.
+function fitFreqLists(hiSel, rate) {
+    if (!hiSel) return;
+    for (const o of hiSel.options) {
+        const f = parseFloat(o.value);
+        const hide = f > 0 && f > rate / 2 && o.value !== hiSel.value;
+        if (o.hidden !== hide) o.hidden = hide;
+    }
+}
+
 function frequencyGrid(P, ax, vertical = false) {
     const density = (vertical ? P.ph : P.pw) / Math.log10(ax.fmax / ax.fmin);
     for (const t of ax.ticks) {
@@ -478,11 +495,15 @@ function frequencyGrid(P, ax, vertical = false) {
     }
 }
 
-// A frequency axis from 0 (linear) or 20 Hz (logarithmic) to half the sample rate: range, position of a frequency as a
-// fraction of the axis, the frequency at a fraction, and the grid lines with their labels.
-function freqAxisOf(log, rate, df, fminOpt) {
-    const fmax = rate / 2;
-    const fmin = log ? Math.max(fminOpt > 0 ? fminOpt : 20, df) : (fminOpt > 0 ? fminOpt : 0);
+// A frequency axis from 0 (linear) or 20 Hz (logarithmic), or from fminOpt, to half the sample rate, or to fmaxOpt when
+// that is lower: range, position of a frequency as a fraction of the axis, the frequency at a fraction, and the grid
+// lines with their labels. A lowest frequency at or above the highest is not taken; the default lowest is then used,
+// or a tenth of the highest on a logarithmic axis where even that lies above it.
+function freqAxisOf(log, rate, df, fminOpt, fmaxOpt) {
+    const fmax = fmaxOpt > 0 && fmaxOpt < rate / 2 ? fmaxOpt : rate / 2;
+    let fmin = log ? Math.max(fminOpt > 0 ? fminOpt : 20, df) : (fminOpt > 0 ? fminOpt : 0);
+    if (fmin >= fmax) fmin = log ? Math.max(20, df) : 0;
+    if (log && fmin >= fmax) fmin = fmax / 10;
     const lmin = Math.log10(fmin), lmax = Math.log10(fmax);
     const ax = {
         log, fmin, fmax, unit: "Hz",

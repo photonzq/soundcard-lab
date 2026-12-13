@@ -1,4 +1,4 @@
-"""Figure 3 of performance_review.md: the frame-rate benchmark on the Linux computer over the wireless network, earlier
+"""Figure 4 of performance_review.md: the frame-rate benchmark on the Linux computer over the wireless network, earlier
 and with main e0b8d3f, from perf_linux_again_table.py's table: the engine's share of a core (left) and the page's main
 thread (right) against the persistence pictures asked for a second (0: persistence off), 32 traces and off, one marker
 per pass rate. The plotting note's style (Arial, the palette, 600 dpi PNG and PDF).

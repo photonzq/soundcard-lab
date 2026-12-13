@@ -46,7 +46,7 @@ function node(props) {
 }
 const links = ["/", "/generator", "/lockin", "/fra"].map(h => node({href: h}));
 const badge = () => node({className: "small status-error clip-badge off"});  // as in the pages' markup
-const ids = {"hdr-health": node({}), "hdr-rec": node({}), "hdr-rec-stop": node({}),
+const ids = {"hdr-health": node({}), "hdr-health-clear": node({hidden: true}), "hdr-rec": node({}), "hdr-rec-stop": node({}),
              "hdr-output": node({}), "hdr-clip-in": badge(), "hdr-clip-out": badge(),
              "status": node({textContent: "connecting to the gateway", className: ""})};
 const stopButton = node({}), stopMessage = node({});
@@ -122,6 +122,17 @@ check("multiple recordings require a choice in Files", ids["hdr-rec-stop"].hidde
       ids["hdr-rec"].textContent === "REC × 2" ? 1 : 0, 1, 0);
 deliver(state({}));
 check("no recording hides the indicator", ids["hdr-rec"].hidden ? 1 : 0, 1, 0);
+check("no gaps or underruns hides health clear button", ids["hdr-health-clear"].hidden ? 1 : 0, 1, 0);
+deliver(state({input: {state: "running", rate: 48000, share_mode: "shared", buffer_frames: 480, counters: {gap_events: 2, clipped_samples: 0}},
+               output: {state: "running", counters: {gap_events: 0, clipped_samples: 0}},
+               status: "running, with breaks in the input", level: "warning"}));
+check("gaps show the header health clear button", ids["hdr-health-clear"].hidden ? 0 : 1, 1, 0);
+ids["hdr-health-clear"].fire("click");
+const resetCounters = ws.sent.pop();
+check("clicking health clear resets both stream counters",
+      resetCounters && resetCounters.type === "counters" && resetCounters.action === "reset" && resetCounters.streams === "both" ? 1 : 0, 1, 0);
+deliver(state({}));
+check("after counters clear, health clear button hides again", ids["hdr-health-clear"].hidden ? 1 : 0, 1, 0);
 const icon = ids["hdr-output"];
 const SPEAKER = "\uE767", MUTE = "\uE74F";
 check("nothing plays, output open: the mute glyph in the text colour (1 = yes)",
@@ -512,6 +523,66 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
         vm.runInContext("globalThis.scmSockets", sandbox4).push(late);
         check("  a page registering later closes it and is listened to instead (1 = yes)",
               own3[own3.length - 1].closed && late.ls.message.length === 1 ? 1 : 0, 1, 0);
+    }
+
+    {
+        // The connection over a slow or unreliable link (interfaces.md, Section 8): the page's redraw limit goes to the
+        // gateway when its connection opens and when the setting changes; the gateway's report of dropped messages
+        // shows in the status line; a connection on which nothing came for 6 s is closed, so that the page connects
+        // again.
+        const ids5 = {"status": node({textContent: "", className: ""})};
+        let clock5 = 0;
+        const timers5 = [], displayListeners = [];
+        const display = {settings: {redraw: 15, lowPower: false}, onChange: fn => displayListeners.push(fn)};
+        const sock = {readyState: 1, sent: [], closed: false, ls: {},
+                      send(m) { this.sent.push(JSON.parse(m)); }, close() { this.closed = true; },
+                      addEventListener(t, fn) { (this.ls[t] = this.ls[t] || []).push(fn); },
+                      fire(t, ev) { (this.ls[t] || []).forEach(fn => fn(ev)); }};
+        const sandbox5 = Object.assign({}, sandbox, {
+            document: {getElementById: id => ids5[id] || null, querySelector: () => node({}), querySelectorAll: () => []},
+            window: {localStorage: {getItem: () => null, setItem: () => {}}},
+            Date: {now: () => clock5},
+            setTimeout: (fn, ms) => { timers5.push({at: clock5 + ms, fn, every: 0}); return timers5.length; },
+            clearTimeout: id => { if (timers5[id - 1]) timers5[id - 1].fn = null; },
+            setInterval: (fn, ms) => { timers5.push({at: clock5 + ms, fn, every: ms}); return timers5.length; },
+            scmSockets: [sock], ScmDisplay: display,
+        });
+        const advance5 = ms => {
+            const end = clock5 + ms;
+            for (;;) {
+                const due = timers5.filter(t => t.fn && t.at <= end).sort((a, b) => a.at - b.at)[0];
+                if (!due) break;
+                clock5 = due.at;
+                const fn = due.fn;
+                if (due.every) due.at += due.every; else due.fn = null;
+                fn();
+            }
+            clock5 = end;
+        };
+        vm.createContext(sandbox5);
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "header.js"), "utf8"), sandbox5,
+                        {filename: "header.js"});
+        const rates = () => sock.sent.filter(m => m.type === "display").map(m => m.max_rate);
+        check("the page's redraw limit sent to the gateway on an open connection (max_rate)", rates()[0], 15, 0);
+        display.settings.redraw = 10;
+        displayListeners.forEach(fn => fn(display.settings));
+        check("  and again when the setting changes (max_rate)", rates()[rates().length - 1], 10, 0);
+        sock.fire("message", {data: '{"type":"readout"}'});  // any message keeps the connection
+        sock.fire("message", {data: '{"type":"queue","dropped":3,"dropped_bytes":40000,"kinds":{},"waiting_bytes":0}'});
+        vm.runInContext("ScmHeader.status('', 'ok')", sandbox5);
+        check("the gateway's drop report shown in the status line (1 = yes)",
+              ids5.status.textContent.includes("3 messages dropped") && ids5.status.className === "status-warning" ? 1 : 0,
+              1, 0);
+        advance5(3500);
+        vm.runInContext("ScmHeader.status('', 'ok')", sandbox5);
+        check("  and gone a few seconds after the last report (1 = yes)", ids5.status.textContent === "" ? 1 : 0, 1, 0);
+        sock.fire("message", {data: '{"type":"readout"}'});  // any message keeps the connection
+        advance5(5000);
+        check("messages within 6 s: the connection is kept (1 = yes)", sock.closed ? 0 : 1, 1, 0);
+        advance5(2000);
+        check("nothing for 6 s: the connection is closed, to be opened again (1 = yes)", sock.closed ? 1 : 0, 1, 0);
+        check("  and the line says why (1 = yes)", ids5.status.textContent.includes("nothing from the gateway") ? 1 : 0,
+              1, 0);
     }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
