@@ -11,7 +11,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(ENGINE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src")
 set(WEB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../frontend/web")
 
-# CivetWeb (MIT licence): HTTP, files and WebSocket, without TLS, CGI, Lua or server-side includes.
+# CivetWeb (MIT licence): HTTP, files and WebSocket, without TLS, CGI, Lua or server-side includes. One local change:
+# the option tcp_notsent_lowat (README.md, "CivetWeb").
 add_library(civetweb STATIC third_party/civetweb/civetweb.c)
 target_include_directories(civetweb PUBLIC third_party/civetweb)
 target_compile_definitions(civetweb PUBLIC NO_SSL USE_WEBSOCKET NO_CGI NO_CACHING)

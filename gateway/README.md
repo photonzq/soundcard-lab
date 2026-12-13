@@ -34,7 +34,8 @@ HDF5 C library (see "HDF5 exports" below); without it the gateway builds and run
 ## Starting
 
 ```text
-gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]
+gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--series-age 2]
+        [--tcp-unsent 131072] [--web DIR]
 ```
 
 - `--host`: the address the gateway listens on, `0.0.0.0` by default: every network interface, so other computers and
@@ -50,6 +51,16 @@ gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate
 - `--persist-rate`: the scope's persistence pictures per second at most, 0.5 to 100, 10 by default (the engine makes
   them; interfaces.md, Section 24.3). A page gets at most one picture per pass, so a rate above `--fps` sends no more
   pictures than `--fps` does.
+- `--series-age`: the seconds a time series (the spectrogram's rows, the lock-in stream, the meters) may wait for a
+  page, 2 by default, 0 for no limit, at most 3600. One that has waited longer is dropped and the page is told, so that
+  a page on a slow link (a WAN, a VPN) sees gaps instead of a growing delay; on a LAN a pause of the link shorter than
+  this loses nothing (`notes/framework/interfaces.md`, Section 8.11).
+- `--tcp-unsent`: the bytes a page's connection may hold unsent in the operating system's send buffer, 131072 (128
+  KiB) by default, 0 for the system's own, at most 16777216. Without a cap Linux lets a slow page's socket take
+  megabytes, which the gateway counts as sent, so that neither the age limit nor the budget can act: measured, 2.5 MB
+  waiting there for a page that read at 0.5 Mbit/s, 40 s of delay. With the cap a slow page's backlog stays in the
+  gateway's queue. It is TCP_NOTSENT_LOWAT on Linux and macOS, which leaves the bytes in flight free, so a fast link
+  is not slowed; on Windows it sets the send buffer's size instead (CivetWeb's option `tcp_notsent_lowat`, below).
 - `--web`: the folder of the pages. Without it the gateway takes `web/` beside the program, then `web/` one folder up
   (the package's layout), then the source tree's `frontend/web` when the build was configured with
   `GATEWAY_SOURCE_WEB=ON` (the default for development builds).
@@ -202,6 +213,15 @@ switching linkage, so that CMake searches for both libraries again. To build bot
 
 `GATEWAY_ZLIB_STATIC` applies when the gateway links static HDF5; a shared HDF5 library brings its own zlib. The package
 scripts (`packaging/build_deps_windows.cmd`, `packaging/build_deps_linux.sh`) do these steps.
+
+## CivetWeb
+
+`third_party/civetweb` is CivetWeb 1.16 (MIT licence, its `LICENSE.md` beside it) with one local change: the option
+`tcp_notsent_lowat`, which `accept_new_connection` in `civetweb.c` sets on every accepted connection, after
+`tcp_nodelay` (a block marked "Local change of the sound-card gateway", the option's line in `config_options` and its
+entry in the enum before it). A number of bytes above 0 sets TCP_NOTSENT_LOWAT where the system has it (Linux, macOS)
+and the send buffer's size (SO_SNDBUF) elsewhere (Windows); no value or 0 leaves the system's own. The gateway passes
+`--tcp-unsent` to it. A newer CivetWeb needs the change made again.
 
 ## Style
 
