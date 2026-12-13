@@ -1305,12 +1305,13 @@ const countersRefusal = t => (/^(input|output|input and output) counters: /.test
 // replies to codes 60 to 62 and 64): "error" for a refusal or a failure ("no engine", "reopen failed; input as before",
 // "switching the enhancements off needs your consent", "write refused", "status 3"), "warning" for "no effect on device;
 // undone", "" for "reopening the input" while the engine reopens it (usability review 5.3), and null for a plain
-// confirmation ("input shared, raw", "output exclusive", "enhancements off", "enhancements restored", "Windows' sound
+// confirmation ("input shared, raw", "output exclusive", "input and output reopened" or "output and input reopened" when
+// a new rate reopened both directions of one card, "enhancements off", "enhancements restored", "Windows' sound
 // settings opened on the engine's computer"), which is not shown.
 function streamReplyKind(text) {
     const t = text || "";
     if (!t) return null;
-    if (/^(input (exclusive|shared, default|shared, raw)|output (exclusive|shared)|enhancements (off|restored)|Windows' sound settings opened)/.test(t))
+    if (/^(input (exclusive|shared, default|shared, raw|and output reopened)|output (exclusive|shared|and input reopened)|enhancements (off|restored)|Windows' sound settings opened)/.test(t))
         return null;
     if (t === "reopening the input") return "";
     if (/undone$/.test(t)) return "warning";

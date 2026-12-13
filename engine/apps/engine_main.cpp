@@ -594,6 +594,22 @@ static bool input_reopen(Input* in, EngineHost* host, const Options& o, const wc
     return false;
 }
 
+// Whether two endpoints are PCM devices of one ALSA card (hw:CARD=<id>,DEV=<n>). A card's capture and playback can be
+// held to one rate while both are open: a USB interface whose playback takes its clock from its capture (implicit
+// feedback) gives a second stream only the first one's rate. A new rate on such a card therefore reopens both
+// directions (codes 60 and 64). Windows' endpoints never compare equal here.
+static bool same_card(const wchar_t* a, const wchar_t* b) {
+    char x[256], y[256];
+    plat_wide_to_utf8(a, x, sizeof(x));
+    plat_wide_to_utf8(b, y, sizeof(y));
+    if (std::strncmp(x, "hw:CARD=", 8) != 0 || std::strncmp(y, "hw:CARD=", 8) != 0) return false;
+    const char* cx = std::strchr(x, ',');
+    const char* cy = std::strchr(y, ',');
+    const size_t nx = cx != nullptr ? static_cast<size_t>(cx - x) : std::strlen(x);
+    const size_t ny = cy != nullptr ? static_cast<size_t>(cy - y) : std::strlen(y);
+    return nx == ny && std::strncmp(x, y, nx) == 0;
+}
+
 // An environment variable's value, or an empty string (_dupenv_s on Windows, where getenv is deprecated).
 static std::string env_value(const char* name) {
 #ifdef _WIN32
@@ -2485,10 +2501,40 @@ int main(int argc, char** argv) {
                         sysfx_owner = -1;
                     }
                 }
-                if (reopen_input(other ? dev : nullptr, sh, pm, sysfx_held, err, sizeof(err),
-                                 static_cast<uint32_t>(std::llround(rq)))) {
+                // A new rate on a card that the output also uses in exclusive mode: the output is closed first and
+                // opened again after the input at the same rate (same_card); the generator is made again, and the
+                // reply "input and output reopened" tells the gateway so.
+                const uint32_t rate = static_cast<uint32_t>(std::llround(rq));
+                const bool linked = rate != 0 && sh == SHARE_EXCLUSIVE && rslot >= 0 &&
+                                    render_share == SHARE_EXCLUSIVE && same_card(other ? dev : in.ws.id, rs.id);
+                wchar_t out_id[256];
+                std::wcsncpy(out_id, rs.id, 255);
+                out_id[255] = 0;
+                if (linked) {
+                    for (int& k : tone_owner) k = -1;  // the generator is made again: every tone and source stops
+                    for (int& k : source_owner) k = -1;
+                    if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) scope.tone_step = ~0ull;
+                    render_close();
+                }
+                const bool in_ok = reopen_input(other ? dev : nullptr, sh, pm, sysfx_held, err, sizeof(err), rate);
+                if (linked) {
+                    const uint32_t out_old = g_rate_req[1];
+                    if (in_ok) g_rate_req[1] = rate;
+                    char e2[160];
+                    if (!render_open(out_id, render_share, e2, sizeof(e2))) {
+                        std::printf("reopening the output at the input's rate: %s\n", e2);
+                        g_rate_req[1] = out_old;
+                        if (!render_open(out_id, render_share, e2, sizeof(e2)))
+                            std::printf("the output could not be reopened: %s\n", e2);
+                    }
+                    if (rslot >= 0) render_start();
+                    devices_mark();
+                    host_publish_state(&host);
+                }
+                if (in_ok) {
                     r->results[0] = in.slot;
-                    reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
+                    reply(r, 0, linked ? "input and output reopened" :
+                                (m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw")));
                 } else {
                     std::printf("reopening the input: %s\n", err);
                     fail(r, &status, 6, "reopen failed; input as before");
@@ -2647,7 +2693,14 @@ int main(int argc, char** argv) {
                 for (int& k : source_owner) k = -1;
                 if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) scope.tone_step = ~0ull;
                 render_close();
-                if (rq != 0) g_rate_req[1] = static_cast<uint32_t>(std::llround(rq));
+                // A new rate on a card that the input also uses in exclusive mode: the input is opened again at that
+                // rate while the output is closed, then the output (same_card).
+                const uint32_t rate = static_cast<uint32_t>(std::llround(rq));
+                const bool linked = rate != 0 && sh == SHARE_EXCLUSIVE && in.slot >= 0 &&
+                                    in.share == SHARE_EXCLUSIVE && same_card(dev, in.ws.id);
+                if (linked && !reopen_input(nullptr, in.share, in.processing, sysfx_held, err, sizeof(err), rate))
+                    std::printf("reopening the input at the output's rate: %s\n", err);
+                if (rq != 0) g_rate_req[1] = rate;
                 bool ok = render_open(dev, sh, err, sizeof(err));
                 if (!ok) {
                     std::printf("reopening the output: %s\n", err);
@@ -2660,7 +2713,8 @@ int main(int argc, char** argv) {
                 host_publish_state(&host);
                 if (ok) {
                     r->results[0] = rslot;
-                    reply(r, 0, sh == SHARE_EXCLUSIVE ? "output exclusive" : "output shared");
+                    reply(r, 0, sh != SHARE_EXCLUSIVE ? "output shared" :
+                                (linked ? "output and input reopened" : "output exclusive"));
                 } else {
                     fail(r, &status, 6, rslot >= 0 ? "reopen failed; output as before" : "reopen failed; no output");
                 }

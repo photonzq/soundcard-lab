@@ -212,6 +212,8 @@ static const StreamStatus* output_status() {
     return o >= 0 ? &G->state.streams[o] : nullptr;
 }
 
+static void outputs_off(bool clear_messages);  // below: the generator's state after the output is made again
+
 static std::string reply_or_status(const CmdResult& r) {  // r["reply"] or f"status {r['status']}"
     if (r.reply[0] != 0) return r.reply;
     return "status " + std::to_string(r.status);
@@ -1322,6 +1324,9 @@ static void input_message(const Msg* m) {
     else if (action == "sysfx_restore" && ok)
         g_sysfx_by_us = false;
     G->input_message = reply_or_status(r);
+    // a new rate on a card the output also uses reopened the output too (code 60, interfaces.md, Section 17.6): the
+    // engine made the generator again, so every tone and source has stopped, as after an output reopen
+    if (ok && std::strcmp(r.reply, "input and output reopened") == 0) outputs_off(true);
 }
 
 static void outputs_off(bool clear_messages) {

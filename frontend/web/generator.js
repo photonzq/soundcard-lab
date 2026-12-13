@@ -2469,7 +2469,7 @@ function fillOutDevices(select, list) {
 function outReplyKind(text) {
     const t = text || "";
     if (!t) return null;
-    if (/^output (exclusive|shared)/.test(t)) return null;
+    if (/^output (exclusive|shared|and input reopened)/.test(t)) return null;
     if (/undone$/.test(t)) return "warning";
     return "error";
 }
