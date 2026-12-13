@@ -64,6 +64,9 @@
         <div class="panel plot" id="spectrogram-panel">
             <div class="plot-head"><h2>Spectrogram</h2><span class="small accent-text filtered-mark slot-hidden">filtered</span><span id="sgram-info" class="small value"></span><span id="sgram-cursor" class="small cursor-readout"></span>
             <span class="scales spectral-scales">
+                <span class="scale small">
+                    <button type="button" id="sg-chan-btn" title="Switch spectrogram channel" aria-label="Switch spectrogram channel" disabled>Ch 1</button>
+                </span>
                 <span class="scale small"><span>FFT</span>
                     <button type="button" id="sg-fft-dn" title="Decrease spectrogram FFT length in points" aria-label="Decrease spectrogram FFT length in points">&minus;</button>
                     <span id="sg-fft-val" class="fw" style="width: 6ch"></span>

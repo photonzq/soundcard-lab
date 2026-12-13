@@ -1916,6 +1916,7 @@ function showState(m) {
         $("tchan").value = String(m.scope.channel);
     if (m.input && document.activeElement !== $("sg-chan") && String(m.spectrogram.channel) !== $("sg-chan").value)
         $("sg-chan").value = String(m.spectrogram.channel);
+    syncSgChanBtn();
     putText($("scope-state"), m.scope.run_state ? "Scope " + RUN_STATES[m.scope.run_state] : "");
     setOutputs(m.output ? m.output.channels : 0);
     setSourceOutputs(m.output ? m.output.channels : 0);
@@ -2534,7 +2535,27 @@ $("spec-single").addEventListener("click", () => {
 $("rta-on").addEventListener("change", () => { rtaFields(); requestDraw(); });
 $("rta-bands").addEventListener("change", () => { updateSpecInfo(); requestDraw(); });
 $("spec-triggered").addEventListener("change", () => { updateSpecInfo(); sendSpectrum(); });
-["sg-nfft", "sg-window", "sg-overlap", "sg-chan"].forEach(id => $(id).addEventListener("change", sendSpectrogram));
+function syncSgChanBtn() {
+    const btn = $("sg-chan-btn"), sel = $("sg-chan");
+    if (!btn || !sel) return;
+    const n = sel.options ? sel.options.length : 0;
+    const ch = parseInt(sel.value || "0", 10) || 0;
+    putText(btn, "Ch " + (ch + 1));
+    const dis = n < 2;
+    if (btn.disabled !== dis) btn.disabled = dis;
+}
+syncSgChanBtn();
+$("sg-chan-btn").addEventListener("click", () => {
+    const sel = $("sg-chan");
+    const n = sel.options ? sel.options.length : 0;
+    if (n < 2) return;
+    const cur = parseInt(sel.value || "0", 10) || 0;
+    sel.value = String((cur + 1) % n);
+    syncSgChanBtn();
+    sendSpectrogram();
+});
+["sg-nfft", "sg-window", "sg-overlap"].forEach(id => $(id).addEventListener("change", sendSpectrogram));
+$("sg-chan").addEventListener("change", () => { syncSgChanBtn(); sendSpectrogram(); });
 $("sg-history").addEventListener("change", () => {
     if (sg.bins) sgReset(sg.bins, sg.dx, sg.rowInterval, sg.channel);  // a new length starts empty
     requestDraw();

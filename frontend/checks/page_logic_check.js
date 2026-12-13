@@ -346,6 +346,16 @@ check("magma chosen: top row repainted with magma[255] (1 = yes)", same(px(1, 10
 elements["sg-history"].value = "5";
 fire("sg-history");
 check("new history length: rows cleared", sg.count, 0, 0);
+check("spectrogram channel button: enabled with 2 channels and shows Ch 1 (1 = yes)",
+      !elements["sg-chan-btn"].disabled && elements["sg-chan-btn"].textContent === "Ch 1" ? 1 : 0, 1, 0);
+fire("sg-chan-btn");
+let sgm = sent.filter(m => m.type === "spectrogram").pop();
+check("spectrogram channel button click: switches to Ch 2 and sends channel 1 (1 = yes)",
+      elements["sg-chan"].value === "1" && elements["sg-chan-btn"].textContent === "Ch 2" && sgm && sgm.channel === 1 ? 1 : 0, 1, 0);
+fire("sg-chan-btn");
+sgm = sent.filter(m => m.type === "spectrogram").pop();
+check("spectrogram channel button second click: wraps to Ch 1 and sends channel 0 (1 = yes)",
+      elements["sg-chan"].value === "0" && elements["sg-chan-btn"].textContent === "Ch 1" && sgm && sgm.channel === 0 ? 1 : 0, 1, 0);
 fire("scope-single");
 fire("scope-run");  // its label is Stop while the scope runs
 elements["scope-run"].textContent = "Run scope";
