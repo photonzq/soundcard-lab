@@ -4404,13 +4404,15 @@ fast demodulators and the controller always read the unfiltered input.
 ### 20.1 Commands
 
 These codes extend the table of Section 5. The target is the capture stream slot, as for codes 30 to 38. A filter is
-staged section by section under a load number, then applied.
+staged section by section, and imported taps eight at a time (code 98, Section 32.3), under a load number, then
+applied.
 
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
 | 90 | `FILTER_LOAD` | capture stream slot | `args[0]` to `args[4]`: $b_0, b_1, b_2, a_1, a_2$ of one section ($a_0 = 1$); `iargs[0]`: the section's number, 0 to 15; `iargs[1]`: the load number | `results[0]`: sections staged under this load number | Stages one section. A new load number starts the staging afresh |
-| 91 | `FILTER_APPLY` | capture stream slot | `args[0]`: the sample rate the sections were designed for (Hz); `args[1]`: the Gaussian FIR's width in samples, 0 for none; `iargs[0]`: the number of sections, 0 to 16, numbered from 0; `iargs[1]`: their load number; `iargs[2]`: channel mask (bit $k$ for channel $k$; 0 for every channel); `iargs[3]`: how many of the last sections form the parallel group | `results[0]`: the change's generation; `results[1]`: the input index at which it started ($-1$ if the input took no packet within 0.3 s; it starts at the next one); `results[2]`: its settling time (s); `results[3]`: the largest pole modulus | The staged sections become the filter of the channels named: the first ones chained, the parallel group summed after them, then the FIR, whose taps the engine makes from its width ($e^{-k^2/2\sigma^2}$ for $\lvert k\rvert \le \lceil 4\sigma \rceil$, at most 255 taps, normalised to a sum of 1). The capture thread takes them at its next packet, starting from the steady state of the first frame. Refused (`result_code` 3, the reason in `reply`) for another sample rate, a section not staged under the load number, a section not finite or not stable, a FIR of more than 255 taps; `result_code` 6 if the previous change was not taken within 0.2 s |
+| 91 | `FILTER_APPLY` | capture stream slot | `args[0]`: the sample rate the sections were designed for (Hz); `args[1]`: the Gaussian FIR's width in samples, 0 for none; `args[2]`: the number of taps staged by code 98, a whole number from 0 to 255, 0 for none (with taps, `args[1]` is 0); `iargs[0]`: the number of sections, 0 to 16, numbered from 0; `iargs[1]`: their load number; `iargs[2]`: channel mask (bit $k$ for channel $k$; 0 for every channel); `iargs[3]`: how many of the last sections form the parallel group | `results[0]`: the change's generation; `results[1]`: the input index at which it started ($-1$ if the input took no packet within 0.3 s; it starts at the next one); `results[2]`: its settling time (s); `results[3]`: the largest pole modulus | The staged sections become the filter of the channels named: the first ones chained, the parallel group summed after them, then the FIR: the taps staged by code 98, of any shape, or the Gaussian the engine makes from its width ($e^{-k^2/2\sigma^2}$ for $\lvert k\rvert \le \lceil 4\sigma \rceil$, at most 255 taps, normalised to a sum of 1). The capture thread takes them at its next packet, starting from the steady state of the first frame. Refused (`result_code` 3, the reason in `reply`) for another sample rate, a section not staged under the load number, a section not finite or not stable, a FIR of more than 255 taps, a taps' count that is not a whole number from 0 to 255 ("tap count out of range"), a width and taps together ("a Gaussian width and taps"), a tap not staged under the load number ("taps not all staged"), a tap that is not finite; `result_code` 6 if the previous change was not taken within 0.2 s |
 | 92 | `FILTER_OFF` | capture stream slot | `iargs[2]`: channel mask (0: every channel) | as for 91 | No filter on those channels: from the change on, the filtered stream copies their frames |
+| 98 | `FILTER_TAPS` | capture stream slot | `args[0]` to `args[7]`: eight taps; `iargs[0]`: the first's index, 0 to 254; `iargs[1]`: the load number | `results[0]`: taps staged under this load number | Stages eight taps for code 91, those past index 254 ignored; a new load number starts the staging afresh, as code 90's does (Section 32.3). Refused ("tap number out of range") for a first index outside 0 to 254 |
 
 After a reopen of the input at the same sample rate the engine applies the filter again by itself; at another rate it
 switches it off and sets flag bit 2 in the filter slot, and the gateway designs it again for the new rate and loads
@@ -4471,12 +4473,12 @@ as the filter was set for that measurement. `frontend/checks/fra_filtered_check.
 
 **Page to gateway**: a message of type `filter` with `action` `preview`, `apply` or `off`, the fields `highpass` and
 `lowpass` (each `on`, `type`, `order`, `corner_hz`; types `butterworth`, `bessel`, `bessel_step` (low-pass only) and
-`gaussian` (low-pass only)), `channels` (a list of input channels, or absent for every channel) and `time` (false
-leaves out the time responses). Before a preview or Apply, the Filters page checks the corner of each side that is on
+`gaussian` (low-pass only)), `imported` (`on` and coefficients designed elsewhere, Section 32.3), `channels` (a list of
+input channels, or absent for every channel) and `time` (false leaves out the time responses). Before a preview or Apply, the Filters page checks the corner of each side that is on
 (empty, below 0.1 Hz, above 0.45 times the sample rate), sends nothing and names it on the reply line ("High-pass
 corner: 0.1 Hz to 21600 Hz"). A preview is designed by the gateway alone and answered to that page; while one is
-computed, a newer request from the same page replaces the waiting one. `apply` designs and loads the filter (codes 90
-and 91), `off` sends code 92. The FRA page's start message has `filtered` (true: measure on the filtered input).
+computed, a newer request from the same page replaces the waiting one. `apply` designs and loads the filter (codes 90,
+98 and 91), `off` sends code 92. The FRA page's start message has `filtered` (true: measure on the filtered input).
 
 **Gateway to page**: the state message's field `filter`: `active`, `summary`, `channels` (per channel `summary` and
 `cfg`), `fs` (the rate of the applied design), `message` (the last reply), `level` (`ok` when every channel loaded,
@@ -5297,7 +5299,8 @@ next, until it is switched off.
 
 A filter is a cascade of at most 48 second-order sections, of which the last $P \le 8$ may form a parallel group (the
 cascade's output enters each, and their outputs add, as in the input filter's step-invariant Bessel form, Section 20.1),
-followed by an optional FIR of at most 4095 taps (an odd number; the gateway combines the FIR blocks into one). Its
+followed by an optional FIR of at most 4095 taps of any length and shape (the gateway combines the FIR blocks into
+one; plan Section 63). Its
 transfer function is $H(z) = H_\mathrm{ser}(z)\,H_\mathrm{par}(z)\,H_\mathrm{fir}(z)$ (plan, Eq. 86). Sections run in
 direct form II transposed with 64-bit state, as the input filter's do.
 
@@ -5331,7 +5334,7 @@ and eight taps at a time under a load number, then applied.
 |---|---|---|---|---|---|
 | 93 | `GEN_FILTER_LOAD` | filter slot $f$ | `args[0..4]` $b_0, b_1, b_2, a_1, a_2$ ($a_0 = 1$), `iargs[0]` the section's index (0 to 47), `iargs[1]` load number | none | Stores one section in the staging area of the load; a new load number starts the staging afresh |
 | 94 | `GEN_FILTER_TAPS` | filter slot $f$ | `args[0..7]` eight taps, `iargs[0]` the index of the first, `iargs[1]` load number | none | Stores taps in the staging area; taps past the FIR's length are ignored |
-| 95 | `GEN_FILTER_APPLY` | filter slot $f$ | `args[0]` the sample rate the filter was designed for, `iargs[0]` sections $S$, `iargs[1]` load number, `iargs[2]` parallel $P$, `iargs[3]` taps $L$ (0, or odd up to 4095) | `results[0]` output index from which it acts | Sets the slot's filter from the staging area of that load and applies it to a source playing there. Refused (`result_code` 3, the reason in `reply`) when a section or tap is not staged under the load number, a section is not finite or not stable, $S > 48$, $P > 8$ or $P > S$, $L$ even or above 4095, the rate is not the output's, a streaming source plays in the slot and $L > 1023$, or the slot is the FRA's while it runs |
+| 95 | `GEN_FILTER_APPLY` | filter slot $f$ | `args[0]` the sample rate the filter was designed for, `iargs[0]` sections $S$, `iargs[1]` load number, `iargs[2]` parallel $P$, `iargs[3]` taps $L$ (0 to 4095, any shape) | `results[0]` output index from which it acts | Sets the slot's filter from the staging area of that load and applies it to a source playing there. Refused (`result_code` 3, the reason in `reply`) when a section or tap is not staged under the load number, a section is not finite or not stable, $S > 48$, $P > 8$ or $P > S$, $L$ above 4095, the rate is not the output's, a streaming source plays in the slot and $L > 1023$, or the slot is the FRA's while it runs |
 | 96 | `GEN_FILTER_OFF` | filter slot $f$ | none | `results[0]` output index | Removes the slot's filter; a source playing there continues unfiltered from the next render block |
 
 All four answer `result_code` 1 without an output stream, 2 for a filter slot above 12, and 4 when the output queue is
@@ -5344,7 +5347,7 @@ new rate).
 As built (`engine/src/gen_filter.h` and `gen_filter.cpp`), the engine settles what the table leaves open. Code 93
 refuses a section index outside 0 to 47 ("section index out of range") and code 94 a negative first index ("tap index
 out of range"); taps at index 4095 and above are ignored. Codes 95 and 96 refuse, in this order, with these replies:
-"sections: 0 to 48", "parallel sections: 0 to 8", "more parallel than sections", "taps: 0 or odd, at most 4095",
+"sections: 0 to 48", "parallel sections: 0 to 8", "more parallel than sections", "taps: 0 to 4095",
 "designed for another rate", "not all staged under this load", "section not finite or stable", "an FIR tap is not
 finite", "the FRA runs in this slot" (from the run's start until the engine has collected it) and "streaming kind: over
 1023 taps"; codes 40, 70 and 73 refuse a streaming source with the last. A slot above 12 answers `result_code` 2 with
@@ -5406,13 +5409,14 @@ ordered list of blocks, each with `kind` and `bypass`:
 | `lowshelf`, `highshelf` | `freq_hz`, `q`, `gain_db` | Cookbook shelves |
 | `graphic` | `bands_per_octave` (1 or 3), `gains_db` | Peaking sections at the IEC 61260-1 base-10 centres (10 octave bands from 31.5 Hz, or 31 third-octave bands from 20 Hz), each with the $Q$ of plan Eq. 93, so that neighbours cross where each is at half its gain in dB; a band at 0 dB adds no section, a band whose centre is at or above $0.45 f_s$ is left out and named in `problems`; gains within $\pm 18$ dB |
 | `response` | `points` ($[f, \mathrm{dB}]$ in rising frequency), `taps` (odd, 15 to 4095, default 255) | Linear-phase FIR as SciPy's `firwin2` makes it: the wanted level, linear in dB against log frequency and held beyond the first and last points, sampled at $k f_s/M$ with $M$ the smallest power of two not below $4L$, transformed back, moved by $(L-1)/2$, cut to $L$ taps and weighted by a symmetric Hann window (plan, Eq. 94) |
+| `coefficients` | `form`, `fs_hz`, `gain`, `label`, and `sos`, `zeros` and `poles`, or `fir` (Section 32.1) | Coefficients designed by another tool at the output's rate: second-order sections, zeros and poles paired into sections as SciPy's `zpk2sos` pairs them, or FIR taps of any length and shape; its sections join the cascade and its taps the FIR (Section 32.2) |
 
 The sections are the blocks' sections in the blocks' order, then the parallel group; the FIR is the convolution of the
 FIR blocks' taps. A design that exceeds a limit of Section 25.1 is refused with the block that exceeds it named.
 
 **Page to gateway**: a message of type `genfilter` with `slot` (`tone0` to `tone3`, `source0` to `source7`, `fra`),
 `action` (`preview`, `apply`, `off`) and `blocks`. A preview is designed and answered to that page alone as
-`genfilter_view`: `slot`, `fs`, the design's `summary`, `sections`, `taps`, `delay_ms` (the FIR's, plan Eq. 95),
+`genfilter_view`: `slot`, `fs`, the design's `summary`, `sections`, `taps`, `delay_ms` (the FIR's, plan Eq. 95; null for an FIR that is neither symmetric nor antisymmetric, Section 32.2),
 `problems`, the plots `f`, `mag_db`, `phase_deg`, `gd_ms` on a log grid of 600 points from 10 Hz to $0.45 f_s$ with
 the frequency of every complex zero and pole of the sections, and of the parallel group's poles, added from its angle
 in the $z$-plane (a notch's null, or a narrow peak or cut, lies between the log grid's points, 1.29 % apart, and shows
@@ -5437,7 +5441,8 @@ $0.45 f_s$, its $Q$ from 0.1 to 100 and its gain within $\pm 30$ dB; a response 
 within $\pm 60$ dB; a graphic block gives one gain per band. A view also carries `output` (false without an output
 stream, when it is designed at the rate seen last, or 48 kHz), `ok`, `parallel` and `streaming_ok`; a refused design
 has `ok` false and its reason first in `problems`, while a graphic band left out is a problem that does not refuse.
-`phase_deg` is the phase less the FIR's constant delay $(L-1)/(2 f_s)$, which `gd_ms` includes. Each entry of
+`phase_deg` is the phase less a linear-phase FIR's constant delay $(L-1)/(2 f_s)$, which `gd_ms` includes; an FIR that
+is not linear phase keeps its own delay in `phase_deg` (Section 32.2). Each entry of
 `generator.filters` also carries `parallel`, `fs`, `loaded` (the engine has it for the present output stream) and
 `in_engine` (the slot's bit of code 43, null before the first status), and `generator.filter_messages` holds the last
 reply of every slot, also of one whose filter was refused or switched off. Apply with no blocks is Off; with every
@@ -6475,6 +6480,110 @@ The main page's Scope panel has the list "Averaging" (`savg`: `off:count`, `line
 `exponential:count`), "Triggers" (`savg-count`), the buttons Restart averaging and Stop/Continue averaging, a reply line
 and the count in the heading (`scope-avg`); the list follows the state. The spectrum's Averaging list has
 `vlinear:count`, `vlinear:unbounded` and `vexponential:count`, listed only while "Trigger with scope" is ticked.
+
+## 32. Filter coefficients designed by other tools
+
+The generator filter (Section 25) and the input filter (Section 20) take coefficients designed with another tool, such
+as pyfda, SciPy, MATLAB or Octave, so that a filter made there need not be rebuilt from blocks (plan, Section 63). Both
+read them with the same code (`gateway/src/coeff_import.h` and `.cpp`) and edit them with the same page fields
+(`frontend/web/coeffparse.js`).
+
+### 32.1 A set of coefficients
+
+A set is an object with these fields; only the form's own list is read.
+
+| Field | Meaning |
+|---|---|
+| `form` | `sos` (second-order sections), `zpk` (zeros, poles and gain) or `fir` (FIR taps); `fir` when absent |
+| `fs_hz` | The sample rate the coefficients were designed at (Hz); required |
+| `gain` | A factor on the whole filter: SciPy's $k$, the product of MATLAB's scale values, or 1 (the default) |
+| `label` | A name for the summary, for example the file's (at most 120 bytes; longer is cut) |
+| `sos` | Rows of six numbers $b_0, b_1, b_2, a_0, a_1, a_2$ as SciPy and MATLAB write them; at most 48 rows |
+| `zeros`, `poles` | Roots in the $z$-plane, each $[\mathrm{Re}, \mathrm{Im}]$ (or a real number); at most 96 of each |
+| `fir` | Taps of any length up to 4095 and any shape |
+
+A field that is not as the table says is refused with the part named, for example "block 2 (coefficients): section 3
+is not six numbers b0 b1 b2 a0 a1 a2", "…: tap 2 is not a number", "…: the form must be sos, zpk or fir" or "…: more
+than 4095 taps".
+
+What a set makes at the stream's rate $f_s$: a section per row, each divided by its $a_0$, the gain folded into the first
+row's numerator; for `zpk`, sections paired as `scipy.signal.zpk2sos` pairs them (`pairing="nearest"`; more zeros than
+poles add poles at $z = 0$, more poles than zeros add zeros at $z = 0$), with the gain $k$; for `fir`, the taps times the
+gain. A root within $100 \times 2^{-53}$ of its size of the real axis counts as real; each root above the axis needs one
+below it within $10^{-9}$ of its size of its conjugate, and the pair is replaced by its mean and that mean's conjugate.
+The refusals, after the part's name:
+
+| Reply | When |
+|---|---|
+| "no design rate is given" | `fs_hz` absent, null or not above 0 |
+| "designed for 44100 Hz, but the stream runs at 48000 Hz; design it again at that rate" | `fs_hz` differs from the stream's rate by more than $10^{-9}$ of it |
+| "no sections are given", "no taps are given" | An empty list for `sos` or `fir` |
+| "49 sections, more than 48" (or 16 in the input filter); "300 taps, more than 255" | The part's limit |
+| "section 1 has a0 = 0" | A row whose $a_0$ is 0 |
+| "the zero 0.5+0.5j has no conjugate; complex zeros come in pairs" (and the same for a pole) | A complex root without its conjugate |
+| "the pole 1.01+0j lies on or outside the unit circle (\|p\| = 1.01), so the filter would not be stable" | A pole of a `zpk` set with $\lvert p \rvert \ge 1$ |
+| "a pole lies on or outside the unit circle (\|p\| = 1.1), so the filter would not be stable" | A section whose largest pole modulus is 1 or more |
+| "the coefficients are not finite" | A value that overflowed in the division or the product |
+
+An FIR is linear phase when its taps are symmetric or antisymmetric within $10^{-9}$ of the largest tap's size; it then
+has the constant delay $(L-1)/(2 f_s)$ (plan, Eqs. 239 and 240).
+
+### 32.2 The generator filter's block
+
+A block of kind `coefficients` carries the fields of Section 32.1 beside `kind` and `bypass`. Its sections join the
+cascade in the blocks' order and its taps the FIR (convolved with the other FIR blocks'), within the limits of Section
+25.1. Its summary reads, for example, "coefficients, 6 second-order sections (ellip.csv)", "coefficients, 5 zeros and
+5 poles" or "coefficients, FIR, 64 taps, not linear phase", and a refusal names it ("block 1 (coefficients): …"). When
+the filter's FIR is not linear phase, `delay_ms` is null in the view and in `generator.filters`, `phase_deg` keeps the
+FIR's own delay, and `gd_ms` is the group delay of plan Eq. (241); a point where the FIR's sum $S$ is within $10^{-9}$ of
+$\sum \lvert h[n] \rvert$ counts as a null, as a section's zero does. The Generator page's block list offers
+"Coefficients (imported)"; its design line and filter box read "64 taps, not linear phase" for such an FIR.
+
+### 32.3 The input filter's imported part
+
+The settings (the page's message, the state's `filter.channels[c].cfg`, the view's `cfg`) gain `imported`: `on` and
+the fields of Section 32.1. The state and the view carry it only while it is on; a page's request that holds it asks
+for a preview. Fields that cannot be read become the design's problem ("the imported filter: tap 2 is not a number").
+Its sections follow the high-pass's and the low-pass's in the chain, before the parallel group, and share the 16
+sections with them and with the calibration's equaliser (Section 22.2), which counts them. Its taps, times the gain,
+run with the Gaussian low-pass's when both are on, convolved, at most 255 together ("the Gaussian low-pass and the
+imported taps together need $N$ taps, more than 255", $N$ the two lengths' sum less one). Its summary reads "imported FIR, 64 taps, not linear phase" and
+so on, after the sides'. The settling time is the slowest pole's decay by 80 dB plus the FIR's length. The FRA's
+correction uses the response with the imported part. For an imported part alone, the passband reference of the plots
+is the frequency of its largest gain on their grid.
+
+With imported taps the gateway loads the FIR tap by tap: code 98 (`FILTER_TAPS`, Section 20.1) for every eight taps of
+the FIR, under the apply's load number, then code 91 with the taps' count in `args[2]` and 0 in `args[1]`. Without
+imported taps nothing changes: the engine makes the Gaussian from its width.
+
+### 32.4 The pages
+
+Both pages edit a set with the fields of `coeffparse.js`: the form (Second-order sections; Zeros, poles and gain; FIR
+taps) with an information icon on its label that holds the formats and the part's limits; Designed at (Hz), which a
+new set takes from the output's rate on the Generator page and from the input's on the Filters page; Gain, one number
+or several that are multiplied; a box per list (Sections: b0 b1 b2 a0 a1 a2 per line; Zeros and Poles; Taps), each
+with a Load file button that reads a `.csv`, `.txt`, `.tsv`, `.dat` or `.fcf` file into it and takes the file's name as
+`label`; and a reserved line under the boxes that says what was read ("6 sections from ellip.csv"), or, in the caution
+colour, what could not be read ("Not read: line 3 has 5 numbers; a section has six: b0 b1 b2 a0 a1 a2; the
+coefficients read last stay in use"). Text that cannot be read sends nothing. The text may hold rows separated by new
+lines, by semicolons as in MATLAB, or between a Python list's inner lists, numbers separated by spaces, tabs or
+commas, and semicolons between columns when every one of several lines holds one; brackets, NumPy's `array(...)` and
+`dtype=...`, an assignment's start (`b = `), comments after `%`, `#` or `//`, and rows of words (headings) are skipped;
+in sections, the rows after a line `Scale Values:` are scale values whose product becomes the gain; as taps, a text
+that holds a heading with "denominator" is refused. Complex numbers are written `0.5+0.2j`, `(0.5-0.2j)` or
+`0.5000 - 0.2000i` (spaces on both sides of the sign; `0.5 -0.2i` is two numbers, as in MATLAB). Switching the form
+drops the other forms' lists. On the Filters page the panel "Imported coefficients" follows the low-pass's, with its
+tick box in its heading; its fields are disabled while it is off, a preset leaves it as it is, and Revert takes back
+the applied one.
+
+### 32.5 Checks
+
+`gateway/checks/coeff_import_check` compares both parts with SciPy's designs (reference data from
+`notes/framework/scripts_archive/fir_import/coeff_reference.py` in `gateway/checks/data/coeff_import.json`) and checks
+the commands the input filter sends; `frontend/checks/coeffparse_check.js` checks the parser;
+`genfilter_page_check.js` and `filters_page_check.js` check the fields on the pages; `engine/diagnostics/simd_checks`,
+`dsp_checks`, `command_checks` and `input_filter_check.py` check the engine's general FIR and code 98 (plan, Table
+123).
 
 ## References
 

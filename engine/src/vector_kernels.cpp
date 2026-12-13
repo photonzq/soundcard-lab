@@ -178,7 +178,7 @@ void sqrt_u8_neon(const double* buf, uint64_t n, double scale, uint8_t* out) {
 }
 #endif
 
-// ---- the FIRs' sum (plan Section 62) -------------------------------------------------------------------------------
+// ---- the FIRs' sum (plan Section 63) -------------------------------------------------------------------------------
 
 double dot_scalar(const double* a, const double* b, uint32_t n) {
     double s = 0.0;

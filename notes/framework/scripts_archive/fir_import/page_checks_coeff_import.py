@@ -1,4 +1,4 @@
-"""The page checks for the coefficient import (plan Section 62): genfilter_page_check.js and generator_page_check.js
+"""The page checks for the coefficient import (plan Section 63): genfilter_page_check.js and generator_page_check.js
 load coeffparse.js, offer nine kinds, and genfilter_page_check.js checks the coefficients block (FIR taps typed,
 zeros and poles in MATLAB's form, a line that cannot be read, sections with scale values, a view without a constant
 delay); filters_page_check.js gains document.createElement for the fields the editor makes, loads coeffparse.js and

@@ -137,7 +137,7 @@ static void check_rotation() {
     std::printf("1.2M phases: maximum complex error %.3g\n", worst);
 }
 
-// vk_dot (plan Section 62): each kind against the plain loop, at every length from 0 to 40 and at longer ones with
+// vk_dot (plan Section 63): each kind against the plain loop, at every length from 0 to 40 and at longer ones with
 // every tail, the vector kinds within the bound of any order of summation, gamma_n sum |a b|.
 static void check_dot() {
     std::vector<double> a(4100), b(4100);

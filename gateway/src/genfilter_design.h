@@ -73,7 +73,7 @@ struct GfBlock {
     std::vector<double> gains_db;
     std::vector<std::array<double, 2>> points;  // response: [f, dB]
     int64_t taps;
-    CoeffSet coeffs;  // coefficients (plan Section 62)
+    CoeffSet coeffs;  // coefficients (plan Section 63)
 };
 
 // A design (genfilter.design): ok, the problems (a refusal's reason first), the summary, the blocks as stored, the

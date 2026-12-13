@@ -1,7 +1,7 @@
 // Checks of the imported coefficients (coeff_import.cpp; the generator filter's "coefficients" block in
 // genfilter_design.cpp; the input filter's imported part in input_filter.cpp) against SciPy, from the reference values
 // notes/framework/scripts_archive/fir_import/coeff_reference.py wrote into gateway/checks/data/coeff_import.json
-// (framework_plan.md, Section 62; interfaces.md, Section 32):
+// (framework_plan.md, Section 63; interfaces.md, Section 32):
 //   1. the generator filter's designs: ok, the counts, linear phase, the delay, the summary, the sections against
 //      SciPy's (1e-9 of each row's largest), the taps (1e-12 of the largest), the response at 23 frequencies (1e-9 of
 //      |H|, or of 1e-8 of the largest |H| where |H| is smaller), the refusals' texts, and the blocks written and read

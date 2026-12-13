@@ -1,4 +1,4 @@
-"""The engine's FIRs for any taps (plan Section 62): the generator's filter takes an even number of taps as well, and
+"""The engine's FIRs for any taps (plan Section 63): the generator's filter takes an even number of taps as well, and
 the input filter takes raw taps the gateway loads (code 98, eight at a time into the staging area, as code 94 does for
 the generator) in place of the Gaussian made from its width, without the Gaussian's rule that the taps sum to 1. Run
 once from the repository's root; refuses if an anchor is missing."""
@@ -24,18 +24,18 @@ def patch(rel, pairs):
 
 patch("engine/src/gen_filter.h", [
     ("""constexpr uint32_t kGfMaxTaps = 4095;        // an odd number; the exact kinds take any length up to it""",
-     """constexpr uint32_t kGfMaxTaps = 4095;        // any length up to it, symmetric or not (plan Section 62)"""),
+     """constexpr uint32_t kGfMaxTaps = 4095;        // any length up to it, symmetric or not (plan Section 63)"""),
 ])
 patch("engine/src/gen_filter.cpp", [
     ("""    if (L < 0 || L > static_cast<int64_t>(kGfMaxTaps) || (L > 0 && L % 2 == 0)) return "taps: 0 or odd, at most 4095";""",
-     """    if (L < 0 || L > static_cast<int64_t>(kGfMaxTaps)) return "taps: 0 to 4095";  // any length (plan Section 62)"""),
+     """    if (L < 0 || L > static_cast<int64_t>(kGfMaxTaps)) return "taps: 0 to 4095";  // any length (plan Section 63)"""),
 ])
 
 patch("engine/src/command_ring.h", [
     ("""    CMD_FILTER_OFF = 92,    // no filter on the channels named""",
      """    CMD_FILTER_OFF = 92,    // no filter on the channels named
     // args[0..7] eight FIR taps of the input filter into the staging area, iargs[0] the first's index, iargs[1] the
-    // load number; code 91 with args[2] = the taps' count uses them in place of the Gaussian (plan Section 62)
+    // load number; code 91 with args[2] = the taps' count uses them in place of the Gaussian (plan Section 63)
     CMD_FILTER_TAPS = 98,"""),
 ])
 
@@ -43,7 +43,7 @@ patch("engine/src/input_filter.h", [
     ("""// first- and second-order terms, which avoids computing its zeros), then a Gaussian linear-phase FIR when one is
 // asked for (its taps are made here from its width).""",
      """// first- and second-order terms, which avoids computing its zeros), then an FIR: the Gaussian linear-phase FIR,
-// whose taps are made here from its width, or any taps the gateway loads (code 98; plan Section 62)."""),
+// whose taps are made here from its width, or any taps the gateway loads (code 98; plan Section 63)."""),
     ("""constexpr uint32_t kFilterMaxTaps = 255;     // Gaussian FIR taps per channel, at most""",
      """constexpr uint32_t kFilterMaxTaps = 255;     // FIR taps per channel, at most"""),
 ])
@@ -55,7 +55,7 @@ patch("engine/src/input_filter.cpp", [
         sum += c->taps[i];
     }
     if (c->n_taps > 0 && !(std::fabs(sum - 1.0) < 1e-9)) return "the FIR taps do not sum to 1";""",
-     """    // any finite taps (plan Section 62): the Gaussian's sum of 1 is not asked of others, a high-pass's sums to 0
+     """    // any finite taps (plan Section 63): the Gaussian's sum of 1 is not asked of others, a high-pass's sums to 0
     for (uint32_t i = 0; i < c->n_taps; ++i)
         if (!std::isfinite(c->taps[i])) return "an FIR tap is not finite";"""),
 ])
@@ -84,7 +84,7 @@ patch("engine/apps/engine_main.cpp", [
     ("""            case CMD_FILTER_APPLY:
             case CMD_FILTER_OFF: {
                 if (!live_ready || in.slot < 0 || !host.slots[in.slot].has_filter) {""",
-     """            case CMD_FILTER_TAPS: {  // eight FIR taps into the staging area (plan Section 62)
+     """            case CMD_FILTER_TAPS: {  // eight FIR taps into the staging area (plan Section 63)
                 const int64_t k = r->iargs[0], id = r->iargs[1];
                 if (k < 0 || k >= static_cast<int64_t>(kFilterMaxTaps)) {
                     fail(r, &status, 3, "tap number out of range");
@@ -117,7 +117,7 @@ patch("engine/apps/engine_main.cpp", [
                             break;
                         }
                     }""",
-     """                    // args[2]: the staged taps' count (code 98), any taps, in place of the Gaussian (plan Section 62)
+     """                    // args[2]: the staged taps' count (code 98), any taps, in place of the Gaussian (plan Section 63)
                     const double nt_d = r->args[2];
                     if (!(nt_d >= 0.0 && nt_d <= static_cast<double>(kFilterMaxTaps)) || nt_d != std::floor(nt_d)) {
                         fail(r, &status, 3, "tap count out of range");

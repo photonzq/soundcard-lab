@@ -1,4 +1,4 @@
-"""Adds to engine/diagnostics/simd_checks.cpp the checks and timings of vk_dot (plan Section 62): every kind against
+"""Adds to engine/diagnostics/simd_checks.cpp the checks and timings of vk_dot (plan Section 63): every kind against
 the plain loop at lengths 0 to 4100 (the vector kinds within the rounding bound gamma_n sum |a b|, gamma_n =
 n eps / (1 - n eps), the scalar kind exactly), and with --time the FIR's sum per output frame at 31, 255, 1023 and 4095
 taps, in nanoseconds and as a share of one core at 48 kHz and 192 kHz. Run once from the repository's root."""
@@ -18,7 +18,7 @@ def rep(a, b):
 
 
 rep("""template<class F> static double ns_per(size_t iterations, F fn) {""",
-    """// vk_dot (plan Section 62): each kind against the plain loop, at every length from 0 to 40 and at longer ones with
+    """// vk_dot (plan Section 63): each kind against the plain loop, at every length from 0 to 40 and at longer ones with
 // every tail, the vector kinds within the bound of any order of summation, gamma_n sum |a b|.
 static void check_dot() {
     std::vector<double> a(4100), b(4100);

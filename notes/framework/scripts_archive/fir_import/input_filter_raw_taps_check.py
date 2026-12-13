@@ -1,4 +1,4 @@
-"""The input filter's raw taps in its engine checks (plan Section 62): filter_feed_tool takes a line
+"""The input filter's raw taps in its engine checks (plan Section 63): filter_feed_tool takes a line
 "taps <n> t0 ... t(n-1)" that the next apply uses in place of a Gaussian, and input_filter_check.py runs six taps that
 are not symmetric and sum to 0 (a high-pass FIR, which the old rule of a sum of 1 refused) against a direct
 convolution with the first frame held before the start. Run once from the repository's root."""
@@ -19,11 +19,11 @@ def edit(rel, pairs):
 
 edit("engine/diagnostics/filter_feed_tool.cpp", [
     ("""//   packet <frames> <device_position> <flags>""",
-     """//   taps <n> t0 ... t(n-1)  raw FIR taps that the next apply uses (its gaussian_sigma then 0; plan Section 62)
+     """//   taps <n> t0 ... t(n-1)  raw FIR taps that the next apply uses (its gaussian_sigma then 0; plan Section 63)
 //   packet <frames> <device_position> <flags>"""),
     ("""    while (std::fscanf(script, "%31s", word) == 1) {
         if (std::strcmp(word, "apply") == 0) {""",
-     """    std::vector<double> raw_taps;  // the next apply's raw taps (plan Section 62)
+     """    std::vector<double> raw_taps;  // the next apply's raw taps (plan Section 63)
     while (std::fscanf(script, "%31s", word) == 1) {
         if (std::strcmp(word, "taps") == 0) {
             unsigned n = 0;
@@ -48,11 +48,11 @@ edit("engine/diagnostics/filter_feed_tool.cpp", [
 
 edit("engine/diagnostics/input_filter_check.py", [
     ("""  7. The gateway's design (frontend/scm_client/input_filter.py) of a fourth-order Butterworth high-pass at 20 Hz""",
-     """  8. Raw taps (plan Section 62): six taps that are not symmetric and sum to 0, a high-pass FIR, against a direct
+     """  8. Raw taps (plan Section 63): six taps that are not symmetric and sum to 0, a high-pass FIR, against a direct
      convolution with the first frame held before the start.
   7. The gateway's design (frontend/scm_client/input_filter.py) of a fourth-order Butterworth high-pass at 20 Hz"""),
     ("""    print(f"{sum(RESULTS)} of {len(RESULTS)} checks pass")""",
-     """    # ---- case E: raw taps, not symmetric, summing to 0 (plan Section 62) ----
+     """    # ---- case E: raw taps, not symmetric, summing to 0 (plan Section 63) ----
     fs, C, K, P = 96000.0, 1, 480, 480
     raw = np.array([0.5, -0.3, -0.25, 0.1, -0.08, 0.03])
     lines = [f"stream {C} {fs} {K} {1 << 16} 4096", f"taps {len(raw)} " + " ".join(repr(float(v)) for v in raw),

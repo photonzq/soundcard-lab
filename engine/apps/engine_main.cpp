@@ -1945,7 +1945,7 @@ int main(int argc, char** argv) {
                 reply(r, 0, "section staged");
                 break;
             }
-            case CMD_FILTER_TAPS: {  // eight FIR taps into the staging area (plan Section 62)
+            case CMD_FILTER_TAPS: {  // eight FIR taps into the staging area (plan Section 63)
                 const int64_t k = r->iargs[0], id = r->iargs[1];
                 if (k < 0 || k >= static_cast<int64_t>(kFilterMaxTaps)) {
                     fail(r, &status, 3, "tap number out of range");
@@ -2004,7 +2004,7 @@ int main(int argc, char** argv) {
                     }
                     chc.n_parallel = static_cast<uint32_t>(r->iargs[3]);  // the last of the n are summed
                     std::memcpy(chc.sos, fstage.sos, sizeof(double) * 5 * static_cast<size_t>(n));
-                    // args[2]: the staged taps' count (code 98), any taps, in place of the Gaussian (plan Section 62)
+                    // args[2]: the staged taps' count (code 98), any taps, in place of the Gaussian (plan Section 63)
                     const double nt_d = r->args[2];
                     if (!(nt_d >= 0.0 && nt_d <= static_cast<double>(kFilterMaxTaps)) || nt_d != std::floor(nt_d)) {
                         fail(r, &status, 3, "tap count out of range");
@@ -2012,7 +2012,7 @@ int main(int argc, char** argv) {
                     }
                     const auto nt = static_cast<uint32_t>(nt_d);
                     if (nt > 0 && r->args[1] > 0.0) {
-                        fail(r, &status, 3, "a Gaussian width and taps together");
+                        fail(r, &status, 3, "a Gaussian width and taps");
                         break;
                     }
                     if (nt > 0) {
@@ -2020,7 +2020,7 @@ int main(int argc, char** argv) {
                         for (uint32_t m = 0; staged && m < nt; ++m)
                             staged = (fstage.taps_loaded[m / 64] >> (m % 64)) & 1u;
                         if (!staged) {
-                            fail(r, &status, 3, "not every tap was staged under this load number");
+                            fail(r, &status, 3, "taps not all staged");
                             break;
                         }
                         chc.n_taps = nt;
