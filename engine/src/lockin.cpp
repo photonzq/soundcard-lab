@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 #include "nco.h"
@@ -617,9 +618,12 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
         if (count < max_out) {
             LockinOutput* o = &out[count++];
             o->index = idx;
+            // a demodulator that is off has no value: NaN, so that a reader tells it from a reading of zero (a plot
+            // leaves it out, a CSV leaves its cell empty; interfaces.md, Section 16.2)
+            const float none = std::numeric_limits<float>::quiet_NaN();
             for (uint32_t j = 0; j < kMaxDemods; ++j) {
-                o->xy[2 * j] = k->d[j].enabled ? static_cast<float>(X[j]) : 0.0f;
-                o->xy[2 * j + 1] = k->d[j].enabled ? static_cast<float>(Y[j]) : 0.0f;
+                o->xy[2 * j] = k->d[j].enabled ? static_cast<float>(X[j]) : none;
+                o->xy[2 * j + 1] = k->d[j].enabled ? static_cast<float>(Y[j]) : none;
             }
         }
     }

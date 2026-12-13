@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -463,6 +464,7 @@ static bool make_mappings(yyjson_val* inputs, Mappings* mp) {
     double* dv = reinterpret_cast<double*>(results_values(b));
     yyjson_arr_foreach(get(inputs, "lockin_rows"), i, n, x) dv[i] = num(x);
     results_publish(mp->results.base, 2, b);
+    ResultBuffer* b_lockin = b;
     // the meters
     yyjson_val* mh = get(inputs, "meter_h");
     b = results_begin(mp->results.base, 3);
@@ -479,9 +481,15 @@ static bool make_mappings(yyjson_val* inputs, Mappings* mp) {
         yyjson_arr_foreach(row, j, m, x) *v++ = static_cast<float>(num(x));
     }
     results_publish(mp->results.base, 3, b);
-    // the lock-in stream: each value says where it came from, (index x 16 + channel) / 1000
+    // the lock-in stream: each value says where it came from, (index x 16 + channel) / 1000; a demodulator that the
+    // snapshot has off carries NaN, as the engine writes it (interfaces.md, Section 16.2)
+    const double* rows = reinterpret_cast<const double*>(results_values(b_lockin));
     for (uint64_t f = 0; f < 1024; ++f)
-        for (uint32_t k = 0; k < 16; ++k) mp->lk.ring.data[f * 16 + k] = static_cast<float>((f * 16 + k) * 0.001);
+        for (uint32_t k = 0; k < 16; ++k) {
+            const bool on = (static_cast<int64_t>(rows[(k / 2) * 16]) & 1) != 0;
+            mp->lk.ring.data[f * 16 + k] =
+                on ? static_cast<float>((f * 16 + k) * 0.001) : std::numeric_limits<float>::quiet_NaN();
+        }
     return true;
 }
 
@@ -843,7 +851,7 @@ static void check_history(yyjson_val* ref) {
         data[static_cast<size_t>(k) * 16 + 1] = static_cast<float>(-0.001 * k);
     }
     gw_lock();
-    files_lockin_history_add(1000, 100.0, data.data(), 50, 16);
+    files_lockin_history_add(1000, 1, 100.0, 100.0, data.data(), 50, 16);
     gw_unlock();
     check_lockin_state("50 more frames of the lock-in stream", get(ref, "after_add"));
 }

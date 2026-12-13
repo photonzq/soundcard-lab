@@ -1571,6 +1571,13 @@ static void check_lockin() {
         check("generator reference: X = A cos(theta) / sqrt(2)", last.xy[0], A * std::cos(th) / std::sqrt(2.0), 2e-7);
         check("generator reference: Y = A sin(theta) / sqrt(2)", last.xy[1], A * std::sin(th) / std::sqrt(2.0), 2e-7);
         check("generator reference: settled after the settling time", lockin_settled(&k, 0), 1, 0);
+        // the seven demodulators that are off: NaN in every frame (interfaces.md, Section 16.2)
+        {
+            size_t finite = 0;
+            for (const LockinOutput& q : o)
+                for (uint32_t c2 = 2; c2 < 2 * kMaxDemods; ++c2) finite += std::isfinite(q.xy[c2]) ? 1 : 0;
+            check("demodulators 2 to 8 off: values that are not NaN in their columns", static_cast<double>(finite), 0.0, 0.0);
+        }
         // Auto-phase: the mean phase becomes 0 and R stays.
         double off = lockin_autophase(&k, 0);
         check("auto-phase: the new offset equals the phase (rad)", off, th, 1e-6);

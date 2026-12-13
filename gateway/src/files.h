@@ -11,8 +11,10 @@
 #include "files_data.h"
 
 // The lock-in history kept for /api/trace/lockin_stream.csv (filesweb.py, lockin_history.add): new frames of the
-// lock-in stream, whether or not a page shows the lock-in.
-void files_lockin_history_add(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels);
+// lock-in stream, whether or not a page shows the lock-in, at indices first, first + step, ... of index_rate indices
+// per second (by capture index: step D and the capture rate; without block records: step 1 and the output rate).
+void files_lockin_history_add(uint64_t first, uint64_t step, double rate, double index_rate, const float* data,
+                              uint64_t frames, uint32_t channels);
 // The length of the lock-in history in seconds, held within 10 to 3600 s (filesweb.py, set_lockin_history); NaN keeps
 // the length (Python's _num with the history's own length as the default).
 void files_lockin_history_seconds(double seconds);

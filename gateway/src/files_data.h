@@ -165,9 +165,10 @@ struct StreamHistory {
     std::vector<float> values;     // capacity x channels
     std::vector<int64_t> index;    // capacity
     uint64_t n, head;
-    double rate;                   // 0: not known yet (Python's None)
+    double rate;                   // 0: not known yet (Python's None); the newest frames' rate
     bool has_end;
     int64_t end;                   // the index after the newest frame, kept or not
+    double index_rate;             // stream_history_add_spaced: indices per second (0: the index counts frames at rate)
 };
 
 void stream_history_init(StreamHistory* h, double seconds, uint32_t channels, uint64_t max_frames);
@@ -179,3 +180,11 @@ void stream_history_add(StreamHistory* h, int64_t first, double rate, const floa
                         uint32_t data_channels);
 // The frames kept, the oldest first: indices and values (frames x channels).
 void stream_history_frames(const StreamHistory* h, std::vector<int64_t>* index, std::vector<float>* values);
+// Frames at indices first, first + step, ... of a time base of index_rate indices per second (the lock-in stream's
+// outputs by capture index: step D, index_rate the capture rate), at rate frames per second. Unlike stream_history_add,
+// another rate keeps the frames held, the ring growing to the new rate's length when that is longer; only an index
+// below the end of the frames added before, or another index_rate, starts the history again.
+void stream_history_add_spaced(StreamHistory* h, int64_t first, int64_t step, double rate, double index_rate,
+                               const float* data, uint64_t frames, uint32_t data_channels);
+// The time in seconds of a frame's index: index / index_rate, or index / rate for frames that stream_history_add took.
+double stream_history_time(const StreamHistory* h, int64_t index);

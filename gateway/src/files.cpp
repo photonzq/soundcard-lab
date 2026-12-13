@@ -566,27 +566,49 @@ bool trace_lockin(Trace* t) {
 bool trace_lockin_stream(Trace* t) {
     const StreamHistory& h = g_lockin_history;
     if (h.n == 0) return false;
-    std::vector<int64_t> idx;
-    std::vector<float> v;
-    stream_history_frames(&h, &idx, &v);
+    std::vector<int64_t> all_idx;
+    std::vector<float> all_v;
+    stream_history_frames(&h, &all_idx, &all_v);
+    // The frames within the history's length of the newest: after the output rate fell, the ring (sized for the
+    // highest rate) can hold older frames than that.
+    const double t_last = stream_history_time(&h, all_idx.back());
+    size_t skip = 0;
+    while (skip + 1 < all_idx.size() && stream_history_time(&h, all_idx[skip]) < t_last - h.seconds) ++skip;
+    const size_t n = all_idx.size() - skip;
+    const int64_t* idx = all_idx.data() + skip;
+    const float* v = all_v.data() + skip * h.channels;
     LockinSnapshot snap;
     const bool have = lockin_snap(&snap);
-    std::vector<int> on;
-    for (int j = 0; j < kLockinDemods; ++j)
-        if (!have || snap.demods[j].enabled) on.push_back(j);
+    // A column pair for every demodulator with a value in these frames, on or off now: a demodulator that is off has
+    // NaN in its frames (interfaces.md, Section 16.2), an empty cell in the CSV. first and last: its first and last
+    // frame with a value.
+    std::vector<int> shown;
+    std::vector<size_t> first_at, last_at;
+    for (int j = 0; j < kLockinDemods; ++j) {
+        size_t a = n, b = 0;
+        for (size_t i = 0; i < n; ++i)
+            if (std::isfinite(v[i * h.channels + static_cast<size_t>(2 * j)])) {
+                if (a == n) a = i;
+                b = i;
+            }
+        if (a == n) continue;
+        shown.push_back(j);
+        first_at.push_back(a);
+        last_at.push_back(b);
+    }
+    const bool capture = h.index_rate > 0.0;
     *t = trace_new(TRACE_TIME);
     yyjson_mut_doc* d = t->doc.get();
-    t->title = "Lock-in history: X and Y of the demodulators that are on, in FS rms; the time is the lock-in frame's "
-               "index divided by the output rate";
+    t->title = "Lock-in history: X and Y of each demodulator with a value in it, in FS rms, an empty cell where it "
+               "was off; the time in seconds as the info's time_basis says";
     t->unit = "FS rms";
-    const size_t n = idx.size();
     t->has_x = true;
     t->x.resize(n);
-    for (size_t i = 0; i < n; ++i) t->x[i] = static_cast<double>(idx[i]) / h.rate;
-    t->x0 = static_cast<double>(idx[0]) / h.rate;
+    for (size_t i = 0; i < n; ++i) t->x[i] = stream_history_time(&h, idx[i]);
+    t->x0 = t->x[0];
     t->dx = 1.0 / h.rate;
     t->float32 = true;  // the ring's float32 values
-    for (int j : on) {
+    for (int j : shown) {
         for (int k = 0; k < 2; ++k) {
             t->columns.push_back((k ? "Y" : "X") + std::to_string(j + 1));
             std::vector<double> col(n);
@@ -596,25 +618,31 @@ bool trace_lockin_stream(Trace* t) {
         }
     }
     put(t, "sample_rate", rate_val(d, h.rate));
-    put_uint(t, "frames", h.n);
+    put_uint(t, "frames", n);
     put_uint(t, "kept_at_most", h.capacity);
     put_int(t, "first_index", idx[0]);
     put_int(t, "last_index", idx[n - 1]);
-    if (have) {
-        yyjson_mut_val* dm = yyjson_mut_obj(d);
-        for (int j : on) {
+    put_str(t, "time_basis", capture ? "the output's capture index divided by the capture rate"
+                                     : "the lock-in frame's index divided by the output rate");
+    put(t, "index_rate", rate_val(d, capture ? h.index_rate : h.rate));
+    yyjson_mut_val* dm = yyjson_mut_obj(d);
+    for (size_t q = 0; q < shown.size(); ++q) {
+        const int j = shown[q];
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        const bool on = have && snap.demods[j].enabled;
+        yyjson_mut_obj_add_bool(d, o, "on", on);
+        if (on) {  // the settings at the download; a demodulator off now has none to give
             const LockinDemodRow& r = snap.demods[j];
-            yyjson_mut_val* o = yyjson_mut_obj(d);
             yyjson_mut_obj_add_real(d, o, "ref_hz", r.ref_hz);
             yyjson_mut_obj_add_real(d, o, "tau", r.tau);
             yyjson_mut_obj_add_sint(d, o, "poles", r.poles);
             yyjson_mut_obj_add_real(d, o, "enbw", r.enbw);
-            yyjson_mut_obj_put(dm, yyjson_mut_strcpy(d, std::to_string(j + 1).c_str()), o);
         }
-        put(t, "demodulators", dm);
-    } else {
-        put_str(t, "demodulators", "the snapshot was not available: all eight shown");
+        yyjson_mut_obj_add_real(d, o, "first_s", t->x[first_at[q]]);
+        yyjson_mut_obj_add_real(d, o, "last_s", t->x[last_at[q]]);
+        yyjson_mut_obj_put(dm, yyjson_mut_strcpy(d, std::to_string(j + 1).c_str()), o);
     }
+    put(t, "demodulators", dm);
     return true;
 }
 
@@ -1076,8 +1104,10 @@ std::string files_snapshot_reply() {
     return text;
 }
 
-void files_lockin_history_add(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels) {
-    stream_history_add(&g_lockin_history, static_cast<int64_t>(first), rate, data, frames, channels);
+void files_lockin_history_add(uint64_t first, uint64_t step, double rate, double index_rate, const float* data,
+                              uint64_t frames, uint32_t channels) {
+    stream_history_add_spaced(&g_lockin_history, static_cast<int64_t>(first), static_cast<int64_t>(step), rate,
+                              index_rate, data, frames, channels);
 }
 
 void files_lockin_history_seconds(double seconds) {
