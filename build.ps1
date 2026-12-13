@@ -74,6 +74,8 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
     $devShell = Join-Path $vs "Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
     if (-not (Test-Path $devShell)) { Fail "Visual Studio at $vs has no developer shell module ($devShell)." }
     Import-Module $devShell
+    # Visual Studio's own set-up script calls vswhere by name; on the PATH it is found, and no error line is printed
+    $env:PATH = "$(Split-Path $vswhere);$env:PATH"
     Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64" | Out-Null
     if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { Fail "Visual Studio's developer shell at $vs did not put cl.exe on the PATH." }
 }
