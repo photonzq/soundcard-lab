@@ -32,7 +32,7 @@ const TRACE_PAGES = [
         ["fra_gated", "Impulse gate", "The response of the gated impulse, the newest one a page asked for"]]],
     ["Lock-in", [
         ["lockin", "Demodulators", "The lock-in's newest snapshot: a row per demodulator"],
-        ["lockin_stream", "History", "The lock-in's history: X and Y of each demodulator that is on, against time"]]],
+        ["lockin_stream", "History", "The lock-in's history: X and Y of each demodulator with a value in it, against time"]]],
     ["Meters", [["meters", "Meters", "The newest interval of the meters: a row per quantity, a column per input channel"]]],
 ];
 // fmsg: the state message that brought fstate, for the replies' tags (replies.js)

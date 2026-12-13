@@ -1,8 +1,10 @@
 // Checks of the lock-in history on disk (src/lockin_disk.h; framework_plan.md, Section 53), in a temporary folder:
-// the CSV rows written back from the segment files, the demodulators' mask and its empty cells, the length kept by
-// whole segments, the history started again at a new rate, a new stream, Clear and a new data folder, the files of an
-// earlier run removed, deletions deferred while a view is out, and nothing written while it is off. Each check prints
-// value, reference, error and tolerance.
+// the CSV rows written back from the segment files, a demodulator without values as empty cells, the blocks gathered
+// and written, the length kept by whole segments (both ends of the length included, as the memory history's
+// download), a fall of the output rate by capture index kept as in the memory history, the history started again by
+// an index going back, another index rate, another rate by the lock-in frame's index, Clear and a new data folder, the
+// files of an earlier run removed, deletions deferred while a view is out, and nothing written while it is off. Each
+// check prints value, reference, error and tolerance.
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -32,21 +34,26 @@ static void check_text(const std::string& what, const std::string& value, const 
     std::printf("  %s %s: value \"%s\", reference \"%s\"\n", ok ? "ok  " : "FAIL", what.c_str(), value.c_str(), ref.c_str());
 }
 
-// The stream's frames: 16 channels, channel c of frame i holds c + i / 1000 (exact in float32 for these sizes).
-static std::vector<float> frames_of(int64_t first, uint64_t n) {
+// The stream's frames: 16 channels; channel c of the frame at index idx holds c + idx / 1e5 for the demodulators in
+// `on` (bit j: channels 2j, 2j + 1), NaN for the others, as the engine sends a demodulator that is off.
+static float value_of(int c, int64_t idx) { return static_cast<float>(c + static_cast<double>(idx) / 1e5); }
+static std::vector<float> frames_of(int64_t first, int64_t step, uint64_t n, uint32_t on) {
     std::vector<float> v(n * 16);
     for (uint64_t i = 0; i < n; ++i)
-        for (int c = 0; c < 16; ++c) v[i * 16 + c] = static_cast<float>(c + static_cast<double>(first + i) / 1000.0);
+        for (int c = 0; c < 16; ++c)
+            v[i * 16 + c] = (on & (1u << (c / 2))) ? value_of(c, first + static_cast<int64_t>(i) * step) : NAN;
     return v;
 }
-static void add(LockinDisk* h, const std::string& folder, int64_t first, uint64_t n, uint32_t mask, double rate = 100.0) {
-    const auto v = frames_of(first, n);
-    lkd_add(h, folder, first, rate, v.data(), n, 16, mask);
+static void add(LockinDisk* h, const std::string& folder, int64_t first, uint64_t n, uint32_t on, double rate = 100.0,
+                int64_t step = 1, double index_rate = 0.0) {
+    const auto v = frames_of(first, step, n, on);
+    lkd_add(h, folder, first, step, rate, index_rate, v.data(), n, 16);
 }
-static std::vector<std::string> rows(LockinDisk* h, const std::vector<int>& cols) {
+static std::vector<std::string> rows(LockinDisk* h, const std::vector<int>& cols, LockinDiskScan* scan = nullptr) {
     LockinDiskView v;
     std::vector<std::string> out;
     if (!lkd_view(h, &v)) return out;
+    if (scan != nullptr) lkd_scan(v, scan);
     std::string all;
     lkd_write_rows(v, cols, [&](const std::string& s) { all += s; return true; });
     lkd_release(h);
@@ -61,13 +68,13 @@ static int seg_files(const std::string& dir) {
         if (e.path().extension() == ".lkh") ++n;
     return n;
 }
-static std::string expect_row(int64_t idx, double rate, const std::vector<int>& cols, uint32_t mask) {
-    std::string s = repr_float(static_cast<double>(idx) / rate);
+static std::string expect_row(int64_t idx, double per_s, const std::vector<int>& cols, uint32_t on) {
+    std::string s = repr_float(static_cast<double>(idx) / per_s);
     for (int j : cols) {
         s += ',';
-        if (mask & (1u << j)) s += repr_float(static_cast<float>(2 * j + static_cast<double>(idx) / 1000.0));
+        if (on & (1u << j)) s += repr_float(value_of(2 * j, idx));
         s += ',';
-        if (mask & (1u << j)) s += repr_float(static_cast<float>(2 * j + 1 + static_cast<double>(idx) / 1000.0));
+        if (on & (1u << j)) s += repr_float(value_of(2 * j + 1, idx));
     }
     return s;
 }
@@ -81,48 +88,85 @@ int main() {
     std::printf("off: nothing written\n");
     LockinDisk h;
     add(&h, folder, 0, 10, 0x5);
+    LockinDiskView v;
+    check("a view while off (1 = taken)", lkd_view(&h, &v) ? 1 : 0, 0, 0);
     check("files while off", seg_files(dir), 0, 0);
     check("frames while off", static_cast<double>(lkd_frames(&h)), 0, 0);
 
-    std::printf("rows and the demodulators' mask\n");
+    std::printf("rows, and a demodulator without values\n");
     h.enabled = true;
     add(&h, folder, 1000, 50, 0x5);  // demodulators 1 and 3
-    add(&h, folder, 1050, 30, 0x1);  // demodulator 1 only
-    check("frames kept", static_cast<double>(lkd_frames(&h)), 80, 0);
-    check("bytes: two blocks of 32 + 50 x 4 x 4 and 32 + 30 x 2 x 4", static_cast<double>(lkd_bytes(&h)),
-          32 + 50 * 16 + 32 + 30 * 8, 0);
+    add(&h, folder, 1050, 30, 0x1);  // demodulator 1 only: the same block, NaN for demodulator 3
+    check("frames kept, gathered and not yet written", static_cast<double>(lkd_frames(&h)), 80, 0);
+    check("  files before a view", seg_files(dir), 0, 0);
     const std::vector<int> cols = {0, 2};
-    auto r = rows(&h, cols);
+    LockinDiskScan scan;
+    auto r = rows(&h, cols, &scan);
+    check("bytes after the view wrote the block: 48 + 80 x 4 x 4", static_cast<double>(lkd_bytes(&h)), 48 + 80 * 16, 0);
     check("rows", static_cast<double>(r.size()), 80, 0);
     check_text("first row (index 1000, demodulators 1 and 3)", r.empty() ? "" : r[0], expect_row(1000, 100.0, cols, 0x5));
-    check_text("row 50 (index 1050, demodulator 3 off: its cells empty)", r.size() > 50 ? r[50] : "",
+    check_text("row 50 (index 1050, demodulator 3 without values: its cells empty)", r.size() > 50 ? r[50] : "",
                expect_row(1050, 100.0, cols, 0x1));
-    LockinDiskView v;
-    lkd_view(&h, &v);
-    check("the view's mask: demodulators 1 and 3", v.mask, 0x5, 0);
-    check("the view's first and last index", static_cast<double>(v.first * 10000 + v.last), 1000 * 10000 + 1079, 0);
+    check("the scan: frames", static_cast<double>(scan.frames), 80, 0);
+    check("the scan: first and last index", static_cast<double>(scan.first * 10000 + scan.last), 1000 * 10000 + 1079, 0);
+    check("the scan: demodulators with values, 1 and 3 (bits)",
+          (scan.has[0] ? 1 : 0) + (scan.has[1] ? 2 : 0) + (scan.has[2] ? 4 : 0), 5, 0);
+    check("the scan: demodulator 3 from index 1000 to 1049", static_cast<double>(scan.first_at[2] * 10000 + scan.last_at[2]),
+          1000 * 10000 + 1049, 0);
+    add(&h, folder, 1080, 20, 0x3);  // demodulator 2 too: not in the block being gathered, so a block of its own
+    r = rows(&h, {0, 1});
+    check("a new demodulator: bytes of the second block, 48 + 20 x 4 x 4", static_cast<double>(lkd_bytes(&h)),
+          48 + 80 * 16 + 48 + 20 * 16, 0);
+    check_text("  row 80 (index 1080, demodulators 1 and 2)", r.size() > 80 ? r[80] : "",
+               expect_row(1080, 100.0, {0, 1}, 0x3));
+    check_text("  row 79 (index 1079, demodulator 2 empty)", r.size() > 79 ? r[79] : "",
+               expect_row(1079, 100.0, {0, 1}, 0x1));
+
     std::printf("Clear while a view is out: the files wait for its release\n");
+    lkd_view(&h, &v);
     lkd_clear(&h);
     check("after Clear: frames", static_cast<double>(lkd_frames(&h)), 0, 0);
     check("after Clear, the view out: its file still there", seg_files(dir), 1, 0);
     lkd_release(&h);
     check("after the release: no file", seg_files(dir), 0, 0);
 
-    std::printf("the length kept: 10 s at 100 frames/s, segments of 1 s\n");
+    std::printf("the length kept: 10 s at 100 frames/s, blocks and segments of 1 s\n");
     lkd_set_seconds(&h, 10.0);
     for (int64_t i = 0; i < 3000; i += 50) add(&h, folder, i, 50, 0x1);
-    check("frames kept (10 s x 100)", static_cast<double>(lkd_frames(&h)), 1000, 0);
-    check("segment files: the 10 s and the one being cut", seg_files(dir), 11, 1);
+    // a block is written once it spans 1 s: three batches of 50, 150 frames, each in a segment of its own since the
+    // next block begins 1.5 s after the segment; the newest is index 2999, the length reaches back to 1999, and the
+    // segments of indices 150k to 150k + 149 that end before it (k up to 12) are gone: k = 13 to 19 stay
+    check("frames kept: 10 s x 100 and the frame at either end", static_cast<double>(lkd_frames(&h)), 1001, 0);
+    check("segment files: k = 13 to 19", seg_files(dir), 7, 0);
     r = rows(&h, {0});
-    check("rows written", static_cast<double>(r.size()), 1000, 0);
-    check_text("the oldest row: index 2000", r.empty() ? "" : r[0], expect_row(2000, 100.0, {0}, 0x1));
+    check("rows written", static_cast<double>(r.size()), 1001, 0);
+    check_text("the oldest row: index 1999", r.empty() ? "" : r[0], expect_row(1999, 100.0, {0}, 0x1));
 
-    std::printf("started again: a new rate, an index going back\n");
-    add(&h, folder, 5000, 20, 0x1, 50.0);
-    check("a new rate: only its frames", static_cast<double>(lkd_frames(&h)), 20, 0);
+    std::printf("by capture index: the output rate rises and falls, the history goes on\n");
+    lkd_clear(&h);
+    lkd_set_seconds(&h, 36000.0);
+    add(&h, folder, 0, 200, 0x1, 100.0, 480, 48000.0);
+    add(&h, folder, 200 * 480, 100, 0x1, 200.0, 240, 48000.0);
+    add(&h, folder, 200 * 480 + 100 * 240, 10, 0x1, 100.0, 480, 48000.0);
+    check("frames kept across both changes", static_cast<double>(lkd_frames(&h)), 310, 0);
+    r = rows(&h, {0}, &scan);
+    check("rows", static_cast<double>(r.size()), 310, 0);
+    check_text("row 200, the first at 200 Sa/s: 2.0 s", r.size() > 200 ? r[200] : "", expect_row(96000, 48000.0, {0}, 0x1));
+    check_text("row 300, the first at 100 Sa/s again: 2.5 s", r.size() > 300 ? r[300] : "",
+               expect_row(120000, 48000.0, {0}, 0x1));
+    check("the scan: the last index, 120000 + 9 x 480", static_cast<double>(scan.last), 120000 + 9 * 480, 0);
+
+    std::printf("started again: an index going back, another index rate, another rate by the frame's index\n");
+    add(&h, folder, 1000, 20, 0x1, 100.0, 480, 48000.0);
+    check("an index below the end (a new capture): only its frames", static_cast<double>(lkd_frames(&h)), 20, 0);
+    add(&h, folder, 1000000, 5, 0x1, 100.0, 441, 44100.0);
+    check("another index rate: only its frames", static_cast<double>(lkd_frames(&h)), 5, 0);
+    add(&h, folder, 0, 30, 0x1, 100.0);
+    check("by the frame's index after capture time: only its frames", static_cast<double>(lkd_frames(&h)), 30, 0);
+    add(&h, folder, 30, 20, 0x1, 50.0);
+    check("by the frame's index, another rate: only its frames", static_cast<double>(lkd_frames(&h)), 20, 0);
+    rows(&h, {0});
     check("  its files", seg_files(dir), 1, 0);
-    add(&h, folder, 100, 20, 0x1, 50.0);
-    check("an index going back (a new lock-in stream): only its frames", static_cast<double>(lkd_frames(&h)), 20, 0);
 
     std::printf("another data folder; the files of an earlier run\n");
     const fs::path other = base / "other";
@@ -131,6 +175,7 @@ int main() {
     std::ofstream(other / "lockin_history" / "notes.txt") << "not ours";
     add(&h, other.string(), 200, 10, 0x1, 50.0);
     check("the old folder's files deleted", seg_files(dir), 0, 0);
+    rows(&h, {0});
     check("the new folder: the earlier run's file gone, one new", seg_files((other / "lockin_history").string()), 1, 0);
     check("  a file that is not a segment stays (1 = yes)",
           fs::exists(other / "lockin_history" / "notes.txt") ? 1.0 : 0.0, 1, 0);
@@ -141,6 +186,7 @@ int main() {
     bad.enabled = true;
     std::ofstream(base / "a_file") << "x";
     add(&bad, (base / "a_file").string(), 0, 10, 0x1);  // its "lockin_history" would lie inside a file
+    check("a view when the block cannot be written (1 = taken)", lkd_view(&bad, &v) ? 1 : 0, 0, 0);
     check("an error is said (1 = yes)", bad.error.empty() ? 0.0 : 1.0, 1, 0);
     check("  no frames kept", static_cast<double>(lkd_frames(&bad)), 0, 0);
     std::printf("  (the error: %s)\n", bad.error.c_str());

@@ -8,6 +8,7 @@
 // state message carries them as the Python gateway did; the Files part adds the history fields to the state's copy.
 #include "lockin.h"
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <complex>
@@ -41,6 +42,7 @@ static std::string g_stream_name;
 static bool g_reader_started = false;
 static uint64_t g_reader_next = 0;
 static std::vector<float> g_reader_buf;
+static std::vector<BlockRecord> g_recs;  // the lock-in stream's block records of a poll
 
 static LockinCalFactor g_cal_factor = nullptr;
 static LockinCalName g_cal_name = nullptr;
@@ -465,6 +467,42 @@ static bool poll_stream(uint64_t* first, uint64_t* frames) {
     return true;
 }
 
+// A run of lock-in frames whose capture indices go on D apart: frames first .. first + frames - 1 of the lock-in
+// stream, the first at capture index `capture`.
+struct LockinPiece {
+    uint64_t first, frames;
+    int64_t capture;
+};
+
+// The frames first .. first + frames - 1 in runs by capture index, from the lock-in stream's block records: a record's
+// device_position is the capture index of its first output, its outputs D capture frames apart (interfaces.md, Section
+// 16.2). Empty when the records do not reach back to `first` (overwritten) or D is not known; frames that no record
+// covers are left out.
+static void capture_pieces(uint64_t first, uint64_t frames, uint64_t D, std::vector<LockinPiece>* out) {
+    out->clear();
+    if (D == 0 || g_stream == nullptr) return;
+    if (g_recs.size() < 1024) g_recs.resize(1024);
+    bool complete = false;
+    const uint64_t n = blocks_copy_since(&g_stream->v.blocks, first, g_recs.data(), g_recs.size(), &complete);
+    if (!complete) return;
+    const uint64_t end = first + frames;
+    for (uint64_t r = 0; r < n; ++r) {
+        const BlockRecord& b = g_recs[r];
+        const uint64_t a = std::max<uint64_t>(b.first_index, first);
+        const uint64_t e = std::min<uint64_t>(b.first_index + b.frames, end);
+        if (a >= e) continue;
+        const int64_t cap = static_cast<int64_t>(b.device_position + (a - b.first_index) * D);
+        if (!out->empty()) {
+            LockinPiece& p = out->back();
+            if (p.first + p.frames == a && p.capture + static_cast<int64_t>(p.frames * D) == cap) {
+                p.frames += e - a;
+                continue;
+            }
+        }
+        out->push_back({a, e - a, cap});
+    }
+}
+
 // ---- the snapshot and the stream, every pass (gateway.py, _send_lockin) ------------------------------------------------
 
 // Forwards new lock-in stream frames (binary kind 4, channel-major) at every pass and the snapshot (JSON type "lockin")
@@ -487,7 +525,10 @@ void lockin_tick(double t) {
                 lockin_apply_calibration(&snap);
                 g_snap = snap;
                 g_have_snap = true;
-                if (view_wanted(V_LOCKIN)) send_view(V_LOCKIN, lockin_snapshot_json(&g_snap), false);
+                // newest-only: each snapshot holds every value as it is now, and a page shows the newest (a hidden
+                // Lock-in page keeps only the newest), so a newer one takes the place of one still waiting
+                // (interfaces.md, Section 8.11)
+                if (view_wanted(V_LOCKIN)) send_view_newest(V_LOCKIN, KEY_LOCKIN, lockin_snapshot_json(&g_snap));
                 // the impedance page's spot mode (interfaces.md, Section 13.1)
                 if (g_snapshot_hook != nullptr) g_snapshot_hook(&g_snap);
             }
@@ -497,24 +538,36 @@ void lockin_tick(double t) {
     if (!poll_stream(&first, &frames)) return;
     const uint32_t ch = g_stream->channels;
     const double rate = static_cast<double>(g_stream->rate);
-    // kept for /api/trace/lockin_stream.csv (the Files part)
-    if (g_history_add != nullptr) {
-        // the demodulators on: the engine's snapshot, else the settings (plan Section 53)
-        uint32_t mask = 0;
-        for (int j = 0; j < kLockinDemods; ++j) {
-            yyjson_mut_val* c = cfg_rec("demods", j);
-            if (g_have_snap ? g_snap.demods[j].enabled : (c != nullptr && jbool(c, "on", false))) mask |= 1u << j;
-        }
-        g_history_add(first, rate, g_reader_buf.data(), frames, ch, mask);
-    }
-    if (view_wanted(V_LOCKIN)) {
-        std::string msg = bin_header(4, ch, static_cast<uint32_t>(frames), 0, static_cast<double>(first) / rate, 1.0 / rate);
-        std::vector<float> cm(static_cast<size_t>(frames * ch));
-        for (uint64_t i = 0; i < frames; ++i)
+    // The time of a frame is its capture index over the capture rate, the same time base whatever the output rate
+    // (D = f_s / rate capture frames apart, a whole number: Section 16.1), so that a new rate keeps the page's plots
+    // and the history; without the capture rate or the block records, the lock-in frame's index over the output rate,
+    // which starts again with each stream (interfaces.md, Section 16.2).
+    const double fs = G->stream != nullptr ? static_cast<double>(G->stream->rate) : 0.0;
+    const double ratio = rate > 0.0 ? fs / rate : 0.0;
+    const uint64_t D = ratio >= 1.0 && std::fabs(ratio - std::nearbyint(ratio)) < 1e-9 * ratio
+                           ? static_cast<uint64_t>(std::nearbyint(ratio)) : 0;
+    static std::vector<LockinPiece> pieces;
+    capture_pieces(first, frames, D, &pieces);
+    const bool by_capture = !pieces.empty();
+    if (!by_capture) pieces.assign(1, {first, frames, static_cast<int64_t>(first)});
+    for (const LockinPiece& p : pieces) {
+        const float* data = g_reader_buf.data() + static_cast<size_t>((p.first - first) * ch);
+        const uint64_t step = by_capture ? D : 1;
+        const double per_s = by_capture ? fs : rate;
+        // kept for /api/trace/lockin_stream.csv (the Files part)
+        if (g_history_add != nullptr)
+            g_history_add(static_cast<uint64_t>(p.capture), step, rate, by_capture ? fs : 0.0, data, p.frames, ch);
+        if (!view_wanted(V_LOCKIN)) continue;
+        std::string msg = bin_header(4, ch, static_cast<uint32_t>(p.frames), 0, static_cast<double>(p.capture) / per_s,
+                                     1.0 / rate);
+        std::vector<float> cm(static_cast<size_t>(p.frames * ch));
+        for (uint64_t i = 0; i < p.frames; ++i)
             for (uint32_t k = 0; k < ch; ++k)
-                cm[static_cast<size_t>(k * frames + i)] = g_reader_buf[static_cast<size_t>(i * ch + k)];
+                cm[static_cast<size_t>(k * p.frames + i)] = data[static_cast<size_t>(i * ch + k)];
         bin_append_f32s(&msg, cm.data(), cm.size());
-        send_view(V_LOCKIN, msg, true);
+        // a time series: beyond the page's budget its oldest messages are dropped, and the page draws on across the
+        // forward jump of x0 (interfaces.md, Sections 8 and 8.11)
+        send_view_series(V_LOCKIN, SERIES_LOCKIN, std::move(msg), true);
     }
 }
 

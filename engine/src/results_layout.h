@@ -102,11 +102,15 @@ struct PersistResultInfo {
     uint64_t records;        // traces counted since the last clear
     uint64_t skipped;        // traces not counted: they overlapped the trace before, or their frames were lost
     double length;           // records or seconds (PERSIST_SECONDS) after which a hit has faded to 1/255; 0: infinite
-    double fade;             // seconds: how far the whole picture has faded since the latest trace (1 in records)
+    // Seconds: how far the whole picture had faded since the latest trace when it was published (1 in records). The
+    // bytes do not include it: the page multiplies them by sqrt(fade) and goes on fading (interfaces.md, Section 24.5).
+    double fade;
     double tag;              // the number the client gave with its latest setting, to match pictures to settings
     uint64_t dropped;        // triggers the scope accepted but lost because its queue was full
+    uint32_t first_row;      // the rows any channel touched since the last clear, first_row .. end_row - 1: every
+    uint32_t end_row;        // byte outside them is 0 (persistence.h, persist_rows); 0 and 0 when none
 };
-static_assert(sizeof(PersistResultInfo) == 64);
+static_assert(sizeof(PersistResultInfo) == 72);  // within the 104 bytes from byte 152 of the buffer header
 
 // RES_HARMONICS metadata at byte 152 of ResultBuffer: what the request asked for.
 struct HarmonicsResultInfo {

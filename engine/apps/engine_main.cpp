@@ -709,7 +709,8 @@ int main(int argc, char** argv) {
         }
     }
     // List the input's controls: full at an open (the tools and the codec read again, the digital gains put at 0 dB),
-    // the values alone otherwise.
+    // otherwise the values, with the slow sources only when the platform's layer sees a reason for them
+    // (input_controls_refresh.h).
     auto controls_update = [&](bool full, bool zero_digital) {
         if (ic_map.base != nullptr)
             input_controls_update(ic_map.base, in.slot >= 0 ? &in.ws : nullptr, g_channel_map, full, zero_digital);
@@ -1015,7 +1016,7 @@ int main(int argc, char** argv) {
     PassConfig pass_cfg = {0.002, 0.0, 0.0, 0};
     double pass_gain_limit_db = 0.0;
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
-    uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0, controls_ticks = 0;
+    uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0;
     VolumeSeen vol_in, vol_out;  // the last Windows volume settings read for the input and the output
     bool shutdown = false;
     FraRun fra;
@@ -1890,7 +1891,16 @@ int main(int argc, char** argv) {
                     break;
                 }
                 meters_interval = r->args[0];
-                live_meters_set(&live, meters_interval);
+                // Switched on from off (a client that turned the bank off while nobody read it asks for it again,
+                // Section 19.3): the bank starts afresh, as at an open of the input, so that no time weighting, filter
+                // state, Leq or hold carries what was measured before the pause and no interval spans it; the harmonic
+                // readings as they were set, their reference handed over again by the main loop.
+                if (!live.meters_on && meters_interval > 0.0 && live_meters_init(&live, kMetersSlot, meters_interval)) {
+                    if (mh.on) live_meters_harmonics(&live, true, mh.window);
+                    mh.sent = false;
+                } else {
+                    live_meters_set(&live, meters_interval);
+                }
                 r->results[0] = live.meters_on ? live.meters.interval_s : 0.0;
                 r->results[1] = static_cast<double>(live.meters.interval_frames);
                 reply(r, 0, live.meters_on ? "meters on" : "meters off");
@@ -2791,17 +2801,12 @@ int main(int argc, char** argv) {
         }
         if (t - t_volume >= 1000) {
             t_volume = t;  // the user or another program can move Windows' volume while the engine runs
-            // The input's controls: their values each second, PipeWire's state every fifth second while its tools
-            // answer, including when their output was not usable or showed a source that is not a microphone; after a
-            // missing tool, a time-out or an error exit (shown in the status) only an open or code 67 runs them again,
-            // so that a tool that hangs does not hold this thread every few seconds.
-            bool tools_fine = true;
-            if (ic_map.base != nullptr) {
-                const int32_t pw = input_statuses(ic_map.base)[kSourcePipeWire].code;
-                tools_fine = pw == SRC_OK || pw == SRC_NOT_USED || pw == SRC_NOT_APPLIED || pw == SRC_BAD_OUTPUT ||
-                             pw == SRC_WRONG_SOURCE;  // read again, so that a microphone connected again is followed
-            }
-            controls_update(++controls_ticks % 5 == 0 && tools_fine, false);
+            // The input's controls: their values each second, which ALSA keeps in the engine's memory from the card's
+            // events (Windows: the endpoint's level); the codec's description and PipeWire's pw-dump only after an
+            // event of the card's controls, or for PipeWire now and then, as the platform's layer decides, which also
+            // keeps the rule that a missing, hung or failing tool runs again only at an open or on code 67
+            // (input_controls_refresh.h; interfaces.md, Section 28.3).
+            controls_update(false, false);
             if (in.slot >= 0)
                 poll_volume(host_status(&host, in.slot), &in.ws, &vol_in, &host.control.events,
                             static_cast<uint32_t>(in.slot), ring_write_count(&host.slots[in.slot].views.ring));

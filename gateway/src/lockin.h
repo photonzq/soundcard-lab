@@ -118,10 +118,10 @@ void lockin_apply_calibration(LockinSnapshot* s);
 // the lock-in stream (frames x channels, frame-major float32, the first one's lock-in index and the stream's rate), and
 // the history's length in seconds from a page's "history_s" (NaN when that is not a number: the length stays, as
 // Python's _num with the history's own length as the default gives).
-// mask: the demodulators on, bit j for demodulator j + 1; clear: the page's Clear CSV (plan Section 53).
-typedef void (*LockinHistoryAdd)(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels,
-                                 uint32_t mask);
+typedef void (*LockinHistoryAdd)(uint64_t first, uint64_t step, double rate, double index_rate, const float* data,
+                                 uint64_t frames, uint32_t channels);
 typedef void (*LockinHistorySeconds)(double seconds);
+// clear: the Lock-in page's Clear CSV, after its question (plan Section 53).
 typedef void (*LockinHistoryClear)();
 void lockin_set_history_hooks(LockinHistoryAdd add, LockinHistorySeconds set_seconds,
                               LockinHistoryClear clear = nullptr);

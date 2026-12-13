@@ -80,6 +80,7 @@ struct Demodulator {
     // the means before each output: this block's plain sum S and position-weighted sum P (re, im), the last block's P
     double ms_r, ms_i, mp_r, mp_i, mq_r, mq_i;
     uint64_t means_index;     // capture index from which the means hold only frames of the present block layout
+    uint64_t means_whole_at;  // the first capture index at which an output's means are whole again after a new D
     double ref_hz;            // h f_r
     bool overload;            // an input sample reached |x| >= 0.999 within the hold before the latest output
     uint64_t overload_last;   // 1 + the capture index of the last such sample, 0 for none since the filter started
@@ -94,7 +95,7 @@ struct Demodulator {
 
 struct LockinOutput {
     uint64_t index;           // capture index of the output
-    float xy[2 * kMaxDemods]; // X, Y of every demodulator (0 for those off)
+    float xy[2 * kMaxDemods]; // X, Y of every demodulator (NaN for one off, or whose means are not whole after a new D)
 };
 
 struct LockinBank {

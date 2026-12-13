@@ -214,6 +214,48 @@ static void check_noise_weighting() {
     check("LAeq - LZeq of white noise (dB)", r[MC_LAEQ] - r[MC_LZEQ], expected, 0.1);
 }
 
+// The bank switched off and on again by code 80 (Section 19.3): while off the engine feeds it nothing, and switched on
+// from off it starts afresh (live_meters_init, as engine_main does), so that its first interval holds only what came
+// after the pause. A loud tone before the pause, a quiet one after it, at a later input index.
+static void check_restart() {
+    std::printf("the bank switched off during a loud tone and on again during a quiet one\n");
+    const double fs = 48000.0, loud = 0.5, quiet = 0.005;
+    const double t_fast = 0.125, t_slow = 1.0, interval = 0.1;
+    MeterBank m;
+    meters_init(&m, fs, 1, interval);
+    run(&m, tone(fs, 1000.0, loud, 2.0));
+    const std::vector<float> after = tone(fs, 1000.0, quiet, interval);
+    const uint64_t later = static_cast<uint64_t>(10.0 * fs);  // the input index where the bank comes on again
+
+    MeterBank fresh = m;
+    meters_init(&fresh, fs, 1, interval);  // what code 80 does when it switches the bank on from off
+    const uint32_t done = meters_feed(&fresh, after.data(), later, after.size(), false);
+    const double quiet_db = 20.0 * std::log10(quiet);
+    // A 1 kHz tone's largest sample at 48 kHz lies at most this fraction below its peak (half a sample from it).
+    const double sampled = 1.0 - std::cos(kPi / 48.0);
+    check("fresh start: intervals completed by one interval of frames", done, 1, 0);
+    check("fresh start: flags of the first interval (1 valid, no break)", fresh.row[MC_FLAGS], 1.0, 0.0);
+    check("fresh start: time integrated (s)", fresh.row[MC_LEQ_SECONDS], interval, 1e-6);
+    check("fresh start: peak hold, the quiet tone's (FS)", fresh.row[MC_PEAK_HOLD], quiet, quiet * sampled);
+    check("fresh start: LZeq, the quiet tone's (dB)", fresh.row[MC_LZEQ], quiet_db, 0.05);
+    // The time weightings rise from no signal, as after an open of the input: the level times 1 - exp(-T / tau).
+    check("fresh start: LZF after one interval, rising with Fast from nothing (dB)", fresh.row[MC_LZF],
+          quiet_db + 10.0 * std::log10(1.0 - std::exp(-interval / t_fast)), 0.1);
+    check("fresh start: LZS after one interval, rising with Slow from nothing (dB)", fresh.row[MC_LZS],
+          quiet_db + 10.0 * std::log10(1.0 - std::exp(-interval / t_slow)), 0.1);
+
+    // Without the fresh start (a new interval only, as code 80 does while the bank is on) the time weightings and the
+    // holds carry the loud tone across the pause: the Slow level stays near the loud tone's, some 39 dB too high.
+    MeterBank kept = m;
+    meters_set_interval(&kept, interval);
+    meters_feed(&kept, after.data(), later, after.size(), false);
+    const double ms_paused = m.ch[0].ms_slow[MW_Z];  // the Slow mean square as the pause left it
+    const double ms_quiet = quiet * quiet / 2.0, k = std::exp(-interval / t_slow);
+    check("without it: LZS after one interval, still near the loud tone's (dB)", kept.row[MC_LZS],
+          10.0 * std::log10(2.0 * (ms_paused * k + ms_quiet * (1.0 - k))), 0.1);
+    check("without it: peak hold, still the loud tone's (FS)", kept.row[MC_PEAK_HOLD], loud, loud * sampled);
+}
+
 static void check_break_flag() {
     std::printf("a break in the data\n");
     MeterBank m;
@@ -391,6 +433,7 @@ int main() {
     check_time_weighting();
     check_leq_and_holds();
     check_noise_weighting();
+    check_restart();
     check_break_flag();
     check_harmonic_readings();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);

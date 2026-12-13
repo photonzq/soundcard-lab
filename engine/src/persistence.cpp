@@ -255,3 +255,16 @@ void persist_encode(const Persist* p, uint32_t channel, double fade, uint8_t* ou
     vk_sqrt_u8(p->hits + channel * px + first, end - first, fade / peak, out + first);
     std::memset(out + end, 0, px - end);
 }
+
+void persist_rows(const Persist* p, uint32_t* first, uint32_t* end) {
+    uint32_t a = p->cfg.height, b = 0;
+    if (p->hits && p->records > 0)
+        for (uint32_t c = 0; c < p->channels; ++c) {
+            a = std::min(a, p->extent[c].first);
+            b = std::max(b, p->extent[c].end);
+        }
+    if (b > p->cfg.height) b = p->cfg.height;
+    if (a >= b) a = b = 0;
+    *first = a;
+    *end = b;
+}

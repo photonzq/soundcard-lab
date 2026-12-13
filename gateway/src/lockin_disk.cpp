@@ -2,6 +2,7 @@
 #include "lockin_disk.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -15,21 +16,45 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr uint32_t kMagic = 0x31484B4Cu;  // "LKH1" read as little-endian bytes
+constexpr size_t kBlockBytes = 4u << 20;  // a block is written once its values reach this size, whatever its span
+constexpr uint64_t kBlockFrames = 1u << 24;
 
 struct BlockHeader {
     uint32_t magic;
     uint32_t frames;
     int64_t first;
+    int64_t step;
     double rate;
+    double index_rate;
     uint32_t mask;
     uint32_t per_frame;  // values per frame: 2 per demodulator in the mask
 };
-static_assert(sizeof(BlockHeader) == 32);
+static_assert(sizeof(BlockHeader) == 48);
 
 uint32_t bits(uint32_t m) {
     uint32_t n = 0;
     for (; m; m &= m - 1) ++n;
     return n;
+}
+
+double per_s(const LockinDisk* h) { return h->index_rate > 0.0 ? h->index_rate : h->rate; }
+
+// The span of a segment and of a block in seconds of the time base: an hour, or a tenth of the length kept when that
+// is shorter, at least a second; a block at most 10 s of it.
+double segment_seconds(const LockinDisk* h) { return std::min(3600.0, std::max(h->seconds / 10.0, 1.0)); }
+double block_seconds(const LockinDisk* h) { return std::min(10.0, segment_seconds(h)); }
+
+// The first index within the length kept: the frames within `seconds` of the newest (end - 1), both ends included, as
+// the memory history's download takes them (trace_lockin_stream).
+int64_t cutoff_of(const LockinDisk* h) {
+    return h->end - 1 - static_cast<int64_t>(std::llround(h->seconds * per_s(h)));
+}
+
+// The frames of a block at or after the cutoff.
+uint64_t frames_from(const LockinDiskBlock& b, int64_t cut) {
+    if (b.frames == 0 || b.first >= cut) return b.frames;
+    const uint64_t skip = static_cast<uint64_t>((cut - b.first + b.step - 1) / b.step);
+    return skip >= b.frames ? 0 : b.frames - skip;
 }
 
 // Delete a file now, or once no view is out.
@@ -49,12 +74,20 @@ void close_current(LockinDisk* h) {
     }
 }
 
-// Delete every segment and forget them (the rate and the end too).
+void drop_pending(LockinDisk* h) {
+    h->pend = LockinDiskBlock{};
+    h->pend_mask = 0;
+    h->pend_values.clear();
+}
+
+// Delete every segment and forget them, the block being gathered and the end too.
 void drop_all(LockinDisk* h) {
     close_current(h);
     for (const auto& s : h->segs) drop_file(h, s.path);
     h->segs.clear();
+    drop_pending(h);
     h->rate = 0.0;
+    h->index_rate = 0.0;
     h->has_end = false;
     h->end = 0;
 }
@@ -71,21 +104,12 @@ void remove_leftovers(LockinDisk* h) {
     }
 }
 
-// Frames a segment holds at most: an hour, or a tenth of the length kept when that is shorter, at least one frame.
-uint64_t segment_frames(const LockinDisk* h) {
-    const double s = std::min(3600.0, std::max(h->seconds / 10.0, 1.0));
-    return static_cast<uint64_t>(std::max(1.0, std::floor(s * h->rate)));
-}
-
-int64_t cutoff_of(const LockinDisk* h) {
-    return h->end - static_cast<int64_t>(std::llround(h->seconds * h->rate));
-}
-
-// Whole segments older than the length kept go (the open one stays).
+// Whole segments older than the length kept go.
 void trim(LockinDisk* h) {
-    if (!h->has_end || h->rate <= 0.0) return;
+    if (!h->has_end) return;
     const int64_t cut = cutoff_of(h);
-    while (h->segs.size() > 1 && h->segs.front().end <= cut) {
+    while (!h->segs.empty() && h->segs.front().last < cut) {
+        if (h->segs.size() == 1) close_current(h);  // the open segment itself
         drop_file(h, h->segs.front().path);
         h->segs.erase(h->segs.begin());
     }
@@ -96,17 +120,85 @@ bool open_segment(LockinDisk* h, int64_t first) {
     fs::create_directories(fs_path(h->dir), ec);
     LockinDiskSegment s;
     s.path = fs_text(fs_path(h->dir) / ("seg-" + std::to_string(h->next_file++) + ".lkh"));
-    s.first = s.end = first;
+    s.first = s.last = first;
+    errno = 0;
 #ifdef _WIN32
     h->cur = _wfopen(fs_path(s.path).wstring().c_str(), L"wb");
 #else
     h->cur = std::fopen(s.path.c_str(), "wb");
 #endif
     if (h->cur == nullptr) {
-        h->error = "the history could not be written to " + h->dir + (ec ? ": " + ec.message() : "");
+        const std::string why = ec ? ec.message() : errno ? std::generic_category().message(errno) : "";
+        h->error = "the history could not be written to " + h->dir + (why.empty() ? "" : ": " + why);
         return false;
     }
     h->segs.push_back(s);
+    return true;
+}
+
+// Write the block being gathered to the newest segment, or to a new one when the newest spans its time already.
+void flush_pending(LockinDisk* h) {
+    if (h->pend.frames == 0) return;
+    if (!h->error.empty()) {
+        drop_pending(h);
+        return;
+    }
+    if (h->cur == nullptr ||
+        static_cast<double>(h->pend.first - h->segs.back().first) >= segment_seconds(h) * per_s(h)) {
+        close_current(h);
+        if (!open_segment(h, h->pend.first)) {
+            drop_pending(h);
+            return;
+        }
+    }
+    const BlockHeader hd = {kMagic,      static_cast<uint32_t>(h->pend.frames), h->pend.first, h->pend.step,
+                            h->pend_rate, h->index_rate, h->pend_mask, 2 * bits(h->pend_mask)};
+    const std::vector<float>& v = h->pend_values;
+    if (std::fwrite(&hd, sizeof(hd), 1, h->cur) != 1 ||
+        (!v.empty() && std::fwrite(v.data(), sizeof(float), v.size(), h->cur) != v.size())) {
+        h->error = "the history could not be written to " + h->dir + " (the disk may be full)";
+        close_current(h);
+        drop_pending(h);
+        return;
+    }
+    LockinDiskSegment& s = h->segs.back();
+    s.blocks.push_back(h->pend);
+    s.frames += h->pend.frames;
+    s.bytes += sizeof(hd) + v.size() * sizeof(float);
+    s.last = h->pend.first + static_cast<int64_t>(h->pend.frames - 1) * h->pend.step;
+    drop_pending(h);
+}
+
+// Read every block of a view in turn: fn(header, values) for each; false if a file could not be read or fn said so.
+bool each_block(const LockinDiskView& v, const std::function<bool(const BlockHeader&, const float*)>& fn) {
+    std::vector<float> vals;
+    for (size_t k = 0; k < v.paths.size(); ++k) {
+#ifdef _WIN32
+        std::FILE* f = _wfopen(fs_path(v.paths[k]).wstring().c_str(), L"rb");
+#else
+        std::FILE* f = std::fopen(v.paths[k].c_str(), "rb");
+#endif
+        if (f == nullptr) return false;
+        uint64_t left = v.bytes[k];
+        bool ok = true;
+        while (ok && left >= sizeof(BlockHeader)) {
+            BlockHeader hd;
+            if (std::fread(&hd, sizeof(hd), 1, f) != 1 || hd.magic != kMagic || hd.step < 1) {
+                ok = false;
+                break;
+            }
+            const size_t n = static_cast<size_t>(hd.frames) * hd.per_frame;
+            vals.resize(n);
+            if (n && std::fread(vals.data(), sizeof(float), n, f) != n) {
+                ok = false;
+                break;
+            }
+            left -= std::min<uint64_t>(left, sizeof(hd) + n * sizeof(float));
+            ok = fn(hd, vals.data());
+        }
+        std::fclose(f);
+        if (!ok) return false;
+    }
     return true;
 }
 
@@ -117,9 +209,9 @@ void lkd_set_seconds(LockinDisk* h, double seconds) {
     trim(h);
 }
 
-void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, double rate, const float* data, uint64_t frames,
-             uint32_t channels, uint32_t mask) {
-    if (!h->enabled || frames == 0 || folder.empty()) return;
+void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, int64_t step, double rate, double index_rate,
+             const float* data, uint64_t frames, uint32_t channels) {
+    if (!h->enabled || frames == 0 || folder.empty() || step < 1 || !(rate > 0.0) || !(index_rate >= 0.0)) return;
     const std::string dir = fs_text(fs_path(folder) / "lockin_history");
     if (dir != h->dir) {  // a new data folder (or the first frames): start there, without an earlier run's files
         drop_all(h);
@@ -127,42 +219,46 @@ void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, double rat
         h->error.clear();
         remove_leftovers(h);
     }
-    if (h->rate != rate || (h->has_end && first < h->end)) {  // a new output rate or a new lock-in stream
+    // as stream_history_add_spaced: another index rate, an index below the end, or by the lock-in frame's index
+    // another rate is another time base
+    if (h->has_end && (h->index_rate != index_rate || first < h->end || (index_rate == 0.0 && h->rate != rate))) {
         drop_all(h);
-        h->rate = rate;
         h->error.clear();
     }
-    if (!h->error.empty()) return;  // writing failed: nothing more until Clear or another folder
-    mask &= (1u << std::min<uint32_t>(kLockinDiskDemods, channels / 2)) - 1u;
-    const uint32_t per = 2 * bits(mask);
-    if (h->cur == nullptr || h->segs.back().frames >= segment_frames(h)) {
-        close_current(h);
-        if (!open_segment(h, first)) return;
-    }
-    BlockHeader hd = {kMagic, static_cast<uint32_t>(frames), first, rate, mask, per};
-    std::vector<float> v(static_cast<size_t>(frames) * per);
-    for (uint64_t i = 0; i < frames; ++i) {
-        uint32_t k = 0;
-        for (int j = 0; j < kLockinDiskDemods; ++j)
-            if (mask & (1u << j)) {
-                v[i * per + k++] = data[i * channels + 2 * j];
-                v[i * per + k++] = data[i * channels + 2 * j + 1];
-            }
-    }
-    const size_t bytes = sizeof(hd) + v.size() * sizeof(float);
-    if (std::fwrite(&hd, sizeof(hd), 1, h->cur) != 1 ||
-        (!v.empty() && std::fwrite(v.data(), sizeof(float), v.size(), h->cur) != v.size())) {
-        h->error = "the history could not be written to " + h->dir + " (the disk may be full)";
-        close_current(h);
-        return;
-    }
-    LockinDiskSegment& s = h->segs.back();
-    s.frames += frames;
-    s.bytes += bytes;
-    s.end = first + static_cast<int64_t>(frames);
-    s.mask |= mask;
+    h->index_rate = index_rate;
+    h->rate = rate;
     h->has_end = true;
-    h->end = s.end;
+    h->end = first + static_cast<int64_t>(frames - 1) * step + 1;
+    if (!h->error.empty()) return;  // writing failed: nothing more until Clear, a new stream or another folder
+    // the demodulators with a value in this batch
+    const int demods = static_cast<int>(std::min<uint32_t>(kLockinDiskDemods, channels / 2));
+    uint32_t mask = 0;
+    for (int j = 0; j < demods; ++j)
+        for (uint64_t i = 0; i < frames && !(mask & (1u << j)); ++i)
+            if (std::isfinite(data[i * channels + 2 * j]) || std::isfinite(data[i * channels + 2 * j + 1]))
+                mask |= 1u << j;
+    LockinDiskBlock& p = h->pend;
+    if (p.frames != 0 && (step != p.step || rate != h->pend_rate ||
+                          first != p.first + static_cast<int64_t>(p.frames) * p.step || (mask & ~h->pend_mask) != 0 ||
+                          p.frames + frames > kBlockFrames))
+        flush_pending(h);
+    if (!h->error.empty()) return;
+    if (p.frames == 0) {
+        p.first = first;
+        p.step = step;
+        h->pend_rate = rate;
+        h->pend_mask = mask;
+    }
+    for (uint64_t i = 0; i < frames; ++i)
+        for (int j = 0; j < demods; ++j)
+            if (h->pend_mask & (1u << j)) {
+                h->pend_values.push_back(data[i * channels + 2 * j]);
+                h->pend_values.push_back(data[i * channels + 2 * j + 1]);
+            }
+    p.frames += frames;
+    if (static_cast<double>(static_cast<int64_t>(p.frames - 1) * p.step) >= block_seconds(h) * per_s(h) ||
+        h->pend_values.size() * sizeof(float) >= kBlockBytes)
+        flush_pending(h);
     trim(h);
 }
 
@@ -172,12 +268,17 @@ void lkd_clear(LockinDisk* h) {
 }
 
 uint64_t lkd_frames(const LockinDisk* h) {
-    if (h->segs.empty()) return 0;
+    if (!h->has_end) return 0;
+    const int64_t cut = cutoff_of(h);
     uint64_t n = 0;
-    for (const auto& s : h->segs) n += s.frames;
-    const int64_t before = cutoff_of(h) - h->segs.front().first;  // the oldest segment's frames older than the length
-    if (before > 0) n -= std::min<uint64_t>(n, static_cast<uint64_t>(before));
-    return n;
+    for (const auto& s : h->segs) {
+        if (s.first >= cut) {
+            n += s.frames;
+            continue;
+        }
+        for (const auto& b : s.blocks) n += frames_from(b, cut);
+    }
+    return n + frames_from(h->pend, cut);
 }
 
 uint64_t lkd_bytes(const LockinDisk* h) {
@@ -187,16 +288,20 @@ uint64_t lkd_bytes(const LockinDisk* h) {
 }
 
 bool lkd_view(LockinDisk* h, LockinDiskView* v) {
-    if (h->segs.empty() || h->rate <= 0.0) return false;
+    if (!h->has_end || !h->error.empty()) return false;
+    flush_pending(h);
+    if (h->segs.empty() || !h->error.empty()) return false;
     if (h->cur != nullptr) std::fflush(h->cur);
-    v->segs = h->segs;
-    v->rate = h->rate;
+    v->paths.clear();
+    v->bytes.clear();
+    for (const auto& s : h->segs) {
+        v->paths.push_back(s.path);
+        v->bytes.push_back(s.bytes);
+    }
     v->cutoff = cutoff_of(h);
-    v->mask = 0;
-    for (const auto& s : h->segs) v->mask |= s.mask;
-    v->first = std::max(v->cutoff, h->segs.front().first);
-    v->last = h->end - 1;
-    v->frames = lkd_frames(h);
+    v->rate = h->rate;
+    v->index_rate = h->index_rate;
+    v->per_s = per_s(h);
     ++h->readers;
     return true;
 }
@@ -211,60 +316,59 @@ void lkd_release(LockinDisk* h) {
     h->doomed.clear();
 }
 
+bool lkd_scan(const LockinDiskView& v, LockinDiskScan* out) {
+    *out = LockinDiskScan{};
+    return each_block(v, [&](const BlockHeader& hd, const float* vals) {
+        for (uint32_t i = 0; i < hd.frames; ++i) {
+            const int64_t idx = hd.first + static_cast<int64_t>(i) * hd.step;
+            if (idx < v.cutoff) continue;
+            if (out->frames++ == 0) out->first = idx;
+            out->last = idx;
+            const float* fr = vals + static_cast<size_t>(i) * hd.per_frame;
+            uint32_t at = 0;
+            for (int j = 0; j < kLockinDiskDemods; ++j) {
+                if (!(hd.mask & (1u << j))) continue;
+                if (std::isfinite(fr[at])) {
+                    if (!out->has[j]) out->first_at[j] = idx;
+                    out->has[j] = true;
+                    out->last_at[j] = idx;
+                }
+                at += 2;
+            }
+        }
+        return true;
+    });
+}
+
 bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns,
                     const std::function<bool(const std::string&)>& sink) {
     std::string out;
     out.reserve(1u << 20);
-    std::vector<float> vals;
-    for (const auto& s : v.segs) {
-#ifdef _WIN32
-        std::FILE* f = _wfopen(fs_path(s.path).wstring().c_str(), L"rb");
-#else
-        std::FILE* f = std::fopen(s.path.c_str(), "rb");
-#endif
-        if (f == nullptr) return false;
-        uint64_t left = s.bytes;  // what the view saw; later blocks are the next CSV's
-        while (left >= sizeof(BlockHeader)) {
-            BlockHeader hd;
-            if (std::fread(&hd, sizeof(hd), 1, f) != 1 || hd.magic != kMagic) {
-                std::fclose(f);
-                return false;
+    std::vector<int> at(columns.size());
+    const bool read = each_block(v, [&](const BlockHeader& hd, const float* vals) {
+        // the place of each column's X in a frame of this block, or -1 when the block has no values for it
+        for (size_t c = 0; c < columns.size(); ++c) {
+            const uint32_t bit = 1u << columns[c];
+            at[c] = (hd.mask & bit) ? static_cast<int>(2 * bits(hd.mask & (bit - 1))) : -1;
+        }
+        for (uint32_t i = 0; i < hd.frames; ++i) {
+            const int64_t idx = hd.first + static_cast<int64_t>(i) * hd.step;
+            if (idx < v.cutoff) continue;
+            out += repr_float(static_cast<double>(idx) / v.per_s);
+            const float* fr = vals + static_cast<size_t>(i) * hd.per_frame;
+            for (int a : at) {
+                out += ',';
+                if (a >= 0 && std::isfinite(fr[a])) out += repr_float(static_cast<double>(fr[a]));
+                out += ',';
+                if (a >= 0 && std::isfinite(fr[a + 1])) out += repr_float(static_cast<double>(fr[a + 1]));
             }
-            const size_t n = static_cast<size_t>(hd.frames) * hd.per_frame;
-            vals.resize(n);
-            if (n && std::fread(vals.data(), sizeof(float), n, f) != n) {
-                std::fclose(f);
-                return false;
-            }
-            left -= sizeof(hd) + n * sizeof(float);
-            // the place of each column's X in a frame of this block, or -1 when that demodulator was off
-            std::vector<int> at(columns.size(), -1);
-            for (size_t c = 0; c < columns.size(); ++c) {
-                const uint32_t bit = 1u << columns[c];
-                if (hd.mask & bit) at[c] = static_cast<int>(2 * bits(hd.mask & (bit - 1)));
-            }
-            for (uint32_t i = 0; i < hd.frames; ++i) {
-                const int64_t idx = hd.first + i;
-                if (idx < v.cutoff) continue;
-                out += repr_float(static_cast<double>(idx) / hd.rate);
-                const float* fr = vals.data() + static_cast<size_t>(i) * hd.per_frame;
-                for (int a : at) {
-                    out += ',';
-                    if (a >= 0 && std::isfinite(fr[a])) out += repr_float(static_cast<double>(fr[a]));
-                    out += ',';
-                    if (a >= 0 && std::isfinite(fr[a + 1])) out += repr_float(static_cast<double>(fr[a + 1]));
-                }
-                out += '\n';
-                if (out.size() >= (1u << 20)) {
-                    if (!sink(out)) {
-                        std::fclose(f);
-                        return false;
-                    }
-                    out.clear();
-                }
+            out += '\n';
+            if (out.size() >= (1u << 20)) {
+                if (!sink(out)) return false;
+                out.clear();
             }
         }
-        std::fclose(f);
-    }
-    return out.empty() || sink(out);
+        return true;
+    });
+    return read && (out.empty() || sink(out));
 }

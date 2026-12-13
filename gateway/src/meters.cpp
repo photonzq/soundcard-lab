@@ -1,7 +1,8 @@
 // The meters (interfaces.md, Section 19) and their harmonic readings (Section 26.6): a port of
 // frontend/scm_client/meters.py (decode) and of the meters' part of frontend/gateway.py (_send_meters,
 // _meters_message, _meters_harm_want, _meters_harm_sync, the meters' part of _engine_setup and of shutdown, and the
-// state fields meters_message, meters_interval, meters_harmonics).
+// state fields meters_message, meters_interval, meters_harmonics). Beyond the port, the gateway switches the engine's
+// meter bank off while no page shows the meters and on again at the page's interval when one does (Section 19.3).
 //
 // From results layout version 3 a row of the meters slot holds 48 columns, the harmonic readings of Section 26.6 in
 // columns 26 to 35; a row of 32 columns has none.
@@ -157,8 +158,9 @@ static bool operator==(const HarmWant& a, const HarmWant& b) {
 
 static bool g_have_sent = false;  // meters_harm_sent is not None
 static HarmWant g_sent;
-static bool g_busy = false;
+static bool g_busy = false;  // a code 80 or 82 of this part is under way
 static bool (*g_wanted_hook)() = nullptr;
+static void (*g_send_hook)(const std::string&) = nullptr;
 
 void meters_set_wanted_hook(bool (*wanted)()) { g_wanted_hook = wanted; }
 void meters_reset_sent() { g_have_sent = false; }
@@ -174,12 +176,95 @@ static void follow_results() {
     }
 }
 
+// ---- the meter bank on only while a page shows the meters (Section 19.3) ------------------------------------------------
+// The engine runs the weighting filters and time weightings of every sample of every channel while its bank is on,
+// whether or not anyone reads them. The gateway switches it off (code 80 with 0) while no page shows the meters view,
+// and on at the page's interval when one does; the page's interval and harmonic setting stay the gateway's meanwhile
+// (meters_interval, meters_harmonics in the state). The engine starts a bank switched on from off afresh (Leq, holds
+// and time weightings from nothing), and the gateway sends the pages no interval the slot held before that command, so
+// that a page that opens gets fresh meters, the first after one interval. Code 80 goes out once for each results
+// mapping (a new engine, or the input opened again, where the engine keeps the bank as it was), and is recorded as sent
+// before it goes out, so that no other task sends it again meanwhile.
+
+struct BankWant {
+    double interval;           // code 80's argument: the page's interval while a page shows the meters, else 0
+    std::string results_name;  // the results mapping it is for; empty without one, when there is nothing to switch
+};
+static bool g_bank_have_sent = false;
+static BankWant g_bank_sent = {0.0, ""};
+static uint64_t g_bank_sends = 0;  // code 80s sent: a reply counts only for the latest
+static bool g_bank_on = false;     // the engine took the bank on for the present mapping: its intervals go to the pages
+static bool g_bank_follow = true;  // false (checks of the Python port): the bank is left as a page's code 80 set it
+
+void meters_set_bank_follow(bool follow) { g_bank_follow = follow; }
+void meters_set_send_hook(void (*send)(const std::string&)) { g_send_hook = send; }
+
+static bool bank_have() {
+    return G->engine && G->results != nullptr && results_slot(G->results, "meters") != nullptr;
+}
+
+// Whether the pages get the meters slot's intervals: always as ported, and with the bank following the pages only once
+// the engine has taken it on.
+static bool bank_running() { return !g_bank_follow || g_bank_on; }
+bool meters_bank_running() { return bank_running(); }
+
+static BankWant bank_want() {
+    const bool have = bank_have();
+    BankWant w;
+    w.interval = have && g_interval > 0 && meters_wanted() ? g_interval : 0.0;
+    w.results_name = have ? G->results_name : "";
+    return w;
+}
+
+// The part of the bank's sync that needs no command: true when nothing (more) is to be sent.
+static bool bank_settled(const BankWant& want) {
+    if (!g_bank_follow) return true;
+    if (g_bank_have_sent && g_bank_sent.interval == want.interval && g_bank_sent.results_name == want.results_name)
+        return true;
+    if (want.results_name.empty()) {  // no meters to switch (no engine or results mapping yet): nothing to send
+        g_bank_sent = want;
+        g_bank_have_sent = true;
+        g_bank_on = false;
+        return true;
+    }
+    return false;
+}
+
+// Code 80 with `interval` for the present mapping. A bank that was not on for this mapping counts its results from what
+// the slot holds now, so that an interval published before the bank's pause never reaches a page.
+static CmdResult bank_send(double interval) {
+    follow_results();  // g_seen counts in the present mapping
+    const std::string name = bank_have() ? G->results_name : "";
+    const bool starting = !(g_bank_on && g_bank_sent.results_name == name);
+    g_bank_sent = {interval, name};
+    g_bank_have_sent = true;
+    const uint64_t mine = ++g_bank_sends;
+    if (starting || interval <= 0) g_bank_on = false;
+    if (starting && !name.empty()) g_seen = results_published(G->results, "meters");
+    const CmdResult r = gw_cmd(CMD_METERS_SET, 0, {interval});
+    if (mine == g_bank_sends)  // no later code 80 went out while this one waited for the engine
+        g_bank_on = interval > 0 && cmd_ok(&r) && bank_have() && G->results_name == name;
+    return r;
+}
+
+static void bank_sync() {
+    const BankWant want = bank_want();
+    if (bank_settled(want)) return;
+    bank_send(want.interval);
+}
+
+// A page's interval waits for a code 80 or 82 of this part under way, so that the engine gets them in the order sent.
+static void wait_idle() {
+    for (int k = 0; k < 400 && g_busy; ++k) gw_sleep(0.005);
+}
+
 // _meters_harm_want: the harmonic readings as they should be in the engine now. On while the setting is on, the
-// meters run and at least one page shows the meters view.
+// meters run and at least one page shows the meters view; with the bank following the pages, once the engine has taken
+// the bank on, since it refuses code 82 while the bank is off.
 static HarmWant harm_want() {
     HarmWant w;
     w.on = g_harm.on && G->engine && G->results != nullptr && results_slot(G->results, "meters") != nullptr &&
-           g_interval > 0 && meters_wanted();
+           g_interval > 0 && meters_wanted() && bank_running();
     w.tone = g_harm.tone;
     w.window = g_harm.window;
     w.results_name = G->results_name;
@@ -217,12 +302,17 @@ static std::string page_reply(const char* reply) {
 
 // _meters_harm_sync: code 82 when the harmonic readings should change (interfaces.md, Section 26.6): on with the tone
 // and the window while a page shows the meters and the setting is on, off as soon as no page shows them, and on again
-// after a new engine or a new input stream. Off is sent only to the engine that had them on.
+// after a new engine or a new input stream. Off is sent only to the engine that had them on. The bank's code 80 goes
+// first, in the same task, so that code 82 on finds the bank on.
 static void harm_sync() {
     if (g_busy) return;
-    const HarmWant want = harm_want();
-    if (harm_settled(want)) return;
     g_busy = true;
+    bank_sync();
+    const HarmWant want = harm_want();
+    if (harm_settled(want)) {
+        g_busy = false;
+        return;
+    }
     const bool on = want.on;
     const CmdResult r = gw_cmd(CMD_METERS_HARMONICS, 0, {}, {on ? 1 : 0, g_harm.tone, g_harm.window == "hann" ? 1 : 0});
     g_sent = want;  // a refusal is not repeated until the setting or the engine changes
@@ -266,7 +356,17 @@ bool meters_handle(const char* kind, const Msg* m) {
     }
     if (mhas(m, "interval_s")) {
         const double interval = mnum(m, "interval_s", g_interval);
-        const CmdResult r = gw_cmd(CMD_METERS_SET, 0, {interval});
+        // The page's setting. With the bank following the pages it runs with it only while a page shows the meters,
+        // and is switched off with this command otherwise; the engine's reply says whether it has meters at all.
+        CmdResult r;
+        if (g_bank_follow) {
+            wait_idle();
+            g_busy = true;
+            r = bank_send(interval > 0 && meters_wanted() ? interval : 0.0);
+            g_busy = false;
+        } else {
+            r = gw_cmd(CMD_METERS_SET, 0, {interval});
+        }
         if (cmd_ok(&r)) {  // an interval the engine refuses is not kept, so the page's select returns to the one in force
             g_interval = interval;
             g_message = "";
@@ -279,11 +379,11 @@ bool meters_handle(const char* kind, const Msg* m) {
 }
 
 void meters_check() {
-    // every quarter second: the harmonic readings as the pages want them; a command goes out from a task of its own,
-    // as the Python gateway spawns _meters_harm_sync, so that the main loop does not wait for the engine
+    // every quarter second: the bank and the harmonic readings as the pages want them; a command goes out from a task
+    // of its own, as the Python gateway spawns _meters_harm_sync, so that the main loop does not wait for the engine
     follow_results();
     if (g_busy) return;
-    if (harm_settled(harm_want())) return;
+    if (bank_settled(bank_want()) && harm_settled(harm_want())) return;
     gw_spawn(harm_sync);
 }
 
@@ -292,11 +392,15 @@ void meters_tick(double t) {
     // each new interval once.
     (void)t;
     follow_results();
-    if (G->results == nullptr || results_slot(G->results, "meters") == nullptr || !meters_wanted()) return;
+    if (G->results == nullptr || results_slot(G->results, "meters") == nullptr || !meters_wanted() || !bank_running())
+        return;
     Result r;
     if (!results_read_slot(G->results, "meters", g_seen, &r)) return;
     g_seen = results_published(G->results, "meters");
-    send_view(V_METERS, meters_decode(r), false);
+    if (g_send_hook != nullptr)
+        g_send_hook(meters_decode(r));
+    else
+        send_view(V_METERS, meters_decode(r), false);
 }
 
 void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
@@ -312,8 +416,17 @@ void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 }
 
 void meters_engine_setup() {
-    // the interval a page set (Section 19)
-    if (G->results != nullptr && results_slot(G->results, "meters") != nullptr) gw_cmd(CMD_METERS_SET, 0, {g_interval});
+    // the interval a page set (Section 19); with the bank following the pages, the bank as they want it for this
+    // engine or results mapping, unless a code 80 or 82 is under way, after which the next check sends it
+    if (!g_bank_follow) {
+        if (G->results != nullptr && results_slot(G->results, "meters") != nullptr)
+            gw_cmd(CMD_METERS_SET, 0, {g_interval});
+        return;
+    }
+    if (g_busy) return;
+    g_busy = true;
+    bank_sync();
+    g_busy = false;
 }
 
 void meters_shutdown() {

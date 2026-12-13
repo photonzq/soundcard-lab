@@ -343,7 +343,7 @@ const ResultsSlot* results_slot(const ResultsMap* r, const char* name) {
 
 uint64_t results_published(const ResultsMap* r, const char* slot) {
     const ResultsSlot* s = results_slot(r, slot);
-    if (s == nullptr) return 0;
+    if (s == nullptr || r->m.base == nullptr) return 0;  // a mapping without its memory (closed, or a check's stand-in)
     const ResultSlotControl* c =
         reinterpret_cast<const ResultSlotControl*>(static_cast<const unsigned char*>(r->m.base) + s->offset);
     return c->published.load(std::memory_order_acquire);
@@ -351,7 +351,7 @@ uint64_t results_published(const ResultsMap* r, const char* slot) {
 
 bool results_read_slot(const ResultsMap* r, const char* slot, uint64_t newer_than, Result* out, int tries) {
     const ResultsSlot* s = results_slot(r, slot);
-    if (s == nullptr) return false;
+    if (s == nullptr || r->m.base == nullptr) return false;
     const unsigned char* base = static_cast<const unsigned char*>(r->m.base);
     const ResultSlotControl* c = reinterpret_cast<const ResultSlotControl*>(base + s->offset);
     const uint64_t cap = static_cast<uint64_t>(s->max_channels) * s->max_points;  // 32-bit units

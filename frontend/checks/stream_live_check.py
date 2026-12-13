@@ -44,6 +44,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from end_to_end_check import FAILED, check, engine_bin  # noqa: E402
+from scm_client import programs  # noqa: E402
 from gateway_cmd import gateway_command  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
@@ -558,7 +559,9 @@ def main():
     ap.add_argument("--report", default="")
     ap.add_argument("--keep", action="store_true", help="keep the temporary folder (logs, files)")
     args = ap.parse_args()
-    args.engine = args.engine or str(engine_bin())
+    # SCM_ENGINE_BIN and engine_bin() name the engine's folder, as for every other check; --engine may name either
+    eng = Path(args.engine or engine_bin())
+    args.engine = str(eng / programs.ENGINE if eng.is_dir() else eng)
     args.gateway = args.gateway or str(gateway_command()[0])
     asyncio.run(main_async(args))
     print("all checks passed" if not FAILED else f"FAILED: {FAILED}")

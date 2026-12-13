@@ -10,8 +10,10 @@
 #include "input_controls.h"
 
 // List the controls of the input `in` (null: there is none) into the mapping at `base`. full: run the outside tools
-// and read the codec's description again (at an open, on code 67); otherwise only the values are read again (once a
-// second). zero_digital: put the digital controls at 0 dB (at an open, plan Section 37.9 decision 1).
+// and read the codec's description again (at an open, on code 67); otherwise (once a second) the values are read
+// again, and the slow sources only when the layer has a reason: an event of the card's controls since the last update,
+// or, for PipeWire's shared input, the time since pw-dump last ran (input_controls_refresh.h, interfaces.md Section
+// 28.3). zero_digital: put the digital controls at 0 dB (at an open, plan Section 37.9 decision 1).
 void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bool full, bool zero_digital);
 
 // Code 68: set control `index` to `db` (the nearest position). Returns 0, or the result code of Section 28.4 with

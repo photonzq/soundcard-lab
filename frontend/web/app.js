@@ -7,6 +7,7 @@
 const $ = id => document.getElementById(id);
 const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, FLAG_CROSS = 2;
 const FLAG_ZERO_RUNS = 1 << 16;  // a persistence picture's bytes are zero-run coded (interfaces.md, Sections 8, 24.5)
+const FLAG_FADE_ROWS = 1 << 17;  // a persistence picture carries its fade and its rows touched (Section 24.5)
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
 
@@ -409,7 +410,25 @@ function drawScope() {
 // page sends its settings whenever they change, the plot's size and range included, numbered by persistSeq; a picture
 // is drawn only while it carries the number of the settings in force.
 let persistSeq = 0, persistKey = "";
-let persistCache = null;  // {frame, colour, map}: the picture as drawn on persistImage, until another arrives
+let persistCache = null;  // {frame, colour, map, scale}: the picture as drawn on persistImage, until another arrives
+
+// With a length in seconds the whole picture fades while no trace comes, by one factor for every pixel. The engine
+// publishes a picture only when traces were counted, its bytes b without that fade and the fade F beside them, with
+// its rate lambda (Sections 24.4 and 24.5); the page fades it from the moment it came, F(t) = F exp(-lambda t), and
+// shows each byte through the colour of index round(b sqrt(F(t))), remapping the 256 entries of the colour tables
+// rather than the pixels. The engine's own faded byte would be round(255 sqrt(F s)) for the share s, which lies within
+// one step of it (sqrt(F) / 2 before rounding). While the plots are held (Hold plots) the fade stops where it was.
+const persistClock = () => (globalThis.performance ? performance.now() : Date.now());  // ms
+let persistHeldAt = null;  // the time at which the plots were found held
+function persistNow() {
+    const now = persistClock();
+    if (state && state.running === false) return persistHeldAt === null ? (persistHeldAt = now) : persistHeldAt;
+    persistHeldAt = null;
+    return now;
+}
+function persistFade(f, now) {
+    return f.rate > 0 ? f.fade * Math.exp(-f.rate * Math.max(0, now - f.arrived) / 1000) : f.fade;
+}
 
 function persistChoice() {
     const [by, len] = $("persist").value.split(":");
@@ -497,21 +516,39 @@ function persistOver(top, below) {
     return (r | (g << 8) | (b << 16) | (Math.round(255 * a) << 24)) >>> 0;
 }
 
-let persistImage = null;  // {cv, cx, img, px}: the canvas and its image, kept between pictures of one size
-function persistCanvas(f) {
+// The canvas and its image, kept between pictures of one size. Only rows first .. end - 1 of the image may be lit: a new
+// colouring (a picture, a step of its fade, another colouring) clears those, paints the new picture's lit bytes, which
+// all lie in its rows touched (f.rowFirst .. f.rowEnd - 1), and uploads only the union of the two bands, with
+// putImageData's dirty rectangle (Section 24.5). The faded tables (one per channel) and the index map are kept too.
+let persistImage = null;  // {cv, cx, img, px, first, end, faded}
+const persistScale = new Uint8Array(256);  // index i of the colour tables becomes persistScale[i] = round(i sqrt(F))
+function persistCanvas(f, now) {
     const colour = $("persist-colour").value, mapName = $("sg-cmap").value;
+    const g = Math.sqrt(persistFade(f, now)), m = persistScale;
+    for (let i = 0; i < 256; i++) m[i] = Math.round(i * g);
     const c = persistCache;
-    if (c && c.frame === f && c.colour === colour && c.map === mapName) return persistImage.cv;
-    const n = f.w * f.h;
+    if (c && c.frame === f && c.colour === colour && c.map === mapName && c.scale.every((v, i) => v === m[i]))
+        return persistImage.cv;
+    const n = f.w * f.h, W = f.w;
     if (!persistImage || persistImage.cv.width !== f.w || persistImage.cv.height !== f.h) {
         const cv = document.createElement("canvas");
         cv.width = f.w;
         cv.height = f.h;
         const cx = cv.getContext("2d"), img = cx.createImageData(f.w, f.h);
-        persistImage = {cv, cx, img, px: new Uint32Array(img.data.buffer)};
+        persistImage = {cv, cx, img, px: new Uint32Array(img.data.buffer), first: 0, end: 0, faded: []};
     }
-    const px = persistImage.px, tables = Array.from({length: f.channels}, (_, ch) => persistTable(colour, mapName, ch));
-    px.fill(0);
+    const px = persistImage.px, faded = persistImage.faded;
+    // m[255] = 255 only when every index maps to itself (sqrt(F) >= 254.5 / 255): the tables as they are.
+    const tables = Array.from({length: f.channels}, (_, ch) => {
+        const t = persistTable(colour, mapName, ch);
+        if (m[255] === 255) return t;
+        const out = faded[ch] || (faded[ch] = new Uint32Array(256));
+        for (let i = 0; i < 256; i++) out[i] = t[m[i]];
+        return out;
+    });
+    const oldFirst = persistImage.first, oldEnd = persistImage.end;
+    if (oldEnd > oldFirst) px.fill(0, oldFirst * W, oldEnd * W);
+    let first = f.rowFirst, end = f.rowEnd;
     // the lit bytes of channel ch from offset `at` of its picture, `count` of them from src[from]
     const paint = (ch, at, src, from, count) => {
         if (!scopeShows(ch)) return;  // a channel unticked beside Scope
@@ -523,7 +560,9 @@ function persistCanvas(f) {
             px[k] = below === 0 ? t[v] : persistOver(t[v], below);
         }
     };
-    if (f.coded) {  // straight from the zero-run coding: the runs of zeros are skipped, never visited
+    if (m[255] === 0) {  // faded below half a step: nothing lit
+        first = end = 0;
+    } else if (f.coded) {  // straight from the zero-run coding: the runs of zeros are skipped, never visited
         const src = f.coded, len = src.length;
         let i = 0, o = 0;
         while (i < len) {
@@ -537,26 +576,45 @@ function persistCanvas(f) {
             for (let k = 0; k < l;) {  // a literal may run on into the next channel's picture
                 const ch = Math.floor(o / n), at = o - ch * n, count = Math.min(l - k, n - at);
                 paint(ch, at, src, i + k, count);
+                // a literal outside the rows touched (none from the engine) widens them, so that it is cleared later
+                const r0 = Math.floor(at / W), r1 = Math.floor((at + count - 1) / W) + 1;
+                if (r0 < first) first = r0;
+                if (r1 > end) end = r1;
                 k += count;
                 o += count;
             }
             i += l;
         }
-    } else {
-        for (let ch = 0; ch < f.channels; ch++) paint(ch, 0, f.bytes, ch * n, n);
+    } else {  // the rows touched of each channel: every byte outside them is 0
+        for (let ch = 0; ch < f.channels; ch++) paint(ch, first * W, f.bytes, ch * n + first * W, (end - first) * W);
     }
-    persistImage.cx.putImageData(persistImage.img, 0, 0);
-    persistCache = {frame: f, colour, map: mapName};
+    if (end <= first) first = end = 0;
+    const top = oldEnd > oldFirst ? (end > first ? Math.min(first, oldFirst) : oldFirst) : first;
+    const bottom = Math.max(end, oldEnd);
+    if (bottom > top) persistImage.cx.putImageData(persistImage.img, 0, 0, 0, top, W, bottom - top);
+    persistImage.first = first;
+    persistImage.end = end;
+    persistCache = {frame: f, colour, map: mapName, scale: Uint8Array.from(m)};
     return persistImage.cv;
 }
 
-// The picture spans the traces' time from f.x0 over f.w columns of f.dx seconds, and the plot's height.
+// The picture spans the traces' time from f.x0 over f.w columns of f.dx seconds, and the plot's height. A picture that
+// fades with time is drawn again at the next frame the display allows, until its brightest pixel (255 in every
+// picture with traces) lies below half a step, round(255 sqrt(F)) = 0, which was the engine's own stop when it sent
+// the faded pictures; not while the plots are held.
+// While a picture fades with no new one coming (a length in seconds, the input quiet), the page redraws the scope
+// only to dim it: at most FADE_REDRAW_MS apart, the ten pictures a second the gateway used to send for it, not at
+// every display frame, which would cost a slow computer six times as many scope draws for the same fade.
+const FADE_REDRAW_MS = 100;
+let persistFadeTimer = 0;
 function drawPersist(P, X, f) {
     const c = P.ctx, left = P.m.l + X(f.x0), width = X(f.x0 + f.w * f.dx) - X(f.x0);
     c.save();
     c.imageSmoothingEnabled = true;
-    c.drawImage(persistCanvas(f), left, P.m.t, width, P.ph);
+    c.drawImage(persistCanvas(f, persistNow()), left, P.m.t, width, P.ph);
     c.restore();
+    if (f.rate > 0 && persistScale[255] > 0 && !(state && state.running === false) && !persistFadeTimer)
+        persistFadeTimer = setTimeout(() => { persistFadeTimer = 0; requestDraw("scope"); }, FADE_REDRAW_MS);
 }
 
 function persistFields() {
@@ -1478,9 +1536,22 @@ function parseFrame(buf) {
         f.pflags = dv.getUint32(44, true);
         f.records = dv.getFloat64(48, true);
         f.seq = dv.getFloat64(56, true);
+        // With bit 17, then the fade at publication, its rate of decay (per second) and the rows touched, first and
+        // end (interfaces.md, Section 24.5): the bytes are those of fade 1, and the page fades them from the moment
+        // the picture came. Without it every row may be lit and the bytes carry their fade.
+        let at = 64;
+        f.fade = 1; f.rate = 0; f.rowFirst = 0; f.rowEnd = f.h;
+        if (f.flags & FLAG_FADE_ROWS) {
+            f.fade = Math.min(1, Math.max(0, dv.getFloat64(64, true) || 0));
+            f.rate = Math.max(0, dv.getFloat64(72, true) || 0);
+            f.rowEnd = Math.min(dv.getUint32(84, true), f.h);
+            f.rowFirst = Math.min(dv.getUint32(80, true), f.rowEnd);
+            at = 88;
+        }
+        f.arrived = persistClock();
         // The bytes are decoded when the picture is first drawn or read: of several pictures that arrive between two
         // frames of the display only the newest is decoded.
-        const n = f.channels * f.w * f.h, body = new Uint8Array(buf, 64);
+        const n = f.channels * f.w * f.h, body = new Uint8Array(buf, at);
         f.coded = (f.flags & FLAG_ZERO_RUNS) ? body : null;
         let bytes = f.coded ? null : body.subarray(0, n);
         Object.defineProperty(f, "bytes", {get: () => bytes || (bytes = zeroRunsDecode(body, n))});
@@ -2450,7 +2521,16 @@ function connect() {
             // While a persistence picture is shown it replaces the trace, so a new trace alone does not redraw the
             // scope; the pictures do (at most 10 a second), and they bring the newest trace's axis and cursor along.
             if (f.kind === KIND_SCOPE) { scopeFrame = f; if (!persistShown()) requestDraw("scope"); }
-            else if (f.kind === KIND_PERSIST) { persistFrame = f; requestDraw("scope"); }
+            else if (f.kind === KIND_PERSIST) {
+                // The same picture again (the gateway's newest, which it sends when the page asks for the view again,
+                // as when the tab shows again) keeps the moment it first came, from which its fade runs (Section
+                // 24.5): the engine publishes no two pictures of the same settings, generation and traces counted.
+                const p = persistFrame;
+                if (p && p.seq === f.seq && p.generation === f.generation && p.records === f.records && p.w === f.w &&
+                    p.h === f.h && p.fade === f.fade) f.arrived = p.arrived;
+                persistFrame = f;
+                requestDraw("scope");
+            }
             else if (f.kind === KIND_SPECTRUM) {
                 if (specSingleSkip > 0) { specSingleSkip--; return; }
                 if (specSingleFreeze) { specSingleFreeze = false; return; }

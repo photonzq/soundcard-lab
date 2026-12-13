@@ -6,6 +6,9 @@
 //  - That machine's pw-dump, cut down (data/pwdump_alc283.json), read into its source, card, routes and volumes, and
 //    outputs that are not what the engine needs, each with its phrase.
 //  - The sentences for each status of an outside tool.
+//  - When the slow sources are read (input_controls_refresh.h, Section 28.3): a minute of once-a-second updates with
+//    and without the card's control events, code 67, another card, a capture not yet prepared, and PipeWire's
+//    statuses, counting the codec reads and pw-dump runs.
 //  - On POSIX: a tool that is missing, one that ends with an error, one ended by a signal, one that does not answer,
 //    one that answers, and pw-dump on a PATH without PipeWire's tools.
 #include <chrono>
@@ -17,6 +20,7 @@
 
 #include "codec_parse.h"
 #include "input_controls.h"
+#include "input_controls_refresh.h"
 #include "ingest.h"
 #include "pw_parse.h"
 #include "tool_run.h"
@@ -327,6 +331,136 @@ static void message_checks() {
     check_has("wpctl's package", tool_packages("wpctl"), "wireplumber");
 }
 
+// ---- when the slow sources are read (input_controls_refresh.h; interfaces.md, Section 28.3) -------------------------
+
+// The Linux layer's input controls as far as the refresh rules go: the events the card's control handle counted since
+// the slow sources were last read, PipeWire's status, and what the next read of the codec's description will find. One
+// update runs as input_controls_update in alsa_input_controls.cpp does: pw-dump when due (shared input), then the
+// codec's description when due, which answers the events counted so far.
+struct RefreshSim {
+    ControlsRefresh r;
+    bool shared;
+    uint32_t events;
+    int32_t pw_status;
+    bool found;       // the card has a codec description (an HD-Audio card; a USB card has none)
+    bool records;     // a converter in it records (the capture has been prepared)
+    bool pw_changes;  // pw-dump reports another source, route or usability than before
+};
+
+static RefreshSim refresh_sim(bool shared) {
+    RefreshSim s = {};
+    s.shared = shared;
+    s.pw_status = shared ? SRC_OK : SRC_NOT_USED;
+    s.found = true;
+    s.records = true;
+    return s;
+}
+
+static void refresh_update(RefreshSim* s, uint64_t now_ms, bool full, bool card_changed = false) {
+    bool pw_changed = false;
+    if (s->shared && controls_pw_due(&s->r, full, s->events, s->pw_status, now_ms)) {
+        controls_pw_ran(&s->r, now_ms);
+        pw_changed = s->pw_changes;
+    }
+    const CodecRead why = controls_codec_due(&s->r, full, s->events, card_changed, pw_changed);
+    if (why == CODEC_KEEP) return;
+    s->events = 0;
+    controls_codec_read(&s->r, why, s->found, s->records);
+}
+
+// Updates once a second at t = first_s .. last_s (seconds), none of them full; returns the codec reads they made.
+static double refresh_seconds(RefreshSim* s, uint64_t first_s, uint64_t last_s) {
+    const uint64_t before = s->r.codec_reads;
+    for (uint64_t t = first_s; t <= last_s; ++t) refresh_update(s, t * 1000, false);
+    return static_cast<double>(s->r.codec_reads - before);
+}
+
+static void refresh_checks() {
+    std::printf("when the slow sources are read: a card opened directly (Section 28.3)\n");
+    {
+        RefreshSim s = refresh_sim(false);
+        refresh_update(&s, 0, true);
+        check("the open reads the codec's description (reads)", static_cast<double>(s.r.codec_reads), 1, 0);
+        check("60 s of updates without an event: codec reads", refresh_seconds(&s, 1, 60), 0, 0);
+        s.events = 2;  // a jack plugged: its control and the driver's switch of the capture source
+        check("the update after an event: codec reads", refresh_seconds(&s, 61, 61), 1, 0);
+        check("the following 10 s without an event: codec reads", refresh_seconds(&s, 62, 71), 0, 0);
+        const uint64_t before = s.r.codec_reads;
+        refresh_update(&s, 72000, true);  // code 67
+        check("code 67 reads it (reads)", static_cast<double>(s.r.codec_reads - before), 1, 0);
+        refresh_update(&s, 73000, false, true);
+        check("an update for another card reads it (reads)", static_cast<double>(s.r.codec_reads - before), 2, 0);
+        check("no pw-dump with a card opened directly (runs)", static_cast<double>(s.r.pw_runs), 0, 0);
+    }
+    std::printf("when the slow sources are read: a capture not yet prepared at the open\n");
+    {
+        RefreshSim s = refresh_sim(false);
+        s.records = false;  // no converter has a stream tag yet
+        refresh_update(&s, 0, true);
+        check("10 s after the open with no converter recording: codec reads after the open's",
+              refresh_seconds(&s, 1, 10), kCodecSettleReads, 0);
+        RefreshSim u = refresh_sim(false);
+        u.records = false;
+        refresh_update(&u, 0, true);
+        const double first = refresh_seconds(&u, 1, 1);
+        u.records = true;  // the capture has been prepared by the second read after the open
+        const double rest = refresh_seconds(&u, 2, 10);
+        check("a converter records at the second read after the open: reads in 10 s after the open", first + rest, 2,
+              0);
+        RefreshSim w = refresh_sim(false);
+        w.found = false;  // a USB card: no codec description to wait for
+        refresh_update(&w, 0, true);
+        check("a card without a codec description: reads in 10 s after the open", refresh_seconds(&w, 1, 10), 0, 0);
+    }
+    std::printf("when the slow sources are read: PipeWire's shared input\n");
+    {
+        RefreshSim s = refresh_sim(true);
+        refresh_update(&s, 0, true);
+        check("the open runs pw-dump (runs)", static_cast<double>(s.r.pw_runs), 1, 0);
+        check("60 s of updates without an event: codec reads", refresh_seconds(&s, 1, 60), 0, 0);
+        check("60 s of updates without an event: pw-dump runs, one per 30 s",
+              static_cast<double>(s.r.pw_runs - 1), 60.0 / (kPipeWireRecheckMs / 1000.0), 0);
+        const uint64_t runs = s.r.pw_runs;
+        s.events = 1;  // PipeWire set a mixer control of the card (a route chosen on the desktop)
+        check("the update after an event: codec reads", refresh_seconds(&s, 61, 61), 1, 0);
+        check("the update after an event: pw-dump runs", static_cast<double>(s.r.pw_runs - runs), 1, 0);
+        s.pw_changes = true;  // a periodic pw-dump that finds another route reads the codec's description
+        check("a pw-dump that reports a change: codec reads in the next 30 s", refresh_seconds(&s, 62, 91), 1, 0);
+        s.pw_changes = false;
+
+        RefreshSim m = refresh_sim(true);
+        refresh_update(&m, 0, true);
+        m.pw_status = SRC_WRONG_SOURCE;  // the engine's input linked to an output's monitor: followed every 5 s
+        refresh_seconds(&m, 1, 30);
+        check("30 s showing a source that is not a microphone: pw-dump runs",
+              static_cast<double>(m.r.pw_runs - 1), 30.0 / (kPipeWireRetryMs / 1000.0), 0);
+        RefreshSim x = refresh_sim(true);
+        refresh_update(&x, 0, true);
+        x.pw_status = SRC_TIMEOUT;  // a tool that hung: run again only at an open or on code 67
+        x.events = 3;
+        refresh_seconds(&x, 1, 60);
+        check("60 s after pw-dump timed out, with events: pw-dump runs", static_cast<double>(x.r.pw_runs - 1), 0, 0);
+        refresh_update(&x, 61000, true);
+        check("code 67 after the time-out runs it (runs)", static_cast<double>(x.r.pw_runs - 1), 1, 0);
+        controls_refresh_forget(&x.r);  // another input: the first update runs it whatever the status
+        refresh_update(&x, 62000, false);
+        check("the first update of another input runs it despite the time-out (runs)",
+              static_cast<double>(x.r.pw_runs - 1), 2, 0);
+    }
+    std::printf("PipeWire's statuses after which its tools run without the user's asking\n");
+    {
+        // As before the rule moved here from the engine's main loop: ok, not used, not applied, output not readable
+        // and a source that is not a microphone; not after a missing tool, a time-out or an error exit.
+        const int32_t codes[] = {SRC_NOT_USED, SRC_OK, SRC_MISSING, SRC_TIMEOUT, SRC_FAILED, SRC_BAD_OUTPUT,
+                                 SRC_NOT_APPLIED, SRC_WRONG_SOURCE};
+        const int fine[] = {1, 1, 0, 0, 0, 1, 1, 1};
+        int wrong = 0;
+        for (int k = 0; k < 8; ++k)
+            if (controls_tools_fine(codes[k]) != (fine[k] != 0)) ++wrong;
+        check("statuses classified otherwise than the rule (count)", wrong, 0, 0);
+    }
+}
+
 #ifdef SCM_HAVE_TOOL_RUN
 #include <stdlib.h>
 
@@ -390,6 +524,7 @@ int main() {
     pw_checks();
     channel_map_checks();
     message_checks();
+    refresh_checks();
 #ifdef SCM_HAVE_TOOL_RUN
     run_checks();
 #else

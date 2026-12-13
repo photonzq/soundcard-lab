@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,7 @@
 #include "fra.h"
 #include "gw.h"
 #include "lockin.h"
+#include "meters.h"
 #include "modules.h"
 #include "preview.h"
 #include "record_files.h"
@@ -462,6 +464,7 @@ static bool make_mappings(yyjson_val* inputs, Mappings* mp) {
     double* dv = reinterpret_cast<double*>(results_values(b));
     yyjson_arr_foreach(get(inputs, "lockin_rows"), i, n, x) dv[i] = num(x);
     results_publish(mp->results.base, 2, b);
+    ResultBuffer* b_lockin = b;
     // the meters
     yyjson_val* mh = get(inputs, "meter_h");
     b = results_begin(mp->results.base, 3);
@@ -478,9 +481,15 @@ static bool make_mappings(yyjson_val* inputs, Mappings* mp) {
         yyjson_arr_foreach(row, j, m, x) *v++ = static_cast<float>(num(x));
     }
     results_publish(mp->results.base, 3, b);
-    // the lock-in stream: each value says where it came from, (index x 16 + channel) / 1000
+    // the lock-in stream: each value says where it came from, (index x 16 + channel) / 1000; a demodulator that the
+    // snapshot has off carries NaN, as the engine writes it (interfaces.md, Section 16.2)
+    const double* rows = reinterpret_cast<const double*>(results_values(b_lockin));
     for (uint64_t f = 0; f < 1024; ++f)
-        for (uint32_t k = 0; k < 16; ++k) mp->lk.ring.data[f * 16 + k] = static_cast<float>((f * 16 + k) * 0.001);
+        for (uint32_t k = 0; k < 16; ++k) {
+            const bool on = (static_cast<int64_t>(rows[(k / 2) * 16]) & 1) != 0;
+            mp->lk.ring.data[f * 16 + k] =
+                on ? static_cast<float>((f * 16 + k) * 0.001) : std::numeric_limits<float>::quiet_NaN();
+        }
     return true;
 }
 
@@ -842,59 +851,180 @@ static void check_history(yyjson_val* ref) {
         data[static_cast<size_t>(k) * 16 + 1] = static_cast<float>(-0.001 * k);
     }
     gw_lock();
-    files_lockin_history_add(1000, 100.0, data.data(), 50, 16, 0xFF);
+    files_lockin_history_add(1000, 1, 100.0, 0.0, data.data(), 50, 16);
     gw_unlock();
     check_lockin_state("50 more frames of the lock-in stream", get(ref, "after_add"));
 }
 
-// The history behind Save CSV kept on disk (plan Section 53): the download streams the rows from the files in the data
-// folder, with only the demodulators that were on as columns, and Clear CSV removes them.
+// ---- 5. the lock-in history by capture index (stream_history_add_spaced; interfaces.md, Section 16.2) -----------------
+
+static void check_spaced_history() {
+    StreamHistory h;
+    stream_history_init(&h, 0.1, 2, 1000);
+    std::vector<float> data(2 * 40);
+    for (size_t k = 0; k < data.size(); ++k) data[k] = static_cast<float>(k);
+    std::vector<int64_t> idx;
+    std::vector<float> v;
+    stream_history_add_spaced(&h, 0, 480, 100.0, 48000.0, data.data(), 6, 2);
+    check_int("by capture index, 6 frames at 100 Sa/s: frames of room (0.1 s)", static_cast<int64_t>(h.capacity), 10);
+    check_int("by capture index: frames kept", static_cast<int64_t>(h.n), 6);
+    stream_history_frames(&h, &idx, &v);
+    check_int("by capture index: the newest frame's capture index", idx.back(), 5 * 480);
+    check_num("by capture index: its time (s)", stream_history_time(&h, idx.back()), 0.05, 1e-12);
+    // the output rate rises to 200 Sa/s: the frames stay, the ring grows to 0.1 s at the new rate
+    stream_history_add_spaced(&h, 6 * 480, 240, 200.0, 48000.0, data.data(), 8, 2);
+    check_int("a higher rate: frames of room for 0.1 s at 200 Sa/s", static_cast<int64_t>(h.capacity), 20);
+    check_int("a higher rate: the 6 frames before kept with the 8 new", static_cast<int64_t>(h.n), 14);
+    stream_history_frames(&h, &idx, &v);
+    check_int("a higher rate: the oldest frame still at capture index 0", idx.front(), 0);
+    check_int("a higher rate: the newest at capture index 2880 + 7 x 240", idx.back(), 6 * 480 + 7 * 240);
+    check_num("a higher rate: the values of the newest frame", v.back(), 15.0, 0.0);
+    // the rate falls again: the ring keeps its room
+    stream_history_add_spaced(&h, 6 * 480 + 8 * 240, 480, 100.0, 48000.0, data.data(), 3, 2);
+    check_int("a lower rate: the room kept (frames)", static_cast<int64_t>(h.capacity), 20);
+    check_int("a lower rate: frames kept", static_cast<int64_t>(h.n), 17);
+    // an index below the end: the capture started again
+    stream_history_add_spaced(&h, 100, 480, 100.0, 48000.0, data.data(), 2, 2);
+    check_int("an index below the end (the capture started again): only the new frames", static_cast<int64_t>(h.n), 2);
+    check_int("an index below the end: room for 0.1 s at 100 Sa/s again (frames)", static_cast<int64_t>(h.capacity), 10);
+    // by the lock-in frame's index (index rate 0): another rate starts again
+    stream_history_add_spaced(&h, 0, 1, 100.0, 0.0, data.data(), 5, 2);
+    check_int("by the lock-in index after capture time: a fresh start (frames)", static_cast<int64_t>(h.n), 5);
+    check_num("by the lock-in index: the time of frame 4 (s)", stream_history_time(&h, 4), 0.04, 1e-12);
+    stream_history_add_spaced(&h, 5, 1, 200.0, 0.0, data.data(), 3, 2);
+    check_int("by the lock-in index: another rate starts again (frames)", static_cast<int64_t>(h.n), 3);
+
+    // Save CSV after the rate fell from 100 to 10 Sa/s: the ring, sized for 10 s at 100 Sa/s, holds 14.5 s; the
+    // download gives the frames within 10 s of the newest, and a column pair for demodulator 1 (on throughout) and 2
+    // (on only at 10 Sa/s, off in the snapshot), none for those with NaN throughout
+    gw_lock();
+    files_lockin_history_seconds(10.0);
+    std::vector<float> a(16 * 2000, NAN), b(16 * 50, NAN);
+    for (size_t i = 0; i < 2000; ++i) a[i * 16] = 0.5f, a[i * 16 + 1] = -0.5f;
+    for (size_t i = 0; i < 50; ++i) b[i * 16] = 0.5f, b[i * 16 + 1] = -0.5f, b[i * 16 + 2] = 0.25f, b[i * 16 + 3] = 0.125f;
+    files_lockin_history_add(0, 480, 100.0, 48000.0, a.data(), 2000, 16);
+    files_lockin_history_add(2000 * 480, 4800, 10.0, 48000.0, b.data(), 50, 16);
+    std::vector<std::pair<std::string, Trace>> got = files_traces({"lockin_stream"});
+    gw_unlock();
+    check_int("Save CSV after the rate fell: a trace", static_cast<int64_t>(got.size()), 1);
+    if (got.size() != 1) return;
+    const Trace& t = got[0].second;
+    check_int("Save CSV after the rate fell: the frames within 10 s of the newest (510 + 50)",
+              static_cast<int64_t>(t.x.size()), 560);
+    check_num("Save CSV after the rate fell: the first at 14.9 s", t.x.front(), 14.9, 1e-9);
+    check_num("Save CSV after the rate fell: the newest at 24.9 s", t.x.back(), 24.9, 1e-9);
+    std::string cols;
+    for (const std::string& c : t.columns) cols += (cols.empty() ? "" : ",") + c;
+    check_text("Save CSV after the rate fell: the columns, demodulators 1 and 2", cols, "X1,Y1,X2,Y2");
+    std::string csv, error;
+    trace_csv(t, &csv, &error);
+    check_int("Save CSV: demodulator 2, off now, from 20 s to 24.9 s in the info (1 = yes)",
+              csv.find("\"2\": {\"on\": false, \"first_s\": 20.0, \"last_s\": 24.9}") != std::string::npos ? 1 : 0, 1);
+    check_int("Save CSV: the time basis, capture time (1 = yes)",
+              csv.find("\"time_basis\": \"the output's capture index divided by the capture rate\"") != std::string::npos
+                  ? 1 : 0, 1);
+    check_int("Save CSV: an empty cell where demodulator 2 was off (1 = yes)",
+              csv.find("\n14.9,0.5,-0.5,,") != std::string::npos ? 1 : 0, 1);
+}
+
+// ---- 6. the history behind Save CSV kept on disk (lockin_disk.h; plan Section 53) ------------------------------------
+
+static std::vector<std::string> csv_rows(const std::string& body) {
+    std::vector<std::string> rows;
+    size_t at = 0;
+    while (at < body.size()) {
+        size_t end = body.find('\n', at);
+        if (end == std::string::npos) end = body.size();
+        std::string line = body.substr(at, end - at);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line[0] != '#') rows.push_back(line);
+        at = end + 1;
+    }
+    return rows;
+}
+
+static int segment_files(const fs::path& dir) {
+    std::error_code ec;
+    int n = 0;
+    for (const auto& e : fs::directory_iterator(dir, ec)) n += e.path().extension() == ".lkh";
+    return n;
+}
+
+// With the disk on, the download streams the rows from the files in the data folder: by the lock-in frame's index,
+// and by capture index across a fall of the output rate, where it must give the rows the memory trace gives for the
+// same frames (check_spaced_history); Clear CSV removes the files.
 static void check_disk_csv(int port, const std::string& data) {
-    std::vector<float> frames(200 * 16, 0.0f);
+    const fs::path dir = fs_path(path_join(data, "lockin_history"));
+    // by the lock-in frame's index: 200 frames at 100 Sa/s, demodulator 2 only (the others NaN, off)
+    std::vector<float> frames(200 * 16, NAN);
     for (int k = 0; k < 200; ++k) {
-        frames[static_cast<size_t>(k) * 16 + 2] = static_cast<float>(0.25 * k);   // X2
-        frames[static_cast<size_t>(k) * 16 + 3] = static_cast<float>(-0.5 * k);   // Y2
+        frames[static_cast<size_t>(k) * 16 + 2] = static_cast<float>(0.25 * k);
+        frames[static_cast<size_t>(k) * 16 + 3] = static_cast<float>(-0.5 * k);
     }
     gw_lock();
     files_lockin_history_clear();
     files_lockin_disk_enable(true);
     files_lockin_history_seconds(36000.0);
-    files_lockin_history_add(5000, 100.0, frames.data(), 200, 16, 0x2);
+    files_lockin_history_add(5000, 1, 100.0, 0.0, frames.data(), 200, 16);
     gw_unlock();
-    const Reply r = http(port, "GET", "/api/trace/lockin_stream.csv");
+    Reply r = http(port, "GET", "/api/trace/lockin_stream.csv");
     check_int("the history from disk: HTTP status", r.status, 200);
     check_int("the history from disk: file name",
               r.attachment.starts_with("attachment; filename=\"lockin_stream-") && r.attachment.ends_with(".csv\""), 1);
-    check_int("the history from disk: kept in files", r.body.find("files in the data folder") != std::string::npos, 1);
-    std::vector<std::string> rows;
-    size_t at = 0;
-    while (at < r.body.size()) {
-        size_t end = r.body.find('\n', at);
-        if (end == std::string::npos) end = r.body.size();
-        std::string line = r.body.substr(at, end - at);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!line.empty() && line[0] != '#') rows.push_back(line);
-        at = end + 1;
-    }
+    check_int("the history from disk: kept in files (1 = yes)",
+              r.body.find("\"kept_in\": \"files in the data folder\"") != std::string::npos ? 1 : 0, 1);
+    std::vector<std::string> rows = csv_rows(r.body);
     check_int("the history from disk: header and 200 rows", static_cast<int64_t>(rows.size()), 201);
     if (rows.size() == 201) {
-        check_text("the history from disk: columns", rows[0], "time_s,X2,Y2");
+        check_text("the history from disk: columns, demodulator 2 only", rows[0], "time_s,X2,Y2");
         check_text("the history from disk: first row", rows[1], "50.0,0.0,-0.0");
         check_text("the history from disk: last row", rows[200], "51.99,49.75,-99.5");
     } else {
         std::printf("  the download began: %s\n", r.body.substr(0, 400).c_str());
     }
-    const fs::path dir = fs_path(path_join(data, "lockin_history"));
-    std::error_code ec;
-    int files = 0;
-    for (const auto& e : fs::directory_iterator(dir, ec)) files += e.path().extension() == ".lkh";
-    check_int("the history from disk: one segment file", files, 1);
+    check_int("the history from disk: one segment file", segment_files(dir), 1);
+
+    // by capture index, 10 s kept, the output rate falling from 100 to 10 Sa/s (the frames of check_spaced_history)
+    gw_lock();
+    files_lockin_history_clear();
+    files_lockin_history_seconds(10.0);
+    std::vector<float> a(16 * 2000, NAN), b(16 * 50, NAN);
+    for (size_t i = 0; i < 2000; ++i) a[i * 16] = 0.5f, a[i * 16 + 1] = -0.5f;
+    for (size_t i = 0; i < 50; ++i) b[i * 16] = 0.5f, b[i * 16 + 1] = -0.5f, b[i * 16 + 2] = 0.25f, b[i * 16 + 3] = 0.125f;
+    files_lockin_history_add(0, 480, 100.0, 48000.0, a.data(), 2000, 16);
+    files_lockin_history_add(2000 * 480, 4800, 10.0, 48000.0, b.data(), 50, 16);
+    std::vector<std::pair<std::string, Trace>> got = files_traces({"lockin_stream"});
+    yyjson_mut_doc* sd = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* lk = yyjson_mut_obj(sd);
+    files_lockin_history_state(sd, lk);
+    const int64_t kept = static_cast<int64_t>(yyjson_mut_get_uint(yyjson_mut_obj_get(lk, "history_kept")));
+    const int64_t bytes = static_cast<int64_t>(yyjson_mut_get_uint(yyjson_mut_obj_get(lk, "history_bytes")));
+    yyjson_mut_doc_free(sd);
+    gw_unlock();
+    check_int("after the rate fell: the frames the state reports kept (510 + 50)", kept, 560);
+    // a batch is never split: the 2000 frames at 100 Sa/s are one block of 20 s in one segment, the 50 at 10 Sa/s
+    // another in a segment of their own (it begins 20 s after the first); both reach into the last 10 s
+    check_int("after the rate fell: segment files, one per batch", segment_files(dir), 2);
+    // the bytes: each block's 48-byte header, demodulator 1 alone in the first (8 bytes a frame), 1 and 2 in the second
+    check_int("after the rate fell: bytes on disk, 48 + 2000 x 8 + 48 + 50 x 16", bytes, 48 + 2000 * 8 + 48 + 50 * 16);
+    r = http(port, "GET", "/api/trace/lockin_stream.csv");
+    std::string mem, error;
+    if (got.size() == 1) trace_csv(got[0].second, &mem, &error);
+    const std::vector<std::string> disk_rows = csv_rows(r.body), mem_rows = csv_rows(mem);
+    check_int("after the rate fell: rows from disk (header and 560)", static_cast<int64_t>(disk_rows.size()), 561);
+    check_int("after the rate fell: the rows from disk are the memory trace's (1 = yes)",
+              !disk_rows.empty() && disk_rows == mem_rows ? 1 : 0, 1);
+    check_int("after the rate fell: demodulator 2 from 20 s to 24.9 s in the info (1 = yes)",
+              r.body.find("\"2\": {\"on\": false, \"first_s\": 20.0, \"last_s\": 24.9}") != std::string::npos ? 1 : 0, 1);
+    check_int("after the rate fell: the time basis, capture time (1 = yes)",
+              r.body.find("\"time_basis\": \"the output's capture index divided by the capture rate\"") !=
+                      std::string::npos ? 1 : 0, 1);
+
+    // Clear CSV: the files go, and with the memory ring empty too there is nothing to download
     gw_lock();
     files_lockin_history_clear();
     gw_unlock();
-    files = 0;
-    for (const auto& e : fs::directory_iterator(dir, ec)) files += e.path().extension() == ".lkh";
-    check_int("Clear CSV removes the segment files", files, 0);
+    check_int("Clear CSV removes the segment files", segment_files(dir), 0);
     check_int("Clear CSV: the download has nothing left", http(port, "GET", "/api/trace/lockin_stream.csv").status, 404);
     gw_lock();
     files_lockin_disk_enable(false);
@@ -903,6 +1033,9 @@ static void check_disk_csv(int port, const std::string& data) {
 
 int main() {
     gw_init(30);
+    // The meter bank as a page's code 80 left it (no engine here to switch): its interval counts as current, as the
+    // reference data were made (meters_bank_running; interfaces.md, Section 19.3).
+    meters_set_bank_follow(false);
     const uint64_t nonce = static_cast<uint64_t>(mono_seconds() * 1e6);
     const int port = 31000 + static_cast<int>(nonce % 24000);
     char err[160] = {};
@@ -1005,6 +1138,7 @@ int main() {
                       wrote && read_file(path, &bytes) && bytes.starts_with("\x89HDF\r\n\x1a\n"), 1);
         }
         check_history(yyjson_doc_get_root(hist_doc));
+        check_spaced_history();
         // the scope's frames overwritten in the input ring: the trace is refused rather than mixed
         const std::vector<float> zeros(2 * 1024, 0.0f);
         ring_write(&mp.in.ring, zeros.data(), 1024);

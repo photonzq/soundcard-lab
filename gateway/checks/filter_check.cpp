@@ -23,6 +23,7 @@
 #include "filter_design.h"
 #include "gw.h"
 #include "input_filter.h"
+#include "meters.h"
 #include "modules.h"
 
 #ifndef GATEWAY_SOURCE_DIR
@@ -870,6 +871,9 @@ int main() {
     scipy_checks(get(yyjson_doc_get_root(dd), "scipy"));
     design_checks(get(yyjson_doc_get_root(dd), "designs"));
     analysis_checks(yyjson_doc_get_root(da));
+    // The meter bank as a page's code 80 left it (no engine here to switch): engine_setup's code 80 carries the page's
+    // interval, as the reference data were made (meters_bank_running; interfaces.md, Section 19.3).
+    meters_set_bank_follow(false);
     message_checks(yyjson_doc_get_root(dm));
     zero_division_checks();
     std::this_thread::sleep_for(std::chrono::milliseconds(500));  // a preview task may still be finishing

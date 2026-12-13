@@ -11,9 +11,11 @@
 #include "files_data.h"
 
 // The lock-in history kept for /api/trace/lockin_stream.csv (filesweb.py, lockin_history.add): new frames of the
-// lock-in stream, whether or not a page shows the lock-in.
-void files_lockin_history_add(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels,
-                              uint32_t mask);
+// lock-in stream, whether or not a page shows the lock-in, at indices first, first + step, ... of index_rate indices
+// per second (by capture index: step D and the capture rate; without capture time: step 1 and index_rate 0, the
+// lock-in frame's index at the output rate); with the history on disk, written there too (plan Section 53).
+void files_lockin_history_add(uint64_t first, uint64_t step, double rate, double index_rate, const float* data,
+                              uint64_t frames, uint32_t channels);
 // Clear the history behind Save CSV, on disk and in memory (the Lock-in page's Clear CSV; plan Section 53).
 void files_lockin_history_clear();
 // The history on disk on or off (the gateway program switches it on; the check programs leave it off).
