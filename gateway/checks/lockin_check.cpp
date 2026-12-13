@@ -882,7 +882,7 @@ static void snap_hook(const LockinSnapshot* s) {
 }
 
 // The frames carry index * 16 + channel, so that each value says where it came from.
-static void hist_hook(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels) {
+static void hist_hook(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels, uint32_t) {
     ++g_hist_calls;
     g_hist_first = first;
     g_hist_frames = frames;

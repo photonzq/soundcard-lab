@@ -842,9 +842,63 @@ static void check_history(yyjson_val* ref) {
         data[static_cast<size_t>(k) * 16 + 1] = static_cast<float>(-0.001 * k);
     }
     gw_lock();
-    files_lockin_history_add(1000, 100.0, data.data(), 50, 16);
+    files_lockin_history_add(1000, 100.0, data.data(), 50, 16, 0xFF);
     gw_unlock();
     check_lockin_state("50 more frames of the lock-in stream", get(ref, "after_add"));
+}
+
+// The history behind Save CSV kept on disk (plan Section 53): the download streams the rows from the files in the data
+// folder, with only the demodulators that were on as columns, and Clear CSV removes them.
+static void check_disk_csv(int port, const std::string& data) {
+    std::vector<float> frames(200 * 16, 0.0f);
+    for (int k = 0; k < 200; ++k) {
+        frames[static_cast<size_t>(k) * 16 + 2] = static_cast<float>(0.25 * k);   // X2
+        frames[static_cast<size_t>(k) * 16 + 3] = static_cast<float>(-0.5 * k);   // Y2
+    }
+    gw_lock();
+    files_lockin_history_clear();
+    files_lockin_disk_enable(true);
+    files_lockin_history_seconds(36000.0);
+    files_lockin_history_add(5000, 100.0, frames.data(), 200, 16, 0x2);
+    gw_unlock();
+    const Reply r = http(port, "GET", "/api/trace/lockin_stream.csv");
+    check_int("the history from disk: HTTP status", r.status, 200);
+    check_int("the history from disk: file name",
+              r.attachment.starts_with("attachment; filename=\"lockin_stream-") && r.attachment.ends_with(".csv\""), 1);
+    check_int("the history from disk: kept in files", r.body.find("files in the data folder") != std::string::npos, 1);
+    std::vector<std::string> rows;
+    size_t at = 0;
+    while (at < r.body.size()) {
+        size_t end = r.body.find('\n', at);
+        if (end == std::string::npos) end = r.body.size();
+        std::string line = r.body.substr(at, end - at);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line[0] != '#') rows.push_back(line);
+        at = end + 1;
+    }
+    check_int("the history from disk: header and 200 rows", static_cast<int64_t>(rows.size()), 201);
+    if (rows.size() == 201) {
+        check_text("the history from disk: columns", rows[0], "time_s,X2,Y2");
+        check_text("the history from disk: first row", rows[1], "50.0,0.0,-0.0");
+        check_text("the history from disk: last row", rows[200], "51.99,49.75,-99.5");
+    } else {
+        std::printf("  the download began: %s\n", r.body.substr(0, 400).c_str());
+    }
+    const fs::path dir = fs_path(path_join(data, "lockin_history"));
+    std::error_code ec;
+    int files = 0;
+    for (const auto& e : fs::directory_iterator(dir, ec)) files += e.path().extension() == ".lkh";
+    check_int("the history from disk: one segment file", files, 1);
+    gw_lock();
+    files_lockin_history_clear();
+    gw_unlock();
+    files = 0;
+    for (const auto& e : fs::directory_iterator(dir, ec)) files += e.path().extension() == ".lkh";
+    check_int("Clear CSV removes the segment files", files, 0);
+    check_int("Clear CSV: the download has nothing left", http(port, "GET", "/api/trace/lockin_stream.csv").status, 404);
+    gw_lock();
+    files_lockin_disk_enable(false);
+    gw_unlock();
 }
 
 int main() {
@@ -959,6 +1013,7 @@ int main() {
         close_parts(&mp);
     }
     check_calexport(yyjson_doc_get_root(cal_doc));
+    check_disk_csv(port, data);
 
     files_set_check_texts({nullptr, nullptr, nullptr, nullptr});
     files_set_clock_for_check(nullptr);

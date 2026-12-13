@@ -46,6 +46,7 @@ static LockinCalFactor g_cal_factor = nullptr;
 static LockinCalName g_cal_name = nullptr;
 static LockinHistoryAdd g_history_add = nullptr;
 static LockinHistorySeconds g_history_seconds = nullptr;
+static LockinHistoryClear g_history_clear = nullptr;
 static LockinSnapshotHook g_snapshot_hook = nullptr;
 
 void lockin_set_calibration_hooks(LockinCalFactor factor, LockinCalName name) {
@@ -53,9 +54,10 @@ void lockin_set_calibration_hooks(LockinCalFactor factor, LockinCalName name) {
     g_cal_name = name;
 }
 
-void lockin_set_history_hooks(LockinHistoryAdd add, LockinHistorySeconds set_seconds) {
+void lockin_set_history_hooks(LockinHistoryAdd add, LockinHistorySeconds set_seconds, LockinHistoryClear clear) {
     g_history_add = add;
     g_history_seconds = set_seconds;
+    g_history_clear = clear;
 }
 
 void lockin_set_snapshot_hook(LockinSnapshotHook hook) { g_snapshot_hook = hook; }
@@ -496,7 +498,15 @@ void lockin_tick(double t) {
     const uint32_t ch = g_stream->channels;
     const double rate = static_cast<double>(g_stream->rate);
     // kept for /api/trace/lockin_stream.csv (the Files part)
-    if (g_history_add != nullptr) g_history_add(first, rate, g_reader_buf.data(), frames, ch);
+    if (g_history_add != nullptr) {
+        // the demodulators on: the engine's snapshot, else the settings (plan Section 53)
+        uint32_t mask = 0;
+        for (int j = 0; j < kLockinDemods; ++j) {
+            yyjson_mut_val* c = cfg_rec("demods", j);
+            if (g_have_snap ? g_snap.demods[j].enabled : (c != nullptr && jbool(c, "on", false))) mask |= 1u << j;
+        }
+        g_history_add(first, rate, g_reader_buf.data(), frames, ch, mask);
+    }
     if (view_wanted(V_LOCKIN)) {
         std::string msg = bin_header(4, ch, static_cast<uint32_t>(frames), 0, static_cast<double>(first) / rate, 1.0 / rate);
         std::vector<float> cm(static_cast<size_t>(frames * ch));
@@ -609,6 +619,8 @@ void lockin_message(const Msg* m) {
     }
     // the length of the lock-in history kept for download (the Files part keeps it)
     if (mhas(m, "history_s") && g_history_seconds != nullptr) g_history_seconds(vnum(mget(m, "history_s"), NAN));
+    // the page's Clear CSV, after its question (plan Section 53)
+    if (mbool(m, "history_clear", false) && g_history_clear != nullptr) g_history_clear();
     yyjson_mut_doc* td = yyjson_mut_doc_new(nullptr);
     if (act == "stats") {  // the statistics window of all demodulators, and a new start of the statistics
         double window = mnum(m, "window", 0.0);

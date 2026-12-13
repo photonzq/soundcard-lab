@@ -25,6 +25,7 @@
 #include "impedance.h"
 #include "impedance_calc.h"  // pyfmt
 #include "lockin.h"
+#include "lockin_disk.h"
 #include "main_page.h"
 #include "meters.h"
 #include "modules.h"
@@ -51,6 +52,9 @@ StreamHistory make_lockin_history() {
 
 // Made at start-up, so that the lock-in's state has the history's fields also before files_init.
 StreamHistory g_lockin_history = make_lockin_history();
+// the history behind the Lock-in page's Save CSV, on disk (lockin_disk.h; plan Section 53); the memory ring above
+// keeps the last 10 minutes for the snapshots and for a data folder that cannot be written
+LockinDisk g_lockin_disk;
 GwReply g_message;  // the Snapshots panel's reply to a page's last request, tagged with its page (reply.h)
 std::string g_level = "ok";
 double (*g_clock)() = nullptr;
@@ -797,7 +801,7 @@ std::vector<std::string> traces_available() {
     if ((g_check.fra_gated != nullptr && !g_check.fra_gated->empty()) || !fra_gated_json().empty())
         out.insert("fra_gated");  // the newest gate a page applied to it (as trace_fra_gated finds it)
     if (results_has("lockin") && lockin_snapshot() != nullptr) out.insert("lockin");
-    if (g_lockin_history.n) out.insert("lockin_stream");
+    if (g_lockin_history.n || lkd_frames(&g_lockin_disk) > 0) out.insert("lockin_stream");
     if (impedance_has_result()) out.insert("impedance");
     if (results_has("meters") && results_published(G->results, "meters") > 0) out.insert("meters");
     return std::vector<std::string>(out.begin(), out.end());
@@ -934,6 +938,72 @@ int files_page(mg_connection* conn, void*) {
     return 200;
 }
 
+// The lock-in history from disk (lockin_disk.h; plan Section 53), written as it is read: the header as the memory
+// trace's (trace_lockin_stream), the columns the demodulators on anywhere in it, then the rows. False when the disk
+// holds none (the memory trace is sent then).
+static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
+    LockinDiskView view;
+    Trace t;
+    std::vector<int> cols;
+    {
+        std::lock_guard<std::mutex> lock(G->mu);
+        if (!lkd_view(&g_lockin_disk, &view)) return false;
+        LockinSnapshot snap;
+        const bool have = lockin_snap(&snap);
+        for (int j = 0; j < kLockinDemods; ++j)
+            if (view.mask & (1u << j)) cols.push_back(j);
+        t = trace_new(TRACE_TIME);
+        yyjson_mut_doc* d = t.doc.get();
+        t.title = "Lock-in history: X and Y of the demodulators that are on, in FS rms; the time is the lock-in frame's "
+                  "index divided by the output rate";
+        t.unit = "FS rms";
+        t.has_x = true;
+        for (int j : cols)
+            for (int k = 0; k < 2; ++k) t.columns.push_back((k ? "Y" : "X") + std::to_string(j + 1));
+        put(&t, "sample_rate", rate_val(d, view.rate));
+        put_uint(&t, "frames", view.frames);
+        put_real(&t, "history_s", g_lockin_disk.seconds);
+        put_int(&t, "first_index", view.first);
+        put_int(&t, "last_index", view.last);
+        put_str(&t, "kept_in", "files in the data folder");
+        if (have) {
+            yyjson_mut_val* dm = yyjson_mut_obj(d);
+            for (int j : cols) {
+                const LockinDemodRow& r = snap.demods[j];
+                yyjson_mut_val* o = yyjson_mut_obj(d);
+                yyjson_mut_obj_add_real(d, o, "ref_hz", r.ref_hz);
+                yyjson_mut_obj_add_real(d, o, "tau", r.tau);
+                yyjson_mut_obj_add_sint(d, o, "poles", r.poles);
+                yyjson_mut_obj_add_real(d, o, "enbw", r.enbw);
+                yyjson_mut_obj_put(dm, yyjson_mut_strcpy(d, std::to_string(j + 1).c_str()), o);
+            }
+            put(&t, "demodulators", dm);
+        } else {
+            put_str(&t, "demodulators", "the snapshot was not available");
+        }
+    }
+    std::string head, error;
+    if (!trace_csv(t, &head, &error)) head.clear();
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &now);
+#else
+    localtime_r(&now, &tm);
+#endif
+    char date[20] = {};
+    std::strftime(date, sizeof(date), "%Y%m%d-%H%M%S", &tm);
+    mg_printf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/csv; charset=utf-8\r\n%sConnection: close\r\n\r\n",
+              attachment(std::string("lockin_stream-") + date + ".csv").c_str());
+    if (!head_only && mg_write(conn, head.data(), head.size()) == static_cast<int>(head.size()))
+        lkd_write_rows(view, cols, [conn](const std::string& s) {
+            return mg_write(conn, s.data(), s.size()) == static_cast<int>(s.size());
+        });
+    std::lock_guard<std::mutex> lock(G->mu);
+    lkd_release(&g_lockin_disk);
+    return true;
+}
+
 int files_trace_route(mg_connection* conn, void*) {
     const mg_request_info* request = mg_get_request_info(conn);
     const std::string_view uri = request->local_uri ? request->local_uri : "";
@@ -946,6 +1016,8 @@ int files_trace_route(mg_connection* conn, void*) {
         return 404;
     }
     const std::string key(uri.substr(prefix.size(), uri.size() - prefix.size() - suffix.size()));
+    if (key == "lockin_stream" && lockin_disk_csv(conn, std::strcmp(request->request_method, "HEAD") == 0))
+        return 200;
     const auto keys = all_keys();
     if (key.find('/') != std::string::npos || std::find(keys.begin(), keys.end(), key) == keys.end()) {
         http_send(conn, 404, "text/plain; charset=utf-8", "no trace " + key);
@@ -1089,14 +1161,29 @@ std::string files_snapshot_reply() {
     return text;
 }
 
-void files_lockin_history_add(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels) {
+void files_lockin_history_add(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels,
+                              uint32_t mask) {
     stream_history_add(&g_lockin_history, static_cast<int64_t>(first), rate, data, frames, channels);
+    lkd_add(&g_lockin_disk, folder(), static_cast<int64_t>(first), rate, data, frames, channels, mask);
 }
 
+void files_lockin_history_clear() {
+    g_lockin_history = make_lockin_history();
+    lkd_clear(&g_lockin_disk);
+}
+
+void files_lockin_disk_enable(bool on) { g_lockin_disk.enabled = on; }
+
 void files_lockin_history_seconds(double seconds) {
-    if (std::isnan(seconds)) seconds = g_lockin_history.seconds;
-    stream_history_set_seconds(&g_lockin_history,
-                               std::min(std::max(seconds, kLockinHistoryMinSeconds), kLockinHistoryMaxSeconds));
+    if (!g_lockin_disk.enabled) {  // the memory ring only (the check programs): its length, 10 s to 1 h, as before
+        if (std::isnan(seconds)) seconds = g_lockin_history.seconds;
+        stream_history_set_seconds(&g_lockin_history,
+                                   std::min(std::max(seconds, kLockinHistoryMinSeconds), kLockinHistoryMaxSeconds));
+        return;
+    }
+    // the length of the history on disk, 10 s to 1000 h; the memory ring keeps its 10 minutes (plan Section 53)
+    if (std::isnan(seconds)) seconds = g_lockin_disk.seconds;
+    lkd_set_seconds(&g_lockin_disk, std::min(std::max(seconds, kLockinHistoryMinSeconds), kLockinDiskMaxSeconds));
 }
 
 void files_init() {
@@ -1143,10 +1230,24 @@ void files_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 // For the state's lockin record: the length asked for, the frames the ring holds at the stream's rate (0 before the
 // rate is known), the frames kept so far, and whether the frame cap shortened the history.
 void files_lockin_history_state(yyjson_mut_doc* d, yyjson_mut_val* lockin) {
-    const StreamHistory& h = g_lockin_history;
-    jset_num(d, lockin, "history_s", h.seconds);
-    jset_val(d, lockin, "history_frames", yyjson_mut_uint(d, h.capacity));
-    jset_val(d, lockin, "history_kept", yyjson_mut_uint(d, h.n));
-    jset_bool(d, lockin, "history_capped",
-              h.rate != 0.0 && static_cast<double>(h.capacity) < std::nearbyint(h.seconds * h.rate));
+    if (!g_lockin_disk.enabled) {  // the memory ring only (the check programs)
+        const StreamHistory& h = g_lockin_history;
+        jset_num(d, lockin, "history_s", h.seconds);
+        jset_val(d, lockin, "history_frames", yyjson_mut_uint(d, h.capacity));
+        jset_val(d, lockin, "history_kept", yyjson_mut_uint(d, h.n));
+        jset_bool(d, lockin, "history_capped",
+                  h.rate != 0.0 && static_cast<double>(h.capacity) < std::nearbyint(h.seconds * h.rate));
+        return;
+    }
+    // the history on disk (plan Section 53): the length, the frames it holds at the rate, those kept, the bytes, and
+    // why it is not being written; then Save CSV gives the memory ring's last 10 minutes
+    const LockinDisk& k = g_lockin_disk;
+    jset_num(d, lockin, "history_s", k.seconds);
+    const double room = k.rate > 0.0 ? std::nearbyint(k.seconds * k.rate) : 0.0;
+    jset_val(d, lockin, "history_frames", yyjson_mut_uint(d, static_cast<uint64_t>(room)));
+    const bool failed = !k.error.empty();
+    jset_val(d, lockin, "history_kept", yyjson_mut_uint(d, failed ? g_lockin_history.n : lkd_frames(&k)));
+    jset_bool(d, lockin, "history_capped", failed);
+    jset_val(d, lockin, "history_bytes", yyjson_mut_uint(d, lkd_bytes(&k)));
+    jset_str(d, lockin, "history_error", failed ? k.error + "; Save CSV gives the last 10 minutes, kept in memory" : "");
 }

@@ -4,6 +4,7 @@
 #include <string>
 
 #include "gw.h"
+#include "files.h"
 #include "modules.h"
 #include "net_addresses.h"
 
@@ -138,6 +139,7 @@ int main(int argc, char** argv) {
     stop_on_signals();  // before the server starts its threads, which inherit the mask
 #endif
     gw_init(fps);
+    files_lockin_disk_enable(true);  // the lock-in history behind Save CSV on disk (plan Section 53)
     char err[160];
     if (!server_start(host.c_str(), port, web.c_str(), err, sizeof(err))) {
         gw_log("%s", err);

@@ -145,6 +145,6 @@ void gw_wire_parts() {
 
     // The Files part keeps the lock-in history (gateway.py: self.files.lockin_history.add and set_lockin_history) and
     // lists the snapshots beside the recordings (datafiles.listing).
-    lockin_set_history_hooks(files_lockin_history_add, files_lockin_history_seconds);
+    lockin_set_history_hooks(files_lockin_history_add, files_lockin_history_seconds, files_lockin_history_clear);
     record_web_set_snapshots_hook(snapshot_listing);
 }
