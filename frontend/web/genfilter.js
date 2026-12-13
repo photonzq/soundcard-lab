@@ -33,10 +33,13 @@ const GenFilter = (() => {
         "is left out. FIR from a response: a linear-phase FIR (as SciPy's firwin2, Hann window) through the points " +
         "given as frequency in Hz and level in dB, separated by commas, the level linear in dB against log " +
         "frequency and held beyond the first and last point; an odd number of taps L from 15 to 4095 delays " +
-        "everything by (L - 1)/(2 fs), and features narrower than about 2 fs/L are lost. A filter holds at most " +
-        "48 sections and 4095 taps; noise and sweeps take at most 1023 taps.";
-    const PHASE_ABOUT = "The FIR's constant delay, (L - 1)/(2 fs), is taken out of the phase, which would otherwise " +
-        "turn by 360° every 1/delay hertz; the group delay includes it.";
+        "everything by (L - 1)/(2 fs), and features narrower than about 2 fs/L are lost. Coefficients (imported): " +
+        "second-order sections, zeros and poles with a gain, or FIR taps of any length and shape, designed with " +
+        "another tool at the output's sample rate, pasted or loaded from a .csv or .txt file. A filter holds at " +
+        "most 48 sections and 4095 taps; noise and sweeps take at most 1023 taps.";
+    const PHASE_ABOUT = "A linear-phase FIR's constant delay, (L - 1)/(2 fs), is taken out of the phase, which would " +
+        "otherwise turn by 360° every 1/delay hertz; the group delay includes it. An FIR that is neither symmetric nor " +
+        "antisymmetric has no constant delay, and its phase keeps its own delay.";
     const PZ_ABOUT = "The poles (crosses) and zeros (circles) of the blocks being edited, exact from their sections. " +
         "In the s-plane each root z of the digital filter is shown at s = fs ln z divided by 2π, in hertz: across, " +
         "the rate at which its mode decays, up, the frequency at which it rings, so that a 20 Hz high-pass's poles " +
@@ -245,7 +248,8 @@ const GenFilter = (() => {
                     title: a.summary || "All blocks bypassed"};
         const parts = [];
         if (a.sections) parts.push(`${a.sections} section${a.sections === 1 ? "" : "s"}`);
-        if (a.taps) parts.push(`${a.taps} taps`, `${+Number(a.delay_ms).toPrecision(3)} ms`);
+        if (a.taps) parts.push(`${a.taps} taps`, a.delay_ms === null ? "not linear phase" :
+                                                             `${+Number(a.delay_ms).toPrecision(3)} ms`);
         let second = parts.join(", "), cls = "";
         const first = FilterBlocks.short(a.blocks), title = a.summary || first;
         if (!a.loaded) {
@@ -332,7 +336,8 @@ const GenFilter = (() => {
         const parts = [];
         if (m.ok && (m.sections || m.taps)) {
             parts.push(`${m.sections} section${m.sections === 1 ? "" : "s"}`);
-            if (m.taps) parts.push(`${m.taps} taps, delay ${Number(m.delay_ms.toPrecision(4))} ms`);
+            if (m.taps) parts.push(m.delay_ms === null ? `${m.taps} taps, not linear phase` :
+                                   `${m.taps} taps, delay ${Number(m.delay_ms.toPrecision(4))} ms`);
         } else if (m.ok) parts.push("No filter");
         if (!m.output) parts.push(`designed at ${m.fs / 1000} kHz: no output stream`);
         lineText(designEl, parts.join(", "));
@@ -514,7 +519,7 @@ const GenFilter = (() => {
 
     addBtn.addEventListener("click", () => {
         if (slot === null) return;
-        blocks().push(FilterBlocks.create(kindSel.value));
+        blocks().push(FilterBlocks.create(kindSel.value, {fs: view_ ? view_.fs : 48000}));
         render();
         changed();
     });

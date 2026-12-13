@@ -462,6 +462,11 @@ canvas {
 /* A field whose value is long (a folder, a file name) takes the form's whole width, its label above it (REN-15). */
 .form > .span-2 { grid-column: 1 / -1; }
 
+/* Imported coefficients (coeffparse.js): each box across the form under its label and Load file button. */
+.coeff-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; }
+.coeff-text { width: 100%; box-sizing: border-box; resize: vertical; }
+.form > .coeff-status { margin: 0; }
+
 /* Links underlined a little below the text, so that an underscore in a file name shows (ui_audit.md, REN-14). */
 a { text-underline-offset: 3px; }
 

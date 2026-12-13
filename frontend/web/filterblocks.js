@@ -3,14 +3,17 @@
 // any kind has its fields, is bypassed, moved up or down and removed. An editor makes a list with make(container,
 // options), where options give the blocks being edited (blocks(), a live array the list changes in place), what to do
 // after a change (changed()) and after the list is drawn again (rendered()), and the prefix of the fields' ids. The
-// generator's filter editor (genfilter.js) uses it, and the Filters page can, with the same kinds.
+// generator's filter editor (genfilter.js) uses it, and the Filters page can, with the same kinds. A block of kind
+// "coefficients" holds coefficients designed by another tool, edited with CoeffParse.editor (coeffparse.js, loaded
+// before this file; interfaces.md, Section 32).
 "use strict";
 
 const FilterBlocks = (() => {
-    const KINDS = ["highpass", "lowpass", "peaking", "notch", "lowshelf", "highshelf", "graphic", "response"];
+    const KINDS = ["highpass", "lowpass", "peaking", "notch", "lowshelf", "highshelf", "graphic", "response",
+                   "coefficients"];
     const KIND_NAMES = {highpass: "High-pass", lowpass: "Low-pass", peaking: "Peaking", notch: "Notch",
                         lowshelf: "Low shelf", highshelf: "High shelf", graphic: "Graphic equaliser",
-                        response: "FIR from a response"};
+                        response: "FIR from a response", coefficients: "Coefficients (imported)"};
     // The input filter's families (scm_client/input_filter.py, TYPES and SIDE_TYPES): the step-invariant Bessel and the
     // Gaussian FIR are low-pass only.
     const TYPES = {butterworth: "Butterworth", bessel: "Bessel (bilinear)", bessel_step: "Bessel (step-invariant)",
@@ -33,6 +36,7 @@ const FilterBlocks = (() => {
         highshelf: {freq_hz: 10000, q: 0.7071, gain_db: -6},
         graphic: {bands_per_octave: 1, gains_db: Array(10).fill(0)},
         response: {points: [[20, 0], [20000, 0]], taps: 255},
+        coefficients: {form: "fir", fs_hz: 48000, gain: 1, label: "", fir: [1]},
     };
 
     const copy = x => JSON.parse(JSON.stringify(x));
@@ -44,8 +48,12 @@ const FilterBlocks = (() => {
         return e;
     }
 
-    // A new block of a kind, with its defaults.
-    const create = kind => Object.assign({kind, bypass: false}, copy(DEFAULTS[kind]));
+    // A new block of a kind, with its defaults; a coefficients block designed at options.fs when given.
+    const create = (kind, options) => {
+        const b = Object.assign({kind, bypass: false}, copy(DEFAULTS[kind]));
+        if (kind === "coefficients" && options && options.fs > 0) b.fs_hz = options.fs;
+        return b;
+    };
 
     // The active blocks in a few words each, for a filter box: "High-pass 20 Hz, peaking 1 kHz +6 dB".
     const hzText = f => !isFinite(f) ? "?" : f >= 1000 ? `${+(f / 1000).toPrecision(3)} kHz` : `${+f.toPrecision(3)} Hz`;
@@ -59,6 +67,7 @@ const FilterBlocks = (() => {
         highshelf: b => `high shelf ${hzText(b.freq_hz)} ${dbText(b.gain_db)}`,
         graphic: b => `${Number(b.bands_per_octave) === 3 ? "third-octave" : "octave"} equaliser`,
         response: b => `FIR from ${(b.points || []).length} point${(b.points || []).length === 1 ? "" : "s"}`,
+        coefficients: b => `coefficients${b.label ? " from " + b.label : ""}`,
     };
     function short(list) {
         const text = (list || []).filter(b => !b.bypass && SHORT[b.kind]).map(b => SHORT[b.kind](b)).join(", ");
@@ -154,6 +163,9 @@ const FilterBlocks = (() => {
                 const inp = field(form, "Points (Hz dB, …)", node("input", {type: "text", value: pointsText(b.points)}));
                 inp.addEventListener("input", () => { b.points = parsePoints(inp.value); o.changed(); });
                 numField(form, b, "taps", "Taps", {min: "15", max: "4095", step: "2"});
+            } else if (b.kind === "coefficients") {
+                CoeffParse.editor(form, b, {prefix: `${o.prefix}${uid++}`, changed: o.changed,
+                    limits: "A filter holds at most 48 sections and 4095 taps; noise and sweeps take at most 1023 taps."});
             } else {
                 numField(form, b, "freq_hz", "Frequency (Hz)", {min: "0.1"});
                 numField(form, b, "q", "Q", {min: "0.1", max: "100"});
