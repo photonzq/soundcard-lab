@@ -150,6 +150,7 @@ void set_page_rate(int page, double frames_per_s);
 
 constexpr size_t kPageBudget = size_t{2} << 20;  // bytes of a page's backlog beyond which time series are dropped
 constexpr double kSeriesMaxAge = 2.0;             // s a time series may wait for a page, by default (--series-age)
+constexpr int kTcpUnsent = 131072;                // bytes a page's socket may hold unsent in the kernel (--tcp-unsent)
 constexpr size_t kHardLimitBudgets = 8;           // a backlog of more than this many budgets closes the page at once
 constexpr double kStallSeconds = 5.0;             // a page that falls behind this long is closed
 constexpr size_t kWriteChunk = 16384;             // bytes written at a time, so that the writer's progress is seen

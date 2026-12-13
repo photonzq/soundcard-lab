@@ -27,6 +27,9 @@ bool server_start(const char* host, int port, const char* web_dir, char* err, si
 // The age limit of the time series in each page's queue (--series-age, interfaces.md, Section 8.11): seconds, 0 for
 // none; for the pages that connect after the call.
 void server_set_series_age(double seconds);
+// The bytes a connection's socket may hold unsent in the kernel (--tcp-unsent; CivetWeb's local option
+// tcp_notsent_lowat), 0 for the system's own; before server_start.
+void server_set_tcp_unsent(int bytes);
 void server_stop();
 const std::string& web_dir();
 

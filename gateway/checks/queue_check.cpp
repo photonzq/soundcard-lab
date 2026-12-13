@@ -640,6 +640,7 @@ static void check_persist_aged() {
 // ---- 12. the time series' age limit ------------------------------------------------------------------------------------
 
 static void check_series_age() {
+    std::printf("-- 12. The time series' age limit (2 s)\n");
     // A slow page: messages put at t = 0 to 4.5 s, one every 0.5 s, nothing taken until t = 5 s, limit 2 s.
     SendQueue q;
     sq_init(&q, 0.0, kPageBudget);

@@ -896,11 +896,17 @@ static int route_dispatch(mg_connection* conn, void* cbdata) {
     return h(conn, nullptr);
 }
 
+static int g_tcp_unsent = kTcpUnsent;  // --tcp-unsent: bytes a socket may hold unsent in the kernel, 0 the system's
+
+void server_set_tcp_unsent(int bytes) { g_tcp_unsent = bytes > 0 ? bytes : 0; }
+
 bool server_start(const char* host, int port, const char* dir, char* err, size_t errlen) {
     g_web_dir = dir;
     mg_init_library(0);
     char ports[96];
     std::snprintf(ports, sizeof(ports), "%s:%d", host, port);
+    char unsent[24];
+    std::snprintf(unsent, sizeof(unsent), "%d", g_tcp_unsent);
     const char* options[] = {"listening_ports",
                              ports,
                              "num_threads",
@@ -913,6 +919,10 @@ bool server_start(const char* host, int port, const char* dir, char* err, size_t
                              "30000",
                              "tcp_nodelay",  // a small message is sent at once, not after the last one's ACK
                              "1",
+                             // a slow page's backlog stays in its queue, where time series can be dropped, instead of
+                             // megabytes in the kernel's send buffer (interfaces.md, Section 8.11; CivetWeb's local option)
+                             "tcp_notsent_lowat",
+                             unsent,
                              nullptr};
     mg_callbacks callbacks;
     std::memset(&callbacks, 0, sizeof(callbacks));
