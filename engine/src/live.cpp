@@ -158,7 +158,10 @@ bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling,
 }
 
 void live_spectrum_clear(Live* L) {
-    if (L->welch_ready) welch_clear(&L->welch);
+    if (L->welch_ready) {
+        welch_clear(&L->welch);
+        welch_hold(&L->welch, false);
+    }
     L->trig_spec_pending = false;
     L->published_segments = 0;
     L->last_spectrum_end = 0;
