@@ -571,7 +571,7 @@ engine's response.
 | Discontinuity or time-stamp flag | Packet flags [W2] | Flag kept in the block record, counted | The flag on that packet |
 | Device position going back | Eq. (4) gives $g < 0$ | Fault event, new session at the current write count | `SESSION_START`; phase-sensitive readers start again |
 | Recorder behind (disk stall) | Packet does not fit | Packet refused, event; gap filled when room is made | Gap with `AFTER_REFUSAL` in the ring and the recording |
-| Device lost | `AUDCLNT_E_DEVICE_INVALIDATED` from a WASAPI call | Loop ends; interfaces released; the same endpoint reopened when it returns [W6; W7] | State "device lost"; after the return a new session |
+| Device lost | `AUDCLNT_E_DEVICE_INVALIDATED` from a WASAPI call (on Linux ALSA's `-ENODEV`) | Loop ends; the engine runs on with the stream's slot open and every result kept; the pages' Reopen opens the same endpoint again once it is back (Section 61; reopening by itself on its return [W6; W7] is left open there) | State "device lost", the device named in the pages' status; after the reopen a new session |
 | Disk full or write error | The recorder's file write | Recording stopped, error in the state record | Capture and readers continue |
 | Client disconnected | Its connection | Connection closed | Nothing |
 | Engine stopped or crashed | The heartbeat in the header stops | None | Clients report the engine as gone and reattach when a new engine runs |
@@ -661,7 +661,7 @@ Table 14 lists the files, those that exist and those planned.
 | `src/recorder.cpp`, `.h` | Planned | The recorder thread and the recording formats |
 | `src/control.cpp`, `.h` | Planned | The control server and the command queue |
 | `apps/engine_main.cpp` | Exists | The engine executable: start-up, one capture and one render stream, the command mapping |
-| [Engine diagnostics archive](scripts_archive/engine_diagnostics/) | Optional | Native checks, synthetic packet source, endpoint and layout tools, FFT demo, loopback probe and SciPy spectrum comparison |
+| [Engine diagnostics](../../engine/diagnostics/) | Optional | Native checks, synthetic packet source, endpoint and layout tools, FFT demo, loopback probe and SciPy spectrum comparison |
 | `third_party/pocketfft/` | Exists | pocketfft's header and licence, at a fixed upstream commit |
 
 The rules:
@@ -3612,7 +3612,7 @@ shows the gateway's reason in their place.
 
 Each is a plain check that prints the value, the reference, the error and the tolerance (Section 12).
 
-1. **The engine against SciPy** (`scripts_archive/engine_diagnostics/input_filter_check.py`, which feeds packets with a
+1. **The engine against SciPy** (`engine/diagnostics/input_filter_check.py`, which feeds packets with a
    dc offset, a tone, noise, filter changes and a gap through the engine's own ingest and filter in
    `filter_feed_tool`): before any filter the filtered ring is the input bit for bit; the audio band of Figure 52 agrees
    with SciPy's `sosfilt`, started from `sosfilt_zi` times the first frame, within $2.9 \times 10^{-8}$, the rounding
@@ -4410,7 +4410,7 @@ drift that shows two clocks is taken from the smallest headroom of each second a
 from single blocks: with timer-driven streams the headroom jumps by a packet from block to block (2 to 13 ms in the
 exclusive timer-driven runs below), which a comparison of single blocks took for a drift of 6 ms in the first live run.
 
-The offline checks (`engine_diagnostics/pass_checks.cpp`) passed: the output equals the gain times the input $L$ frames
+The offline checks (`engine/diagnostics/pass_checks.cpp`) passed: the output equals the gain times the input $L$ frames
 earlier to the bit, gaps and breaks are silent with raised-cosine ramps and one event at the right index, a late capture
 counts the frames not written, a drift of 208 ppm gives one event, and jitter on one clock (packets of half and one
 and a half blocks in turn) gives none.
@@ -6479,7 +6479,7 @@ endpoints' identifiers; `platform_win.cpp`, `platform_posix.cpp`), `shm.h` (the 
 change) and `audio.h` (the streams and devices under one set of names, `audio_open`, `audio_capture_loop` and so on;
 WASAPI, or ALSA in `alsa_stream.cpp`). The settings, readings and device records both audio layers share are in
 `stream_types.h`. With these the engine's own files, the host, the directory and the device list, have no
-operating-system call left. A check program, `platform_checks` (`scripts_archive/engine_diagnostics`), checks the
+operating-system call left. A check program, `platform_checks` (`engine/diagnostics`), checks the
 layer on both systems: the prefix, the clocks against the C library's, a process that runs and one that cannot,
 UTF-8 round trips with non-Latin text, identifiers too long for their buffer refused, the shared memory (a new mapping
 zero-filled, a name that exists refused, a client's write seen by the creator, the name gone after close), and on
@@ -6539,7 +6539,7 @@ gateway wrote on Windows (Section 36.9), not where the gateway's behaviour diffe
   library lead it.
 
 The check library was then run against the Linux engine with `capture_records_probe.py`
-(`scripts_archive/engine_diagnostics`, now on both systems), which prints the input's first block records. In all
+(`engine/diagnostics`, now on both systems), which prints the input's first block records. In all
 three modes tried, exclusive event-driven (10 ms and 5 ms periods), exclusive timer-driven and shared event-driven,
 the index follows the position with no gap, and the position's advance from record to record agrees with the time
 stamps' elapsed time within 3.3 frames event-driven and 28 frames (0.6 ms) timer-driven, against the time rule's
@@ -7327,7 +7327,7 @@ $1/f$, so which leaves less noise in a given band follows from where the device'
 *Figure 109. The rms error of the response against the measuring time, from Table 80: the averaged periods with
 Eq. (127), the whole record of the same train divided at once, and a synchronized sweep of the same length and rms.
 Drawing: `scripts_archive/fig_periodic.py`, from
-`scripts_archive/engine_diagnostics/data/fra_periodic_checks_output.txt`.*
+`engine/diagnostics/data/fra_periodic_checks_output.txt`.*
 
 ### 40.4 The stimulus level, set as the peak or as the rms
 
@@ -7362,7 +7362,7 @@ rms and the peak as played and the periods averaged.
 
 ### 40.6 What was checked
 
-- `fra_periodic_checks` (`scripts_archive/engine_diagnostics`, no sound card): the level set as the peak and as the rms
+- `fra_periodic_checks` (`engine/diagnostics`, no sound card): the level set as the peak and as the rms
   against one period of what is played, for the three noises and the MLS (to $10^{-4}$ dB); the response measured on a
   known device, a delay of 100 frames and a resonant low-pass at 2 kHz, against its exact response (largest relative
   error at most $1.6 \times 10^{-6}$ for every stimulus, one and four periods); and the noise left against Eq. (127) for
@@ -8288,7 +8288,7 @@ plots do, and the browser remembers each panel's state (the user's choices). Tab
 
 ### 45.8 What was checked
 
-The check program `engine_diagnostics/fra_snr_checks.cpp` compares each estimator with the error that Gaussian white
+The check program `engine/diagnostics/fra_snr_checks.cpp` compares each estimator with the error that Gaussian white
 noise of known level actually leaves on the response, over many trials with fixed seeds, through the engine's own
 functions; Table 88 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
 $|\hat H - H|^2$ of the whole window's fit over 4000 trials, at an SNR near 30 dB; the error itself agrees with the
@@ -10924,6 +10924,26 @@ Kept as they were: the periods averaged (1 to 65535, 16 bits of the start comman
 the other fixed buffers (tones, sources, filters, harmonics, lock-in, meters above 16 channels, the command record's
 fields) and the page-only histories but the Impedance strip.
 
+**The Impedance spot's readings behind Save spot CSV.** The Impedance page kept its spot readings of the last hour
+for its strip chart and its Save spot CSV. The user chose to take the CSV from the lock-in's recording instead, driven
+by the lock-in's own Start saving / Stop saving, and to leave the strip chart drawing from the page's readings over its
+span (up to an hour). The spot mode reads demodulator 7, set to the ratio of U2 to U1 (`ratio_to`), and the engine
+forms that ratio before it writes the lock-in stream (`engine/src/lockin.cpp`), so the recording already holds, frame
+by frame, the value the live reading corrects. The gateway's route `/impedance/spot.csv` takes a view of the
+recording and copies the correction's inputs under its lock (the steps in use, the mode, $R$, the standard, the input
+type, the interpolation and the spot frequency), then reads demodulator 7's frames without the lock
+(`lkd_each_frame`), corrects them 8192 at a time with `imp_correct` and writes $Z$ and Eq. (27)'s quantities as it
+reads, so that a recording of any length goes out without holding the gateway. Two things the recording does not keep
+follow from that: each row uses the spot frequency and the calibration set at the download, and the rows have no
+settled, overload, mean or flags columns. A HEAD request answers whether the recording holds frames of demodulator 7;
+when it holds none, the page saves its own readings of the last hour, as before. The Spot panel's new button drives
+the lock-in's recording (message `lockin`, `history_record`) and follows the state's `lockin.history_recording`.
+`gateway/checks/files_check.cpp` checks the route: 404 without frames of demodulator 7 (HEAD and GET); with 50 frames
+at 100 Sa/s, ten of them without a value, a header and 40 rows, the time as the index over the rate (20 s, and 20.3 s
+after the gap), the frequency 1000 Hz, and $Z = 92.425 + 38.580\,j\ \Omega$ for the ratio $0.5 + 0.1\,j$, as
+`imp_correct` gives it with the defaults (series, $R = 100\ \Omega$, line input, no steps; Eq. 1 alone gives
+$92.3 + 38.5\,j\ \Omega$, the input's loading the rest). `frontend/checks/impedance_page_check.js` checks the button.
+
 ## 58. Auto phase from the newest 10 time constants of settled outputs
 
 Auto phase sets a demodulator's phase offset so that its phase reads 0, after which $X$ carries the whole component
@@ -11177,6 +11197,141 @@ $-13.44$ dB and the top $-10$, and the gateway's Save CSV comes in dBFS/sqrt(Hz)
 *Figure 158. The main page in the density view with the cross-spectrum of the two inputs (real part, green), room
 noise at the input of the Linux mini PC: the spectrum (8192 points, flat-top window, ENBW 22.09 Hz) from −10 to
 −170 dBFS/√Hz, the spectrogram's colour scale (2048 points, Hann window, ENBW 35.16 Hz) from −10 to −150 dBFS/√Hz.*
+
+## 61. A lost audio device: the engine runs on, the results stay, Reopen brings the device back
+
+Unplugging the sound card while the program runs used to end the engine. The engine noticed the lost device (WASAPI's
+`AUDCLNT_E_DEVICE_INVALIDATED`, ALSA's `-ENODEV`) and stopped in order, but it said only "a stream ended (input -1,
+output 1)", the gateway saw only a heartbeat that stopped and a directory that went, and the pages showed "no engine
+running". Every result on the pages' plots went with the engine's results mapping, and the launchers that stop both
+programs when one ends (`start.sh`, the package's `soundcardlab`) took the gateway and the pages down too. The user
+asked for a graceful end with a message to the pages, then for the saved data to stay exportable, and chose, of the
+designs offered, to keep the engine running: a lost device closes nothing but its own stream's thread, the pages say
+which device and what to do, every result stays where it was, and the stream comes back when the device is chosen
+again. This section gives the behaviour, how it is shown, how it is checked without unplugging anything, and the
+choices left open. The contract is in interfaces.md, Section 8.12.
+
+### 61.1 What the engine does with a lost stream
+
+When a stream's loop ends while the engine runs, with a lost device (`LOOP_DEVICE_LOST`) or another failure
+(`LOOP_ERROR`), the engine no longer leaves its main loop. It joins the stream's thread and leaves the stream's slot
+open in the state `ST_DEVICE_LOST` or `ST_ERROR` (which the shared layout always had and nothing set), so that the
+stream's mapping, the results mapping and the live processing stay as they were: the scope, the spectrum, the
+measurements, the lock-in, the meters and an FRA table hold their last values, and every download, snapshot and log
+keeps answering (Figure 159). A running FRA is cancelled, since it can measure neither without its input nor without
+its output; after a lost output the tones and sources are let go. The commands that play something (the tone, the
+sources, the generator filters, the controller, the FRA) ask whether the output is running, not only open, and are
+refused with "output device disconnected" (a command's reply holds 31 characters); the FRA is also refused
+while the input is lost. The engine prints
+which device was lost and what to do: "the input device was disconnected (<device>, code 0x…): the engine keeps
+running with the results it has; reconnect the device and reopen the input, or choose another". The platform's loop
+writes the event `EV_DEVICE_LOST` with the code as before.
+
+Code 60 (`INPUT_REOPEN`) and code 64 (`OUTPUT_REOPEN`) reopen a lost stream as they reopen a running one: they close
+the slot and open the endpoint again, the lost one when no other is named. A reopened input creates a new results
+mapping, so the results kept since the loss are replaced; a reopened output makes the generator again.
+
+![Figure 159](figures/framework_lost_states.png)
+
+*Figure 159. A stream and its device: a lost device leaves the stream's slot open in "device lost" with every result
+kept and the engine running; Reopen (codes 60 and 64) opens the device again, and only a reopened input replaces the
+results kept. An engine without a device (started without one, Section 62) opens one from the Device list or with
+Open.*
+
+### 61.2 How the pages show it
+
+The gateway reads each stream's state from the engine's state record. While the input or the output is "device lost"
+or "error", its status, shown in every page's header at the level "error", names the device: "the input device was
+disconnected (<device>)", "the output device was disconnected (<device>)", or both; its detail, the status's tooltip,
+says that the engine keeps running with the results it had, so that every result, log and snapshot can still be saved,
+and that the device comes back with Reopen in the main page's Input or Output panel, or with another device chosen
+there. This status comes before the input's other conditions (a silent input, breaks in the input). The main page's
+Input and Output panels and the Generator page's output have a Reopen button beside "Refresh the device list",
+enabled only while that stream is lost or failed. It sends the device selected in the Device list, the lost one
+unless another is chosen, in the mode shown (the list alone cannot reopen it: the lost device is still the one
+selected, so choosing it again changes nothing). The input's Reopen first asks, since the results kept since the loss
+are replaced: "save what you need first". Section 62 extends the button to a stream that is not open at all.
+
+### 61.3 Checked without unplugging anything
+
+The environment variable `SCM_TEST_DEVICE_LOSS=input:S` or `output:S` makes the engine end that stream S seconds
+after its start exactly as a lost device ends it: the stream's thread is stopped, the event `EV_DEVICE_LOST` written
+and the loop's end set to `LOOP_DEVICE_LOST`, so that everything after the platform's own detection runs as for a
+real unplug. The platform's detection itself (the codes above) is unchanged and is checked by unplugging the device.
+
+*Table 118. The checks of a lost device. All passed.*
+
+| Check | Program | What it shows | Result |
+|---|---|---|---|
+| The input lost | `device_loss_live_check.py` | The input turns "device lost" while the engine keeps beating; the status names the device as an error and its detail says Reopen; the scope's, the spectrum's and the measurements' CSV still download; Reopen brings the input back to "running" and the status off "error" | As expected |
+| The output lost | `device_loss_live_check.py` | The output turns "device lost"; the status names it; a tone is refused with "output device disconnected"; Reopen brings the output back | As expected |
+| The engine's own words | `device_loss_live_check.py` | The engine's log names the lost device, says it keeps running, and stops only at the check's own shutdown | As expected |
+| The main page | `page_logic_check.js` | Reopen disabled while both streams run, enabled for the lost one only, asking first for the input, sending the stream in its mode on the same device, disabled again once both run | As expected |
+| The Generator page | `generator_page_check.js` | The output's Reopen, disabled while the output runs, enabled once it is lost, sending the output in its mode on the same device | As expected |
+| Every other check | all | The engine's diagnostics, every gateway check program and every page check | All passed |
+
+Not checked by a program: the platform's detection of a real unplug, which the user checks by unplugging the device.
+
+### 61.4 Choices made, which the user may change
+
+*Table 119. The choices made for a lost device.*
+
+| Choice | Made | Other cases |
+|---|---|---|
+| What a lost device ends | Its stream's thread only; the engine runs on (the user's choice) | The engine stops, the gateway runs on and keeps a snapshot of the last results |
+| Bringing the device back | Reopen on the pages, or another device chosen there | The engine tries the same device again every few seconds and reopens it by itself |
+| A running FRA | Cancelled; the points it had published stay in its result | Paused and resumed after a reopen |
+| The results after a reopen of the input | Replaced by new ones, after the page's question | Kept beside the new ones until the next snapshot |
+
+## 62. An engine without an audio device, and a device opened from the pages
+
+Section 61 kept the engine running when a device is lost, and brought the device back with Reopen. Two cases were
+left: an engine started while the interface is unplugged, which still stopped at once ("capture stream: …"), and an
+engine with no stream at all, for which codes 60 and 64 answered only "no input stream" or "no output stream", so
+that a page could not pick up an interface plugged in later. The user asked that the engine pick up a new interface,
+or rescan for the old one, by hand; this section gives what was built for that. Picking a device up by itself, as it
+arrives, was not asked for and is left open (Table 119).
+
+### 62.1 The engine
+
+At the start, an endpoint that cannot be found (an index that names none, or no default endpoint) or cannot be opened
+no longer ends the engine. It says which and what to do, for example "capture endpoint: no capture endpoint 99 (found
+3); the engine runs without an input; plug the device in, refresh the device list and choose it on the main page", and
+runs on without that stream: the command ring, the device list, the heartbeat and every page's controls work. Code 60
+(`INPUT_REOPEN`) and code 64 (`OUTPUT_REOPEN`) now also open a stream when none is open: on the endpoint the command
+names, or on the system's default when it names none, with everything a reopen sets up (the live processing and the
+results mapping, the pass-through, the device list's marks and the input's controls for an input; the generator for an
+output). They answer as a reopen does ("input shared, raw", "output shared", …), or "open failed; no input" and "open
+failed; no output"; an open that fails does not fall back to another endpoint, since none was open before. The input's
+stream structure starts cleared, so that an engine without an input holds no stale endpoint.
+
+### 62.2 The pages
+
+With no input open, the gateway's status reads "no input device open", at the level "warning", its detail saying to
+plug the device in, press Refresh the device list in the main page's Input panel and choose it in its Device list.
+Choosing a device in the Device list opens it, as it always reopened one. Because a list whose only device is already
+the selected one changes nothing when it is chosen again, the button of Section 61 also opens the device selected when
+no stream is open: it reads "Open" then and "Reopen" after a loss, keeps one width so that the label's change moves
+nothing, and is enabled only in those two cases. It sends the device selected with its mode, as choosing it does, and
+asks nothing then; after a loss the input's still asks first, since the results kept are replaced. The output's no
+longer goes through the question about the tone and the sources, which nothing plays when the output is lost or absent.
+Figure 159 shows the two cases beside the lost device.
+
+### 62.3 What was checked
+
+*Table 120. The checks of an engine without a device. All passed.*
+
+| Check | Program | What it shows | Result |
+|---|---|---|---|
+| Endpoints missing at the start | `device_loss_live_check.py`, third run (`--capture-device 99 --render-device 99`) | The engine runs; the status reads "no input device open" with how to choose one; no input or output in the state; the device list offers both; the engine's log says it runs without an input and an output | As expected |
+| An input opened from the list | the same run | Choosing the input opens it ("running") and results arrive (the spectrum's CSV answers) | As expected |
+| An output opened from the list | the same run | Choosing the output opens it ("running") | As expected |
+| The main page | `page_logic_check.js` | "Open" enabled with no input and a device in the list, opening the device selected without a question; disabled with an empty list; "Reopen" after a loss, sending the device selected | As expected |
+| The Generator page | `generator_page_check.js` | The output's button sends the device selected with its mode | As expected |
+| Every other check | all | The engine's diagnostics, every gateway check program, every page check, and the first two runs of the live check | All passed |
+
+Not checked by a program: an interface plugged in while the engine runs, which the user checks by plugging it in,
+refreshing the device list and choosing it.
 
 ## References
 

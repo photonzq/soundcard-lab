@@ -350,6 +350,23 @@ bool lkd_scan(const LockinDiskView& v, LockinDiskScan* out) {
     });
 }
 
+bool lkd_each_frame(const LockinDiskView& v, int demod, const std::function<bool(int64_t, float, float)>& fn) {
+    if (demod < 0 || demod >= kLockinDiskDemods) return false;
+    const uint32_t bit = 1u << demod;
+    return each_block(v, [&](const BlockHeader& hd, const float* vals) {
+        if (!(hd.mask & bit)) return true;  // a block without values for it
+        const uint32_t at = 2 * bits(hd.mask & (bit - 1));
+        for (uint32_t i = 0; i < hd.frames; ++i) {
+            const int64_t idx = hd.first + static_cast<int64_t>(i) * hd.step;
+            if (idx < v.cutoff) continue;
+            const float* fr = vals + static_cast<size_t>(i) * hd.per_frame;
+            if (!std::isfinite(fr[at]) || !std::isfinite(fr[at + 1])) continue;
+            if (!fn(idx, fr[at], fr[at + 1])) return false;
+        }
+        return true;
+    });
+}
+
 bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns, const std::vector<LockinDiskCal>& cal,
                     bool f32, const std::function<bool(const std::string&)>& sink) {
     const auto num = [f32](float x) { return f32 ? repr_float32(x) : repr_float(static_cast<double>(x)); };

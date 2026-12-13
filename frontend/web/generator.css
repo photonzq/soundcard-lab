@@ -348,3 +348,5 @@ dialog.gf-dialog .form {
 @media (max-width: 1300px) {
     .plots > .panel.plot > .plot-head { flex-wrap: wrap; row-gap: 2px; }
 }
+/* Open and Reopen keep one width, so that the label's change moves nothing (plan Section 62). */
+#out-reopen { min-width: 5.5em; }

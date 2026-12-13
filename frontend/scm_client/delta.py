@@ -2,7 +2,7 @@
 24.3 to 24.5; interfaces.md, Section 8): a coarse value from the block records of the two rings, and the fine value
 from the cross-correlation of the output frames of a noise burst with the input frames. The fractional estimate uses
 the cross-spectrum phase slope with a parabolic fallback. The method follows the loopback probe
-(scripts_archive/engine_diagnostics/loopback_probe.cpp,
+(engine/diagnostics/loopback_probe.cpp,
 coarse_offset and fine_offset, with engine/src/xcorr.cpp, estimate_delay_curve), here in NumPy for the gateway."""
 import numpy as np
 

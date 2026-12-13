@@ -337,6 +337,23 @@ check(`a reading without a frequency: no exception (1 = none${err ? "; " + err.m
 deliver(spot({flags: 1 | 64}));
 check(`spot flags named without a device sweep ("${info.textContent}"; 1 = yes)`,
       info.textContent.includes("flags: ratio, input loading") ? 1 : 0, 1, 0);
+// plan Section 57: Start saving / Stop saving on the Spot panel drives the lock-in's recording on disk
+deliver(stateMsg({spotOn: true}));
+check("saving: the button disabled without the lock-in's history on disk (1 = yes)", $("spot-rec").disabled ? 1 : 0, 1, 0);
+const recState = rec => Object.assign(stateMsg({spotOn: true}), {lockin: {history_recording: rec, history_kept: 0}});
+deliver(recState(false));
+check("saving off: the button enabled (1 = yes)", $("spot-rec").disabled ? 0 : 1, 1, 0);
+checkText("saving off: its label", $("spot-rec").textContent, "Start saving");
+socket.sent.length = 0;
+$("spot-rec").click();
+checkText("saving off: a click asks the lock-in to save", JSON.stringify(socket.sent),
+          JSON.stringify([{type: "lockin", history_record: true}]));
+deliver(recState(true));
+checkText("saving on: its label", $("spot-rec").textContent, "Stop saving");
+socket.sent.length = 0;
+$("spot-rec").click();
+checkText("saving on: a click asks the lock-in to stop", JSON.stringify(socket.sent),
+          JSON.stringify([{type: "lockin", history_record: false}]));
 // IMP-31: a result with no frequencies clears old cursor readouts
 $("abs-cursor").textContent = "1.000 kHz: 100.00 Ω";
 $("nyquist-cursor").textContent = "1.000 kHz: 100.00 Ω, 0.0000 Ω j";

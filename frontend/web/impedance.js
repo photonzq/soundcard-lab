@@ -488,7 +488,22 @@ function showLine(el, text, kind, base) {
     if (el.className !== cls) el.className = cls;
 }
 
+// The lock-in's recording, driven from here too (plan Section 57): the button follows the state's
+// lockin.history_recording, and stays disabled with a gateway that keeps no history on disk.
+let spotRecShown = null;
+function showSpotRecording() {
+    const rec = deviceState?.lockin?.history_recording;
+    const b = $("spot-rec");
+    if (b.disabled !== (rec === undefined)) b.disabled = rec === undefined;
+    if (spotRecShown !== rec) {
+        spotRecShown = rec;
+        b.textContent = rec ? "Stop saving" : "Start saving";
+        b.setAttribute("aria-pressed", rec ? "true" : "false");
+    }
+}
+
 function showState() {
+    showSpotRecording();
     const ins = deviceState?.input, outs = deviceState?.output;
     // the header's status line: the gateway's warnings and errors only (header.js), with "measuring" in front while
     // this page's own sweep runs (a step or the device, imp.pending, while the engine aligns, measures or analyzes;
@@ -918,9 +933,34 @@ $("spot-start").addEventListener("click", () => {
 $("spot-stop").addEventListener("click", () => send({action: "spot_stop"}));
 $("strip-q").addEventListener("change", () => requestDraw("strip"));
 $("strip-span").addEventListener("change", () => { stripZoom.reset("x"); requestDraw("strip"); });  // its scale control
-// The spot readings kept, as CSV: the time, the frequency, the state, every quantity of Eq. (27) from the latest ratio
-// and from its mean over the statistics window, the spread of |Z| and the flags.
-$("spot-csv").addEventListener("click", () => {
+$("spot-rec").addEventListener("click", () => {  // Start saving / Stop saving: the lock-in's recording (plan Section 57)
+    const rec = deviceState?.lockin?.history_recording;
+    if (rec === undefined) return;
+    send({type: "lockin", history_record: !rec});
+});
+// Save spot CSV: from the lock-in's recording when it holds spot readings (the gateway reads, corrects and writes it as
+// it goes, plan Section 57); otherwise the readings this page kept, as below.
+$("spot-csv").addEventListener("click", async () => {
+    if (deviceState?.lockin?.history_kept) {
+        let ok = false;
+        try {
+            ok = (await fetch("/impedance/spot.csv", {method: "HEAD"})).ok;
+        } catch (e) {
+            ok = false;
+        }
+        if (ok) {
+            const a = document.createElement("a");
+            a.href = "/impedance/spot.csv";
+            a.download = "";
+            a.click();
+            return;
+        }
+    }
+    saveStripCsv();
+});
+// The spot readings this page kept, as CSV: the time, the frequency, the state, every quantity of Eq. (27) from the
+// latest ratio and from its mean over the statistics window, the spread of |Z| and the flags.
+function saveStripCsv() {
     if (!strip.length) return;
     const keys = ["abs", "phase_deg", "rs", "xs", "cs", "ls", "gp", "bp", "cp", "lp", "rp", "q", "d"];
     const head = ["time_utc", "time_s", "frequency_hz", "settled", "overload"].concat(
@@ -937,7 +977,7 @@ $("spot-csv").addEventListener("click", () => {
     a.download = "impedance-spot-" + new Date(strip[0][0] * 1000).toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".csv";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
 
 // The spot readings' table: the latest reading's values, or "-" for each while no data come (blank: true).
 function spotTable(m, blank) {

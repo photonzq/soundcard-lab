@@ -127,7 +127,7 @@
                 <div class="buttons"><button id="proc-restore">Restore Windows&rsquo; setting</button></div>
             </div>
             <p class="small"><span id="filt-line">Input filter: none</span><button type="button" class="info" id="filt-about-i" data-info="filt-about" aria-label="Information">&#xE946;</button><span id="filt-about" class="info-pop" popover="manual">A high-pass and a low-pass that the engine applies in software to the input before the scope, the spectrum, the spectrogram and the meters, set on the Filters page. The lock-in always reads the unfiltered input.</span></p>
-            <div class="buttons"><button id="in-filters" type="button">Filters&hellip;</button><button id="in-refresh">Refresh the device list</button></div>
+            <div class="buttons"><button id="in-filters" type="button">Filters&hellip;</button><button id="in-refresh">Refresh the device list</button><button id="in-reopen" type="button" disabled title="Opens the device selected in the Device list, in the mode shown: when no input is open (Open), or after the input device was disconnected or failed (Reopen); enabled only then. After a loss, the results kept since are replaced by new ones.">Open</button></div>
             <p id="proc-reply" class="small"></p>
             <p id="in-refresh-note" class="small msg-line"></p>
             </details>
@@ -149,7 +149,7 @@
                 <select id="out-rate"></select>
             </div>
             <p id="out-line" class="small value"></p>
-            <div class="buttons"><button id="out-refresh">Refresh the device list</button></div>
+            <div class="buttons"><button id="out-refresh">Refresh the device list</button><button id="out-reopen" type="button" disabled title="Opens the device selected in the Device list, in the mode shown: when no output is open (Open), or after the output device was disconnected or failed (Reopen); enabled only then.">Open</button></div>
             <p id="out-reply" class="small"></p>
             <p id="out-refresh-note" class="small msg-line"></p>
             </details>

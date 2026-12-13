@@ -1913,7 +1913,23 @@ function cardId(list, id) {
     return d ? isCard(d) : String(id).startsWith("hw:");
 }
 
+// Open / Reopen (plan Sections 61 and 62): enabled while a stream is lost or failed, the engine running on with its
+// results ("Reopen"), and while none is open and the device list holds a device ("Open"); it opens the device selected
+// in the Device list, in the mode shown, as choosing it there does: the list cannot, since a device already selected
+// changes nothing when chosen again.
+const streamGone = s => !!s && (s.state === "device lost" || s.state === "error");
+function showReopen(id, s, devices) {
+    const el = $(id);
+    if (!el) return;
+    const on = streamGone(s) || (!s && (devices || []).length > 0);
+    if (el.disabled !== !on) el.disabled = !on;
+    const label = s ? "Reopen" : "Open";
+    if (el.textContent !== label) el.textContent = label;
+}
+
 function showDevices(m) {
+    showReopen("in-reopen", m.input, (m.devices || {}).inputs);
+    showReopen("out-reopen", m.output, (m.devices || {}).outputs);
     const dv = m.devices || {inputs: [], outputs: []};
     const linux = onLinux(m);
     showFilter(m);
@@ -1978,17 +1994,21 @@ function sendOutput(how) {
         showDevices(state);
         return;
     }
+    send(Object.assign({type: "output"}, selectedOutput(how)));
+}
+
+// The device selected with its mode (how: "device" when the device was chosen, "mode" when the mode was); on Linux a
+// card with exclusive mode and PipeWire's default with shared mode.
+function selectedOutput(how) {
     let mode = $("out-mode").value, device = $("out-device").value;
-    if (how === "rate") {  // the device in use, in exclusive mode, at the rate chosen (Section 17.6)
-        send({type: "output", mode: "exclusive", device, rate: Number($("out-rate").value)});
-        return;
-    }
+    if (how === "rate")  // the device in use, in exclusive mode, at the rate chosen (Section 17.6)
+        return {mode: "exclusive", device, rate: Number($("out-rate").value)};
     if (onLinux(state)) {
         const list = state.devices ? state.devices.outputs : [];
         if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
         else device = linuxDevice(list, $("out-device"), mode === "exclusive");
     }
-    send({type: "output", mode, device});
+    return {mode, device};
 }
 
 // Reopening the input (a new device or mode) restarts the spectrum's average and empties the spectrogram, so the page
@@ -2971,10 +2991,15 @@ for (const [id, action] of [["proc-raw", "raw"], ["proc-exclusive", "exclusive"]
 $("in-mode").addEventListener("change", () => sendInput($("in-mode").value));
 // A device chosen goes with the mode in use; on Linux a card with exclusive mode and PipeWire's default with shared
 // mode, the only pairs the engine takes there (interfaces.md, Section 27.3).
-$("in-device").addEventListener("change", () => {
+// The device selected with its mode: on Linux a card with exclusive mode and PipeWire's default with shared mode.
+function selectedInput() {
     const id = $("in-device").value;
-    if (!onLinux(state)) return reopenInput($("in-mode").value, id);
-    reopenInput(cardId(state.devices ? state.devices.inputs : [], id) ? "exclusive" : "default", id);
+    if (!onLinux(state)) return {action: $("in-mode").value, device: id};
+    return {action: cardId(state.devices ? state.devices.inputs : [], id) ? "exclusive" : "default", device: id};
+}
+$("in-device").addEventListener("change", () => {
+    const s = selectedInput();
+    reopenInput(s.action, s.device);
 });
 $("out-mode").addEventListener("change", () => sendOutput("mode"));
 $("out-device").addEventListener("change", () => sendOutput("device"));
@@ -2983,6 +3008,13 @@ $("out-rate").addEventListener("change", () => sendOutput("rate"));
 $("in-rate").addEventListener("change", () =>
     reopenInput("exclusive", state && state.input && state.input.device_id ? state.input.device_id : undefined,
                 Number($("in-rate").value)));
+$("in-reopen").addEventListener("click", () => {
+    if (state && state.input && !confirm(`Reopen ${state.input.device}?\n\nThe results kept since the device was lost ` +
+        "(the scope, the spectrum, the measurements and an FRA run) are replaced by new ones: save what you need first."))
+        return;
+    send(Object.assign({type: "input"}, selectedInput()));  // the device selected, the lost one unless changed
+});
+$("out-reopen").addEventListener("click", () => send(Object.assign({type: "output"}, selectedOutput("device"))));
 // Refresh the device list: the page notes the list's count of refreshes and says what the new list holds once it comes.
 let refreshAsked = null, refreshNote = null;
 $("in-filters").addEventListener("click", () => window.open("/filters", "scm-filters"));  // Section 20.5

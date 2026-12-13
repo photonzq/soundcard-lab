@@ -24,6 +24,7 @@ numbers are those of main when the survey ran and drift as the files change.
 | Steps of a stepped-sine source | 1024 | `engine/src/generator.h` (`kMaxSteps`) | allocated to the run's length |
 | The user's picks: the FRA's and the Impedance page's timing, frequency, level, sweep and sequence ranges; the main page's setting caps; the generator's; the Sweeps page's | see group A | as listed there | removed, each keeping only its genuine bound (plan Section 57, Table 117) |
 | Scope span, scope points, spectrum FFT | 1 s, 8192, 262144 | `engine_main.cpp`, `main_page.cpp` | 10 s, 131072, 524288 (the user's sizes; plan Section 57) |
+| Impedance spot CSV | the page's last hour | `impedance.js` | the lock-in's recording on disk, any length (`/impedance/spot.csv`; plan Section 57); the strip chart keeps its hour |
 
 ## A. Arbitrary limits
 

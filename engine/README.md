@@ -30,7 +30,7 @@ memory allocated when a stream is opened, the standard library only where it rem
 | `src/output.cpp`, `.h` | The output side of a stream: frames from the generator, the level limit, the output ring and its block records, the skip after a late render thread |
 | `src/demod.cpp`, `.h` | Demodulation of a stretch of input against an exact reference phase, with a Hann window |
 | `src/xcorr.cpp`, `.h` | Delay between two signals by FFT cross-correlation, refined to a fraction of a frame |
-| [Engine diagnostics archive](../notes/framework/scripts_archive/engine_diagnostics/) | Checks, endpoint and layout tools, synthetic packet source, FFT demo and loopback probe |
+| [`diagnostics/`](diagnostics/) | Checks, endpoint and layout tools, synthetic packet source, FFT demo and loopback probe |
 | `third_party/pocketfft/` | pocketfft's header and licence (3-clause BSD), at a fixed upstream commit |
 | `CMakeLists.txt`, `CMakePresets.json` | Build with CMake and Ninja; the build trees go to `%LOCALAPPDATA%\soundcard-engine-build\` |
 
@@ -416,7 +416,7 @@ cmake --build --preset msvc-debug --target device_lister fft_demo loopback_probe
 `fft_demo --help` lists the options: the endpoint, exclusive or shared mode, event- or timer-driven waiting, rate,
 channels and format, buffer and poll interval, FFT length, overlap and window, run time, ring length, the position
 tolerance and whether repeated packets are kept, the test source with tones, noise and injected faults, and the output
-folder. With `--out DIR --raw`, the [Welch reference check](../notes/framework/scripts_archive/engine_diagnostics/welch_reference_check.py)
+folder. With `--out DIR --raw`, the [Welch reference check](diagnostics/welch_reference_check.py)
 compares the demo's spectrum with SciPy's.
 Exclusive mode takes the input away from every other program while the demo runs.
 
