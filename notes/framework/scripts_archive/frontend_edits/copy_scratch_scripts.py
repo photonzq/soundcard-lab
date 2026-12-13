@@ -16,7 +16,11 @@ NAMES = ["debug_gateway.py", "debug_hold.py", "edit_91.py", "edit_app.py", "edit
          "render_files_page.py", "edit_docs_files.py",
          "edit_recordings_limits.py", "edit_gateway_record_limits.py", "edit_pages_record_limits.py",
          "edit_docs_record_limits.py", "edit_checks_record_limits.py",
-         "edit_docs_ring_correction.py", "edit_docs_zoom.py", "edit_docs_zoom_decisions.py"]
+         "edit_docs_ring_correction.py", "edit_docs_zoom.py", "edit_docs_zoom_decisions.py",
+         "zoom_code.js", "edit_icon_font_zoom.py", "fix_style_join.py", "edit_plot_zoom_pages.py", "edit_fra_zoom.py",
+         "edit_style_zoom_caption.py", "edit_fra_impulse_columns.py", "edit_filters_zoom.py", "edit_genfilter_zoom.py",
+         "edit_plot_zoom_peers.py", "edit_impedance_zoom.py", "edit_calibration_zoom.py", "edit_sweeps_zoom.py",
+         "edit_docs_zoom_built.py", "edit_archive_zoom_rows.py"]
 
 
 def variants(path):

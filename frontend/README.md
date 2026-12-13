@@ -444,6 +444,22 @@ source kind shows only its own fields and sends them, that the measurement table
 state what is in force. No browser is used.
 
 ```powershell
+node frontend\checks\zoom_logic_check.js
+```
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\zoom_render_check.py
+```
+
+check the zoom of the plots (interfaces.md, Section 9.8). The first runs `plot.js` in Node against stand-ins: the
+conversions between pixels and values, the four rules of the rectangle, equal scales, the shared x, Undo, Home,
+Escape, the buttons alone and shared, the click after a rectangle and the grids of any range. The second starts no
+engine or gateway: it serves the pages itself, opens them in a headless Microsoft Edge with a fresh temporary profile,
+gives the FRA, Filters, Impedance, Calibration and Sweeps pages and the generator's filter editor made-up results,
+drags rectangles over their plots with the mouse, checks each view against its rectangle within 1 px, and saves
+screenshots (in a new temporary folder, or `--out`).
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\page_render_check.py
 ```
 
