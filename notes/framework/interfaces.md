@@ -5533,6 +5533,100 @@ of wall time, the sums, the RMS against the meters' over the same second, the ex
 room's noise, a range of half the tone's amplitude holding a third of the samples above and a third below, Hold,
 Clear, 4096 bins, the refusals, no message with the view off, and the gateway's processor time (plan, Section 42).
 
+## 30. Eight additions on what the program already computes
+
+The contract of the eight additions of `framework_plan.md`, Section 51: correlation against lag from the spectrum's
+averaged cross-spectrum, clipped-frame rejection in the spectrum average, band power and spectrogram slices on the main
+page, pulse measurements on the scope's trace, and Nyquist/Nichols plots, stored-response comparison and CSV limit lines
+on the FRA page.
+
+### 30.1 Correlation against lag between two inputs
+
+**Engine.** `CMD_SPECTRUM_CROSS` (code 37) accepts `iargs[0]` in `0..4` (`CrossForm`, `engine/src/spectrum.h`): `0` off,
+`1` magnitude $|G_{ab}|$, `2` real part $\max(\mathrm{Re}\,G_{ab}, 0^+)$, `3` plain correlation $\rho(\tau)$
+(`CROSS_CORRELATION`) and `4` phase-transform correlation $\rho_\mathrm{PHAT}(\tau)$ (`CROSS_CORRELATION_PHAT`). For
+forms `3` and `4`, `publish_spectrum` writes `welch_correlation(w, phat, L->cross)` into the cross row (`rows = ch + 1`,
+`RESF_CROSS` set, `ResultBuffer.cross_form` = 3 or 4): `nfft / 2 + 1` linear 32-bit floats at lags
+$-N/4, \ldots, +N/4$ frames (index $i$ at lag $i - N/4$ frames; a positive lag means channel $b$ is later than
+channel $a$), divided by the window's circular autocorrelation clamped below at $10^{-3}$. Bins below $10^{-12}$ of the
+largest $|G_{ab}|$ are zeroed before the phase transform's inverse FFT.
+
+**Gateway and Files.** `state.spectrum.cross` accepts `"off"`, `"magnitude"`, `"real"`, `"correlation"` and
+`"correlation_phat"` (the gateway's fallback spectrum without an engine results mapping treats the correlation forms as
+`"off"`). When `cross_form` is `3` or `4`, `main_readout` adds `"correlation": {"form", "lag_frames", "delay_s",
+"peak", "a", "b"}` using `meas_correlation_peak` (parabolic three-point interpolation around the maximum positive lag;
+fields `null` when no positive peak exists). On the Files page, `trace_spectrum` omits a correlation cross row and
+`trace_correlation` exposes it as the trace key `"correlation"` (`TRACE_TIME`, `x0 = -floor(points/2) / sample_rate`,
+`dx = 1 / sample_rate`, column `"correlation"`, unit `""`).
+
+**Main page.** The Cross-spectrum box offers `"Correlation (delay)"` and `"Correlation, phase transform"`. While one is
+selected, the spectrum plot hides the cross row, the box reveals a fixed-height lag canvas (`canvas.side-plot`) with a
+range selector (full range, $\pm 10$, $\pm 1$, $\pm 0.1$ ms) and a two-line readout of delay in ms, lag in frames, and
+peak height.
+
+### 30.2 Clipped frames left out of the spectrum's average
+
+**Engine.** `CMD_SPECTRUM_SET` (code 33) reads `iargs[2]` bit 17 (`1u << 17`) as `WelchConfig.reject_overload`. When set,
+`welch_feed` checks every sample across all channels of each completed segment before windowing or detrending and leaves
+the segment out of the average whenever any sample fails `|x| < 0.999f`, incrementing `Welch.rejected` while preserving
+the hop grid. `welch_clear` resets `rejected` to 0. `publish_spectrum` copies `SpectrumResultInfo` (8 bytes:
+`uint64_t rejected_segments`) into `ResultBuffer` at byte 152 (`pad`), leaving the shared 152-byte result header
+unchanged; `frontend/scm_client/layout.py` and `layout_check.py` verify both `SpectrumResultInfo` and byte 152.
+
+**Gateway and Main page.** `state.spectrum.reject_overload` (default `false`) toggles bit 17 and restarts the average on
+change; `spectrum_settings` in saved traces includes it. `main_readout` reads `SpectrumResultInfo` at byte 152 and
+publishes `"rejected"` (integer). The Averaging box offers "Skip clipped frames" (`#avg-reject`) and shows the count of
+skipped frames on its own line.
+
+### 30.3 Band power and spectrogram slices on the main page
+
+**Band power.** The Band power box (`#band-box`) lets the user enable a band (`#band-on`) with lower and upper bounds
+`#band-lo` and `#band-hi` in Hz, shaded on the spectrum plot. For each input channel (excluding any cross row), the page
+sums $10^{L_k/10}$ over bins whose centres fall in $[f_1, f_2]$, divides by `enbw_bins`, reports the band level in the
+active display unit and the rms $10^{L_\mathrm{band}/20}/\sqrt{2}$ (converted to V or Pa when calibrated) to four
+significant figures.
+
+**Spectrogram slices.** Checking "Slices at the cursor" (`#sg-slices`) opens `#sg-slices-box` below the spectrogram
+(sharing the panel height equally with the spectrogram) with two canvases: the spectrum slice of the row under the
+pointer and the time slice of the frequency bin under the pointer across the visible history, both using the colour
+scale's top and bottom in the channel's units. Clicking the spectrogram holds the cursor at that age and frequency
+(marked with a cross); a second click releases it.
+
+### 30.4 Pulse measurements on the scope's trace
+
+**Gateway.** `MeasWaveform` (`gateway/src/measure.h`, `meas_pulse` in `measure.cpp`) adds `low`, `high`, `rise_s`,
+`fall_s`, `overshoot_pct`, `width_s` and `duty_pct` (serialized in `meas_waveform_json` as numbers or `null`). State
+levels are the lower- and upper-half modes of a 100-bin histogram between `min` and `max`; all seven fields stay `null`
+unless `high - low > 0.1 * pp` and at least half of the samples lie within `0.1 * (high - low)` of `low` or `high`.
+Rise (10 to 90 %), fall (90 to 10 %) and width (50 % rising to 50 % falling) linearly interpolate crossings; `duty_pct`
+is `width_s * freq_hz * 100`, omitted if outside `(0, 100]`. `kWaveformRows` in `files.cpp` adds the same seven rows to
+the `measurements` CSV export.
+
+**Main page.** The Measurements table displays Low level, High level, Rise time, Fall time, Overshoot, Pulse width and
+Duty cycle, scaling times to µs or ms by the row's largest value and showing `"-"` when `null`.
+
+### 30.5 FRA page: loop plots, stored response and limit lines
+
+**Nyquist and Nichols loop plots.** The Loop plot selector (`#fra-loop`: `off`, `nyquist`, `nichols`) beside the phase
+controls opens `#fra-polar-panel` (`min-height: 420px`) plotting the displayed response in the loop-margin ratio (V/V
+when calibrated, FS/FS otherwise). Nyquist draws $\mathrm{Im}\,H$ vs $\mathrm{Re}\,H$ on equal axes with the unit circle
+dashed, a Range selector (auto, $\pm 2$, $\pm 5$, $\pm 20$) and the critical point at $-1$ (or $+1$ when loop margins
+mark 0° as unstable); Nichols draws gain (dB) vs unwrapped phase with critical points at 0 dB and the unstable phase
+modulo 360°. Above the plot, the page reports the nearest approach $d_\mathrm{min}$ and implied sensitivity peak
+$-20\log_{10} d_\mathrm{min}$ dB; moving the pointer synchronizes the page's frequency cursor to the nearest point.
+
+**Store and Compare.** `#fra-store`, `#fra-store-clear` and `#fra-compare` (`overlay`, `difference`, `ratio`) keep a
+copy of the shown response's gain, unwrapped phase and frequencies in the browser for the FRA page. The stored curve is
+interpolated linearly in $\log_{10} f$ onto each new result's frequencies (omitted outside its span): `overlay` draws it
+dotted under the live response (phase shifted by multiples of 360° to sit nearest), `difference` plots $G - G_s$ (dB)
+and $\Delta\varphi \in [-180^\circ, 180^\circ]$, and `ratio` plots $10^{(G-G_s)/20}$ with the same $\Delta\varphi$.
+
+**Limit lines.** `#fra-limits-load` reads a CSV/TXT file (`frequency,upper,lower`, commas/semicolons/tabs, optional
+header row, blank or `"-"` for an omitted bound, strictly rising frequencies) and linearly interpolates each bound in
+$\log_{10} f$ against the unsmoothed H1 magnitude in the shown unit. Bounds draw in the error colour, failing points are
+circled, and `#fra-limits-info` shows the filename, Pass/Fail verdict, points checked, failing count and worst excess
+with its frequency.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme

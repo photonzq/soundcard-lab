@@ -12,7 +12,7 @@ user's; Section 3 gives an order to take them in as a suggestion.
 The analysers' capabilities come from their own documentation, listed at the end with the codes used here. The best
 model of each generation counts: usually the 35670A with its options, and the 3562A or 3563A where the older
 generation did more. The program's side was read from its code on main at ac67c3f9 (the pages, the gateway and the
-engine), not only from the plan's feature table, since much was built in the days before. Each capability is marked
+engine), and updated after the eight additions of `framework_plan.md`, Section 51, not only from the plan's feature table, since much was built in the days before. Each capability is marked
 in the column "Here" with one word:
 
 - **Built**: the program does it, at least as fully as the analyser.
@@ -29,21 +29,21 @@ its documentation (codes at the end). Plan sections are those of `framework_plan
 | Area | Capability | HP model and source | Here | Where it is here, or what is missing |
 |---|---|---|---|---|
 | Spectrum | Averaged spectrum: rms (linear), exponential, peak hold | 35670A (DS15 pp. 2–3) | Built | Main page, Averaging: linear over frames or a duration, exponential, peak hold |
-| Spectrum | Time (vector) averaging of triggered records, overload reject, preview and accept | 35670A (DS15 pp. 2–3) | Missing | The spectrum averages powers only; no average of triggered time records, no rejection of overloaded records |
+| Spectrum | Time (vector) averaging of triggered records, overload reject, preview and accept | 35670A (DS15 pp. 2–3) | Partly | Clipped FFT frames can be left out of the spectrum average and counted (Section 51.2); no vector averaging of triggered time records or preview and accept |
 | Spectrum | Zoom FFT: any centre frequency, down to 122 µHz resolution | 35670A (DS15 p. 3) | Partly | Single frequencies by the lock-in and the harmonic demodulator; the whole-band FFT up to its longest length; no band chosen by centre and span |
 | Spectrum | Log-resolution FFT, 80 proportional filters per decade | 3562A (D13 p. 630) | Partly | Fractional-octave bands and a logarithmic axis from the FFT |
 | Spectrum | Real-time octave bands to ANSI S1.11 Order 3 Type 1-D, equal-confidence averaging | 35670A option 1D1 (DS15 p. 8) | Partly | Bands summed from the FFT's bins, not a standards-conforming filter bank |
-| Spectrum | Waterfall with skew, markers and slices, up to 32 767 traces | 35670A (DS15 p. 2; OG PDF 181) | Partly | A colour spectrogram, waterfall or classic orientation, with a cursor; no line waterfall or slices |
+| Spectrum | Waterfall with skew, markers and slices, up to 32 767 traces | 35670A (DS15 p. 2; OG PDF 181) | Partly | Colour spectrogram, waterfall or classic orientation, with a cursor and spectrum/time slices at the cursor (Section 51.4); no line waterfall or skew |
 | Spectrum | Histogram, probability density and cumulative distribution of the samples | 35670A (DS15 p. 2) | Built | Meters page (Section 42) |
-| Spectrum | Auto- and cross-correlation | 35670A (DS15 p. 2); 3562A (D7 p. 16) | Partly | The cross-spectrum on the main page and the output-to-input delay from a noise burst on the Lock-in page; no correlation display |
+| Spectrum | Auto- and cross-correlation | 35670A (DS15 p. 2); 3562A (D7 p. 16) | Partly | Cross-correlation against lag (plain and phase-transformed) with delay readout on the main page (Section 51.1) and output-to-input delay on the Lock-in page; no autocorrelation display |
 | Spectrum | Order tracking with a tachometer: order maps, tracks of 5 orders, RPM profiles | 35670A option 1D0 (TO pp. 9–10; DS15 p. 8) | Missing | Needs a tachometer channel and resampling against it |
 | Spectrum | AM, FM and PM demodulation of a zoomed band, feeding averaging, response and histograms | 3562A (D9 pp. 23–24) | Partly | Amplitude and phase against time from the lock-in, frequency from its PLL; no demodulated spectrum |
-| Spectrum | Trace math: arithmetic, FFT and its inverse, ln, exp, ×jω, ÷jω, user functions; cepstrum, Hilbert envelope | 35670A (DS15 p. 3; OG pp. 18-9 to 18-12) | Missing | No math on traces |
+| Spectrum | Trace math: arithmetic, FFT and its inverse, ln, exp, ×jω, ÷jω, user functions; cepstrum, Hilbert envelope | 35670A (DS15 p. 3; OG pp. 18-9 to 18-12) | Partly | Stored response overlay, difference in dB and ratio on the FRA page (Section 51.7); general arithmetic, FFT/inverse, ×jω/÷jω, cepstrum and Hilbert envelope still missing |
 | Spectrum | Engineering units with a transducer's sensitivity, integration and differentiation (×jω, ÷jω) | 35670A (TO pp. 3, 6); 3563A (D10 p. 7-45) | Partly | Volts and pascals through the calibration (Section 29); no other units (g, m/s²) and no integration |
 | Spectrum | Harmonic marker with THD | 35670A (OG PDF 105) | Built | The measurements table: harmonics, THD, THD+N |
-| Spectrum | Band-power and sideband-power markers | 35670A (TO p. 6; OG PDF 106) | Partly | The noise in the measurement band and the intermodulation readings; no band or sidebands chosen on the plot |
-| Spectrum | Time-parameter markers: rise time, overshoot, settling | 35670A (OG PDF 124) | Missing | The scope reads frequency, rms, peak to peak and crest factor only |
-| Spectrum | Limit tests with up to 800 segments, data tables | 35670A (TO pp. 6–7) | Missing | No limit lines or pass and fail |
+| Spectrum | Band-power and sideband-power markers | 35670A (TO p. 6; OG PDF 106) | Partly | Band-power box on the main page showing level and rms in a chosen band shaded on the spectrum (Section 51.3), plus intermodulation readings; no sideband-power marker |
+| Spectrum | Time-parameter markers: rise time, overshoot, settling | 35670A (OG PDF 124) | Partly | 10–90 % rise and fall time, overshoot, 50 % pulse width, duty cycle and IEEE 181 state levels on the scope (Section 51.5); settling time still missing |
+| Spectrum | Limit tests with up to 800 segments, data tables | 35670A (TO pp. 6–7) | Partly | Upper and lower CSV limit lines with failing points circled and pass/fail verdict on the FRA magnitude (Section 51.7); no spectrum limit lines or data tables |
 | Generator | Sine, random, burst random, periodic and burst chirp, pink noise | 35670A (GP pp. 19-3 to 19-5) | Built | Tones, noise, bursts, chirp tables, periodic noises and the MLS (Generator and FRA pages) |
 | Generator | Arbitrary waveform | 35670A option 1D4 (SG10 p. 1-15; TO p. 15) | Built | Tables from files and recordings (Section 48) |
 | Generator | Step, pulse and ramp | 3563A (D12 p. 2-4) | Partly | Square, triangle, sawtooth and dc; no single step or pulse of a set width |
@@ -53,7 +53,7 @@ its documentation (codes at the end). Plan sections are those of `framework_plan
 | Response | Stepped sine with automatic resolution, level and range | 35670A option 1D2 (C93 PDF 219); 3563A (D10 pp. 5-10 to 5-11) | Missing | The steps are fixed before the run, at one level |
 | Response | Normalized variance of each point | 35670A (OG PDF 25) | Built | The SNR panel of every FRA method (Section 45) |
 | Response | Curve fit with up to 40 poles and 40 zeros, coherence weighting; synthesis in s and z | 3562A (D11 pp. 16-2 to 16-3, chapter 17); 35670A option 1D3 (TO p. 14) | Missing | The filter editor designs from poles and zeros; a fit of a measured response is planned (Section 34) |
-| Response | Nyquist, Nichols and polar displays | 35670A (DS15 p. 2); 3563A (D10 p. 2-13) | Partly | Gain, phase and group delay on the FRA page; a Nyquist plot only on the Impedance page |
+| Response | Nyquist, Nichols and polar displays | 35670A (DS15 p. 2); 3563A (D10 p. 2-13) | Built | Nyquist and Nichols loop plots with critical point, nearest approach and sensitivity peak on the FRA page (Section 51.6), plus Nyquist on the Impedance page |
 | Response | Gain and phase margin | 3563A (D10 pp. 8-25 to 8-30) | Built | FRA page, loop margins |
 | Response | Group delay with an aperture | 35670A (OG PDF 112) | Built | FRA page |
 | Response | Impulse response | 35670A, by inverse FFT of a response (DS15 p. 3) | Built | Log sweeps, MLS and periodic noise with gating (FRA page) |
@@ -137,7 +137,8 @@ in memory, and, on a good interface, a 24-bit converter at up to 192 kHz against
 Several of the gaps need little new code, because what they compute is already there: the FRA's complex response, the
 spectrum's bins with its window's noise bandwidth, the engine's averaged cross-spectrum, the scope's trace. Table 2
 lists them, smallest first, with what each reuses. "Page" means a change to one page's script; "engine" or "gateway"
-means a new form of an existing computation there, with the page to show it.
+means a new form of an existing computation there, with the page to show it. All eight items in Table 2 are now built;
+see `framework_plan.md`, Section 51, and `interfaces.md`, Section 30.
 
 *Table 2. Gaps that build on what the program already computes.*
 
