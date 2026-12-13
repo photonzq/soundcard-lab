@@ -707,6 +707,21 @@ rows, a source and a filter read back from the output ring, and
 every page rendered in a headless Edge (framework_plan.md, Section 36.8). The tone checks take `--dbfs` for a quiet
 room.
 
+`frontend/checks/loopback_page_check.py` checks an interface whose output 1 is cabled to inputs 1 and 2, at one
+exclusive rate, through the pages in a headless browser (framework_plan.md, Section 65): it chooses the interface and
+the rate in the main page's lists, plays tones and reads the gains and the measurements (also with the 7-term
+Blackman-Harris window, where a digital loop must show at least 120 dB below the tone), measures the output-to-input
+offset, runs a stepped FRA, and chooses the devices the engine started on again. It refuses to start while another
+engine runs and plays sound on the interface's outputs:
+
+```
+python frontend/checks/loopback_page_check.py --device E2x2 --rate 192000 --out DIR
+python frontend/checks/loopback_page_check.py --device E2x2 --rate 48000 --high-freq 15000 --high 20000 --out DIR
+```
+
+`frontend/checks/e2x2_gain_stability.py` records the gain and phase of such a loop with the lock-in for an hour
+(framework_plan.md, Section 53), with the columns `scripts_archive/lockin_gain_stability.py` reads.
+
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" gateway\tools\live_suite.py --dbfs -16 --log live.txt
 ```

@@ -881,3 +881,28 @@ vert`, so the row is one line again. | Historical |
 | `fir_import/section32_interfaces.md` | The text of interfaces Section 32, as inserted. | Interfaces |
 | `gateway/checks/coeff_import_check.cpp` | The checks of plan Section 64 in the gateway: both parts against SciPy, the refusals, the plots, the input filter's signal and commands. | 184 checks |
 | `frontend/checks/coeffparse_check.js` | The checks of the coefficients' text parser (Section 64.4). | All passed |
+
+## The exclusive rate and the E2x2 test setup (`e2x2_rate/`)
+
+Scripts of the exclusive-mode rate choice, the measurement band above DC's main lobe and the E2x2 test setup (plan
+Sections 24.6, 65 and 66). The edit scripts replace exact pieces of text and refuse to write if a piece does not occur
+as counted; they are the record of those edits, and the files in the repository are the current state. Run them with
+the repository root as their argument unless a row says otherwise.
+
+| Script | What it did | Status |
+|---|---|---|
+| `e2x2_rate/edit_pages_rate.py` | The Rate lists of the input and the output on the main page and the Generator page: the rows, `rates.js`, the lists filled from the device list and a chosen rate sent with the `input` or `output` message (`interfaces.md`, Section 17.6). | Historical |
+| `e2x2_rate/resolve_engine_merge.py` | The merge of main's lost-device handling and engine without a device (plan Sections 61 and 62) into the rate choice in `engine_main.cpp`: the endpoints also by name, the rate's check before main's opening of a stream when none is open. | Historical |
+| `e2x2_rate/edit_measure_dc_lobe.py` | The measurement band starts above DC's main lobe in `gateway/src/measure.cpp` and `scm_client/measure.py` (plan Section 65.3). | Historical |
+| `e2x2_rate/regen_measure_references.py` | `main_measure.json` written again from `main_reference.py`'s measurement part for the band above DC's lobe, keeping the reference's own keys (maintained, not frozen). | `gateway/checks/data/main_measure.json` |
+| `e2x2_rate/regen_sweep_measure.py` | The measured values of `sweep_calc.json` (`spectrum_case.measure_hit`, the spectrum fields of `fill_case` and of the scenarios' points) recomputed with the Python sweeper of the commit before its retirement, after checking that its power spectrum still gives the stored bins (maintained, not frozen). | `gateway/checks/data/sweep_calc.json` |
+| `e2x2_rate/window_floor.py` | The THD+N of an ideal tone in the main page's measurement by window and by the samples' precision. | Plan Table 128 |
+| `e2x2_rate/pilot_duration.py` | The fractional-delay fit's scatter and echo bias against the pilot's length, on synthetic trials. | Plan Section 24.6 |
+| `e2x2_rate/fra_phase_probe.py` | The FRA results the FRA page receives during one stepped run on the E2x2 at 192 kHz, and the phase it plots; reuses `loopback_page_check.py`'s start and stop. Arguments: the repository root, then the check's arguments. | Plan Section 65.4 |
+| `e2x2_rate/fra_phase_probe2.py` | The whole loopback check with the FRA page's received results recorded and, before the FRA screenshot, the phase the page holds and plots. Arguments as above. | Plan Section 65.4 |
+| `e2x2_rate/parse_desc.py` | Decodes the E2x2's USB descriptors (the base64 of `sysfs`'s `descriptors` file) into configurations, interfaces, endpoints, audio-class units and the HID descriptor. Argument: the base64 file. | Plan Table 129 |
+| `e2x2_rate/hid_crc_check.py` | The two published descriptions of the HID frames' CRC compared on 10 000 random frames. No argument. | Plan Section 66.2 |
+| `e2x2_rate/fig_e2x2_hid.py` | Figure 163 of plan Section 66: the E2x2's front panel and the program (flow diagram, layout check). No argument. | `framework_e2x2_hid` |
+| `e2x2_rate/notes_e2x2.py` | Inserts plan Sections 65 and 66 from the two files beside it, a paragraph of Section 24.6, the Linux table's rate row, references [U1] to [U4], these rows and the loopback check's paragraph in `frontend/README.md`. | Historical |
+| `e2x2_rate/section65.md` | The text of plan Section 65, as inserted. | Plan |
+| `e2x2_rate/section66.md` | The text of plan Section 66, as inserted. | Plan |

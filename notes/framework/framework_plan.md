@@ -2915,6 +2915,10 @@ constant amplitude. This is consistent with the observed transient. The cause of
 Inspect the original X and Y values and treat the settling interval separately in gain-drift analysis.
 A longer pilot at startup cannot track a subsequent phase change.
 
+**The same step in a stepped run.** One of four stepped FRA runs at 192 kHz on the E2x2 carried the same extra delay
+of 48 frames at every point, with the gain unchanged. Section 65.4 shows that 48 frames are two packets of the
+streaming endpoints, 250 µs at any rate, and that the engine's counters did not see the step.
+
 ## 25. HP's dynamic signal analysers compared
 
 From the early 1980s until 2018 the bench instrument for spectra, frequency responses and noise up to about 100 kHz
@@ -6740,7 +6744,7 @@ build folder on a larger drive, and the build and check commands.
 | | Eight periods | More slack for a busy machine; 80 ms of output queued at the default |
 | The timer-driven buffer | `--buffer-ms` (200 ms by default), a period of a quarter of it and at most 10 ms, polled every `--poll-ms` (2 ms). As built first, as on WASAPI | The same settings mean the same on both systems |
 | | A period of the whole buffer | Fewer interrupts; the position moves in coarser steps on some cards |
-| The rate when none is asked for | 48 kHz, PipeWire's default clock rate, for a card and for the shared PCM. As built first | A card opened exclusively runs at 48 kHz unless the stream asks for another rate |
+| The rate when none is asked for | 48 kHz, PipeWire's default clock rate, for a card and for the shared PCM. As built first; `--rate` and the Rate lists ask a card opened exclusively for another (`interfaces.md`, Section 17.6) | A card opened exclusively runs at 48 kHz unless the stream asks for another rate |
 | | The card's highest rate | The most bandwidth by default; more data and other filters |
 | The recorder's status folder | `$XDG_RUNTIME_DIR/soundcard-recorder`, else `~/.local/state/soundcard-recorder`. As built first | Emptied at the user's last logout, as the status files name processes that run |
 | | `~/soundcard-recorder` | Visible in the home folder; status files of ended recorders stay until removed |
@@ -11978,6 +11982,262 @@ polynomial form $b, a$ and NumPy or MATLAB binary files are not offered, as the 
 FIR's trailing zeros waits for the user's decision; and the import has been checked without sound, against SciPy and
 through stand-ins for the engine, not yet with a device playing an imported filter.
 
+## 65. A Topping E2x2 as the test setup for exclusive rates up to 192 kHz
+
+The exclusive-mode rate choice (`interfaces.md`, Section 17.6), the linked reopening of both directions on one card
+and the measurement band above DC's main lobe (`interfaces.md`, Section 18) needed an interface that runs at 192 kHz
+with a loopback. A Topping E2x2 served as that test setup. This section records how it was cabled, what the program
+measured through it at 48 and 192 kHz, and what limits those readings, so that later checks have a reference. It is
+a test setup, not a recommendation of the device; Section 66 describes its control channel.
+
+### 65.1 The setup is one cabled analog loop and four digital ones
+
+Line output 1 (balanced) is split to input 1 (balanced) and input 2 (line input); output 2 is not cabled. USB
+channels 3 to 6 return in both directions without a cable: output channel $k$ comes back on input channel $k$ at
+0.0 dB (Table 127). These are the device's own loopback channels, whose sources its mixer chooses (Section 66.2).
+
+The computer ran Linux with PipeWire. The engine opened the E2x2 in exclusive ALSA mode (`hw:CARD=E2x2`) with six
+channels each way in 32-bit containers (the capture carries 24 bits). The Rate lists offered 44.1, 48, 88.2, 96,
+176.4 and 192 kHz. The descriptors show a high-speed device whose two streaming endpoints are isochronous and
+asynchronous and send one packet in every 125 µs microframe (`bInterval` 1 [U4]). The capture endpoint is the
+playback's implicit feedback, so the device holds both directions to one rate, and a new rate reopens both (codes 60
+and 64). The browser check `frontend/checks/loopback_page_check.py` (Section 65.5) started the engine on the
+computer's own sound card, chose the E2x2 and the rate in the main page's lists, measured as a user would, and chose
+the computer's own card again at the end.
+
+### 65.2 At 48 and 192 kHz the analog loop is flat and the digital loops are exact
+
+Each tone played at $-10$ dBFS on every output. The measurements used the band from 20 Hz to 20 kHz, an 8192-point
+FFT and no averaging. The stepped FRA ran from output 1 to input 1 at $-10$ dBFS with 31 points, unnormalised, from
+20 Hz to the top frequency in the table. The 7-term Blackman-Harris readings come from the same tone after the window
+was changed in the FFT dialog; the flat-top readings used SciPy's flat top, the default when these runs were made
+(HFT144D since Section 63).
+
+*Table 127. The E2x2 test setup through the program's pages at 48 and 192 kHz. Two values are inputs 1 and 2; a
+range covers repeated runs.*
+
+| Quantity | 48 kHz | 192 kHz |
+|---|---|---|
+| Loop gain at 1 kHz, inputs 1 and 2 | $-19.8$, $-20.0$ dB | $-19.82$, $-19.97$ dB |
+| Gain of the digital loops (inputs 3 to 6) | 0.0 dB | 0.0 dB |
+| FRA: gain spread from 100 Hz to 20 kHz | 0.135 dB | 0.060 dB |
+| FRA: gain at the top | $-19.94$ dB at 20 kHz | $-20.41$ dB at 46.0 kHz, $-21.73$ dB at 80 kHz |
+| FRA: smallest signal-to-noise ratio, 100 Hz to 20 kHz | 111.6 dB | 110.2 dB |
+| Analog THD+N, flat top | $-73.2$, $-75.1$ dB | $-76.4$, $-76.4$ dB |
+| Analog THD+N, 7-term Blackman-Harris | $-74.2$, $-76.5$ dB | $-75.4$ to $-77.8$, $-75.9$ to $-76.8$ dB |
+| Analog noise in band, 7-term Blackman-Harris | $-104.0$, $-106.5$ dBFS | $-106.9$ to $-108.9$, $-107.2$ dBFS |
+| Digital THD+N (inputs 3 to 6), flat top | $-80.9$ dB | $-82.0$ dB |
+| Digital THD+N, 7-term Blackman-Harris | $-144.6$ dB | $-152.6$ to $-153.8$ dB |
+| Digital noise in band, 7-term Blackman-Harris | $-153.9$ dBFS | $-159.1$ to $-159.2$ dBFS |
+| Gaps, discontinuities, clipped samples over each run | 0 | 0 |
+
+The tones at 15 kHz (48 kHz) and at 40 and 80 kHz (192 kHz) were found as the largest line within two bins on both
+analog inputs, measured in a band up to $0.45 f_s$.
+
+### 65.3 The window's sidelobes, not the path, set the digital loops' flat-top readings
+
+Two things limited the first readings, and neither is the signal path.
+
+**The band started inside DC's lobe.** The spectrum removes each segment's mean, and the window spreads what is left
+of DC over its main lobe, bins 0 to $h$. The band began at bin $\max(1, \lceil f_\mathrm{lo}/\Delta f \rceil)$; at
+192 kHz with 8192 points ($\Delta f$ = 23.4 Hz) a band from 20 Hz therefore took DC's lobe in as noise, and the
+digital loops read a THD+N of $-42.5$ dB (at 48 kHz, where only the lobe's edge fell inside, $-80.5$ dB). The band now
+starts at $\max(h+1, \lceil f_\mathrm{lo}/\Delta f \rceil)$ in the gateway and in the check library alike
+(`interfaces.md`, Section 18). The stored test signal of `sweep_check` shows the size of the change: with $10^{-5}$
+rms of white noise added to a tone, its noise reading went from $-61.1$ dBFS, which was DC's lobe, to $-97.8$ dBFS,
+which is that noise in the band from 93.75 Hz (bin 8 of 4096 points at 48 kHz) to 19 992 Hz: its power
+$10^{-10}$ spread evenly over 24 kHz gives, referred to a full-scale sine of power $1/2$,
+$10\log_{10}[2 \times 10^{-10} \times (19\,992 - 93.75)/24\,000] = -97.8$ dBFS.
+
+**The window's own floor.** An ideal tone at $-10$ dBFS, measured as the main page measures it, reads the THD+N of
+Table 128 (`scripts_archive/e2x2_rate/window_floor.py`; eight phases of the tone, smallest to largest). SciPy's flat
+top leaves about $-81$ dB whatever the samples' precision, which is what the digital loops read with it in Table 127.
+With the 7-term Blackman-Harris window the digital loops read $-144.6$ dB at 48 kHz and $-152.6$ to $-153.8$ dB at
+192 kHz, between a tone rounded to 24 bits and one held in single precision: the path through the device, the engine,
+the gateway and the page adds nothing visible at the precision the program carries. The loopback check now requires
+at least 120 dB below the tone on such a loop.
+
+*Table 128. THD+N of an ideal 1 kHz tone at $-10$ dBFS in the main page's measurement (one 8192-point segment, the
+mean removed, band 20 Hz to 20 kHz), by window and by the samples' precision.*
+
+| Window | Samples | THD+N at 48 kHz | THD+N at 192 kHz |
+|---|---|---|---|
+| SciPy's flat top | 24-bit, 32-bit or float32 | $-81.0$ to $-80.9$ dB | $-81.9$ to $-80.8$ dB |
+| 7-term Blackman-Harris | rounded to 24 bits | $-139.3$ to $-139.2$ dB | $-142.1$ to $-141.9$ dB |
+| 7-term Blackman-Harris | rounded to 32 bits | $-153.8$ dB | below what the measurement resolves |
+| 7-term Blackman-Harris | 32 bits held in float32 | $-158.6$ to $-151.6$ dB | $-158.6$ dB |
+
+### 65.4 The output-to-input alignment can slip by two USB packets
+
+In one of four stepped FRA runs at 192 kHz every point's phase carried an extra delay of the same 48 frames, while
+the gain was unchanged. A delay of $N$ frames at the sampling rate $f_s$ turns the phase at frequency $f$ by
+
+$$
+\Delta\varphi(f) = -360^\circ \, \frac{f N}{f_s} . \tag{252}
+$$
+
+With $N = 48$ and $f_s = 192$ kHz, Eq. (252) gives $-86.3^\circ$ at 959.4 Hz, where the run read $94.55^\circ$ against
+$-179.11^\circ$ in the other runs, a difference of $273.66^\circ \equiv -86.34^\circ$. At 80 kHz it gives
+$-7200^\circ$, twenty whole turns, and the 80 kHz point read $127.14^\circ$ in every run. The gain-stability run of
+Section 24.6 stepped by about $-90^\circ$ at 1 kHz, which Eq. (252) also turns into $N = 48$ at 192 kHz.
+
+Each streaming endpoint sends one packet per 125 µs microframe, so a packet holds
+
+$$
+N_\mathrm{packet} = f_s \cdot 125\ \mu\mathrm{s} \tag{253}
+$$
+
+frames: $192\,000 \times 125 \times 10^{-6} = 24$ frames at 192 kHz, and 6 at 48 kHz. The 48-frame slip is two
+packets, 250 µs. In both runs the engine's counters (gaps, discontinuities, position corrections, timestamp errors)
+stayed at 0, so the slip happened where the engine does not see it: in the USB stack or in the device, with the
+playback moving two packets against the capture that clocks it. In the FRA run either the slip came after the pilot fixed
+the alignment and before the first step, or the pilot's alignment was itself two packets off; in the lock-in run
+the step came 26.8 s into the run. The cause is open. Three
+observations would narrow it: repeated offset measurements (Section 24.5) on a digital loop over an hour, where a
+step shows without the analog path; the same at 48 kHz, where two packets are 12 frames; and the kernel's log of the
+USB audio driver at the time of a step.
+
+### 65.5 Running the check
+
+`frontend/checks/loopback_page_check.py` refuses to start while another engine runs, plays sound on the interface's
+outputs only, and takes the interface's name, the rate and the expected loop gain:
+
+```
+python frontend/checks/loopback_page_check.py --device E2x2 --rate 192000 --out DIR
+python frontend/checks/loopback_page_check.py --device E2x2 --rate 48000 --high-freq 15000 --high 20000 --out DIR
+```
+
+`SCM_ENGINE_BIN` and `SCM_GATEWAY_BIN` name other builds; `--shared` starts the engine on PipeWire's default devices
+instead of the computer's own card.
+
+## 66. The E2x2's front panel reaches the host over a vendor HID channel
+
+The E2x2 has its own mixer between the program's channels and its sockets: an output source, a monitor mix, loopback
+sources and a direct-monitoring switch (MON) per input. A setting changed on the front panel or by the vendor's
+application changes what the program measures without the program knowing. The same channel could also let the
+program use the MON buttons, their lamps and the Monitor Mix knob as its own controls and indicators. This section
+records how the front panel and the host talk, what is published about it, and the cases for using it; nothing of it
+is built.
+
+### 66.1 The descriptors show one vendor HID interface beside the audio interfaces
+
+The device's descriptors, read from Linux's `sysfs` and decoded with `scripts_archive/e2x2_rate/parse_desc.py`, hold
+the interfaces of Table 129. The Audio Control interface has no endpoint, so the audio class's own way for a device to
+announce a changed control, an interrupt endpoint on that interface, is absent. A front-panel change can reach the
+host only through the HID interface.
+
+*Table 129. The interfaces of the E2x2 (USB ID 152a:8752, `bcdDevice` 01.13), from its descriptors.*
+
+| Interface | Class | What it holds |
+|---|---|---|
+| 0 | Audio Control, USB Audio Class 2 | An internal programmable clock (ID 41) and its selector (ID 40); Feature Unit 10 on the playback path and Feature Unit 11 on the capture path, each with mute and volume per channel and for the master, read and written by the host; no endpoint |
+| 1 | Audio Streaming, playback | Six channels in 4-byte subslots: 32-bit PCM, 24-bit PCM, or raw data; isochronous, asynchronous, one packet per 125 µs microframe |
+| 2 | Audio Streaming, capture | Six channels, 24 bits in 4-byte subslots; the playback's implicit feedback |
+| 3 | Device Firmware Upgrade | "Topping DFU": firmware download; never opened by the program |
+| 4 | HID | A 27-byte report descriptor: one Generic Desktop collection with eight unnamed usages, a 16-byte input report and a 16-byte output report, no report ID; interrupt endpoints 0x82 (in) and 0x02 (out), 64-byte packets, every 4 ms (`bInterval` 6 at high speed, $2^{5}$ microframes [U4]) |
+
+Linux's ALSA driver shows the two Feature Units as "E2x2 Playback" and "Mic Capture" switches and volumes from
+$-127$ to 0 dB in steps of 1/16 dB; when read here all stood at 0 dB and on. They are digital gains in the device that
+the program does not set; a lowered one changes a measured gain. Linux's generic HID driver binds interface 4 and makes
+`/dev/hidraw0`, readable and writable by root only by default, and an input device "Topping E2x2" with one
+`ABS_MISC` axis.
+
+### 66.2 The frames are published, from captures of the vendor's application
+
+Two independent projects describe the HID channel from captures and replays of Topping's own application's traffic:
+toppingctl for the E2x2 [U1], checked against E2x2 hardware V1.14 with firmware V1.13, and a proposed Linux HID driver
+for the Topping M62, whose author reports the same frame from the E2x2 OTG [U2]. Every report holds a 15-byte frame
+and a pad byte:
+
+```
+22 33 20 01 01 | GG | PP | V3 V2 V1 V0 | C1 C0 | 66 77 | 00
+header           group param  value, s32     CRC-16  trailer  pad
+                              big-endian     big-endian
+```
+
+[U1] gives the CRC as CRC-16 with the reflected polynomial 0xA001 and initial value 0 over bytes 0 to 10, XORed with
+0x785A; [U2] gives CRC-16/MODBUS (initial value 0xFFFF) over bytes 2 to 10. The two agree on all of 10 000 random
+frames (`scripts_archive/e2x2_rate/hid_crc_check.py`). The host may send 00 00 as the CRC; the device's frames carry
+the real one [U1]. Levels are linear gains in the value $V$,
+
+$$
+g = \frac{V}{2^{25}} , \tag{254}
+$$
+
+so 0x02000000 is a gain of 1 (0 dB) and 0x14000000 a gain of 10 (+20 dB).
+
+The device sends a frame of zeros about 250 times a second while nothing changes, one per 4 ms report. It sends a
+register's frame on its own only when that register changes and only for the registers behind buttons (MON, INST,
+48 V, the phone output's level switch), and when the Monitor Mix knob turns; levels, crosspoints, sources and settings
+written by the host are applied without an answer, and the device has no published way to read its whole state [U1].
+[U2] adds that its M62 stays silent until the host subscribes and stops reporting if the host does not repeat the
+subscription every 2 s; [U1] does not describe a subscription for the E2x2. Table 130 lists the registers this
+section needs.
+
+*Table 130. Registers of the E2x2's HID channel that matter here, as published in [U1]; none was sent or read on this
+unit.*
+
+| Group, parameter | Value | Direction | Meaning |
+|---|---|---|---|
+| 21 01, 22 01 | on, off | written; reported on change | MON of input 1, input 2: direct monitoring into the mix; its lamp follows it |
+| 21 02, 22 02 | on, off | written; reported on change | 48 V phantom power: never sent by the program |
+| 21 03, 22 03 | on, off | written; reported on change | INST (high impedance) |
+| 21 04, 22 04 | gain, Eq. (254), 0 to +20 dB | written only | Input gain; 0 also mutes it and a negative value inverts it |
+| 11 01 | 0 to 100, 50 in the middle | reported when the knob turns | Monitor Mix balance |
+| 11 02 | on, off | written; reported on change | Phone output level, +17 dBu or 0 dBu |
+| 31 01, 31 02 | gain, 0 dB at most | written only | Line output level, left and right |
+| 31 05 | a source | written only | Line output source: mix A, B or C, input 1, input 2, inputs 1 and 2, or playback 1/2, 3/4 or 5/6 |
+| 32 05, 33 05 | a source | written only | Loopback 1/2 and 3/4 sources |
+| 10 06 | 1 | written; answered | Device information: firmware (10 04) and hardware (10 03) versions, settings, Monitor Mix |
+| 1a 03 | 0 | written | Store the state in the device's flash memory: never sent by the program |
+| 21 05, 22 05, 31 03 and 04, 41 to 43 | tenths of a dB | reported | Input, output and playback meters |
+
+The headphone volume knob is analog and has no register; no report of the input gain is published [U1].
+
+### 66.3 The MON lamp cannot light without switching MON
+
+The published protocol has no separate lamp command: a lamp follows its MON register. A program that lights a MON lamp
+as an indicator therefore also switches direct monitoring of that input. Whether that disturbs a measurement depends
+on the device's mixer. With the line outputs fed from a mix that holds the inputs, MON closes a loop in the test setup
+of Section 65: output 1 reaches input 1 at $-20$ dB and input 1 reaches output 1 through the mix, so the program
+measures the closed loop instead of the cable. With the line outputs and the loopback channels fed from the playback
+directly (register 31 05 set to playback 1/2), MON and the Monitor Mix knob stay out of every path the program
+measures; what they then change in the headphone output was not checked.
+
+Figure 163 shows the path. Table 131 lists the ways the program could use it; the user chooses among them.
+
+![Figure 163](figures/framework_e2x2_hid.png)
+
+*Figure 163. The E2x2's front panel and the program: button presses and knob turns arrive as frames on the HID
+interface through the operating system's own HID driver; a reader in the gateway, proposed and not built, would turn
+them into the pages' controls and write the MON register for a lamp. The device's mixer decides whether MON reaches the
+measured paths. Drawing: `scripts_archive/e2x2_rate/fig_e2x2_hid.py`.*
+
+*Table 131. Ways the program could use the E2x2's front panel; none is chosen.*
+
+| Case | What it takes | Consequence |
+|---|---|---|
+| None | Nothing | The front panel and the vendor's application stay the device's; a setting changed there changes a measurement unseen |
+| Read only | Frames read from the HID interface; the Feature Units read through the audio class | The pages can show MON, the output source and the gains and warn when one would alter a measurement; the source registers are never reported, so only changes the device announces are seen |
+| MON button as a start and stop key | The reader, and the line outputs fed from the playback | A press also toggles direct monitoring in the device; the program can switch it back, with a short change in the headphone output |
+| MON lamp as an indicator | Writes of the MON register | Two lamps; each switches direct monitoring with it; a press or the vendor's application changes it under the program |
+| Monitor Mix knob as a level or step control | The reader | 101 positions; the knob also sets the monitor mix's balance |
+
+Every case that reads or writes the HID channel needs access to it. On Linux that is a udev rule giving the logged-in
+user the hidraw node, `SUBSYSTEM=="hidraw", ATTRS{idVendor}=="152a", ATTRS{idProduct}=="8752", TAG+="uaccess"` [U3],
+which the user installs once with administrator rights. On Windows the HID interface is served by the operating
+system's own HID class driver, not by the audio driver; whether a user-mode program may open it there was not checked.
+The vendor's application and the program would both write the same registers [U1].
+
+### 66.4 Confirming the channel on this unit needs no part of the vendor's software
+
+Three steps, in this order, would confirm Table 130 on this unit. First, with the udev rule in place, read the HID
+interface passively while pressing MON and turning the knobs; nothing is sent. Second, to see what the vendor's
+application sends for one of its settings, record the USB traffic of that application on its own computer (on Windows
+with USBPcap and Wireshark, filtered on interface 4's endpoints 0x02 and 0x82). Third, only then send frames, one
+register at a time, never 21 02 or 22 02 (phantom power), never 1a 03 (the flash memory), and never anything to
+interface 3 (firmware upgrade).
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -12298,3 +12558,23 @@ through stand-ins for the engine, not yet with a device playing an imported filt
   p. 40 (its degrees of freedom for each kind of noise); Section 6.2, p. 69 (single-sideband phase noise,
   $\mathcal{L}(f) = 10\log_{10}[\tfrac{1}{2}S_\varphi(f)]$); Section 7.1, Eq. (67), p. 73 (the Allan variance of
   power-law noise, $2\ln 2\,h_{-1}$ for flicker). https://tf.nist.gov/general/pdf/2220.pdf
+- [U1] ktoulgaridis, toppingctl, `PROTOCOL.md`, sections "Frame" (16-byte reports, the header, group, parameter,
+  big-endian signed value, CRC-16 with the reflected polynomial 0xA001, initial value 0 and final XOR 0x785A over bytes
+  0 to 10, the trailer 66 77), "Echo" (frames only for changed button registers and the Monitor Mix knob), "Value
+  encodings" (levels as $V/2^{25}$, meters in tenths of a dB), the register tables, "Open questions" (no full-state
+  read) and "Verified against" (E2x2 hardware V1.14, firmware V1.13; the frames from the project's own captures and
+  replays); `README.md`, "Known limits" (the phone volume analog only); release v0.3.0, commit b526a115, 26 November
+  2026; Apache-2.0 or MIT licence.
+  https://github.com/ktoulgaridis/toppingctl/blob/b526a115309b70e2e3adb1433e788beea950124b/PROTOCOL.md
+- [U2] LWN.net, "The Topping M62's vendor controls, on the component framework": the cover letter of version 8 of the
+  hid-topping series (the vendor controls on the HID interface's interrupt endpoints, the control pipe's report
+  requests stalling, the frame and its CRC-16/MODBUS over bytes 2 to 10, the subscription the host repeats every 2 s,
+  the frames of the vendor's application driving an E2x2 OTG the same as the M62's, by its author's captures).
+  https://lwn.net/Articles/1098441/
+- [U3] ktoulgaridis, toppingctl, `packaging/linux/70-toppingctl.rules` and `packaging/linux/README.md` (the hidraw
+  node of 152a:8752 given to the logged-in user with `TAG+="uaccess"`; installed with administrator rights), same
+  commit as [U1].
+  https://github.com/ktoulgaridis/toppingctl/blob/b526a115309b70e2e3adb1433e788beea950124b/packaging/linux/70-toppingctl.rules
+- [U4] USB Implementers Forum, Universal Serial Bus Specification, Revision 2.0 (April 2000), Section 9.6.6, Table 9-13,
+  `bInterval` (for high-speed isochronous and interrupt endpoints a period of $2^{\mathrm{bInterval}-1}$ microframes of
+  125 µs). https://www.usb.org/document-library/usb-20-specification

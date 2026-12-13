@@ -267,11 +267,12 @@ async def run(args, out):
                 spec = await page.js("document.getElementById('m-spec').innerText")
                 print("    the page's measurements:\n      " + "\n      ".join(spec.split("\n")[:14]))
                 await page.shot(out / f"loopback_main_{args.rate}.png")
-                # The default flat-top window's sidelobes leave about -81 dB of THD+N on an ideal tone at -10 dBFS,
+                # SciPy's flat-top window's sidelobes leave about -81 dB of THD+N on an ideal tone at -10 dBFS,
                 # whatever its precision; the 7-term Blackman-Harris window leaves about -142 dB on one rounded to 24
                 # bits and about -159 dB on one held in float32 (window_floor.py in the e2x2_rate scripts). With it,
                 # an input that loops back digitally (one at the tone's level, beyond the two cabled ones) shows
                 # whether the path adds substantial noise or distortion.
+                window0 = await page.js("state.spectrum.window")  # the page's window, put back afterwards
                 await set_window(page, "blackmanharris7")
                 await fresh_average(page)
                 ms = json.loads(await page.js("JSON.stringify(lastReadout.measurements.spectrum)"))
@@ -286,7 +287,7 @@ async def run(args, out):
                         v = ms[c].get("thdn_db")
                         check_at_least(f"1 kHz, 7-term Blackman-Harris: input {c + 1}'s THD+N below the tone "
                                        f"(dB, a digital loop)", -v if isinstance(v, (int, float)) else 0.0, 120.0)
-                await set_window(page, "flattop")
+                await set_window(page, window0)
         await page.js("document.getElementById('tone-toggle').click(); true")
         await page.until("!state.tone.on", 10, "the tone off")
         clips = await page.js("document.getElementById('input-clips-text').textContent")

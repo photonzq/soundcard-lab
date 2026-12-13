@@ -1203,8 +1203,11 @@ int main(int argc, char** argv) {
             ok = render_open(output_id, SHARE_EXCLUSIVE, err, sizeof(err));
             if (!ok) {
                 char why[160];
+                // the old rate also when the request had changed the input's device (input_reopen takes a new
+                // device's rate from its argument)
                 g_rate_req[0] = old_in_rate;
-                if (!reopen_input(old_in.c_str(), old_in_share, old_processing, sysfx_held, why, sizeof(why)))
+                if (!reopen_input(old_in.c_str(), old_in_share, old_processing, sysfx_held, why, sizeof(why),
+                                  old_in_rate))
                     std::printf("restoring input: %s\n", why);
             }
         }
