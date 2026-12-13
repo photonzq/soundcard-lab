@@ -461,7 +461,7 @@ conversions between pixels and values, the four rules of the rectangle, equal sc
 Escape, the buttons alone and shared, the click after a rectangle and the grids of any range. The second starts no
 engine or gateway: it serves the pages itself, opens them in a headless Microsoft Edge with a fresh temporary profile,
 gives the FRA, Filters, Impedance, Calibration and Sweeps pages, the generator's filter editor, and the main page's
-correlation and slices, the Meters trend and histogram, the Impedance strip chart and the lock-in's plots made-up
+scope, spectrum, correlation and slices, the Meters trend and histogram, the Impedance strip chart and the lock-in's plots made-up
 results and data, drags rectangles over their plots with the mouse, checks each view against its rectangle within
 1 px and that a streaming time holds still while zoomed, and saves screenshots (in a new temporary folder, or `--out`;
 `--pages` runs some of them).

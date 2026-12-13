@@ -2128,8 +2128,9 @@ that stream after them.
 
 **Which plots.** Every plot drawn with `Plot` (`plot.js`) that is not the main page's scope, spectrum or spectrogram
 or the generator page's preview, which keep their scale controls (Section 9.2) and their streams. The user has since
-asked (2026-12-13) for the scope and the spectrum to have the zoom too, next; how it meets their scale controls,
-cursors and trigger is to be written here before they are built:
+asked (2026-12-13) for the scope and the spectrum to have the zoom too; how it meets their scale controls, cursors and
+trigger is in "The scope and the spectrum" below. The spectrogram and the generator's preview keep their scale controls
+alone:
 
 | Page | Plots | x axis | Shared x |
 |---|---|---|---|
@@ -2237,6 +2238,31 @@ keeps the page's own automatic range over the values in the time drawn. Values t
 view empty. The spectrogram's ring starting again (another FFT length, row interval or channel) drops the bin slice's x
 view, since its time starts again.
 
+**The scope and the spectrum.** Each zooms on its own, its buttons in its heading before its scale controls. A zoom is
+a view of what the plot receives: Time span, the trigger and its position, the Vertical range, the FFT and the
+frequency lists stay as set, and a scale control pressed (Time span or Vertical range with their "-", "+" and Auto,
+the lists From and To, the axis's kind, the spectrum's Top and Bottom) drops the view of its axis, as another unit
+drops the y view. The scope's home is the time from the trigger over the span and the Vertical range (or Auto's); its
+x is not a time that streams: it counts from each trace's trigger, so a view holds as traces come. The spectrum's
+home is its frequency axis (logarithmic or linear) and its Top and Bottom.
+
+- *The scope's detail.* The gateway sends a trace reduced to the plot's width (`pixels`, Section 8: above two values
+  per pixel as minimum-maximum pairs), which a stretched view would show as coarse steps. As the user chose, while x is
+  zoomed the page asks for the plot's width in device pixels times the span over the view's width, at most the trace's
+  own samples and 32768, so that the part shown keeps a point or a pair per pixel; Home asks for the width again. The
+  frames sent grow with the zoom, which a slow link feels.
+- *The scope's persistence.* As the user chose, a y view is sent to the engine as the picture's level range, so that the
+  picture stays sharp in level, and an x view crops the picture to the time shown and stretches it, coarser in time; the
+  picture's width stays the plot's. A picture of the earlier range is not drawn once the range changes (its settings'
+  number, Section 24.4), so the plot shows no picture until the engine's next one.
+- *Cursors and the trigger.* The crosshairs' readouts and the trigger's level lines, with their handles and the edge
+  markers of levels outside the view, follow the axes as drawn (`scopeMap`, `specMap`), so a level can be dragged on a
+  zoomed scope; the drag does not start while Zoom is on.
+- *The mark.* The mini legend takes the plot area's top left, so "zoomed" sits just right of it (plotLegend records
+  its right edge).
+- *The spectrum's drawing.* The traces, the octave bands (computed as at home and drawn in the view) and the band
+  power's shading are drawn over the view's frequencies, the grid from `zoomFrequencyGrid`.
+
 **A second y axis.** The Meters trend can show a second unit on a right-hand axis. A rectangle that takes y takes the
 same rows of pixels on the second axis (`home.y2`, `yView2`); Undo, Home and the dropping of y act on both.
 
@@ -2294,17 +2320,19 @@ both kinds of axis, the four rules of the rectangle, Zoom turning off after a re
 x, Undo, Home, the dropping of a view, Escape, the buttons alone and shared, the click after a rectangle, a second y
 axis, an x axis that streams, and the grids; `frontend/checks/zoom_render_check.py`, in a headless Microsoft Edge with
 a fresh temporary profile and no engine or gateway, serves the pages itself, gives the six pages of results and the
-main, Meters, Impedance (strip chart) and lock-in pages made-up data, drags rectangles over their canvases with the
-mouse, checks each view against its rectangle within 1 px, the shared x, the equal scales, the second axis, time that
-holds still while zoomed and follows at Home, the views dropped and the page gestures kept out, and saves a screenshot
-of each stage (`--pages` runs some of them).
+main (the scope, the spectrum, the correlation and the slices), Meters, Impedance (strip chart) and lock-in pages
+made-up data, drags rectangles over their canvases with the mouse, checks each view against its rectangle within 1 px,
+the shared x, the equal scales, the second axis, time that holds still while zoomed and follows at Home, the scope's
+points asked for, the axes its cursor, trigger and persistence picture read, the views dropped and the page gestures
+kept out, and saves a screenshot of each stage (`--pages` runs some of them).
 
 **Order of work.** `Zoom` and its check; then the plots of results (FRA, Filters, the generator's filter editor,
 Impedance, Calibration, Sweeps); then the main page's correlation and slices, the histogram, and the plots that stream.
 Built so far: `Zoom` and both checks, the plots of results on all six pages, and the plots that stream and the others
 in the table: the cross box's correlation, the spectrogram's slices, the Meters trend and histogram, the Impedance
-strip chart, and the lock-in's strip chart, X-Y plot and phasor diagram. Next, at the user's request: the scope and the
-spectrum.
+strip chart, and the lock-in's strip chart, X-Y plot and phasor diagram; then, at the user's request, the scope and the
+spectrum as "The scope and the spectrum" above describes. A zoomed scope's grid has a 1-2-5 step over the view on both
+axes (time labelled on every other line, as at home); its points asked for are `scopePixels()`.
 
 ## 10. Results computed by the engine: the results mapping
 
