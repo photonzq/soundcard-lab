@@ -31,8 +31,8 @@ PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "
 
 # The header's outline: each element's tag and id (or, without an id, its first class) by depth, the links inside the
 # nav left out (checked by their texts). Classes that follow the state (the status colours, "off") are not part of it.
-OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    button#hdr-display-open", "    span#hdr-output",
-           "    button.stop-engine", "  div.header-line", "    span#hdr-health", "    button#hdr-health-clear",
+OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span#hdr-health", "    button#hdr-health-clear",
+           "    button#hdr-display-open", "    span#hdr-output", "    button.stop-engine", "  div.header-line",
            "    button#hdr-rec-stop", "    span#status", "    span#hdr-clip-in", "    span#hdr-clip-out",
            "    span.stop-message"]
 OUTLINE_JS = """(() => {

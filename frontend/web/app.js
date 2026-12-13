@@ -154,9 +154,9 @@ const scopeChannels = () => scopeFrame ? scopeFrame.channels : inputChannels();
 // in the trace's colour, in the element `<name>-chs`; a channel unticked is not drawn. Kept in the browser per page
 // under `<name>-hidden` (the channels unticked, from 0), as the plots' layout is. Until a box is ticked or unticked
 // (nothing kept in the browser), a stream with more than DEFAULT_CHANNELS channels shows its first DEFAULT_CHANNELS
-// only (framework_plan.md, Section 67): an interface that lists loopback or other channels beside its two analog ones
+// only (framework_plan.md, Section 68): an interface that lists loopback or other channels beside its two analog ones
 // starts with those two. `word` names the plot in the tickboxes' tooltips; `changed` runs after a tick.
-const DEFAULT_CHANNELS = 2;  // the user's choice (framework_plan.md, Section 67)
+const DEFAULT_CHANNELS = 2;  // the user's choice (framework_plan.md, Section 68)
 function channelTicks(name, word, changed) {
     const hidden = new Set();
     let built = -1;
@@ -212,7 +212,7 @@ const scopeChannelBoxes = scopeTicks.build;
 
 // The spectrum's: a channel unticked is not drawn, in the octave bands too, nor listed in the largest-tones line. The
 // cross-spectrum row keeps its own box (Cross, in the Spectrum panel), and the cursor's readout keeps every channel.
-// The Measurements tables show the channels the scope or the spectrum shows (Section 67).
+// The Measurements tables show the channels the scope or the spectrum shows (Section 68).
 const specTicks = channelTicks("spec", "spectrum", () => {
     requestDraw();
     redrawReadout();
@@ -2378,7 +2378,7 @@ function showPeaks(m, stale) {
 }
 
 // The largest-tones line and the Measurements tables again from the last readout, after a channel was ticked or
-// unticked beside Scope or Spectrum (Section 67).
+// unticked beside Scope or Spectrum (Section 68).
 function redrawReadout() {
     if (lastReadout) { showPeaks(lastReadout, !!staleSince); showMeasurements(lastReadout, !!staleSince); }
 }
@@ -2540,7 +2540,7 @@ function showMeasurements(m, stale) {
     const ms0 = m.measurements || {waveform: [], spectrum: []};
     const ms = stale ? {waveform: ms0.waveform.map(() => null), spectrum: ms0.spectrum.map(() => null)} : ms0;
     const n = Math.max(ms.waveform.length, ms.spectrum.length);
-    // the columns: the channels the scope or the spectrum shows (Section 67); the units and the prefixes follow them
+    // the columns: the channels the scope or the spectrum shows (Section 68); the units and the prefixes follow them
     const cs = Array.from({length: n}, (_, c) => c).filter(c => scopeShows(c) || specShows(c));
     const shownCol = c => cs.includes(c);
     const mixed = mtMixed(cs), slot = mixed ? mtUnitSlot(cs) : 0, colCh = MT_NUM + 1 + (mixed ? slot + 1 : 0);

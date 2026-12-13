@@ -624,7 +624,10 @@ a {
    output indicator and Stop output at the right end. */
 header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .page-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
-#hdr-health { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Row 1, left of the Display settings button (Section 68): the acquisition summary in a slot of fixed width, its
+   text at the slot's right end and cut with an ellipsis (its title holds it whole); its Clear keeps its room while
+   hidden (slot-hidden). A change of either moves nothing in the header. */
+#hdr-health { flex: 0 1 46ch; width: 46ch; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 #hdr-health-clear { flex: none; min-width: 0; padding: 0 5px; height: 20px; font-size: 13px; line-height: 1; }
 #hdr-rec { color: var(--error); font-weight: 600; font-variant-numeric: tabular-nums; }
 #hdr-rec, #hdr-rec-stop { white-space: nowrap; flex: none; }
@@ -643,7 +646,10 @@ header .header-line > #status:not(:empty) { flex-basis: auto; }
     padding-block: 3px;
 }
 .page-links a[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: none; }
-.header-end { margin-left: auto; display: flex; align-items: baseline; gap: 12px; }
+/* Row 1's right end takes the room the links leave (flex 1 1 0) and keeps its items at the right, so that the
+   acquisition summary shrinks with an ellipsis in a narrow window instead of pushing the group under the links. */
+.header-end { flex: 1 1 0; min-width: 0; justify-content: flex-end; display: flex; align-items: baseline; gap: 12px; }
+.header-end > :not(#hdr-health) { flex: none; white-space: nowrap; }  /* only the summary shrinks */
 /* Row 2, a line of fixed height. The status takes the room the others leave, on one line cut with an ellipsis (its
    title holds the full text); the clipping badges keep their room while off (visibility, never display); the Stop
    reply has a slot of fixed width at the right end, under Stop output, also cut with an ellipsis. */

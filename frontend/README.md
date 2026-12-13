@@ -205,10 +205,12 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   (`notes/framework/interfaces.md`, Sections 17.3 and 17.6).
 - **Display**: which of the three plots are shown (a hidden plot is not sent by the gateway), with a tickbox per input
   channel beside Scope, in the trace's colour, that hides the channel's scope trace (it then also leaves Auto's
-  vertical range and the persistence picture; its trigger and measurements stay; kept in the browser; the scope names
+  vertical range and the persistence picture; its trigger stays; kept in the browser; until a box is ticked, a stream
+  with more than two channels shows channels 1 and 2, framework_plan.md, Section 68; the scope names
   the channels it draws at its top left in their colours, as the Lock-in page's strip chart does), and one beside
   Spectrum that hides the channel's spectrum, in the octave bands too (the cross-spectrum row keeps its own box,
-  Cross; the cursor's readout and the measurements keep every channel; kept in the browser; the spectrum names the
+  Cross; the cursor's readout keeps every channel, the largest-tones line lists the channels shown, and the
+  Measurements tables show the channels either plot shows; kept in the browser; the spectrum names the
   traces it draws, the cross-spectrum included, at its top left in their colours), the frequency axis of
   the spectrum and the spectrogram (logarithmic or linear) with its lowest frequency (Auto: 20 Hz logarithmic, 0 Hz
   linear; or 10 Hz to 1 kHz) and its highest (1 to 20 kHz, or half the rate, the default; none above half the rate is

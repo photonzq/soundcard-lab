@@ -252,7 +252,7 @@ static std::string dstr(yyjson_val* o, const char* key, const char* def) {
 }
 
 // A tone's or a source's outputs when its record names none: outputs 1 and 2 (a mask; 0 would be every output), as in
-// state_defaults.inc (framework_plan.md, Section 67: the user's choice of channels 1 and 2 by default).
+// state_defaults.inc (framework_plan.md, Section 68: the user's choice of channels 1 and 2 by default).
 static const int64_t kDefaultOutputs = 3;
 
 static void tone_from(yyjson_val* o, GenTone* t, double freq) {

@@ -2853,7 +2853,7 @@ deliver(JSON.stringify(noIn));
 check("  and stays disabled while the list holds none (1 = yes)", elements["in-reopen"].disabled === true ? 1 : 0, 1, 0);
 deliver(JSON.stringify(state0));
 
-// ---- channels 1 and 2 by default on a stream with more (framework_plan.md, Section 67) ------------------------------
+// ---- channels 1 and 2 by default on a stream with more (framework_plan.md, Section 68) ------------------------------
 console.log("channels 1 and 2 by default on a stream with more");
 {
     // a plot's tickboxes with no choice made (nothing kept in the browser, none ticked on the page)

@@ -1,7 +1,8 @@
 // The header shared by every page (notes/framework/interfaces.md, Section 8.3), in two rows that keep their height
-// whatever they show: row 1 the links to the other pages with the current one marked, the output indicator and Stop
-// output; row 2 the status line, the clipping badges for the input and the output, and Stop output's reply, each in
-// room of its own. It also keeps the page's layout across reloads, and gives every list (<select>) the selected
+// whatever they show: row 1 the links to the other pages with the current one marked, the acquisition summary (rate,
+// mode, gaps, underruns) with its Clear, the Display settings button, the output indicator and Stop output; row 2 the
+// recording's indicator, the status line, the clipping badges for the input and the output, and Stop output's reply,
+// each in room of its own. It also keeps the page's layout across reloads, and gives every list (<select>) the selected
 // option's text as its title, so that a text cut in a narrow list can still be read. It keeps its own WebSocket to the
 // gateway that asks for no traces, so that it works the same on every page without the page's script. The status line
 // is the one part the page's script writes, through ScmHeader below, since the page knows its own connection and its
@@ -196,10 +197,14 @@
     // A page request the gateway could not understand (the state's request_message) is not said here: the page that
     // sent it shows it under the panel that sent it (interfaces.md, Section 8.3; ui_audit.md, SHR-6).
     let lastState = null;
+    // The acquisition summary and its Clear open row 1, left of the Display settings button (framework_plan.md,
+    // Section 68): the summary in a slot of fixed width, the Clear's room kept while it is hidden (slot-hidden), so
+    // that neither moves the header. The recording's indicator and Stop recording open row 2.
+    document.querySelector(".header-end")?.insertAdjacentHTML("afterbegin",
+        '<span id="hdr-health" class="small"></span>' +
+        '<button id="hdr-health-clear" class="slot-hidden" type="button" title="Clear stream counters (gaps, underruns, clipped samples)" aria-label="Clear stream counters">&times;</button>');
     const line = document.querySelector(".header-line");
     line?.insertAdjacentHTML("afterbegin",
-        '<span id="hdr-health" class="small"></span>' +
-        '<button id="hdr-health-clear" type="button" title="Clear stream counters (gaps, underruns, clipped samples)" aria-label="Clear stream counters" hidden>&times;</button>' +
         '<a id="hdr-rec" href="/files" target="scm-files" hidden></a>' +
         '<button id="hdr-rec-stop" type="button" hidden>Stop recording</button>');
     const health = $("hdr-health"), healthClear = $("hdr-health-clear"), recLink = $("hdr-rec"), recStop = $("hdr-rec-stop");
@@ -226,7 +231,7 @@
         put(health, "title", text + (input ? " · Input buffer " + input.buffer_frames + " frames" : ""));
         const hasBreaks = !!(gaps || underruns || (m?.status && /\bbreaks\b/i.test(m.status)));
         health.classList.toggle("status-warning", !!(gaps || underruns));  // (a toggle to the same state writes nothing)
-        put(healthClear, "hidden", !hasBreaks);
+        healthClear?.classList.toggle("slot-hidden", !hasBreaks);  // its room kept while hidden
 
         const active = (m?.record?.running || []).filter(r => r.alive &&
             (!r.streams.length || r.streams.some(s => !s.ended)));

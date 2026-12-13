@@ -1,5 +1,5 @@
 """Maintains gateway/checks/data/gen_messages.json after the tone, the three extra tones and sources 1 to 6 started on
-outputs 1 and 2 (mask 3) instead of every output (mask 0) (framework_plan.md, Section 67; edit_channel_default.py).
+outputs 1 and 2 (mask 3) instead of every output (mask 0) (framework_plan.md, Section 68; edit_channel_default.py).
 The reference came from the retired Python gateway, so it is not made again: the script walks the steps in order and
 moves to 3 every mask of 0 that came from the default, keeping the masks a step's message set to 0 on purpose:
 

@@ -46,7 +46,7 @@ function node(props) {
 }
 const links = ["/", "/generator", "/lockin", "/fra"].map(h => node({href: h}));
 const badge = () => node({className: "small status-error clip-badge off"});  // as in the pages' markup
-const ids = {"hdr-health": node({}), "hdr-health-clear": node({hidden: true}), "hdr-rec": node({}), "hdr-rec-stop": node({}),
+const ids = {"hdr-health": node({}), "hdr-health-clear": node({className: "slot-hidden"}), "hdr-rec": node({}), "hdr-rec-stop": node({}),
              "hdr-output": node({}), "hdr-clip-in": badge(), "hdr-clip-out": badge(),
              "status": node({textContent: "connecting to the gateway", className: ""})};
 const stopButton = node({}), stopMessage = node({});
@@ -122,17 +122,18 @@ check("multiple recordings require a choice in Files", ids["hdr-rec-stop"].hidde
       ids["hdr-rec"].textContent === "REC × 2" ? 1 : 0, 1, 0);
 deliver(state({}));
 check("no recording hides the indicator", ids["hdr-rec"].hidden ? 1 : 0, 1, 0);
-check("no gaps or underruns hides health clear button", ids["hdr-health-clear"].hidden ? 1 : 0, 1, 0);
+const clearHidden = () => ids["hdr-health-clear"].classList.contains("slot-hidden") && !ids["hdr-health-clear"].hidden;
+check("no gaps or underruns hides health clear button, its room kept (slot-hidden)", clearHidden() ? 1 : 0, 1, 0);
 deliver(state({input: {state: "running", rate: 48000, share_mode: "shared", buffer_frames: 480, counters: {gap_events: 2, clipped_samples: 0}},
                output: {state: "running", counters: {gap_events: 0, clipped_samples: 0}},
                status: "running, with breaks in the input", level: "warning"}));
-check("gaps show the header health clear button", ids["hdr-health-clear"].hidden ? 0 : 1, 1, 0);
+check("gaps show the header health clear button", clearHidden() ? 0 : 1, 1, 0);
 ids["hdr-health-clear"].fire("click");
 const resetCounters = ws.sent.pop();
 check("clicking health clear resets both stream counters",
       resetCounters && resetCounters.type === "counters" && resetCounters.action === "reset" && resetCounters.streams === "both" ? 1 : 0, 1, 0);
 deliver(state({}));
-check("after counters clear, health clear button hides again", ids["hdr-health-clear"].hidden ? 1 : 0, 1, 0);
+check("after counters clear, health clear button hides again", clearHidden() ? 1 : 0, 1, 0);
 const icon = ids["hdr-output"];
 const SPEAKER = "\uE767", MUTE = "\uE74F";
 check("nothing plays, output open: the mute glyph in the text colour (1 = yes)",

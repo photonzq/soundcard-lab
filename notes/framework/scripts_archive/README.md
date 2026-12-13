@@ -912,3 +912,20 @@ the repository root as their argument unless a row says otherwise.
 | `e2x2_rate/section67.md` | The text of plan Section 67, as inserted. | Plan |
 | `../research_records/lockin_stability/lockin_stream-20261213-175153.csv` | The second lock-in record: the E2x2 at 192 kHz, 7735 s, as the Lock-in page saved it. | Plan Section 67 |
 | `../research_records/e2x2_loopback/` | The logs of the browser loopback check at 192 kHz (the run with the alignment slip) and at 48 kHz, and of `fra_phase_probe2.py` at 192 kHz, with the work and log folders written `<work>` and `<logs>`. | Plan Sections 65.2 and 65.4 |
+
+## Channels 1 and 2 by default, and the header's summary (`channel_default/`)
+
+Scripts of plan Section 68. The edit scripts replace exact pieces of text and refuse to write if a piece does not occur
+as counted; they are the record of those edits, and the files in the repository are the current state. Run them with
+the repository root as their argument unless a row says otherwise.
+
+| Script | What it did | Status |
+|---|---|---|
+| `channel_default/edit_channel_default.py` | The Scope's and the Spectrum's channels 1 and 2 until a box is ticked (`channelTicks`), the Measurements tables' columns and units from the channels either plot shows, the largest-tones line from the spectrum's, a redraw on a tick; the tone, tones 2 to 4 and sources 1 to 6 on outputs 1 and 2 (`state_defaults.inc`, `kDefaultOutputs`). | Historical |
+| `channel_default/regen_gen_messages_outputs.py` | `gen_messages.json` maintained for the new mask: the masks of 0 that came from the default moved to 3 in the steps' states and engine commands, those a message set to 0 kept (maintained, not frozen). | `gateway/checks/data/gen_messages.json` |
+| `channel_default/edit_header_summary.py` | The acquisition summary and its Clear moved to the header's first row, left of the Display settings button, in a slot of fixed width that shrinks in a narrow window; the Clear's room kept while hidden; `header_check.js` and `pages_header_check.py` follow. | Historical |
+| `channel_default/header_layout_shot.py` | Screenshots and positions of the header with the pages served statically (no gateway): the main page and the Generator page at 1600 and 1100 px, three summaries, the Clear shown and hidden. Arguments: the repository root and the output folder. | Plan Section 68.2 |
+| `channel_default/fig_channel_default.py` | Figure 168 of plan Section 68: what decides the channels a plot shows (flow diagram, layout check). No argument. | `framework_channel_default` |
+| `channel_default/notes_channel_default.py` | Inserts plan Section 68 from `section68.md`, interfaces Section 8.3's rows of the header and the default masks of the `tone` and `source` messages, the README's Display entry and these rows. | Historical |
+| `channel_default/section68.md` | The text of plan Section 68, as inserted. | Plan |
+| `channel_default/renumber_section_68.py` | Renumbered this work from Section 67 to 68 (Table 132 to 133, Figure 164 to 168) after main took Section 67, in the files this work changed or wrote; `section67.md` became `section68.md`. | Historical |
