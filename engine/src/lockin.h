@@ -94,7 +94,7 @@ struct Demodulator {
 
 struct LockinOutput {
     uint64_t index;           // capture index of the output
-    float xy[2 * kMaxDemods]; // X, Y of every demodulator (0 for those off)
+    float xy[2 * kMaxDemods]; // X, Y of every demodulator (NaN for one off, or whose means are not whole after a new D)
 };
 
 struct LockinBank {

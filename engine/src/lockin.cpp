@@ -211,6 +211,14 @@ static void clear_means(Demodulator* d) {
     d->ms_r = d->ms_i = d->mp_r = d->mp_i = d->mq_r = d->mq_i = 0.0;
 }
 
+// Whether the output at capture index idx has whole means: the K blocks of D frames it averages, idx - K D + 1 to idx,
+// all lie at or after means_index, where the sums last started again with a new D. After a reset of the demodulator
+// the means start with its filter, from rest, and its outputs are the chain's settling instead (means_index is then
+// no later than the reset).
+static bool means_whole(const LockinBank* k, const Demodulator* d, uint64_t idx) {
+    return idx + 1 >= d->means_index + static_cast<uint64_t>(k->K) * k->D;
+}
+
 static void free_demod(Demodulator* d) {
     std::free(d->sbuf);
     std::free(d->hist);
@@ -570,12 +578,18 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
             d->mp_i += pos * yi;
             if (emit) {
                 const double Dd = static_cast<double>(k->D);
-                if (k->K == 1) {
-                    d->X = d->ms_r / Dd;
-                    d->Y = d->ms_i / Dd;
-                } else {  // (D S_this - P_this + P_last) / D^2: the triangle over this block and the last
-                    d->X = (Dd * d->ms_r - d->mp_r + d->mq_r) / (Dd * Dd);
-                    d->Y = (Dd * d->ms_i - d->mp_i + d->mq_i) / (Dd * Dd);
+                // An output whose K blocks of means do not all lie after the last change of D (means_whole) has no
+                // value: the sums started again empty while the filter went on, so that it would read about 0, then
+                // about half (interfaces.md, Section 16.2). Its frame is NaN and the latest X, Y stay at the last
+                // whole output.
+                if (means_whole(k, d, idx)) {
+                    if (k->K == 1) {
+                        d->X = d->ms_r / Dd;
+                        d->Y = d->ms_i / Dd;
+                    } else {  // (D S_this - P_this + P_last) / D^2: the triangle over this block and the last
+                        d->X = (Dd * d->ms_r - d->mp_r + d->mq_r) / (Dd * Dd);
+                        d->Y = (Dd * d->ms_i - d->mp_i + d->mq_i) / (Dd * Dd);
+                    }
                 }
                 d->mq_r = d->mp_r;
                 d->mq_i = d->mp_i;
@@ -595,6 +609,8 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
             X[j] = k->d[j].X;
             Y[j] = k->d[j].Y;
         }
+        bool whole[kMaxDemods];
+        for (uint32_t j = 0; j < kMaxDemods; ++j) whole[j] = k->d[j].enabled && means_whole(k, &k->d[j], idx);
         for (uint32_t j = 0; j < kMaxDemods; ++j) {
             Demodulator* d = &k->d[j];
             if (!d->enabled) continue;
@@ -608,7 +624,7 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                     X[j] = Y[j] = 0.0;
                 }
             }
-            if (d->hist) {
+            if (d->hist && whole[j]) {  // an output without a value stays out of the statistics
                 d->hist[2 * d->hpos] = X[j];
                 d->hist[2 * d->hpos + 1] = Y[j];
                 d->hpos = (d->hpos + 1) % d->nw;
@@ -618,12 +634,13 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
         if (count < max_out) {
             LockinOutput* o = &out[count++];
             o->index = idx;
-            // a demodulator that is off has no value: NaN, so that a reader tells it from a reading of zero (a plot
-            // leaves it out, a CSV leaves its cell empty; interfaces.md, Section 16.2)
+            // a demodulator that is off, or whose means are not whole after a change of D, has no value: NaN, so that
+            // a reader tells it from a reading of zero (a plot leaves it out, a CSV leaves its cell empty;
+            // interfaces.md, Section 16.2)
             const float none = std::numeric_limits<float>::quiet_NaN();
             for (uint32_t j = 0; j < kMaxDemods; ++j) {
-                o->xy[2 * j] = k->d[j].enabled ? static_cast<float>(X[j]) : none;
-                o->xy[2 * j + 1] = k->d[j].enabled ? static_cast<float>(Y[j]) : none;
+                o->xy[2 * j] = whole[j] ? static_cast<float>(X[j]) : none;
+                o->xy[2 * j + 1] = whole[j] ? static_cast<float>(Y[j]) : none;
             }
         }
     }

@@ -1613,8 +1613,10 @@ static void check_lockin() {
     }
     // A running demodulator while another, switched on, raises the bank's output rate and, switched off, lowers it
     // again (interfaces.md, Section 16.2): its filter goes on and only the means before each output start again with
-    // the new D. Demodulator 1 on a steady sine x = A sin(2 pi f n / fs), 4 poles, tau 50 ms, settled at 100 Sa/s;
-    // the largest departure of its R from A / sqrt(2) over the outputs after each change, relative to A / sqrt(2).
+    // the new D, so that its first K = 2 outputs after each change have no value (NaN; they read about 0 and about
+    // half before means_whole). Demodulator 1 on a steady sine x = A sin(2 pi f n / fs), 4 poles, tau 50 ms, settled
+    // at 100 Sa/s: after each change, the outputs without a value, and the largest departure of the others' R from
+    // A / sqrt(2), relative to it.
     {
         const double f = 1000.0, A = 0.1, R0 = A / std::sqrt(2.0);
         const uint32_t n = 4 * kFs;
@@ -1637,18 +1639,26 @@ static void check_lockin() {
             }
             return got;
         };
-        // and the outputs that depart by more than 1e-4, printed: how many, and the first ones with their R / R0
+        // and the outputs that depart by more than 1e-6, printed: how many, and the first ones with their R / R0;
+        // none counts the outputs without a value, the first ones
+        size_t none = 0;
         const auto departure = [&](const std::vector<LockinOutput>& o) {
             double e = 0.0;
             size_t bad = 0;
+            none = 0;
             for (size_t i = 0; i < o.size(); ++i) {
+                if (!std::isfinite(o[i].xy[0]) || !std::isfinite(o[i].xy[1])) {
+                    if (none == i) ++none;  // counted only while they lead
+                    else e = INFINITY;      // an output without a value later than the first: a failure
+                    continue;
+                }
                 const double d = std::fabs(std::hypot(o[i].xy[0], o[i].xy[1]) - R0) / R0;
                 e = std::fmax(e, d);
-                if (d > 1e-4 && bad++ < 4)
+                if (d > 1e-6 && bad++ < 4)
                     std::printf("    output %zu after the change (capture index %llu): R / R0 = %.6f\n", i,
                                 static_cast<unsigned long long>(o[i].index), std::hypot(o[i].xy[0], o[i].xy[1]) / R0);
             }
-            std::printf("    outputs departing by more than 1e-4: %zu of %zu\n", bad, o.size());
+            std::printf("    outputs departing by more than 1e-6: %zu of %zu\n", bad, o.size());
             return e;
         };
         feed(0, 2 * kFs);  // its own settling, 0.5 s, well within the first 2 s
@@ -1664,8 +1674,10 @@ static void check_lockin() {
         check("demodulator 2 off: the output rate back to 100 Sa/s", lockin_rate(&k), 100.0, 0.0);
         const std::vector<LockinOutput> down = feed(3 * kFs, 4 * kFs);
         std::printf("    output rate with demodulator 2 on: %g Sa/s; outputs %zu and %zu\n", hi, up.size(), down.size());
-        check("rate raised: demodulator 1's largest departure of R from A / sqrt(2) (relative)", departure(up), 0.0, 1e-4);
-        check("rate lowered: demodulator 1's largest departure of R from A / sqrt(2) (relative)", departure(down), 0.0, 1e-4);
+        check("rate raised: demodulator 1's largest departure of R from A / sqrt(2) (relative)", departure(up), 0.0, 1e-6);
+        check("rate raised: demodulator 1's first outputs without a value (K = 2)", static_cast<double>(none), 2.0, 0.0);
+        check("rate lowered: demodulator 1's largest departure of R from A / sqrt(2) (relative)", departure(down), 0.0, 1e-6);
+        check("rate lowered: demodulator 1's first outputs without a value (K = 2)", static_cast<double>(none), 2.0, 0.0);
         lockin_free(&k);
     }
     // Noise alone: the scatter of X against sqrt(S ENBW), 2 poles, tau = 10 ms.
