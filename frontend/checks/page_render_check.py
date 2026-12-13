@@ -17,6 +17,7 @@ import argparse
 import asyncio
 import base64
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -237,6 +238,27 @@ async def run(args, out):
               json.dumps(frames))
         check("cross-spectrum row received", bool(frames and frames["cross"]), json.dumps(frames))
         await cdp.shot(out / "2_tone_cross_waterfall.png")
+        # The spectrum's density view with the cross-spectrum on (framework_plan.md, Section 58): the axis, the cross
+        # row and the spectrogram per sqrt(Hz), the scale's top moved with the shift, the Save CSV link asking for the
+        # density and the gateway's file in dBFS/sqrt(Hz)
+        await cdp.js(f"{SET}('spec-units', 'density')")
+        await asyncio.sleep(1.5)
+        dens = await cdp.js("({unit: specScale().rows[0][1], cross: specScale().rows.at(-1)[1], "
+                            "shift: specScale().shift, top: specMap.top, sg: sgScale().unit, "
+                            "href: document.getElementById('spec-csv').getAttribute('href')})")
+        print(f"  density view: {json.dumps(dens, ensure_ascii=True)}")
+        check("density view: the axis, the cross row and the spectrogram in dBFS/sqrt(Hz), the link asks for it",
+              dens["unit"] == dens["cross"] == dens["sg"] == "dBFS/\u221aHz" and
+              dens["href"] == "/api/trace/spectrum.csv?units=density" and dens["shift"] < 0 and
+              dens["top"] == 10 * math.ceil(dens["shift"] / 10 - 1e-9), json.dumps(dens))
+        async with http.get(f"http://127.0.0.1:{args.port}{dens['href']}") as resp:
+            body = await resp.text()
+        check("density view: the gateway's Save CSV in dBFS/sqrt(Hz)",
+              resp.status == 200 and "# unit: dBFS/sqrt(Hz)" in body and '"units": "density"' in body,
+              f"status {resp.status}, {body[:160]!r}")
+        await cdp.shot(out / "2b_density_cross.png")
+        await cdp.js(f"{SET}('spec-units', 'power')")
+        await asyncio.sleep(0.5)
         await cdp.js(f"{SET}('sg-orient', 'classic')")
         await cdp.js(f"{SET}('sg-cmap', 'magma')")
         await cdp.js(f"{SET}('span', '0.005')")
