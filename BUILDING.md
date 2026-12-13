@@ -11,18 +11,56 @@ they are.
 **Windows** (10 or 11, 64-bit):
 
 - Visual Studio 2022 or newer with the "Desktop development with C++" workload, which brings the compiler, CMake and
-  Ninja. Every build command below runs in a "Developer PowerShell for VS" window, or in any shell after Visual
-  Studio's `vcvars64.bat` has set up the compiler's environment.
-- For the checks: Node.js (a current long-term release) for the page checks, and Python 3 with NumPy, SciPy, aiohttp
-  and psutil for the Python checks; the render checks also need Microsoft Edge or Google Chrome.
+  Ninja. `build.ps1` sets up the compiler's environment itself; the commands by hand below run in a "Developer
+  PowerShell for VS" window, or in any shell after Visual Studio's `vcvars64.bat` has set it up.
+- Optional, for the checks only: Node.js (a current long-term release; the checks are run with Node.js 24) for the
+  page checks, and Python 3 with NumPy, SciPy, aiohttp and psutil for the Python checks (h5py and Pillow for two of
+  them); the render checks also need Microsoft Edge or Google Chrome.
 
 **Linux** (any mainstream 64-bit distribution): a C++20 compiler (gcc 10 or Clang 10 and newer), CMake 3.25 or newer,
-Ninja, git, pkg-config, and the development files of ALSA, D-Bus and HDF5; "A fresh Linux machine, step by step" below
-gives the whole sequence. `engine/README.md`, "Setting up a Linux machine", step 1,
-gives the one install command for Ubuntu and Debian, Fedora, Arch and openSUSE; steps 2 to 5 set up real-time
-priority, build folders on a larger drive, a headset microphone the BIOS leaves undeclared, and a math font, none of
-which a build needs. The checks need the same Node.js and Python packages, and Google Chrome or Chromium for the
-render checks.
+Ninja, git, pkg-config, and the development files of ALSA and, for HDF5 exports, of HDF5; "What an Ubuntu machine
+needs" below lists every package by purpose, and "A fresh Linux machine, step by step" gives the whole sequence.
+`engine/README.md`, "Setting up a Linux machine", step 1, gives the one install command for Ubuntu and Debian, Fedora,
+Arch and openSUSE; steps 2 to 5 set up real-time priority, build folders on a larger drive, a headset microphone the
+BIOS leaves undeclared, and a math font, none of which a build needs.
+
+**Python is not needed to build or run the program.** No build step uses it. It serves the checks, the profiling
+tools, the package checks, and two generators of page assets that are kept in the repository and run only when those
+assets change: `frontend/tools/make_icon_font.py` (fontTools, with Brotli for WOFF2) writes the icon font
+`frontend/web/fonts/scm-icons.woff2`, and `frontend/tools/make_colormaps.py` (matplotlib) writes the spectrogram's
+colour maps `frontend/web/colormaps.js`.
+
+## What an Ubuntu machine needs
+
+Every package, by what it is for; the names and versions are Ubuntu 24.04's, read from its package index. Debian names
+them alike; releases from before the 2024 change to 64-bit time (Ubuntu 22.04, Debian 12) name the run-time libraries
+without `t64` (`libasound2`). Only the first group is needed to build; a desktop installation already has most of the
+running groups.
+
+| For | Packages | What uses them |
+|---|---|---|
+| Building (needed) | `build-essential` (gcc 13), `cmake` (3.28; 3.25 or newer is needed), `ninja-build`, `git`, `pkg-config`, `libasound2-dev` | The compilers, CMake presets, Ninja; git for the build's version and `build-info.txt`; the engine's ALSA audio layer, found through pkg-config |
+| HDF5 exports (optional) | `libhdf5-dev` | The gateway's HDF5 snapshots and recording exports; without it the gateway builds without them (raw, WAV, RF64 and CSV remain). `build.sh` links the static HDF5 of `~/soundcard-deps` instead when it is there |
+| Running | `libasound2t64`, and `libhdf5-103-1t64` for a build with the system's HDF5 (both come with the `-dev` packages) | The programs' shared libraries |
+| Running, the engine's PipeWire features | `pipewire-bin`, `wireplumber` | `pw-dump`, `pw-cli` and `wpctl`, which the engine runs to see and set the desktop's sound server; without them it still measures and names the missing tool |
+| Running, `start.sh` and the launcher | `xdg-utils`, `util-linux`, `procps` | `xdg-open` opens the page, `setsid` gives the programs their own session, `pgrep` finds an engine that already runs |
+| The page checks (optional) | `nodejs` | `frontend/checks/*_check.js`; Ubuntu 24.04's Node.js is 18.19, while the checks are run with Node.js 24, so a newer one (from nodejs.org or NodeSource) is the tested choice |
+| The Python checks (optional) | `python3-numpy`, `python3-scipy`, `python3-aiohttp`, `python3-psutil`; `python3-h5py` (`files_live_check.py`) and `python3-pil` (`all_pages_render_check.py`) | The check library `frontend/scm_client` and the checks in `frontend/checks` |
+| The render checks (optional) | Google Chrome (Google's `.deb`) or Chromium (`chromium-browser`, a snap on Ubuntu) | The headless browser of the render and live checks (`SCM_BROWSER` names another) |
+| Regenerating page assets (optional) | `python3-fonttools`, `python3-brotli`; `python3-matplotlib` | `make_icon_font.py` and `make_colormaps.py` above |
+| Packages (optional) | `wget` or `curl`, `tar`, `coreutils` | `packaging/build_deps_linux.sh` downloads zlib and HDF5 and checks their SHA-256 |
+| The page's formulas (optional) | `fonts-lmodern` | A full math font for a Linux computer that shows the pages |
+
+D-Bus is not needed: the engine raises its audio threads to real-time priority itself, within the limit that step 2
+of "A fresh Linux machine" grants, and links no D-Bus library (`ldd` lists only ALSA and the C and C++ libraries).
+
+In one command, everything above for building, running and the checks except Node.js 24 and Chrome:
+
+```bash
+sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libhdf5-dev \
+    pipewire-bin wireplumber xdg-utils python3-numpy python3-scipy python3-aiohttp python3-psutil python3-h5py \
+    python3-pil
+```
 
 ## A fresh Linux machine, step by step
 
@@ -33,8 +71,11 @@ package names of step 1, which `engine/README.md`, "Setting up a Linux machine",
 
    ```bash
    sudo apt update
-   sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libdbus-1-dev libhdf5-dev
+   sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libhdf5-dev
    ```
+
+   These build the program; "What an Ubuntu machine needs" above lists what the checks and the other optional parts
+   add.
 
    CMake must be 3.25 or newer (`cmake --version`): Ubuntu 24.04 and Debian 12 have it, while Ubuntu 22.04's 3.22 is
    too old, and there `python3 -m pip install --user cmake` or Kitware's own package repository gives a newer one. The
@@ -94,7 +135,30 @@ The engine and the gateway are separate CMake projects, each with its presets. A
 source tree's `frontend/web` as the gateway's last place to look for the pages, so it runs straight from the build
 folders.
 
-**Windows**, from the repository's root:
+**In one command.** `build.ps1` (Windows) and `./build.sh` (Linux) at the repository's root do the steps below, by
+hand or on a build server. By default they build only the programs themselves (the engine, the gateway and the
+recorder) with the release preset; the checks, a development aid, are built only on request. On Windows the script
+finds Visual Studio's C++ tools itself when the shell has none, so it runs from an ordinary PowerShell. Both scripts
+check that the programs start, and write `build-info.txt` into each build folder: the commit (and whether it had
+uncommitted changes), the time, the versions of CMake, Ninja and the compiler, the flags, the HDF5 and zlib versions
+and the SHA-256 of each program, so that a build can be traced and repeated. Their options:
+
+| `build.ps1` | `build.sh` | What it does |
+|---|---|---|
+| `-Preset msvc-release` | `--preset linux-release` | The preset of both projects (the default shown); `msvc-debug` or `linux-debug` builds with debugging |
+| `-Hdf5 auto` | `--hdf5 auto` | HDF5 exports: `auto` (the default) links the static HDF5 and zlib of the dependency folder when it is there, else the HDF5 CMake finds, else none; `static`, `shared` and `off` choose one. A build folder configured with another linkage is configured afresh |
+| `-DepsDir DIR` | `--deps DIR` | The dependency folder with `hdf5/` and `zlib/` (default `SOUNDCARD_DEPS`, else `soundcard-deps/install` in the home folder), as `packaging/build_deps_*` builds it |
+| `-Checks` | `--checks` | Also builds the engine's diagnostics and the gateway's check programs |
+| `-RunChecks` | `--run-checks` | Builds and runs the checks that need no sound card (below): the engine's diagnostics, every gateway check program, and the page checks where Node.js is found; exits with 1 if any failed |
+| `-Fresh` | `--fresh` | Configures both projects from scratch |
+
+On Windows a shared HDF5 library needs its DLLs on the `PATH` whenever the gateway runs; an HDF5 that CMake finds in
+another program's installation (a Python distribution's, for example) is usually not on it, and the gateway then stops
+at start for want of `hdf5.dll`. The static build avoids that: with the dependency folder built once
+(`packaging\build_deps_windows.cmd`), `build.ps1` links HDF5 and zlib statically, with the static C runtime they were
+built with, and the gateway needs no DLL beyond Windows' own.
+
+**By hand on Windows**, from the repository's root:
 
 ```powershell
 Push-Location engine; cmake --preset msvc-release; cmake --build --preset msvc-release; Pop-Location
@@ -105,7 +169,7 @@ The programs land in `%LOCALAPPDATA%\soundcard-engine-build\msvc-release` and
 `%LOCALAPPDATA%\soundcard-gateway-build\msvc-release`. The presets `msvc-debug` (and, for the engine, `msvc-asan` with
 AddressSanitizer) build the same into folders of their own names.
 
-**Linux**, from the repository's root:
+**By hand on Linux**, from the repository's root:
 
 ```bash
 (cd engine && cmake --preset linux-release && cmake --build --preset linux-release)
@@ -114,6 +178,17 @@ AddressSanitizer) build the same into folders of their own names.
 
 The programs land in `~/soundcard-engine-build/linux-release` and `~/soundcard-gateway-build/linux-release`; the
 presets `linux-debug` (and `linux-tsan` for the engine) build the same into folders of their own names.
+
+**Compiler settings.** The release presets take CMake's release flags: `/O2 /Ob2` with MSVC, its highest general
+optimisation (MSVC has no higher level), and `-O3` with gcc and Clang, with the projects' warning flags. Nothing
+beyond that is set: no whole-program optimisation (`/GL` with `/LTCG`, or `-flto`), no instruction set beyond the
+processor family's baseline (SSE2 on x86-64, so no `/arch:AVX2` or `-march=native`), and no relaxed floating point
+(`/fp:fast`, `-ffast-math`). The reasons are measured: in the performance review (`notes/framework/performance_review.md`)
+the engine took 1 to 5 % of a core and the gateway 1.3 to 4 % across the pages and loads measured, while the browser
+drawing the pages took 60 to 185 %, which no compiler setting of these programs changes. A newer instruction set
+would stop the programs on processors without it, relaxed floating point would change measured values and the checks'
+reference data, and whole-program optimisation lengthens every build for little on such loads. A setting is worth
+trying only where a profile shows these programs' own processor time to matter, and then measured before and after.
 
 The gateway builds HDF5 exports when CMake finds HDF5's C library and builds without them otherwise
 (`gateway/README.md`, "HDF5 exports").
@@ -213,7 +288,9 @@ that start the engine (`page_render_check.py`, `pages_header_check.py`, `meters_
   and attach the two archives to a release (framework_plan.md, Section 38.7). Hosted build computers have no audio
   device, so the live checks and the package checks stay manual.
 - On Windows the build steps need Visual Studio's compiler environment (`vcvars64.bat`, or a step that sets it up);
-  CMake and Ninja come with Visual Studio.
+  CMake and Ninja come with Visual Studio. `build.ps1` sets it up itself, so a workflow step can be
+  `.\build.ps1 -RunChecks` on Windows and `./build.sh --run-checks` on Linux; each exits with 1 on a failed build or
+  check, and its `build-info.txt` in each build folder can be kept with the build's log.
 - The dependency folders (`soundcard-deps`) depend only on the zlib and HDF5 versions in the `build_deps_*` scripts and
   can be cached between runs under a key made from those scripts.
 - The Linux package's oldest supported glibc is the build computer's; build on the oldest distribution to be supported.
