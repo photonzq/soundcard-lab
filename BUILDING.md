@@ -194,7 +194,7 @@ gateway.
 `delta_check.py`, `impedance_check.py`, `input_filter_design_check.py` and `processing_checks.py` compute against the
 check library (`frontend/scm_client`). `generator_render_check.py` and `passthrough_render_check.py` render the
 generator page in a headless browser against a stand-in gateway and need Edge or Chrome (`SCM_BROWSER` names another);
-`zoom_render_check.py` serves the pages of results itself with made-up results and drags zoom rectangles over their
+`zoom_render_check.py` serves the pages itself with made-up results and data and drags zoom rectangles over their
 plots in the same headless browser.
 
 ## Checks that need a sound card

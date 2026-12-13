@@ -421,5 +421,6 @@
     globalThis.ScmHistogram = {
         wanted, connected, frame: onFrame, state: fromState, channels: fillChannels, redraw: schedule, paint, fitSpan,
         csv: () => (frame ? csv() : ""), get current() { return frame; }, get seq() { return seq; },
+        get plot() { return plot; },  // the plot, once drawn (zoom_render_check.py reads its zoom)
     };
 })();
