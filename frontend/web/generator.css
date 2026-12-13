@@ -135,6 +135,7 @@ main.generator > .diagram-panel {
     text-overflow: ellipsis;
 }
 #d-msg, #t-msg, #out-counters-msg, #d-tbl-msg { min-height: 16px; }
+.out-form { grid-template-columns: auto minmax(180px, 340px); justify-content: start; }
 /* Arbitrary waveform loader inside the source dialog. */
 .arb-box {
     margin-top: 8px;

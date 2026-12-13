@@ -2169,5 +2169,45 @@ console.log("the preview's phase trigger");
     elements["src-dialog"].close();
 }
 
+// Output device selector on the generator page
+{
+    console.log("output device selector");
+    const st = JSON.parse(JSON.stringify(run("state")));
+    st.tone.on = false;
+    st.sources.forEach(s => { s.on = false; s.playing = false; });
+    st.output.device = "Speakers (USB DAC)";
+    st.output.share_mode = "shared";
+    st.devices = {
+        refreshes: 1,
+        inputs: [{id: "in-1", name: "Mic (USB DAC)", default: true, in_use: true, exclusive: true}],
+        outputs: [
+            {id: "out-1", name: "Speakers (USB DAC)", default: true, in_use: true, exclusive: true},
+            {id: "out-2", name: "Headphones (Built-in)", default: false, in_use: false, exclusive: false},
+        ],
+    };
+    deliver(JSON.stringify(st));
+    check("output device dropdown filled with both outputs (count)", elements["out-device"].options.length, 2, 0);
+    check("output device selected is the one in use (1 = yes)", elements["out-device"].value === "out-1" ? 1 : 0, 1, 0);
+    check("output summary shows short device name and mode (1 = yes)",
+          elements["out-summary"].textContent === "Speakers \u2014 Shared" ? 1 : 0, 1, 0);
+    elements["out-device"].value = "out-2";
+    fire(elements["out-device"], "change");
+    let om = sent.filter(x => x.type === "output").pop();
+    check("changing output device sends output message with new id and mode (1 = yes)",
+          om && om.device === "out-2" && om.mode === "shared" ? 1 : 0, 1, 0);
+    elements["out-mode"].value = "exclusive";
+    fire(elements["out-mode"], "change");
+    om = sent.filter(x => x.type === "output").pop();
+    check("changing output mode sends output message with exclusive (1 = yes)",
+          om && om.mode === "exclusive" && om.device === "out-2" ? 1 : 0, 1, 0);
+    fire(elements["out-refresh"], "click");
+    const dm = sent.filter(x => x.type === "devices").pop();
+    check("Refresh sends devices refresh (1 = yes)", dm && dm.action === "refresh" ? 1 : 0, 1, 0);
+    st.devices.refreshes = 2;
+    deliver(JSON.stringify(st));
+    check("after refresh: note reports input and output counts (1 = yes)",
+          elements["out-refresh-note"].textContent === "Device list refreshed: 1 inputs, 2 outputs." ? 1 : 0, 1, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);
