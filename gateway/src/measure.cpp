@@ -187,6 +187,20 @@ MeasIntermod meas_intermod(const double* p, uint32_t n_bins, double fs, double n
 // all tones within `within_db` of the strongest tone (and at least 20 dB above the band's median bin power so broadband
 // noise is not mistaken for tones), sums their main-lobe powers P_tones, and reports
 // TD+N = sqrt((P_band - P_tones) / P_tones) in % and dB.
+// The median of n values (the mean of the two middle ones for an even n), found by selection in linear time
+// rather than by sorting them all: the readout's measurements take it five times a second over every bin of a
+// band, and the full sort was the gateway's largest single cost with a page open (performance_review.md, The server
+// on a small board). nth_element places the value that a sort would put at a position there, so the result is the
+// sort's to the last bit.
+static double median_of(const double* v, int64_t n) {
+    std::vector<double> s(v, v + n);
+    const auto mid = s.begin() + n / 2;
+    std::nth_element(s.begin(), mid, s.end());
+    if (n % 2) return *mid;
+    const double below = *std::max_element(s.begin(), mid);  // the largest of the lower half: the sort's [n/2 - 1]
+    return 0.5 * (below + *mid);
+}
+
 MeasMultitone meas_multitone_tdn(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
                                  double f_lo, double f_hi, double within_db, int min_tones, int max_tones) {
     MeasMultitone out{};
@@ -197,9 +211,7 @@ MeasMultitone meas_multitone_tdn(const double* p, uint32_t n_bins, double fs, do
     const int h = lobe;
     if (k_hi - k_lo < 6 * h + 6) return out;
     const int64_t nb = k_hi - k_lo + 1;
-    std::vector<double> sorted(p + k_lo, p + k_hi + 1);
-    std::sort(sorted.begin(), sorted.end());
-    const double med = nb % 2 ? sorted[nb / 2] : 0.5 * (sorted[nb / 2 - 1] + sorted[nb / 2]);
+    const double med = median_of(p + k_lo, nb);
     std::vector<double> masked(p + k_lo, p + k_hi + 1);
     std::vector<double> tones;
     double p_max = kNaN;
@@ -250,9 +262,7 @@ MeasDim meas_dim(const double* p, uint32_t n_bins, double fs, double nfft, doubl
     const int64_t nb = k_hi - k_lo + 1;
     const double p_band_max = p[k_lo + argmax(p + k_lo, nb)];
     if (!(p_band_max > 0.0)) return out;
-    std::vector<double> sorted(p + k_lo, p + k_hi + 1);
-    std::sort(sorted.begin(), sorted.end());
-    const double med = nb % 2 ? sorted[nb / 2] : 0.5 * (sorted[nb / 2 - 1] + sorted[nb / 2]);
+    const double med = median_of(p + k_lo, nb);
 
     auto peak_in = [&](double f_a, double f_b) -> int64_t {
         const int64_t ka = std::max<int64_t>(k_lo, static_cast<int64_t>(std::floor(f_a / df)));

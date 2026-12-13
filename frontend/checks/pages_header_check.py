@@ -2,8 +2,9 @@
 /sweeps, /impedance, /meters, /files, /filters and /calibration in a headless Microsoft Edge against the engine and the
 gateway (page_render_check.py's start-up, with its run() replaced), and checks on each page that the ten links are
 there with the page's own marked, that Stop output sits to their right, that the header's indicators exist, that the
-header has the same outline on every page (row 1 the title, the links, the output icon and Stop output; row 2 the
-status, both clipping badges and the Stop reply), and that no JavaScript error occurs; saves a screenshot of each page.
+header has the same outline on every page (row 1 the title, the links, the Display button, the output icon and Stop
+output; row 2 the acquisition line, Stop recording, the status, both clipping badges and the Stop reply), and that no
+JavaScript error occurs; saves a screenshot of each page.
 
 It also checks that no message moves anything (ui_audit.md, the user's decision on the header): on each page it
 records the header's height, the top of `main`, the rectangles of Stop output, the output icon, the links and the
@@ -30,9 +31,9 @@ PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "
 
 # The header's outline: each element's tag and id (or, without an id, its first class) by depth, the links inside the
 # nav left out (checked by their texts). Classes that follow the state (the status colours, "off") are not part of it.
-OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span#hdr-output", "    button.stop-engine",
-           "  div.header-line", "    span#status", "    span#hdr-clip-in", "    span#hdr-clip-out",
-           "    span.stop-message"]
+OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    button#hdr-display-open", "    span#hdr-output",
+           "    button.stop-engine", "  div.header-line", "    span#hdr-health", "    button#hdr-rec-stop", "    span#status",
+           "    span#hdr-clip-in", "    span#hdr-clip-out", "    span.stop-message"]
 OUTLINE_JS = """(() => {
   const out = [];
   const walk = (el, depth) => {

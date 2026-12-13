@@ -61,7 +61,7 @@ const QUANTITIES = {
 // and the picture on its canvas, so that a plot whose picture would not change is not drawn again.
 const plots = Object.keys(QUANTITIES).map(q => ({
     q, panel: $("sw-p-" + q), readout: $("sw-p-" + q + "-cursor"),
-    plot: new Plot($("sw-c-" + q), 18, () => requestDraw(q), {boxedAxes: true}),
+    plot: new Plot($("sw-c-" + q), 18, () => requestDraw(q, true), {boxedAxes: true}),  // at once after a resize
     geom: null, picture: null, pictureAt: "", stale: true,
 }));
 
@@ -72,10 +72,10 @@ const plots = Object.keys(QUANTITIES).map(q => ({
 // change: other data, units or axis, another size, the cursor moved on them. requestDraw(which) draws them whatever:
 // after a resize, which empties a canvas, and after a change of the theme's colours (plot.js calls requestDraw()).
 const markPlots = ScmDisplay.scheduler(plots.map(item => item.q), draw);
-function requestDraw(which) {
+function requestDraw(which, now = false) {
     const names = typeof which === "string" ? [which] : Array.isArray(which) ? which : null;
     for (const item of plots) if (!names || names.includes(item.q)) item.stale = true;
-    markPlots(which);
+    if (now) markPlots.now(which); else markPlots(which);  // now: after a resize, which emptied the canvas
 }
 
 // ---- the setup ------------------------------------------------------------------------------------------------------

@@ -100,12 +100,14 @@ class Plot {
     // The canvas is opaque and painted with the colour behind it (backdropOf), and its pixels per CSS pixel follow the
     // display settings (display.js: one in low-power drawing), whose change resizes it and draws it again, as plot.js
     // does.
-    constructor(canvas, marginRight) {
+    constructor(canvas, marginRight, name) {
         this.canvas = canvas;
+        this.name = name;  // its name for requestDraw
         this.ctx = canvas.getContext("2d", {alpha: false});
         this.m = {l: 60, r: marginRight, t: 20, b: 30};  // the unit of y above the plot area
         allPlots.push(this);
-        new ResizeObserver(() => { this.resize(); requestDraw(); }).observe(canvas);
+        // drawn at once after a resize, which emptied the canvas (display.js, now)
+        new ResizeObserver(() => { this.resize(); requestDraw(this.name, true); }).observe(canvas);
         ScmDisplay.onChange(() => { if (this.dpr === ScmDisplay.pixelRatio()) return; this.resize(); requestDraw(); });
         this.resize();
     }
@@ -545,9 +547,9 @@ let stripScale = "auto", stripScaleIn = "FS";
 const STRIP_SCALES = steps125(1e-9, 10);
 const STRIP_SPANS = steps125(1, 10000);  // the strip chart's time span (s): the field's least value is 1 s
 let refreshStripX = () => {}, refreshStripY = () => {};  // set with the controls, at the end of the file
-const strip = new Plot($("li-strip"), 14);
-const polar = new Plot($("li-polar"), 14);
-const phasor = new Plot($("li-phasor"), 8);
+const strip = new Plot($("li-strip"), 14, "strip");
+const polar = new Plot($("li-polar"), 14, "polar");
+const phasor = new Plot($("li-phasor"), 8, "phasor");
 phasor.m = {l: 8, r: 8, t: 8, b: 8};
 const EMPTY_PLOT = "no lock-in output yet";  // the one text of the three plots while they have nothing (LCK-32)
 
@@ -1827,8 +1829,8 @@ const drawMarked = ScmDisplay.scheduler(ALL_PLOTS, d => {
     if (d.has("phasor")) drawPhasor();
 });
 
-function requestDraw(which) {
-    drawMarked(which);
+function requestDraw(which, now = false) {
+    if (now) drawMarked.now(which); else drawMarked(which);
 }
 
 // ---- connection -----------------------------------------------------------------------------------------------------

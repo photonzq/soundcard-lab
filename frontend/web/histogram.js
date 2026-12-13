@@ -183,7 +183,7 @@
     }
 
     function draw() {
-        if (!plot) plot = new Plot($("mt-hist-plot"), 16, schedule);
+        if (!plot) plot = new Plot($("mt-hist-plot"), 16, () => requestDraw.now("histogram"));
         const P = plot;
         if (!P.visible) return;
         const chans = shownChannels(), show = $("mt-hist-show").value, log = $("mt-hist-scale").value === "log";

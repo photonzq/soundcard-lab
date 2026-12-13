@@ -22,13 +22,13 @@ let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (c
 
 // The spectrum and the spectrogram share the right margin (the spectrogram's colour bar), so that in the waterfall
 // orientation their frequency axes line up.
-const scopePlot = new Plot($("scope"), 14, onResize);
-const specPlot = new Plot($("spectrum"), 70, onResize);
-const sgramPlot = new Plot($("spectrogram"), 70, onResize);
+const scopePlot = new Plot($("scope"), 14, () => onResize("scope"));
+const specPlot = new Plot($("spectrum"), 70, () => onResize("spectrum"));
+const sgramPlot = new Plot($("spectrogram"), 70, () => onResize("spectrogram"));
 // the cross box's correlation and the spectrogram's slices (Section 51), drawn with their own data
-const corrPlot = new Plot($("corr-plot"), 10, () => requestDraw("corr"));
-const sliceRowPlot = new Plot($("sg-slice-row"), 10, () => requestDraw("spectrogram"));
-const sliceBinPlot = new Plot($("sg-slice-bin"), 10, () => requestDraw("spectrogram"));
+const corrPlot = new Plot($("corr-plot"), 10, () => drawMarked.now("corr"));
+const sliceRowPlot = new Plot($("sg-slice-row"), 10, () => drawMarked.now("spectrogram"));
+const sliceBinPlot = new Plot($("sg-slice-bin"), 10, () => drawMarked.now("spectrogram"));
 corrPlot.m.l = sliceRowPlot.m.l = sliceBinPlot.m.l = 48;
 
 // The frequency axis shared by the spectrum and the spectrogram (plot.js), linear or logarithmic as the Display
@@ -881,8 +881,8 @@ function requestDraw(which) {
 // how the engine reduces a trace (usability review 4.2), not at every change of another panel's size.
 const scopePixels = () => Math.max(100, Math.round(scopePlot.pw * (window.devicePixelRatio || 1)));
 let sentScopePixels = 0;
-function onResize() {
-    requestDraw();
+function onResize(which) {
+    drawMarked.now(which);  // at once: the resize emptied the canvas (display.js, now)
     const px = scopePixels();
     if (synced && px !== sentScopePixels) sendScope();
 }

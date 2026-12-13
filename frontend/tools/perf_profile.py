@@ -23,9 +23,30 @@ results go to --json and a table to the console. Nothing is played: --local open
 
 --set PAGE:ID=VALUE (repeatable) sets a control of a page after it loads and fires its change event, as a user's choice
 does, before the warm-up: --set main:persist=records:32 --set main:persist-count=sample --set main:persist-colour=map
-measures the scope's persistence (colour grading), for example.
+measures the scope's persistence (colour grading), for example; a checkbox takes "true" or "false". The header's
+Display dialog is on every page: --set main:hdr-redraw=15 caps the plots' redraws at 15 a second and --set
+main:hdr-lowpower=true draws at one pixel per point (display.js); they then hold for the pages measured after it.
+
+--cpu-profile samples the page's JavaScript over each window with the protocol's profiler (every
+--cpu-profile-interval microseconds) and gives the functions and the scripts with the most time of their own, in
+milliseconds per second of the window (10 ms/s is 1 % of a core); "(program)" is the browser's own work outside the
+page's scripts (drawing the canvases on the CPU among it), "(garbage collector)" the freeing of memory. --trace records the browser's trace over each window (its timeline categories) and gives
+each thread's busy time and the events with the most time of their own, by thread: where the "(program)" time goes,
+for example the canvases' drawing, the painting and the compositing; tracing costs time itself, so take the other
+numbers from a run without it. --cpu-throttle R
+slows the page's main thread R times (Emulation.setCPUThrottlingRate), a first view of a slower computer: it slows the
+scripts, the style, the layout and the canvases drawn on the main thread, not the GPU, the network or the memory; it
+applies to the pages measured one by one, not to the window with every page open. --scale sets the device pixel ratio
+(1 by default; 2 is a high-density display, with four times the canvas pixels).
+
+On Linux, --clock MHZ caps every CPU's clock for the run, which slows every part (the browser's threads, the engine,
+the gateway) as a slower computer would: it runs --clock-cmd with {mhz} filled in before the run and again with "max"
+when the run ends, whatever ends it. The default command is the helper frontend/tools/scm-cpu-cap.sh installed for
+sudo (frontend/README.md, Profiling). --cpus 0,1 runs the engine, the gateway and the browser on those processors only
+(taskset), as on a computer with fewer cores.
 
     python frontend/tools/perf_profile.py --local [--fps 30] [--seconds 15] [--json FILE]
+    python frontend/tools/perf_profile.py --local --pages main --cpu-profile --cpu-throttle 4 [--json FILE]
     python frontend/tools/perf_profile.py --url http://HOST:8765 --remote-cmd "ssh USER@HOST python3 -" [--json FILE]
 
 The gateway listens on 127.0.0.1 unless started with --host; it asks for no password, so give it the address of a
@@ -73,7 +94,7 @@ INSTRUMENT = r"""
   let last = 0;
   const raf = window.requestAnimationFrame.bind(window);
   const tick = () => { P.frames++; if (P.canvas !== last) { P.drawFrames++; last = P.canvas; } raf(tick); };
-  raf(tick);
+  if (!window.__perfNoFrames) raf(tick);
   try {
     new PerformanceObserver(l => { for (const e of l.getEntries()) { P.longTasks++; P.longMs += e.duration; } })
       .observe({type: "longtask", buffered: true});
@@ -85,8 +106,9 @@ INSTRUMENT = r"""
 
 
 # A control of the page set to a value, with its change event, as a user's choice: "ok", or why not.
-SET_CONTROL = """(() => { const e = document.getElementById(%s); if (!e) return "no such control";
-  e.value = %s; e.dispatchEvent(new Event("change", {bubbles: true})); return "ok"; })()"""
+SET_CONTROL = """(() => { const e = document.getElementById(%s); if (!e) return "no such control"; const v = %s;
+  if (e.type === "checkbox") e.checked = v === "true"; else e.value = v;
+  e.dispatchEvent(new Event("change", {bubbles: true})); return "ok"; })()"""
 
 
 def browser_procs(profile):
@@ -203,6 +225,7 @@ class Cdp(prc.Cdp):
     def __init__(self, ws, recorder):
         super().__init__(ws)
         self.recorder = recorder
+        self.trace_events, self.trace_done = [], asyncio.Event()
 
     async def pump(self):
         async for msg in self.ws:
@@ -212,6 +235,12 @@ class Cdp(prc.Cdp):
             if "id" in m and m["id"] in self.pending:
                 self.pending.pop(m["id"]).set_result(m)
                 continue
+            if m.get("method") == "Tracing.dataCollected":
+                self.trace_events.extend(m["params"]["value"])
+                continue
+            if m.get("method") == "Tracing.tracingComplete":
+                self.trace_done.set()
+                continue
             self.recorder.event(m)
             if m.get("method") == "Runtime.exceptionThrown":
                 d = m["params"]["exceptionDetails"]
@@ -220,6 +249,73 @@ class Cdp(prc.Cdp):
 
 async def metrics(cdp):
     return {m["name"]: m["value"] for m in (await cdp.call("Performance.getMetrics"))["metrics"]}
+
+
+TRACE_CATEGORIES = "toplevel,devtools.timeline,disabled-by-default-devtools.timeline,blink,cc,gpu,viz"
+
+
+def trace_summary(events, seconds, top):
+    """Time of the trace's events by thread and by event, in ms per second of the window: a thread's busy time (its
+    outermost events), and each event's own time (its duration less its children's, the events nested in it on its
+    thread). Threads are named from the trace's metadata (CrRendererMain is the page's main thread; Compositor,
+    CompositorTileWorker the renderer's other threads; CrGpuMain and VizCompositorThread the GPU process's)."""
+    names, by_thread = {}, {}
+    for e in events:
+        if e.get("ph") == "M" and e.get("name") == "thread_name":
+            names[(e["pid"], e["tid"])] = e["args"]["name"]
+        elif e.get("ph") == "X" and "dur" in e:
+            by_thread.setdefault((e["pid"], e["tid"]), []).append(e)
+    busy, own = {}, {}
+    for key, evs in by_thread.items():
+        tname = names.get(key, f"tid {key[1]}")
+        evs.sort(key=lambda e: (e["ts"], -e["dur"]))
+        stack = []  # [end, event, child time]
+        def close(item):  # noqa: E306
+            _, ev, child = item
+            k = (tname, ev["name"])
+            own[k] = own.get(k, 0) + max(0, ev["dur"] - child)
+        for e in evs:
+            while stack and stack[-1][0] <= e["ts"]:
+                close(stack.pop())
+            if stack:
+                stack[-1][2] += e["dur"]
+            else:
+                busy[tname] = busy.get(tname, 0) + e["dur"]
+            stack.append([e["ts"] + e["dur"], e, 0])
+        while stack:
+            close(stack.pop())
+    per_s = lambda us: us / 1000 / seconds  # noqa: E731
+    return {"threads": sorted(((k, per_s(v)) for k, v in busy.items()), key=lambda kv: -kv[1])[:top],
+            "events": sorted(((f"{t}: {n}", per_s(v)) for (t, n), v in own.items()), key=lambda kv: -kv[1])[:top]}
+
+
+def profile_summary(prof, seconds, top):
+    """Self time of a sampled CPU profile (Profiler.stop's profile) by function and by script, in ms per second of the
+    window. Sample i ran until sample i + 1 (timeDeltas[i + 1]), the last one until the profile's end."""
+    nodes = {n["id"]: n["callFrame"] for n in prof.get("nodes", [])}
+    samples, deltas = prof.get("samples", []), prof.get("timeDeltas", [])
+    t, times = prof.get("startTime", 0), []
+    for d in deltas:
+        t += d
+        times.append(t)
+    self_us = {}
+    for i, nid in enumerate(samples):
+        nxt = times[i + 1] if i + 1 < len(times) else prof.get("endTime", times[i] if times else 0)
+        self_us[nid] = self_us.get(nid, 0) + max(0, nxt - times[i])
+    by_fn, by_script = {}, {}
+    for nid, us in self_us.items():
+        cf = nodes.get(nid, {})
+        name = cf.get("functionName") or "(anonymous)"
+        url = (cf.get("url") or "").rsplit("/", 1)[-1].split("?")[0]
+        key = f"{name} {url}:{cf.get('lineNumber', -1) + 1}" if url else name
+        by_fn[key] = by_fn.get(key, 0) + us
+        script = url or name
+        by_script[script] = by_script.get(script, 0) + us
+    per_s = lambda us: us / 1000 / seconds  # noqa: E731
+    order = lambda d: sorted(((k, per_s(v)) for k, v in d.items()), key=lambda kv: -kv[1])  # noqa: E731
+    return {"by_function": order(by_fn)[:top], "by_script": order(by_script),
+            "sampled_ms_per_s": per_s(sum(self_us.values())),
+            "busy_ms_per_s": per_s(sum(v for k, v in by_script.items() if k not in ("(idle)", "(root)")))}
 
 
 def remote_start(cmd, seconds):
@@ -259,6 +355,11 @@ async def window(args, cdp, rec, profile_dir, server_watch):
     bw = ProcWatch(browser_procs(profile_dir), proc_kind)
     rem = remote_start(args.remote_cmd, args.seconds)
     m0, p0 = await metrics(cdp), json.loads(await cdp.js("JSON.stringify(window.__perf)"))
+    if args.cpu_profile:
+        await cdp.call("Profiler.start")
+    if args.trace:
+        cdp.trace_events, cdp.trace_done = [], asyncio.Event()
+        await cdp.call("Tracing.start", categories=TRACE_CATEGORIES, transferMode="ReportEvents")
     rec.reset()
     rec.on = True
     bw.start()
@@ -268,8 +369,17 @@ async def window(args, cdp, rec, profile_dir, server_watch):
     await asyncio.sleep(args.seconds)
     dt = time.monotonic() - t_start
     rec.on = False
+    prof = (await cdp.call("Profiler.stop"))["profile"] if args.cpu_profile else None
+    trace = None
+    if args.trace:
+        await cdp.call("Tracing.end")
+        await asyncio.wait_for(cdp.trace_done.wait(), 120)
+        trace = trace_summary(cdp.trace_events, dt, args.cpu_profile_top)
+        cdp.trace_events = []
     m1, p1 = await metrics(cdp), json.loads(await cdp.js("JSON.stringify(window.__perf)"))
     return {
+        "cpu_profile": profile_summary(prof, dt, args.cpu_profile_top) if prof else None,
+        "trace": trace,
         "rx": {k: {"per_s": v[0] / dt, "kB_per_s": v[1] / dt / 1e3, "avg_bytes": v[1] / max(v[0], 1),
                    "intervals": intervals(rec.times.get(k, [])) if v[0] >= 5 else None}
                for k, v in sorted(rec.rx.items(), key=lambda kv: -kv[1][1])},
@@ -294,7 +404,8 @@ async def window(args, cdp, rec, profile_dir, server_watch):
 
 async def profile(args, base, profile_dir, server_watch):
     rec = Recorder()
-    results = {"base": base, "fps": args.fps, "persist_rate": args.persist_rate, "seconds": args.seconds, "pages": {}}
+    results = {"base": base, "fps": args.fps, "persist_rate": args.persist_rate, "seconds": args.seconds,
+               "cpu_throttle": args.cpu_throttle, "scale": args.scale, "pages": {}}
     async with ClientSession() as http:
         t0 = time.monotonic()
         while True:
@@ -312,7 +423,14 @@ async def profile(args, base, profile_dir, server_watch):
         for method in ("Runtime.enable", "Page.enable", "Performance.enable", "Network.enable"):
             await cdp.call(method)
         await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
-                       deviceScaleFactor=1, mobile=False)
+                       deviceScaleFactor=args.scale, mobile=False)
+        if args.cpu_throttle > 1:
+            await cdp.call("Emulation.setCPUThrottlingRate", rate=args.cpu_throttle)
+        if args.cpu_profile:
+            await cdp.call("Profiler.enable")
+            await cdp.call("Profiler.setSamplingInterval", interval=args.cpu_profile_interval)
+        if args.no_frames:  # no animation-frame loop of the profiler's own (which keeps the page producing frames)
+            await cdp.call("Page.addScriptToEvaluateOnNewDocument", source="window.__perfNoFrames = true;")
         await cdp.call("Page.addScriptToEvaluateOnNewDocument", source=INSTRUMENT)
         await prc.wait_for_page(http, base + "/")
         results["http_rtt"] = await http_rtt(http, base, args.rtt)
@@ -354,6 +472,21 @@ async def profile(args, base, profile_dir, server_watch):
     return results
 
 
+def set_clock(args, mhz):
+    """Runs --clock-cmd for mhz (or "max"): the lines it printed (the helper prints each CPU's cap), or an error that
+    names the command and what it said."""
+    cmd = args.clock_cmd.format(mhz=mhz)
+    try:
+        p = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise RuntimeError(f"the clock command `{cmd}` could not run: {e}") from e
+    if p.returncode != 0:
+        raise RuntimeError(f"the clock command `{cmd}` failed with exit code {p.returncode}: "
+                           f"{(p.stdout + p.stderr).strip()[-300:]} (is the helper installed for sudo? "
+                           f"frontend/README.md, Profiling)")
+    return p.stdout.strip().splitlines()
+
+
 def fmt_server(srv, k):
     e = (srv or {}).get(k) or {}
     return f"{e.get('cpu_pct', float('nan')):5.1f}% {e.get('rss_mb', float('nan')):6.1f} MB"
@@ -371,6 +504,17 @@ def print_page(path, r):
         ivs = (f"  every {iv['mean_ms']:6.1f} ms (sd {iv['sd_ms']:5.1f}, p95 {iv['p95_ms']:6.1f}, max {iv['max_ms']:6.1f})"
                if iv else "")
         print(f"    {k:20} {v['per_s']:6.1f}/s {v['kB_per_s']:8.2f} kB/s {v['avg_bytes']:8.0f} B{ivs}")
+    cp = r.get("cpu_profile")
+    if cp:
+        print(f"    CPU profile: {cp['busy_ms_per_s']:.1f} ms/s busy of {cp['sampled_ms_per_s']:.1f} sampled; by script: "
+              + ", ".join(f"{k} {v:.1f}" for k, v in cp["by_script"][:8]))
+        for k, v in cp["by_function"][:12]:
+            print(f"      {v:7.2f} ms/s  {k}")
+    tr = r.get("trace")
+    if tr:
+        print("    trace, busy by thread: " + ", ".join(f"{k} {v:.1f}" for k, v in tr["threads"][:8]))
+        for k, v in tr["events"][:16]:
+            print(f"      {v:7.2f} ms/s  {k}")
     if r["errors"]:
         print("    page errors:", r["errors"][:3])
 
@@ -400,6 +544,22 @@ def main():
     ap.add_argument("--no-all", action="store_true", help="skip the window with every page open at once")
     ap.add_argument("--set", action="append", default=[], metavar="PAGE:ID=VALUE",
                     help="set a control of a page after it loads (repeatable), e.g. main:persist=records:32")
+    ap.add_argument("--cpu-profile", action="store_true",
+                    help="sample the page's JavaScript over each window and list the costliest functions and scripts")
+    ap.add_argument("--cpu-profile-interval", type=int, default=500, help="--cpu-profile: microseconds between samples")
+    ap.add_argument("--cpu-profile-top", type=int, default=40, help="--cpu-profile: functions kept in the results")
+    ap.add_argument("--no-frames", action="store_true",
+                    help="leave out the profiler's own animation-frame loop, which counts the frames (and drawn frames) "
+                         "but keeps the browser producing a frame for every display frame")
+    ap.add_argument("--trace", action="store_true",
+                    help="record the browser's trace over each window and list its threads and events by time")
+    ap.add_argument("--cpu-throttle", type=float, default=1, help="slow the page's main thread this many times")
+    ap.add_argument("--scale", type=float, default=1, help="the device pixel ratio (2: a high-density display)")
+    ap.add_argument("--clock", default=None, metavar="MHZ", help="Linux: cap every CPU's clock for the run")
+    ap.add_argument("--clock-cmd", default="sudo -n /usr/local/sbin/scm-cpu-cap {mhz}",
+                    help="--clock: the command that sets the cap, {mhz} filled in (\"max\" at the end)")
+    ap.add_argument("--cpus", default=None, help="Linux: run the engine, the gateway and the browser on these "
+                                                 "processors only, a taskset list such as 0,1")
     ap.add_argument("--json", default=None, help="write the results here")
     args = ap.parse_args()
     if not args.local and not args.url:
@@ -426,10 +586,16 @@ def main():
     logs = Path(tempfile.mkdtemp(prefix="scm-perf-logs-"))
     eng = gw = browser = None
     server_watch = None
+    clock_set, clock_lines = False, None
+    pin = ["taskset", "-c", args.cpus] if args.cpus else []
     try:
+        if args.clock:
+            clock_set = True
+            clock_lines = set_clock(args, args.clock)
+            print(f"clock capped at {args.clock} MHz: " + " ".join(clock_lines))
         if args.local:
             eargs = ["--capture-shared"] + (["--render-shared"] if args.with_output else ["--no-render"])
-            eng = subprocess.Popen([str(prc.engine_bin() / programs.ENGINE)] + eargs,
+            eng = subprocess.Popen(pin + [str(prc.engine_bin() / programs.ENGINE)] + eargs,
                                    stdout=open(logs / "engine.txt", "w"), stderr=subprocess.STDOUT)
             t0 = time.monotonic()
             while True:
@@ -440,7 +606,7 @@ def main():
                     if eng.poll() is not None or time.monotonic() - t0 > 10:
                         raise RuntimeError(f"the engine did not start; its output is in {logs / 'engine.txt'}")
                     time.sleep(0.2)
-            gw = subprocess.Popen(gateway_command() + ["--port", str(args.port), "--fps", str(args.fps),
+            gw = subprocess.Popen(pin + gateway_command() + ["--port", str(args.port), "--fps", str(args.fps),
                                                        "--persist-rate", str(args.persist_rate)],
                                   stdout=open(logs / "gateway.txt", "w"), stderr=subprocess.STDOUT)
             server_watch = ProcWatch([psutil.Process(eng.pid), psutil.Process(gw.pid)], proc_name)
@@ -453,32 +619,38 @@ def main():
                  f"--user-data-dir={profile_dir}", f"--window-size={args.width},{args.height}", "about:blank"]
         if not args.gpu:
             flags.insert(0, "--disable-gpu")
-        browser = subprocess.Popen([str(prc.EDGE), *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        browser = subprocess.Popen(pin + [str(prc.EDGE), *flags], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
         res = asyncio.run(profile(args, base, profile_dir, server_watch))
         res.update(settings={p: [f"{i}={v}" for i, v in s] for p, s in args.settings.items()})
+        res.update(clock_mhz=args.clock, clock_readback=clock_lines, cpus=args.cpus)
         res.update(mode="local" if args.local else "remote", browser_program=Path(str(prc.EDGE)).name, gpu=args.gpu,
                    machine=psutil.cpu_count(), with_output=args.with_output)
         if args.json:
             Path(args.json).write_text(json.dumps(res, indent=1), encoding="utf-8")
             print("results in", args.json)
     finally:
-        if browser is not None:
-            browser.terminate()
-        if gw is not None:
-            gw.terminate()
-            gw.wait(5)
-        if eng is not None:
-            try:
-                e = Engine("perf-stop").connect()
-                e.command(L.CMD_SHUTDOWN)
-                e.close()
-                eng.wait(10)
-            except Exception:
-                eng.terminate()
-        time.sleep(0.5)
-        prc.stop_edge(profile_dir)
-        shutil.rmtree(profile_dir, ignore_errors=True)
-        shutil.rmtree(logs, ignore_errors=True)
+        try:
+            if browser is not None:
+                browser.terminate()
+            if gw is not None:
+                gw.terminate()
+                gw.wait(5)
+            if eng is not None:
+                try:
+                    e = Engine("perf-stop").connect()
+                    e.command(L.CMD_SHUTDOWN)
+                    e.close()
+                    eng.wait(10)
+                except Exception:
+                    eng.terminate()
+            time.sleep(0.5)
+            prc.stop_edge(profile_dir)
+            shutil.rmtree(profile_dir, ignore_errors=True)
+            shutil.rmtree(logs, ignore_errors=True)
+        finally:
+            if clock_set:  # full speed again, whatever ended the run
+                print("clock back to full speed: " + " ".join(set_clock(args, "max")))
     return 0
 
 
