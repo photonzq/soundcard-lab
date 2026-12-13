@@ -75,7 +75,7 @@
                         <label for="fra-high">Stop (Hz)</label>
                         <input id="fra-high" type="number" min="10" step="any" value="10000" required>
                         <label for="fra-points" data-fra-step>Log-spaced points</label>
-                        <input id="fra-points" type="number" min="2" max="127" value="20" data-fra-step required>
+                        <input id="fra-points" type="number" min="2" value="20" data-fra-step required>
                         <label for="fra-level-kind" data-fra-impulse data-fra-periodic hidden>Level set as<button type="button" class="info" id="fra-level-kind-help-i" data-info="fra-level-kind-help" aria-label="Information">&#xE946;</button><span id="fra-level-kind-help" class="info-pop" popover="manual">Peak: the largest sample the stimulus plays. RMS: its rms level in dB relative to the rms of a full-scale sine (AES17), so a sine's rms level and its peak level are the same number. A noise stimulus's peak lies above its rms by its crest factor (about 11.5 to 12 dB for the periodic noises), an MLS's peak 3.01 dB below. The run refuses an rms whose peak would pass the level limit, and the result line gives both levels as played.</span></label>
                         <select id="fra-level-kind" data-fra-impulse data-fra-periodic hidden disabled>
                             <option value="peak">Peak</option>

@@ -3628,8 +3628,8 @@ static void check_fra_replies() {
     c = stepped; c.response = 5; add("response input 6 of 2", c, "No such response input.");
     c = stepped; c.reference = 5; add("reference input 6 of 2", c, "No such reference input.");
     c = stepped; c.reference = 0; add("reference input = response input", c, "Choose two different inputs.");
-    c = stepped; c.points = 1; add("1 point", c, "Points: 2 to 127.");
-    c = stepped; c.points = 128; add("128 points", c, "Points: 2 to 127.");
+    c = stepped; c.points = 1; add("1 point", c, "Points: at least 2.");
+    c = stepped; c.points = 4294967295; add("4294967295 points", c, "Too many points for the range.");
     c = stepped; c.settle_s = 0.005; add("settle 5 ms", c, "Settle: 10 to 2000 ms.");
     c = stepped; c.dwell_s = 3.0; add("dwell 3 s", c, "Minimum dwell: 50 to 2000 ms.");
     c = stepped; c.low_hz = 100.0; c.high_hz = 100.0001; c.points = 100;

@@ -53,7 +53,6 @@
 #include "nco.h"
 
 constexpr uint32_t kMaxSources = 16;
-constexpr uint32_t kMaxSteps = 1024;
 
 enum SourceKind : uint32_t {
     SRC_NONE = 0,
@@ -129,8 +128,8 @@ struct ToneState {
 
 struct StepSchedule {
     uint32_t n;
-    double freq[kMaxSteps];
-    uint64_t step[kMaxSteps];  // 64-bit phase steps
+    double* freq;              // n frequencies and n 64-bit phase steps, in the schedule's own allocation (one free)
+    uint64_t* step;
     uint64_t settle;           // frames from the step's start to its measuring window (includes the ramp-up)
     uint64_t dwell;            // frames of the measuring window
     uint64_t ramp;             // frames of each raised-cosine ramp

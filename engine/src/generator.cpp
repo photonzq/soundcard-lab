@@ -163,12 +163,16 @@ int gen_add_tone(Generator* g, uint32_t channel_mask, double freq_hz, double amp
 
 int gen_add_stepped_sine(Generator* g, uint32_t channel_mask, const double* freqs, uint32_t n, double amplitude,
                          uint64_t settle, uint64_t dwell, uint64_t ramp, uint64_t gap, uint64_t start_index) {
-    if (n == 0 || n > kMaxSteps || settle < ramp) return -1;
+    if (n == 0 || settle < ramp) return -1;
     Source* s = new_source(g, SRC_STEPPED_SINE, channel_mask, amplitude, start_index, UINT64_MAX, 0);
     if (!s) return -1;
-    s->steps = static_cast<StepSchedule*>(std::calloc(1, sizeof(StepSchedule)));
+    // any number of steps: the frequencies and phase steps follow the schedule in one allocation, freed with it
+    const size_t bytes = sizeof(StepSchedule) + static_cast<size_t>(n) * (sizeof(double) + sizeof(uint64_t));
+    s->steps = static_cast<StepSchedule*>(std::calloc(1, bytes));
     if (!s->steps) return -1;
     StepSchedule* st = s->steps;
+    st->freq = reinterpret_cast<double*>(st + 1);
+    st->step = reinterpret_cast<uint64_t*>(st->freq + n);
     st->n = n;
     for (uint32_t k = 0; k < n; ++k) {
         st->freq[k] = freqs[k];

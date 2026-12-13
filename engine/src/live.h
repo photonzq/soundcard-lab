@@ -196,7 +196,7 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[0] = {RES_SCOPE, stream_slot, channels, max_scope_points, "scope"};
     out[1] = {RES_SPECTRUM, stream_slot, channels + 1, max_nfft / 2 + 1, "spectrum"};  // + 1: the cross row
     out[2] = {RES_LOCKIN, stream_slot, kLockinRows, 2 * kLockinColumns, "lockin"};
-    out[kFraResultSlot] = {RES_RESPONSE, stream_slot, kFraRows, kFraMaxPoints, "fra"};
+    out[kFraResultSlot] = {RES_RESPONSE, stream_slot, kFraRows, kFraWindowColumns, "fra"};
     out[kImpulseSlot] = {RES_IMPULSE, stream_slot, kImpulseChannels, kImpulseMaxFrames, "impulse"};
     out[kMetersSlot] = {RES_METERS, stream_slot, channels, kMeterColumns, "meters"};
     out[kFilterSlot] = {RES_FILTER, stream_slot, channels, 2 * kFilterColumns, "filter"};

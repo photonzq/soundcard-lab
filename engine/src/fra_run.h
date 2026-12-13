@@ -54,8 +54,13 @@ struct FraRun {
     // place of the rendered output (fra_start fills it; empty otherwise).
     std::vector<float> excitation;
     uint64_t first = 0, end = 0;
-    uint32_t rate = 0, points = 0;
-    std::array<std::array<float, kFraMaxPoints>, kFraRows> rows = {};
+    uint32_t rate = 0;
+    // The stepped table, one column of kFraRows values per point, H1 un-normalized (plan Section 56). Only the worker
+    // appends while it measures; the command thread reads it after joining the worker.
+    std::vector<std::array<float, kFraRows>> table;
+    // The first column a gateway lacks (the FRA status command's iargs[0] - 1), -1 for none: the worker's next window
+    // starts there and clears it (after the run the command thread publishes that window at once).
+    std::atomic<int64_t> want_from{-1};
 };
 
 inline bool fra_active(const FraRun& run) {
@@ -85,3 +90,8 @@ double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uin
 void fra_cancel(FraRun& run, GenCommandQueue* queue);
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input);
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results);
+// A gateway's request from the FRA status command: `from` the first column of the stepped table it lacks, or -1 for
+// none, which leaves another gateway's request in place. While the run measures, the worker's next window starts
+// there (once); after it, the command thread publishes that window now (complete, or partial for a cancelled or
+// failed run). Call after fra_poll.
+void fra_want(FraRun& run, int64_t from, void* results);

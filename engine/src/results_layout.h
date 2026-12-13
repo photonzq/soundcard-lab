@@ -23,7 +23,9 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // Version 3 added slot 8 (harmonics) after the others, so that no other slot moved, and widened the meters' rows.
 // Version 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan
 // Section 45. Version 5 added slot 9 (the scope's triggered average at full rate) after the others, plan Section 52.
-constexpr uint32_t kResultsLayoutVersion = 5;
+// Version 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), so that a run
+// may have any number of points, plan Section 56.
+constexpr uint32_t kResultsLayoutVersion = 6;
 constexpr uint32_t kMaxResultSlots = 10;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
@@ -31,7 +33,9 @@ constexpr uint64_t kResultBufferHeaderBytes = 256;
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
                              RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9,
                              RES_SCOPE_AVG = 10 };
-constexpr uint32_t kFraMaxPoints = 128;
+// RES_RESPONSE (slot 3): a window of the stepped-sine table, at most kFraWindowColumns of its columns (points) from
+// FraResultInfo::first_column; the table itself has no limit (plan Section 56).
+constexpr uint32_t kFraWindowColumns = 128;
 constexpr uint32_t kFraRows = 11;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc, SNR dB
 // RES_IMPULSE (slot 4): channel 0 the impulse response, channel 1 the noise impulse on the same frames (plan Section 45);
 // `channels` is 1 when the run has no noise estimate.
@@ -77,9 +81,12 @@ struct FraResultInfo {
     double level_dbfs, settle_s, dwell_s, offset_frames;
     uint32_t output_channel, response_channel;
     int32_t reference_channel;  // -1 uses the generated sine
-    uint32_t normalized;        // single-channel complex result divided by the measured value at 1 kHz
+    uint32_t normalized;        // 1: H1 is to be divided by the measured value at 1 kHz, norm_db and norm_deg below
+    uint32_t first_column;      // the window's first column of the run's table
+    uint32_t columns;           // the table's columns so far (all of them in a complete result)
+    double norm_db, norm_deg;   // the 1 kHz value: H1's rows travel un-normalized, the reader subtracts these
 };
-static_assert(sizeof(FraResultInfo) == 56);
+static_assert(sizeof(FraResultInfo) == 80);  // within the 104 bytes from byte 152 of the buffer header
 
 struct ImpulseResultInfo {
     uint64_t run_id;

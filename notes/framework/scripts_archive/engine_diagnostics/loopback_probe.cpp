@@ -124,7 +124,7 @@ static bool parse(int argc, char** argv, Options* o) {
         else if (!std::strcmp(a, "--out")) o->out_dir = argv[++i];
         else return false;
     }
-    return o->steps >= 1 && o->steps <= kMaxSteps && o->fmin > 0 && o->fmax > o->fmin && o->noise_s > 0.1;
+    return o->steps >= 1 && o->fmin > 0 && o->fmax > o->fmin && o->noise_s > 0.1;
 }
 
 static bool open_stream(WasapiStream* ws, bool render, int index, ShareMode share, const Options& o, char* err,
