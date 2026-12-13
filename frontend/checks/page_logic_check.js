@@ -2242,6 +2242,50 @@ console.log("correlation, band power, clipped frames, slices and pulse rows");
                                     ["Duty cycle (%)", 1, "-"]])
         check(`pulse row ${label}, channel ${c + 1}: "${cellOf(label, c)}" (1 = "${want2}")`,
               cellOf(label, c) === want2 ? 1 : 0, 1, 0);
+
+    // Spectrum Stop/Run and Single frame controls (including Single while stopped)
+    {
+        const specBin = () => {
+            const buf = new ArrayBuffer(32 + 4 * 4);
+            const dv = new DataView(buf);
+            dv.setUint32(0, 2, true); dv.setUint32(4, 1, true); dv.setUint32(8, 4, true); dv.setUint32(12, 0, true);
+            dv.setFloat64(16, 0, true); dv.setFloat64(24, 100, true);
+            new Float32Array(buf, 32).set([-20, -40, -60, -80]);
+            return buf;
+        };
+        const lastSent = () => sent.length ? sent[sent.length - 1] : null;
+        deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 1, target: 0,
+            complete: false, hold: false, data_seconds: 0.1, source: "engine", run_state: "running",
+            measurements: {waveform: [], spectrum: []}}));
+        check("spectrum running: button reads Stop spectrum (1 = yes)",
+              elements["spec-run"].textContent === "Stop spectrum" ? 1 : 0, 1, 0);
+        let before = sent.length;
+        fire("spec-run");
+        check("Stop spectrum sends action stop (1 = yes)",
+              sent.length === before + 1 && lastSent().type === "spectrum" && lastSent().action === "stop" ? 1 : 0, 1, 0);
+        deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 1, target: 0,
+            complete: false, hold: true, data_seconds: 0.1, source: "engine", run_state: "running",
+            measurements: {waveform: [], spectrum: []}}));
+        check("spectrum stopped: button reads Run spectrum (1 = yes)",
+              elements["spec-run"].textContent === "Run spectrum" ? 1 : 0, 1, 0);
+        before = sent.length;
+        fire("spec-single");
+        check("Single frame while stopped sends continue (unholds without restart; 1 = yes)",
+              sent.length === before + 1 && lastSent().type === "spectrum" && lastSent().action === "continue" ? 1 : 0, 1, 0);
+        // Next binary spectrum frame arrives -> drawn and immediately sends action stop
+        before = sent.length;
+        deliver(specBin());
+        check("after one new spectrum frame arrives, Single frame sends action stop (1 = yes)",
+              sent.length === before + 1 && lastSent().type === "spectrum" && lastSent().action === "stop" ? 1 : 0, 1, 0);
+        // Run spectrum resumes cleanly
+        deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 1, target: 0,
+            complete: false, hold: true, data_seconds: 0.1, source: "engine", run_state: "running",
+            measurements: {waveform: [], spectrum: []}}));
+        before = sent.length;
+        fire("spec-run");
+        check("Run spectrum while stopped sends continue (1 = yes)",
+              sent.length === before + 1 && lastSent().type === "spectrum" && lastSent().action === "continue" ? 1 : 0, 1, 0);
+    }
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

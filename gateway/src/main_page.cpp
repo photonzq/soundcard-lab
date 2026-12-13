@@ -833,6 +833,7 @@ static void spectrum_message(const Msg* m) {
     if (G->results != nullptr) {
         if (changed) spectrum_set();
         if (action == "restart") {
+            gw_cmd(CMD_SPECTRUM_HOLD, 0, {}, {0});  // welch_clear keeps s->held; unhold so restart runs again
             gw_cmd(CMD_SPECTRUM_CLEAR);
             forget("spectrum");
             jset_bool(SD(), S("spectrum"), "hold", false);

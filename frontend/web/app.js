@@ -1159,7 +1159,7 @@ function sendMeasure() {
 }
 
 function sendSpectrum(extra) {
-    if (!extra || extra.action !== "stop") { specSingleArmed = false; specSingleFreeze = false; }
+    if (!extra || extra.action !== "stop") { specSingleArmed = false; specSingleSkip = 0; specSingleFreeze = false; }
     const [average, lengthBy] = $("avg").value.split(":");
     send(Object.assign({type: "spectrum", nfft: parseInt($("nfft").value, 10), window: $("window").value,
                         overlap: parseFloat($("overlap").value), average, length_by: lengthBy, count: parseInt($("avg-count").value, 10) || 1,
@@ -1177,7 +1177,7 @@ const AVG_TEXT = {"linear:unbounded": "linear, until stopped", "linear:count": "
                   "none:unbounded": "latest FFT frame only"};
 let lastHold = false;  // from the newest state/readout: Stop and Continue share one button
 let lastComplete = false;
-let specSingleArmed = false, specSingleFreeze = false;
+let specSingleArmed = false, specSingleSkip = 0, specSingleFreeze = false;
 let lastSegments = 0;  // FFT frames in the spectrum's average, which an input reopening restarts
 
 function averagingInputs() {
@@ -1939,11 +1939,14 @@ function showState(m) {
     putText($("m-sum"), `Band: ${m.measure.f_lo} to ${m.measure.f_hi} Hz, ${m.measure.harmonics} harmonics`);
     putText($("scope-run"), m.scope.run_state === "running" ? "Stop scope" : "Run scope");
     if (m.spectrum) {
-        lastHold = !!m.spectrum.hold;
-        lastComplete = !!m.spectrum.complete;
-        putText($("spec-run"), (lastHold || lastComplete) ? "Run spectrum" : "Stop spectrum");
-        putText($("avg-hold"), lastHold ? "Continue averaging" : "Stop averaging");
-        if ($("avg-hold").hidden !== lastComplete) $("avg-hold").hidden = lastComplete;
+        if (m.spectrum.hold) specSingleFreeze = false;
+        if (!specSingleArmed) {
+            lastHold = !!m.spectrum.hold;
+            lastComplete = !!m.spectrum.complete;
+            putText($("spec-run"), (lastHold || lastComplete) ? "Run spectrum" : "Stop spectrum");
+            putText($("avg-hold"), lastHold ? "Continue averaging" : "Stop averaging");
+            if ($("avg-hold").hidden !== lastComplete) $("avg-hold").hidden = lastComplete;
+        }
     }
     const t = m.tone;
     const freqLabel = (t.lock_fft_bin && t.fft_bin != null) ? `${t.freq_hz.toFixed(3)} Hz (bin ${t.fft_bin})` : `${t.freq_hz} Hz`;
@@ -2104,11 +2107,13 @@ function showReadout(m) {
     showIn($("avg-rejected"), `Clipped FFT frames left out: ${fnum(m.rejected || 0, 6, 0, false)}`);
     $("avg-sum").textContent = "Averaging: " + plain.replace(/^Linear: /, "linear, ").replace(/^./, ch => ch.toLowerCase());
     $("avg-sum").title = $("avg-sum").textContent;
-    lastHold = !!m.hold;
-    lastComplete = !!m.complete;
-    putText($("spec-run"), (lastHold || lastComplete) ? "Run spectrum" : "Stop spectrum");
-    putText($("avg-hold"), lastHold ? "Continue averaging" : "Stop averaging");
-    if ($("avg-hold").hidden !== lastComplete) $("avg-hold").hidden = lastComplete;  // a complete average takes no more segments: only Restart applies
+    if (!specSingleArmed) {
+        lastHold = !!m.hold;
+        lastComplete = !!m.complete;
+        putText($("spec-run"), (lastHold || lastComplete) ? "Run spectrum" : "Stop spectrum");
+        putText($("avg-hold"), lastHold ? "Continue averaging" : "Stop averaging");
+        if ($("avg-hold").hidden !== lastComplete) $("avg-hold").hidden = lastComplete;  // a complete average takes no more segments: only Restart applies
+    }
     let ci = "";
     const nSeg = m.segments;
     // The uncorrelated cross-spectrum falls as 1 / sqrt(mEq), 5 dB per tenfold more independent averages.
@@ -2373,7 +2378,8 @@ function connect() {
             if (f.kind === KIND_SCOPE) { scopeFrame = f; if (!persistShown()) requestDraw("scope"); }
             else if (f.kind === KIND_PERSIST) { persistFrame = f; requestDraw("scope"); }
             else if (f.kind === KIND_SPECTRUM) {
-                if (specSingleFreeze) return;
+                if (specSingleSkip > 0) { specSingleSkip--; return; }
+                if (specSingleFreeze) { specSingleFreeze = false; return; }
                 specFrame = f; showBandPower(); requestDraw("spectrum");
                 if (specSingleArmed) {
                     specSingleArmed = false;
@@ -2489,18 +2495,38 @@ showFftPicks();  // the buttons' text before the first state
 ["nfft", "window", "overlap", "avg-count", "avg-seconds", "cross", "cross-a", "cross-b"].forEach(id =>
     $(id).addEventListener("change", () => sendSpectrum()));
 $("avg").addEventListener("change", () => { averagingInputs(); sendSpectrum(); });
-$("avg-restart").addEventListener("click", () => { sendSpectrum({action: "restart"}); crossFields(); });
+$("avg-restart").addEventListener("click", () => {
+    const wasHeld = lastHold;
+    sendSpectrum({action: "restart"});
+    if (wasHeld) sendSpectrum({action: "continue"});  // CMD_SPECTRUM_CLEAR keeps hold in the engine
+    crossFields();
+});
 $("avg-hold").addEventListener("click", () => {
-    specSingleArmed = false; specSingleFreeze = false;
+    specSingleArmed = false; specSingleSkip = 0; specSingleFreeze = false;
     sendSpectrum({action: lastHold ? "continue" : "stop"});
 });
 $("spec-run").addEventListener("click", () => {
-    specSingleArmed = false; specSingleFreeze = false;
-    sendSpectrum({action: lastComplete ? "restart" : (lastHold ? "continue" : "stop")});
+    specSingleArmed = false; specSingleSkip = 0; specSingleFreeze = false;
+    if (lastComplete) {
+        sendSpectrum({action: "restart"});
+        sendSpectrum({action: "continue"});
+    } else {
+        sendSpectrum({action: lastHold ? "continue" : "stop"});
+    }
 });
 $("spec-single").addEventListener("click", () => {
-    sendSpectrum({action: "restart"});
-    specSingleArmed = true;
+    if (specSingleArmed) return;
+    if (lastComplete) {
+        sendSpectrum({action: "restart"});
+        sendSpectrum({action: "continue"});
+        specSingleArmed = true;
+        specSingleSkip = 1;  // skip the stale held frame resent by restart's forget("spectrum")
+    } else {
+        // Unhold without clearing so g_res_spec_n does not rewind and resend the old held frame.
+        sendSpectrum({action: "continue"});
+        specSingleArmed = true;
+        specSingleSkip = 0;
+    }
     specSingleFreeze = false;
     if ($("spec-triggered").checked && state && state.scope && state.scope.run_state === "stopped") sendScope("single");
 });
