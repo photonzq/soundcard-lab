@@ -1,4 +1,4 @@
-"""The Impedance service's reference data after the 127-point cap was removed (plan Section 56): its settings message
+"""The Impedance service's reference data after the 127-point cap was removed (plan Section 57): its settings message
 asks for 500 points, which the gateway used to cut to 127; the state and the FRA start now carry 500. Run once from the
 repository's root."""
 from pathlib import Path

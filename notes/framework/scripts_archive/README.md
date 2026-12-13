@@ -777,3 +777,11 @@ vert`, so the row is one line again. | Historical |
 | `room_stats_notes.py` | Writes Section 47's paragraphs on the check's failure, the scatter and the bias, corrects its Checks paragraph, and adds these rows. | Historical |
 
 | `room_stats_renumber.py` | Renumbers this work's equations, tables and figure after Section 54 took the same numbers on main, maps the scripts' equation references to the plan's, and resolves the README's conflict. | Historical |
+| `limits/engine_fra_unbounded.py` | The engine's side of the unbounded stepped sine (Section 57): growing table, windows of 128 columns, $H_1$ un-normalized with the 1 kHz value in the info, the status command's request, the step schedule allocated to the run's length, results layout version 6. | Historical |
+| `limits/engine_fra_want_once.py` | A request for missing columns stays until served once, and a status command without one leaves it alone (two gateways on one engine). | Historical |
+| `limits/gateway_fra_unbounded.py` | The gateway's side: the windows assembled into its own table, $H_1$ normalized, the request, partial results of large tables sent less often; the 127-point caps of the Impedance service and the two pages removed. | Historical |
+| `limits/fra_check_windows.py` | Adds the window checks to `gateway/checks/fra_check.cpp`. | Historical |
+| `limits/impedance_reference_points.py` | The Impedance service's reference data with the 500 points its settings ask for. | Historical |
+| `limits/dsp_checks_points.py` | The FRA reply checks in `dsp_checks.cpp` with the new refusals. | Historical |
+| `limits/notes_limits.py` | Inserts plan Section 57, updates the contract and these rows. | Historical |
+| `limits/renumber_section57.py` | Renumbers this work's plan section from 56 to 57 after main took 56, keeping both sections and changing only this work's references. | Historical |

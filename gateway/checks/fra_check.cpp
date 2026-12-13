@@ -517,7 +517,7 @@ int main() {
         g_fake_reply = "Measurement complete.";
     }
 
-    // The stepped table in windows (interfaces.md, Section 13.2; plan Section 56): each window's columns are appended
+    // The stepped table in windows (interfaces.md, Section 13.2; plan Section 57): each window's columns are appended
     // to the run's table, a window beyond the columns held is left out and asked for with the next status command
     // (iargs[0] = 1 + the first column lacking), and H1 is divided by the 1 kHz value of the result's info.
     {

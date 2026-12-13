@@ -1,4 +1,4 @@
-"""Adds to gateway/checks/fra_check.cpp the checks of the stepped table in windows (plan Section 56): the gateway
+"""Adds to gateway/checks/fra_check.cpp the checks of the stepped table in windows (plan Section 57): the gateway
 appends each window's columns, leaves a gap out and asks for it with the status command, and divides H1 by the 1 kHz
 value of the result's info. Run once from the repository's root."""
 
@@ -10,7 +10,7 @@ crlf = "\r\n" in raw
 s = raw.replace("\r\n", "\n")
 anchor = "    // The main loop's tick reads the FRA's status while a page shows the FRA or the impedance view, and also while\n"
 assert s.count(anchor) == 1, s.count(anchor)
-block = r'''    // The stepped table in windows (interfaces.md, Section 13.2; plan Section 56): each window's columns are appended
+block = r'''    // The stepped table in windows (interfaces.md, Section 13.2; plan Section 57): each window's columns are appended
     // to the run's table, a window beyond the columns held is left out and asked for with the next status command
     // (iargs[0] = 1 + the first column lacking), and H1 is divided by the 1 kHz value of the result's info.
     {

@@ -133,7 +133,7 @@ uint64_t await_output(FraRun& run, const GenCommandQueue& queue) {
 // The run's result into its slot (interfaces.md, Section 13.2): a window of the stepped table (run.table, with
 // `info`) or the impulse (run.impulse, with run.impulse_info), flagged RESF_COMPLETE by the command thread after the
 // run, or RESF_PARTIAL by the worker while it measures. The window is the newest kFraWindowColumns columns, or those
-// from `want`, the first column a gateway lacks, when that lies before them (plan Section 56).
+// from `want`, the first column a gateway lacks, when that lies before them (plan Section 57).
 void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo info, int64_t want = -1) {
     if (!run.results) return;
     const auto columns = static_cast<uint32_t>(run.table.size());
@@ -202,7 +202,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
     run.info.offset_frames = pilot_position - static_cast<double>(start);
     run.state.store(FRA_MEASURING, std::memory_order_release);
 
-    // one value per step, any number of steps (plan Section 56)
+    // one value per step, any number of steps (plan Section 57)
     std::vector<std::complex<double>> h1(s.n), h2(s.n);
     std::vector<double> coherence(s.n, 0.0);
     std::vector<double> thd_dbc(s.n, kMissing), h2_dbc(s.n, kMissing), h3_dbc(s.n, kMissing), h4_dbc(s.n, kMissing),
@@ -837,7 +837,7 @@ bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t 
 static const char* prepare_steps(const FraSettings& cfg, Generator& staging, const StreamViews& input,
                                  const StreamViews& output, uint64_t search, double amplitude, StepPlan& plan) {
     const uint32_t fs = staging.sample_rate;
-    // any number of points (plan Section 56); refused only if the frequencies stop being distinct or memory runs out
+    // any number of points (plan Section 57); refused only if the frequencies stop being distinct or memory runs out
     if (cfg.points < 2) return fit("Points: at least 2.");
     if (cfg.points > static_cast<int64_t>(UINT32_MAX) - 1) return fit("Too many points for the range.");
     if (!(cfg.settle_s >= 0.01 && cfg.settle_s <= 2.0)) return fit("Settle: 10 to 2000 ms.");

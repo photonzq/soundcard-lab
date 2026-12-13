@@ -1,4 +1,4 @@
-"""The stepped sine without a point limit (plan Section 56): the engine keeps the run's table in growing vectors and
+"""The stepped sine without a point limit (plan Section 57): the engine keeps the run's table in growing vectors and
 publishes it in windows of up to kFraWindowColumns columns, each with its first column, the table's columns so far and
 the 1 kHz value it is normalized by (H1 travels un-normalized, so a column never changes once sent); the gateway asks,
 through the FRA status command, for the columns it lacks. The generator's step schedule is allocated to the run's
@@ -28,12 +28,12 @@ patch("engine/src/results_layout.h", [
 constexpr uint32_t kResultsLayoutVersion = 5;""",
      """// Section 45. Version 5 added slot 9 (the scope's triggered average at full rate) after the others, plan Section 52.
 // Version 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), so that a run
-// may have any number of points, plan Section 56.
+// may have any number of points, plan Section 57.
 constexpr uint32_t kResultsLayoutVersion = 6;"""),
     ("""constexpr uint32_t kFraMaxPoints = 128;
 constexpr uint32_t kFraRows = 11;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc, SNR dB""",
      """// RES_RESPONSE (slot 3): a window of the stepped-sine table, at most kFraWindowColumns of its columns (points) from
-// FraResultInfo::first_column; the table itself has no limit (plan Section 56).
+// FraResultInfo::first_column; the table itself has no limit (plan Section 57).
 constexpr uint32_t kFraWindowColumns = 128;
 constexpr uint32_t kFraRows = 11;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc, SNR dB"""),
     ("""    int32_t reference_channel;  // -1 uses the generated sine
@@ -96,7 +96,7 @@ patch("engine/src/fra_run.h", [
 };""",
      """    uint64_t first = 0, end = 0;
     uint32_t rate = 0;
-    // The stepped table, one column of kFraRows values per point, H1 un-normalized (plan Section 56). Only the worker
+    // The stepped table, one column of kFraRows values per point, H1 un-normalized (plan Section 57). Only the worker
     // appends while it measures; the command thread reads it after joining the worker.
     std::vector<std::array<float, kFraRows>> table;
     // The first column the gateway lacks (the FRA status command's iargs[0] - 1), -1 for none: the worker's next
@@ -133,7 +133,7 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, const FraResultIn
      """// The run's result into its slot (interfaces.md, Section 13.2): a window of the stepped table (run.table, with
 // `info`) or the impulse (run.impulse, with run.impulse_info), flagged RESF_COMPLETE by the command thread after the
 // run, or RESF_PARTIAL by the worker while it measures. The window is the newest kFraWindowColumns columns, or those
-// from the first column the gateway lacks (run.want_from) when it is behind (plan Section 56).
+// from the first column the gateway lacks (run.want_from) when it is behind (plan Section 57).
 void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo info) {
     if (!run.results) return;
     const auto columns = static_cast<uint32_t>(run.table.size());
@@ -198,7 +198,7 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo inf
         }
         return usable;
     };""",
-     """    // one value per step, any number of steps (plan Section 56)
+     """    // one value per step, any number of steps (plan Section 57)
     std::vector<std::complex<double>> h1(s.n), h2(s.n);
     std::vector<double> coherence(s.n, 0.0);
     std::vector<double> thd_dbc(s.n, kMissing), h2_dbc(s.n, kMissing), h3_dbc(s.n, kMissing), h4_dbc(s.n, kMissing),
@@ -279,7 +279,7 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo inf
     if (usable == 0) {"""),
     # the plan: no upper limit on the points; own copies of the schedule
     ("""    if (cfg.points < 2 || cfg.points >= kFraMaxPoints) return fit("Points: 2 to 127.");""",
-     """    // any number of points (plan Section 56); refused only if the frequencies stop being distinct or memory runs out
+     """    // any number of points (plan Section 57); refused only if the frequencies stop being distinct or memory runs out
     if (cfg.points < 2) return fit("Points: at least 2.");
     if (cfg.points > static_cast<int64_t>(UINT32_MAX) - 1) return fit("Too many points for the range.");"""),
     ("""    std::vector<double> freqs;
@@ -347,7 +347,7 @@ patch("engine/apps/engine_main.cpp", [
      """                FraRunState phase = fra.state.load(std::memory_order_acquire);
                 if (phase != FRA_ALIGNING && phase != FRA_MEASURING && phase != FRA_ANALYZING)
                     fra_poll(fra, queue, host.results);
-                // iargs[0]: 1 + the first column of the stepped table the caller lacks, 0 for none (plan Section 56)
+                // iargs[0]: 1 + the first column of the stepped table the caller lacks, 0 for none (plan Section 57)
                 fra_want(fra, r->iargs[0] > 0 ? r->iargs[0] - 1 : -1, host.results);"""),
 ])
 
@@ -360,7 +360,7 @@ patch("frontend/scm_client/layout.py", [
     ("""# 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
 """,
      """# 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
-# 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 56
+# 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 57
 """),
     ("RESULTS_VERSION = 5  # the results mapping", "RESULTS_VERSION = 6  # the results mapping"),
 ])

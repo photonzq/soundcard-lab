@@ -1,4 +1,4 @@
-"""The gateway's side of the unbounded stepped sine (plan Section 56): it assembles the engine's windows into its own
+"""The gateway's side of the unbounded stepped sine (plan Section 57): it assembles the engine's windows into its own
 table of any length, divides H1 by the 1 kHz value of the result's info, asks with the FRA status command for the
 columns it lacks, and sends a large table's partial results less often. The Impedance page and the FRA page no longer
 cap the points at 127. Run once from the repository's root; refuses if an anchor is missing."""
@@ -46,7 +46,7 @@ NEW_READ = """        g_result_number = res->number;
         const uint32_t nrows = res->h.channels;
         const uint32_t npts = res->h.points;
         const float* vals = res->f32();
-        // The window into this run's table (Section 13.2; plan Section 56): its columns first_column .. first_column +
+        // The window into this run's table (Section 13.2; plan Section 57): its columns first_column .. first_column +
         // points - 1 of the `columns` the engine has so far. A window beyond the columns held leaves a gap, which the
         // next status command asks for; a result with `columns` 0 is a whole table on its own.
         const bool whole = info.columns == 0;
@@ -122,7 +122,7 @@ def main():
 std::string g_result_json;""",
          """uint64_t g_result_number = 0;
 std::string g_result_json;
-// The stepped table assembled from the engine's windows (plan Section 56): its run, kFraRows rows, the columns held
+// The stepped table assembled from the engine's windows (plan Section 57): its run, kFraRows rows, the columns held
 // from the first on, the status command's request (1 + the first column lacking, 0 for none) and when a partial
 // result was last sent.
 uint64_t g_table_run = 0;
@@ -171,7 +171,7 @@ void fra_table_clear() {
 
     patch("gateway/src/impedance.cpp", [
         ("""    c.points = std::min<int64_t>(std::max<int64_t>(c.points, 2), 127);""",
-         """    c.points = std::max<int64_t>(c.points, 2);  // any number above (plan Section 56)"""),
+         """    c.points = std::max<int64_t>(c.points, 2);  // any number above (plan Section 57)"""),
     ])
     patch("frontend/web/fra.html", [
         ("""<input id="fra-points" type="number" min="2" max="127" value="20" data-fra-step required>""",

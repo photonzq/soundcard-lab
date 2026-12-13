@@ -1,4 +1,4 @@
-"""The FRA reply checks in dsp_checks.cpp after the stepped sine's point limit was removed (plan Section 56): one point
+"""The FRA reply checks in dsp_checks.cpp after the stepped sine's point limit was removed (plan Section 57): one point
 is refused with "Points: at least 2.", and 2^32 - 1 points, beyond the step count's 32-bit field, with "Too many points
 for the range." (128 points are now a valid run, which the check must not start). Run once from the repository's root."""
 from pathlib import Path

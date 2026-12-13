@@ -37,7 +37,7 @@ std::string g_status_json;  // last fra_status sent (text, cached locally instea
 
 uint64_t g_result_number = 0;
 std::string g_result_json;
-// The stepped table assembled from the engine's windows (plan Section 56): its run, kFraRows rows, the columns held
+// The stepped table assembled from the engine's windows (plan Section 57): its run, kFraRows rows, the columns held
 // from the first on, the status command's request (1 + the first column lacking, 0 for none) and when a partial
 // result was last sent.
 uint64_t g_table_run = 0;
@@ -164,7 +164,7 @@ void poll_fra_body() {
         const uint32_t nrows = res->h.channels;
         const uint32_t npts = res->h.points;
         const float* vals = res->f32();
-        // The window into this run's table (Section 13.2; plan Section 56): its columns first_column .. first_column +
+        // The window into this run's table (Section 13.2; plan Section 57): its columns first_column .. first_column +
         // points - 1 of the `columns` the engine has so far. A window beyond the columns held leaves a gap, which the
         // next status command asks for; a result with `columns` 0 is a whole table on its own.
         const bool whole = info.columns == 0;

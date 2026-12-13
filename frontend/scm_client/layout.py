@@ -22,7 +22,7 @@ COMMAND_VERSION = 2
 RESULTS_VERSION = 6  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
 # 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
-# 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 56
+# 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 57
 MAX_RESULT_SLOTS = 10
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256

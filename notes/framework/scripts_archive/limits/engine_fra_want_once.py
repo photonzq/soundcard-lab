@@ -1,6 +1,6 @@
 """A request for missing columns of the stepped table (the FRA status command's iargs[0]) now stays until a window
 served it once, and a status command without one leaves it alone, so that two gateways on one engine do not clear each
-other's request (plan Section 56). publish_result takes the window's first column explicitly. Run once from the
+other's request (plan Section 57). publish_result takes the window's first column explicitly. Run once from the
 repository's root."""
 from pathlib import Path
 
@@ -19,7 +19,7 @@ def patch(rel, pairs):
 
 patch("engine/src/fra_run.cpp", [
     ("""// run, or RESF_PARTIAL by the worker while it measures. The window is the newest kFraWindowColumns columns, or those
-// from the first column the gateway lacks (run.want_from) when it is behind (plan Section 56).
+// from the first column the gateway lacks (run.want_from) when it is behind (plan Section 57).
 void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo info) {
     if (!run.results) return;
     const auto columns = static_cast<uint32_t>(run.table.size());
@@ -27,7 +27,7 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo inf
     const int64_t want = run.want_from.load(std::memory_order_relaxed);
     if (want >= 0 && want < static_cast<int64_t>(first)) first = static_cast<uint32_t>(want);""",
      """// run, or RESF_PARTIAL by the worker while it measures. The window is the newest kFraWindowColumns columns, or those
-// from `want`, the first column a gateway lacks, when that lies before them (plan Section 56).
+// from `want`, the first column a gateway lacks, when that lies before them (plan Section 57).
 void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo info, int64_t want = -1) {
     if (!run.results) return;
     const auto columns = static_cast<uint32_t>(run.table.size());

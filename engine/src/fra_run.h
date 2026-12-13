@@ -55,7 +55,7 @@ struct FraRun {
     std::vector<float> excitation;
     uint64_t first = 0, end = 0;
     uint32_t rate = 0;
-    // The stepped table, one column of kFraRows values per point, H1 un-normalized (plan Section 56). Only the worker
+    // The stepped table, one column of kFraRows values per point, H1 un-normalized (plan Section 57). Only the worker
     // appends while it measures; the command thread reads it after joining the worker.
     std::vector<std::array<float, kFraRows>> table;
     // The first column a gateway lacks (the FRA status command's iargs[0] - 1), -1 for none: the worker's next window

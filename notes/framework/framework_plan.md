@@ -5485,8 +5485,8 @@ $N_T/D_T$ being the fit for that $T$ and $M$ the number of points; the script sc
 refines the best by golden section, about 160 fits in all.
 
 Figure 80 shows a synthetic FRA result: a first-order high-pass at 20 Hz times a resonance at 1 kHz with $Q = 5$, behind
-a residual delay of 0.25 ms (12 frames at 48 kHz), at 128 points from 20 Hz to 20 kHz (the FRA's largest stepped
-sine), with a complex noise of 1 % of $\lvert H \rvert$ at each point. Taking the delay as part of the device, a fit of
+a residual delay of 0.25 ms (12 frames at 48 kHz), at 128 points from 20 Hz to 20 kHz (then the FRA's largest
+stepped sine; Section 57 removed that limit), with a complex noise of 1 % of $\lvert H \rvert$ at each point. Taking the delay as part of the device, a fit of
 order 3/3 misses the response above 2 kHz by up to 30 dB ($r = 7.7$), puts three zeros in the right half-plane
 (a real one at 4.6 kHz and a pair at 1.8 kHz), loses the high-pass's pole for one at −2.0 kHz, and finds the resonance at
 995 Hz with $Q = 5.3$. With the delay fitted and the device's own orders, 1/3, the fit finds $T = 0.2500$ ms,
@@ -5571,7 +5571,7 @@ Table 68 lists the decisions with their cases and consequences; none is made.
 | | $z$ at the capture rate | Roots as a digital filter's; mapped by Eq. (99) for the map |
 | Roots outside the band | Dimmed on the map and listed apart | Undetermined roots seen as such |
 | | Not shown | A cleaner map; the model's own roots hidden |
-| Which results | Stepped sine (up to 128 points) and swept (the gated response resampled on a log grid) | Every method's result can be fitted |
+| Which results | Stepped sine (any number of points since Section 57) and swept (the gated response resampled on a log grid) | Every method's result can be fitted |
 | | Stepped sine only | The fewest points, the fastest fit |
 | The model in the files | Coefficients, roots, delay and residual kept with the result | The model travels with the data |
 | | Not kept | Fitted again when a result is opened |
@@ -10808,6 +10808,61 @@ saving again continues it with a gap.
 | Every other gateway and page check | all | Nothing else changed | All passed |
 
 Not checked: the buttons with the running gateway and a live engine.
+
+## 57. The stepped sine with any number of points, and the other limits a user can hit
+
+The user found that the FRA page's stepped sine stopped at 127 points, said that the number should have no limit, and
+asked for an overview of other limits of that kind so that they could be removed. The overview is in
+`limits_review.md`: about 150 limits, each with its value, where the code sets it and what forces it, grouped as
+arbitrary (nothing needs the value), held by a fixed buffer (an array, a results slot or a field of the command record
+that could grow), and genuine (Nyquist, full scale, file-format fields, memory guards). This section removes the first
+one; the user decides which of the others go.
+
+**Why 127.** Nothing in the measurement needed it. The engine kept the run's table in fixed arrays of 128 columns and
+copied the whole table, after every point, into the FRA's results slot, which was sized once for 128 columns
+(`kFraMaxPoints`); one column was kept for the 1 kHz point added inside the range, so the pages offered 127. Under
+that, the generator's step schedule held at most 1024 steps in fixed arrays (`kMaxSteps`). A larger slot would only
+have moved the limit, and copying the whole table after each point grows as the square of the points.
+
+**The design taken.** The run's table lives in the engine in growing vectors, one column of eleven values per point,
+limited only by memory, and each result carries a window of it:
+
+1. After each point the worker publishes the newest `kFraWindowColumns` = 128 columns, with `first_column`, the
+   window's first column, and `columns`, the table's columns so far, in `FraResultInfo` (results layout version 6).
+2. A column never changes once published: $H_1$ travels un-normalized, and `norm_db` and `norm_deg` carry the
+   measured value at 1 kHz, which the reader subtracts when `normalized` is 1. Before, the whole table was divided
+   again whenever the 1 kHz point arrived.
+3. The gateway appends each window's columns to its own table of the run. A window that starts beyond the columns it
+   holds leaves a gap: it gave up reading for a while, or it started after the run had begun. It then asks for the
+   first column it lacks with the status command it already sends every 0.25 s (code 72, `iargs[0]` = 1 + that
+   column), and asks again at its next tick until it holds them all.
+4. During the run the worker's next window starts at the column asked for; the request is served once and stays until
+   then, so that two gateways on one engine do not clear each other's request. After the run the command thread
+   publishes the window at once: complete for a complete run, partial for a cancelled or failed one.
+5. The step schedule is allocated with the source, at the run's length, in one block that is freed with it; the run
+   keeps its own copies of the frequencies and phase steps, since the source may be freed while the run still reads.
+
+The window of 128 columns spans at least 11 s of measuring, since the shortest step (10 ms settle, 50 ms dwell, ramps
+and gap) lasts about 90 ms and the gateway reads every 0.25 s; a gateway falls behind only when it attaches late or
+stalls. The gateway sends a large table's partial results less often, at most about 4000 columns a second, since each
+message carries the whole table; the complete result always goes out. The only refusals left are "Points: at least 2.",
+"Too many points for the range." (the frequencies must stay distinct as float32, and the step count fits 32 bits) and
+"No memory for that many points.". The Impedance page's points (its gateway clamp and its field) lose the cap too.
+
+**Checks.** `gateway/checks/fra_check.cpp` (123 checks) feeds the gateway three windows: the first held, one beyond the
+columns held left out and asked for (`iargs[0]` = 4), then the missing columns with the complete result, normalized:
+all 7 columns, $H_1$ less the 1 kHz value and the phase wrapped (170° + 20° = 190° read as −170°), nothing asked for
+once complete. The Impedance service's reference data now keeps the 500 points its settings message asks for.
+`dsp_checks.cpp` refuses one point ("Points: at least 2.") and $2^{32} - 1$ points ("Too many points for the range.").
+All 29 gateway check programs, the engine's diagnostic checks and the FRA, Impedance and page-logic page checks pass.
+
+**Live.** `frontend/checks/fra_points_live_check.py` measures 300 points from 200 Hz to 10 kHz on the Windows test
+computer, normalized at 1 kHz, with gateway A from the start, gateway B started while the run measured (after A held
+more than 140 columns) and gateway C started after the run. A received 127 partial results, which grew past 128
+columns and never shrank, and a complete table of 301 columns (the 300 points and the 1 kHz point added between them)
+with the frequencies rising from 200 Hz to 10 kHz and the 1 kHz column at $3.6 \times 10^{-7}$ dB and
+$-3.3 \times 10^{-6}$°. B, which first saw only the newest window, and C both ended with tables identical to A's
+(largest difference 0). All checks passed.
 
 ## References
 

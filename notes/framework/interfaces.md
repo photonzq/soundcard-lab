@@ -478,7 +478,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `devices` | `action`: `refresh` (code 63) |
 | `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81; or `log_traces` (the page's trend traces, each `key`, `reading`, `ch`, `unit`, `weighting`, `time`, `title`), `log_s` (the length of the gateway's log, s, 10 to 3 600 000) or `log_clear` (true: delete the log) or `log_record` (true or false: Start saving or Stop saving, off when the gateway starts), Section 19.5. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset. Section 19 |
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
-| `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line` or `instrument`), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 to 127), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role`; `spot_start` (with the settings) and `spot_stop`; `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
+| `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line` or `instrument`), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 or more), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role`; `spot_start` (with the settings) and `spot_stop`; `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
 | `impedance_ts` | loudspeaker Thiele–Small extraction on the impedance page (Section 13.1; `framework_plan.md`, Section 49), `action`: `capture_free`, `capture_loaded`, `clear_free`, `clear_loaded`, `clear_all`, `hello`, or `settings` (`method`: `free`, `mass` or `box`; `fit_mode`: `model` or `three_point`; optional positive numbers or null `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`) |
 | `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order`, `repeats` (the periods averaged, 1 to 65535) and `level` (`peak`, the default, or `rms`: the level as the stimulus's rms re a full-scale sine's; any other value is refused); a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer) |
 
@@ -2586,9 +2586,9 @@ Cancel ramps the stimulus down at the next render block; the result so far stays
 
 | Command | Arguments and response |
 |---|---|
-| 70, start | `args`: start and stop frequency (Hz), level (dBFS), settle and minimum dwell (s), normalize (0 or 1). `iargs`: logarithmic point count, zero-based output, response and reference channels (reference −1 uses the generator). Returns run ID and actual step count. |
+| 70, start | `args`: start and stop frequency (Hz), level (dBFS), settle and minimum dwell (s), normalize (0 or 1). `iargs`: logarithmic point count (2 or more, no upper limit: framework_plan.md, Section 57), zero-based output, response and reference channels (reference −1 uses the generator). Returns run ID and actual step count. |
 | 71, cancel | Requests cancellation of the active run. |
-| 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. Every FRA refusal and status reply fits the 31 characters of `CommandRecord.reply` and names one cause; refused starts print the full request to the engine console. |
+| 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. `iargs[0]`: 1 + the first column of the stepped table the caller lacks, or 0 for none (Section 13.2). Every FRA refusal and status reply fits the 31 characters of `CommandRecord.reply` and names one cause; refused starts print the full request to the engine console. |
 | 73, impulse response | `args`: lower and upper frequency (Hz), level (dBFS: the peak, or with bit 16 of `iargs[0]` the rms re a full-scale sine's, Eq. 129 of the plan), sweep length or external-trigger timeout (s), decay tail (s; not used by the periodic excitations), signed trigger level (FS), excitation code, sequence order. `iargs`: the periods averaged (bits 0 to 15; 1 to 65535 for the periodic excitations) plus 65536 when the level is the rms, then the three channel selectors used by command 70. |
 
 The `fra` slot of kind 3 stores eleven float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase
@@ -2627,7 +2627,8 @@ between 0 and 1, and 1 when $Y_m = H X_m$ in every segment. With $M = 4$ the est
 signals give $\gamma^2 \approx 1/M = 0.25$ on average. The impedance page's $\gamma^2$ is the same quantity, with input
 U1 as the reference and U2 as the response. Both pages give this definition, with the equations, in an information
 bubble (the FRA page's Coherence panel, the impedance page's table at the cursor). `FraResultInfo` at buffer byte 152 holds the run ID, level, settle, actual dwell, pilot
-offset, channel selections and normalization flag. The gateway sends `fra_status` and `fra_result` messages only
+offset, channel selections and normalization flag, and since results layout version 6 the window's first column, the
+table's columns so far and the 1 kHz value (`norm_db`, `norm_deg`) that $H_1$ is to be divided by (Section 13.2). The gateway sends `fra_status` and `fra_result` messages only
 to sockets subscribed to the `fra` view and replays the latest result to a new subscriber.
 
 Excitation codes are 0 synchronized logarithmic sweep, 1 linear sweep, 2 periodic white noise, 3 periodic pink
@@ -2784,6 +2785,15 @@ the FRA's slot (`fra`) and in the impulse slot (`impulse`). The run's worker pub
   coherence, the THD and harmonics. The result's `normalized` is 1 once the 1 kHz point has been measured and was
   usable, and the gains are then relative to it; before, they are relative to the stimulus, as in an unnormalized run.
   With 1 kHz outside the range it is measured last, so the results so far stay unnormalized until the complete one.
+- *Stepped sine, any number of points (framework_plan.md, Section 57):* the run keeps its table in memory, one column
+  per point, limited only by memory, and each result holds a window of it: at most `kFraWindowColumns` = 128 columns
+  from `FraResultInfo::first_column`, with `columns` the table's columns so far (all of them in the complete result).
+  The window is the newest columns, or those from the first column a gateway lacks, which it asks for with `iargs[0]`
+  of the status command (code 72: 1 + that column, 0 for none). The worker serves such a request with its next window,
+  once, and a status command without one leaves it in place; after the run the command thread publishes the window at
+  once, complete for a complete run and partial for a cancelled or failed one. $H_1$ (rows 1 and 2) travels
+  un-normalized, so that a column never changes once published: `norm_db` and `norm_deg` give the 1 kHz value, which
+  the reader subtracts when `normalized` is 1.
 - *Periodic noise and MLS:* after each period $p$ but the last, the impulse response of the means so far,
   $\bar{x}_p[i] = \frac{1}{p}\sum_{q=1}^{p} x_q[i]$ and $\bar{y}_p[i] = \frac{1}{p}\sum_{q=1}^{p} y_q[i]$ for
   $i = 0 \ldots N - 1$, by the deconvolution of the complete result, with `periods` $= p$ and its first and end
@@ -2794,7 +2804,11 @@ the FRA's slot (`fra`) and in the impulse slot (`impulse`). The run's worker pub
 - A run cancelled or failed publishes nothing more: its last result so far stays in the slot. The `FRA_STATUS` reply
   is unchanged, so its phase (`cancelled`, `failed`) tells a cut-short result from a running one.
 
-**In the gateway.** A partial stepped result goes to the pages as `fra_result` with `"partial": true`, and a partial
+**In the gateway.** The gateway appends each window's columns to its own table of the run; a window beyond the
+columns it holds leaves a gap, which its next status command asks for at the next tick. It divides $H_1$ by the 1 kHz
+value and sends the whole table, a result still lacking columns as partial; a large table's partial results go out at
+most every $2.5 	imes 10^{-4}$ s per column (about 4000 columns a second), a complete one always. A partial stepped
+result goes to the pages as `fra_result` with `"partial": true`, and a partial
 impulse as `fra_impulse` with `"partial": true`, which the gated reply `fra_gate` carries as well; the field is left
 out of a complete result, which is unchanged. The Impedance page's step takes complete results only. The Calibration
 page's curve from the FRA refuses a newest result that is partial ("the latest FRA result is incomplete; measure the

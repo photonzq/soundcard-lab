@@ -2602,7 +2602,7 @@ int main(int argc, char** argv) {
                 FraRunState phase = fra.state.load(std::memory_order_acquire);
                 if (phase != FRA_ALIGNING && phase != FRA_MEASURING && phase != FRA_ANALYZING)
                     fra_poll(fra, queue, host.results);
-                // iargs[0]: 1 + the first column of the stepped table the caller lacks, 0 for none (plan Section 56)
+                // iargs[0]: 1 + the first column of the stepped table the caller lacks, 0 for none (plan Section 57)
                 fra_want(fra, r->iargs[0] > 0 ? r->iargs[0] - 1 : -1, host.results);
                 r->results[0] = static_cast<double>(fra.id);
                 r->results[1] = phase;

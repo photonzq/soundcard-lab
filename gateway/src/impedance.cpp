@@ -497,7 +497,7 @@ static void settings_apply(yyjson_val* m) {
     if ((v = oget(m, "u1")) != nullptr) c.u1 = py_int(vnum(v, static_cast<double>(c.u1)));
     if ((v = oget(m, "u2")) != nullptr) c.u2 = py_int(vnum(v, static_cast<double>(c.u2)));
     if ((v = oget(m, "points")) != nullptr) c.points = py_int(vnum(v, static_cast<double>(c.points)));
-    c.points = std::max<int64_t>(c.points, 2);  // any number above (plan Section 56)
+    c.points = std::max<int64_t>(c.points, 2);  // any number above (plan Section 57)
     v = oget(m, "input_type");
     if (v != nullptr && yyjson_is_str(v) && imp_is_input_type(yyjson_get_str(v))) c.input_type = yyjson_get_str(v);
     if ((v = oget(m, "outputs")) != nullptr) {

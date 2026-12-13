@@ -24,7 +24,7 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // Version 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan
 // Section 45. Version 5 added slot 9 (the scope's triggered average at full rate) after the others, plan Section 52.
 // Version 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), so that a run
-// may have any number of points, plan Section 56.
+// may have any number of points, plan Section 57.
 constexpr uint32_t kResultsLayoutVersion = 6;
 constexpr uint32_t kMaxResultSlots = 10;
 constexpr uint64_t kResultsHeaderBytes = 4096;
@@ -34,7 +34,7 @@ enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_
                              RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9,
                              RES_SCOPE_AVG = 10 };
 // RES_RESPONSE (slot 3): a window of the stepped-sine table, at most kFraWindowColumns of its columns (points) from
-// FraResultInfo::first_column; the table itself has no limit (plan Section 56).
+// FraResultInfo::first_column; the table itself has no limit (plan Section 57).
 constexpr uint32_t kFraWindowColumns = 128;
 constexpr uint32_t kFraRows = 11;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc, SNR dB
 // RES_IMPULSE (slot 4): channel 0 the impulse response, channel 1 the noise impulse on the same frames (plan Section 45);
