@@ -2094,7 +2094,8 @@ function plotKey(which) {
     if (which === "time")
         return [!!o, pu.lin, outs, state && state.preview ? state.preview.trigger_used : "", $("pv-span").value,
                 $("pv-trig").value, lastAuto, $("pv-level").value, $("pv-vrange").value].join("|");
-    return [!!o, o ? o.rate : 0, pu.unit, outs, $("pv-xaxis").value, $("pv-bottom").value].join("|");
+    return [!!o, o ? o.rate : 0, pu.unit, outs, $("pv-xaxis").value, $("pv-fmin").value, $("pv-fmax").value,
+            $("pv-bottom").value].join("|");
 }
 
 function drawTime() {
@@ -2186,7 +2187,11 @@ function drawFreq() {
     if (!P.visible) return;
     P.begin();
     const rate = specFrame ? 2 * specFrame.dx * (specFrame.points - 1) : outputRate();
-    const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192);
+    // from the lowest frequency chosen (100 Hz by default; Auto: 20 Hz logarithmic, 0 Hz linear) to the highest
+    // (half the rate by default), on either axis; no highest frequency above half the rate offered
+    fitFreqLists($("pv-fmax"), rate);
+    const [lo, hi] = freqLimits($("pv-fmin"), $("pv-fmax"));
+    const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192, lo, hi);
     const pu = previewUnits(), top = spectrumTop(pu), bottom = top + parseFloat($("pv-bottom").value);
     const X = f => ax.frac(f) * P.pw;
     const Y = v => (top - v) / (top - bottom) * P.ph;
@@ -2835,7 +2840,7 @@ refreshTimeY = scaleControl("pv-y", {values: vrangeValues,
     get: () => $("pv-vrange").value === "auto" ? "auto" : parseFloat($("pv-vrange").value),
     set: v => setField($("pv-vrange"), v), text: v => v === "auto" ? "Auto" : listText($("pv-vrange"), v),
     auto: () => previewAuto ? Math.max(Math.abs(previewAuto.ymin), Math.abs(previewAuto.ymax)) : null});
-["pv-xaxis", "pv-bottom"].forEach(id => $(id).addEventListener("change", () => requestDraw("freq")));
+["pv-xaxis", "pv-fmin", "pv-fmax", "pv-bottom"].forEach(id => $(id).addEventListener("change", () => requestDraw("freq")));
 // Folded boxes keep their open state for the page's session (Section 9.1, item 4).
 if (typeof sessionStorage !== "undefined") {
     document.querySelectorAll("details[id]").forEach(d => {

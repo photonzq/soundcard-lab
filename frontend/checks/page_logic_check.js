@@ -764,6 +764,40 @@ check("log spectrum axis labels 20 Hz (1 = yes)", axLog.ticks.some(t => t.f === 
 check("RTA bands cover tightly from <=20 Hz to >=24000 Hz (1 = yes)",
       bands[0].flo <= 20 && bands[bands.length - 1].fhi >= 24000 ? 1 : 0, 1, 0);
 
+// ---- the lowest and highest frequency of the spectrum and the spectrogram (README, Display) -------------------------
+check("the lists open on Auto and Half the rate (1 = today's range)",
+      elements["f-lo"].value === "auto" && elements["f-hi"].value === "half" ? 1 : 0, 1, 0);
+check("the lowest frequency offers Auto and 10 Hz to 1 kHz",
+      elements["f-lo"].options.map(o => o.value).join(",") === "auto,10,20,50,100,200,500,1000" ? 1 : 0, 1, 0);
+check("the highest frequency offers 1 to 20 kHz and half the rate",
+      elements["f-hi"].options.map(o => o.value).join(",") === "1000,2000,5000,10000,20000,half" ? 1 : 0, 1, 0);
+const axRange = sandbox.freqAxisOf(true, 48000, 48000 / 8192, 100, 10000);
+check("100 Hz to 10 kHz: the log axis's ends (fmin + fmax, Hz)", axRange.fmin + axRange.fmax, 10100, 0);
+check("100 Hz to 10 kHz: tight at both edges (frac(100) + 1 - frac(10000))",
+      axRange.frac(100) + 1 - axRange.frac(10000), 0, 1e-12);
+check("a highest frequency above half the rate draws to half the rate (Hz)",
+      sandbox.freqAxisOf(true, 32000, 32000 / 8192, undefined, 20000).fmax, 16000, 0);
+check("a lowest frequency at or above the highest is not taken: log falls back to 20 Hz",
+      sandbox.freqAxisOf(true, 48000, 48000 / 8192, 1000, 1000).fmin, 20, 0);
+check("... and linear to 0 Hz", sandbox.freqAxisOf(false, 48000, 48000 / 8192, 1000, 500).fmin, 0, 0);
+check("Auto and Half the rate read as no limit (1 = both undefined)",
+      run("freqLimits({value: 'auto'}, {value: 'half'}).every(v => v === undefined)") ? 1 : 0, 1, 0);
+run("fitFreqLists(document.getElementById('f-hi'), 16000)");
+check("at 16 kHz, 10 and 20 kHz are not offered while half the rate is chosen (1 = yes)",
+      elements["f-hi"].options.filter(o => o.hidden).map(o => o.value).join(",") === "10000,20000" ? 1 : 0, 1, 0);
+run("fitFreqLists(document.getElementById('f-hi'), 48000)");
+check("at 48 kHz every choice is offered again", elements["f-hi"].options.filter(o => o.hidden).length, 0, 0);
+elements["f-lo"].value = "100";
+elements["f-hi"].value = "10000";
+run("showSummaries(state || {})");
+check(`the Display summary names a range once one is chosen ("${elements["sum-display"].textContent}") (1 = yes)`,
+      / to /.test(elements["sum-display"].textContent) ? 1 : 0, 1, 0);
+elements["f-lo"].value = "auto";
+elements["f-hi"].value = "half";
+run("showSummaries(state || {})");
+check(`... and none while Auto and Half the rate stand ("${elements["sum-display"].textContent}") (1 = none)`,
+      / to /.test(elements["sum-display"].textContent) ? 0 : 1, 1, 0);
+
 // ---- triggered spectrum checkbox -------------------------------------------------------------------------------------
 check("trigger with scope is unticked by default (0 = off)", elements["spec-triggered"].checked ? 1 : 0, 0, 0);
 elements["spec-triggered"].checked = true;

@@ -162,6 +162,26 @@
                     <option value="log" selected>Logarithmic</option>
                     <option value="lin">Linear</option>
                 </select>
+                <label for="f-lo">Lowest frequency<button type="button" class="info" id="f-range-about-i" data-info="f-range-about" aria-label="Information">&#xE946;</button><span id="f-range-about" class="info-pop" popover="manual">The spectrum and the spectrogram show the frequencies from the lowest to the highest chosen. Auto starts at 20 Hz on the logarithmic axis and at 0 Hz on the linear one; Half the rate ends at the input's half sample rate. Highest frequencies above half the rate are not offered, and a lowest frequency at or above the highest is not taken.</span></label>
+                <select id="f-lo" data-persist>
+                    <option value="auto" selected>Auto</option>
+                    <option value="10">10 Hz</option>
+                    <option value="20">20 Hz</option>
+                    <option value="50">50 Hz</option>
+                    <option value="100">100 Hz</option>
+                    <option value="200">200 Hz</option>
+                    <option value="500">500 Hz</option>
+                    <option value="1000">1 kHz</option>
+                </select>
+                <label for="f-hi">Highest frequency</label>
+                <select id="f-hi" data-persist>
+                    <option value="1000">1 kHz</option>
+                    <option value="2000">2 kHz</option>
+                    <option value="5000">5 kHz</option>
+                    <option value="10000">10 kHz</option>
+                    <option value="20000">20 kHz</option>
+                    <option value="half" selected>Half the rate</option>
+                </select>
                 <label for="units">Units<button type="button" class="info" id="units-about-i" data-info="units-about" aria-label="Information">&#xE946;</button><span id="units-about" class="info-pop" popover="manual">Full scale until physical units are chosen here; the choice is kept for this page. Volts need a channel's factor K, sound pressure its full-scale level, both set on the Calibration page; a channel without them stays in FS or dBFS, and its unit says so. The vertical range and the spectrum's and spectrogram's scales keep their places in their lists, shown as round values in the unit chosen. Ratios (dBc, THD, THD+N, SNR, the crest factor) do not change. The trigger levels and the tone and source levels stay in full scale, as the engine takes them.</span></label>
                 <span><select id="units"></select></span>
                 <p id="units-warn" class="small msg-line status-warning units-line"></p>

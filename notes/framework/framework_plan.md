@@ -8978,6 +8978,7 @@ drain); processor and memory: over the same seconds.*
 | Computer | $f_s$ (Hz) | Frames in the file | Frames compared | Differing | Missed by the reader | Underruns | Gap frames | Read ahead (s) | Engine (% of a core) | Gateway (% of a core) | Gateway memory (MB) | Ended by itself |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Windows | 48000 | 28,800,000 | 28,800,000 | 0 | 0 | 0 | 0 | 4.75 / 5.11 | 3.98 | 1.36 | 26 to 31 | yes |
+| Linux | 48000 | 28,800,000 | 28,800,000 | 0 | 0 | 0 | 0 | 4.78 / 5.12 | 4.28 | 0.76 | 28 to 32 | yes |
 
 ![Figure 138](figures/framework_stream_minimarathon.png)
 
@@ -8986,6 +8987,8 @@ gateway's processor use (bottom) against the position in the file. Drawing: `scr
 from the run's record.*
 
 On Windows (shared output, 48 kHz, the computer's speakers) every one of the 28 800 000 frames of both outputs was the file's, the reader missed none, and the ring never ran low: in the steady state it held 4.75 s to 5.46 s, where Eq. (179) gives 4.76 s to 5.46 s (the 10 ms below is a wake of the feeder later than its 20 ms). In the last 5 s the ring drained, as it must once the file's last frame was written, and the rows ended by themselves. The engine used 4.0 % of a core on average and the gateway 1.4 % (both measured once a second; the peaks of 15 % and 9 % are single seconds), and the gateway's memory stayed between 26 MB and 31 MB for the whole run.
+
+On the Linux mini PC (Ubuntu 24.04, PipeWire's default output at 48 kHz, a headset in the jack, the engine and the gateway built from the same commit by `scripts_archive/stream_nuc_run.sh`) the result was the same: all 28 800 000 frames of both outputs were the file's, none was missed, there was no underrun and no gap, and the rows ended by themselves. The ring held 4.78 s to 5.46 s, Eq. (179)'s range itself; the engine used 4.3 % of a core (at most 6.0 % in a second), the gateway 0.8 % (at most 2.0 %), and the gateway's memory stayed between 28 MB and 32 MB. The same build passed `command_checks`, `arb_stream_check` and the 26 checks of `stream_live_check.py` there.
 
 ### 48.3 The J-test: Dunn's exact samples as a preset
 

@@ -31,10 +31,11 @@ const sliceRowPlot = new Plot($("sg-slice-row"), 10, () => drawMarked.now("spect
 const sliceBinPlot = new Plot($("sg-slice-bin"), 10, () => drawMarked.now("spectrogram"));
 corrPlot.m.l = sliceRowPlot.m.l = sliceBinPlot.m.l = 48;
 
-// The frequency axis shared by the spectrum and the spectrogram (plot.js), linear or logarithmic as the Display
-// panel says.
+// The frequency axis shared by the spectrum and the spectrogram (plot.js), linear or logarithmic and from the lowest
+// to the highest frequency as the Display panel says.
 function freqAxis(rate, df) {
-    return freqAxisOf($("xaxis").value === "log", rate, df);
+    const [lo, hi] = freqLimits($("f-lo"), $("f-hi"));
+    return freqAxisOf($("xaxis").value === "log", rate, df, lo, hi);
 }
 
 function inputRate() {
@@ -732,7 +733,8 @@ function sgPrepare() {
     const P = sgramPlot, waterfall = $("sg-orient").value === "waterfall";
     const F = Math.max(1, Math.round((waterfall ? P.pw : P.ph) * P.dpr));
     const s = sgScale();  // new units or a new calibration repaint too
-    const key = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("sg-cmap").value, $("sg-top").value,
+    const key = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value, $("sg-cmap").value,
+                 $("sg-top").value,
                  $("sg-bottom").value, inputRate(), s.off, s.shift].join(",");
     if (key === sg.key) return;
     sg.key = key;
@@ -1786,7 +1788,10 @@ function optText(id) {
 
 function showSummaries(m) {
     const sys = CalUnits.system();
-    const sDisp = `${optText("xaxis")} frequency axis` +
+    fitFreqLists($("f-hi"), inputRate());  // no highest frequency above half the input's rate offered
+    const range = $("f-lo").value === "auto" && $("f-hi").value === "half" ? "" :
+        `, ${optText("f-lo")} to ${optText("f-hi").replace(/^Half/, "half")}`;
+    const sDisp = `${optText("xaxis")} frequency axis${range}` +
         (sys !== "fs" ? ", " + CalUnits.SYSTEMS[sys].label.replace(/^./, ch => ch.toLowerCase()) : "") +
         (m.running === false ? ", held" : "");
     putText($("sum-display"), sDisp, sDisp);
@@ -2464,7 +2469,7 @@ refreshScopeY = scaleControl("scope-y", {values: () => VRANGE_VALUES,
     set: v => setField($("vrange"), v), text: v => v === "auto" ? "Auto" : listText($("vrange"), v),
     // Auto's range is drawn in the axis's units; the steps go through the list's values (scopeListOf)
     auto: () => scopeAuto ? scopeListOf(Math.max(Math.abs(scopeAuto.ymin), Math.abs(scopeAuto.ymax))) : null});
-$("xaxis").addEventListener("change", requestDraw);
+["xaxis", "f-lo", "f-hi"].forEach(id => $(id).addEventListener("change", requestDraw));
 // Use the side-panel options as the only source of limits. scaleControl steps positive values,
 // so step through one-based positions in ascending order, including for negative dB levels.
 const spectralScales = [];
