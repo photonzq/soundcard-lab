@@ -5,9 +5,10 @@ It starts the engine (both streams in shared mode), the gateway, and Edge with a
 debugging port. A second WebSocket client turns on a quiet tone (it plays through the default output for about ten
 seconds). On the page it sets demodulator 1 to the generator tone, starts PLL 1 on input 1, sets demodulator 2 to the
 PLL, runs auto-phase on demodulator 1, and switches the strip chart between R, X and Y, and θ, with a screenshot after
-each step; it reads the readout table's rows, downloads the readouts and the history as CSV, takes a
-snapshot with the page's button, sets the length of the gateway's history, and collects console errors and uncaught exceptions. At the end it stops
-Edge, the gateway and the engine.
+each step; it reads the readout table's rows, downloads the readouts and the history as CSV, takes a snapshot with
+the page's button, sets the length of the gateway's history, switches on a demodulator that raises the output rate
+and off again (the plots' history kept), holds and resumes the plots (frames taken while held), and collects console
+errors and uncaught exceptions. At the end it stops Edge, the gateway and the engine.
 
     python frontend/checks/lockin_page_render_check.py [--out DIR] [--dbfs -30] [--freq 1500] [--silent]"""
 import argparse
@@ -180,6 +181,43 @@ async def run(args, out):
         check("Clear: the engine started the statistics again", "statistics started again" in smsg, smsg)
         await asyncio.sleep(1.5)
         await cdp.shot(out / "lockin_6_cleared.png")
+        # A demodulator with a short time constant raises the output rate: the plots keep their history across the
+        # new stream (the frames' time is capture time), and after it is off again, the rate back (interfaces.md,
+        # Section 16.2)
+        gen0, n0 = await cdp.js("chart.gen"), await cdp.js("chart.n")
+        await cdp.js(f"{SET}('li-demod', '2')")
+        await cdp.js(f"{SET}('li-ref', 'oscillator')")
+        await cdp.js(f"{SET}('li-freq', '{args.freq}')")
+        await cdp.js(f"{SET}('li-tau', '0.001')")
+        await cdp.js("document.getElementById('li-set').click()")
+        await asyncio.sleep(2.0)
+        rate_hi, n1 = await cdp.js("chart.rate"), await cdp.js("chart.n")
+        await cdp.js("document.getElementById('li-off').click()")
+        await asyncio.sleep(2.0)
+        gen1, n2, rate_lo = await cdp.js("chart.gen"), await cdp.js("chart.n"), await cdp.js("chart.rate")
+        note = await cdp.js("document.getElementById('li-chart-info').textContent")
+        print(f"  a higher rate: {n0} points, {n1} at {rate_hi:g} Sa/s, {n2} back at {rate_lo:g} Sa/s; heading {note!r}")
+        check("a higher output rate: the plots' history not started again", gen1 == gen0 and n1 > n0 and n2 > n1,
+              f"gen {gen0} -> {gen1}, points {n0} -> {n1} -> {n2}")
+        check("a higher output rate: the chart's rate rose and fell back", rate_hi > 100 and abs(rate_lo - 100) < 1e-6,
+              f"{rate_hi} then {rate_lo}")
+        check("a higher output rate: no note of a start afresh", note == "", repr(note))
+        await cdp.js(f"{SET}('li-span', '10')")
+        await asyncio.sleep(0.5)
+        await cdp.shot(out / "lockin_6b_rate_change.png")
+        # Hold: the plots stay as they are while the frames go on into the history
+        await cdp.js("document.getElementById('li-hold').click()")
+        v0, h0 = await cdp.js("viewN()"), await cdp.js("chart.total")
+        await asyncio.sleep(1.5)
+        v1, h1 = await cdp.js("viewN()"), await cdp.js("chart.total")
+        await cdp.js("document.getElementById('li-hold').click()")
+        await asyncio.sleep(0.3)
+        v2 = await cdp.js("viewN()")
+        print(f"  Hold: {v0} points shown, {h1 - h0} frames taken while held, {v2} shown after Resume")
+        check("Hold: the frames shown stay while held, new ones go on into the history", v1 == v0 and h1 > h0,
+              f"shown {v0} -> {v1}, taken {h1 - h0}")
+        check("Resume: the plots show the frames taken while held", v2 >= v0 + (h1 - h0) - 1, f"{v2}")
+        await cdp.js(f"{SET}('li-span', '20')")
         # the Feedback panel (interfaces.md, Section 16.6): a fast demodulator on a fixed oscillator, silent
         await cdp.js("document.getElementById('li-fb-box').open = true")
         await cdp.js(f"{SET}('li-f-ref', 'oscillator')")
