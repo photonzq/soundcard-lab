@@ -2472,7 +2472,18 @@ function outReplyKind(text) {
     return "error";
 }
 
+// Reopen (plan Section 58): enabled while a stream is lost or failed, the engine running on with its results; it opens
+// the same device in the mode shown again.
+const streamGone = s => !!s && (s.state === "device lost" || s.state === "error");
+function showReopen(id, s) {
+    const el = $(id);
+    if (!el) return;
+    const gone = streamGone(s);
+    if (el.disabled !== !gone) el.disabled = !gone;
+}
+
 function showOutputDevice(m) {
+    showReopen("out-reopen", m.output);
     const sel = $("out-device"), outMode = $("out-mode");
     if (!sel || !outMode) return;
     const dv = m.devices || {inputs: [], outputs: []};
@@ -2657,6 +2668,7 @@ function connect() {
 
 $("out-mode").addEventListener("change", () => sendOutput("mode"));
 $("out-device").addEventListener("change", () => sendOutput("device"));
+$("out-reopen").addEventListener("click", () => send({type: "output", mode: $("out-mode").value, device: ""}));
 $("out-refresh").addEventListener("click", () => {
     outRefreshAsked = state && state.devices ? state.devices.refreshes : 0;
     send({type: "devices", action: "refresh"});
