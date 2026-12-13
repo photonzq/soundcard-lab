@@ -2809,7 +2809,7 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   and 8: 8 on $U_1$, 7 on $U_2$ with its ratio to 8, both on the generator tone with the phase offset 0. Each lock-in
   snapshot's demodulator 7 is then $H_m$, corrected as a sweep point at the tone's frequency and sent as
   `impedance_spot`. Stopping turns both demodulators off and the tone off, unless it played before the spot mode
-  started. The lock-in page shows demodulators 7 and 8 while the spot mode runs. The page keeps the spot readings of the last hour, draws one quantity against time over a span of 30 s to 1 h, and saves them as CSV (every quantity from the latest ratio and from its mean, the spread of $|Z|$ and the flags, against time).
+  started. The lock-in page shows demodulators 7 and 8 while the spot mode runs. The page keeps the spot readings of the last hour and draws one quantity against time over a span of 30 s to 1 h. Save spot CSV takes `/impedance/spot.csv` when the lock-in's recording holds frames of demodulator 7 (framework_plan.md, Section 57): every frame, its time in the recording's time base, the spot frequency and the calibration set at the download, $Z$ and every quantity of Eq. 27 from the ratio, without settled, overload, mean or flags columns. Otherwise it saves the page's readings (every quantity from the latest ratio and from its mean, the spread of $|Z|$ and the flags, against time). The Spot panel's Start saving / Stop saving drives the lock-in's recording (`lockin` with `history_record`) and follows `lockin.history_recording`.
 - **Fixture calibration sets.** A set is a JSON file `impedance_sets/<name>.json` in the data folder: `format`
   (`soundcard-impedance-calibration`), `version` (1), `name`, `comment`, `saved_at`, `settings` (the present settings
   when saved), `cfg` (the mode, the inputs, the input type, the outputs, the level, the sweep, `r`, `std`, `skip`,
@@ -2818,7 +2818,9 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
 - **Routes.** `GET /impedance` (the page), `/impedance/result.csv` (the corrected sweep with every quantity of Eq. 27,
   the coherence, the flags and $H_m$, after comment lines naming the run, the mode, $R$, the standard, the set and the
   skipped steps), `/impedance/result.zma` (frequency, $|Z|$ and phase), `/impedance/ts.csv` (extracted loudspeaker
-  Thiele–Small parameters and diagnostics, 404 without a valid T/S fit), `/impedance/sets/{name}.json` (a saved set)
+  Thiele–Small parameters and diagnostics, 404 without a valid T/S fit), `/impedance/spot.csv` (the spot readings
+  from the lock-in's recording, written as read; 404, HEAD included, without frames of demodulator 7),
+  `/impedance/sets/{name}.json` (a saved set)
   and `/impedance/set/current.json` (the present steps as a set). The Files page's snapshots carry the corrected sweep
   as the trace `impedance`, its title naming the set and the skipped steps.
 - **Loudspeaker Thiele–Small parameters (`gateway/src/ts_params.{h,cpp}`).** A collapsible **Loudspeaker Thiele–Small**

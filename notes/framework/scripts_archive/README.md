@@ -836,3 +836,7 @@ vert`, so the row is one line again. | Historical |
 | `limits/sweeps_checks_ranges.py` | The Sweeps reference data and page check with cases past the memory guard and below the old level floor. | Historical |
 | `limits/notes_picks_interfaces.py` | The contract's 27 sentences with the new ranges. | Historical |
 | `limits/notes_picks_plan.py` | Plan Section 57's account of the user's picks (Table 117) and the review's Removed table. | Historical |
+| `limits/impedance_spot_disk.py` | Save spot CSV from the lock-in's recording: `lkd_each_frame`, the route `/impedance/spot.csv`, the files accessors, the Spot panel's Start saving / Stop saving. | Historical |
+| `limits/files_check_spot.py` | The spot CSV checks in `gateway/checks/files_check.cpp`. | Historical |
+| `limits/impedance_page_check_saving.py` | The Spot panel's saving button in `frontend/checks/impedance_page_check.js`. | Historical |
+| `limits/notes_spot_disk.py` | Plan Section 57's paragraph on the spot CSV, the contract's sentences, the review's row and these rows. | Historical |
