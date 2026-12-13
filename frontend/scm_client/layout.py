@@ -19,9 +19,10 @@ MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 2
-RESULTS_VERSION = 4  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
+RESULTS_VERSION = 5  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
-MAX_RESULT_SLOTS = 9
+# 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
+MAX_RESULT_SLOTS = 10
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256
 MAX_STREAMS = 8
@@ -162,6 +163,17 @@ RESULT_BUFFER = _struct([
 # A spectrum result's own info at byte 152 of its buffer header (SpectrumResultInfo; framework_plan.md, Section 51).
 SPECTRUM_INFO_OFFSET = 152
 SPECTRUM_INFO = _struct([("rejected_segments", "<u8", 0)], 8)
+# The scope's triggered average (plan Section 52): ScopeResultInfo at byte 152 of the scope's results (slot 0) and of
+# slot 9, `scope_average` (kind 10, the average at full rate); flag RESF_AVERAGED on a scope result that holds it;
+# command 48 sets it (iargs[0] action 0 set, 1 stop, 2 continue, 3 start again; [1] mode 0 off, 1 linear, 2
+# exponential; [2] count). Bit 18 of code 33's iargs[2] asks for the spectrum's vector average.
+SCOPE_INFO_OFFSET = 152
+SCOPE_INFO = _struct([("records", "<u8", 0), ("skipped", "<u8", 8), ("generation", "<u8", 16), ("mode", "<u4", 24),
+                      ("count", "<u4", 28), ("held", "<u4", 32), ("complete", "<u4", 36)], 40)
+RES_SCOPE_AVG, SCOPE_AVG_SLOT = 10, 9
+RESF_AVERAGED = 1 << 9
+CMD_SCOPE_AVERAGE = 48
+SPECTRUM_VECTOR_BIT = 1 << 18
 RESULT_SEQ = 0
 RES_SCOPE, RES_SPECTRUM, RES_RESPONSE = 1, 2, 3
 RESF_MINMAX, RESF_TRIGGERED, RESF_BREAK, RESF_COMPLETE = 1 << 0, 1 << 1, 1 << 2, 1 << 3
@@ -245,6 +257,7 @@ CHECKED = {
     "ResultSlotInfo": RESULT_SLOT_INFO, "ResultBuffer": RESULT_BUFFER, "DeviceListHeader": DEVICE_LIST_HEADER,
     "DeviceRecord": DEVICE_RECORD, "PersistResultInfo": PERSIST_INFO, "HarmonicsResultInfo": HARMONICS_INFO,
     "SpectrumResultInfo": SPECTRUM_INFO,
+    "ScopeResultInfo": SCOPE_INFO,
 }
 EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic words read through the helper library)
     ("StateRecord", "seq"): STATE_RECORD_SEQ, ("StateRecord", "fields"): STATE_RECORD_FIELDS,

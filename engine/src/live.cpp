@@ -7,6 +7,10 @@
 #include <cstring>
 #include <vector>
 
+// the triggered average's helpers, defined with its functions below (plan Section 52)
+static void savg_restart(Live* L);
+static void every_trace_as_needed(Live* L);
+
 bool live_init(Live* L, StreamViews* in, void* results, uint32_t scope_slot, uint32_t spectrum_slot,
                uint64_t max_trace_frames, uint32_t max_nfft) {
     std::memset(L, 0, sizeof(*L));
@@ -75,6 +79,9 @@ void live_free(Live* L) {
     std::free(L->cross);
     if (L->welch_ready) welch_free(&L->welch);
     persist_free(&L->persist);
+    if (L->savg_ready) scope_average_free(&L->savg);
+    std::free(L->savg_rec);
+    std::free(L->savg_out);
     std::memset(L, 0, sizeof(*L));
 }
 
@@ -87,9 +94,17 @@ bool live_set_scope(Live* L, const LiveScopeSettings* s) {
     // its traces incomparable with the counted ones, so the picture starts again (other settings keep it).
     const uint64_t pre = s->scope.pre_frames < s->scope.span ? s->scope.pre_frames : s->scope.span;
     const bool same_axis = L->scope_on && L->scope.cfg.span == s->scope.span && L->scope.cfg.pre_frames == pre;
+    // the average starts again when what decides its records changes: the trigger, the mode, the span or the
+    // position (a new pixel count leaves it, plan Section 52)
+    const bool same_records = L->scope_on && std::memcmp(&L->scope_set.scope, &s->scope, sizeof(s->scope)) == 0;
     L->scope_set = *s;
     scope_init(&L->scope, &s->scope);
-    scope_every_trace(&L->scope, L->persist_on);  // every trace for the persistence, else one trigger at a time
+    L->scope_on = true;
+    if (L->savg_ready && scope_average_on(&L->savg) && !same_records) {
+        scope_average_set(&L->savg, L->savg.mode, L->savg.count, s->scope.span, pre);
+        savg_restart(L);
+    }
+    every_trace_as_needed(L);  // every trace for the persistence or the average, else one trigger at a time
     L->scope_on = true;
     if (L->persist_on && !same_axis) {
         persist_clear(&L->persist);
@@ -117,14 +132,14 @@ bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double 
         persist_free(&L->persist);  // the buffers (up to 80 MB) go when the persistence is off
         L->persist.generation = generation + 1;
         L->persist_on = false;
-        scope_every_trace(&L->scope, false);  // one trigger at a time again: traces may overlap
+        every_trace_as_needed(L);  // one trigger at a time again, unless the average wants every trace
         L->persist_tag = tag;
         return true;
     }
     if (!(rate_hz >= 0.5 && rate_hz <= 100.0)) return false;
     if (!persist_set(&L->persist, cfg, L->channels)) return false;
     L->persist_on = true;
-    scope_every_trace(&L->scope, true);  // every trigger whose trace does not overlap the one before
+    every_trace_as_needed(L);  // every trigger whose trace does not overlap the one before
     L->persist_every = static_cast<uint64_t>(L->fs / rate_hz);
     if (L->persist_every == 0) L->persist_every = 1;
     L->persist_due = true;
@@ -135,6 +150,59 @@ bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double 
     return true;
 }
 
+bool live_savg_init(Live* L, uint32_t slot) {
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
+    if (slot >= h->slot_count || h->slots[slot].kind != RES_SCOPE_AVG || h->slots[slot].max_channels < L->channels ||
+        h->slots[slot].max_points < L->max_trace_frames)
+        return false;
+    if (!scope_average_init(&L->savg, L->channels, L->max_trace_frames)) return false;
+    const size_t rec = static_cast<size_t>(L->max_trace_frames + 2 * kAvgHalf) * L->channels;
+    L->savg_rec = static_cast<float*>(std::malloc(rec * sizeof(float)));
+    L->savg_out = static_cast<float*>(std::malloc(static_cast<size_t>(L->max_trace_frames) * L->channels * sizeof(float)));
+    if (L->savg_rec == nullptr || L->savg_out == nullptr) {
+        scope_average_free(&L->savg);
+        return false;
+    }
+    L->savg_slot = slot;
+    L->savg_ready = true;
+    return true;
+}
+
+// Every trigger whose trace does not overlap the one before, for the persistence and for the average; else one
+// trigger at a time.
+static void every_trace_as_needed(Live* L) {
+    scope_every_trace(&L->scope, L->persist_on || (L->savg_ready && scope_average_on(&L->savg)));
+}
+
+static void savg_restart(Live* L) {
+    scope_average_clear(&L->savg);
+    L->savg_q_count = 0;
+    L->savg_dirty = false;
+    L->savg_force = true;
+}
+
+bool live_scope_average(Live* L, ScopeAverageMode mode, uint32_t count) {
+    if (!L->savg_ready) return false;
+    const uint64_t span = L->scope_on ? L->scope.cfg.span : 2;
+    const uint64_t pre = L->scope_on ? L->scope.cfg.pre_frames : 0;
+    if (!scope_average_set(&L->savg, mode, count, span < 2 ? 2 : span, pre)) return false;
+    savg_restart(L);
+    every_trace_as_needed(L);
+    return true;
+}
+
+void live_scope_average_hold(Live* L, bool held) {
+    if (!L->savg_ready) return;
+    L->savg.held = held;
+    L->savg_force = true;
+}
+
+void live_scope_average_restart(Live* L) {
+    if (!L->savg_ready) return;
+    L->savg.held = false;
+    savg_restart(L);
+}
+
 void live_scope_arm(Live* L) { scope_arm(&L->scope); }
 void live_scope_off(Live* L) { L->scope_on = false; }
 
@@ -143,6 +211,7 @@ bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling,
     if (cfg->nfft < 16 || cfg->nfft > L->max_nfft || cfg->hop == 0 || cfg->hop > cfg->nfft) return false;
     WelchConfig c = *cfg;
     c.channels = L->channels;
+    if (!triggered) c.vector = false;  // a vector average needs the frames aligned to triggers (plan Section 52)
     c.sample_rate = L->fs;
     if (L->welch_ready) welch_free(&L->welch);
     L->welch_ready = welch_init(&L->welch, &c);
@@ -187,17 +256,26 @@ void live_spectrum_hold(Live* L, bool held) {
     if (held && L->welch.segments > 0) publish_spectrum(L);  // the held average, flagged, stays published
 }
 
-static void publish_scope(Live* L, const ScopeTrace* t) {
+// The average's state as the scope's results carry it at byte 152 (ScopeResultInfo; plan Section 52).
+static ScopeResultInfo savg_info(const Live* L) {
+    ScopeResultInfo info = {};
+    if (!L->savg_ready) return info;
+    const ScopeAverage* a = &L->savg;
+    info.records = a->records;
+    info.skipped = a->skipped;
+    info.generation = a->generation;
+    info.mode = a->mode;
+    info.count = a->count;
+    info.held = a->held ? 1u : 0u;
+    info.complete = scope_average_complete(a) ? 1u : 0u;
+    return info;
+}
+
+// Publish interleaved frames tr (a trace from the ring, or the average) in the scope's slot, reduced to min-max pairs
+// beyond max_points. first_index and the trigger time are those of the trace, or of the average's newest record.
+static void publish_scope_values(Live* L, const float* tr, uint64_t frames, uint64_t first_index, double trigger_time,
+                                 double x0, bool triggered, uint32_t extra_flags) {
     const uint32_t ch = L->channels;
-    const uint64_t K = L->in->hdr->largest_write_frames;
-    LossyCopy c = ring_copy_lossy(&L->in->ring, t->first_index, t->frames, K, L->trace);
-    if (c.frames == 0 || c.first_index != t->first_index) {
-        // The trace's start was overwritten before it could be copied; in Single mode re-arm so the scope never stays
-        // silently stopped without publishing a trace.
-        if (L->scope.cfg.mode == TRIG_SINGLE && L->scope.stopped) scope_arm(&L->scope);
-        return;
-    }
-    const uint64_t frames = c.frames;
     ResultBuffer* b = results_begin(L->res, L->scope_slot);
     float* v = results_values(b);
     const uint32_t maxp = L->scope_set.max_points;
@@ -206,7 +284,7 @@ static void publish_scope(Live* L, const ScopeTrace* t) {
     if (frames <= maxp) {
         points = static_cast<uint32_t>(frames);
         for (uint32_t k = 0; k < ch; ++k)
-            for (uint64_t i = 0; i < frames; ++i) v[k * points + i] = L->trace[i * ch + k];
+            for (uint64_t i = 0; i < frames; ++i) v[k * points + i] = tr[i * ch + k];
         dx = 1.0 / L->fs;
     } else {
         // Minimum-maximum pairs: pair j covers frames [j * frames / pairs, (j + 1) * frames / pairs).
@@ -216,9 +294,9 @@ static void publish_scope(Live* L, const ScopeTrace* t) {
             for (uint32_t j = 0; j < pairs; ++j) {
                 uint64_t a = j * frames / pairs, e = (j + 1) * frames / pairs;
                 if (e <= a) e = a + 1;
-                float lo = L->trace[a * ch + k], hi = lo;
+                float lo = tr[a * ch + k], hi = lo;
                 for (uint64_t i = a + 1; i < e; ++i) {
-                    float x = L->trace[i * ch + k];
+                    float x = tr[i * ch + k];
                     lo = x < lo ? x : lo;
                     hi = x > hi ? x : hi;
                 }
@@ -229,24 +307,72 @@ static void publish_scope(Live* L, const ScopeTrace* t) {
         dx = static_cast<double>(frames) / pairs / L->fs;
         flags |= RESF_MINMAX;
     }
-    if (t->triggered) flags |= RESF_TRIGGERED;
+    if (triggered) flags |= RESF_TRIGGERED;
     if (L->filtered_active) flags |= RESF_FILTERED;
     if (L->scope.stopped) flags |= RESF_STOPPED;
-    if (L->last_break != UINT64_MAX && L->last_break > t->first_index && L->last_break < t->first_index + frames)
+    if (!(extra_flags & RESF_AVERAGED) && L->last_break != UINT64_MAX && L->last_break > first_index &&
+        L->last_break < first_index + frames)
         flags |= RESF_BREAK;
+    flags |= extra_flags;
     b->kind = RES_SCOPE;
     b->channels = ch;
     b->points = points;
     b->flags = flags;
-    b->first_index = t->first_index;
-    b->end_index = t->first_index + frames;
-    b->trigger_time = t->trigger_time;
-    b->x0 = (static_cast<double>(t->first_index) - t->trigger_time) / L->fs;
+    b->first_index = first_index;
+    b->end_index = first_index + frames;
+    b->trigger_time = trigger_time;
+    b->x0 = x0;
     b->dx = dx;
     b->sample_rate = L->fs;
     b->trigger_channel = L->scope_set.scope.trigger.channel;
     b->trace_frames = frames;
+    const ScopeResultInfo info = savg_info(L);
+    std::memcpy(b->pad, &info, sizeof(info));  // the scope's own info at byte 152 (plan Section 52)
     results_publish(L->res, L->scope_slot, b);
+}
+
+static void publish_scope(Live* L, const ScopeTrace* t) {
+    const uint64_t K = L->in->hdr->largest_write_frames;
+    LossyCopy c = ring_copy_lossy(&L->in->ring, t->first_index, t->frames, K, L->trace);
+    if (c.frames == 0 || c.first_index != t->first_index) {
+        // The trace's start was overwritten before it could be copied; in Single mode re-arm so the scope never stays
+        // silently stopped without publishing a trace.
+        if (L->scope.cfg.mode == TRIG_SINGLE && L->scope.stopped) scope_arm(&L->scope);
+        return;
+    }
+    publish_scope_values(L, L->trace, c.frames, t->first_index, t->trigger_time,
+                         (static_cast<double>(t->first_index) - t->trigger_time) / L->fs, t->triggered, 0);
+}
+
+// The average: the reduced trace in the scope's slot, and, when `full`, the full-rate rows in slot 9.
+static void publish_average(Live* L, bool full) {
+    const ScopeAverage* a = &L->savg;
+    scope_average_frames(a, L->savg_out);
+    const double t0 = L->savg_last_trigger - static_cast<double>(a->pre);
+    const uint64_t first = t0 > 0.0 ? static_cast<uint64_t>(std::floor(t0)) : 0;
+    const double x0 = -static_cast<double>(a->pre) / L->fs;
+    publish_scope_values(L, L->savg_out, a->span, first, L->savg_last_trigger, x0, true, RESF_AVERAGED);
+    if (!full) return;
+    ResultBuffer* b = results_begin(L->res, L->savg_slot);
+    float* v = results_values(b);
+    const uint32_t ch = L->channels;
+    for (uint32_t c = 0; c < ch; ++c)
+        for (uint64_t i = 0; i < a->span; ++i) v[c * a->span + i] = L->savg_out[i * ch + c];
+    b->kind = RES_SCOPE_AVG;
+    b->channels = ch;
+    b->points = static_cast<uint32_t>(a->span);
+    b->flags = RESF_AVERAGED | RESF_TRIGGERED | (L->filtered_active ? static_cast<uint32_t>(RESF_FILTERED) : 0u);
+    b->first_index = first;
+    b->end_index = first + a->span;
+    b->trigger_time = L->savg_last_trigger;
+    b->x0 = x0;
+    b->dx = 1.0 / L->fs;
+    b->sample_rate = L->fs;
+    b->trigger_channel = L->scope_set.scope.trigger.channel;
+    b->trace_frames = a->span;
+    const ScopeResultInfo info = savg_info(L);
+    std::memcpy(b->pad, &info, sizeof(info));
+    results_publish(L->res, L->savg_slot, b);
 }
 
 static void publish_spectrum(Live* L) {
@@ -580,8 +706,10 @@ static void publish_persist(Live* L, uint64_t newest) {
 static void queue_triggered_spectrum(Live* L, const ScopeTrace& trace) {
     if (!trace.triggered || !L->spectrum_on || !L->welch_ready || !L->spectrum_triggered || L->trig_spec_pending)
         return;
-    // Start on the first complete sample at or after the interpolated crossing, independent of the scope pretrigger.
+    // Start on the first complete sample at or after the interpolated crossing, independent of the scope pretrigger;
+    // the vector average rotates the frame back by the fraction between them (plan Section 52).
     L->trig_spec_start = static_cast<uint64_t>(std::ceil(trace.trigger_time));
+    L->trig_spec_shift = static_cast<double>(L->trig_spec_start) - trace.trigger_time;
     L->trig_spec_pending = true;
 }
 
@@ -604,6 +732,15 @@ uint32_t live_poll(Live* L) {
     // spectrum and the trace on the page come from the same event.
     auto take = [&](const ScopeTrace& tr) {
         if (L->persist_on) persist_trace(L, tr);
+        // the average's triggers wait for the frames of their records (plan Section 52)
+        if (L->savg_ready && scope_average_on(&L->savg) && tr.triggered) {
+            if (L->savg_q_count < 64) {
+                L->savg_queue[(L->savg_q_head + L->savg_q_count) % 64] = tr.trigger_time;
+                ++L->savg_q_count;
+            } else {
+                ++L->savg.skipped;
+            }
+        }
         last = tr;
         have_last = true;
     };
@@ -633,10 +770,52 @@ uint32_t live_poll(Live* L) {
     if (L->scope_on) {  // traces whose post-trigger frames have now arrived, or an auto or free-running trace
         while (scope_feed(&L->scope, nullptr, 1, newest, 0, true, newest, &t)) take(t);
     }
-    if (have_last) {
+    const bool averaging = L->savg_ready && scope_average_on(&L->savg);
+    if (averaging) {  // the records whose frames have arrived: copied, resampled and added
+        const uint64_t K = L->in->hdr->largest_write_frames;
+        const uint64_t need = scope_average_record_frames(&L->savg);
+        while (L->savg_q_count > 0) {
+            const double tt = L->savg_queue[L->savg_q_head];
+            const double t0 = tt - static_cast<double>(L->savg.pre);
+            const uint64_t first = scope_average_first_frame(&L->savg, tt);
+            if (newest < first + need) break;  // its last frames are still to come
+            L->savg_q_head = (L->savg_q_head + 1) % 64;
+            --L->savg_q_count;
+            const bool too_early = std::floor(t0) < static_cast<double>(kAvgHalf - 1);
+            const bool broken = L->last_break != UINT64_MAX && L->last_break > first && L->last_break < first + need;
+            LossyCopy c = {};
+            if (!too_early && !broken) c = ring_copy_lossy(&L->in->ring, first, need, K, L->savg_rec);
+            if (too_early || broken || c.frames != need || c.first_index != first) {
+                if (!L->savg.held && !scope_average_complete(&L->savg)) ++L->savg.skipped;
+                continue;
+            }
+            if (scope_average_add(&L->savg, L->savg_rec, tt)) {
+                L->savg_dirty = true;
+                L->savg_last_trigger = tt;
+            }
+        }
+        // Single with a linear count: armed again until the average is complete
+        if (L->scope.cfg.mode == TRIG_SINGLE && L->scope.stopped && L->savg.mode == SAVG_LINEAR && L->savg.count > 0 &&
+            !L->savg.held && !scope_average_complete(&L->savg))
+            scope_arm(&L->scope);
+    }
+    if (averaging && L->savg.records > 0) {
+        // the average in place of the traces, at most 30 times a second of capture (the full rate at most 10)
+        if (L->savg_force || (L->savg_dirty && newest >= L->savg_next_view)) {
+            const bool full = L->savg_force || newest >= L->savg_next_full || scope_average_complete(&L->savg);
+            publish_average(L, full);
+            ++published;
+            L->savg_dirty = false;
+            L->savg_force = false;
+            L->savg_next_view = newest + static_cast<uint64_t>(L->fs / 30.0);
+            if (full) L->savg_next_full = newest + static_cast<uint64_t>(L->fs / 10.0);
+        }
+        if (have_last) queue_triggered_spectrum(L, last);
+    } else if (have_last) {
         publish_scope(L, &last);
         ++published;
         queue_triggered_spectrum(L, last);
+        L->savg_force = false;
     }
     if (L->persist_on) {
         // A snapshot after a setting, and then at most at the rate: while traces come in, and in seconds while the
@@ -666,6 +845,7 @@ uint32_t live_poll(Live* L) {
                 LossyCopy c = ring_copy_lossy(&L->in->ring, L->trig_spec_start, nfft, K, L->trig_spec_buf);
                 if (c.frames == nfft && c.first_index == L->trig_spec_start) {
                     welch_break(&L->welch);
+                    welch_set_shift(&L->welch, L->trig_spec_shift);
                     welch_feed(&L->welch, L->trig_spec_buf, nfft, L->trig_spec_start);
                     if (L->welch.segments > 0) {
                         publish_spectrum(L);

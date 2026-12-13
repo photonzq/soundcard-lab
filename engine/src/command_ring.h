@@ -34,6 +34,10 @@ enum CommandCode : uint32_t {
     // becomes; args[0] the length (records or seconds; 0 or less: infinite), [1] snapshots per second, [4] a tag the
     // pictures carry back. Every setting clears the picture.
     CMD_PERSIST_SET = 39,
+    // The scope's triggered average (plan Section 52): iargs[0] action (0 set and start again, 1 stop, 2 continue,
+    // 3 start again), iargs[1] mode (0 off, 1 linear, 2 exponential), iargs[2] count (linear: records in a complete
+    // average, 0 until stopped; exponential: the time constant in records, at least 1).
+    CMD_SCOPE_AVERAGE = 48,
     // The generator's other sources (Section 12).
     CMD_SOURCE_SET = 40,
     CMD_SOURCE_OFF = 41,

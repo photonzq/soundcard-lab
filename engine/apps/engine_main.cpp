@@ -80,6 +80,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_SPECTRUM_CROSS: return "SPECTRUM_CROSS";
     case CMD_SPECTRUM_HOLD: return "SPECTRUM_HOLD";
     case CMD_PERSIST_SET: return "PERSIST_SET";
+    case CMD_SCOPE_AVERAGE: return "SCOPE_AVERAGE";
     case CMD_SOURCE_SET: return "SOURCE_SET";
     case CMD_SOURCE_OFF: return "SOURCE_OFF";
     case CMD_SOURCE_BURST: return "SOURCE_BURST";
@@ -747,6 +748,11 @@ int main(int argc, char** argv) {
         persist_keep.y_max[c] = 1.0f;
     }
     double persist_rate = 10.0, persist_tag = 0.0;
+    // The scope's triggered average as the last SCOPE_AVERAGE left it, set again after a reopen (Section 52).
+    struct {
+        ScopeAverageMode mode = SAVG_OFF;
+        uint32_t count = 0;
+    } savg_keep;
     // The input filter (input_filter.h; interfaces.md, Section 20): the sections the gateway staged (code 90), the
     // filter applied to each channel, kept across a reopen of the input at the same sample rate, and what the filter
     // slot showed last.
@@ -879,6 +885,10 @@ int main(int argc, char** argv) {
             std::printf("scope persistence could not be set up\n");
         else if ((persist_keep.flags & PERSIST_ON) && !live_set_persist(&live, &persist_keep, persist_rate, persist_tag))
             std::printf("scope persistence could not be set again\n");
+        if (!live_savg_init(&live, kScopeAvgSlot))  // the scope's triggered average (Section 52)
+            std::printf("scope average could not be set up\n");
+        else if (savg_keep.mode != SAVG_OFF && !live_scope_average(&live, savg_keep.mode, savg_keep.count))
+            std::printf("scope average could not be set again\n");
         filter_reattach();
         return true;
     };
@@ -1234,6 +1244,41 @@ int main(int argc, char** argv) {
                 reply(r, 0, (c.flags & PERSIST_ON) ? "persistence set" : "persistence off");
                 break;
             }
+            case CMD_SCOPE_AVERAGE: {
+                if (!live_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                const int64_t action = r->iargs[0], mode = r->iargs[1], count = r->iargs[2];
+                if (action < 0 || action > 3) {
+                    DETAIL("requested: action %lld; allowed: 0 set, 1 stop, 2 continue, 3 start again",
+                           static_cast<long long>(action));
+                    fail(r, &status, 3, "average action out of range");
+                    break;
+                }
+                if (action == 0) {
+                    if (mode < 0 || mode > SAVG_EXPONENTIAL || count < 0 || count > 1000000 ||
+                        (mode == SAVG_EXPONENTIAL && count < 1)) {
+                        DETAIL("requested: mode %lld (0 off, 1 linear, 2 exponential), count %lld (0 to 1000000; the "
+                               "exponential's at least 1)", static_cast<long long>(mode), static_cast<long long>(count));
+                        fail(r, &status, 3, "average mode or count out of range");
+                        break;
+                    }
+                    if (!live_scope_average(&live, static_cast<ScopeAverageMode>(mode), static_cast<uint32_t>(count))) {
+                        fail(r, &status, 3, "scope average not available");
+                        break;
+                    }
+                    savg_keep.mode = static_cast<ScopeAverageMode>(mode);
+                    savg_keep.count = static_cast<uint32_t>(count);
+                } else if (action == 3) {
+                    live_scope_average_restart(&live);
+                } else {
+                    live_scope_average_hold(&live, action == 1);
+                }
+                reply(r, 0, action == 0 ? "scope average set" : action == 1 ? "scope average stopped" :
+                                          action == 2 ? "scope average continued" : "scope average started again");
+                break;
+            }
             case CMD_SCOPE_ARM:
             case CMD_SCOPE_OFF:
                 if (!live_ready) {
@@ -1256,6 +1301,7 @@ int main(int argc, char** argv) {
                 const uint32_t average = r->iargs[2] & 0xFF, scaling = (r->iargs[2] >> 8) & 0xFF;
                 const bool triggered = (r->iargs[2] & (1u << 16)) != 0;
                 const bool reject = (r->iargs[2] & (1u << 17)) != 0;  // leave clipped segments out (Section 51)
+                const bool vector = (r->iargs[2] & (1u << 18)) != 0;  // the vector average (Section 52)
                 if (c.nfft < 16 || c.nfft > kMaxNfft) {
                     DETAIL("requested: FFT length %u; allowed: 16 to %u", c.nfft, static_cast<unsigned>(kMaxNfft));
                     fail(r, &status, 3, "FFT length out of range");
@@ -1273,6 +1319,12 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "window/averaging out of range");
                     break;
                 }
+                if (vector && (!triggered || average == AVG_PEAK_HOLD)) {
+                    DETAIL("requested: the vector average with averaging %u%s; it needs the triggered spectrum and a "
+                           "linear, exponential or latest-frame average", average, triggered ? "" : ", not triggered");
+                    fail(r, &status, 3, "vector average needs triggered frames");
+                    break;
+                }
                 if (r->iargs[3] < 0) {
                     DETAIL("requested: averaging count %lld; allowed: 0 or more", static_cast<long long>(r->iargs[3]));
                     fail(r, &status, 3, "averaging count out of range");
@@ -1284,6 +1336,7 @@ int main(int argc, char** argv) {
                 c.average = static_cast<AverageMode>(average);
                 c.average_count = static_cast<uint32_t>(r->iargs[3]);
                 c.reject_overload = reject;
+                c.vector = vector;
                 if (!live_set_spectrum(&live, &c, static_cast<SpectrumScaling>(scaling), frames_of(r->args[1], fs_in),
                                        triggered)) {
                     fail(r, &status, 3, "FFT length too long for results");

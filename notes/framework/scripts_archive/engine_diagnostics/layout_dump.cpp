@@ -138,6 +138,10 @@ int main() {
     F(PersistResultInfo, generation); F(PersistResultInfo, records); F(PersistResultInfo, skipped);
     F(PersistResultInfo, length); F(PersistResultInfo, fade); F(PersistResultInfo, tag); F(PersistResultInfo, dropped);
     end();
+    begin("ScopeResultInfo", sizeof(ScopeResultInfo));
+    F(ScopeResultInfo, records); F(ScopeResultInfo, skipped); F(ScopeResultInfo, generation); F(ScopeResultInfo, mode);
+    F(ScopeResultInfo, count); F(ScopeResultInfo, held); F(ScopeResultInfo, complete);
+    end();
     begin("SpectrumResultInfo", sizeof(SpectrumResultInfo));
     F(SpectrumResultInfo, rejected_segments);
     end();
