@@ -1,7 +1,10 @@
 """Live check: a lost audio device leaves the engine running, the results exportable, and the stream reopenable
-(notes/framework/framework_plan.md, Section 61; interfaces.md, Section 8.12).
+(notes/framework/framework_plan.md, Section 61; interfaces.md, Section 8.12); an engine started without a device runs
+on and opens one from the pages (Section 62).
 
-Two runs, each with its own engine started in shared mode with SCM_TEST_DEVICE_LOSS, which ends one stream a few
+Three runs. The third starts the engine with endpoint indexes that name none (an interface unplugged at the start): the
+engine keeps running, the status says "no input device open", and the main page's Device list opens an input (results
+arrive) and an output, as code 60 and 64 open a stream when none is open. The first two each with its own engine started in shared mode with SCM_TEST_DEVICE_LOSS, which ends one stream a few
 seconds after the start exactly as a lost device ends it (its thread stopped, LOOP_DEVICE_LOST, EV_DEVICE_LOST):
 
 - the input: the input stream turns "device lost" and the engine keeps beating; every page's status names the device
@@ -144,6 +147,48 @@ async def run_output(page, http, port, after):
     check_true("Reopen brings the output back to 'running'", ok, str(stream_state(page.state or {}, "output")))
 
 
+def pick(devices, linux):
+    """The device a page would choose: PipeWire's default on Linux (shared mode takes only it), else the first."""
+    if linux:
+        for d in devices:
+            if d.get("id") == "default":
+                return d
+    return devices[0] if devices else None
+
+
+async def run_none(page, http, port):
+    print("no device at the start")
+    linux = sys.platform.startswith("linux")
+    ok = await page.wait(lambda s: s.get("engine") is not None, 10)
+    check_true("the engine runs although its endpoints were missing at the start", ok)
+    ok = await page.wait(lambda s: s.get("status") == "no input device open", 10)
+    st = page.state or {}
+    check_true("the status says no input device is open", ok, f"{st.get('level')}: {st.get('status')}")
+    check_true("  its detail says how to choose one", "Refresh the device list" in st.get("status_detail", ""),
+               st.get("status_detail", "")[:80])
+    check_true("no input and no output stream in the state", st.get("input") is None and st.get("output") is None)
+    devs = st.get("devices") or {}
+    din, dout = pick(devs.get("inputs") or [], linux), pick(devs.get("outputs") or [], linux)
+    check_true("the device list offers an input and an output", din is not None and dout is not None,
+               f"{len(devs.get('inputs') or [])} inputs, {len(devs.get('outputs') or [])} outputs")
+    if din is None or dout is None:
+        return
+    await page.send(type="views", scope=True, spectrum=True, spectrogram=False, persist=False, readout=True)
+    await page.send(type="input", action="default" if linux else "raw", device=din["id"])  # the Device list's choice
+    ok = await page.wait(lambda s: stream_state(s, "input") == "running", 15)
+    check_true("choosing the input opens it ('running')", ok, f"{din.get('name')}: {page.state.get('input_message')}")
+    have = False
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 10 and not have:
+        async with http.get(f"http://127.0.0.1:{port}/api/trace/spectrum.csv") as r:
+            have = r.status == 200
+        await asyncio.sleep(0.3)
+    check_true("  and results arrive (spectrum.csv answers)", have)
+    await page.send(type="output", mode="shared", device=dout["id"])
+    ok = await page.wait(lambda s: stream_state(s, "output") == "running", 15)
+    check_true("choosing the output opens it ('running')", ok, f"{dout.get('name')}: {page.state.get('output_message')}")
+
+
 async def session(args, which):
     async with ClientSession() as http:
         ws = None
@@ -160,6 +205,8 @@ async def session(args, which):
         try:
             if which == "input":
                 await run_input(page, http, args.port, args.after)
+            elif which == "none":
+                await run_none(page, http, args.port)
             else:
                 await run_output(page, http, args.port, args.after)
         finally:
@@ -169,11 +216,13 @@ async def session(args, which):
 
 def one_run(args, which, logs):
     import os
-    env = dict(os.environ, SCM_TEST_DEVICE_LOSS=f"{which}:{args.after}")
+    env = dict(os.environ) if which == "none" else dict(os.environ, SCM_TEST_DEVICE_LOSS=f"{which}:{args.after}")
     elog = open(logs / f"engine-{which}.log", "w")
     glog = open(logs / f"gateway-{which}.log", "w")
-    eng = subprocess.Popen([str(engine_bin() / programs.ENGINE), "--capture-shared", "--render-shared"], stdout=elog,
-                           stderr=subprocess.STDOUT, env=env)
+    # "none": endpoint indexes that name nothing, as an interface unplugged at the start
+    extra = ["--capture-device", "99", "--render-device", "99"] if which == "none" else []
+    eng = subprocess.Popen([str(engine_bin() / programs.ENGINE), "--capture-shared", "--render-shared"] + extra,
+                           stdout=elog, stderr=subprocess.STDOUT, env=env)
     gw = None
     try:
         time.sleep(1.5)
@@ -203,8 +252,12 @@ def one_run(args, which, logs):
             eng.kill()
         elog.close()
         text = (logs / f"engine-{which}.log").read_text(errors="replace")
-        check_true(f"the engine says the {which} device was disconnected and that it keeps running",
-                   f"the {which} device was disconnected" in text and "the engine keeps running" in text)
+        if which == "none":
+            check_true("the engine says it runs without an input and an output, and how to choose them",
+                       "the engine runs without an input" in text and "the engine runs without an output" in text)
+        else:
+            check_true(f"the engine says the {which} device was disconnected and that it keeps running",
+                       f"the {which} device was disconnected" in text and "the engine keeps running" in text)
         check_true("the engine ran on until the check stopped it (no early 'stopped' before the shutdown)",
                    text.count("stopped\n") <= 1)
 
@@ -225,7 +278,7 @@ def main():
         pass
     print("gateway:", gateway_name())
     logs = Path(tempfile.mkdtemp(prefix="scm-device-loss-check-"))
-    for which in ("input", "output"):
+    for which in ("input", "output", "none"):
         one_run(args, which, logs)
     print("logs in", logs)
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")

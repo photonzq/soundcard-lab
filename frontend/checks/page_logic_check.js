@@ -2758,8 +2758,9 @@ fire("in-reopen");
 check("Reopen asks first, saying the kept results are replaced (1 = yes)",
       confirms.length === qReopen + 1 && /save what you need first/.test(confirms[qReopen]) ? 1 : 0, 1, 0);
 const reIn = sent.slice(nReopen).filter(m => m.type === "input").pop();
-check("  then sends the input in the mode shown, on the same device (1 = yes)",
-      reIn && reIn.action === elements["in-mode"].value && reIn.device === undefined ? 1 : 0, 1, 0);
+check("  then sends the input in the mode shown, on the device selected (1 = yes)",
+      reIn && reIn.action === elements["in-mode"].value && reIn.device === elements["in-device"].value ? 1 : 0, 1, 0);
+check("  the button reads Reopen after a loss (1 = yes)", elements["in-reopen"].textContent === "Reopen" ? 1 : 0, 1, 0);
 const lostOut = JSON.parse(JSON.stringify(state0));
 lostOut.output.state = "error";
 deliver(JSON.stringify(lostOut));
@@ -2767,11 +2768,28 @@ check("Reopen: the output's enabled once its stream failed (1 = yes)", elements[
 nReopen = sent.length;
 fire("out-reopen");
 const reOut = sent.slice(nReopen).filter(m => m.type === "output").pop();
-check("  and sends the output in the mode shown, on the same device (1 = yes)",
-      reOut && reOut.device === "" && reOut.mode === elements["out-mode"].value ? 1 : 0, 1, 0);
+check("  and sends the output in the mode shown, on the device selected (1 = yes)",
+      reOut && reOut.device === elements["out-device"].value && reOut.mode === elements["out-mode"].value ? 1 : 0, 1, 0);
 deliver(JSON.stringify(state0));
 check("Reopen: disabled again once both run (1 = yes)",
       elements["in-reopen"].disabled === true && elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
+// no input open, the device list holding one (plan Section 62): "Open", which opens the device selected
+const noIn = JSON.parse(JSON.stringify(state0));
+delete noIn.input;
+noIn.devices = {inputs: [{id: "in-1", name: "USB interface", in_use: false}], outputs: [], refreshes: 2};
+deliver(JSON.stringify(noIn));
+check("Open: enabled while no input is open and the list holds a device, and reads Open (1 = yes)",
+      elements["in-reopen"].disabled === false && elements["in-reopen"].textContent === "Open" ? 1 : 0, 1, 0);
+nReopen = sent.length;
+const qOpen = confirms.length;
+fire("in-reopen");
+const opened = sent.slice(nReopen).filter(m => m.type === "input").pop();
+check("  it opens the device selected without asking (1 = yes)",
+      opened && opened.device === elements["in-device"].value && confirms.length === qOpen ? 1 : 0, 1, 0);
+noIn.devices.inputs = [];
+deliver(JSON.stringify(noIn));
+check("  and stays disabled while the list holds none (1 = yes)", elements["in-reopen"].disabled === true ? 1 : 0, 1, 0);
+deliver(JSON.stringify(state0));
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

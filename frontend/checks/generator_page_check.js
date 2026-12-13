@@ -2304,8 +2304,8 @@ console.log("the preview's phase trigger");
     const n = sent.length;
     fire(elements["out-reopen"], "click");
     const re = sent.slice(n).map(x => typeof x === "string" ? JSON.parse(x) : x).filter(x => x.type === "output").pop();
-    check("  and sends the output in the mode shown, on the same device (1 = yes)",
-          re && re.device === "" && re.mode === elements["out-mode"].value ? 1 : 0, 1, 0);
+    check("  and sends the output in the mode shown, on the device selected (1 = yes)",
+          re && re.device === elements["out-device"].value && re.mode === elements["out-mode"].value ? 1 : 0, 1, 0);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

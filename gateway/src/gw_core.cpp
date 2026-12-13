@@ -362,7 +362,10 @@ static void check_stream() {
     if (slot < 0) {
         close_stream();
         close_results();
-        gw_set_status("the engine has no input stream", "warning");
+        // an engine without an input (none at its start, or none chosen yet) opens one on code 60 (plan Section 62)
+        gw_set_status("no input device open", "warning",
+                      "The engine runs without an input. Plug the device in, press Refresh the device list in the main "
+                      "page's Input panel, and choose it in its Device list.");
         return;
     }
     const StreamStatus& s = G->state.streams[slot];
