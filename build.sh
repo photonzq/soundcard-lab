@@ -97,13 +97,20 @@ build() {  # project, options, targets...
     (cd "$root/$project" && cmake --preset "$preset" $opts $fresh_arg) || fail "configuring $project failed; the lines above say why."
     for t in "$@"; do
         step "$project ($preset): build $t"
-        if [ "$t" = all ]; then
-            (cd "$root/$project" && cmake --build --preset "$preset") || fail "building $project failed; the lines above say why."
-        else
-            (cd "$root/$project" && cmake --build --preset "$preset" --target "$t") || fail "building $project ($t) failed; the lines above say why."
-        fi
+        target_arg=""; [ "$t" = all ] || target_arg="--target $t"
+        # the output passes through as it comes and is kept, so that the compiler's warnings can be counted
+        # ("file:12:3: warning:"); the exit code travels in a file, since a pipe keeps only the last command's
+        # shellcheck disable=SC2086  # target_arg is two words or none on purpose
+        { (cd "$root/$project" && cmake --build --preset "$preset" $target_arg); echo $? > "$rc_file"; } 2>&1 | tee "$log_file"
+        n=$(grep -cE ': warning( C[0-9]+)?:' "$log_file"); warnings=$((warnings + n))
+        [ "$(cat "$rc_file")" = 0 ] || fail "building $project ($t) failed; the lines above say why."
     done
 }
+
+warnings=0
+log_file=$(mktemp) || fail "mktemp failed: no temporary folder to write the build's output to"
+rc_file=$(mktemp) || fail "mktemp failed"
+trap 'rm -f "$log_file" "$rc_file"' EXIT
 
 if [ $checks = 1 ]; then
     build engine "" all diagnostics
@@ -140,6 +147,7 @@ for project in engine gateway; do
         echo "ninja: $(ninja --version)"
         echo "compiler: $("$compiler" --version 2>/dev/null | head -n 1)"
         echo "c++ flags (release): $(cache_value "$dir" CMAKE_CXX_FLAGS_RELEASE)"
+        echo "compiler warnings in this run: $warnings$( [ "$fresh" = 1 ] || printf ' (in what this run compiled; --fresh compiles and counts everything)')"
         if [ "$project" = gateway ]; then
             # the versions as the libraries record them: HDF5 in hdf5-config-version.cmake, zlib in zlib.h
             hv=""; hd=$(cache_value "$dir" HDF5_DIR)
@@ -192,4 +200,5 @@ if [ $run_checks = 1 ]; then
     [ -n "$failed" ] && fail "check programs failed:$failed"
     echo "all checks passed"
 fi
+printf 'compiler warnings in this run: %s%s\n' "$warnings" "$( [ "$fresh" = 1 ] || printf ' (in what this run compiled; --fresh compiles and counts everything)')"
 echo "done: $engine_exe, $gateway_exe"
