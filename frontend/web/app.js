@@ -542,13 +542,26 @@ const FFT_TARGETS = {
 };
 
 // The buttons' text (the length, the window) and the line under them (bin spacing and noise bandwidth).
+function putText(el, text, title) {
+    if (!el) return;
+    const s = String(text ?? "");
+    if (el.textContent !== s) el.textContent = s;
+    if (title !== undefined) {
+        const t = String(title ?? "");
+        if (el.title !== t) el.title = t;
+    }
+}
+function setCls(el, cls) {
+    if (el && el.className !== cls) el.className = cls;
+}
+
 function showFftPicks() {
     for (const t of Object.values(FFT_TARGETS)) {
         const [lengthId, windowId, resId] = t.ids;
-        $(lengthId).textContent = `${t.length.value} points`;
-        $(windowId).textContent = optText(t.window.id);
-        $(windowId).title = $(windowId).textContent;
-        $(resId).textContent = FftDialog.resolutionText(parseInt(t.length.value, 10), t.window.value, t.rate());
+        putText($(lengthId), `${t.length.value} points`);
+        const winText = optText(t.window.id);
+        putText($(windowId), winText, winText);
+        putText($(resId), FftDialog.resolutionText(parseInt(t.length.value, 10), t.window.value, t.rate()));
     }
     FftDialog.refresh();
     refreshSpectralScales();
@@ -558,19 +571,18 @@ function updateSpecInfo() {
     const bin = state && state.spectrum && state.spectrum.bin_hz;
     const trig = $("spec-triggered").checked ? ", triggered" : "";
     const n = state && state.spectrum ? state.spectrum.nfft : 0;
+    let info = "";
     if ($("rta-on").checked) {
         const b = parseInt($("rta-bands").value, 10) || 3;
-        $("spec-info").textContent = (bin ? `1/${b} octave bands \u00b7 ${n} points, bin ${FftDialog.fmtHz(bin)}`
-                                          : `1/${b} octave bands`) + trig;
+        info = (bin ? `1/${b} octave bands \u00b7 ${n} points, bin ${FftDialog.fmtHz(bin)}`
+                    : `1/${b} octave bands`) + trig;
     } else if (bin) {
-        $("spec-info").textContent = `${n} points \u00b7 bin ${FftDialog.fmtHz(bin)} \u00b7 ` +
+        info = `${n} points \u00b7 bin ${FftDialog.fmtHz(bin)} \u00b7 ` +
             `ENBW ${FftDialog.fmtHz(spectrumEnbw() * bin)}` + trig;
     } else if (trig) {
-        $("spec-info").textContent = "triggered";
-    } else {
-        $("spec-info").textContent = "";
+        info = "triggered";
     }
-    $("spec-info").title = $("spec-info").textContent;  // cut with an ellipsis where the heading is short (MAIN-17)
+    putText($("spec-info"), info, info);  // cut with an ellipsis where the heading is short (MAIN-17)
 }
 
 function rtaFields() {
@@ -1182,7 +1194,10 @@ function crossFields(extra) {
     showFields("crossform", corr ? "corr" : on ? "spec" : "");  // after crosson: the noise line for a spectrum only
     // each list offers every channel but the one chosen in the other: a channel with itself is its own spectrum
     for (const [id, other] of [["cross-a", "cross-b"], ["cross-b", "cross-a"]])
-        for (const o of $(id).options || []) o.disabled = o.value === $(other).value;
+        for (const o of $(id).options || []) {
+            const dis = o.value === $(other).value;
+            if (o.disabled !== dis) o.disabled = dis;
+        }
     const a = parseInt($("cross-a").value || "0", 10) + 1, b = parseInt($("cross-b").value || "1", 10) + 1;
     $("cross-sum").textContent = on ?
         `Cross-spectrum: ${CROSS_TEXT[form] || form}, channels ${a} and ${b}${extra || ""}` :
@@ -1514,22 +1529,20 @@ function showProcessing(m) {
     // the refresh's note on a line of its own under the panel whose button asked, for 6 s (ui_audit.md, MAIN-4)
     for (const panel of ["in", "out"]) {
         const t = refreshNote && refreshNote.panel === panel && Date.now() - refreshNote.at < 6000 ? refreshNote.text : "";
-        $(`${panel}-refresh-note`).textContent = t;
-        $(`${panel}-refresh-note`).title = t;
+        putText($(`${panel}-refresh-note`), t, t);
     }
     streamReply("proc-reply", m, "input_message", "");
     // The panel stays without an input stream, with its device list, so that an input can be chosen here
     // (ui_audit.md, MAIN-20); its lines say there is none.
     if (!s) {
-        $("in-line").textContent = "No input stream.";
-        $("proc-line").textContent = "";
+        putText($("in-line"), "No input stream.");
+        putText($("proc-line"), "");
         $("proc-warning").hidden = true;
         $("proc-changed").hidden = true;
         if (procProblem) $("proc-fold").open = false;
         procProblem = false;
-        $("proc-summary").textContent = "none";
-        $("proc-summary").className = "small";
-        $("proc-summary").title = "No input stream";
+        putText($("proc-summary"), "none", "No input stream");
+        setCls($("proc-summary"), "small");
         return;
     }
     const exclusive = s.share_mode === "exclusive", linux = onLinux(m);
@@ -1544,21 +1557,21 @@ function showProcessing(m) {
         (p.raw_supported ? "; the device also offers Shared, raw." : "; the device does not offer Shared, raw.");
     if (!linux && p && !exclusive && p.effects_known && !p.effects_on.length) line += " No effect is on.";
     if (!linux && p && !exclusive && !p.effects_known) line += " Windows does not list this stream's effects.";
-    $("proc-line").textContent = line;
+    putText($("proc-line"), line);
     const on = p && !exclusive ? p.effects_on : [];
     $("proc-warning").hidden = !on.length;
     if (on.length) {
         const fixed = on.filter(e => p.effects_fixed.includes(e));
-        $("proc-effects").textContent = `Windows applies ${on.join(", ")} to this input, which alters what is measured.` +
-            (fixed.length ? ` The stream cannot switch off ${fixed.join(", ")} itself.` : "");
+        putText($("proc-effects"), `Windows applies ${on.join(", ")} to this input, which alters what is measured.` +
+            (fixed.length ? ` The stream cannot switch off ${fixed.join(", ")} itself.` : ""));
         $("proc-raw").hidden = !(p.raw_supported && !p.raw_active);
         // The system-wide switch is offered only where the stream has no raw input (Section 17.3).
         $("proc-sysfx").hidden = p.sysfx_changed || p.raw_supported;
     }
     $("proc-changed").hidden = !(p && p.sysfx_changed);
     if (p && p.sysfx_changed)
-        $("proc-changed-text").textContent = `Windows' audio enhancements for ${s.device} are switched off for every ` +
-            "program until you restore them or the engine closes.";
+        putText($("proc-changed-text"), `Windows' audio enhancements for ${s.device} are switched off for every ` +
+            "program until you restore them or the engine closes.");
     // Folded to one line while nothing needs the user; open by itself when an effect appears or the setting is
     // changed. Between those changes the user's own opening or folding stands.
     const problem = on.length > 0 || !!(p && p.sysfx_changed);
@@ -1566,15 +1579,14 @@ function showProcessing(m) {
     procProblem = problem;
     const sum = $("proc-summary");
     if (problem) {
-        sum.textContent = on.length ? on.join(", ") + " on" : "Windows setting changed";
-        sum.className = "small status-warning";
+        putText(sum, on.length ? on.join(", ") + " on" : "Windows setting changed", s.device);
+        setCls(sum, "small status-warning");
     } else {
         // the mode by the name of the Mode list, and "no effect on" after a separator (ui_audit.md, MAIN-19)
-        sum.textContent = shortName(s.device) + " — " + modeName(s) +
-            (!exclusive && p && !p.raw_active && p.effects_known ? " \u00b7 no effect on" : "");
-        sum.className = "small";
+        putText(sum, shortName(s.device) + " — " + modeName(s) +
+            (!exclusive && p && !p.raw_active && p.effects_known ? " \u00b7 no effect on" : ""), s.device);
+        setCls(sum, "small");
     }
-    sum.title = s.device;  // the full endpoint name (usability review 4.7)
 }
 
 // The device dropdowns (Section 17.6): filled from the engine's list, the endpoint in use selected; rebuilt only when
@@ -1583,17 +1595,18 @@ const shortName = name => String(name).replace(/\s*\(.*\)\s*$/, "");
 let deviceKey = {input: "", output: ""};
 function fillDevices(select, list, dir) {
     const key = JSON.stringify(list.map(d => [d.id, d.name, d.default]));
-    if (key !== deviceKey[dir]) {
+    if (key !== deviceKey[dir] && document.activeElement !== select) {
         select.innerHTML = "";
         for (const d of list) select.add(new Option(d.name + (d.default ? " (default)" : ""), d.id));
         deviceKey[dir] = key;
     }
     const used = list.find(d => d.in_use);
-    if (used && document.activeElement !== select) select.value = used.id;
+    if (used && document.activeElement !== select && select.value !== used.id) select.value = used.id;
     // the full endpoint name, which a narrow list cuts off and which often differs only in its brackets
     // (usability review 4.7)
     const shown = list.find(d => d.id === select.value);
-    select.title = shown ? shown.name : "";
+    const title = shown ? shown.name : "";
+    if (select.title !== title) select.title = title;
     return used || null;
 }
 
@@ -1602,7 +1615,7 @@ function fillDevices(select, list, dir) {
 function showFilter(m) {
     const f = m.filter;
     if (!f) return;
-    $("filt-line").textContent = "Input filter: " + f.summary;
+    putText($("filt-line"), "Input filter: " + f.summary);
     // each mark keeps its room in its heading, shown by its visibility, so that the heading does not shift (MAIN-20)
     for (const el of document.querySelectorAll(".filtered-mark")) el.classList.toggle("slot-hidden", !f.active);
 }
@@ -1657,37 +1670,45 @@ function showDevices(m) {
         const used = usedIn;
         const p = m.input.processing;
         const mode = m.input.share_mode === "exclusive" ? "exclusive" : (p && p.raw_active ? "raw" : "default");
-        if (document.activeElement !== $("in-mode")) $("in-mode").value = mode;
+        const inMode = $("in-mode");
+        if (document.activeElement !== inMode && inMode.value !== mode) inMode.value = mode;
         // the stream's rate, channels and format, as the Output panel gives them (interfaces.md, Section 17.6); the
         // mode is the Mode list's and the processing line's (ui_audit.md, MAIN-14)
-        $("in-line").textContent = `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}.`;
+        putText($("in-line"), `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}.`);
         // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a format,
         // on Linux where a card of the list does.
         const exclusiveOk = linux ? m.input.share_mode === "exclusive" || dv.inputs.some(d => isCard(d) && d.exclusive)
                                   : !(used && !used.exclusive);
-        for (const o of $("in-mode").options) {
-            if (o.value === "raw") o.disabled = !!(p && !p.raw_supported && m.input.share_mode !== "exclusive");
-            if (o.value === "exclusive") o.disabled = !exclusiveOk;
+        if (document.activeElement !== inMode) {
+            for (const o of inMode.options) {
+                if (o.value === "raw") {
+                    const dis = !!(p && !p.raw_supported && m.input.share_mode !== "exclusive");
+                    if (o.disabled !== dis) o.disabled = dis;
+                }
+                if (o.value === "exclusive" && o.disabled !== !exclusiveOk) o.disabled = !exclusiveOk;
+            }
         }
     }
     const out = m.output;
     const usedOut = fillDevices($("out-device"), dv.outputs, "output");  // also without a stream (MAIN-20)
     streamReply("out-reply", m, "output_message", "");
     if (!out) {
-        $("out-line").textContent = "No output stream.";
-        $("out-summary").textContent = "none";
-        $("out-summary").title = "No output stream";
+        putText($("out-line"), "No output stream.");
+        putText($("out-summary"), "none", "No output stream");
     }
     if (out) {
         const used = usedOut;
-        if (document.activeElement !== $("out-mode")) $("out-mode").value = out.share_mode;
+        const outMode = $("out-mode");
+        if (document.activeElement !== outMode && outMode.value !== out.share_mode) outMode.value = out.share_mode;
         const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
                                   : !(used && !used.exclusive);
-        for (const o of $("out-mode").options) if (o.value === "exclusive") o.disabled = !exclusiveOk;
-        $("out-line").textContent =
-            `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${modeName(out, false)}.`;
-        $("out-summary").textContent = shortName(out.device) + " \u2014 " + modeName(out, false);
-        $("out-summary").title = out.device;  // the full endpoint name (usability review 4.7)
+        if (document.activeElement !== outMode) {
+            for (const o of outMode.options)
+                if (o.value === "exclusive" && o.disabled !== !exclusiveOk) o.disabled = !exclusiveOk;
+        }
+        putText($("out-line"),
+            `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${modeName(out, false)}.`);
+        putText($("out-summary"), shortName(out.device) + " \u2014 " + modeName(out, false), out.device);
     }
 }
 
@@ -1759,33 +1780,38 @@ function optText(id) {
 
 function showSummaries(m) {
     const sys = CalUnits.system();
-    $("sum-display").textContent = `${optText("xaxis")} frequency axis` +
+    const sDisp = `${optText("xaxis")} frequency axis` +
         (sys !== "fs" ? ", " + CalUnits.SYSTEMS[sys].label.replace(/^./, ch => ch.toLowerCase()) : "") +
         (m.running === false ? ", held" : "");
-    $("sum-scope").textContent = `${optText("span")}, ${optText("tmode")}` +
+    putText($("sum-display"), sDisp, sDisp);
+    const sScope = `${optText("span")}, ${optText("tmode")}` +
         ($("scope-state").textContent ? " · " + $("scope-state").textContent.replace(/^Scope /, "") : "");
+    putText($("sum-scope"), sScope, sScope);
     // a separator before the window, whose name holds a comma ("Blackman-Harris, 7 terms"; ui_audit.md, MAIN-19)
     const enbwOf = t => {
         const rate = t.rate(), n = parseInt(t.length.value, 10);
         return rate > 0 && n > 0 ? ` \u00b7 ENBW ${FftDialog.fmtHz(FftDialog.enbwBins(t.window.value) * rate / n)}` : "";
     };
-    $("sum-spectrum").textContent = `${optText("nfft")} points \u00b7 ${optText("window")}` + enbwOf(FFT_TARGETS.spectrum);
-    $("sum-spectrogram").textContent = `${optText("sg-nfft")} points` + enbwOf(FFT_TARGETS.spectrogram) +
-        `, ${optText("sg-history")}`;
-    $("sum-measure").textContent = m.measure ? `${m.measure.f_lo} to ${m.measure.f_hi} Hz` : "";
-    $("sum-tone").textContent = $("tone-state").textContent;
+    const sSpec = `${optText("nfft")} points \u00b7 ${optText("window")}` + enbwOf(FFT_TARGETS.spectrum);
+    putText($("sum-spectrum"), sSpec, sSpec);
+    const sSg = `${optText("sg-nfft")} points` + enbwOf(FFT_TARGETS.spectrogram) + `, ${optText("sg-history")}`;
+    putText($("sum-spectrogram"), sSg, sSg);
+    const sMeas = m.measure ? `${m.measure.f_lo} to ${m.measure.f_hi} Hz` : "";
+    putText($("sum-measure"), sMeas, sMeas);
+    const sTone = $("tone-state").textContent;
+    putText($("sum-tone"), sTone, sTone);
     // A status line that only repeats its box's summary is hidden (the scope's run state and the averaging progress
     // are hidden in the page itself and feed their summaries); one that says more stays.
-    $("tone-state").hidden = true;
-    $("sum-tone").className = $("tone-state").className;  // the accent colour while it plays, or its reply's colour
+    if (!$("tone-state").hidden) $("tone-state").hidden = true;
+    setCls($("sum-tone"), $("tone-state").className);  // the accent colour while it plays, or its reply's colour
     const playing = (m.sources || []).filter(x => x.on || x.playing).length;
-    $("sum-sources").textContent = playing ? `${playing} playing` : "none playing";
-    $("sum-sources").className = "small" + (playing ? " accent-text" : "");
-    $("sum-engine").textContent = m.status;
+    const sSrc = playing ? `${playing} playing` : "none playing";
+    putText($("sum-sources"), sSrc, sSrc);
+    setCls($("sum-sources"), "small" + (playing ? " accent-text" : ""));
+    putText($("sum-engine"), m.status, m.status);
     inputSilent = /^input silent\b/.test(m.status || "");
-    $("sum-events").textContent = m.events && m.events.length ? `latest: ${m.events[m.events.length - 1].name}` : "none";
-    for (const id of ["sum-display", "sum-scope", "sum-spectrum", "sum-spectrogram", "sum-measure", "sum-tone",
-                      "sum-sources", "sum-engine", "sum-events"]) $(id).title = $(id).textContent;
+    const sEv = m.events && m.events.length ? `latest: ${m.events[m.events.length - 1].name}` : "none";
+    putText($("sum-events"), sEv, sEv);
     unknownPlays();  // while the gateway is not reachable, what played last is not claimed (MAIN-12)
 }
 
@@ -1811,7 +1837,7 @@ function showInputLevels(input) {
     clearTimeout(levelTimeout);
     showInputClips(input);
     if (input?.state !== "running" || !input.levels?.length) {
-        box.textContent = "Input levels unavailable";
+        showIn(box, "Input levels unavailable");
         return;
     }
     levelTimeout = setTimeout(() => showInputLevels(null), 3000);
@@ -1820,8 +1846,8 @@ function showInputLevels(input) {
         const room = peak === 0 ? "∞" : (-20 * Math.log10(peak)).toFixed(1);
         return `<tr><th>${i + 1}</th><td>${db(peak)}</td><td>${db(Math.SQRT2 * rms)}</td><td>${room}</td></tr>`;
     });
-    box.innerHTML = `<table class="counters"><tr><th>Ch</th><th>Peak</th><th>RMS</th><th>Headroom</th></tr>${rows.join("")}</table>` +
-        "Raw · 250 ms · dBFS · headroom in dB";
+    showIn(box, `<table class="counters"><tr><th>Ch</th><th>Peak</th><th>RMS</th><th>Headroom</th></tr>${rows.join("")}</table>` +
+        "Raw · 250 ms · dBFS · headroom in dB");
 }
 
 function showState(m) {
@@ -1883,9 +1909,11 @@ function showState(m) {
         crossFields();
     }
     $("cross-box").hidden = nin < 2;
-    if (m.input && String(m.scope.channel) !== $("tchan").value) $("tchan").value = String(m.scope.channel);
-    if (m.input && String(m.spectrogram.channel) !== $("sg-chan").value) $("sg-chan").value = String(m.spectrogram.channel);
-    $("scope-state").textContent = m.scope.run_state ? "Scope " + RUN_STATES[m.scope.run_state] : "";
+    if (m.input && document.activeElement !== $("tchan") && String(m.scope.channel) !== $("tchan").value)
+        $("tchan").value = String(m.scope.channel);
+    if (m.input && document.activeElement !== $("sg-chan") && String(m.spectrogram.channel) !== $("sg-chan").value)
+        $("sg-chan").value = String(m.spectrogram.channel);
+    putText($("scope-state"), m.scope.run_state ? "Scope " + RUN_STATES[m.scope.run_state] : "");
     setOutputs(m.output ? m.output.channels : 0);
     setSourceOutputs(m.output ? m.output.channels : 0);
     const k = parseInt($("src-slot").value, 10);
@@ -1899,15 +1927,14 @@ function showState(m) {
     // what plays and a separator (MAIN-19)
     const sr = genReply(m, `sources.${k}.message`, m.sources[k].message);
     if (sr.kind) ss = (ss || "No source plays") + ` \u00b7 Source ${k + 1}: ${sr.text}.`;
-    $("src-state").textContent = ss;
-    $("src-state").title = ss;
-    $("src-state").className = "small value msg-line-2" + (sr.kind ? " status-" + sr.kind : "");
+    putText($("src-state"), ss, ss);
+    setCls($("src-state"), "small value msg-line-2" + (sr.kind ? " status-" + sr.kind : ""));
     const cur = m.sources[k];
-    $("src-start").textContent = `${cur.on || cur.playing ? "Stop" : "Start"} source ${k + 1}`;
-    $("src-bursts-sum").textContent = cur.burst_period > 0 ?
-        `Bursts: ${cur.burst_on} s on every ${cur.burst_period} s` : "Bursts: off";
-    $("m-sum").textContent = `Band: ${m.measure.f_lo} to ${m.measure.f_hi} Hz, ${m.measure.harmonics} harmonics`;
-    $("scope-run").textContent = m.scope.run_state === "running" ? "Stop scope" : "Run scope";
+    putText($("src-start"), `${cur.on || cur.playing ? "Stop" : "Start"} source ${k + 1}`);
+    putText($("src-bursts-sum"), cur.burst_period > 0 ?
+        `Bursts: ${cur.burst_on} s on every ${cur.burst_period} s` : "Bursts: off");
+    putText($("m-sum"), `Band: ${m.measure.f_lo} to ${m.measure.f_hi} Hz, ${m.measure.harmonics} harmonics`);
+    putText($("scope-run"), m.scope.run_state === "running" ? "Stop scope" : "Run scope");
     const t = m.tone;
     const freqLabel = (t.lock_fft_bin && t.fft_bin != null) ? `${t.freq_hz.toFixed(3)} Hz (bin ${t.fft_bin})` : `${t.freq_hz} Hz`;
     let ts = t.on ? `Playing ${freqLabel} at ${t.applied_dbfs !== null ? t.applied_dbfs.toFixed(1) : t.dbfs} dBFS peak`
@@ -1916,8 +1943,8 @@ function showState(m) {
     const tr = genReply(m, "tone.message", t.message);
     if (tr.kind) ts += ` (${esc(tr.text)})`;
     showIn($("tone-state"), ts);
-    $("tone-state").className = "small" + (tr.kind ? " status-" + tr.kind : t.on ? " accent-text" : "");
-    $("tone-toggle").textContent = t.on ? "Stop tone" : "Start tone";
+    setCls($("tone-state"), "small" + (tr.kind ? " status-" + tr.kind : t.on ? " accent-text" : ""));
+    putText($("tone-toggle"), t.on ? "Stop tone" : "Start tone");
     let e = "";
     if (m.engine) e += `<div>Engine process ${m.engine.pid}; scope and spectrum computed by ` +
                        `${m.engine_live ? "the engine" : "the gateway's reference code (the engine publishes no results)"}</div>`;
@@ -1943,9 +1970,8 @@ function showState(m) {
     const cr = countersRefusal(own(m, "counters_message", m.counters_message));
     const cshow = cr && passedReplies.get("counters-msg") !== cr ? cr : "";
     shownReplies.set("counters-msg", cshow);
-    $("counters-msg").textContent = cshow;
-    $("counters-msg").title = cshow;
-    $("counters-msg").className = "small status-error";
+    putText($("counters-msg"), cshow, cshow);
+    setCls($("counters-msg"), "small status-error");
     showProcessing(m);
     showDevices(m);
     // the input's gains and microphone (inputcontrols.js, loaded after this file; Section 28.7)
