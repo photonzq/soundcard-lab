@@ -21,3 +21,7 @@ DelayEstimate estimate_delay(const float* x, uint64_t nx, const float* y, uint64
 // max_lag - min_lag + 1 values; lags outside the possible range get 0), to inspect peaks that lie close together.
 DelayEstimate estimate_delay_curve(const float* x, uint64_t nx, const float* y, uint64_t ny, int64_t min_lag,
                                    int64_t max_lag, double* curve);
+
+// Find a broadband pilot within a longer recording, then refine its delay using
+// the phase slope on the aligned pilot alone. Falls back to the peak parabola.
+DelayEstimate estimate_pilot_delay(const float* pilot, uint32_t frames, const float* capture, uint64_t length);

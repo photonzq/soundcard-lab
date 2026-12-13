@@ -190,7 +190,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
     std::vector<float> pilot(s.pilot), received(s.pilot + search);
     for (size_t i = 0; i < pilot.size(); ++i) pilot[i] = rendered[i * out_ch + info.output_channel];
     for (size_t i = 0; i < received.size(); ++i) received[i] = captured[i * in_ch + alignment_channel];
-    const auto delay = estimate_delay(pilot.data(), pilot.size(), received.data(), received.size(), 0, search);
+    const auto delay = estimate_pilot_delay(pilot.data(), static_cast<uint32_t>(pilot.size()), received.data(), received.size());
     if (!delay.ok || !(delay.quality >= 0.02) || delay.lag <= 0 || delay.lag >= static_cast<double>(search)) {
         finish(run, FRA_FAILED, "No alignment signal found.");
         return;

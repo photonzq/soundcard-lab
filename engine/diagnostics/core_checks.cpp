@@ -950,6 +950,33 @@ static void check_output_loopback() {
     check("offset Delta from the cross-correlation (frames)", de.lag, static_cast<double>(delta), 0.05);
     check("correlation quality of the scaled, delayed copy", de.quality, 1, 0.02);
 
+    // An independently delayed broadband pilot, including the polarity of an
+    // inverting analog loop. A following tone must not bias the phase fit.
+    {
+        constexpr uint32_t n = 8192, whole = 321;
+        constexpr double fraction = 0.35;
+        std::vector<float> pilot(n), delayed(n + 4096), work(n), half(n + 2);
+        for (uint32_t i = 0; i < n; ++i) pilot[i] = y[i + 6000];
+        FftReal* plan = fft_real_create(n);
+        fft_real_forward(plan, pilot.data(), half.data(), work.data());
+        for (uint32_t k = 0; k <= n / 2; ++k) {
+            const double a = -6.283185307179586 * k * fraction / n;
+            const double re = half[2 * k], im = half[2 * k + 1];
+            half[2 * k] = static_cast<float>(re * std::cos(a) - im * std::sin(a));
+            half[2 * k + 1] = static_cast<float>(re * std::sin(a) + im * std::cos(a));
+        }
+        fft_real_inverse(plan, half.data(), delayed.data() + whole);
+        fft_real_destroy(plan);
+        for (size_t k = n + whole; k < delayed.size(); ++k)
+            delayed[k] = static_cast<float>(0.2 * std::sin(0.3 * static_cast<double>(k)));
+        for (int sign : {1, -1}) {
+            if (sign < 0) for (float& a : delayed) a = -a;
+            const auto result = estimate_pilot_delay(pilot.data(), n, delayed.data(), delayed.size());
+            check(sign > 0 ? "fractional FRA pilot" : "inverted fractional FRA pilot",
+                  result.lag, whole + fraction, 0.005);
+        }
+    }
+
     // The stepped sine, after the skip: reference from the output index with Delta, and recorded on input 2.
     double worst_idx_a = 0, worst_idx_p = 0, worst_rec_a = 0, worst_rec_p = 0, worst_wrong = 0;
     for (uint32_t k = 0; k < 4; ++k) {

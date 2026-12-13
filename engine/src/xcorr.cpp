@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "fft.h"
+#include "delay_fraction.h"
 
 DelayEstimate estimate_delay(const float* x, uint64_t nx, const float* y, uint64_t ny, int64_t min_lag,
                              int64_t max_lag) {
@@ -73,4 +74,31 @@ DelayEstimate estimate_delay_curve(const float* x, uint64_t nx, const float* y, 
     }
     res.quality = (ex > 0 && ey_lag > 0) ? std::fabs(res.peak) / std::sqrt(ex * ey_lag) : 0.0;
     return res;
+}
+
+DelayEstimate estimate_pilot_delay(const float* pilot, uint32_t frames, const float* capture, uint64_t length) {
+    if (!frames || length < frames) return {};
+    const auto search = static_cast<int64_t>(length - frames);
+    auto delay = estimate_delay(pilot, frames, capture, length, 0, search);
+    if (!delay.ok || !(delay.quality > 0)) return delay;
+    const auto peak = std::llround(delay.lag);
+    if (peak <= 0 || peak >= search) return delay;
+
+    // The search recording can include later sine steps. Only the aligned pilot
+    // shares its spectrum with the reference. Cropping removes the integer lag.
+    const size_t bins = frames / 2 + 1;
+    std::vector<float> x(2 * bins), y(2 * bins), work(frames);
+    FftReal* plan = fft_real_create(frames);
+    if (!plan) return delay;
+    const bool ok = fft_real_forward(plan, pilot, x.data(), work.data()) == 0 &&
+                    fft_real_forward(plan, capture + peak, y.data(), work.data()) == 0;
+    fft_real_destroy(plan);
+    if (!ok) return delay;
+    std::vector<std::complex<double>> cross(bins);
+    for (size_t k = 0; k < bins; ++k)
+        cross[k] = std::complex<double>(x[2 * k], -x[2 * k + 1]) * std::complex<double>(y[2 * k], y[2 * k + 1]);
+    double frac = 0;
+    if (delta_phase_slope_fraction(cross, 0, frames, 0.1, &frac, delay.peak < 0))
+        delay.lag = static_cast<double>(peak) + frac;
+    return delay;
 }

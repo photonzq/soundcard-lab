@@ -263,7 +263,7 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 21 | `TONE_OFF` | tone number 0 to 3 | none | `results[0]`: output index of the ramp-out | Ramps the tone out |
 | 30 to 38 | the live oscilloscope and spectrum | | as in Section 11.3 | as in Section 11.3 | as in Section 11.3, with the details below |
 | 40 | `SOURCE_SET` | source number 0 to 7 | as in Section 12, with the details below | `results[0]`: output index at which the change starts, `results[1]`: the amplitude applied, `results[2]`: the multitone's crest factor or the sweep's length in s | Starts the source with a ramp, or replaces the source of that number with a cross-fade |
-| 41 | `SOURCE_OFF` | source number | none | none | Ramps the source out (a sweep finishes the sweep in progress) |
+| 41 | `SOURCE_OFF` | source number | Optional `iargs[0]` guards the output generation returned by code 40 in `results[3]` | none | Ramps the source out (a sweep finishes the sweep in progress) |
 | 42 | `SOURCE_BURST` | source number | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | none | Gates the source (not a sweep, Section 1) |
 | 44 | `PASS_SET` | none | the pass-through's margin, latency and gain limit (Section 23.2) | none | Sets the pass-through and measures its offset again |
 | 45 | `PASS_STATUS` | 0 or 1 | none | the state, the offset, the latency, the missing frames; the least offset, the headroom and the drift (Section 23.2) | Reads the pass-through's status |
@@ -2548,7 +2548,7 @@ first version). Times are given in seconds and converted to frames by the engine
 | 32 | `SCOPE_OFF` | none | none | Stops publishing traces |
 | 33 | `SPECTRUM_SET` | `args[0]` overlap (0 to below 1), `args[1]` shortest time between two published spectra (s); `iargs[0]` `nfft` (16 to 524288), `iargs[1]` window code (0 to 7), `iargs[2]` average code + 256 × scaling, `iargs[3]` count $N$ | `results[0]`: bin spacing (Hz), `results[1]`: the hop in frames | Sets the spectrum and starts the average again; the hop is $\mathrm{round}(n_\mathrm{fft}(1 - \mathrm{overlap}))$, at least 1 (`welch_hop_from_overlap`), the same rule as the page's |
 | 34 | `SPECTRUM_CLEAR` | none | none | Starts the average again |
-| 35 | `DELTA_SET` | `args[0]` the offset $\Delta$ in frames, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, as the loopback probe measures it | none | Sets the offset that the generator trigger (and later the lock-in's reference) uses |
+| 35 | `DELTA_SET` | `args[0]` the offset $\Delta$ in frames, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, as the loopback probe measures it. For a measurement `iargs[0..3]` give input generation, input session, output generation and output session. Manual settings leave them zero | none | Sets the offset used by the generator trigger and lock-in. Rejects a measurement if either stream changed |
 | 36 | `SPECTRUM_OFF` | none | none | Stops publishing spectra |
 | 37 | `SPECTRUM_CROSS` | `iargs[0]` form (0 off, 1 magnitude, 2 real part), `iargs[1]` channel $a$, `iargs[2]` channel $b$ | none | Adds the cross-spectrum row (or removes it) and starts the average again |
 | 38 | `SPECTRUM_HOLD` | `iargs[0]` 1 to hold, 0 to continue | none | Holds or continues the average; holding publishes the current average once with flag bit 6 |
@@ -2682,7 +2682,9 @@ publishes the result so far after each step (Section 13.2), and the command thre
 Cancel ramps the stimulus down at the next render block; the result so far stays, marked as incomplete (Section 13.2).
 
 - **Single channel** uses the generated sine as the amplitude and phase reference after removing the pilot's estimated
-  delay. Normalization, enabled by default, divides the complex response by the measured value at 1 kHz. The engine
+  delay. Cross-correlation locates the pilot to the nearest frame. The phase slope of the aligned
+  pilot's cross-spectrum supplies the fraction, with polarity inversion removed for the fit only. A peak
+  parabola supplies the fallback. Normalization, enabled by default, divides the complex response by the measured value at 1 kHz. The engine
   measures that anchor even if it lies outside the requested range.
 - **Two channels** takes $X$ from the recorded reference and $Y$ from the recorded response. It demodulates four
   nonoverlapping Hann-weighted windows of each dwell and averages $|X|^2$, $|Y|^2$ and $X^*Y$. It reports
@@ -4078,11 +4080,21 @@ page can move either to another endpoint while the engine runs:
    `SCMDEV01`, `layout_version` 1, `capacity` 32, then a sequence count `seq` at offset 16 over everything after
    it: `count` at 24 and `refreshes` at 32) and 416-byte records from offset 64 (`direction`, `is_default`, the
    shared-mode mix format `mix_rate`, `mix_channels`, `mix_format`, `exclusive_formats`, the number of formats
-   the endpoint accepts in exclusive mode among those tried, `in_use`, then the endpoint identifier `id`, 256
+   the endpoint accepts in exclusive mode among those tried, `in_use`, `exclusive_rates` (the former padding at
+   byte 28, bits 0 to 7 for 44.1, 48, 88.2, 96, 176.4, 192, 352.8 and 384 kHz), then the endpoint identifier `id`, 256
    bytes, and the friendly `name`, 128 bytes, both UTF-8). A reader copies from offset 24 under the sequence count,
    as for the state record (`scm_client/engine.py`, `DeviceList`). The engine writes the list at start-up and on
    code 63, which takes a moment because it asks every endpoint for its exclusive-mode formats, and marks
-   `in_use` again after each reopen.
+   `in_use` again after each reopen. It probes before opening the streams. If probing an active exclusive PCM
+   fails on refresh, its previous result is retained for that direction and identifier.
+   The gateway expands the bits into `rates` in Hz. The main page and Generator page enable Rate only in
+   exclusive mode when there is a choice. Codes 60 and 64 take the requested rate in `args[0]`. Zero keeps
+   the request on the same endpoint and uses the default on a new one. Changing the rate on a common ALSA
+   card closes playback, reopens capture, then opens playback. Failure triggers an attempt to restore both
+   streams. Recreating playback stops the generator even when the original rate is restored.
+   At startup `--capture-device` and `--render-device` also accept a word of the identifier or name such as
+   `E2x2`. `--rate 192000` sets both exclusive streams. Space-separated `SCM_ENGINE_ARGS` follow the command
+   line, so `--capture-exclusive --render-exclusive` can override shared mode in a launcher.
 2. **Reopening on another endpoint.** Code 60 takes an endpoint identifier in its text field and code 64 does
    the same for the output (Section 5); an identifier is 55 characters on this computer and the field holds 63.
    A reopened input gets a new stream slot and new live processing (Section 17.4); a reopened output gets a new
@@ -4122,7 +4134,9 @@ microphone at $-43$ dBFS beside the room's noise below 60 Hz gained or lost a cy
 (`check_crossing_frequency` in `frontend/checks/processing_checks.py`). With fewer than two crossings the frequency is
 $f_0$ itself.
 
-**Spectrum.** In the band from `f_lo` to `f_hi` (limited to $f_s/2$), with $B$ the window's equivalent noise
+**Spectrum.** The first bin for spectrum measurements is $\max(h+1,\lceil f_\mathrm{lo}/\Delta f\rceil)$.
+This excludes the main lobe around DC left by segment mean removal and windowing. To include a low frequency,
+choose an FFT long enough that bin $h+1$ is at or below it. In the band from `f_lo` to `f_hi` (limited to $f_s/2$), with $B$ the window's equivalent noise
 bandwidth in bins and $h$ the half width of its main lobe in bins (1 rectangular, 2 Hann, 4 and 7 for the 4- and
 7-term Blackman-Harris windows, 5 SciPy's flat top, 5, 6 and 7 HFT90D, HFT116D and HFT144D: the first zero of
 each window's response, framework_plan.md, Section 63, Table 122):

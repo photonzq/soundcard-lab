@@ -295,6 +295,24 @@ static void check_fractional_delay_polarity() {
     constexpr size_t n = 8192;
     constexpr double lag = 120.35, two_pi = 6.283185307179586;
     std::vector<double> x(n, 0.0), work(n), half(n + 2), y(n);
+    BlockRecord good{}, gap{}, bad{};
+    good.qpc_100ns = 1000;
+    good.frames = 128;
+    good.first_index = 700;
+    good.device_position = 600;
+    gap = bad = good;
+    gap.first_index = bad.first_index = 900;
+    gap.flags = BLK_GAP;
+    bad.flags = BLK_TIMESTAMP_ERROR;
+    double coarse = 0, queue = 0;
+    check_bool("bad timestamps and gaps skipped", delta_coarse_from_records({bad, good}, {gap, bad, good},
+               48000, &coarse), true);
+    check_num("valid timestamp pair", coarse, 100, 1e-9);
+    check_bool("invalid timestamps alone cannot measure the queue",
+               delta_output_queue_from_records({gap, bad}, 48000, &queue), false);
+    XcorrResult silent{};
+    check_bool("silent correlation", delta_correlate(x.data(), n, y.data(), n, 100, 140, 4, &silent), true);
+    check_num("silence has no dominant peak", silent.ratio, 0, 0);
     const auto noise = lcg_array(91, 6144);
     for (size_t m = 0; m < noise.size(); ++m) {
         const double w = 0.5 - 0.5 * std::cos(two_pi * static_cast<double>(m) / static_cast<double>(noise.size() - 1));
@@ -531,6 +549,7 @@ static void stand_in(uint32_t code, uint32_t target, const std::vector<double>& 
     }
     if (code == CMD_SOURCE_SET) {
         out->results[0] = g_source_start;
+        out->results[3] = 5;  // the output generation in set_state
     } else if (code == CMD_LOCKIN_RETUNE) {  // as the engine: the frequency, and whether a mean started again
         out->results[0] = args.empty() ? 0.0 : args[0];
         out->results[1] = g_retune_restarted ? 1.0 : 0.0;

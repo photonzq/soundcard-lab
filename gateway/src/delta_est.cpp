@@ -9,8 +9,6 @@
 #include "engine_link.h"
 #include "fft.h"
 
-static const double kPi = 3.14159265358979323846;
-
 std::vector<BlockRecord> delta_recent_records(StreamMap* s, size_t n) {
     std::vector<BlockRecord> recs;
     const BlockRing& b = s->v.blocks;
@@ -31,21 +29,27 @@ std::vector<BlockRecord> delta_recent_records(StreamMap* s, size_t n) {
 
 bool delta_coarse_from_records(const std::vector<BlockRecord>& out_recs, const std::vector<BlockRecord>& in_recs,
                                double rate, double* coarse) {
-    const BlockRecord* ro = nullptr;
-    const BlockRecord* ri = nullptr;
-    for (const BlockRecord& r : out_recs)
-        if (r.qpc_100ns != 0 && r.frames > 0 && !(r.flags & BLK_GAP)) {
-            ro = &r;
-            break;
+    // USB packet timing makes any single pair noisy. Extrapolate each position
+    // to one common instant, then take the median on each side. Subtract times
+    // before scaling to keep precision even after a long system uptime.
+    double epoch = 0;
+    auto position = [&](const std::vector<BlockRecord>& records, bool capture) {
+        std::vector<double> positions;
+        for (const auto& r : records) {
+            if (!r.qpc_100ns || !r.frames || (r.flags & (BLK_GAP | BLK_TIMESTAMP_ERROR))) continue;
+            if (!epoch) epoch = static_cast<double>(r.qpc_100ns);
+            const double dt = (epoch - static_cast<double>(r.qpc_100ns)) * 1e-7;
+            positions.push_back(static_cast<double>(capture ? r.first_index : r.device_position) + dt * rate);
         }
-    for (const BlockRecord& r : in_recs)
-        if (r.qpc_100ns != 0 && r.frames > 0) {
-            ri = &r;
-            break;
-        }
-    if (ro == nullptr || ri == nullptr) return false;
-    const double t = (static_cast<double>(ro->qpc_100ns) - static_cast<double>(ri->qpc_100ns)) * 1e-7;
-    *coarse = static_cast<double>(ri->first_index) + t * rate - static_cast<double>(ro->device_position);
+        if (positions.empty()) return std::numeric_limits<double>::quiet_NaN();
+        std::sort(positions.begin(), positions.end());
+        const size_t m = positions.size();
+        return (positions[(m - 1) / 2] + positions[m / 2]) / 2;
+    };
+    const double output = position(out_recs, false);
+    const double input = position(in_recs, true);
+    if (!std::isfinite(input) || !std::isfinite(output)) return false;
+    *coarse = input - output;
     return true;
 }
 
@@ -56,7 +60,7 @@ bool delta_coarse_offset(StreamMap* out_stream, StreamMap* in_stream, double rat
 bool delta_output_queue_from_records(const std::vector<BlockRecord>& out_recs, double rate, double* t_q) {
     std::vector<int64_t> q;
     for (const BlockRecord& r : out_recs)
-        if (r.qpc_100ns != 0 && r.frames > 0 && !(r.flags & BLK_GAP))
+        if (r.qpc_100ns != 0 && r.frames > 0 && !(r.flags & (BLK_GAP | BLK_TIMESTAMP_ERROR)))
             q.push_back(static_cast<int64_t>(r.first_index) - static_cast<int64_t>(r.device_position));
     if (q.empty()) return false;
     std::sort(q.begin(), q.end());
@@ -78,43 +82,6 @@ void delta_loop_estimate(double t_q, double t_x, double* loop_s, double* crossov
     const double t = t_q + t_x + polls;
     *loop_s = t;
     *crossover_hz = (90.0 - margin_deg) / (360.0 * t);
-}
-
-bool delta_phase_slope_fraction(const std::vector<std::complex<double>>& S, int64_t lag, size_t n, double rel,
-                                double* frac, bool inverted) {
-    const size_t nb = S.size();
-    if (nb == 0) return false;
-    std::vector<std::complex<double>> R(nb);
-    std::vector<double> mag(nb);
-    double mmax = 0.0;
-    for (size_t k = 0; k < nb; ++k) {
-        // Undo the integer delay and reverse the sign of an inverted cross-spectrum. Its pi offset
-        // would otherwise put the principal phase near +/-pi instead of near zero.
-        const double ang = 2.0 * kPi * static_cast<double>(k) * static_cast<double>(lag) / static_cast<double>(n);
-        R[k] = S[k] * std::complex<double>(std::cos(ang), std::sin(ang));
-        if (inverted) R[k] = -R[k];
-        mag[k] = std::abs(R[k]);
-        if (mag[k] > mmax) mmax = mag[k];
-    }
-    const double floor_mag = rel * mmax;
-    size_t used = 0;
-    double num = 0.0, den = 0.0;
-    for (size_t k = 1; k < nb; ++k) {
-        if (!(mag[k] >= floor_mag)) continue;
-        ++used;
-        const double kk = static_cast<double>(k);
-        const double phi = std::atan2(R[k].imag(), R[k].real());
-        num += mag[k] * kk * phi;
-        den += mag[k] * kk * kk;
-    }
-    if (used < 8) return false;
-    // After removing the integer delay, an unwrapped residual of d samples has phase -2 pi k d/n.
-    // The weighted fit through zero minimizes sum |R[k]| (phi[k] - slope*k)^2.
-    const double slope = num / den;  // radians per bin
-    const double f = -slope * static_cast<double>(n) / (2 * kPi);
-    if (!(std::fabs(f) <= 0.5)) return false;
-    *frac = f;
-    return true;
 }
 
 bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int64_t min_lag, int64_t max_lag,
@@ -194,7 +161,8 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
     out->lag = static_cast<double>(best) + frac;
     out->peak = peak;
     out->quality = quality;
-    out->ratio = second > 0 ? std::fabs(peak) / second : std::numeric_limits<double>::infinity();
+    out->ratio = !(quality > 0) ? 0.0 :
+                 second > 0 ? std::fabs(peak) / second : std::numeric_limits<double>::infinity();
     out->next_from_peak = second_lag - best;
     out->at_edge = j == 0 || j == nl - 1;
     out->delta = 0.0;
@@ -207,16 +175,20 @@ bool delta_fine_offset(StreamMap* out_stream, StreamMap* in_stream, uint32_t out
     std::vector<float> xs, ys;
     const bool have_x = a >= 0 && stream_copy_range(out_stream, static_cast<uint64_t>(a), static_cast<uint64_t>(a + n), &xs);
     // Python's int(round(coarse)): to the nearest integer, halves to the even one
-    const int64_t frm = a + static_cast<int64_t>(std::nearbyint(coarse)) - window;
-    if (!have_x || frm < 0) return false;
-    if (!stream_copy_range(in_stream, static_cast<uint64_t>(frm), static_cast<uint64_t>(frm + n + 2 * window), &ys))
+    // Soon after a reopen the left side of the search can predate the stream.
+    // Clip only that side. The burst itself can already be fully recorded.
+    const int64_t center = a + static_cast<int64_t>(std::nearbyint(coarse));
+    const int64_t frm = std::max<int64_t>(0, center - window);
+    const int64_t last = center + window - frm;
+    if (!have_x || last < 1) return false;
+    if (!stream_copy_range(in_stream, static_cast<uint64_t>(frm), static_cast<uint64_t>(frm + n + last), &ys))
         return false;
     const uint32_t cho = out_stream->channels, chi = in_stream->channels;
     if (out_channel >= cho || in_channel >= chi) return false;
-    std::vector<double> x(static_cast<size_t>(n)), y(static_cast<size_t>(n + 2 * window));
+    std::vector<double> x(static_cast<size_t>(n)), y(static_cast<size_t>(n + last));
     for (size_t i = 0; i < x.size(); ++i) x[i] = xs[i * cho + out_channel];
     for (size_t i = 0; i < y.size(); ++i) y[i] = ys[i * chi + in_channel];
-    if (!delta_correlate(x.data(), x.size(), y.data(), y.size(), 0, 2 * window, guard, out)) return false;
+    if (!delta_correlate(x.data(), x.size(), y.data(), y.size(), 0, last, guard, out)) return false;
     out->delta = static_cast<double>(frm) + out->lag - static_cast<double>(a);
     return true;
 }

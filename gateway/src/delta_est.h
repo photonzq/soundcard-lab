@@ -10,6 +10,8 @@
 // stream mappings read the rings and call them.
 #pragma once
 
+#include "delay_fraction.h"
+
 #include <complex>
 #include <cstddef>
 #include <cstdint>
@@ -35,8 +37,8 @@ std::vector<BlockRecord> delta_recent_records(StreamMap* s, size_t n = 64);
 
 // Delta from time stamps: an output record says which output index plays at its time (its play position, the output
 // ring's index following the device's time line), an input record which input index was recorded at its. The records
-// are newest first; output records with no time, no frames or the gap flag, and input records with no time or no
-// frames, are skipped. False if either has no usable record.
+// are newest first. The estimate uses the median position of each stream at a common time.
+// Empty records, gaps and invalid timestamps are skipped. False if either has no usable record.
 bool delta_coarse_from_records(const std::vector<BlockRecord>& out_recs, const std::vector<BlockRecord>& in_recs,
                                double rate, double* coarse);
 bool delta_coarse_offset(StreamMap* out_stream, StreamMap* in_stream, double rate, double* coarse);
@@ -57,14 +59,6 @@ void delta_loop_estimate(double t_q, double t_x, double* loop_s, double* crossov
 // fallback. False if no lag can be searched.
 bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int64_t min_lag, int64_t max_lag,
                      int64_t guard, XcorrResult* out);
-
-// The fraction of a frame beyond the integer `lag` from the cross-spectrum S (bins 0 .. n/2 of an rfft of length n):
-// With the integer lag and any polarity inversion removed, the phase is -2 pi k frac / n, which cannot wrap
-// for |frac| <= 0.5. Fit a least-squares slope through the origin over the bins whose magnitude is at least
-// `rel` of the largest, weighted by the magnitude.
-// False if fewer than 8 bins qualify or the slope lies beyond half a frame.
-bool delta_phase_slope_fraction(const std::vector<std::complex<double>>& S, int64_t lag, size_t n, double rel,
-                                double* frac, bool inverted = false);
 
 // Delta from the burst: output frames start .. start + frames (the burst's middle half is used) against input frames
 // around where `coarse` puts them, searching coarse +- window. False if the frames are not (or no longer) in both

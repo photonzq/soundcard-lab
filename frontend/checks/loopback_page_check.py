@@ -6,10 +6,15 @@ gateway, opens the main page in a headless Chrome or Edge with a fresh profile, 
   1. picks the interface in the Input and Output panels' Device lists, then the rate in their Rate lists;
   2. reads the panels' stream lines and the clipped samples' line;
   3. plays the Tone generator's tone (1 kHz, then each --high-freq) and reads the page's input levels and largest
-     tones: the loop's gain on the inputs that output 1 reaches, the tone's frequency, the clipped samples;
-  4. opens the FRA page and runs a stepped-sine response from output 1 to input 1, unnormalised, and reads its gain,
+     tones: the loop's gain on the inputs that output 1 reaches, the tone's frequency, the clipped samples; at 1 kHz
+     also the measurements with the 7-term Blackman-Harris window, chosen in the FFT dialog, where an input that loops
+     back digitally must show the THD+N of an ideal 24-bit tone;
+  4. measures the offset with a half-second noise burst on output 1, checks it against both rings,
+     opens the FRA page and runs a stepped-sine response from output 1 to input 1, unnormalised, and reads its gain,
      phase and signal-to-noise ratio from the page's result;
-  5. saves a screenshot of the main page, the FRA page and the Generator page.
+  5. saves a screenshot of the main page, the FRA page and the Generator page;
+  6. picks the devices the engine started on again in the main page's Device lists (the computer's own sound card,
+     or PipeWire's default with --shared), so that both choices are made from the page.
 
 The browser's own dialogs ("Reopen it?") are answered yes. The engine, the gateway and the browser are stopped at the
 end; the check refuses to start while another engine runs. Each check prints its value, the reference, the error and
@@ -30,6 +35,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import numpy as np
 from aiohttp import ClientSession
 
 HERE = Path(__file__).resolve().parent
@@ -40,7 +46,29 @@ from end_to_end_check import FAILED, check, check_at_least, engine_bin  # noqa: 
 from gateway_cmd import gateway_command  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client import programs  # noqa: E402
-from scm_client.engine import Engine, EngineGone  # noqa: E402
+from scm_client.engine import Engine, EngineGone, StreamMapping  # noqa: E402
+from scm_client.reader import copy_range  # noqa: E402
+
+
+def burst_offset(d, rate):
+    """Independent whole-frame check using the full burst and no timestamp-based search window."""
+    def recent(key):
+        s = StreamMapping(d[key][0])
+        try:
+            end = s.write_count()
+            data = copy_range(s, end - 2 * rate, end)
+            if data is None:
+                raise RuntimeError("could not read the burst from the stream")
+            return end, data[:, 0].astype(float)
+        finally:
+            s.close()
+
+    a, x = recent("out_key")
+    b, y = recent("in_key")
+    # Convolution with the time-reversed output. At zero lag the index is len(x)-1.
+    n = 1 << (len(x) + len(y) - 2).bit_length()
+    r = np.fft.irfft(np.fft.rfft(x[::-1], n) * np.fft.rfft(y, n), n)
+    return b - a + int(np.argmax(np.abs(r))) - (len(x) - 1)
 
 
 def sine_dbfs(rms):
@@ -83,6 +111,42 @@ class Page:
 
     async def shot(self, path):
         await self.cdp.shot(path)
+
+
+async def set_band(page, lo, hi):
+    """The Measurements panel's band, set in its fields as the user does; the page sends it on the change."""
+    await page.js(f"(function () {{ for (const [id, v] of [['m-flo', {lo}], ['m-fhi', {hi}]]) {{ "
+                  f"const e = document.getElementById(id); e.value = String(v); e.dispatchEvent(new Event('change')); }}"
+                  f" return true; }})()")
+    await page.until(f"state && state.measure && state.measure.f_lo === {lo} && state.measure.f_hi === {hi}", 10,
+                     f"the band {lo} to {hi} Hz")
+
+
+async def fresh_average(page, segments=8):
+    """Restart averaging (the Spectrum panel's button), then wait for readouts of the new data: with averaging on
+    (the Spectrum panel's Average), until the average holds `segments` segments or its target; without (the default,
+    "none"), for two readouts after a second."""
+    await page.js("document.getElementById('avg-restart').click(); true")
+    if await page.js("state.spectrum.average") == "none":
+        await asyncio.sleep(1.0)
+        t0 = await page.js("lastReadoutAt")
+        await page.until(f"lastReadoutAt > {t0}", 10, "a new readout")
+        t1 = await page.js("lastReadoutAt")
+        await page.until(f"lastReadoutAt > {t1}", 10, "a second new readout")
+        return
+    await asyncio.sleep(0.5)
+    await page.until(f"lastReadout && lastReadout.segments >= Math.min({segments}, lastReadout.target || {segments})",
+                     30, f"{segments} new segments")
+
+
+async def set_window(page, kind):
+    """The Spectrum panel's window, chosen in its FFT dialog as the user does (the window button, the dialog's Window
+    list, Close); the page sends it on the change."""
+    await page.js("document.getElementById('window-pick').click(); true")
+    await page.until("document.getElementById('fft-dialog').open", 10, "the FFT dialog")
+    await page.js(f"(function () {{ const s = document.getElementById('fft-window'); s.value = {json.dumps(kind)}; "
+                  f"s.dispatchEvent(new Event('change')); document.getElementById('fft-close').click(); return true; }})()")
+    await page.until(f"state && state.spectrum && state.spectrum.window === {json.dumps(kind)}", 10, f"the window {kind}")
 
 
 async def levels(page, n=4):
@@ -173,10 +237,12 @@ async def run(args, out):
             if k == 0:
                 await page.js("document.getElementById('tone-toggle').click(); true")
             await page.until(f"state.tone.on && Math.abs(state.tone.freq_hz - {f}) < 0.01", 10, f"the tone at {f} Hz")
+            # the 1 kHz tone measured in the audio band, the others in the band up to 0.45 fs that holds them
+            if k <= 1:
+                await set_band(page, 20, 20000 if k == 0 else int(0.45 * args.rate))
             await asyncio.sleep(1.5)  # both buffers and the loop
             on_rms, on_peak = await levels(page)
-            await page.until("lastReadout && lastReadout.peaks && lastReadout.peaks.length", 10, "a readout")
-            await asyncio.sleep(1.0)
+            await fresh_average(page)  # no segment of the tone's start or of the tone before in the average
             peaks = json.loads(await page.js("JSON.stringify(lastReadout.peaks)"))
             shown = await page.js("document.getElementById('peaks').innerText")
             gains = [v - args.tone_dbfs for v in on_rms]
@@ -201,6 +267,26 @@ async def run(args, out):
                 spec = await page.js("document.getElementById('m-spec').innerText")
                 print("    the page's measurements:\n      " + "\n      ".join(spec.split("\n")[:14]))
                 await page.shot(out / f"loopback_main_{args.rate}.png")
+                # The default flat-top window's sidelobes leave about -81 dB of THD+N on an ideal tone at -10 dBFS,
+                # whatever its precision; the 7-term Blackman-Harris window leaves about -142 dB on one rounded to 24
+                # bits and about -159 dB on one held in float32 (window_floor.py in the e2x2_rate scripts). With it,
+                # an input that loops back digitally (one at the tone's level, beyond the two cabled ones) shows
+                # whether the path adds substantial noise or distortion.
+                await set_window(page, "blackmanharris7")
+                await fresh_average(page)
+                ms = json.loads(await page.js("JSON.stringify(lastReadout.measurements.spectrum)"))
+
+                def fmt(v, unit):
+                    return f"{v:.1f} {unit}" if isinstance(v, (int, float)) else "-"
+                print("    with the 7-term Blackman-Harris window, per channel: " + "; ".join(
+                    f"THD+N {fmt(m.get('thdn_db'), 'dB')}, SNR {fmt(m.get('snr_db'), 'dB')}, "
+                    f"noise {fmt(m.get('noise_dbfs'), 'dBFS')}" if m else "-" for m in ms))
+                for c in range(2, chans):
+                    if ms[c] and on_rms[c] > args.tone_dbfs - 1:
+                        v = ms[c].get("thdn_db")
+                        check_at_least(f"1 kHz, 7-term Blackman-Harris: input {c + 1}'s THD+N below the tone "
+                                       f"(dB, a digital loop)", -v if isinstance(v, (int, float)) else 0.0, 120.0)
+                await set_window(page, "flattop")
         await page.js("document.getElementById('tone-toggle').click(); true")
         await page.until("!state.tone.on", 10, "the tone off")
         clips = await page.js("document.getElementById('input-clips-text').textContent")
@@ -209,6 +295,15 @@ async def run(args, out):
               float(clips == "Clipped samples 0"), 1.0, 0)
 
         # ---- 3. the frequency response on the FRA page --------------------------------------------------------------
+        # Separate the noise burst from the last tone even in the full-ring check.
+        await asyncio.sleep(2.0)
+        await page.js("send({type:'delta', action:'measure', outputs:1, input:0, level_db:-24, seconds:0.5}); true")
+        await page.until("state.delta && state.delta.source === 'measured' && !state.delta.stale", 10,
+                         "a measured output-to-input offset")
+        d = json.loads(await page.js("JSON.stringify(state.delta)"))
+        print(f"  burst offset {d['frames']:.4f} frames, quality {d['quality']:.3f}, "
+              f"{d['outside_ms']:.3f} ms beyond the timestamps")
+        check("noise offset against full-ring correlation (frames)", d["frames"], burst_offset(d, args.rate), 0.51)
         print("FRA page: stepped sine from output 1 to input 1")
         await page.open("/fra")
         await page.until("deviceState && deviceState.input && deviceState.input.rate === " + str(args.rate) +
@@ -234,6 +329,8 @@ async def run(args, out):
         res = json.loads(await page.js("JSON.stringify({rows: steppedResult.rows, rate: steppedResult.sample_rate, "
                                        "info: document.getElementById('fra-result-info').innerText})"))
         fr, gain, ph, snr = res["rows"][0], res["rows"][1], res["rows"][2], res["rows"][10]
+        check("FRA pilot against the noise offset (frames)", await page.js("steppedResult.offset_frames"),
+              d["frames"], 0.08)
         print(f"  result at {res['rate']} Hz: {res['info']}")
         for i in range(len(fr)):
             print(f"    {fr[i]:9.1f} Hz  gain {gain[i] if gain[i] is not None else float('nan'):7.2f} dB  phase "
@@ -261,6 +358,27 @@ async def run(args, out):
         check("no input gaps over the run (count)", c_in.get("gap_events", -1), 0, 0)
         check("no input discontinuities over the run (count)", c_in.get("discontinuities", -1), 0, 0)
         check("no output gaps over the run (count)", c_out.get("gap_events", -1), 0, 0)
+
+        # ---- 5. back to the devices the engine started on (the computer's own, or PipeWire's) -----------------------
+        print("main page: back to the devices the engine started on")
+        await page.open("/")
+        await page.until("state && state.devices && state.input && state.output", 20, "the main page")
+        for sel, side, name in (("in-device", "input", before["i"]), ("out-device", "output", before["o"])):
+            if not name:
+                continue
+            opt = await page.js(f"(function () {{ const o = [...document.getElementById('{sel}').options].find(x => "
+                                f"x.text.toLowerCase().includes({json.dumps(name.lower())})); return o ? o.value : ''; }})()")
+            check(f"the {side} Device list offers {name} (1 = yes)", float(bool(opt)), 1.0, 0)
+            if not opt:
+                continue
+            await page.choose(sel, opt)
+            await page.until(f"state && state.{side} && state.{side}.device === {json.dumps(name)} && "
+                             f"state.{side}.rate > 0", 30, f"the {side} on {name}")
+            print(f"  {side}: {await page.js(f'state.{side}.device')}, {await page.js(f'state.{side}.rate')} Hz")
+            check(f"the {side} runs on {name} again (1 = yes)", 1.0, 1.0, 0)
+        await asyncio.sleep(1.0)
+        back_rms, _ = await levels(page, 2)
+        print("  input rms per channel there: " + ", ".join(f"{v:.1f}" for v in back_rms) + " dBFS")
         check("no JavaScript errors in the pages (count)", len(cdp.errors), 0, 0)
         for e in cdp.errors[:5]:
             print("   ", e)

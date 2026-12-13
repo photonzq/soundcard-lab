@@ -2571,7 +2571,7 @@ The work for the chosen design, in order:
 
 Table 43 lists the choices this path leaves open; they are settings of the program, to be chosen when it is built.
 
-*Table 43. Parameters of the feedback path, their cases and their consequences; none is chosen yet.*
+*Table 43. Parameters of the feedback path, the alternatives considered and their consequences.*
 
 | Parameter | Cases | Consequence |
 |---|---|---|
@@ -2701,11 +2701,13 @@ the single-channel case.
 
 ### 24.5 Measuring the offset from the page
 
-What exists: the engine takes $\Delta$ in frames with a fraction by code 35 (`DELTA_SET`), for the generator trigger
-and the lock-in together (`lockin_set_delta`); the gateway sends it with the scope's settings (the `delta` field of the
-page's `scope` message, 0 by default); and the loopback probe in the diagnostics archive measures it offline (Section
-18). The lock-in page neither shows nor sets it, and nothing tells the user when it no longer belongs to the streams:
-$\Delta$ holds for one pair of sessions (Section 18), and every reopen of the input or the output starts a new one.
+The lock-in page measures or sets the offset $\Delta$ in frames for both the generator trigger and the
+lock-in. The gateway sends it to the engine by code 35. A reopen of either stream makes the previous value
+stale. Measure again before using it for a phase reference. The frame difference includes the relative
+start times of capture and playback. Its value in milliseconds can therefore change across sessions even
+with identical cables. The time beyond the timestamps estimates the part the drivers do not account for.
+To isolate the excess delay of an analog loop over a digital return, subtract their offsets in the same
+session, then divide by the sample rate.
 
 The chosen method (Figure 43) is the loopback probe's, run by the gateway. On the user's command it starts a short
 noise burst on the chosen outputs with the generator's noise source, reads the output ring and the input ring, takes a
@@ -2773,16 +2775,31 @@ crossover of 0.93 Hz, in line with Section 24.1.
    output sessions it belongs to, when it was measured and the peak ratio. It is stale when either session differs
    from the streams' present ones; the scope's generator trigger and the lock-in use the same value, as the engine
    does.
-2. **The measurement in the gateway.** The burst, the reading of both rings, the coarse value, the correlation and the
-   parabola, in Python with NumPy, then code 35. It plays sound, so it runs only on the user's command.
+2. **The measurement in the gateway.** The C++ gateway selects a new noise seed for each burst so a repeat
+   cannot lock onto an earlier burst. To reduce USB packet jitter, the gateway projects the newest 64
+   block positions per stream to one instant and subtracts the median playback position from the median
+   capture position. It skips gap and timestamp-error records, clips the search to the
+   beginning of a new capture and rejects a silent return. A changed stream or a newer manual setting
+   invalidates a measurement in progress. The engine also checks the stream pair when it executes code 35.
+   The stepped FRA independently measures its alignment pilot and fits the same phase slope on the aligned
+   pilot samples, correcting for reversed polarity. Both estimators fall back to a parabola if the fit fails.
 3. **The lock-in page.** A folded section for the offset: the value in frames and in milliseconds, its source and
    whether it belongs to the present streams (in the status colours), a field to set it by hand, and a Measure button
    with the level and the outputs of the burst. A demodulator with the generator as reference shows "offset not set"
    or "offset stale" in its row, as the page now flags other disagreements.
 4. **The messages.** A page message `delta` with an action `measure` or `set` and the state record, in `interfaces.md`
-   Section 8 once built. The engine needs no change.
+   Section 8. The stream keys and the measurement quality accompany the accepted value.
 
-Table 44 lists the choices of the measurement, likewise left open.
+The implemented search starts at ±0.25 s and widens to ±1 s if needed. The peak must exceed or equal
+twice the strongest competitor more than 2 ms away. Measurement starts only on request.
+
+For a USB interface such as the E2x2, choose its exclusive rate on either side of an ALSA card. A common
+clock requires reopening both directions, which stops the generator and invalidates the offset. The rate
+selector and failure recovery are specified in `interfaces.md` Section 17.6. The browser loopback check
+compares the gateway's estimate with an independent whole-burst correlation and with the stepped FRA pilot
+in one session. The test uses output 1 wired to the two analog inputs. It also checks digital returns when
+present. At high sample rates, increase FFT length to keep the lowest frequencies of interest above the
+window's DC lobe, excluded from spectrum measurements.
 
 *Table 44. Parameters of the offset's measurement, their cases and their consequences; none is chosen yet.*
 

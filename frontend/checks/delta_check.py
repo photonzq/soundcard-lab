@@ -102,13 +102,22 @@ def main():
     check("offset (frames)", res["delta"], true_delta, 0.05)
     check_at_least("peak over the next peak", res["ratio"], 3.0)
 
+    early = D.fine_offset(Ring(burst), Ring(np.pad(burst, (37, FS))), 0, 0, 0, len(burst),
+                          coarse=0, window=FS // 4, guard=24)
+    check("burst immediately after reopening (frames)", early["delta"], 37, 0.05)
+    silence = D.correlate(burst, np.zeros_like(burst), -50, 50, 10)
+    check("silent return has no dominant peak", silence["ratio"], 0, 0)
+
     print("coarse offset from stand-in block records")
     # The output plays index p_out at time t_out; the input records index n_in at time t_in.
     p_out, t_out, n_in, t_in = 96_000, 10_000_000_000, 150_000, 10_000_200_000  # times in 100 ns
     o2 = Ring(np.zeros(16), blocks=[(p_out + 4800, p_out, t_out, 480, 0)])
-    i2 = Ring(np.zeros(16), blocks=[(n_in, n_in, t_in, 480, 0)])
+    i2 = Ring(np.zeros(16), blocks=[(n_in, n_in, t_in, 480, 0), (0, 0, t_in, 480, L.BLK_GAP),
+                                      (0, 0, t_in, 480, L.BLK_TIMESTAMP_ERROR)])
     expected = n_in + (t_out - t_in) * 1e-7 * FS - p_out
     check("coarse offset (frames)", D.coarse_offset(o2, i2, FS), expected, 1e-6)
+    jitter = Ring(np.zeros(16), blocks=[(n_in + k, 0, t_in, 480, 0) for k in (-1, 0, 120)])
+    check("timestamp outlier on the last packet", D.coarse_offset(o2, jitter, FS), expected, 1e-6)
     o3 = Ring(np.zeros(16), blocks=[(0, 0, 0, 480, L.BLK_GAP)])
     check("no usable output record gives no coarse offset (1 = none)", float(D.coarse_offset(o3, i2, FS) is None),
           1.0, 0)

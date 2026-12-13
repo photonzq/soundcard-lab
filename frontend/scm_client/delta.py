@@ -33,20 +33,25 @@ def coarse_offset(out_stream, in_stream, rate):
     output ring's index following the device's time line), an input record which input index was recorded at its.
     None if either ring has no usable record."""
     ro = [r for r in recent_records(out_stream)
-          if int(r["qpc_100ns"]) != 0 and int(r["frames"]) > 0 and not int(r["flags"]) & L.BLK_GAP]
-    ri = [r for r in recent_records(in_stream) if int(r["qpc_100ns"]) != 0 and int(r["frames"]) > 0]
+          if int(r["qpc_100ns"]) != 0 and int(r["frames"]) > 0 and not int(r["flags"]) & (L.BLK_GAP | L.BLK_TIMESTAMP_ERROR)]
+    ri = [r for r in recent_records(in_stream)
+          if int(r["qpc_100ns"]) != 0 and int(r["frames"]) > 0 and not int(r["flags"]) & (L.BLK_GAP | L.BLK_TIMESTAMP_ERROR)]
     if not ro or not ri:
         return None
-    r_out, r_in = ro[0], ri[0]
-    t = (float(r_out["qpc_100ns"]) - float(r_in["qpc_100ns"])) * 1e-7
-    return float(r_in["first_index"]) + t * rate - float(r_out["device_position"])
+    # Project both streams to the same timestamp before taking medians.
+    epoch = int(ro[0]["qpc_100ns"])
+
+    def position(records, field):
+        return np.median([int(r[field]) + (epoch - int(r["qpc_100ns"])) * 1e-7 * rate for r in records])
+
+    return float(position(ri, "first_index") - position(ro, "device_position"))
 
 
 def output_queue(out_stream, rate):
     """The median output queue in seconds over the newest block records: output index minus play position at each
     write (the T_q of framework_plan.md, Eq. 41), or None without records."""
     q = [int(r["first_index"]) - int(r["device_position"]) for r in recent_records(out_stream)
-         if int(r["qpc_100ns"]) != 0 and int(r["frames"]) > 0 and not int(r["flags"]) & L.BLK_GAP]
+         if int(r["qpc_100ns"]) != 0 and int(r["frames"]) > 0 and not int(r["flags"]) & (L.BLK_GAP | L.BLK_TIMESTAMP_ERROR)]
     return float(np.median(q)) / rate if q else None
 
 
@@ -105,7 +110,7 @@ def correlate(x, y, min_lag, max_lag, guard):
         second, second_lag = float(abs(vals[ja])), int(lags[ja])
     else:
         second, second_lag = 0.0, best
-    ratio = abs(peak) / second if second > 0 else float("inf")
+    ratio = (abs(peak) / second if second > 0 else float("inf")) if quality > 0 else 0.0
     return {"lag": best + frac, "peak": peak, "quality": float(quality), "ratio": float(ratio),
             "next_from_peak": second_lag - best, "at_edge": j == 0 or j == len(vals) - 1}
 
@@ -122,7 +127,7 @@ def phase_slope_fraction(S, lag, n, rel=0.1, *, inverted=False):
         R = -R  # remove the pi offset before taking the principal phase
     mag = np.abs(R)
     use = (k > 0) & (mag >= rel * mag.max())
-    if np.count_nonzero(use) < 8:
+    if not mag.max() > 0 or np.count_nonzero(use) < 8:
         return None
     phi = np.angle(R[use])
     w, kk = mag[use], k[use].astype(np.float64)
@@ -138,13 +143,15 @@ def fine_offset(out_stream, in_stream, out_channel, in_channel, start, frames, c
     lag at the window's edge (the caller widens the window)."""
     a, n = start + frames // 4, frames // 2
     x = copy_range(out_stream, a, a + n)
-    frm = a + int(round(coarse)) - window
-    if x is None or frm < 0:
+    center = a + int(round(coarse))
+    frm = max(0, center - window)
+    last = center + window - frm
+    if x is None or last < 1:
         return None
-    y = copy_range(in_stream, frm, frm + n + 2 * window)
+    y = copy_range(in_stream, frm, frm + n + last)
     if y is None:
         return None
-    res = correlate(x[:, out_channel], y[:, in_channel], 0, 2 * window, guard)
+    res = correlate(x[:, out_channel], y[:, in_channel], 0, last, guard)
     if res is None:
         return None
     res["delta"] = frm + res["lag"] - a

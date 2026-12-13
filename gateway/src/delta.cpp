@@ -35,7 +35,8 @@ static const double kDeltaGuardS = 0.002;
 // 3.62, and the one wrong measurement (668 ms before the time stamps) 1.01. A loopback cable gives ratios far above
 // either.
 static const double kDeltaAcceptRatio = 2.0;
-static const int64_t kDeltaSeed = 4321;
+// A repeat within the widened window must not lock onto the previous burst.
+static uint32_t burst_seed = 4321;
 
 static yyjson_mut_val* rec() { return store_obj(&G->store, "delta"); }
 
@@ -104,10 +105,19 @@ void delta_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 
 double delta_frames() { return jnum(rec(), "frames", 0.0); }
 
-bool delta_measured() { return jstr(rec(), "source", "none") != "none"; }
+bool delta_measured() {
+    if (jstr(rec(), "source", "none") == "none") return false;
+    auto* d = yyjson_mut_doc_new(nullptr);
+    if (!d) return false;
+    const bool fresh = key_equal(jget(rec(), "in_key"), stream_key(d, gw_input_slot())) &&
+                       key_equal(jget(rec(), "out_key"), stream_key(d, gw_output_slot()));
+    yyjson_mut_doc_free(d);
+    return fresh;
+}
 
 // What a measurement adds to the record (Python's **extra of _set_delta, and the info dict of _delta_measure).
 struct DeltaInfo {
+    uint32_t in_generation, in_session, out_generation, out_session;
     bool have;  // quality, ratio, coarse, next_ms
     double quality, ratio, coarse, next_ms;
     bool have_loop;  // queue_ms, outside_ms, loop_ms, crossover_hz (Eqs. 41 and 42)
@@ -139,7 +149,9 @@ static double wall_seconds() {
 
 // Sets Delta in the engine (code 35, for the generator trigger and the lock-in) and in the record.
 static bool set_delta(double frames, const char* source, const DeltaInfo* info) {
-    CmdResult r = gw_cmd(CMD_DELTA_SET, 0, {frames});
+    CmdResult r = info ? gw_cmd(CMD_DELTA_SET, 0, {frames}, {info->in_generation, info->in_session,
+                                                            info->out_generation, info->out_session})
+                       : gw_cmd(CMD_DELTA_SET, 0, {frames});
     if (!cmd_ok(&r)) {
         set_message(std::string("the engine refused the offset: ") + r.reply);
         return false;
@@ -222,6 +234,22 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
         set_message("the offset needs an input and an output stream");
         return;
     }
+    // No pointers into G->state or the store may be kept over gw_sleep or gw_cmd.
+    const auto engine = G->engine;
+    const StreamStatus input = *gw_slot(i), output = *gw_slot(o);
+    const double seconds = jnum(rec(), "seconds", 0.5);
+    const int64_t channel = jint(rec(), "input", 0);
+    const double previous = jnum(rec(), "set_at", 0);
+    const auto current = [&]() {
+        const auto* si = gw_input_slot() == i ? gw_slot(i) : nullptr;
+        const auto* so = gw_output_slot() == o ? gw_slot(o) : nullptr;
+        if (G->engine == engine && si && so &&
+            si->generation == input.generation && si->session == input.session &&
+            so->generation == output.generation && so->session == output.session &&
+            previous == jnum(rec(), "set_at", 0)) return true;
+        set_message("streams or offset changed during measurement; measure again");
+        return false;
+    };
     const std::string in_name = field_text(gw_slot(i)->stream_mapping, sizeof(gw_slot(i)->stream_mapping));
     const std::string out_name = field_text(gw_slot(o)->stream_mapping, sizeof(gw_slot(o)->stream_mapping));
     StreamMap* in_s = *in_p = stream_open(in_name.c_str());
@@ -240,12 +268,16 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
         set_message(fmt("the output runs at %u Hz and the input at %u Hz", out_s->rate, rate_u));
         return;
     }
-    if (jint(rec(), "input", 0) >= static_cast<int64_t>(in_s->channels)) {
+    if (channel >= static_cast<int64_t>(in_s->channels)) {
         set_message(fmt("the input has %u channels", in_s->channels));
         return;
     }
     const int64_t all = out_s->channels >= 63 ? -1 : (static_cast<int64_t>(1) << out_s->channels) - 1;
     const int64_t mask = jint(rec(), "outputs", 0) & all;
+    if (!mask && jint(rec(), "outputs", 0) != 0) {
+        set_message("none of the selected outputs is available");
+        return;
+    }
     uint32_t out_ch = 0;
     if (mask) {
         while (!((mask >> out_ch) & 1)) ++out_ch;
@@ -264,16 +296,19 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
     const double amp = std::pow(10.0, jnum(rec(), "level_db", -20.0) / 20.0) / std::sqrt(2.0);  // rms re a full-scale sine
     const double ramp = 0.005;
     CmdResult r = gw_cmd(CMD_SOURCE_SET, static_cast<uint32_t>(k), {0.0, amp, 0.5, 0.0, 0.0, ramp, 0.0, 0.0},
-                         {static_cast<int64_t>(SRK_WHITE_NOISE), mask, kDeltaSeed, 0});
+                         {static_cast<int64_t>(SRK_WHITE_NOISE), mask, burst_seed++, 0});
     if (!cmd_ok(&r)) {
         set_message(std::string("the burst could not start: ") + r.reply);
         return;
     }
     const int64_t ramp_frames = static_cast<int64_t>(ramp * rate);
     const int64_t start = static_cast<int64_t>(r.results[0]) + ramp_frames;
-    gw_sleep(jnum(rec(), "seconds", 0.5));
-    gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k));
-    const int64_t frames = std::max<int64_t>(static_cast<int64_t>(jnum(rec(), "seconds", 0.5) * rate) - 2 * ramp_frames,
+    gw_sleep(seconds);
+    // A reopened output has a new generator. Leave any sources started there alone.
+    if (G->engine == engine)
+        gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k), {}, {static_cast<int64_t>(r.results[3])});
+    if (!current()) return;
+    const int64_t frames = std::max<int64_t>(static_cast<int64_t>(seconds * rate) - 2 * ramp_frames,
                                              static_cast<int64_t>(0.05 * rate));
     double coarse = 0.0;
     if (!delta_coarse_offset(out_s, in_s, rate, &coarse)) {
@@ -287,8 +322,11 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
         const int64_t window = static_cast<int64_t>(window_s * rate);
         const int64_t need = start + frames / 4 + frames / 2 + static_cast<int64_t>(std::nearbyint(coarse)) + window + 1;
         const double t0 = mono_seconds();
-        while (static_cast<int64_t>(write_count(in_s)) < need && mono_seconds() - t0 < 5.0) gw_sleep(0.05);
-        have = delta_fine_offset(out_s, in_s, out_ch, static_cast<uint32_t>(jint(rec(), "input", 0)), start, frames,
+        while (static_cast<int64_t>(write_count(in_s)) < need && mono_seconds() - t0 < 5.0) {
+            gw_sleep(0.05);
+            if (!current()) return;
+        }
+        have = delta_fine_offset(out_s, in_s, out_ch, static_cast<uint32_t>(channel), start, frames,
                                  coarse, window, guard, &res);
         // widen when the peak is at the edge or not clear: a peak far outside the window leaves only noise inside it,
         // whose largest value need not lie at the edge
@@ -298,18 +336,25 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
         set_message("the burst's frames were not found in both rings");
         return;
     }
+    if (!(res.quality > 0)) {
+        set_message("no correlated signal on the selected channels; offset unchanged");
+        return;
+    }
     if (res.at_edge) {
         set_message("the peak lies more than 1 s from the coarse offset; is the output connected?");
         return;
     }
     DeltaInfo info = {};
+    info.in_generation = input.generation;
+    info.in_session = input.session;
+    info.out_generation = output.generation;
+    info.out_session = output.session;
     info.have = true;
     info.quality = res.quality;
     info.ratio = res.ratio;
     info.coarse = coarse;
     info.next_ms = 1e3 * static_cast<double>(res.next_from_peak) / rate;
     if (res.ratio < kDeltaAcceptRatio) {
-        put_info(&info);
         set_message(fmt("not accepted: the peak is %.2f times the next, below %g, at %.3f frames, %.1f ms beyond the "
                         "time stamps; the next peak lies %+.2f ms from it; offset unchanged",
                         res.ratio, kDeltaAcceptRatio, res.delta, (res.delta - coarse) / rate * 1e3, info.next_ms));

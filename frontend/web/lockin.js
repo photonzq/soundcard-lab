@@ -1521,7 +1521,7 @@ function showDelta() {
     // the loop through the interface (plan Eqs. 41 and 42): what a feedback loop through this output could follow
     // the values in view, in the Feedback box's wording (loopText; LCK-16), what the loop is made of and what the
     // crossover is in the information bubble
-    const loop = delta.loop_ms != null;
+    const loop = !delta.stale && delta.loop_ms != null;
     setText($("li-d-loop"), loop ? loopText() : "");
     setText($("li-d-loop-about"), loop ? `The loop is the output queue (${delta.queue_ms.toFixed(1)} ms), the ` +
         `time beyond the time stamps (${delta.outside_ms.toFixed(1)} ms) and the gateway's polls (4 ms). The ` +
@@ -2571,7 +2571,7 @@ function showFeedbackState() {
     loadFast(fbIndex(), fbLoaded !== fbIndex());
     loadCtl();
     feedbackSummary();
-    const loop = delta && delta.loop_ms != null;  // the values in view, where the crossover comes from in the bubble
+    const loop = delta && !delta.stale && delta.loop_ms != null;  // the values in view, where the crossover comes from in the bubble
     $("li-fb-loop").textContent = loop ? loopText() : "Loop: measure the offset first.";
     $("li-fb-loop-about").textContent = loop ? "From the last measurement of the output-to-input offset: the loop " +
         "through the interface, and the crossover, the highest frequency a loop with this delay can follow at a 45° " +
