@@ -600,6 +600,14 @@ moving rows between a tone slot and a source slot are described in Section 25.5.
   dialog is open at a time. A changed setting is sent at once: a block that plays changes (the engine cross-fades,
   Section 6), and one that does not keeps it for its next start, which the diagram shows. The dialog's fields are those
   of the main page's source panel, shown only where they apply (Section 9.1).
+- **The sweep's row.** A sweep of the Sweeps page plays on the tone generator (one tone) or on the first of Source 1
+  to 6 that is neither switched on nor playing (two tones), and gives the slot's own settings back when it ends
+  (Section 26.3); the inputs' rows are never taken. While it runs, that row (`state.sweep.slot`) is shown as "Sweep
+  stimulus", also when it was not added to the page (then before the FRA stimulus): its On box ticked and disabled,
+  a Sweeps page button in place of Settings, no remove button, a dashed border, its two lines the stimulus at the
+  step being measured ("Tone, 1 kHz, −20.0 dBFS" or "CCIF two tones, 19 kHz, −12.0 dBFS") and "Step n of N", and
+  its crossings the sweep's `outputs`, disabled; the block's tooltip names the slot. The row has no replies of its
+  own meanwhile; its name, settings and replies come back when the sweep ends.
 - **Routing.** One bus per output channel runs up to the right of the blocks to its output's symbol at the top (a
   speaker and the output's number), with a check box where each block's wire crosses it: ticked, the block plays on that
   output (the `channels` mask; a mask of 0, every output, shows every box ticked). A block keeps at least one output:
@@ -5322,7 +5330,9 @@ the dwell's length from the input (raw or filtered, as chosen), and measures it:
 - for two tones, intermodulation from `measure.intermod`.
 
 The stimulus is tone 0 (one tone), whose settings are kept before the sweep and put back after it; or two tones, played
-as a multitone locked to the FFT's bins (code 40, kind 9) on source 8 (engine source number 7), whose settings are kept and put back in the same
+as a multitone locked to the FFT's bins (code 40, kind 9) on the first of sources 1 to 6 (engine source numbers 0 to
+5) that is neither switched on nor playing, a start being refused when all six play, whose settings are kept and put
+back in the same
 way: SMPTE (60 Hz and 7 kHz, 4:1), DIN (250 Hz and 8 kHz, 4:1), AES17 modulation distortion (41 Hz and 7993 Hz, 4:1)
 or CCIF (19 and 20 kHz, 1:1), the step's level being the peak of the two together; for a sweep of frequency with two
 tones, the twin tone's pair moves together (CCIF: $f$ and $f + 1$ kHz). The slot's generator filter (Section 25)
@@ -5359,7 +5369,10 @@ sweep. The CSV holds one row per point and the readings after the points.
 
 **As built (gateway).** `SweepService` in `frontend/scm_client/sweeper.py` is the gateway's `sweeps`; pages ask
 for the view `sweep`, and the state message carries `sweep` (`running`, `run`, `phase`, `done`, `total` and `slot`,
-`tone0` or `source7` while a sweep plays there), which the shared header's output indicator names as "sweep". The
+`tone0`, or `source0` to `source5` for two tones, while a sweep plays there; and, null when no sweep runs,
+`stimulus` (`tone`, `smpte`, `din`, `aes17` or `ccif`) and `outputs` (the output mask) of the sweep running, and
+`level_dbfs` and `freq_hz` of the step being measured, the state being sent again at each step, for the Generator
+page's sweep row, Section 8.1), which the shared header's output indicator names as "sweep". The
 Sweeps page takes `state.sweep` as the authority on whether a sweep runs (releasing a missed end and resetting its run
 tracking when a restarted gateway starts counting from 0 again). The
 levels run from the start up to the stop in the step given (one level when start and stop are equal), from $-140$ to
@@ -5375,16 +5388,16 @@ calibration, or a power limit without a load.
 
 Tone 0 plays with code 20 at the step's frequency and peak $10^{L/20}$, phase 0 at output frame 0, on the outputs'
 mask. Two tones play with code 40, kind 9 + 256 × 2 (zero phases, so that the two peaks meet and the pair's peak is
-$a_\mathrm{low} + a_\mathrm{high}$), on engine source 7, with a period of the smallest power of two of at least
+$a_\mathrm{low} + a_\mathrm{high}$), on that source, with a period of the smallest power of two of at least
 $f_s$ frames (65536 at 48 kHz, bins 0.73 Hz apart), both frequencies locked to the nearest bin and sent in `text` as
 "$f$ $a$" pairs, $a_\mathrm{low} = A\,r/(r+1)$ and $a_\mathrm{high} = A/(r+1)$ for the ratio $r$ (4 or 1) and
 $A = 10^{L/20}$. In a sweep of frequency the upper tone of SMPTE, DIN and AES17 is the step's frequency and the lower
 stays at 60, 250 or 41 Hz; the CCIF pair is $f$ and $f + 1$ kHz; the page fills in each method's own pair. Tone 0's
-settings, or source 7's record, are kept at the start; at the end tone 0 plays again with its own settings (code 20)
-or is switched off (code 21), and source 7 plays its own source again (code 40 from the Generator page's settings, and
-its bursts) or is switched off (code 41). Source 7 is the Generator page's Input 2 row (Section 25.5), whose
-pass-through stops while a twin-tone sweep plays there. While a sweep plays, a `tone` message for tone 0, a `source`
-message for source 7, an FRA start and the Calibration page's tone are refused, with the reason in their messages.
+settings, or the source's record, are kept at the start; at the end tone 0 plays again with its own settings (code 20)
+or is switched off (code 21), and the source plays its own source again (code 40 from the Generator page's settings, and
+its bursts) or is switched off (code 41). The inputs' rows (sources 7 and 8, Section 25.5) are never taken, and on
+the Generator page the row taken reads "Sweep stimulus" meanwhile (Section 8.1). While a sweep plays, a `tone` message for tone 0, a `source`
+message for its source, an FRA start and the Calibration page's tone are refused, with the reason in their messages.
 Stop output ends a sweep without playing anything again, and an engine that goes away fails it.
 
 Each step's block starts at the input's write count when the stimulus's command returns plus the settling time, and
@@ -5412,7 +5425,7 @@ stimulus's rms in FS for the largest $K_\mathrm{out}$ of the outputs played on, 
 
 The messages carry more than the list above: `sweep_reply` has `warning` when other signals play on the stimulus's
 outputs, worded as the FRA's (Section 8.5, "Output 1 also plays the tone generator: the response contains it.") and
-leaving out the slot that plays the sweep's own stimulus (tone 1 for a tone, source 8 otherwise); each `sweep_status` of
+leaving out the slot that plays the sweep's own stimulus (tone 1 for a tone, the source taken otherwise); each `sweep_status` of
 a step measured has `point`, its record, so that a page draws the sweep as it runs; a page that starts to show the view
 during a sweep gets a `sweep_result` with `phase` `measuring` and the points so far; `sweep_result` has `total`, and its
 settings the levels and frequencies run (`levels_dbfs`, `freqs_hz`), the order run and `band_hz`. A point also has

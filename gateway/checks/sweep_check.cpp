@@ -197,6 +197,15 @@ void check_json_text(const std::string& name, const std::string& got_text, yyjso
            d.count == 0 ? d.worst : static_cast<double>(d.count), 1.0);
 }
 
+std::string g_mid_state;  // the sweep's state record at its first block read, taken inside the sweep
+
+// The state record taken inside the sweep (g_mid_state) against the expected one, given as JSON text.
+void check_mid_state(const std::string& name, const char* expected) {
+    yyjson_doc* ex = yyjson_read(expected, std::strlen(expected), 0);
+    check_json_text(name, g_mid_state, yyjson_doc_get_root(ex), 0.0, 0.0);
+    yyjson_doc_free(ex);
+}
+
 SweepPoint point_from_json(yyjson_val* o) {
     auto opt = [&](const char* k) {
         yyjson_val* v = yyjson_obj_get(o, k);
@@ -249,7 +258,7 @@ double g_fake_time = 0.0;
 std::string g_fake_fra_phase = "idle";
 int g_source_stopped_k = -1;
 std::string g_tone0_msg;
-std::string g_src7_msg;
+std::string g_src_msg;
 SweepSavedTone g_saved_tone0 = {true, 440.0, -12.0, 0.0, 1};
 double g_cal_k_out[32] = {};
 
@@ -277,7 +286,9 @@ void fake_sleep(double s) {
 
 void fake_save_tone0(SweepSavedTone* out) { *out = g_saved_tone0; }
 void fake_set_tone0_msg(const char* msg) { g_tone0_msg = msg ? msg : ""; }
-void fake_set_src_msg(int, const char* msg) { g_src7_msg = msg ? msg : ""; }
+void fake_set_src_msg(int, const char* msg) { g_src_msg = msg ? msg : ""; }
+uint32_t g_busy_mask = 0;  // the engine sources the fake generator reports switched on or playing
+bool fake_source_busy(int k) { return ((g_busy_mask >> k) & 1u) != 0; }
 bool fake_cal_k_out(int c, double* k) {
     if (c >= 0 && c < 32 && g_cal_k_out[c] > 0.0) {
         *k = g_cal_k_out[c];
@@ -291,6 +302,13 @@ void send_hook(int target, int, const std::string& text) { g_sent.push_back({tar
 uint64_t fake_write_count(bool) { return g_wc; }
 
 bool fake_copy_range(bool, uint64_t first, uint64_t end, std::vector<float>* out) {
+    if (g_mid_state.empty()) {
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* m = yyjson_mut_obj(d);
+        sweep_state(d, m);
+        g_mid_state = json_text(d, jget(m, "sweep"));
+        yyjson_mut_doc_free(d);
+    }
     const uint64_t n = end - first;
     out->resize(static_cast<size_t>(n * 2));
     for (uint64_t i = 0; i < n; ++i) {
@@ -665,6 +683,7 @@ int main() {
     gh.save_tone0 = fake_save_tone0;
     gh.set_tone0_message = fake_set_tone0_msg;
     gh.set_source_message = fake_set_src_msg;
+    gh.source_busy = fake_source_busy;
     sweep_set_generator_hooks(gh);
     SweepCalibrationHooks ch = {};
     ch.k_output = fake_cal_k_out;
@@ -712,6 +731,14 @@ int main() {
         handle_json(R"({"type":"sweep","action":"start","levels":{"start_dbfs":-20,"stop_dbfs":-20},"freqs":{"start_hz":1000},"outputs":1,"input":"filtered"})");
         check_bool("refusal no filtered stream", !g_sent.empty() && g_sent.back().second.find("no filtered input stream") != std::string::npos, true);
 
+        // Two tones with sources 1 to 6 all playing
+        g_busy_mask = 0x3F;
+        g_sent.clear();
+        handle_json(R"({"type":"sweep","action":"start","levels":{"start_dbfs":-12,"stop_dbfs":-12},"freqs":{"start_hz":19000},"stimulus":"ccif","outputs":1})");
+        check_bool("refusal two tones with sources 1 to 6 all playing",
+                   !g_sent.empty() && g_sent.back().second.find("Sources 1 to 6 all play") != std::string::npos, true);
+        g_busy_mask = 0;
+
         // Cancel when idle
         g_sent.clear();
         handle_json(R"({"type":"sweep","action":"cancel"})");
@@ -728,6 +755,7 @@ int main() {
         g_wc = 100000;
         g_req_counter = 0;
         g_tone0_msg.clear();
+        g_mid_state.clear();
         yyjson_val* sc = yyjson_obj_get(scenarios, "tone_level_clip");
         size_t len = 0;
         char* sm = yyjson_val_write(yyjson_obj_get(sc, "start_msg"), 0, &len);
@@ -738,6 +766,9 @@ int main() {
         check_scenario_cmds("tone_level_clip", yyjson_obj_get(sc, "cmds"));
         check_scenario_sent("tone_level_clip", yyjson_obj_get(sc, "sent"));
         check_str("tone_level_clip: tone0 message cleared", g_tone0_msg, "");
+        check_mid_state("tone_level_clip: the state during the first step (the Generator page's sweep row)",
+                        R"({"running":true,"run":1,"phase":"measuring","done":0,"total":3,"slot":"tone0",)"
+                        R"("stimulus":"tone","outputs":1,"level_dbfs":-20.0,"freq_hz":1000.0})");
 
         yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
         yyjson_mut_val* m = yyjson_mut_obj(d);
@@ -760,18 +791,25 @@ int main() {
         g_wc = 100000;
         g_req_counter = 0;
         g_source_stopped_k = -1;
-        g_src7_msg.clear();
+        g_src_msg.clear();
+        g_busy_mask = 0x3;  // sources 1 and 2 play: the two tones take source 3, engine source 2
+        g_mid_state.clear();
         yyjson_val* sc = yyjson_obj_get(scenarios, "twin_ccif");
         size_t len = 0;
         char* sm = yyjson_val_write(yyjson_obj_get(sc, "start_msg"), 0, &len);
         handle_json(std::string(sm, len));
         std::free(sm);
         sweep_wait_idle_for_check();
+        g_busy_mask = 0;
 
         check_scenario_cmds("twin_ccif", yyjson_obj_get(sc, "cmds"));
         check_scenario_sent("twin_ccif", yyjson_obj_get(sc, "sent"));
-        check_num("twin_ccif: source_stopped hook called for slot 7", static_cast<double>(g_source_stopped_k), 7.0, 0.0);
-        check_str("twin_ccif: source7 message cleared", g_src7_msg, "");
+        check_num("twin_ccif: source_stopped hook called for engine source 2, the first free one",
+                  static_cast<double>(g_source_stopped_k), 2.0, 0.0);
+        check_str("twin_ccif: the source's message cleared", g_src_msg, "");
+        check_mid_state("twin_ccif: the state during the step (the Generator page's sweep row)",
+                        R"({"running":true,"run":1,"phase":"measuring","done":0,"total":1,"slot":"source2",)"
+                        R"("stimulus":"ccif","outputs":1,"level_dbfs":-12.0,"freq_hz":19000.0})");
     }
 
     // Scenario C: cancel mid-sweep restores stimulus; Stop output does NOT restore stimulus
