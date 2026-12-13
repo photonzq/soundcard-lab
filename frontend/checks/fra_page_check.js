@@ -279,6 +279,28 @@ check("SNR: a stepped result with the SNR row shows the SNR panel (1 = shown)", 
     check("SNR scale: no label between the 10 dB steps or past them (count of 5, 45, 65 and 80 found)",
           ["5", "45", "65", "80"].filter(l => drawn.includes(l)).length, 0, 0);
 }
+{
+    // The magnitude's automatic range may shrink to +-0.1 dB (the user's choice: flat interfaces): a curve within
+    // +-0.02 dB is drawn on -0.10 to 0.10 dB in steps of 0.05 dB; a wide curve keeps the range it had (-30 to 5 dB:
+    // -40 to 10 dB in steps of 10 dB).
+    const ctx = elements["fra-magnitude"].getContext();
+    const labelsFor = gains => {
+        deliver({...steppedRes, run: 2, filtered: false, rows: [steppedRes.rows[0], gains, ...steppedRes.rows.slice(2)]});
+        ctx.texts = [];
+        elements["fra-magnitude"].dispatch("pointerleave");
+        return ctx.texts;
+    };
+    let drawn = labelsFor([0.01, -0.02]);
+    check(`magnitude of a flat curve: -0.10 to 0.10 dB every 0.05 dB (${drawn.filter(t => /^-?\d+(\.\d+)?$/.test(t))
+          .join(" ")}; count of -0.10, -0.05, 0.05, 0.10 found)`,
+          ["-0.10", "-0.05", "0.05", "0.10"].filter(l => drawn.includes(l)).length, 4, 0);
+    check("magnitude of a flat curve: no wider label (count of -0.15, 0.15, -2, 2 found)",
+          ["-0.15", "0.15", "-2", "2"].filter(l => drawn.includes(l)).length, 0, 0);
+    drawn = labelsFor([-30, 5]);
+    check("magnitude of a wide curve: -40 to 10 dB as before (count of -40, 10 found)",
+          ["-40", "10"].filter(l => drawn.includes(l)).length, 2, 0);
+    deliver(steppedRes);
+}
 // The minimize buttons of the secondary plots: a click folds the panel to its heading and is remembered; another
 // unfolds it
 check("fold: the SNR panel starts unfolded (1 = yes)", $("snr-panel").classList.contains("minimized") ? 0 : 1, 1, 0);

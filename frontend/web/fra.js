@@ -1554,9 +1554,19 @@ function drawResponse(due) {
         if (!domain) {
             const bottom = values.length ? Math.min(...values) : -10;
             const top = values.length ? Math.max(...values) : 0;
-            const padding = phase ? Math.max(2.5, (90 - top + bottom) / 2) : 0.1;
-            dy = niceStep(Math.max(10, top - bottom + 2 * padding), 5);
+            // The magnitude's span may shrink to 0.2 dB, so that a flat interface's response shows its ripple (the
+            // user's choice); a curve flatter than that sits in the middle of +-0.1 dB. The other plots keep 10.
+            const mag = item.id === "magnitude", minSpan = mag ? 0.2 : 10;
+            const padding = phase ? Math.max(2.5, (90 - top + bottom) / 2) :
+                mag ? Math.min(0.1, Math.max(0.01, 0.05 * (top - bottom))) : 0.1;
+            dy = niceStep(Math.max(minSpan, top - bottom + 2 * padding), 5);
             domain = [Math.floor((bottom - padding) / dy) * dy, Math.ceil((top + padding) / dy) * dy];
+            if (domain[1] - domain[0] < minSpan - dy / 100) {  // centred on the grid step nearest the curve's middle
+                const mid = Math.round((top + bottom) / 2 / dy) * dy;
+                domain = [mid - minSpan / 2, mid + minSpan / 2];
+                if (domain[0] > bottom - padding) domain[0] -= dy;  // a step more where the curve would touch an edge
+                if (domain[1] < top + padding) domain[1] += dy;
+            }
         }
         const ypos = value => p.ph * (domain[1] - value) / (domain[1] - domain[0]);
         for (let decade = Math.floor(lo); decade <= Math.ceil(hi); decade += 1) {
