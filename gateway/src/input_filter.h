@@ -1,7 +1,9 @@
 // The input filter (framework_plan.md, Section 27; interfaces.md, Section 20): the design of the high-pass and
 // low-pass ahead of the measurements (a port of frontend/scm_client/input_filter.py), and what other parts of the
 // gateway use of the filter in force: its response for the FRA's correction (Section 20.4) and the loading of the
-// calibration's equalisers with it (Section 22.2).
+// calibration's equalisers with it (Section 22.2). Besides the two sides it takes an imported part (interfaces.md,
+// Section 32; framework_plan.md, Section 62): coefficients designed by another tool at the input's rate, its sections
+// chained after the sides' and its taps run with the Gaussian low-pass's (convolved, at most 255 taps together).
 #pragma once
 
 #include <complex>
@@ -10,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "coeff_import.h"
 #include "filter_design.h"
 #include "json.h"
 
@@ -30,10 +33,20 @@ struct FilterSide {
     double corner_hz;
 };
 
-struct FilterCfg {
-    FilterSide highpass, lowpass;
+// The imported part: on, the coefficients, and the reason they could not be read from the page's message (empty
+// when they could; the design then names it among its problems).
+struct FilterImport {
+    bool on;
+    CoeffSet coeffs;
+    std::string error;
 };
 
+struct FilterCfg {
+    FilterSide highpass, lowpass;
+    FilterImport imported;
+};
+
+bool filter_cfg_on(const FilterCfg& c);  // a side or the imported part is on
 bool operator==(const FilterSide& a, const FilterSide& b);
 bool operator==(const FilterCfg& a, const FilterCfg& b);
 
@@ -44,6 +57,7 @@ struct FilterDesign {
     std::vector<Biquad> sos;
     std::vector<Biquad> par;
     double sigma;
+    std::vector<double> taps;  // the imported part's taps (the Gaussian not yet convolved in)
     std::vector<std::string> problems;
     FilterCfg cfg;
     std::string summary;
@@ -71,8 +85,12 @@ bool filter_gaussian_sigma(double fc, double fs, double* sigma);
 bool filter_step_invariant_bessel(int order, double fa, double fs, std::vector<Biquad>* rows);
 // The largest pole modulus of the sections (np.roots of 1, a1, a2).
 double filter_max_pole(const std::vector<Biquad>& sos);
-// The engine's filter_settle_frames: the slowest pole's decay by 80 dB, plus the FIR's length.
-int64_t filter_settle_frames(const std::vector<Biquad>& sos, double sigma, const std::vector<Biquad>& par);
+// The engine's filter_settle_frames: the slowest pole's decay by 80 dB, plus the FIR's length (fir_len, or the
+// Gaussian's 2 ceil(4 sigma) + 1 when fir_len is negative).
+int64_t filter_settle_frames(const std::vector<Biquad>& sos, double sigma, const std::vector<Biquad>& par,
+                             int64_t fir_len = -1);
+// The design's FIR as the engine runs it: the Gaussian's taps, the imported taps, or the two convolved; empty for none.
+std::vector<double> filter_fir_taps(const FilterDesign& d);
 // The complex response of a design at n frequencies (Hz).
 void filter_response(const FilterDesign& d, const double* f, size_t n, double fs, std::complex<double>* h);
 // Run a design on a signal as the engine does (from rest): the chain, the parallel group summed, the FIR.
@@ -120,7 +138,7 @@ double filter_sig6(double v);  // float(f"{v:.6g}")
 struct FilterRequest {
     bool all_channels;
     std::vector<int64_t> channels;
-    bool has_highpass, has_lowpass;
+    bool has_highpass, has_lowpass, has_imported;
     FilterCfg cfg;
     bool want_time;
 };

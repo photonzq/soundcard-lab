@@ -40,13 +40,15 @@ static const double kPlotFMin = 10.0;
 static const int kIfMaxOrder = 8;
 static const int kIfMaxTaps = 255;
 
-static const char* const kKinds[] = {"highpass", "lowpass", "peaking", "notch", "lowshelf", "highshelf", "graphic",
-                                     "response"};
-static const char* const kKindNames[] = {"high-pass", "low-pass", "peaking", "notch", "low shelf", "high shelf",
-                                         "graphic equaliser", "FIR from a response"};
+static const char* const kKinds[] = {"highpass", "lowpass", "peaking",  "notch",       "lowshelf",
+                                     "highshelf", "graphic", "response", "coefficients"};
+static const char* const kKindNames[] = {"high-pass",  "low-pass",          "peaking",
+                                         "notch",      "low shelf",         "high shelf",
+                                         "graphic equaliser", "FIR from a response", "coefficients"};
+static const int kKindCount = static_cast<int>(sizeof(kKinds) / sizeof(kKinds[0]));
 
 static int kind_index(const std::string& k) {
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < kKindCount; ++i)
         if (k == kKinds[i]) return i;
     return -1;
 }
@@ -1167,6 +1169,8 @@ bool gfd_normalize(yyjson_val* blocks, std::vector<GfBlock>* out, std::string* w
             } else {
                 d.taps = 255;
             }
+        } else if (kind == "coefficients") {  // coeff_import.h
+            if (!coeff_from_json(b, name, &d.coeffs, why)) return false;
         } else {  // peaking, notch, lowshelf, highshelf
             double df = 1000.0, dq = 1.0, dg = 6.0;
             if (kind == "notch") dq = 10.0;
@@ -1224,6 +1228,8 @@ yyjson_mut_val* gfd_blocks_json(yyjson_mut_doc* doc, const std::vector<GfBlock>&
             }
             yyjson_mut_obj_add_val(doc, o, "points", pts);
             yyjson_mut_obj_add_sint(doc, o, "taps", b.taps);
+        } else if (b.kind == "coefficients") {
+            coeff_into_json(doc, o, b.coeffs);
         } else {
             yyjson_mut_obj_add_real(doc, o, "freq_hz", b.freq_hz);
             yyjson_mut_obj_add_real(doc, o, "q", b.q);
@@ -1245,6 +1251,8 @@ bool gfd_blocks_equal(const std::vector<GfBlock>& a, const std::vector<GfBlock>&
             if (x.bands_per_octave != y.bands_per_octave || x.gains_db != y.gains_db) return false;
         } else if (x.kind == "response") {
             if (x.points != y.points || x.taps != y.taps) return false;
+        } else if (x.kind == "coefficients") {
+            if (!coeff_equal(x.coeffs, y.coeffs)) return false;
         } else {
             if (x.freq_hz != y.freq_hz || x.q != y.q || x.has_gain != y.has_gain || (x.has_gain && x.gain_db != y.gain_db))
                 return false;
@@ -1352,6 +1360,18 @@ static bool design_block(const GfBlock& b, size_t i, double fs, std::vector<std:
                     std::to_string(set) + " set)";
         return true;
     }
+    if (kind == "coefficients") {  // coeff_import.h: sections or taps at the rate they were designed for
+        std::vector<GfRow> rows;
+        std::string w;
+        if (!coeff_realize(b.coeffs, fs, kGfdMaxSections, kGfdMaxTaps, &rows, &out->taps, &w)) {
+            *why = name + ": " + w;
+            return false;
+        }
+        out->sos = rows;
+        out->has_taps = !out->taps.empty();
+        out->text = "coefficients, " + coeff_summary(b.coeffs);
+        return true;
+    }
     // response
     int64_t n = b.taps;
     if (!(kResponseTapsLo <= n && n <= kResponseTapsHi && n % 2 == 1)) {
@@ -1393,6 +1413,7 @@ static void design_reset(GfDesign* out, double fs) {
     out->par.clear();
     out->taps.clear();
     out->sections = out->parallel = out->length = 0;
+    out->linear_phase = true;
     out->delay_ms = 0.0;
     out->streaming_ok = true;
     out->sos_block.clear();
@@ -1465,7 +1486,8 @@ static void design_normalized(const std::vector<GfBlock>& blocks, double fs, GfD
     out->sections = static_cast<int>(serial.size() + par.size());
     out->parallel = static_cast<int>(par.size());
     out->length = n;
-    out->delay_ms = n ? 1000.0 * (n - 1) / (2.0 * fs) : 0.0;
+    out->linear_phase = coeff_fir_symmetry(out->taps) != 0;
+    out->delay_ms = n ? (out->linear_phase ? 1000.0 * (n - 1) / (2.0 * fs) : NAN) : 0.0;
     out->streaming_ok = n <= kGfdMaxStreamingTaps;
     out->sos_block = owners;
     out->par_block = par_block;
@@ -1607,10 +1629,13 @@ static std::vector<double> plot_grid(const GfDesign& d, int points) {
     return g;
 }
 
-// {f, mag_db, phase_deg, gd_ms} on the log grid from 10 Hz to 0.45 fs with the roots' frequencies (plot_grid). The
-// FIR's constant delay, (L - 1)/(2 fs), is taken out of the phase, which would otherwise turn by 360 degrees every
-// 1/delay hertz and hide the rest; it stays in the group delay, which is the sections' (from their derivatives) plus
-// that delay. At a point on a section's zero (its numerator within 1e-9 of its coefficients' sum of magnitudes, a
+// {f, mag_db, phase_deg, gd_ms} on the log grid from 10 Hz to 0.45 fs with the roots' frequencies (plot_grid). A
+// symmetric or antisymmetric FIR's constant delay, (L - 1)/(2 fs), is taken out of the phase, which would otherwise
+// turn by 360 degrees every 1/delay hertz and hide the rest; it stays in the group delay, which is the sections' (from
+// their derivatives) plus that delay. Any other FIR keeps its own delay in the phase (where that turns by more than
+// half a turn between neighbouring points, the unwrapped phase cannot follow it), and its group delay is
+// Re(sum n h[n] e^{-i w n} / sum h[n] e^{-i w n}) (plan, Section 62); a point where its sum is within 1e-9 of the
+// taps' sum of magnitudes counts as a null as a section's zero does. At a point on a section's zero (its numerator within 1e-9 of its coefficients' sum of magnitudes, a
 // notch's null) the level is the floor, -300 dB, and the phase and the group delay are not defined (NaN, null in the
 // JSON); the phase is unwrapped over the other points.
 void gfd_plots(const GfDesign& d, GfPlots* out, int points) {
@@ -1621,6 +1646,9 @@ void gfd_plots(const GfDesign& d, GfPlots* out, int points) {
     std::vector<double> gd(np, 0.0);  // samples
     std::vector<char> null(np, 0);
     double c = d.length ? (d.length - 1) / 2.0 : 0.0;
+    const int sym = d.length ? coeff_fir_symmetry(d.taps) : 1;
+    double tap_sum = 0.0;
+    for (double v : d.taps) tap_sum += std::fabs(v);
     for (size_t i = 0; i < np; ++i) {
         GfComplex z1 = std::exp(GfComplex(0.0, -2 * kPi * f[i] / fs));
         GfComplex B, A, dB, dA;
@@ -1641,13 +1669,34 @@ void gfd_plots(const GfDesign& d, GfPlots* out, int points) {
             h[i] = h[i] * hp;
             gd[i] = gd[i] - (dhp / hp).imag();
         }
-        if (d.length) {
+        if (d.length && sym == 1) {
             // the symmetric FIR is its real amplitude times the pure delay c = (L - 1)/2 samples
             double amp = 0.0;
             double ff = f[i] / fs;
             for (int n = 0; n < d.length; ++n) amp += std::cos(2.0 * kPi * (ff * (n - c))) * d.taps[n];
             h[i] = h[i] * amp;
             gd[i] = gd[i] + c;
+        } else if (d.length) {
+            // S = sum h[n] e^{-i w (n - c)} and H = S e^{-i w c}: an antisymmetric FIR's S is -i times a real
+            // amplitude, so its delay is c as well; any other's delay is c + Re(sum (n - c) h[n] e^{-i w (n - c)} / S)
+            double ff = f[i] / fs;
+            GfComplex s(0.0, 0.0), ds(0.0, 0.0);
+            for (int n = 0; n < d.length; ++n) {
+                double th = -2.0 * kPi * (ff * (n - c));
+                GfComplex e(std::cos(th) * d.taps[n], std::sin(th) * d.taps[n]);
+                s += e;
+                ds += e * (n - c);
+            }
+            if (sym == -1) {
+                h[i] = h[i] * s;
+                gd[i] = gd[i] + c;
+            } else {
+                h[i] = h[i] * s * std::exp(GfComplex(0.0, -2.0 * kPi * ff * c));
+                if (std::abs(s) <= 1e-9 * tap_sum)
+                    null[i] = 1;
+                else
+                    gd[i] = gd[i] + c + (ds / s).real();
+            }
         }
     }
     std::vector<double> mag(np), ph(np, NAN), kept;  // kept: the phases off the nulls, unwrapped together

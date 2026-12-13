@@ -25,6 +25,10 @@
 //
 // The limits are the user's (Section 27.10): corners from 0.1 Hz to 0.45 f_s, orders 1 to 8, the low-pass above the
 // high-pass, and at most 255 FIR taps.
+//
+// The imported part (framework_plan.md, Section 62) holds coefficients designed elsewhere at the input's rate
+// (coeff_import.h): its sections follow the sides' in the chain, and its taps, with the Gaussian's convolved in when
+// both are on, go to the engine tap by tap (code 98) in place of the Gaussian's width.
 #include "input_filter.h"
 
 #include <algorithm>
@@ -65,8 +69,11 @@ FilterCfg filter_default_cfg() {
     FilterCfg c;
     c.highpass = {false, "butterworth", 4, 20.0};
     c.lowpass = {false, "butterworth", 8, 20000.0};
+    c.imported = {false, coeff_default(0.0), ""};
     return c;
 }
+
+bool filter_cfg_on(const FilterCfg& c) { return c.highpass.on || c.lowpass.on || c.imported.on; }
 
 static bool same_double(double a, double b) {
     // as json.dumps(cfg, sort_keys=True) tells settings apart: equal values with equal signs, NaN like NaN
@@ -78,7 +85,10 @@ bool operator==(const FilterSide& a, const FilterSide& b) {
     return a.on == b.on && a.type == b.type && a.order == b.order && same_double(a.corner_hz, b.corner_hz);
 }
 
-bool operator==(const FilterCfg& a, const FilterCfg& b) { return a.highpass == b.highpass && a.lowpass == b.lowpass; }
+bool operator==(const FilterCfg& a, const FilterCfg& b) {
+    return a.highpass == b.highpass && a.lowpass == b.lowpass && a.imported.on == b.imported.on &&
+           coeff_equal(a.imported.coeffs, b.imported.coeffs) && a.imported.error == b.imported.error;
+}
 
 // Python's truth value of a JSON value.
 static bool vtruth(yyjson_val* v) {
@@ -240,6 +250,16 @@ FilterCfg filter_normalize(yyjson_val* cfg) {
     if (cfg != nullptr && yyjson_is_obj(cfg)) {
         side_from(yyjson_obj_get(cfg, "highpass"), kHighpassTypes, 2, &c.highpass);
         side_from(yyjson_obj_get(cfg, "lowpass"), kLowpassTypes, 4, &c.lowpass);
+        yyjson_val* im = yyjson_obj_get(cfg, "imported");  // the imported part (plan Section 62)
+        if (im != nullptr && yyjson_is_obj(im)) {
+            c.imported.on = vtruth(yyjson_obj_get(im, "on"));
+            CoeffSet s;
+            std::string why;
+            if (coeff_from_json(im, "the imported filter", &s, &why))
+                c.imported.coeffs = s;
+            else
+                c.imported.error = why;
+        }
     }
     return c;
 }
@@ -480,6 +500,29 @@ FilterDesign filter_design(const FilterCfg& cfg, double fs) {
         parts.push_back(std::string(highpass ? "high" : "low") + "-pass " + filter_hz_text(s.corner_hz) + " (" +
                         type_name(s.type) + order + ")");
     }
+    if (cfg.imported.on) {  // coeff_import.h: its sections after the sides', its taps kept apart
+        std::vector<std::array<double, 6>> rows;
+        std::string why;
+        if (!cfg.imported.error.empty()) {
+            d.problems.push_back(cfg.imported.error);
+        } else if (!coeff_realize(cfg.imported.coeffs, fs, kFilterMaxSectionsDesign, kFilterMaxTapsDesign, &rows,
+                                  &d.taps, &why)) {
+            d.problems.push_back("the imported filter: " + why);
+        } else {
+            for (const auto& r : rows) {
+                Biquad b;
+                for (int k = 0; k < 6; ++k) b.c[k] = r[k];
+                d.sos.push_back(b);
+            }
+            parts.push_back("imported " + coeff_summary(cfg.imported.coeffs));
+        }
+        if (!d.taps.empty() && d.sigma > 0) {
+            const size_t n = filter_gaussian_taps(d.sigma).size() + d.taps.size() - 1;
+            if (n > static_cast<size_t>(kFilterMaxTapsDesign))
+                d.problems.push_back("the Gaussian low-pass and the imported taps together need " + std::to_string(n) +
+                                     " taps, more than " + std::to_string(kFilterMaxTapsDesign));
+        }
+    }
     if (d.sos.size() + d.par.size() > static_cast<size_t>(kFilterMaxSectionsDesign))
         d.problems.push_back("more sections than the engine holds");
     if ((!d.sos.empty() || !d.par.empty()) && filter_max_pole(both(d.sos, d.par)) >= 1.0)
@@ -492,12 +535,26 @@ FilterDesign filter_design(const FilterCfg& cfg, double fs) {
     return d;
 }
 
-int64_t filter_settle_frames(const std::vector<Biquad>& sos, double sigma, const std::vector<Biquad>& par) {
+int64_t filter_settle_frames(const std::vector<Biquad>& sos, double sigma, const std::vector<Biquad>& par,
+                             int64_t fir_len) {
     const std::vector<Biquad> all = par.empty() ? sos : both(sos, par);
     const double p = all.empty() ? 0.0 : filter_max_pole(all);
     double frames = (0.0 < p && p < 1.0) ? (kFilterSettleDbDesign / 20.0) * std::log(10.0) / -std::log(p) : 0.0;
-    if (sigma > 0) frames += 2 * std::ceil(4 * sigma) + 1;
+    if (fir_len >= 0)
+        frames += static_cast<double>(fir_len);
+    else if (sigma > 0)
+        frames += 2 * std::ceil(4 * sigma) + 1;
     return static_cast<int64_t>(std::ceil(frames));
+}
+
+std::vector<double> filter_fir_taps(const FilterDesign& d) {
+    if (d.sigma <= 0) return d.taps;
+    const std::vector<double> g = filter_gaussian_taps(d.sigma);
+    if (d.taps.empty()) return g;
+    std::vector<double> out(g.size() + d.taps.size() - 1, 0.0);
+    for (size_t i = 0; i < g.size(); ++i)
+        for (size_t j = 0; j < d.taps.size(); ++j) out[i + j] += g[i] * d.taps[j];
+    return out;
 }
 
 void filter_response(const FilterDesign& d, const double* f, size_t n, double fs, std::complex<double>* h) {
@@ -505,8 +562,8 @@ void filter_response(const FilterDesign& d, const double* f, size_t n, double fs
     if (!d.sos.empty()) sosfreqz(d.sos, f, n, fs, h);
     if (!d.par.empty())
         for (size_t i = 0; i < n; ++i) h[i] = cmul2(h[i], par_response_at(d.par, f[i], fs));
-    if (d.sigma > 0) {
-        const std::vector<double> taps = filter_gaussian_taps(d.sigma);
+    if (d.sigma > 0 || !d.taps.empty()) {
+        const std::vector<double> taps = filter_fir_taps(d);
         for (size_t i = 0; i < n; ++i) {
             const double x = f[i] / fs;
             double re = 0.0, im = 0.0;
@@ -531,8 +588,8 @@ std::vector<double> filter_signal(const FilterDesign& d, const std::vector<doubl
         }
         y = sum;
     }
-    if (d.sigma > 0) {
-        const std::vector<double> taps = filter_gaussian_taps(d.sigma);
+    if (d.sigma > 0 || !d.taps.empty()) {
+        const std::vector<double> taps = filter_fir_taps(d);
         std::vector<double> c(y.size(), 0.0);
         for (size_t i = 0; i < y.size(); ++i) {
             double s = 0.0;
@@ -633,7 +690,12 @@ FilterAnalysis filter_analysis(const FilterDesign& d, double fs, bool time_respo
         a.f_ref = 0.499 * fs;  // near half the sample rate, where a high-pass made by the bilinear transform has gain 1
     else if (lp.on)
         a.f_ref = lp.corner_hz / 1000.0;  // near dc, where the low-pass's gain is 1
-    else
+    else if (d.cfg.imported.on && !h.empty()) {  // an imported filter alone: where its gain on the grid is largest
+        size_t best = 0;
+        for (size_t i = 1; i < h.size(); ++i)
+            if (std::abs(h[i]) > std::abs(h[best])) best = i;
+        a.f_ref = a.f[best];
+    } else
         a.f_ref = 1000.0;
     std::vector<double> ang(h.size());
     for (size_t i = 0; i < h.size(); ++i) ang[i] = std::atan2(h[i].imag(), h[i].real());
@@ -666,7 +728,7 @@ FilterAnalysis filter_analysis(const FilterDesign& d, double fs, bool time_respo
     const double g_ref = resp_abs2_at(d, a.f_ref, fs);
     a.has_enbw = g_ref > 0;
     a.enbw_hz = a.has_enbw ? np_trapezoid(resp_abs2(d, fl, fs), fl) / g_ref : 0.0;
-    const int64_t sf = filter_settle_frames(d.sos, d.sigma, d.par);
+    const int64_t sf = filter_settle_frames(d.sos, d.sigma, d.par, static_cast<int64_t>(filter_fir_taps(d).size()));
     a.settle_s = static_cast<double>(sf) / fs;
     // the realised -3 dB points
     for (int k = 0; k < 2; ++k) {
@@ -796,6 +858,12 @@ yyjson_mut_val* filter_cfg_json(yyjson_mut_doc* d, const FilterCfg& c) {
     yyjson_mut_val* o = yyjson_mut_obj(d);
     jset_val(d, o, "highpass", side_json(d, c.highpass));
     jset_val(d, o, "lowpass", side_json(d, c.lowpass));
+    if (c.imported.on) {  // only while it is on, so that the settings of the two sides read as before
+        yyjson_mut_val* im = yyjson_mut_obj(d);
+        jset_bool(d, im, "on", true);
+        coeff_into_json(d, im, c.imported.coeffs);
+        jset_val(d, o, "imported", im);
+    }
     return o;
 }
 
@@ -909,6 +977,8 @@ bool filter_request_from(const Msg* m, FilterRequest* out, std::string* error) {
     yyjson_val* lp = mget(m, "lowpass");
     out->has_highpass = hp != nullptr && !yyjson_is_null(hp);
     out->has_lowpass = lp != nullptr && !yyjson_is_null(lp);
+    yyjson_val* im = mget(m, "imported");
+    out->has_imported = im != nullptr && !yyjson_is_null(im);
     out->cfg = filter_normalize(m->root);
     yyjson_val* t = mget(m, "time");
     out->want_time = !(t != nullptr && yyjson_is_false(t));
@@ -932,12 +1002,29 @@ static std::string join(const std::vector<std::string>& v) {
 
 static std::vector<double> row_args(const FilterRow& r) { return std::vector<double>(r.v, r.v + 5); }
 
+// A design's FIR into the engine (plan Section 62): with imported taps, every tap of filter_fir_taps (the Gaussian
+// convolved in) through code 98 under the load number, and apply's args become fs, 0 (no width), the taps' count;
+// without, apply's args stay fs and the Gaussian's width. The refusal's text, or "".
+static std::string send_taps(const FilterDesign& d, int64_t load, std::vector<double>* apply_args) {
+    if (d.taps.empty()) return "";
+    const std::vector<double> fir = filter_fir_taps(d);
+    for (size_t i = 0; i < fir.size(); i += 8) {
+        std::vector<double> args(8, 0.0);
+        for (size_t k = 0; k < 8 && i + k < fir.size(); ++k) args[k] = fir[i + k];
+        const CmdResult r = gw_cmd_v(CMD_FILTER_TAPS, 0, args, {static_cast<int64_t>(i), load}, "", 2.0);
+        if (!cmd_ok(&r)) return std::string("the taps were refused: ") + r.reply;
+    }
+    (*apply_args)[1] = 0.0;
+    apply_args->push_back(static_cast<double>(fir.size()));
+    return "";
+}
+
 // _filter_load_channel: one input channel's high-pass and low-pass (cfg, null for none) with its equaliser
 // (interfaces.md, Section 22.2): the filter's serial sections, then the equaliser's, then the filter's parallel group,
 // under the channel's own mask; a channel with neither is switched off.
 static std::string load_channel(const FilterCfg* cfg, int c) {
     const double fs = filter_input_fs();
-    const bool on = cfg != nullptr && (cfg->highpass.on || cfg->lowpass.on);
+    const bool on = cfg != nullptr && filter_cfg_on(*cfg);
     std::shared_ptr<FilterDesign> d;
     if (on) d = std::make_shared<FilterDesign>(filter_design(*cfg, fs));
     if (d && !d->problems.empty()) return join(d->problems);
@@ -950,7 +1037,7 @@ static std::string load_channel(const FilterCfg* cfg, int c) {
     if (rows.size() > static_cast<size_t>(kFilterMaxSectionsDesign))
         return "input " + std::to_string(c + 1) + ": the filter and the equaliser need more than " +
                std::to_string(kFilterMaxSectionsDesign) + " sections";
-    if (rows.empty() && !(d && d->sigma > 0.0)) {  // a Gaussian FIR alone has no sections but is a filter
+    if (rows.empty() && !(d && (d->sigma > 0.0 || !d->taps.empty()))) {  // an FIR alone has no sections but is one
         const CmdResult r = gw_cmd(CMD_FILTER_OFF, 0, {}, {0, 0, int64_t(1) << c, 0});
         forget_channel(c);
         return cmd_ok(&r) ? "no filter" : std::string("switching off refused: ") + r.reply;
@@ -960,7 +1047,12 @@ static std::string load_channel(const FilterCfg* cfg, int c) {
         const CmdResult r = gw_cmd_v(CMD_FILTER_LOAD, 0, row_args(rows[k]), {static_cast<int64_t>(k), load}, "", 2.0);
         if (!cmd_ok(&r)) return std::string("a section was refused: ") + r.reply;
     }
-    const CmdResult r = gw_cmd_v(CMD_FILTER_APPLY, 0, {fs, d ? d->sigma : 0.0},
+    std::vector<double> apply_args = {fs, d ? d->sigma : 0.0};
+    if (d) {
+        const std::string e = send_taps(*d, load, &apply_args);
+        if (!e.empty()) return e;
+    }
+    const CmdResult r = gw_cmd_v(CMD_FILTER_APPLY, 0, apply_args,
                                  {static_cast<int64_t>(rows.size()), load, int64_t(1) << c,
                                   static_cast<int64_t>(par.size())}, "", 2.0);
     if (!cmd_ok(&r)) return std::string("refused: ") + r.reply;
@@ -997,7 +1089,7 @@ static std::string filter_apply(const FilterCfg* cfg, const std::vector<int>& ch
         if (parts != nullptr) *parts = msgs;
         return join(msgs);
     }
-    if (cfg == nullptr || !(cfg->highpass.on || cfg->lowpass.on)) {
+    if (cfg == nullptr || !filter_cfg_on(*cfg)) {
         const CmdResult r = gw_cmd(CMD_FILTER_OFF, 0, {}, {0, 0, mask, 0});
         if (!cmd_ok(&r)) return std::string("switching off refused: ") + r.reply;
         for (int c : chans) forget_channel(c);
@@ -1011,7 +1103,10 @@ static std::string filter_apply(const FilterCfg* cfg, const std::vector<int>& ch
         const CmdResult r = gw_cmd_v(CMD_FILTER_LOAD, 0, row_args(rows[k]), {static_cast<int64_t>(k), load}, "", 2.0);
         if (!cmd_ok(&r)) return std::string("a section was refused: ") + r.reply;
     }
-    const CmdResult r = gw_cmd_v(CMD_FILTER_APPLY, 0, {fs, d->sigma},
+    std::vector<double> apply_args = {fs, d->sigma};
+    const std::string e = send_taps(*d, load, &apply_args);
+    if (!e.empty()) return e;
+    const CmdResult r = gw_cmd_v(CMD_FILTER_APPLY, 0, apply_args,
                                  {static_cast<int64_t>(rows.size()), load, mask, static_cast<int64_t>(d->par.size())},
                                  "", 2.0);
     if (!cmd_ok(&r)) return std::string("refused: ") + r.reply;
@@ -1094,7 +1189,7 @@ std::string filter_view_text(const FilterRequest& req) {
     // the applied design changes only on an apply: analyse it once
     const bool cached = d && g_plots && g_plots_serial == d->serial && g_plots_fs == fs && g_plots_time == want_time;
     if (cached) plots = g_plots;
-    const bool preview = req.has_highpass || req.has_lowpass;
+    const bool preview = req.has_highpass || req.has_lowpass || req.has_imported;
     // The plots are computed with the lock released, as the Python gateway computes them in a worker thread
     // (asyncio.to_thread); only copies of the state are used meanwhile.
     gw_unlock();
@@ -1103,7 +1198,7 @@ std::string filter_view_text(const FilterRequest& req) {
     std::shared_ptr<FilterAnalysis> pplots;
     if (preview) {
         p = filter_design(req.cfg, fs);
-        if (p.problems.empty() && (p.cfg.highpass.on || p.cfg.lowpass.on))
+        if (p.problems.empty() && filter_cfg_on(p.cfg))
             pplots = std::make_shared<FilterAnalysis>(filter_analysis(p, fs, want_time));
     }
     gw_lock();
