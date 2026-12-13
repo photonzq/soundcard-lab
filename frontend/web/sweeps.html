@@ -86,11 +86,11 @@
                             <option value="filtered">Filtered</option>
                         </select>
                         <label for="sw-lstart">Start level, peak (dBFS)</label>
-                        <input id="sw-lstart" type="number" min="-140" max="0" step="any" value="-60" required data-persist>
+                        <input id="sw-lstart" type="number" max="0" step="any" value="-60" required data-persist>
                         <label for="sw-lstop">Stop level, peak (dBFS)</label>
-                        <input id="sw-lstop" type="number" min="-140" max="0" step="any" value="0" required data-persist>
+                        <input id="sw-lstop" type="number" max="0" step="any" value="0" required data-persist>
                         <label for="sw-lstep">Level step (dB)</label>
-                        <input id="sw-lstep" type="number" min="0.1" max="60" step="any" value="2" required data-persist>
+                        <input id="sw-lstep" type="number" min="0" step="any" value="2" required data-persist>
                         <label for="sw-fmode">Frequencies</label>
                         <select id="sw-fmode" data-persist>
                             <option value="one" selected>One</option>
@@ -101,16 +101,16 @@
                         <label for="sw-fstop" data-range hidden>Stop (Hz)</label>
                         <input id="sw-fstop" type="number" min="1" step="any" value="10000" required data-range hidden data-persist>
                         <label for="sw-fppd" data-range hidden>Points per decade</label>
-                        <input id="sw-fppd" type="number" min="1" max="100" step="1" value="3" required data-range hidden data-persist>
+                        <input id="sw-fppd" type="number" min="1" step="1" value="3" required data-range hidden data-persist>
                         <label for="sw-order" data-grid hidden>Order<button type="button" class="info" id="sw-order-help-i" data-info="sw-order-help" aria-label="Information">&#xE946;</button><span id="sw-order-help" class="info-pop" popover="manual">Levels first: a sweep of level at each frequency, one curve per frequency. Frequencies first: a sweep of frequency at each level, one curve per level. A stop rule ends the inner sweep it acts in; the next one starts.</span></label>
                         <select id="sw-order" data-grid hidden data-persist>
                             <option value="levels_inner" selected>Levels first</option>
                             <option value="freqs_inner">Frequencies first</option>
                         </select>
                         <label for="sw-settle">Settle (ms)</label>
-                        <input id="sw-settle" type="number" min="10" max="10000" step="any" value="300" required data-persist>
+                        <input id="sw-settle" type="number" min="0" step="any" value="300" required data-persist>
                         <label for="sw-dwell">Dwell (ms)</label>
-                        <input id="sw-dwell" type="number" min="20" max="5000" step="any" value="500" required data-persist>
+                        <input id="sw-dwell" type="number" min="0" step="any" value="500" required data-persist>
                         <label for="sw-window">Window<button type="button" class="info" id="sw-window-help-i" data-info="sw-window-help" aria-label="Information">&#xE946;</button><span id="sw-window-help" class="info-pop" popover="manual">The demodulator's window for the harmonics of a tone. Whole periods: the largest whole number of periods the block holds, a noise bandwidth of 1 bin, 11.8 dB below the spectrum's lobe of 15 bins. Hann: the whole block, 1.5 bins. Two tones are read with Hann, so that neither leaks into the other's reading.</span></label>
                         <select id="sw-window" data-persist>
                             <option value="periods" selected>Whole periods</option>
@@ -119,7 +119,7 @@
                         <label for="sw-harmonics">Harmonics up to</label>
                         <input id="sw-harmonics" type="number" min="2" max="10" step="1" value="10" required data-persist>
                         <label for="sw-target">THD+N reading (%)<button type="button" class="info" id="sw-target-help-i" data-info="sw-target-help" aria-label="Information">&#xE946;</button><span id="sw-target-help" class="info-pop" popover="manual">The readings give the level at which THD+N reaches this value, going up from its least, interpolated linearly in dB between the two steps that bracket it.</span></label>
-                        <input id="sw-target" type="number" min="0.0001" max="100" step="any" value="1" required data-persist>
+                        <input id="sw-target" type="number" min="0" step="any" value="1" required data-persist>
                     </div>
                 </fieldset>
                 <details id="sw-stops-box" class="stop-rules">
@@ -127,9 +127,9 @@
                     <p class="small">Clipping at 0.999 FS always<button type="button" class="info" id="sw-stops-help-i" data-info="sw-stops-help" aria-label="Information">&#xE946;</button><span id="sw-stops-help" class="info-pop" popover="manual">An inner sweep ends at the first step whose response input reaches 0.999 FS, whose THD+N exceeds the limit, or whose gain lies more than the limit below the median gain of the earlier steps with an SNR above 40 dB (in a sweep of level, from the fourth such step). The output limits act at the generator's outputs, with the output's calibration K: V rms = K times the stimulus's rms in FS, and P = V rms squared over the load. Every step is checked against them before the sweep starts, and a sweep with a step beyond them is refused, naming the step.</span></p>
                     <div class="form">
                         <label for="sw-stop-thdn"><input id="sw-stop-thdn-on" type="checkbox" data-persist aria-label="Use the THD+N limit">THD+N above (dB)</label>
-                        <input id="sw-stop-thdn" type="number" min="-200" max="40" step="any" value="-20" data-persist>
+                        <input id="sw-stop-thdn" type="number" step="any" value="-20" data-persist>
                         <label for="sw-stop-comp"><input id="sw-stop-comp-on" type="checkbox" data-persist aria-label="Use the compression limit">Gain fallen by (dB)</label>
-                        <input id="sw-stop-comp" type="number" min="0.01" max="60" step="any" value="3" data-persist>
+                        <input id="sw-stop-comp" type="number" min="0" step="any" value="3" data-persist>
                         <label for="sw-stop-vrms"><input id="sw-stop-vrms-on" type="checkbox" data-persist aria-label="Use the output voltage limit">Output above (V rms)</label>
                         <input id="sw-stop-vrms" type="number" min="0" step="any" value="1" data-persist>
                         <label for="sw-stop-w"><input id="sw-stop-w-on" type="checkbox" data-persist aria-label="Use the output power limit">Output above (W)</label>
