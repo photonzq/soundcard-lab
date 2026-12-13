@@ -1951,7 +1951,7 @@ console.log("FFT length and window");
     check(`the folded spectrum box's summary gives the ENBW ("${elements["sum-spectrum"].textContent}")`,
           elements["sum-spectrum"].textContent.endsWith("· ENBW 22.09 Hz") ? 1 : 0, 1, 0);
 
-    // The windows (framework_plan.md, Section 61): Heinzel's flat tops first in the spectrum's list, HFT144D the
+    // The windows (framework_plan.md, Section 63): Heinzel's flat tops first in the spectrum's list, HFT144D the
     // default in index.html, SciPy's flat top kept; the same three in the spectrogram's list; HFT144D's ENBW line.
     const specWindows = elements["window"].options.map(o => o.value).join(", ");
     check(`the spectrum's window list ("${specWindows}")`,

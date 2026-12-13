@@ -1,4 +1,4 @@
-// Floor flicker and phase-noise-like skirts with a single tone (framework plan, Section 61), from generated data and the
+// Floor flicker and phase-noise-like skirts with a single tone (framework plan, Section 63), from generated data and the
 // engine's own code: the generator (gen_render), the Welch spectrum (welch_feed, welch_power), and for the capture path
 // the synthetic source (test_source), the ingest and the stream reader. No device is used.
 //

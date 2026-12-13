@@ -31,7 +31,7 @@ const char* const kWindowNames[kProcWindows] = {"rect",            "hann",   "bl
 // The first zero of each window's response, in bins: rect [H] Section C.1, p. 30 (1.00); hann C.4, p. 31 (2.00);
 // blackmanharris C.6, p. 33 (4.00); hft90d D.3.3, p. 46 (5.00); hft116d D.3.4, p. 47 (6.00); hft144d D.3.5, p. 47
 // (7.00); flattop and blackmanharris7 the number of terms, 5 and 7: a K-term cosine sum's response vanishes at
-// every whole bin from K on, and for these windows nowhere before (framework_plan.md, Section 61).
+// every whole bin from K on, and for these windows nowhere before (framework_plan.md, Section 63).
 const int kLobeHalfWidth[kProcWindows] = {1, 2, 4, 5, 7, 5, 6, 7};
 
 static const double kRect[] = {1.0};  // [H] Section C.1, p. 30, Eq. 55

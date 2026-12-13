@@ -14,7 +14,7 @@
 // segment's ends (w(0) = -4.21051e-4), so a tone between bins leaks a skirt that falls only 6 dB per octave and
 // changes from segment to segment with the tone's phase there; Heinzel's flat tops HFT90D, HFT116D and HFT144D are
 // continuous at the ends, so their sidelobes fall 18 dB per octave from -90.2, -116.8 and -144.1 dB
-// (framework_plan.md, Section 61).
+// (framework_plan.md, Section 63).
 //
 // Averaging (WelchConfig.average): AVG_LINEAR is the mean of the segments since the last clear, and with
 // average_count = N > 0 it stops at N segments (welch_complete); AVG_EXPONENTIAL starts as the mean and then weights

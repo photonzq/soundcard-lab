@@ -24,7 +24,7 @@ add_engine_diagnostic(triggered_average_checks engine_core)
 add_engine_diagnostic(meters_checks engine_core)
 add_engine_diagnostic(pass_checks engine_core)
 add_engine_diagnostic(filter_feed_tool engine_core)
-# Floor flicker and phase-noise-like skirts with one tone (framework_plan.md, Section 61).
+# Floor flicker and phase-noise-like skirts with one tone (framework_plan.md, Section 63).
 add_engine_diagnostic(floor_flicker_tool engine_test_source)
 add_engine_diagnostic(platform_checks engine_platform)
 add_engine_diagnostic(layout_dump engine_platform)

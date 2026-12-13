@@ -412,7 +412,7 @@ static void check_averaging() {
     welch_free(&w);
 }
 
-// The windows against their sources (framework_plan.md, Section 61; the sources are cited in engine/src/spectrum.cpp,
+// The windows against their sources (framework_plan.md, Section 63; the sources are cited in engine/src/spectrum.cpp,
 // window_fill_d): the equivalent noise bandwidth N sum(w^2) / (sum w)^2 against the value each source prints (Heinzel,
 // Ruediger and Schilling 2002: rectangular Eq. 56, Hann Eq. 71, 4-term Blackman-Harris Eq. 81, HFT90D Eq. 171,
 // HFT116D Eq. 175, HFT144D Eq. 179, to half a unit of the last printed digit) or, for SciPy's flat top and the 7-term
@@ -457,7 +457,7 @@ static void check_windows() {
         check(what, win[0] / peak, 0.0, 1e-15);
     }
     // A -20 dBFS tone at 1000 Hz, between bins at 8192 points (170.67 bins), one segment from index 0, the mean level
-    // from 10 to 12 kHz: SciPy's flat top leaks -151.0 dBFS there in this segment (floor_flicker_tool, Section 61);
+    // from 10 to 12 kHz: SciPy's flat top leaks -151.0 dBFS there in this segment (floor_flicker_tool, Section 63);
     // HFT144D's leakage lies below the float32 tone's own rounding, near -204 dBFS.
     Generator g;
     gen_init(&g, 1, kFs);

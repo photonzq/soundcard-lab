@@ -1,14 +1,15 @@
-"""Checks of the windows against their sources (framework_plan.md, Section 61): dsp_checks.cpp (the engine's noise
+"""Checks of the windows against their sources (framework_plan.md, Section 63): dsp_checks.cpp (the engine's noise
 bandwidths against the printed values, Heinzel's ends at zero, the leakage of a tone between bins), processing_checks.py
 (the client's, the engine's, the gateway's and the page's tables against each other and the sources) and
 page_logic_check.js (the lists, the default, the ENBW line for HFT144D). Run from the repository root; each anchor must
-occur exactly once, and the files keep their CRLF line ends."""
+occur exactly once, and the files keep their CRLF line ends. It ran before main moved the engine's diagnostics from
+notes/framework/scripts_archive/engine_diagnostics to engine/diagnostics, where dsp_checks.cpp now lives."""
 import sys
 from pathlib import Path
 
 ROOT = Path.cwd()
 
-DSP_FUNC = r'''// The windows against their sources (framework_plan.md, Section 61; the sources are cited in engine/src/spectrum.cpp,
+DSP_FUNC = r'''// The windows against their sources (framework_plan.md, Section 63; the sources are cited in engine/src/spectrum.cpp,
 // window_fill_d): the equivalent noise bandwidth N sum(w^2) / (sum w)^2 against the value each source prints (Heinzel,
 // Ruediger and Schilling 2002: rectangular Eq. 56, Hann Eq. 71, 4-term Blackman-Harris Eq. 81, HFT90D Eq. 171,
 // HFT116D Eq. 175, HFT144D Eq. 179, to half a unit of the last printed digit) or, for SciPy's flat top and the 7-term
@@ -53,7 +54,7 @@ static void check_windows() {
         check(what, win[0] / peak, 0.0, 1e-15);
     }
     // A -20 dBFS tone at 1000 Hz, between bins at 8192 points (170.67 bins), one segment from index 0, the mean level
-    // from 10 to 12 kHz: SciPy's flat top leaks -151.0 dBFS there in this segment (floor_flicker_tool, Section 61);
+    // from 10 to 12 kHz: SciPy's flat top leaks -151.0 dBFS there in this segment (floor_flicker_tool, Section 63);
     // HFT144D's leakage lies below the float32 tone's own rounding, near -204 dBFS.
     Generator g;
     gen_init(&g, 1, kFs);
@@ -92,7 +93,7 @@ static void check_windows() {
 '''
 
 PY_FUNC = '''def check_window_sources():
-    """The window tables against their sources (framework_plan.md, Section 61; the sources are cited in
+    """The window tables against their sources (framework_plan.md, Section 63; the sources are cited in
     engine/src/spectrum.cpp, window_fill_d): the noise bandwidths Heinzel et al. print, the ends of their flat tops, the
     first zero of every window's response, and the same numbers in the engine, the gateway, the client and the page."""
     print("window tables against their sources")
@@ -171,7 +172,7 @@ PY_FUNC = '''def check_window_sources():
 '''
 
 PAGE_CHECKS = '''
-    // The windows (framework_plan.md, Section 61): Heinzel's flat tops first in the spectrum's list, HFT144D the
+    // The windows (framework_plan.md, Section 63): Heinzel's flat tops first in the spectrum's list, HFT144D the
     // default in index.html, SciPy's flat top kept; the same three in the spectrogram's list; HFT144D's ENBW line.
     const specWindows = elements["window"].options.map(o => o.value).join(", ");
     check(`the spectrum's window list ("${specWindows}")`,

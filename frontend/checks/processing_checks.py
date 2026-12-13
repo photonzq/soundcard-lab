@@ -830,7 +830,7 @@ def check_multitone_and_crosstalk():
 
 
 def check_window_sources():
-    """The window tables against their sources (framework_plan.md, Section 61; the sources are cited in
+    """The window tables against their sources (framework_plan.md, Section 63; the sources are cited in
     engine/src/spectrum.cpp, window_fill_d): the noise bandwidths Heinzel et al. print, the ends of their flat tops, the
     first zero of every window's response, and the same numbers in the engine, the gateway, the client and the page."""
     print("window tables against their sources")

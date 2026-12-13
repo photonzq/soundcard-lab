@@ -1,5 +1,5 @@
 """main_processing.json and main_gateway.json (gateway/checks/data) for Heinzel's flat tops and HFT144D as the
-spectrum's default window (framework_plan.md, Section 61). Run from the repository root on the files before the change.
+spectrum's default window (framework_plan.md, Section 63). Run from the repository root on the files before the change.
 
 main_processing.json gains the noise bandwidth, the lobe half width and the 16-point values of hft90d, hft116d and
 hft144d from scm_client/processing.py, encoded as gateway_port/reference_tools/main_reference.py encoded the others. In

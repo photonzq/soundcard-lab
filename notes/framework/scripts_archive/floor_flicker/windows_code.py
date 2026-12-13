@@ -1,6 +1,6 @@
 """Heinzel's flat tops HFT90D, HFT116D and HFT144D in the engine, the gateway, the Python client and the pages, with
 HFT144D the main page's default in place of SciPy's flat top, which stays listed as "Flat top, SciPy"
-(framework_plan.md, Section 61). Every window coefficient, noise bandwidth and lobe width gets its source next to it.
+(framework_plan.md, Section 63). Every window coefficient, noise bandwidth and lobe width gets its source next to it.
 Run from the repository root; each anchor must occur exactly once, and the files keep their CRLF line ends."""
 import sys
 from pathlib import Path
@@ -28,7 +28,7 @@ EDITS = [
      "// segment's ends (w(0) = -4.21051e-4), so a tone between bins leaks a skirt that falls only 6 dB per octave and\n"
      "// changes from segment to segment with the tone's phase there; Heinzel's flat tops HFT90D, HFT116D and HFT144D are\n"
      "// continuous at the ends, so their sidelobes fall 18 dB per octave from -90.2, -116.8 and -144.1 dB\n"
-     "// (framework_plan.md, Section 61).\n"),
+     "// (framework_plan.md, Section 63).\n"),
     ("engine/src/spectrum.h",
      "    WIN_BLACKMAN_HARRIS = 2,    // 4 terms (Harris 1978), sidelobes -92 dB\n"
      "    WIN_FLATTOP = 3,\n"
@@ -68,7 +68,7 @@ EDITS = [
      "    case WIN_FLATTOP: cosine_sum(ft, 5, n, w); return true;\n"
      "    case WIN_BLACKMAN_HARRIS_7: cosine_sum(bh7, 7, n, w); return true;\n"
      "    default: return false;\n",
-     "// The windows' coefficients and their sources (framework_plan.md, Section 61). Each window is a periodic cosine sum\n"
+     "// The windows' coefficients and their sources (framework_plan.md, Section 63). Each window is a periodic cosine sum\n"
      "// (cosine_sum above), w[i] = a0 - a1 cos(x) + a2 cos(2x) - ..., x = 2 pi i / N, i = 0 .. N-1, every a_k >= 0. A\n"
      "// source that writes w_j = sum_k c_k cos(k z), z = 2 pi j / N, with signed c_k ([H] Eqs. 84, 85 and 159, 160) gives\n"
      "// a_k = (-1)^k c_k: its digits without the alternating signs. The scale is free, since the spectrum divides by\n"
@@ -153,7 +153,7 @@ EDITS = [
      "// The first zero of each window's response, in bins: rect [H] Section C.1, p. 30 (1.00); hann C.4, p. 31 (2.00);\n"
      "// blackmanharris C.6, p. 33 (4.00); hft90d D.3.3, p. 46 (5.00); hft116d D.3.4, p. 47 (6.00); hft144d D.3.5, p. 47\n"
      "// (7.00); flattop and blackmanharris7 the number of terms, 5 and 7: a K-term cosine sum's response vanishes at\n"
-     "// every whole bin from K on, and for these windows nowhere before (framework_plan.md, Section 61).\n"
+     "// every whole bin from K on, and for these windows nowhere before (framework_plan.md, Section 63).\n"
      "const int kLobeHalfWidth[kProcWindows] = {1, 2, 4, 5, 7, 5, 6, 7};\n"
      "\n"
      "static const double kRect[] = {1.0};  // [H] Section C.1, p. 30, Eq. 55\n"
@@ -187,7 +187,7 @@ EDITS = [
      "static_assert(WIN_HFT144D == 7 && kWindowKinds == static_cast<uint32_t>(kProcWindows) && AVG_NONE == 3 &&\n"
      "                  CROSS_REAL == 2,\n"
      "              \"spectrum codes\");\n"
-     "// The spectrum's window when a message or the state names none: Heinzel's HFT144D (framework_plan.md, Section 61).\n"
+     "// The spectrum's window when a message or the state names none: Heinzel's HFT144D (framework_plan.md, Section 63).\n"
      "static const char* const kSpectrumDefaultWindow = \"hft144d\";\n"),
     ("gateway/src/main_page.cpp",
      "    cmd.iargs = {jint(c, \"nfft\", 8192), std::max(0, window_code(jstr(c, \"window\", \"flattop\").c_str())), avg,\n",
@@ -261,7 +261,7 @@ EDITS = [
      "}\n"
      "# Main-lobe half width in bins, the first zero of each window's response: rect, hann, blackmanharris [H] pp. 30, 31\n"
      "# and 33 (1.00, 2.00 and 4.00 bins); hft90d, hft116d, hft144d [H] pp. 46, 47 and 47 (5.00, 6.00 and 7.00 bins);\n"
-     "# flattop and blackmanharris7 the number of terms, 5 and 7 (framework_plan.md, Section 61).\n"
+     "# flattop and blackmanharris7 the number of terms, 5 and 7 (framework_plan.md, Section 63).\n"
      "LOBE_HALF_WIDTH = {\"rect\": 1, \"hann\": 2, \"blackmanharris\": 4, \"flattop\": 5, \"blackmanharris7\": 7, \"hft90d\": 5,\n"
      "                   \"hft116d\": 6, \"hft144d\": 7}\n"),
     ("frontend/scm_client/processing.py",

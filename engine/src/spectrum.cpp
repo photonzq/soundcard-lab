@@ -30,7 +30,7 @@ static void cosine_sum(const double* a, int terms, uint32_t n, double* w) {
     }
 }
 
-// The windows' coefficients and their sources (framework_plan.md, Section 61). Each window is a periodic cosine sum
+// The windows' coefficients and their sources (framework_plan.md, Section 63). Each window is a periodic cosine sum
 // (cosine_sum above), w[i] = a0 - a1 cos(x) + a2 cos(2x) - ..., x = 2 pi i / N, i = 0 .. N-1, every a_k >= 0. A
 // source that writes w_j = sum_k c_k cos(k z), z = 2 pi j / N, with signed c_k ([H] Eqs. 84, 85 and 159, 160) gives
 // a_k = (-1)^k c_k: its digits without the alternating signs. The scale is free, since the spectrum divides by

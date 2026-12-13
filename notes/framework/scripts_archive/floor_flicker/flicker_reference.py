@@ -1,5 +1,5 @@
-"""Floor flicker with one tone (framework_plan.md, Section 61): an independent NumPy and SciPy replica of part 1 of
-engine_diagnostics/floor_flicker_tool, and the same frames through flat-top windows with continuous ends.
+"""Floor flicker with one tone (framework_plan.md, Section 63): an independent NumPy and SciPy replica of part 1 of
+engine/diagnostics/floor_flicker_tool, and the same frames through flat-top windows with continuous ends.
 
 Arguments: the folder floor_flicker_tool wrote (frames_1000.csv, frames_997.csv, spectra_1000.csv), and optionally
 --repo ROOT (default: four folders up from this script), for engine/src/spectrum.cpp.

@@ -1,5 +1,5 @@
 """files_traces.json and files_snapshots.json (gateway/checks/data) for HFT144D as the spectrum's default window
-(framework_plan.md, Section 61): the spectrum CSVs record the page's settings, whose window is the default state's, so
+(framework_plan.md, Section 63): the spectrum CSVs record the page's settings, whose window is the default state's, so
 their "settings" now name hft144d. The same CSVs' "window" from the stand-in engine's result header (code 3) stays
 flattop. Run from the repository root on the files before the change; the text is replaced in place, so the files keep
 their layout."""

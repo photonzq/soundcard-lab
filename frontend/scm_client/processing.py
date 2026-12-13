@@ -27,7 +27,7 @@ WINDOWS = {
 }
 # Main-lobe half width in bins, the first zero of each window's response: rect, hann, blackmanharris [H] pp. 30, 31
 # and 33 (1.00, 2.00 and 4.00 bins); hft90d, hft116d, hft144d [H] pp. 46, 47 and 47 (5.00, 6.00 and 7.00 bins);
-# flattop and blackmanharris7 the number of terms, 5 and 7 (framework_plan.md, Section 61).
+# flattop and blackmanharris7 the number of terms, 5 and 7 (framework_plan.md, Section 63).
 LOBE_HALF_WIDTH = {"rect": 1, "hann": 2, "blackmanharris": 4, "flattop": 5, "blackmanharris7": 7, "hft90d": 5,
                    "hft116d": 6, "hft144d": 7}
 

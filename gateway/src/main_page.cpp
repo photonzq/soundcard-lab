@@ -51,7 +51,7 @@ static_assert(TRIG_GENERATOR == 3 && SLOPE_EITHER == 2 && TRIG_FREE == 3 && PULS
 static_assert(WIN_HFT144D == 7 && kWindowKinds == static_cast<uint32_t>(kProcWindows) && AVG_NONE == 3 &&
                   CROSS_REAL == 2,
               "spectrum codes");
-// The spectrum's window when a message or the state names none: Heinzel's HFT144D (framework_plan.md, Section 61).
+// The spectrum's window when a message or the state names none: Heinzel's HFT144D (framework_plan.md, Section 63).
 static const char* const kSpectrumDefaultWindow = "hft144d";
 
 // ---- the part's state ---------------------------------------------------------------------------------------------------
