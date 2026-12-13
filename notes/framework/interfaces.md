@@ -471,7 +471,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s: 10 to 3 600 000, that is up to 1000 h, with the history on disk as the gateway program keeps it, 10 to 3600 in memory alone as the check programs keep it; Section 8.2; may come without `action`); `history_record` (true or false: the page's Start saving or Stop saving, the history written to disk or not; off when the gateway starts; framework_plan.md, Section 56); `history_clear` (true: delete the history behind Save CSV, on disk and in memory, the Lock-in page's Clear CSV after its question; the strip chart is the page's own and is not touched; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
-`lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8) |
+`lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8). `phase` for demodulator `index` and `fast_phase` for fast demodulator `index`, with `phase_deg`: the phase offset set live, code 78 (Section 16.9) |
 | `delta` | `action`: `measure` (the gateway plays a white-noise burst from a free source number on `outputs`, a channel mask with 0 for all, at `level_db` dBFS rms for `seconds`, and finds $\Delta$ by correlating the output ring's frames with the input ring's on channel `input`, from 0, in a window of 0.25 s round the coarse value from the two rings' time stamps, widened to 1 s when the peak lies at its edge or is not clear; the fraction of a frame comes from the slope of the cross-spectrum's phase once the integer lag is removed; the result is accepted when the peak is at least 2 times the largest correlation more than 2 ms away from it (lowered from 3 by the user's decision for a noisy room; correct measurements through the room had ratios from 2.07 to 3.62, the one wrong one 1.01) (through the room the same sound arrives again 0.5 to 1 ms after the main peak, which counts as part of it), and then goes to the engine by code 35), or `set` (`frames`, by hand). `level_db` ($-60$ to $-6$), `seconds` (0.1 to 2), `outputs` and `input` are kept for the next measurement. One offset serves the lock-in and the scope's generator trigger (framework_plan.md, Section 24.5) |
 | `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
 | `output` | `mode` (`shared` or `exclusive`), `device` (an endpoint identifier; empty: the same one): code 64; the tone and the sources stop. Section 17.6 |
@@ -1332,7 +1332,8 @@ held as the whole number $N = \mathrm{round}(v \cdot 10^d)$, kept within $\lceil
 $\lfloor v_\mathrm{max} 10^d \rfloor$. The dialog shows as many digits above the point as the bound of larger
 magnitude has, grouped by three, the leading zeros grey, and before them a sign where the range reaches below 0 (a
 minus, a plus, or a figure space at 0). A step of the digit of $10^p$ adds $\pm 10^{p+d}$ to $N$, so that it carries
-into the digits above; a step past a bound stops at the bound and says so. A digit is chosen by a click, by the arrow
+into the digits above; a step past a bound stops at the bound and says so, except for a phase, which goes round:
+its whole number is taken into $(N_\mathrm{min}, N_\mathrm{max}]$ by whole turns of $N_\mathrm{max} - N_\mathrm{min}$, so that 180.001° reads −179.999° (`wrap` in the target; the step's text is written "Step 1°", without a space). A digit is chosen by a click, by the arrow
 keys Left and Right, or by the wheel over it; + and −, the arrow keys Up and Down and the wheel (up raises) step it.
 Each step writes the field with $d$ decimals and calls the page's `apply`, which does what a typed change of the field
 does (Table 8.8). A value between the grid's points is first taken to the nearest one: a step of 1 mHz from 1000.0004
@@ -1352,6 +1353,8 @@ open dialog (`Knob.refresh` at each state message).
 |---|---|---|---|---|---|
 | Lock-in: a demodulator's Frequency (`li-freq`) | `li-freq-knob` | Hz | 1 mHz | 0.001 Hz to the last millihertz below $f_s/(2h)$, $f_s$ the input's rate, $h$ the form's harmonic | `retune` (Section 16.8) when the demodulator is on, on a fixed oscillator, set by this gateway and with no other change of its form waiting; otherwise the field waits for Set demodulator, marked as edited |
 | Lock-in: a fast demodulator's Frequency (`li-f-freq`) | `li-f-freq-knob` | Hz | 1 mHz | the same with its harmonic | `fast_retune` likewise; otherwise the field waits for Set fast demodulator |
+| Lock-in: a demodulator's Phase offset (`li-phase`) | `li-phase-knob` | ° | 0.001° | −180° to 180°, going round at the bounds | `phase` (Section 16.9) when the demodulator is on, set by this gateway and with no other change of its form waiting; otherwise the field waits for Set demodulator, marked as edited |
+| Lock-in: a fast demodulator's Phase offset (`li-f-phase`) | `li-f-phase-knob` | ° | 0.001° | the same | `fast_phase` likewise; otherwise the field waits for Set fast demodulator |
 | Lock-in: a PLL's start frequency (`li-pf`) | `li-pf-knob` | Hz | 1 mHz | 0 (the PLL finds it) to the last millihertz below $f_s/2$ | the field waits for Start PLL |
 | Main page: the tone generator's Frequency (`freq`) | `freq-knob` | Hz | 1 mHz | 1 Hz to the last millihertz below half the output's rate | a playing tone: the tone message (a cross-fade, Section 8.6); a tone that is off: kept for Start tone, marked as edited |
 | Main page: the tone generator's Peak level (`level`) | `level-knob` | dBFS | 0.01 dB | −160 to 0 dBFS | the same |
@@ -3752,6 +3755,56 @@ retuned started again with its reply; the refusals at half the rate and for a de
 frequency. The pages in a headless Edge: three quick presses of + on the 0.1 Hz digit of the Lock-in page's knob left
 1500.4 Hz stored and as the snapshot's reference (the first press sent at once, the last after 50 ms), and the field
 showed it once the state had followed.
+
+### 16.9 A phase offset set live
+
+The user asked for the phase offsets on the same knob as the frequencies and the levels (Section 8.8). A knob steps a
+value many times a second, and a Set builds the demodulator anew, its filter zeroed and its settling started again, so
+each step turns the phase of a demodulator that runs instead, as a bench lock-in does when its phase is turned.
+
+**What a turn does.** With $\phi_0$ the phase offset in force and $\phi_0'$ the new one, the output $X + iY$ is
+multiplied by $e^{-i(\phi_0' - \phi_0)}$, and so is everything that holds it: the filter's states, the synchronous
+mean's buffer, the means before each output, the latest output, the statistics window's history and Auto phase's sums
+(Section 16.4, code 52) in the bank, and the section's states and the one-period mean's history and running sum in a
+fast demodulator. The output therefore goes on in the new phase at once, without settling again: a component at the
+reference's frequency reads $R$ unchanged and $\theta' = \theta - (\phi_0' - \phi_0)$. The offset is kept from $-\pi$ to
+$\pi$. A demodulator of the bank turns between two packets, when the command is handled; a fast demodulator takes the
+new phase at its next packet with its handover, as it takes a retune (Section 16.8), and both are taken live when they
+come before the same packet. A waiting Auto phase is cancelled: the offset is the user's now. The engine keeps the new
+offset in the settings it applies again when a stream starts again, and so does the fast demodulators' handover.
+
+| Code | Name | Target | Arguments | Results | Effect |
+|---|---|---|---|---|---|
+| 78 | `LOCKIN_PHASE` | demodulator 0 to 7, or fast demodulator 0 or 1 | `iargs[0]` 0 a demodulator of the bank, 1 a fast demodulator; `args[0]` the phase offset (rad) | `results[0]` the phase offset in force (rad, $-\pi$ to $\pi$) | Turns the demodulator's phase as above; reply "phase set"; refused with "no such demodulator", "demodulator is off", "phase offset is not a number", "no lock-in", "kind must be 0 bank or 1 fast", and for a fast demodulator "no such fast demodulator" or "fast demodulator is off"; a refusal changes nothing |
+
+**The page messages.** `{type: "lockin", action: "phase", index, phase_deg}` for demodulator `index`, and
+`fast_phase` for fast demodulator `index`, send command 78 with the phase in radians. When the engine accepts it the
+gateway stores the phase asked for, taken to −180 to 180 degrees, in the demodulator's settings
+(`state.lockin.demods[index].phase_deg`, `state.lockin.fast[index].phase_deg`), so that the state reports it and the
+page's field follows; it drops a waiting Auto phase of that demodulator, and the panel's line says "demodulator 1: phase
+offset set to 30.250°". A refusal reads "demodulator 1: refused: demodulator is off; the settings in force stay", and a
+message without `phase_deg` sends nothing and reads "...: refused: no phase given; the settings in force stay".
+
+**The knob.** The Lock-in page's Phase offset fields (`li-phase`, `li-f-phase`) have the knob's button (`li-phase-knob`,
+`li-f-phase-knob`); the dialog steps the phase to 0.001° from −180° to 180° and goes round at those bounds instead of
+stopping there (Section 8.8). A step sends `phase` or `fast_phase` when the demodulator is on, set by this gateway, with
+no other change of its form waiting, and otherwise marks the field for Set demodulator or Set fast demodulator, as
+typing does.
+
+**Checks.** `check_lockin_phase` in `scripts_archive/engine_diagnostics/dsp_checks.cpp`, on a tone of 0.2 FS at 1 kHz
+whose $\theta$ is 0.7 rad with the offset 0: the bank's demodulator (four sections of 50 ms) set to 0.7 rad turns its
+latest output at once ($Y = 5 \times 10^{-10}$ FS), stays settled, and one time constant later reads $Y$ at the same
+$5 \times 10^{-10}$ FS and $X = R = 0.2/\sqrt{2}$ to $2 \times 10^{-9}$; $0.7 + 2\pi$ is kept as 0.7 rad; a phase set
+while Auto phase waits cancels it; an off demodulator, NaN and demodulator 9 are refused, changing nothing. A fast
+demodulator (a one-period mean and a section of 20 ms) turned to 0.7 rad stays valid at the next packet, its frames
+since the Set going on, with $Y = 5 \times 10^{-10}$ FS; a retune and a new phase before one packet are both taken live
+(the accumulator goes on at the new step); a Set after them starts the accumulator at 0 at the Set's phase.
+`gateway/checks/lockin_check.cpp`, `check_phase`: command 78 with 30.25° in radians for the bank and with `iargs[0]` 1
+for fast demodulator 2, 190° stored as −170°, the panels' lines, a message without `phase_deg` refused, and a phase set
+while Auto phase waits stopping the gateway's questions. `frontend/checks/lockin_units_check.js`, part "the frequency
+knob": the phase knob's title, the digits "000.000" behind the blank room of the sign, "Step 1°", a step sent at once, the 100°
+digit going round from 201° to −159° and from −259° to 101° with no bound reported, a step waiting for Set demodulator
+while another change of the form waits, and the fast demodulator's `fast_phase`.
 
 ## 17. Windows' processing on a shared-mode input
 

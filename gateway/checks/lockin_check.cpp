@@ -962,6 +962,83 @@ static void check_autophase_wait() {
     G->engine.reset();
 }
 
+// ---- a phase offset set live: the page messages phase and fast_phase (command 78) -----------------------------------
+
+static void check_phase() {
+    std::printf("a phase offset set live: page messages phase and fast_phase (command 78)\n");
+    G->engine = std::shared_ptr<EngineLink>(new EngineLink(), [](EngineLink*) {});
+    gw_set_command_hook(ap_stand_in);
+    g_refuse = nullptr;
+    g_ap_answers = 0;
+    auto handle = [](const std::string& text) {
+        {
+            std::lock_guard<std::mutex> g(g_sent_mu);
+            g_sent.clear();
+        }
+        Msg m;
+        if (!msg_parse(text.data(), text.size(), &m)) return;
+        m.page = 0;
+        gw_lock();
+        gw_handle("lockin", &m);
+        gw_unlock();
+        msg_free(&m);
+    };
+    auto sent = []() {
+        std::lock_guard<std::mutex> g(g_sent_mu);
+        return g_sent;
+    };
+    const double kPiC = 3.14159265358979323846;
+    std::string said;
+    handle(R"({"type":"lockin","action":"set","index":0,"settings":{"ref":"oscillator","freq_hz":1000,"phase_deg":0}})");
+    handle(R"({"type":"lockin","action":"phase","index":0,"phase_deg":30.25})");
+    std::vector<Sent> s = sent();
+    check_int("phase: commands sent", static_cast<int64_t>(s.size()), 1);
+    if (s.size() == 1) {
+        check_int("phase: code", s[0].code, CMD_LOCKIN_PHASE);
+        check_int("phase: target (demodulator 1)", s[0].target, 0);
+        check_int("phase: iargs[0] (0, the bank)", s[0].iargs.empty() ? -1 : s[0].iargs[0], 0);
+        check_num("phase: args[0] (rad)", s[0].args.empty() ? NAN : s[0].args[0], 30.25 * kPiC / 180.0, 1e-15);
+    }
+    check_num("phase: state.lockin.demods[0].phase_deg", state_field("demods", 0, "phase_deg", "demod", &said), 30.25,
+              0.0);
+    const std::string want = "demodulator 1: phase offset set to 30.250°";
+    report(said == want, "phase: the panel's line", said, want, said == want ? 0 : 1, 0);
+
+    handle(R"({"type":"lockin","action":"fast_set","index":1,"settings":{"ref":"oscillator","freq_hz":1000}})");
+    handle(R"({"type":"lockin","action":"fast_phase","index":1,"phase_deg":190})");
+    s = sent();
+    check_int("fast_phase: commands sent", static_cast<int64_t>(s.size()), 1);
+    if (s.size() == 1) {
+        check_int("fast_phase: target (fast demodulator 2)", s[0].target, 1);
+        check_int("fast_phase: iargs[0] (1, a fast one)", s[0].iargs.empty() ? -1 : s[0].iargs[0], 1);
+    }
+    check_num("fast_phase 190: stored as -170 degrees", state_field("fast", 1, "phase_deg", "fast", &said), -170.0, 0.0);
+    const std::string want_fast = "fast demodulator 2: phase offset set to -170.000°";
+    report(said == want_fast, "fast_phase: the panel's line", said, want_fast, said == want_fast ? 0 : 1, 0);
+
+    handle(R"({"type":"lockin","action":"phase","index":0})");
+    check_int("phase without phase_deg: commands sent", static_cast<int64_t>(sent().size()), 0);
+    state_field(nullptr, 0, nullptr, "demod", &said);
+    const std::string want_none = "demodulator 1: refused: no phase given; the settings in force stay";
+    report(said == want_none, "phase without phase_deg: the panel's line", said, want_none, said == want_none ? 0 : 1, 0);
+
+    // a waiting Auto phase is cancelled by a phase set: no question follows it
+    handle(R"({"type":"lockin","action":"autophase","index":0})");
+    handle(R"({"type":"lockin","action":"phase","index":0,"phase_deg":-5})");
+    gw_lock();
+    lockin_tick(2000.0);
+    lockin_tick(2000.6);
+    gw_unlock();
+    for (int i = 0; i < 3; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        gw_lock();
+        gw_unlock();
+    }
+    check_int("a phase set while Auto phase waits: no question follows (commands 52 sent)", g_ap_answers, 1);
+    gw_set_command_hook(nullptr);
+    G->engine.reset();
+}
+
 // ---- the pass of the main loop: the snapshot and the lock-in stream (gateway.py, _send_lockin) ----------------------------
 
 static int g_snap_calls = 0;
@@ -1158,6 +1235,7 @@ int main() {
     if (dm != nullptr && dd != nullptr) check_messages(yyjson_doc_get_root(dm), get(yyjson_doc_get_root(dd), "meas"));
     check_retune();
     check_autophase_wait();
+    check_phase();
     std::printf("%d of %d checks failed\n", g_failed, g_checks);
     return g_failed ? 1 : 0;
 }

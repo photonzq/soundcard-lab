@@ -734,7 +734,8 @@ static std::string panel_text(const char* what, int j, const std::string& text) 
 // pll_set or pll_off for PLL `index` (commands 50 to 55), fast_set or fast_off for fast demodulator `index`, ctl_set or
 // ctl_off for the controller (commands 56 to 59), stats with `window` (s) and `reset` for every demodulator's
 // statistics (command 65), retune or fast_retune with `freq_hz` for a demodulator's or a fast demodulator's fixed
-// oscillator, retuned live (command 76; interfaces.md, Section 16.8).
+// oscillator, retuned live (command 76; interfaces.md, Section 16.8), phase or fast_phase with `phase_deg` for its
+// phase offset, set live (command 78; Section 16.9).
 void lockin_message(const Msg* m) {
     const std::string act = mstr(m, "action", "");
     const int64_t j64 = as_int(mnum(m, "index", 0));
@@ -879,6 +880,35 @@ void lockin_message(const Msg* m) {
                 char buf[160];
                 std::snprintf(buf, sizeof(buf), "retuned to %.3f Hz%s", f,
                               r.results[1] > 0.5 ? ", the synchronous mean started again" : "");
+                say(panel, panel_text(what, j, buf));
+            } else {
+                say(panel, panel_text(what, j, refused(r, true)));
+            }
+        }
+    } else if ((act == "phase" && j >= 0 && j < kLockinDemods) || (act == "fast_phase" && j >= 0 && j < kLockinFast)) {
+        // a phase offset set live (the phase knob; interfaces.md, Section 16.9): the filter's states turn with it and
+        // nothing settles again; the settings stored are the phase asked for, taken to -180 to 180 degrees, so that the
+        // state reports it and the page's field follows
+        const bool fast = act == "fast_phase";
+        const char* panel = fast ? "fast" : "demod";
+        const char* what = fast ? "fast demodulator" : "demodulator";
+        const double deg = mnum(m, "phase_deg", NAN);
+        if (!std::isfinite(deg)) {
+            say(panel, panel_text(what, j, "refused: no phase given; the settings in force stay"));
+        } else {
+            LockinArgs a = {};
+            a.args[0] = deg * (kPi / 180.0);
+            a.nargs = 1;
+            a.iargs[0] = fast ? 1 : 0;
+            a.niargs = 1;
+            CmdResult r = send(CMD_LOCKIN_PHASE, j, &a);
+            if (cmd_ok(&r)) {
+                const double kept = std::remainder(deg, 360.0);
+                yyjson_mut_val* d = cfg_rec(fast ? "fast" : "demods", j);
+                if (d != nullptr) jset_num(G->store.doc, d, "phase_deg", kept);
+                if (!fast) g_ap[j].on = false;  // a waiting Auto phase is cancelled: the offset is the user's now
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "phase offset set to %.3f°", kept);
                 say(panel, panel_text(what, j, buf));
             } else {
                 say(panel, panel_text(what, j, refused(r, true)));

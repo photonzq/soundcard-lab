@@ -1986,6 +1986,8 @@ function knobTop(harmId) {
 const formEdited = form => FORMS[form].fields.some(id => $(id).dataset.edited);
 const retuneDemod = Knob.throttle(m => send(m, "li-msg"), 50);
 const retuneFast = Knob.throttle(m => send(m, "li-f-msg"), 50);
+const rephaseDemod = Knob.throttle(m => send(m, "li-msg"), 50);
+const rephaseFast = Knob.throttle(m => send(m, "li-f-msg"), 50);
 const KNOB_LI = {
     demod: {
         title: () => `Demodulator ${demodIndex() + 1}: frequency`, input: $("li-freq"), unit: "Hz", decimals: 3,
@@ -2023,6 +2025,48 @@ const KNOB_LI = {
             return this.live() ? "Each step retunes the fast demodulator at once." : "Not applied: press Set fast demodulator.";
         },
     },
+    // The phase offsets, to 0.001 degree, going round at -180 and 180 degrees: a step turns a demodulator that runs,
+    // set by this gateway, with nothing else of its form waiting, at once (interfaces.md, Section 16.9), and otherwise
+    // waits for the panel's Set, as typing does.
+    phase: {
+        title: () => `Demodulator ${demodIndex() + 1}: phase offset`, input: $("li-phase"), unit: "°", decimals: 3,
+        min: () => -180, max: () => 180, wrap: true,
+        live() {
+            const j = demodIndex(), d = cfg && cfg.demods && cfg.demods[j];
+            return !!(d && d.on && !engineOnly(j) && !formEdited("demod"));
+        },
+        apply(v) {
+            if (this.live()) {
+                rephaseDemod({type: "lockin", action: "phase", index: demodIndex(), phase_deg: v});
+            } else {
+                $("li-phase").dataset.edited = "1";
+                showPending("demod");
+            }
+        },
+        status() {
+            return this.live() ? "Each step turns the demodulator's phase at once." : "Not applied: press Set demodulator.";
+        },
+    },
+    fastPhase: {
+        title: () => `Fast demodulator ${fbIndex() + 1}: phase offset`, input: $("li-f-phase"), unit: "°", decimals: 3,
+        min: () => -180, max: () => 180, wrap: true,
+        live() {
+            const f = cfg && cfg.fast && cfg.fast[fbIndex()];
+            return !!(f && f.on && !formEdited("fast"));
+        },
+        apply(v) {
+            if (this.live()) {
+                rephaseFast({type: "lockin", action: "fast_phase", index: fbIndex(), phase_deg: v});
+            } else {
+                $("li-f-phase").dataset.edited = "1";
+                showPending("fast");
+            }
+        },
+        status() {
+            return this.live() ? "Each step turns the fast demodulator's phase at once."
+                               : "Not applied: press Set fast demodulator.";
+        },
+    },
     pll: {
         title: () => `PLL ${pllIndex() + 1}: start frequency`, input: $("li-pf"), unit: "Hz", decimals: 3,
         min: () => 0, max: () => knobTop(null),
@@ -2036,6 +2080,8 @@ const KNOB_LI = {
 $("li-freq-knob").addEventListener("click", () => Knob.open(KNOB_LI.demod, $("li-freq-knob")));
 $("li-f-freq-knob").addEventListener("click", () => Knob.open(KNOB_LI.fast, $("li-f-freq-knob")));
 $("li-pf-knob").addEventListener("click", () => Knob.open(KNOB_LI.pll, $("li-pf-knob")));
+$("li-phase-knob").addEventListener("click", () => Knob.open(KNOB_LI.phase, $("li-phase-knob")));
+$("li-f-phase-knob").addEventListener("click", () => Knob.open(KNOB_LI.fastPhase, $("li-f-phase-knob")));
 // Units on the page (usability review 6.1): phase in degrees throughout, for the held quantity and for the actuator,
 // although the engine works in radians; the page converts when it sends and when it shows (interfaces.md 16.6). The
 // gateway takes the setpoint in degrees already and every other number in the engine's units.

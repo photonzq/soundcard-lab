@@ -1,6 +1,7 @@
-// A frequency or a level stepped digit by digit, as with a knob (notes/framework/interfaces.md, Section 8.8): a small
-// button beside the field opens this dialog, which shows the field's value digit by digit in the field's unit (down to
-// 1 mHz for a frequency, 0.01 dB for a level in dB, 1 uV for a level in volts). A digit is
+// A frequency, a level or a phase stepped digit by digit, as with a knob (notes/framework/interfaces.md, Section 8.8):
+// a small button beside the field opens this dialog, which shows the field's value digit by digit in the field's unit
+// (down to 1 mHz for a frequency, 0.01 dB for a level in dB, 1 uV for a level in volts, 0.001 degree for a phase, which
+// goes round at its bounds instead of stopping there). A digit is
 // chosen with a click, with the arrow keys Left and Right, or under the mouse wheel; + and -, the arrow keys Up and
 // Down, or the wheel step it, carrying into the next digit, and the value stops at the field's bounds. Each step writes
 // the field and calls the page's apply(value), which retunes at once where that can be done live (the lock-in's fixed
@@ -46,10 +47,13 @@ const Knob = (() => {
     // The value as a whole number of the finest digit, within the bounds (both forms rise with the level).
     const lo = () => Math.ceil(inForm(cfg.min()) * scale() - 1e-6);
     const hi = () => Math.floor(inForm(cfg.max()) * scale() + 1e-6);
+    // A quantity that goes round (cfg.wrap, a phase from -180 to 180 degrees): a whole number taken into (lo, hi] by
+    // whole turns of hi - lo, so that 180.001 degrees reads -179.999 and -180 reads 180.
+    const wrapped = n => { const turn = hi() - lo(); return hi() - (((hi() - n) % turn) + turn) % turn; };
     function count() {
         const v = inForm(parseFloat(cfg.input.value));
         const n = Number.isFinite(v) ? Math.round(v * scale()) : lo();
-        return Math.min(Math.max(n, lo()), hi());
+        return cfg.wrap ? wrapped(n) : Math.min(Math.max(n, lo()), hi());
     }
     // The digits shown above the point: as many as the bound of larger magnitude has, at least one; a sign before them
     // where the range reaches below 0.
@@ -71,7 +75,7 @@ const Knob = (() => {
             if (p >= -3) return `${10 ** (p + 3)} mV`;
             return `${10 ** (p + 6)} µV`;
         }
-        return `${p >= 0 ? 10 ** p : (10 ** p).toFixed(-p)} ${u}`;
+        return `${p >= 0 ? 10 ** p : (10 ** p).toFixed(-p)}${u === "°" ? "" : " "}${u}`;  // 0.001°, as written
     }
 
     // A property or an attribute of an element written only when it differs: refresh() renders at every state message
@@ -171,7 +175,9 @@ const Knob = (() => {
         const n0 = count();
         let n = n0 + sign * 10 ** (place + decimals());
         limitNote = "";
-        if (n > hi()) {
+        if (cfg.wrap) {
+            n = wrapped(n);  // a phase goes round: no bound to stop at
+        } else if (n > hi()) {
             n = hi();
             limitNote = `At the largest value, ${text(n)} ${unit()}.`;
         } else if (n < lo()) {
@@ -193,7 +199,8 @@ const Knob = (() => {
     // Opens the dialog for one target beside the panel (or dialog) that holds the field, inside the window, so that the
     // field and its panel stay in view. c: {title, input (the field), min (), max () (the bounds, in the field's unit),
     // decimals (the finest digit: 3 for 1 mHz, 2 for 0.01 dB, 6 for 1 uV), unit (text, or a function giving it), apply
-    // (value) (the page's: send, retune or leave pending), status () (the line under the digits: what a step does now)}.
+    // (value) (the page's: send, retune or leave pending), status () (the line under the digits: what a step does now),
+    // wrap (true: a step past one bound goes on from the other, as a phase does)}.
     function open(c, anchor) {
         const fresh = cfg !== c;
         cfg = c;
