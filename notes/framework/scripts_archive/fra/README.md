@@ -32,7 +32,7 @@ cl /nologo /std:c++20 /EHsc /MD /D_CRT_SECURE_NO_WARNINGS /I"$src" "$archive\fra
 Pop-Location
 ```
 
-The [archived loopback probe](../engine_diagnostics/README.md) reproduces the acoustic and stall diagnostics.
+The [loopback probe](../../../../engine/diagnostics/README.md) reproduces the acoustic and stall diagnostics.
 The common options were `--level -24 --queue-ms 20 --steps 20 --fmin 150 --fmax 9000 --noise-s 1.2`. The shared run used
 `--render-shared --capture-shared`. The stall run used `--render-stall-at 4 --render-stall-ms 400`.
 Keep audit results local. The `records/` folder is ignored by Git.

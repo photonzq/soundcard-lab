@@ -15,7 +15,7 @@ another part's files is listed here before it is made.
 |---|---|---|
 | Engine core and streams | `engine/src/*` except those below | Control and stream mappings (Section 2), output ring, results mapping and live processing (Sections 10 and 11), generator sources (Section 12), frequency-response methods (Section 13) |
 | Engine command path | `engine/src/command_ring.h`, `engine/src/engine_dir.h`, `engine/src/engine_dir.cpp`, `engine/src/gen_commands.h`, `engine/src/gen_commands.cpp`, `engine/src/shm_access.cpp`, `engine/apps/engine_main.cpp` | Directory mapping, command mapping, helper library, the commands the engine executable executes (Sections 3 to 6) |
-| Engine diagnostics | [Engine diagnostics archive](scripts_archive/engine_diagnostics/) | Optional native checks, layout dump, FFT demo and loopback probe |
+| Engine diagnostics | [Engine diagnostics](../../engine/diagnostics/) | Optional native checks, layout dump, FFT demo and loopback probe |
 | Front end | `frontend/` | Gateway and page protocol (Section 8), page colours and fonts (Section 9), measurements (Section 18) |
 | Gateway | `gateway/` | The gateway and the recorder as compiled programs (Sections 8 and 15.5; plan Section 36) |
 
@@ -1150,7 +1150,7 @@ single-channel one does not. The level limit applies to each channel's sum, so s
 leave it less room before clipping. A tone that follows a PLL's frequency would be new in the render thread and is not
 built.
 
-**Checks.** `scripts_archive/engine_diagnostics/core_checks.cpp` (held samples counted per channel: a burst beyond the
+**Checks.** `engine/diagnostics/core_checks.cpp` (held samples counted per channel: a burst beyond the
 limit on output 2 is counted there and not on output 1, and the channels add up to the stream's count);
 `frontend/checks/fra_outputs_check.py` (the gateway without the engine: the shared outputs, the warning, the state row,
 the packed output argument, tones 2 to 4); `generator_page_check.js` (the thirteen rows, the excitation's row and its
@@ -1200,7 +1200,7 @@ source's `phase_deg` (`SOURCE_SET` `args[7]`) has the same meaning now. On the g
 ("Sine, 1 kHz, −20.0 dBFS, 90°"); the relative phase of two rows is the difference of their fields. A per-output shift
 of one signal is two sources of the same frequency on different outputs.
 
-**Checks.** `scripts_archive/engine_diagnostics/command_checks.cpp` (two tones of one frequency started 3360 frames
+**Checks.** `engine/diagnostics/command_checks.cpp` (two tones of one frequency started 3360 frames
 apart keep a quarter cycle exactly, also 48 million frames later; a restarted tone, a phase change to 180° and a retune
 land on their phases from the origin; two copies of one multitone table and of one square wave started apart agree
 sample by sample); `frontend/checks/fra_outputs_check.py` (the gateway sends the phase in radians, and keeps it when a
@@ -3727,7 +3727,7 @@ one section".
 
 **Checks** (each prints its value, the reference, the error and the tolerance):
 
-- `scripts_archive/engine_diagnostics/dsp_checks.cpp`, `check_lockin_means` and `check_fast_mean`, at 48 kHz with
+- `engine/diagnostics/dsp_checks.cpp`, `check_lockin_means` and `check_fast_mean`, at 48 kHz with
   $D = 480$: a line at $f_r + f_\mathrm{out}$ leaves $2.5 \times 10^{-12}$ of itself with $K = 1$ and with $K = 2$
   (picking would leave $-46.0$ dB); the 1 Hz wobble from a line at $f_r + 1.01 f_\mathrm{out}$ is $-86.19$ dB with
   $K = 1$ and $-126.28$ dB with $K = 2$, as Eq. (55) times the section predicts to $7 \times 10^{-5}$ dB; $K = 2$ from
@@ -3793,7 +3793,7 @@ state reports it and the page's field follows, and the panel's line says "demodu
 settings in force stay", and a message without `freq_hz` sends nothing and reads "...: refused: no frequency given; the
 settings in force stay".
 
-**Checks.** `check_lockin_retune` in `scripts_archive/engine_diagnostics/dsp_checks.cpp`, on two tones (0.2 FS at
+**Checks.** `check_lockin_retune` in `engine/diagnostics/dsp_checks.cpp`, on two tones (0.2 FS at
 1000 Hz, 0.1 FS at 1500 Hz): settled at 1000 Hz with $R = 0.2/\sqrt{2}$; retuned to 1500 Hz with the phase at the retune
 frame kept exactly in all 64 bits, the step 1500 Hz's, the sections' state and the statistics kept, the settled flag
 waiting; 2 s later $R = 0.1/\sqrt{2}$ to $4 \times 10^{-9}$ and $\theta$ the fresh Set's less the base to
@@ -3860,7 +3860,7 @@ stopping there (Section 8.8). A step sends `phase` or `fast_phase` when the demo
 no other change of its form waiting, and otherwise marks the field for Set demodulator or Set fast demodulator, as
 typing does.
 
-**Checks.** `check_lockin_phase` in `scripts_archive/engine_diagnostics/dsp_checks.cpp`, on a tone of 0.2 FS at 1 kHz
+**Checks.** `check_lockin_phase` in `engine/diagnostics/dsp_checks.cpp`, on a tone of 0.2 FS at 1 kHz
 whose $\theta$ is 0.7 rad with the offset 0: the bank's demodulator (four sections of 50 ms) set to 0.7 rad turns its
 latest output at once ($Y = 5 \times 10^{-10}$ FS), stays settled, and one time constant later reads $Y$ at the same
 $5 \times 10^{-10}$ FS and $X = R = 0.2/\sqrt{2}$ to $2 \times 10^{-9}$; $0.7 + 2\pi$ is kept as 0.7 rad; a phase set
@@ -4905,7 +4905,7 @@ unit), Offset (FS) and Ramp. The explanations sit behind information icons.
 
 ### 23.7 Checks
 
-`engine_diagnostics/pass_checks.cpp`: a software loopback in memory with the render path, checking the least offset and
+`engine/diagnostics/pass_checks.cpp`: a software loopback in memory with the render path, checking the least offset and
 $L$, silence while measuring, the output equal to the gain times the input $L$ frames earlier to the bit, the ramp-in,
 a gap and a break (silence on their frames, raised-cosine ramps either side, one event at the right index), a late
 capture (the frames not written counted as missing), a latency set and refused, rates that differ, a drifting clock (one
@@ -5540,7 +5540,7 @@ a filtered tone, wave, periodic noise and white noise played and read back from 
 applied offline.
 
 As built, the engine's checks are `dsp_checks.cpp` and `command_checks.cpp` in
-`notes/framework/scripts_archive/engine_diagnostics`, with the filters that `gen_filter_coefficients.py` designs there
+`engine/diagnostics`, with the filters that `gen_filter_coefficients.py` designs there
 (a fourth-order Butterworth high-pass at 20 Hz, a peaking section, a 255-tap FIR, a parallel group, and for DC a shelf
 and an inverting section). The steady state of every exact kind is the filter run in double-double arithmetic from
 48 000 frames before the compared window. A step across a change is held to the bound

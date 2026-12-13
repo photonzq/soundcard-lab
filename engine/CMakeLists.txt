@@ -139,4 +139,5 @@ endif()
 # Atomics for clients that read and write the engine's shared-memory mappings.
 add_library(shm_access SHARED src/shm_access.cpp)
 
-add_subdirectory(../notes/framework/scripts_archive/engine_diagnostics engine_diagnostics EXCLUDE_FROM_ALL)
+# The check programs and tools (diagnostics/README.md), built on request: the target `diagnostics` or each by name.
+add_subdirectory(diagnostics EXCLUDE_FROM_ALL)

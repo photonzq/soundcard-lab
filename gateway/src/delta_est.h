@@ -2,7 +2,7 @@
 // 24.3 to 24.5; interfaces.md, Section 8): a coarse value from the block records of the two rings, and the fine value
 // from the cross-correlation of the output frames of a noise burst with the input frames, with the fraction of a frame
 // from the slope of the cross-spectrum's phase (a parabola through the peak as the fallback). The method is the loopback
-// probe's (scripts_archive/engine_diagnostics/loopback_probe.cpp, coarse_offset and fine_offset, with
+// probe's (engine/diagnostics/loopback_probe.cpp, coarse_offset and fine_offset, with
 // engine/src/xcorr.cpp, estimate_delay_curve); a port of frontend/scm_client/delta.py.
 //
 // The functions on plain arrays and records (delta_correlate, delta_phase_slope_fraction, delta_coarse_from_records,
