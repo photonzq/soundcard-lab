@@ -56,10 +56,13 @@ static double lobe_power(const double* p, int64_t k, int h, int64_t k_lo, int64_
     return sum_range(p, a, b) / enbw_bins;
 }
 
-static void band_limits(uint32_t n_bins, double fs, double nfft, double f_lo, double f_hi, double* df, int64_t* k_lo,
-                        int64_t* k_hi) {
+// The band's bins from f_lo to f_hi, starting above DC's main lobe: bins 0 to lobe hold the segment's DC (an offset,
+// and the mean the spectrum removes from each segment, spread by the window), which is no part of an audio band; with
+// wide bins (8192 points at 192 kHz: 23.4 Hz) a band from 20 Hz would otherwise take DC's lobe in as noise.
+static void band_limits(uint32_t n_bins, double fs, double nfft, double f_lo, double f_hi, int lobe, double* df,
+                        int64_t* k_lo, int64_t* k_hi) {
     *df = fs / nfft;
-    *k_lo = std::max<int64_t>(1, static_cast<int64_t>(std::ceil(f_lo / *df)));
+    *k_lo = std::max<int64_t>(static_cast<int64_t>(lobe) + 1, static_cast<int64_t>(std::ceil(f_lo / *df)));
     *k_hi = std::min<int64_t>(static_cast<int64_t>(n_bins) - 1, static_cast<int64_t>(std::floor(std::min(f_hi, fs / 2) / *df)));
 }
 
@@ -88,7 +91,7 @@ MeasIntermod meas_intermod(const double* p, uint32_t n_bins, double fs, double n
     out.valid = false;
     double df;
     int64_t k_lo, k_hi;
-    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, lobe, &df, &k_lo, &k_hi);
     const int h = lobe;
     if (k_hi - k_lo < 4 * h + 4) return out;
     const int64_t nb = k_hi - k_lo + 1;
@@ -207,7 +210,7 @@ MeasMultitone meas_multitone_tdn(const double* p, uint32_t n_bins, double fs, do
     out.valid = false;
     double df;
     int64_t k_lo, k_hi;
-    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, lobe, &df, &k_lo, &k_hi);
     const int h = lobe;
     if (k_hi - k_lo < 6 * h + 6) return out;
     const int64_t nb = k_hi - k_lo + 1;
@@ -252,7 +255,7 @@ MeasDim meas_dim(const double* p, uint32_t n_bins, double fs, double nfft, doubl
     out.valid = false;
     double df;
     int64_t k_lo, k_hi;
-    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, lobe, &df, &k_lo, &k_hi);
     const int h = lobe;
     const double f_top = std::min(f_hi, 0.5 * fs);
     if (k_hi - k_lo < 6 * h + 6 || f_lo > 3150.0 - h * df || f_top < 15000.0 + h * df) return out;
@@ -372,7 +375,7 @@ std::vector<MeasCrosstalk> meas_crosstalk(const double* p, uint32_t channels, ui
     if (channels < 2) return out;
     double df;
     int64_t k_lo, k_hi;
-    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, lobe, &df, &k_lo, &k_hi);
     const int h = lobe;
     if (k_hi - k_lo < 2 * h + 2) return out;
     int best_ch = -1;
@@ -655,7 +658,7 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
     out.has_crosstalk = false;
     double df;
     int64_t k_lo, k_hi;
-    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, lobe, &df, &k_lo, &k_hi);
     const int h = lobe;
     const int64_t np = static_cast<int64_t>(n_bins);
     if (k_hi - k_lo < 2 * h + 2) return out;

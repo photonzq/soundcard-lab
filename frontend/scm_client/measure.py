@@ -69,7 +69,7 @@ def intermod(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, within_db=20
     A product whose lobe leaves the band or overlaps a tone's lobe is left out and listed with dbc None."""
     p = np.asarray(p, dtype=np.float64)
     df = fs / nfft
-    k_lo = max(1, int(math.ceil(f_lo / df)))
+    k_lo = max(int(lobe) + 1, int(math.ceil(f_lo / df)))  # above DC's main lobe (measure.cpp, band_limits)
     k_hi = min(len(p) - 1, int(math.floor(min(f_hi, fs / 2) / df)))
     h = int(lobe)
     if k_hi - k_lo < 4 * h + 4:
@@ -158,7 +158,7 @@ def dim(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0):
     13.35 kHz (5 fq - fs .. 9 fq - fs and fs - 4 fq .. fs - fq), and returns their root-sum-square over the 15 kHz sine."""
     p = np.asarray(p, dtype=np.float64)
     df = fs / nfft
-    k_lo = max(1, int(math.ceil(f_lo / df)))
+    k_lo = max(int(lobe) + 1, int(math.ceil(f_lo / df)))  # above DC's main lobe (measure.cpp, band_limits)
     k_hi = min(len(p) - 1, int(math.floor(min(f_hi, fs / 2) / df)))
     h = int(lobe)
     f_top = min(f_hi, 0.5 * fs)
@@ -259,7 +259,7 @@ def multitone_tdn(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, within_
     TD+N = sqrt((P_band - P_tones) / P_tones) in % and dB."""
     p = np.asarray(p, dtype=np.float64)
     df = fs / nfft
-    k_lo = max(1, int(math.ceil(f_lo / df)))
+    k_lo = max(int(lobe) + 1, int(math.ceil(f_lo / df)))  # above DC's main lobe (measure.cpp, band_limits)
     k_hi = min(len(p) - 1, int(math.floor(min(f_hi, fs / 2) / df)))
     h = int(lobe)
     if k_hi - k_lo < 6 * h + 6:
@@ -306,7 +306,7 @@ def crosstalk(p_channels, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, mi
     if n_ch < 2:
         return out
     df = fs / nfft
-    k_lo = max(1, int(math.ceil(f_lo / df)))
+    k_lo = max(int(lobe) + 1, int(math.ceil(f_lo / df)))  # above DC's main lobe (measure.cpp, band_limits)
     k_hi = min(p_ch.shape[1] - 1, int(math.floor(min(f_hi, fs / 2) / df)))
     h = int(lobe)
     if k_hi - k_lo < 2 * h + 2:
@@ -456,7 +456,7 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
     None if the band holds too few bins."""
     p = np.asarray(p, dtype=np.float64)
     df = fs / nfft
-    k_lo = max(1, int(math.ceil(f_lo / df)))
+    k_lo = max(int(lobe) + 1, int(math.ceil(f_lo / df)))  # above DC's main lobe (measure.cpp, band_limits)
     k_hi = min(len(p) - 1, int(math.floor(min(f_hi, fs / 2) / df)))
     h = int(lobe)
     if k_hi - k_lo < 2 * h + 2:
