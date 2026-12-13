@@ -133,11 +133,13 @@ Units linear(const CalExportSource& cal, Trace* t, const char* prefix, const cha
     return units;
 }
 
-// A frequency trace in dBFS: per channel dBV and dBu (and dB SPL for an input with L_FS).
+// A frequency trace in dBFS: per channel dBV and dBu (and dB SPL for an input with L_FS). A spectrum in its density
+// view (dBFS/sqrt(Hz), framework_plan.md Section 58) takes the same offsets, each unit per sqrt(Hz).
 Units levels(const CalExportSource& cal, Trace* t, const char* prefix, const char* kind) {
     std::vector<std::pair<std::string, std::vector<double>>> added;
     Units units;
     const bool input = kind[0] == 'i';
+    const bool density = t->unit == "dBFS/sqrt(Hz)";
     const double dbu = dbu_offset();
     for (size_t i = 0; i < t->columns.size() && i < t->values.size(); ++i) {
         const int ch = channel_of(t->columns[i], prefix);
@@ -155,13 +157,13 @@ Units levels(const CalExportSource& cal, Trace* t, const char* prefix, const cha
             }
             added.emplace_back(t->columns[i] + "_dBV", std::move(a));
             added.emplace_back(t->columns[i] + "_dBu", std::move(b));
-            units.insert("_dBV in dBV, _dBu in dBu");
+            units.insert(density ? "_dBV in dBV/sqrt(Hz), _dBu in dBu/sqrt(Hz)" : "_dBV in dBV, _dBu in dBu");
         }
         if (input && fs_spl_of(cal, ch, &lfs)) {
             std::vector<double> a(v.size());
             for (size_t j = 0; j < v.size(); ++j) a[j] = keep(v[j]) ? kSentinel : v[j] + lfs;
             added.emplace_back(t->columns[i] + "_dBSPL", std::move(a));
-            units.insert("_dBSPL in dB SPL");
+            units.insert(density ? "_dBSPL in dB SPL/sqrt(Hz)" : "_dBSPL in dB SPL");
         }
     }
     add_columns(t, &added);
@@ -189,11 +191,11 @@ std::string label_of(const Cell& c) {
 struct Candidate {
     std::string label;
     int op;
-    int what;  // 0 V, 1 Pa, 2 dBV, 3 dBu, 4 dB SPL, 5 dB re 1 V^2/Hz
+    int what;  // 0 V, 1 Pa, 2 dBV, 3 dBu, 4 dB SPL (a density per sqrt(Hz) takes the same offsets)
 };
 
 // A table of quantities (the first column) by channel: rows in FS gain rows in V and Pa, rows in dBFS or dB re a
-// full-scale sine gain rows in dBV, dBu and dB SPL, a density in dB re FS^2/Hz gains one in dB re 1 V^2/Hz.
+// full-scale sine gain rows in dBV, dBu and dB SPL, a density in dBFS/sqrt(Hz) gains them per sqrt(Hz).
 Units table_rows(const CalExportSource& cal, Trace* t, const char* prefix, const char* kind) {
     const size_t ncols = t->columns.size();
     std::vector<int> chans(ncols);
@@ -214,9 +216,11 @@ Units table_rows(const CalExportSource& cal, Trace* t, const char* prefix, const
             cands.push_back({base + " (dBV)", 1, 2});
             cands.push_back({base + " (dBu)", 1, 3});
             if (input) cands.push_back({base + " (dB SPL)", 1, 4});
-        } else if (ends_with(label, " (dB re FS^2/Hz)")) {
-            const std::string base = label.substr(0, label.size() - std::char_traits<char>::length(" (dB re FS^2/Hz)"));
-            cands.push_back({base + " (dB re 1 V^2/Hz)", 1, 5});
+        } else if (ends_with(label, " (dBFS/sqrt(Hz))")) {  // a density, a full-scale sine's power in 1 Hz as 0 dB
+            const std::string base = label.substr(0, label.rfind(" ("));
+            cands.push_back({base + " (dBV/sqrt(Hz))", 1, 2});
+            cands.push_back({base + " (dBu/sqrt(Hz))", 1, 3});
+            if (input) cands.push_back({base + " (dB SPL/sqrt(Hz))", 1, 4});
         } else {
             continue;
         }
@@ -238,7 +242,6 @@ Units table_rows(const CalExportSource& cal, Trace* t, const char* prefix, const
                 case 2: have = k_of(cal, kind, ch, &k); if (have) v = x + dbv_of(k); break;
                 case 3: have = k_of(cal, kind, ch, &k); if (have) v = x + dbv_of(k) + dbu; break;
                 case 4: have = fs_spl_of(cal, ch, &lfs); v = x + lfs; break;
-                case 5: have = k_of(cal, kind, ch, &k); if (have) v = x + 20 * std::log10(k); break;
                 }
                 if (have) {
                     out.back() = cell_real(v);
