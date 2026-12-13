@@ -480,7 +480,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
 | `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line` or `instrument`), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 to 127), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role`; `spot_start` (with the settings) and `spot_stop`; `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
 | `impedance_ts` | loudspeaker Thiele–Small extraction on the impedance page (Section 13.1; `framework_plan.md`, Section 49), `action`: `capture_free`, `capture_loaded`, `clear_free`, `clear_loaded`, `clear_all`, `hello`, or `settings` (`method`: `free`, `mass` or `box`; `fit_mode`: `model` or `three_point`; optional positive numbers or null `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`) |
-| `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order`, `repeats` (the periods averaged, 1 to 64) and `level` (`peak`, the default, or `rms`: the level as the stimulus's rms re a full-scale sine's; any other value is refused); a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer) |
+| `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order`, `repeats` (the periods averaged, 1 to 65535) and `level` (`peak`, the default, or `rms`: the level as the stimulus's rms re a full-scale sine's; any other value is refused); a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer) |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
 
@@ -2089,6 +2089,118 @@ setting allows (`request.now` of the scheduler): a resize empties the canvas, an
 after the frame's animation-frame callbacks, so a plot left for the next frame showed empty for a frame, and for as
 long as a window or a separator was dragged. Only the resized plot is drawn then.
 
+### 9.8 Zooming a plot
+
+The user asked for a way to zoom the plots, the ones that hold a result above all (a frequency response, a filter's
+response, an impedance) rather than the live scope and spectrum: a magnifier button that, while it is on, turns a
+rectangle dragged over the plot into the new view, and an Undo and a Home button. This section is the design; the code
+follows it. The user decided the four choices it left open: the buttons sit in every plot's heading, plots stacked
+over one axis share their x zoom, Zoom turns off after each rectangle, and the plots of results come first, the plots
+that stream after them.
+
+**Which plots.** Every plot drawn with `Plot` (`plot.js`) that is not the main page's scope, spectrum or spectrogram
+or the generator page's preview, which keep their scale controls (Section 9.2) and their streams:
+
+| Page | Plots | x axis | Shared x |
+|---|---|---|---|
+| FRA | magnitude, phase, group delay, coherence, SNR, distortion | log frequency | yes |
+| FRA | impulse response; room decay | time; time | no |
+| FRA | Nyquist or Nichols | equal scales (Nyquist); phase (Nichols) | no |
+| Impedance | \|Z\|, phase, primary, secondary | log frequency | yes |
+| Impedance | Nyquist; strip chart | equal scales; time (streams) | no |
+| Filters | magnitude, phase, group delay | log frequency | yes |
+| Filters | impulse, step | time | yes |
+| Generator filter editor | magnitude, phase, group delay | log frequency | yes |
+| Generator filter editor | pole-zero map | equal scales | no |
+| Calibration | response, phase | log frequency | yes |
+| Sweeps | one plot per quantity | the swept quantity | yes |
+| Main page | correlation; spectrogram's row and bin slices | lag; frequency; time | no |
+| Meters | trend (streams); histogram | time; value | no |
+| Lock-in | strip chart (streams); X-Y; phasor | time; equal scales; equal scales | no |
+
+**The buttons.** At the right of the plot's heading, before its scale controls and window buttons, three buttons of
+the browser's own kind showing glyphs of the icon font (Section 9): Zoom, the magnifier U+E71E; Undo, U+E7A7; Home,
+U+E80F. All three code points are in Segoe Fluent Icons and Segoe MDL2 Assets alike (checked by drawing them from both
+fonts on Windows 11); the fallback font `SCM Icons` gains the three, with outlines from Fluent UI System Icons, by
+`frontend/tools/make_icon_font.py`, and its `unicode-range` lists them. Zoom is a toggle (`aria-pressed`) and shows its
+state as a pressed button does; Undo is greyed while there is no step to undo, Home while the plot shows its own range.
+Each has a title and an `aria-label`: "Zoom: drag a rectangle over the plot", "Undo the last zoom", "Show the whole
+range". On a narrow plot they move below the title with the scale controls (Section 9.2).
+
+**The view.** A page draws a plot over a range it works out itself, from its settings, Auto and the data: the plot's
+home range. While a plot is zoomed it is drawn over a view instead: for each axis the lowest and highest value shown,
+in the axis's base units (Section 9.2), or "follow home" for an axis that is not zoomed. Each draw, the page hands the
+plot its home range and the kind of each axis (linear, logarithmic, or equal scales for both) and draws over what the
+plot returns, working out its grid and tick labels from that range rather than from its own; this is the one change
+every page's drawing needs. The zoom keeps nothing in pixels, so a resize, a new pixel ratio or another unit prefix
+keeps the view.
+
+**Pixels to values.** With the plot area $w$ by $h$ pixels and an axis from $a$ to $b$, the value at the pixel $p$ from
+the area's left (for y, from its bottom) is
+
+$$v = a + \frac{p}{w}\,(b - a)$$
+
+on a linear axis, and on a logarithmic axis, where both ends are positive,
+
+$$v = a \left(\frac{b}{a}\right)^{p/w}.$$
+
+The y axis counts pixels from the top, so $p = h - p_\mathrm{top}$ there.
+
+**The rectangle.** While Zoom is on, the pointer is a crosshair over the plot area, and pressing the main button in it
+starts a rectangle that follows the pointer, clipped to the area and drawn as a 1 px outline in the accent fill colour
+(Section 9) without a fill, in an element laid over the canvas so that the plot is not drawn again while it moves.
+Releasing the button decides, with $\Delta x$ and $\Delta y$ the rectangle's width and height in pixels:
+
+1. $\Delta x \ge 5$ and $\Delta y \ge 5$: both axes take the rectangle's ranges.
+2. $\Delta x \ge 5$, $\Delta y < 5$: the x axis alone takes its range; y keeps what it showed.
+3. $\Delta x < 5$, $\Delta y \ge 5$: the y axis alone.
+4. Both below 5 px: a click; nothing changes.
+
+Zoom turns off once a rectangle has been taken (rules 1 to 3), so that each press of the magnifier gives one zoom
+and the plot's own gestures return at once; to zoom further, press it again. Escape during a drag drops the rectangle
+and turns Zoom off, as does Zoom pressed again before a drag; a click (rule 4) leaves it on. The secondary button is
+left to the browser. A view narrower than a
+millionth of the home range on an axis is not taken, so that a slip of the hand cannot collapse an axis.
+
+**Equal scales.** On a plot whose two axes must keep one scale (Nyquist, the pole-zero map, the lock-in's X-Y and
+phasor), the rectangle's shorter side, in values per pixel, is widened about the rectangle's centre until both axes
+have the same values per pixel, and rules 2 and 3 become a zoom of both axes about the rectangle's centre.
+
+**Shared x axes.** Plots of one page marked "yes" above show the same quantity on x over the same home range, one
+under another. A zoom of x in one of them gives all of them that x view; y is zoomed only in the plot where the
+rectangle was drawn. Such plots keep one list of steps between them.
+
+**Undo and Home.** Every rectangle taken is one step: the list keeps the views from before it, x of the plots that
+share it and y of the plot it was drawn in. Undo goes back one step, whichever of the sharing plots it was taken in.
+Home empties the list and draws every plot of the group over its home range again. A reloaded page starts at home:
+views are not stored.
+
+**New data and new settings.** A view stays while the values change: a new measurement, a filter being edited, more
+points of a sweep, so that a zoomed detail can be watched as it changes. It is dropped, for that axis, when what the
+axis shows changes: another quantity or unit system (the impedance's primary from resistance to inductance, the Units
+list, a delay that is now a phase), a scale control of that axis pressed (Section 9.2), or the FRA page's Full record
+switched. A plot whose x axis streams (a strip chart, the meters' trend) stops following time while x is zoomed, and
+follows it again at Home; a y zoom alone keeps it following.
+
+**Zoomed, not whole.** A plot drawn over a view shows "zoomed" at the top right of its area in the secondary text
+colour, as a held plot shows "held" (usability review 6.8), so that part of a range is not taken for all of it.
+
+**Other gestures on the plots.** The cursor readouts that follow the pointer keep working while Zoom is on. The
+dragging that a plot already has, the FRA impulse gate's edges, is suspended while Zoom is on and returns with the
+rectangle that turns it off.
+
+**Code.** A class `Zoom` in `plot.js`, made by `new Zoom(plot, {x, y, equal, group, onChange})`: `view(home)` gives the
+range to draw, `reset(axis)` drops an axis's view, `undo()` and `home()` act on its group; `zoomButtons(prefix, zoom)`
+wires the heading's buttons `<prefix>-zoom`, `<prefix>-undo` and `<prefix>-home`. `linearTicks(a, b, n)` and
+`logTicks(a, b, pixels)` give the grid of any range, so that the pages work their grids out from the range they draw.
+`lockin.js` does not load `plot.js` (Section 9.2), so it gets the same code or starts to load the file. A check,
+`frontend/checks/zoom_logic_check.js`, covers the pixel-to-value conversions on both kinds of axis, the four rules of
+the rectangle, Zoom turning off after a rectangle, the equal scales, the shared x, Undo, Home and the dropping of a
+view.
+
+**Order of work.** `Zoom` and its check; then the plots of results (FRA, Filters, the generator's filter editor,
+Impedance, Calibration, Sweeps); then the main page's correlation and slices, the histogram, and the plots that stream.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared
@@ -2409,7 +2521,7 @@ Cancel ramps the stimulus down at the next render block; the result so far stays
 | 70, start | `args`: start and stop frequency (Hz), level (dBFS), settle and minimum dwell (s), normalize (0 or 1). `iargs`: logarithmic point count, zero-based output, response and reference channels (reference −1 uses the generator). Returns run ID and actual step count. |
 | 71, cancel | Requests cancellation of the active run. |
 | 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. Every FRA refusal and status reply fits the 31 characters of `CommandRecord.reply` and names one cause; refused starts print the full request to the engine console. |
-| 73, impulse response | `args`: lower and upper frequency (Hz), level (dBFS: the peak, or with bit 16 of `iargs[0]` the rms re a full-scale sine's, Eq. 129 of the plan), sweep length or external-trigger timeout (s), decay tail (s; not used by the periodic excitations), signed trigger level (FS), excitation code, sequence order. `iargs`: the periods averaged (bits 0 to 15; 1 to 64 for the periodic excitations) plus 65536 when the level is the rms, then the three channel selectors used by command 70. |
+| 73, impulse response | `args`: lower and upper frequency (Hz), level (dBFS: the peak, or with bit 16 of `iargs[0]` the rms re a full-scale sine's, Eq. 129 of the plan), sweep length or external-trigger timeout (s), decay tail (s; not used by the periodic excitations), signed trigger level (FS), excitation code, sequence order. `iargs`: the periods averaged (bits 0 to 15; 1 to 65535 for the periodic excitations) plus 65536 when the level is the rms, then the three channel selectors used by command 70. |
 
 The `fra` slot of kind 3 stores eleven float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase
 (degrees), H2 gain, H2 phase, coherence, THD (dB), the 2nd, 3rd and 4th harmonics (dBc), and the signal-to-noise
@@ -2453,7 +2565,7 @@ to sockets subscribed to the `fra` view and replays the latest result to a new s
 Excitation codes are 0 synchronized logarithmic sweep, 1 linear sweep, 2 periodic white noise, 3 periodic pink
 noise, 4 MLS, 5 periodic speech-shaped noise and 6 external trigger. The periodic modes (2 to 5) have a period of
 $N = 2^m$ samples for the noise modes or $2^m-1$ samples for MLS, where $m$ is the order (10 to 17), and play $P + 1$
-periods: one lead-in period, not used, and the $P$ periods averaged (1 to 64), ramped in over 5 ms at the start and out
+periods: one lead-in period, not used, and the $P$ periods averaged (1 to 65535), ramped in over 5 ms at the start and out
 after the last period. The run reads periods 1 to $P$ one at a time, averages the response and the reference frame by
 frame, and divides the means on the period's own bins (framework_plan.md, Section 40, Eqs. 124 and 125); the impulse
 response is one period long, from $\min(0.1\ \mathrm{s}, N/4)$ before the origin, and a response longer than the
