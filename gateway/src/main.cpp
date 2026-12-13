@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
     // 127.0.0.1) keeps it to this computer (interfaces.md, Section 8.9).
     std::string host = "0.0.0.0", web;
     int port = 8765;
-    double fps = 30.0, persist_rate = 10.0;
+    double fps = 30.0, persist_rate = 10.0, series_age = kSeriesMaxAge;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--host" && i + 1 < argc) host = argv[++i];
@@ -115,11 +115,12 @@ int main(int argc, char** argv) {
         else if (a == "--port" && i + 1 < argc) port = std::atoi(argv[++i]);
         else if (a == "--fps" && i + 1 < argc) fps = std::atof(argv[++i]);
         else if (a == "--persist-rate" && i + 1 < argc) persist_rate = std::atof(argv[++i]);
+        else if (a == "--series-age" && i + 1 < argc) series_age = std::atof(argv[++i]);
         else if (a == "--web" && i + 1 < argc) web = argv[++i];
         else {
             std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
                         "Section 8).\n\nusage: gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] "
-                        "[--persist-rate 10] [--web DIR]\n"
+                        "[--persist-rate 10] [--series-age 2] [--web DIR]\n"
                         "The gateway listens on every network interface (--host 0.0.0.0) and asks no password, so every "
                         "device on\nthose networks can open the page and control the instrument; --local-only "
                         "(--host 127.0.0.1) keeps it\nto this computer. Without --web the pages are taken from web/ "
@@ -133,6 +134,14 @@ int main(int argc, char** argv) {
         return 2;
     }
     main_set_persist_rate(persist_rate);
+    // A time series (the spectrogram's rows, the lock-in stream, the meters) that has waited this long for a page is
+    // dropped, so that a page on a slow link sees gaps instead of a growing delay (interfaces.md, Section 8.11).
+    if (!(series_age >= 0.0 && series_age <= 3600.0)) {
+        std::printf("--series-age %g: the seconds a time series may wait for a page must lie from 0 (no limit) to "
+                    "3600\n", series_age);
+        return 2;
+    }
+    server_set_series_age(series_age);
     if (web.empty()) web = default_web();
 #ifndef _WIN32
     stop_on_signals();  // before the server starts its threads, which inherit the mask

@@ -21,6 +21,10 @@
 //  10. The page files' validator: the entity tag of a file, a changed file's new tag, and If-None-Match's matching.
 //  11. A persistence picture sent again from the frame cache: its fade aged by the time it waited (Section 24.5), in a
 //      copy, every other byte as cached; no change without bit 17, at a rate of 0, or for another kind.
+//  12. The time series' age limit: a time series that has waited longer than the limit is dropped when the next
+//      message is taken, reported with the budget's drops, the next rows marked with a break; rows joined at the
+//      page's rate as old as their oldest row; nothing dropped for its age with the limit at 0; newest-only and
+//      must-deliver messages never dropped for their age.
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -78,7 +82,7 @@ static std::string body(int id, size_t size) {
 }
 
 static SendMsg msg(int cls, int key, const std::string& bytes, bool binary = false) {
-    return SendMsg{std::make_shared<const std::string>(bytes), binary, cls, key};
+    return SendMsg{std::make_shared<const std::string>(bytes), binary, cls, key, 0.0};
 }
 
 static int id_of(const SendMsg& m) {
@@ -633,6 +637,77 @@ static void check_persist_aged() {
     check_text("... and the output left alone each time", untouched, "unchanged");
 }
 
+// ---- 12. the time series' age limit ------------------------------------------------------------------------------------
+
+static void check_series_age() {
+    // A slow page: messages put at t = 0 to 4.5 s, one every 0.5 s, nothing taken until t = 5 s, limit 2 s.
+    SendQueue q;
+    sq_init(&q, 0.0, kPageBudget);
+    sq_set_max_age(&q, 2.0);
+    for (int k = 0; k < 10; ++k) {
+        const double t = 0.5 * k;
+        sq_put(&q, t, msg(SEND_SERIES, SERIES_LOCKIN, body(k, 100), true));
+        if (k == 3) sq_put(&q, t, msg(SEND_MUST, -1, body(100, 50)));
+        if (k == 4) sq_put(&q, t, msg(SEND_NEWEST, KEY_STATE, body(200, 50)));
+    }
+    std::vector<Taken> got;
+    drain(&q, 5.0, &got);
+    std::vector<int> series, others;
+    std::string rep;
+    for (const Taken& t : got) {
+        if (is_report(t.m)) rep = *t.m.data;
+        else if (t.m.cls == SEND_SERIES) series.push_back(id_of(t.m));
+        else others.push_back(id_of(t.m));
+    }
+    // waited more than 2 s at t = 5 s: put before t = 3 s, ids 0 to 5
+    check_int("age 2 s, taken at 5 s: time series left (put at 3, 3.5, 4 and 4.5 s)",
+              static_cast<long long>(series.size()), 4);
+    check_int("age 2 s: the oldest left is the one put at 3 s", series.empty() ? -1 : series.front(), 6);
+    check_int("age 2 s: the must-deliver message and the state kept, whatever their age",
+              static_cast<long long>(others.size()), 2);
+    check_num("age 2 s: the report counts the 6 dropped", field(rep, "dropped"), 6.0, 0.0);
+    check_num("age 2 s: their bytes", field(rep, "dropped_bytes"), 600.0, 0.0);
+    check_bool("age 2 s: the report names the lock-in stream",
+               rep.find("\"lockin_stream\":{\"messages\":6") != std::string::npos, true);
+
+    // The same with no limit: nothing dropped.
+    SendQueue n;
+    sq_init(&n, 0.0, kPageBudget);
+    sq_set_max_age(&n, 0.0);
+    for (int k = 0; k < 10; ++k) sq_put(&n, 0.5 * k, msg(SEND_SERIES, SERIES_LOCKIN, body(k, 100), true));
+    got.clear();
+    drain(&n, 60.0, &got);
+    check_int("no limit (0): every time series delivered after 60 s", static_cast<long long>(got.size()), 10);
+
+    // Spectrogram rows at a page's rate of 1 a second: rows put at 0, 0.1 and 0.2 s are joined into one message when
+    // released at 1 s, as old as its oldest row; taken at 2.05 s it has waited more than 2 s since its oldest row.
+    SendQueue r;
+    sq_init(&r, 0.0, kPageBudget);
+    sq_set_max_age(&r, 2.0);
+    sq_set_rate(&r, 1.0);
+    sq_put(&r, 0.0, msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, 1, 1), true));  // goes into the lane at once
+    sq_put(&r, 0.1, msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, 2, 1), true));  // gathered
+    sq_put(&r, 0.2, msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, 3, 1), true));
+    sq_service(&r, 1.0);  // the gathered rows released as one message
+    sq_put(&r, 1.5, msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg(8, 4, 1), true));  // gathered for t = 2 s
+    got.clear();
+    drain(&r, 2.15, &got);
+    std::vector<int> ids, flags;
+    for (const Taken& t : got) {
+        Rows rw;
+        if (t.m.cls == SEND_SERIES && parse_rows(*t.m.data, &rw)) {
+            ids.insert(ids.end(), rw.ids.begin(), rw.ids.end());
+            flags.insert(flags.end(), rw.flags.begin(), rw.flags.end());
+        }
+    }
+    // at 2.15 s: row 1 (put at 0) and rows 2 and 3 (joined, oldest at 0.1 s) are older than 2 s; row 4 (put at 1.5 s)
+    // is released at 2.15 s and goes
+    check_int("rows at a rate: rows left after the age limit", static_cast<long long>(ids.size()), 1);
+    check_int("rows at a rate: the row left is row 4", ids.empty() ? -1 : ids.front(), 4);
+    check_int("rows at a rate: it carries the break flag (the rows before it were dropped)",
+              flags.empty() ? -1 : flags.front(), 1);
+}
+
 int main() {
     check_classes();
     check_replacement();
@@ -645,6 +720,7 @@ int main() {
     check_wire();
     check_etag();
     check_persist_aged();
+    check_series_age();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

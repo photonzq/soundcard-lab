@@ -24,6 +24,9 @@ extern const char* const kViewNames[V_COUNT];
 constexpr unsigned kDefaultViews = (1u << V_SCOPE) | (1u << V_SPECTRUM) | (1u << V_SPECTROGRAM) | (1u << V_READOUT);
 
 bool server_start(const char* host, int port, const char* web_dir, char* err, size_t errlen);
+// The age limit of the time series in each page's queue (--series-age, interfaces.md, Section 8.11): seconds, 0 for
+// none; for the pages that connect after the call.
+void server_set_series_age(double seconds);
 void server_stop();
 const std::string& web_dir();
 

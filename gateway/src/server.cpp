@@ -51,12 +51,13 @@ void sq_init(SendQueue* q, double now, size_t budget) {
     q->series.clear();
     q->rows.clear();
     for (int k = 0; k < V_COUNT; ++k) {
-        q->held[k] = SendMsg{nullptr, true, SEND_NEWEST, k};
+        q->held[k] = SendMsg{nullptr, true, SEND_NEWEST, k, 0.0};
         q->next_at[k] = 0.0;
     }
     q->rows_next_at = 0.0;
     q->rate = 0.0;
     q->budget = budget;
+    q->max_age = 0.0;
     q->newest_bytes = q->backlog_bytes = 0;
     q->series_turn = false;
     q->rows_gap = false;
@@ -83,6 +84,8 @@ size_t sq_waiting(const SendQueue* q) {
     for (int k = 0; k < V_COUNT; ++k) n += q->held[k].data ? 1 : 0;
     return n;
 }
+
+void sq_set_max_age(SendQueue* q, double seconds) { q->max_age = seconds > 0.0 ? seconds : 0.0; }
 
 void sq_set_rate(SendQueue* q, double frames_per_s) {
     q->rate = frames_per_s > 0.0 ? frames_per_s : 0.0;
@@ -164,7 +167,7 @@ static void gather_rows(SendQueue* q) {
             m = std::move(q->rows[i]);
         else
             m = SendMsg{std::make_shared<const std::string>(spectrogram_join(&q->rows[i], j - i)), true, SEND_SERIES,
-                        SERIES_SPECTROGRAM};
+                        SERIES_SPECTROGRAM, q->rows[i].at};  // as old as its oldest row
         count_in(q, m);
         q->series.push_back(std::move(m));
         i = j;
@@ -214,6 +217,31 @@ static void trim(SendQueue* q) {
     }
 }
 
+// The time series that have waited longer than the age limit, in either lane of time series (the lane and the rows
+// gathered for the rate), dropped as beyond the budget: a slow page then sees gaps instead of a growing delay
+// (interfaces.md, Section 8.11). The lane is in the order the messages came but for rows joined at the page's rate,
+// which carry their oldest row's time, so every message is looked at.
+static void drop_aged(SendQueue* q, double now) {
+    if (!(q->max_age > 0.0)) return;
+    const double cutoff = now - q->max_age;
+    for (auto it = q->series.begin(); it != q->series.end();) {
+        if (it->at < cutoff) {
+            drop_series(q, *it);
+            it = q->series.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = q->rows.begin(); it != q->rows.end();) {
+        if (it->at < cutoff) {
+            drop_series(q, *it);
+            it = q->rows.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 static void note_over(SendQueue* q, double now) {
     if (q->backlog_bytes > q->budget) {
         if (q->over_since < 0.0) q->over_since = now;
@@ -255,7 +283,7 @@ static void report(SendQueue* q, double now) {
     t += buf;
     q->report_at = now;
     q->period_start = now;
-    SendMsg m{std::make_shared<const std::string>(std::move(t)), false, SEND_MUST, -1};
+    SendMsg m{std::make_shared<const std::string>(std::move(t)), false, SEND_MUST, -1, 0.0};
     count_in(q, m);
     q->line.push_back(std::move(m));
 }
@@ -279,6 +307,7 @@ static void check_stall(SendQueue* q, double now) {
 void sq_service(SendQueue* q, double now) {
     if (q->stalled != STALL_NONE) return;
     release_due(q, now);
+    drop_aged(q, now);
     note_over(q, now);
     if (drops_pending(q) && now >= q->report_at + kReportPeriod) report(q, now);
     check_stall(q, now);
@@ -304,6 +333,7 @@ bool sq_put(SendQueue* q, double now, SendMsg m) {
             if (frame && q->rate > 0.0) q->next_at[key] = now + 1.0 / q->rate;
         }
     } else if (m.cls == SEND_SERIES) {
+        m.at = now;  // its age counts from here
         const bool rows = key == SERIES_SPECTROGRAM && q->rate > 0.0;
         if (rows && (now < q->rows_next_at || !q->rows.empty())) {
             count_in(q, m);
@@ -327,6 +357,9 @@ bool sq_put(SendQueue* q, double now, SendMsg m) {
 
 bool sq_take(SendQueue* q, double now, SendMsg* out) {
     if (q->stalled != STALL_NONE) return false;
+    // what has waited too long goes before the next message is chosen, and the page hears of it
+    drop_aged(q, now);
+    if (drops_pending(q) && now >= q->report_at + kReportPeriod) report(q, now);
     // The two lanes take turns while both have a message, so that neither a backlog of time series delays the newest
     // frames, the state and the results, nor the newest-only views use up a slow link and starve the time series.
     bool from_series;
@@ -529,7 +562,7 @@ static void deliver(int page, int view, SendData data, const std::string* text, 
     for (Page* p : g_pages) {
         if (page > 0 ? p->id != page : (view >= 0 && !(p->views >> view & 1u))) continue;
         if (!data) data = std::make_shared<const std::string>(*text);
-        put(p, now, SendMsg{data, binary, cls, key});
+        put(p, now, SendMsg{data, binary, cls, key, 0.0});
     }
 }
 
@@ -632,6 +665,10 @@ bool page_open(int page) {
 
 static int ws_connect(const mg_connection*, void*) { return 0; }  // accept
 
+static double g_series_age = kSeriesMaxAge;  // --series-age: s a time series may wait for a page, 0 for no limit
+
+void server_set_series_age(double seconds) { g_series_age = seconds > 0.0 ? seconds : 0.0; }
+
 static void ws_ready(mg_connection* conn, void*) {
     Page* p = new Page();
     p->conn = conn;
@@ -640,12 +677,14 @@ static void ws_ready(mg_connection* conn, void*) {
     p->chunk.resize(kWriteChunk);
     const double now = mono_seconds();
     sq_init(&p->q, now, kPageBudget);
+    sq_set_max_age(&p->q, g_series_age);
     {
         std::lock_guard<std::mutex> lock(g_pages_mu);
         p->id = g_next_page++;
         // The page's number first (interfaces.md, Section 8): queued before the page joins the pages, so that no state
         // message or trace sent meanwhile can come before it (the line goes first while both lanes have a message).
-        sq_put(&p->q, now, SendMsg{std::make_shared<const std::string>(gw_page_id_message(p->id)), false, SEND_MUST, -1});
+        sq_put(&p->q, now,
+               SendMsg{std::make_shared<const std::string>(gw_page_id_message(p->id)), false, SEND_MUST, -1, 0.0});
         g_pages.push_back(p);
     }
     mg_set_user_connection_data(conn, p);
