@@ -554,7 +554,7 @@ void lockin_tick(double t) {
         const double per_s = by_capture ? fs : rate;
         // kept for /api/trace/lockin_stream.csv (the Files part)
         if (g_history_add != nullptr)
-            g_history_add(static_cast<uint64_t>(p.capture), step, rate, per_s, data, p.frames, ch);
+            g_history_add(static_cast<uint64_t>(p.capture), step, rate, by_capture ? fs : 0.0, data, p.frames, ch);
         if (!view_wanted(V_LOCKIN)) continue;
         std::string msg = bin_header(4, ch, static_cast<uint32_t>(p.frames), 0, static_cast<double>(p.capture) / per_s,
                                      1.0 / rate);

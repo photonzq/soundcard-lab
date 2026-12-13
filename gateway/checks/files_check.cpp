@@ -851,7 +851,7 @@ static void check_history(yyjson_val* ref) {
         data[static_cast<size_t>(k) * 16 + 1] = static_cast<float>(-0.001 * k);
     }
     gw_lock();
-    files_lockin_history_add(1000, 1, 100.0, 100.0, data.data(), 50, 16);
+    files_lockin_history_add(1000, 1, 100.0, 0.0, data.data(), 50, 16);
     gw_unlock();
     check_lockin_state("50 more frames of the lock-in stream", get(ref, "after_add"));
 }

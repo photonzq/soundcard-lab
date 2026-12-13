@@ -696,8 +696,9 @@ void stream_history_add(StreamHistory* h, int64_t first, double rate, const floa
 
 void stream_history_add_spaced(StreamHistory* h, int64_t first, int64_t step, double rate, double index_rate,
                                const float* data, uint64_t frames, uint32_t data_channels) {
-    if (frames == 0 || step < 1 || !(rate > 0.0) || !(index_rate > 0.0)) return;
-    const bool fresh = h->index_rate != index_rate || (h->has_end && first < h->end);
+    if (frames == 0 || step < 1 || !(rate > 0.0) || !(index_rate >= 0.0)) return;
+    const bool fresh = h->index_rate != index_rate || (h->has_end && first < h->end) ||
+                       (index_rate == 0.0 && h->rate != rate);  // by frame index, another rate is another time base
     if (fresh) {
         history_clear(h);
         h->index_rate = index_rate;

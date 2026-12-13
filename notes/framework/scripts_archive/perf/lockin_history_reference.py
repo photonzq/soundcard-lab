@@ -1,8 +1,9 @@
-"""Brings the Files part's reference CSV of the lock-in history (gateway/checks/data/files_traces.json, keys
-csv/lockin_stream and csv_calibrated/lockin_stream) up to the deliberate change of Save CSV (interfaces.md, Section
-16.2): the new title line, and in the info the time basis, the index rate and per demodulator whether it is on now and
-the times of its first and last value. The values and the other info fields stay. Also the Lock-in strip chart's and
-the Files page's link texts. Run once from the repository's root:
+"""Brings the Files part's reference CSV of the lock-in history up to the deliberate change of Save CSV
+(interfaces.md, Section 16.2): the new title line, and in the info the time basis, the index rate and per demodulator
+whether it is on now and the times of its first and last value; the values and the other info fields stay. In
+gateway/checks/data/files_traces.json the keys csv/lockin_stream and csv_calibrated/lockin_stream; in
+files_snapshots.json the snapshot folders' lockin_stream.csv, their sizes in the listing and the trace's title in each
+state. Also the Lock-in strip chart's and the Files page's link texts. Run once from the repository's root:
 
     python notes/framework/scripts_archive/perf/lockin_history_reference.py"""
 import json
@@ -16,7 +17,8 @@ NEW_TITLE = ("# Lock-in history: X and Y of each demodulator with a value in it,
 
 
 def update_csv(text):
-    lines = text.split("\n")
+    sep = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(sep)
     assert lines[0] == OLD_TITLE, lines[0]
     lines[0] = NEW_TITLE
     k = next(i for i, l in enumerate(lines) if l.startswith("# info: "))
@@ -37,26 +39,64 @@ def update_csv(text):
     new["demodulators"] = dm
     new.update(info)  # the calibration, as annotate adds it after
     lines[k] = "# info: " + json.dumps(new)
-    return "\n".join(lines)
+    return sep.join(lines)
 
 
-p = ROOT / "gateway/checks/data/files_traces.json"
-raw = p.read_bytes().decode("utf-8")
-d = json.loads(raw)
-# the file's own layout: the indent and character escaping that reproduce it, and its line ends
-lf = raw.replace("\r\n", "\n")
-layout = next((ind, ea) for ind in (None, 1, 2, 4) for ea in (True, False)
-              if json.dumps(d, indent=ind, ensure_ascii=ea) in (lf, lf.rstrip("\n")))
-for part in ("csv", "csv_calibrated"):
-    d[part]["lockin_stream"] = update_csv(d[part]["lockin_stream"])
-out = json.dumps(d, indent=layout[0], ensure_ascii=layout[1])
-if lf.endswith("\n"):
-    out += "\n"
-if "\r\n" in raw:
-    out = out.replace("\n", "\r\n")
-p.write_bytes(out.encode("utf-8"))
-print("updated", p.relative_to(ROOT))
-print(d["csv"]["lockin_stream"].split("\n")[2][:600])
+def rewrite_json(rel, change):
+    """Load a reference file, let change() edit it, and write it back in the file's own layout (the indent and
+    character escaping that reproduce it, and its line ends)."""
+    p = ROOT / rel
+    raw = p.read_bytes().decode("utf-8")
+    d = json.loads(raw)
+    lf = raw.replace("\r\n", "\n")
+    layout = next((ind, ea) for ind in (None, 1, 2, 4) for ea in (True, False)
+                  if json.dumps(d, indent=ind, ensure_ascii=ea) in (lf, lf.rstrip("\n")))
+    change(d)
+    out = json.dumps(d, indent=layout[0], ensure_ascii=layout[1])
+    if lf.endswith("\n"):
+        out += "\n"
+    if "\r\n" in raw:
+        out = out.replace("\n", "\r\n")
+    p.write_bytes(out.encode("utf-8"))
+    print("updated", rel)
+
+
+def traces(d):
+    for part in ("csv", "csv_calibrated"):
+        d[part]["lockin_stream"] = update_csv(d[part]["lockin_stream"])
+    print(d["csv"]["lockin_stream"].split("\n")[2][:600])
+
+
+def snapshots(d):
+    """The snapshot folders' lockin_stream.csv, their sizes in the listing, and the trace's title in each state."""
+    sizes = {}
+    for folder, files in d["files"].items():
+        if "lockin_stream.csv" in files:
+            files["lockin_stream.csv"] = update_csv(files["lockin_stream.csv"])
+            sizes[folder] = len(files["lockin_stream.csv"].encode("utf-8"))
+    for snap in d["listing"]:
+        for f in snap["files"]:
+            if f["file"] == "lockin_stream.csv" and snap["name"] in sizes:
+                f["bytes"] = sizes[snap["name"]]
+    titles = 0
+
+    def walk(o):
+        nonlocal titles
+        if isinstance(o, dict):
+            if o.get("key") == "lockin_stream" and o.get("title") == OLD_TITLE[2:]:
+                o["title"] = NEW_TITLE[2:]
+                titles += 1
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    walk(d["steps"])
+    print(f"  {len(sizes)} snapshot files, {titles} titles in the states")
+
+
+rewrite_json("gateway/checks/data/files_traces.json", traces)
+rewrite_json("gateway/checks/data/files_snapshots.json", snapshots)
 
 
 def replace_once(rel, a, b):

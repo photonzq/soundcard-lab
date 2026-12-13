@@ -887,8 +887,8 @@ static void snap_hook(const LockinSnapshot* s) {
 }
 
 // The frames carry lock-in index * 16 + channel, so that each value says where it came from. By the lock-in index
-// (step 1, index_rate the output rate) `first` is that index; by capture index the values give it, and the frames of
-// a call must follow on from the first.
+// (index_rate 0) `first` is that index; by capture index the values give it, and the frames of a call must follow on
+// from the first.
 static void hist_hook(uint64_t first, uint64_t step, double rate, double index_rate, const float* data, uint64_t frames,
                       uint32_t channels) {
     ++g_hist_calls;
@@ -898,7 +898,7 @@ static void hist_hook(uint64_t first, uint64_t step, double rate, double index_r
     g_hist_rate = rate;
     g_hist_step = step;
     g_hist_index_rate = index_rate;
-    const uint64_t lk = step == 1 && index_rate == rate ? first : static_cast<uint64_t>(data[0]) / 16;
+    const uint64_t lk = index_rate == 0.0 ? first : static_cast<uint64_t>(data[0]) / 16;
     g_hist_log.push_back({first, step, frames, lk, rate, index_rate});
     for (uint64_t i = 0; i < frames; ++i)
         for (uint32_t k = 0; k < channels; ++k)
@@ -984,7 +984,7 @@ static void check_tick(yyjson_val* snap_case) {
     check_num("tick 4: frames' values", g_hist_err, 0.0, 0.0);
     check_num("tick 4: without a capture stream, the time by the lock-in index: step", static_cast<double>(g_hist_step),
               1.0, 0.0);
-    check_num("tick 4: ... and indices per second, the output rate (Hz)", g_hist_index_rate, 100.0, 0.0);
+    check_num("tick 4: ... and indices per second 0, the lock-in index at the output rate", g_hist_index_rate, 0.0, 0.0);
     // By capture index (interfaces.md, Section 16.2): a capture stream at 48 kHz (D = 480 at 100 Sa/s) and the lock-in
     // stream's block records, the first record's device_position the capture index of its first output. Outputs
     // 1500 to 1599 in two records, the second 10 outputs later in the capture than the first's end (a capture gap):

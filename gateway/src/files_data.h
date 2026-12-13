@@ -183,7 +183,8 @@ void stream_history_frames(const StreamHistory* h, std::vector<int64_t>* index, 
 // Frames at indices first, first + step, ... of a time base of index_rate indices per second (the lock-in stream's
 // outputs by capture index: step D, index_rate the capture rate), at rate frames per second. Unlike stream_history_add,
 // another rate keeps the frames held, the ring growing to the new rate's length when that is longer; only an index
-// below the end of the frames added before, or another index_rate, starts the history again.
+// below the end of the frames added before, or another index_rate, starts the history again. index_rate 0: the index
+// counts frames at rate (the lock-in frame's index), and another rate starts the history again too.
 void stream_history_add_spaced(StreamHistory* h, int64_t first, int64_t step, double rate, double index_rate,
                                const float* data, uint64_t frames, uint32_t data_channels);
 // The time in seconds of a frame's index: index / index_rate, or index / rate for frames that stream_history_add took.
