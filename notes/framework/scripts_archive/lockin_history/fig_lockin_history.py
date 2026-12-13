@@ -89,24 +89,29 @@ def configure_plot_style():
         "pdf.fonttype": 42, "ps.fonttype": 42, "savefig.facecolor": "white", "savefig.bbox": "tight"})
 
 
-def csv_row_bytes(rate=100.0, hours=10.0, n=200000, seed=1):
+def csv_row_bytes(rate=100.0, hours=10.0, n=200000, seed=1, shortest=True):
     """The mean length of a CSV row of one demodulator, formatted as the gateway formats it: the time as repr of
-    index / rate, X and Y as repr of the float32 value widened to a double, commas and a newline. The values are a
-    lock-in output of about 1 mFS with noise; the times those of the last part of a history of `hours`."""
+    index / rate, X and Y in the shortest digits of their 32-bit value (repr_float32, as reference_lockin_float32.py
+    lays them out), or with shortest=False as repr of the value widened to a double (as before plan Section 54.7),
+    commas and a newline. The values are a lock-in output of about 1 mFS with noise; the times those of the last part
+    of a history of `hours`."""
+    from reference_lockin_float32 import repr32  # beside this script
     rng = np.random.default_rng(seed)
     x = (1e-3 + 1e-5 * rng.standard_normal(n)).astype(np.float32)
     y = (1e-5 * rng.standard_normal(n)).astype(np.float32)
     k0 = int(hours * 3600 * rate) - n
+    fmt = repr32 if shortest else (lambda v: repr(float(v)))
     total = 0
     for i in range(n):
-        total += len(repr((k0 + i) / rate)) + 1 + len(repr(float(x[i]))) + 1 + len(repr(float(y[i]))) + 1
+        total += len(repr((k0 + i) / rate)) + 1 + len(fmt(x[i])) + 1 + len(fmt(y[i])) + 1
     return total / n
 
 
 def storage():
     rate = 100.0
     row = csv_row_bytes(rate)
-    print(f"CSV row of one demodulator: {row:.1f} bytes on average")
+    print(f"CSV row of one demodulator: {row:.1f} bytes on average "
+          f"(full digits of the doubles, as before: {csv_row_bytes(rate, shortest=False):.1f})")
     hours = np.logspace(-2, 3, 200)
     frames = hours * 3600 * rate
     memory_b = frames * 72.0                      # Eq. (222): 16 float32 values and an int64 index

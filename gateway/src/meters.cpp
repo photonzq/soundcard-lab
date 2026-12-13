@@ -344,7 +344,7 @@ void meters_log_page_closed(int page) {
     G->state_dirty = true;
 }
 
-// {type: "meters", log_traces: [...]}, log_s, log_clear (interfaces.md, Section 19.7): a page's trend traces, the
+// {type: "meters", log_traces: [...]}, log_s, log_clear (interfaces.md, Section 19.5): a page's trend traces, the
 // length kept, and the page's Clear CSV after its question. False when the message has none of them.
 static bool log_message(const Msg* m) {
     bool any = false;

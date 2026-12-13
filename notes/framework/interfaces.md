@@ -476,7 +476,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
 | `output` | `mode` (`shared` or `exclusive`), `device` (an endpoint identifier; empty: the same one): code 64; the tone and the sources stop. Section 17.6 |
 | `devices` | `action`: `refresh` (code 63) |
-| `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset. Section 19 |
+| `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81; or `log_traces` (the page's trend traces, each `key`, `reading`, `ch`, `unit`, `weighting`, `time`, `title`), `log_s` (the length of the gateway's log, s, 10 to 3 600 000) or `log_clear` (true: delete the log), Section 19.5. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset. Section 19 |
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
 | `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line` or `instrument`), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 to 127), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role`; `spot_start` (with the settings) and `spot_stop`; `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
 | `impedance_ts` | loudspeaker Thiele–Small extraction on the impedance page (Section 13.1; `framework_plan.md`, Section 49), `action`: `capture_free`, `capture_loaded`, `clear_free`, `clear_loaded`, `clear_all`, `hello`, or `settings` (`method`: `free`, `mass` or `box`; `fit_mode`: `model` or `three_point`; optional positive numbers or null `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`) |
@@ -699,7 +699,9 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   by an earlier run, when the history is first used. Files still being read by a download are deleted once it ends.
   The Files page does not list the segment files, which are the gateway's binary blocks, not a recording.
   The Lock-in page's strip chart keeps its own points in the browser. Save CSV and Clear CSV act on the gateway's
-  history only, and the hover texts of both say that the two are separate buffers.
+  history only, and the hover texts of both say that the two are separate buffers. The CSV, from memory as from disk,
+  writes each 32-bit value in the shortest digits that read back to it (`repr_float32`); with a calibration, the
+  columns `X1_V`, `Y1_V`, … of $(X + jY)\,h$ in V rms follow, and the whole trace is then written in full digits.
 - **A trace as CSV**: comment lines beginning with `#` (the trace's title, its unit, and an `info` line holding as JSON
   what it was made with), one header line, then one line per point: `time_s` or `frequency_hz` followed by a column
   per channel (`ch1`, `ch2`, … for the input, `out1`, … for the output, `cross`); a table (measurements, frequency
@@ -4125,8 +4127,9 @@ one already plotted, and says why. Each trace keeps the values of the last hour,
 their message arrived: the engine's readings once per meters message, those from `readout` five times a second, whether
 or not the main page's traces have moved on. The plot shows the last 30 s, 1 min, 5 min, 15 min or 1 h; where several
 values fall in one pixel column it draws their lowest and highest, and a missing value leaves a gap. Clear empties the
-traces; Save CSV writes every value as a file from the browser, one row per value in time order (`time_utc`, `seconds`
-from the first value, the trace in words, `value`, `unit`). The traces and the span are kept with the panels in local
+plot's values, after asking; Save CSV downloads the gateway's log of the trend's traces (Section 19.5), one row per
+value in time order (`time_utc`, `seconds` from the first value, the trace in words, `value`, `unit`), or, from a
+gateway without the log, writes the hour the page holds as a file from the browser. The traces and the span are kept with the panels in local
 storage, the values are not. With nothing stored, the plot shows the rms value and $L_\mathrm{AF}$ of channel 1.
 
 A reading from `readout` without a value shows "-" with the reason as its number's title (connecting, the gateway not
@@ -4144,6 +4147,31 @@ up to 32 px. The harmonics table keeps its header and a row per channel, with an
 columns read "2nd (dBc)" to "5th (dBc)". The trend keeps room for two rows of chips; a trace without an axis keeps its
 chip in the disabled colour, the reason in its title. A sound level's lists are labelled Weighting and Time; Save CSV
 says nothing on success; the plot's margins hold its tick labels.
+
+### 19.5 The trend's log kept by the gateway
+
+The gateway program logs the Meters trend's traces to disk for Save CSV (framework_plan.md, Section 55;
+`gateway/src/meters_log.h`); the check programs leave it off. Each Meters page sends `{type: "meters", log_traces}`
+when it connects and whenever its traces change; the gateway logs the union of the traces of the pages open, and a
+closed page's traces leave it. Each meters message and each readout the gateway builds gives every trace it feeds a
+value, by the page's rules (an rms in dBFS as $20\log_{10}(\sqrt 2\, x)$, a peak as $20\log_{10} x$, the crest
+factor in dB as $20\log_{10} x$, none where the message has none), stamped with the gateway's clock in UTC. The bank
+follows the pages (Section 19.3), so the log has values only while a Meters page is open. The values go to segment
+files `seg-N.mlg` in a folder `meters_log` of the data folder, 24-byte records (time, value in full-scale terms,
+trace), for a length of 10 s to 1000 h, 10 h at the start (`log_s`), whole segments older than it deleted; a new data
+folder, `log_clear` and an earlier run's files start it again. The state carries `meters_log`: `seconds`, `kept`
+(the values within the length; the oldest segment counted by its span), `bytes` on disk, `traces` logged now and
+`error` (why it is not being written, or empty).
+
+`GET /api/trace/meters_log.csv` streams the log in the page's columns: `time_utc` (ISO 8601 with milliseconds),
+`seconds` (from the first value, three decimals), the trace's title in quotes, `value` (as JavaScript writes a
+number) and `unit`, in full-scale terms. With `conv`, a JSON list of `{key, unit, a, b, exp}` (the value shown is
+$10^{v/20}\,a$ with `exp`, else $v\,a + b$, in `unit`), and `cal`, the calibration's description, the page under
+physical units gets the converted value and unit and three more columns, `value_fs`, `unit_fs` and `calibration`. It
+answers 404 while the log holds nothing or cannot be written. The Files page lists the log as "Trend log" (no
+conversions). The page's trend plot keeps its own hour: Save CSV and Clear CSV act on the gateway's log, the trend's
+Clear on the plot, and the hover texts of all three say that the two are separate buffers. Clear CSV asks first and
+sends `log_clear`; the box "Log for Save CSV" sends `log_s` in seconds from hours, 0.01 to 1000.
 
 ## 20. The input filter
 

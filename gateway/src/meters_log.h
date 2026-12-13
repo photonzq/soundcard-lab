@@ -1,5 +1,5 @@
 // The Meters page's trend log, kept by the gateway on disk (framework_plan.md, Section 55; interfaces.md, Section
-// 19.7): the values of the trend's traces, as the pages name them, up to 1000 hours, 10 by default, in segment files of
+// 19.5): the values of the trend's traces, as the pages name them, up to 1000 hours, 10 by default, in segment files of
 // a folder `meters_log` in the data folder, so that the log neither lives in a browser tab nor takes the gateway's
 // memory, and Save CSV streams it from the files.
 //

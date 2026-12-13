@@ -913,7 +913,7 @@ function viewsChanged() {
     sendLogTraces();
 }
 
-// ---- the gateway's log of the trend's traces (plan Section 55; interfaces.md, Section 19.7) ------------------------
+// ---- the gateway's log of the trend's traces (plan Section 55; interfaces.md, Section 19.5) ------------------------
 // The gateway logs the traces of every Meters page open, to disk, for Save CSV; this page names its own on connecting
 // and whenever they change. The trend plot keeps its own hour in this page: the two are separate buffers.
 const logKey = t => `${t.reading}|${t.ch}|${t.unit}` + (t.reading === "level" ? `|${t.weighting}|${t.time}` : "");
