@@ -220,17 +220,27 @@ bool trace_scope(Trace* t) {
     return true;
 }
 
-bool trace_spectrum(Trace* t) {
+bool trace_spectrum(Trace* t, bool density) {
     const Result* r = main_spectrum_result();
     if (r == nullptr) return false;
     const ResultBuffer& h = r->h;
     // a correlation row is against lag, not frequency: it is a trace of its own (trace_correlation, Section 51)
     const bool correlation = (h.flags & RESF_CROSS) != 0 && (h.cross_form == 3 || h.cross_form == 4);
     const bool cross = (h.flags & RESF_CROSS) != 0 && !correlation;
+    // The density view (framework_plan.md, Section 60): each value less 10 log10 of the window's noise bandwidth in Hz
+    // (ENBW in bins times the bin width), so that broadband noise reads in dBFS/sqrt(Hz), a full-scale sine's power in
+    // 1 Hz as 0 dB, whatever the FFT length and window; the cross row the same; -300 stays.
+    const double enbw_hz = h.enbw_bins * h.dx;
+    density = density && enbw_hz > 0.0;
+    const double shift = density ? -10.0 * std::log10(enbw_hz) : 0.0;
     *t = trace_new(TRACE_FREQUENCY);
-    t->title = "Spectrum: one-sided power of the input in dBFS (a full-scale sine reads 0 dBFS); a cross row holds the "
-               "cross-spectrum of the pair; -300 stands for a value that is not positive";
-    t->unit = "dBFS";
+    t->title = density
+                   ? "Spectrum: one-sided power spectral density of the input in dBFS/sqrt(Hz) (dB relative to a "
+                     "full-scale sine's power in 1 Hz); a cross row holds the cross-spectral density of the pair; -300 "
+                     "stands for a value that is not positive"
+                   : "Spectrum: one-sided power of the input in dBFS (a full-scale sine reads 0 dBFS); a cross row holds "
+                     "the cross-spectrum of the pair; -300 stands for a value that is not positive";
+    t->unit = density ? "dBFS/sqrt(Hz)" : "dBFS";
     t->x0 = h.x0;
     t->dx = h.dx;
     const size_t n = h.points;
@@ -238,7 +248,10 @@ bool trace_spectrum(Trace* t) {
     const uint32_t rows = correlation ? h.channels - 1 : h.channels;
     t->values.assign(rows, std::vector<double>(n));
     for (uint32_t c = 0; c < rows; ++c)
-        for (size_t i = 0; i < n && c * n + i < have; ++i) t->values[c][i] = r->f32()[c * n + i];
+        for (size_t i = 0; i < n && c * n + i < have; ++i) {
+            const double v = r->f32()[c * n + i];
+            t->values[c][i] = density && v > -299.0 ? v + shift : v;
+        }
     const uint32_t plain = rows > (cross ? 1u : 0u) ? rows - (cross ? 1u : 0u) : 0u;
     t->columns = chan_names(plain, "ch");
     if (cross) t->columns.push_back("cross");
@@ -248,6 +261,10 @@ bool trace_spectrum(Trace* t) {
     put_uint(t, "segments", h.segments);
     put_real(t, "enbw_bins", h.enbw_bins);
     put_real(t, "sample_rate", h.sample_rate);
+    if (density) {  // only in the density view, so that the power view's file stays as it was
+        put_str(t, "units", "density");
+        put_real(t, "enbw_hz", enbw_hz);
+    }
     put(t, "settings", spectrum_settings(t->doc.get()));
     return true;
 }
@@ -301,7 +318,7 @@ const RowSpec kSpectrumRows[] = {{"f1_hz", "fundamental", "Hz"}, {"level_dbfs", 
                                  {"thd_pct", "THD", "%"}, {"thd_db", "THD", "dB"}, {"thdn_pct", "THD+N", "%"},
                                  {"thdn_db", "THD+N", "dB"}, {"sinad_db", "SINAD", "dB"}, {"snr_db", "SNR", "dB"},
                                  {"enob", "ENOB", "bits"}, {"noise_dbfs", "noise in band", "dBFS"},
-                                 {"noise_density_db", "noise density", "dB re FS^2/Hz"}};
+                                 {"noise_density_db", "noise density", "dBFS/sqrt(Hz)"}};
 
 std::string row_label(const RowSpec& r) {
     return r.unit != nullptr && r.unit[0] ? std::string(r.name) + " (" + r.unit + ")" : std::string(r.name);
@@ -792,9 +809,9 @@ bool trace_impedance(Trace* t) {
     return true;
 }
 
-bool build_trace(const std::string& key, Trace* t) {
+bool build_trace(const std::string& key, Trace* t, const TraceOptions& options) {
     if (key == "scope") return trace_scope(t);
-    if (key == "spectrum") return trace_spectrum(t);
+    if (key == "spectrum") return trace_spectrum(t, options.spectrum_density);
     if (key == "correlation") return trace_correlation(t);
     if (key == "measurements") return trace_measurements(t);
     if (key == "out_scope") return trace_out_scope(t);
@@ -1161,9 +1178,12 @@ int files_trace_route(mg_connection* conn, void*) {
     }
     std::vector<std::pair<std::string, Trace>> got;
     {
-        // Copy the values and settings together; the CSV text and the HTTP write follow without the lock.
+        // Copy the values and settings together; the CSV text and the HTTP write follow without the lock. The main
+        // page's Save CSV of the spectrum adds ?units=density in its density view (framework_plan.md, Section 60).
+        TraceOptions options;
+        options.spectrum_density = key == "spectrum" && query_var(request, "units") == "density";
         std::lock_guard<std::mutex> lock(G->mu);
-        got = files_traces({key});
+        got = files_traces({key}, options);
     }
     if (got.empty()) {
         http_send(conn, 404, "text/plain; charset=utf-8", "no " + key + " result yet");
@@ -1263,13 +1283,14 @@ int files_download_route(mg_connection* conn, void*) {
 
 // ---- the part's functions (modules.h, files.h) -------------------------------------------------------------------
 
-std::vector<std::pair<std::string, Trace>> files_traces(const std::vector<std::string>& keys) {
+std::vector<std::pair<std::string, Trace>> files_traces(const std::vector<std::string>& keys,
+                                                        const TraceOptions& options) {
     std::vector<std::pair<std::string, Trace>> out;
     bool have_cal = false;
     CalExportSource cal;
     for (const auto& k : keys) {
         Trace t;
-        if (!build_trace(k, &t)) continue;
+        if (!build_trace(k, &t, options)) continue;
         if (!have_cal) {  // the calibration in force (the Python gateway always has its calibration service)
             cal = calexport_source();
             have_cal = true;

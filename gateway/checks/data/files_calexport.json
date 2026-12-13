@@ -447,7 +447,7 @@
      [
       {
        "t": "s",
-       "v": "noise density (dB re FS^2/Hz)"
+       "v": "noise density (dBFS/sqrt(Hz))"
       },
       {
        "t": "r",
@@ -564,7 +564,7 @@
      }
     }
    },
-   "csv": "# Measurements; physical units from the calibration bench\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dB re FS^2/Hz),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\nrms (V),0.5,,1.0\nrms (Pa),7.071067811865476,,\nfundamental level (dBV),-2.9897000433601884,,-15.530899869919436\nfundamental level (dBu),-0.7712125471966251,,-13.312412373755873\nfundamental level (dB SPL),114.0,,\nL_AF (dBV),-2.9897000433601884,,\nL_AF (dBu),-0.7712125471966251,,\nL_AF (dB SPL),114.0,,\nnoise density (dB re 1 V^2/Hz),-133.97940008672037,,-156.02059991327963\nDC (V),,,-0.05\n"
+   "csv": "# Measurements; physical units from the calibration bench\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\nrms (V),0.5,,1.0\nrms (Pa),7.071067811865476,,\nfundamental level (dBV),-2.9897000433601884,,-15.530899869919436\nfundamental level (dBu),-0.7712125471966251,,-13.312412373755873\nfundamental level (dB SPL),114.0,,\nL_AF (dBV),-2.9897000433601884,,\nL_AF (dBu),-0.7712125471966251,,\nL_AF (dB SPL),114.0,,\nnoise density (dBV/sqrt(Hz)),-136.9897000433602,,-159.03089986991944\nnoise density (dBu/sqrt(Hz)),-134.77121254719663,,-156.81241237375588\nnoise density (dB SPL/sqrt(Hz)),-20.0,,\nDC (V),,,-0.05\n"
   },
   {
    "key": "meters",
@@ -653,7 +653,7 @@
      [
       {
        "t": "s",
-       "v": "noise density (dB re FS^2/Hz)"
+       "v": "noise density (dBFS/sqrt(Hz))"
       },
       {
        "t": "r",
@@ -720,7 +720,7 @@
      }
     }
    },
-   "csv": "# Meters; physical units from the calibration bench\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dB re FS^2/Hz),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nrms (V),0.5,,1.0\nrms (Pa),7.071067811865476,,\nfundamental level (dBV),-2.9897000433601884,,-15.530899869919436\nfundamental level (dBu),-0.7712125471966251,,-13.312412373755873\nfundamental level (dB SPL),114.0,,\nL_AF (dBV),-2.9897000433601884,,\nL_AF (dBu),-0.7712125471966251,,\nL_AF (dB SPL),114.0,,\nnoise density (dB re 1 V^2/Hz),-133.97940008672037,,-156.02059991327963\n"
+   "csv": "# Meters; physical units from the calibration bench\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nrms (V),0.5,,1.0\nrms (Pa),7.071067811865476,,\nfundamental level (dBV),-2.9897000433601884,,-15.530899869919436\nfundamental level (dBu),-0.7712125471966251,,-13.312412373755873\nfundamental level (dB SPL),114.0,,\nL_AF (dBV),-2.9897000433601884,,\nL_AF (dBu),-0.7712125471966251,,\nL_AF (dB SPL),114.0,,\nnoise density (dBV/sqrt(Hz)),-136.9897000433602,,-159.03089986991944\nnoise density (dBu/sqrt(Hz)),-134.77121254719663,,-156.81241237375588\nnoise density (dB SPL/sqrt(Hz)),-20.0,,\n"
   },
   {
    "key": "fra",
@@ -1871,7 +1871,7 @@
      [
       {
        "t": "s",
-       "v": "noise density (dB re FS^2/Hz)"
+       "v": "noise density (dBFS/sqrt(Hz))"
       },
       {
        "t": "r",
@@ -1973,7 +1973,7 @@
      }
     }
    },
-   "csv": "# Measurements; physical units from the calibration (unsaved)\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dB re FS^2/Hz),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\nrms (V),,0.125,\nrms (Pa),,0.7087857830839418,\nL_AF (dBV),,-22.051499783199063,\nL_AF (dBu),,-19.8330122870355,\nL_AF (dB SPL),,87.0,\nnoise density (dB re 1 V^2/Hz),,,\nDC (V),,0.025,\nDC (Pa),,0.14175715661678837,\n"
+   "csv": "# Measurements; physical units from the calibration (unsaved)\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\nrms (V),,0.125,\nrms (Pa),,0.7087857830839418,\nL_AF (dBV),,-22.051499783199063,\nL_AF (dBu),,-19.8330122870355,\nL_AF (dB SPL),,87.0,\nnoise density (dBV/sqrt(Hz)),,,\nnoise density (dBu/sqrt(Hz)),,,\nnoise density (dB SPL/sqrt(Hz)),,,\nDC (V),,0.025,\nDC (Pa),,0.14175715661678837,\n"
   },
   {
    "key": "meters",
@@ -2062,7 +2062,7 @@
      [
       {
        "t": "s",
-       "v": "noise density (dB re FS^2/Hz)"
+       "v": "noise density (dBFS/sqrt(Hz))"
       },
       {
        "t": "r",
@@ -2114,7 +2114,7 @@
      }
     }
    },
-   "csv": "# Meters; physical units from the calibration (unsaved)\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dB re FS^2/Hz),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nrms (V),,0.125,\nrms (Pa),,0.7087857830839418,\nL_AF (dBV),,-22.051499783199063,\nL_AF (dBu),,-19.8330122870355,\nL_AF (dB SPL),,87.0,\nnoise density (dB re 1 V^2/Hz),,,\n"
+   "csv": "# Meters; physical units from the calibration (unsaved)\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nrms (V),,0.125,\nrms (Pa),,0.7087857830839418,\nL_AF (dBV),,-22.051499783199063,\nL_AF (dBu),,-19.8330122870355,\nL_AF (dB SPL),,87.0,\nnoise density (dBV/sqrt(Hz)),,,\nnoise density (dBu/sqrt(Hz)),,,\nnoise density (dB SPL/sqrt(Hz)),,,\n"
   },
   {
    "key": "fra",
@@ -3115,7 +3115,7 @@
      [
       {
        "t": "s",
-       "v": "noise density (dB re FS^2/Hz)"
+       "v": "noise density (dBFS/sqrt(Hz))"
       },
       {
        "t": "r",
@@ -3217,7 +3217,7 @@
      }
     }
    },
-   "csv": "# Measurements\n# unit: \n# info: {\"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dB re FS^2/Hz),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\n"
+   "csv": "# Measurements\n# unit: \n# info: {\"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\n"
   },
   {
    "key": "meters",
@@ -3306,7 +3306,7 @@
      [
       {
        "t": "s",
-       "v": "noise density (dB re FS^2/Hz)"
+       "v": "noise density (dBFS/sqrt(Hz))"
       },
       {
        "t": "r",
@@ -3358,7 +3358,7 @@
      }
     }
    },
-   "csv": "# Meters\n# unit: \n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dB re FS^2/Hz),-140.0,,-150.0\nvalid,1.0,1.0,0.0\n"
+   "csv": "# Meters\n# unit: \n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\n"
   },
   {
    "key": "fra",

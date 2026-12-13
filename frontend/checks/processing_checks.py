@@ -340,8 +340,8 @@ def check_measurements():
     p_n = sigma ** 2 * (m7["band_hz"][1] - m7["band_hz"][0] + rate / sp.nfft) / (rate / 2)
     check("spectrum, 7-term window: SNR, P1 / noise in the band (dB)", m7["snr_db"], 10 * math.log10(p1 / p_n), 0.1)
     check("spectrum, 7-term window: noise in the band (dBFS)", m7["noise_dbfs"], 10 * math.log10(2 * p_n), 0.1)
-    check("spectrum, 7-term window: noise density, sigma^2 / (fs / 2) (dB re FS^2/Hz)", m7["noise_density_db"],
-          10 * math.log10(sigma ** 2 / (rate / 2)), 0.1)
+    check("spectrum, 7-term window: noise density, sigma^2 / (fs / 2) / 0.5 (dBFS/sqrt(Hz))", m7["noise_density_db"],
+          10 * math.log10(sigma ** 2 / (rate / 2) / 0.5), 0.1)
     check("spectrum, 7-term window: THD (%)", m7["thd_pct"], 100 * math.sqrt(a2 ** 2 + a3 ** 2) / a1, 0.002)
     check("spectrum: ENOB, (10 log10(0.5 / (P_h + P_n)) - 1.76) / 6.02 (bits)", m["enob"],
           (10 * math.log10(0.5 / (p_h + p_n)) - 1.76) / 6.02, 0.02)

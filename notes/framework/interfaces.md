@@ -719,7 +719,7 @@ The HTTP routes, all answering 404 for a name that is not there:
 | Route | Answer |
 |---|---|
 | `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`, `wav`, true when the WAV export exists, is newer than the sidecar and is at least the samples' length plus its 58-byte header, `wav_exporting` and `h5_exporting`, true while the gateway exports the stream to WAV or HDF5 (a link's export or the Record panel's); `wav_done` and `h5_done`, the share of the samples' length that the export's temporary file (OUT.PID.SERIAL.tmp, renamed when complete) holds while it runs, 1 once the file is written, or null), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
-| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with eleven named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, `snr_db`, the names of the FRA page's Export CSV; a result of ten rows has no `snr_db`), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for (with an `snr_db` column when it has one), `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links |
+| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with eleven named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, `snr_db`, the names of the FRA page's Export CSV; a result of ten rows has no `snr_db`), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for (with an `snr_db` column when it has one), `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links. `spectrum.csv?units=density` gives the spectrum in dBFS/sqrt(Hz), each value less $10\log_{10}$ of the window's noise bandwidth in Hz, −300 kept, with `units` and `enbw_hz` in its info (the main page's density view, plan Section 60) |
 | `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
 | `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
 | `GET /api/h5/NAME_STREAM.json` | A finished recording's stream as HDF5 (Section 15.5), exported beside the recording first if it has not been; a second request while an export of the same stream to that format runs is answered 409 |
@@ -1960,6 +1960,7 @@ panels show settings, values and messages and a description is read only when wa
    | Main | Measurements | DC, RMS, AC RMS, RMS in dBFS, crest factor, the frequency from crossings |
    | Main | Measurements' band | Fundamental, harmonics (Harmonics $H$ counts the 2nd to the $(H+1)$-th), THD, THD+N, SINAD, SNR, noise, A weighting, ENOB, dynamic range |
    | Main | Octave bands | The IEC 61260-1 bands and the power summed per band |
+   | Main | Units (spectrum) | dBFS per bin against dBFS/√Hz, the shift by the noise bandwidth, what follows the choice |
    | Lock-in | Demodulators | The mixing, $X$, $Y$, $R$, θ, R in dB, the reference conventions, the ratio, overload |
    | Lock-in | Filter | Sections, synchronous mean, the rate rule, the noise bandwidth, settling |
    | Lock-in | Strip chart | The statistics and Auto phase |
@@ -2001,11 +2002,11 @@ its rules. The tables sit in the main page's side column, 291 px wide in a 1600 
    holds.
 2. **The unit in the label where the channels share it.** Without a calibration, or with one that converts every
    channel alike, each row's channels share its unit, and the label carries it: "Level (dBFS)", "Noise density
-   (dB re FS²/Hz)", "THD (%)" and "THD (dB)". Where the calibration gives the channels different units (a channel in
+   (dBFS/√Hz)", "THD (%)" and "THD (dB)". Where the calibration gives the channels different units (a channel in
    volts beside one left in full scale; `mtMixed`, decided from the settings alone), the labels carry none and every
    cell has a unit slot after its value, as wide as the longest unit the settings can give, counting a prefix on the
-   units that take one (`mtUnitSlot`); in volts beside full scale that is "dB re FS²/Hz", 12 characters, so a
-   channel's column is 10 + 1 + 12 + 1 = 24 characters and the tables scroll.
+   units that take one (`mtUnitSlot`); in volts beside full scale that is "dBFS/√Hz", 8 characters, so a channel's
+   column is 10 + 1 + 8 + 1 = 20 characters and the tables scroll.
 3. **A value that does not fit.** A value is shown with its row's decimals, with fewer while it needs more than 10
    characters, then in scientific notation of 10 characters at most (`mtFit`: 123456789.123 Hz with two decimals reads
    `123456789`, 12345678901 reads `1.2346e+10`). The cell's tooltip holds the value to ten significant figures with
@@ -2398,7 +2399,8 @@ not jitter by a frame. A spectrum value $i$ belongs to the frequency $i\,\Delta 
 power scaling it is $10 \log_{10}(2P)$ with $P$ the one-sided power in the bin in FS², so that a sine of peak amplitude
 $A$ centred on a bin reads $20 \log_{10} A$ and a full-scale sine reads 0 dBFS; a sine between bins reads lower by the
 window's scalloping loss, and noise of density $S$ reads $10 \log_{10}(2 S\,\mathrm{ENBW}\,\Delta f)$. In the density
-scaling it is the one-sided density $10 \log_{10} S$ in dB relative to FS²/Hz. A bin with no power reads $-300$. The
+scaling it is the one-sided density $10 \log_{10} S$ in dB relative to FS²/Hz; no page asks for it, since the main
+page's density view converts the power scaling itself (plan, Section 60). A bin with no power reads $-300$. The
 cross row, when flag bit 5 is set, follows the channels' rows in the same scaling: $10 \log_{10}(2\lvert G_{ab}\rvert)$ or
 $10 \log_{10}(2\,\mathrm{Re}\,G_{ab})$ in the power scaling, with $G_{ab}$ one-sided in FS², so that a sine common to both
 channels compares with the channels' rows, and $-300$ where the value is not positive.
@@ -4067,8 +4069,8 @@ bandwidth in bins and $h$ the half width of its main lobe in bins (1 rectangular
   $P_\mathrm{band} = \sum_\mathrm{band} P_k / B$, and $\mathrm{SINAD} = -\mathrm{THD{+}N}$ in dB;
 - the noise $P_N$ is the mean of $P_k$ over the band's bins outside the fundamental's and the harmonics' lobes and a
   guard of $h$ more bins on each side, times the band's bins, divided by $B$; $\mathrm{SNR} = P_1/P_N$; the noise also
-  as an rms level $10 \log_{10}(2 P_N)$ dBFS and as a mean density $10 \log_{10}(P_N/\Delta f_\mathrm{band})$ dB relative
-  to FS²/Hz;
+  as an rms level $10 \log_{10}(2 P_N)$ dBFS and as a mean density $10 \log_{10}(2 P_N/\Delta f_\mathrm{band})$ in
+  dBFS/√Hz, a full-scale sine's power in 1 Hz as 0 dB (plan, Section 60);
 - ENOB referred to full scale, $(\mathrm{SINAD}_\mathrm{FS} - 1.76)/6.02$ with
   $\mathrm{SINAD}_\mathrm{FS} = 10 \log_{10}(0.5/(P_\mathrm{band} - P_1))$, which equals the usual ENOB for a full-scale
   tone and refers a weaker tone's noise and distortion to full scale;
@@ -4705,8 +4707,9 @@ trace drawn has phase, and the plot says "No curve yet" with neither a curve nor
 Every page shows full-scale units until the user picks physical ones on that page; the choice is kept per page in the
 browser. A page offers only what the calibration in force allows: V, dBV and dBu where the channel has $K$, dB SPL and
 Pa where it has $L_\mathrm{FS}$, and shows the warning while `volume_ok` is false. The conversions are those of the
-plan's Eqs. (75), (76) and (79): the scope's traces and measurements in V; the spectrum's levels in dBV, dBu or dB SPL
-and its density in V/√Hz; the meters' readings in V, dBV, dBu or dB SPL; the lock-in's $X$, $Y$ and $R$ in V rms,
+plan's Eqs. (75), (76) and (79): the scope's traces and measurements in V; the spectrum's levels in dBV, dBu or dB SPL,
+and in its density view (plan, Section 60) in dBV/√Hz, dBu/√Hz or dB SPL/√Hz, and the measurements' noise density in
+V/√Hz; the meters' readings in V, dBV, dBu or dB SPL; the lock-in's $X$, $Y$ and $R$ in V rms,
 multiplied by $K_\mathrm{in} H_\mathrm{eq}(h f_r)$, the factor that the lock-in message gives per demodulator as `cal`
 ($[\mathrm{re}, \mathrm{im}]$, null without $K$); the generator's levels shown in V rms and dBu at the connector, and set in
 them with $a = \sqrt{2}\, V/K_\mathrm{out}$; and the frequency-response page's gain in V/V (plan, Eq. 82) and the level
