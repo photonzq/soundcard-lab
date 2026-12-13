@@ -870,7 +870,7 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
         engine: {pid: 1}, lockin, delta, output: {channels: 2}, replies});
     const kids = id => pageEls[id].childNodes.map(n => n.textContent || n.data || "").join("");
 
-    // the history behind Save CSV in hours, its line, the gateway's error, and Clear CSV (framework_plan.md, Section 53)
+    // the history behind Save CSV in hours, its line, the gateway's error, and Clear CSV (framework_plan.md, Section 54)
     stateM(lcfg2({history_s: 36000, history_frames: 3600000, history_kept: 1234, history_capped: false,
                   history_bytes: 2500000, history_error: ""}));
     check(`history: 36000 s shown as 10 h ("${pageEls["li-hist"].value}")`, Number(pageEls["li-hist"].value), 10, 0);

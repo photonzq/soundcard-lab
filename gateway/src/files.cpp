@@ -52,7 +52,7 @@ StreamHistory make_lockin_history() {
 
 // Made at start-up, so that the lock-in's state has the history's fields also before files_init.
 StreamHistory g_lockin_history = make_lockin_history();
-// the history behind the Lock-in page's Save CSV, on disk (lockin_disk.h; plan Section 53); the memory ring above
+// the history behind the Lock-in page's Save CSV, on disk (lockin_disk.h; plan Section 54); the memory ring above
 // keeps the last 10 minutes for the snapshots and for a data folder that cannot be written
 LockinDisk g_lockin_disk;
 GwReply g_message;  // the Snapshots panel's reply to a page's last request, tagged with its page (reply.h)
@@ -969,7 +969,7 @@ int files_page(mg_connection* conn, void*) {
     return 200;
 }
 
-// The lock-in history from disk (lockin_disk.h; plan Section 53), written as it is read. The response begins at once;
+// The lock-in history from disk (lockin_disk.h; plan Section 54), written as it is read. The response begins at once;
 // a first pass over the files finds the frames within the length kept and each demodulator's first and last value,
 // for a header as the memory trace's (trace_lockin_stream), and a second pass writes the rows. False when the disk
 // holds none or writing it failed (the memory trace is sent then).
@@ -1233,7 +1233,7 @@ void files_lockin_history_seconds(double seconds) {
                                    std::min(std::max(seconds, kLockinHistoryMinSeconds), kLockinHistoryMaxSeconds));
         return;
     }
-    // the length of the history on disk, 10 s to 1000 h; the memory ring keeps its 10 minutes (plan Section 53)
+    // the length of the history on disk, 10 s to 1000 h; the memory ring keeps its 10 minutes (plan Section 54)
     if (std::isnan(seconds)) seconds = g_lockin_disk.seconds;
     lkd_set_seconds(&g_lockin_disk, std::min(std::max(seconds, kLockinHistoryMinSeconds), kLockinDiskMaxSeconds));
 }
@@ -1291,7 +1291,7 @@ void files_lockin_history_state(yyjson_mut_doc* d, yyjson_mut_val* lockin) {
                   h.rate != 0.0 && static_cast<double>(h.capacity) < std::nearbyint(h.seconds * h.rate));
         return;
     }
-    // the history on disk (plan Section 53): the length, the frames it holds at the rate, those kept, the bytes, and
+    // the history on disk (plan Section 54): the length, the frames it holds at the rate, those kept, the bytes, and
     // why it is not being written; then Save CSV gives the memory ring's last 10 minutes
     const LockinDisk& k = g_lockin_disk;
     jset_num(d, lockin, "history_s", k.seconds);

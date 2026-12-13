@@ -121,7 +121,7 @@ void lockin_apply_calibration(LockinSnapshot* s);
 typedef void (*LockinHistoryAdd)(uint64_t first, uint64_t step, double rate, double index_rate, const float* data,
                                  uint64_t frames, uint32_t channels);
 typedef void (*LockinHistorySeconds)(double seconds);
-// clear: the Lock-in page's Clear CSV, after its question (plan Section 53).
+// clear: the Lock-in page's Clear CSV, after its question (plan Section 54).
 typedef void (*LockinHistoryClear)();
 void lockin_set_history_hooks(LockinHistoryAdd add, LockinHistorySeconds set_seconds,
                               LockinHistoryClear clear = nullptr);

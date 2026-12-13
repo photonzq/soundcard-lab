@@ -279,6 +279,28 @@ check("SNR: a stepped result with the SNR row shows the SNR panel (1 = shown)", 
     check("SNR scale: no label between the 10 dB steps or past them (count of 5, 45, 65 and 80 found)",
           ["5", "45", "65", "80"].filter(l => drawn.includes(l)).length, 0, 0);
 }
+{
+    // The magnitude's automatic range may shrink to +-0.1 dB (the user's choice: flat interfaces): a curve within
+    // +-0.02 dB is drawn on -0.10 to 0.10 dB in steps of 0.05 dB; a wide curve keeps the range it had (-30 to 5 dB:
+    // -40 to 10 dB in steps of 10 dB).
+    const ctx = elements["fra-magnitude"].getContext();
+    const labelsFor = gains => {
+        deliver({...steppedRes, run: 2, filtered: false, rows: [steppedRes.rows[0], gains, ...steppedRes.rows.slice(2)]});
+        ctx.texts = [];
+        elements["fra-magnitude"].dispatch("pointerleave");
+        return ctx.texts;
+    };
+    let drawn = labelsFor([0.01, -0.02]);
+    check(`magnitude of a flat curve: -0.10 to 0.10 dB every 0.05 dB (${drawn.filter(t => /^-?\d+(\.\d+)?$/.test(t))
+          .join(" ")}; count of -0.10, -0.05, 0.05, 0.10 found)`,
+          ["-0.10", "-0.05", "0.05", "0.10"].filter(l => drawn.includes(l)).length, 4, 0);
+    check("magnitude of a flat curve: no wider label (count of -0.15, 0.15, -2, 2 found)",
+          ["-0.15", "0.15", "-2", "2"].filter(l => drawn.includes(l)).length, 0, 0);
+    drawn = labelsFor([-30, 5]);
+    check("magnitude of a wide curve: -40 to 10 dB as before (count of -40, 10 found)",
+          ["-40", "10"].filter(l => drawn.includes(l)).length, 2, 0);
+    deliver(steppedRes);
+}
 // The minimize buttons of the secondary plots: a click folds the panel to its heading and is remembered; another
 // unfolds it
 check("fold: the SNR panel starts unfolded (1 = yes)", $("snr-panel").classList.contains("minimized") ? 0 : 1, 1, 0);
@@ -791,12 +813,28 @@ process.exitCode = failed.length ? 1 : 0;
         $("excitation").dispatch("change");
         check("periodic white noise: the level choice and the periods averaged shown, the decay tail hidden (1 = yes)",
               !$("level-kind").hidden && !$("repeats").hidden && $("tail").hidden && $("tail").disabled ? 1 : 0, 1, 0);
-        check("periods averaged: 1 to 64", Number($("repeats").max), 64, 0);
+        check("periods averaged: 1 to 65535 (the command's 16 bits)", Number($("repeats").max), 65535, 0);
         $("level-kind").value = "rms";
         $("level-kind").dispatch("change");
         $("level").value = "-20";
         $("level").dispatch("input");
-        $("repeats").value = "16";
+        // the run's length as set, in the field's tooltip: (P + 1) periods of 2^order frames (2^order - 1 for the MLS)
+        const runLength = (p, order, exc) => {
+            $("repeats").value = String(p);
+            $("order").value = String(order);
+            $("excitation").value = String(exc);
+            $("excitation").dispatch("change");
+            $("repeats").dispatch("input");
+            return $("repeats").title;
+        };
+        checkText("run length: 1000 periods of order 10 at 48 kHz, 1001 x 1024 / 48000 = 21.355 s", runLength(1000, 10, 2),
+                  "The run as set lasts about 21.4 s (one lead-in period and the periods averaged)");
+        checkText("run length: the MLS, 64 periods of order 17, 65 x 131071 / 48000 = 177.49 s", runLength(64, 17, 4),
+                  "The run as set lasts about 2 min 57 s (one lead-in period and the periods averaged)");
+        checkText("run length: 65535 periods of order 17, 65536 x 131072 / 48000 = 178957 s", runLength(65535, 17, 2),
+                  "The run as set lasts about 49.7 h (one lead-in period and the periods averaged)");
+        checkText("run length: none for the logarithmic sweep", runLength(16, 15, 0), "");
+        runLength(16, 15, 2);
         $("start").click();
         const m = lastStart();
         // (the stand-in's fields have no min and max properties, so the level sent is not checked here)
@@ -805,7 +843,8 @@ process.exitCode = failed.length ? 1 : 0;
         deliver({type: "fra_reply", action: "start", ok: true, run: 41, total: 17, message: "Waiting for excitation.",
                  warning: ""});
         deliver({type: "fra_status", run: 41, phase: "measuring", done: 5, total: 17, message: "Recording the response."});
-        checkText("measuring: the periods averaged so far", $("message").textContent, "Averaged 5 of 16 periods.");
+        checkText("measuring: the periods averaged so far and the time left, 11 x 32768 / 48000 = 7.509 s",
+                  $("message").textContent, "Averaged 5 of 16 periods, about 7.5 s left.");
         deliver({type: "fra_status", run: 41, phase: "complete", done: 17, total: 17, message: ""});
         $("level-kind").value = "peak";
         $("level-kind").dispatch("change");

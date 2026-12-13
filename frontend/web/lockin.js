@@ -1184,7 +1184,7 @@ function showHistory() {
         return;
     }
     setProp($("li-hist"), "disabled", false);
-    // the length in hours on the page, in seconds in the state (plan Section 53)
+    // the length in hours on the page, in seconds in the state (plan Section 54)
     if (document.activeElement !== $("li-hist")) setValue($("li-hist"), +(h / 3600).toPrecision(6));
     setText($("li-hist-sum"), `History for Save CSV: ${+(h / 3600).toPrecision(4)} h`);
     // history_frames: what the length holds at the stream's rate (0 until the rate is known); history_kept: frames held
@@ -2282,7 +2282,7 @@ $("li-d-set").addEventListener("click", () => {
     if (!fieldNote("li-d-msg", badFields(["li-d-frames"]))) return;
     send({type: "delta", action: "set", frames: num("li-d-frames", NaN)}, "li-d-msg");
 });
-$("li-hist").addEventListener("change", () => {  // hours on the page, 0.01 to 1000 (plan Section 53)
+$("li-hist").addEventListener("change", () => {  // hours on the page, 0.01 to 1000 (plan Section 54)
     const hours = Math.min(1000, Math.max(0.01, num("li-hist", 10)));
     $("li-hist").value = hours;
     send({type: "lockin", history_s: hours * 3600});

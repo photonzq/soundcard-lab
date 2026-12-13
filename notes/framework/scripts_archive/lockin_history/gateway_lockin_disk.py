@@ -1,4 +1,4 @@
-"""The lock-in history on disk wired into the gateway (framework_plan.md, Section 53; interfaces.md, Section 8.2).
+"""The lock-in history on disk wired into the gateway (framework_plan.md, Section 54; interfaces.md, Section 8.2).
 
 - files.cpp: g_lockin_disk beside the memory ring (which stays at 10 minutes, for snapshots and as the fallback);
   frames go to both; the length (10 s to 1000 h, 10 h by default) is the disk's; Clear empties both; the state's
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 DISK_CSV = r'''
-// The lock-in history from disk (lockin_disk.h; plan Section 53), written as it is read: the header as the memory
+// The lock-in history from disk (lockin_disk.h; plan Section 54), written as it is read: the header as the memory
 // trace's (trace_lockin_stream), the columns the demodulators on anywhere in it, then the rows. False when the disk
 // holds none (the memory trace is sent then).
 static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
@@ -90,7 +90,7 @@ FILES = [
     ('#include "lockin.h"\n', '#include "lockin.h"\n#include "lockin_disk.h"\n'),
     ("StreamHistory g_lockin_history = make_lockin_history();\n",
      "StreamHistory g_lockin_history = make_lockin_history();\n"
-     "// the history behind the Lock-in page's Save CSV, on disk (lockin_disk.h; plan Section 53); the memory ring above\n"
+     "// the history behind the Lock-in page's Save CSV, on disk (lockin_disk.h; plan Section 54); the memory ring above\n"
      "// keeps the last 10 minutes for the snapshots and for a data folder that cannot be written\n"
      "LockinDisk g_lockin_disk;\n"),
     ("    if (g_lockin_history.n) out.insert(\"lockin_stream\");\n",
@@ -121,7 +121,7 @@ FILES = [
      "                                   std::min(std::max(seconds, kLockinHistoryMinSeconds), kLockinHistoryMaxSeconds));\n"
      "        return;\n"
      "    }\n"
-     "    // the length of the history on disk, 10 s to 1000 h; the memory ring keeps its 10 minutes (plan Section 53)\n"
+     "    // the length of the history on disk, 10 s to 1000 h; the memory ring keeps its 10 minutes (plan Section 54)\n"
      "    if (std::isnan(seconds)) seconds = g_lockin_disk.seconds;\n"
      "    lkd_set_seconds(&g_lockin_disk, std::min(std::max(seconds, kLockinHistoryMinSeconds), kLockinDiskMaxSeconds));\n}\n"),
     ("void files_lockin_history_state(yyjson_mut_doc* d, yyjson_mut_val* lockin) {\n"
@@ -141,7 +141,7 @@ FILES = [
      "                  h.rate != 0.0 && static_cast<double>(h.capacity) < std::nearbyint(h.seconds * h.rate));\n"
      "        return;\n"
      "    }\n"
-     "    // the history on disk (plan Section 53): the length, the frames it holds at the rate, those kept, the bytes, and\n"
+     "    // the history on disk (plan Section 54): the length, the frames it holds at the rate, those kept, the bytes, and\n"
      "    // why it is not being written; then Save CSV gives the memory ring's last 10 minutes\n"
      "    const LockinDisk& k = g_lockin_disk;\n"
      "    jset_num(d, lockin, \"history_s\", k.seconds);\n"
@@ -158,7 +158,7 @@ FILES_H = [
     ("void files_lockin_history_add(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels);\n",
      "void files_lockin_history_add(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels,\n"
      "                              uint32_t mask);\n"
-     "// Clear the history behind Save CSV, on disk and in memory (the Lock-in page's Clear CSV; plan Section 53).\n"
+     "// Clear the history behind Save CSV, on disk and in memory (the Lock-in page's Clear CSV; plan Section 54).\n"
      "void files_lockin_history_clear();\n"
      "// The history on disk on or off (the gateway program switches it on; the check programs leave it off).\n"
      "void files_lockin_disk_enable(bool on);\n"),
@@ -174,7 +174,7 @@ LOCKIN_H = [
     ("typedef void (*LockinHistoryAdd)(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels);\n"
      "typedef void (*LockinHistorySeconds)(double seconds);\n"
      "void lockin_set_history_hooks(LockinHistoryAdd add, LockinHistorySeconds set_seconds);\n",
-     "// mask: the demodulators on, bit j for demodulator j + 1; clear: the page's Clear CSV (plan Section 53).\n"
+     "// mask: the demodulators on, bit j for demodulator j + 1; clear: the page's Clear CSV (plan Section 54).\n"
      "typedef void (*LockinHistoryAdd)(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels,\n"
      "                                 uint32_t mask);\n"
      "typedef void (*LockinHistorySeconds)(double seconds);\n"
@@ -192,11 +192,11 @@ LOCKIN_CPP = [
      "    g_history_add = add;\n    g_history_seconds = set_seconds;\n    g_history_clear = clear;\n}\n"),
     ("    if (mhas(m, \"history_s\") && g_history_seconds != nullptr) g_history_seconds(vnum(mget(m, \"history_s\"), NAN));\n",
      "    if (mhas(m, \"history_s\") && g_history_seconds != nullptr) g_history_seconds(vnum(mget(m, \"history_s\"), NAN));\n"
-     "    // the page's Clear CSV, after its question (plan Section 53)\n"
+     "    // the page's Clear CSV, after its question (plan Section 54)\n"
      "    if (mbool(m, \"history_clear\", false) && g_history_clear != nullptr) g_history_clear();\n"),
     ("    if (g_history_add != nullptr) g_history_add(first, rate, g_reader_buf.data(), frames, ch);\n",
      "    if (g_history_add != nullptr) {\n"
-     "        // the demodulators on: the engine's snapshot, else the settings (plan Section 53)\n"
+     "        // the demodulators on: the engine's snapshot, else the settings (plan Section 54)\n"
      "        uint32_t mask = 0;\n"
      "        for (int j = 0; j < kLockinDemods; ++j) {\n"
      "            yyjson_mut_val* c = cfg_rec(\"demods\", j);\n"
@@ -214,7 +214,7 @@ WIRING = [
 MAIN = [
     ("    gw_init(fps);\n",
      "    gw_init(fps);\n"
-     "    files_lockin_disk_enable(true);  // the lock-in history behind Save CSV on disk (plan Section 53)\n"),
+     "    files_lockin_disk_enable(true);  // the lock-in history behind Save CSV on disk (plan Section 54)\n"),
 ]
 
 

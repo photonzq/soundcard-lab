@@ -1,4 +1,4 @@
-// Checks of the lock-in history on disk (src/lockin_disk.h; framework_plan.md, Section 53), in a temporary folder:
+// Checks of the lock-in history on disk (src/lockin_disk.h; framework_plan.md, Section 54), in a temporary folder:
 // the CSV rows written back from the segment files, a demodulator without values as empty cells, the blocks gathered
 // and written, the length kept by whole segments (both ends of the length included, as the memory history's
 // download), a fall of the output rate by capture index kept as in the memory history, the history started again by

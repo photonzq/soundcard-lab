@@ -1,4 +1,4 @@
-"""The Lock-in page's history behind Save CSV (framework_plan.md, Section 53), in lockin.html and lockin.js.
+"""The Lock-in page's history behind Save CSV (framework_plan.md, Section 54), in lockin.html and lockin.js.
 
 - The length in hours: 0.01 to 1000, 10 by default, sent as history_s in seconds; the summary says it in hours.
 - Its line: the room at the output rate, the frames kept and the size on disk; the gateway's error about writing it
@@ -36,7 +36,7 @@ JS = [
      "const STRIP_CSV_TITLE = $(\"li-strip-csv\").title.replace(/\\.$/, \"\");  // the count follows its own full stop\n"),
     ("    if (document.activeElement !== $(\"li-hist\")) setValue($(\"li-hist\"), h);\n"
      "    setText($(\"li-hist-sum\"), `History for Save CSV: ${g(h, 4)} s`);\n",
-     "    // the length in hours on the page, in seconds in the state (plan Section 53)\n"
+     "    // the length in hours on the page, in seconds in the state (plan Section 54)\n"
      "    if (document.activeElement !== $(\"li-hist\")) setValue($(\"li-hist\"), +(h / 3600).toPrecision(6));\n"
      "    setText($(\"li-hist-sum\"), `History for Save CSV: ${+(h / 3600).toPrecision(4)} h`);\n"),
     ("    if (kept !== undefined && kept !== null) parts.push(`${fnum(kept, 8, 0, false)} kept so far`);\n",
@@ -50,7 +50,7 @@ JS = [
      "    const h = Math.min(3600, Math.max(10, num(\"li-hist\", 600)));\n"
      "    $(\"li-hist\").value = h;\n"
      "    send({type: \"lockin\", history_s: h});\n});\n",
-     "$(\"li-hist\").addEventListener(\"change\", () => {  // hours on the page, 0.01 to 1000 (plan Section 53)\n"
+     "$(\"li-hist\").addEventListener(\"change\", () => {  // hours on the page, 0.01 to 1000 (plan Section 54)\n"
      "    const hours = Math.min(1000, Math.max(0.01, num(\"li-hist\", 10)));\n"
      "    $(\"li-hist\").value = hours;\n"
      "    send({type: \"lockin\", history_s: hours * 3600});\n});\n"

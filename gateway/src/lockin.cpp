@@ -672,7 +672,7 @@ void lockin_message(const Msg* m) {
     }
     // the length of the lock-in history kept for download (the Files part keeps it)
     if (mhas(m, "history_s") && g_history_seconds != nullptr) g_history_seconds(vnum(mget(m, "history_s"), NAN));
-    // the page's Clear CSV, after its question (plan Section 53)
+    // the page's Clear CSV, after its question (plan Section 54)
     if (mbool(m, "history_clear", false) && g_history_clear != nullptr) g_history_clear();
     yyjson_mut_doc* td = yyjson_mut_doc_new(nullptr);
     if (act == "stats") {  // the statistics window of all demodulators, and a new start of the statistics

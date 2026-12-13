@@ -1,0 +1,487 @@
+"""Gain and phase stability of a loopback through a Topping E2x2, measured with the program's lock-in
+(framework_plan.md, Section 53).
+
+The input is the Lock-in page's history saved as CSV: X and Y of demodulators 1 and 2 at 10 Sa/s for 600 s, the
+headphone output's left channel wired to instrument input 1 and the right channel to input 2, a 1 kHz tone, the
+low-pass filter four sections of tau = 0.1 s. The script prints every number of Section 53 and Table 105, runs plain
+checks of its Allan and Hadamard deviation code on synthetic data, and writes three figures:
+  framework_lockin_stab_record: the whole record, each channel's level and the ratio of the two relative to their
+      means (Figure 147)
+  framework_lockin_stab_minute: one minute with a straight-line baseline removed from each trace: the level of each
+      channel and the phase of both, on one scale (Figure 148)
+  framework_lockin_stab_adev: the overlapping Allan deviation of the level (each channel, their ratio, and each with
+      its linear drift removed) and of the phase (Figure 149)
+The Allan deviation follows NIST SP 1065 (Riley 2008), Eq. (11) with the level samples in the place of fractional
+frequency; the error bars use the flicker-noise degrees of freedom of its Table 5 at 68 % confidence. The plots follow
+the plotting note (Arial, the palette, notes outside the axes, 600 dpi PNG and PDF).
+
+Run:  python lockin_gain_stability.py [path to the CSV]
+      (default: ../research_records/lockin_stability/lockin_stream-20261212-231246.csv)
+"""
+import json
+import math
+import sys
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import LogFormatterMathtext, NullFormatter
+from scipy.stats import chi2
+
+HERE = Path(__file__).resolve().parent
+FIG = HERE.parent / "figures"
+DEFAULT_CSV = HERE.parent / "research_records" / "lockin_stability" / "lockin_stream-20261212-231246.csv"
+
+# ---- plotting style (python_plotting_guide_to_AI.md) -----------------------------------------------------------------
+FONT_SIZE = 8.0
+COLORS = {"primary": "#385C9E", "neutral": "#4D4D4D", "warm_accent": "#9E403D", "cool_accent": "#477A57",
+          "purple_accent": "#6B5B95", "teal_accent": "#3F7F82", "brown_accent": "#7D5C46", "grey_accent": "#6F6F6F",
+          "highlight": "#EED671", "annotation": "#767676", "text": "#272727", "axes": "#000000",
+          "background": "#FFFFFF"}
+HIGHLIGHT_ALPHA = 0.24
+LW = 1.5
+DASH = (0, (5, 2))
+C1, C2, CR = COLORS["primary"], COLORS["warm_accent"], COLORS["cool_accent"]
+
+
+def configure_plot_style():
+    plt.rcParams.update({
+        "figure.facecolor": COLORS["background"], "axes.facecolor": COLORS["background"],
+        "axes.edgecolor": COLORS["axes"], "axes.labelcolor": COLORS["text"], "text.color": COLORS["text"],
+        "xtick.color": COLORS["axes"], "ytick.color": COLORS["axes"], "font.family": "sans-serif",
+        "font.sans-serif": ["Arial", "DejaVu Sans", "sans-serif"], "font.size": FONT_SIZE,
+        "axes.labelsize": FONT_SIZE, "axes.titlesize": FONT_SIZE, "xtick.labelsize": FONT_SIZE,
+        "ytick.labelsize": FONT_SIZE, "legend.fontsize": FONT_SIZE, "axes.linewidth": 0.8,
+        "axes.spines.top": True, "axes.spines.right": True, "xtick.top": True, "ytick.right": True,
+        "xtick.direction": "in", "ytick.direction": "in", "legend.frameon": False, "axes.grid": False,
+        "text.usetex": False, "mathtext.fontset": "cm", "axes.formatter.use_mathtext": True,
+        "pdf.fonttype": 42, "ps.fonttype": 42, "savefig.facecolor": "white", "savefig.bbox": "tight"})
+
+
+def add_notes(notes_ax, handles, labels, lines, side="right", ncol=1):
+    """The whole legend at the notes panel's top-left corner, the notes under it (right panel) or beside it (bottom)."""
+    style = dict(ha="left", va="top", linespacing=1.5)
+    leg = notes_ax.legend(handles, labels, loc="upper left", bbox_to_anchor=(0.0, 1.0), borderaxespad=0.0,
+                          borderpad=0.0, ncol=ncol)
+    if not lines:
+        return leg
+    offset, anchor = ((0, -10), (0.0, 0.0)) if side == "right" else ((14, 0), (1.0, 1.0))
+    return notes_ax.annotate("\n".join(lines), xy=anchor, xycoords=leg, xytext=offset, textcoords="offset points",
+                             **style)
+
+
+def export(fig, stem):
+    FIG.mkdir(parents=True, exist_ok=True)
+    fig.savefig(FIG / f"{stem}.png", dpi=600)
+    fig.savefig(FIG / f"{stem}.pdf")
+    plt.close(fig)
+    print(f"  wrote figures/{stem}.png and .pdf")
+
+
+# ---- checks ----------------------------------------------------------------------------------------------------------
+FAILED = []
+
+
+def check(name, value, reference, tolerance):
+    err = abs(value - reference) / abs(reference) if reference != 0 else abs(value)
+    ok = err <= tolerance
+    if not ok:
+        FAILED.append(name)
+    print(f"  {'ok  ' if ok else 'FAIL'} {name}: value {value:.6g}, reference {reference:.6g}, error {err:.2e}, "
+          f"tolerance {tolerance:.0e}")
+
+
+# ---- the statistics --------------------------------------------------------------------------------------------------
+TAU0 = 0.1  # s, the lock-in stream's frame interval at 10 Sa/s
+
+
+def integrate(y):
+    """The 'phase' of SP 1065: the running sum of the samples times tau0, N = M + 1 values."""
+    return np.concatenate([[0.0], np.cumsum(y)]) * TAU0
+
+
+def oadev(y, m):
+    """Overlapping Allan deviation at tau = m tau0, SP 1065 Eq. (11)."""
+    x = integrate(y)
+    n = len(x)
+    d = x[2 * m:] - 2 * x[m:n - m] + x[:n - 2 * m]
+    return math.sqrt(np.sum(d * d) / (2.0 * (n - 2 * m) * (m * TAU0) ** 2))
+
+
+def ohdev(y, m):
+    """Overlapping Hadamard deviation at tau = m tau0 (third differences of the phase; SP 1065, Section 5.2.6):
+    insensitive to a linear drift of y."""
+    x = integrate(y)
+    n = len(x)
+    d = x[3 * m:] - 3 * x[2 * m:n - m] + 3 * x[m:n - 2 * m] - x[:n - 3 * m]
+    return math.sqrt(np.sum(d * d) / (6.0 * (n - 3 * m) * (m * TAU0) ** 2))
+
+
+def edf_flicker(n_phase, m):
+    """Degrees of freedom of the overlapping Allan variance for flicker noise, SP 1065 Table 5 (N phase points)."""
+    if m == 1:
+        return 2.0 * (n_phase - 2) ** 2 / (2.3 * n_phase - 4.9)
+    return 5.0 * n_phase ** 2 / (4.0 * m * (n_phase + 3 * m))
+
+
+def interval68(sigma, n_phase, m):
+    """The 68 % confidence interval of a deviation from its chi-square distribution, SP 1065 Eq. (12)."""
+    df = edf_flicker(n_phase, m)
+    lo = sigma * math.sqrt(df / chi2.ppf(0.841, df))
+    hi = sigma * math.sqrt(df / chi2.ppf(0.159, df))
+    return lo, hi
+
+
+def movmed(v, w):
+    h = w // 2
+    return np.array([np.median(v[max(0, i - h):i + h + 1]) for i in range(len(v))])
+
+
+def robust_sigma(v):
+    return 1.4826 * float(np.median(np.abs(v - np.median(v))))
+
+
+def detrend(t, v):
+    c = np.polyfit(t - t.mean(), v, 1)
+    return v - np.polyval(c, t - t.mean()), c[0]
+
+
+def load(path):
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    info = json.loads(next(line for line in lines if line.startswith("# info:"))[len("# info:"):])
+    data = np.loadtxt(path, delimiter=",", comments="#", skiprows=4)
+    return info, data
+
+
+def main():
+    csv = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_CSV
+    configure_plot_style()
+    print("Plain checks of the deviation code on synthetic data")
+    rng = np.random.default_rng(20261212)
+    w = rng.normal(0.0, 1e-6, 6000)
+    for m in (1, 10, 100):  # white noise: sigma0 / sqrt(m); the error allowed is about 3 standard errors
+        check(f"white noise, ADEV at m = {m} against 1e-6/sqrt(m)", oadev(w, m), 1e-6 / math.sqrt(m),
+              3.0 * math.sqrt(1.0 / (2 * (6000 / m - 1))) + 0.02)
+    lin = 2e-7 * np.arange(6000) * TAU0
+    check("linear drift D = 2e-7 per s, ADEV at tau = 1 s against D tau / sqrt(2)", oadev(lin, 10),
+          2e-7 * 1.0 / math.sqrt(2.0), 1e-9)
+    check("linear drift, Hadamard deviation at tau = 1 s (absolute)", ohdev(lin, 10), 0.0, 1e-15)
+
+    info, a = load(csv)
+    t, x1, y1, x2, y2 = a.T
+    n = len(t)
+    print(f"\nThe record: {csv.name}")
+    print(f"  {n} frames at {info['sample_rate']} Sa/s, t = {t[0]:.1f} to {t[-1]:.1f} s of the lock-in stream "
+          f"({(t[-1] - t[0] + TAU0):.0f} s); steps {np.unique(np.round(np.diff(t), 6))} s")
+    for k, d in info["demodulators"].items():
+        print(f"  demodulator {k}: reference {d['ref_hz']} Hz, tau {d['tau']} s, {d['poles']} poles, "
+              f"ENBW {d['enbw']:.4f} Hz")
+    tau_f = info["demodulators"]["1"]["tau"]
+    enbw_eq27 = math.gamma(4 - 0.5) / (4 * math.sqrt(math.pi) * math.gamma(4) * tau_f)
+    print(f"  Eq. (27) of the plan for four sections: ENBW {enbw_eq27:.4f} Hz; the recorded one is "
+          f"{100 * (info['demodulators']['1']['enbw'] / enbw_eq27 - 1):+.1f} % (the bank's two means, Section 26)")
+    # the filter's own response, four first-order sections of time constant tau_f (without the means)
+    tt = np.arange(0.0, 3.0, 1e-4)
+    h = tt ** 3 * np.exp(-tt / tau_f) / (6 * tau_f ** 4)
+    above = tt[h >= h.max() / 2]
+    step = np.cumsum(h) * 1e-4
+    print(f"  impulse response: peak at {tt[np.argmax(h)]:.3f} s, width at half height {above[-1] - above[0]:.3f} s; "
+          f"step response 10 to 90 % in {tt[np.searchsorted(step, 0.9)] - tt[np.searchsorted(step, 0.1)]:.3f} s, "
+          f"99 % at {tt[np.searchsorted(step, 0.99)]:.3f} s")
+    print(f"  Eq. (214) of the plan: peak of the four sections' impulse response 4.5 e^-3 / tau = "
+          f"{4.5 * math.exp(-3) / tau_f:.3f} per s (numerically {h.max():.3f})")
+    # with the bank's two means: each a mean over the 0.1 s before an output, in cascade
+    box = np.ones(int(round(TAU0 / 1e-4)))
+    box /= box.sum()
+    hk = np.convolve(np.convolve(h, box)[:len(tt)], box)[:len(tt)]
+    for dur in (0.0, 0.1, 0.3, 0.5, 1.0):
+        r = hk if dur == 0 else np.convolve(hk, np.ones(int(round(dur / 1e-4))))[:len(tt)] * 1e-4 / dur
+        ab = tt[r >= r.max() / 2]
+        print(f"  a pulse of {dur:.1f} s and unit area through the sections and the two means: peak {r.max():.3f} per s, "
+              f"width at half height {ab[-1] - ab[0]:.3f} s")
+
+    R = {1: np.hypot(x1, y1), 2: np.hypot(x2, y2)}
+    TH = {1: np.arctan2(y1, x1), 2: np.arctan2(y2, x2)}
+    Y = {c: R[c] / R[c].mean() - 1.0 for c in (1, 2)}
+    rho = R[1] / R[2]
+    Yr = rho / rho.mean() - 1.0
+    Yc = (Y[1] + Y[2]) / 2.0
+    print("\nLevels")
+    for c, (xx, yy) in ((1, (x1, y1)), (2, (x2, y2))):
+        ulp = float(np.spacing(np.float32(xx.mean())))
+        print(f"  input {c}: R = {R[c].mean():.6f} FS rms = {20 * math.log10(R[c].mean() * math.sqrt(2)):.2f} dBFS "
+              f"(sine peak {R[c].mean() * math.sqrt(2):.4f} FS); R - X at most {np.max(R[c] - xx):.2e} FS; "
+              f"theta mean {TH[c].mean() * 1e6:+.3f} urad")
+        print(f"     float32 step at X: {ulp:.3e} FS = {ulp / R[c].mean() * 1e9:.1f} ppb of the level; "
+              f"its quantisation noise step/sqrt(12) = {ulp / math.sqrt(12) / R[c].mean() * 1e9:.1f} ppb; "
+              f"X bit-exact float32: {bool(np.all(np.float32(xx) == xx))}")
+    print(f"  ratio R1/R2 = {rho.mean():.6f} ({20 * math.log10(rho.mean()):+.4f} dB)")
+
+    print("\nDrift (straight-line fit over the record)")
+    drift = {}
+    for name, v in (("input 1", Y[1]), ("input 2", Y[2]), ("common mode", Yc), ("ratio", Yr)):
+        _, b = detrend(t, v)
+        drift[name] = b
+        first = np.polyfit(t[:1000], v[:1000], 1)[0]
+        last = np.polyfit(t[-1000:], v[-1000:], 1)[0]
+        print(f"  {name}: {b * 3600e6:+.1f} ppm/h ({b * 1e6:+.4f} ppm/s); first 100 s {first * 3600e6:+.0f}, last "
+              f"100 s {last * 3600e6:+.0f} ppm/h; peak to peak {np.ptp(v) * 1e6:.1f} ppm")
+    print(f"  the ratio keeps {abs(drift['ratio'] / drift['common mode']) * 100:.1f} % of the common drift")
+    for c in (1, 2):
+        b = np.polyfit(t, TH[c], 1)[0]
+        print(f"  phase {c}: {b * 60e9:+.1f} nrad/min = {b * 60e9 / (2 * math.pi * 1000.0) * 1e3:+.2f} ps/min at 1 kHz; "
+              f"std {TH[c].std() * 1e9:.1f} nrad, peak to peak {np.ptp(TH[c]) * 1e9:.0f} nrad")
+    print(f"  correlation of the two phases: {np.corrcoef(TH[1], TH[2])[0, 1]:.2f}; drift of their difference "
+          f"{np.polyfit(t, TH[1] - TH[2], 1)[0] * 60e9:+.1f} nrad/min")
+    # lasting steps: the mean of the 2 s after each frame (from 0.5 s on) minus that of the 2 s before it (to 0.5 s
+    # before), less the drift over that spacing; a step is a local extreme beyond 5 robust standard deviations
+    for c in (1, 2):
+        wn, gd = 20, 5
+        dstep = np.full(n, np.nan)
+        for i in range(wn + gd, n - wn - gd):
+            dstep[i] = Y[c][i + gd:i + gd + wn].mean() - Y[c][i - gd - wn:i - gd].mean()
+        dstep -= drift[f"input {c}"] * (wn + 2 * gd) * TAU0
+        ok_ = np.isfinite(dstep)
+        sd = robust_sigma(dstep[ok_])
+        steps = [i for i in range(n) if ok_[i] and abs(dstep[i]) > 5 * sd and
+                 abs(dstep[i]) >= np.nanmax(np.abs(dstep[max(0, i - 15):i + 16]))]
+        print(f"  input {c}: lasting steps beyond 5 robust standard deviations ({5 * sd * 1e6:.1f} ppm): " +
+              (", ".join(f"{dstep[i] * 1e6:+.1f} ppm at {t[i] - t[0]:.1f} s of the record" for i in steps) or "none"))
+
+    print("\nShort term: residual from a moving median of 21 frames (2 s)")
+    res = {c: Y[c] - movmed(Y[c], 21) for c in (1, 2)}
+    rth = {c: TH[c] - movmed(TH[c], 21) for c in (1, 2)}
+    events = {}
+    for c in (1, 2):
+        s = robust_sigma(res[c])
+        kurt = float(np.mean(res[c] ** 4) / np.var(res[c]) ** 2)
+        counts = {k: int(np.sum(np.abs(res[c]) > k * s)) for k in (4, 6)}
+        d = np.diff(Y[c])
+        print(f"  input {c}: robust sigma {s * 1e9:.0f} ppb, standard deviation {res[c].std() * 1e9:.0f} ppb, "
+              f"kurtosis {kurt:.1f} (3 for Gaussian noise); points beyond 4 sigma {counts[4]}, beyond 6 sigma "
+              f"{counts[6]}; first differences: robust sigma {robust_sigma(d) * 1e9:.0f} ppb")
+        big = np.flatnonzero(np.abs(res[c]) > 6 * s)
+        groups = []
+        for i in big:
+            if groups and i - groups[-1][-1] <= 3:
+                groups[-1].append(i)
+            else:
+                groups.append([i])
+        evs = []
+        for g in groups:
+            i = g[int(np.argmax(np.abs(res[c][g])))]
+            peak = res[c][i]
+            j0, j1 = i, i
+            while j0 > 0 and res[c][j0 - 1] / peak > 0.1:
+                j0 -= 1
+            while j1 < n - 1 and res[c][j1 + 1] / peak > 0.1:
+                j1 += 1
+            half = np.flatnonzero(res[c][j0:j1 + 1] / peak >= 0.5)
+            fwhm = (half[-1] - half[0] + 1) * TAU0
+            area = float(np.sum(res[c][j0:j1 + 1]) * TAU0)
+            ph = float(np.max(np.abs(rth[c][max(0, i - 5):i + 6])))
+            evs.append(dict(i=i, t=t[i], peak=peak, fwhm=fwhm, area=area, span=(j0, j1), phase=ph))
+        events[c] = evs
+        print(f"     events beyond 6 sigma: {len(evs)} in {(t[-1] - t[0] + TAU0):.0f} s")
+        for e in evs:
+            print(f"       t = {e['t']:.1f} s: peak {e['peak'] * 1e6:+.2f} ppm, width at half height {e['fwhm']:.1f} s, "
+                  f"area {e['area'] * 1e6:+.2f} ppm s; largest phase residual within 0.5 s {e['phase'] * 1e9:.0f} nrad "
+                  f"({e['phase'] / abs(e['peak']):.3f} of the level's)")
+    near = sum(1 for e in events[1] for f in events[2] if abs(e["t"] - f["t"]) <= 1.0)
+    print(f"  events within 1 s of an event of the other input: {near}; correlation of the residuals "
+          f"{np.corrcoef(res[1], res[2])[0, 1]:.3f}")
+    allev = events[1] + events[2]
+    ratio_ph = np.array([e["phase"] / abs(e["peak"]) for e in allev])
+    print(f"  phase residual over level residual at the events: median {np.median(ratio_ph):.3f}, largest "
+          f"{ratio_ph.max():.3f}")
+    ev2 = events[2]
+    if ev2:
+        span_t = [e["t"] for e in ev2]
+        print(f"  input 2's events lie between t = {min(span_t):.1f} and {max(span_t):.1f} s; none in the first "
+              f"{min(span_t) - t[0]:.0f} s or the last {t[-1] - max(span_t):.0f} s")
+        lam = len(ev2) / (t[-1] - t[0] + TAU0)
+        a2 = float(np.mean([e["area"] ** 2 for e in ev2]))
+        print(f"  input 2: rate {lam:.4f} per s, rms area {math.sqrt(a2) * 1e6:.2f} ppm s; Eq. (220) of the plan, sigma(tau) = "
+              f"sqrt(lambda a^2 / tau): " + ", ".join(f"{math.sqrt(lam * a2 / tau) * 1e6:.2f} ppm at {tau:g} s"
+                                                    for tau in (1, 3, 10)))
+        # input 2 with its events cut out: each event's span, widened by 0.5 s, replaced by a straight line
+        ycut = Y[2].copy()
+        for e in ev2:
+            j0 = max(0, e["span"][0] - 5)
+            j1 = min(n - 1, e["span"][1] + 5)
+            ycut[j0:j1 + 1] = np.linspace(ycut[j0], ycut[j1], j1 - j0 + 1)
+        print("  input 2, ADEV with its events cut out against as measured: " + ", ".join(
+            f"{oadev(ycut, m) * 1e6:.2f} against {oadev(Y[2], m) * 1e6:.2f} ppm at {m * TAU0:g} s" for m in (10, 30, 100)))
+
+    print("\nAllan deviations (overlapping, SP 1065 Eq. 11), level in ppm, phase in nrad")
+    ms = np.unique(np.round(np.logspace(0, math.log10(n // 4), 28)).astype(int))
+    curves = {}
+    series = {"input 1": Y[1], "input 2": Y[2], "common mode": Yc, "ratio": Yr,
+              "input 1, drift removed": detrend(t, Y[1])[0], "input 2, drift removed": detrend(t, Y[2])[0],
+              "ratio, drift removed": detrend(t, Yr)[0]}
+    for name, v in series.items():
+        curves[name] = np.array([oadev(v, m) for m in ms])
+    hd = {name: np.array([ohdev(series[name], m) for m in ms]) for name in ("input 1", "input 2", "ratio")}
+    ph = {"phase 1": TH[1], "phase 2": TH[2], "phase 1 - 2": TH[1] - TH[2]}
+    phc = {name: np.array([oadev(v, m) for m in ms]) for name, v in ph.items()}
+    head = ["tau (s)"] + list(series) + [f"HDEV {k}" for k in hd] + list(ph)
+    print("  " + " | ".join(head))
+    for k, m in enumerate(ms):
+        row = [f"{m * TAU0:7.1f}"] + [f"{curves[s][k] * 1e6:7.3f}" for s in series] + \
+              [f"{hd[s][k] * 1e6:7.3f}" for s in hd] + [f"{phc[s][k] * 1e9:7.1f}" for s in ph]
+        print("  " + " | ".join(row))
+    for name in ("input 1", "input 2", "ratio", "input 1, drift removed", "input 2, drift removed"):
+        sel = (ms * TAU0 >= 1.0)
+        k = int(np.argmin(np.where(sel, curves[name], np.inf)))
+        print(f"  {name}: smallest ADEV at tau >= 1 s: {curves[name][k] * 1e6:.2f} ppm at {ms[k] * TAU0:.1f} s")
+    # the two inputs' correlation at each tau from the ratio's deviation: sigma_r^2 = s1^2 + s2^2 - 2 c s1 s2 (Eq. 219 of the plan)
+    for tau_q in (1.1, 10.0, 114.4):
+        k = int(np.argmin(np.abs(ms * TAU0 - tau_q)))
+        s1, s2, sr = curves["input 1"][k], curves["input 2"][k], curves["ratio"][k]
+        c = (s1 ** 2 + s2 ** 2 - sr ** 2) / (2 * s1 * s2)
+        print(f"  tau {ms[k] * TAU0:.1f} s: sigma_1 {s1 * 1e6:.3f}, sigma_2 {s2 * 1e6:.3f}, ratio {sr * 1e6:.3f} ppm; "
+              f"uncorrelated would give {math.hypot(s1, s2) * 1e6:.3f} ppm; correlation c = {c:.2f}")
+    for m in (ms[0], ms[len(ms) // 2], ms[-1]):
+        lo, hi = interval68(1.0, n + 1, int(m))
+        print(f"  68 % interval at tau = {m * TAU0:.1f} s (flicker edf {edf_flicker(n + 1, int(m)):.1f}): "
+              f"{lo:.2f} to {hi:.2f} times the value")
+    D = abs(drift["common mode"])
+    print(f"  common drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 217 of the plan): " + ", ".join(
+        f"{D * tau / math.sqrt(2) * 1e6:.2f} ppm at {tau:g} s" for tau in (1, 10, 100)))
+    for c, name in ((1, "input 1, drift removed"), (2, "input 2, drift removed")):
+        sig = float(np.interp(math.log(2.0), np.log(ms * TAU0), curves[name]))
+        h1 = sig ** 2 / (2 * math.log(2))
+        print(f"  input {c}: ADEV {sig * 1e6:.2f} ppm at 2 s read as flicker of the level, h_-1 = sigma^2 / (2 ln 2) = "
+              f"{h1:.2e}; S_a(1 Hz) = {h1:.2e} per Hz; single-sideband AM noise 10 log10(S_a / 2) = "
+              f"{10 * math.log10(h1 / 2):.1f} dBc/Hz at 1 Hz, {10 * math.log10(h1 / 2 / 0.1):.1f} dBc/Hz at 0.1 Hz")
+    # the flicker reading checked against the spectrum of the detrended level (Welch, 100 s segments, Hann)
+    from scipy.signal import welch
+    for c, name in ((1, "input 1, drift removed"), (2, "input 2, drift removed")):
+        f, p = welch(series[name], fs=1 / TAU0, nperseg=1000, window="hann", detrend="linear")
+        band = (f >= 0.02) & (f <= 0.3)
+        slope = np.polyfit(np.log10(f[band]), np.log10(p[band]), 1)[0]
+        fp = float(np.median(f[band] * p[band]))
+        print(f"  input {c}: spectrum of the level from 0.02 to 0.3 Hz: slope {slope:+.2f} (flicker -1), median f S(f) "
+              f"{fp:.2e} (the h_-1 of the spectrum)")
+    for name in ph:
+        k1 = int(np.argmin(np.abs(ms * TAU0 - 1.0)))
+        k10 = int(np.argmin(np.abs(ms * TAU0 - 10.0)))
+        print(f"  {name}: ADEV {phc[name][k1] * 1e9:.1f} nrad at 1 s, {phc[name][k10] * 1e9:.1f} nrad at 10 s "
+              f"({phc[name][k1] / (2 * math.pi * 1000) * 1e12:.1f} and {phc[name][k10] / (2 * math.pi * 1000) * 1e12:.1f} "
+              f"ps at 1 kHz)")
+
+    # ---- Figure 147: the record --------------------------------------------------------------------------------------
+    tr = t - t[0]
+    w0, w1 = 3400.0, 3460.0
+    fig = plt.figure(figsize=(4.2 + 2.0, 3.24), constrained_layout=True)
+    ax, nax = fig.subplots(1, 2, width_ratios=[4.2, 2.0])
+    nax.axis("off")
+    ax.axvspan(w0 - t[0], w1 - t[0], color=COLORS["highlight"], alpha=HIGHLIGHT_ALPHA, linewidth=0, zorder=0)
+    l1, = ax.plot(tr, Y[1] * 1e6, color=C1, lw=LW, label="Input 1 (left channel)")
+    l2, = ax.plot(tr, Y[2] * 1e6, color=C2, lw=LW, label="Input 2 (right channel)")
+    l3, = ax.plot(tr, Yr * 1e6, color=CR, lw=LW, label="Ratio, input 1 / input 2")
+    ax.set_xlim(0, 600)
+    ax.set_xlabel(r"Time from the start of the record, $t$ (s)")
+    ax.set_ylabel("Level relative to its mean (ppm)")
+    add_notes(nax, [l1, l2, l3], [l.get_label() for l in (l1, l2, l3)], [
+        "Topping E2x2: headphone output", "to the instrument inputs, 1 kHz",
+        r"Lock-in: $\tau$ = 0.1 s, 4 sections, 10 Sa/s",
+        f"Drift: {drift['input 1'] * 3600e6:+.0f} and {drift['input 2'] * 3600e6:+.0f} ppm/h,",
+        f"ratio {drift['ratio'] * 3600e6:+.0f} ppm/h",
+        "Shaded: the minute of Figure 148"])
+    export(fig, "framework_lockin_stab_record")
+
+    # ---- Figure 148: one minute, baseline removed --------------------------------------------------------------------
+    win = (t >= w0) & (t < w1)
+    tw = t[win] - w0
+
+    def line_removed(v):
+        c = np.polyfit(tw, v[win], 1)
+        return v[win] - np.polyval(c, tw)
+    fig = plt.figure(figsize=(6.6, 3 * 1.35 + 0.75), constrained_layout=True)
+    axs = fig.subplots(4, 1, height_ratios=[1.35, 1.35, 1.35, 0.75], sharex=False)
+    lim = 8.0
+    l1w, l2w = line_removed(Y[1]), line_removed(Y[2])
+    p1w, p2w = line_removed(TH[1]), line_removed(TH[2])
+    print(f"\nThe minute of Figure 148 (t = {w0:.0f} to {w1:.0f} s, record {w0 - t[0]:.1f} to {w1 - t[0]:.1f} s), each trace "
+          f"with its own straight line removed: level rms {l1w.std() * 1e6:.2f} and {l2w.std() * 1e6:.2f} ppm, peak to peak "
+          f"{np.ptp(l1w) * 1e6:.1f} and {np.ptp(l2w) * 1e6:.1f} ppm; phase rms {p1w.std() * 1e9:.0f} and {p2w.std() * 1e9:.0f} "
+          f"nrad, peak to peak {np.ptp(p1w) * 1e9:.0f} and {np.ptp(p2w) * 1e9:.0f} nrad")
+    traces = [(axs[0], l1w * 1e6, C1, "Level 1 (ppm)", events[1]),
+              (axs[1], l2w * 1e6, C2, "Level 2 (ppm)", events[2])]
+    for axk, v, col, lab, evs in traces:
+        axk.plot(tw, v, color=col, lw=LW)
+        for e in evs:
+            if w0 <= e["t"] < w1:
+                axk.plot(e["t"] - w0, np.sign(e["peak"]) * (lim - 0.9), marker="v" if e["peak"] > 0 else "^",
+                         ms=4, color=COLORS["annotation"], ls="none")
+        axk.set_ylabel(lab)
+    pa, = axs[2].plot(tw, p1w * 1e6, color=C1, lw=LW, label="Input 1 (left channel)")
+    pb, = axs[2].plot(tw, p2w * 1e6, color=C2, lw=LW, label="Input 2 (right channel)")
+    axs[2].set_ylabel(r"Phase ($\mu$rad)")
+    for axk in axs[:3]:
+        axk.set_xlim(0, 60)
+        axk.set_ylim(-lim, lim)
+    for axk in axs[:2]:
+        axk.tick_params(labelbottom=False)
+    axs[2].set_xlabel(f"Time from t = {w0 - t[0]:.0f} s of the record (s)")
+    axs[3].axis("off")
+    mk, = axs[3].plot([], [], marker="v", ms=4, color=COLORS["annotation"], ls="none", label="Event beyond 6 robust sigma")
+    add_notes(axs[3], [pa, pb, mk], [pa.get_label(), pb.get_label(), mk.get_label()], [
+        "Each trace with its own straight-line fit over the minute removed;",
+        r"one scale for the level (ppm) and the phase ($\mu$rad);",
+        f"phase rms {p1w.std() * 1e9:.0f} and {p2w.std() * 1e9:.0f} nrad, level rms "
+        f"{l1w.std() * 1e6:.1f} and {l2w.std() * 1e6:.1f} ppm"], side="bottom", ncol=1)
+    export(fig, "framework_lockin_stab_minute")
+
+    # ---- Figure 149: Allan deviations --------------------------------------------------------------------------------
+    taus = ms * TAU0
+    nphase = n + 1
+    fig = plt.figure(figsize=(3.3 + 3.3 + 2.1, 3.0), constrained_layout=True)
+    a1, a2, nax = fig.subplots(1, 3, width_ratios=[3.3, 3.3, 2.1])
+    nax.axis("off")
+    for axk in (a1, a2):
+        axk.axvspan(taus[0] * 0.9, 1.0, color=COLORS["highlight"], alpha=HIGHLIGHT_ALPHA, linewidth=0, zorder=0)
+    hs = []
+    for name, col in (("input 1", C1), ("input 2", C2), ("ratio", CR)):
+        v = curves[name] * 1e6
+        lohi = np.array([interval68(s, nphase, m) for s, m in zip(curves[name], ms)]) * 1e6
+        hl = a1.errorbar(taus, v, yerr=[v - lohi[:, 0], lohi[:, 1] - v], color=col, lw=LW, marker="o", ms=2.5,
+                         elinewidth=0.8, capsize=0)
+        hs.append(hl)
+    for name, col in (("input 1, drift removed", C1), ("input 2, drift removed", C2)):
+        hd_line, = a1.plot(taus, curves[name] * 1e6, color=col, lw=LW, ls=DASH)
+    hdash, = a1.plot([], [], color=COLORS["neutral"], lw=LW, ls=DASH)
+    td = taus[taus >= 1.0]
+    dline, = a1.plot(td, D * td / math.sqrt(2) * 1e6, color=COLORS["grey_accent"], lw=LW, ls=":")
+    a1.set_xscale("log")
+    a1.set_yscale("log")
+    a1.set_xlabel(r"Averaging time, $\tau$ (s)")
+    a1.set_ylabel(r"Allan deviation of the level, $\sigma_y(\tau)$ (ppm)")
+    for name, col in (("phase 1", C1), ("phase 2", C2), ("phase 1 - 2", CR)):
+        v = phc[name] * 1e9
+        lohi = np.array([interval68(s, nphase, m) for s, m in zip(phc[name], ms)]) * 1e9
+        a2.errorbar(taus, v, yerr=[v - lohi[:, 0], lohi[:, 1] - v], color=col, lw=LW, marker="o", ms=2.5,
+                    elinewidth=0.8, capsize=0)
+    a2.set_xscale("log")
+    a2.set_yscale("log")
+    a2.set_xlabel(r"Averaging time, $\tau$ (s)")
+    a2.set_ylabel(r"Allan deviation of the phase (nrad)")
+    for axk in (a1, a2):
+        axk.set_xlim(taus[0] * 0.9, taus[-1] * 1.1)
+        axk.xaxis.set_major_formatter(LogFormatterMathtext())
+        axk.yaxis.set_major_formatter(LogFormatterMathtext())
+        axk.yaxis.set_minor_formatter(NullFormatter())
+    span = plt.Rectangle((0, 0), 1, 1, color=COLORS["highlight"], alpha=HIGHLIGHT_ALPHA, linewidth=0)
+    add_notes(nax, hs + [hdash, dline, span],
+              ["Input 1 (left channel)", "Input 2 (right channel)", "Ratio (level), difference (phase)",
+               "Linear drift removed", r"Common drift, $|D|\,\tau/\sqrt{2}$", "Shaped by the lock-in's filter"],
+              ["Error bars: 68 %, flicker", "degrees of freedom", "(SP 1065, Table 5)"])
+    export(fig, "framework_lockin_stab_adev")
+
+    print("\nFAILED: " + ", ".join(FAILED) if FAILED else "\nAll checks passed.")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

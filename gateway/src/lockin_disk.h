@@ -1,4 +1,4 @@
-// The lock-in stream's history behind the Lock-in page's Save CSV, kept on disk (framework_plan.md, Section 53;
+// The lock-in stream's history behind the Lock-in page's Save CSV, kept on disk (framework_plan.md, Section 54;
 // interfaces.md, Section 8.2): up to 1000 hours, 10 by default, in segment files of a folder `lockin_history` in the
 // data folder, so that a long history does not take the gateway's memory.
 //

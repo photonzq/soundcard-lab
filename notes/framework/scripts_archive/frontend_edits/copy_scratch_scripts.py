@@ -16,7 +16,7 @@ NAMES = ["debug_gateway.py", "debug_hold.py", "edit_91.py", "edit_app.py", "edit
          "render_files_page.py", "edit_docs_files.py",
          "edit_recordings_limits.py", "edit_gateway_record_limits.py", "edit_pages_record_limits.py",
          "edit_docs_record_limits.py", "edit_checks_record_limits.py",
-         "edit_docs_ring_correction.py"]
+         "edit_docs_ring_correction.py", "edit_docs_zoom.py", "edit_docs_zoom_decisions.py"]
 
 
 def variants(path):

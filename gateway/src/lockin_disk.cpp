@@ -1,4 +1,4 @@
-// The lock-in stream's history on disk (lockin_disk.h; framework_plan.md, Section 53).
+// The lock-in stream's history on disk (lockin_disk.h; framework_plan.md, Section 54).
 #include "lockin_disk.h"
 
 #include <algorithm>
