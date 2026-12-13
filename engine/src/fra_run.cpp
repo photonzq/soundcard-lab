@@ -929,7 +929,9 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
     if (cfg.excitation > 5) return fit("Unknown excitation.");
     if (periodic && (cfg.order < 10 || cfg.order > 17)) return fit("Sequence order: 10 to 17.");
-    if (periodic && (cfg.points < 1 || cfg.points > 64)) return fit("Periods averaged: 1 to 64.");
+    // up to the 16 bits of the command (interfaces.md, Section 13); the run reads one period at a time, so the count
+    // costs time, not memory (framework_plan.md, Section 40)
+    if (periodic && (cfg.points < 1 || cfg.points > 65535)) return fit("Periods averaged: 1 to 65535.");
     if (!periodic && !(cfg.sweep_s >= 0.25 && cfg.sweep_s <= 8.0)) return fit("Sweep: 0.25 to 8 s.");
     const SweepKind kind = cfg.excitation == 1 ? SWEEP_LINEAR : SWEEP_SYNCHRONIZED;
     const uint32_t period = periodic ? (1u << cfg.order) - (cfg.excitation == 4 ? 1u : 0u) : 0;

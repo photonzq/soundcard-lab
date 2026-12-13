@@ -7213,7 +7213,8 @@ the rms, and what was checked.
 ### 40.1 One lead-in period, then the periods averaged on their own bins
 
 A periodic run plays $P + 1$ periods of $N$ frames each, $N = 2^m$ for the noises and $N = 2^m - 1$ for the MLS, with
-$m$ the sequence order (10 to 17) and $P$ the periods averaged (1 to 64). The first period, the lead-in, lets the device
+$m$ the sequence order (10 to 17) and $P$ the periods averaged (1 to 65535, the command's 16 bits; first 1 to 64,
+raised at the user's request, since the run reads one period at a time and the count costs time, not memory). The first period, the lead-in, lets the device
 and a filter on the measurement's generator slot (Section 25) reach their steady state, and the run does not use it.
 The stimulus ramps in over 5 ms at the start of the lead-in and ramps out after the last period, so every period
 averaged is whole. The run reads periods 1 to $P$ one at a time as they arrive (`run_periodic`,
@@ -7368,7 +7369,7 @@ rms and the peak as played and the periods averaged.
   $P$ = 1 to 32 (white noise) and 1, 4 and 16 (MLS), with the comparison of Table 80. 45 checks, none failed.
 - `dsp_checks`: the periodic runs through a filter on the measurement's slot now average as the run does (largest
   relative error $1.9 \times 10^{-4}$ for the noise and $7.9 \times 10^{-5}$ for the MLS, tolerance $2 \times 10^{-4}$),
-  and the refusals "Periods averaged: 1 to 64.", "Period too long for buffers." and "Peak above the level limit.". 478
+  and the refusals "Periods averaged: 1 to 65535." (first "1 to 64."), "Period too long for buffers." and "Peak above the level limit.". 478
   checks, none failed.
 - The gateway's `fra_check` (the level bit, the refusal of an unknown level and of more periods than 16 bits hold, the
   new result fields; 103 checks) and the page's `fra_page_check.js` (the fields shown for each stimulus, the message
@@ -7393,7 +7394,7 @@ rms and the peak as played and the periods averaged.
 | Choice | Value | What follows from it |
 |---|---|---|
 | The lead-in | One period | A device or filter that settles within one period is in steady state for every period averaged; a slower one needs a longer period (a higher order) |
-| Periods averaged | 1 to 64 | 64 periods of order 17 at 48 kHz take $65 \times 2.73 = 177$ s; the noise falls by $10\log_{10} 64 = 18$ dB in power |
+| Periods averaged | 1 to 65535 | A run lasts $(P + 1) N / f_s$: 64 periods of order 17 at 48 kHz take $65 \times 2.73 = 177$ s, and 1000 periods of order 10 take $1001 \times 1024 / 48\,000 = 21.4$ s; the noise falls by $10\log_{10} P$ dB in power, 18 dB for 64 periods and 30 dB for 1000. The page gives the run's length in the field's tooltip and the time left while it runs, and Cancel keeps the average so far. The engine publishes the average so far after every period, and the gateway reads it at most every 0.25 s, so many short periods do not flood the page |
 | The impulse shown | The whole period, from $b = \min(0.1\ \mathrm{s},\, N/4)$ before the origin | A delay within the last $b$ frames of the period is drawn as a negative time |
 | The level choice | For the periodic stimuli only | A sweep's rms level and peak level are the same number (Eq. 129) |
 

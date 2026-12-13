@@ -3638,7 +3638,7 @@ static void check_fra_replies() {
     c = swept; c.high_hz = 105.0; add("sweep: 100 to 105 Hz", c, "Stop must be 10 Hz above start.");
     c = swept; c.excitation = 7; add("sweep: excitation 7", c, "Unknown excitation.");
     c = swept; c.excitation = 4; c.order = 9; add("MLS of order 9", c, "Sequence order: 10 to 17.");
-    c = swept; c.excitation = 4; c.order = 12; c.points = 65; add("MLS averaged 65 times", c, "Periods averaged: 1 to 64.");
+    c = swept; c.excitation = 4; c.order = 12; c.points = 65536; add("MLS averaged 65536 times", c, "Periods averaged: 1 to 65535.");
     c = swept; c.sweep_s = 0.1; add("sweep of 0.1 s", c, "Sweep: 0.25 to 8 s.");
     c = swept; c.excitation = 4; c.order = 17; c.points = 8;  // a period of 131071 frames, an input ring of 131072
     add("MLS of order 17 into an input ring of 131072 frames", c, "Period too long for buffers.");

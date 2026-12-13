@@ -312,6 +312,28 @@ document.addEventListener("visibilitychange", () => {
     if (!hiddenNow()) { showState(); displayResult(); }
 });
 
+// The time of `periods` periods of the periodic excitation as set, plus `lead` lead-in periods (a run plays one), at
+// the input's rate: 2^order frames a period, 2^order - 1 for the MLS (code 4; interfaces.md, Section 13). Null while
+// the rate or the order is not known.
+function periodicRunSeconds(periods = Number(el("repeats").value), lead = 1) {
+    const rate = deviceState?.input?.rate, order = Number(el("order").value);
+    if (!(rate > 0) || !(order >= 10 && order <= 17) || !(periods >= 0)) return null;
+    const n = 2 ** order - (Number(el("excitation").value) === 4 ? 1 : 0);
+    return (periods + lead) * n / rate;
+}
+
+function durationText(s) {
+    if (s >= 3600) return (s / 3600).toFixed(1) + " h";
+    if (s >= 59.95) { const r = Math.round(s); return Math.floor(r / 60) + " min " + (r % 60) + " s"; }
+    return s.toFixed(1) + " s";
+}
+
+function showRunLength() {
+    const s = periodicMode() ? periodicRunSeconds() : null;
+    put(el("repeats"), "title", s === null ? "" : `The run as set lasts about ${durationText(s)} (one lead-in period ` +
+        `and the periods averaged)`);
+}
+
 function showState() {
     if (hiddenNow()) return;
     const ins = deviceState?.input;
@@ -326,6 +348,7 @@ function showState() {
     channelOptions(el("reference"), ins?.channels ?? 0, 0);
     outputBoxes(Math.min(outs?.channels ?? 0, 32));
     showShared();
+    showRunLength();  // the rate or the method may have changed
     // the setup's rows follow the inputs, the method and the stimulus: set again only when one of these changes, not at
     // every state and status of the gateway
     const rows = `${paired}|${swept}|${periodic}|${external}`;
@@ -454,9 +477,11 @@ function showStatus(next) {
         putHtml(message, "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps" +
             (el("normalize").checked && next.total === Number(el("points").value) + 1 ?
                 ": the points asked for and the 1 kHz reference." : "."));
-    else if (next.phase === "measuring" && periodicMode() && next.total > 1)  // the periods averaged, then the analysis
-        putHtml(message, "Averaged " + fnum(next.done, 2, 0, false) + " of " + fnum(next.total - 1, 2, 0, false) +
-            " periods.");
+    else if (next.phase === "measuring" && periodicMode() && next.total > 1) {  // the periods averaged, then the analysis
+        const left = periodicRunSeconds(next.total - 1 - next.done, 0);  // the periods still to play
+        putHtml(message, "Averaged " + fnum(next.done, 5, 0, false) + " of " + fnum(next.total - 1, 5, 0, false) +
+            " periods" + (left > 0 ? ", about " + durationText(left) + " left." : "."));
+    }
     else {
         // a run cut short keeps what it measured (the user's choice; interfaces.md, Section 13.2)
         const kept = result?.partial && result.run === next.run && (next.phase === "cancelled" || next.phase === "failed")
@@ -1885,6 +1910,8 @@ polarPlot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(
 showStored();
 showLimits();
 el("excitation").addEventListener("change", showState);
+// The length of a periodic run as set, in the tooltip of Periods averaged (up to 65535 periods: a run can take hours)
+for (const name of ["repeats", "order", "excitation"]) el(name).addEventListener("input", showRunLength);
 el("level-kind").addEventListener("change", showState);  // the level field's label and unit follow (syncLevelFields)
 // Run is a plain button: Enter in a field must not start a measurement, which plays the stimulus. The form only
 // checks the fields' ranges, and a submission of it (Enter, where the browser allows one) does nothing.
