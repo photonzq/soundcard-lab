@@ -806,6 +806,11 @@ vert`, so the row is one line again. | Historical |
 | `recording_optin/fig_recording.py` | Figure 157 of plan Section 56: the states of saving and what Save CSV gives in each (flow diagram, layout check). | `framework_rec_states` |
 | `recording_optin/notes_recording.py` | Inserts plan Section 56 from `section56.md`; a sentence in Sections 54.2 and 55.3; interfaces Sections 8.2 and 19.5 and the message and state rows. | Historical |
 | `recording_optin/section56.md` | The text of plan Section 56, as inserted. | Plan |
+| `device_loss/engine_device_loss.py` | The engine keeps running when a device is lost: the stream's slot left open in `ST_DEVICE_LOST` or `ST_ERROR` with the results, the FRA cancelled, the playing commands refused while the output is not running, and `SCM_TEST_DEVICE_LOSS` for checks (plan Section 61). | Historical |
+| `device_loss/page_device_loss.py` | The Reopen buttons of the main page's Input and Output panels and of the Generator page, enabled while the stream is lost or failed. | Historical |
+| `device_loss/fig_device_loss.py` | Figure 159 of plan Section 61: a stream, its lost device and Reopen (flow diagram, layout check). | `framework_lost_states` |
+| `device_loss/notes_device_loss.py` | Inserts plan Section 61 from `section61.md` and interfaces Section 8.12, notes codes 60 and 64, and names Section 61 in the change's comments. | Historical |
+| `device_loss/section61.md` | The text of plan Section 61, as inserted. | Plan |
 | `room_acoustics_stats.cpp` | The scatter and bias of `room_acoustics()`'s decay times and clarity over many synthetic rooms of the check's kind (Section 47), with the check's portable generator, libstdc++'s normal distribution reproduced, or the build's own; copy it into `gateway/checks` as a `*_check.cpp` to build it. | Printed; Table 109 via `room_stats_data.py` |
 | `room_acoustics_gccnoise.cpp` | `room_acoustics_check.cpp` as it was before its noise was made portable, with libstdc++'s normal distribution reproduced, so that gcc's failure shows on any compiler (the eight-room mean at 250 Hz, 0.0549 against 0.04). | Printed |
 | `room_stats_data.py` | The 1000-room statistics as `room_acoustics_stats.cpp` printed them (generator 0, seeds from 20000). | Imported by the two below |

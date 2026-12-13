@@ -1912,7 +1912,19 @@ function cardId(list, id) {
     return d ? isCard(d) : String(id).startsWith("hw:");
 }
 
+// Reopen (plan Section 61): enabled while a stream is lost or failed, the engine running on with its results; it opens
+// the same device in the mode shown again.
+const streamGone = s => !!s && (s.state === "device lost" || s.state === "error");
+function showReopen(id, s) {
+    const el = $(id);
+    if (!el) return;
+    const gone = streamGone(s);
+    if (el.disabled !== !gone) el.disabled = !gone;
+}
+
 function showDevices(m) {
+    showReopen("in-reopen", m.input);
+    showReopen("out-reopen", m.output);
     const dv = m.devices || {inputs: [], outputs: []};
     const linux = onLinux(m);
     showFilter(m);
@@ -2968,6 +2980,13 @@ $("in-device").addEventListener("change", () => {
 });
 $("out-mode").addEventListener("change", () => sendOutput("mode"));
 $("out-device").addEventListener("change", () => sendOutput("device"));
+$("in-reopen").addEventListener("click", () => {
+    const dev = state && state.input ? state.input.device : "the input device";
+    if (!confirm(`Reopen ${dev}?\n\nThe results kept since the device was lost (the scope, the spectrum, the ` +
+                 "measurements and an FRA run) are replaced by new ones: save what you need first.")) return;
+    send({type: "input", action: $("in-mode").value});  // no device: the same one
+});
+$("out-reopen").addEventListener("click", () => send({type: "output", mode: $("out-mode").value, device: ""}));
 // Refresh the device list: the page notes the list's count of refreshes and says what the new list holds once it comes.
 let refreshAsked = null, refreshNote = null;
 $("in-filters").addEventListener("click", () => window.open("/filters", "scm-filters"));  // Section 20.5

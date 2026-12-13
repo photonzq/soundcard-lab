@@ -2743,5 +2743,35 @@ console.log("the triggered averages");
           /Vector: 64 of 64 FFT frames; noise not locked to the trigger about 18\.1 dB down, complete/.test(st) ? 1 : 0, 1, 0);
 }
 
+// ---- Reopen after a lost device (framework_plan.md, Section 61) --------------------------------------------------------
+deliver(JSON.stringify(state0));
+check("Reopen: disabled while the input and the output run (1 = yes)",
+      elements["in-reopen"].disabled === true && elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
+const lostIn = JSON.parse(JSON.stringify(state0));
+lostIn.input.state = "device lost";
+deliver(JSON.stringify(lostIn));
+check("Reopen: the input's enabled once its device is lost, the output's still disabled (1 = yes)",
+      elements["in-reopen"].disabled === false && elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
+let nReopen = sent.length;
+const qReopen = confirms.length;
+fire("in-reopen");
+check("Reopen asks first, saying the kept results are replaced (1 = yes)",
+      confirms.length === qReopen + 1 && /save what you need first/.test(confirms[qReopen]) ? 1 : 0, 1, 0);
+const reIn = sent.slice(nReopen).filter(m => m.type === "input").pop();
+check("  then sends the input in the mode shown, on the same device (1 = yes)",
+      reIn && reIn.action === elements["in-mode"].value && reIn.device === undefined ? 1 : 0, 1, 0);
+const lostOut = JSON.parse(JSON.stringify(state0));
+lostOut.output.state = "error";
+deliver(JSON.stringify(lostOut));
+check("Reopen: the output's enabled once its stream failed (1 = yes)", elements["out-reopen"].disabled === false ? 1 : 0, 1, 0);
+nReopen = sent.length;
+fire("out-reopen");
+const reOut = sent.slice(nReopen).filter(m => m.type === "output").pop();
+check("  and sends the output in the mode shown, on the same device (1 = yes)",
+      reOut && reOut.device === "" && reOut.mode === elements["out-mode"].value ? 1 : 0, 1, 0);
+deliver(JSON.stringify(state0));
+check("Reopen: disabled again once both run (1 = yes)",
+      elements["in-reopen"].disabled === true && elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

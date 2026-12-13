@@ -269,11 +269,11 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 45 | `PASS_STATUS` | 0 or 1 | none | the state, the offset, the latency, the missing frames; the least offset, the headroom and the drift (Section 23.2) | Reads the pass-through's status |
 | 46 | `TABLE_LOAD` | source number 0 to 7 | `iargs[0]` length in samples (2 or more, inside its 32 bits), `iargs[1]` load number ($> 0$), `text` shared-memory mapping name (`ArbTableShmHeader` + `length` float32 samples; Section 12) | `results[0]`: load number, `results[1]`: sample count | Copies a finite float32 waveform table into the command thread's staging buffer for source slot `target` |
 | 43 | `SOURCE_STATUS` | none | none | `results[0]`: bit $k$ set while source number $k$ plays, `results[1]`: source changes dropped because the generator was full | The command path's query, so that a client sees a sweep played once end by itself |
-| 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). Leaving an endpoint whose enhancements the engine switched off puts them back first |
+| 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). It also reopens an input whose device was lost or whose stream failed (Section 8.12), on the lost endpoint unless `text` names another. Leaving an endpoint whose enhancements the engine switched off puts them back first |
 | 61 | `SYSFX_DISABLE` | none (the engine's input) | `iargs[0]` = 1: the user agreed to this change (Section 17.3) | `results[0]`: the endpoint's value afterwards (1 disabled, 0 enabled, $-1$ not set) | Switches the device's enhancements off and reopens the input; puts them back at once if the reopened stream still lists an effect (`result_code` 9). Refused without consent (7) or when the write is refused (8) |
 | 62 | `SYSFX_RESTORE` | none (the engine's input) | none | `results[0]`: as for 61 | Puts the device's enhancements back as they were and reopens the input |
 | 63 | `DEVICES_REFRESH` | none | none | `results[0]`: endpoints listed | Lists the active endpoints again into the device list (Section 17.6), for example after a device was plugged in |
-| 64 | `OUTPUT_REOPEN` | none (the engine's output) | `iargs[0]`: 0 shared, 2 exclusive; `text`: an endpoint identifier, empty for the same endpoint | `results[0]`: the output's new stream slot | Closes the output and opens it again as asked, with the generator made again for its channels and rate, so every tone and source stops; if that fails, opens it as it was (`result_code` 6) |
+| 64 | `OUTPUT_REOPEN` | none (the engine's output) | `iargs[0]`: 0 shared, 2 exclusive; `text`: an endpoint identifier, empty for the same endpoint | `results[0]`: the output's new stream slot | Closes the output and opens it again as asked, with the generator made again for its channels and rate, so every tone and source stops; if that fails, opens it as it was (`result_code` 6). It also reopens an output whose device was lost or whose stream failed (Section 8.12), on the lost endpoint unless `text` names another |
 | 67 | `INPUT_CONTROLS_REFRESH` | none (the engine's input) | none | `results[0]`: controls listed; `results[1]`: microphones (routes) listed | Reads the input's controls again, with PipeWire's tools and the codec's description (Section 28.2) |
 | 68 | `INPUT_CONTROL_SET` | none (the engine's input) | `iargs[0]`: the control's index in the list; `args[0]`: the gain in dB, the nearest position taken | `results[0]`: the value read back, dB | Sets one control (Section 28.4) |
 | 69 | `INPUT_ROUTE_SET` | none (the engine's input) | `text`: PipeWire's route name | none | Chooses the microphone in shared mode (Section 28.4) |
@@ -1657,6 +1657,33 @@ a page is given up and their times, and a large newest-only frame that gives up 
 fade aged by its time in the cache, in a copy. `replies_check` (through the server on a loopback port): the page
 message first, also while messages go to every page, the latest trace second, and replies only to the connection that
 asked.
+
+### 8.12 A lost audio device
+
+When the input's or the output's device is lost (unplugged; WASAPI's `AUDCLNT_E_DEVICE_INVALIDATED`, ALSA's
+`-ENODEV`) or its stream fails while the engine runs, the engine keeps running (framework_plan.md, Section 61). It
+writes the event `EV_DEVICE_LOST` (or the stream's error) as before, joins the stream's thread and leaves the stream's
+slot open in the state `ST_DEVICE_LOST` ("device lost" in the state message's `input.state` or `output.state`) or
+`ST_ERROR` ("error"). The stream's mapping, the results mapping and the live processing stay as they were, so every
+result, download, snapshot and log keeps answering with what the engine had. A running FRA is cancelled; after a lost
+output the tones and sources stop, and the codes that play something (tone, sources, generator filters, controller,
+FRA) are refused with "output device disconnected", the FRA also with "input device disconnected" (a command's reply
+holds 31 characters).
+Codes 60 and 64 reopen the lost stream, the lost endpoint unless `text` names another; a reopened input replaces the
+results kept with new ones.
+
+The gateway's status, which every page shows in its header, is then at the level `error` and names the device: "the
+input device was disconnected (<device>)", "the output device was disconnected (<device>)", or "the input and output
+devices were disconnected (<input>; <output>)", and "the input stream failed (<device>)" for an error; `status_detail`
+says that the engine keeps running with the results it had and that the device comes back with Reopen. It comes before
+the input's other conditions. The main page's Input and Output panels and the Generator page's output have a Reopen
+button beside "Refresh the device list", enabled only while that stream is "device lost" or "error": the input's asks
+first (the results kept are replaced) and sends `{type: "input", action: <the mode shown>}` with no device; the
+output's sends `{type: "output", mode: <the mode shown>, device: ""}`.
+
+For checks, the environment variable `SCM_TEST_DEVICE_LOSS=input:S` or `output:S` makes the engine end that stream S
+seconds after its start as a lost device would (the thread stopped, `EV_DEVICE_LOST` written, the loop's end
+`LOOP_DEVICE_LOST`); `frontend/checks/device_loss_live_check.py` uses it.
 
 ## 9. Colours and fonts of the page
 
