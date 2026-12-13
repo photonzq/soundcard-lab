@@ -2877,7 +2877,7 @@ the FRA's slot (`fra`) and in the impulse slot (`impulse`). The run's worker pub
 **In the gateway.** The gateway appends each window's columns to its own table of the run; a window beyond the
 columns it holds leaves a gap, which its next status command asks for at the next tick. It divides $H_1$ by the 1 kHz
 value and sends the whole table, a result still lacking columns as partial; a large table's partial results go out at
-most every $2.5 	imes 10^{-4}$ s per column (about 4000 columns a second), a complete one always. A partial stepped
+most every $2.5 \times 10^{-4}$ s per column (about 4000 columns a second), a complete one always. A partial stepped
 result goes to the pages as `fra_result` with `"partial": true`, and a partial
 impulse as `fra_impulse` with `"partial": true`, which the gated reply `fra_gate` carries as well; the field is left
 out of a complete result, which is unchanged. The Impedance page's step takes complete results only. The Calibration
