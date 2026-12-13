@@ -1918,6 +1918,7 @@ function showDevices(m) {
     showFilter(m);
     wordModes(linux);
     const usedIn = fillDevices($("in-device"), dv.inputs, "input");  // also without a stream (MAIN-20)
+    ScmRates.fill($("in-rate"), m.input || null, usedIn);  // the rates it accepts in exclusive mode (Section 17.6)
     if (m.input) {
         const used = usedIn;
         const p = m.input.processing;
@@ -1943,6 +1944,7 @@ function showDevices(m) {
     }
     const out = m.output;
     const usedOut = fillDevices($("out-device"), dv.outputs, "output");  // also without a stream (MAIN-20)
+    ScmRates.fill($("out-rate"), out || null, usedOut);
     streamReply("out-reply", m, "output_message", "");
     if (!out) {
         putText($("out-line"), "No output stream.");
@@ -1976,6 +1978,10 @@ function sendOutput(how) {
         return;
     }
     let mode = $("out-mode").value, device = $("out-device").value;
+    if (how === "rate") {  // the device in use, in exclusive mode, at the rate chosen (Section 17.6)
+        send({type: "output", mode: "exclusive", device, rate: Number($("out-rate").value)});
+        return;
+    }
     if (onLinux(state)) {
         const list = state.devices ? state.devices.outputs : [];
         if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
@@ -1987,7 +1993,7 @@ function sendOutput(how) {
 // Reopening the input (a new device or mode) restarts the spectrum's average and empties the spectrogram, so the page
 // asks first when either holds something, naming it (usability review 5.3); the gateway reports "reopening the input"
 // until the engine answers.
-function reopenInput(action, device) {
+function reopenInput(action, device, rate) {
     const lost = [];
     if (lastSegments > 1) lost.push(`the average of ${lastSegments} FFT frames`);
     if (sg.count > 0 && $("show-spectrogram").checked) lost.push("the spectrogram's history");
@@ -1996,7 +2002,10 @@ function reopenInput(action, device) {
         showDevices(state);  // back to the device and mode in use
         return;
     }
-    send(device === undefined ? {type: "input", action} : {type: "input", action, device});
+    const msg = {type: "input", action};
+    if (device !== undefined) msg.device = device;
+    if (rate) msg.rate = rate;  // the exclusive-mode rate to ask (Section 17.6)
+    send(msg);
 }
 
 function sendInput(action) {
@@ -2968,6 +2977,11 @@ $("in-device").addEventListener("change", () => {
 });
 $("out-mode").addEventListener("change", () => sendOutput("mode"));
 $("out-device").addEventListener("change", () => sendOutput("device"));
+$("out-rate").addEventListener("change", () => sendOutput("rate"));
+// A rate chosen reopens the input on the device in use in exclusive mode at that rate (Section 17.6).
+$("in-rate").addEventListener("change", () =>
+    reopenInput("exclusive", state && state.input && state.input.device_id ? state.input.device_id : undefined,
+                Number($("in-rate").value)));
 // Refresh the device list: the page notes the list's count of refreshes and says what the new list holds once it comes.
 let refreshAsked = null, refreshNote = null;
 $("in-filters").addEventListener("click", () => window.open("/filters", "scm-filters"));  // Section 20.5

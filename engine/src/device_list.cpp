@@ -43,6 +43,9 @@ int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t
             const uint32_t max_ch = d.mix_channels > 2 ? d.mix_channels : 2;
             const int nf = audio_exclusive_formats(capture, d.id, max_ch, fs, 64);
             r.exclusive_formats = nf > 0 ? static_cast<uint32_t>(nf) : 0u;
+            for (int k = 0; k < nf && k < 64; ++k)  // the rates among them, one bit each (kDeviceRates)
+                for (uint32_t b = 0; b < 8; ++b)
+                    if (fs[k].rate == kDeviceRates[b]) r.exclusive_rates |= 1u << b;
             utf8_of(d.id, r.id, sizeof(r.id));
             std::snprintf(r.name, sizeof(r.name), "%s", d.name);
             out.push_back(r);

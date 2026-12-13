@@ -92,7 +92,8 @@ class DeviceList:
         out = [{"direction": "input" if int(r["direction"]) == 0 else "output", "id": _text(bytes(r["id"])),
                 "name": _text(bytes(r["name"])), "default": bool(r["is_default"]), "rate": int(r["mix_rate"]),
                 "channels": int(r["mix_channels"]), "format": L.FORMATS.get(int(r["mix_format"]), "?"),
-                "exclusive": int(r["exclusive_formats"]) > 0, "in_use": bool(r["in_use"])} for r in recs]
+                "exclusive": int(r["exclusive_formats"]) > 0, "in_use": bool(r["in_use"]),
+                "rates": [f for b, f in enumerate(L.DEVICE_RATES) if int(r["exclusive_rates"]) >> b & 1]} for r in recs]
         return refreshes, out
 
     def close(self):

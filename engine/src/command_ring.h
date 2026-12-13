@@ -85,12 +85,14 @@ enum CommandCode : uint32_t {
     CMD_CTL_SET = 58,
     CMD_CTL_OFF = 59,
     // Windows' processing of the input (interfaces.md, Section 17).
-    CMD_INPUT_REOPEN = 60,   // iargs[0]: 0 shared, raw mode; 1 shared, Windows' default processing; 2 exclusive
+    CMD_INPUT_REOPEN = 60,   // iargs[0]: 0 shared, raw mode; 1 shared, Windows' default processing; 2 exclusive;
+                             // args[0]: the exclusive-mode rate to ask (Hz, 8000 to 768000; 0: as before)
     CMD_SYSFX_DISABLE = 61,  // iargs[0] = 1: the user agreed in this session; switch the endpoint's enhancements off
     CMD_SYSFX_RESTORE = 62,  // put the endpoint's enhancements setting back
     // Devices (interfaces.md, Section 17.6).
     CMD_DEVICES_REFRESH = 63,  // list the endpoints again into the device list mapping
-    CMD_OUTPUT_REOPEN = 64,    // iargs[0]: 0 shared, 2 exclusive; text: endpoint identifier (empty: the same one)
+    CMD_OUTPUT_REOPEN = 64,    // iargs[0]: 0 shared, 2 exclusive; text: endpoint identifier (empty: the same one);
+                               // args[0]: the exclusive-mode rate to ask (Hz, 8000 to 768000; 0: as before)
     // The input's controls (interfaces.md, Section 28; input_controls.h).
     CMD_INPUT_CONTROLS_REFRESH = 67,  // list the input's controls again, with PipeWire's tools and the codec's description
     CMD_INPUT_CONTROL_SET = 68,       // iargs[0]: the control's index; args[0]: the gain in dB (nearest position)

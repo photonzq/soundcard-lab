@@ -106,6 +106,8 @@
                     <option value="default" title="Shared with other programs, through the effects Windows applies to the device">Shared</option>
                     <option value="exclusive" title="This program alone uses the device, without Windows' mixing or effects">Exclusive</option>
                 </select>
+                <label for="in-rate">Rate</label>
+                <select id="in-rate"></select>
             </div>
             <p id="in-line" class="small value"></p>
             <p id="ic-line" class="small value">Gain: not reported</p>
@@ -143,6 +145,8 @@
                     <option value="shared">Shared</option>
                     <option value="exclusive">Exclusive</option>
                 </select>
+                <label for="out-rate">Rate</label>
+                <select id="out-rate"></select>
             </div>
             <p id="out-line" class="small value"></p>
             <div class="buttons"><button id="out-refresh">Refresh the device list</button></div>
@@ -802,6 +806,7 @@
 <script src="/static/units.js"></script>
 <script src="/static/fftdialog.js"></script>
 <script src="/static/knob.js"></script>
+<script src="/static/rates.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/inputcontrols.js"></script>
 <script src="/static/save.js"></script>

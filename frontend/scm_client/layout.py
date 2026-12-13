@@ -68,8 +68,10 @@ DEVICE_LIST_SEQ = 16
 DEVICE_LIST_COUNT = 24  # the sequence count covers everything from here to the end of the records
 DEVICE_RECORD = _struct([
     ("direction", "<u4", 0), ("is_default", "<u4", 4), ("mix_rate", "<u4", 8), ("mix_channels", "<u4", 12),
-    ("mix_format", "<u4", 16), ("exclusive_formats", "<u4", 20), ("in_use", "<u4", 24), ("id", "S256", 32),
-    ("name", "S128", 288)], 416)
+    ("mix_format", "<u4", 16), ("exclusive_formats", "<u4", 20), ("in_use", "<u4", 24), ("exclusive_rates", "<u4", 28),
+    ("id", "S256", 32), ("name", "S128", 288)], 416)
+# The rates of DEVICE_RECORD["exclusive_rates"], bit k for DEVICE_RATES[k] (engine/src/device_list.h, kDeviceRates).
+DEVICE_RATES = (44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000)
 
 EVENT_RING_HEADER = _struct([("capacity", "<u8", 0), ("mask", "<u8", 8), ("count", "<u8", 64)], 128)
 EVENT_RING_COUNT = 64

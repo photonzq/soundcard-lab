@@ -1296,10 +1296,14 @@ static void input_message(const Msg* m) {
             G->input_message = "endpoint identifier too long for the command";
             return;
         }
+        // the exclusive-mode rate the page asks (Hz; absent or 0: the one asked so far), args[0] of code 60
+        const double rate = mhas(m, "rate") ? mnum(m, "rate", 0.0) : 0.0;
         // the reopening takes up to some seconds: the pages say so until the engine answers (usability review 5.3)
         G->input_message = "reopening the input";
         G->state_dirty = true;
-        r = gw_cmd(CMD_INPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
+        // without a rate the command has no args[0], as before (the engine reads it as 0)
+        r = rate != 0 ? gw_cmd(CMD_INPUT_REOPEN, 0, {rate}, {mode}, device.c_str(), 10.0)
+                      : gw_cmd(CMD_INPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
     } else if (action == "sysfx_off") {
         yyjson_val* c = mget(m, "consent");
         if (!(c != nullptr && yyjson_is_true(c))) {  // the page asks the user first; without the answer, nothing happens
@@ -1351,7 +1355,10 @@ static void output_message(const Msg* m) {
         G->output_message = "endpoint identifier too long for the command";
         return;
     }
-    CmdResult r = gw_cmd(CMD_OUTPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
+    // the exclusive-mode rate the page asks (Hz; absent or 0: the one asked so far), args[0] of code 64
+    const double rate = mhas(m, "rate") ? mnum(m, "rate", 0.0) : 0.0;
+    CmdResult r = rate != 0 ? gw_cmd(CMD_OUTPUT_REOPEN, 0, {rate}, {mode}, device.c_str(), 10.0)
+                            : gw_cmd(CMD_OUTPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
     outputs_off(true);
     G->output_message = reply_or_status(r);
 }

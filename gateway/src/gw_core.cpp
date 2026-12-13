@@ -587,6 +587,11 @@ static void device_view(yyjson_mut_doc* d, yyjson_mut_val* m) {
             jset_int(d, o, "channels", r.mix_channels);
             jset_str(d, o, "format", r.mix_format < 6 ? kFormats[r.mix_format] : "?");
             jset_bool(d, o, "exclusive", r.exclusive_formats > 0);
+            // the rates the endpoint accepts in exclusive mode (Hz), from the record's bits (device_list.h)
+            yyjson_mut_val* rates = yyjson_mut_arr(d);
+            for (uint32_t b = 0; b < 8; ++b)
+                if (r.exclusive_rates & (1u << b)) yyjson_mut_arr_append(rates, yyjson_mut_uint(d, kDeviceRates[b]));
+            jset_val(d, o, "rates", rates);
             jset_bool(d, o, "in_use", r.in_use != 0);
             yyjson_mut_arr_append(r.direction == 0 ? ins : outs, o);
         }

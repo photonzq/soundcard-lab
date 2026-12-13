@@ -14,6 +14,7 @@
 #include <cstring>
 #include <ctime>
 #include <memory>
+#include <string>
 #include <cwchar>
 #include <thread>
 #include <vector>
@@ -170,6 +171,9 @@ constexpr double kAutoTimeoutS = 0.25;    // auto trigger: an untriggered trace 
 struct Options {
     int capture_device;  // index among active capture endpoints; -1 = default
     int render_device;
+    char capture_name[128];  // or a word of a capture endpoint's identifier or name (empty: by index)
+    char render_name[128];
+    uint32_t rate;           // the rate asked of an endpoint opened in exclusive mode (Hz; 0: the device's default)
     ShareMode capture_share;
     ShareMode render_share;
     WaitMode wait;
@@ -189,10 +193,14 @@ struct Options {
 static void usage() {
     std::printf(
         "usage: engine [options]\n"
-        "  --capture-device N   capture endpoint index from device_lister (default: the default endpoint)\n"
-        "  --render-device N    render endpoint index (default: the default endpoint)\n"
+        "  --capture-device D   capture endpoint: its index from device_lister, or a word of its identifier or\n"
+        "                       name, such as E2x2 (default: the default endpoint)\n"
+        "  --render-device D    render endpoint, as --capture-device (default: the default endpoint)\n"
         "  --capture-shared     capture in shared mode (default exclusive)\n"
         "  --render-shared      render in shared mode (default exclusive)\n"
+        "  --capture-exclusive | --render-exclusive  exclusive mode again (the default; overrides a shared option)\n"
+        "  --rate HZ            the rate asked of an endpoint opened in exclusive mode, 8000 to 768000 (default: the\n"
+        "                       device's own, 48 kHz on Linux, Windows' mix rate on Windows)\n"
         "  --event | --timer    event-driven or timer-driven waiting (default timer-driven)\n"
         "  --buffer-ms B        buffer duration (default 200 ms timer-driven, the period event-driven)\n"
         "  --poll-ms P          poll interval in timer-driven mode (default 2)\n"
@@ -202,7 +210,23 @@ static void usage() {
         "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
         "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
         "  --rt-priority P      Linux: SCHED_FIFO priority of the stream threads, 1 to 99 (default 80; 0: normal)\n"
-        "  --no-capture | --no-render\n");
+        "  --no-capture | --no-render\n"
+        "Options in the environment variable SCM_ENGINE_ARGS, separated by spaces, follow the command line's and\n"
+        "override them.\n");
+}
+
+// A device option's value: an index among the direction's endpoints (a whole number), or else a word that an
+// endpoint's identifier or name contains (device_id_at).
+static void device_option(const char* v, int* index, char* name, size_t n) {
+    char* end = nullptr;
+    const long k = std::strtol(v, &end, 10);
+    if (end != v && *end == 0) {
+        *index = static_cast<int>(k);
+        name[0] = 0;
+    } else {
+        *index = -1;
+        std::snprintf(name, n, "%s", v);
+    }
 }
 
 static bool parse(int argc, char** argv, Options* o) {
@@ -225,13 +249,22 @@ static bool parse(int argc, char** argv, Options* o) {
         if (!std::strcmp(a, "--help")) return false;
         else if (!std::strcmp(a, "--capture-shared")) o->capture_share = SHARE_SHARED;
         else if (!std::strcmp(a, "--render-shared")) o->render_share = SHARE_SHARED;
+        else if (!std::strcmp(a, "--capture-exclusive")) o->capture_share = SHARE_EXCLUSIVE;
+        else if (!std::strcmp(a, "--render-exclusive")) o->render_share = SHARE_EXCLUSIVE;
         else if (!std::strcmp(a, "--event")) o->wait = WAIT_EVENT;
         else if (!std::strcmp(a, "--timer")) o->wait = WAIT_TIMER;
         else if (!std::strcmp(a, "--no-capture")) o->no_capture = true;
         else if (!std::strcmp(a, "--no-render")) o->no_render = true;
         else if (!has_value) return false;
-        else if (!std::strcmp(a, "--capture-device")) o->capture_device = std::atoi(argv[++i]);
-        else if (!std::strcmp(a, "--render-device")) o->render_device = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--capture-device"))
+            device_option(argv[++i], &o->capture_device, o->capture_name, sizeof(o->capture_name));
+        else if (!std::strcmp(a, "--render-device"))
+            device_option(argv[++i], &o->render_device, o->render_name, sizeof(o->render_name));
+        else if (!std::strcmp(a, "--rate")) {
+            const double v = std::atof(argv[++i]);
+            if (v != 0 && !(v >= 8000 && v <= 768000)) return false;
+            o->rate = static_cast<uint32_t>(std::llround(v));
+        }
         else if (!std::strcmp(a, "--buffer-ms")) o->buffer_ms = std::atof(argv[++i]);
         else if (!std::strcmp(a, "--poll-ms")) o->poll_ms = static_cast<uint32_t>(std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--queue-ms")) o->queue_ms = std::atof(argv[++i]);
@@ -256,8 +289,39 @@ static bool parse(int argc, char** argv, Options* o) {
 
 // The identifier of the index-th active endpoint of a direction (the command line's --capture-device and
 // --render-device); an empty identifier for index -1, the default endpoint.
-static bool device_id_at(bool render, int index, wchar_t* id, size_t n, char* err, size_t errlen) {
+// With a word instead of an index (the device options' name), the first endpoint whose identifier or name contains
+// it, letters of either case alike, other than the direction's default (on Linux PipeWire's): "E2x2" finds
+// hw:CARD=E2x2,DEV=0.
+static bool lower_contains(const char* text, const char* word) {
+    const size_t nt = std::strlen(text), nw = std::strlen(word);
+    auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    for (size_t i = 0; nw > 0 && i + nw <= nt; ++i) {
+        size_t k = 0;
+        while (k < nw && low(text[i + k]) == low(word[k])) ++k;
+        if (k == nw) return true;
+    }
+    return false;
+}
+
+static bool device_id_at(bool render, int index, const char* name, wchar_t* id, size_t n, char* err, size_t errlen) {
     id[0] = 0;
+    if (name != nullptr && name[0] != 0) {
+        std::vector<DeviceInfo> devs(32);
+        const int count = audio_list(!render, devs.data(), static_cast<int>(devs.size()), err, errlen);
+        for (int i = 0; i < count; ++i) {
+            char ident[256];
+            plat_wide_to_utf8(devs[i].id, ident, sizeof(ident));
+            if (devs[i].is_default && std::strcmp(ident, "default") == 0) continue;
+            if (lower_contains(ident, name) || lower_contains(devs[i].name, name)) {
+                std::wcsncpy(id, devs[i].id, n - 1);
+                id[n - 1] = 0;
+                return true;
+            }
+        }
+        std::snprintf(err, errlen, "no %s endpoint's identifier or name contains \"%s\" (found %d)",
+                      render ? "render" : "capture", name, count < 0 ? 0 : count);
+        return false;
+    }
     if (index < 0) return true;
     std::vector<DeviceInfo> devs(32);
     int count = audio_list(!render, devs.data(), static_cast<int>(devs.size()), err, errlen);
@@ -280,11 +344,17 @@ static bool device_id_of_text(const char* text, size_t len, wchar_t* id, size_t 
     return plat_utf8_to_wide(buf, id, n);
 }
 
+// The rate each direction asks of an endpoint opened in exclusive mode (Hz; 0: the device's default, 48 kHz on Linux,
+// the mix rate on Windows): from --rate at the start, then as codes 60 and 64 set it (interfaces.md, Section 5).
+// Index 0 the input, 1 the output; shared mode always takes the shared rate.
+static uint32_t g_rate_req[2] = {0, 0};
+
 // Open a stream on an endpoint (null or empty: the default endpoint of the direction).
 static bool open_stream(AudioStream* ws, bool render, const wchar_t* id, ShareMode share, ProcessingMode processing,
                         const Options& o, char* err, size_t errlen) {
     StreamConfig sc = {};
     sc.device_id = (id != nullptr && id[0] != 0) ? id : nullptr;
+    sc.rate = share == SHARE_EXCLUSIVE ? g_rate_req[render ? 1 : 0] : 0;
     sc.share = share;
     sc.wait = o.wait;
     sc.buffer_100ns = static_cast<uint64_t>(o.buffer_ms * 1e4);
@@ -499,10 +569,12 @@ static void input_close(Input* in, EngineHost* host) {
 // Reopen the input in a mode, on an endpoint (null: the same one); if that fails, reopen it as it was. Returns true if
 // the new mode is in use. The caller frees the live processing of the old slot before and sets it up for the new
 // slot after (main, reopen_input).
+// rate: the exclusive-mode rate to ask from now on (0: the one asked so far); a failed reopen keeps the one before.
 static bool input_reopen(Input* in, EngineHost* host, const Options& o, const wchar_t* device, ShareMode share,
-                         ProcessingMode processing, bool sysfx_held, char* err, size_t errlen) {
+                         ProcessingMode processing, bool sysfx_held, char* err, size_t errlen, uint32_t rate) {
     const ShareMode old_share = in->share;
     const ProcessingMode old_processing = in->processing;
+    const uint32_t old_rate = g_rate_req[0];
     wchar_t old_id[256];
     std::wcsncpy(old_id, in->ws.id, 255);
     old_id[255] = 0;
@@ -510,22 +582,54 @@ static bool input_reopen(Input* in, EngineHost* host, const Options& o, const wc
     std::wcsncpy(new_id, device != nullptr ? device : old_id, 255);
     new_id[255] = 0;
     input_close(in, host);
+    if (rate != 0) g_rate_req[0] = rate;
     if (input_open(in, host, o, new_id, share, processing, sysfx_held, err, errlen)) {
         input_start(in, host);
         return true;
     }
+    g_rate_req[0] = old_rate;  // the input as before, at the rate it was asked
     char err2[128];
     if (input_open(in, host, o, old_id, old_share, old_processing, sysfx_held, err2, sizeof(err2)))
         input_start(in, host);
     return false;
 }
 
+// An environment variable's value, or an empty string (_dupenv_s on Windows, where getenv is deprecated).
+static std::string env_value(const char* name) {
+#ifdef _WIN32
+    char* v = nullptr;
+    size_t n = 0;
+    if (_dupenv_s(&v, &n, name) != 0 || v == nullptr) return std::string();
+    std::string s(v);
+    std::free(v);
+    return s;
+#else
+    const char* v = std::getenv(name);
+    return v != nullptr ? std::string(v) : std::string();
+#endif
+}
+
 int main(int argc, char** argv) {
+    // The options of SCM_ENGINE_ARGS (words separated by spaces) follow the command line's and so override them: the
+    // checks start every engine on a chosen interface and rate this way (interfaces.md, Section 5).
+    const std::string env_args = env_value("SCM_ENGINE_ARGS");
+    std::vector<std::string> env_words;
+    for (size_t i = 0; i < env_args.size();) {
+        while (i < env_args.size() && (env_args[i] == ' ' || env_args[i] == '\t')) ++i;
+        size_t j = i;
+        while (j < env_args.size() && env_args[j] != ' ' && env_args[j] != '\t') ++j;
+        if (j > i) env_words.push_back(env_args.substr(i, j - i));
+        i = j;
+    }
+    std::vector<char*> args(argv, argv + argc);
+    for (std::string& w : env_words) args.push_back(&w[0]);
     Options o;
-    if (!parse(argc, argv, &o)) {
+    if (!parse(static_cast<int>(args.size()), args.data(), &o)) {
         usage();
         return 2;
     }
+    if (!env_words.empty()) std::printf("options from SCM_ENGINE_ARGS: %s\n", env_args.c_str());
+    g_rate_req[0] = g_rate_req[1] = o.rate;
     char err[256];
     if (!plat_init(&g_stop, err, sizeof(err))) {
         std::printf("%s\n", err);
@@ -572,8 +676,8 @@ int main(int argc, char** argv) {
     }
     bool have_gen = false;
     wchar_t cap_id[256], ren_id[256];
-    if (!device_id_at(false, o.capture_device, cap_id, 256, err, sizeof(err)) ||
-        !device_id_at(true, o.render_device, ren_id, 256, err, sizeof(err))) {
+    if (!device_id_at(false, o.capture_device, o.capture_name, cap_id, 256, err, sizeof(err)) ||
+        !device_id_at(true, o.render_device, o.render_name, ren_id, 256, err, sizeof(err))) {
         std::printf("%s\n", err);
         return 1;
     }
@@ -1040,13 +1144,14 @@ int main(int argc, char** argv) {
         *status = CS_FAILED;
     };
     // Reopen the input (Section 17): the live processing of the old slot is freed first and set up for the new one.
+    // rate: the exclusive-mode rate to ask from now on (0: the one asked so far)
     auto reopen_input = [&](const wchar_t* device, ShareMode sh, ProcessingMode pm, bool held, char* e,
-                            size_t elen) -> bool {
+                            size_t elen, uint32_t rate = 0) -> bool {
         fra_cancel(fra, queue);
         if (fra.worker.joinable()) fra.worker.join();
         live_detach();
         pass_detach();
-        const bool ok = input_reopen(&in, &host, o, device, sh, pm, held, e, elen);
+        const bool ok = input_reopen(&in, &host, o, device, sh, pm, held, e, elen, rate);
         if (in.slot >= 0) live_attach();
         pass_attach();
         devices_mark();
@@ -2367,6 +2472,11 @@ int main(int argc, char** argv) {
                 const int64_t m = r->iargs[0];
                 ShareMode sh = m == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
                 ProcessingMode pm = m == 1 ? PROC_DEFAULT : PROC_RAW;
+                const double rq = r->args[0];  // the exclusive-mode rate to ask (Hz); 0 keeps the one asked so far
+                if (rq != 0 && !(rq >= 8000 && rq <= 768000)) {
+                    fail(r, &status, 3, "rate out of range");
+                    break;
+                }
                 wchar_t dev[256];
                 const bool other = device_id_of_text(r->text, sizeof(r->text), dev, 256) && std::wcscmp(dev, in.ws.id) != 0;
                 if (other && sysfx_held) {  // the enhancements were switched off on the endpoint the input leaves
@@ -2375,7 +2485,8 @@ int main(int argc, char** argv) {
                         sysfx_owner = -1;
                     }
                 }
-                if (reopen_input(other ? dev : nullptr, sh, pm, sysfx_held, err, sizeof(err))) {
+                if (reopen_input(other ? dev : nullptr, sh, pm, sysfx_held, err, sizeof(err),
+                                 static_cast<uint32_t>(std::llround(rq)))) {
                     r->results[0] = in.slot;
                     reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
                 } else {
@@ -2521,6 +2632,12 @@ int main(int argc, char** argv) {
                     break;
                 }
                 const ShareMode sh = r->iargs[0] == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
+                const double rq = r->args[0];  // the exclusive-mode rate to ask (Hz); 0 keeps the one asked so far
+                if (rq != 0 && !(rq >= 8000 && rq <= 768000)) {
+                    fail(r, &status, 3, "rate out of range");
+                    break;
+                }
+                const uint32_t old_rate = g_rate_req[1];
                 wchar_t dev[256], old_id[256];
                 std::wcsncpy(old_id, rs.id, 255);
                 old_id[255] = 0;
@@ -2530,9 +2647,11 @@ int main(int argc, char** argv) {
                 for (int& k : source_owner) k = -1;
                 if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) scope.tone_step = ~0ull;
                 render_close();
+                if (rq != 0) g_rate_req[1] = static_cast<uint32_t>(std::llround(rq));
                 bool ok = render_open(dev, sh, err, sizeof(err));
                 if (!ok) {
                     std::printf("reopening the output: %s\n", err);
+                    g_rate_req[1] = old_rate;  // the output as before, at the rate it was asked
                     char e2[128];
                     if (!render_open(old_id, old_share, e2, sizeof(e2))) std::printf("the output could not be reopened: %s\n", e2);
                 }

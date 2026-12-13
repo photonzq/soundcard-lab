@@ -149,7 +149,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "rates.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const docEvent = (type, ev) => (docListeners[type] || []).forEach(fn => fn(Object.assign({key: "x"}, ev || {})));
 const deliver = data => run("ws").onmessage({data});
@@ -221,7 +221,48 @@ deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(clipState)), {inp
 check("no input stream: 'Clipped samples -', the × off, the line kept (1 = yes)",
       elements["input-clips-text"].textContent === "Clipped samples -" && elements["input-clips-clear"].disabled &&
       elements["input-levels"].textContent === "Input levels unavailable" ? 1 : 0, 1, 0);
+
+// the Rate lists (interfaces.md, Section 17.6): in exclusive mode the rates the device in use accepts, the stream's
+// selected; a rate chosen reopens the direction on the same device in exclusive mode at that rate
+console.log("rate lists");
+const card = (dir, id, rates) => ({direction: dir, id, name: id, default: false, rate: 0, channels: 0, format: "?",
+                                   exclusive: true, in_use: true, rates});
+const RATES = [44100, 48000, 88200, 96000, 176400, 192000];
+const rateState = Object.assign(JSON.parse(JSON.stringify(state0)), {
+    input: Object.assign(stream("input"), {share_mode: "exclusive", device_id: "hw:CARD=E2x2,DEV=0", rate: 48000}),
+    output: Object.assign(stream("output"), {share_mode: "exclusive", device_id: "hw:CARD=E2x2,DEV=0", rate: 48000}),
+    devices: {inputs: [card("input", "hw:CARD=E2x2,DEV=0", RATES)], outputs: [card("output", "hw:CARD=E2x2,DEV=0", RATES)],
+              refreshes: 1}});
+deliver(JSON.stringify(rateState));
+const optVals = id => elements[id].options.map(o => o.value).join(",");
+check("exclusive input: the Rate list holds the device's rates, 48 kHz selected, on (1 = yes)",
+      optVals("in-rate") === RATES.join(",") && elements["in-rate"].value === "48000" && !elements["in-rate"].disabled &&
+      elements["in-rate"].options[5].text === "192 kHz" && elements["in-rate"].options[0].text === "44.1 kHz" ? 1 : 0, 1, 0);
+check("exclusive output: the same for the output (1 = yes)",
+      optVals("out-rate") === RATES.join(",") && elements["out-rate"].value === "48000" && !elements["out-rate"].disabled ?
+      1 : 0, 1, 0);
+nSent = sent.length;
+elements["in-rate"].value = "192000";
+fire("in-rate");
+let lastMsg = sent[sent.length - 1];
+check("192 kHz chosen for the input: input exclusive on the same device at 192000 Hz (1 = yes)",
+      sent.length === nSent + 1 && lastMsg.type === "input" && lastMsg.action === "exclusive" &&
+      lastMsg.device === "hw:CARD=E2x2,DEV=0" && lastMsg.rate === 192000 ? 1 : 0, 1, 0);
+nSent = sent.length;
+const nConfRate = confirms.length;
+elements["out-rate"].value = "192000";
+fire("out-rate");
+lastMsg = sent[sent.length - 1];
+check("192 kHz chosen for the output: output exclusive on the same device at 192000 Hz (1 = yes)",
+      sent.length === nSent + 1 && lastMsg.type === "output" && lastMsg.mode === "exclusive" &&
+      lastMsg.device === "hw:CARD=E2x2,DEV=0" && lastMsg.rate === 192000 ? 1 : 0, 1, 0);
+check("  it reopens the output, so it asks first while a source plays, as any change of the output (prompts)",
+      confirms.length - nConfRate, 1, 0);
+confirms.length = nConfRate;  // the later checks count prompts from the start
 deliver(JSON.stringify(state0));
+check("shared mode: the Rate list holds the stream's rate alone and is off (1 = yes)",
+      optVals("in-rate") === "48000" && elements["in-rate"].disabled && optVals("out-rate") === "48000" &&
+      elements["out-rate"].disabled ? 1 : 0, 1, 0);
 deliver(JSON.stringify({type: "readout", peaks: [{channel: 0, freq_hz: 1000.01, level_dbfs: -20.0}], triggered: true,
                         missed_frames: 0, segments: 4, run_state: "running"}));
 

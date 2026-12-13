@@ -14,6 +14,8 @@
 constexpr char kDeviceListMagic[8] = {'S', 'C', 'M', 'D', 'E', 'V', '0', '1'};
 constexpr uint32_t kDeviceListVersion = 1;
 constexpr uint32_t kMaxListedDevices = 32;
+// The rates of DeviceRecord::exclusive_rates, bit k for kDeviceRates[k] (interfaces.md, Section 17.6).
+constexpr uint32_t kDeviceRates[8] = {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000};
 
 struct DeviceRecord {
     uint32_t direction;          // DIR_CAPTURE or DIR_RENDER (shm_layout.h)
@@ -23,7 +25,7 @@ struct DeviceRecord {
     uint32_t mix_format;         // SampleFormat (sample.h)
     uint32_t exclusive_formats;  // formats the endpoint accepts in exclusive mode among those tried (0: none)
     uint32_t in_use;             // the engine's input or output uses this endpoint
-    uint32_t reserved;
+    uint32_t exclusive_rates;    // bit k: kDeviceRates[k] accepted in exclusive mode with some format (0: none known)
     char id[256];                // the endpoint's identifier, UTF-8, zero-terminated
     char name[128];              // its friendly name, UTF-8, zero-terminated
 };

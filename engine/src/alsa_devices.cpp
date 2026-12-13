@@ -114,6 +114,10 @@ int audio_exclusive_formats(bool capture, const wchar_t* id, uint32_t max_channe
     }
     snd_pcm_hw_params_set_access(pcm, any, SND_PCM_ACCESS_RW_INTERLEAVED);
     snd_pcm_hw_params_set_rate_resample(pcm, any, 0);
+    // Channel counts up to max_channels, or up to the card's least count where that is more: a card that opens only
+    // with all its channels (a USB interface with 6 and no 2-channel setting) is found too.
+    unsigned ch_min = 0;
+    if (snd_pcm_hw_params_get_channels_min(any, &ch_min) == 0 && ch_min > max_channels) max_channels = ch_min;
     static const unsigned rates[] = {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000};
     static const snd_pcm_format_t formats[] = {SND_PCM_FORMAT_S32_LE, SND_PCM_FORMAT_S24_3LE, SND_PCM_FORMAT_S16_LE,
                                                SND_PCM_FORMAT_FLOAT_LE};

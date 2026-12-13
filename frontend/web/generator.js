@@ -2495,6 +2495,7 @@ function showOutputDevice(m) {
     put($("out-reply"), "className", "small msg-line" + (rk ? " status-" + rk : ""));
     const used = fillOutDevices(sel, dv.outputs);
     const out = m.output;
+    ScmRates.fill($("out-rate"), out || null, used);  // the rates it accepts in exclusive mode (Section 17.6)
     if (!out) {
         put($("out-line"), "textContent", "No output stream.");
         put($("out-summary"), "textContent", "none");
@@ -2524,6 +2525,10 @@ function sendOutput(how) {
         return;
     }
     let mode = $("out-mode").value, device = $("out-device").value;
+    if (how === "rate") {  // the device in use, in exclusive mode, at the rate chosen (Section 17.6)
+        send({type: "output", mode: "exclusive", device, rate: Number($("out-rate").value)});
+        return;
+    }
     if (onLinux(state)) {
         const list = state.devices ? state.devices.outputs : [];
         if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
@@ -2659,6 +2664,7 @@ function connect() {
 
 $("out-mode").addEventListener("change", () => sendOutput("mode"));
 $("out-device").addEventListener("change", () => sendOutput("device"));
+$("out-rate").addEventListener("change", () => sendOutput("rate"));
 $("out-refresh").addEventListener("click", () => {
     outRefreshAsked = state && state.devices ? state.devices.refreshes : 0;
     send({type: "devices", action: "refresh"});

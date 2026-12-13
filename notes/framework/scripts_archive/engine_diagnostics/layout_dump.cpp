@@ -70,7 +70,7 @@ int main() {
     end();
     begin("DeviceRecord", sizeof(DeviceRecord));
     F(DeviceRecord, direction); F(DeviceRecord, is_default); F(DeviceRecord, mix_rate); F(DeviceRecord, mix_channels);
-    F(DeviceRecord, mix_format); F(DeviceRecord, exclusive_formats); F(DeviceRecord, in_use); F(DeviceRecord, id);
+    F(DeviceRecord, mix_format); F(DeviceRecord, exclusive_formats); F(DeviceRecord, in_use); F(DeviceRecord, exclusive_rates); F(DeviceRecord, id);
     F(DeviceRecord, name);
     end();
     begin("EventRingHeader", sizeof(EventRingHeader));
