@@ -71,9 +71,9 @@
                         <label for="fra-normalize" data-fra-single data-fra-step>Normalize at 1 kHz</label>
                         <input id="fra-normalize" type="checkbox" data-fra-single data-fra-step checked>
                         <label for="fra-low">Start (Hz)</label>
-                        <input id="fra-low" type="number" min="10" step="any" value="100" required>
+                        <input id="fra-low" type="number" min="0" step="any" value="100" required>
                         <label for="fra-high">Stop (Hz)</label>
-                        <input id="fra-high" type="number" min="10" step="any" value="10000" required>
+                        <input id="fra-high" type="number" min="0" step="any" value="10000" required>
                         <label for="fra-points" data-fra-step>Log-spaced points</label>
                         <input id="fra-points" type="number" min="2" value="20" data-fra-step required>
                         <label for="fra-level-kind" data-fra-impulse data-fra-periodic hidden>Level set as<button type="button" class="info" id="fra-level-kind-help-i" data-info="fra-level-kind-help" aria-label="Information">&#xE946;</button><span id="fra-level-kind-help" class="info-pop" popover="manual">Peak: the largest sample the stimulus plays. RMS: its rms level in dB relative to the rms of a full-scale sine (AES17), so a sine's rms level and its peak level are the same number. A noise stimulus's peak lies above its rms by its crest factor (about 11.5 to 12 dB for the periodic noises), an MLS's peak 3.01 dB below. The run refuses an rms whose peak would pass the level limit, and the result line gives both levels as played.</span></label>
@@ -82,23 +82,23 @@
                             <option value="rms">RMS</option>
                         </select>
                         <label for="fra-level" data-fra-generated>Stimulus peak (dBFS)</label>
-                        <input id="fra-level" type="number" min="-75" max="0" step="0.5" value="-24" data-fra-generated required>
+                        <input id="fra-level" type="number" max="0" step="0.5" value="-24" data-fra-generated required>
                         <label for="fra-settle" data-fra-step>Settle (ms)</label>
-                        <input id="fra-settle" type="number" min="10" max="2000" value="70" data-fra-step required>
+                        <input id="fra-settle" type="number" min="5" step="any" value="70" data-fra-step required>
                         <label for="fra-dwell" data-fra-step>Minimum dwell (ms)</label>
-                        <input id="fra-dwell" type="number" min="50" max="2000" value="240" data-fra-step required>
+                        <input id="fra-dwell" type="number" min="0" step="any" value="240" data-fra-step required>
                         <label for="fra-sweep" data-fra-impulse data-fra-sweep hidden>Sweep (s)</label>
-                        <input id="fra-sweep" type="number" min="0.25" max="8" step="any" value="2" data-fra-impulse data-fra-sweep required disabled hidden>
+                        <input id="fra-sweep" type="number" min="0" step="any" value="2" data-fra-impulse data-fra-sweep required disabled hidden>
                         <label for="fra-order" data-fra-impulse data-fra-periodic hidden>Sequence order</label>
-                        <input id="fra-order" type="number" min="10" max="17" value="15" data-fra-impulse data-fra-periodic required disabled hidden>
+                        <input id="fra-order" type="number" min="4" max="20" value="15" data-fra-impulse data-fra-periodic required disabled hidden>
                         <label for="fra-repeats" data-fra-impulse data-fra-periodic hidden>Periods averaged<button type="button" class="info" id="fra-repeats-help-i" data-info="fra-repeats-help" aria-label="Information">&#xE946;</button><span id="fra-repeats-help" class="info-pop" popover="manual">The stimulus plays one more period first, which lets the device settle and is not used. The periods that follow are averaged sample by sample, which lowers noise not locked to the stimulus by 3 dB for every doubling, and the impulse response is one period long, computed on the period's own frequency bins. A response longer than the period, less the path's delay, folds onto its start: raise the order for a longer response. The run lasts P + 1 periods of 2^order samples (2^order - 1 for the MLS): at 48 kHz, 64 periods of order 17 take about 3 minutes and 1000 periods of order 10 about 21 seconds. The field's tooltip gives the length of the run as set, the progress line the time left, and Cancel keeps the average of the periods measured so far.</span></label>
                         <input id="fra-repeats" type="number" min="1" max="65535" value="4" data-fra-impulse data-fra-periodic required disabled hidden>
                         <label for="fra-timeout" data-fra-impulse data-fra-external hidden>Trigger timeout (s)</label>
-                        <input id="fra-timeout" type="number" min="0.25" max="60" step="any" value="10" data-fra-impulse data-fra-external required disabled hidden>
+                        <input id="fra-timeout" type="number" min="0" step="any" value="10" data-fra-impulse data-fra-external required disabled hidden>
                         <label for="fra-trigger" data-fra-impulse data-fra-external hidden>Trigger level (FS)</label>
                         <input id="fra-trigger" type="number" min="-0.999" max="0.999" step="any" value="0.05" data-fra-impulse data-fra-external required disabled hidden>
                         <label for="fra-tail" data-fra-impulse data-fra-aperiodic hidden>Decay tail (s)</label>
-                        <input id="fra-tail" type="number" min="0.05" max="5" step="any" value="1" data-fra-impulse data-fra-aperiodic required disabled hidden>
+                        <input id="fra-tail" type="number" min="0" step="any" value="1" data-fra-impulse data-fra-aperiodic required disabled hidden>
                     </div>
                 </fieldset>
                 <div class="fra-settings">

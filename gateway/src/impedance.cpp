@@ -509,9 +509,12 @@ static void settings_apply(yyjson_val* m) {
         double* val;
         double lo, hi;
     };
-    Clamp clamps[] = {{"dbfs", &c.dbfs, -75.0, 0.0},          {"low_hz", &c.low_hz, 1.0, 1e6},
-                      {"high_hz", &c.high_hz, 1.0, 1e6},      {"settle_ms", &c.settle_ms, 10.0, 2000.0},
-                      {"dwell_ms", &c.dwell_ms, 50.0, 2000.0}, {"spot_hz", &c.spot_hz, 1.0, 1e6},
+    // only the genuine bounds (plan Section 57): full scale, the 5 ms ramp a step's settle holds; the engine refuses a
+    // frequency at or below 0 Hz or at Nyquist, a dwell at 0 and one too long for the rings
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    Clamp clamps[] = {{"dbfs", &c.dbfs, -kInf, 0.0},        {"low_hz", &c.low_hz, 0.0, kInf},
+                      {"high_hz", &c.high_hz, 0.0, kInf},   {"settle_ms", &c.settle_ms, 5.0, kInf},
+                      {"dwell_ms", &c.dwell_ms, 0.0, kInf}, {"spot_hz", &c.spot_hz, 0.0, kInf},
                       {"spot_tau", &c.spot_tau, 1e-3, 100.0}};
     for (const Clamp& k : clamps)
         if ((v = oget(m, k.key)) != nullptr) *k.val = std::min(std::max(vnum(v, *k.val), k.lo), k.hi);
