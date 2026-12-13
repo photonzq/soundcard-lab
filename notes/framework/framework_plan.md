@@ -12462,7 +12462,10 @@ advanced at the full rate. About a third of the device's capture packets therefo
 loop's zeros show that playback packets were lost on their way into the device as well. Isochronous transfers carry no
 retry: a link that corrupts packets loses them silently, while control and bulk transfers (enumeration, the HID channel
 of Section 66) retry and work, so the device looks healthy. ALSA counts no xrun because the capture simply delivers fewer
-frames, and the engine's counters flag only what the stream reports. The kernel's log held nothing either; the lines
+frames, and the engine's counters flag only what the stream reports. The engine's time rule compares each packet's
+position advance with the time since the previous packet (`engine/src/ingest.cpp`, with the 5 ms tolerance set in
+`engine/apps/engine_main.cpp`), so a steady loss of a third of the frames, about 0.7 ms on packets about 2 ms apart,
+never reached it. The kernel's log held nothing either; the lines
 "xHCI host controller not responding, assume dead" and "HC died" that it held came 0.06 to 12 s after each unplugging,
 when the Thunderbolt firmware takes the USB-C port's controller off the PCI bus because nothing is plugged in. Unplugging
 and plugging the same cable into the same port did not help; changing to another cable and back to the first one did,
