@@ -7,6 +7,7 @@
 //   stream <channels> <fs> <largest_write> <capacity_frames> <block_capacity>
 //   apply <mask> <settle_frames> <n_sections> <n_parallel> <gaussian_sigma>   followed by n_sections lines
 //         "b0 b1 b2 a1 a2"; the last n_parallel sections are summed (settle_frames 0: the engine's own)
+//   taps <n> t0 ... t(n-1)  raw FIR taps that the next apply uses (its gaussian_sigma then 0; plan Section 64)
 //   packet <frames> <device_position> <flags>
 // The output holds every frame of the filtered ring, from index 0; the records file one line per record of the
 // filtered stream: "first_index frames flags", and at the end "resyncs N", "settle_frames N" for the last apply and
@@ -80,8 +81,15 @@ int main(int argc, char** argv) {
     std::vector<float> packet;
     uint64_t copied = 0, rec_copied = 0, last_settle = 0;
     uint32_t generation = 0;
+    std::vector<double> raw_taps;  // the next apply's raw taps (plan Section 64)
     while (std::fscanf(script, "%31s", word) == 1) {
-        if (std::strcmp(word, "apply") == 0) {
+        if (std::strcmp(word, "taps") == 0) {
+            unsigned n = 0;
+            if (std::fscanf(script, "%u", &n) != 1 || n > kFilterMaxTaps) return 3;
+            raw_taps.assign(n, 0.0);
+            for (unsigned k = 0; k < n; ++k)
+                if (std::fscanf(script, "%lf", &raw_taps[k]) != 1) return 3;
+        } else if (std::strcmp(word, "apply") == 0) {
             unsigned mask = 0;
             unsigned long long settle = 0;
             unsigned n = 0, npar = 0;
@@ -99,6 +107,10 @@ int main(int argc, char** argv) {
             if (sigma > 0.0) {
                 chc.fir_sigma = sigma;
                 chc.n_taps = filter_gaussian_taps(sigma, chc.taps);
+            } else if (!raw_taps.empty()) {  // raw taps, as code 98 stages them
+                chc.n_taps = static_cast<uint32_t>(raw_taps.size());
+                std::memcpy(chc.taps, raw_taps.data(), sizeof(double) * raw_taps.size());
+                raw_taps.clear();
             }
             double pm = 0.0;
             if (const char* why = filter_check(&chc, &pm)) {

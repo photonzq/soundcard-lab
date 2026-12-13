@@ -407,7 +407,7 @@ static void gf_build_view(const PendingView& req, int page) {
     jset_int(doc, o, "sections", d.sections);
     jset_int(doc, o, "parallel", d.parallel);
     jset_int(doc, o, "taps", d.length);
-    jset_num(doc, o, "delay_ms", d.delay_ms);
+    jset_num_or_null(doc, o, "delay_ms", d.delay_ms);  // null: not linear phase (plan Section 64)
     jset_bool(doc, o, "streaming_ok", d.streaming_ok);
     yyjson_mut_val* probs = yyjson_mut_arr(doc);
     for (const std::string& p : d.problems) yyjson_mut_arr_append(probs, yyjson_mut_strncpy(doc, p.data(), p.size()));
@@ -543,7 +543,7 @@ void genfilter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         jset_int(d, o, "sections", ds.sections);
         jset_int(d, o, "parallel", ds.parallel);
         jset_int(d, o, "taps", ds.length);
-        jset_num(d, o, "delay_ms", ds.delay_ms);
+        jset_num_or_null(d, o, "delay_ms", ds.delay_ms);
         jset_bool(d, o, "streaming_ok", ds.streaming_ok);
         jset_reply(d, o, "message", message_of(e->slot), "generator.filters." + e->slot + ".message");
         jset_bool(d, o, "loaded", e->key.valid && same_key(e->key, key));

@@ -9,9 +9,10 @@ import math
 
 import numpy as np
 
-# Main-lobe half width in bins of the windows, by the engine's window code (a K-term cosine sum has its first zero at
-# K bins): rectangular, Hann, Blackman-Harris (4 terms), flat top (5 terms), Blackman-Harris (7 terms).
-LOBE_BY_CODE = {0: 1, 1: 2, 2: 4, 3: 5, 4: 7}
+# Main-lobe half width in bins of the windows, by the engine's window code, the first zero of each window's response
+# (sources in processing.py, LOBE_HALF_WIDTH): rectangular, Hann, Blackman-Harris (4 terms), SciPy's flat top
+# (5 terms), Blackman-Harris (7 terms), HFT90D, HFT116D, HFT144D.
+LOBE_BY_CODE = {0: 1, 1: 2, 2: 4, 3: 5, 4: 7, 5: 5, 6: 6, 7: 7}
 
 
 def _db(x):
@@ -437,8 +438,9 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
     - THD+N = sqrt((band power - P1) / P1), in % and dB, and SINAD = -THD+N in dB;
     - SNR = P1 / noise power, the noise being the mean power of the band's bins outside the fundamental's and the
       harmonics' lobes and a guard of one more lobe half width on each side, times the band's bins (the window's
-      leakage just outside a strong line is not noise; the flat-top window's far sidelobes can still lie above a low
-      noise floor, so the 7-term Blackman-Harris window suits noise, SNR and THD+N next to a strong tone);
+      leakage just outside a strong line is not noise; SciPy's flat top's far sidelobes can still lie above a low
+      noise floor, so a window with continuous ends, HFT144D or the 7-term Blackman-Harris, suits noise, SNR and
+      THD+N next to a strong tone);
     - ENOB = (SINAD_FS - 1.76) / 6.02, with SINAD_FS the ratio of a full-scale sine's power (0.5) to the band power
       outside the fundamental: the effective resolution referred to full scale (equal to the usual ENOB for a
       full-scale tone);

@@ -121,6 +121,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_FILTER_LOAD: return "FILTER_LOAD";
     case CMD_FILTER_APPLY: return "FILTER_APPLY";
     case CMD_FILTER_OFF: return "FILTER_OFF";
+    case CMD_FILTER_TAPS: return "FILTER_TAPS";
     case CMD_GEN_FILTER_LOAD: return "GEN_FILTER_LOAD";
     case CMD_GEN_FILTER_TAPS: return "GEN_FILTER_TAPS";
     case CMD_GEN_FILTER_APPLY: return "GEN_FILTER_APPLY";
@@ -883,6 +884,8 @@ int main(int argc, char** argv) {
     struct FilterStage {
         int64_t load_id = -1;
         uint32_t loaded = 0;  // bit k: section k is staged
+        double taps[kFilterMaxTaps] = {};
+        uint64_t taps_loaded[(kFilterMaxTaps + 63) / 64] = {};  // bit m: tap m is staged (code 98)
         double sos[kFilterMaxSections][5] = {};
     } fstage;
     std::unique_ptr<FilterConfig> fapplied(new FilterConfig());  // zeroed: no filter
@@ -1453,9 +1456,9 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "overlap out of range");
                     break;
                 }
-                if (window > WIN_BLACKMAN_HARRIS_7 || average > AVG_NONE || scaling > SCALE_DENSITY_DB) {
+                if (window >= kWindowKinds || average > AVG_NONE || scaling > SCALE_DENSITY_DB) {
                     DETAIL("requested: window %u (0 to %u), averaging %u (0 to %u), scaling %u (0 to %u)", window,
-                           static_cast<unsigned>(WIN_BLACKMAN_HARRIS_7), average, static_cast<unsigned>(AVG_NONE),
+                           static_cast<unsigned>(kWindowKinds - 1), average, static_cast<unsigned>(AVG_NONE),
                            scaling, static_cast<unsigned>(SCALE_DENSITY_DB));
                     fail(r, &status, 3, "window/averaging out of range");
                     break;
@@ -2053,6 +2056,7 @@ int main(int argc, char** argv) {
                 if (id != fstage.load_id) {
                     fstage.load_id = id;
                     fstage.loaded = 0;
+                    std::memset(fstage.taps_loaded, 0, sizeof(fstage.taps_loaded));
                 }
                 for (int i = 0; i < 5; ++i) fstage.sos[k][i] = r->args[i];
                 fstage.loaded |= 1u << k;
@@ -2060,6 +2064,28 @@ int main(int argc, char** argv) {
                 for (uint32_t b = fstage.loaded; b; b &= b - 1) ++staged;
                 r->results[0] = staged;
                 reply(r, 0, "section staged");
+                break;
+            }
+            case CMD_FILTER_TAPS: {  // eight FIR taps into the staging area (plan Section 64)
+                const int64_t k = r->iargs[0], id = r->iargs[1];
+                if (k < 0 || k >= static_cast<int64_t>(kFilterMaxTaps)) {
+                    fail(r, &status, 3, "tap number out of range");
+                    break;
+                }
+                if (id != fstage.load_id) {
+                    fstage.load_id = id;
+                    fstage.loaded = 0;
+                    std::memset(fstage.taps_loaded, 0, sizeof(fstage.taps_loaded));
+                }
+                for (int64_t i = 0; i < 8 && k + i < static_cast<int64_t>(kFilterMaxTaps); ++i) {
+                    fstage.taps[k + i] = r->args[i];
+                    fstage.taps_loaded[(k + i) / 64] |= uint64_t{1} << ((k + i) % 64);
+                }
+                uint32_t staged = 0;
+                for (uint64_t w : fstage.taps_loaded)
+                    for (uint64_t b = w; b; b &= b - 1) ++staged;
+                r->results[0] = staged;
+                reply(r, 0, "taps staged");
                 break;
             }
             case CMD_FILTER_APPLY:
@@ -2099,6 +2125,28 @@ int main(int argc, char** argv) {
                     }
                     chc.n_parallel = static_cast<uint32_t>(r->iargs[3]);  // the last of the n are summed
                     std::memcpy(chc.sos, fstage.sos, sizeof(double) * 5 * static_cast<size_t>(n));
+                    // args[2]: the staged taps' count (code 98), any taps, in place of the Gaussian (plan Section 64)
+                    const double nt_d = r->args[2];
+                    if (!(nt_d >= 0.0 && nt_d <= static_cast<double>(kFilterMaxTaps)) || nt_d != std::floor(nt_d)) {
+                        fail(r, &status, 3, "tap count out of range");
+                        break;
+                    }
+                    const auto nt = static_cast<uint32_t>(nt_d);
+                    if (nt > 0 && r->args[1] > 0.0) {
+                        fail(r, &status, 3, "a Gaussian width and taps");
+                        break;
+                    }
+                    if (nt > 0) {
+                        bool staged = id == fstage.load_id;
+                        for (uint32_t m = 0; staged && m < nt; ++m)
+                            staged = (fstage.taps_loaded[m / 64] >> (m % 64)) & 1u;
+                        if (!staged) {
+                            fail(r, &status, 3, "taps not all staged");
+                            break;
+                        }
+                        chc.n_taps = nt;
+                        std::memcpy(chc.taps, fstage.taps, sizeof(double) * nt);
+                    }
                     if (r->args[1] > 0.0) {  // the Gaussian FIR, from its width in frames
                         chc.fir_sigma = r->args[1];
                         chc.n_taps = filter_gaussian_taps(r->args[1], chc.taps);

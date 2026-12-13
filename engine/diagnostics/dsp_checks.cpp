@@ -412,6 +412,87 @@ static void check_averaging() {
     welch_free(&w);
 }
 
+// The windows against their sources (framework_plan.md, Section 63; the sources are cited in engine/src/spectrum.cpp,
+// window_fill_d): the equivalent noise bandwidth N sum(w^2) / (sum w)^2 against the value each source prints (Heinzel,
+// Ruediger and Schilling 2002: rectangular Eq. 56, Hann Eq. 71, 4-term Blackman-Harris Eq. 81, HFT90D Eq. 171,
+// HFT116D Eq. 175, HFT144D Eq. 179, to half a unit of the last printed digit) or, for SciPy's flat top and the 7-term
+// Blackman-Harris window, whose sources print none, against (a0^2 + sum_k a_k^2 / 2) / a0^2 of their coefficients;
+// the value at the ends, w(0), zero for Heinzel's flat tops (his Eq. 161); and the leakage of a tone between bins.
+static void check_windows() {
+    std::printf("the windows against their sources\n");
+    struct Ref {
+        WindowKind kind;
+        const char* name;
+        double nenbw;  // bins
+        double tol;
+    };
+    const Ref refs[kWindowKinds] = {
+        {WIN_RECT, "rectangular (Heinzel Eq. 56)", 1.0000, 5e-5},
+        {WIN_HANN, "Hann (Heinzel Eq. 71)", 1.5000, 5e-5},
+        {WIN_BLACKMAN_HARRIS, "Blackman-Harris, 4 terms (Heinzel Eq. 81)", 2.0044, 5e-5},
+        {WIN_FLATTOP, "SciPy's flat top (from its coefficients)", 3.7702464474434287, 1e-12},
+        {WIN_BLACKMAN_HARRIS_7, "Blackman-Harris, 7 terms (from its coefficients)", 2.6319050184450474, 1e-12},
+        {WIN_HFT90D, "HFT90D (Heinzel Eq. 171)", 3.8832, 5e-5},
+        {WIN_HFT116D, "HFT116D (Heinzel Eq. 175)", 4.2186, 5e-5},
+        {WIN_HFT144D, "HFT144D (Heinzel Eq. 179)", 4.5386, 5e-5},
+    };
+    const uint32_t n = 8192;
+    for (const Ref& r : refs) {
+        WelchConfig c = {n, n / 2, 1, r.kind, static_cast<double>(kFs), true};
+        Welch w;
+        welch_init(&w, &c);
+        char what[160];
+        std::snprintf(what, sizeof(what), "%s: equivalent noise bandwidth (bins)", r.name);
+        check(what, welch_enbw_bins(&w), r.nenbw, r.tol);
+        welch_free(&w);
+    }
+    std::vector<double> win(n);
+    for (WindowKind k : {WIN_HFT90D, WIN_HFT116D, WIN_HFT144D}) {
+        window_fill_d(k, n, win.data());
+        double peak = 0;
+        for (double v : win) peak = std::max(peak, std::fabs(v));
+        char what[160];
+        std::snprintf(what, sizeof(what), "%s: w(0) over the peak, 0 for a continuous end (Heinzel Eq. 161)",
+                      window_name(k));
+        check(what, win[0] / peak, 0.0, 1e-15);
+    }
+    // A -20 dBFS tone at 1000 Hz, between bins at 8192 points (170.67 bins), one segment from index 0, the mean level
+    // from 10 to 12 kHz: SciPy's flat top leaks -151.0 dBFS there in this segment (floor_flicker_tool, Section 63);
+    // HFT144D's leakage lies below the float32 tone's own rounding, near -204 dBFS.
+    Generator g;
+    gen_init(&g, 1, kFs);
+    gen_add_tone(&g, 1, 1000.0, 0.1, 0.0, 0, UINT64_MAX, 0);
+    const std::vector<float> x = render(&g, n);
+    gen_free(&g);
+    for (WindowKind k : {WIN_FLATTOP, WIN_HFT144D}) {
+        WelchConfig c = {n, n, 1, k, static_cast<double>(kFs), true};
+        c.average = AVG_NONE;
+        Welch w;
+        welch_init(&w, &c);
+        welch_feed(&w, x.data(), n, 0);
+        std::vector<double> p(welch_bins(&w));
+        welch_power(&w, 0, p.data());
+        double s = 0;
+        int m = 0;
+        for (uint32_t b = 0; b < p.size(); ++b) {
+            const double f = b * welch_bin_hz(&w);
+            if (f >= 10000.0 && f <= 12000.0) {
+                s += p[b];
+                ++m;
+            }
+        }
+        const double level = 10 * std::log10(2 * s / m);
+        char what[160];
+        std::snprintf(what, sizeof(what), "%s: a -20 dBFS tone between bins, mean level 10 to 12 kHz (dBFS)",
+                      window_name(k));
+        if (k == WIN_FLATTOP)
+            check(what, level, -151.0, 0.1);
+        else
+            check(what, level < -190.0 ? 1 : 0, 1, 0);
+        welch_free(&w);
+    }
+}
+
 static void check_cross_spectrum() {
     std::printf("cross-spectral frequency response (H1, H2, coherence)\n");
     // y = h * x + noise, with h = 0.5 delta[n - 3] + 0.25 delta[n - 7] and white noise on y at 1/10 of the signal rms.
@@ -2886,15 +2967,29 @@ static void gf_report(const char* kind, double out_err, double dbl_err) {
 
 static int64_t gf_mod(int64_t n, int64_t L) { return ((n % L) + L) % L; }
 
+// A FIR of an even length that is not symmetric (plan Section 64): 256 taps decaying as 0.97^m, one of them negative,
+// as an imported minimum-phase design might be.
+static std::vector<double> gf_asym_fir() {
+    std::vector<double> h(256);
+    double sum = 0.0;
+    for (size_t m = 0; m < h.size(); ++m) sum += h[m] = std::pow(0.97, static_cast<double>(m));
+    h[3] = -0.4 * h[3];
+    for (double& v : h) v /= sum;
+    return h;
+}
+
 static void check_gen_filter_response() {
     std::printf("generator filter: the response H(f) of Eq. 86 against the impulse response\n");
-    GenFilter* fl[4] = {gf_new(kGfSos, 3, nullptr, 0, nullptr, 0), gf_new(kGfSos, 2, kGfPar, 2, nullptr, 0),
-                        gf_new(nullptr, 0, nullptr, 0, kGfFir, 255), gf_new(kGfSos, 3, kGfPar, 2, kGfFir, 255)};
-    const char* names[4] = {"sections (high-pass 20 Hz, peaking 1 kHz)", "a parallel group after the high-pass",
-                            "a 255-tap FIR", "sections, a parallel group and an FIR"};
+    const std::vector<double> asym = gf_asym_fir();
+    GenFilter* fl[5] = {gf_new(kGfSos, 3, nullptr, 0, nullptr, 0), gf_new(kGfSos, 2, kGfPar, 2, nullptr, 0),
+                        gf_new(nullptr, 0, nullptr, 0, kGfFir, 255), gf_new(kGfSos, 3, kGfPar, 2, kGfFir, 255),
+                        gf_new(nullptr, 0, nullptr, 0, asym.data(), 256)};
+    const char* names[5] = {"sections (high-pass 20 Hz, peaking 1 kHz)", "a parallel group after the high-pass",
+                            "a 255-tap FIR", "sections, a parallel group and an FIR",
+                            "a 256-tap FIR that is not symmetric (plan Section 64)"};
     const double freqs[7] = {5.0, 20.0, 50.0, 1000.0, 3000.0, 15000.0, 23900.0};
     const uint32_t N = 60000;  // the slowest pole decays by 0.998999^60000 = e^-60
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         DdFilter d(fl[i]);
         std::vector<double> h(N);
         for (uint32_t n = 0; n < N; ++n) h[n] = d.step(n == 0 ? 1.0 : 0.0);
@@ -3146,6 +3241,35 @@ static void check_gen_filter_streaming() {
         check("white noise: float32 output against the offline filter (largest, FS)", eo, 0.0, kGfFloatTol);
         check("white noise: the streaming filter in double against it (largest)", ed, 0.0, kGfDoubleTol);
         gen_free(&g);
+    }
+    // White noise through a FIR of an even length that is not symmetric (plan Section 64), the vector sum's path
+    {
+        const std::vector<double> asym = gf_asym_fir();
+        GenFilter* Fa = gf_new(kGfSos, 3, nullptr, 0, asym.data(), 256);
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_noise(&g, 1, 0.1, 5, false, 0, UINT64_MAX, 0);
+        const char* why = gf_prepare(Fa, &g.src[0], 480);
+        check("white noise, 256 taps not symmetric: given a stream (1 = yes)",
+              why == nullptr && g.src[0].gf.stream != nullptr, 1, 0);
+        const uint32_t N = 20000;
+        const std::vector<float> out = render(&g, N);
+        DdFilter d(Fa);
+        GfStream* s = gf_stream_new(Fa);
+        double eo = 0.0, ed = 0.0;
+        for (uint32_t n = 0; n < N; ++n) {
+            const double x = 0.1 * gen_noise_value(&g.src[0], n);
+            const double r = d.step(x);
+            eo = std::max(eo, std::fabs(out[n] - r));
+            ed = std::max(ed, std::fabs(gf_stream_run(s, x) - r));
+        }
+        std::free(s);
+        check("white noise, 256 taps not symmetric: float32 output against the offline filter (largest, FS)", eo, 0.0,
+              kGfFloatTol);
+        check("white noise, 256 taps not symmetric: the streaming filter in double against it (largest)", ed, 0.0,
+              kGfDoubleTol);
+        gen_free(&g);
+        std::free(Fa);
     }
     // A sweep, and the filter's free response after its end: exact for the FIR's length, then faded over the ramp.
     {
@@ -4153,6 +4277,7 @@ int main() {
     check_noise_kinds();
     check_mls_sweep_table_burst();
     check_averaging();
+    check_windows();
     check_cross_spectrum();
     check_trigger();
     check_persistence();

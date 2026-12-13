@@ -3,7 +3,9 @@
 // spectrum and the meters. The page sends the settings being edited as a preview at most ten times a second and draws
 // what the gateway answers (message "filter_view"): the applied filter solid, the edited one dashed, as magnitude and
 // phase against log frequency, and on request the group delay, the impulse response and the step response. Apply
-// loads the edited filter into the engine; a corner can be dragged on the magnitude plot.
+// loads the edited filter into the engine; a corner can be dragged on the magnitude plot. The panel "Imported
+// coefficients" adds coefficients designed by another tool (coeffparse.js; interfaces.md, Section 32), whose sections
+// follow the sides' and whose taps run with the Gaussian low-pass's.
 "use strict";
 
 const $ = id => document.getElementById(id);
@@ -63,14 +65,30 @@ function channels() {
     return $("f-same").checked ? null : [parseInt($("f-channel").value, 10) || 0];
 }
 
+// The imported part as sent: its coefficients while it is on, {on: false} otherwise.
+function importedSettings() {
+    if (!$("f-co-on").checked) return {on: false};
+    const out = {on: true};
+    for (const k of ["form", "fs_hz", "gain", "label", "sos", "zeros", "poles", "fir"]) if (k in imported) out[k] = imported[k];
+    return out;
+}
+
 function settings() {
-    const s = {highpass: sideSettings("highpass"), lowpass: sideSettings("lowpass")};
+    const s = {highpass: sideSettings("highpass"), lowpass: sideSettings("lowpass"), imported: importedSettings()};
     const ch = channels();
     if (ch) s.channels = ch;
     return s;
 }
 
-function setForm(cfg) {
+// The settings into the form; with withImported, the imported part too (on as cfg has it, and its coefficients when
+// it has them), so that a preset leaves the imported part as it is.
+function setForm(cfg, withImported) {
+    if (withImported) {
+        const im = cfg && cfg.imported;
+        $("f-co-on").checked = !!(im && im.on);
+        if (im && im.on) coEditor.load(im);
+        importedControls();
+    }
     for (const side of SIDES) {
         const c = (cfg && cfg[side]) || {};
         if ("on" in c) $(`f-${side}-on`).checked = !!c.on;
@@ -184,7 +202,8 @@ function setup(m) {
     const pre = $("f-preset");
     for (const [k, label] of Object.entries(f.presets)) pre.add(new Option(label, k));
     presetBubble(f);
-    setForm(appliedCfg());
+    if (sampleRate() > 0) coEditor.load({fs_hz: sampleRate()});  // a new import is designed at the input's rate
+    setForm(appliedCfg(), true);
     ready = true;
     schedulePreview();
 }
@@ -261,7 +280,9 @@ function showApplied() {
 function showDiff() {
     const a = view && view.applied ? view.applied.cfg : appliedCfg();
     const p = view && view.preview ? view.preview.cfg : null;
-    const norm = c => JSON.stringify(SIDES.map(s => c && c[s] && c[s].on ? [c[s].type, c[s].order, +c[s].corner_hz] : null));
+    const coeffs = im => im && im.on ? Object.keys(im).filter(k => k !== "on").sort().map(k => [k, im[k]]) : null;
+    const norm = c => JSON.stringify(SIDES.map(s => c && c[s] && c[s].on ? [c[s].type, c[s].order, +c[s].corner_hz] : null)
+                                     .concat([coeffs(c && c.imported)]));
     // the line keeps its room while the settings match (visibility, not hidden), so that nothing below it moves
     $("f-diff").style.visibility = !p || norm(a) === norm(p) ? "hidden" : "";
 }
@@ -665,17 +686,28 @@ for (const side of SIDES) {
             schedulePreview();
         });
 }
+// The imported part (interfaces.md, Section 32): its fields from CoeffParse.editor, disabled while it is off.
+const imported = {form: "fir", fs_hz: 48000, gain: 1, label: "", fir: [1]};
+const coEditor = CoeffParse.editor($("f-co-fields"), imported, {
+    prefix: "f-co",
+    changed: () => { $("f-preset").value = ""; schedulePreview(); },
+    limits: "The input filter holds at most 16 sections with the high-pass, the low-pass and the calibration's " +
+        "equaliser, and 255 taps with the Gaussian low-pass's.",
+});
+function importedControls() { coEditor.setDisabled(!$("f-co-on").checked); }
+importedControls();
+$("f-co-on").addEventListener("change", () => { importedControls(); $("f-preset").value = ""; schedulePreview(); });
 $("f-same").addEventListener("change", () => {
     $("f-channel").disabled = $("f-same").checked;
     $("f-preset").value = "";
-    setForm(appliedCfg());
+    setForm(appliedCfg(), true);
     showApplied();
     offLabel();
     schedulePreview();
 });
 $("f-channel").addEventListener("change", () => {
     $("f-preset").value = "";
-    setForm(appliedCfg());
+    setForm(appliedCfg(), true);
     showApplied();
     offLabel();
     schedulePreview();
@@ -698,7 +730,7 @@ $("f-wrap").addEventListener("change", () => { P.phase.zoom.reset("y"); draw(); 
 $("f-apply").addEventListener("click", () => {
     if (cornersOk()) send({type: "filter", action: "apply", time: timeWanted(), ...settings()});
 });
-$("f-revert").addEventListener("click", () => { $("f-preset").value = ""; setForm(appliedCfg()); schedulePreview(); });
+$("f-revert").addEventListener("click", () => { $("f-preset").value = ""; setForm(appliedCfg(), true); schedulePreview(); });
 $("f-off").addEventListener("click", () => {
     const ch = channels();
     send({type: "filter", action: "off", time: timeWanted(), ...(ch ? {channels: ch} : {}),

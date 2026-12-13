@@ -205,7 +205,8 @@ FILTER_COLUMNS = 89
 FC_FLAGS, FC_SECTIONS, FC_TAPS, FC_SIGMA, FC_START, FC_SETTLED, FC_GENERATION, FC_SETTLE_S, FC_PARALLEL, FC_SOS = \
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9
 FRA_FILTERED_BIT = 1 << 16  # code 70/73, iargs[1]: measure on the filtered input
-WINDOW_CODES = {"rect": 0, "hann": 1, "blackmanharris": 2, "flattop": 3, "blackmanharris7": 4}
+WINDOW_CODES = {"rect": 0, "hann": 1, "blackmanharris": 2, "flattop": 3, "blackmanharris7": 4, "hft90d": 5,
+                "hft116d": 6, "hft144d": 7}
 AVERAGE_CODES = {"linear": 0, "exponential": 1, "peak": 2, "none": 3}
 CROSS_CODES = {"off": 0, "magnitude": 1, "real": 2}
 TRIGGER_TYPES = {"edge": 0, "window": 1, "pulse": 2, "generator": 3}

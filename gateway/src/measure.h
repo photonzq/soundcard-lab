@@ -16,9 +16,10 @@
 
 #include "json.h"
 
-// Main-lobe half width in bins of the windows, by the engine's window code (a K-term cosine sum has its first zero at
-// K bins): rectangular, Hann, Blackman-Harris (4 terms), flat top (5 terms), Blackman-Harris (7 terms); `def` for any
-// other code (measure.py, LOBE_BY_CODE).
+// Main-lobe half width in bins of the windows, by the engine's window code, the first zero of each window's response
+// (sources in processing.cpp, kLobeHalfWidth): rectangular, Hann, Blackman-Harris (4 terms), SciPy's flat top
+// (5 terms), Blackman-Harris (7 terms), HFT90D, HFT116D, HFT144D; `def` for any other code (measure.py,
+// LOBE_BY_CODE).
 int meas_lobe_by_code(int code, int def);
 
 // Power gain of the A-weighting at f (Hz), 1 at 1 kHz: the analytic expression of IEC 61672-1, Annex E, with the pole

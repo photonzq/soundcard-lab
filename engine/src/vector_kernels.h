@@ -19,6 +19,13 @@ void vk_sqrt_u8(const double* buf, uint64_t n, double scale, uint8_t* out);
 // this build has no such kind.
 bool vk_sqrt_u8_kind(VectorKind kind, const double* buf, uint64_t n, double scale, uint8_t* out);
 
+// The FIRs' sum (gen_filter.cpp, gf_stream_run; input_filter.cpp, the FIR; plan Section 64): sum over i < n of
+// a[i] b[i] in double. The vector kinds keep four (SSE2, NEON) or eight (AVX) partial sums, without fused multiply-adds,
+// so their result differs from the plain loop's only by rounding, at most about n eps times the sum of |a[i] b[i]|.
+double vk_dot(const double* a, const double* b, uint32_t n);
+// The same with the given kind, for the checks and the benchmark: false when this processor or build has no such kind.
+bool vk_dot_kind(VectorKind kind, const double* a, const double* b, uint32_t n, double* out);
+
 // The kind vk_sqrt_u8 uses on this processor, and a kind's name.
 VectorKind vk_best();
 const char* vk_name(VectorKind kind);

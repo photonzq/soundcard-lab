@@ -11,10 +11,13 @@
 
 const FftDialog = (() => {
     const $ = id => document.getElementById(id);
-    // The windows' equivalent noise bandwidth in bins, N sum(w^2) / (sum w)^2 for the engine's coefficients
-    // (engine/src/spectrum.cpp): what the spectrum's noise is read in, ENBW times fs/N.
-    const ENBW_BINS = {rect: 1.0, hann: 1.5, blackmanharris: 2.004352935723232, flattop: 3.770290104008657,
-                       blackmanharris7: 2.631905310326395};
+    // The windows' equivalent noise bandwidth in bins, N sum(w^2) / (sum w)^2 (Heinzel, Ruediger and Schilling 2002,
+    // Eq. 21, p. 14), which for the engine's periodic cosine sums (engine/src/spectrum.cpp, with the coefficients'
+    // sources) is (a0^2 + sum_k a_k^2 / 2) / a0^2 at every length: what the spectrum's noise is read in, ENBW times
+    // fs/N. frontend/checks/processing_checks.py recomputes each value from the coefficients.
+    const ENBW_BINS = {rect: 1.0, hann: 1.5, blackmanharris: 2.0043529382170475, flattop: 3.7702464474434287,
+                       blackmanharris7: 2.6319050184450474, hft90d: 3.8831671655349997, hft116d: 4.21861028930838,
+                       hft144d: 4.5386047886163166};
     let cfg = null;  // the dialog's target while it is open (open())
 
     const enbwBins = win => ENBW_BINS[win] || 1.0;

@@ -506,8 +506,18 @@ node frontend\checks\genfilter_page_check.js
 checks the filter editor of a generator source without the engine and without sound (the gateway's designs and
 messages are checked by `gateway/checks/gen_check`). It runs `genfilter.js` in Node and checks the editor: its dialog and information icons, opened without being modal and shut by Close and Escape, blocks of every
 kind added, edited, bypassed, moved and removed, the preview, apply and off messages with the slot's name, a view
-drawn, the filter boxes' text, Revert, the FRA's slot held during a run, and the pages' markup (no filter lines in
-the dialogs or on the FRA page).
+drawn, the filter boxes' text, Revert, the FRA's slot held during a run, the coefficients block (taps pasted, zeros
+and poles as MATLAB shows them, a line that cannot be read, sections with scale values, a design without a constant
+delay), and the pages' markup (no filter lines in the dialogs or on the FRA page).
+
+```powershell
+node frontend\checks\coeffparse_check.js
+```
+
+checks the parser of imported coefficients (`coeffparse.js`; interfaces.md, Section 32) on the forms other tools
+write them in (SciPy's and NumPy's printouts, Python lists, MATLAB's matrices and exported files, CSV files with commas
+or semicolons, complex numbers as Python and MATLAB write them), what it refuses, its limits, and the editor's text
+read back to the same numbers.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\generator_render_check.py

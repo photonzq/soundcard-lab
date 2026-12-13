@@ -25,11 +25,15 @@
 //                       the smallest power of two not below 4L: the wanted level, linear in dB against log frequency and
 //                       held beyond the first and last points, sampled at k fs / M, shifted by (L - 1)/2, transformed
 //                       back, cut to L taps and weighted by the symmetric Hann window (plan, Eqs. 94 and 95).
+//   coefficients        Coefficients designed by another tool at the output's rate (coeff_import.h; interfaces.md,
+//                       Section 32): second-order sections, zeros, poles and gain paired into sections as
+//                       scipy.signal.zpk2sos pairs them, or FIR taps of any length and shape.
 //
 // The sections are the blocks' sections in their order, then the parallel group; the FIR is the convolution of the
-// FIR blocks' taps (the Gaussian low-pass and the responses), symmetric, so its delay is (L - 1) / (2 fs). The limits
-// are those of interfaces.md, Section 25.1: at most 48 sections, at most 8 of them parallel, at most 4095 taps (odd); a
-// design that exceeds one is refused with the block named. Noise, sweeps and the other kinds without a period take the
+// FIR blocks' taps (the Gaussian low-pass, the responses and the imported taps). A symmetric or antisymmetric FIR has
+// the constant delay (L - 1) / (2 fs); any other (linear_phase false) has none, and delay_ms is NaN (null in JSON). The
+// limits are those of interfaces.md, Section 25.1: at most 48 sections, at most 8 of them parallel, at most 4095 taps
+// (a response block's own taps odd, the rest any number); a design that exceeds one is refused with the block named. Noise, sweeps and the other kinds without a period take the
 // filter in a streaming FIR of at most 1023 taps (streaming_ok).
 #pragma once
 
@@ -39,6 +43,7 @@
 #include <string>
 #include <vector>
 
+#include "coeff_import.h"
 #include "yyjson.h"
 
 typedef std::array<double, 6> GfRow;  // b0 b1 b2 1 a1 a2
@@ -68,6 +73,7 @@ struct GfBlock {
     std::vector<double> gains_db;
     std::vector<std::array<double, 2>> points;  // response: [f, dB]
     int64_t taps;
+    CoeffSet coeffs;  // coefficients (plan Section 64)
 };
 
 // A design (genfilter.design): ok, the problems (a refusal's reason first), the summary, the blocks as stored, the
@@ -81,7 +87,8 @@ struct GfDesign {
     std::vector<GfRow> sos, par;
     std::vector<double> taps;
     int sections, parallel, length;
-    double delay_ms;
+    bool linear_phase;  // no FIR, or a symmetric or antisymmetric one
+    double delay_ms;    // the FIR's constant delay; NaN when it is not linear phase
     bool streaming_ok;
     std::vector<int> sos_block;
     int par_block;

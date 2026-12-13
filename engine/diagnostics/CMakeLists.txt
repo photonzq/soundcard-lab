@@ -24,6 +24,8 @@ add_engine_diagnostic(triggered_average_checks engine_core)
 add_engine_diagnostic(meters_checks engine_core)
 add_engine_diagnostic(pass_checks engine_core)
 add_engine_diagnostic(filter_feed_tool engine_core)
+# Floor flicker and phase-noise-like skirts with one tone (framework_plan.md, Section 63).
+add_engine_diagnostic(floor_flicker_tool engine_test_source)
 add_engine_diagnostic(platform_checks engine_platform)
 add_engine_diagnostic(layout_dump engine_platform)
 # The input's controls (interfaces.md, Section 28.8): the parsers against the Linux test machine's saved data, the
@@ -35,7 +37,7 @@ if(NOT WIN32)
     target_compile_definitions(input_controls_checks PRIVATE SCM_HAVE_TOOL_RUN=1)
 endif()
 add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks simd_checks fra_periodic_checks fra_snr_checks spectrum_extras_checks triggered_average_checks meters_checks pass_checks filter_feed_tool
-                  platform_checks layout_dump input_controls_checks)
+                  floor_flicker_tool platform_checks layout_dump input_controls_checks)
 
 if(WIN32)
     add_engine_diagnostic(device_lister engine_win)

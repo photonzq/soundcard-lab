@@ -369,7 +369,10 @@
                     <option value="524288">524288</option>
                 </select>
                 <select id="window" hidden>
-                    <option value="flattop" selected>Flat top</option>
+                    <option value="hft144d" selected>Flat top, HFT144D</option>
+                    <option value="hft116d">Flat top, HFT116D</option>
+                    <option value="hft90d">Flat top, HFT90D</option>
+                    <option value="flattop">Flat top, SciPy</option>
                     <option value="blackmanharris7">Blackman-Harris, 7 terms</option>
                     <option value="blackmanharris">Blackman-Harris, 4 terms</option>
                     <option value="hann">Hann</option>
@@ -528,7 +531,10 @@
                 <select id="sg-window" hidden>
                     <option value="hann" selected>Hann</option>
                     <option value="blackmanharris">Blackman-Harris, 4 terms</option>
-                    <option value="flattop">Flat top</option>
+                    <option value="hft144d">Flat top, HFT144D</option>
+                    <option value="hft116d">Flat top, HFT116D</option>
+                    <option value="hft90d">Flat top, HFT90D</option>
+                    <option value="flattop">Flat top, SciPy</option>
                     <option value="rect">Rectangular</option>
                 </select>
                 <label for="sg-overlap">Overlap</label>
@@ -768,7 +774,7 @@
     <div class="buttons dialog-buttons"><button id="knob-close" type="button">Close</button></div>
 </dialog>
 <dialog id="fft-dialog" class="floating fft-dialog" aria-labelledby="fft-title">
-    <h2><span id="fft-title">FFT length and window</span><button type="button" class="info" id="fft-about-i" data-info="fft-about" aria-label="Information">&#xE946;</button><span id="fft-about" class="info-pop" popover="manual">Each row is one FFT length N at the stream's sample rate fs. Bin: the spacing of the spectrum's points, fs/N. ENBW: the window's equivalent noise bandwidth, the width a noise density is read in, ENBW bins times fs/N; a longer length or a narrower window gives a smaller one. Segment: the stretch of signal one FFT takes, N/fs. New frame every: how often a new FFT frame comes with the overlap set, (1 - overlap) N/fs. A click on a row applies its length; the dialog stays open.</span></h2>
+    <h2><span id="fft-title">FFT length and window</span><button type="button" class="info" id="fft-about-i" data-info="fft-about" aria-label="Information">&#xE946;</button><span id="fft-about" class="info-pop" popover="manual">Each row is one FFT length N at the stream's sample rate fs. Bin: the spacing of the spectrum's points, fs/N. ENBW: the window's equivalent noise bandwidth, the width a noise density is read in, ENBW bins times fs/N; a longer length or a narrower window gives a smaller one. Segment: the stretch of signal one FFT takes, N/fs. New frame every: how often a new FFT frame comes with the overlap set, (1 - overlap) N/fs. Window: a flat top reads a tone's level to within 0.01 dB wherever the tone lies between two bins. HFT144D, HFT116D and HFT90D (Heinzel et al. 2002) end smoothly at the segment's ends, so their leakage falls 18 dB per octave from −144, −117 and −90 dB; SciPy's flat top steps there, so a tone between bins leaks a skirt that falls only 6 dB per octave and changes from frame to frame. A click on a row applies its length; the dialog stays open.</span></h2>
     <div class="form">
         <label for="fft-window">Window</label>
         <select id="fft-window"></select>

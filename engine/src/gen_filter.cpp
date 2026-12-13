@@ -9,6 +9,7 @@
 #include "generator.h"
 #include "input_filter.h"
 #include "nco.h"
+#include "vector_kernels.h"
 
 static const double kPi = 3.14159265358979323846;
 
@@ -347,9 +348,7 @@ double gf_stream_run(GfStream* s, double x) {
         s->hist[s->pos] = x;
         s->hist[s->pos + L] = x;
         const double* h = s->hist + s->pos;  // h[m] = x[n - m]
-        double y = 0.0;
-        for (uint32_t m = 0; m < L; ++m) y += s->fir[m] * h[m];
-        x = y;
+        x = vk_dot(s->fir, h, L);  // with the processor's vector instructions (plan Section 64)
     }
     return x;
 }
@@ -802,7 +801,7 @@ const char* gf_bank_apply(GfBank* b, GenCommandQueue* q, Generator* staging, uin
     if (S < 0 || S > static_cast<int64_t>(kGfMaxSections)) return "sections: 0 to 48";
     if (P < 0 || P > static_cast<int64_t>(kGfMaxParallel)) return "parallel sections: 0 to 8";
     if (P > S) return "more parallel than sections";
-    if (L < 0 || L > static_cast<int64_t>(kGfMaxTaps) || (L > 0 && L % 2 == 0)) return "taps: 0 or odd, at most 4095";
+    if (L < 0 || L > static_cast<int64_t>(kGfMaxTaps)) return "taps: 0 to 4095";  // any length (plan Section 64)
     if (!(std::fabs(fs_designed - b->fs) < 0.5)) return "designed for another rate";
     const GfStage* st = &b->stage[f];
     if (S > 0 || L > 0) {

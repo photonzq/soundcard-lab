@@ -40,7 +40,9 @@ const elements = {};
 const listeners = {};
 function element(id, props) {
     const el = Object.assign({id, value: "", checked: false, disabled: false, hidden: false, textContent: "",
-        className: "", title: "", style: {}, dataset: {}, options: [], offsetParent: {},
+        className: "", title: "", style: {}, dataset: {}, options: [], offsetParent: {}, children: [],
+        append(...xs) { this.children.push(...xs); },
+        replaceChildren(...xs) { this.children = xs; },
         setAttribute() {},
         addEventListener(type, fn) { ((listeners[id] = listeners[id] || {})[type] = listeners[id][type] || []).push(fn); },
         add(opt) { this.options.push(opt); if (this.options.length === 1) this.value = opt.value; }}, props);
@@ -76,6 +78,17 @@ for (const id of ["f-mag", "f-phase", "f-gd", "f-imp", "f-step"]) {
     c.getBoundingClientRect = () => ({left: 0, top: 0, width: 700, height: 200});
 }
 
+// The elements the coefficients' editor makes (coeffparse.js): found by their id once it is set, their listeners kept
+// by that id as filters.html's elements' are.
+function made(tag) {
+    const el = element("", {tagName: tag.toUpperCase(),
+        addEventListener(type, fn) { const k = this.id; ((listeners[k] = listeners[k] || {})[type] = listeners[k][type] || []).push(fn); },
+        click() {}});
+    delete elements[""];
+    let own = "";
+    Object.defineProperty(el, "id", {get() { return own; }, set(v) { own = v; elements[v] = el; }, configurable: true});
+    return el;
+}
 const sent = [];
 let clock = 0;
 class FakeSocket {
@@ -87,7 +100,7 @@ const sandbox = {
     console, Math, JSON, Object, Array, Number, String, Infinity, isFinite, parseFloat, parseInt, Proxy, Map, Set,
     window: {devicePixelRatio: 1, addEventListener() {}},
     location: {host: "127.0.0.1:8765"},
-    document: {getElementById: id => elements[id] || element(id, {}), documentElement: {}},
+    document: {getElementById: id => elements[id] || element(id, {}), documentElement: {}, createElement: made},
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
     requestAnimationFrame: cb => cb(),
     ResizeObserver: class { observe() {} },
@@ -98,7 +111,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "replies.js", "units.js", "filters.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "coeffparse.js", "filters.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = m => run("ws").onmessage({data: JSON.stringify(m)});
 const fire = (id, type) => ((listeners[id] || {})[type] || []).forEach(fn => fn({}));
@@ -451,6 +464,53 @@ check("FLT-19: with the Gaussian FIR the Order row is hidden, list and label (1 
       elements["f-lowpass-order"].hidden && elements["f-lowpass-order-label"].hidden ? 1 : 0, 1, 0);
 elements["f-lowpass-type"].value = "butterworth";
 fire("f-lowpass-type", "change");
+
+// The imported coefficients (interfaces.md, Section 32): the editor's fields in the panel, sent with the sides.
+console.log("imported coefficients");
+m = last("preview");
+check("while the panel is off the preview carries imported: {on: false} (1 = yes)",
+      m.imported && m.imported.on === false && Object.keys(m.imported).length === 1 ? 1 : 0, 1, 0);
+check("its fields are disabled while it is off (1 = yes)",
+      elements["f-co-form"].disabled && elements["f-co-fir"].disabled && elements["f-co-gain"].disabled ? 1 : 0, 1, 0);
+elements["f-co-on"].checked = true;
+fire("f-co-on", "change");
+m = last("preview");
+check("ticked: enabled, and the preview carries one tap of 1 designed at the input's rate, 48 kHz (1 = yes)",
+      !elements["f-co-fir"].disabled && m.imported.on && m.imported.form === "fir" && m.imported.fir.join() === "1" &&
+          m.imported.fs_hz === 48000 && m.imported.gain === 1 ? 1 : 0, 1, 0);
+elements["f-co-fir"].value = "b = [0.25 0.5 0.25];";
+fire("f-co-fir", "input");
+m = last("preview");
+check("taps typed as MATLAB writes them are sent: 0.25, 0.5, 0.25 (1 = yes)",
+      m.imported.fir.join() === "0.25,0.5,0.25" ? 1 : 0, 1, 0);
+elements["f-co-gain"].value = "0.5 4";
+fire("f-co-gain", "input");
+check("a gain of several numbers is their product, 2 (1 = yes)", last("preview").imported.gain === 2 ? 1 : 0, 1, 0);
+elements["f-co-form"].value = "sos";
+fire("f-co-form", "change");
+m = last("preview");
+check("another form: a box for the sections, the taps dropped from what is sent (1 = yes)",
+      elements["f-co-sos"] && m.imported.form === "sos" && !("fir" in m.imported) ? 1 : 0, 1, 0);
+elements["f-co-sos"].value = "1, 2, 1, 1, -0.5, 0.25";
+fire("f-co-sos", "input");
+fire("f-apply", "click");
+m = last("apply");
+check("Apply sends the sections with the sides (1 = yes)",
+      m && m.imported.on && m.imported.sos.length === 1 && m.imported.sos[0].join() === "1,2,1,1,-0.5,0.25" &&
+          m.highpass.on ? 1 : 0, 1, 0);
+const st = stateMsg();
+st.filter.channels = {0: {summary: "imported FIR, 2 taps", cfg: {highpass: {on: false}, lowpass: {on: false},
+    imported: {on: true, form: "fir", fs_hz: 48000, gain: 3, label: "lp.csv", fir: [1, -2]}}}};
+deliver(st);
+fire("f-revert", "click");
+m = last("preview");
+check("Revert to an applied filter with an imported part: ticked, its taps in the box and sent (1 = yes)",
+      elements["f-co-on"].checked && elements["f-co-fir"].value === "1\n-2" && elements["f-co-gain"].value === "3" &&
+          m.imported.fir.join() === "1,-2" && m.imported.label === "lp.csv" ? 1 : 0, 1, 0);
+const html2 = fs.readFileSync(path.join(WEB, "filters.html"), "utf8");
+check("filters.html loads coeffparse.js before filters.js (1 = yes)",
+      html2.indexOf("/static/coeffparse.js") > 0 && html2.indexOf("/static/coeffparse.js") < html2.indexOf("/static/filters.js")
+          ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

@@ -263,7 +263,7 @@ static const char kStateDefaults[] =
       R"json("spectrum":{)json"
         R"json("average":"none","count":100,"cross":"off","hold":false,"length_by":"unbounded","nfft":8192,)json"
         R"json("overlap":0.5,"pair":[0,1],"reject_overload":false,"seconds":1.0,"triggered":false,"vector":false,)json"
-        R"json("window":"flattop")json"
+        R"json("window":"hft144d")json"
       R"json(},)json"
       R"json("status":"looking for the engine",)json"
       R"json("sweep":{"done":0,"phase":"idle","run":0,"running":false,"slot":null,"total":0},)json"

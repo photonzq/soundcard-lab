@@ -48,7 +48,11 @@ static const char* const kTrigSlopes[] = {"rising", "falling", "either"};
 static const char* const kTrigModes[] = {"auto", "normal", "single", "free"};
 static const char* const kPulseConds[] = {"shorter", "longer", "inside", "outside"};
 static_assert(TRIG_GENERATOR == 3 && SLOPE_EITHER == 2 && TRIG_FREE == 3 && PULSE_OUTSIDE == 3, "trigger codes");
-static_assert(WIN_BLACKMAN_HARRIS_7 == 4 && AVG_NONE == 3 && CROSS_REAL == 2, "spectrum codes");
+static_assert(WIN_HFT144D == 7 && kWindowKinds == static_cast<uint32_t>(kProcWindows) && AVG_NONE == 3 &&
+                  CROSS_REAL == 2,
+              "spectrum codes");
+// The spectrum's window when a message or the state names none: Heinzel's HFT144D (framework_plan.md, Section 63).
+static const char* const kSpectrumDefaultWindow = "hft144d";
 
 // ---- the part's state ---------------------------------------------------------------------------------------------------
 
@@ -162,7 +166,8 @@ MainCmd main_spectrum_command(yyjson_mut_val* c, double fs) {
         (jbool(c, "vector", false) && jbool(c, "triggered", false) && jstr(c, "average", "none") != "peak" ?
              (1 << 18) : 0);
     cmd.args = {jnum(c, "overlap", 0.5), kSpectrumPublishS};
-    cmd.iargs = {jint(c, "nfft", 8192), std::max(0, window_code(jstr(c, "window", "flattop").c_str())), avg,
+    cmd.iargs = {jint(c, "nfft", 8192), std::max(0, window_code(jstr(c, "window", kSpectrumDefaultWindow).c_str())),
+                 avg,
                  main_spectrum_count(c, fs)};
     return cmd;
 }
@@ -358,7 +363,7 @@ static void configure_spectrum() {
         pb = static_cast<double>(yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 1)));
     }
     Spectrum* sp = &g_ref_spec;
-    spectrum_configure(sp, jnum(c, "nfft", 8192), window_code(jstr(c, "window", "flattop").c_str()),
+    spectrum_configure(sp, jnum(c, "nfft", 8192), window_code(jstr(c, "window", kSpectrumDefaultWindow).c_str()),
                        index_of(kAverageModes, 4, jstr(c, "average", "none")),
                        index_of(kLengths, 3, jstr(c, "length_by", "unbounded")), jnum(c, "count", 100),
                        jnum(c, "seconds", 1.0), std::min(index_of(kCrossKinds, 5, jstr(c, "cross", "off")), 2), has_pair, pa, pb,
@@ -879,7 +884,7 @@ struct SpecKeys {
 static SpecKeys spec_keys(yyjson_mut_val* c) {
     SpecKeys k;
     k.nfft = jint(c, "nfft", 8192);
-    k.window = jstr(c, "window", "flattop");
+    k.window = jstr(c, "window", kSpectrumDefaultWindow);
     k.overlap = jnum(c, "overlap", 0.5);
     k.average = jstr(c, "average", "none");
     k.length_by = jstr(c, "length_by", "unbounded");
@@ -1028,7 +1033,8 @@ void main_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         jset_num(d, spec, "bin_hz", fs / static_cast<double>(nfft));
         jset_int(d, spec, "target", main_spectrum_count(sc, fs));
         jset_int(d, spec, "hop", hop_from_overlap(nfft, jnum(sc, "overlap", 0.5)));
-        jset_num(d, spec, "enbw_bins", window_enbw_bins(window_code(jstr(sc, "window", "flattop").c_str())));
+        jset_num(d, spec, "enbw_bins",
+                 window_enbw_bins(window_code(jstr(sc, "window", kSpectrumDefaultWindow).c_str())));
         if (G->results == nullptr && g_have_ref_spec) {
             jset_bool(d, spec, "hold", g_ref_spec.hold);
             jset_bool(d, spec, "complete", spectrum_complete(&g_ref_spec));

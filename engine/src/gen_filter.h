@@ -48,7 +48,7 @@ constexpr uint32_t kGfSourceSlot0 = 4;  // the filter slot of source number 0
 constexpr uint32_t kGfFraSlot = 12;     // the FRA's reserved source
 constexpr uint32_t kGfMaxSections = 48;
 constexpr uint32_t kGfMaxParallel = 8;
-constexpr uint32_t kGfMaxTaps = 4095;        // an odd number; the exact kinds take any length up to it
+constexpr uint32_t kGfMaxTaps = 4095;        // any length up to it, symmetric or not (plan Section 64)
 constexpr uint32_t kGfMaxStreamTaps = 1023;  // the streaming kinds (plan, Eq. 92)
 
 // One filter: `sections` sections (b0, b1, b2, a1, a2; a0 = 1), the last `parallel` of them summed, then `taps` taps.

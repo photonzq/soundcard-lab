@@ -11116,12 +11116,13 @@ L_\mathrm{d} = 10\log_{10}\frac{P_m / B_N}{0.5\ \mathrm{FS^2/Hz}} = L_\mathrm{p}
 $$
 
 in dBFS/√Hz: ten times the logarithm of a power density is twenty times that of the amplitude density, which is its
-square root ([A4], Eq. (25), p. 16), so the number is the same in dBFS/Hz and in dBFS/√Hz, and the calibrated units
-read as V/√Hz does. For the default spectrum, the flat-top window (NENBW = 3.7703 bins) with 8192 points at 48 kHz
-($\Delta f = 48\,000/8192 = 5.859375$ Hz), $B_N = 3.7703 \times 5.859375 = 22.09$ Hz and every value moves by
-$-10\log_{10}22.09 = -13.44$ dB. Relative to 1 FS²/Hz the same density reads $10\log_{10}2 = 3.01$ dB lower. Broadband
-noise then reads the same whatever the FFT length and window; a tone reads lower by $10\log_{10}B_N$ and rises by 3 dB
-for each doubling of the FFT length.
+square root ([A4], Eq. (25), p. 16), so the number is the same in dBFS/Hz and in dBFS/√Hz, and the calibrated units read
+as V/√Hz does. For the default spectrum, HFT144D (NENBW = 4.5386 bins, Section 63) with 8192 points at 48 kHz
+($\Delta f = 48\,000/8192 = 5.859375$ Hz), $B_N = 4.5386 \times 5.859375 = 26.59$ Hz and every value moves by
+$-10\log_{10}26.59 = -14.25$ dB; with SciPy's flat top (NENBW = 3.7703 bins), the default before Section 63,
+$B_N = 22.09$ Hz and the shift is $-13.44$ dB. Relative to 1 FS²/Hz the same density reads $10\log_{10}2 = 3.01$ dB
+lower. Broadband noise then reads the same whatever the FFT length and window; a tone reads lower by $10\log_{10}B_N$
+and rises by 3 dB for each doubling of the FFT length.
 
 The cross-spectrum's row, $10\log_{10}(2\lvert G_{ab}\rvert)$ or $10\log_{10}(2\,\mathrm{Re}\,G_{ab})$ (Section 10),
 scales as a power and takes the same shift, giving the cross-spectral density in dBFS/√Hz. Its part that the two
@@ -11333,6 +11334,531 @@ Figure 159 shows the two cases beside the lost device.
 Not checked by a program: an interface plugged in while the engine runs, which the user checks by plugging it in,
 refreshing the device list and choosing it.
 
+## 63. The floor's flicker beside a tone, and flat-top windows whose ends do not step
+
+The user saw the main page's noise floor flicker while a single tone played, and in loopbacks more phase noise around
+the tone than expected, and asked whether that is expected, to check it with generated data, to consider sampling
+artifacts and to check the implementation. A floor that moves from frame to frame and a skirt that looks like phase
+noise both misreport a converter or a device under test, and the window that decides both is the main page's default,
+from which every spectrum starts. This section shows, on generated data run through the engine's own code, that both
+came from that default, SciPy's flat-top window: its value at a frame's ends is not zero, so the step that a tone
+between bins makes there leaks into the whole band and changes with the tone's phase from frame to frame. It then gives
+what sampling faults and jitter would look like instead, the flat-top windows of Heinzel et al. [A4] that the user chose
+in its place, with HFT144D the default, and the source of every number in the windows' tables.
+
+### 63.1 A window whose ends step leaks the tone's phase into the whole band
+
+Every window of the engine is a periodic cosine sum, $w_n = \sum_{k=0}^{K-1} (-1)^k a_k \cos(2\pi k n / N)$ for
+$n = 0, \dots, N-1$, with every $a_k \ge 0$ ([A4], Section C.7, Eqs. (84) and (85), p. 33, whose $c_k$ is $(-1)^k a_k$).
+Its value at the frame's ends, $n = 0$ and, continued periodically, $n = N$, is
+
+$$
+w(0) = \sum_{k=0}^{K-1} (-1)^k a_k . \tag{239}
+$$
+
+For SciPy's flat top ($K = 5$),
+$w(0) = 0.21557895 - 0.41663158 + 0.277263158 - 0.083578947 + 0.006947368 = -4.21051 \times 10^{-4}$; for the 4-term
+Blackman-Harris window $0.35875 - 0.48829 + 0.14128 - 0.01168 = 6.0 \times 10^{-5}$; for the 7-term window
+$5.91 \times 10^{-8}$. For Hann and for Heinzel's HFT90D, HFT116D and HFT144D it is zero, which is the condition
+$1 + \sum_k c_k = 0$ of [A4], Eq. (161), p. 45, with $c_0 = 1$.
+
+The transform of such a window at an angle $\theta$ is a sum of shifted transforms of the rectangular window,
+$W(\theta) = \sum_k (c_k/2)\,[D(\theta - 2\pi k/N) + D(\theta + 2\pi k/N)]$ with
+$D(\theta) = \sum_{n=0}^{N-1} e^{-i\theta n}$. Far from the main lobe, $\lvert\theta\rvert \gg 2\pi K/N$, every shifted
+$D$ is close to $D(\theta)$, so that $W(\theta) \approx D(\theta)\sum_k c_k = w(0)\,D(\theta)$: far from a tone, a
+cosine-sum window leaks as the rectangular window does, scaled by its value at the ends. The spectrum divides the power
+by $(\sum_n w_n)^2 = (a_0 N)^2$, and the rectangular window's by $N^2$, so in each FFT frame
+
+$$
+L_w(m) \approx L_\mathrm{rect}(m) + 20\log_{10}\left\lvert \frac{w(0)}{a_0} \right\rvert , \tag{240}
+$$
+
+where $L(m) = 10\log_{10}(2P_m)$ dBFS is bin $m$'s level as the page shows it (Section 60.1). For SciPy's flat top the
+last term is $20\log_{10}(4.21051 \times 10^{-4}/0.21557895) = -54.19$ dB.
+
+The rectangular window's leakage far above a tone comes from the step that the frame's ends make in the periodically
+continued signal. A tone $x(t) = A\sin(2\pi f_0 t + \varphi)$ sampled at $f_s$, in a frame that starts at sample $s$,
+where its phase is $\varphi_s$, steps by $x(s) - x(s+N)$ across the ends, and a step $J$ there puts
+$\lvert J\rvert / (2\sin(\pi m/N))$ into bin $m$ (the transform of a sawtooth). The window multiplies the step by
+$w(0)$, so that far above the tone, $m \gg \kappa$ with $\kappa = f_0 N/f_s$ the tone's position in bins,
+
+$$
+L(m) \approx 20\log_{10}\frac{\lvert w(0)\rvert\,\lvert x(s) - x(s+N)\rvert}{a_0 N \sin(\pi m/N)} , \qquad
+\lvert x(s) - x(s+N)\rvert = 2A\,\lvert\sin(\pi\kappa)\rvert\,\lvert\cos(\varphi_s + \pi\kappa)\rvert . \tag{241}
+$$
+
+The step, and with it the leakage, is zero only for a tone on a bin, $\kappa$ whole. Otherwise it depends on the tone's
+phase at the frame's start, which moves from frame to frame by $2\pi f_0 H/f_s$ for a hop of $H$ samples: that is the
+flicker.
+
+For the main page's default analysis ($N = 8192$, $f_s = 48$ kHz, 50 % overlap so that $H = 4096$, no averaging) and a
+tone of 1000 Hz at $-20$ dBFS ($A = 0.1$): $\kappa = 1000 \times 8192/48\,000 = 170.667$,
+$\lvert\sin(\pi\kappa)\rvert = \sin(0.667\pi) = 0.866$, and at 11 kHz ($m = 1877.3$) $\sin(\pi m/N) = 0.6593$. The
+largest step gives
+$20\log_{10}[4.21051 \times 10^{-4} \times 2 \times 0.1 \times 0.866/(0.21557895 \times 8192 \times 0.6593)] = 20\log_{10}(7.293 \times 10^{-5}/1164.4) = -144.06$
+dBFS. The phase advances by $1000 \times 4096/48\,000 = 85\tfrac{1}{3}$ cycles per hop, so that
+$\lvert\cos(\varphi_s + \pi\kappa)\rvert$ takes the values 1, 0.5 and 0.5 in turn, and the band from 10 to 12 kHz should
+read $-144.06$, $-150.08$ and $-150.08$ dBFS in a cycle of three frames. The engine reads $-144.0$, $-149.0$ and
+$-151.0$ dBFS; the $\pm 1$ dB is the step in the slope across the ends, which Eq. (241) leaves out and Eq. (240) keeps.
+A tone of 997 Hz has $\kappa = 170.155$ and $\lvert\sin(\pi\kappa)\rvert = 0.4741$; its phase advances by 0.0773 cycles
+per hop, so that the cosine sweeps from 1 to 0 and back every 6.5 frames (0.55 s), and the band swings between $-149.30$
+dBFS, which Eq. (241) gives for the largest step, and $-171.7$ dBFS (Figure 161); the engine's highest frame reads
+$-149.3$ dBFS.
+
+Eq. (241) also gives the skirt's shape: $1/\sin(\pi m/N)$, a fall of 6 dB per octave away from the tone, which beside a
+tone looks like the pedestal of phase noise (Figure 160). A window whose value at the ends is zero also has a zero slope
+there, since every cosine's derivative vanishes at $n = 0$, so that its first step is in the second derivative and its
+sidelobes fall as $f^{-3}$, 18 dB per octave ([A4], Section D.3, p. 45, the text after Eq. (161)).
+
+### 63.2 Measured on generated data with the engine's code
+
+`engine/diagnostics/floor_flicker_tool.cpp` renders the tone with the engine's generator (`gen_render`, in packets of
+480 frames as the render thread renders them), feeds it in packets to the engine's spectrum (`welch_feed` and
+`welch_power`, averaging `AVG_NONE` as the page's default), and reads the mean level of four bands in each of the 139
+frames of 12 s. `scripts_archive/floor_flicker/flicker_reference.py` computes the same frames with NumPy and SciPy's own
+windows: the engine agrees to $5 \times 10^{-5}$ dB in every frame and band above $-180$ dBFS and in every bin of three
+frames' spectra above $-180$ dBFS, and its flat-top and 4-term Blackman-Harris coefficients give SciPy's windows exactly
+(largest difference 0). Eq. (240), with the rectangular window's level in the same frame, reproduces the flat top's
+level to a median difference of 0.00 dB from 3 kHz above the tone on, and of 0.28 dB at 300 to 500 Hz above it.
+Table 121 gives two of the bands.
+
+*Table 121. The mean level in two bands of each FFT frame, without averaging, for a tone at $-20$ dBFS ($N$ = 8192,
+$f_s$ = 48 kHz, hop 4096, 139 frames in 12 s): the median over the frames in dBFS, and in brackets the spread from the
+lowest frame to the highest in dB. Computed by `engine/diagnostics/floor_flicker_tool.cpp`; its output is in
+`research_records/floor_flicker/floor_flicker_tool_output.txt`.*
+
+| Window | $w(0)$ (Eq. 239) | 1000 Hz: 300 to 500 Hz above it | 1000 Hz: 10 to 12 kHz | 997 Hz: 300 to 500 Hz above it | 997 Hz: 10 to 12 kHz |
+|---|---|---|---|---|---|
+| Rectangular | 1 | $-68.0$ (2.1) | $-94.8$ (7.0) | $-72.8$ (2.8) | $-98.1$ (22.4) |
+| Hann | 0 | $-139.3$ (0.0) | $-209.1$ (0.2) | $-144.7$ (0.1) | $-206.4$ (1.0) |
+| Blackman-Harris, 4 terms | $6.0 \times 10^{-5}$ | $-144.7$ (2.3) | $-170.4$ (7.0) | $-149.4$ (3.2) | $-173.6$ (22.1) |
+| SciPy's flat top | $-4.21 \times 10^{-4}$ | $-122.5$ (2.2) | $-149.0$ (7.0) | $-127.3$ (2.9) | $-152.2$ (22.4) |
+| Blackman-Harris, 7 terms | $5.9 \times 10^{-8}$ | $-203.8$ (2.7) | $-206.7$ (0.1) | $-202.6$ (4.4) | $-204.0$ (1.5) |
+| HFT90D | 0 | $-156.4$ (0.0) | $-205.0$ (0.0) | $-161.9$ (0.1) | $-202.3$ (1.6) |
+| HFT116D | 0 | $-172.0$ (0.0) | $-204.7$ (0.0) | $-177.5$ (0.1) | $-202.0$ (1.6) |
+| HFT144D | 0 | $-190.2$ (0.0) | $-204.3$ (0.0) | $-194.7$ (1.4) | $-201.7$ (1.7) |
+
+Levels near $-200$ dBFS are the tone's own rounding to float32, not leakage: every window that leaks less reads the same
+there, and its spread is the rounding's. Averaging steadies the flicker but keeps the skirt: the linear mean of the 139
+frames reads $-147.0$ dBFS from 10 to 12 kHz for SciPy's flat top and the 1000 Hz tone, between the frames' $-151.0$ and
+$-144.0$ dBFS.
+
+![Figure 160](figures/framework_floor_flicker_spectra.png)
+
+*Figure 160. Three successive FFT frames of a $-20$ dBFS 1000 Hz tone through SciPy's flat top, and one through HFT144D,
+without averaging ($N$ = 8192, $f_s$ = 48 kHz, hop 4096). The flat top's skirt falls 6 dB per octave away from the tone
+and moves by 7 dB between frames (Eq. 241). HFT144D's highest sidelobe reads $-164.1$ dBFS, 144.1 dB below the tone and
+8.3 bins from it, and its sidelobes fall 18 dB per octave. The lines at the odd harmonics of 1 kHz, from $-178.8$ to
+$-194.1$ dBFS, are the tone's own rounding to float32, periodic with its 48 samples, which the flat top's skirt hid.
+Below 50 Hz, not drawn, both windows' main lobes at 0 Hz carry the mean each frame removes. Drawn by
+`scripts_archive/fig_floor_flicker.py` from `research_records/floor_flicker`.*
+
+![Figure 161](figures/framework_floor_flicker_frames.png)
+
+*Figure 161. The mean level from 10 to 12 kHz in each FFT frame of a $-20$ dBFS 997 Hz tone, without averaging. SciPy's
+flat top swings between $-149.3$ and $-171.7$ dBFS with the tone's phase at the frames' ends, and Eq. (240) gives every
+frame; the 4-term Blackman-Harris window's smaller step swings 21 dB lower; HFT144D stays at the tone's float32
+rounding, near $-202$ dBFS. Drawn by `scripts_archive/fig_floor_flicker.py`.*
+
+### 63.3 What the samples and the clock would add
+
+The generator is not the cause. Over $2^{21}$ samples of a 997 Hz tone at $-20$ dBFS, 915 differ from the exact sine
+rounded to float32, each by one float32 step of $7.45 \times 10^{-9}$, as a double-precision sine rounded once can; the
+error against the exact sine is $1.71 \times 10^{-9}$ FS rms, 152.3 dB below the tone, and through the 7-term window
+with 65 536 points both read $-213.1$ dBFS per bin from 5 to 10 kHz.
+
+A fault in the samples shows differently from the window's step. A slip that the capture path is not told of, one sample
+lost or repeated or a packet of 480 frames, puts a step inside the data; the two frames that hold it read $-122.5$ dBFS
+(one sample) and $-119.4$ dBFS (480 frames) from 10 to 12 kHz with HFT144D, against $-201.3$ dBFS in every other frame:
+a flash in two frames each time it happens, not a steady skirt. Faults that the capture path records do not reach a
+frame. With the synthetic source of Section 13 run through the ingest and the reader, the repeated packet is dropped,
+and a gap of 2000 frames and a stale buffer become breaks at which the spectrum starts a new frame; the highest level of
+any frame stays at $-203.7$ dBFS, as without a fault.
+
+Sampling jitter adds a floor, not a skirt. A tone of amplitude $A$ sampled with white timing error of rms $\sigma$
+carries an error $A\,2\pi f_0\,\delta t\cos(2\pi f_0 t + \varphi)$, whose variance
+$V = \tfrac{1}{2}A^2(2\pi f_0\sigma)^2$ is spread evenly from 0 to $f_s/2$; one bin of the one-sided power then holds
+$2V\,\mathrm{NENBW}/N$, and the level is
+
+$$
+L_\mathrm{jitter} = 10\log_{10}\frac{4V\,\mathrm{NENBW}}{N} , \qquad V = \frac{A^2}{2}\,(2\pi f_0\sigma)^2 . \tag{242}
+$$
+
+For $A = 0.1$, $f_0 = 997$ Hz, the 7-term window (NENBW = 2.6319 bins, Table 122) and $N = 8192$, $\sigma = 1$ ns gives
+$V = 0.005 \times (6.264 \times 10^{-6})^2 = 1.962 \times 10^{-13}$ and
+$L_\mathrm{jitter} = 10\log_{10}(4 \times 1.962 \times 10^{-13} \times 2.6319/8192) = -156.0$ dBFS; the engine reads
+$-156.0$ dBFS from 10 to 12 kHz and $-156.1$ dBFS beside the tone, and $-136.0$ and $-116.0$ dBFS for 10 and 100 ns, as
+Eq. (242) gives. White jitter is flat across the band, and averaged it is steady.
+
+In a loopback the output and the input normally run from one clock. A time error $\tau_c(t)$ of that clock moves the
+output converted at $t$, and the input samples it a path delay $\tau_a$ later at $t + \tau_a$, so that the input sees
+the difference $\tau_c(t) - \tau_c(t + \tau_a)$, whose spectrum is the clock's times $4\sin^2(\pi f \tau_a)$: small at
+every offset $f$ well below $1/(\pi\tau_a)$, which for an analog path of a few microseconds is a hundred kilohertz or
+more. Section 53.5 measured such a loopback through a Topping E2x2: its phase held to 24 nrad, 3.8 ps, at 1 s. The skirt
+seen in loopbacks is therefore the window's. For a tone at $-1$ dBFS, 19 dB above Table 121's, SciPy's flat top leaves
+$-103.5$ dBFS per bin 300 to 500 Hz above a 1 kHz tone and $-130.0$ dBFS from 10 to 12 kHz, flickering, where HFT144D
+leaves $-171.2$ dBFS beside the tone and the float32 floor beyond. The test on any spectrum is to switch the window to
+HFT144D or to the 7-term window: a skirt that falls by tens of dB was the window's, and one that stays is in the signal.
+When the output and the input run on separate clocks, or something resamples between them, their phase noise does add,
+and that test then shows it.
+
+### 63.4 The windows and the source of every number
+
+The user chose, on 13 December 2026, Heinzel's HFT144D as the spectrum's default, HFT90D, HFT116D and HFT144D in every
+window list, and SciPy's flat top kept as "Flat top, SciPy". The code stores every window as $a_k \ge 0$ and applies the
+alternating signs, $w_n = \sum_k (-1)^k a_k \cos(2\pi k n/N)$; a source that prints $w_j = \sum_k c_k \cos(k z)$,
+$z = 2\pi j/N$, with signed $c_k$ ([A4], Eqs. (84), (85) and (159), (160)), gives $a_k = (-1)^k c_k$, its digits without
+the signs. The scale is free, since the spectrum divides by $\sum w$ and $\sum w^2$ ([A4], Eqs. (23) and (24), pp. 15
+and 16), so Heinzel's windows keep their $c_0 = 1$.
+
+The noise bandwidth of a periodic cosine sum follows from [A4], Eq. (21), p. 14,
+$\mathrm{NENBW} = N\sum_n w_n^2/(\sum_n w_n)^2$: since $\sum_n \cos^2(2\pi k n/N) = N/2$ for $0 < k < N/2$ and the cross
+terms sum to zero,
+
+$$
+\mathrm{NENBW} = \frac{a_0^2 + \tfrac{1}{2}\sum_{k=1}^{K-1} a_k^2}{a_0^2} , \tag{243}
+$$
+
+the same at every length $N > 2(K - 1)$. For HFT144D,
+$1 + \tfrac{1}{2}(1.96760033^2 + 1.57983607^2 + 0.81123644^2 + 0.22583558^2 + 0.02773848^2 + 0.00090360^2) = 1 + \tfrac{1}{2}(3.871451 + 2.495882 + 0.658105 + 0.051002 + 0.000769 + 0.000001) = 4.538605$
+bins, against the 4.5386 that [A4] prints (Eq. (179), p. 47).
+
+The window's response over one period, the limit of a long transform, relative to its value at 0 Hz, is
+
+$$
+W(f) = \frac{\sin \pi f}{\pi} \sum_{k=0}^{K-1} c_k \frac{f}{f^2 - k^2} , \qquad c_k = (-1)^k \frac{a_k}{a_0} , \tag{244}
+$$
+
+with $f$ in bins, each term being the transform of one cosine over the period. It vanishes at every whole $f \ge K$,
+where $\sin \pi f = 0$ and no denominator does, and for these windows nowhere between 0 and $K$, which
+`frontend/checks/processing_checks.py` checks; so the main lobe's half width, the $h$ that the measurements exclude
+around a line, is $K$ bins for SciPy's flat top ($K = 5$) and the 7-term window ($K = 7$), and [A4] prints the others.
+Eq. (244) also gives the highest sidelobes that `flicker_reference.py` compares with [A4]'s printed values.
+
+*Table 122. The windows: their code and name, the coefficients as the code stores them ($a_k$, Eq. 243's), and the
+source of each number. Pages of [A4] are its printed page numbers. "Computed" values come from Eqs. (243) and (244) with
+the stored coefficients (`flicker_reference.py`; its output is in
+`research_records/floor_flicker/flicker_reference_output.txt`).*
+
+| Code, name | $a_k$ as stored | Source of the coefficients | NENBW (bins): Eq. (243); printed | First zero (bins) | Highest sidelobe | Ends, fall-off |
+|---|---|---|---|---|---|---|
+| 0, `rect` | 1 | [A4], Section C.1, p. 30, Eq. (55) | 1; 1.0000 (Eq. 56) | 1.00 ([A4], p. 30) | $-13.3$ dB at 1.43 bins ([A4], p. 30) | step 1; $f^{-1}$ ([A4], p. 30) |
+| 1, `hann` | 0.5, 0.5 | [A4], Section C.4, p. 31, Eq. (70); [D8], `hann`, line 876 | 1.5; 1.5000 (Eq. 71) | 2.00 ([A4], p. 31) | $-31.5$ dB at 2.36 bins ([A4], p. 31) | continuous; $f^{-3}$ ([A4], p. 31) |
+| 2, `blackmanharris` | 0.35875, 0.48829, 0.14128, 0.01168 | [A4], Section C.6, p. 32, Eq. (80), from [A12]; [D8], `blackmanharris`, line 613 | 2.0043529; 2.0044 (Eq. 81) | 4.00 ([A4], p. 33) | $-92.0$ dB at 4.52 bins ([A4], p. 33) | step $6.0 \times 10^{-5}$; $f^{-1}$ ([A4], p. 33) |
+| 3, `flattop` ("Flat top, SciPy") | 0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368 | [D8], `flattop`, line 682, which cites [A15], p. 70 (not read) | 3.7702464; none printed | 5 (Eq. 244) | $-93.0$ dB at 18.5 bins (computed) | step $-4.21051 \times 10^{-4}$; $f^{-1}$ (Eq. 241) |
+| 4, `blackmanharris7` | 0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803, 0.01081174209837, 0.00077658482522, 0.00001388721735 | [D9], lines 45 to 51; usually credited to [A13] (not read) | 2.6319050; none printed | 7 (Eq. 244) | $-180.0$ dB at 7.29 bins (computed); [D9]: "up to 180 dB" | step $5.91 \times 10^{-8}$ |
+| 5, `hft90d` | 1, 1.942604, 1.340318, 0.440811, 0.043097 | [A4], Section D.3.3, p. 46, Eq. (170) | 3.8831672; 3.8832 (Eq. 171) | 5.00 ([A4], p. 46) | $-90.2$ dB at 5.58 bins ([A4], p. 46) | continuous (Eq. 161); $f^{-3}$ ([A4], p. 46) |
+| 6, `hft116d` | 1, 1.9575375, 1.4780705, 0.6367431, 0.1228389, 0.0066288 | [A4], Section D.3.4, p. 47, Eq. (174) | 4.2186103; 4.2186 (Eq. 175) | 6.00 ([A4], p. 47) | $-116.8$ dB at 7.52 bins ([A4], p. 47) | continuous; $f^{-3}$ ([A4], p. 47) |
+| 7, `hft144d` (the default) | 1, 1.96760033, 1.57983607, 0.81123644, 0.22583558, 0.02773848, 0.00090360 | [A4], Section D.3.5, p. 47, Eq. (178) | 4.5386048; 4.5386 (Eq. 179) | 7.00 ([A4], p. 47) | $-144.1$ dB at 7.07 bins ([A4], p. 47) | continuous; $f^{-3}$ ([A4], p. 47) |
+
+The flat tops read a tone between two bins within a few thousandths of a dB: the largest deviation within half a bin is
+0.0039, 0.0028 and 0.0021 dB for HFT90D, HFT116D and HFT144D ([A4], Eqs. (173), (177) and (181)), equiripple, $+e$ near
+0.32 bins and $-e$ at half a bin, and 0.0098 dB for SciPy's flat top (computed); the 7-term window loses 0.48 dB at half
+a bin (computed), which is why it is no flat top. Table 122's last three rows add 0.13, 0.49 and 0.81 dB to the noise
+per bin against SciPy's flat top, $10\log_{10}$ of the ratio of their NENBW to 3.7702464, and widen the main lobe from 5
+bins to 5, 6 and 7.
+
+Three of the sources could not be checked against their primary text. SciPy is the source of its flat top's numbers; its
+docstring cites [A15], p. 70, which was not read. The 7-term coefficients are those of [D9], an FPGA project's README,
+which prints them with their signs ($a_1 = -0.43329793923448$, ...) and gives "up to 180 dB side lobe level" without
+naming a source; they are usually credited to Albrecht's 2001 paper [A13], whose table was not read (no copy at hand).
+Albrecht's later catalog [A14] lists a different 7-term set with sidelobes at 180.46 dB, window w-06-00-18046 on its
+p. 161 ($a_0 = 0.2712203605850387605610$), which is the one pyfda uses. Eq. (244) gives the engine's set $-180.05$ dB at
+7.288 bins, as [D9] says.
+
+Heinzel's HFT169D was not added: its printed coefficients ([A4], Eq. (182), p. 47, eight decimals) sum to
+$1 + \sum_k c_k = 2 \times 10^{-8}$ rather than 0 (Eq. (161)) and reach $-167.9$ dB at 10.42 bins rather than the
+printed $-169.5$ dB at 10.41 bins. That is within what eight decimals allow: $\pm 5 \times 10^{-9}$ on each of seven
+coefficients changes $W$ near 10.41 bins by up to $5 \times 10^{-9} \times 0.858/\pi = 1.37 \times 10^{-9}$, against the
+printed sidelobe's $10^{-169.5/20} = 3.35 \times 10^{-9}$, from $+3.0$ to $-4.6$ dB; with $c_7 = -0.00010601$, which
+meets Eq. (161), the sidelobe is $-170.6$ dB. HFT196D, HFT223D and HFT248D ([A4], Eqs. (186), (190) and (194), p. 48)
+were not added either: with float32 samples their sidelobes lie below the samples' own rounding, about $-201$ dBFS per
+bin for a $-20$ dBFS tone at 8192 points (Table 121).
+
+The page's table of noise bandwidths (`FftDialog.ENBW_BINS`) held 2.004352935723232, 3.770290104008657 and
+2.631905310326395 bins for the 4-term, the flat-top and the 7-term windows, values that no length of these windows
+gives, periodic or symmetric. Eq. (243) gives 2.0043529382170475, 3.7702464474434287 and 2.6319050184450474, which the
+gateway and the client already used; the page now holds those, and `processing_checks.py` recomputes every entry from
+the coefficients. What the page shows, 3.77 bins and 22.09 Hz for the flat top at 8192 points, does not change.
+
+### 63.5 What changed
+
+- **Engine.** Window codes 5, 6 and 7 (`WIN_HFT90D`, `WIN_HFT116D`, `WIN_HFT144D`, `kWindowKinds` = 8 in
+  `engine/src/spectrum.h`), their coefficients with their sources in `window_fill_d` (`engine/src/spectrum.cpp`), and
+  command 33 taking codes 0 to 7.
+- **Gateway.** The windows' names, coefficients, noise bandwidths and lobe half widths (`gateway/src/processing.cpp`),
+  the spectrum CSV's window names (`files.cpp`), the spectrum's default window `hft144d` wherever a message or the
+  state names none (`main_page.cpp`, `kSpectrumDefaultWindow`) and in the state at start-up (`state_defaults.inc`).
+- **Client.** `WINDOWS`, `LOBE_HALF_WIDTH` and the default in `frontend/scm_client/processing.py`, `WINDOW_CODES` in
+  `layout.py`, `LOBE_BY_CODE` in `measure.py`.
+- **Pages.** The main page's spectrum list reads "Flat top, HFT144D" (selected), "Flat top, HFT116D", "Flat top,
+  HFT90D", "Flat top, SciPy", then the Blackman-Harris windows, Hann and rectangular; the spectrogram's list and the
+  Generator page's preview list gain the three after the 4-term and the 7-term window, their defaults (Hann, 7-term
+  Blackman-Harris) unchanged; the FFT dialog's bubble says what the flat tops differ in; `FftDialog.ENBW_BINS` holds
+  Eq. (243)'s values. The Sweeps page's Window (whole periods or Hann) is the stepped sine's measuring taper, not an
+  FFT window, and is unchanged.
+- **Reference data.** `gateway/checks/data`: `main_gateway.json` (23 states and 4 spectrum commands that take the
+  default window, and 20 noise bandwidths), `main_processing.json` (the three windows' noise bandwidths, lobe half
+  widths and 16-point values), `files_traces.json` and `files_snapshots.json` (2 and 4 spectrum CSVs whose settings
+  name the default window).
+
+### 63.6 What was checked
+
+*Table 123. The checks of the windows. All passed.*
+
+| Check | Program | What it shows | Result |
+|---|---|---|---|
+| The windows against their sources | `engine/diagnostics/dsp_checks.cpp`, "the windows against their sources" | Each window's NENBW against [A4]'s printed values to half a unit of the last digit, or Eq. (243)'s for SciPy's flat top and the 7-term window; Heinzel's ends at zero; a tone between bins leaking $-150.95$ dBFS from 10 to 12 kHz through SciPy's flat top ($-151.0$ in Table 121) and below $-190$ dBFS through HFT144D | 13 of 13 |
+| The tables agree with their sources and each other | `frontend/checks/processing_checks.py`, "window tables against their sources" | NENBW against [A4]; the HFT ends; the response of Eq. (244) positive up to the lobe half width and changing sign there for all eight windows; the page's ENBW table against Eq. (243) to $10^{-15}$; the coefficients equal in the engine, the gateway, the sweep's copy and the client; the codes, names and lobe half widths equal in the engine, the gateway, the client and the measurements | All passed |
+| Heinzel's windows as transcribed | `scripts_archive/floor_flicker/flicker_reference.py` | For HFT95 and HFT90D to HFT248D: NENBW, the largest deviation within half a bin, the sidelobe at the printed offset and no higher one, and Eq. (161), each against [A4]'s printed value; HFT169D within the bounds its eight decimals allow | 0 failed |
+| The engine against SciPy | the same | Every frame and band, and three frames' spectra bin by bin, $5 \times 10^{-5}$ dB above $-180$ dBFS | 0 failed |
+| The pages | `frontend/checks/page_logic_check.js` | The spectrum's and the spectrogram's lists, HFT144D selected in `index.html`, the spectrum's line with HFT144D, "bin 5.859 Hz · ENBW 26.59 Hz" | All passed |
+| Every other check | all | The engine's diagnostics, every gateway check program (`main_check` with the new reference data, 937 checks), the client's checks and the 23 page checks | All passed |
+
+`engine_link_check` and `recorder_check` create the engine's shared directory and need it free. They passed on this
+branch before main was merged; after the merge another session's engine held the directory on the Windows machine, and
+the Linux test machine was kept free for another project's loopback, so they were not run on the merged code.
+
+### 63.7 Choices made, which the user may change
+
+The user chose HFT144D as the default, kept SciPy's flat top, and added HFT90D, HFT116D and HFT144D to every window
+list. Left as they were: the main page's averaging default, None (the latest FFT frame), under which noise also scatters
+from frame to frame, as one periodogram's bins do, whatever the window; and the tone's "Lock to a spectrum bin", which
+already plays the centre of the main page's bin nearest the frequency asked for, so that $\kappa$ is whole and
+Eq. (241)'s step is zero for every window. Left open: the same comparison on a real loopback, SciPy's flat top against
+HFT144D on the Topping E2x2's analog loop and its digital loopback channels; the user held it back while another project
+uses that loopback.
+
+## 64. Filter coefficients from other tools, and an FIR of any shape
+
+Until now the generator filter (Section 31) and the input filter (Section 27) made every filter from their own blocks,
+so a filter designed in pyfda, SciPy, MATLAB or Octave had to be rebuilt by hand from high-passes, peaks and shelves,
+which is rarely possible exactly. The user asked to generalise the engine's FIR first and then to import coefficients,
+and to consider what a general FIR costs and how that cost is kept low. Table 124 gives the user's choices. This
+section describes what was symmetric before and is general now (64.1), what a general FIR costs and the measures
+against that cost (64.2), the coefficients in the gateway (64.3), the pages (64.4), the checks (64.5), and what is
+left for later (64.6). The contract is interfaces.md, Section 32.
+
+| Question | The user's choice |
+|---|---|
+| Where coefficients can be imported | Both: a block of the generator filter's editor (Generator page) and a part of the input filter (Filters page) |
+| The forms taken | Second-order sections; zeros, poles and gain; FIR taps. Not numerator and denominator polynomials ($b$, $a$) |
+| The ways in | Pasted text, and a CSV or text file read into the same box. Not NumPy `.npz` or MATLAB `.mat` files |
+| The FIR | Generalised first: any length and shape, with the performance impact considered and mitigated |
+
+*Table 124. The user's choices for the coefficient import.*
+
+### 64.1 What was symmetric, and what is general now
+
+Four places assumed the FIR's shape. The engine's generator filter could hold any taps, and its streaming convolution
+and its response at the tones' and tables' bins were already general sums, but `gf_bank_apply` refused an even length
+("taps: 0 or odd, at most 4095"); it now takes 0 to 4095 taps of any shape ("taps: 0 to 4095"). The engine's input
+filter made its only FIR itself, the Gaussian of Section 27, from a width, and `filter_check` demanded taps that sum
+to 1; the gateway can now load any taps with code 98, and `filter_check` asks only that they be finite. The gateway's
+generator filter drew every FIR as a real amplitude times a pure delay and gave every FIR the delay
+$(L-1)/(2 f_s)$; and the gateway's input filter computed its response and its time responses from the Gaussian's taps
+alone. Both now take any taps, as follows.
+
+Write the FIR's response about the centre $c = (L-1)/2$ of its $L$ taps $h[n]$, with $\omega = 2\pi f / f_s$ in
+radians per sample:
+
+$$
+H(\omega) = \sum_{n=0}^{L-1} h[n]\, e^{-i\omega n} = e^{-i\omega c}\, S(\omega), \qquad
+S(\omega) = \sum_{n=0}^{L-1} h[n]\, e^{-i\omega (n-c)} .
+$$
+
+For a symmetric FIR, $h[n] = h[L-1-n]$, the taps $n$ and $L-1-n$ carry the same value at opposite offsets $\pm(n-c)$,
+so the imaginary parts of $S$ cancel in pairs and $S$ is real; for an antisymmetric FIR, $h[n] = -h[L-1-n]$, the real
+parts cancel and $S$ is imaginary:
+
+$$
+H(\omega) = e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \cos\big(\omega (n-c)\big) \quad \text{(symmetric)}, \tag{245}
+$$
+
+$$
+H(\omega) = -i\, e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \sin\big(\omega (n-c)\big) \quad \text{(antisymmetric)}. \tag{246}
+$$
+
+Both have the constant group delay of $c$ samples, $(L-1)/(2 f_s)$ seconds, and the gateway calls both linear phase.
+The test is the taps' own symmetry within $10^{-9}$ of the largest tap's size, so that coefficients printed with fewer
+digits still count as symmetric. For any other FIR (a minimum-phase design, for example) there is no constant delay:
+`delay_ms` is null, the plotted phase keeps the FIR's own delay, and the group delay comes from its definition. With
+$\varphi = \arg H = \mathrm{Im} \ln H$ and $dH/d\omega = -i \sum_n n\, h[n]\, e^{-i\omega n}$,
+
+$$
+\tau(\omega) = -\frac{d\varphi}{d\omega} = -\mathrm{Im}\,\frac{dH/d\omega}{H}
+= \mathrm{Re}\, \frac{\sum_{n} n\, h[n]\, e^{-i\omega n}}{\sum_{n} h[n]\, e^{-i\omega n}} \ \text{samples}, \tag{247}
+$$
+
+which the gateway evaluates about the centre, so that the two sums do not grow with $n$:
+
+$$
+\tau(\omega) = c + \mathrm{Re}\, \frac{\sum_{n} (n-c)\, h[n]\, e^{-i\omega (n-c)}}{S(\omega)} .
+$$
+
+Where $\lvert S \rvert$ falls within $10^{-9}$ of $\sum_n \lvert h[n] \rvert$ (a zero of the FIR on the plot's grid), the point counts as a null, as a section's zero
+does: the level is the floor and the phase and the group delay are not defined there.
+
+The `response` block keeps its odd number of taps. It is a design of its own (Eq. 94) whose symmetric taps make
+$H(\pi) = 0$ for an even length: Eq. (245) at $\omega = \pi$ gives $\cos(\pi(n-c))$ with $n - c$ a half-integer,
+whose terms cancel in pairs, so an even-length response block could not reach a level at $f_s/2$.
+
+### 64.2 What a general FIR costs, and how the cost is kept low
+
+Neither filter used the symmetry before: a symmetric FIR can fold its taps,
+$h[n]\,(x[k-n] + x[k-L+1+n])$, and halve the multiplications, but both filters ran the plain sum. So allowing any shape
+costs nothing by itself. What does cost is the direct convolution, $L$ multiply-adds per output frame and channel. With
+$t_\mathrm{frame}(L)$ the time of one output frame, the share of one core taken at the rate $f_s$ is
+
+$$
+\eta = t_\mathrm{frame}(L)\, f_s . \tag{248}
+$$
+
+For 1023 taps, the streaming kinds' limit, the plain loop took $t_\mathrm{frame} = 1012$ ns, so
+$\eta = 1012 \times 10^{-9}\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}} = 0.0486$, or 4.86 % of a core per channel at
+48 kHz and 19.4 % at 192 kHz. The first measure was therefore a vector kernel for the sum: `vk_dot` in
+`engine/src/vector_kernels.cpp`, chosen at run time as the other kernels there are (SSE2 with two 128-bit accumulators,
+AVX with two 256-bit accumulators, NEON on Arm, and the plain loop otherwise), now used by the generator filter's
+streaming FIR (`gf_stream_run`) and the input filter's FIR. It uses no fused multiply-add, so that its result depends
+only on the order of the sum. The same 1023 taps take 253 ns with SSE2 and 126 ns with AVX: $\eta = 0.60\ \%$ at 48 kHz
+and 2.42 % at 192 kHz with AVX, 8.0 times less than before. Table 125 and Figure 162 give the times measured by
+`engine/diagnostics/simd_checks --time` (the median of seven runs of $64 \times 4096$ frames each, after one warm-up
+run; one channel, 64-bit floats, on an x86-64 laptop with AVX).
+
+| Taps $L$ | Plain loop (ns) | SSE2 (ns) | AVX (ns) | $\eta$ plain, 48 / 192 kHz | $\eta$ AVX, 48 / 192 kHz | Gain AVX over plain |
+|---|---|---|---|---|---|---|
+| 31 | 16.3 | 10.2 | 11.3 | 0.08 / 0.31 % | 0.05 / 0.22 % | 1.4 |
+| 255 (input filter's limit) | 212 | 58 | 38 | 1.02 / 4.07 % | 0.18 / 0.73 % | 5.6 |
+| 1023 (streaming kinds' limit) | 1012 | 253 | 126 | 4.86 / 19.4 % | 0.60 / 2.42 % | 8.0 |
+| 4095 (generator filter's limit) | 4187 | 1095 | 826 | 20.1 / 80.4 % | 3.96 / 15.9 % | 5.1 |
+
+*Table 125. The time of one FIR output frame and the share of a core it takes by Eq. (248), per channel. At 31 taps
+the loop's overhead dominates; at 4095 taps the 64 KiB of taps and history no longer fit the first-level cache, and
+AVX gains less.*
+
+![Figure 162](figures/framework_fir_cost.png)
+
+*Figure 162. The time of one FIR output frame against the FIR's length for the plain loop and the two x86 kernels, with
+1 % of a core at 48 kHz and at 192 kHz (dashed), from Table 125.*
+
+The vector sum adds its terms in another order than the plain loop, so its result differs by rounding. For the sum
+$s = \sum_{k=1}^{n} a_k b_k$ in any order, the computed $\hat{s}$ obeys the standard bound
+
+$$
+\lvert \hat{s} - s \rvert \le \gamma_n \sum_{k=1}^{n} \lvert a_k b_k \rvert, \qquad
+\gamma_n = \frac{n u}{1 - n u}, \quad u = 2^{-53}, \tag{249}
+$$
+
+so for $n = 4095$, $\gamma_n = 4095 \times 1.11 \times 10^{-16} = 4.5 \times 10^{-13}$ at most. `simd_checks` compares
+each kernel with the plain loop at 54 lengths from 0 to 4100 and allows $\gamma_n$; the largest difference found was
+$1.11 \times 10^{-15}$ of $\sum \lvert a_k b_k \rvert$, and the plain loop's own result is bit-identical to the old code.
+
+The second measure is the limits, which stay: the input filter holds at most 255 taps, the streaming kinds at most
+1023, and the tones and tables never run the FIR per frame (they apply $H$ at their bins, Section 31), so a 4095-tap
+FIR costs them one evaluation of $H$ per bin when the source is built. Table 125 shows that the AVX kernel keeps every
+case the limits allow under 2.5 % of a core per channel at 192 kHz.
+
+Two further measures were weighed and not built. An FFT convolution by overlap-save would cost, with an FFT of
+$N = 2^{\lceil \log_2 2L \rceil}$ points giving $B = N - L + 1$ outputs per block, about $\frac{5}{2} N \log_2 N$
+operations for each of the forward and inverse real FFTs and $3N$ for the product of the spectra:
+
+$$
+F_\mathrm{os} \approx \frac{5 N \log_2 N + 3N}{N - L + 1} \ \text{operations per output}, \qquad
+F_\mathrm{direct} = 2L . \tag{250}
+$$
+
+For $L = 1023$, $N = 2048$: $F_\mathrm{os} = (5 \times 2048 \times 11 + 3 \times 2048)/1026 = 116$ against 2046, about
+18 times fewer; for $L = 4095$, $N = 8192$: $F_\mathrm{os} = (5 \times 8192 \times 13 + 3 \times 8192)/4098 = 136$
+against 8190, about 60 times fewer. But each block waits for $B$ frames, 1026 frames (21.4 ms) at 1023 taps and 4098
+frames (85 ms) at 4095 taps at 48 kHz, which a pass-through (Section 30) and a feedback controller cannot take, and at
+the 1023 taps the streaming kinds allow the AVX kernel already takes 0.60 % of a core at 48 kHz. A uniformly
+partitioned convolution would cut the wait to one partition at the cost of more FFTs; it is the way forward if longer
+streaming FIRs are ever wanted. The second measure not built is trimming an imported FIR's trailing zero taps, which
+change neither the response nor the delay (leading zeros are a delay and would have to stay); whether to do it is the
+user's decision.
+
+### 64.3 The coefficients in the gateway
+
+Both filters read coefficients with `gateway/src/coeff_import.h` and `.cpp`. A set holds `form` (`sos`, `zpk` or
+`fir`), `fs_hz` (the rate it was designed at), `gain`, `label` (for example the file's name) and the form's own list:
+`sos` as rows $b_0\, b_1\, b_2\, a_0\, a_1\, a_2$ as SciPy and MATLAB write them, `zeros` and `poles` as
+$[\mathrm{Re}, \mathrm{Im}]$, or `fir`. The gateway uses a set only at the rate it was designed for (within $10^{-9}$ of it), since
+the same coefficients at another rate move every frequency by the ratio of the rates; the refusal says so ("designed for
+44100 Hz, but the stream runs at 48000 Hz; design it again at that rate"). A row of sections is divided by its $a_0$
+(refused if 0) and the gain multiplies the first row's numerator; the taps are multiplied by the gain.
+
+Zeros and poles must describe a filter with real coefficients, so a complex root needs its conjugate: a root within
+$100\,u$ of its size of the real axis counts as real, as `scipy.signal`'s `_cplxreal` takes it, each root above the
+axis is matched with the nearest unmatched one below it, which must lie within $10^{-9}$ of its size of the conjugate,
+and the pair is replaced by its mean and that mean's conjugate. A pole on or outside the unit circle is refused. The
+roots are paired into sections as `scipy.signal.zpk2sos` pairs them (`pairing="nearest"`, by the port the gateway
+already had for its own Butterworth and Bessel designs): more zeros than poles give poles at $z = 0$, a causal filter,
+and more poles than zeros give zeros at $z = 0$. The polynomial form $b, a$ is not offered, as the user decided; it is
+also the fragile one, since the roots of a high-order polynomial move far for a small change of its coefficients,
+which the sections avoid.
+
+In the generator filter a block of kind `coefficients` adds its sections to the cascade in the blocks' order and its
+taps to the FIR, convolved with the other FIR blocks', within the limits of interfaces.md, Section 25.1 (48 sections,
+4095 taps, 1023 for the streaming kinds). In the input filter the settings gain `imported`, with `on` and the set's
+fields: its sections follow the high-pass's and the low-pass's in the chain (before the step-invariant Bessel's
+parallel group), and it shares the 16 sections with them and with the calibration's equaliser, which counts them when
+it works out its share (`sections_left`). Its taps run with the Gaussian low-pass's when both are on, convolved:
+
+$$
+L = L_g + L_i - 1 \le 255, \qquad L_g = 2\lceil 4\sigma \rceil + 1 , \tag{251}
+$$
+
+with $L_i$ the imported taps and $\sigma$ the Gaussian's width in frames; a sum above 255 is refused with both named.
+With imported taps the gateway sends every tap of the result with code 98 (eight at a time under the load number) and
+their count in `args[2]` of code 91, with no width in `args[1]`; without them nothing changes, and the engine still
+makes the Gaussian from its width. The settling time is the slowest pole's decay by 80 dB plus $L$ frames, in the
+engine and in the gateway alike. The FRA's correction for a measurement on the filtered input uses the input filter's
+response, which now includes the imported part. The Filters page's passband reference, at which the phase is referred
+to zero, is for an imported part alone the frequency of its largest gain on the plot's grid.
+
+### 64.4 The pages
+
+`frontend/web/coeffparse.js` turns text into numbers for both pages and makes the fields that edit a set. It reads
+the forms other tools print: NumPy's `array([...])` with or without `dtype`, Python lists of lists, MATLAB's matrices
+(`[1 2 3; 4 5 6]`, also over several lines and after `sos = `), CSV files with commas, or with semicolons between
+columns (when every one of several lines holds a semicolon), MATLAB's exported files with their `%` comments and the
+headings `SOS Matrix:`, `Numerator:` and `Scale Values:` (the scale values' product becomes the gain), and complex
+numbers as Python and MATLAB write them (`0.5+0.2j`, `(0.5-0.2j)`, `0.5000 - 0.2000i`). A file that holds a
+denominator is refused as taps. The fields are the form, the rate it was designed at (a new set starts at the rate of
+the output, or of the input on the Filters page), the gain (one number, or several that are multiplied), a box per
+list with a Load file button (`.csv`, `.txt`, `.tsv`, `.dat`, `.fcf`), and a reserved line that says what was read
+("6 sections from ellip.csv") or, in the caution colour, what could not be ("Not read: line 3 has 5 numbers; a section
+has six: b0 b1 b2 a0 a1 a2; the coefficients read last stay in use"). Text that cannot be read changes nothing sent.
+The formats and the limits sit behind the information icon on the form's label.
+
+On the Generator page the block list offers "Coefficients (imported)" after the other kinds; the design line and the
+filter box read "64 taps, not linear phase" for an FIR without a constant delay, and the phase's information icon says
+that such an FIR keeps its delay in the phase. On the Filters page the panel "Imported coefficients", with its tick box
+in the heading as the two sides have, follows the low-pass's; its settings go with the sides' in every preview and
+Apply, its fields are disabled while it is off, a preset leaves it as it is, and Revert takes back the applied one.
+
+### 64.5 What was checked
+
+| Check | What it shows | Result |
+|---|---|---|
+| `engine/diagnostics/simd_checks` | The dot product of every kernel against the plain loop at 54 lengths, within $\gamma_n$ of Eq. (249); the timings of Table 125 | Passed; largest difference $1.11 \times 10^{-15}$ of $\sum \lvert a_k b_k \rvert$ |
+| `engine/diagnostics/dsp_checks` | An FIR of 256 taps that is neither symmetric nor of odd length: its response at the bins against its impulse response's DFT, and the streaming filter against a direct convolution | Passed (597 checks); $1.35 \times 10^{-15}$; streaming $1.86 \times 10^{-9}$ in 32-bit and $2.01 \times 10^{-13}$ in 64-bit |
+| `engine/diagnostics/command_checks` | An even FIR no longer refused for its length, 4097 taps refused ("taps: 0 to 4095") | Passed |
+| `engine/diagnostics/input_filter_check.py` | Six raw taps that sum to 0 and are not symmetric (a high-pass FIR), through the engine's input filter, against a convolution with the first frame held | 21 of 21 pass; $7.45 \times 10^{-9}$ against $2 \times 10^{-7}$ |
+| `gateway/checks/coeff_import_check` | Against SciPy (`coeff_reference.py`): elliptic sections with an $a_0$ of 2 and a gain; Chebyshev and odd-order elliptic zeros and poles, shuffled; a minimum-phase, an even symmetric and an antisymmetric FIR; three blocks together; ten refusals; the plots' level, phase and group delay by Eqs. (245) to (247); the input filter's design, response, settling, signal and settings; the commands 90, 98 and 91 | 184 checks, 0 failed; sections and responses within $10^{-9}$ |
+| `frontend/checks/coeffparse_check.js` | The parser on the forms of Section 64.4, what it refuses, its limits, and the editor's text read back to the same numbers | All passed |
+| `genfilter_page_check.js`, `filters_page_check.js` | The coefficients block (taps, zeros and poles in MATLAB's form, a line that cannot be read, sections with scale values, a view without a delay) and the panel Imported coefficients (off, on, typed taps, gain, form, Apply, Revert) | All passed |
+| Every check program of the engine, the gateway and the pages | Nothing else changed | All passed |
+
+*Table 126. The checks of the coefficient import and the general FIR.*
+
+### 64.6 What is left for later
+
+An FFT convolution for streaming FIRs longer than 1023 taps (Eq. 250) is not built, for the latency it adds; the
+polynomial form $b, a$ and NumPy or MATLAB binary files are not offered, as the user decided; trimming an imported
+FIR's trailing zeros waits for the user's decision; and the import has been checked without sound, against SciPy and
+through stand-ins for the engine, not yet with a device playing an imported filter.
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -11471,7 +11997,9 @@ refreshing the device list and choosing it.
   https://www.ap.com/download/the-audio-measurement-handbook-2
 - [A4] G. Heinzel, A. Rüdiger, R. Schilling, "Spectrum and spectral density estimation by the Discrete Fourier
   transform (DFT), including a comprehensive list of window functions and some new flat-top windows",
-  Max-Planck-Institut für Gravitationsphysik, 15 February 2002. https://holometer.fnal.gov/GH_FFT.pdf
+  Max-Planck-Institut für Gravitationsphysik (Albert-Einstein-Institut), Teilinstitut Hannover, 15 February 2002. No
+  DOI; handle hdl:11858/00-001M-0000-0013-557A-5 (the Max Planck Society's repository). Read from
+  https://holometer.fnal.gov/GH_FFT.pdf; page numbers are the report's printed ones.
 - [A5] A. Farina, "Simultaneous measurement of impulse response and distortion with a swept-sine technique", 108th AES
   Convention, Paris, February 2000, preprint 5093. http://www.angelofarina.it/Public/Papers/134-AES00.PDF
 - [A6] A. Novak, L. Simon, P. Lotton, "Synchronized Swept-Sine: Theory, Application, and Implementation", J. Audio
@@ -11487,6 +12015,17 @@ refreshing the device list and choosing it.
   During 2015", 16 February 2016. https://www.digitizationguidelines.gov/audio-visual/documents/ADC-report_20160216.pdf
 - [A11] IEC 61672-1:2013, Electroacoustics — Sound level meters — Part 1: Specifications, Table 3 and Annex E (the
   standard's text was not read).
+- [A12] F. J. Harris, "On the use of windows for harmonic analysis with the discrete Fourier transform", Proc. IEEE
+  66(1), 51–83 (1978). doi:10.1109/PROC.1978.10837 (the source [A4] gives for the 4-term Blackman-Harris window; the
+  paper itself was not read).
+- [A13] H.-H. Albrecht, "A family of cosine-sum windows for high-resolution measurements", Proc. IEEE ICASSP 2001,
+  vol. 5, pp. 3081–3084. doi:10.1109/ICASSP.2001.940309 (not read; no copy at hand).
+- [A14] H.-H. Albrecht, "Tailoring of Minimum Sidelobe Cosine-Sum Windows for High-Resolution Measurements", The Open
+  Signal Processing Journal 3, 20–29 (2010), https://benthamopen.com/DOWNLOAD-PDF/TOSIGPJ-3-20; and H.-H. Albrecht,
+  "Tailored Minimum Sidelobe and Minimum Sidelobe Cosine-Sum Windows. A Catalog", Version 1.0, Physikalisch-Technische
+  Bundesanstalt, 1 November 2012, doi:10.7795/110.20121022AA (window w-06-00-18046 on p. 161).
+- [A15] G. D'Antona, A. Ferrero, Digital Signal Processing for Measurement Systems: Theory and Applications, Springer,
+  2006. doi:10.1007/0-387-28666-7 (cited by [D8] for its flat top, p. 70; not read).
 - [D1] Audio Precision, APx515 B Series Audio Analyzer, Installation and Specifications (PDF of 1 April 2025),
   Analog I/O Specifications, pp. 49–50: bandwidth limiting filters, weighting, input equalisation. Read from the
   Internet Archive capture of 6 April 2026.
@@ -11505,6 +12044,11 @@ refreshing the device list and choosing it.
   https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfilt.html
 - [D7] R. Bristow-Johnson, Audio EQ Cookbook, W3C Working Group Note, 8 June 2021: the peaking and shelving
   biquads. https://www.w3.org/TR/audio-eq-cookbook/
+- [D8] SciPy 1.18.1, `scipy/signal/windows/_windows.py`: `blackmanharris` (its coefficients on line 613), `flattop`
+  (line 682) and `hann` (`general_hamming(M, 0.5)`, line 876). BSD-3-Clause licence.
+- [D9] A. Kapitanov, blackman_harris_win, README.md at commit c40ce8078ebe962a15b3f82b6f933950a98685b7 (14 August
+  2020), lines 45 to 51, "Example: 7-term Blackman-Harris window coefficients". GPL-3.0 licence.
+  https://github.com/hukenovs/blackman_harris_win/blob/c40ce8078ebe962a15b3f82b6f933950a98685b7/README.md
 - [G1] S. Beguš, F. Policardi, J. Drnovšek, "Časovna stabilnost občutljivosti zvočne kartice v akustičnih merilnih
   sistemih" (Time stability of sound card sensitivity in acoustic measurement systems), Zbornik ERK 2014,
   Portorož, Vol. A, pp. 269–272: Table 1 and Figs. 5 to 9.

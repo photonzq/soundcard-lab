@@ -92,7 +92,7 @@ const sandbox = {
     Date: {now: () => clock},
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "replies.js", "units.js", "filterblocks.js", "polezero.js", "genfilter.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "coeffparse.js", "filterblocks.js", "polezero.js", "genfilter.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 run("GenFilter").init({send: m => sent.push(JSON.parse(JSON.stringify(m)))});
 const GF = run("GenFilter");
@@ -121,9 +121,10 @@ for (const b of icons) {
 const ids = all(dlg).map(e => e.id).filter(Boolean);
 check("ids in the dialog repeated", ids.length - new Set(ids).size, 0, 0);
 const kindSel = byId("gf-kind");
-check("the kinds offered to add", kindSel.options.length, 8, 0);
-yes("in the contract's order: highpass, lowpass, peaking, notch, lowshelf, highshelf, graphic, response",
-    kindSel.options.map(o => o.value).join() === "highpass,lowpass,peaking,notch,lowshelf,highshelf,graphic,response");
+check("the kinds offered to add", kindSel.options.length, 9, 0);
+yes("in the contract's order: highpass, lowpass, peaking, notch, lowshelf, highshelf, graphic, response, coefficients",
+    kindSel.options.map(o => o.value).join() ===
+        "highpass,lowpass,peaking,notch,lowshelf,highshelf,graphic,response,coefficients");
 
 // ---- opening ----------------------------------------------------------------------------------------------------------
 console.log("opening for tone 2 (slot tone1)");
@@ -525,13 +526,58 @@ state.fra_phase = "complete";
 GF.update(state);
 yes("after the measurement: Apply enabled again", !byId("gf-apply").disabled);
 
+// ---- the coefficients block (interfaces.md, Section 32) -------------------------------------------------------------------
+console.log("the coefficients block");
+const nBefore = rows().length;
+add("coefficients");
+const cRow = () => rows()[nBefore];
+let cb = lastOf("preview").blocks[nBefore];
+yes("a coefficients block starts as one tap of 1, gain 1, designed at the view's rate (48 kHz)",
+    cb && cb.kind === "coefficients" && cb.form === "fir" && cb.fir.join() === "1" && cb.gain === 1 && cb.fs_hz === 48000);
+const areas = () => all(cRow()).filter(e => e.tagName === "TEXTAREA");
+const cStatus = () => all(cRow()).find(e => e.tagName === "P" && e.className.includes("coeff-status"));
+const formSel = all(cRow()).find(e => e.tagName === "SELECT" && e.id.endsWith("-form"));
+const typeInto = (area, text) => { later(); area.value = text; area.fire("input"); timers.splice(0).forEach(fn => fn && fn()); };
+typeInto(areas()[0], "[0.5, -0.25,\n 0.125]");
+cb = lastOf("preview").blocks[nBefore];
+yes("taps pasted as a Python list are sent: 0.5, -0.25, 0.125", cb.fir.join() === "0.5,-0.25,0.125");
+yes("the line under the box says what was read: '3 taps'", cStatus().textContent === "3 taps" &&
+    !cStatus().className.includes("status-warning"));
+later();
+formSel.value = "zpk";
+formSel.fire("change");
+cb = lastOf("preview").blocks[nBefore];
+yes("the form zeros, poles and gain: two boxes, the block's taps dropped, no zeros or poles yet",
+    areas().length === 2 && !("fir" in cb) && cb.zeros.length === 0 && cb.poles.length === 0);
+typeInto(areas()[1], "0.9000 + 0.1000i\n0.9000 - 0.1000i");
+cb = lastOf("preview").blocks[nBefore];
+yes("poles as MATLAB shows them are read as a conjugate pair", JSON.stringify(cb.poles) === "[[0.9,0.1],[0.9,-0.1]]");
+const nSent = sent.length;
+typeInto(areas()[0], "0.5, x");
+yes("a zero that is not a number: named on the line as a warning, nothing sent, the zeros kept",
+    cStatus().textContent.startsWith('Not read: line 1: "x" is not a number') &&
+    cStatus().className.includes("status-warning") && sent.length === nSent && cb.zeros.length === 0);
+later();
+formSel.value = "sos";
+formSel.fire("change");
+typeInto(areas()[0], "% exported\nSOS Matrix:\n1 2 1 1 -0.5 0.25\n1 0 -1 2 0.1 0\nScale Values:\n0.5\n0.2");
+cb = lastOf("preview").blocks[nBefore];
+yes("sections with MATLAB's scale values: two rows, the gain their product 0.1",
+    cb.sos.length === 2 && cb.sos[1].join() === "1,0,-1,2,0.1,0" && Math.abs(cb.gain - 0.1) < 1e-15);
+const cIds = all(dlg).map(e => e.id).filter(Boolean);
+check("ids in the dialog repeated, with the coefficients block", cIds.length - new Set(cIds).size, 0, 0);
+GF.view(viewMsg({slot: lastOf("preview").slot, taps: 64, delay_ms: null}));
+yes("a design that is not linear phase: '5 sections, 64 taps, not linear phase'",
+    byId("gf-design").textContent === "5 sections, 64 taps, not linear phase");
+
 // ---- the pages' markup and wiring ---------------------------------------------------------------------------------------
 console.log("the pages");
 const gen = fs.readFileSync(path.join(WEB, "generator.html"), "utf8");
 const fra = fs.readFileSync(path.join(WEB, "fra.html"), "utf8");
 const order = (html, names) => names.map(n => html.indexOf(`/static/${n}`)).every((p, i, a) => p >= 0 && (i === 0 || p > a[i - 1]));
-yes("generator.html loads plot.js, filterblocks.js, polezero.js, genfilter.js, generator.js, header.js in that order",
-    order(gen, ["plot.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js", "header.js"]));
+yes("generator.html loads plot.js, coeffparse.js, filterblocks.js, polezero.js, genfilter.js, generator.js, header.js " +
+    "in that order", order(gen, ["plot.js", "coeffparse.js", "filterblocks.js", "polezero.js", "genfilter.js",
+                                 "generator.js", "header.js"]));
 yes("the Generator page's dialogs have no filter lines", !/id="(t|d)-filter/.test(gen));
 yes("the FRA page has no filter line and does not load the editor", !/fra-gf-|genfilter/.test(fra));
 const genJs = fs.readFileSync(path.join(WEB, "generator.js"), "utf8");

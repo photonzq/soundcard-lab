@@ -20,12 +20,13 @@ struct FftRealD;
 
 // ---- windows and helpers ------------------------------------------------------------------------------------------------
 
-// The windows by the engine's window code (spectrum.h, WindowKind): rect, hann, blackmanharris (4 terms), flattop,
-// blackmanharris7 (7 terms, H.-H. Albrecht, ICASSP 2001); cosine-sum coefficients as in scipy.signal.windows and
-// engine/src/spectrum.cpp.
-constexpr int kProcWindows = 5;
+// The windows by the engine's window code (spectrum.h, WindowKind): rect, hann, blackmanharris (4 terms), flattop
+// (SciPy's), blackmanharris7 (7 terms), hft90d, hft116d, hft144d (Heinzel's flat tops); the coefficients are
+// engine/src/spectrum.cpp's, with their sources in processing.cpp and in full in spectrum.cpp.
+constexpr int kProcWindows = 8;
 extern const char* const kWindowNames[kProcWindows];
-// Main-lobe half width in bins (a K-term cosine sum has its first zero at K bins): processing.py, LOBE_HALF_WIDTH.
+// Main-lobe half width in bins, the first zero of each window's response (sources in processing.cpp):
+// processing.py, LOBE_HALF_WIDTH.
 extern const int kLobeHalfWidth[kProcWindows];
 int window_code(const char* name);  // the code of a window's name, -1 if it is none of WINDOWS
 int window_terms(int kind);
