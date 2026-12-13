@@ -457,7 +457,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `type` | Fields |
 |---|---|
 | `scope` | `span` (s, 0.0001 to 10; framework_plan.md, Section 57), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `slope` (`rising` or `falling`), `position` (fraction of the span before the trigger, 0 to 1), `holdoff` (s, 0 or more: after an accepted trigger, crossings within this time are ignored; triggers are accepted in time order over all the data), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs), `action` (`run`; `stop`, which keeps the last trace; `single`, which arms the scope, shows the first trigger after the arming and stops; in free-running mode `single` takes the first full span after the arming) |
-| `spectrum` | `nfft` (a power of two from 256 to 524288), `window` (`rect`, `hann`, `blackmanharris`, `blackmanharris7` (7 terms) or `flattop`), `overlap` (from 0 up to below 1 of a segment; the page offers 0, 0.5, 0.75, 0.875, 0.9375 and 0.96875), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 2^32 − 1, the engine's 32 bits), `seconds` (above 0), `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
+| `spectrum` | `nfft` (a power of two from 256 to 524288), `window` (`hft144d`, the default, `hft116d` or `hft90d` (Heinzel's flat tops), `flattop` (SciPy's flat top), `blackmanharris7` (7 terms), `blackmanharris`, `hann` or `rect`; framework_plan.md, Section 63, Table 122), `overlap` (from 0 up to below 1 of a segment; the page offers 0, 0.5, 0.75, 0.875, 0.9375 and 0.96875), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 2^32 − 1, the engine's 32 bits), `seconds` (above 0), `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
 | `tone` | `index` (absent or 0: the tone generator, tone 1; 1 to 3: tones 2 to 4, Section 8.5, without `lock_fft_bin`), `phase_deg` (the phase at output frame 0, Section 8.6; absent: kept), `on` (true or false), `freq_hz` (the frequency asked for), `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all), `lock_fft_bin` (true: the gateway plays the bin centre nearest to `freq_hz` in the live spectrum, $f = k f_s / N_\mathrm{fft}$ with $k = \mathrm{round}(f_\mathrm{asked} N_\mathrm{fft} / f_s)$ held to $1 \le k \le N_\mathrm{fft}/2 - 1$, so that a rectangular window shows the tone without leakage; when the spectrum's `nfft` changes the gateway snaps again from the frequency asked for and, if the tone plays, sets it again) |
 | `fra_outputs` | `mask`: the outputs the frequency-response excitation plays on (bit $c$ = output $c+1$; 0 is ignored). Section 8.5 |
 | `scope`, further fields | `trigger` (`edge`, `window`, `pulse` or `generator`), `slope` may also be `either`, `hysteresis` (FS), `low` and `high` (the window, FS), `window_when` (`exit` or `enter`), `pulse_negative` (true or false), `pulse_condition` (`shorter`, `longer`, `inside` or `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3), `gen_phase_deg` (the trigger phase in degrees), `delta` (the offset $\Delta$ in frames, code 35; it sets the gateway's one offset, the `delta` record of the state, as set by hand). With the engine's results, `action` `single` in free-running mode takes the first trace and then stops the scope |
@@ -468,7 +468,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`, `file_seconds` (the seconds of that stream until its sample file reaches the folder's file-size limit, null when the file system has none) and `wav_seconds` (until it passes the WAV export's limit, after which the export writes RF64); `free_bytes` of the folder's disk; `file_limit_bytes` (the largest file the folder's file system holds, $2^{32} - 1$ on FAT, or null) and `file_system` (its name where known: `FAT32` and the other FAT names on Windows, `FAT` or `exFAT` on Linux, or null); `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
-| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536; 32768 at first, the user's choice, 8192 before), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
+| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536; 32768 at first, the user's choice, 8192 before), `window` (as for the spectrum; `blackmanharris7` at first), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s: 10 to 3 600 000, that is up to 1000 h, with the history on disk as the gateway program keeps it, 10 to 3600 in memory alone as the check programs keep it; Section 8.2; may come without `action`); `history_record` (true or false: the page's Start saving or Stop saving, the history written to disk or not; off when the gateway starts; framework_plan.md, Section 56); `history_clear` (true: delete the history behind Save CSV, on disk and in memory, the Lock-in page's Clear CSV after its question; the strip chart is the page's own and is not touched; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
 `lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8). `phase` for demodulator `index` and `fast_phase` for fast demodulator `index`, with `phase_deg`: the phase offset set live, code 78 (Section 16.9) |
@@ -1223,8 +1223,9 @@ pages.
 **The settings' store stays the pages' own lists.** Each page keeps its `<select>` elements for the length and the
 window, now hidden: `nfft` and `window` (spectrum), `sg-nfft` and `sg-window` (spectrogram), `pv-nfft` and `pv-window`
 (Generator preview). The gateway's state is followed into them as before, and the messages sent are unchanged (Sections
-8 and 8.1). In their place each panel shows two buttons, the length ("8192 points") and the window ("Flat top"), with a
-line under them giving the bin spacing and the noise bandwidth at the current rate ("bin 5.859 Hz · ENBW 22.09 Hz"):
+8 and 8.1). In their place each panel shows two buttons, the length ("8192 points") and the window ("Flat top, HFT144D"),
+with a line under them giving the bin spacing and the noise bandwidth at the current rate ("bin 5.859 Hz · ENBW
+26.59 Hz"):
 `nfft-pick`, `window-pick` and `spec-res` on the Spectrum panel; `sg-nfft-pick`, `sg-window-pick` and `sg-res` on the
 Spectrogram panel; `pv-nfft-pick`, `pv-window-pick` and `pv-res` on the Generator page's preview. The line keeps its
 height while it is empty (no stream yet), so that nothing below it moves. Either button opens the dialog for its panel.
@@ -1239,7 +1240,7 @@ change made elsewhere: the page calls `FftDialog.refresh()` whenever the state, 
 **The dialog's markup**, the same in `index.html` and `generator.html`: the title `fft-title`, with an information icon
 `fft-about-i` whose bubble `fft-about` explains each column; the window list `fft-window`, filled from the target's own
 window list so that the two pages' orders are kept; a line `fft-basis` that states what the numbers rest on, "At 48000
-Hz (input); Flat top, ENBW 3.77 bins; overlap 50 %." (for the preview "(output)" and "overlap 50 % (fixed)"), or "No input stream
+Hz (input); Flat top, HFT144D, ENBW 4.54 bins; overlap 50 %." (for the preview "(output)" and "overlap 50 % (fixed)"), or "No input stream
 yet: the frequencies and times follow once it runs." while the rate is unknown; the table `fft-table`; and `fft-close`.
 
 **The table** has one row per length the panel offers: 1024 to 524288 points for the spectrum (524288 is the engine's
@@ -1250,25 +1251,26 @@ the overlap as a fraction. The length is a button in its cell, so that the keybo
 button takes the focus when the dialog opens (not the information icon, which would open its bubble). A cell is "–"
 while the rate is not known.
 
-*Table 8.7. The FFT dialog's columns, at $f_s = 48000$ Hz with 8192 points, a flat-top window and 50 % overlap as the
+*Table 8.7. The FFT dialog's columns, at $f_s = 48000$ Hz with 8192 points, HFT144D and 50 % overlap as the
 example.*
 
 | Column | Quantity | Formula | Example |
 |---|---|---|---|
 | Points | the FFT length | $N$ | 8192 |
 | Bin | the spacing of the spectrum's points | $\Delta f = f_s / N$ | 5.859 Hz |
-| ENBW | the equivalent noise bandwidth, the width a noise density is read in | $B_\mathrm{EN} = E \, f_s / N$ | 22.09 Hz |
+| ENBW | the equivalent noise bandwidth, the width a noise density is read in | $B_\mathrm{EN} = E \, f_s / N$ | 26.59 Hz |
 | Segment | the stretch of signal one FFT takes | $T = N / f_s$ | 171 ms |
 | New frame every (spectrum, preview), New row every (spectrogram) | how often a new FFT comes | $\mathrm{round}\!\left(N (1 - o)\right) / f_s$ | 85.3 ms |
 
 The window's noise bandwidth in bins is computed from the engine's coefficients $w_k$ (`engine/src/spectrum.cpp`) as
 $E = N \sum_k w_k^2 / \left(\sum_k w_k\right)^2$, and is the same for every length to the digits shown: Rectangular
-1.000, Hann 1.500, Blackman-Harris, 4 terms 2.004, Blackman-Harris, 7 terms 2.632, Flat top 3.770
-(`FftDialog.ENBW_BINS`, which keeps them to 16 digits). The example's ENBW is $3.7703 \times 48000/8192 = 3.7703
-\times 5.8594 = 22.09$ Hz. The hop $\mathrm{round}(N(1 - o))$ is the engine's own (at least 1 sample); the preview's
-overlap is fixed at 0.5 in the gateway (`gateway/src/preview.cpp`, `monitor_configure`), so its dialog says "(fixed)"
-and offers no overlap. Frequencies are shown with four significant digits in Hz or kHz and times with
-three, using the time prefix for the interval.
+1.000, Hann 1.500, Blackman-Harris, 4 terms 2.004, Blackman-Harris, 7 terms 2.632, Flat top, SciPy 3.770, Flat top,
+HFT90D 3.883, Flat top, HFT116D 4.219, Flat top, HFT144D 4.539 (`FftDialog.ENBW_BINS`, which keeps them to 16 digits,
+from framework_plan.md, Eq. (243)). The example's ENBW is $4.5386 \times 48000/8192 = 4.5386 \times 5.8594 = 26.59$ Hz.
+The hop $\mathrm{round}(N(1 - o))$ is the engine's own (at least 1 sample); the preview's overlap is fixed at 0.5 in the
+gateway (`gateway/src/preview.cpp`, `monitor_configure`), so its dialog says "(fixed)" and offers no overlap.
+Frequencies are shown with four significant digits in Hz or kHz and times with three, using the time prefix for the
+interval.
 
 **Placement.** The dialog is placed beside the panel of the button it was opened from and kept inside the window, so
 that the panel's own settings stay in view: for the main page's side panel, to the left of the panel, over the plots
@@ -1281,13 +1283,13 @@ the panel's width, above the whole panel, over the plot (`place` "above"), its r
 35.16 Hz, a row every 10.7 ms, 10.0 s shown"; the preview's
 spectrum heading (`pf-info`), with its default window of 7 Blackman-Harris terms, "8192 points · bin 5.859 Hz · ENBW
 15.42 Hz, 12 FFT frames averaged". The main page's
-collapsed-panel summaries add the ENBW ("8192 points · Flat top · ENBW 22.09 Hz"), and so does the Generator page's
+collapsed-panel summaries add the ENBW ("8192 points · Flat top, HFT144D · ENBW 26.59 Hz"), and so does the Generator page's
 preview summary ("FFT 8192 points, Blackman-Harris, 7 terms, ENBW 15.42 Hz", at the preview's default window). The headings take the length and bin spacing from the
 engine's state, so that they describe the spectrum on the plot; the buttons and the dialog describe the settings.
 
 **Checks.** `frontend/checks/page_logic_check.js`, part "FFT length and window", at 48000 Hz: the buttons read the
 length and the window, and the lines under them, the spectrum's heading and the folded box's summary give the bin and
-the ENBW (5.859 Hz and 22.09 Hz for 8192 points with the flat top; 23.44 Hz and 35.16 Hz for the spectrogram's 2048
+the ENBW (5.859 Hz and 22.09 Hz for 8192 points with SciPy's flat top, 26.59 Hz with HFT144D; 23.44 Hz and 35.16 Hz for the spectrogram's 2048
 points with Hann); a length button opens the dialog, not as a modal one; the spectrum's table has ten rows, 1024 to
 524288 points, and its 262144 row reads bin 0.1831 Hz, ENBW 0.6904 Hz, segment 5.46 s and a new frame every 2.73 s;
 the basis line names the input's rate and the overlap; a clicked row sends the spectrum's settings with its length and
@@ -2426,7 +2428,7 @@ the stream has channels, for the cross-spectrum. A slot is a 64-byte control blo
 | 64 | `dx` | 64-bit float | Spacing of the values in s or Hz; for minimum-maximum pairs, the time one pair spans |
 | 72 | `sample_rate` | 64-bit float | Hz |
 | 80 | `segments` | 64-bit unsigned | Spectrum: segments in the average |
-| 88 | `window` | 32-bit unsigned | Spectrum: 0 rectangular, 1 Hann, 2 Blackman-Harris (4 terms), 3 flat-top, 4 Blackman-Harris (7 terms) |
+| 88 | `window` | 32-bit unsigned | Spectrum: 0 rectangular, 1 Hann, 2 Blackman-Harris (4 terms), 3 SciPy's flat top, 4 Blackman-Harris (7 terms), 5 HFT90D, 6 HFT116D, 7 HFT144D (Heinzel's flat tops; framework_plan.md, Section 63) |
 | 92 | `average` | 32-bit unsigned | Spectrum: 0 linear, 1 exponential, 2 peak hold, 3 latest segment |
 | 96 | `average_count` | 32-bit unsigned | Spectrum: the count $N$ of the average |
 | 100 | `scaling` | 32-bit unsigned | Spectrum: 0 power in dBFS, 1 density in dB relative to FS²/Hz |
@@ -2544,7 +2546,7 @@ first version). Times are given in seconds and converted to frames by the engine
 | 30 | `SCOPE_SET` | `args[0]` span (s), `args[1]` fraction of the span before the trigger (0 to 1), `args[2]` level, `args[3]` hysteresis, `args[4]` holdoff (s), `args[5]` auto time-out (s), `args[6]` window low or pulse `width_min` (s), `args[7]` window high or pulse `width_max` (s); `iargs[0]` = type + 256 × slope + 65536 × mode + 2^24 × (window: 0 exit, 1 enter; pulse: condition) + 2^32 × (pulse: 1 negative), `iargs[1]` trigger channel, `iargs[2]` `max_points`, `iargs[3]` generator trigger: tone number (0 to 3) + 256 × the trigger phase in 1/65536 of a cycle | `results[0]`: span in frames | Sets the scope and arms it |
 | 31 | `SCOPE_ARM` | none | none | Arms the scope again; in single mode it takes its next trace |
 | 32 | `SCOPE_OFF` | none | none | Stops publishing traces |
-| 33 | `SPECTRUM_SET` | `args[0]` overlap (0 to below 1), `args[1]` shortest time between two published spectra (s); `iargs[0]` `nfft` (16 to 524288), `iargs[1]` window code (0 to 4), `iargs[2]` average code + 256 × scaling, `iargs[3]` count $N$ | `results[0]`: bin spacing (Hz), `results[1]`: the hop in frames | Sets the spectrum and starts the average again; the hop is $\mathrm{round}(n_\mathrm{fft}(1 - \mathrm{overlap}))$, at least 1 (`welch_hop_from_overlap`), the same rule as the page's |
+| 33 | `SPECTRUM_SET` | `args[0]` overlap (0 to below 1), `args[1]` shortest time between two published spectra (s); `iargs[0]` `nfft` (16 to 524288), `iargs[1]` window code (0 to 7), `iargs[2]` average code + 256 × scaling, `iargs[3]` count $N$ | `results[0]`: bin spacing (Hz), `results[1]`: the hop in frames | Sets the spectrum and starts the average again; the hop is $\mathrm{round}(n_\mathrm{fft}(1 - \mathrm{overlap}))$, at least 1 (`welch_hop_from_overlap`), the same rule as the page's |
 | 34 | `SPECTRUM_CLEAR` | none | none | Starts the average again |
 | 35 | `DELTA_SET` | `args[0]` the offset $\Delta$ in frames, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, as the loopback probe measures it | none | Sets the offset that the generator trigger (and later the lock-in's reference) uses |
 | 36 | `SPECTRUM_OFF` | none | none | Stops publishing spectra |
@@ -4122,7 +4124,8 @@ $f_0$ itself.
 
 **Spectrum.** In the band from `f_lo` to `f_hi` (limited to $f_s/2$), with $B$ the window's equivalent noise
 bandwidth in bins and $h$ the half width of its main lobe in bins (1 rectangular, 2 Hann, 4 and 7 for the 4- and
-7-term Blackman-Harris windows, 5 flat top, the number of cosine terms):
+7-term Blackman-Harris windows, 5 SciPy's flat top, 5, 6 and 7 HFT90D, HFT116D and HFT144D: the first zero of
+each window's response, framework_plan.md, Section 63, Table 122):
 
 - the fundamental is the largest line; its power is $P_1 = \sum_{|k - k_1| \le h} P_k / B$, its level
   $10 \log_{10}(2 P_1)$ dBFS, and its frequency the power-weighted centre of the lobe;
@@ -4167,11 +4170,12 @@ for a tone near $-60$ dBFS, and the intermodulation rows only when a channel hol
 **The window matters for noise.** On a tone of amplitude 0.5 (997 Hz) with harmonics of 0.005 and 0.0005 and white
 noise of rms $10^{-4}$, averaged over 4 s with $n_\mathrm{fft} = 16384$, the THD reads 1.00497 % (1.00499 % expected)
 and the THD+N 1.00533 % (1.00532 %). The noise is $-77.79$ dBFS in the band from 20 Hz to 20 kHz. With the 7-term
-Blackman-Harris window the measured noise is 0.02 dB from that, and so is the SNR. With the flat-top window the noise
+Blackman-Harris window the measured noise is 0.02 dB from that, and so is the SNR. With SciPy's flat top the noise
 reads 0.48 dB high, and a guard of 20 bins still leaves 0.33 dB: its far sidelobes lie above a floor about 104 dB
-below the tone. The 4-term Blackman-Harris window needs the guard of $h$ bins to come within 0.02 dB. Noise, SNR and
-THD+N next to a strong tone are therefore measured with the 7-term window, and the levels of the lines, where the
-flat-top window's flat top matters, with either (`frontend/checks/processing_checks.py`).
+below the tone, since its ends step (framework_plan.md, Section 63). The 4-term Blackman-Harris window needs the
+guard of $h$ bins to come within 0.02 dB. Noise, SNR and THD+N next to a strong tone are therefore measured with a
+window whose ends do not step, HFT144D (the default) or the 7-term window, and the levels of the lines, where a flat
+top's flatness matters, with a flat top (`frontend/checks/processing_checks.py`).
 
 ## 19. The meters
 

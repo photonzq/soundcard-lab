@@ -20,6 +20,7 @@ cmake --build --preset msvc-release --target diagnostics
 | `platform_checks` | Checks the platform layer: the names' prefix, the clocks, whether a process runs, UTF-8 and wide strings, the shared memory (create, open, a name that exists refused, the name removed at close); on Linux also the directory's kind of mapping, the removal of stale objects and the stop signals |
 | `capture_records_probe.py` | On Windows and Linux: starts the engine in a mode (default exclusive, event-driven, 10 ms) and prints the input's first block records with the position advance and the elapsed time from record to record: how the time rule saw them. Python; nothing is played |
 | `filter_feed_tool` | Runs the engine's ingest with its input filter on packets from a script and an input file, and writes the filtered ring and its block records, for `input_filter_check.py` |
+| `floor_flicker_tool` | Runs tones from the engine's generator through its spectrum frame by frame with every window, against the model of a window's step at the frame's ends; the generator's purity; unrecorded and recorded faults in the samples; sampling jitter (`notes/framework/framework_plan.md`, Section 63). Argument: an output folder for its CSV files |
 | `layout_dump` | Prints the compiled shared-memory layouts for client checks |
 | `device_lister` | Lists WASAPI endpoints and probes their supported formats and buffers |
 | `sysfx_tool` | Inspects and changes audio enhancements when explicitly requested |

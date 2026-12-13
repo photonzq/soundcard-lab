@@ -288,8 +288,9 @@ the coefficients. What the page shows, 3.77 bins and 22.09 Hz for the flat top a
 | The pages | `frontend/checks/page_logic_check.js` | The spectrum's and the spectrogram's lists, HFT144D selected in `index.html`, the spectrum's line with HFT144D, "bin 5.859 Hz · ENBW 26.59 Hz" | All passed |
 | Every other check | all | The engine's diagnostics, every gateway check program (`main_check` with the new reference data, 937 checks), the client's checks and the 23 page checks | All passed |
 
-`engine_link_check` and `recorder_check` need the engine's directory free; on the Windows machine another session's
-engine held it during the last run, so they were run where it was free (Section 63.7).
+`engine_link_check` and `recorder_check` create the engine's shared directory and need it free. They passed on this
+branch before main was merged; after the merge another session's engine held the directory on the Windows machine,
+and the Linux test machine was kept free for another project's loopback, so they were not run on the merged code.
 
 ### 63.7 Choices made, which the user may change
 
@@ -297,7 +298,9 @@ The user chose HFT144D as the default, kept SciPy's flat top, and added HFT90D, 
 list. Left as they were: the main page's averaging default, None (the latest FFT frame), under which noise also
 scatters from frame to frame, as one periodogram's bins do, whatever the window; and the tone's "Lock to a spectrum
 bin", which already plays the centre of the main page's bin nearest the frequency asked for, so that $\kappa$ is whole
-and Eq. (241)'s step is zero for every window.
+and Eq. (241)'s step is zero for every window. Left open: the same comparison on a real loopback, SciPy's flat top
+against HFT144D on the Topping E2x2's analog loop and its digital loopback channels; the user held it back while
+another project uses that loopback.
 
 """
 
