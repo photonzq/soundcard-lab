@@ -1,6 +1,6 @@
 """A first check of a running gateway, without an engine: the pages and
 their files are served, the theme has the accent variables, and the WebSocket sends a state message whose fields are
-those of the Python gateway's default state (gateway/src/state_defaults.inc). Prints one line per check with its
+those of the gateway's default state (gateway/src/state_defaults.inc). Prints one line per check with its
 value, the reference, the error and the tolerance. Run on the desktop computer:
 
     python gateway/tools/smoke_check.py [--port 8766]"""
@@ -25,7 +25,8 @@ def check(name, value, reference, tolerance=0):
 
 def defaults():
     text = (Path(__file__).resolve().parents[1] / "src" / "state_defaults.inc").read_text(encoding="utf-8")
-    return json.loads(re.search(r'R"json\((.*)\)json"', text, re.S).group(1))
+    # the JSON text is written as one string literal per line, which the compiler joins
+    return json.loads("".join(re.findall(r'R"json\((.*?)\)json"', text, re.S)))
 
 
 async def run(port):

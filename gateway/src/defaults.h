@@ -1,5 +1,5 @@
-// The Python gateway's state at start-up (state_defaults.inc, made by gateway/tools/make_state_defaults.py): each part
-// starts its settings from its fields, so that the pages see the same fields with the same values.
+// The gateway's state at start-up (state_defaults.inc, maintained by hand): each part starts its settings from its
+// fields, so that the pages see the same fields with the same values.
 #pragma once
 
 #include <string>

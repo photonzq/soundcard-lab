@@ -5976,8 +5976,8 @@ for its speed and its small size. A stored (uncompressed) ZIP64 writer of 130 li
 because the Files page's archives hold float32 data that compresses poorly. One lock, `G->mu`, plays the part of Python's
 event loop. A command to the engine and a sleep release it, as an `await` does in Python. A spawned task runs on a
 thread of its own, holding the lock while it works. The settings are kept as JSON objects in a store whose defaults
-come from the Python gateway's default state (`gateway/src/state_defaults.inc`, written by
-`gateway/tools/make_state_defaults.py`). Each part is declared once in `gateway/src/modules.h` and connected in
+come from the gateway's default state (`gateway/src/state_defaults.inc`, first written from the Python gateway's
+state message by `make_state_defaults.py`, now maintained by hand as one string literal per line). Each part is declared once in `gateway/src/modules.h` and connected in
 `wiring.cpp`. The numerical replacements of Table 72 sit in files of their own: the filter designs with Brent's method
 and polynomial roots in `filter_design.cpp`, and the calibration's fit in `calibration_calc.cpp` with
 `lsq_trf.cpp`, a port of the path scipy's `least_squares` takes for that fit (the trust-region reflective method with
