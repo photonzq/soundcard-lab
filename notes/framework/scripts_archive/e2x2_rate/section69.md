@@ -99,9 +99,5 @@ Of the runs on the two controllers so far, the two slips before this section cam
 run of Section 65.4 and the gain-stability run of Section 24.6), the 2.15 h record of Section 67 on the USB-C port had
 none, and the slip of Section 69.3 came on the USB-C port; every slip seen came within about a minute of the streams
 opening. The E2x2's playback takes its packet sizes from its capture (implicit feedback, Section 65.1), so the host's
-USB audio driver and the device's own buffer both hold the playback's timing; whether the two packets of silence came
-from the driver or from the device is not yet told apart. A recording
-of the USB traffic during a slip (`usbmon` on the computer, which needs administrator rights) would show whether the host
-sent the two packets as zeros. A digital loop channel, as on the E2x2, shows a slip exactly and at once; a program that
-reserves one loop channel for a timing pilot could detect every slip and correct its alignment, which is a choice for the
-user.
+USB audio driver and the device's own buffer both hold the playback's timing. A recording of the USB traffic during
+two slips tells which of them inserts the silence: the device (Section 69.5).
