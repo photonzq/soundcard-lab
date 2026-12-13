@@ -12032,7 +12032,9 @@ range covers repeated runs.*
 | Gaps, discontinuities, clipped samples over each run | 0 | 0 |
 
 The tones at 15 kHz (48 kHz) and at 40 and 80 kHz (192 kHz) were found as the largest line within two bins on both
-analog inputs, measured in a band up to $0.45 f_s$.
+analog inputs, measured in a band up to $0.45 f_s$. The logs of the 192 kHz run with the alignment slip of
+Section 65.4, of the 48 kHz run and of a 192 kHz run with the FRA page's received results recorded are in
+`research_records/e2x2_loopback/`.
 
 ### 65.3 The window's sidelobes, not the path, set the digital loops' flat-top readings
 

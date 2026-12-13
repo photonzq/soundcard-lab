@@ -1,0 +1,181 @@
+engine <work>/engine-build/engine; logs in <logs>; screenshots in <work>/shots_probe
+  the gateway answered http://127.0.0.1:8792/ after 0.3 s
+main page: device and rate
+  started on: input HDA Intel PCH, ALC283 Analog, output HDA Intel PCH, ALC283 Analog
+  ok   the input Device list offers the E2x2 (1 = yes): value 1, reference 1, error 0, tolerance 0
+  input: E2x2, USB Audio, 48000 Hz
+  ok   the output Device list offers the E2x2 (1 = yes): value 1, reference 1, error 0, tolerance 0
+  output: E2x2, USB Audio, 48000 Hz
+  input Rate list: 44100,48000,88200,96000,176400,192000
+  ok   the input Rate list offers 192000 Hz (1 = yes): value 1, reference 1, error 0, tolerance 0
+  output Rate list: 44100,48000,88200,96000,176400,192000
+  ok   the output Rate list offers 192000 Hz (1 = yes): value 1, reference 1, error 0, tolerance 0
+  Input panel: 192000 Hz, 6 channels, int32.
+  Output panel: 192000 Hz, 6 channels, int32. Mode: Exclusive.
+  ok   the Input panel says 192000 Hz (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the Output panel says 192000 Hz (1 = yes): value 1, reference 1, error 0, tolerance 0
+  tone off, input rms per channel: -89.0, -89.0, -240.0, -240.0, -240.0, -240.0 dBFS
+  tone -10.0 dBFS at 1000 Hz on every output: input rms -29.8, -30.0, -10.0, -10.0, -10.0, -10.0 dBFS; gain -19.8, -20.0, +0.0, +0.0, +0.0, +0.0 dB
+    the page's largest tones: Channel 1: largest tone 1000.0 Hz, -29.82 dBFS |  | Channel 2: largest tone 1000.0 Hz, -29.97 dBFS |  | Channel 3: largest tone 1000.0 Hz, -10.00 dBFS |  | Channel 4: largest tone 1000.0 Hz, -10.00 dBFS |  | Channel 5: largest tone 1000.0 Hz, -10.00 dBFS |  | Channel 6: largest tone 1000.0 Hz, -10.00 dBFS
+  ok   1000 Hz: the tone heard on the inputs output 1 reaches (count of inputs 1 and 2): value 2, reference 2, error 0, tolerance 0
+  ok   1000 Hz: input 1's largest tone is the tone (Hz, within two bins): value 1000, reference 1000, error 0.000632, tolerance 46.9
+  ok   1 kHz: input 1's loop gain (dB): value -19.8228, reference -20.4, error 0.577, tolerance 1
+  ok   1000 Hz: input 2's largest tone is the tone (Hz, within two bins): value 999.999, reference 1000, error 0.000651, tolerance 46.9
+  ok   1 kHz: input 2's loop gain (dB): value -19.9679, reference -20.4, error 0.432, tolerance 1
+  ok   1000 Hz: headroom at the input (dB below full scale at the peak): value 10, at least 1
+    the page's measurements:
+      	Channel 1	Channel 2	Channel 3	Channel 4	Channel 5	Channel 6
+      Fundamental (Hz)	999.999	1000.000	1000.000	1000.000	1000.000	1000.000
+      Level (dBFS)	-29.82	-29.97	-10.00	-10.00	-10.00	-10.00
+      THD (%)	0.0070	0.0061	0.0015	0.0015	0.0015	0.0015
+      THD (dB)	-83.2	-84.3	-96.3	-96.3	-96.3	-96.3
+      THD+N (%)	0.0153	0.0158	0.0080	0.0080	0.0080	0.0080
+      THD+N (dB)	-76.3	-76.0	-82.0	-82.0	-82.0	-82.0
+      SINAD (dB)	76.3	76.0	82.0	82.0	82.0	82.0
+      SNR (dB)	77.2	76.4	81.4	81.4	81.4	81.4
+      ENOB, full scale (bits)	17.34	17.31	14.98	14.98	14.98	14.98
+      Noise in band (dBFS)	-107.1	-106.4	-91.4	-91.4	-91.4	-91.4
+      Noise density (dBFS/√Hz)	-150.0	-149.4	-134.4	-134.4	-134.4	-134.4
+      Noise, A-weighted (dBFS)	-107.5	-107.5	-93.1	-93.1	-93.1	-93.1
+      SNR, A-weighted (dB)	77.7	77.5	83.1	83.1	83.1	83.1
+  screenshot <work>/shots_probe/loopback_main_192000.png
+    with the 7-term Blackman-Harris window, per channel: THD+N -78.0 dB, SNR 78.9 dB, noise -108.7 dBFS; THD+N -76.7 dB, SNR 76.8 dB, noise -106.7 dBFS; THD+N -153.8 dB, SNR 149.1 dB, noise -159.1 dBFS; THD+N -153.8 dB, SNR 149.1 dB, noise -159.1 dBFS; THD+N -153.8 dB, SNR 149.1 dB, noise -159.1 dBFS; THD+N -153.8 dB, SNR 149.1 dB, noise -159.1 dBFS
+  ok   1 kHz, 7-term Blackman-Harris: input 3's THD+N below the tone (dB, a digital loop): value 153.8, at least 120
+  ok   1 kHz, 7-term Blackman-Harris: input 4's THD+N below the tone (dB, a digital loop): value 153.8, at least 120
+  ok   1 kHz, 7-term Blackman-Harris: input 5's THD+N below the tone (dB, a digital loop): value 153.8, at least 120
+  ok   1 kHz, 7-term Blackman-Harris: input 6's THD+N below the tone (dB, a digital loop): value 153.8, at least 120
+  tone -10.0 dBFS at 40000 Hz on every output: input rms -30.3, -30.5, -10.0, -10.0, -10.0, -10.0 dBFS; gain -20.3, -20.5, -0.0, -0.0, -0.0, -0.0 dB
+    the page's largest tones: Channel 1: largest tone 40000.0 Hz, -30.26 dBFS |  | Channel 2: largest tone 40000.0 Hz, -30.47 dBFS |  | Channel 3: largest tone 40000.0 Hz, -10.00 dBFS |  | Channel 4: largest tone 40000.0 Hz, -10.00 dBFS |  | Channel 5: largest tone 40000.0 Hz, -10.00 dBFS |  | Channel 6: largest tone 40000.0 Hz, -10.00 dBFS
+  ok   40000 Hz: the tone heard on the inputs output 1 reaches (count of inputs 1 and 2): value 2, reference 2, error 0, tolerance 0
+  ok   40000 Hz: input 1's largest tone is the tone (Hz, within two bins): value 40000, reference 40000, error 0.000275, tolerance 46.9
+  ok   40000 Hz: input 2's largest tone is the tone (Hz, within two bins): value 40000, reference 40000, error 0.00022, tolerance 46.9
+  ok   40000 Hz: headroom at the input (dB below full scale at the peak): value 10, at least 1
+  tone -10.0 dBFS at 80000 Hz on every output: input rms -31.7, -32.1, -10.0, -10.0, -10.0, -10.0 dBFS; gain -21.7, -22.1, -0.0, -0.0, -0.0, -0.0 dB
+    the page's largest tones: Channel 1: largest tone 80000.0 Hz, -31.73 dBFS |  | Channel 2: largest tone 80000.0 Hz, -32.13 dBFS |  | Channel 3: largest tone 80000.0 Hz, -10.00 dBFS |  | Channel 4: largest tone 80000.0 Hz, -10.00 dBFS |  | Channel 5: largest tone 80000.0 Hz, -10.00 dBFS |  | Channel 6: largest tone 80000.0 Hz, -10.00 dBFS
+  ok   80000 Hz: the tone heard on the inputs output 1 reaches (count of inputs 1 and 2): value 2, reference 2, error 0, tolerance 0
+  ok   80000 Hz: input 1's largest tone is the tone (Hz, within two bins): value 80000, reference 80000, error 0.00106, tolerance 46.9
+  ok   80000 Hz: input 2's largest tone is the tone (Hz, within two bins): value 80000, reference 80000, error 0.00151, tolerance 46.9
+  ok   80000 Hz: headroom at the input (dB below full scale at the peak): value 10, at least 1
+  Clipped samples 0
+  ok   no clipped samples on the page's input line (1 = 'Clipped samples 0'): value 1, reference 1, error 0, tolerance 0
+FRA page: stepped sine from output 1 to input 1
+  [probe] hook installed
+  ok   the stimulus on output 1 alone (mask): value 1, reference 1, error 0, tolerance 0
+  ok   the FRA run completes (1 = yes): value 1, reference 1, error 0, tolerance 0
+  result at 192000 Hz: Run 1 · Input 1 / stimulus · Output 1 at 0.00 dBFS · 800 ms/point
+         20.0 Hz  gain  -20.07 dB  phase  -158.28 deg  SNR   87.4 dB
+         26.4 Hz  gain  -19.97 dB  phase  -163.45 deg  SNR   94.0 dB
+         34.8 Hz  gain  -19.91 dB  phase  -167.40 deg  SNR  102.5 dB
+         45.8 Hz  gain  -19.88 dB  phase  -170.41 deg  SNR  103.0 dB
+         60.4 Hz  gain  -19.86 dB  phase  -172.70 deg  SNR  115.7 dB
+         79.7 Hz  gain  -19.85 dB  phase  -174.43 deg  SNR  117.1 dB
+        105.1 Hz  gain  -19.84 dB  phase  -175.75 deg  SNR  119.2 dB
+        138.5 Hz  gain  -19.83 dB  phase  -176.74 deg  SNR  122.8 dB
+        182.6 Hz  gain  -19.83 dB  phase  -177.49 deg  SNR  120.2 dB
+        240.8 Hz  gain  -19.83 dB  phase  -178.05 deg  SNR  125.8 dB
+        317.5 Hz  gain  -19.83 dB  phase  -178.46 deg  SNR  120.8 dB
+        418.6 Hz  gain  -19.82 dB  phase  -178.75 deg  SNR  116.6 dB
+        551.9 Hz  gain  -19.82 dB  phase  -178.94 deg  SNR  116.5 dB
+        727.7 Hz  gain  -19.82 dB  phase  -179.06 deg  SNR  126.8 dB
+        959.4 Hz  gain  -19.82 dB  phase  -179.11 deg  SNR  125.4 dB
+       1264.9 Hz  gain  -19.82 dB  phase  -179.09 deg  SNR  113.6 dB
+       1667.7 Hz  gain  -19.82 dB  phase  -179.00 deg  SNR  123.4 dB
+       2198.9 Hz  gain  -19.82 dB  phase  -178.84 deg  SNR  122.4 dB
+       2899.1 Hz  gain  -19.82 dB  phase  -178.59 deg  SNR  125.1 dB
+       3822.4 Hz  gain  -19.82 dB  phase  -178.24 deg  SNR  125.9 dB
+       5039.7 Hz  gain  -19.82 dB  phase  -177.76 deg  SNR  121.9 dB
+       6644.6 Hz  gain  -19.83 dB  phase  -177.12 deg  SNR  126.5 dB
+       8760.7 Hz  gain  -19.84 dB  phase  -176.25 deg  SNR  128.9 dB
+      11550.7 Hz  gain  -19.85 dB  phase  -175.13 deg  SNR  127.9 dB
+      15229.2 Hz  gain  -19.88 dB  phase  -173.79 deg  SNR  124.0 dB
+      20079.2 Hz  gain  -19.92 dB  phase  -172.13 deg  SNR  124.9 dB
+      26473.7 Hz  gain  -20.01 dB  phase  -170.48 deg  SNR  126.7 dB
+      34904.7 Hz  gain  -20.15 dB  phase  -169.44 deg  SNR  124.5 dB
+      46020.6 Hz  gain  -20.41 dB  phase  -171.08 deg  SNR  121.8 dB
+      60676.6 Hz  gain  -20.87 dB  phase   177.79 deg  SNR  115.4 dB
+      80000.0 Hz  gain  -21.73 dB  phase   127.14 deg  SNR  105.4 dB
+  ok   the result was measured at the rate chosen (Hz): value 192000, reference 192000, error 0, tolerance 0
+  ok   FRA: the loop's gain near 1 kHz (959 Hz, dB): value -19.8227, reference -20.4, error 0.577, tolerance 1
+  ok   FRA: flat from 100 Hz to 20 kHz (largest minus smallest gain, dB): value 0.059967, reference 0, error 0.06, tolerance 0.5
+  ok   FRA: the smallest signal-to-noise ratio from 100 Hz to 20 kHz (dB): value 113.6, at least 40
+  [probe] result === steppedResult True, wrap None, results received 31
+  [probe]   t 3581 run 1 partial True origin '' method '' n 1 offset 24613.18812743947 rate 192000
+  [probe]   t 4382 run 1 partial True origin '' method '' n 2 offset 24613.18812743947 rate 192000
+  [probe]   t 5447 run 1 partial True origin '' method '' n 3 offset 24613.18812743947 rate 192000
+  [probe]   t 6248 run 1 partial True origin '' method '' n 4 offset 24613.18812743947 rate 192000
+  [probe]   t 7316 run 1 partial True origin '' method '' n 5 offset 24613.18812743947 rate 192000
+  [probe]   t 8115 run 1 partial True origin '' method '' n 6 offset 24613.18812743947 rate 192000
+  [probe]   t 8914 run 1 partial True origin '' method '' n 7 offset 24613.18812743947 rate 192000
+  [probe]   t 9981 run 1 partial True origin '' method '' n 8 offset 24613.18812743947 rate 192000
+  [probe]   t 10781 run 1 partial True origin '' method '' n 9 offset 24613.18812743947 rate 192000
+  [probe]   t 11582 run 1 partial True origin '' method '' n 10 offset 24613.18812743947 rate 192000
+  [probe]   t 12649 run 1 partial True origin '' method '' n 11 offset 24613.18812743947 rate 192000
+  [probe]   t 13449 run 1 partial True origin '' method '' n 12 offset 24613.18812743947 rate 192000
+  [probe]   t 14247 run 1 partial True origin '' method '' n 13 offset 24613.18812743947 rate 192000
+  [probe]   t 15316 run 1 partial True origin '' method '' n 14 offset 24613.18812743947 rate 192000
+  [probe]   t 16114 run 1 partial True origin '' method '' n 15 offset 24613.18812743947 rate 192000
+  [probe]   t 16916 run 1 partial True origin '' method '' n 16 offset 24613.18812743947 rate 192000
+  [probe]   t 17981 run 1 partial True origin '' method '' n 17 offset 24613.18812743947 rate 192000
+  [probe]   t 18782 run 1 partial True origin '' method '' n 18 offset 24613.18812743947 rate 192000
+  [probe]   t 19581 run 1 partial True origin '' method '' n 19 offset 24613.18812743947 rate 192000
+  [probe]   t 20649 run 1 partial True origin '' method '' n 20 offset 24613.18812743947 rate 192000
+  [probe]   t 21449 run 1 partial True origin '' method '' n 21 offset 24613.18812743947 rate 192000
+  [probe]   t 22516 run 1 partial True origin '' method '' n 22 offset 24613.18812743947 rate 192000
+  [probe]   t 23316 run 1 partial True origin '' method '' n 23 offset 24613.18812743947 rate 192000
+  [probe]   t 24114 run 1 partial True origin '' method '' n 24 offset 24613.18812743947 rate 192000
+  [probe]   t 25182 run 1 partial True origin '' method '' n 25 offset 24613.18812743947 rate 192000
+  [probe]   t 25981 run 1 partial True origin '' method '' n 26 offset 24613.18812743947 rate 192000
+  [probe]   t 26782 run 1 partial True origin '' method '' n 27 offset 24613.18812743947 rate 192000
+  [probe]   t 27848 run 1 partial True origin '' method '' n 28 offset 24613.18812743947 rate 192000
+  [probe]   t 28649 run 1 partial True origin '' method '' n 29 offset 24613.18812743947 rate 192000
+  [probe]   t 29448 run 1 partial True origin '' method '' n 30 offset 24613.18812743947 rate 192000
+  [probe]   t 30516 run 1 partial False origin '' method '' n 31 offset 24613.18812743947 rate 192000
+  [probe]        20.0 Hz  held  -158.28  plotted  -158.28  last received  -158.28
+  [probe]        26.4 Hz  held  -163.45  plotted  -163.45  last received  -163.45
+  [probe]        34.8 Hz  held  -167.40  plotted  -167.40  last received  -167.40
+  [probe]        45.8 Hz  held  -170.41  plotted  -170.41  last received  -170.41
+  [probe]        60.4 Hz  held  -172.70  plotted  -172.70  last received  -172.70
+  [probe]        79.7 Hz  held  -174.43  plotted  -174.43  last received  -174.43
+  [probe]       105.1 Hz  held  -175.75  plotted  -175.75  last received  -175.75
+  [probe]       138.5 Hz  held  -176.74  plotted  -176.74  last received  -176.74
+  [probe]       182.6 Hz  held  -177.49  plotted  -177.49  last received  -177.49
+  [probe]       240.8 Hz  held  -178.05  plotted  -178.05  last received  -178.05
+  [probe]       317.5 Hz  held  -178.46  plotted  -178.46  last received  -178.46
+  [probe]       418.6 Hz  held  -178.75  plotted  -178.75  last received  -178.75
+  [probe]       551.9 Hz  held  -178.94  plotted  -178.94  last received  -178.94
+  [probe]       727.7 Hz  held  -179.06  plotted  -179.06  last received  -179.06
+  [probe]       959.4 Hz  held  -179.11  plotted  -179.11  last received  -179.11
+  [probe]      1264.9 Hz  held  -179.09  plotted  -179.09  last received  -179.09
+  [probe]      1667.7 Hz  held  -179.00  plotted  -179.00  last received  -179.00
+  [probe]      2198.9 Hz  held  -178.84  plotted  -178.84  last received  -178.84
+  [probe]      2899.1 Hz  held  -178.59  plotted  -178.59  last received  -178.59
+  [probe]      3822.4 Hz  held  -178.24  plotted  -178.24  last received  -178.24
+  [probe]      5039.7 Hz  held  -177.76  plotted  -177.76  last received  -177.76
+  [probe]      6644.6 Hz  held  -177.12  plotted  -177.12  last received  -177.12
+  [probe]      8760.7 Hz  held  -176.25  plotted  -176.25  last received  -176.25
+  [probe]     11550.7 Hz  held  -175.13  plotted  -175.13  last received  -175.13
+  [probe]     15229.2 Hz  held  -173.79  plotted  -173.79  last received  -173.79
+  [probe]     20079.2 Hz  held  -172.13  plotted  -172.13  last received  -172.13
+  [probe]     26473.7 Hz  held  -170.48  plotted  -170.48  last received  -170.48
+  [probe]     34904.7 Hz  held  -169.44  plotted  -169.44  last received  -169.44
+  [probe]     46020.6 Hz  held  -171.08  plotted  -171.08  last received  -171.08
+  [probe]     60676.6 Hz  held   177.79  plotted  -182.21  last received   177.79
+  [probe]     80000.0 Hz  held   127.14  plotted  -232.86  last received   127.14
+  screenshot <work>/shots_probe/loopback_fra_192000.png
+  screenshot <work>/shots_probe/loopback_generator_192000.png
+  input counters: {'packets': 29319, 'gap_events': 0, 'gap_frames': 0, 'refused_packets': 0, 'discontinuities': 0, 'timestamp_errors': 0, 'silent_packets': 0, 'repeated_packets': 0, 'position_corrections': 0, 'clipped_samples': 0, 'time_mismatches': 0}
+  output counters: {'packets': 29037, 'gap_events': 0, 'gap_frames': 0, 'refused_packets': 0, 'discontinuities': 0, 'timestamp_errors': 0, 'silent_packets': 0, 'repeated_packets': 0, 'position_corrections': 0, 'clipped_samples': 0, 'time_mismatches': 0}
+  ok   no input gaps over the run (count): value 0, reference 0, error 0, tolerance 0
+  ok   no input discontinuities over the run (count): value 0, reference 0, error 0, tolerance 0
+  ok   no output gaps over the run (count): value 0, reference 0, error 0, tolerance 0
+main page: back to the devices the engine started on
+  ok   the input Device list offers HDA Intel PCH, ALC283 Analog (1 = yes): value 1, reference 1, error 0, tolerance 0
+  input: HDA Intel PCH, ALC283 Analog, 192000 Hz
+  ok   the input runs on HDA Intel PCH, ALC283 Analog again (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the output Device list offers HDA Intel PCH, ALC283 Analog (1 = yes): value 1, reference 1, error 0, tolerance 0
+  output: HDA Intel PCH, ALC283 Analog, 192000 Hz
+  ok   the output runs on HDA Intel PCH, ALC283 Analog again (1 = yes): value 1, reference 1, error 0, tolerance 0
+  input rms per channel there: -57.0, -57.0 dBFS
+  ok   no JavaScript errors in the pages (count): value 0, reference 0, error 0, tolerance 0
+engine: shutting down
+all checks passed

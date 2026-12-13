@@ -1,0 +1,117 @@
+engine <work>/engine-build/engine; logs in <logs>; screenshots in <work>/shots
+  the gateway answered http://127.0.0.1:8792/ after 0.3 s
+main page: device and rate
+  started on: input HDA Intel PCH, ALC283 Analog, output HDA Intel PCH, ALC283 Analog
+  ok   the input Device list offers the E2x2 (1 = yes): value 1, reference 1, error 0, tolerance 0
+  input: E2x2, USB Audio, 48000 Hz
+  ok   the output Device list offers the E2x2 (1 = yes): value 1, reference 1, error 0, tolerance 0
+  output: E2x2, USB Audio, 48000 Hz
+  input Rate list: 44100,48000,88200,96000,176400,192000
+  ok   the input Rate list offers 192000 Hz (1 = yes): value 1, reference 1, error 0, tolerance 0
+  output Rate list: 44100,48000,88200,96000,176400,192000
+  ok   the output Rate list offers 192000 Hz (1 = yes): value 1, reference 1, error 0, tolerance 0
+  Input panel: 192000 Hz, 6 channels, int32.
+  Output panel: 192000 Hz, 6 channels, int32. Mode: Exclusive.
+  ok   the Input panel says 192000 Hz (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the Output panel says 192000 Hz (1 = yes): value 1, reference 1, error 0, tolerance 0
+  tone off, input rms per channel: -89.0, -89.0, -240.0, -240.0, -240.0, -240.0 dBFS
+  tone -10.0 dBFS at 1000 Hz on every output: input rms -29.8, -30.0, -10.0, -10.0, -10.0, -10.0 dBFS; gain -19.8, -20.0, +0.0, +0.0, +0.0, +0.0 dB
+    the page's largest tones: Channel 1: largest tone 1000.0 Hz, -29.82 dBFS |  | Channel 2: largest tone 1000.0 Hz, -29.97 dBFS |  | Channel 3: largest tone 1000.0 Hz, -10.00 dBFS |  | Channel 4: largest tone 1000.0 Hz, -10.00 dBFS |  | Channel 5: largest tone 1000.0 Hz, -10.00 dBFS |  | Channel 6: largest tone 1000.0 Hz, -10.00 dBFS
+  ok   1000 Hz: the tone heard on the inputs output 1 reaches (count of inputs 1 and 2): value 2, reference 2, error 0, tolerance 0
+  ok   1000 Hz: input 1's largest tone is the tone (Hz, within two bins): value 1000, reference 1000, error 1.79e-05, tolerance 46.9
+  ok   1 kHz: input 1's loop gain (dB): value -19.8227, reference -20.4, error 0.577, tolerance 1
+  ok   1000 Hz: input 2's largest tone is the tone (Hz, within two bins): value 1000, reference 1000, error 6.67e-05, tolerance 46.9
+  ok   1 kHz: input 2's loop gain (dB): value -19.9681, reference -20.4, error 0.432, tolerance 1
+  ok   1000 Hz: headroom at the input (dB below full scale at the peak): value 10, at least 1
+    the page's measurements:
+      	Channel 1	Channel 2	Channel 3	Channel 4	Channel 5	Channel 6
+      Fundamental (Hz)	999.999	1000.000	1000.000	1000.000	1000.000	1000.000
+      Level (dBFS)	-29.82	-29.97	-10.00	-10.00	-10.00	-10.00
+      THD (%)	0.0071	0.0066	0.0037	0.0037	0.0037	0.0037
+      THD (dB)	-83.0	-83.6	-88.7	-88.7	-88.7	-88.7
+      THD+N (%)	0.0177	0.0174	0.0092	0.0092	0.0092	0.0092
+      THD+N (dB)	-75.1	-75.2	-80.7	-80.7	-80.7	-80.7
+      SINAD (dB)	75.1	75.2	80.7	80.7	80.7	80.7
+      SNR (dB)	75.5	75.5	81.5	81.5	81.5	81.5
+      ENOB, full scale (bits)	17.13	17.18	14.78	14.78	14.78	14.78
+      Noise in band (dBFS)	-105.3	-105.5	-91.5	-91.5	-91.5	-91.5
+      Noise density (dBFS/√Hz)	-148.3	-148.5	-134.5	-134.5	-134.5	-134.5
+      Noise, A-weighted (dBFS)	-105.0	-105.8	-90.3	-90.3	-90.3	-90.3
+      SNR, A-weighted (dB)	75.2	75.8	80.3	80.3	80.3	80.3
+  screenshot <work>/shots/loopback_main_192000.png
+    with the 7-term Blackman-Harris window, per channel: THD+N -77.8 dB, SNR 79.1 dB, noise -108.9 dBFS; THD+N -76.8 dB, SNR 77.2 dB, noise -107.2 dBFS; THD+N -152.6 dB, SNR 149.1 dB, noise -159.1 dBFS; THD+N -152.6 dB, SNR 149.1 dB, noise -159.1 dBFS; THD+N -152.6 dB, SNR 149.1 dB, noise -159.1 dBFS; THD+N -152.6 dB, SNR 149.1 dB, noise -159.1 dBFS
+  ok   1 kHz, 7-term Blackman-Harris: input 3's THD+N below the tone (dB, a digital loop): value 152.6, at least 120
+  ok   1 kHz, 7-term Blackman-Harris: input 4's THD+N below the tone (dB, a digital loop): value 152.6, at least 120
+  ok   1 kHz, 7-term Blackman-Harris: input 5's THD+N below the tone (dB, a digital loop): value 152.6, at least 120
+  ok   1 kHz, 7-term Blackman-Harris: input 6's THD+N below the tone (dB, a digital loop): value 152.6, at least 120
+  tone -10.0 dBFS at 40000 Hz on every output: input rms -30.3, -30.5, -10.0, -10.0, -10.0, -10.0 dBFS; gain -20.3, -20.5, -0.0, -0.0, -0.0, -0.0 dB
+    the page's largest tones: Channel 1: largest tone 40000.0 Hz, -30.26 dBFS |  | Channel 2: largest tone 40000.0 Hz, -30.47 dBFS |  | Channel 3: largest tone 40000.0 Hz, -10.00 dBFS |  | Channel 4: largest tone 40000.0 Hz, -10.00 dBFS |  | Channel 5: largest tone 40000.0 Hz, -10.00 dBFS |  | Channel 6: largest tone 40000.0 Hz, -10.00 dBFS
+  ok   40000 Hz: the tone heard on the inputs output 1 reaches (count of inputs 1 and 2): value 2, reference 2, error 0, tolerance 0
+  ok   40000 Hz: input 1's largest tone is the tone (Hz, within two bins): value 40000, reference 40000, error 0.000283, tolerance 46.9
+  ok   40000 Hz: input 2's largest tone is the tone (Hz, within two bins): value 40000, reference 40000, error 8.08e-05, tolerance 46.9
+  ok   40000 Hz: headroom at the input (dB below full scale at the peak): value 10, at least 1
+  tone -10.0 dBFS at 80000 Hz on every output: input rms -31.7, -32.1, -10.0, -10.0, -10.0, -10.0 dBFS; gain -21.7, -22.1, -0.0, -0.0, -0.0, -0.0 dB
+    the page's largest tones: Channel 1: largest tone 80000.0 Hz, -31.73 dBFS |  | Channel 2: largest tone 80000.0 Hz, -32.13 dBFS |  | Channel 3: largest tone 80000.0 Hz, -10.00 dBFS |  | Channel 4: largest tone 80000.0 Hz, -10.00 dBFS |  | Channel 5: largest tone 80000.0 Hz, -10.00 dBFS |  | Channel 6: largest tone 80000.0 Hz, -10.00 dBFS
+  ok   80000 Hz: the tone heard on the inputs output 1 reaches (count of inputs 1 and 2): value 2, reference 2, error 0, tolerance 0
+  ok   80000 Hz: input 1's largest tone is the tone (Hz, within two bins): value 80000, reference 80000, error 0.00031, tolerance 46.9
+  ok   80000 Hz: input 2's largest tone is the tone (Hz, within two bins): value 80000, reference 80000, error 0.00127, tolerance 46.9
+  ok   80000 Hz: headroom at the input (dB below full scale at the peak): value 10, at least 1
+  Clipped samples 0
+  ok   no clipped samples on the page's input line (1 = 'Clipped samples 0'): value 1, reference 1, error 0, tolerance 0
+FRA page: stepped sine from output 1 to input 1
+  ok   the stimulus on output 1 alone (mask): value 1, reference 1, error 0, tolerance 0
+  ok   the FRA run completes (1 = yes): value 1, reference 1, error 0, tolerance 0
+  result at 192000 Hz: Run 1 · Input 1 / stimulus · Output 1 at 0.00 dBFS · 800 ms/point
+         20.0 Hz  gain  -20.07 dB  phase  -158.44 deg  SNR   40.3 dB
+         26.4 Hz  gain  -19.97 dB  phase  -165.82 deg  SNR   93.9 dB
+         34.8 Hz  gain  -19.91 dB  phase  -170.53 deg  SNR  102.3 dB
+         45.8 Hz  gain  -19.88 dB  phase  -174.53 deg  SNR  103.8 dB
+         60.4 Hz  gain  -19.86 dB  phase  -178.14 deg  SNR  112.4 dB
+         79.7 Hz  gain  -19.85 dB  phase   178.39 deg  SNR  119.8 dB
+        105.1 Hz  gain  -19.84 dB  phase   174.79 deg  SNR  119.5 dB
+        138.5 Hz  gain  -19.83 dB  phase   170.79 deg  SNR  125.2 dB
+        182.6 Hz  gain  -19.83 dB  phase   166.07 deg  SNR  116.2 dB
+        240.8 Hz  gain  -19.83 dB  phase   160.28 deg  SNR  122.2 dB
+        317.5 Hz  gain  -19.83 dB  phase   152.97 deg  SNR  118.1 dB
+        418.6 Hz  gain  -19.82 dB  phase   143.58 deg  SNR  118.5 dB
+        551.9 Hz  gain  -19.82 dB  phase   131.38 deg  SNR  119.0 dB
+        727.7 Hz  gain  -19.82 dB  phase   115.45 deg  SNR  122.5 dB
+        959.4 Hz  gain  -19.82 dB  phase    94.55 deg  SNR  122.6 dB
+       1264.9 Hz  gain  -19.82 dB  phase    67.07 deg  SNR  116.8 dB
+       1667.7 Hz  gain  -19.82 dB  phase    30.90 deg  SNR  122.1 dB
+       2198.9 Hz  gain  -19.82 dB  phase   -16.73 deg  SNR  119.8 dB
+       2899.1 Hz  gain  -19.82 dB  phase   -79.51 deg  SNR  125.6 dB
+       3822.4 Hz  gain  -19.82 dB  phase  -162.25 deg  SNR  126.1 dB
+       5039.7 Hz  gain  -19.82 dB  phase    88.67 deg  SNR  124.6 dB
+       6644.6 Hz  gain  -19.83 dB  phase   -55.14 deg  SNR  125.1 dB
+       8760.7 Hz  gain  -19.84 dB  phase   115.29 deg  SNR  126.6 dB
+      11550.7 Hz  gain  -19.85 dB  phase  -134.69 deg  SNR  125.3 dB
+      15229.2 Hz  gain  -19.88 dB  phase  -104.42 deg  SNR  125.4 dB
+      20079.2 Hz  gain  -19.92 dB  phase  -179.26 deg  SNR  125.4 dB
+      26473.7 Hz  gain  -20.01 dB  phase   -33.11 deg  SNR  124.1 dB
+      34904.7 Hz  gain  -20.15 dB  phase   -70.87 deg  SNR  126.4 dB
+      46020.6 Hz  gain  -20.41 dB  phase     7.06 deg  SNR  123.8 dB
+      60676.6 Hz  gain  -20.87 dB  phase   116.90 deg  SNR  117.6 dB
+      80000.0 Hz  gain  -21.73 dB  phase   127.14 deg  SNR  108.4 dB
+  ok   the result was measured at the rate chosen (Hz): value 192000, reference 192000, error 0, tolerance 0
+  ok   FRA: the loop's gain near 1 kHz (959 Hz, dB): value -19.8225, reference -20.4, error 0.578, tolerance 1
+  ok   FRA: flat from 100 Hz to 20 kHz (largest minus smallest gain, dB): value 0.0599442, reference 0, error 0.0599, tolerance 0.5
+  ok   FRA: the smallest signal-to-noise ratio from 100 Hz to 20 kHz (dB): value 116.2, at least 40
+  screenshot <work>/shots/loopback_fra_192000.png
+  screenshot <work>/shots/loopback_generator_192000.png
+  input counters: {'packets': 30730, 'gap_events': 0, 'gap_frames': 0, 'refused_packets': 0, 'discontinuities': 0, 'timestamp_errors': 0, 'silent_packets': 0, 'repeated_packets': 0, 'position_corrections': 0, 'clipped_samples': 0, 'time_mismatches': 0}
+  output counters: {'packets': 30134, 'gap_events': 0, 'gap_frames': 0, 'refused_packets': 0, 'discontinuities': 0, 'timestamp_errors': 0, 'silent_packets': 0, 'repeated_packets': 0, 'position_corrections': 0, 'clipped_samples': 0, 'time_mismatches': 0}
+  ok   no input gaps over the run (count): value 0, reference 0, error 0, tolerance 0
+  ok   no input discontinuities over the run (count): value 0, reference 0, error 0, tolerance 0
+  ok   no output gaps over the run (count): value 0, reference 0, error 0, tolerance 0
+main page: back to the devices the engine started on
+  ok   the input Device list offers HDA Intel PCH, ALC283 Analog (1 = yes): value 1, reference 1, error 0, tolerance 0
+  input: HDA Intel PCH, ALC283 Analog, 192000 Hz
+  ok   the input runs on HDA Intel PCH, ALC283 Analog again (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the output Device list offers HDA Intel PCH, ALC283 Analog (1 = yes): value 1, reference 1, error 0, tolerance 0
+  output: HDA Intel PCH, ALC283 Analog, 192000 Hz
+  ok   the output runs on HDA Intel PCH, ALC283 Analog again (1 = yes): value 1, reference 1, error 0, tolerance 0
+  input rms per channel there: -57.0, -56.9 dBFS
+  ok   no JavaScript errors in the pages (count): value 0, reference 0, error 0, tolerance 0
+engine: shutting down
+all checks passed

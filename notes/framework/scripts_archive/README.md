@@ -906,3 +906,4 @@ the repository root as their argument unless a row says otherwise.
 | `e2x2_rate/notes_e2x2.py` | Inserts plan Sections 65 and 66 from the two files beside it, a paragraph of Section 24.6, the Linux table's rate row, references [U1] to [U4], these rows and the loopback check's paragraph in `frontend/README.md`. | Historical |
 | `e2x2_rate/section65.md` | The text of plan Section 65, as inserted. | Plan |
 | `e2x2_rate/section66.md` | The text of plan Section 66, as inserted. | Plan |
+| `../research_records/e2x2_loopback/` | The logs of the browser loopback check at 192 kHz (the run with the alignment slip) and at 48 kHz, and of `fra_phase_probe2.py` at 192 kHz, with the work and log folders written `<work>` and `<logs>`. | Plan Sections 65.2 and 65.4 |
