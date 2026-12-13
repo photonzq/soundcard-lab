@@ -35,8 +35,10 @@ readings and recorded data keep their own settings.
 
 ## Building and starting
 
-The engine and the gateway are built with their presets, from a "Developer PowerShell for VS" window (the engine's
-targets `engine` and `shm_access`, `engine/README.md`; the gateway's `gateway` and `recorder`, `gateway/README.md`):
+`.\build.ps1` at the repository's root builds both in one command, from any PowerShell (BUILDING.md, "A development
+build"). By hand, the engine and the gateway are built with their presets, from a "Developer PowerShell for VS" window
+(the engine's targets `engine` and `shm_access`, `engine/README.md`; the gateway's `gateway` and `recorder`,
+`gateway/README.md`):
 
 ```powershell
 Push-Location engine

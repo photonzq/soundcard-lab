@@ -79,7 +79,9 @@ leaves undeclared. The commands below are for the mainstream distributions; othe
 ### 1. The build tools and libraries
 
 The programs need a compiler, CMake 3.25 or newer, Ninja, git and pkg-config, and the development files of ALSA (the
-audio layer), D-Bus (the optional real-time service) and HDF5 (the gateway's HDF5 export). Ubuntu 22.04's CMake 3.22 is
+audio layer) and HDF5 (the gateway's HDF5 export, optional). D-Bus is not needed: the engine raises its threads to
+real-time priority itself, within the limit of step 2. BUILDING.md, "What an Ubuntu machine needs", lists every package
+by purpose, the optional ones for the checks included. Ubuntu 22.04's CMake 3.22 is
 too old; `python3 -m pip install --user cmake` or Kitware's package repository gives a newer one. At run time the
 engine also calls PipeWire's `pw-dump`, `pw-cli` and `wpctl` (packages `pipewire-bin` and `wireplumber` on Ubuntu and
 Debian, `pipewire-utils` on Fedora), which a desktop installation has; without them it still measures and names the
@@ -89,31 +91,31 @@ Ubuntu and Debian:
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libdbus-1-dev libhdf5-dev
+sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libhdf5-dev
 ```
 
 Fedora (and RHEL, Rocky or Alma with the CodeReady Builder or CRB repository enabled):
 
 ```bash
-sudo dnf install -y gcc-c++ cmake ninja-build git pkgconf-pkg-config alsa-lib-devel dbus-devel hdf5-devel
+sudo dnf install -y gcc-c++ cmake ninja-build git pkgconf-pkg-config alsa-lib-devel hdf5-devel
 ```
 
 Arch Linux and Manjaro:
 
 ```bash
-sudo pacman -S --needed base-devel cmake ninja git pkgconf alsa-lib dbus hdf5
+sudo pacman -S --needed base-devel cmake ninja git pkgconf alsa-lib hdf5
 ```
 
 openSUSE:
 
 ```bash
-sudo zypper install -y gcc-c++ cmake ninja git pkg-config alsa-devel dbus-1-devel hdf5-devel
+sudo zypper install -y gcc-c++ cmake ninja git pkg-config alsa-devel hdf5-devel
 ```
 
 Check that pkg-config finds the libraries; it prints one version for each:
 
 ```bash
-pkg-config --modversion alsa dbus-1 hdf5
+pkg-config --modversion alsa hdf5
 ```
 
 ### 2. Real-time priority for the audio threads
