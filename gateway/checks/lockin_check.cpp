@@ -867,6 +867,101 @@ static void check_retune() {
     G->engine.reset();
 }
 
+// ---- Auto phase waiting in the engine: the gateway follows it (command 52, iargs[0] 1) --------------------------------
+
+// The engine's answers to command 52 in turn: the request waits (12.3 s left), the first question too (11.2 s), the
+// second finds it applied at 0.6 rad. Any other command as stand_in.
+static int g_ap_answers = 0;
+static void ap_stand_in(uint32_t code, uint32_t target, const std::vector<double>& args,
+                        const std::vector<int64_t>& iargs, const char* text, CmdResult* out) {
+    if (code != CMD_LOCKIN_AUTOPHASE) {
+        stand_in(code, target, args, iargs, text, out);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> g(g_sent_mu);
+        g_sent.push_back(Sent{code, target, args, iargs});
+    }
+    std::memset(out, 0, sizeof(*out));
+    out->status = CS_DONE;
+    const int n = g_ap_answers++;
+    const double left = n == 0 ? 12.3 : n == 1 ? 11.2 : 0.0;
+    out->results[0] = n >= 2 ? 0.6 : 0.0;
+    out->results[1] = left;
+    out->results[2] = n >= 2 ? 1.0 : 2.0;  // LOCKIN_AP_APPLIED, LOCKIN_AP_WAITING (engine/src/lockin.h)
+    std::snprintf(out->reply, sizeof(out->reply), "%s", n >= 2 ? "phase offset set" : "averaging 10 tau");
+}
+
+static void check_autophase_wait() {
+    std::printf("Auto phase waiting in the engine: the time left said, the offset stored when it applies\n");
+    G->engine = std::shared_ptr<EngineLink>(new EngineLink(), [](EngineLink*) {});
+    gw_set_command_hook(ap_stand_in);
+    g_refuse = nullptr;
+    g_ap_answers = 0;
+    auto handle = [](const std::string& text) {
+        Msg m;
+        if (!msg_parse(text.data(), text.size(), &m)) return;
+        m.page = 0;
+        gw_lock();
+        gw_handle("lockin", &m);
+        gw_unlock();
+        msg_free(&m);
+    };
+    // a tick of the main loop, then time for the question's thread, which runs holding the lock: taking the lock after
+    // it has started waits for its end
+    auto tick = [](double t) {
+        gw_lock();
+        lockin_tick(t);
+        gw_unlock();
+        for (int i = 0; i < 3; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            gw_lock();
+            gw_unlock();
+        }
+    };
+    std::string said;
+    handle(R"({"type":"lockin","action":"set","index":0,"settings":{"ref":"oscillator","freq_hz":1000,"phase_deg":0}})");
+    {
+        std::lock_guard<std::mutex> g(g_sent_mu);
+        g_sent.clear();
+    }
+    handle(R"({"type":"lockin","action":"autophase","index":0})");
+    double deg = state_field("demods", 0, "phase_deg", "demod", &said);
+    const std::string want_wait = "demodulator 1: Auto phase averaging the newest 10 time constants, 13 s left";
+    report(said == want_wait, "asked with too few settled outputs: the reply line", said, want_wait,
+           said == want_wait ? 0 : 1, 0);
+    check_num("  the stored offset stays (deg)", deg, 0.0, 0.0);
+    tick(1000.0);  // the first tick sets the time of the first question
+    check_int("  the first tick asks nothing yet: commands 52 sent", g_ap_answers, 1);
+    tick(1000.6);
+    state_field("demods", 0, "phase_deg", "demod", &said);
+    const std::string want_left = "demodulator 1: Auto phase averaging the newest 10 time constants, 12 s left";
+    report(said == want_left, "half a second on: asked, the time left said again", said, want_left,
+           said == want_left ? 0 : 1, 0);
+    {
+        std::lock_guard<std::mutex> g(g_sent_mu);
+        const bool asked = !g_sent.empty() && g_sent.back().code == CMD_LOCKIN_AUTOPHASE &&
+                           !g_sent.back().iargs.empty() && g_sent.back().iargs[0] == 1;
+        check_int("  the question: command 52 with iargs[0] 1 (1 = yes)", asked ? 1 : 0, 1);
+    }
+    tick(1001.2);
+    deg = state_field("demods", 0, "phase_deg", "demod", &said);
+    report(said == "demodulator 1: phase offset set", "applied: the reply line", said, "demodulator 1: phase offset set",
+           said == "demodulator 1: phase offset set" ? 0 : 1, 0);
+    check_num("  the stored offset: 0.6 rad (deg)", deg, 0.6 * 180.0 / 3.14159265358979323846, 1e-9);
+    tick(1001.8);
+    check_int("  no question after it applied: commands 52 sent", g_ap_answers, 3);
+    // a Restart while it waits drops it: no question follows
+    g_ap_answers = 0;
+    handle(R"({"type":"lockin","action":"autophase","index":0})");
+    handle(R"({"type":"lockin","action":"reset","index":0})");
+    tick(1002.0);
+    tick(1002.6);
+    check_int("Restart while it waits: no question follows (commands 52 sent)", g_ap_answers, 1);
+    gw_set_command_hook(nullptr);
+    G->engine.reset();
+}
+
 // ---- the pass of the main loop: the snapshot and the lock-in stream (gateway.py, _send_lockin) ----------------------------
 
 static int g_snap_calls = 0;
@@ -1062,6 +1157,7 @@ int main() {
     }
     if (dm != nullptr && dd != nullptr) check_messages(yyjson_doc_get_root(dm), get(yyjson_doc_get_root(dd), "meas"));
     check_retune();
+    check_autophase_wait();
     std::printf("%d of %d checks failed\n", g_failed, g_checks);
     return g_failed ? 1 : 0;
 }

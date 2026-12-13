@@ -137,6 +137,8 @@ dialog.ic-dialog {
 #tone-toggle { min-width: 7em; }
 #src-start { min-width: 9.5em; }
 
-/* The scope's channel tickboxes beside Scope in the Display panel (layout only). */
-.scope-chs { margin-left: 6px; }
-.scope-chs label { margin-right: 4px; white-space: nowrap; }
+/* The channel tickboxes beside Scope and Spectrum in the Display panel (layout only). */
+/* the group stays on its plot's line, moving under it as a whole only where the panel is too narrow */
+.plot-chs { margin-left: 2px; display: inline-block; white-space: nowrap; }
+.plot-chs label { margin-right: 2px; }
+.plot-chs input { margin-left: 2px; margin-right: 1px; }
