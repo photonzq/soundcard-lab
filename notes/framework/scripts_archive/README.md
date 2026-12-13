@@ -807,9 +807,13 @@ vert`, so the row is one line again. | Historical |
 | `recording_optin/section56.md` | The text of plan Section 56, as inserted. | Plan |
 | `device_loss/engine_device_loss.py` | The engine keeps running when a device is lost: the stream's slot left open in `ST_DEVICE_LOST` or `ST_ERROR` with the results, the FRA cancelled, the playing commands refused while the output is not running, and `SCM_TEST_DEVICE_LOSS` for checks (plan Section 61). | Historical |
 | `device_loss/page_device_loss.py` | The Reopen buttons of the main page's Input and Output panels and of the Generator page, enabled while the stream is lost or failed. | Historical |
-| `device_loss/fig_device_loss.py` | Figure 159 of plan Section 61: a stream, its lost device and Reopen (flow diagram, layout check). | `framework_lost_states` |
+| `device_loss/fig_device_loss.py` | Figure 159 of plan Section 61: a stream, its lost device and Reopen, and an engine without a device (Section 62) (flow diagram, layout check). | `framework_lost_states` |
 | `device_loss/notes_device_loss.py` | Inserts plan Section 61 from `section61.md` and interfaces Section 8.12, notes codes 60 and 64, and names Section 61 in the change's comments. | Historical |
 | `device_loss/section61.md` | The text of plan Section 61, as inserted. | Plan |
+| `device_loss/engine_no_device.py` | The engine starts without an audio device and opens one later: an endpoint missing at the start no longer ends it, and codes 60 and 64 open a stream when none is open (plan Section 62). | Historical |
+| `device_loss/page_no_device.py` | Open / Reopen: the button also opens the device selected when no stream is open, with one width; `selectedInput` and `selectedOutput` split out, so that it asks nothing about the tone; the checks follow. | Historical |
+| `device_loss/notes_no_device.py` | Inserts plan Section 62 from `section62.md`; Section 61's and interfaces 8.12's account of what the button sends; codes 60 and 64 opening a stream. | Historical |
+| `device_loss/section62.md` | The text of plan Section 62, as inserted. | Plan |
 | `room_acoustics_stats.cpp` | The scatter and bias of `room_acoustics()`'s decay times and clarity over many synthetic rooms of the check's kind (Section 47), with the check's portable generator, libstdc++'s normal distribution reproduced, or the build's own; copy it into `gateway/checks` as a `*_check.cpp` to build it. | Printed; Table 109 via `room_stats_data.py` |
 | `room_acoustics_gccnoise.cpp` | `room_acoustics_check.cpp` as it was before its noise was made portable, with libstdc++'s normal distribution reproduced, so that gcc's failure shows on any compiler (the eight-room mean at 250 Hz, 0.0549 against 0.04). | Printed |
 | `room_stats_data.py` | The 1000-room statistics as `room_acoustics_stats.cpp` printed them (generator 0, seeds from 20000). | Imported by the two below |
