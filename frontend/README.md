@@ -739,3 +739,56 @@ gateway elsewhere, `--restart-cmd` starts that gateway again with each case's ra
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\tools\perf_matrix.py --local --out perf-matrix
 ```
+
+`--trace` records the browser's own trace over each window and lists each thread's busy time and the events with
+the most time of their own: where the time outside the page's scripts goes, such as the compositor drawing the
+page in software (`SoftwareRenderer::DoDrawQuad`) or the renderer handing it the changed canvases (`Commit`).
+Tracing costs time itself, so the other numbers are taken from a run without it. `--no-frames` leaves out the profiler's own
+animation-frame loop, which counts the frames drawn but keeps the browser producing a frame for every display
+frame: on the Linux mini PC it added about 2 points to the main page's main thread and 9 to the browser's
+processes. The header's Display
+settings (display.js) are set like any control: `--set main:hdr-redraw=15` caps the plots' redraws at 15 a second
+and `--set main:hdr-lowpower=true` draws at one pixel per point, for the pages measured after it; `--scale 2`
+measures a display of density 2.
+
+`--cpu-profile` samples each page's JavaScript over its window with the browser's own profiler and lists the functions
+and the scripts with the most time of their own, in milliseconds per second (10 ms/s is 1 % of a core); `(program)` is
+the browser's work outside the page's scripts, which includes drawing the canvases on the CPU, and `(garbage collector)`
+the freeing of memory.
+
+The program is meant to run on small and old computers as well (a Raspberry Pi, a recycled mini PC). Three options of
+`perf_profile.py` stand in for a slower computer, each with its limits:
+
+- `--cpu-throttle 4` slows the page's main thread four times (the DevTools protocol's CPU throttling): its scripts,
+  style, layout and the canvases drawn there, but not the browser's other threads, the GPU, the engine or the gateway.
+  It works on any computer and needs nothing installed.
+- `--cpus 0,1` (Linux) runs the engine, the gateway and the browser on those processors only (`taskset`), as on a
+  computer with fewer cores.
+- `--clock 1200` (Linux) caps every processor's clock at 1200 MHz for the run, which slows every part as a slower
+  processor would; the memory, the GPU and the network keep their speed. `perf_matrix.py --clocks 4000 2000 1200 800`
+  repeats its cases at each clock. A clock does not stand for a given board: how fast a board is takes a measurement on
+  the board itself.
+
+The clock cap needs root. The helper `frontend/tools/scm-cpu-cap.sh` writes only the processors' highest clock
+(`scaling_max_freq`), from 400 to 4000 MHz, or full speed again with `max`; it is installed once by an administrator,
+with a sudoers rule that lets the measuring user run that program, and only it, without a password:
+
+```bash
+sudo install -o root -g root -m 755 frontend/tools/scm-cpu-cap.sh /usr/local/sbin/scm-cpu-cap
+echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/scm-cpu-cap" | sudo tee /etc/sudoers.d/scm-cpu-cap > /dev/null
+sudo chmod 440 /etc/sudoers.d/scm-cpu-cap && sudo visudo -c
+```
+
+A cap holds until the next call or a reboot, and slows everything else on the computer meanwhile. `perf_profile.py`
+sets full speed again when its run ends, whatever ends it; by hand it is `sudo /usr/local/sbin/scm-cpu-cap max`
+(`--clock-cmd` gives another command, with `{mhz}` where the clock goes). To remove the helper:
+
+```bash
+sudo rm /etc/sudoers.d/scm-cpu-cap /usr/local/sbin/scm-cpu-cap
+```
+
+For the time of the engine and the gateway by function, Linux's `perf` samples a running process (`perf record -g -p
+PID -- sleep 15`, then `perf report`). Ubuntu lets an ordinary user profile only after `sudo sysctl -w
+kernel.perf_event_paranoid=1`, which holds until the next reboot; `sudo sysctl -w kernel.perf_event_paranoid=4` brings
+back Ubuntu's default.
+The browser's own program carries no function names, so for the pages the CPU profile above says more.

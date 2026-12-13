@@ -44,11 +44,11 @@ const plots = [
     {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "2nd ", "3rd ", "4th "]},
 ].map(config => ({
     ...config,
-    plot: new Plot(el(config.id), 18, () => requestDraw(config.id), {boxedAxes: true}),
+    plot: new Plot(el(config.id), 18, () => requestDraw.now(config.id), {boxedAxes: true}),  // at once
     readout: el(config.id + "-cursor"),
 }));
-const roomPlot = new Plot(el("room-decay"), 18, () => requestDraw("room"), {boxedAxes: true});
-const impulsePlot = new Plot(el("impulse"), 20, () => requestDraw("impulse"), {boxedAxes: true});
+const roomPlot = new Plot(el("room-decay"), 18, () => requestDraw.now("room"), {boxedAxes: true});
+const impulsePlot = new Plot(el("impulse"), 20, () => requestDraw.now("impulse"), {boxedAxes: true});
 
 // Coalesce changes to the response and the gate. A gate drag only needs the impulse canvas.
 const RESPONSE_PLOTS = plots.map(item => item.id);

@@ -59,10 +59,24 @@
             if (timer !== null) { clearTimeout(timer); timer = null; }
             ask();  // a higher cap or a return to automatic applies to the pending picture too
         });
-        return which => {
+        const mark = which => {
             for (const p of typeof which === "string" ? [which] : Array.isArray(which) ? which : names) dirty.add(p);
+        };
+        const request = which => {
+            mark(which);
             ask();
         };
+        // now(which): what is marked is drawn at once, for a canvas that a resize has just emptied: the browser runs
+        // resize observers after the frame's animation-frame callbacks, so a draw left for the next frame would show
+        // the plot empty for a frame, and for as long as a window or a separator is dragged. A frame already asked for
+        // then finds nothing marked.
+        request.now = which => {
+            mark(which);
+            const due = new Set(dirty);
+            dirty.clear();
+            draw(due);
+        };
+        return request;
     }
 
     // Opaque canvases let a software compositor copy the pixels directly. Paint the same
