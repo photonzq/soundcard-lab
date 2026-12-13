@@ -395,7 +395,7 @@ button.info:focus-visible {
 
 /* In a heading the icon keeps a little more room before what follows it (a scale, a link), so that its narrow glyph
    does not read as joined to the next word (ui_audit.md, REN-7). */
-.plot-head > button.info { margin-right: 3px; }
+.plot-head > button.info { margin-right: 3px; flex: none; }  /* never squeezed by a full heading (LCK-36) */
 
 /* A bubble with equations (MathML, the browser's own rendering): wider, with the block equations spaced. */
 .info-pop.info-math { max-width: 460px; }

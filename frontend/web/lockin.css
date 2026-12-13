@@ -38,7 +38,13 @@
 /* The history line for Save CSV (LCK-34): one line; the note of the gateway's frame limit on a reserved line of its own. */
 #li-hist-info, #li-hist-cap { min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Start saving / Stop saving keeps one width, so that its label's change moves nothing (plan Section 56). */
-#li-strip-rec { min-width: 8em; }
+/* The strip chart's heading (ui_audit.md, LCK-36): gaps of 4 px; Start saving as wide as its longer label, so that
+   Stop saving does not move what follows; on one line from a window of about 1430 px, and below that its scale
+   controls and Clear go together to a second line at the right instead of past the panel's edge. */
+.plot-head:has(#li-strip-rec) { flex-wrap: wrap; gap: 2px 4px; }
+.plot-head:has(#li-strip-rec) > .scales { gap: 4px; }
+.plot-head:has(#li-strip-rec) > .zoom-tools + .scales { margin-left: auto; }  /* at the right on its own line */
+#li-strip-rec { min-width: 6.4em; }
 #li-refn-label {
     min-height: 40px;
     display: flex;
