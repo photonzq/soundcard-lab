@@ -749,3 +749,11 @@ vert`, so the row is one line again. | Historical |
 | `meters_log/fig_meters_log.py` | Figures 154 to 156 of plan Section 55: the chosen and rejected designs (flow diagrams, layout check) and the sizes of Eqs. (231) and (232), the CSV row length measured by formatting rows as the gateway does. | `framework_mlog_*` |
 | `meters_log/notes_meters_log.py` | Inserts plan Section 55 from `section55.md`; updates Section 54 for the shorter digits and the calibrated disk CSV; interfaces Sections 19.4, 19.5 and 8.2 and the `meters` message row. | Historical |
 | `meters_log/section55.md` | The text of plan Section 55, as inserted. | Plan |
+| `room_acoustics_stats.cpp` | The scatter and bias of `room_acoustics()`'s decay times and clarity over many synthetic rooms of the check's kind (Section 47), with the check's portable generator, libstdc++'s normal distribution reproduced, or the build's own; copy it into `gateway/checks` as a `*_check.cpp` to build it. | Printed; Table 109 via `room_stats_data.py` |
+| `room_acoustics_gccnoise.cpp` | `room_acoustics_check.cpp` as it was before its noise was made portable, with libstdc++'s normal distribution reproduced, so that gcc's failure shows on any compiler (the eight-room mean at 250 Hz, 0.0549 against 0.04). | Printed |
+| `room_stats_data.py` | The 1000-room statistics as `room_acoustics_stats.cpp` printed them (generator 0, seeds from 20000). | Imported by the two below |
+| `room_tolerance_numbers.py` | Check runner (instant): the constants of Eq. (227), the fits of Eq. (229), Jensen's term, and each statistical check's old and new tolerance with its margin and chance of failing. | Tables 109 and 110, Eqs. (227) to (230) |
+| `fig_room_stats.py` | One room's scatter of EDT, $T_{20}$ and $T_{30}$ against $BT$, and the bias of $T_{30}$'s mean over ISO's range and the fixed window. | Figure 153, `framework_room_stats` |
+| `room_stats_notes.py` | Writes Section 47's paragraphs on the check's failure, the scatter and the bias, corrects its Checks paragraph, and adds these rows. | Historical |
+
+| `room_stats_renumber.py` | Renumbers this work's equations, tables and figure after Section 54 took the same numbers on main, maps the scripts' equation references to the plan's, and resolves the README's conflict. | Historical |
