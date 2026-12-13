@@ -28,6 +28,7 @@
 #include "lockin_disk.h"
 #include "main_page.h"
 #include "meters.h"
+#include "meters_log.h"
 #include "modules.h"
 #include "preview.h"
 #include "record_files.h"
@@ -831,6 +832,7 @@ std::vector<std::string> traces_available() {
     if (results_has("lockin") && lockin_snapshot() != nullptr) out.insert("lockin");
     if (g_lockin_history.n || lkd_frames(&g_lockin_disk) > 0) out.insert("lockin_stream");
     if (impedance_has_result()) out.insert("impedance");
+    if (mlog_records(meters_log()) > 0) out.insert("meters_log");  // the Meters trend's log on disk (plan Section 55)
     // the meters only while the bank runs: while no page shows them the gateway switches it off, and the slot then
     // holds the last interval measured before, which would be saved as if it were current (meters_bank_running)
     if (results_has("meters") && results_published(G->results, "meters") > 0 && meters_bank_running())
@@ -976,12 +978,14 @@ int files_page(mg_connection* conn, void*) {
 static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
     LockinDiskView view;
     LockinSnapshot snap;
+    CalExportSource cal;
     bool have = false;
     double seconds = 0.0;
     {
         std::lock_guard<std::mutex> lock(G->mu);
         if (!lkd_view(&g_lockin_disk, &view)) return false;
         have = lockin_snap(&snap);
+        cal = calexport_source();  // the calibration in force, as files_traces takes it
         seconds = g_lockin_disk.seconds;
     }
     const std::time_t now = std::time(nullptr);
@@ -1013,7 +1017,11 @@ static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
             t.unit = "FS rms";
             t.has_x = true;
             for (int j : cols)
-                for (int k = 0; k < 2; ++k) t.columns.push_back((k ? "Y" : "X") + std::to_string(j + 1));
+                for (int k = 0; k < 2; ++k) {
+                    t.columns.push_back((k ? "Y" : "X") + std::to_string(j + 1));
+                    t.values.emplace_back();  // no points: the rows come from the files
+                }
+            t.float32 = true;  // the ring's and the files' 32-bit values, as trace_lockin_stream
             put(&t, "sample_rate", rate_val(d, view.rate));
             put_uint(&t, "frames", scan.frames);
             put_real(&t, "history_s", seconds);
@@ -1040,16 +1048,90 @@ static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
                 yyjson_mut_obj_put(dm, yyjson_mut_strcpy(d, std::to_string(j + 1).c_str()), o);
             }
             put(&t, "demodulators", dm);
+            // the calibration, as files_traces adds it to the memory trace: its info, and X_V and Y_V of each
+            // demodulator with a factor, which make the trace 64-bit (calexport.cpp)
+            calexport_annotate(cal, "lockin_stream", &t);
+            // a factor for each demodulator whose X_V column the annotation added (none without a calibration)
+            std::vector<LockinDiskCal> factors;
+            for (int j : cols) {
+                LockinDiskCal f;
+                const std::string xv = "X" + std::to_string(j + 1) + "_V";
+                if (std::find(t.columns.begin(), t.columns.end(), xv) != t.columns.end())
+                    f = {true, cal.demods[static_cast<size_t>(j)].re, cal.demods[static_cast<size_t>(j)].im};
+                factors.push_back(f);
+            }
             std::string head, error;
             if (!trace_csv(t, &head, &error)) head = "# " + error + "\n";
             if (mg_write(conn, head.data(), head.size()) == static_cast<int>(head.size()))
-                lkd_write_rows(view, cols, [conn](const std::string& s) {
+                lkd_write_rows(view, cols, factors, t.float32, [conn](const std::string& s) {
                     return mg_write(conn, s.data(), s.size()) == static_cast<int>(s.size());
                 });
         }
     }
     std::lock_guard<std::mutex> lock(G->mu);
     lkd_release(&g_lockin_disk);
+    return true;
+}
+
+// The Meters trend's log from disk (meters_log.h; plan Section 55), written as it is read. A page under physical units
+// adds conv, a JSON list of each trace's conversion ({key, unit, a, b, exp}: meters.js, converter and unitLabel), and
+// cal, the calibration in force (CalUnits.describe), so that the file is the one its own Save CSV wrote; without them
+// (the Files page) the values stay in full-scale terms. False when the log holds nothing or writing it failed.
+static std::string query_var(const mg_request_info* ri, const char* name) {
+    if (ri->query_string == nullptr) return "";
+    const size_t len = std::strlen(ri->query_string);
+    std::vector<char> buf(len + 1);
+    const int n = mg_get_var(ri->query_string, len, name, buf.data(), buf.size());
+    return n > 0 ? std::string(buf.data(), static_cast<size_t>(n)) : "";
+}
+
+static bool meters_log_csv(mg_connection* conn, bool head_only) {
+    const mg_request_info* ri = mg_get_request_info(conn);
+    std::map<std::string, MlogConversion> conv;
+    const std::string conv_text = query_var(ri, "conv"), cal = query_var(ri, "cal");
+    const bool physical = !conv_text.empty();
+    if (physical) {
+        yyjson_doc* doc = yyjson_read(conv_text.data(), conv_text.size(), 0);
+        yyjson_val* list = doc != nullptr ? yyjson_doc_get_root(doc) : nullptr;
+        size_t i, n;
+        yyjson_val* o;
+        if (list != nullptr && yyjson_is_arr(list)) yyjson_arr_foreach(list, i, n, o) {
+            yyjson_val* key = yyjson_obj_get(o, "key");
+            if (key == nullptr || !yyjson_is_str(key)) continue;
+            MlogConversion c;
+            yyjson_val* u = yyjson_obj_get(o, "unit");
+            if (u != nullptr && yyjson_is_str(u)) c.unit = yyjson_get_str(u);
+            yyjson_val* a = yyjson_obj_get(o, "a");
+            if (a != nullptr && yyjson_is_num(a)) c.a = yyjson_get_num(a);
+            yyjson_val* b = yyjson_obj_get(o, "b");
+            if (b != nullptr && yyjson_is_num(b)) c.b = yyjson_get_num(b);
+            c.exp = yyjson_is_true(yyjson_obj_get(o, "exp"));
+            conv[yyjson_get_str(key)] = c;
+        }
+        if (doc != nullptr) yyjson_doc_free(doc);
+    }
+    MlogView view;
+    {
+        std::lock_guard<std::mutex> lock(G->mu);
+        if (!mlog_view(meters_log(), &view)) return false;
+    }
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &now);
+#else
+    localtime_r(&now, &tm);
+#endif
+    char date[20] = {};
+    std::strftime(date, sizeof(date), "%Y%m%d-%H%M%S", &tm);
+    mg_printf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/csv; charset=utf-8\r\n%sConnection: close\r\n\r\n",
+              attachment(std::string("meters-trend-") + date + ".csv").c_str());
+    if (!head_only)
+        mlog_write_csv(view, physical ? &conv : nullptr, cal, [conn](const std::string& s) {
+            return mg_write(conn, s.data(), s.size()) == static_cast<int>(s.size());
+        });
+    std::lock_guard<std::mutex> lock(G->mu);
+    mlog_release(meters_log());
     return true;
 }
 
@@ -1067,6 +1149,11 @@ int files_trace_route(mg_connection* conn, void*) {
     const std::string key(uri.substr(prefix.size(), uri.size() - prefix.size() - suffix.size()));
     if (key == "lockin_stream" && lockin_disk_csv(conn, std::strcmp(request->request_method, "HEAD") == 0))
         return 200;
+    if (key == "meters_log") {  // only from disk: the page writes its own hour where the gateway keeps no log
+        if (meters_log_csv(conn, std::strcmp(request->request_method, "HEAD") == 0)) return 200;
+        http_send(conn, 404, "text/plain; charset=utf-8", "no meters log kept");
+        return 404;
+    }
     const auto keys = all_keys();
     if (key.find('/') != std::string::npos || std::find(keys.begin(), keys.end(), key) == keys.end()) {
         http_send(conn, 404, "text/plain; charset=utf-8", "no trace " + key);

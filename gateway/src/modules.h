@@ -84,6 +84,13 @@ void meters_tick(double t);
 void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void meters_engine_setup();
 void meters_shutdown();
+// The Meters trend's log on disk (meters_log.h; plan Section 55): on in the gateway program, off in the checks; fed
+// by each readout built for the pages; a closed page's traces leave it; the log itself for the Files part's CSV.
+struct MetersLog;
+void meters_log_enable(bool on);
+void meters_log_readout(const std::string& readout);
+void meters_log_page_closed(int page);
+MetersLog* meters_log();
 
 // ---- the input filter (input_filter.cpp) ----------------------------------------------------------------------------------
 void filter_init();

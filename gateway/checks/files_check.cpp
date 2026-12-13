@@ -35,6 +35,7 @@
 #include "gw.h"
 #include "lockin.h"
 #include "meters.h"
+#include "meters_log.h"
 #include "modules.h"
 #include "preview.h"
 #include "record_files.h"
@@ -964,9 +965,16 @@ static void check_disk_csv(int port, const std::string& data) {
     gw_lock();
     files_lockin_history_clear();
     files_lockin_disk_enable(true);
+    // the length at the start, before any page sent one: 10 h (36 000 s), as the Lock-in page shows it
+    yyjson_mut_doc* d0 = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* l0 = yyjson_mut_obj(d0);
+    files_lockin_history_state(d0, l0);
+    const double start_s = yyjson_mut_get_real(yyjson_mut_obj_get(l0, "history_s"));
+    yyjson_mut_doc_free(d0);
     files_lockin_history_seconds(36000.0);
     files_lockin_history_add(5000, 1, 100.0, 0.0, frames.data(), 200, 16);
     gw_unlock();
+    check_num("the history on disk at the start, before any page set it (s): 10 h", start_s, 36000.0, 0.0);
     Reply r = http(port, "GET", "/api/trace/lockin_stream.csv");
     check_int("the history from disk: HTTP status", r.status, 200);
     check_int("the history from disk: file name",
@@ -1029,6 +1037,72 @@ static void check_disk_csv(int port, const std::string& data) {
     gw_lock();
     files_lockin_disk_enable(false);
     gw_unlock();
+}
+
+// ---- 7. the Meters trend's log on disk (meters_log.h; plan Section 55) -----------------------------------------------
+
+static void meters_from(int page, const std::string& text) {
+    Msg m;
+    if (!msg_parse(text.data(), text.size(), &m)) {
+        report(false, "parse of " + text, "not parsed", "parsed", "1", "0");
+        return;
+    }
+    m.page = page;
+    gw_lock();
+    gw_handle("meters", &m);
+    gw_unlock();
+    msg_free(&m);
+}
+
+// The page's messages, a meters interval sampled as meters_tick samples it, the state's record, the CSV over HTTP in
+// full scale and converted, a closed page, and Clear CSV.
+static void check_meters_log(int port) {
+    gw_lock();
+    meters_log_enable(true);
+    gw_unlock();
+    meters_from(4, R"({"type": "meters", "log_traces": [{"key": "rms|0|dBFS", "reading": "rms", "ch": 0, "unit": "dBFS",)"
+                   R"( "weighting": "a", "time": "f", "title": "Channel 1: RMS"}]})");
+    const std::string mm = R"({"type": "meters", "channels": [{"rms": 0.5, "levels": {}}]})";
+    gw_lock();
+    for (int i = 0; i < 5; ++i) mlog_sample(meters_log(), record_folder(), "meters", mm, 1765584000.0 + 0.1 * i);
+    const std::string st = gw_state_message();
+    gw_unlock();
+    yyjson_doc* sd = yyjson_read(st.data(), st.size(), 0);
+    yyjson_val* lg = sd ? yyjson_obj_get(yyjson_doc_get_root(sd), "meters_log") : nullptr;
+    check_num("the meters log in the state: 10 h at the start (s)", lg ? num(get(lg, "seconds")) : NAN, 36000.0, 0.0);
+    check_num("  values kept", lg ? num(get(lg, "kept")) : NAN, 5.0, 0.0);
+    check_num("  traces logged now", lg ? num(get(lg, "traces")) : NAN, 1.0, 0.0);
+    if (sd) yyjson_doc_free(sd);
+    Reply r = http(port, "GET", "/api/trace/meters_log.csv");
+    check_int("the meters log over HTTP: status", r.status, 200);
+    check_int("  file name (1 = meters-trend-....csv)",
+              r.attachment.starts_with("attachment; filename=\"meters-trend-") && r.attachment.ends_with(".csv\""), 1);
+    const std::string row0 = "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: RMS\",-3.0102999566398116,dBFS\r\n";
+    check_text("  header and first row, as the page's Save CSV wrote them",
+               r.body.substr(0, std::min(r.body.size(), std::string("time_utc,seconds,trace,value,unit\r\n").size() + row0.size())),
+               "time_utc,seconds,trace,value,unit\r\n" + row0);
+    // converted: the page under dBV sends each trace's conversion and the calibration
+    r = http(port, "GET", "/api/trace/meters_log.csv?conv=%5B%7B%22key%22%3A%22rms%7C0%7CdBFS%22%2C%22unit%22%3A%22dBV%22"
+                          "%2C%22a%22%3A1%2C%22b%22%3A-3%2C%22exp%22%3Afalse%7D%5D&cal=bench%2C%20dBV");
+    check_text("  converted for dBV, with the full-scale columns",
+               r.body.substr(0, std::min<size_t>(r.body.size(), 153)),
+               std::string("time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration\r\n"
+                           "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: RMS\",-6.010299956639812,dBV,"
+                           "-3.0102999566398116,dBFS,\"bench, dBV\"\r\n")
+                   .substr(0, 153));
+    gw_page_closed(4);
+    gw_lock();
+    const size_t now_traces = mlog_traces_now(meters_log());
+    gw_unlock();
+    check_int("a closed page's traces leave the log", static_cast<int64_t>(now_traces), 0);
+    meters_from(4, R"({"type": "meters", "log_clear": true})");
+    check_int("Clear CSV: nothing left to download", http(port, "GET", "/api/trace/meters_log.csv").status, 404);
+    meters_from(4, R"({"type": "meters", "log_s": 7200})");
+    gw_lock();
+    const double secs = meters_log()->seconds;
+    meters_log_enable(false);
+    gw_unlock();
+    check_num("the length set by log_s (s)", secs, 7200.0, 0.0);
 }
 
 int main() {
@@ -1148,6 +1222,7 @@ int main() {
     }
     check_calexport(yyjson_doc_get_root(cal_doc));
     check_disk_csv(port, data);
+    check_meters_log(port);
 
     files_set_check_texts({nullptr, nullptr, nullptr, nullptr});
     files_set_clock_for_check(nullptr);

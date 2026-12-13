@@ -8,10 +8,12 @@
 // columns 26 to 35; a row of 32 columns has none.
 #include "meters.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
 #include "gw.h"
+#include "meters_log.h"
 #include "modules.h"
 // The engine's header of the same name, for the columns of a meters row (this folder's meters.h is the gateway's).
 #include "../../engine/src/meters.h"
@@ -325,11 +327,71 @@ static void harm_sync() {
 
 void meters_init() {}
 
+// ---- the trend's log on disk (meters_log.h; plan Section 55) ---------------------------------------------------------
+
+static MetersLog g_mlog;
+constexpr double kMlogMinSeconds = 10.0, kMlogMaxSeconds = 3600000.0;  // 10 s to 1000 h
+
+static double unix_now() {
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+void meters_log_enable(bool on) { g_mlog.enabled = on; }
+MetersLog* meters_log() { return &g_mlog; }
+void meters_log_readout(const std::string& readout) { mlog_sample(&g_mlog, record_folder(), "readout", readout, unix_now()); }
+void meters_log_page_closed(int page) {
+    mlog_page_closed(&g_mlog, page);
+    G->state_dirty = true;
+}
+
+// {type: "meters", log_traces: [...]}, log_s, log_clear (interfaces.md, Section 19.7): a page's trend traces, the
+// length kept, and the page's Clear CSV after its question. False when the message has none of them.
+static bool log_message(const Msg* m) {
+    bool any = false;
+    yyjson_val* list = mget(m, "log_traces");
+    if (list != nullptr && yyjson_is_arr(list)) {
+        std::vector<MlogTrace> traces;
+        size_t i, n;
+        yyjson_val* o;
+        yyjson_arr_foreach(list, i, n, o) {
+            if (!yyjson_is_obj(o)) continue;
+            auto text = [o](const char* k, const char* def) {
+                yyjson_val* v = yyjson_obj_get(o, k);
+                return std::string(v != nullptr && yyjson_is_str(v) ? yyjson_get_str(v) : def);
+            };
+            MlogTrace tr;
+            tr.key = text("key", "");
+            tr.reading = text("reading", "");
+            yyjson_val* ch = yyjson_obj_get(o, "ch");
+            tr.ch = ch != nullptr && yyjson_is_num(ch) ? static_cast<int>(yyjson_get_num(ch)) : 0;
+            tr.unit = text("unit", "");
+            tr.weighting = text("weighting", "a");
+            tr.time = text("time", "f");
+            tr.title = text("title", "");
+            if (tr.ch >= 0 && tr.ch < 64) traces.push_back(tr);
+        }
+        mlog_set_page_traces(&g_mlog, m->page, traces);
+        any = true;
+    }
+    if (mhas(m, "log_s")) {
+        const double sec = mnum(m, "log_s", NAN);
+        if (!std::isnan(sec)) mlog_set_seconds(&g_mlog, std::min(std::max(sec, kMlogMinSeconds), kMlogMaxSeconds));
+        any = true;
+    }
+    if (mbool(m, "log_clear", false)) {
+        mlog_clear(&g_mlog);
+        any = true;
+    }
+    if (any) G->state_dirty = true;
+    return any;
+}
+
 bool meters_handle(const char* kind, const Msg* m) {
     // Page message {type: "meters", interval_s} sets the update interval (0 switches the meters off), and
     // {type: "meters", action: "reset"} starts Leq, the largest levels and the holds again, and
     // {type: "meters", harmonics: {on, tone, window}} sets the harmonic readings (Section 26.6).
     if (std::strcmp(kind, "meters") != 0) return false;
+    if (log_message(m)) return true;
     yyjson_val* h = mget(m, "harmonics");
     if (h != nullptr && yyjson_is_obj(h)) {
         yyjson_val* on = yyjson_obj_get(h, "on");
@@ -397,10 +459,12 @@ void meters_tick(double t) {
     Result r;
     if (!results_read_slot(G->results, "meters", g_seen, &r)) return;
     g_seen = results_published(G->results, "meters");
+    std::string text = meters_decode(r);
+    mlog_sample(&g_mlog, record_folder(), "meters", text, unix_now());  // the trend's traces (plan Section 55)
     if (g_send_hook != nullptr)
-        g_send_hook(meters_decode(r));
+        g_send_hook(text);
     else
-        send_view(V_METERS, meters_decode(r), false);
+        send_view(V_METERS, text, false);
 }
 
 void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
@@ -413,6 +477,17 @@ void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_bool(d, h, "active", g_harm.active);
     jset_reply(d, h, "message", g_harm.message, "meters_harmonics.message");
     jset_val(d, m, "meters_harmonics", h);
+    // the trend's log (plan Section 55): only where the gateway keeps it on disk; a page without the record writes
+    // its own CSV of the hour it holds
+    if (g_mlog.enabled) {
+        yyjson_mut_val* lg = yyjson_mut_obj(d);
+        jset_num(d, lg, "seconds", g_mlog.seconds);
+        jset_val(d, lg, "kept", yyjson_mut_uint(d, mlog_records(&g_mlog)));
+        jset_val(d, lg, "bytes", yyjson_mut_uint(d, mlog_bytes(&g_mlog)));
+        jset_int(d, lg, "traces", static_cast<int64_t>(mlog_traces_now(&g_mlog)));
+        jset_str(d, lg, "error", g_mlog.error);
+        jset_val(d, m, "meters_log", lg);
+    }
 }
 
 void meters_engine_setup() {

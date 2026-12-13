@@ -13,7 +13,8 @@
 #include <string>
 #include <vector>
 
-#include "files_data.h"  // repr_float
+#include "calexport.h"
+#include "files_data.h"  // repr_float, Trace, trace_csv
 #include "lockin_disk.h"
 
 namespace fs = std::filesystem;
@@ -55,7 +56,7 @@ static std::vector<std::string> rows(LockinDisk* h, const std::vector<int>& cols
     if (!lkd_view(h, &v)) return out;
     if (scan != nullptr) lkd_scan(v, scan);
     std::string all;
-    lkd_write_rows(v, cols, [&](const std::string& s) { all += s; return true; });
+    lkd_write_rows(v, cols, {}, true, [&](const std::string& s) { all += s; return true; });
     lkd_release(h);
     std::istringstream in(all);
     for (std::string line; std::getline(in, line);) out.push_back(line);
@@ -72,9 +73,9 @@ static std::string expect_row(int64_t idx, double per_s, const std::vector<int>&
     std::string s = repr_float(static_cast<double>(idx) / per_s);
     for (int j : cols) {
         s += ',';
-        if (on & (1u << j)) s += repr_float(value_of(2 * j, idx));
+        if (on & (1u << j)) s += repr_float32(value_of(2 * j, idx));
         s += ',';
-        if (on & (1u << j)) s += repr_float(value_of(2 * j + 1, idx));
+        if (on & (1u << j)) s += repr_float32(value_of(2 * j + 1, idx));
     }
     return s;
 }
@@ -121,6 +122,64 @@ int main() {
                expect_row(1080, 100.0, {0, 1}, 0x3));
     check_text("  row 79 (index 1079, demodulator 2 empty)", r.size() > 79 ? r[79] : "",
                expect_row(1079, 100.0, {0, 1}, 0x1));
+
+    std::printf("the rows from disk are the memory trace's rows, without and with a calibration factor\n");
+    for (int calibrated = 0; calibrated < 2; ++calibrated) {
+        // the memory trace of the same 100 frames (index 1000.., demodulators 1 and 3), annotated as files_traces does
+        Trace t = trace_new(TRACE_TIME);
+        t.has_x = true;
+        t.float32 = true;
+        t.columns = {"X1", "Y1", "X3", "Y3"};
+        t.values.assign(4, {});
+        for (int i = 0; i < 100; ++i) {
+            const int64_t idx = 1000 + i;
+            t.x.push_back(static_cast<double>(idx) / 100.0);
+            const uint32_t on = i < 50 ? 0x5 : 0x1;
+            for (int c = 0; c < 4; ++c) {
+                const int ch = c < 2 ? c : c + 2;  // X1 Y1 X3 Y3 are channels 0, 1, 4, 5
+                t.values[c].push_back((on & (1u << (ch / 2))) ? static_cast<double>(value_of(ch, idx)) : NAN);
+            }
+        }
+        CalExportSource cal{};
+        cal.f_cal_hz = 1000.0;
+        cal.demods.assign(8, CalExportFactor{false, 0.0, 0.0});
+        if (calibrated) {
+            cal.inputs.push_back({0, 1.5, NAN});  // a calibrated input, without which nothing is converted
+            cal.demods[0] = {true, 2.5, -0.75};   // demodulator 1 only
+        }
+        calexport_annotate(cal, "lockin_stream", &t);
+        std::string mem, error;
+        trace_csv(t, &mem, &error);
+        std::vector<std::string> mem_rows;
+        {
+            std::istringstream in(mem);
+            bool header = false;
+            for (std::string line; std::getline(in, line);) {
+                if (line.empty() || line[0] == '#') continue;
+                if (!header) { header = true; continue; }
+                mem_rows.push_back(line);
+            }
+        }
+        std::vector<LockinDiskCal> factors(2);
+        if (calibrated) factors[0] = {true, 2.5, -0.75};
+        LockinDiskView vw;
+        std::vector<std::string> disk_rows;
+        if (lkd_view(&h, &vw)) {
+            std::string all;
+            lkd_write_rows(vw, {0, 2}, factors, t.float32, [&](const std::string& s) { all += s; return true; });
+            lkd_release(&h);
+            std::istringstream in(all);
+            for (std::string line; std::getline(in, line);) disk_rows.push_back(line);
+        }
+        const std::string what = calibrated ? "with demodulator 1's factor" : "without a calibration";
+        check(what + ": the trace stays 32-bit (1 = yes)", t.float32 ? 1 : 0, calibrated ? 0 : 1, 0);
+        check(what + ": rows", static_cast<double>(disk_rows.size()), static_cast<double>(mem_rows.size()), 0);
+        disk_rows.resize(std::min(disk_rows.size(), mem_rows.size()));
+        mem_rows.resize(disk_rows.size());
+        check(what + ": every row equal (1 = yes)", disk_rows == mem_rows && !disk_rows.empty() ? 1 : 0, 1, 0);
+        if (!disk_rows.empty()) check_text(what + ": row 0", disk_rows[0], mem_rows[0]);
+        if (disk_rows.size() > 60) check_text(what + ": row 60 (demodulator 3 off)", disk_rows[60], mem_rows[60]);
+    }
 
     std::printf("Clear while a view is out: the files wait for its release\n");
     lkd_view(&h, &v);

@@ -1,0 +1,116 @@
+// The Meters page's trend log, kept by the gateway on disk (framework_plan.md, Section 55; interfaces.md, Section
+// 19.7): the values of the trend's traces, as the pages name them, up to 1000 hours, 10 by default, in segment files of
+// a folder `meters_log` in the data folder, so that the log neither lives in a browser tab nor takes the gateway's
+// memory, and Save CSV streams it from the files.
+//
+// Each page that shows the trend sends its traces ({type: "meters", log_traces}); the gateway logs the union of the
+// traces of the pages open. Each new meters interval and each new readout that the gateway sends to the pages gives
+// every trace it feeds one value, taken from the same message by the page's rules (meters.js, valueFs): a reading of
+// the meters slot, a sound level, or a measurement of the readout, an rms or peak in dBFS as 20 log10 of it (times
+// sqrt 2 for an rms), the crest factor in dB as 20 log10 of it, NaN where there is none. The bank runs only while a
+// page shows the meters (interfaces.md, Section 19.3), so the log has values only then.
+//
+// The values are gathered in memory and written every 10 s (or a tenth of the length kept) as records of 24 bytes:
+// the time (seconds since 1970, UTC, as a double), the value in full-scale terms (a double) and the trace's number (a
+// 32-bit integer, then 4 bytes of padding). A segment spans at most an hour, or a tenth of the length kept; whole
+// segments older than the length kept are deleted. A change of the data folder and Clear start the log again; files
+// of an earlier run are deleted when the log is first used.
+//
+// Every function is called with the gateway's lock (G->mu) held, except mlog_write_csv, which reads the files of a
+// view taken under the lock; while a view is out, deletions wait until mlog_release.
+#pragma once
+
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+// A trace as a page names it (meters.js: reading, channel, unit, weighting and time of a sound level), with the page's
+// key and title.
+struct MlogTrace {
+    std::string key;      // the page's identity of the trace: reading, channel, unit, weighting and time
+    std::string reading;  // rms, ac_rms, mean, peak, pkpk, max, min, crest, level, peak_hold, peak_freq, freq, thd,
+                          // thdn, snr
+    int ch = 0;
+    std::string unit;     // the unit the value is kept in: dBFS, FS, ratio, dB, Hz, %
+    std::string weighting = "a", time = "f";  // a sound level's
+    std::string title;    // as the page's CSV names it
+};
+
+struct MlogRecord {
+    double t;       // seconds since 1970, UTC
+    double v;       // the value in full-scale terms; NaN for none
+    uint32_t id;    // the trace's number in MetersLog::traces
+    uint32_t pad;
+};
+static_assert(sizeof(MlogRecord) == 24);
+
+struct MlogSegment {
+    std::string path;
+    double first = 0.0, last = 0.0;  // the times of its first and last record
+    uint64_t records = 0;
+    uint64_t bytes = 0;
+};
+
+struct MetersLog {
+    bool enabled = false;      // off in the check programs unless they switch it on
+    std::string dir;           // the folder of the segments; empty until the first values
+    double seconds = 36000.0;  // the length kept
+    std::vector<MlogTrace> traces;            // every trace logged since the gateway started, by number
+    std::map<int, std::vector<std::string>> page_keys;  // the trend's traces of each page, by key
+    std::vector<MlogSegment> segs;
+    std::FILE* cur = nullptr;
+    uint64_t next_file = 1;
+    std::vector<MlogRecord> pend;  // gathered, not yet written
+    bool has_last = false;
+    double last = 0.0;             // the time of the newest record
+    int readers = 0;
+    std::vector<std::string> doomed;
+    std::string error;
+};
+
+// A view of the log for one CSV.
+struct MlogView {
+    std::vector<std::string> paths;
+    std::vector<uint64_t> bytes;
+    double cutoff = 0.0;              // records before this time are older than the length kept
+    std::vector<MlogTrace> traces;    // a copy of the table, by number
+};
+
+// The conversion of one trace to the units a page shows (meters.js, converter and unitLabel), for a CSV under physical
+// units: value = exp ? 10^(v / 20) * a : v * a + b, in `unit`.
+struct MlogConversion {
+    std::string unit;
+    double a = 1.0, b = 0.0;
+    bool exp = false;
+};
+
+// The traces of one page's trend (each with key, reading, ch, unit, weighting, time and title); an empty list for a
+// page that shows none or closed.
+void mlog_set_page_traces(MetersLog* h, int page, const std::vector<MlogTrace>& traces);
+void mlog_page_closed(MetersLog* h, int page);
+// The number of traces logged now (the union of the pages').
+size_t mlog_traces_now(const MetersLog* h);
+void mlog_set_seconds(MetersLog* h, double seconds);
+// One message the pages get, at time t (seconds since 1970): source "meters" (a meters interval) or "readout"; every
+// trace it feeds gets a value. folder is the data folder.
+void mlog_sample(MetersLog* h, const std::string& folder, const char* source, const std::string& message, double t);
+// The value of a trace from a message of its source, by the page's rules (meters.js, valueFs); NaN for none. For checks
+// and for mlog_sample.
+double mlog_value(const MlogTrace& tr, const char* source, const std::string& message, bool* fed);
+void mlog_clear(MetersLog* h);
+// The records within the length kept (gathered ones included) and the bytes on disk.
+uint64_t mlog_records(const MetersLog* h);
+uint64_t mlog_bytes(const MetersLog* h);
+bool mlog_view(MetersLog* h, MlogView* v);
+void mlog_release(MetersLog* h);
+// The CSV of a view, as the Meters page's Save CSV wrote it (meters.js, trendCsv): the header, then a row per value in
+// time order: the time in UTC, the seconds from the first value, the trace's title, the value and its unit. With
+// conversions (a page under physical units), the value and unit converted and three more columns: the value in
+// full-scale terms, its unit and `calibration`. False if a file could not be read or the sink refused.
+bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversion>* conv, const std::string& calibration,
+                    const std::function<bool(const std::string&)>& sink);
+// A number as JavaScript's String(x) writes it (the shortest digits that read back, ECMAScript Number::toString).
+std::string mlog_js_number(double x);

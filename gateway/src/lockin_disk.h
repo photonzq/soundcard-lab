@@ -96,10 +96,19 @@ uint64_t lkd_bytes(const LockinDisk* h);
 // lkd_release when done with it.
 bool lkd_view(LockinDisk* h, LockinDiskView* v);
 void lkd_release(LockinDisk* h);
+// A column's calibration for the CSV (calexport.cpp, lockin_stream): X + jY times the demodulator's factor h gives the
+// columns X_V and Y_V, after all the others.
+struct LockinDiskCal {
+    bool has = false;
+    double re = 0.0, im = 0.0;
+};
+
 // The first pass: false if a file could not be read.
 bool lkd_scan(const LockinDiskView& v, LockinDiskScan* out);
 // The CSV rows of a view, for the demodulators in `columns` (0-based), written in pieces to `sink`: the time (index /
-// per_s), then X and Y of each column, empty where it has no value. False if a file could not be read or the sink
-// refused (the client went away).
-bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns,
-                    const std::function<bool(const std::string&)>& sink);
+// per_s), then X and Y of each column, empty where it has no value, then X_V and Y_V of each column with a factor in
+// `cal` (one entry per column, or none), as the memory trace's download writes them. f32: the values in the shortest
+// digits of their 32-bit value (plan Section 54.7), as for a trace without calibrated columns; otherwise in full.
+// False if a file could not be read or the sink refused (the client went away).
+bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns, const std::vector<LockinDiskCal>& cal,
+                    bool f32, const std::function<bool(const std::string&)>& sink);

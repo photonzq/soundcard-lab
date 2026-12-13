@@ -77,6 +77,9 @@ double trace_x(const Trace& t, size_t i);
 bool trace_csv(const Trace& t, std::string* out, std::string* error);
 // repr(float(v)) as Python writes it ("0.0", "1e-05", "123456789.0", "inf", "nan"); quick, for long CSV texts.
 std::string repr_float(double v);
+// The same for a 32-bit value, in the shortest digits that read back to it as a 32-bit value ("0.1", not
+// "0.10000000149011612"): the lock-in history's CSV, from memory and from disk (plan Section 54.7).
+std::string repr_float32(float v);
 
 // ---- snapshots ------------------------------------------------------------------------------------------------------
 

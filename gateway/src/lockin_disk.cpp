@@ -340,8 +340,9 @@ bool lkd_scan(const LockinDiskView& v, LockinDiskScan* out) {
     });
 }
 
-bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns,
-                    const std::function<bool(const std::string&)>& sink) {
+bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns, const std::vector<LockinDiskCal>& cal,
+                    bool f32, const std::function<bool(const std::string&)>& sink) {
+    const auto num = [f32](float x) { return f32 ? repr_float32(x) : repr_float(static_cast<double>(x)); };
     std::string out;
     out.reserve(1u << 20);
     std::vector<int> at(columns.size());
@@ -358,9 +359,20 @@ bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns,
             const float* fr = vals + static_cast<size_t>(i) * hd.per_frame;
             for (int a : at) {
                 out += ',';
-                if (a >= 0 && std::isfinite(fr[a])) out += repr_float(static_cast<double>(fr[a]));
+                if (a >= 0 && std::isfinite(fr[a])) out += num(fr[a]);
                 out += ',';
-                if (a >= 0 && std::isfinite(fr[a + 1])) out += repr_float(static_cast<double>(fr[a + 1]));
+                if (a >= 0 && std::isfinite(fr[a + 1])) out += num(fr[a + 1]);
+            }
+            // the calibrated columns: complex(x, y) * h in double, as calexport.cpp computes them
+            for (size_t c = 0; c < at.size() && c < cal.size(); ++c) {
+                if (!cal[c].has) continue;
+                const double x = at[c] >= 0 ? static_cast<double>(fr[at[c]]) : NAN;
+                const double y = at[c] >= 0 ? static_cast<double>(fr[at[c] + 1]) : NAN;
+                const double zr = x * cal[c].re - y * cal[c].im, zi = x * cal[c].im + y * cal[c].re;
+                out += ',';
+                if (std::isfinite(zr)) out += repr_float(zr);
+                out += ',';
+                if (std::isfinite(zi)) out += repr_float(zi);
             }
             out += '\n';
             if (out.size() >= (1u << 20)) {

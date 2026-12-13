@@ -158,6 +158,7 @@ int main(int argc, char** argv) {
 #endif
     gw_init(fps);
     files_lockin_disk_enable(true);  // the lock-in history behind Save CSV on disk (plan Section 54)
+    meters_log_enable(true);         // the Meters trend's log on disk (plan Section 55)
     char err[160];
     if (!server_start(host.c_str(), port, web.c_str(), err, sizeof(err))) {
         gw_log("%s", err);

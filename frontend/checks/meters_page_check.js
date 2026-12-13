@@ -222,7 +222,8 @@ function openPage(store) {
     FakeSocket.OPEN = 1;
     const sandbox = {
         console, JSON, Object, Array, Math, Number, String, parseFloat, parseInt, isFinite,
-        document: {addEventListener() {}, getElementById: byId, createElement: tag => new El(tag), documentElement: body},
+        document: {addEventListener() {}, getElementById: byId, documentElement: body,
+                   createElement: tag => { const e = new El(tag); (page.created ||= []).push(e); return e; }},
         // the page asks before it throws something away (usability review 5.1): the questions are kept, and
         // page.answer is the reply
         confirm: text => { page.confirms.push(text); return page.answer; },
@@ -623,7 +624,7 @@ const nAsked = A.confirms.length;
 A.byId("mt-tr-clear").fire("click");
 check("Clear asks first while the trend holds values (questions)", A.confirms.length - nAsked, 1, 0);
 check("MTR-23: the question points to the trend's own Save CSV, not the toolbar's (1 = yes)",
-      (A.confirms[A.confirms.length - 1] || "").includes("; the trend's Save CSV keeps the values first.") ? 1 : 0, 1, 0);
+      (A.confirms[A.confirms.length - 1] || "").includes("The gateway's log behind the trend's Save CSV is a separate buffer") ? 1 : 0, 1, 0);
 check("Clear empties every trace (values left)", A.ev("trend.traces.reduce((n, t) => n + t.ts.length, 0)"), 0, 0);
 check("and keeps the traces", nTraces(), 6, 0);
 
@@ -1360,6 +1361,95 @@ check("trend retains the last value", storage[2], 4598, 0);
 check("history ring forgets its old minimum", storage[3], 1, 0);
 check("history ring forgets its old maximum", storage[4], 2, 0);
 check("history ring excludes missing readings", storage[5], 2, 0);
+
+// ---- the gateway's log behind the trend's Save CSV (plan Section 55; interfaces.md, Section 19.7) ---------------------
+console.log("the gateway's log of the trend's traces");
+const check_text_eq = (name, value, ref) => check(`${name} (value ${value}, reference ${ref}; 1 = equal)`, value === ref ? 1 : 0, 1, 0);
+const lstore = {};
+const L = openPage(lstore);
+L.socket.onopen();
+const logMsgs = () => L.sent.filter(m => m.type === "meters" && m.log_traces);
+const firstLog = logMsgs()[0];
+check("on connecting the page names its trend traces to the gateway (traces)", firstLog ? firstLog.log_traces.length : -1,
+      L.ev("trend.traces.length"), 0);
+check("  after the interval and the harmonics, so that their order stays (1 = yes)",
+      L.sent.indexOf(firstLog) > L.sent.findIndex(m => m.type === "meters" && m.harmonics) ? 1 : 0, 1, 0);
+check_text_eq("  each with its key, reading, channel, unit, weighting, time and title",
+      JSON.stringify(firstLog && firstLog.log_traces[1]),
+      JSON.stringify({key: "level|0|dBFS|a|f", reading: "level", ch: 0, unit: "dBFS", weighting: "a", time: "f",
+                      title: "Channel 1: sound level, A weighting, Fast time weighting"}));
+L.ev("removeTrace(trend.traces[0].id)");
+check("a trace removed: the list again, one shorter (traces)", logMsgs().length === 2 ? logMsgs()[1].log_traces.length : -1,
+      1, 0);
+L.ev("viewsChanged()");
+check("  and not again while it stays the same (messages)", logMsgs().length, 2, 0);
+L.deliver({type: "state", status: "engine running", level: "ok"});
+check("a gateway without the log: the box says Save CSV writes this page's hour (1 = yes)",
+      L.byId("mt-log-sum").textContent === "Log for Save CSV: this page's last hour (the gateway keeps none)" &&
+      L.byId("mt-log-h").disabled === true ? 1 : 0, 1, 0);
+const logState = over => ({type: "state", status: "engine running", level: "ok",
+                           meters_log: Object.assign({seconds: 36000, kept: 1234, bytes: 5.2e6, traces: 1, error: ""},
+                                                     over || {})});
+L.deliver(logState());
+check("the gateway's log: 10 h in the box and its summary (1 = yes)",
+      L.byId("mt-log-h").value === "10" && L.byId("mt-log-sum").textContent === "Log for Save CSV: 10 h" &&
+      L.byId("mt-log-h").disabled === false ? 1 : 0, 1, 0);
+check("  the values kept, the traces and the megabytes on disk (1 = yes)",
+      /values kept, 1 trace logged now, .*MB on disk$/.test(L.byId("mt-log-info").textContent) ? 1 : 0, 1, 0);
+const nBlobs = L.blobs.length, nCreated = (L.created || []).length;
+L.byId("mt-tr-csv").fire("click");
+const link = (L.created || [])[nCreated];
+check("Save CSV takes the gateway's log from disk, in full scale (1 = yes)",
+      link && link.href === "/api/trace/meters_log.csv" && link.clicked === 1 && L.blobs.length === nBlobs ? 1 : 0, 1, 0);
+L.deliver(logState({kept: 0}));
+L.byId("mt-tr-csv").fire("click");
+check("  with nothing kept yet it says so (1 = yes)", L.byId("mt-tr-info").textContent === "Nothing to save yet." ? 1 : 0,
+      1, 0);
+L.deliver(logState({error: "the log could not be written to D:/data/meters_log (the disk may be full)"}));
+check("a log that cannot be written: the reason on its own line (1 = yes)",
+      L.byId("mt-log-err").textContent === "The log could not be written to D:/data/meters_log (the disk may be full). " +
+      "Save CSV writes the last hour this page holds." ? 1 : 0, 1, 0);
+L.ev("trendSample('meters')");
+L.deliver(metersMsg());
+L.byId("mt-tr-csv").fire("click");
+check("  and Save CSV writes this page's own hour (1 = a Blob)", L.blobs.length === nBlobs + 1 ? 1 : 0, 1, 0);
+L.deliver(logState());
+const nSent = L.sent.length, nQ = L.confirms.length;
+L.answer = false;
+L.byId("mt-log-clear").fire("click");
+check("Clear CSV asks first; No sends nothing (messages)", L.sent.length - nSent, 0, 0);
+check("  the question names the separate buffer (1 = yes)",
+      (L.confirms[nQ] || "").startsWith("Delete the gateway's log behind the trend's Save CSV (1234 values)? This cannot be undone.") &&
+      (L.confirms[nQ] || "").includes("The trend plot on this page is a separate buffer and keeps its values.") ? 1 : 0, 1, 0);
+L.answer = true;
+L.byId("mt-log-clear").fire("click");
+check("  Yes sends log_clear (1 = yes)", L.sent.length === nSent + 1 && L.sent[nSent].log_clear === true ? 1 : 0, 1, 0);
+const hours = L.byId("mt-log-h");
+hours.value = "2000";
+hours.fire("change");
+check("hours above 1000 are held at 1000 and sent in seconds (s)", L.sent[L.sent.length - 1].log_s, 3600000, 0);
+check("  the box shows 1000 (1 = yes)", hours.value === "1000" ? 1 : 0, 1, 0);
+hours.value = "0.5";
+hours.fire("change");
+check("half an hour sent as 1800 s (s)", L.sent[L.sent.length - 1].log_s, 1800, 0);
+const SEP = "The trend plot on this page and the gateway's log behind the trend's Save CSV are separate buffers: " +
+            "each keeps its own values, and clearing one leaves the other.";
+check("the hover texts of Save CSV, Clear and Clear CSV say the buffers are separate (1 = yes)",
+      ["mt-tr-csv", "mt-tr-clear", "mt-log-clear"].every(id => L.byId(id).title.includes(SEP)) ? 1 : 0, 1, 0);
+// under dBV the link carries each trace's conversion and the calibration
+L.deliver(Object.assign(stateWith(calOf(K1, LFS1)), {meters_log: logState().meters_log}));
+L.byId("mt-units").value = "dbv";
+L.byId("mt-units").fire("change");
+const nC2 = (L.created || []).length;
+L.byId("mt-tr-csv").fire("click");
+const link2 = (L.created || [])[nC2];
+const q = link2 ? new URLSearchParams(link2.href.split("?")[1] || "") : new URLSearchParams("");
+const conv = q.get("conv") ? JSON.parse(q.get("conv")) : [];
+check("dBV: the link names each trace's conversion (traces)", conv.length, L.ev("trend.traces.length"), 0);
+check("dBV: the level's conversion adds 20 log10(K / sqrt 2) and says dBV (dB)",
+      conv[0] && conv[0].unit === "dBV" && conv[0].a === 1 && !conv[0].exp ? conv[0].b : NaN,
+      20 * Math.log10(K1 / Math.SQRT2), 1e-9);
+check("dBV: and the calibration in force (1 = yes)", (q.get("cal") || "").length > 0 ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);
