@@ -94,6 +94,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
     case CMD_LOCKIN_RESET: return "LOCKIN_RESET";
     case CMD_LOCKIN_RETUNE: return "LOCKIN_RETUNE";
+    case CMD_LOCKIN_PHASE: return "LOCKIN_PHASE";
     case CMD_GEN_REFERENCE: return "GEN_REFERENCE";
     case CMD_LOCKIN_STATS: return "LOCKIN_STATS";
     case CMD_COUNTERS_RESET: return "COUNTERS_RESET";
@@ -2202,6 +2203,41 @@ int main(int argc, char** argv) {
                 r->results[0] = static_cast<double>(k->d[j].osc_step) / kTwoTo64 * k->fs;
                 r->results[1] = restarted ? 1.0 : 0.0;
                 reply(r, 0, restarted ? "retuned, mean started again" : "retuned");
+                break;
+            }
+            case CMD_LOCKIN_PHASE: {  // a phase offset set live (interfaces.md, Section 16.9)
+                const uint32_t j = r->target;
+                const double phase = r->args[0];
+                if (r->iargs[0] == 1) {
+                    const char* problem = fast_rephase(g_fast, j, phase);
+                    if (problem) {
+                        fail(r, &status, 3, problem);
+                        break;
+                    }
+                    r->results[0] = g_fast->pending.cfg[j].phase_offset;
+                    if (live_ready && live.lockin_on) live_lockin_snapshot(&live);
+                    reply(r, 0, "phase set");
+                    break;
+                }
+                if (r->iargs[0] != 0) {
+                    fail(r, &status, 2, "kind must be 0 bank or 1 fast");
+                    break;
+                }
+                if (!live_ready || !live.lockin_on) {
+                    fail(r, &status, 1, "no lock-in");
+                    break;
+                }
+                LockinBank* k = live_lockin(&live);
+                const char* problem = lockin_set_phase(k, j, phase);
+                if (problem) {
+                    fail(r, &status, 3, problem);
+                    break;
+                }
+                // a stream that starts again sets the demodulator with this offset
+                lockin_keep[j].c.phase_offset = k->d[j].cfg.phase_offset;
+                live_lockin_snapshot(&live);
+                r->results[0] = k->d[j].cfg.phase_offset;
+                reply(r, 0, "phase set");
                 break;
             }
             case CMD_FAST_SET:

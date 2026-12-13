@@ -176,6 +176,12 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
 // outputs cover the time (at the end of the packet that completes them). A Set, Off or Restart of j, a restart of every filter and a change of the means cancel a wait
 // (LOCKIN_AP_NONE); a retune starts the sums again and the wait goes on. LOCKIN_AP_NONE for a demodulator that is off.
 LockinAutophase lockin_autophase(LockinBank* k, uint32_t j);
+// A phase offset set live (command 78; interfaces.md, Section 16.9): demodulator j's offset becomes `phase` (rad,
+// taken to -pi to pi) at once, and the filter's states, the means, the latest output, the statistics' history and Auto
+// phase's sums turn with it, so that the output goes on in the new phase without settling again. A waiting Auto phase
+// is cancelled: the offset is the user's now. Returns null, or why it refused ("no such demodulator", "demodulator is
+// off", "phase offset is not a number"), changing nothing.
+const char* lockin_set_phase(LockinBank* k, uint32_t j, double phase);
 // Auto phase's state for demodulator j: waiting, applied (since the last request, until a Set, Off or Restart), or none;
 // *offset the phase offset in force (rad, -pi to pi after an Auto phase), *left_s while it waits the time still needed
 // (s: the settling still to come and the settled outputs still missing; 0 otherwise). Either pointer may be null.

@@ -4031,6 +4031,121 @@ static void check_lockin_retune() {
     }
 }
 
+// A phase offset set live (command 78; interfaces.md, Section 16.9): a demodulator of the bank turned at once without
+// settling again, a phase beyond pi taken to -pi to pi, a waiting Auto phase cancelled, the refusals; a fast
+// demodulator turned at its next packet and still valid, a retune and a new phase taken together, a Set after them.
+static void check_lockin_phase() {
+    std::printf("lock-in: a phase offset set live\n");
+    const double fs = kFs, f = 1000.0, A = 0.2, th = 0.7;
+    auto tone = [&](uint64_t i) {  // x = A sin(2 pi f i / fs + th): theta = th with the offset 0
+        return static_cast<float>(A * std::sin(2.0 * kPiD * f * static_cast<double>(i) / fs + th));
+    };
+    {
+        LockinBank k;
+        lockin_init(&k, fs, 1);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = f;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        lockin_set_rate(&k, 100.0);
+        uint64_t at = 0;
+        std::vector<LockinOutput> out(4096);
+        auto feed = [&](double seconds) {
+            const uint64_t n = static_cast<uint64_t>(std::llround(seconds * fs));
+            std::vector<float> x(n);
+            for (uint64_t i = 0; i < n; ++i) x[i] = tone(at + i);
+            for (uint64_t i = 0; i < n; i += 480)
+                lockin_feed(&k, x.data() + i, at + i, std::min<uint64_t>(480, n - i), out.data(),
+                            static_cast<uint32_t>(out.size()));
+            at += n;
+        };
+        feed(1.5);
+        check("before: theta equals the tone's phase (rad)", std::atan2(k.d[0].Y, k.d[0].X), th, 1e-6);
+        const char* why = lockin_set_phase(&k, 0, th);
+        check("the offset set to the tone's phase: accepted (1 = yes)", why == nullptr, 1, 0);
+        check("  the latest output turned at once: Y (FS)", k.d[0].Y, 0.0, 1e-8);
+        check("  the filter did not start again: still settled (1 = yes)", lockin_settled(&k, 0), 1, 0);
+        feed(0.05);
+        check("  one time constant later: Y, no settling (FS)", k.d[0].Y, 0.0, 1e-7);
+        check("  one time constant later: X equals R (FS)", k.d[0].X, A / std::sqrt(2.0), 1e-7);
+        check("  the offset in force (rad)", k.d[0].cfg.phase_offset, th, 0.0);
+        why = lockin_set_phase(&k, 0, th + 2.0 * kPiD);
+        check("th + 2 pi: taken to -pi to pi, th again (rad)", k.d[0].cfg.phase_offset, th, 1e-12);
+        feed(0.05);
+        check("  and Y stays 0 (FS)", k.d[0].Y, 0.0, 1e-7);
+        lockin_restart_demod(&k, 0, at);
+        feed(0.1);
+        check("a Restart, then Auto phase asked while the filter settles: it waits (2 = waiting)",
+              static_cast<double>(lockin_autophase(&k, 0)), LOCKIN_AP_WAITING, 0);
+        why = lockin_set_phase(&k, 0, 0.1);
+        check("  a phase set meanwhile cancels the wait (0 = none)",
+              static_cast<double>(lockin_autophase_state(&k, 0, nullptr, nullptr)), LOCKIN_AP_NONE, 0);
+        why = lockin_set_phase(&k, 1, 0.0);
+        check("demodulator 2, off: refused as 'demodulator is off' (1 = yes)",
+              why != nullptr && std::strcmp(why, "demodulator is off") == 0, 1, 0);
+        why = lockin_set_phase(&k, 0, std::numeric_limits<double>::quiet_NaN());
+        check("NaN: refused as 'phase offset is not a number' (1 = yes)",
+              why != nullptr && std::strcmp(why, "phase offset is not a number") == 0, 1, 0);
+        check("  the offset unchanged (rad)", k.d[0].cfg.phase_offset, 0.1, 0.0);
+        why = lockin_set_phase(&k, 8, 0.0);
+        check("demodulator 9, beyond the bank: refused (1 = yes)", why != nullptr, 1, 0);
+        lockin_free(&k);
+    }
+    {
+        // poles 2: the one-period mean, which nulls the 2f term, then one section of 20 ms
+        FastLockin* fl = new FastLockin;
+        fast_init(fl, fs, nullptr);
+        FastConfig c = {true, 0, FAST_OSCILLATOR, 0, f, 1, 0.0, 2, 20e-3};
+        check("fast demodulator, a one-period mean and one section: set (1 = yes)", fast_set(fl, 0, &c), 1, 0);
+        TestRing ring(1 << 16, 1);
+        fast_feed(fl, &ring.r, 0);
+        std::vector<float> pkt(480);
+        uint64_t written = 0;
+        FastOut o = {};
+        auto feed = [&](uint64_t frames) {
+            for (uint64_t done = 0; done < frames; done += 480) {
+                for (uint32_t i = 0; i < 480; ++i) pkt[i] = tone(written + i);
+                ring.write(pkt.data(), 480);
+                written += 480;
+                fast_feed(fl, &ring.r, ring_write_count(&ring.r));
+            }
+            fast_latest(fl, 0, &o);
+        };
+        feed(kFs / 2);
+        check("fast, before: valid (1 = yes)", o.valid, 1, 0);
+        check("fast, before: theta equals the tone's phase (rad)", std::atan2(o.y, o.x), th, 1e-6);
+        const uint64_t since = fl->frames_since_set[0];
+        const char* why = fast_rephase(fl, 0, th);
+        check("fast, the offset set to the tone's phase: accepted (1 = yes)", why == nullptr, 1, 0);
+        feed(480);
+        check("fast, one packet after: still valid, nothing settles again (1 = yes)", o.valid, 1, 0);
+        check("  the frames since the Set go on (frames)", static_cast<double>(fl->frames_since_set[0] - since), 480, 0);
+        check("  Y (FS)", o.y, 0.0, 1e-6);
+        check("  X equals R (FS)", o.x, A / std::sqrt(2.0), 1e-6);
+        why = fast_rephase(fl, 1, 0.0);
+        check("fast demodulator 2, off: refused as 'fast demodulator is off' (1 = yes)",
+              why != nullptr && std::strcmp(why, "fast demodulator is off") == 0, 1, 0);
+        why = fast_rephase(fl, 0, std::numeric_limits<double>::quiet_NaN());
+        check("fast, NaN: refused as 'phase offset is not a number' (1 = yes)",
+              why != nullptr && std::strcmp(why, "phase offset is not a number") == 0, 1, 0);
+        const uint64_t phase_before = fl->osc_phase[0];
+        fast_retune(fl, 0, 1100.0);
+        fast_rephase(fl, 0, -0.5);
+        feed(480);
+        check("fast, a retune and a new phase before one packet: the accumulator went on (1 = yes)",
+              fl->osc_phase[0] == phase_before + 480 * nco_step(1100.0, fs), 1, 0);
+        check("  the new phase taken (rad)", fl->cfg[0].phase_offset, -0.5, 0.0);
+        check("  the new frequency taken (Hz)", fl->cfg[0].freq, 1100.0, 0.0);
+        c.freq = f;
+        fast_set(fl, 0, &c);
+        feed(480);
+        check("fast, a Set after them: the accumulator starts at 0 again (1 = yes)",
+              fl->osc_phase[0] == 480 * nco_step(f, fs), 1, 0);
+        check("  at the Set's phase (rad)", fl->cfg[0].phase_offset, 0.0, 0.0);
+        delete fl;
+    }
+}
+
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
@@ -4046,6 +4161,7 @@ int main() {
     check_spectrum_requests();
     check_lockin();
     check_autophase();
+    check_lockin_phase();
     check_lockin_stats();
     check_lockin_restart();
     check_lockin_retune();

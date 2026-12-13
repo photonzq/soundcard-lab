@@ -1294,6 +1294,50 @@ console.log("the page run whole: the frequency knob");
     checkText("  +: nothing sent", said(lastSent()), "nothing");
     checkText("  the field", pageEls["li-pf"].value, "1001.000");
     checkText("  the PLL panel says Start PLL applies it", text("li-p-pending"), "not applied: press Start PLL");
+    // the phase offsets (the user's request: the same knob as the frequencies; Section 16.9)
+    later(2000);
+    page("for (const f of Object.values(FORMS)) for (const id of f.fields) delete $(id).dataset.edited; 0");
+    stateK(1000);
+    sentNow();
+    const saidP = m => (m ? `${m.type} ${m.action} ${m.index} ${m.phase_deg}` : "nothing");
+    pageEls["li-phase-knob"].click();
+    checkText("the phase knob: the dialog's title", text("knob-title"), "Demodulator 1: phase offset");
+    checkText("  -180 to 180 degrees: a sign and three digits above the point, three below", text("knob-digits"),
+              " 000.000");
+    checkText("  the degree digit chosen first, written as 1°", text("knob-step"), "Step 1°");
+    checkText("  a running demodulator set here: a step turns its phase at once", text("knob-note"),
+              "Each step turns the demodulator's phase at once.");
+    pageEls["knob-plus"].click();
+    checkText("+: the field", pageEls["li-phase"].value, "1.000");
+    checkText("+: phase sent at once", saidP(lastSent()), "lockin phase 0 1");
+    check("+: the field not marked as edited (1 = marked)", pageEls["li-phase"].dataset.edited ? 1 : 0, 0, 0);
+    pageEls["knob-digits"].dispatch("click", {target: digitAt(2)});
+    later(100);
+    pageEls["knob-plus"].click();
+    later(100);
+    pageEls["knob-plus"].click();
+    fireTimers();
+    checkText("the 100° digit up twice from 1°: 201° goes round to -159°", pageEls["li-phase"].value, "-159.000");
+    checkText("  and that is sent", saidP(lastSent()), "lockin phase 0 -159");
+    checkText("  no bound is reported: a phase has none", text("knob-note"),
+              "Each step turns the demodulator's phase at once.");
+    later(100);
+    pageEls["knob-minus"].click();
+    checkText("the 100° digit down from -159°: -259° goes round to 101°", pageEls["li-phase"].value, "101.000");
+    checkText("  and that is sent", saidP(lastSent()), "lockin phase 0 101");
+    later(2000);
+    typeIn("li-tau", 0.3);
+    later(100);
+    pageEls["knob-plus"].click();
+    checkText("another change of the form waiting: nothing sent", saidP(lastSent()), "nothing");
+    check("  the field marked as edited (1 = yes)", pageEls["li-phase"].dataset.edited ? 1 : 0, 1, 0);
+    checkText("  the dialog says Set applies it", text("knob-note"), "Not applied: press Set demodulator.");
+    later(2000);
+    pageEls["li-f-phase-knob"].click();
+    checkText("the fast demodulator's phase knob: the dialog's title", text("knob-title"),
+              "Fast demodulator 1: phase offset");
+    pageEls["knob-plus"].click();
+    checkText("  +: fast_phase sent at once", saidP(lastSent()), "lockin fast_phase 0 1");
     pageEls["knob-close"].click();
     check("Close shuts the dialog (1 = open)", dlg.open ? 1 : 0, 0, 0);
 }

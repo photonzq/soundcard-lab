@@ -10981,6 +10981,33 @@ nothing more. A Restart while it waits stops the questions. `dsp_checks` (563 ch
 `core_checks`, `fra_periodic_checks` (45), all 29 gateway check programs, `lockin_check` included (645), and the page
 checks pass. It has not been tried live.
 
+## 59. The lock-in's phase offsets on the knob, turned live
+
+The user asked that the Lock-in page's phase offsets get the same entry panel as the frequencies and the levels, the
+knob dialog of interfaces.md, Section 8.8, built on the existing code. A knob steps a value many times a second, and a
+Set builds a demodulator anew, its filter zeroed and its settling started again (0.5 s for four sections of 50 ms), so
+a phase stepped through Set would leave the output settling after every step. Each step therefore turns the phase of a
+demodulator that runs, as a bench lock-in does, and otherwise waits for the panel's Set as typing does.
+
+**The design.** The knob dialog (`knob.js`) gains a target option `wrap`: the phase goes round at −180° and 180° instead
+of stopping at a bound, and the step's text writes the degree sign without a space. The Lock-in page's Phase offset
+fields of the demodulator and of the fast demodulator get the knob's button, and their targets send the page messages
+`phase` and `fast_phase`, throttled to one per 50 ms as the frequency's are. The gateway sends command 78,
+`LOCKIN_PHASE`, stores the phase taken to −180° to 180° and drops a waiting Auto phase. The engine turns the bank's
+demodulator with the turn that Auto phase uses (Section 58): the filter's states, the synchronous mean's buffer, the
+means before each output, the latest output, the statistics' history and Auto phase's sums. A fast demodulator takes the
+new phase at its next packet with a flag beside the retune's, turning its section's states and its one-period mean's
+history and sum; a retune and a new phase before the same packet are both taken live. The contract is
+interfaces.md, Section 16.9.
+
+**Checks.** `check_lockin_phase` (dsp_checks), `check_phase` (lockin_check, 660 checks with it) and the phase knob in
+`lockin_units_check.js`, as interfaces.md, Section 16.9 lists them; on a tone whose $\theta$ is 0.7 rad, the bank's
+demodulator turned to 0.7 rad reads $Y = 5 \times 10^{-10}$ FS at once and one time constant later, still settled, and
+a fast demodulator stays valid with the same $Y$ at its next packet. `scripts_archive/knob/phase_knob_shot.py` renders
+the field with its button and the dialog going round from 201° to −159°. All engine and page checks pass; of the
+gateway's check programs, `engine_link_check` and `recorder_check` could not run their stand-in engine while another
+engine ran on the computer and are not touched by this change. It has not been tried live.
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit

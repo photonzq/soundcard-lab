@@ -131,12 +131,18 @@ function Build([string]$project, [string[]]$options, [string[]]$targets) {
             Step "$project ($Preset): build $t"
             $args_ = @("--build", "--preset", $Preset)
             if ($t -ne "all") { $args_ += @("--target", $t) }
-            & cmake @args_
+            # the compiler's warnings counted as they pass (MSVC "file(12): warning C4100:", gcc "file:12:3: warning:")
+            & cmake @args_ 2>&1 | ForEach-Object {
+                $line = "$_"
+                if ($line -match ': warning( C\d+)?:') { $script:warnings++ }
+                Write-Host $line
+            }
             if ($LASTEXITCODE -ne 0) { Fail "building $project ($t) failed (cmake exit $LASTEXITCODE); the lines above say why." }
         }
     } finally { Pop-Location }
 }
 
+$script:warnings = 0
 $engineTargets = @("all") + $(if ($Checks) { @("diagnostics") } else { @() })
 $gatewayTargets = @("all") + $(if ($Checks) { @("gateway_checks") } else { @() })
 Build "engine" @() $engineTargets
@@ -184,7 +190,8 @@ foreach ($project in "engine", "gateway") {
         "ninja: $(Version ninja @('--version'))",
         "compiler: $cl",
         "c++ flags (release): $(CacheValue $dir 'CMAKE_CXX_FLAGS_RELEASE')",
-        "msvc runtime: $(if (CacheValue $dir 'CMAKE_MSVC_RUNTIME_LIBRARY') { CacheValue $dir 'CMAKE_MSVC_RUNTIME_LIBRARY' } else { 'default (MultiThreadedDLL)' })"
+        "msvc runtime: $(if (CacheValue $dir 'CMAKE_MSVC_RUNTIME_LIBRARY') { CacheValue $dir 'CMAKE_MSVC_RUNTIME_LIBRARY' } else { 'default (MultiThreadedDLL)' })",
+        "compiler warnings in this run: $script:warnings$(if (-not $Fresh) { ' (in what this run compiled; -Fresh compiles and counts everything)' })"
     )
     if ($project -eq "gateway") {
         $lines += "hdf5: $mode$(if ($hdf5Version) { ", version $hdf5Version" })"
@@ -227,4 +234,5 @@ if ($RunChecks) {
     if ($failed.Count) { Fail "$($failed.Count) check program(s) failed: $($failed -join ', ')" }
     Write-Host "all checks passed"
 }
+Write-Host ("compiler warnings in this run: {0}{1}" -f $script:warnings, $(if (-not $Fresh) { " (in what this run compiled; -Fresh compiles and counts everything)" } else { "" }))
 Write-Host "done: $engineExe, $gatewayExe"

@@ -1104,7 +1104,8 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     run.info = {run.id, cfg.level_dbfs, static_cast<double>(steps.steps.settle) / fs,
                 static_cast<double>(steps.steps.dwell) / fs, 0.0,
                 static_cast<uint32_t>(cfg.output), static_cast<uint32_t>(cfg.response),
-                static_cast<int32_t>(cfg.reference), steps.anchor >= 0 ? 1u : 0u};
+                static_cast<int32_t>(cfg.reference), steps.anchor >= 0 ? 1u : 0u,
+                0u, 0u, 0.0, 0.0};  // the window (publish_result) and the 1 kHz values (once measured) come later
     run.impulse_info = {run.id, sweep.peak_dbfs, cfg.low_hz, cfg.high_hz, static_cast<double>(sweep.frames) / fs,
                         static_cast<double>(sweep.tail) / fs, 0, 0, static_cast<uint32_t>(cfg.output),
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), cfg.excitation,

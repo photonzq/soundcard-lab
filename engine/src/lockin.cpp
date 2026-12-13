@@ -835,6 +835,18 @@ LockinAutophase lockin_autophase(LockinBank* k, uint32_t j) {
     return static_cast<LockinAutophase>(d->ap_state);
 }
 
+const char* lockin_set_phase(LockinBank* k, uint32_t j, double phase) {
+    if (j >= kMaxDemods) return "no such demodulator";
+    Demodulator* d = &k->d[j];
+    if (!d->enabled) return "demodulator is off";
+    if (!std::isfinite(phase)) return "phase offset is not a number";
+    turn_demod(d, std::remainder(phase - d->cfg.phase_offset, 2.0 * kPi));
+    d->cfg.phase_offset = std::remainder(phase, 2.0 * kPi);  // the value asked for, not the old one plus the turn
+    d->offset_phase = (d->cfg.ref == REF_PLL ? 0 : kQuarter) - phase_of_rad(d->cfg.phase_offset);
+    d->ap_state = LOCKIN_AP_NONE;
+    return nullptr;
+}
+
 LockinAutophase lockin_autophase_state(const LockinBank* k, uint32_t j, double* offset, double* left_s) {
     if (offset) *offset = 0.0;
     if (left_s) *left_s = 0.0;

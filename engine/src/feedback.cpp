@@ -119,6 +119,7 @@ bool fast_set(FastLockin* f, uint32_t j, const FastConfig* c) {
         f->pending.cfg[j] = *c;
         f->pending.cfg[j].on = true;
         f->pending.retune[j] = false;
+        f->pending.rephase[j] = false;
     });
     return true;
 }
@@ -133,6 +134,18 @@ const char* fast_retune(FastLockin* f, uint32_t j, double freq) {
     seq_write(&f->cfg_seq, [&] {
         f->pending.cfg[j].freq = freq;
         f->pending.retune[j] = true;
+    });
+    return nullptr;
+}
+
+const char* fast_rephase(FastLockin* f, uint32_t j, double phase) {
+    if (j >= kFastDemods) return "no such fast demodulator";
+    if (!f->pending.cfg[j].on) return "fast demodulator is off";  // the command thread is the pending's only writer
+    if (!std::isfinite(phase)) return "phase offset is not a number";
+    const double p = std::remainder(phase, 2.0 * kPi);
+    seq_write(&f->cfg_seq, [&] {
+        f->pending.cfg[j].phase_offset = p;
+        f->pending.rephase[j] = true;
     });
     return nullptr;
 }
@@ -154,6 +167,28 @@ void fast_restart(FastLockin* f, double fs) {
     f->next = UINT64_MAX;
 }
 
+// A new phase offset taken live (fast_rephase): the section's states and the one-period mean's history and running sum
+// turned by the change, as the lock-in bank turns its own (lockin_set_phase), so that the output goes on in the new
+// phase without settling again.
+static void fast_turn(FastLockin* f, uint32_t j, double phase) {
+    const double extra = phase - f->cfg[j].phase_offset;
+    const double c = std::cos(extra), s = std::sin(extra);
+    auto rotate = [&](double* re, double* im) {
+        const double r = *re, i = *im;
+        *re = r * c + i * s;
+        *im = i * c - r * s;
+    };
+    for (uint32_t p = 0; p < 2; ++p) rotate(&f->sr[j][p], &f->si[j][p]);
+    if (f->mbuf != nullptr) {
+        double* b = f->mbuf + 2 * static_cast<size_t>(j) * f->mcap;
+        for (uint64_t q = 0; q < f->mcap; ++q) rotate(&b[2 * q], &b[2 * q + 1]);
+    }
+    rotate(&f->msum_r[j], &f->msum_i[j]);
+    f->cfg[j].phase_offset = phase;
+    f->offset_phase[j] = kQuarter - phase_of_rad(phase);
+    nco_rotator_reset(&f->nco[j]);
+}
+
 static void fast_take_settings(FastLockin* f) {
     FastPending got;
     if (!seq_read(&f->cfg_seq, &f->pending, &got, &f->cfg_seen)) return;
@@ -165,14 +200,19 @@ static void fast_take_settings(FastLockin* f) {
                              n.freq != o.freq || n.harmonic != o.harmonic || n.phase_offset != o.phase_offset ||
                              n.poles != o.poles || n.tau != o.tau;
         if (!changed) continue;
-        const bool only_freq = n.on && o.on && n.input == o.input && n.ref == o.ref && n.tone == o.tone &&
-                               n.harmonic == o.harmonic && n.phase_offset == o.phase_offset && n.poles == o.poles &&
-                               n.tau == o.tau;
-        if (got.retune[j] && only_freq) {
-            // a retune: the phase accumulator, the section and the mean go on; the step changes from this frame on
-            f->cfg[j].freq = n.freq;
-            f->osc_step[j] = nco_step(n.freq, f->fs);
-            f->frames_since_set[j] = 0;  // not valid until the section has settled at the new frequency
+        // a retune and a new phase are taken live, alone or together, the other settings as they were
+        const bool rest_same = n.on && o.on && n.input == o.input && n.ref == o.ref && n.tone == o.tone &&
+                               n.harmonic == o.harmonic && n.poles == o.poles && n.tau == o.tau;
+        const bool freq_live = n.freq == o.freq || got.retune[j];
+        const bool phase_live = n.phase_offset == o.phase_offset || got.rephase[j];
+        if (rest_same && freq_live && phase_live) {
+            if (n.freq != o.freq) {
+                // a retune: the phase accumulator, the section and the mean go on; the step changes from this frame on
+                f->cfg[j].freq = n.freq;
+                f->osc_step[j] = nco_step(n.freq, f->fs);
+                f->frames_since_set[j] = 0;  // not valid until the section has settled at the new frequency
+            }
+            if (n.phase_offset != o.phase_offset) fast_turn(f, j, n.phase_offset);
             continue;
         }
         f->cfg[j] = n;
