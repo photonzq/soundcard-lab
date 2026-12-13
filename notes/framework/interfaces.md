@@ -2074,7 +2074,9 @@ long as a window or a separator was dragged. Only the resized plot is drawn then
 The user asked for a way to zoom the plots, the ones that hold a result above all (a frequency response, a filter's
 response, an impedance) rather than the live scope and spectrum: a magnifier button that, while it is on, turns a
 rectangle dragged over the plot into the new view, and an Undo and a Home button. This section is the design; the code
-follows it.
+follows it. The user decided the four choices it left open: the buttons sit in every plot's heading, plots stacked
+over one axis share their x zoom, Zoom turns off after each rectangle, and the plots of results come first, the plots
+that stream after them.
 
 **Which plots.** Every plot drawn with `Plot` (`plot.js`) that is not the main page's scope, spectrum or spectrogram
 or the generator page's preview, which keep their scale controls (Section 9.2) and their streams:
@@ -2134,8 +2136,10 @@ Releasing the button decides, with $\Delta x$ and $\Delta y$ the rectangle's wid
 3. $\Delta x < 5$, $\Delta y \ge 5$: the y axis alone.
 4. Both below 5 px: a click; nothing changes.
 
-Escape during a drag drops the rectangle; Escape otherwise, or Zoom pressed again, turns Zoom off. Zoom stays on after
-a rectangle, so that one can zoom in step by step. The secondary button is left to the browser. A view narrower than a
+Zoom turns off once a rectangle has been taken (rules 1 to 3), so that each press of the magnifier gives one zoom
+and the plot's own gestures return at once; to zoom further, press it again. Escape during a drag drops the rectangle
+and turns Zoom off, as does Zoom pressed again before a drag; a click (rule 4) leaves it on. The secondary button is
+left to the browser. A view narrower than a
 millionth of the home range on an axis is not taken, so that a slip of the hand cannot collapse an axis.
 
 **Equal scales.** On a plot whose two axes must keep one scale (Nyquist, the pole-zero map, the lock-in's X-Y and
@@ -2162,8 +2166,8 @@ follows it again at Home; a y zoom alone keeps it following.
 colour, as a held plot shows "held" (usability review 6.8), so that part of a range is not taken for all of it.
 
 **Other gestures on the plots.** The cursor readouts that follow the pointer keep working while Zoom is on. The
-dragging that a plot already has, the FRA impulse gate's edges, is suspended while Zoom is on and returns when it is
-off.
+dragging that a plot already has, the FRA impulse gate's edges, is suspended while Zoom is on and returns with the
+rectangle that turns it off.
 
 **Code.** A class `Zoom` in `plot.js`, made by `new Zoom(plot, {x, y, equal, group, onChange})`: `view(home)` gives the
 range to draw, `reset(axis)` drops an axis's view, `undo()` and `home()` act on its group; `zoomButtons(prefix, zoom)`
@@ -2171,7 +2175,8 @@ wires the heading's buttons `<prefix>-zoom`, `<prefix>-undo` and `<prefix>-home`
 `logTicks(a, b, pixels)` give the grid of any range, so that the pages work their grids out from the range they draw.
 `lockin.js` does not load `plot.js` (Section 9.2), so it gets the same code or starts to load the file. A check,
 `frontend/checks/zoom_logic_check.js`, covers the pixel-to-value conversions on both kinds of axis, the four rules of
-the rectangle, the equal scales, the shared x, Undo, Home and the dropping of a view.
+the rectangle, Zoom turning off after a rectangle, the equal scales, the shared x, Undo, Home and the dropping of a
+view.
 
 **Order of work.** `Zoom` and its check; then the plots of results (FRA, Filters, the generator's filter editor,
 Impedance, Calibration, Sweeps); then the main page's correlation and slices, the histogram, and the plots that stream.

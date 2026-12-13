@@ -141,6 +141,7 @@ to edit as their argument.
 | `edit_checks_record_limits.py` | `recordings_check.py`, `files_check.py` and `record_page_check.js`: the checks of the estimate, the limit, the HDF5 export and the export when a recording ends. Argument: the repository root. | Historical |
 | `edit_docs_ring_correction.py` | `../interfaces.md` Section 15.5: the ring rounded up to a power of two, and the stall the queue and the ring bridge, $T_q + (C-K)/f_s$. Argument: the repository root. | Historical |
 | `edit_docs_zoom.py` | `../interfaces.md` Section 9.8: zooming a plot (the design: buttons, view, rectangle rules, equal scales, shared x, Undo, Home, new data, code). Argument: the repository root. | Historical |
+| `edit_docs_zoom_decisions.py` | `../interfaces.md` Section 9.8: the user's four decisions (buttons per plot, shared x, Zoom off after each rectangle, result plots first). Argument: the repository root. | Historical |
 | `vsbuild.cmd` | Runs a command inside the Visual Studio x64 developer environment, from the `engine` folder (used for the engine's builds). | Current |
 | `edit_interfaces_meters.py` | `../interfaces.md`: the meters (Section 19, the `meters` rows of Section 8, the result kind of Section 10, the ownership paragraph of Section 1). | Historical |
 | `edit_plan_meters.py` | `../framework_plan.md`: Section 23, the meters, and the parity status of Section 20 (counts, Figure 17's caption, two rows of Table 29, the next major item). | Historical |
