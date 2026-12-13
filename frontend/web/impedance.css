@@ -75,6 +75,7 @@
    characters of the monospaced font, in which the numbers are drawn (they were in the system font's, so a value of 10
    to 12 characters, "-123.45 mΩ" or "1.2345e+15 Ω", spilled into the next column); the names in the system font; a
    value cell clips as the last resort, its whole text shown on hover (Section 9.6). */
+#imp-spot-rec { min-width: 8em; }  /* one width for Start saving and Stop saving (plan Section 57) */
 #imp-spot-table, #imp-cursor-table { font-family: var(--mono); }
 #imp-spot-table td:not(.num), #imp-cursor-table td:not(.num) { font-family: var(--sans); }
 #imp-spot-table td, #imp-cursor-table td { padding: 1px 1ch 1px 0; }

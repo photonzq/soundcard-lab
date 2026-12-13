@@ -115,5 +115,9 @@ bool lkd_scan(const LockinDiskView& v, LockinDiskScan* out);
 // `cal` (one entry per column, or none), as the memory trace's download writes them. f32: the values in the shortest
 // digits of their 32-bit value (plan Section 54.7), as for a trace without calibrated columns; otherwise in full.
 // False if a file could not be read or the sink refused (the client went away).
+// Each frame within the length kept at which demodulator `demod` (0-based) has a value, in order: its index and its X
+// and Y. fn returns false to stop. False if a file could not be read or fn stopped (plan Section 57: the Impedance
+// spot CSV).
+bool lkd_each_frame(const LockinDiskView& v, int demod, const std::function<bool(int64_t, float, float)>& fn);
 bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns, const std::vector<LockinDiskCal>& cal,
                     bool f32, const std::function<bool(const std::string&)>& sink);

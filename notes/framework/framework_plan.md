@@ -10924,6 +10924,26 @@ Kept as they were: the periods averaged (1 to 65535, 16 bits of the start comman
 the other fixed buffers (tones, sources, filters, harmonics, lock-in, meters above 16 channels, the command record's
 fields) and the page-only histories but the Impedance strip.
 
+**The Impedance spot's readings behind Save spot CSV.** The Impedance page kept its spot readings of the last hour
+for its strip chart and its Save spot CSV. The user chose to take the CSV from the lock-in's recording instead, driven
+by the lock-in's own Start saving / Stop saving, and to leave the strip chart drawing from the page's readings over its
+span (up to an hour). The spot mode reads demodulator 7, set to the ratio of U2 to U1 (`ratio_to`), and the engine
+forms that ratio before it writes the lock-in stream (`engine/src/lockin.cpp`), so the recording already holds, frame
+by frame, the value the live reading corrects. The gateway's route `/impedance/spot.csv` takes a view of the
+recording and copies the correction's inputs under its lock (the steps in use, the mode, $R$, the standard, the input
+type, the interpolation and the spot frequency), then reads demodulator 7's frames without the lock
+(`lkd_each_frame`), corrects them 8192 at a time with `imp_correct` and writes $Z$ and Eq. (27)'s quantities as it
+reads, so that a recording of any length goes out without holding the gateway. Two things the recording does not keep
+follow from that: each row uses the spot frequency and the calibration set at the download, and the rows have no
+settled, overload, mean or flags columns. A HEAD request answers whether the recording holds frames of demodulator 7;
+when it holds none, the page saves its own readings of the last hour, as before. The Spot panel's new button drives
+the lock-in's recording (message `lockin`, `history_record`) and follows the state's `lockin.history_recording`.
+`gateway/checks/files_check.cpp` checks the route: 404 without frames of demodulator 7 (HEAD and GET); with 50 frames
+at 100 Sa/s, ten of them without a value, a header and 40 rows, the time as the index over the rate (20 s, and 20.3 s
+after the gap), the frequency 1000 Hz, and $Z = 92.425 + 38.580\,j\ \Omega$ for the ratio $0.5 + 0.1\,j$, as
+`imp_correct` gives it with the defaults (series, $R = 100\ \Omega$, line input, no steps; Eq. 1 alone gives
+$92.3 + 38.5\,j\ \Omega$, the input's loading the rest). `frontend/checks/impedance_page_check.js` checks the button.
+
 ## 58. Auto phase from the newest 10 time constants of settled outputs
 
 Auto phase sets a demodulator's phase offset so that its phase reads 0, after which $X$ carries the whole component

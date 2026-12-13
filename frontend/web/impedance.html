@@ -167,7 +167,8 @@
                         <option value="3600">1 h</option>
                     </select>
                 </label>
-                <button id="imp-spot-csv" type="button" title="Every spot reading kept (up to the last hour) with every quantity, against time">Save spot CSV</button>
+                <button id="imp-spot-rec" type="button" disabled aria-pressed="false" title="Saves the lock-in's frames to the data folder, the same recording as the Lock-in page's Start saving; off when the gateway starts">Start saving</button>
+                <button id="imp-spot-csv" type="button" title="From the lock-in's recording when it holds spot readings: every frame, the latest values, the calibration in force now. Otherwise every reading of the last hour kept on this page, with every quantity">Save spot CSV</button>
             </div>
             <table id="imp-spot-table" class="imp-readout"></table>
             <canvas id="imp-strip" aria-label="The quantity chosen against time"></canvas>

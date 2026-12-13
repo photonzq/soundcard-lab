@@ -22,6 +22,11 @@ void files_lockin_history_clear();
 void files_lockin_disk_enable(bool on);
 // The Lock-in page's Start saving / Stop saving: the history written to disk or not (plan Section 56).
 void files_lockin_history_record(bool on);
+// The lock-in history on disk for another export (plan Section 57, the Impedance spot CSV): a view of its files, false
+// when it holds none; seconds gets the length kept. Both with the gateway's lock held; release the view when done.
+struct LockinDiskView;
+bool files_lockin_disk_view(LockinDiskView* v, double* seconds);
+void files_lockin_disk_release();
 // The length of the lock-in history in seconds (filesweb.py, set_lockin_history): held within 10 to 3600 s in memory,
 // or within 10 s and 1000 h with the history on disk; NaN keeps the length (Python's _num with the history's own
 // length as the default).
