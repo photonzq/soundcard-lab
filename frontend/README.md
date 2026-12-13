@@ -106,6 +106,9 @@ Scope and spectrum, stop any playing generator sources, choose the stimulus outp
 - **Two channels** measures the response input against the reference input. Route the stimulus to the reference
   input and the DUT output to the response input. This mode shows H1, H2 and coherence.
 
+The magnitude plot's range follows the curve, down to a span of ±0.1 dB, so that the ripple of a flat interface shows;
+a curve flatter than that sits in the middle of ±0.1 dB.
+
 Choose **Impulse response** to select a synchronized logarithmic sweep, linear sweep, periodic white, pink or
 speech-shaped noise, MLS, or an external trigger. The periodic signals play the selected number of periods before
 the decay tail. External excitation records the triggered pulse response on one input, or deconvolves the recorded

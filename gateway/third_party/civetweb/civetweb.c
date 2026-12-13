@@ -1922,6 +1922,7 @@ enum {
 	RUN_AS_USER,
 	CONFIG_TCP_NODELAY, /* Prepended CONFIG_ to avoid conflict with the
 	                     * socket option typedef TCP_NODELAY. */
+	CONFIG_TCP_NOTSENT_LOWAT, /* local change of the sound-card gateway */
 	MAX_REQUEST_SIZE,
 	LINGER_TIMEOUT,
 	CONNECTION_QUEUE_SIZE,
@@ -2066,6 +2067,7 @@ static const struct mg_option config_options[] = {
     {"num_threads", MG_CONFIG_TYPE_NUMBER, "50"},
     {"run_as_user", MG_CONFIG_TYPE_STRING, NULL},
     {"tcp_nodelay", MG_CONFIG_TYPE_NUMBER, "0"},
+    {"tcp_notsent_lowat", MG_CONFIG_TYPE_NUMBER, NULL}, /* local change */
     {"max_request_size", MG_CONFIG_TYPE_NUMBER, "16384"},
     {"linger_timeout_ms", MG_CONFIG_TYPE_NUMBER, NULL},
     {"connection_queue", MG_CONFIG_TYPE_NUMBER, "20"},
@@ -20026,6 +20028,40 @@ accept_new_connection(const struct socket *listener, struct mg_context *ctx)
 				    "%s: setsockopt(IPPROTO_TCP TCP_NODELAY) failed: %s",
 				    __func__,
 				    strerror(ERRNO));
+			}
+		}
+
+		/* Local change of the sound-card gateway (not in upstream CivetWeb
+		 * 1.16; gateway/README.md, "CivetWeb"): "tcp_notsent_lowat" caps the
+		 * bytes that may wait unsent in the kernel for this connection, so
+		 * that a slow client's backlog stays in the application's own queue,
+		 * where it can be dropped, instead of in a send buffer of megabytes.
+		 * TCP_NOTSENT_LOWAT where the system has it (Linux, macOS); elsewhere
+		 * (Windows) the send buffer's size. 0 or no value: the system's own. */
+		if (ctx->dd.config[CONFIG_TCP_NOTSENT_LOWAT] != NULL) {
+			int unsent = atoi(ctx->dd.config[CONFIG_TCP_NOTSENT_LOWAT]);
+			if (unsent > 0) {
+#if defined(TCP_NOTSENT_LOWAT)
+				int r = setsockopt(so.sock,
+				                   IPPROTO_TCP,
+				                   TCP_NOTSENT_LOWAT,
+				                   (SOCK_OPT_TYPE)&unsent,
+				                   sizeof(unsent));
+#else
+				int r = setsockopt(so.sock,
+				                   SOL_SOCKET,
+				                   SO_SNDBUF,
+				                   (SOCK_OPT_TYPE)&unsent,
+				                   sizeof(unsent));
+#endif
+				if (r != 0) {
+					mg_cry_ctx_internal(
+					    ctx,
+					    "%s: setsockopt(tcp_notsent_lowat %d) failed: %s",
+					    __func__,
+					    unsent,
+					    strerror(ERRNO));
+				}
 			}
 		}
 
