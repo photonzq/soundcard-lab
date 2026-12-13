@@ -656,7 +656,7 @@ vert`, so the row is one line again. | Historical |
 | `engine_edits/autophase_ten_tau_checks.py` | `engine_diagnostics/dsp_checks.cpp`: the generator check's Auto phase through the new functions and `check_autophase` (the wait and its time, the newest outputs only, a short statistics window, the cancels, a retune). Run from the repository's root. | Historical |
 | `engine_edits/autophase_gateway_edit.py` | `gateway/src/lockin.cpp`: the gateway follows a waiting Auto phase (command 52 with `iargs[0]` 1 every half second), says the time left and stores the offset; `gateway/checks/lockin_check.cpp`: `check_autophase_wait` with a stand-in engine. Run from the repository's root. | Historical |
 | `engine_edits/autophase_docs_edit.py` | The Lock-in page's Auto phase tooltip and the strip chart's bubble (`lockin.html`), command 52 and Section 16.5 in `interfaces.md`, and plan Section 58. Run from the repository's root. | Historical |
-| `engine_edits/autophase_gain_numbers.py` | The phase error of Auto phase's mean over $T$ against the immediate output's for one to four sections and the synchronous mean, Eqs. (233) and (234) and Table 115 of the plan. No arguments. | Reusable |
+| `engine_edits/autophase_gain_numbers.py` | The phase error of Auto phase's mean over $T$ against the immediate output's for one to four sections and the synchronous mean, Eqs. (233) and (234) and Table 117 of the plan. No arguments. | Reusable |
 | `frontend_edits/fft_dialog_interfaces_fix.py` | `../interfaces.md` Section 8.7 corrected after it was first written: the spectrogram's heading example at its defaults (2048 points, Hann, 75 % overlap), the windows' names as the pages show them, the preview summary at its default window, and the checks paragraph limited to what the two page checks test. Run from the repository root. | Historical |
 | `frontend_edits/scope_axis_check.py` | `page_logic_check.js`: the scope's time axis stands at the trigger position set; two traces 0.4 frame apart leave the axis (and the t = 0 line) where it is and each is drawn at its own x0 (the fix of the trigger marker that wandered by up to one frame; it fails on the old code). Argument: the repository root. | |
 | `frontend_edits/contract_scope_axis.py` | Interfaces Section 8: a scope trace's x0 holds the crossing's fraction of a frame; the pages draw the axis from the trigger position set and each trace at its own x0. Argument: the repository root. | |
@@ -820,3 +820,18 @@ vert`, so the row is one line again. | Historical |
 | `limits/dsp_checks_points.py` | The FRA reply checks in `dsp_checks.cpp` with the new refusals. | Historical |
 | `limits/notes_limits.py` | Inserts plan Section 57, updates the contract and these rows. | Historical |
 | `limits/renumber_section57.py` | Renumbers this work's plan section from 56 to 57 after main took 56, keeping both sections and changing only this work's references. | Historical |
+| `limits/fra_ranges.py` | The FRA's and the Impedance page's arbitrary ranges removed: settle, dwell, start frequency, stimulus, sweep, tail, trigger timeout, sequence order 4 to 20, no cap on the swept record; the pages' fields. | Historical |
+| `limits/dsp_checks_fra_ranges.py` | The FRA reply checks in `dsp_checks.cpp` with values the new rules still refuse. | Historical |
+| `limits/impedance_reference_ranges.py` | The Impedance service's reference data with the settle of 5 ms and the dwell of $10^9$ ms its clamp test now keeps. | Historical |
+| `limits/main_page_ranges.py` | The main page's and the histogram's caps removed: holdoff, harmonics, overlap, average count and time, scope average count, spectrogram FFT, histogram bins and time (blocks, memory guard), display rate; the pages' choices. | Historical |
+| `limits/main_reference_ranges.py` | The main page's reference data with the overlap, time and harmonics its no-stream scenario now keeps. | Historical |
+| `limits/histogram_check_ranges.py` | The histogram's settings checks: any bins and time accepted, the blocks of 5 s and of an hour, the memory guard. | Historical |
+| `limits/page_logic_sg_lengths.py` | The FFT dialog's page check with the spectrogram's 17 lengths. | Historical |
+| `limits/buffer_sizes.py` | Scope span 10 s (`live_max_trace_frames`), scope points 131072, spectrum FFT 524288; the gateway's mirrors and the pages' choices. | Historical |
+| `limits/spectrum_model_ranges.py` | The gateway's spectrum model with the main page's ranges; its reference data and the scope commands' 10000 points; the spectrum dialog's ten rows. | Historical |
+| `limits/generator_ranges.py` | The generator's caps removed: file and pass-through gains, gain limit, margin, native table, cycle table (2047 harmonics a frame kept); periods 16 to 4194304 and duty 0 to 100 % on the pages. | Historical |
+| `limits/command_checks_cycle.py` | The cycle-mode check in `command_checks.cpp`: 2 samples refused, 5000 built with 2499 harmonics. | Historical |
+| `limits/sweeps_ranges.py` | The Sweeps page's caps removed: steps (memory guard $10^7$), settle, dwell (the ring refused by name), the level floor, the page's fields. | Historical |
+| `limits/sweeps_checks_ranges.py` | The Sweeps reference data and page check with cases past the memory guard and below the old level floor. | Historical |
+| `limits/notes_picks_interfaces.py` | The contract's 27 sentences with the new ranges. | Historical |
+| `limits/notes_picks_plan.py` | Plan Section 57's account of the user's picks (Table 117) and the review's Removed table. | Historical |
