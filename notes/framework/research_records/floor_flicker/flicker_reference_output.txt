@@ -1,0 +1,222 @@
+1. The engine's window coefficients against SciPy's windows (periodic, N = 8192)
+  ok   flat top: largest difference from scipy.signal.windows.flattop: value 0, reference 0, error 0, tolerance 1e-12
+  ok   4-term Blackman-Harris: largest difference from scipy.signal.windows.blackmanharris: value 0, reference 0, error 0, tolerance 1e-12
+  ok   flat top: w(0): value -0.000421051, reference -0.000421051, error 1.3e-18, tolerance 1e-15
+2. Heinzel's flat-top windows as transcribed, against the values the report prints for them
+   (flatness: the windows are equiripple, +e near 0.32 bins and -e at 0.5 bins, and the report prints one
+   of the two extremes, so the magnitudes are compared; the highest sidelobe from the long-DFT limit)
+  ok   HFT95: NENBW (bins): value 3.81121301, reference 3.8112, error 1.3e-05, tolerance 0.0001
+  ok   HFT95: flatness, largest |deviation| within half a bin (dB): value 0.00440576365, reference 0.0044, error 5.76e-06, tolerance 0.0002
+  ok   HFT95: the sidelobe near 7.49 bins (dB): value -95.0410833, reference -95, error 0.0411, tolerance 0.1
+  ok   HFT95: its offset (bins): value 7.491539, reference 7.49, error 0.00154, tolerance 0.01
+  ok   HFT95: no sidelobe higher, up to 60 bins (highest, at 5.54 bins, dB): value -95, reference -95, error 0, tolerance 0.1
+       w(0) = 1 + sum c_k = -0.0015782 (not continuous at the ends)
+  ok   HFT90D: NENBW (bins): value 3.88316717, reference 3.8832, error 3.28e-05, tolerance 0.0001
+  ok   HFT90D: flatness, largest |deviation| within half a bin (dB): value 0.00390594074, reference 0.0039, error 5.94e-06, tolerance 0.0002
+  ok   HFT90D: the sidelobe near 5.58 bins (dB): value -90.2246602, reference -90.2, error 0.0247, tolerance 0.1
+  ok   HFT90D: its offset (bins): value 5.584682, reference 5.58, error 0.00468, tolerance 0.01
+  ok   HFT90D: no sidelobe higher, up to 60 bins (highest, at 8.50 bins, dB): value -90.2, reference -90.2, error 0, tolerance 0.1
+  ok   HFT90D: w(0) = 1 + sum c_k (Eq. 161): value 0, reference 0, error 0, tolerance 1e-12
+  ok   HFT116D: NENBW (bins): value 4.21861029, reference 4.2186, error 1.03e-05, tolerance 0.0001
+  ok   HFT116D: flatness, largest |deviation| within half a bin (dB): value 0.00283461784, reference 0.0028, error 3.46e-05, tolerance 0.0002
+  ok   HFT116D: the sidelobe near 7.52 bins (dB): value -116.814265, reference -116.8, error 0.0143, tolerance 0.1
+  ok   HFT116D: its offset (bins): value 7.522543, reference 7.52, error 0.00254, tolerance 0.01
+  ok   HFT116D: no sidelobe higher, up to 60 bins (highest, at 12.50 bins, dB): value -116.797324, reference -116.8, error 0.00268, tolerance 0.1
+  ok   HFT116D: w(0) = 1 + sum c_k (Eq. 161): value 1.11022302e-16, reference 0, error 1.11e-16, tolerance 1e-12
+  ok   HFT144D: NENBW (bins): value 4.53860479, reference 4.5386, error 4.79e-06, tolerance 0.0001
+  ok   HFT144D: flatness, largest |deviation| within half a bin (dB): value 0.00212981344, reference 0.0021, error 2.98e-05, tolerance 0.0002
+  ok   HFT144D: the sidelobe near 7.07 bins (dB): value -144.065148, reference -144.1, error 0.0349, tolerance 0.1
+  ok   HFT144D: its offset (bins): value 7.073279, reference 7.07, error 0.00328, tolerance 0.01
+  ok   HFT144D: no sidelobe higher, up to 60 bins (highest, at 17.50 bins, dB): value -144.049782, reference -144.1, error 0.0502, tolerance 0.1
+  ok   HFT144D: w(0) = 1 + sum c_k (Eq. 161): value 1.11022302e-16, reference 0, error 1.11e-16, tolerance 1e-12
+  ok   HFT169D: NENBW (bins): value 4.83468844, reference 4.8347, error 1.16e-05, tolerance 0.0001
+  ok   HFT169D: flatness, largest |deviation| within half a bin (dB): value 0.00166097905, reference 0.0017, error 3.9e-05, tolerance 0.0002
+  ok   HFT169D: the sidelobe near 10.41 bins (dB): value -167.88379, reference -169.5, error 1.62, tolerance 3
+  ok   HFT169D: its offset (bins): value 10.423523, reference 10.41, error 0.0135, tolerance 0.02
+  ok   HFT169D: no sidelobe higher, up to 60 bins (highest, at 10.42 bins, dB): value -167.88379, reference -169.5, error 1.62, tolerance 3
+  ok   HFT169D: w(0) = 1 + sum c_k (Eq. 161): value 2.00000002e-08, reference 0, error 2e-08, tolerance 3.5e-08
+       with c_7 = -0.00010601, which meets Eq. 161, the sidelobe near 10.41 bins is -170.58 dB at 10.409 bins
+  ok   HFT196D: NENBW (bins): value 5.11339144, reference 5.1134, error 8.56e-06, tolerance 0.0001
+  ok   HFT196D: flatness, largest |deviation| within half a bin (dB): value 0.00133222477, reference 0.0013, error 3.22e-05, tolerance 0.0002
+  ok   HFT196D: the sidelobe near 9.06 bins (dB): value -196.206206, reference -196.2, error 0.00621, tolerance 0.1
+  ok   HFT196D: its offset (bins): value 9.059671, reference 9.06, error 0.000329, tolerance 0.01
+  ok   HFT196D: no sidelobe higher, up to 60 bins (highest, at 9.06 bins, dB): value -196.2, reference -196.2, error 0, tolerance 0.1
+  ok   HFT196D: w(0) = 1 + sum c_k (Eq. 161): value 0, reference 0, error 0, tolerance 1e-12
+  ok   HFT223D: NENBW (bins): value 5.38877902, reference 5.3888, error 2.1e-05, tolerance 0.0001
+  ok   HFT223D: flatness, largest |deviation| within half a bin (dB): value 0.00112075189, reference 0.0011, error 2.08e-05, tolerance 0.0002
+  ok   HFT223D: the sidelobe near 11.38 bins (dB): value -222.985039, reference -223, error 0.015, tolerance 0.1
+  ok   HFT223D: its offset (bins): value 11.380187, reference 11.38, error 0.000187, tolerance 0.01
+  ok   HFT223D: no sidelobe higher, up to 60 bins (highest, at 11.38 bins, dB): value -222.98504, reference -223, error 0.015, tolerance 0.1
+  ok   HFT223D: w(0) = 1 + sum c_k (Eq. 161): value -2.22044605e-16, reference 0, error 2.22e-16, tolerance 1e-12
+  ok   HFT248D: NENBW (bins): value 5.65124383, reference 5.6512, error 4.38e-05, tolerance 0.0001
+  ok   HFT248D: flatness, largest |deviation| within half a bin (dB): value 0.000901781186, reference 0.0009, error 1.78e-06, tolerance 0.0002
+  ok   HFT248D: the sidelobe near 13.37 bins (dB): value -248.386843, reference -248.4, error 0.0132, tolerance 0.1
+  ok   HFT248D: its offset (bins): value 13.373333, reference 13.37, error 0.00333, tolerance 0.01
+  ok   HFT248D: no sidelobe higher, up to 60 bins (highest, at 13.37 bins, dB): value -248.386848, reference -248.4, error 0.0132, tolerance 0.1
+  ok   HFT248D: w(0) = 1 + sum c_k (Eq. 161): value 0, reference 0, error 0, tolerance 1e-12
+   scipy flat top: NENBW 3.7702 bins, flatness at half a bin -0.0098 dB, w(0)/mean -1.953e-03
+3. Every frame's band levels, SciPy against the engine (0.01 dB above -180 dBFS; 1 dB below, where the
+   float32 rounding of the tone dominates and the generator's last bit differs in 0.04 % of the samples)
+  ok   1000 Hz, rectangular: largest difference above -180 dBFS (556 values, dB): value 4.89400863e-05, reference 0, error 4.89e-05, tolerance 0.01
+  ok   1000 Hz, rectangular: frames: value 139, reference 139, error 0, tolerance 0
+  ok   1000 Hz, hann: largest difference above -180 dBFS (139 values, dB): value 3.52613967e-05, reference 0, error 3.53e-05, tolerance 0.01
+  ok   1000 Hz, hann: largest difference at or below -180 dBFS (417 values, dB): value 4.4545203e-05, reference 0, error 4.45e-05, tolerance 1
+  ok   1000 Hz, hann: frames: value 139, reference 139, error 0, tolerance 0
+  ok   1000 Hz, blackman-harris-4: largest difference above -180 dBFS (556 values, dB): value 4.92050331e-05, reference 0, error 4.92e-05, tolerance 0.01
+  ok   1000 Hz, blackman-harris-4: frames: value 139, reference 139, error 0, tolerance 0
+  ok   1000 Hz, flattop: largest difference above -180 dBFS (556 values, dB): value 4.63440151e-05, reference 0, error 4.63e-05, tolerance 0.01
+  ok   1000 Hz, flattop: frames: value 139, reference 139, error 0, tolerance 0
+  ok   1000 Hz, blackman-harris-7: largest difference at or below -180 dBFS (556 values, dB): value 4.8138204e-05, reference 0, error 4.81e-05, tolerance 1
+  ok   1000 Hz, blackman-harris-7: frames: value 139, reference 139, error 0, tolerance 0
+  ok   1000 Hz, hft90d: largest difference above -180 dBFS (139 values, dB): value 3.25443346e-05, reference 0, error 3.25e-05, tolerance 0.01
+  ok   1000 Hz, hft90d: largest difference at or below -180 dBFS (417 values, dB): value 4.84402362e-05, reference 0, error 4.84e-05, tolerance 1
+  ok   1000 Hz, hft90d: frames: value 139, reference 139, error 0, tolerance 0
+  ok   1000 Hz, hft116d: largest difference above -180 dBFS (139 values, dB): value 4.5414405e-05, reference 0, error 4.54e-05, tolerance 0.01
+  ok   1000 Hz, hft116d: largest difference at or below -180 dBFS (417 values, dB): value 4.99318235e-05, reference 0, error 4.99e-05, tolerance 1
+  ok   1000 Hz, hft116d: frames: value 139, reference 139, error 0, tolerance 0
+  ok   1000 Hz, hft144d: largest difference at or below -180 dBFS (556 values, dB): value 4.92156729e-05, reference 0, error 4.92e-05, tolerance 1
+  ok   1000 Hz, hft144d: frames: value 139, reference 139, error 0, tolerance 0
+  ok   997 Hz, rectangular: largest difference above -180 dBFS (556 values, dB): value 4.9999103e-05, reference 0, error 5e-05, tolerance 0.01
+  ok   997 Hz, rectangular: frames: value 139, reference 139, error 0, tolerance 0
+  ok   997 Hz, hann: largest difference above -180 dBFS (139 values, dB): value 6.27737752e-05, reference 0, error 6.28e-05, tolerance 0.01
+  ok   997 Hz, hann: largest difference at or below -180 dBFS (417 values, dB): value 0.0557550634, reference 0, error 0.0558, tolerance 1
+  ok   997 Hz, hann: frames: value 139, reference 139, error 0, tolerance 0
+  ok   997 Hz, blackman-harris-4: largest difference above -180 dBFS (480 values, dB): value 0.000136465008, reference 0, error 0.000136, tolerance 0.01
+  ok   997 Hz, blackman-harris-4: largest difference at or below -180 dBFS (76 values, dB): value 0.000444486671, reference 0, error 0.000444, tolerance 1
+  ok   997 Hz, blackman-harris-4: frames: value 139, reference 139, error 0, tolerance 0
+  ok   997 Hz, flattop: largest difference above -180 dBFS (554 values, dB): value 5.84781561e-05, reference 0, error 5.85e-05, tolerance 0.01
+  ok   997 Hz, flattop: largest difference at or below -180 dBFS (2 values, dB): value 2.46059414e-05, reference 0, error 2.46e-05, tolerance 1
+  ok   997 Hz, flattop: frames: value 139, reference 139, error 0, tolerance 0
+  ok   997 Hz, blackman-harris-7: largest difference at or below -180 dBFS (556 values, dB): value 0.113079285, reference 0, error 0.113, tolerance 1
+  ok   997 Hz, blackman-harris-7: frames: value 139, reference 139, error 0, tolerance 0
+  ok   997 Hz, hft90d: largest difference above -180 dBFS (139 values, dB): value 0.000170155559, reference 0, error 0.00017, tolerance 0.01
+  ok   997 Hz, hft90d: largest difference at or below -180 dBFS (417 values, dB): value 0.128159458, reference 0, error 0.128, tolerance 1
+  ok   997 Hz, hft90d: frames: value 139, reference 139, error 0, tolerance 0
+  ok   997 Hz, hft116d: largest difference above -180 dBFS (139 values, dB): value 0.00135447878, reference 0, error 0.00135, tolerance 0.01
+  ok   997 Hz, hft116d: largest difference at or below -180 dBFS (417 values, dB): value 0.14025744, reference 0, error 0.14, tolerance 1
+  ok   997 Hz, hft116d: frames: value 139, reference 139, error 0, tolerance 0
+  ok   997 Hz, hft144d: largest difference at or below -180 dBFS (556 values, dB): value 0.151543744, reference 0, error 0.152, tolerance 1
+  ok   997 Hz, hft144d: frames: value 139, reference 139, error 0, tolerance 0
+4. Three frames' spectra (1000 Hz, frames 20 to 22), SciPy against the engine, bins above -180 dBFS
+  ok   rectangular, frame 20: largest difference over 4096 bins (dB): value 4.9965955e-05, reference 0, error 5e-05, tolerance 0.01
+  ok   rectangular, frame 21: largest difference over 4096 bins (dB): value 4.99956925e-05, reference 0, error 5e-05, tolerance 0.01
+  ok   rectangular, frame 22: largest difference over 4096 bins (dB): value 4.99941026e-05, reference 0, error 5e-05, tolerance 0.01
+  ok   flattop, frame 20: largest difference over 4097 bins (dB): value 4.99908549e-05, reference 0, error 5e-05, tolerance 0.01
+  ok   flattop, frame 21: largest difference over 4097 bins (dB): value 5.0079792e-05, reference 0, error 5.01e-05, tolerance 0.01
+  ok   flattop, frame 22: largest difference over 4097 bins (dB): value 5.0399554e-05, reference 0, error 5.04e-05, tolerance 0.01
+  ok   blackman-harris-7, frame 20: largest difference over 23 bins (dB): value 4.8109159e-05, reference 0, error 4.81e-05, tolerance 0.01
+  ok   blackman-harris-7, frame 21: largest difference over 24 bins (dB): value 4.87223244e-05, reference 0, error 4.87e-05, tolerance 0.01
+  ok   blackman-harris-7, frame 22: largest difference over 24 bins (dB): value 4.8103042e-05, reference 0, error 4.81e-05, tolerance 0.01
+  ok   hft144d, frame 20: largest difference over 96 bins (dB): value 4.9974897e-05, reference 0, error 5e-05, tolerance 0.01
+  ok   hft144d, frame 21: largest difference over 96 bins (dB): value 4.99746103e-05, reference 0, error 5e-05, tolerance 0.01
+  ok   hft144d, frame 22: largest difference over 96 bins (dB): value 4.99746103e-05, reference 0, error 5e-05, tolerance 0.01
+
+Projection: every window, 12 s, no averaging; band levels in dBFS (min, max, median, spread, linear mean)
+  tone 1000 Hz at -20.0 dBFS
+    rectangular        f0+300..500 Hz     -68.4    -66.3    -68.0     2.1    -67.5
+                       f0+3..4 kHz        -88.6    -82.3    -86.9     6.3    -85.1
+                       10..12 kHz         -96.8    -89.8    -94.8     7.0    -92.8
+                       20..22 kHz        -100.4    -93.3    -98.4     7.1    -96.3
+    hann               f0+300..500 Hz    -139.3   -139.2   -139.3     0.0   -139.3
+                       f0+3..4 kHz       -197.2   -194.9   -197.2     2.3   -196.3
+                       10..12 kHz        -209.1   -208.9   -209.1     0.2   -209.0
+                       20..22 kHz        -203.0   -203.0   -203.0     0.0   -203.0
+    blackman-harris-4  f0+300..500 Hz    -145.1   -142.8   -144.7     2.3   -144.1
+                       f0+3..4 kHz       -164.1   -157.8   -162.5     6.3   -160.6
+                       10..12 kHz        -172.3   -165.3   -170.4     7.0   -168.3
+                       20..22 kHz        -175.9   -168.9   -173.9     7.1   -171.9
+    flattop            f0+300..500 Hz    -122.9   -120.7   -122.5     2.2   -121.9
+                       f0+3..4 kHz       -142.7   -136.5   -141.1     6.3   -139.3
+                       10..12 kHz        -151.0   -144.0   -149.0     7.0   -147.0
+                       20..22 kHz        -154.6   -147.5   -152.6     7.1   -150.5
+    blackman-harris-7  f0+300..500 Hz    -204.2   -201.5   -203.8     2.7   -203.0
+                       f0+3..4 kHz       -202.6   -202.4   -202.6     0.2   -202.5
+                       10..12 kHz        -206.7   -206.6   -206.7     0.1   -206.7
+                       20..22 kHz        -200.5   -200.5   -200.5     0.0   -200.5
+    hft95              f0+300..500 Hz    -124.8   -122.6   -124.4     2.2   -123.8
+                       f0+3..4 kHz       -144.6   -138.3   -143.0     6.3   -141.1
+                       10..12 kHz        -152.8   -145.8   -150.9     7.0   -148.8
+                       20..22 kHz        -156.4   -149.4   -154.4     7.1   -152.4
+    hft90d             f0+300..500 Hz    -156.4   -156.3   -156.4     0.0   -156.4
+                       f0+3..4 kHz       -201.0   -200.8   -201.0     0.2   -200.9
+                       10..12 kHz        -205.0   -205.0   -205.0     0.0   -205.0
+                       20..22 kHz        -198.8   -198.8   -198.8     0.0   -198.8
+    hft116d            f0+300..500 Hz    -172.0   -172.0   -172.0     0.0   -172.0
+                       f0+3..4 kHz       -200.8   -200.8   -200.8     0.0   -200.8
+                       10..12 kHz        -204.7   -204.7   -204.7     0.0   -204.7
+                       20..22 kHz        -198.5   -198.5   -198.5     0.0   -198.5
+    hft144d            f0+300..500 Hz    -190.2   -190.2   -190.2     0.0   -190.2
+                       f0+3..4 kHz       -200.5   -200.5   -200.5     0.0   -200.5
+                       10..12 kHz        -204.3   -204.3   -204.3     0.0   -204.3
+                       20..22 kHz        -198.2   -198.2   -198.2     0.0   -198.2
+    hft169d            f0+300..500 Hz    -208.1   -207.7   -208.1     0.5   -207.9
+                       f0+3..4 kHz       -200.3   -200.3   -200.3     0.0   -200.3
+                       10..12 kHz        -204.1   -204.1   -204.1     0.0   -204.1
+                       20..22 kHz        -197.9   -197.9   -197.9     0.0   -197.9
+    hft196d            f0+300..500 Hz    -229.8   -229.8   -229.8     0.1   -229.8
+                       f0+3..4 kHz       -200.1   -200.1   -200.1     0.0   -200.1
+                       10..12 kHz        -203.8   -203.8   -203.8     0.0   -203.8
+                       20..22 kHz        -197.6   -197.6   -197.6     0.0   -197.6
+    hft223d            f0+300..500 Hz    -252.5   -252.4   -252.5     0.1   -252.5
+                       f0+3..4 kHz       -199.8   -199.8   -199.8     0.0   -199.8
+                       10..12 kHz        -203.6   -203.6   -203.6     0.0   -203.6
+                       20..22 kHz        -197.4   -197.4   -197.4     0.0   -197.4
+    hft248d            f0+300..500 Hz    -278.1   -278.0   -278.1     0.1   -278.0
+                       f0+3..4 kHz       -199.6   -199.6   -199.6     0.0   -199.6
+                       10..12 kHz        -203.4   -203.4   -203.4     0.0   -203.4
+                       20..22 kHz        -197.2   -197.2   -197.2     0.0   -197.2
+  tone 997 Hz at -20.0 dBFS
+    rectangular        f0+300..500 Hz     -74.5    -71.7    -72.8     2.8    -72.9
+                       f0+3..4 kHz       -100.8    -87.6    -90.4    13.2    -90.4
+                       10..12 kHz        -117.5    -95.1    -98.1    22.4    -98.2
+                       20..22 kHz        -134.0    -98.7   -101.6    35.3   -101.7
+    hann               f0+300..500 Hz    -144.8   -144.7   -144.7     0.1   -144.7
+                       f0+3..4 kHz       -203.1   -199.4   -200.9     3.6   -200.9
+                       10..12 kHz        -207.3   -206.3   -206.4     1.0   -206.5
+                       20..22 kHz        -207.0   -206.2   -206.7     0.8   -206.7
+    blackman-harris-4  f0+300..500 Hz    -151.3   -148.1   -149.4     3.2   -149.4
+                       f0+3..4 kHz       -176.3   -163.2   -165.9    13.2   -166.0
+                       10..12 kHz        -192.8   -170.7   -173.6    22.1   -173.7
+                       20..22 kHz        -204.1   -174.2   -177.1    29.9   -177.2
+    flattop            f0+300..500 Hz    -129.0   -126.1   -127.3     2.9   -127.3
+                       f0+3..4 kHz       -155.0   -141.8   -144.5    13.2   -144.6
+                       10..12 kHz        -171.7   -149.3   -152.2    22.4   -152.3
+                       20..22 kHz        -188.0   -152.9   -155.8    35.2   -155.9
+    blackman-harris-7  f0+300..500 Hz    -204.9   -200.6   -202.6     4.4   -202.5
+                       f0+3..4 kHz       -205.7   -202.7   -203.8     3.0   -203.9
+                       10..12 kHz        -205.2   -203.7   -204.0     1.5   -204.1
+                       20..22 kHz        -204.8   -203.6   -204.3     1.1   -204.2
+    hft95              f0+300..500 Hz    -130.9   -128.0   -129.2     2.9   -129.2
+                       f0+3..4 kHz       -156.8   -143.7   -146.4    13.2   -146.5
+                       10..12 kHz        -173.5   -151.2   -154.1    22.4   -154.2
+                       20..22 kHz        -189.8   -154.7   -157.6    35.1   -157.7
+    hft90d             f0+300..500 Hz    -161.9   -161.8   -161.9     0.1   -161.9
+                       f0+3..4 kHz       -204.0   -200.8   -202.1     3.2   -202.2
+                       10..12 kHz        -203.6   -202.0   -202.3     1.6   -202.4
+                       20..22 kHz        -203.2   -201.9   -202.6     1.3   -202.5
+    hft116d            f0+300..500 Hz    -177.5   -177.4   -177.5     0.1   -177.5
+                       f0+3..4 kHz       -203.8   -200.5   -201.9     3.3   -201.9
+                       10..12 kHz        -203.2   -201.6   -202.0     1.6   -202.0
+                       20..22 kHz        -202.9   -201.5   -202.2     1.5   -202.2
+    hft144d            f0+300..500 Hz    -195.3   -193.8   -194.7     1.4   -194.6
+                       f0+3..4 kHz       -203.5   -200.1   -201.6     3.4   -201.6
+                       10..12 kHz        -202.9   -201.3   -201.7     1.7   -201.7
+                       20..22 kHz        -202.7   -201.1   -201.9     1.6   -201.9
+    hft169d            f0+300..500 Hz    -204.5   -198.0   -201.1     6.5   -200.9
+                       f0+3..4 kHz       -203.3   -199.8   -201.3     3.5   -201.3
+                       10..12 kHz        -202.7   -201.0   -201.4     1.7   -201.4
+                       20..22 kHz        -202.5   -200.8   -201.6     1.7   -201.6
+    hft196d            f0+300..500 Hz    -204.9   -197.7   -201.1     7.2   -200.9
+                       f0+3..4 kHz       -203.1   -199.5   -201.0     3.6   -201.1
+                       10..12 kHz        -202.5   -200.7   -201.1     1.8   -201.2
+                       20..22 kHz        -202.3   -200.5   -201.3     1.8   -201.4
+    hft223d            f0+300..500 Hz    -204.8   -197.4   -200.9     7.4   -200.7
+                       f0+3..4 kHz       -202.9   -199.2   -200.8     3.7   -200.8
+                       10..12 kHz        -202.2   -200.4   -200.9     1.8   -201.0
+                       20..22 kHz        -202.2   -200.3   -201.1     1.9   -201.1
+    hft248d            f0+300..500 Hz    -204.7   -197.1   -200.7     7.7   -200.5
+                       f0+3..4 kHz       -202.7   -199.0   -200.5     3.7   -200.6
+                       10..12 kHz        -202.1   -200.2   -200.7     1.9   -200.8
+                       20..22 kHz        -202.0   -200.0   -200.9     2.0   -200.9
+
+0 failed

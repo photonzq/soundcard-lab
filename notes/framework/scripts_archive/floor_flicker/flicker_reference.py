@@ -113,8 +113,9 @@ def highest_sidelobe(c):
 
 
 def sidelobe_at(c, at):
-    """The sidelobe whose peak lies within 0.3 bins of the offset the report gives."""
-    return peak_in(c, at - 0.3, at + 0.3)
+    """The sidelobe whose peak lies within 0.3 bins of the offset the report gives, beyond the first zero (HFT144D's
+    and HFT196D's highest sidelobes lie 0.07 and 0.06 bins past it)."""
+    return peak_in(c, max(len(c) + 1, at - 0.3), at + 0.3)
 
 
 def tone(f0, seconds=SECONDS):
