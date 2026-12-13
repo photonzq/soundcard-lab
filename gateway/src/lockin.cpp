@@ -48,6 +48,8 @@ static LockinCalFactor g_cal_factor = nullptr;
 static LockinCalName g_cal_name = nullptr;
 static LockinHistoryAdd g_history_add = nullptr;
 static LockinHistorySeconds g_history_seconds = nullptr;
+static LockinHistoryClear g_history_clear = nullptr;
+static LockinHistoryRecord g_history_record = nullptr;
 static LockinSnapshotHook g_snapshot_hook = nullptr;
 
 void lockin_set_calibration_hooks(LockinCalFactor factor, LockinCalName name) {
@@ -55,9 +57,12 @@ void lockin_set_calibration_hooks(LockinCalFactor factor, LockinCalName name) {
     g_cal_name = name;
 }
 
-void lockin_set_history_hooks(LockinHistoryAdd add, LockinHistorySeconds set_seconds) {
+void lockin_set_history_hooks(LockinHistoryAdd add, LockinHistorySeconds set_seconds, LockinHistoryClear clear,
+                              LockinHistoryRecord record) {
+    g_history_record = record;
     g_history_add = add;
     g_history_seconds = set_seconds;
+    g_history_clear = clear;
 }
 
 void lockin_set_snapshot_hook(LockinSnapshotHook hook) { g_snapshot_hook = hook; }
@@ -670,6 +675,10 @@ void lockin_message(const Msg* m) {
     }
     // the length of the lock-in history kept for download (the Files part keeps it)
     if (mhas(m, "history_s") && g_history_seconds != nullptr) g_history_seconds(vnum(mget(m, "history_s"), NAN));
+    // the page's Clear CSV, after its question (plan Section 54)
+    if (mbool(m, "history_clear", false) && g_history_clear != nullptr) g_history_clear();
+    // the page's Start saving / Stop saving (plan Section 56)
+    if (mhas(m, "history_record") && g_history_record != nullptr) g_history_record(mbool(m, "history_record", false));
     yyjson_mut_doc* td = yyjson_mut_doc_new(nullptr);
     if (act == "stats") {  // the statistics window of all demodulators, and a new start of the statistics
         double window = mnum(m, "window", 0.0);

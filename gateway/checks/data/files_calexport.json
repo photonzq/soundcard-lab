@@ -2766,7 +2766,7 @@
      }
     }
    },
-   "csv": "# History\n# unit: FS rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\ntime_s,X1,Y1,X3,Y3,X2,Y2\n3.0,0.10000000149011612,0.0,1.0,-1.0,0.699999988079071,0.10000000149011612\n3.01,0.20000000298023224,-0.10000000149011612,2.0,0.5,0.800000011920929,0.10000000149011612\n3.05,0.30000001192092896,0.05000000074505806,3.0,0.25,0.8999999761581421,0.10000000149011612\n"
+   "csv": "# History\n# unit: FS rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\ntime_s,X1,Y1,X3,Y3,X2,Y2\n3.0,0.1,0.0,1.0,-1.0,0.7,0.1\n3.01,0.2,-0.1,2.0,0.5,0.8,0.1\n3.05,0.3,0.05,3.0,0.25,0.9,0.1\n"
   },
   {
    "key": "impedance",
@@ -4010,7 +4010,7 @@
      }
     }
    },
-   "csv": "# History\n# unit: FS rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\ntime_s,X1,Y1,X3,Y3,X2,Y2\n3.0,0.10000000149011612,0.0,1.0,-1.0,0.699999988079071,0.10000000149011612\n3.01,0.20000000298023224,-0.10000000149011612,2.0,0.5,0.800000011920929,0.10000000149011612\n3.05,0.30000001192092896,0.05000000074505806,3.0,0.25,0.8999999761581421,0.10000000149011612\n"
+   "csv": "# History\n# unit: FS rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\ntime_s,X1,Y1,X3,Y3,X2,Y2\n3.0,0.1,0.0,1.0,-1.0,0.7,0.1\n3.01,0.2,-0.1,2.0,0.5,0.8,0.1\n3.05,0.3,0.05,3.0,0.25,0.9,0.1\n"
   },
   {
    "key": "impedance",

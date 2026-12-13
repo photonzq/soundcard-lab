@@ -476,12 +476,19 @@ const xtone = k => (state && state.tones && state.tones[k - 1]) ||
 // The excitation as a row: its outputs are the measurement's (state.fra_out), and it plays while the measurement runs.
 const fraRecord = () => ({channels: state && state.fra_out ? state.fra_out.outputs : 1,
                           on: !!(state && state.fra_out && state.fra_out.playing)});
-const rowName = i => inputOf(i) >= 0 ? `Input ${inputOf(i) + 1}` : i === 0 ? "Tone generator" :
-    i <= SOURCES ? `Source ${i}` : i === FRA_ROW ? "FRA stimulus" : `Tone ${xk(i) + 1}`;
-const record = i => i === 0 ? state.tone : i <= SOURCES ? state.sources[i - 1] : i === FRA_ROW ? fraRecord() :
-    xtone(xk(i));
-const plays = i => i === 0 ? !!state.tone.on : i <= SOURCES ? !!(state.sources[i - 1].on || state.sources[i - 1].playing) :
-    !!record(i).on;
+// The row a sweep of the Sweeps page holds while it runs (interfaces.md, Sections 8.1 and 26.3): the tone generator
+// for one tone, for two tones the first of Source 1 to 6 that was free; null when no sweep runs. That row is shown as
+// "Sweep stimulus" with the sweep's outputs until the sweep ends and the slot's own settings come back.
+const sweepRow = () => state && state.sweep && state.sweep.running && state.sweep.slot ? rowOf(state.sweep.slot) : null;
+const heldBySweep = i => i !== null && i === sweepRow();
+const sweepRecord = () => ({channels: state.sweep.outputs || 0, on: true});
+const rowsKey = list => list.join(",") + "|" + sweepRow();  // a row the sweep takes or gives back is built again
+const rowName = i => heldBySweep(i) ? "Sweep stimulus" : inputOf(i) >= 0 ? `Input ${inputOf(i) + 1}` :
+    i === 0 ? "Tone generator" : i <= SOURCES ? `Source ${i}` : i === FRA_ROW ? "FRA stimulus" : `Tone ${xk(i) + 1}`;
+const record = i => heldBySweep(i) ? sweepRecord() : i === 0 ? state.tone : i <= SOURCES ? state.sources[i - 1] :
+    i === FRA_ROW ? fraRecord() : xtone(xk(i));
+const plays = i => heldBySweep(i) || (i === 0 ? !!state.tone.on :
+    i <= SOURCES ? !!(state.sources[i - 1].on || state.sources[i - 1].playing) : !!record(i).on);
 // The names the gateway uses for the signals that share the excitation's outputs ("tone 1", "source 3"), per row.
 const sharedName = i => i === 0 ? "tone 1" : i <= SOURCES ? `source ${i}` : isXtone(i) ? `tone ${xk(i) + 1}` : null;
 // The gateway's names of the slots (Section 25.1): tone0 to tone3, source0 to source7, fra.
@@ -504,7 +511,10 @@ function shownRows(m) {
         const list = g.rows.map(rowOf).filter(i => i !== null);
         const nIn = m.input ? m.input.channels : 0;
         const ins = inputSlots.filter((i, c) => i !== null && list.includes(i) && (c < nIn || plays(i)));
-        return [...ins, 0, ...list.filter(i => i !== 0 && i !== FRA_ROW && inputOf(i) < 0), FRA_ROW];
+        const rest = list.filter(i => i !== 0 && i !== FRA_ROW && inputOf(i) < 0);
+        const held = sweepRow();  // the sweep's row is shown while the sweep runs, also when it was not added
+        if (held !== null && held !== 0 && inputOf(held) < 0 && !rest.includes(held)) rest.push(held);
+        return [...ins, 0, ...rest, FRA_ROW];
     }
     const out = [0];
     for (let i = 1; i < FRA_ROW; i++) if (plays(i)) out.push(i);
@@ -555,7 +565,7 @@ if (typeof document.fonts === "object" && document.fonts) {
 function buildDiagram(C, list, refit = true) {
     built = C;
     shown = list;
-    builtRows = list.join(",");
+    builtRows = rowsKey(list);
     geo = geometry(C, list);
     wireSig = "";  // a new svg below: its wires are drawn afresh (drawWires)
     const d = $("diagram");
@@ -583,16 +593,23 @@ function buildDiagram(C, list, refit = true) {
         const lab = el("label", "block-name", head);
         const on = el("input", null, lab);
         on.type = "checkbox";
+        const held = heldBySweep(i);
         on.title = i === FRA_ROW ? "Plays while a frequency-response measurement runs (FRA page)" :
-            `${rowName(i)}: on or off`;
-        on.disabled = i === FRA_ROW;
+            held ? "Plays while the sweep on the Sweeps page runs" : `${rowName(i)}: on or off`;
+        on.disabled = i === FRA_ROW || held;
         lab.append(" " + rowName(i));
         lab.title = rowName(i);  // the name in full where the ellipsis cuts it
         const btns = el("span", "block-buttons", head);
         const edit = el("button", null, btns);
-        edit.textContent = i === FRA_ROW ? "FRA page…" : "Settings…";
+        edit.textContent = i === FRA_ROW ? "FRA page…" : held ? "Sweeps page…" : "Settings…";
         edit.setAttribute("aria-label", rowName(i) + " settings");
-        if (i !== 0 && i !== FRA_ROW && inputOf(i) < 0) {  // the tone generator, the excitation and the inputs stay
+        if (held) {  // the sweep's row: a dashed border, and the slot it plays on in the block's tooltip
+            b.classList.add("held");
+            b.title = "The sweep on the Sweeps page plays on " + (i === 0 ? "the tone generator" : `Source ${i}`) +
+                "'s slot until it ends; that row's own settings come back afterwards";
+        }
+        if (i !== 0 && i !== FRA_ROW && inputOf(i) < 0 && !held) {  // the tone generator, the excitation, the inputs
+            // and the sweep's row stay
             const rm = el("button", "row-remove", btns);
             rm.textContent = "×";  // a removed item's "×", named in its title (ui_audit.md, SHR-18)
             rm.title = `Remove ${rowName(i)}`;
@@ -621,6 +638,7 @@ function buildDiagram(C, list, refit = true) {
             cb.style.left = busX(j) + "px";
             cb.style.top = midY(i) + "px";
             cb.title = `${rowName(i)} to output ${j + 1}`;
+            cb.disabled = held;  // the sweep's outputs are set on the Sweeps page
             cb.setAttribute("aria-label", cb.title);
             cb.addEventListener("change", () => route(i, j, cb));
             junctions.push(cb);
@@ -807,6 +825,16 @@ function xtoneSummary(t, u = unitsOf(t)) {
 
 // The excitation's lines: whether the measurement plays it (aligning or measuring); its outputs are its crossings'
 // ticks, and its settings the FRA page's.
+// The sweep's row (sweepRow): the stimulus at the step being measured, and how far the sweep has come.
+const SWEEP_STIMULI = {tone: "Tone", smpte: "SMPTE two tones", din: "DIN two tones", aes17: "AES17 two tones",
+                       ccif: "CCIF two tones"};
+function sweepSummary(m) {
+    const s = m.sweep, name = SWEEP_STIMULI[s.stimulus] || "Sweep";
+    const at = typeof s.freq_hz === "number" && typeof s.level_dbfs === "number" ?
+        `, ${hz(s.freq_hz)}, ${s.level_dbfs.toFixed(1)} dBFS` : "";
+    return [name + at, s.total > 0 ? `Step ${Math.min(s.done + 1, s.total)} of ${s.total}` : "Starting"];
+}
+
 function fraSummary(m) {
     const f = m.fra_out;
     if (!f) return ["Set on the FRA page", ""];
@@ -939,7 +967,7 @@ function closeGoneDialogs() {
 }
 
 function toggleRow(i, cb) {
-    if (i === FRA_ROW) return;  // the excitation follows the measurement
+    if (i === FRA_ROW || heldBySweep(i)) return;  // the excitation follows the measurement, the sweep's row the sweep
     if (i === 0) send({type: "tone", on: cb.checked});
     else if (isXtone(i)) send({type: "tone", index: xk(i), on: cb.checked});
     else send({type: "source", slot: i - 1, on: cb.checked});
@@ -949,7 +977,7 @@ function toggleRow(i, cb) {
 // A crossing's box routes a block to an output or takes it off. A block keeps at least one output: to silence it, its
 // On box switches it off.
 function route(i, j, cb) {
-    if (!state) return;
+    if (!state || heldBySweep(i)) return;
     const next = maskOf(record(i)) ^ (1 << j);
     if (next === 0) {
         cb.checked = true;
@@ -999,7 +1027,7 @@ document.addEventListener("keydown", clearNote, true);
 
 function showDiagram(m) {
     const C = m.output ? m.output.channels : 0, list = shownRows(m);
-    if (C !== built || list.join(",") !== builtRows) {
+    if (C !== built || rowsKey(list) !== builtRows) {
         buildDiagram(C, list);
         closeGoneDialogs();
     }
@@ -1017,14 +1045,15 @@ function showDiagram(m) {
         put(r.on, "checked", on);
         r.block.classList.toggle("playing", on);  // a toggle with its force changes nothing when the class is so
         r.lab.classList.toggle("accent-text", on);
-        const lines = i === 0 ? toneSummary(rc) : i <= SOURCES ? sourceSummary(rc, unitsOf(rc), inputOf(i) >= 0) :
-            i === FRA_ROW ? fraSummary(m) : xtoneSummary(rc);
+        const lines = heldBySweep(i) ? sweepSummary(m) : i === 0 ? toneSummary(rc) :
+            i <= SOURCES ? sourceSummary(rc, unitsOf(rc), inputOf(i) >= 0) : i === FRA_ROW ? fraSummary(m) :
+            xtoneSummary(rc);
         // The row's messages: the engine's refusal on the refusals line; on the warnings line its reply taken with a
         // reservation (held at the level limit, ...) and, for a block on outputs whose factors differ, those outputs,
         // as its levels hold for its first output only (Section 22.6). Plain confirmations are left out, and so are
         // the replies to another page's requests (replies.js; ui_audit.md, MAIN-10).
         const warn = [];
-        if (i !== FRA_ROW) {
+        if (i !== FRA_ROW && !heldBySweep(i)) {  // the sweep's row has no replies of its own
             const said = own(m, replyPath(i), rc.message), kind = replyKind(said);
             if (kind === "error") refusals.push([rowName(i), said]);
             else if (kind === "warning") warn.push(said);
@@ -1706,6 +1735,10 @@ function openDialog(i) {
     if (!state) return;
     if (i === FRA_ROW) {  // the excitation's settings are the measurement's
         window.open("/fra", "scm-fra");
+        return;
+    }
+    if (heldBySweep(i)) {  // the sweep's settings are on its own page
+        window.open("/sweeps", "scm-sweeps");
         return;
     }
     const toneRow = i === 0 || isXtone(i);

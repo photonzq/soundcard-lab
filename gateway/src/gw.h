@@ -149,6 +149,8 @@ void send_page_frame(int page, int view, const SendData& data);
 void set_page_rate(int page, double frames_per_s);
 
 constexpr size_t kPageBudget = size_t{2} << 20;  // bytes of a page's backlog beyond which time series are dropped
+constexpr double kSeriesMaxAge = 2.0;             // s a time series may wait for a page, by default (--series-age)
+constexpr int kTcpUnsent = 131072;                // bytes a page's socket may hold unsent in the kernel (--tcp-unsent)
 constexpr size_t kHardLimitBudgets = 8;           // a backlog of more than this many budgets closes the page at once
 constexpr double kStallSeconds = 5.0;             // a page that falls behind this long is closed
 constexpr size_t kWriteChunk = 16384;             // bytes written at a time, so that the writer's progress is seen
@@ -158,6 +160,7 @@ struct SendMsg {
     bool binary;
     int cls;  // SendClass
     int key;  // SEND_NEWEST: its SendKey (a view's number for a frame); SEND_SERIES: its SendSeries; SEND_MUST: -1
+    double at = 0.0;  // a time series: when it entered the page's queue (mono_seconds), for the age limit
 };
 
 // Why a page is given up (SendQueue::stalled).
@@ -172,6 +175,7 @@ struct SendQueue {
     double rows_next_at;         // when the gathered rows may go
     double rate;                 // the page's frames a second, 0 for no limit
     size_t budget;
+    double max_age;        // s a time series may wait before it is dropped; 0 for no limit
     size_t newest_bytes;   // bytes of the newest-only messages waiting or held
     size_t backlog_bytes;  // bytes of every other message waiting or gathered: what the budget limits
     bool series_turn;      // the time series' turn next when both lanes have a message
@@ -185,7 +189,9 @@ struct SendQueue {
     double report_at;                  // when the last report was made; -infinity before the first
 };
 
-void sq_init(SendQueue* q, double now, size_t budget);
+void sq_init(SendQueue* q, double now, size_t budget);  // no age limit until sq_set_max_age
+// The time series' age limit: a time-series message that has waited longer than `seconds` is dropped (0: no limit).
+void sq_set_max_age(SendQueue* q, double seconds);
 // A message for the page at time now (seconds of mono_seconds); false when the page has been given up.
 bool sq_put(SendQueue* q, double now, SendMsg m);
 void sq_set_rate(SendQueue* q, double frames_per_s);

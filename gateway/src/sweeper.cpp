@@ -73,10 +73,15 @@ struct SavedStimulus {
 bool g_running = false;
 std::string g_cancel_reason;
 int64_t g_run = 0;
-std::string g_slot;  // "" (null), "tone0", or "source7"
+std::string g_slot;  // "" (null), "tone0", or "source0" .. "source5" (two tones)
 std::string g_phase = "idle";
 int64_t g_done = 0;
 int64_t g_total = 0;
+int g_twin_source = 0;    // the engine source of a sweep of two tones: the first free of 0 to 5, chosen at its start
+std::string g_stimulus;   // the running sweep's stimulus ("tone", "ccif", ...); empty while none runs
+int64_t g_outputs = 0;    // its output mask
+bool g_has_step = false;  // a step is being measured, at the level and frequency below
+double g_step_level = 0.0, g_step_freq = 0.0;
 std::string g_status_json;
 std::string g_result_json;
 bool g_has_live = false;
@@ -654,7 +659,7 @@ SavedStimulus save_stimulus(bool is_tone0) {
         }
     } else {
         if (g_gen.save_source) {
-            g_gen.save_source(kSweepTwinSource, &s.source);
+            g_gen.save_source(g_twin_source, &s.source);
         } else {
             s.source.on = false;
             s.source.burst_period = 0.0;
@@ -672,7 +677,7 @@ void set_slot_message(bool is_tone0, const char* msg) {
             jset_str(G->store.doc, t, "message", msg);
         }
     } else {
-        if (g_gen.set_source_message) g_gen.set_source_message(kSweepTwinSource, msg);
+        if (g_gen.set_source_message) g_gen.set_source_message(g_twin_source, msg);
     }
 }
 
@@ -686,7 +691,7 @@ CmdResult set_stimulus(const SweepPlan& plan, double level_dbfs, double f_hz) {
     char text[128];
     std::snprintf(text, sizeof(text), "%.10g %.8g %.10g %.8g", tf[0], ta[0], tf[1], ta[1]);
     const int64_t code = kSourceKindMultitone + 256 * kSweepTwinPhases;
-    return gw_cmd(CMD_SOURCE_SET, static_cast<uint32_t>(kSweepTwinSource),
+    return gw_cmd(CMD_SOURCE_SET, static_cast<uint32_t>(g_twin_source),
                   {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
                   {code, static_cast<int64_t>(plan.outputs), sweep_twin_period(plan.sample_rate), 2}, text);
 }
@@ -701,18 +706,18 @@ CmdResult restore_stimulus(const SavedStimulus& saved) {
         }
         return gw_cmd(CMD_TONE_OFF, 0);
     }
-    if (g_gen.restore_source) g_gen.restore_source(kSweepTwinSource, true);
+    if (g_gen.restore_source) g_gen.restore_source(g_twin_source, true);
     if (saved.source.on) {
-        CmdResult r = gw_cmd_v(CMD_SOURCE_SET, static_cast<uint32_t>(kSweepTwinSource), saved.source.cmd_args,
+        CmdResult r = gw_cmd_v(CMD_SOURCE_SET, static_cast<uint32_t>(g_twin_source), saved.source.cmd_args,
                                saved.source.cmd_iargs, saved.source.cmd_text.c_str(), 2.0);
         if (cmd_ok(&r) && saved.source.burst_period > 0.0) {
-            gw_cmd(CMD_SOURCE_BURST, static_cast<uint32_t>(kSweepTwinSource),
+            gw_cmd(CMD_SOURCE_BURST, static_cast<uint32_t>(g_twin_source),
                    {saved.source.burst_period, saved.source.burst_on});
         }
         return r;
     }
-    CmdResult r = gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(kSweepTwinSource));
-    if (cmd_ok(&r) && g_source_stopped) g_source_stopped(kSweepTwinSource);
+    CmdResult r = gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(g_twin_source));
+    if (cmd_ok(&r) && g_source_stopped) g_source_stopped(g_twin_source);
     return r;
 }
 
@@ -991,6 +996,10 @@ void run_sweep(SweepPlan plan) {
             g_done = static_cast<int64_t>(i);
             const SweepStep& st = plan.steps[i];
             if (stopped.count(st.outer)) continue;
+            g_step_level = st.level_dbfs;  // the Generator page names the step its sweep's row plays (Section 26.3)
+            g_step_freq = st.freq_hz;
+            g_has_step = true;
+            G->state_dirty = true;
 
             CmdResult r = set_stimulus(plan, st.level_dbfs, st.freq_hz);
             if (!cmd_ok(&r)) {
@@ -1085,7 +1094,7 @@ void run_sweep(SweepPlan plan) {
             message += " The stimulus's settings could not be put back: " + gw_said(r) + ".";
         }
     } else if (!is_tone0 && g_gen.restore_source) {
-        g_gen.restore_source(kSweepTwinSource, false);
+        g_gen.restore_source(g_twin_source, false);
     }
 
     if (own != nullptr) stream_close(own);
@@ -1097,6 +1106,9 @@ void run_sweep(SweepPlan plan) {
     g_result_json = build_result_json(g_live);
     g_running = false;
     g_slot.clear();
+    g_stimulus.clear();
+    g_outputs = 0;
+    g_has_step = false;
     g_has_live = false;
     G->state_dirty = true;
     emit_view(g_result_json);
@@ -1171,15 +1183,29 @@ void do_start(const Msg* m, bool* ok, std::string* message, bool* has_run, int64
         *message = refusal;
         return;
     }
+    // two tones play on the first of engine sources 0 to 5 (Source 1 to 6) that is neither switched on nor playing
+    int twin_source = -1;
+    if (plan.stimulus != STIM_TONE) {
+        for (int k = 0; k < kSweepTwinSlots && twin_source < 0; ++k)
+            if (!(g_gen.source_busy && g_gen.source_busy(k))) twin_source = k;
+        if (twin_source < 0) {
+            *message = "Sources 1 to 6 all play: a sweep of two tones needs one of them free (Generator page).";
+            return;
+        }
+    }
 
     ++g_run;
     g_cancel_reason.clear();
     plan.run = g_run;
-    g_slot = plan.stimulus == STIM_TONE ? "tone0" : ("source" + std::to_string(kSweepTwinSource));
+    if (twin_source >= 0) g_twin_source = twin_source;
+    g_slot = plan.stimulus == STIM_TONE ? "tone0" : ("source" + std::to_string(g_twin_source));
+    g_stimulus = plan.stimulus_name;
+    g_outputs = static_cast<int64_t>(plan.outputs);
+    g_has_step = false;
 
     if (g_gen.shared_warning) {
         const std::string own =
-            g_slot == "tone0" ? "tone 1" : ("source " + std::to_string(kSweepTwinSource + 1));
+            g_slot == "tone0" ? "tone 1" : ("source " + std::to_string(g_twin_source + 1));
         *warning = g_gen.shared_warning(plan.outputs, own.c_str());
     }
 
@@ -1237,6 +1263,9 @@ void sweep_init() {
     g_cancel_reason.clear();
     g_run = 0;
     g_slot.clear();
+    g_stimulus.clear();
+    g_outputs = 0;
+    g_has_step = false;
     g_phase = "idle";
     g_done = 0;
     g_total = 0;
@@ -1255,6 +1284,21 @@ void sweep_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_int(d, o, "total", g_total);
     if (g_slot.empty()) jset_null(d, o, "slot");
     else jset_str(d, o, "slot", g_slot);
+    // while a sweep runs, its stimulus and outputs and the step being measured, for the Generator page's sweep row
+    if (g_stimulus.empty()) {
+        jset_null(d, o, "stimulus");
+        jset_null(d, o, "outputs");
+    } else {
+        jset_str(d, o, "stimulus", g_stimulus);
+        jset_int(d, o, "outputs", g_outputs);
+    }
+    if (g_has_step) {
+        jset_num(d, o, "level_dbfs", g_step_level);
+        jset_num(d, o, "freq_hz", g_step_freq);
+    } else {
+        jset_null(d, o, "level_dbfs");
+        jset_null(d, o, "freq_hz");
+    }
     jset_val(d, m, "sweep", o);
 }
 

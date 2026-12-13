@@ -810,7 +810,7 @@ page(`(() => { const ch = 16, n = 50, buf = new ArrayBuffer(32 + 4 * ch * n), dv
     histClear(); addFrames(buf); drawStrip(); })()`);
 checkText("LCK-9: the strip chart's heading without the count", text("li-chart-info"), "");
 check(`LCK-9: the count in the Save CSV link's title ("${pageEls["li-strip-csv"].title}"; 1 = yes)`,
-      pageEls["li-strip-csv"].title.endsWith("of those that are on. The strip chart holds 50 points.") ? 1 : 0, 1, 0);
+      pageEls["li-strip-csv"].title.endsWith("clearing one leaves the other. The strip chart holds 50 points.") ? 1 : 0, 1, 0);
 page("holding = true; drawStrip(); holding = false");
 checkText("LCK-9: held, the heading says so", text("li-chart-info"), "held");
 // LCK-7: no data: the rows stay with "-" and the state "no data"
@@ -869,6 +869,69 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
     const stateM = (lockin, replies = {}, delta = deltaRec()) => deliverL({type: "state", status: "running", level: "ok",
         engine: {pid: 1}, lockin, delta, output: {channels: 2}, replies});
     const kids = id => pageEls[id].childNodes.map(n => n.textContent || n.data || "").join("");
+
+    // the history behind Save CSV in hours, its line, the gateway's error, and Clear CSV (framework_plan.md, Section 54)
+    stateM(lcfg2({history_s: 36000, history_frames: 3600000, history_kept: 1234, history_capped: false,
+                  history_bytes: 2500000, history_error: ""}));
+    check(`history: 36000 s shown as 10 h ("${pageEls["li-hist"].value}")`, Number(pageEls["li-hist"].value), 10, 0);
+    checkText("history: the summary in hours", text("li-hist-sum"), "History for Save CSV: 10 h");
+    check(`history: its line names the size on disk ("${text("li-hist-info")}"; 1 = yes)`,
+          /2\.5 MB on disk/.test(text("li-hist-info").replace(/\s+/g, " ")) ? 1 : 0, 1, 0);
+    sentNow();
+    typeIn("li-hist", 2000);
+    let hs = sentNow().filter(m => m.type === "lockin" && m.history_s !== undefined).pop();
+    check("history: 2000 h typed is held at 1000 h and sent in seconds", hs ? hs.history_s : NaN, 3600000, 0);
+    typeIn("li-hist", 0.5);
+    hs = sentNow().filter(m => m.type === "lockin" && m.history_s !== undefined).pop();
+    check("history: 0.5 h sent as 1800 s", hs ? hs.history_s : NaN, 1800, 0);
+    stateM(lcfg2({history_s: 36000, history_frames: 0, history_kept: 600, history_capped: true, history_bytes: 0,
+                  history_error: "the history could not be written to D:\\data\\lockin_history (the disk may be full); " +
+                                 "Save CSV gives the last 10 minutes, kept in memory"}));
+    check(`history: the gateway's error on the warning line ("${text("li-hist-cap")}"; 1 = yes)`,
+          /^The history could not be written to .* kept in memory\.$/.test(text("li-hist-cap")) ? 1 : 0, 1, 0);
+    let asked = "";
+    pageSandbox.confirm = q => { asked = q; return false; };
+    pageEls["li-strip-clear"].dispatch("click");
+    check("Clear CSV answered No: nothing sent", sentNow().filter(m => m.history_clear).length, 0, 0);
+    check(`  the question names the frames and the strip chart's separate buffer (1 = yes)`,
+          /600 frames/.test(asked) && /separate buffer/.test(asked) ? 1 : 0, 1, 0);
+    pageSandbox.confirm = () => true;
+    pageEls["li-strip-clear"].dispatch("click");
+    check("Clear CSV answered Yes: history_clear sent", sentNow().filter(m => m.type === "lockin" && m.history_clear === true).length, 1, 0);
+    check("  its hover text says the buffers are separate (1 = yes)",
+          /separate buffers/.test(pageEls["li-strip-clear"].title) && /not cleared/.test(pageEls["li-strip-clear"].title) ? 1 : 0, 1, 0);
+
+    // Start saving / Stop saving: off when the gateway starts (framework_plan.md, Section 56)
+    check("saving: a gateway without history_recording leaves the button disabled (1 = yes)",
+          pageEls["li-strip-rec"].disabled ? 1 : 0, 1, 0);
+    const recCfg = (rec, kept) => lcfg2({history_s: 36000, history_frames: 3600000, history_kept: kept,
+        history_capped: false, history_bytes: kept ? 1000 : 0, history_error: "", history_recording: rec,
+        history_recent: 600});
+    stateM(recCfg(false, 0));
+    check("saving off: the button enabled (1 = yes)", pageEls["li-strip-rec"].disabled ? 0 : 1, 1, 0);
+    checkText("saving off: the button", text("li-strip-rec"), "Start saving");
+    checkText("saving off: the summary", text("li-hist-sum"), "History for Save CSV: 10 h, not saving");
+    checkText("saving off, nothing recorded: what Save CSV gives", text("li-hist-info"),
+              "not saving: Save CSV gives the last 10 minutes kept in memory");
+    sentNow();
+    pageEls["li-strip-rec"].dispatch("click");
+    check("Start saving sends history_record true",
+          sentNow().filter(m => m.type === "lockin" && m.history_record === true).length, 1, 0);
+    stateM(recCfg(true, 50));
+    checkText("saving: the button", text("li-strip-rec"), "Stop saving");
+    checkText("saving: the summary", text("li-hist-sum"), "History for Save CSV: 10 h, saving");
+    check(`saving: the line names the frames kept ("${text("li-hist-info")}"; 1 = yes)`,
+          /50 kept so far/.test(text("li-hist-info").replace(/\s+/g, " ")) ? 1 : 0, 1, 0);
+    pageEls["li-strip-rec"].dispatch("click");
+    check("Stop saving sends history_record false",
+          sentNow().filter(m => m.type === "lockin" && m.history_record === false).length, 1, 0);
+    stateM(recCfg(false, 50));
+    check(`saving stopped with frames recorded: the line still names them (1 = yes)`,
+          /50 kept so far/.test(text("li-hist-info").replace(/\s+/g, " ")) ? 1 : 0, 1, 0);
+    check("the button's hover text: off at the start, kept on stop, continued with a gap (1 = yes)",
+          /off when the gateway starts/.test(pageEls["li-strip-rec"].title) &&
+          /keeps what was written/.test(pageEls["li-strip-rec"].title) &&
+          /continues it, with a gap/.test(pageEls["li-strip-rec"].title) ? 1 : 0, 1, 0);
 
     // LCK-3: the PLL's and the fast demodulator's replies under the number selected, as the demodulator's
     chooseIn("li-pll", "0");

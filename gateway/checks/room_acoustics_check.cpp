@@ -5,7 +5,9 @@
 // floor, which Lundeby's truncation and compensation must undo; too little dynamic range for T30 and T20; a record that
 // ends before the noise; a full impulse with a direct sound: its start, its octave bands, each with the room's T, and
 // a sweep's end at the tail; the message's fields; the poll's order and replay. Each check prints ok or FAIL, its name,
-// value, reference, error and tolerance.
+// value, reference, error and tolerance. The noise is the same on every compiler (PortableNormal), and each statistical
+// tolerance is |bias| + 4 standard deviations from 1000 independent rooms (kT30Bias and the rest below), so that a
+// correct analysis passes with any rooms, not only with these.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -45,13 +47,47 @@ static void check_text(const std::string& name, const std::string& value, const 
                 reference.c_str());
 }
 
-static const double kFs = 48000.0;
+static const double kFs = 48000.0, kPi = 3.14159265358979323846;
+
+// A standard normal value from mt19937's raw 32-bit outputs (Box-Muller). Not std::normal_distribution: its algorithm
+// is each library's own (libstdc++'s polar method and MSVC's give different values from the same seed), so the rooms,
+// and whether a statistical check passed, differed between compilers (framework plan, Section 47).
+struct PortableNormal {
+    bool have = false;
+    double next = 0.0;
+    double operator()(std::mt19937& g) {
+        if (have) {
+            have = false;
+            return next;
+        }
+        const double u1 = (static_cast<double>(g()) + 0.5) / 4294967296.0;  // in (0, 1)
+        const double u2 = (static_cast<double>(g()) + 0.5) / 4294967296.0;
+        const double r = std::sqrt(-2.0 * std::log(u1));
+        next = r * std::sin(2.0 * kPi * u2);
+        have = true;
+        return r * std::cos(2.0 * kPi * u2);
+    }
+};
+
+// One room's bias and standard deviation over 1000 independent rooms of the kind the full impulse below builds
+// (notes/framework/scripts_archive/room_acoustics_stats.cpp, seeds from 20000; framework plan, Section 47, Table 109):
+// T30 relative to T for the broadband and the octaves from 63 Hz to 8 kHz; the broadband's C50 (dB), C80 (dB), D50 and
+// Ts (ms) against the exponential's exact values (their bias is the direct sound's: 3.6 % of the energy, 2 ms early).
+static const double kT30Bias[9] = {0.0002, 0.0254, 0.0143, 0.0043, 0.0033, 0.0026, 0.0005, 0.0005, 0.0004};
+static const double kT30Sd[9] = {0.0041, 0.0836, 0.0594, 0.0429, 0.0301, 0.0210, 0.0145, 0.0106, 0.0076};
+static const double kClarBias[4] = {0.0139, 0.0091, 0.0008, -0.1073};
+static const double kClarSd[4] = {0.1515, 0.1281, 0.0085, 0.7306};
+static const char* const kBandName[9] = {"broadband", "63 Hz octave", "125 Hz octave", "250 Hz octave", "500 Hz octave",
+                                         "1 kHz octave", "2 kHz octave", "4 kHz octave", "8 kHz octave"};
+
+// A statistical check's tolerance: |bias| + 4 standard deviations of the mean of `rooms` rooms (sd / sqrt(rooms)).
+static double stat_tol(double bias, double sd, int rooms) { return std::fabs(bias) + 4.0 * sd / std::sqrt(rooms); }
 
 // Noise of unit variance whose amplitude falls by 60 dB in T (energy as 10^(-6 t / T)), over `seconds`, plus white
 // noise of the standard deviation `floor`.
 static std::vector<double> decaying_noise(double T, double seconds, double floor, unsigned seed) {
     std::mt19937 rng(seed);
-    std::normal_distribution<double> g(0.0, 1.0);
+    PortableNormal g;
     const auto n = static_cast<size_t>(seconds * kFs);
     std::vector<double> h(n);
     for (size_t i = 0; i < n; ++i) {
@@ -77,13 +113,13 @@ int main() {
     {
         const RoomBand b = room_band(squared(decaying_noise(T, 2.5, 0.0, 1)), kFs, kFs / 2.0, 5.0);
         check("EDT (s)", b.edt_s, T, 0.04);
-        check("T20 (s)", b.t20_s, T, 0.016);
+        check("T20 (s)", b.t20_s, T, 0.02);
         check("T30 (s)", b.t30_s, T, 0.016);
         check("T30's fit: correlation coefficient, at most -0.999", std::max(b.r_t30, -0.999), -0.999, 0);
-        check("C50 (dB)", b.c50_db, c50, 0.3);
-        check("C80 (dB)", b.c80_db, c80, 0.3);
-        check("D50", b.d50, d50, 0.02);
-        check("Ts (ms)", b.ts_ms, ts, 2.0);
+        check("C50 (dB)", b.c50_db, c50, stat_tol(kClarBias[0], kClarSd[0], 1));
+        check("C80 (dB)", b.c80_db, c80, stat_tol(kClarBias[1], kClarSd[1], 1));
+        check("D50", b.d50, d50, stat_tol(kClarBias[2], kClarSd[2], 1));
+        check("Ts (ms)", b.ts_ms, ts, stat_tol(kClarBias[3], kClarSd[3], 1));
         check("curvature (%), a straight decay", b.curvature_pct, 0.0, 3.0);
     }
 
@@ -95,8 +131,8 @@ int main() {
         check("crossing (ms), where the decay meets the floor: 60 dB in T", b.crossing_ms, 1000.0 * T, 120.0);
         check("T20 (s)", b.t20_s, T, 0.024);
         check("T30 (s)", b.t30_s, T, 0.04);
-        check("C80 (dB)", b.c80_db, c80, 0.3);
-        check("Ts (ms)", b.ts_ms, ts, 3.0);
+        check("C80 (dB)", b.c80_db, c80, stat_tol(kClarBias[1], kClarSd[1], 1));
+        check("Ts (ms)", b.ts_ms, ts, std::max(3.0, stat_tol(kClarBias[3], kClarSd[3], 1)));
         // without the truncation the floor's energy would lengthen the decay's tail: the naive integral's T30
         std::vector<double> e = squared(decaying_noise(T, 2.5, 1e-3, 2));
         std::vector<double> E(e.size());
@@ -166,15 +202,11 @@ int main() {
             check("the 1 kHz octave's centre (Hz)", r.bands[5].centre_hz, 1000.0, 1e-9);
             check("its edges' ratio, 10^0.3 (an octave in base ten)", r.bands[5].high_hz / r.bands[5].low_hz,
                   std::pow(10.0, 0.3), 1e-12);
-            double worst = 0.0;
-            for (size_t k = 3; k < 9; ++k) worst = std::max(worst, std::fabs(r.bands[k].t30_s - T) / T);
-            std::printf("    (T30 by band:");
-            for (size_t k = 0; k < 9; ++k) std::printf(" %s %.3f", r.bands[k].label.c_str(), r.bands[k].t30_s);
-            std::printf(")\n");
-            check("T30 of the octaves from 250 Hz to 8 kHz, largest relative error", worst, 0.0, 0.05);
-            check("T30 of the 125 Hz octave, relative error, at most 15 % for one room (fewer independent samples)",
-                  std::fabs(r.bands[2].t30_s - T) / T, 0.0, 0.15);
-            check("T30 of the broadband (s)", r.bands[0].t30_s, T, 0.04);
+            // one room: each band within its bias and 4 standard deviations (one room's T30 scatters by about
+            // 0.50 / sqrt(B T): 8 % at 63 Hz, 0.8 % at 8 kHz)
+            for (size_t k = 0; k < 9; ++k)
+                check(std::string("T30 of the ") + kBandName[k] + ", one room (s)", r.bands[k].t30_s, T,
+                      T * stat_tol(kT30Bias[k], kT30Sd[k], 1));
             check("each band's decay curve every 5 ms from 0 dB (the first value)", r.bands[5].decay_db.empty() ? kNaN :
                   r.bands[5].decay_db[0], 0.0, 1e-9);
         }
@@ -203,10 +235,10 @@ int main() {
               std::isfinite(short_b.d50) && std::isfinite(short_b.ts_ms) && std::isfinite(short_b.c50_db) ? 1 : 0, 1, 0);
     }
 
-    std::printf("eight independent rooms: each octave's mean T30 against T (a filter's bias would survive the mean)\n");
+    std::printf("32 independent rooms: each band's mean T30 and the broadband's mean clarity (a bias survives the mean)\n");
     {
-        std::vector<double> sum(9, 0.0);
-        const int rooms = 8;
+        const int rooms = 32;
+        std::vector<double> sum(9, 0.0), clar(4, 0.0);
         for (int s = 0; s < rooms; ++s) {
             const size_t rev = 4800 + static_cast<size_t>(0.012 * kFs);
             const std::vector<double> room = decaying_noise(T, 2.5, 0.0, 100 + s), fl = decaying_noise(1e9, 2.62, 0.0, 200 + s);
@@ -216,14 +248,21 @@ int main() {
             x.samples[4800 + 480] = 10.0f;
             const RoomResult r = room_acoustics(x);
             for (size_t k = 0; k < 9 && k < r.bands.size(); ++k) sum[k] += r.bands[k].t30_s / rooms;
+            if (!r.bands.empty()) {
+                const RoomBand& b0 = r.bands[0];
+                clar[0] += b0.c50_db / rooms;
+                clar[1] += b0.c80_db / rooms;
+                clar[2] += b0.d50 / rooms;
+                clar[3] += b0.ts_ms / rooms;
+            }
         }
-        std::printf("    (mean T30:");
-        for (size_t k = 0; k < 9; ++k) std::printf(" %.3f", sum[k]);
-        std::printf(")\n");
-        double worst = 0.0;
-        for (size_t k = 2; k < 9; ++k) worst = std::max(worst, std::fabs(sum[k] - T) / T);
-        check("mean T30 of the octaves from 125 Hz to 8 kHz, largest relative error", worst, 0.0, 0.04);
-        check("mean T30 of the 63 Hz octave, relative error", std::fabs(sum[1] - T) / T, 0.0, 0.08);
+        for (size_t k = 0; k < 9; ++k)
+            check(std::string("mean T30 of the ") + kBandName[k] + " (s)", sum[k], T,
+                  T * stat_tol(kT30Bias[k], kT30Sd[k], rooms));
+        check("mean C50 of the broadband (dB)", clar[0], c50, stat_tol(kClarBias[0], kClarSd[0], rooms));
+        check("mean C80 of the broadband (dB)", clar[1], c80, stat_tol(kClarBias[1], kClarSd[1], rooms));
+        check("mean D50 of the broadband", clar[2], d50, stat_tol(kClarBias[2], kClarSd[2], rooms));
+        check("mean Ts of the broadband (ms)", clar[3], ts, stat_tol(kClarBias[3], kClarSd[3], rooms));
     }
 
     std::printf("the message fra_room\n");

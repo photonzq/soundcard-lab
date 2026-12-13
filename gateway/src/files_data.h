@@ -77,6 +77,9 @@ double trace_x(const Trace& t, size_t i);
 bool trace_csv(const Trace& t, std::string* out, std::string* error);
 // repr(float(v)) as Python writes it ("0.0", "1e-05", "123456789.0", "inf", "nan"); quick, for long CSV texts.
 std::string repr_float(double v);
+// The same for a 32-bit value, in the shortest digits that read back to it as a 32-bit value ("0.1", not
+// "0.10000000149011612"): the lock-in history's CSV, from memory and from disk (plan Section 54.7).
+std::string repr_float32(float v);
 
 // ---- snapshots ------------------------------------------------------------------------------------------------------
 
@@ -149,6 +152,7 @@ bool delete_snapshot(const std::string& folder, const std::string& name, std::st
 constexpr double kLockinHistorySeconds = 600.0;
 constexpr double kLockinHistoryMinSeconds = 10.0;
 constexpr double kLockinHistoryMaxSeconds = 3600.0;
+constexpr double kLockinDiskMaxSeconds = 3600000.0;  // the history on disk: 1000 h at most, 10 h by default
 constexpr uint64_t kLockinHistoryMaxFrames = 4000000;
 constexpr uint32_t kLockinHistoryChannels = 16;
 

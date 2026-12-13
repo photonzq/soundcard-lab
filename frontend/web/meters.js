@@ -755,6 +755,7 @@ function showState(m) {
     if ($("mt-harm-msg").textContent !== hm) { $("mt-harm-msg").textContent = hm; $("mt-harm-msg").title = hm; }
     showHarmonics();
     globalThis.ScmHistogram?.state(m.histogram);
+    showLog(m.meters_log);
     // the calibration in force: units.js offers what it allows and calls unitsChanged when the units shown change
     CalUnits.update(m);
 }
@@ -909,6 +910,76 @@ function viewsChanged() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     const v = wantedViews();
     if (!viewsSent || Object.keys(v).some(k => v[k] !== viewsSent[k])) sendViews();
+    sendLogTraces();
+}
+
+// ---- the gateway's log of the trend's traces (plan Section 55; interfaces.md, Section 19.5) ------------------------
+// The gateway logs the traces of every Meters page open, to disk, for Save CSV; this page names its own on connecting
+// and whenever they change. The trend plot keeps its own hour in this page: the two are separate buffers.
+const logKey = t => `${t.reading}|${t.ch}|${t.unit}` + (t.reading === "level" ? `|${t.weighting}|${t.time}` : "");
+let logSent = null;  // the list last sent on this connection
+function sendLogTraces() {
+    const list = trend.traces.map(t => ({key: logKey(t), reading: t.reading, ch: t.ch, unit: t.unit,
+                                         weighting: t.weighting || "a", time: t.time || "f", title: longTitle(t)}));
+    const text = JSON.stringify(list);
+    if (text === logSent || !ws || ws.readyState !== WebSocket.OPEN) return;
+    logSent = text;
+    send({type: "meters", log_traces: list});
+}
+
+// The box under the trend's tools: the length, what is kept, and why the gateway cannot write, from the state's
+// meters_log; a gateway without it leaves Save CSV to this page's hour. Written only when it changes (LCK-34).
+let logShown = null, logRecShown = null;
+function showLog(lg) {
+    const h = lg ? lg.seconds : undefined;
+    const input = $("mt-log-h");
+    if (h === undefined || h === null) {
+        setText($("mt-log-sum"), "Log for Save CSV: this page's last hour (the gateway keeps none)");
+        if (!input.disabled) input.disabled = true;
+        if (!$("mt-log-rec").disabled) $("mt-log-rec").disabled = true;
+        setText($("mt-log-info"), "");
+        setText($("mt-log-err"), "");
+        return;
+    }
+    if (input.disabled) input.disabled = false;
+    // saving to disk is the page's choice, off when the gateway starts (plan Section 56)
+    const rec = !!lg.recording, btn = $("mt-log-rec");
+    if (btn.disabled) btn.disabled = false;
+    if (logRecShown !== rec) {
+        logRecShown = rec;
+        btn.textContent = rec ? "Stop saving" : "Start saving";
+        btn.setAttribute("aria-pressed", rec ? "true" : "false");
+    }
+    if (document.activeElement !== input) {
+        const v = String(+(h / 3600).toPrecision(6));
+        if (input.value !== v) input.value = v;
+    }
+    setText($("mt-log-sum"), `Log for Save CSV: ${+(h / 3600).toPrecision(4)} h, ${rec ? "saving" : "not saving"}`);
+    const parts = !rec && !lg.kept ? ["not saving: Save CSV writes the last hour this page holds"] :
+        [`${fnum(lg.kept || 0, 10, 0, false)} values kept`, `${lg.traces || 0} trace${lg.traces === 1 ? "" : "s"} logged now`];
+    if (lg.bytes && (rec || lg.kept)) parts.push(`${fnum(lg.bytes / 1e6, 6, 1, false)} MB on disk`);
+    const info = parts.join(", ");
+    if (info !== logShown) {
+        logShown = info;
+        setText($("mt-log-info"), info);
+        $("mt-log-info").title = info;
+    }
+    const err = lg.error ? lg.error.replace(/^./, ch => ch.toUpperCase()) +
+        ". Save CSV writes the last hour this page holds." : "";
+    setText($("mt-log-err"), err);
+    $("mt-log-err").title = err;
+}
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+// Each trace's conversion to the units shown (converter and unitLabel), for the gateway's CSV under physical units.
+function logConversions() {
+    return trend.traces.map(t => {
+        const c = {key: logKey(t), unit: unitLabel(t.unit, t.ch, t.reading), a: 1, b: 0, exp: false};
+        if (peakAsValue(t.unit, t.ch, t.reading)) { c.a = CalUnits.factor(t.ch, "input"); c.exp = true; }
+        else if (t.unit === "dBFS") c.b = CalUnits.offset(t.ch, "input") ?? 0;
+        else if (t.unit === "FS") c.a = CalUnits.factor(t.ch, "input") ?? 1;
+        return c;
+    });
 }
 
 // Update all visible values together when the page returns to the foreground.
@@ -936,6 +1007,8 @@ function connect() {
         sendViews();
         send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
         send({type: "meters", harmonics: harmSetting()});  // the setting kept in this browser (Section 26.6)
+        logSent = null;  // a new connection knows none of this page's trend traces (plan Section 55)
+        sendLogTraces();
         globalThis.ScmHistogram?.connected();  // the histogram's settings, last (histogram.js)
     };
     ws.onmessage = ev => {
@@ -1285,6 +1358,18 @@ function trendCsv() {
 }
 
 function saveCsv() {
+    const lg = lastState && lastState.meters_log;
+    if (lg && !lg.error && lg.kept) {  // the gateway's log from disk, converted as this page shows the values
+        const physical = CalUnits.system() !== "fs";
+        const q = physical ? `?conv=${encodeURIComponent(JSON.stringify(logConversions()))}` +
+            `&cal=${encodeURIComponent(CalUnits.describe())}` : "";
+        const a = document.createElement("a");
+        a.href = "/api/trace/meters_log.csv" + q;
+        a.setAttribute("download", "");
+        a.click();
+        trendSay("");
+        return;
+    }
     if (!trend.traces.some(t => t.ts.length)) return trendSay("Nothing to save yet.");
     const d = new Date(), p2 = n => String(n).padStart(2, "0");
     const a = document.createElement("a");
@@ -1364,13 +1449,32 @@ $("mt-tr-span").addEventListener("change", () => {
 });
 $("mt-tr-clear").addEventListener("click", () => {
     const n = trend.traces.reduce((s, t) => s + t.ts.length, 0);
-    if (n && !confirm(`Clear the ${n} values of the trend? The traces stay and collect again; the trend's Save CSV ` +
-                      "keeps the values first.")) return;
+    if (n && !confirm(`Clear the ${n} values of the trend plot? The traces stay and collect again.\n\n` +
+                      "The gateway's log behind the trend's Save CSV is a separate buffer and keeps its values.")) return;
     trend.traces.forEach(t => t.data.clear());
     trendSay("");
     scheduleTrend();
 });
 $("mt-tr-csv").addEventListener("click", saveCsv);
+$("mt-log-rec").addEventListener("click", () => {  // Start saving / Stop saving (plan Section 56)
+    const lg = lastState && lastState.meters_log;
+    if (!lg) return;
+    send({type: "meters", log_record: !lg.recording});
+});
+$("mt-log-clear").addEventListener("click", () => {
+    const lg = lastState && lastState.meters_log;
+    if (!lg) return trendSay("This gateway keeps no log; the trend's Clear clears this page's values.");
+    if (!confirm(`Delete the gateway's log behind the trend's Save CSV (${lg.kept || 0} values)? This cannot be undone.\n\n` +
+                 "The trend plot on this page is a separate buffer and keeps its values.")) return;
+    send({type: "meters", log_clear: true});
+});
+$("mt-log-h").addEventListener("change", () => {  // hours on the page, 0.01 to 1000; seconds to the gateway
+    let hours = parseFloat($("mt-log-h").value);
+    if (!Number.isFinite(hours)) return;
+    hours = Math.min(Math.max(hours, 0.01), 1000);
+    $("mt-log-h").value = String(hours);
+    send({type: "meters", log_s: hours * 3600});
+});
 ["mt-harm-on", "mt-harm-tone", "mt-harm-window"].forEach(id => $(id).addEventListener("change", sendHarmonics));
 trendBox.addEventListener("toggle", scheduleTrend);
 trendPlot = new Plot($("mt-tr-plot"), 16, () => requestDraw.now("trend"));  // at once after a resize

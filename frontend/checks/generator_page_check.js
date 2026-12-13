@@ -2218,5 +2218,80 @@ console.log("the preview's phase trigger");
           elements["out-refresh-note"].textContent === "Device list refreshed: 1 inputs, 2 outputs." ? 1 : 0, 1, 0);
 }
 
+// The row a sweep of the Sweeps page holds while it runs (interfaces.md, Sections 8.1 and 26.3)
+{
+    console.log("the sweep's row");
+    for (const id of ["src-dialog", "tone-dialog"]) if (elements[id].open) elements[id].close();
+    const opened = [];
+    sandbox.window.open = (url, name) => { opened.push([url, name]); };
+    // one input channel; a sweep of one tone on the tone generator
+    const sweeping = (slot, stimulus, outputs, f, level, inCh) => {
+        const s = inState(ROWS_IN, false, inCh);
+        s.sweep = {running: true, run: 4, phase: "measuring", done: 2, total: 7, slot, stimulus, outputs,
+                   level_dbfs: level, freq_hz: f};
+        return s;
+    };
+    const blockOf = name => dg().find(e => e.className.split(" ").includes("block") &&
+        (e.children || []).some(k => k.className === "block-head" && k.textContent.includes(name)));
+    const linesOf = b => b.children.filter(k => /block-text/.test(k.className)).map(k => k.textContent);
+    const juncs = () => dg().filter(e => e.className.split(" ").includes("junction"));
+    deliver(JSON.stringify(sweeping("tone0", "tone", 2, 1000, -20, 1)));
+    check("a sweep on the tone generator: its row named Sweep stimulus (1 = 'Input 1|Sweep stimulus|Source 1|FRA stimulus')",
+          rowNames().join("|") === "Input 1|Sweep stimulus|Source 1|FRA stimulus" ? 1 : 0, 1, 0);
+    const held = blockOf("Sweep stimulus");
+    const heldOn = held.children[0].children[0].children[0], heldBtn = held.children[0].children[1].children[0];
+    check("the sweep's row: dashed (class held), its On box ticked and disabled, a Sweeps page button (1 = yes)",
+          held.className.split(" ").includes("held") && heldOn.checked && heldOn.disabled &&
+          heldBtn.textContent === "Sweeps page…" ? 1 : 0, 1, 0);
+    check("the sweep's row reads the stimulus at the step and the step (1 = 'Tone, 1 kHz, -20.0 dBFS|Step 3 of 7')",
+          linesOf(held).join("|") === "Tone, 1 kHz, -20.0 dBFS|Step 3 of 7" ? 1 : 0, 1, 0);
+    check("the block's tooltip names the tone generator's slot (1 = yes)",
+          /the tone generator's slot until it ends/.test(held.title) ? 1 : 0, 1, 0);
+    // rows: Input 1, Sweep stimulus, Source 1, FRA stimulus; two outputs: the sweep's row's crossings are 2 and 3
+    check("the sweep's crossings: output 2 only (its mask 2), both disabled; the others enabled (1 = yes)",
+          !juncs()[2].checked && juncs()[3].checked && juncs()[2].disabled && juncs()[3].disabled &&
+          !juncs()[0].disabled && !juncs()[4].disabled ? 1 : 0, 1, 0);
+    let nS = sent.length;
+    fire(heldBtn, "click");
+    check("Sweeps page… opens the Sweeps page and sends nothing (1 = yes)",
+          opened.length === 1 && opened[0][0] === "/sweeps" && sent.length === nS ? 1 : 0, 1, 0);
+    fire(juncs()[2], "change");
+    check("a crossing of the sweep's row sends nothing (count)", sent.length - nS, 0, 0);
+    check("no settings dialog opened for the sweep's row (1 = yes)",
+          !elements["tone-dialog"].open && !elements["src-dialog"].open ? 1 : 0, 1, 0);
+    // the next step: the same rows, the lines follow
+    const st2 = sweeping("tone0", "tone", 2, 2000, -10, 1);
+    st2.sweep.done = 3;
+    deliver(JSON.stringify(st2));
+    check("the next step: the lines follow (1 = 'Tone, 2 kHz, -10.0 dBFS|Step 4 of 7')",
+          linesOf(blockOf("Sweep stimulus")).join("|") === "Tone, 2 kHz, -10.0 dBFS|Step 4 of 7" ? 1 : 0, 1, 0);
+    // two tones on the first free source slot, here Source 3 (engine source 2), not added to the page; two input
+    // channels: both inputs' rows stay as they are
+    deliver(JSON.stringify(sweeping("source2", "ccif", 1, 19000, -12)));
+    check("a two-tone sweep on Source 3, not added: shown as Sweep stimulus before the FRA stimulus (1 = yes)",
+          rowNames().join("|") === "Input 1|Input 2|Tone generator|Source 1|Sweep stimulus|FRA stimulus" ? 1 : 0,
+          1, 0);
+    check("its lines (1 = 'CCIF two tones, 19 kHz, -12.0 dBFS|Step 3 of 7')",
+          linesOf(blockOf("Sweep stimulus")).join("|") === "CCIF two tones, 19 kHz, -12.0 dBFS|Step 3 of 7" ? 1 : 0,
+          1, 0);
+    check("its tooltip names Source 3's slot (1 = yes)",
+          /on Source 3's slot until it ends/.test(blockOf("Sweep stimulus").title) ? 1 : 0, 1, 0);
+    check("the sweep's row has no remove button; Source 1 keeps its own (1 = yes)",
+          !blockOf("Sweep stimulus").children[0].children[1].children.some(k => k.className === "row-remove") &&
+          dg().filter(e => e.className === "row-remove").length === 1 ? 1 : 0, 1, 0);
+    check("both inputs' symbols stay (1 = 'Input 1|Input 2')",
+          dg().filter(e => e.className.split(" ").includes("in-label")).map(e => e.title).join("|") ===
+          "Input 1|Input 2" ? 1 : 0, 1, 0);
+    // the sweep ends: every row is its own again, and Source 3, not added, goes
+    const ended = inState(ROWS_IN, false);
+    ended.sweep = {running: false, run: 4, phase: "complete", done: 7, total: 7, slot: null, stimulus: null,
+                   outputs: null, level_dbfs: null, freq_hz: null};
+    deliver(JSON.stringify(ended));
+    check("the sweep ended: the rows are their own again (1 = 'Input 1|Input 2|Tone generator|Source 1|FRA stimulus')",
+          rowNames().join("|") === "Input 1|Input 2|Tone generator|Source 1|FRA stimulus" ? 1 : 0, 1, 0);
+    check("no row dashed and no crossing disabled (1 = yes)",
+          !dg().some(e => e.className.split(" ").includes("held")) && !juncs().some(c => c.disabled) ? 1 : 0, 1, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

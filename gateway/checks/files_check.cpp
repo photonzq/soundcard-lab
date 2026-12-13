@@ -35,6 +35,7 @@
 #include "gw.h"
 #include "lockin.h"
 #include "meters.h"
+#include "meters_log.h"
 #include "modules.h"
 #include "preview.h"
 #include "record_files.h"
@@ -927,6 +928,201 @@ static void check_spaced_history() {
               csv.find("\n14.9,0.5,-0.5,,") != std::string::npos ? 1 : 0, 1);
 }
 
+// ---- 6. the history behind Save CSV kept on disk (lockin_disk.h; plan Section 54) ------------------------------------
+
+static std::vector<std::string> csv_rows(const std::string& body) {
+    std::vector<std::string> rows;
+    size_t at = 0;
+    while (at < body.size()) {
+        size_t end = body.find('\n', at);
+        if (end == std::string::npos) end = body.size();
+        std::string line = body.substr(at, end - at);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line[0] != '#') rows.push_back(line);
+        at = end + 1;
+    }
+    return rows;
+}
+
+static int segment_files(const fs::path& dir) {
+    std::error_code ec;
+    int n = 0;
+    for (const auto& e : fs::directory_iterator(dir, ec)) n += e.path().extension() == ".lkh";
+    return n;
+}
+
+// With the disk on, the download streams the rows from the files in the data folder: by the lock-in frame's index,
+// and by capture index across a fall of the output rate, where it must give the rows the memory trace gives for the
+// same frames (check_spaced_history); Clear CSV removes the files.
+static void check_disk_csv(int port, const std::string& data) {
+    const fs::path dir = fs_path(path_join(data, "lockin_history"));
+    // by the lock-in frame's index: 200 frames at 100 Sa/s, demodulator 2 only (the others NaN, off)
+    std::vector<float> frames(200 * 16, NAN);
+    for (int k = 0; k < 200; ++k) {
+        frames[static_cast<size_t>(k) * 16 + 2] = static_cast<float>(0.25 * k);
+        frames[static_cast<size_t>(k) * 16 + 3] = static_cast<float>(-0.5 * k);
+    }
+    gw_lock();
+    files_lockin_history_clear();
+    files_lockin_disk_enable(true);
+    // the length at the start, before any page sent one: 10 h (36 000 s), as the Lock-in page shows it
+    yyjson_mut_doc* d0 = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* l0 = yyjson_mut_obj(d0);
+    files_lockin_history_state(d0, l0);
+    const double start_s = yyjson_mut_get_real(yyjson_mut_obj_get(l0, "history_s"));
+    const bool start_rec = yyjson_mut_get_bool(yyjson_mut_obj_get(l0, "history_recording"));
+    yyjson_mut_doc_free(d0);
+    files_lockin_history_add(4000, 1, 100.0, 0.0, frames.data(), 200, 16);  // not saving: not written
+    yyjson_mut_doc* d1 = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* l1 = yyjson_mut_obj(d1);
+    files_lockin_history_state(d1, l1);
+    const uint64_t unsaved = yyjson_mut_get_uint(yyjson_mut_obj_get(l1, "history_kept"));
+    yyjson_mut_doc_free(d1);
+    files_lockin_history_clear();
+    files_lockin_history_record(true);  // the page's Start saving (plan Section 56)
+    files_lockin_history_seconds(36000.0);
+    files_lockin_history_add(5000, 1, 100.0, 0.0, frames.data(), 200, 16);
+    gw_unlock();
+    check_num("the history on disk at the start, before any page set it (s): 10 h", start_s, 36000.0, 0.0);
+    check_int("saving is off at the start (1 = on)", start_rec ? 1 : 0, 0);
+    check_int("  frames written while not saving", static_cast<int64_t>(unsaved), 0);
+    Reply r = http(port, "GET", "/api/trace/lockin_stream.csv");
+    check_int("the history from disk: HTTP status", r.status, 200);
+    check_int("the history from disk: file name",
+              r.attachment.starts_with("attachment; filename=\"lockin_stream-") && r.attachment.ends_with(".csv\""), 1);
+    check_int("the history from disk: kept in files (1 = yes)",
+              r.body.find("\"kept_in\": \"files in the data folder\"") != std::string::npos ? 1 : 0, 1);
+    std::vector<std::string> rows = csv_rows(r.body);
+    check_int("the history from disk: header and 200 rows", static_cast<int64_t>(rows.size()), 201);
+    if (rows.size() == 201) {
+        check_text("the history from disk: columns, demodulator 2 only", rows[0], "time_s,X2,Y2");
+        check_text("the history from disk: first row", rows[1], "50.0,0.0,-0.0");
+        check_text("the history from disk: last row", rows[200], "51.99,49.75,-99.5");
+    } else {
+        std::printf("  the download began: %s\n", r.body.substr(0, 400).c_str());
+    }
+    check_int("the history from disk: one segment file", segment_files(dir), 1);
+
+    // by capture index, 10 s kept, the output rate falling from 100 to 10 Sa/s (the frames of check_spaced_history)
+    gw_lock();
+    files_lockin_history_clear();
+    files_lockin_history_seconds(10.0);
+    std::vector<float> a(16 * 2000, NAN), b(16 * 50, NAN);
+    for (size_t i = 0; i < 2000; ++i) a[i * 16] = 0.5f, a[i * 16 + 1] = -0.5f;
+    for (size_t i = 0; i < 50; ++i) b[i * 16] = 0.5f, b[i * 16 + 1] = -0.5f, b[i * 16 + 2] = 0.25f, b[i * 16 + 3] = 0.125f;
+    files_lockin_history_add(0, 480, 100.0, 48000.0, a.data(), 2000, 16);
+    files_lockin_history_add(2000 * 480, 4800, 10.0, 48000.0, b.data(), 50, 16);
+    std::vector<std::pair<std::string, Trace>> got = files_traces({"lockin_stream"});
+    yyjson_mut_doc* sd = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* lk = yyjson_mut_obj(sd);
+    files_lockin_history_state(sd, lk);
+    const int64_t kept = static_cast<int64_t>(yyjson_mut_get_uint(yyjson_mut_obj_get(lk, "history_kept")));
+    const int64_t bytes = static_cast<int64_t>(yyjson_mut_get_uint(yyjson_mut_obj_get(lk, "history_bytes")));
+    yyjson_mut_doc_free(sd);
+    gw_unlock();
+    check_int("after the rate fell: the frames the state reports kept (510 + 50)", kept, 560);
+    // a batch is never split: the 2000 frames at 100 Sa/s are one block of 20 s in one segment, the 50 at 10 Sa/s
+    // another in a segment of their own (it begins 20 s after the first); both reach into the last 10 s
+    check_int("after the rate fell: segment files, one per batch", segment_files(dir), 2);
+    // the bytes: each block's 48-byte header, demodulator 1 alone in the first (8 bytes a frame), 1 and 2 in the second
+    check_int("after the rate fell: bytes on disk, 48 + 2000 x 8 + 48 + 50 x 16", bytes, 48 + 2000 * 8 + 48 + 50 * 16);
+    r = http(port, "GET", "/api/trace/lockin_stream.csv");
+    std::string mem, error;
+    if (got.size() == 1) trace_csv(got[0].second, &mem, &error);
+    const std::vector<std::string> disk_rows = csv_rows(r.body), mem_rows = csv_rows(mem);
+    check_int("after the rate fell: rows from disk (header and 560)", static_cast<int64_t>(disk_rows.size()), 561);
+    check_int("after the rate fell: the rows from disk are the memory trace's (1 = yes)",
+              !disk_rows.empty() && disk_rows == mem_rows ? 1 : 0, 1);
+    check_int("after the rate fell: demodulator 2 from 20 s to 24.9 s in the info (1 = yes)",
+              r.body.find("\"2\": {\"on\": false, \"first_s\": 20.0, \"last_s\": 24.9}") != std::string::npos ? 1 : 0, 1);
+    check_int("after the rate fell: the time basis, capture time (1 = yes)",
+              r.body.find("\"time_basis\": \"the output's capture index divided by the capture rate\"") !=
+                      std::string::npos ? 1 : 0, 1);
+
+    // Clear CSV: the files go, and with the memory ring empty too there is nothing to download
+    gw_lock();
+    files_lockin_history_clear();
+    gw_unlock();
+    check_int("Clear CSV removes the segment files", segment_files(dir), 0);
+    check_int("Clear CSV: the download has nothing left", http(port, "GET", "/api/trace/lockin_stream.csv").status, 404);
+    gw_lock();
+    files_lockin_disk_enable(false);
+    gw_unlock();
+}
+
+// ---- 7. the Meters trend's log on disk (meters_log.h; plan Section 55) -----------------------------------------------
+
+static void meters_from(int page, const std::string& text) {
+    Msg m;
+    if (!msg_parse(text.data(), text.size(), &m)) {
+        report(false, "parse of " + text, "not parsed", "parsed", "1", "0");
+        return;
+    }
+    m.page = page;
+    gw_lock();
+    gw_handle("meters", &m);
+    gw_unlock();
+    msg_free(&m);
+}
+
+// The page's messages, a meters interval sampled as meters_tick samples it, the state's record, the CSV over HTTP in
+// full scale and converted, a closed page, and Clear CSV.
+static void check_meters_log(int port) {
+    gw_lock();
+    meters_log_enable(true);
+    const bool mrec0 = meters_log()->recording;
+    gw_unlock();
+    check_int("the meters log: saving off at the start (1 = on)", mrec0 ? 1 : 0, 0);
+    meters_from(4, R"({"type": "meters", "log_record": true})");
+    gw_lock();
+    const bool mrec1 = meters_log()->recording;
+    gw_unlock();
+    check_int("  log_record true starts it (1 = on)", mrec1 ? 1 : 0, 1);
+    meters_from(4, R"({"type": "meters", "log_traces": [{"key": "rms|0|dBFS", "reading": "rms", "ch": 0, "unit": "dBFS",)"
+                   R"( "weighting": "a", "time": "f", "title": "Channel 1: RMS"}]})");
+    const std::string mm = R"({"type": "meters", "channels": [{"rms": 0.5, "levels": {}}]})";
+    gw_lock();
+    for (int i = 0; i < 5; ++i) mlog_sample(meters_log(), record_folder(), "meters", mm, 1765584000.0 + 0.1 * i);
+    const std::string st = gw_state_message();
+    gw_unlock();
+    yyjson_doc* sd = yyjson_read(st.data(), st.size(), 0);
+    yyjson_val* lg = sd ? yyjson_obj_get(yyjson_doc_get_root(sd), "meters_log") : nullptr;
+    check_num("the meters log in the state: 10 h at the start (s)", lg ? num(get(lg, "seconds")) : NAN, 36000.0, 0.0);
+    check_num("  values kept", lg ? num(get(lg, "kept")) : NAN, 5.0, 0.0);
+    check_num("  traces logged now", lg ? num(get(lg, "traces")) : NAN, 1.0, 0.0);
+    if (sd) yyjson_doc_free(sd);
+    Reply r = http(port, "GET", "/api/trace/meters_log.csv");
+    check_int("the meters log over HTTP: status", r.status, 200);
+    check_int("  file name (1 = meters-trend-....csv)",
+              r.attachment.starts_with("attachment; filename=\"meters-trend-") && r.attachment.ends_with(".csv\""), 1);
+    const std::string row0 = "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: RMS\",-3.0102999566398116,dBFS\r\n";
+    check_text("  header and first row, as the page's Save CSV wrote them",
+               r.body.substr(0, std::min(r.body.size(), std::string("time_utc,seconds,trace,value,unit\r\n").size() + row0.size())),
+               "time_utc,seconds,trace,value,unit\r\n" + row0);
+    // converted: the page under dBV sends each trace's conversion and the calibration
+    r = http(port, "GET", "/api/trace/meters_log.csv?conv=%5B%7B%22key%22%3A%22rms%7C0%7CdBFS%22%2C%22unit%22%3A%22dBV%22"
+                          "%2C%22a%22%3A1%2C%22b%22%3A-3%2C%22exp%22%3Afalse%7D%5D&cal=bench%2C%20dBV");
+    check_text("  converted for dBV, with the full-scale columns",
+               r.body.substr(0, std::min<size_t>(r.body.size(), 153)),
+               std::string("time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration\r\n"
+                           "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: RMS\",-6.010299956639812,dBV,"
+                           "-3.0102999566398116,dBFS,\"bench, dBV\"\r\n")
+                   .substr(0, 153));
+    gw_page_closed(4);
+    gw_lock();
+    const size_t now_traces = mlog_traces_now(meters_log());
+    gw_unlock();
+    check_int("a closed page's traces leave the log", static_cast<int64_t>(now_traces), 0);
+    meters_from(4, R"({"type": "meters", "log_clear": true})");
+    check_int("Clear CSV: nothing left to download", http(port, "GET", "/api/trace/meters_log.csv").status, 404);
+    meters_from(4, R"({"type": "meters", "log_s": 7200})");
+    gw_lock();
+    const double secs = meters_log()->seconds;
+    meters_log_enable(false);
+    gw_unlock();
+    check_num("the length set by log_s (s)", secs, 7200.0, 0.0);
+}
+
 int main() {
     gw_init(30);
     // The meter bank as a page's code 80 left it (no engine here to switch): its interval counts as current, as the
@@ -1043,6 +1239,8 @@ int main() {
         close_parts(&mp);
     }
     check_calexport(yyjson_doc_get_root(cal_doc));
+    check_disk_csv(port, data);
+    check_meters_log(port);
 
     files_set_check_texts({nullptr, nullptr, nullptr, nullptr});
     files_set_clock_for_check(nullptr);

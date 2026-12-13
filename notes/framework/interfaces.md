@@ -469,14 +469,14 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`, `file_seconds` (the seconds of that stream until its sample file reaches the folder's file-size limit, null when the file system has none) and `wav_seconds` (until it passes the WAV export's limit, after which the export writes RF64); `free_bytes` of the folder's disk; `file_limit_bytes` (the largest file the folder's file system holds, $2^{32} - 1$ on FAT, or null) and `file_system` (its name where known: `FAT32` and the other FAT names on Windows, `FAT` or `exFAT` on Linux, or null); `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
-| `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
+| `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s: 10 to 3 600 000, that is up to 1000 h, with the history on disk as the gateway program keeps it, 10 to 3600 in memory alone as the check programs keep it; Section 8.2; may come without `action`); `history_record` (true or false: the page's Start saving or Stop saving, the history written to disk or not; off when the gateway starts; framework_plan.md, Section 56); `history_clear` (true: delete the history behind Save CSV, on disk and in memory, the Lock-in page's Clear CSV after its question; the strip chart is the page's own and is not touched; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
 `lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8) |
 | `delta` | `action`: `measure` (the gateway plays a white-noise burst from a free source number on `outputs`, a channel mask with 0 for all, at `level_db` dBFS rms for `seconds`, and finds $\Delta$ by correlating the output ring's frames with the input ring's on channel `input`, from 0, in a window of 0.25 s round the coarse value from the two rings' time stamps, widened to 1 s when the peak lies at its edge or is not clear; the fraction of a frame comes from the slope of the cross-spectrum's phase once the integer lag is removed; the result is accepted when the peak is at least 2 times the largest correlation more than 2 ms away from it (lowered from 3 by the user's decision for a noisy room; correct measurements through the room had ratios from 2.07 to 3.62, the one wrong one 1.01) (through the room the same sound arrives again 0.5 to 1 ms after the main peak, which counts as part of it), and then goes to the engine by code 35), or `set` (`frames`, by hand). `level_db` ($-60$ to $-6$), `seconds` (0.1 to 2), `outputs` and `input` are kept for the next measurement. One offset serves the lock-in and the scope's generator trigger (framework_plan.md, Section 24.5) |
 | `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
 | `output` | `mode` (`shared` or `exclusive`), `device` (an endpoint identifier; empty: the same one): code 64; the tone and the sources stop. Section 17.6 |
 | `devices` | `action`: `refresh` (code 63) |
-| `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset. Section 19 |
+| `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81; or `log_traces` (the page's trend traces, each `key`, `reading`, `ch`, `unit`, `weighting`, `time`, `title`), `log_s` (the length of the gateway's log, s, 10 to 3 600 000) or `log_clear` (true: delete the log) or `log_record` (true or false: Start saving or Stop saving, off when the gateway starts), Section 19.5. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset. Section 19 |
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
 | `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line` or `instrument`), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 to 127), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role`; `spot_start` (with the settings) and `spot_stop`; `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
 | `impedance_ts` | loudspeaker Thiele–Small extraction on the impedance page (Section 13.1; `framework_plan.md`, Section 49), `action`: `capture_free`, `capture_loaded`, `clear_free`, `clear_loaded`, `clear_all`, `hello`, or `settings` (`method`: `free`, `mass` or `box`; `fit_mode`: `model` or `three_point`; optional positive numbers or null `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`) |
@@ -488,7 +488,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 |---|---|---|
 | `state` | once a second and after a change (the folder scan of the recordings, every 0.5 s, counts as a change only when the running or finished recordings changed; the free space alone waits for the next second; a change of the traces offered, `files.available`, looked at five times a second, also counts) | `status` (text), `level` (`ok`, `warning` or `error`), `status_detail` (text, usually empty: what the status sums up, at present the counts of the breaks in the input; the pages put it in the status line's tooltip), `platform` (`windows` or `linux`: the platform the gateway was built for; the main page words its Input and Output panels from it, Section 27.5), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, the frequency played, `requested_freq_hz`, the frequency asked for, `lock_fft_bin`, `fft_bin`, the bin played while locked or null, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `delta` (the offset record: `frames`, `source` (`none`, `measured` or `hand`), `in_key` and `out_key` (the input's and the output's stream mapping name, generation and session when it was set), `stale` (true when either stream's key has changed since, so the offset belongs to other streams), `set_at` (seconds since 1970), `quality`, `ratio` (the peak over the next) and `coarse` (frames) of the last measurement, with `queue_ms` (the median output queue from the output ring's block records), `outside_ms` (fine minus coarse offset), `loop_ms` (their sum plus 4 ms for the two polls, framework_plan.md Eq. 41) and `crossover_hz` (Eq. 42 at a 45° margin), `measuring`, `message`, `rate` (Hz), and the measurement's settings `level_db`, `seconds`, `outputs` and `input`), `input_message` (the engine's reply to the page's last `input` request; "reopening the input" while a reopening waits for the engine), `output_message` (to the last `output` request), `counters_message` (the last reset of the streams' counters, with its time, or the engine's refusal), `request_message` (the last page request the gateway could not understand, with its time; only the page that sent it shows it, under the panel that sent it), `meters_message` and `meters_interval` (the `meters` row), `replies` (the origin of the stored replies, Section 8.3: an object whose keys are the replies' paths in this message and whose values are the number of the page connection whose request the reply answers; a reply the gateway made on its own has no key), `impedance` (Section 13.1: `cfg`, the settings of the `impedance` message with `set_name` and `set_comment`; `steps`, per step `measured`, `skipped`, `measured_at`, `points`, `f_lo`, `f_hi`, `found` (its parameter at 1 kHz), `check` (why it lies outside its expected size, or empty), `differs` (the settings it was measured with that differ from the present ones); `used` (the steps in the correction); `pending` (the role of the sweep running, or null); `device` (`measured_at`, `run`, `differs`); `spot` (`on`, `message` and `level`: the spot mode's reply to Start and Stop and its level, `demods`); `sets` (`name`, `comment`, `saved_at`, `mode`, `steps`); `messages` and `levels` (per panel of the page, `device`, `thru`, `open`, `short`, `load`, `calibration` and `sets`, its last reply and that reply's level, `ok`, `warning` or `error`, `ok` while empty; Section 13.1); `message`, `level` (the last reply of any panel, kept for older clients); `input_types` and `limits`), `calibration` (Section 22.4: the calibration in force, its volume settings against the streams', the last reading, and each panel's reply in `messages`), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
 | `page` | once, to each page connection as it opens, before anything else the gateway sends it, its first `state` and the latest traces included | `id`: the connection's number, which `replies` in the state names (Section 8.3); a page that connects again gets a new number |
-| `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `history_s`, `history_frames` (the frames the history holds at the stream's rate, 0 before it is known), `history_kept` (the frames kept so far), `history_capped` (true when the frame cap shortens the history), `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply), `messages` (the last reply per panel: `demod`, `pll`, `fast`, `ctl` and `stats`, which the page shows each in its own panel) and, in each demodulator record, `enbw` and `settle_s` of its last accepted `set`. The gateway stores a setting only when the engine accepts it; a refused one leaves the settings in force and its reply says so |
+| `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `history_s`, `history_frames` (the frames the history holds at the stream's rate, 0 before it is known; on disk round(`history_s` × rate) + 1, both ends of the length counted), `history_kept` (the frames kept so far), `history_capped` (true when the frame cap shortens the history; on disk, true when the history could not be written), `history_bytes` (with the history on disk: the bytes of its files) and `history_recording` (with the history on disk: whether the gateway is saving it), `history_recent` (with the history on disk: the frames of the memory ring, which Save CSV gives while nothing is recorded), `history_error` (with the history on disk: why it is not being written, such as a full disk, followed by "; Save CSV gives the last 10 minutes, kept in memory", or empty), `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply), `messages` (the last reply per panel: `demod`, `pll`, `fast`, `ctl` and `stats`, which the page shows each in its own panel) and, in each demodulator record, `enbw` and `settle_s` of its last accepted `set`. The gateway stores a setting only when the engine accepts it; a refused one leaves the settings in force and its reply says so |
 | `impedance_result` | after a sweep of the device, a change of a setting or of a step, and to a page that newly shows the `impedance` view | `run`, `measured_at`, `mode`, `r`, `std`, `used`, `skipped`, `set_name`, `f`, `z_re`, `z_im` (the corrected impedance), `raw_re`, `raw_im` (Eq. 1 or 2 of impedance_plan.md with $R$ as entered), `h_re`, `h_im` (the measured ratio), `coherence`, `flags` (bits, `flag_names` names them), `rep` (the quantities of the plan's Eq. 27: `abs`, `phase_deg`, `rs`, `xs`, `cs`, `ls`, `gp`, `bp`, `cp`, `lp`, `rp`, `q`, `d`), `params` (real and imaginary parts of `r_eff`, `y`, `z_l`, `h_thru` per frequency); `f` is empty without a sweep |
 | `impedance_status` | when the FRA's status changes, to pages that show the `impedance` view | the fields of `fra_status` and `role`, the step or the device the run measures for this page (null for a run of the FRA page) |
 | `impedance_spot` | with each lock-in snapshot while the spot mode runs | `freq_hz`, `settled`, `overload`, `ref_missing`, `now` and `mean` (the quantities of Eq. 27 from the latest ratio and from its mean over the statistics window), `z_re`, `z_im`, `spread_ohm` (the ratio's standard deviation carried to $Z$ to first order), `window_s`, `flags`, `used`, `time` |
@@ -600,6 +600,14 @@ moving rows between a tone slot and a source slot are described in Section 25.5.
   dialog is open at a time. A changed setting is sent at once: a block that plays changes (the engine cross-fades,
   Section 6), and one that does not keeps it for its next start, which the diagram shows. The dialog's fields are those
   of the main page's source panel, shown only where they apply (Section 9.1).
+- **The sweep's row.** A sweep of the Sweeps page plays on the tone generator (one tone) or on the first of Source 1
+  to 6 that is neither switched on nor playing (two tones), and gives the slot's own settings back when it ends
+  (Section 26.3); the inputs' rows are never taken. While it runs, that row (`state.sweep.slot`) is shown as "Sweep
+  stimulus", also when it was not added to the page (then before the FRA stimulus): its On box ticked and disabled,
+  a Sweeps page button in place of Settings, no remove button, a dashed border, its two lines the stimulus at the
+  step being measured ("Tone, 1 kHz, −20.0 dBFS" or "CCIF two tones, 19 kHz, −12.0 dBFS") and "Step n of N", and
+  its crossings the sweep's `outputs`, disabled; the block's tooltip names the slot. The row has no replies of its
+  own meanwhile; its name, settings and replies come back when the sweep ends.
 - **Routing.** One bus per output channel runs up to the right of the blocks to its output's symbol at the top (a
   speaker and the output's number), with a check box where each block's wire crosses it: ticked, the block plays on that
   output (the `channels` mask; a mask of 0, every output, shows every box ticked). A block keeps at least one output:
@@ -678,6 +686,25 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   (`sample_rate`), `index_rate` (the indices per second) and, per demodulator shown, `on` (at the download),
   `first_s` and `last_s` (its first and last value) and, for one that is on, its reference frequency, $\tau$, poles
   and ENBW.
+- **The lock-in history on disk** (framework_plan.md, Sections 54 and 56; `gateway/src/lockin_disk.h`). Once a page
+  has started saving (`history_record` true; off when the gateway starts), the gateway program also writes the same
+  frames to segment files `seg-N.lkh` in a folder `lockin_history` of the data folder, for a
+  length of 10 s to 1000 h, 10 h at the start, and the Lock-in page sets it in hours. Save CSV, on the Lock-in page
+  and as the Files page's History link, then streams `lockin_stream.csv` from those files: the response begins at
+  once, a first pass over the files makes the header, and a second pass writes the rows. The rows are those of the
+  memory trace above for the same frames: the frames within `history_s` of the newest, both ends included, the same
+  `time_s` and the same columns. The `info` line has `history_s` and `kept_in` ("files in the data folder") in place
+  of `kept_at_most`. The memory ring stays at 600 s and serves snapshots, which therefore hold the last 10 minutes,
+  and Save CSV when the files cannot be written: the state's `history_error` then says why. A new data folder, Clear
+  CSV (`history_clear`) and what starts the memory history again (above) delete the files, and so do the files left
+  by an earlier run, when the history is first used. Files still being read by a download are deleted once it ends.
+  The Files page does not list the segment files, which are the gateway's binary blocks, not a recording.
+  The Lock-in page's strip chart keeps its own points in the browser. Save CSV and Clear CSV act on the gateway's
+  history only, and the hover texts of both say that the two are separate buffers. The CSV, from memory as from disk,
+  writes each 32-bit value in the shortest digits that read back to it (`repr_float32`); with a calibration, the
+  columns `X1_V`, `Y1_V`, … of $(X + jY)\,h$ in V rms follow, and the whole trace is then written in full digits.
+  Stop saving (`history_record` false) writes what was gathered and keeps the files for Save CSV; Start saving again
+  continues them, with a gap; while nothing is recorded, Save CSV gives the memory ring's last 10 minutes.
 - **A trace as CSV**: comment lines beginning with `#` (the trace's title, its unit, and an `info` line holding as JSON
   what it was made with), one header line, then one line per point: `time_s` or `frequency_hz` followed by a column
   per channel (`ch1`, `ch2`, … for the input, `out1`, … for the output, `cross`); a table (measurements, frequency
@@ -1504,12 +1531,32 @@ nearest the front of the line go first (the oldest waiting), then the rows held 
 them; a must-deliver message counts toward the backlog and pushes time series out, but is never dropped itself.
 2 MiB is about 2 s of the main page's 0.9 MB/s, so that a LAN connection rides out a resent packet or a pause of the
 radio of that length without losing a row (5.4 s of the spectrogram's 386 kB/s), and it is small against a small
-board's memory (eight pages, 16 MiB). On a slow link the time series reach the page as late as the budget takes to
-drain: 2 MiB at half of 3 Mbit/s (the lanes' turns) is 11 s, and the rows beyond that are dropped. Measured with a
-page that reads at a fixed rate (performance_review.md, The server end and slow links): the spectrogram's rows 14 to
-15 s late at 2 Mbit/s, and 48 s late and still rising after a minute at 0.5 Mbit/s. The memory a page
-holds is therefore its newest-only frames, the budget, and must-deliver messages beyond the budget for at most 5 s
-(stalls, below); a backlog past 8 budgets (16 MiB) with more than one message waiting gives the page up at once.
+board's memory (eight pages, 16 MiB). The memory a page holds is therefore its newest-only frames, the budget, and
+must-deliver messages beyond the budget for at most 5 s (stalls, below); a backlog past 8 budgets (16 MiB) with more
+than one message waiting gives the page up at once.
+
+**The age limit.** The budget alone lets time series wait for a slow page as long as the budget takes to drain: 2 MiB
+at half of the link's rate (the lanes' turns), 11 s at 3 Mbit/s, on top of what the kernel holds (the socket's cap,
+below). Measured with a page that reads at a fixed rate (performance_review.md, The server end and slow links), with
+neither limit, the spectrogram's rows came 14 to 15 s late at 2 Mbit/s, and 48 s late and still falling behind after a
+minute at 0.5 Mbit/s. A time-series message therefore also goes once it has
+waited longer than the age limit, 2 s by default (the user's choice), set with the gateway's option `--series-age`
+(seconds, 0 for no limit, at most 3600). Its age counts from when it entered the page's queue; spectrogram rows joined
+at the page's rate are as old as their oldest row. The gateway drops what is too old when the page's writer takes its
+next message, and when the queue's service runs; such drops are reported and marked as those beyond the budget (the
+report, below; the break flag of the next rows). A page on a slow link then sees gaps instead of a growing delay, while
+on a LAN a pause of the link shorter than the limit loses nothing. Newest-only and must-deliver messages are never
+dropped for their age.
+
+**The socket's cap.** The writer counts a message as sent once the operating system has taken it, and Linux takes
+megabytes for a slow page (2.5 MB unsent for a page reading at 0.5 Mbit/s, 40 s of delay that no limit in the gateway
+reached). A page's socket therefore holds at most 131072 bytes unsent, the gateway's option `--tcp-unsent` (bytes, 0
+for the system's own, at most 16777216; the user's choice), passed to CivetWeb's local option `tcp_notsent_lowat`
+(gateway/README.md, "CivetWeb"): TCP_NOTSENT_LOWAT on Linux and macOS, which leaves the bytes in flight free, so that
+a fast link is not slowed; the send buffer's size on Windows. The backlog of a slow page then stays in its queue, where
+the age limit and the budget act. Measured with both (performance_review.md, The server end and slow links): the
+spectrogram's rows 2.7 to 3.2 s late at 2 Mbit/s and 5.0 to 6.7 s at 0.5 Mbit/s, level, instead of 14 to 15 s and
+48 s and rising.
 
 When spectrogram rows are dropped for a page, the first row sent to it after them has bit 0 of its row flag set (the
 break of Section 8's spectrogram layout), in a copy for that page, so that the page's history shows the gap where it is.
@@ -1537,7 +1584,7 @@ with `{"type":"queue"` (the header tells it by that start) and has these fields,
 
 | Field | Content |
 |---|---|
-| `dropped` | the time-series messages dropped for this connection since the previous report (since the connection opened, for the first); a spectrogram message may hold several rows |
+| `dropped` | the time-series messages dropped for this connection since the previous report (since the connection opened, for the first), beyond the budget or for their age; a spectrogram message may hold several rows |
 | `dropped_bytes` | their bytes |
 | `kinds` | an object with a key for each kind that dropped messages in that time, `spectrogram`, `lockin_stream` or `meters`, each `{"messages": n, "bytes": b}`; kinds without drops are left out |
 | `waiting_bytes` | the bytes of every message waiting for this page when the report was made: both lanes, the frames and rows held for the rate; not the message being written, nor the report |
@@ -4124,8 +4171,9 @@ one already plotted, and says why. Each trace keeps the values of the last hour,
 their message arrived: the engine's readings once per meters message, those from `readout` five times a second, whether
 or not the main page's traces have moved on. The plot shows the last 30 s, 1 min, 5 min, 15 min or 1 h; where several
 values fall in one pixel column it draws their lowest and highest, and a missing value leaves a gap. Clear empties the
-traces; Save CSV writes every value as a file from the browser, one row per value in time order (`time_utc`, `seconds`
-from the first value, the trace in words, `value`, `unit`). The traces and the span are kept with the panels in local
+plot's values, after asking; Save CSV downloads the gateway's log of the trend's traces (Section 19.5), one row per
+value in time order (`time_utc`, `seconds` from the first value, the trace in words, `value`, `unit`), or, from a
+gateway without the log, writes the hour the page holds as a file from the browser. The traces and the span are kept with the panels in local
 storage, the values are not. With nothing stored, the plot shows the rms value and $L_\mathrm{AF}$ of channel 1.
 
 A reading from `readout` without a value shows "-" with the reason as its number's title (connecting, the gateway not
@@ -4143,6 +4191,34 @@ up to 32 px. The harmonics table keeps its header and a row per channel, with an
 columns read "2nd (dBc)" to "5th (dBc)". The trend keeps room for two rows of chips; a trace without an axis keeps its
 chip in the disabled colour, the reason in its title. A sound level's lists are labelled Weighting and Time; Save CSV
 says nothing on success; the plot's margins hold its tick labels.
+
+### 19.5 The trend's log kept by the gateway
+
+The gateway program logs the Meters trend's traces to disk for Save CSV (framework_plan.md, Section 55;
+`gateway/src/meters_log.h`); the check programs leave it off. Each Meters page sends `{type: "meters", log_traces}`
+when it connects and whenever its traces change; the gateway logs the union of the traces of the pages open, and a
+closed page's traces leave it. Each meters message and each readout the gateway builds gives every trace it feeds a
+value, by the page's rules (an rms in dBFS as $20\log_{10}(\sqrt 2\, x)$, a peak as $20\log_{10} x$, the crest
+factor in dB as $20\log_{10} x$, none where the message has none), stamped with the gateway's clock in UTC. The bank
+follows the pages (Section 19.3), so the log has values only while a Meters page is open. The values go to segment
+files `seg-N.mlg` in a folder `meters_log` of the data folder, 24-byte records (time, value in full-scale terms,
+trace), for a length of 10 s to 1000 h, 10 h at the start (`log_s`), whole segments older than it deleted; a new data
+folder, `log_clear` and an earlier run's files start it again. The state carries `meters_log`: `seconds`, `kept`
+(the values within the length; the oldest segment counted by its span), `bytes` on disk, `traces` logged now and
+`error` (why it is not being written, or empty) and `recording`. Nothing is written until a page sends
+`log_record` true (Start saving; off when the gateway starts, framework_plan.md, Section 56); Stop saving keeps the
+files for Save CSV, and Start saving again continues them, with a gap in the times. While the log holds nothing, the
+page's Save CSV writes the hour the page holds.
+
+`GET /api/trace/meters_log.csv` streams the log in the page's columns: `time_utc` (ISO 8601 with milliseconds),
+`seconds` (from the first value, three decimals), the trace's title in quotes, `value` (as JavaScript writes a
+number) and `unit`, in full-scale terms. With `conv`, a JSON list of `{key, unit, a, b, exp}` (the value shown is
+$10^{v/20}\,a$ with `exp`, else $v\,a + b$, in `unit`), and `cal`, the calibration's description, the page under
+physical units gets the converted value and unit and three more columns, `value_fs`, `unit_fs` and `calibration`. It
+answers 404 while the log holds nothing or cannot be written. The Files page lists the log as "Trend log" (no
+conversions). The page's trend plot keeps its own hour: Save CSV and Clear CSV act on the gateway's log, the trend's
+Clear on the plot, and the hover texts of all three say that the two are separate buffers. Clear CSV asks first and
+sends `log_clear`; the box "Log for Save CSV" sends `log_s` in seconds from hours, 0.01 to 1000.
 
 ## 20. The input filter
 
@@ -5475,7 +5551,9 @@ the dwell's length from the input (raw or filtered, as chosen), and measures it:
 - for two tones, intermodulation from `measure.intermod`.
 
 The stimulus is tone 0 (one tone), whose settings are kept before the sweep and put back after it; or two tones, played
-as a multitone locked to the FFT's bins (code 40, kind 9) on source 8 (engine source number 7), whose settings are kept and put back in the same
+as a multitone locked to the FFT's bins (code 40, kind 9) on the first of sources 1 to 6 (engine source numbers 0 to
+5) that is neither switched on nor playing, a start being refused when all six play, whose settings are kept and put
+back in the same
 way: SMPTE (60 Hz and 7 kHz, 4:1), DIN (250 Hz and 8 kHz, 4:1), AES17 modulation distortion (41 Hz and 7993 Hz, 4:1)
 or CCIF (19 and 20 kHz, 1:1), the step's level being the peak of the two together; for a sweep of frequency with two
 tones, the twin tone's pair moves together (CCIF: $f$ and $f + 1$ kHz). The slot's generator filter (Section 25)
@@ -5512,7 +5590,10 @@ sweep. The CSV holds one row per point and the readings after the points.
 
 **As built (gateway).** `SweepService` in `frontend/scm_client/sweeper.py` is the gateway's `sweeps`; pages ask
 for the view `sweep`, and the state message carries `sweep` (`running`, `run`, `phase`, `done`, `total` and `slot`,
-`tone0` or `source7` while a sweep plays there), which the shared header's output indicator names as "sweep". The
+`tone0`, or `source0` to `source5` for two tones, while a sweep plays there; and, null when no sweep runs,
+`stimulus` (`tone`, `smpte`, `din`, `aes17` or `ccif`) and `outputs` (the output mask) of the sweep running, and
+`level_dbfs` and `freq_hz` of the step being measured, the state being sent again at each step, for the Generator
+page's sweep row, Section 8.1), which the shared header's output indicator names as "sweep". The
 Sweeps page takes `state.sweep` as the authority on whether a sweep runs (releasing a missed end and resetting its run
 tracking when a restarted gateway starts counting from 0 again). The
 levels run from the start up to the stop in the step given (one level when start and stop are equal), from $-140$ to
@@ -5528,16 +5609,16 @@ calibration, or a power limit without a load.
 
 Tone 0 plays with code 20 at the step's frequency and peak $10^{L/20}$, phase 0 at output frame 0, on the outputs'
 mask. Two tones play with code 40, kind 9 + 256 × 2 (zero phases, so that the two peaks meet and the pair's peak is
-$a_\mathrm{low} + a_\mathrm{high}$), on engine source 7, with a period of the smallest power of two of at least
+$a_\mathrm{low} + a_\mathrm{high}$), on that source, with a period of the smallest power of two of at least
 $f_s$ frames (65536 at 48 kHz, bins 0.73 Hz apart), both frequencies locked to the nearest bin and sent in `text` as
 "$f$ $a$" pairs, $a_\mathrm{low} = A\,r/(r+1)$ and $a_\mathrm{high} = A/(r+1)$ for the ratio $r$ (4 or 1) and
 $A = 10^{L/20}$. In a sweep of frequency the upper tone of SMPTE, DIN and AES17 is the step's frequency and the lower
 stays at 60, 250 or 41 Hz; the CCIF pair is $f$ and $f + 1$ kHz; the page fills in each method's own pair. Tone 0's
-settings, or source 7's record, are kept at the start; at the end tone 0 plays again with its own settings (code 20)
-or is switched off (code 21), and source 7 plays its own source again (code 40 from the Generator page's settings, and
-its bursts) or is switched off (code 41). Source 7 is the Generator page's Input 2 row (Section 25.5), whose
-pass-through stops while a twin-tone sweep plays there. While a sweep plays, a `tone` message for tone 0, a `source`
-message for source 7, an FRA start and the Calibration page's tone are refused, with the reason in their messages.
+settings, or the source's record, are kept at the start; at the end tone 0 plays again with its own settings (code 20)
+or is switched off (code 21), and the source plays its own source again (code 40 from the Generator page's settings, and
+its bursts) or is switched off (code 41). The inputs' rows (sources 7 and 8, Section 25.5) are never taken, and on
+the Generator page the row taken reads "Sweep stimulus" meanwhile (Section 8.1). While a sweep plays, a `tone` message for tone 0, a `source`
+message for its source, an FRA start and the Calibration page's tone are refused, with the reason in their messages.
 Stop output ends a sweep without playing anything again, and an engine that goes away fails it.
 
 Each step's block starts at the input's write count when the stimulus's command returns plus the settling time, and
@@ -5565,7 +5646,7 @@ stimulus's rms in FS for the largest $K_\mathrm{out}$ of the outputs played on, 
 
 The messages carry more than the list above: `sweep_reply` has `warning` when other signals play on the stimulus's
 outputs, worded as the FRA's (Section 8.5, "Output 1 also plays the tone generator: the response contains it.") and
-leaving out the slot that plays the sweep's own stimulus (tone 1 for a tone, source 8 otherwise); each `sweep_status` of
+leaving out the slot that plays the sweep's own stimulus (tone 1 for a tone, the source taken otherwise); each `sweep_status` of
 a step measured has `point`, its record, so that a page draws the sweep as it runs; a page that starts to show the view
 during a sweep gets a `sweep_result` with `phase` `measuring` and the points so far; `sweep_result` has `total`, and its
 settings the levels and frequencies run (`levels_dbfs`, `freqs_hz`), the order run and `band_hz`. A point also has

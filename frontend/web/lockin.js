@@ -1174,6 +1174,7 @@ function showDelta() {
 }
 
 let histShown = null;  // the history line as last written (showHistory)
+let recShown = null;  // the saving state the button shows (plan Section 56)
 // The history of the lock-in stream that the gateway keeps for the strip chart's Save CSV (state field lockin.history_s,
 // and history_frames when a frame limit shortens it; interfaces.md, Section 8.2).
 function showHistory() {
@@ -1181,17 +1182,34 @@ function showHistory() {
     if (h === undefined || h === null) {
         setText($("li-hist-sum"), "History for Save CSV: not offered by this gateway");
         setProp($("li-hist"), "disabled", true);
+        setProp($("li-strip-rec"), "disabled", true);
         return;
     }
+    // saving to disk is the page's choice, off when the gateway starts (plan Section 56); a gateway without the
+    // history on disk has no history_recording, and the button stays disabled
+    const rec = cfg.history_recording;
+    setProp($("li-strip-rec"), "disabled", rec === undefined);
+    if (recShown !== rec) {
+        recShown = rec;
+        $("li-strip-rec").textContent = rec ? "Stop saving" : "Start saving";
+        $("li-strip-rec").setAttribute("aria-pressed", rec ? "true" : "false");
+    }
     setProp($("li-hist"), "disabled", false);
-    if (document.activeElement !== $("li-hist")) setValue($("li-hist"), h);
-    setText($("li-hist-sum"), `History for Save CSV: ${g(h, 4)} s`);
+    // the length in hours on the page, in seconds in the state (plan Section 54)
+    if (document.activeElement !== $("li-hist")) setValue($("li-hist"), +(h / 3600).toPrecision(6));
+    setText($("li-hist-sum"), `History for Save CSV: ${+(h / 3600).toPrecision(4)} h` +
+        (rec === undefined ? "" : rec ? ", saving" : ", not saving"));
     // history_frames: what the length holds at the stream's rate (0 until the rate is known); history_kept: frames held
     // so far; history_capped: the gateway's frame limit shortens the history
     const frames = cfg.history_frames, kept = cfg.history_kept;
     const parts = [];
-    if (frames) parts.push(`room for ${frames} frames`);
-    if (kept !== undefined && kept !== null) parts.push(`${fnum(kept, 8, 0, false)} kept so far`);
+    if (rec === false && !kept) {
+        parts.push("not saving: Save CSV gives the last 10 minutes kept in memory");
+    } else {
+        if (frames) parts.push(`room for ${frames} frames`);
+        if (kept !== undefined && kept !== null) parts.push(`${fnum(kept, 10, 0, false)} kept so far`);
+        if (cfg.history_bytes) parts.push(`${fnum(cfg.history_bytes / 1e6, 6, 1, false)} MB on disk`);
+    }
     // written only when it changes, and the frame limit's note on its own line, so that the line neither grows nor is
     // rewritten at every state message (LCK-34)
     const html = parts.join(", ");
@@ -1200,7 +1218,9 @@ function showHistory() {
         $("li-hist-info").innerHTML = html;
         $("li-hist-info").title = $("li-hist-info").textContent;
     }
-    const cap = cfg.history_capped ? "Shortened by the gateway's frame limit." : "";
+    // the gateway's reason it cannot write the history to disk, else the frame limit of a gateway without it
+    const cap = cfg.history_error ? cfg.history_error.replace(/^./, ch => ch.toUpperCase()) + "." :
+        cfg.history_capped ? "Shortened by the gateway's frame limit." : "";
     if ($("li-hist-cap").textContent !== cap) {
         $("li-hist-cap").textContent = cap;
         $("li-hist-cap").title = cap;
@@ -1561,7 +1581,7 @@ function drawStrip() {
 // The strip chart's heading says only "held" while held, and "started again" for one span after a start afresh that
 // Clear did not make, its time and cause in the text's title; the count of points the chart holds is in the title of
 // its Save CSV link, so that the full heading needs no room for it (ui_audit.md, LCK-9). Written only when it changes.
-const STRIP_CSV_TITLE = $("li-strip-csv").title;
+const STRIP_CSV_TITLE = $("li-strip-csv").title.replace(/\.$/, "");  // the count follows its own full stop
 function stripInfo(points, tNewest) {
     const r = chart.restart, recent = r && points && tNewest - r.t < num("li-span", 30);
     const text = holding ? "held" : recent ? "started again" : "";
@@ -2278,10 +2298,20 @@ $("li-d-set").addEventListener("click", () => {
     if (!fieldNote("li-d-msg", badFields(["li-d-frames"]))) return;
     send({type: "delta", action: "set", frames: num("li-d-frames", NaN)}, "li-d-msg");
 });
-$("li-hist").addEventListener("change", () => {
-    const h = Math.min(3600, Math.max(10, num("li-hist", 600)));
-    $("li-hist").value = h;
-    send({type: "lockin", history_s: h});
+$("li-hist").addEventListener("change", () => {  // hours on the page, 0.01 to 1000 (plan Section 54)
+    const hours = Math.min(1000, Math.max(0.01, num("li-hist", 10)));
+    $("li-hist").value = hours;
+    send({type: "lockin", history_s: hours * 3600});
+});
+$("li-strip-rec").addEventListener("click", () => {  // Start saving / Stop saving (plan Section 56)
+    if (!cfg || cfg.history_recording === undefined) return;
+    send({type: "lockin", history_record: !cfg.history_recording});
+});
+$("li-strip-clear").addEventListener("click", () => {  // Clear CSV, after asking
+    const kept = cfg && cfg.history_kept ? `${cfg.history_kept} frames` : "everything it holds";
+    if (!confirm(`Delete the gateway's history behind Save CSV (${kept})? This cannot be undone.\n\n` +
+                 "The strip chart on this page is a separate buffer and keeps its points.")) return;
+    send({type: "lockin", history_clear: true});
 });
 $("li-hold").addEventListener("click", () => {
     holding = !holding;

@@ -1,0 +1,432 @@
+// The Meters page's trend log on disk (meters_log.h; framework_plan.md, Section 55).
+#include "meters_log.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <charconv>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <set>
+#include <system_error>
+
+#include "record_files.h"  // fs_path, fs_text: UTF-8 paths
+#include "yyjson.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr size_t kPendRecords = (4u << 20) / sizeof(MlogRecord);  // written once this many are gathered, whatever span
+
+// The readings of the Meters page (meters.js, READINGS): the source of each and its key in that source's message.
+struct Reading {
+    const char* name;
+    const char* src;  // meters, level, spectrum, waveform
+    const char* key;
+};
+const Reading kReadings[] = {{"rms", "meters", "rms"},           {"ac_rms", "meters", "ac_rms"},
+                             {"mean", "meters", "mean"},         {"peak", "meters", "peak"},
+                             {"pkpk", "meters", "pkpk"},         {"max", "meters", "max"},
+                             {"min", "meters", "min"},           {"crest", "meters", "crest"},
+                             {"level", "level", ""},             {"peak_hold", "meters", "peak_hold"},
+                             {"peak_freq", "spectrum", "f1_hz"}, {"freq", "waveform", "freq_hz"},
+                             {"thd", "spectrum", "thd_pct"},     {"thdn", "spectrum", "thdn_pct"},
+                             {"snr", "spectrum", "snr_db"}};
+
+const Reading* reading_of(const std::string& name) {
+    for (const Reading& r : kReadings)
+        if (name == r.name) return &r;
+    return nullptr;
+}
+
+// meters.js, feeds: a meters message feeds the meters and the levels, a readout the spectrum's and the waveform's.
+bool feeds(const Reading* r, const char* source) {
+    const bool meters = std::strcmp(r->src, "meters") == 0 || std::strcmp(r->src, "level") == 0;
+    return std::strcmp(source, "meters") == 0 ? meters : (std::strcmp(source, "readout") == 0 && !meters);
+}
+
+double segment_seconds(const MetersLog* h) { return std::min(3600.0, std::max(h->seconds / 10.0, 1.0)); }
+double pend_seconds(const MetersLog* h) { return std::min(10.0, segment_seconds(h)); }
+double cutoff_of(const MetersLog* h) { return h->last - h->seconds; }  // the records at or after it are kept
+
+void drop_file(MetersLog* h, const std::string& path) {
+    if (h->readers > 0) {
+        h->doomed.push_back(path);
+        return;
+    }
+    std::error_code ec;
+    fs::remove(fs_path(path), ec);
+}
+
+void close_current(MetersLog* h) {
+    if (h->cur != nullptr) {
+        std::fclose(h->cur);
+        h->cur = nullptr;
+    }
+}
+
+void drop_all(MetersLog* h) {
+    close_current(h);
+    for (const auto& s : h->segs) drop_file(h, s.path);
+    h->segs.clear();
+    h->pend.clear();
+    h->has_last = false;
+    h->last = 0.0;
+}
+
+void remove_leftovers(MetersLog* h) {
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(fs_path(h->dir), ec)) {
+        const std::string name = fs_text(e.path().filename());
+        if (name.rfind("seg-", 0) == 0 && name.size() > 8 && name.substr(name.size() - 4) == ".mlg") {
+            std::error_code ec2;
+            fs::remove(e.path(), ec2);
+        }
+    }
+}
+
+void trim(MetersLog* h) {
+    if (!h->has_last) return;
+    const double cut = cutoff_of(h);
+    while (!h->segs.empty() && h->segs.front().last < cut) {
+        if (h->segs.size() == 1) close_current(h);
+        drop_file(h, h->segs.front().path);
+        h->segs.erase(h->segs.begin());
+    }
+}
+
+bool open_segment(MetersLog* h, double first) {
+    std::error_code ec;
+    fs::create_directories(fs_path(h->dir), ec);
+    MlogSegment s;
+    s.path = fs_text(fs_path(h->dir) / ("seg-" + std::to_string(h->next_file++) + ".mlg"));
+    s.first = s.last = first;
+    errno = 0;
+#ifdef _WIN32
+    h->cur = _wfopen(fs_path(s.path).wstring().c_str(), L"wb");
+#else
+    h->cur = std::fopen(s.path.c_str(), "wb");
+#endif
+    if (h->cur == nullptr) {
+        const std::string why = ec ? ec.message() : errno ? std::generic_category().message(errno) : "";
+        h->error = "the log could not be written to " + h->dir + (why.empty() ? "" : ": " + why);
+        return false;
+    }
+    h->segs.push_back(s);
+    return true;
+}
+
+void flush_pending(MetersLog* h) {
+    if (h->pend.empty()) return;
+    if (!h->error.empty()) {
+        h->pend.clear();
+        return;
+    }
+    if (h->cur == nullptr || h->pend.front().t - h->segs.back().first >= segment_seconds(h)) {
+        close_current(h);
+        if (!open_segment(h, h->pend.front().t)) {
+            h->pend.clear();
+            return;
+        }
+    }
+    if (std::fwrite(h->pend.data(), sizeof(MlogRecord), h->pend.size(), h->cur) != h->pend.size()) {
+        h->error = "the log could not be written to " + h->dir + " (the disk may be full)";
+        close_current(h);
+        h->pend.clear();
+        return;
+    }
+    MlogSegment& s = h->segs.back();
+    s.records += h->pend.size();
+    s.bytes += h->pend.size() * sizeof(MlogRecord);
+    s.last = h->pend.back().t;
+    h->pend.clear();
+}
+
+// The trace's number in the table, added when new.
+uint32_t trace_id(MetersLog* h, const MlogTrace& tr) {
+    for (size_t i = 0; i < h->traces.size(); ++i)
+        if (h->traces[i].key == tr.key) {
+            h->traces[i].title = tr.title;  // the page's newest wording
+            return static_cast<uint32_t>(i);
+        }
+    h->traces.push_back(tr);
+    return static_cast<uint32_t>(h->traces.size() - 1);
+}
+
+yyjson_val* at_index(yyjson_val* arr, int i) {
+    return arr != nullptr && yyjson_is_arr(arr) && i >= 0 ? yyjson_arr_get(arr, static_cast<size_t>(i)) : nullptr;
+}
+
+// ISO 8601 with milliseconds, as JavaScript's Date.toISOString of new Date(t * 1000).
+std::string iso_utc(double t) {
+    const double ms_total = std::trunc(t * 1000.0);  // the Date constructor drops the fraction of a millisecond
+    const int64_t ms = static_cast<int64_t>(ms_total);
+    int64_t sec = ms / 1000, frac = ms % 1000;
+    if (frac < 0) {
+        frac += 1000;
+        sec -= 1;
+    }
+    const std::time_t tt = static_cast<std::time_t>(sec);
+    std::tm tm{};
+#ifdef _WIN32
+    gmtime_s(&tm, &tt);
+#else
+    gmtime_r(&tt, &tm);
+#endif
+    char buf[40];
+    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+                  tm.tm_hour, tm.tm_min, tm.tm_sec, static_cast<int>(frac));
+    return buf;
+}
+
+std::string csv_quoted(const std::string& s) {
+    std::string out = "\"";
+    for (char c : s) out += c == '"' ? std::string("\"\"") : std::string(1, c);
+    return out + "\"";
+}
+
+}  // namespace
+
+std::string mlog_js_number(double x) {
+    if (std::isnan(x)) return "NaN";
+    if (std::isinf(x)) return x > 0 ? "Infinity" : "-Infinity";
+    if (x == 0.0) return "0";
+    char buf[64];
+    const auto res = std::to_chars(buf, buf + sizeof(buf), std::fabs(x), std::chars_format::scientific);
+    const std::string sci(buf, res.ptr);  // d.ddde+XX, the shortest digits that read back
+    const size_t e = sci.find('e');
+    std::string digits;
+    for (size_t i = 0; i < e; ++i)
+        if (sci[i] != '.') digits += sci[i];
+    const int n = std::stoi(sci.substr(e + 1)) + 1;  // x = 0.digits x 10^n
+    const int k = static_cast<int>(digits.size());
+    std::string out = x < 0 ? "-" : "";
+    if (k <= n && n <= 21) {
+        out += digits + std::string(static_cast<size_t>(n - k), '0');
+    } else if (0 < n && n <= 21) {
+        out += digits.substr(0, static_cast<size_t>(n)) + "." + digits.substr(static_cast<size_t>(n));
+    } else if (-6 < n && n <= 0) {
+        out += "0." + std::string(static_cast<size_t>(-n), '0') + digits;
+    } else {
+        const int ex = n - 1;
+        out += digits.substr(0, 1);
+        if (k > 1) out += "." + digits.substr(1);
+        out += std::string("e") + (ex < 0 ? "-" : "+") + std::to_string(std::abs(ex));
+    }
+    return out;
+}
+
+double mlog_value(const MlogTrace& tr, const char* source, const std::string& message, bool* fed) {
+    *fed = false;
+    const Reading* r = reading_of(tr.reading);
+    if (r == nullptr || !feeds(r, source)) return NAN;
+    *fed = true;
+    yyjson_doc* doc = yyjson_read(message.data(), message.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    if (doc == nullptr) return NAN;
+    yyjson_val* root = yyjson_doc_get_root(doc);
+    yyjson_val* v = nullptr;
+    if (std::strcmp(r->src, "meters") == 0 || std::strcmp(r->src, "level") == 0) {
+        yyjson_val* c = at_index(yyjson_obj_get(root, "channels"), tr.ch);
+        if (c != nullptr)
+            v = std::strcmp(r->src, "level") == 0
+                    ? yyjson_obj_get(yyjson_obj_get(c, "levels"), (tr.weighting + tr.time).c_str())
+                    : yyjson_obj_get(c, r->key);
+    } else {
+        yyjson_val* m = yyjson_obj_get(root, "measurements");
+        yyjson_val* c = at_index(m != nullptr ? yyjson_obj_get(m, r->src) : nullptr, tr.ch);
+        if (c != nullptr) v = yyjson_obj_get(c, r->key);
+    }
+    double x = v != nullptr && yyjson_is_num(v) ? yyjson_get_num(v) : NAN;
+    yyjson_doc_free(doc);
+    if (!std::isfinite(x)) return NAN;
+    if (tr.unit == "dBFS" && std::strcmp(r->src, "meters") == 0) {
+        // rms values: 20 log10(x sqrt 2), a full-scale sine at 0 dBFS (AES17); peaks: 20 log10(x)
+        const double k = (std::strcmp(r->key, "peak") == 0 || std::strcmp(r->key, "peak_hold") == 0) ? 1.0 : std::sqrt(2.0);
+        return x > 0 ? 20.0 * std::log10(x * k) : NAN;
+    }
+    if (tr.unit == "dB" && std::strcmp(r->key, "crest") == 0) return x > 0 ? 20.0 * std::log10(x) : NAN;
+    return x;
+}
+
+void mlog_set_page_traces(MetersLog* h, int page, const std::vector<MlogTrace>& traces) {
+    std::vector<std::string> keys;
+    for (const MlogTrace& tr : traces) {
+        if (reading_of(tr.reading) == nullptr || tr.key.empty()) continue;
+        trace_id(h, tr);
+        keys.push_back(tr.key);
+    }
+    if (keys.empty())
+        h->page_keys.erase(page);
+    else
+        h->page_keys[page] = keys;
+}
+
+void mlog_page_closed(MetersLog* h, int page) { h->page_keys.erase(page); }
+
+size_t mlog_traces_now(const MetersLog* h) {
+    std::set<std::string> keys;
+    for (const auto& [page, ks] : h->page_keys) keys.insert(ks.begin(), ks.end());
+    return keys.size();
+}
+
+void mlog_set_seconds(MetersLog* h, double seconds) {
+    h->seconds = seconds;
+    trim(h);
+}
+
+void mlog_sample(MetersLog* h, const std::string& folder, const char* source, const std::string& message, double t) {
+    if (!h->enabled || !h->recording || folder.empty() || h->page_keys.empty()) return;
+    const std::string dir = fs_text(fs_path(folder) / "meters_log");
+    if (dir != h->dir) {  // a new data folder (or the first values): start there, without an earlier run's files
+        drop_all(h);
+        h->dir = dir;
+        h->error.clear();
+        remove_leftovers(h);
+    }
+    if (!h->error.empty()) return;  // writing failed: nothing more until Clear or another folder
+    const size_t before = h->pend.size();
+    std::set<std::string> done;
+    for (const auto& [page, keys] : h->page_keys)
+        for (const std::string& key : keys) {
+            if (!done.insert(key).second) continue;  // a trace two pages show is logged once
+            for (size_t i = 0; i < h->traces.size(); ++i) {
+                if (h->traces[i].key != key) continue;
+                bool fed = false;
+                const double v = mlog_value(h->traces[i], source, message, &fed);
+                if (fed) h->pend.push_back({t, v, static_cast<uint32_t>(i), 0});
+                break;
+            }
+        }
+    if (h->pend.size() == before) return;  // the message feeds none of the traces
+    h->last = h->has_last ? std::max(h->last, t) : t;  // a clock set back does not shorten the log
+    h->has_last = true;
+    if (h->pend.back().t - h->pend.front().t >= pend_seconds(h) || h->pend.size() >= kPendRecords) flush_pending(h);
+    trim(h);
+}
+
+void mlog_set_recording(MetersLog* h, bool on) {
+    if (h->recording && !on) {
+        flush_pending(h);
+        if (h->cur != nullptr) std::fflush(h->cur);
+    }
+    h->recording = on;
+}
+
+void mlog_clear(MetersLog* h) {
+    drop_all(h);
+    h->error.clear();
+}
+
+uint64_t mlog_records(const MetersLog* h) {
+    if (!h->has_last) return 0;
+    const double cut = cutoff_of(h);
+    uint64_t n = 0;
+    for (const auto& s : h->segs) {
+        if (s.first >= cut) {
+            n += s.records;
+            continue;
+        }
+        // the oldest segment, partly older than the length: its records are spread evenly enough to count by time
+        if (s.last >= cut && s.last > s.first)
+            n += static_cast<uint64_t>(std::llround(static_cast<double>(s.records) * (s.last - cut) / (s.last - s.first)));
+    }
+    for (const MlogRecord& r : h->pend) n += r.t >= cut;
+    return n;
+}
+
+uint64_t mlog_bytes(const MetersLog* h) {
+    uint64_t n = 0;
+    for (const auto& s : h->segs) n += s.bytes;
+    return n;
+}
+
+bool mlog_view(MetersLog* h, MlogView* v) {
+    if (!h->has_last || !h->error.empty()) return false;
+    flush_pending(h);
+    if (h->segs.empty() || !h->error.empty()) return false;
+    if (h->cur != nullptr) std::fflush(h->cur);
+    v->paths.clear();
+    v->bytes.clear();
+    for (const auto& s : h->segs) {
+        v->paths.push_back(s.path);
+        v->bytes.push_back(s.bytes);
+    }
+    v->cutoff = cutoff_of(h);
+    v->traces = h->traces;
+    ++h->readers;
+    return true;
+}
+
+void mlog_release(MetersLog* h) {
+    if (h->readers > 0) --h->readers;
+    if (h->readers > 0) return;
+    for (const auto& p : h->doomed) {
+        std::error_code ec;
+        fs::remove(fs_path(p), ec);
+    }
+    h->doomed.clear();
+}
+
+bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversion>* conv, const std::string& calibration,
+                    const std::function<bool(const std::string&)>& sink) {
+    const bool physical = conv != nullptr;
+    std::string out = std::string("time_utc,seconds,trace,value,unit") + (physical ? ",value_fs,unit_fs,calibration" : "") +
+                      "\r\n";
+    const std::string cal = physical ? "," + csv_quoted(calibration) : "";
+    bool have_first = false;
+    double first = 0.0;
+    std::vector<MlogRecord> buf(4096);
+    for (size_t k = 0; k < v.paths.size(); ++k) {
+#ifdef _WIN32
+        std::FILE* f = _wfopen(fs_path(v.paths[k]).wstring().c_str(), L"rb");
+#else
+        std::FILE* f = std::fopen(v.paths[k].c_str(), "rb");
+#endif
+        if (f == nullptr) return false;
+        uint64_t left = v.bytes[k] / sizeof(MlogRecord);  // what the view saw; later records are the next CSV's
+        while (left > 0) {
+            const size_t want = static_cast<size_t>(std::min<uint64_t>(left, buf.size()));
+            if (std::fread(buf.data(), sizeof(MlogRecord), want, f) != want) {
+                std::fclose(f);
+                return false;
+            }
+            left -= want;
+            for (size_t i = 0; i < want; ++i) {
+                const MlogRecord& r = buf[i];
+                if (r.t < v.cutoff || r.id >= v.traces.size()) continue;
+                if (!have_first) {
+                    first = r.t;
+                    have_first = true;
+                }
+                const MlogTrace& tr = v.traces[r.id];
+                const bool has = std::isfinite(r.v);
+                std::string value = has ? mlog_js_number(r.v) : "", unit = tr.unit;
+                if (physical) {
+                    const auto c = conv->find(tr.key);
+                    if (c != conv->end()) {
+                        unit = c->second.unit;
+                        if (has)
+                            value = mlog_js_number(c->second.exp ? std::pow(10.0, r.v / 20.0) * c->second.a
+                                                                 : r.v * c->second.a + c->second.b);
+                    }
+                }
+                char secs[48];
+                std::snprintf(secs, sizeof(secs), "%.3f", r.t - first);
+                out += iso_utc(r.t) + "," + secs + "," + csv_quoted(tr.title) + "," + value + "," + unit;
+                if (physical) out += "," + (has ? mlog_js_number(r.v) : std::string()) + "," + tr.unit + cal;
+                out += "\r\n";
+                if (out.size() >= (1u << 20)) {
+                    if (!sink(out)) {
+                        std::fclose(f);
+                        return false;
+                    }
+                    out.clear();
+                }
+            }
+        }
+        std::fclose(f);
+    }
+    return out.empty() || sink(out);
+}

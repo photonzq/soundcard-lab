@@ -67,6 +67,8 @@ main.generator > .diagram-panel {
     background: color-mix(in srgb, var(--accent-dark1) 9%, white);
 }
 .junction.playing { outline: 2px solid var(--accent-dark1); outline-offset: 1px; }
+/* The row a sweep of the Sweeps page holds while it runs ("Sweep stimulus"): dashed, as lent for the sweep. */
+.block.held { border-style: dashed; }
 
 .junction {
     position: absolute;

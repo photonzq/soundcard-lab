@@ -783,7 +783,9 @@ static void pump() {
                     // the newest, so a newer one takes the place of one still waiting (interfaces.md, Section 8.11)
                     if (view_wanted(V_READOUT) && t >= t_readout) {
                         t_readout = t + 0.2;
-                        send_view_newest(V_READOUT, KEY_READOUT, main_readout());
+                        std::string readout = main_readout();
+                        meters_log_readout(readout);  // the Meters trend's traces from the readout (plan Section 55)
+                        send_view_newest(V_READOUT, KEY_READOUT, std::move(readout));
                     }
                 }
                 if (G->engine) preview_tick(t);
@@ -887,8 +889,8 @@ void gw_page_message(int page, const char* text, size_t len) {
 }
 
 void gw_page_closed(int page) {
-    (void)page;
     gw_lock();
+    meters_log_page_closed(page);  // its trend's traces leave the meters log (plan Section 55)
     gw_log("page disconnected (%d open)", page_count());
     gw_unlock();
 }

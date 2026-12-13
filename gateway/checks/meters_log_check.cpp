@@ -1,0 +1,242 @@
+// Checks of the Meters trend's log on disk (src/meters_log.h; framework_plan.md, Section 55), in a temporary folder:
+// numbers written as JavaScript writes them, each trace's value taken from a meters or readout message by the page's
+// rules, the union of the pages' traces, a closed page's traces leaving, the length kept by whole segments, the CSV
+// as the page's Save CSV wrote it (in full-scale terms, and converted for physical units), Clear and its deferral while
+// a download reads, another data folder and an earlier run's files, a folder that cannot be written, and nothing
+// written while it is off. Each check prints value, reference, error and tolerance.
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "meters_log.h"
+
+namespace fs = std::filesystem;
+
+static int g_checks = 0, g_failed = 0;
+static void check(const std::string& what, double value, double ref, double tol) {
+    const double err = std::fabs(value - ref);
+    const bool ok = err <= tol || (std::isnan(value) && std::isnan(ref));
+    ++g_checks;
+    if (!ok) ++g_failed;
+    std::printf("  %s %s: value %.12g, reference %.12g, error %.3g, tolerance %.3g\n", ok ? "ok  " : "FAIL", what.c_str(),
+                value, ref, err, tol);
+}
+static void check_text(const std::string& what, const std::string& value, const std::string& ref) {
+    ++g_checks;
+    const bool ok = value == ref;
+    if (!ok) ++g_failed;
+    std::printf("  %s %s: value \"%s\", reference \"%s\"\n", ok ? "ok  " : "FAIL", what.c_str(), value.c_str(), ref.c_str());
+}
+
+static MlogTrace trace(const std::string& reading, int ch, const std::string& unit, const std::string& w = "a",
+                       const std::string& tm = "f") {
+    MlogTrace t;
+    t.reading = reading;
+    t.ch = ch;
+    t.unit = unit;
+    t.weighting = w;
+    t.time = tm;
+    t.key = reading + "|" + std::to_string(ch) + "|" + unit + (reading == "level" ? "|" + w + "|" + tm : "");
+    t.title = "Channel " + std::to_string(ch + 1) + ": " + reading;
+    return t;
+}
+// A meters message of two channels: rms r, peak p, crest c, LAF level l (null when l is NaN).
+static std::string meters_msg(double r, double p, double c, double l) {
+    char buf[600];
+    const std::string lv = std::isnan(l) ? "null" : std::to_string(l);
+    std::snprintf(buf, sizeof(buf),
+                  "{\"type\":\"meters\",\"channels\":[{\"rms\":%.17g,\"peak\":%.17g,\"crest\":%.17g,\"levels\":{\"af\":%s,"
+                  "\"zf\":-50.0}},{\"rms\":0.25,\"peak\":0.5,\"crest\":2.0,\"levels\":{\"af\":-60.0}}]}",
+                  r, p, c, lv.c_str());
+    return buf;
+}
+static std::vector<std::string> csv_lines(MetersLog* h, const std::map<std::string, MlogConversion>* conv = nullptr,
+                                          const std::string& cal = "") {
+    MlogView v;
+    std::vector<std::string> out;
+    if (!mlog_view(h, &v)) return out;
+    std::string all;
+    mlog_write_csv(v, conv, cal, [&](const std::string& s) { all += s; return true; });
+    mlog_release(h);
+    std::istringstream in(all);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        out.push_back(line);
+    }
+    return out;
+}
+static int seg_files(const fs::path& dir) {
+    int n = 0;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir, ec)) n += e.path().extension() == ".mlg";
+    return n;
+}
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    const fs::path base = fs::temp_directory_path() / ("scm-meters-log-check-" + std::to_string(std::rand()));
+    fs::create_directories(base);
+    const std::string folder = base.string();
+    const fs::path dir = base / "meters_log";
+
+    std::printf("numbers as JavaScript writes them (String(x))\n");
+    const std::pair<double, const char*> nums[] = {{0.0, "0"},         {-0.0, "0"},       {1.0, "1"},
+                                                   {-1.5, "-1.5"},     {0.1, "0.1"},      {1e21, "1e+21"},
+                                                   {1e20, "100000000000000000000"},       {1e-7, "1e-7"},
+                                                   {0.000001, "0.000001"}, {123.456, "123.456"},
+                                                   {-3.0102999566398116, "-3.0102999566398116"}, {2.5e-10, "2.5e-10"}};
+    for (const auto& [x, ref] : nums) check_text(std::string("String(") + ref + ")", mlog_js_number(x), ref);
+
+    std::printf("a trace's value from its message, by the page's rules\n");
+    const std::string mm = meters_msg(0.5, 0.8, 1.6, -42.5);
+    bool fed = false;
+    check("RMS in dBFS: 20 log10(0.5 sqrt 2)", mlog_value(trace("rms", 0, "dBFS"), "meters", mm, &fed),
+          20 * std::log10(0.5 * std::sqrt(2.0)), 1e-12);
+    check("  fed by a meters message (1 = yes)", fed ? 1 : 0, 1, 0);
+    check("RMS in FS", mlog_value(trace("rms", 0, "FS"), "meters", mm, &fed), 0.5, 0);
+    check("peak in dBFS: 20 log10(0.8)", mlog_value(trace("peak", 0, "dBFS"), "meters", mm, &fed), 20 * std::log10(0.8),
+          1e-12);
+    check("crest factor in dB: 20 log10(1.6)", mlog_value(trace("crest", 0, "dB"), "meters", mm, &fed),
+          20 * std::log10(1.6), 1e-12);
+    check("LAF level of channel 1", mlog_value(trace("level", 0, "dBFS", "a", "f"), "meters", mm, &fed), -42.5, 0);
+    check("LZF level of channel 1", mlog_value(trace("level", 0, "dBFS", "z", "f"), "meters", mm, &fed), -50.0, 0);
+    check("channel 2's RMS in FS", mlog_value(trace("rms", 1, "FS"), "meters", mm, &fed), 0.25, 0);
+    check("a level without signal (null): no value", mlog_value(trace("level", 0, "dBFS"), "meters",
+          meters_msg(0.5, 0.8, 1.6, NAN), &fed), NAN, 0);
+    check("an rms of 0 in dBFS: no value", mlog_value(trace("rms", 0, "dBFS"), "meters", meters_msg(0, 0, 1, -1), &fed),
+          NAN, 0);
+    check("a channel the message lacks: no value", mlog_value(trace("rms", 5, "FS"), "meters", mm, &fed), NAN, 0);
+    const std::string ro = "{\"type\":\"readout\",\"measurements\":{\"spectrum\":[{\"f1_hz\":997.5,\"thd_pct\":0.0123,"
+                           "\"snr_db\":null}],\"waveform\":[{\"freq_hz\":1000.25}]}}";
+    check("peak frequency from a readout", mlog_value(trace("peak_freq", 0, "Hz"), "readout", ro, &fed), 997.5, 0);
+    check("THD from a readout", mlog_value(trace("thd", 0, "%"), "readout", ro, &fed), 0.0123, 0);
+    check("frequency by crossings from a readout", mlog_value(trace("freq", 0, "Hz"), "readout", ro, &fed), 1000.25, 0);
+    check("SNR null: no value", mlog_value(trace("snr", 0, "dB"), "readout", ro, &fed), NAN, 0);
+    mlog_value(trace("peak_freq", 0, "Hz"), "meters", mm, &fed);
+    check("a meters message does not feed a spectrum reading (1 = fed)", fed ? 1 : 0, 0, 0);
+    mlog_value(trace("rms", 0, "FS"), "readout", ro, &fed);
+    check("a readout does not feed a meters reading (1 = fed)", fed ? 1 : 0, 0, 0);
+
+    std::printf("off: nothing written\n");
+    MetersLog h;
+    mlog_set_page_traces(&h, 1, {trace("rms", 0, "dBFS")});
+    mlog_sample(&h, folder, "meters", mm, 1000.0);
+    check("records while off", static_cast<double>(mlog_records(&h)), 0, 0);
+    check("files while off", seg_files(dir), 0, 0);
+
+    std::printf("saving off at the start: nothing written until Start saving (plan Section 56)\n");
+    h.enabled = true;
+    mlog_sample(&h, folder, "meters", mm, 1000.0);
+    check("records while not saving", static_cast<double>(mlog_records(&h)), 0, 0);
+    mlog_set_recording(&h, true);
+
+    std::printf("the pages' traces: their union, each once\n");
+    mlog_set_page_traces(&h, 1, {trace("rms", 0, "dBFS"), trace("level", 0, "dBFS")});
+    mlog_set_page_traces(&h, 2, {trace("rms", 0, "dBFS"), trace("peak_freq", 0, "Hz")});
+    check("traces logged now: three, one shown by both pages", static_cast<double>(mlog_traces_now(&h)), 3, 0);
+    const double t0 = 1765584000.0;  // 2025-12-13T00:00:00Z
+    mlog_sample(&h, folder, "meters", mm, t0);
+    check("a meters message: a value for each of the two meters traces", static_cast<double>(mlog_records(&h)), 2, 0);
+    mlog_sample(&h, folder, "readout", ro, t0 + 0.1);
+    check("a readout: the peak frequency's value", static_cast<double>(mlog_records(&h)), 3, 0);
+    auto rows = csv_lines(&h);
+    check("CSV lines: header and 3 rows", static_cast<double>(rows.size()), 4, 0);
+    check_text("CSV header", rows.empty() ? "" : rows[0], "time_utc,seconds,trace,value,unit");
+    check_text("first row", rows.size() > 1 ? rows[1] : "",
+               "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: rms\",-3.0102999566398116,dBFS");
+    check_text("third row, the readout's", rows.size() > 3 ? rows[3] : "",
+               "2025-12-13T00:00:00.100Z,0.100,\"Channel 1: peak_freq\",997.5,Hz");
+    std::printf("a page closed: its traces leave\n");
+    mlog_page_closed(&h, 2);
+    check("traces logged now", static_cast<double>(mlog_traces_now(&h)), 2, 0);
+    mlog_sample(&h, folder, "readout", ro, t0 + 0.2);
+    check("a readout now feeds none: records unchanged", static_cast<double>(mlog_records(&h)), 3, 0);
+
+    std::printf("the CSV under physical units: each trace converted as the page says\n");
+    std::map<std::string, MlogConversion> conv;
+    conv[trace("rms", 0, "dBFS").key] = {"dBV", 1.0, -3.0103, false};
+    conv[trace("level", 0, "dBFS").key] = {"dB SPL", 1.0, 120.0, false};
+    rows = csv_lines(&h, &conv, "Bench mic, dB SPL");
+    check_text("header with the full-scale columns", rows.empty() ? "" : rows[0],
+               "time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration");
+    check_text("the rms row: plus the offset, in dBV", rows.size() > 1 ? rows[1] : "",
+               "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: rms\"," + mlog_js_number(-3.0102999566398116 - 3.0103) +
+                   ",dBV,-3.0102999566398116,dBFS,\"Bench mic, dB SPL\"");
+    check_text("the readout's row, no conversion given: as it is", rows.size() > 3 ? rows[3] : "",
+               "2025-12-13T00:00:00.100Z,0.100,\"Channel 1: peak_freq\",997.5,Hz,997.5,Hz,\"Bench mic, dB SPL\"");
+    MlogConversion peak_v = {"V", 2.0, 0.0, true};
+    std::map<std::string, MlogConversion> conv2 = {{trace("rms", 0, "dBFS").key, peak_v}};
+    rows = csv_lines(&h, &conv2, "x");
+    check_text("a peak kept in dBFS shown as a value: 10^(v/20) x factor", rows.size() > 1 ? rows[1] : "",
+               "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: rms\"," +
+                   mlog_js_number(std::pow(10.0, -3.0102999566398116 / 20.0) * 2.0) +
+                   ",V,-3.0102999566398116,dBFS,\"x\"");
+
+    std::printf("Clear while a download reads: the files wait for its end\n");
+    MlogView v;
+    mlog_view(&h, &v);
+    mlog_clear(&h);
+    check("after Clear: records", static_cast<double>(mlog_records(&h)), 0, 0);
+    check("after Clear, the view out: its file still there", seg_files(dir), 1, 0);
+    mlog_release(&h);
+    check("after the release: no file", seg_files(dir), 0, 0);
+
+    std::printf("the length kept: 10 s, values every 0.1 s for 30 s, segments of 1 s\n");
+    mlog_set_seconds(&h, 10.0);
+    mlog_set_page_traces(&h, 1, {trace("rms", 0, "FS")});
+    for (int i = 0; i <= 300; ++i) mlog_sample(&h, folder, "meters", mm, t0 + 0.1 * i);
+    rows = csv_lines(&h);
+    // the newest at 30.0 s, the length reaching back to 20.0 s: the values at 20.0 to 30.0 s, both ends included,
+    // up to the rounding of 0.1 i
+    check("rows within the length (10 s at 10 values a second, both ends)", static_cast<double>(rows.size()) - 1, 101, 1);
+    check("segment files: about 11 seconds' worth", seg_files(dir), 11, 1);
+    check("the state's count of records, counted from the files' spans", static_cast<double>(mlog_records(&h)), 101, 2);
+
+    std::printf("Stop saving keeps the log; Start saving continues it, with a gap\n");
+    mlog_clear(&h);
+    mlog_set_seconds(&h, 36000.0);
+    mlog_sample(&h, folder, "meters", mm, t0);
+    mlog_set_recording(&h, false);
+    check("after Stop saving: the records gathered are written (files)", seg_files(dir), 1, 0);
+    mlog_sample(&h, folder, "meters", mm, t0 + 1.0);
+    check("  a value while not saving is not written (records)", static_cast<double>(mlog_records(&h)), 1, 0);
+    mlog_set_recording(&h, true);
+    mlog_sample(&h, folder, "meters", mm, t0 + 2.0);
+    rows = csv_lines(&h);
+    check("after Start saving: appended (rows)", static_cast<double>(rows.size()) - 1, 2, 0);
+    check_text("  the second row at 2 s, the gap kept", rows.size() > 2 ? rows[2].substr(0, 30) : "",
+               "2025-12-13T00:00:02.000Z,2.000");
+
+    std::printf("another data folder; the files of an earlier run\n");
+    const fs::path other = base / "other";
+    fs::create_directories(other / "meters_log");
+    std::ofstream(other / "meters_log" / "seg-77.mlg") << "an earlier run";
+    std::ofstream(other / "meters_log" / "notes.txt") << "not ours";
+    mlog_sample(&h, other.string(), "meters", mm, t0 + 40.0);
+    check("the old folder's files deleted", seg_files(dir), 0, 0);
+    csv_lines(&h);
+    check("the new folder: the earlier run's file gone, one new", seg_files(other / "meters_log"), 1, 0);
+    check("  a file that is not a segment stays (1 = yes)", fs::exists(other / "meters_log" / "notes.txt") ? 1 : 0, 1, 0);
+
+    std::printf("a folder that cannot be written\n");
+    MetersLog bad;
+    bad.enabled = true;
+    bad.recording = true;
+    mlog_set_page_traces(&bad, 1, {trace("rms", 0, "FS")});
+    std::ofstream(base / "a_file") << "x";
+    mlog_sample(&bad, (base / "a_file").string(), "meters", mm, t0);
+    check("a view when the values cannot be written (1 = taken)", mlog_view(&bad, &v) ? 1 : 0, 0, 0);
+    check("an error is said (1 = yes)", bad.error.empty() ? 0 : 1, 1, 0);
+    std::printf("  (the error: %s)\n", bad.error.c_str());
+
+    mlog_clear(&h);
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    std::printf("%d checks, %d failed\n", g_checks, g_failed);
+    return g_failed == 0 ? 0 : 1;
+}

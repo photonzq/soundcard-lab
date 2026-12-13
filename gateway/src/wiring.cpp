@@ -109,6 +109,13 @@ static void sweep_set_source_message(int k, const char* msg) {
     if (GenSource* s = gen_source_data(k)) s->message = msg ? msg : "";
 }
 
+// A sweep of two tones takes the first of engine sources 0 to 5 that is neither switched on nor playing
+// (interfaces.md, Section 26.3).
+static bool sweep_source_busy(int k) {
+    const GenSource* s = gen_source_data(k);
+    return ((gen_source_playing() >> k) & 1u) != 0 || (s != nullptr && s->on);
+}
+
 void gw_wire_parts() {
     lockin_set_snapshot_hook(snapshot_to_impedance);
     gen_set_delta_source_hook(delta_source);
@@ -125,7 +132,7 @@ void gw_wire_parts() {
     sweep_set_filter_hook(sweep_filter_response);
     static const SweepGeneratorHooks kSweepGenHooks = {
         sweep_shared_warning, sweep_save_tone0, sweep_set_tone0_message,
-        sweep_save_source, sweep_restore_source, sweep_set_source_message,
+        sweep_save_source, sweep_restore_source, sweep_set_source_message, sweep_source_busy,
     };
     sweep_set_generator_hooks(kSweepGenHooks);
 
@@ -145,6 +152,7 @@ void gw_wire_parts() {
 
     // The Files part keeps the lock-in history (gateway.py: self.files.lockin_history.add and set_lockin_history) and
     // lists the snapshots beside the recordings (datafiles.listing).
-    lockin_set_history_hooks(files_lockin_history_add, files_lockin_history_seconds);
+    lockin_set_history_hooks(files_lockin_history_add, files_lockin_history_seconds, files_lockin_history_clear,
+                             files_lockin_history_record);
     record_web_set_snapshots_hook(snapshot_listing);
 }

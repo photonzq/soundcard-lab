@@ -8686,17 +8686,166 @@ are left `null` if the early or late energy is zero.
 | Decay curve transport | Downsampled every 5 ms, rounded to 0.01 dB, up to Lundeby crossing; full rate | Every 5 ms (`decay_step_ms = 5.0`), up to the crossing |
 | Where shown | Collapsible **Room acoustics** panel on the FRA page (table, Schroeder decay plot, CSV); separate page | Collapsible panel on the FRA page, hidden in stepped mode, with **Save CSV** (`fra-run-<run>-room.csv`) |
 
-**Checks.** `gateway/checks/room_acoustics_check.cpp` tests synthetic exponential decays (0.8 s, 0.25 s and 1.2 s) in
-broadband and octave bands against closed-form EDT, $T_{20}$, $T_{30}$, $C_{50}$, $C_{80}$, $D_{50}$ and $T_s$; verifies
-Lundeby truncation and compensation in white noise at several SNRs (checking the 20 / 35 / 45 dB INR gates and the
-still-decaying-tail note); checks the time-reversed filter's $BT < 4$ warning, start-time detection, two-slope
-curvature, all-zero and too-short guards, and `fra_room` JSON formatting (54 checks pass, and all 23 gateway check
-executables pass). `frontend/checks/fra_page_check.js` checks the Room acoustics panel: table rows, band selection,
+**Checks.** `gateway/checks/room_acoustics_check.cpp` tests synthetic exponential decays of Gaussian noise ($T = 0.8$ s,
+and 0.08 s for the short-decay guard) in the broadband and the octave bands against the closed-form $\mathrm{EDT}$,
+$T_{20}$, $T_{30}$, $C_{50}$, $C_{80}$, $D_{50}$ and $T_s$. It verifies Lundeby's truncation and compensation over noise
+floors 60 dB and 30 dB under the start, with the INR gates and the note of a record that ends before the noise. It also
+checks the start-time detection, the octave bands' edges, the curvature of a straight decay, the all-zero, partial and
+too-narrow guards, the means of 32 independent rooms, and the `fra_room` message and its replay (71 checks pass, and
+all 28 gateway check programs pass). Its noise is the same on every compiler, and its statistical tolerances come from
+1000 rooms; the next paragraphs say why.
+`frontend/checks/fra_page_check.js` checks the Room acoustics panel: table rows, band selection,
 row click syncing, Schroeder decay canvas rendering, hover readout, note display, empty/message states, folding state,
 stepped-mode hiding and CSV export (18 new checks pass, all 21 frontend Node checks pass).
 `frontend/checks/fra_live_check.py` runs a live sweep through the engine and gateway and checks `fra_room` delivery,
 expected octave bands, monotonic non-increasing decay curves starting at 0 dB, INR gates, physical parameter bounds and
 replay to a second joining page (9 new checks, 126 live checks total pass).
+
+**Why the check failed with gcc: rooms that differed between compilers, and tolerances under two standard
+deviations.** On the Linux computer, built with gcc, `room_acoustics_check` failed, while the same source passed all
+its checks when built with MSVC on Windows. The synthetic rooms are Gaussian noise. Its uniform source is `std::mt19937`,
+whose output for a given seed the C++ standard fixes. The noise itself came from `std::normal_distribution`, whose
+algorithm the standard leaves to the library: libstdc++ (gcc's library) uses Marsaglia's polar method on
+`generate_canonical`, and MSVC's library uses its own. The same seed therefore gave different rooms on the two
+compilers. Reproducing libstdc++'s generator inside the old check and building it with MSVC fails exactly one of its
+54 checks: the mean $T_{30}$ of eight rooms in the octaves from 125 Hz to 8 kHz, whose largest relative error was
+0.0549 (the 250 Hz octave, mean 0.844 s) against a tolerance of 0.04. Over the same 1000 seeds, libstdc++'s generator,
+MSVC's and the check's new one give the same statistics within their standard errors. At 250 Hz, for example, the bias
+of $T_{30}$ is $+0.62$, $+0.54$ and $+0.43$ %, each with a standard error of $0.13$ %. Neither compiler computes anything
+wrong. The tolerances had been set on the one set of rooms that MSVC produced, and several of them lay within two
+standard deviations of the scatter that any set of rooms has.
+
+**The noise is now the same on every compiler.** The check draws its normal values by the Box–Muller transform from the
+raw 32-bit outputs $m_1, m_2$ of `std::mt19937`, which every standard library computes alike:
+
+$$
+u_j = \frac{m_j + 1/2}{2^{32}} \in (0, 1), \qquad
+z_1 = \sqrt{-2 \ln u_1}\,\cos 2\pi u_2, \qquad
+z_2 = \sqrt{-2 \ln u_1}\,\sin 2\pi u_2. \tag{226}
+$$
+
+Only `std::log`, `std::cos` and `std::sin` remain library-dependent, and only in the last bit, so both compilers now
+compute the same rooms to rounding.
+
+**One room's scatter falls as $1/\sqrt{BT}$.** To set the tolerances from statistics rather than from one draw,
+`scripts_archive/room_acoustics_stats.cpp` analyses 1000 independent rooms of the kind the check's full impulse builds.
+Each room is a direct sound at 10 ms, 20 dB above the reverberation's start, then the reverberation from 12 ms with
+$T = 0.8$ s, a floor 70 dB under it, 20 Hz to 20 kHz at 48 kHz, periodic-noise excitation. Table 109 and Figure 153 give
+the results. Over all nine bands, one room's standard deviation of each decay time relative to $T$ follows
+
+$$
+\frac{\sigma_X}{T} \approx \frac{k_X}{\sqrt{B\,T}}, \qquad
+k_\mathrm{EDT} = 1.58, \quad k_{T_{20}} = 0.80, \quad k_{T_{30}} = 0.50, \tag{227}
+$$
+
+where $B = f_2 - f_1$ is the band's width. For an octave of Eq. (168), $B = (10^{0.15} - 10^{-0.15})\,f_m = 0.7046\,f_m$;
+for the broadband from 20 Hz to 20 kHz, $B = 19\,980$ Hz. Each $k$ is the mean over the nine bands, which spread from
+1.51 to 1.65, 0.78 to 0.81 and 0.49 to 0.52. The decay of a band of noise of width $B$ that lasts about $T$ carries of
+the order of $BT$ independent samples, so its relative fluctuations go as $1/\sqrt{BT}$. For the 63 Hz octave,
+$B = 0.7046 \times 63.10\ \mathrm{Hz} = 44.46$ Hz and $BT = 35.57$, so $\sigma_{T_{30}}/T = 0.50/\sqrt{35.57} = 0.084$
+(measured 0.0836). A longer evaluation range averages more of the decay: $T_{30}$ scatters three times less than
+$\mathrm{EDT}$.
+
+**The low octaves read long by about $1/(BT)$.** The mean of $T_{30}$ over the 1000 rooms is longer than $T$, by
+$+2.54$ % at 63 Hz, $+1.43$ % at 125 Hz and $+0.43$ % at 250 Hz. These are 10, 7.5 and 3 standard errors, so the bias
+is real; in the bands from 2 kHz up it is under 0.1 %. Part of it is Jensen's inequality. The fit returns a slope
+$\hat b = b\,(1 + \varepsilon)$ with $\mathrm{E}[\varepsilon] = 0$, and $T = -60/b$ is a convex function of it. To second
+order, with $\sigma_T/T \approx \sigma_b/\lvert b\rvert$:
+
+$$
+\mathrm{E}[\hat T] = \mathrm{E}\!\left[\frac{-60}{b\,(1 + \varepsilon)}\right]
+= T\,\mathrm{E}\!\left[1 - \varepsilon + \varepsilon^2 - \dots\right]
+\approx T\left(1 + \frac{\sigma_T^2}{T^2}\right). \tag{228}
+$$
+
+With Eq. (227), the relative bias is $\sigma_T^2/T^2 \approx k_{T_{30}}^2/(BT) = 0.25/(BT)$. For the 63 Hz octave it is
+$0.0836^2 = 0.70$ %, less than a third of the $2.54$ % measured. The rest comes mostly from
+the evaluation range. ISO 3382-1 places the range where the measured curve itself crosses $-5$ and $-35$ dB [AC1], so
+the range's ends depend on the same fluctuations that the fit measures. A second estimate, fitted over the fixed window
+where the true decay lies between $-5$ and $-35$ dB (70 ms to 470 ms after the start), halves the bias. Least-squares
+fits of
+
+$$
+\frac{\mathrm{E}[\hat T_{30}] - T}{T} \approx \frac{c}{B\,T}, \tag{229}
+$$
+
+weighted by the inverse squared standard errors, give $c = 0.92$ for ISO's range found on the curve itself and
+$c = 0.42$ for the fixed window. At 63 Hz, $0.92/35.57 = 2.6$ %, against $2.54 \pm 0.26$ % measured.
+The fixed window's $0.42/(BT)$ is still above
+Jensen's $0.25/(BT)$ by about $0.2/(BT)$. That excess is $+0.56 \pm 0.26$ % at 63 Hz and $+0.31 \pm 0.18$ % at 125 Hz,
+about two standard errors each, and its cause has not been traced. $\mathrm{EDT}$ and $T_{20}$ read longer still at low
+$BT$: $+6.6$ % and $+4.4$ % at 63 Hz, $+3.1$ % and $+2.5$ % at 125 Hz. The clarity values have small biases of their
+own: $+0.014$ dB for $C_{50}$, $+0.009$ dB for $C_{80}$ and $-0.11$ ms for $T_s$. These come from the direct sound,
+which carries 3.6 % of the energy 2 ms before the reverberation; the exact values are those of the exponential alone.
+For a real room measured once, the 63 Hz octave's $T_{30}$ at $T = 0.8$ s thus reads about 2.5 % long, which is small
+beside one room's scatter of 8 %. Averaging $N$ positions shrinks the scatter by $\sqrt{N}$ but leaves this bias, which
+the gateway does not correct. Choosing the range on the curve is what ISO 3382-1 prescribes, so it stays.
+
+*Table 109. One room's scatter and the bias of the mean over 1000 synthetic rooms ($T = 0.8$ s), per band. $\sigma/T$
+is one room's standard deviation relative to $T$. The bias of the mean of $T_{30}$ is given over ISO 3382's range on
+the curve itself and over the fixed window, each with one standard error, beside Jensen's term
+$(\sigma_{T_{30}}/T)^2$ of Eq. (228). Program: `scripts_archive/room_acoustics_stats.cpp`; numbers:
+`scripts_archive/room_tolerance_numbers.py`.*
+
+| Band | $B$ (Hz) | $BT$ | $\sigma_\mathrm{EDT}/T$ (%) | $\sigma_{T_{20}}/T$ (%) | $\sigma_{T_{30}}/T$ (%) | Bias of $T_{30}$, ISO range (%) | Bias of $T_{30}$, fixed window (%) | $(\sigma_{T_{30}}/T)^2$ (%) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Broadband | 19 980 | 15 984 | 1.26 | 0.62 | 0.41 | $+0.02 \pm 0.01$ | $+0.02 \pm 0.01$ | 0.00 |
+| 63 Hz | 44.5 | 35.6 | 26.5 | 13.1 | 8.36 | $+2.54 \pm 0.26$ | $+1.26 \pm 0.26$ | 0.70 |
+| 125 Hz | 88.7 | 71.0 | 19.6 | 9.39 | 5.94 | $+1.43 \pm 0.19$ | $+0.66 \pm 0.18$ | 0.35 |
+| 250 Hz | 177.0 | 141.6 | 13.6 | 6.74 | 4.29 | $+0.43 \pm 0.14$ | $+0.07 \pm 0.13$ | 0.18 |
+| 500 Hz | 353.1 | 282.5 | 9.40 | 4.77 | 3.01 | $+0.33 \pm 0.10$ | $+0.11 \pm 0.09$ | 0.09 |
+| 1 kHz | 704.6 | 563.7 | 6.34 | 3.39 | 2.10 | $+0.26 \pm 0.07$ | $+0.15 \pm 0.07$ | 0.04 |
+| 2 kHz | 1405.8 | 1124.7 | 4.76 | 2.37 | 1.45 | $+0.05 \pm 0.05$ | $+0.01 \pm 0.04$ | 0.02 |
+| 4 kHz | 2805.0 | 2244.0 | 3.26 | 1.69 | 1.06 | $+0.05 \pm 0.03$ | $+0.03 \pm 0.03$ | 0.01 |
+| 8 kHz | 5596.8 | 4477.4 | 2.39 | 1.20 | 0.76 | $+0.04 \pm 0.02$ | $+0.03 \pm 0.02$ | 0.01 |
+
+![Figure 153](figures/framework_room_stats.png)
+
+*Figure 153. The scatter and the bias of the decay times over 1000 synthetic rooms ($T = 0.8$ s, the check's full
+impulse: a direct sound, a floor 70 dB down, 20 Hz to 20 kHz), against the band's bandwidth-time product $BT$. The
+broadband is the point at the right and the octaves from 63 Hz the others. (a) One room's standard deviation of
+$\mathrm{EDT}$, $T_{20}$ and $T_{30}$ relative to $T$, with the lines of Eq. (227). (b) The bias of the mean of $T_{30}$,
+over ISO 3382's range found on the curve itself and over the fixed window where the true decay lies between $-5$ and
+$-35$ dB, with the fits of Eq. (229) and Jensen's term of Eq. (228); the error bars are one standard error. Script:
+`scripts_archive/fig_room_stats.py`.*
+
+**The tolerances now come from these statistics.** A statistical check now compares a value from $N$ rooms (one, or the
+mean of 32) with the exact one, with the tolerance
+
+$$
+\epsilon_\mathrm{tol} = \lvert\beta\rvert + 4\,\frac{\sigma}{\sqrt{N}}, \tag{230}
+$$
+
+where $\beta$ is the bias and $\sigma$ one room's standard deviation, both from Table 109 or, for the clarity values,
+from the broadband's statistics. A correct analysis then fails any one such check with a probability of at most
+$2\,P(Z > 4) = 6.3 \times 10^{-5}$ for any set of rooms. For all 28 such checks together the probability is at most
+0.18 %. For the 250 Hz octave and $N = 32$, $\epsilon_\mathrm{tol} = 0.0043 + 4 \times 0.0429/\sqrt{32} = 0.0346$,
+which is 0.0277 s at $T = 0.8$ s. Each band is now checked on its own, for one room and as the mean of 32 rooms (eight
+before), and the broadband's mean $C_{50}$, $C_{80}$, $D_{50}$ and $T_s$ over the 32 rooms are new checks. Without
+noise, $T_{20}$'s tolerance becomes 0.02 s instead of 0.016 s. By Eq. (227) with the unfiltered noise's $B = 24$ kHz,
+$\sigma_{T_{20}}/T = 0.80/\sqrt{24\,000 \times 0.8} = 0.58$ %. The old 2 % bound was therefore 3.5 standard deviations,
+and the new 2.5 % is 4.3. The $\mathrm{EDT}$ (5 %, 4.4 standard deviations) and $T_{30}$ (2 %, 5.5) bounds stay.
+Table 110 sets the old tolerances beside the new ones: about one fresh set of rooms in two (49 %) would have failed at
+least one old check. MSVC's set passed; gcc's set lay 3.3 standard errors out at 250 Hz.
+
+*Table 110. The statistical checks of `room_acoustics_check`, before and after. The margin is the tolerance minus
+$\lvert\beta\rvert$, in standard deviations of the checked value, at the narrowest band. The chance is that of a fresh,
+correct set of rooms failing the check, for Gaussian scatter and independent bands. Numbers:
+`scripts_archive/room_tolerance_numbers.py`.*
+
+| Check | Old tolerance | Old margin (sd) | Old chance of failing | New tolerance, Eq. (230) |
+|---|---|---:|---:|---|
+| One room, $T_{30}$ of the octaves from 250 Hz to 8 kHz | Largest error 5 % | 1.07 (250 Hz) | 33 % | Per band: 17.6 % at 250 Hz to 3.1 % at 8 kHz |
+| One room, $T_{30}$ of the 125 Hz octave | 15 % | 2.28 | 1.4 % | 25.2 % |
+| One room, $T_{30}$ of the 63 Hz octave | None | — | — | 36.0 % |
+| One room, $T_{30}$ of the broadband | 0.04 s (5 %) | 12.2 | 0.00 % | 0.0133 s (1.66 %) |
+| Mean of eight (now 32) rooms, $T_{30}$ of the octaves from 125 Hz to 8 kHz | Largest error 4 % | 1.22 (125 Hz) | 12.5 % | Per band: 5.63 % at 125 Hz to 0.58 % at 8 kHz |
+| Mean of eight (now 32) rooms, $T_{30}$ of the 63 Hz octave | 8 % | 1.85 | 3.3 % | 8.45 % |
+| One room, $C_{50}$ | 0.3 dB | 1.89 | 4.9 % | 0.62 dB; mean of 32: 0.121 dB |
+| One room, $C_{80}$ | 0.3 dB | 2.27 | 2.0 % | 0.52 dB; mean of 32: 0.100 dB |
+| One room, $D_{50}$ | 0.02 | 2.26 | 1.9 % | 0.035; mean of 32: 0.0068 |
+| One room, $T_s$ | 2.0 ms | 2.59 | 0.7 % | 3.03 ms; mean of 32: 0.62 ms |
+| All of them | | | 49 % | At most 0.18 % (28 checks) |
 
 **Live results.** On the Windows test computer (Surface Omnisonic Speakers to Surface Stereo Microphones at 48 kHz) with
 the FRA page's default 2 s sweep from 100 Hz to 10 kHz at $-16$ dBFS and a 1 s tail, `fra_room` reports broadband and
@@ -10188,6 +10337,477 @@ of the phases, from the record of Section 53.1.*
 | Phase: standard deviation and peak to peak (nrad) | 44.5, 322 | 127, 580 | correlation 0.38 |
 | Phase drift (nrad/min) | $+4.8$ | $+38.6$ | $-33.9$ |
 | Allan deviation of the phase at 1 s and 10 s (nrad) | 24, 15 | 29, 23 | 33, 17 |
+
+### 53.7 A second record at a lower headphone volume: less drift, but not a steadier level
+
+The same wiring and settings were recorded again with the headphone output's volume turned down a little (the record
+is `research_records/lockin_stability/lockin_stream-20261213-013543.csv`; its output is
+`research_records/lockin_gain_stability_lowgain_output.txt`). It has 9018 frames, 902 s without a gap, beginning 1210 s
+after the lock-in stream started, and was analysed by the same script with the suffix `lowgain`
+(`python lockin_gain_stability.py <csv> lowgain`; the length of the record and the place of the minute of Figure 149c are
+taken from the data, and the figures take the suffix). The demodulators are as in Section 53.1, with the same noise
+bandwidth of 0.757 Hz. The levels are $R_1 = 0.335466$ and $R_2 = 0.334415$ FS rms, $-6.48$ and $-6.50$ dBFS (the sine's
+peak at 0.474 and 0.473 of full scale), 5 dB below the first record, and the ratio is now $1.003144$ ($+0.027$ dB): input
+1 has 0.31 % *more* gain than input 2, where it had 0.48 % less. The phases are $+0.25$ and $+0.17$ µrad. A step of the last bit
+is $q = 2^{-25} = 2.98 \times 10^{-8}$ FS at this level, 0.089 ppm of it, and Eq. (212) gives 0.026 ppm, still far below the
+smallest scatter.
+
+**What changed.** Table 105a puts the two records side by side.
+
+- **The warm-up trend is gone, and with it the shared drift.** The straight-line drift is $-134$ ppm/h on input 1 and
+  $+0.4$ ppm/h on input 2, against $-687$ and $-713$ ppm/h. Both channels fell together before; now they move
+  separately, so the ratio no longer cancels anything: its drift is $-134$ ppm/h, 201 % of the common drift of $-67$ ppm/h
+  (it was 3.7 %), and its change over the record, 71 ppm peak to peak, is larger than either channel's (53 and 56 ppm).
+  The two inputs' level deviations are uncorrelated at long times: $c = -0.25$ at 127 s from Eq. (219), where it was 0.92
+  at 114 s. A drift that two channels share is the interface's (converters, references, supply); what they do not share
+  here is at the level of each channel's own path. The first 100 s fall by $-488$ ppm/h on input 1 and the last 100 s by
+  $-1151$ ppm/h on input 2, so the trends are slow wanders over a few minutes (Figure 149a), not one steady drift.
+- **The short-term scatter did not improve; it is about 1.3 to 1.5 times larger.** The Allan deviation at 1 s is 1.43,
+  1.62 and 1.96 ppm for input 1, input 2 and the ratio (0.97, 1.32 and 1.52 before); at 10 s it is 2.0, 3.0 and 3.1 ppm (2.0,
+  2.7 and 2.5). The level's spectrum between 0.02 and 0.3 Hz slopes as $-1.32$ and $-1.57$ (flicker is $-1$), the flicker
+  level read from the deviation at 2 s is $h_{-1} = 2.0 \times 10^{-12}$ and $2.6 \times 10^{-12}$ (the spectrum gives
+  $2.1 \times 10^{-12}$ and $2.3 \times 10^{-12}$), twice and 1.4 times the first record's, and the AM noise in one
+  sideband at 0.1 Hz from the carrier is $-110.1$ and $-108.8$ dBc/Hz ($-113.6$ and $-110.4$). Noise
+  that does not scale with the signal (the converter's own) weighs more against a carrier 5 dB lower: the deviation would
+  rise by 1.8 times and the flicker level by 3.2 times. The deviation at 1 s rose by 1.5 and 1.2 times, less than that,
+  so the level noise is at most partly additive; the volume setting's own contribution cannot be told from two records.
+- **Beyond 100 s the curve flattens instead of rising.** The first record's deviation climbed to 17 ppm at 114 s with the
+  warm-up drift; here it reaches 5.1, 5.7 and 8.6 ppm at 127 s and then falls (5.6, 5.1 and 6.7 ppm at 225 s), the mark of
+  a wander with a time scale of minutes rather than a drift. With the straight line removed the values are 3.8, 5.7 and 7.4
+  ppm at 127 s. The drift as an Allan deviation, Eq. (217), would give only 1.3 ppm at 100 s: it explains little of
+  this record.
+- **The excursions are fewer and, but for the first minute, similar in size.** Beyond six robust standard deviations
+  there are 6 on input 1 and 8 on input 2 in 902 s, against 2 and 14 in 600 s (input 2's rate is 0.009 per second, from
+  0.023). Most lie within the first 50 s (1241 to 1248 s) and include the largest,
+  $-21.7$ ppm (area $-9.8$ ppm s) on input 2 at 1246 s, over 4 times the first record's largest; the rest are 4.3 to 4.9 ppm.
+  Two of them lie within 1 s of one on the other input (none did before) and the residuals' correlation is 0.20 (0.06): the
+  start-up transient is shared, the others are not. The phase residual is 2 % of the level's at the median and 6 % at
+  most (3 % and 3 %), so they are still changes of gain. Input 2's kurtosis is 48.8 (7.0), from the start-up events;
+  cutting the excursions out changes its deviation by 0.04 ppm at 1 s (1.62 to 1.58 ppm) and not at 10 s. No lasting
+  step beyond 5 robust standard deviations (14 and 15 ppm) occurred (the first had one, $-14.3$ ppm).
+- **The phase is five to ten times less steady.** Its Allan deviation at 1 s is 39 and 60 nrad (24 and 29 before; 6.1 and
+  9.5 ps at 1 kHz) and at 10 s 25 and 48 nrad (15 and 23); the peak to peak over the record is 1.37 and 1.83 µrad (0.32
+  and 0.58). The two phases correlate by 0.96 (0.38) and both wander at $+68$ and $+83$ nrad/min, so that their
+  difference drifts by only $-15$ nrad/min (35 nrad at 10 s, 60 nrad at 1 s): a common phase wander of the interface's
+  clock or of the reference of the demodulators, not of one channel's path. The phase difference's deviation is the
+  first record's order at 10 s (35 against 17 nrad) and grows beyond.
+
+![Figure 149a](figures/framework_lockin_stab_record_lowgain.png)
+
+*Figure 149a. The 902 s record at the lower volume: each input's level relative to its mean and the ratio of the two,
+as Figure 147. Script: `scripts_archive/lockin_gain_stability.py`.*
+
+![Figure 149b](figures/framework_lockin_stab_adev_lowgain.png)
+
+*Figure 149b. The Allan deviations of the level and of the phase of the second record, as Figure 149.*
+
+![Figure 149c](figures/framework_lockin_stab_minute_lowgain.png)
+
+*Figure 149c. A minute of the second record (t = 586 to 646 s of the record), each trace with its straight line
+removed, as Figure 148: the level's rms is 3.2 and 3.8 ppm, the phase's 49 and 81 nrad.*
+
+*Table 105a. The second record's numbers against the first's (Table 105), input 1 / input 2 / ratio or difference.*
+
+| Quantity | First record (600 s) | Second record (902 s) |
+|---|---|---|
+| Level, dBFS | $-1.57$ / $-1.53$ / $-0.042$ dB | $-6.48$ / $-6.50$ / $+0.027$ dB |
+| Drift (ppm/h) | $-687$ / $-713$ / $+26$ | $-134$ / $+0.4$ / $-134$ |
+| Allan deviation at 1 s (ppm) | 0.97 / 1.32 / 1.52 | 1.43 / 1.62 / 1.96 |
+| Allan deviation at 10 s (ppm) | 2.01 / 2.71 / 2.48 | 1.99 / 3.01 / 3.13 |
+| Allan deviation at 114 s and 127 s (ppm) | 17.0 / 16.8 / 6.9 | 5.1 / 5.7 / 8.6 |
+| Flicker level $h_{-1}$ from the deviation at 2 s | $8.8 \times 10^{-13}$ / $1.8 \times 10^{-12}$ | $2.0 \times 10^{-12}$ / $2.6 \times 10^{-12}$ |
+| Excursions beyond six robust standard deviations | 2 / 14 | 6 / 8 |
+| Phase Allan deviation at 1 s and 10 s (nrad) | 24, 15 / 29, 23 / 33, 17 | 39, 25 / 60, 48 / 60, 35 |
+| Phase correlation of the two inputs | 0.38 | 0.96 |
+
+**What it says.** Turning the volume down removed the warm-up drift that dominated the first record, and with it the
+use of the ratio as a drift canceller; it did not make the level steadier over seconds, which stayed at 1.4 to 2 ppm
+at 1 s, nor the phase, which got worse. The two records differ in more than the volume, though: the interface had been
+on longer, or shorter, the lock-in stream had run 20 instead of 50 minutes, and the room is not recorded. The drift
+of the first record was therefore the interface's warm-up at the first record's time, and the volume
+setting (a level in the analog stage after the converter) cannot be named as its cause or as the cause of the larger
+flicker. A test that separates them needs the same record repeated at one volume, from a cold start and after hours on,
+and again at the other volume, each with the room's temperature noted.
+
+## 54. The lock-in history behind Save CSV, kept on disk
+
+A lock-in measurement is often left running for hours or days, a drift or an aging test, and its record is then
+taken with Save CSV. Until now the gateway kept that record in memory for at most an hour (Section 8.2 of
+interfaces.md). The user asked for a history of 10 hours by default and up to 1000 hours, and for a way to clear it:
+a Clear CSV button next to Save CSV, guarded by a question. The user chose to keep the history in files on disk, and
+chose that Clear CSV clears only this history, not the strip chart of the Lock-in page, with the hover texts saying
+plainly that the two are separate buffers. This section explains why memory could not hold the history, then gives
+the files, the rules of what is kept, the download, the page and the checks. The contract is in interfaces.md,
+Section 8.2 (the lock-in history on disk, and the `lockin` message and state).
+
+### 54.1 Why the history moved to disk
+
+The memory history keeps every frame of the lock-in stream with all 16 channels (X and Y of eight demodulators) as
+32-bit floats and the frame's 64-bit index, 72 bytes a frame. For a length $T$ at the output rate $f_{\mathrm{out}}$ it
+takes
+
+$$
+B_{\mathrm{mem}} = 72\ \mathrm{B} \times T f_{\mathrm{out}} . \tag{222}
+$$
+
+At the default output rate $f_{\mathrm{out}} = 100$ Sa/s, 10 h ($T = 36\,000$ s) give
+$B_{\mathrm{mem}} = 72 \times 36\,000 \times 100 = 2.59 \times 10^{8}$ B, 259 MB, and 1000 h
+($T = 3.6 \times 10^{6}$ s) give $2.59 \times 10^{10}$ B, 26 GB. The memory history also stops at 4 000 000 frames
+(`kLockinHistoryMaxFrames`), 11.1 h at 100 Sa/s, so a history of 1000 h could not be held in memory at all. The
+files on disk keep only the demodulators that have values, $n_{\mathrm{d}}$ of them, 8 bytes a frame each, with a
+48-byte header for each block of frames (Section 54.2):
+
+$$
+B_{\mathrm{disk}} = 8\ \mathrm{B} \times n_{\mathrm{d}}\, T f_{\mathrm{out}} + 48\ \mathrm{B} \times N_{\mathrm{b}} ,
+\qquad N_{\mathrm{b}} \approx \frac{T}{10\ \mathrm{s}} , \tag{223}
+$$
+
+where $N_{\mathrm{b}}$ is the number of blocks, one for every 10 s of the stream while the batches are short. With one
+demodulator, 10 h take $8 \times 1 \times 36\,000 \times 100 + 48 \times 3600 = 2.90 \times 10^{7}$ B, 29 MB, and
+1000 h take $2.88 \times 10^{9} + 1.7 \times 10^{7} = 2.90 \times 10^{9}$ B, 2.9 GB; all eight demodulators for
+1000 h take $2.30 \times 10^{10}$ B, 23 GB. The CSV that Save CSV writes from them is larger again, at
+$\bar L$ bytes a row:
+
+$$
+B_{\mathrm{csv}} = \bar L \times T f_{\mathrm{out}} , \qquad \bar L = 35.9\ \mathrm{B} \ \text{for one demodulator} , \tag{224}
+$$
+
+where $\bar L$ was measured by formatting 200 000 rows of a lock-in output of about 1 mFS with noise exactly as the
+gateway formats them (the time, then X and Y in the shortest digits that read back to each 32-bit value, Section
+54.4; written in full, as the 64-bit number each value widens to, a row would take 53.5 B). A history of 10 h of one
+demodulator is a CSV of $35.9 \times 3.6 \times 10^{6} = 1.29 \times 10^{8}$ B, 129 MB, and one of 1000 h is 12.9 GB.
+Figure 152 shows the four sizes against $T$. The files
+fit on any disk the data folder is on; the CSV of a very long history is large enough that downloading it takes
+minutes.
+
+![Figure 150](figures/framework_lkh_disk.png)
+
+*Figure 150. The chosen design: the gateway's reader gathers the lock-in stream's frames into blocks, writes each
+block to the newest segment file in the data folder, and deletes whole segments older than the length kept; Save CSV
+streams the header and the rows from the files. The memory ring keeps the last ten minutes for snapshots and serves
+Save CSV only when the files cannot be written.*
+
+![Figure 151](figures/framework_lkh_memory.png)
+
+*Figure 151. The rejected design: the memory ring stretched to the whole length. It needs every channel of every frame
+in memory, Eq. (222), and Save CSV would build the whole file in memory before sending it.*
+
+![Figure 152](figures/framework_lkh_storage.png)
+
+*Figure 152. The size of a history of length $T$ at 100 Sa/s: the memory ring, Eq. (222); the files with eight and
+with one demodulator, Eq. (223); and the CSV of one demodulator, Eq. (224), with its measured row length.*
+
+### 54.2 The files and their blocks
+
+Once the page has started saving (Section 56; off when the gateway starts), the gateway program writes the history
+to segment files `seg-N.lkh` in a folder `lockin_history` of the data folder
+(`gateway/src/lockin_disk.h` and `.cpp`). The frames arrive as the memory history takes them since the capture time
+(interfaces.md, Section 16.2): at indices $k_0, k_0 + s, k_0 + 2s, \ldots$ of a time base of $r_{\mathrm{idx}}$
+indices per second, where by capture index the step $s$ is the decimation $D$ and $r_{\mathrm{idx}}$ the capture rate,
+and without capture time $s = 1$ and the index counts frames at the output rate. The time of a frame is its index over
+$r_{\mathrm{idx}}$. Frames are gathered in memory into a block and written when the block spans 10 s of the time base
+(or a tenth of the length kept, when that is shorter, at least 1 s), or holds 4 MB of values. A batch that the reader
+takes is never split between blocks. A batch with another step or rate, a gap in the indices (frames that the reader
+missed), or a demodulator with values that the block does not hold begins a new block. Each block is written as the
+header of Table 106 and then, frame by frame, X and Y of each demodulator in its mask as 32-bit floats, NaN where a
+demodulator had no value. A segment spans at most an hour of the time base, or a tenth of the length kept when that
+is shorter, so that the history is trimmed by deleting whole files.
+
+*Table 106. The header of a block, 48 bytes, little-endian.*
+
+| Bytes | Field | Meaning |
+|---|---|---|
+| 0–3 | magic | "LKH1" |
+| 4–7 | frames | the frames in the block |
+| 8–15 | first | the index of the first frame |
+| 16–23 | step | the indices between frames, $s$ |
+| 24–31 | rate | the output rate, Sa/s |
+| 32–39 | index rate | $r_{\mathrm{idx}}$, indices per second; 0 when the index counts frames at the output rate |
+| 40–43 | mask | the demodulators with values in the block, bit $j$ for demodulator $j + 1$ |
+| 44–47 | values per frame | 2 for each demodulator in the mask |
+
+### 54.3 What is kept, and what starts it again
+
+The history holds the frames within $T$ of the newest, both ends included, as the memory history's download takes
+them: with $k_{\mathrm{last}}$ the newest frame's index, a frame at index $k$ is kept when
+
+$$
+k \ge k_{\mathrm{last}} - \operatorname{round}(T\, r_{\mathrm{idx}}) , \tag{225}
+$$
+
+with the output rate in place of $r_{\mathrm{idx}}$ when the index counts frames. At a steady output rate this is
+$T f_{\mathrm{out}} + 1$ frames, which is the `history_frames` the state reports. As in the memory history, a change
+of the output rate by capture index keeps the history, and the times of the frames before and after stay on one time
+base. The history starts again, its files deleted, when the capture starts again (an index below the end of the frames
+before, or another capture rate), when frames without capture time change rate, when the data folder changes, and at
+Clear CSV. The files left in the folder by an earlier run of the gateway are deleted when the history is first used,
+because their indices belong to a capture that is gone; the history therefore does not survive a restart of the
+gateway. If a file cannot be created or written, for example on a full disk, the gateway stops writing, the state's
+`history_error` says why, and Save CSV gives the last ten minutes from the memory ring. Writing resumes after Clear
+CSV, a new capture or another data folder.
+
+### 54.4 Save CSV from the files
+
+Save CSV on the Lock-in page, and the History link of the lock-in on the Files page, both ask for
+`/api/trace/lockin_stream.csv`. With the history on disk, the gateway writes the block being gathered, takes the list
+of files and their lengths under its lock, and begins the response at once. It then reads the files twice without the
+lock. The first pass finds the frames within the length kept, their first and last index, and for each demodulator its
+first and last value, for a header that is the memory trace's (the time basis, the index rate, and for each
+demodulator shown whether it is on, its settings when it is on, and `first_s` and `last_s`), with `history_s` and
+`kept_in` in place of `kept_at_most`, and the calibration as files_traces adds it to the memory trace: its info, and
+for each demodulator with a factor the columns `X1_V`, `Y1_V`, … of $(X + jY)\,h$ in V rms. The values are written in
+the shortest digits that read back to each 32-bit value (0.1 rather than 0.10000000149011612), from the files as from
+the memory trace, the user's choice; a history with calibrated columns is written in full digits, as calexport.cpp
+marks such a trace 64-bit. The second pass writes the rows in pieces of about 1 MB, so that the gateway
+holds no more than that of the CSV at a time. Files that are trimmed or cleared while a download reads them are
+deleted when it ends. A snapshot takes the lock-in history from the memory ring, the last ten minutes, so that a
+snapshot never grows to gigabytes. The Files page does not list the segment files: they are the gateway's binary
+blocks, not a recording.
+
+### 54.5 The Lock-in page
+
+The field that sets the length is now "Kept by the gateway (h)", from 0.01 h to 1000 h, 10 h at the start; the
+state carries the length in seconds. The line under it gives the room for frames, the frames kept so far and the
+megabytes on disk, and a line of its own gives the gateway's reason when the history cannot be written. Next to Save
+CSV, the button Clear CSV asks "Delete the gateway's history behind Save CSV (N frames)? This cannot be undone." and
+adds that the strip chart is a separate buffer and keeps its points; only Yes sends `history_clear`. The hover texts
+of Save CSV and Clear CSV both say that the gateway's history behind Save CSV and the strip chart's points in the page
+are separate buffers, each keeping its own points, and that clearing one leaves the other.
+
+### 54.6 What was checked
+
+*Table 107. The checks of the history on disk. All passed.*
+
+| Check | Program | What it shows | Result |
+|---|---|---|---|
+| Nothing written while the history is off | `lockin_disk_check` | No file, no frame, no view | As expected |
+| Rows from the files, a demodulator without values | `lockin_disk_check` | The rows, empty cells, the bytes of Table 106 and Eq. (223), the first pass's indices | All equal |
+| A new demodulator with values | `lockin_disk_check` | A block of its own | Bytes $48 + 80 \times 16 + 48 + 20 \times 16$ |
+| Clear while a download reads | `lockin_disk_check` | The file deleted at the end of the download | As expected |
+| 10 s kept at 100 Sa/s | `lockin_disk_check` | Eq. (225): 1001 frames, the oldest at index 1999; whole segments deleted | 1001 frames, 7 files, as worked out in the check |
+| The output rate rising and falling by capture index | `lockin_disk_check` | The history kept across both changes, the times on one base | 310 frames, rows at 2.0 s and 2.5 s |
+| What starts it again | `lockin_disk_check` | Index going back, another index rate, another rate by the frame's index, another folder, an earlier run's files | Each as expected; a file that is not a segment stays |
+| A folder that cannot be written | `lockin_disk_check` | An error said, no view | As expected |
+| Rows from disk against the memory trace's, through calexport_annotate and trace_csv | `lockin_disk_check` | Equal without a calibration (shortest 32-bit digits) and with demodulator 1's factor (full digits and X1_V, Y1_V) | 100 rows equal in both |
+| The length at the start | `files_check` | The state's `history_s` before any page set it | 36 000 s, 10 h |
+| Save CSV from disk over HTTP | `files_check` | The response, its file name and header, 200 rows, then Clear CSV and nothing left | As expected |
+| Save CSV from disk after the rate fell from 100 to 10 Sa/s | `files_check` | The rows equal the memory trace's for the same frames; the state's frames and bytes | 560 rows equal; bytes $48 + 2000 \times 8 + 48 + 50 \times 16$ |
+| The Lock-in page | `lockin_units_check` | Hours shown and sent, the clamp at 1000 h, the megabytes, the error line, the question, No sending nothing, Yes sending `history_clear`, the hover texts | As expected |
+| Every other gateway and page check | all | Nothing else changed | All passed |
+
+Not checked: the history written by the running gateway from a live engine, and the time a download of a very long
+history takes.
+
+### 54.7 Choices made, which the user may change
+
+*Table 108. The choices made in building the history on disk.*
+
+| Choice | Made | Other cases |
+|---|---|---|
+| A block's span | 10 s, or a tenth of the length kept | Shorter loses less at a crash and costs more headers |
+| A segment's span | 1 h, or a tenth of the length kept | Shorter trims more finely, with more files |
+| The memory ring | 10 minutes, for snapshots and the fallback | Snapshots from the files too, as large as the history |
+| The ends of the length | Both included, as the memory trace's download | The older end left out, exactly $T f_{\mathrm{out}}$ frames |
+| A restart of the gateway | The earlier run's files deleted | Kept and offered while the capture index continues |
+| The values in the CSV | The shortest digits that read back to each 32-bit value (the user's choice): rows of 35.9 B for one demodulator, a third shorter; full digits with calibrated columns | The 64-bit decimal of each value, 53.5 B a row |
+| Clear CSV | The history behind Save CSV only (the user's choice) | The strip chart too |
+
+## 55. The Meters trend's log, kept by the gateway on disk
+
+The Meters page's trend plot draws chosen readings against time, and its Save CSV used to write the values the
+browser tab held: the last hour, lost when the tab was reloaded or closed, and built as one file in the tab. Once the
+lock-in history moved to disk (Section 54), the user asked for the same lesson here. Of the designs offered, the user
+chose: the gateway logs only the trend's traces as the pages name them; the meter bank keeps following the pages, so
+that the log has values only while a Meters page is open; the log keeps 10 hours by default and up to 1000 hours; and
+the buttons work as on the Lock-in page, Save CSV taking the gateway's log, a Clear CSV button next to it clearing only
+the log after a question, the trend's own Clear clearing only the plot, and the hover texts saying that the two are
+separate buffers. This section explains why the values left the tab, then gives what is logged, the files, the
+download, the page, the checks and the choices. The contract is in interfaces.md, Section 19.5.
+
+### 55.1 Why the trend's values left the browser tab
+
+The page keeps each trace in two arrays of 64-bit numbers, the times and the values, 16 bytes a value, which double
+their room as they grow. A trace of a meters reading takes a value each meters interval $\Delta t$, 100 ms by default,
+so $n_{\mathrm{tr}}$ traces kept for a length $T$ hold $n_{\mathrm{tr}}\, T/\Delta t$ values. For two traces over 1000 h
+($T = 3.6 \times 10^{6}$ s) that is $2 \times 3.6 \times 10^{6} / 0.1 = 7.2 \times 10^{7}$ values, 1.15 GB in the tab,
+and the CSV built from them would be a string of several gigabytes: a browser tab cannot hold that, and a reload loses
+it. The gateway writes each value as a record of 24 bytes (Section 55.3), so the files take
+
+$$
+B_{\mathrm{files}} = 24\ \mathrm{B} \times n_{\mathrm{tr}}\, \frac{T}{\Delta t} , \tag{231}
+$$
+
+where $n_{\mathrm{tr}}$ is the number of traces logged and $\Delta t$ the interval between values. For two traces at
+$\Delta t = 0.1$ s, 10 h ($T = 36\,000$ s) take $24 \times 2 \times 36\,000 / 0.1 = 1.73 \times 10^{7}$ B, 17 MB, and
+1000 h take $1.73 \times 10^{9}$ B, 1.7 GB. The CSV that Save CSV streams from them writes a row per value:
+
+$$
+B_{\mathrm{csv}} = \bar L \times n_{\mathrm{tr}}\, \frac{T}{\Delta t} , \qquad \bar L = 98.6\ \mathrm{B} , \tag{232}
+$$
+
+where $\bar L$ was measured by formatting 100 000 rows as the gateway writes them, for the RMS level and the A-weighted
+Fast level of channel 1 (the time in UTC with milliseconds, the seconds from the first value, the trace's title in
+quotes, 58 characters for the sound level, the value as JavaScript writes a 64-bit number, and the unit). Two traces
+make a CSV of $98.6 \times 7.2 \times 10^{5} = 7.1 \times 10^{7}$ B, 71 MB, for 10 h, and 7.1 GB for 1000 h. Figure 156
+shows both against $T$, with the hour the page kept before shaded.
+
+![Figure 154](figures/framework_mlog_disk.png)
+
+*Figure 154. The chosen design: the Meters pages name their trend traces; the gateway takes each trace's value from the
+meters and readout messages it sends to the pages, by the page's own rules, gathers the records and writes them to
+segment files in the data folder, deleting whole segments older than the length kept; Save CSV streams them, converted
+as the page shows the values. The trend plot keeps its own hour in the tab.*
+
+![Figure 155](figures/framework_mlog_page.png)
+
+*Figure 155. The rejected design, as the page worked before: every value of the length held in arrays in the browser
+tab, lost on a reload or a close, and the CSV built whole in the tab.*
+
+![Figure 156](figures/framework_mlog_storage.png)
+
+*Figure 156. The size of a log of length $T$ for two traces at the default interval of 100 ms: the files, Eq. (231),
+and the CSV, Eq. (232), with its measured row length. The shaded hour is what the page kept before.*
+
+### 55.2 What the gateway logs
+
+Each Meters page sends its trend's traces when it connects and whenever they change, each with a key, the reading, the
+channel, the unit, a sound level's weighting and time, and the title its CSV gives the trace. The gateway logs the union
+of the traces of the pages open, a trace that two pages show once, and a page that closes takes its traces out of the
+union; the values already logged stay until the length passes them or Clear CSV deletes them. Each meters interval and
+each readout that the gateway builds for the pages gives every trace it feeds one value, taken from the same message
+the page reads, by the page's rules: a reading of the meters slot or a sound level from a meters message, a
+measurement of the spectrum or the waveform from a readout; an rms in dBFS as $20\log_{10}(\sqrt 2\, x)$, a peak as
+$20\log_{10} x$, the crest factor in dB as $20\log_{10} x$, and no value (an empty cell) where the message has none. A
+value is stamped with the gateway's clock when it builds the message, where the page stamped it with the browser's
+clock when it arrived; the two differ by the time the message takes to reach the page. As before, the meter bank runs
+only while a page shows the meters (interfaces.md, Section 19.3), and the readout is built only while a page asks for
+it, so the log has values only while a Meters page is open.
+
+### 55.3 The files
+
+Once the page has started saving (Section 56; off when the gateway starts), the gateway writes the log to segment
+files `seg-N.mlg` in a folder `meters_log` of the data folder
+(`gateway/src/meters_log.h` and `.cpp`), as records of Table 111. Records are gathered in memory and written when they
+span 10 s, or a tenth of the length kept when that is shorter, or reach 4 MB. A segment spans at most an hour, or a
+tenth of the length kept, so that the log is trimmed by deleting whole files. The log holds the records within $T$ of
+the newest, both ends included. The state's count of the values kept counts the oldest segment, part of which may be
+older than $T$, in proportion to its span, so it can be off by a few values; the CSV itself takes exactly the records
+within $T$. A new data folder and Clear CSV start the log again; the files left by an earlier run of the gateway are
+deleted when the log is first used, so the log does not survive a restart of the gateway. If a file cannot be created
+or written, the gateway stops writing, the state's `error` says why, and Save CSV writes the hour the page holds.
+
+*Table 111. A record of the meters log, 24 bytes, little-endian.*
+
+| Bytes | Field | Meaning |
+|---|---|---|
+| 0–7 | time | seconds since 1970, UTC, as a 64-bit float |
+| 8–15 | value | the value in full-scale terms (dBFS, FS, ratio, dB, Hz, %), a 64-bit float; NaN for none |
+| 16–19 | trace | the trace's number in the gateway's table of traces |
+| 20–23 | padding | zero |
+
+### 55.4 Save CSV from the log
+
+The trend's Save CSV asks for `/api/trace/meters_log.csv`, which the gateway streams from the files in the columns the
+page wrote before: `time_utc` (ISO 8601 with milliseconds), `seconds` from the first value with three decimals, the
+trace's title in quotes, `value` and `unit`, the value written as JavaScript writes a number. Under physical units the
+page adds, for each trace, the conversion it shows (a level plus the channel's offset, a value times its factor, or a
+peak kept in dBFS shown as $10^{v/20}$ times the factor, with the unit shown) and the calibration in force, and the
+gateway then writes the converted value and unit and three more columns, `value_fs`, `unit_fs` and `calibration`,
+as the page's own file had them. The Files page's link to the log has no conversions, so its values stay in full-scale
+terms. A trace that left the union keeps its rows, in full-scale terms if the page no longer names its conversion. A
+gateway without the log, or one that cannot write it, leaves Save CSV to the hour the page holds, and the box says so.
+
+### 55.5 The Meters page
+
+Under the trend's tools a folding box, "Log for Save CSV", sets the length as "Kept by the gateway (h)", from 0.01 h to
+1000 h, 10 h at the start, and gives the values kept, the traces logged now and the megabytes on disk, with a line of
+its own for the gateway's reason when it cannot write. Next to Save CSV, Clear CSV asks "Delete the gateway's log behind
+the trend's Save CSV (N values)? This cannot be undone." and adds that the trend plot is a separate buffer and keeps
+its values; only Yes sends `log_clear`. The trend's Clear asks whether to clear the values of the trend plot and adds
+that the gateway's log behind the trend's Save CSV is a separate buffer. The hover texts of Save CSV, Clear and Clear
+CSV all say that the trend plot and the gateway's log are separate buffers, each keeping its own values.
+
+### 55.6 What was checked
+
+*Table 112. The checks of the meters log. All passed.*
+
+| Check | Program | What it shows | Result |
+|---|---|---|---|
+| Numbers as JavaScript writes them | `meters_log_check` | String(x) for 12 values, from 0 and $-0$ to $10^{21}$ and $10^{-7}$ | All equal |
+| A trace's value from its message | `meters_log_check` | RMS and peak in dBFS, crest in dB, the levels, a channel the message lacks, no level, a readout's measurements, which source feeds which reading | All as the page's rules give |
+| The pages' traces | `meters_log_check` | Their union, a shared trace once, a closed page's traces leaving | As expected |
+| The CSV | `meters_log_check` | Header and rows in full-scale terms; converted for dBV and dB SPL with the full-scale columns; a peak shown as a value | All equal to the page's format |
+| Clear, the length, folders, errors | `meters_log_check` | Clear deferred while a download reads; 10 s kept of 30 s; another folder and an earlier run's files; a folder that cannot be written | As expected |
+| The whole path in the gateway | `files_check` | The page's messages, the state's record (10 h at the start), the CSV over HTTP in full scale and converted, a closed page, Clear CSV, `log_s` | As expected |
+| The Meters page | `meters_page_check` | The traces sent on connecting and on a change, the box with and without the log, Save CSV from the log, nothing kept, the error and the page's own hour, Clear CSV's question, No and Yes, the hours' clamp, the hover texts, the conversions under dBV | All 22 as expected |
+| Every other gateway and page check | all | Nothing else changed | All passed, except two that need the engine's shared directory free while another engine held it |
+
+Not checked: the log written by the running gateway from a live engine.
+
+### 55.7 Choices made, which the user may change
+
+*Table 113. The choices made in building the meters log.*
+
+| Choice | Made | Other cases |
+|---|---|---|
+| What is logged | The trend's traces as the pages name them (the user's choice) | Every reading of the meter bank, independent of the pages |
+| While no Meters page is open | No values: the bank follows the pages (the user's choice) | The bank kept running while logging |
+| The time of a value | The gateway's clock when it builds the message | The engine's capture index of the interval |
+| How often records are written | Every 10 s, or a tenth of the length | Shorter loses less at a crash |
+| A restart of the gateway | The earlier run's files deleted | Kept, with the table of traces saved beside them |
+| The count of values kept | The oldest segment counted by its span | Counted exactly, with a table of each segment's records |
+
+## 56. Saving to disk as the user's choice: Start saving and Stop saving
+
+Sections 54 and 55 made the gateway write the lock-in history and the Meters trend's log to disk as soon as it had
+them. A disk filling with hundreds of megabytes that nobody asked for is a cost the user should choose, so the user
+asked that both be opt-in, off by default, with Start saving and Stop saving on the pages. Of the behaviours offered,
+the user chose: Stop saving keeps what was recorded for Save CSV; Start saving again continues the same recording, with
+a gap in its times; and while nothing is recorded, Save CSV gives the recent buffer as before. This section gives the
+states, what the buttons send, and the checks. The contract is in interfaces.md, Sections 8.2 and 19.5.
+
+### 56.1 The states and what Save CSV gives in each
+
+Saving is off when the gateway starts, and nothing is written to the data folder until a page's Start saving
+(Figure 157). While saving, every frame of the lock-in stream, or every value of the trend's traces, goes to disk as
+Sections 54 and 55 describe. Stop saving writes what was gathered in memory and keeps the files; Save CSV then gives
+that recording, and the length kept is still counted back from its newest frame, so nothing ages out while saving is
+stopped. Start saving again appends to the same files, and the CSV shows the time the stream ran unsaved as a gap,
+unless the rules of Sections 54.3 and 55.3 start the history again in the meantime (a new capture, another data
+folder). Clear CSV deletes the recording whatever the state, and leaves saving on or off as it was. While nothing is
+recorded, Save CSV gives the recent buffer: the lock-in's last 10 minutes from the gateway's memory, and the Meters
+trend's last hour from the page. Saving is a setting of the gateway, the same for every page; it is not kept when the
+gateway stops.
+
+![Figure 157](figures/framework_rec_states.png)
+
+*Figure 157. Saving to disk as the user's choice: off when the gateway starts; Start saving writes to the data folder;
+Stop saving keeps the recording for Save CSV; Start saving again continues it, with a gap; Clear CSV deletes it.*
+
+### 56.2 The buttons
+
+On the Lock-in page the strip chart's head holds Start saving, Save CSV and Clear CSV; on the Meters page the trend's
+tools hold Start saving, Save CSV and Clear CSV. The button reads Start saving or Stop saving as the gateway's state
+says, keeps one width so that its label's change moves nothing, and is disabled where the gateway keeps nothing on
+disk. It sends `{type: "lockin", history_record}` or `{type: "meters", log_record}`, true or false. The summary of the
+box below says whether the gateway is saving, and while nothing is recorded its line says what Save CSV gives. The
+hover text says that saving is off when the gateway starts, that Stop saving keeps what was written, and that Start
+saving again continues it with a gap.
+
+### 56.3 What was checked
+
+*Table 114. The checks of saving as the user's choice. All passed.*
+
+| Check | Program | What it shows | Result |
+|---|---|---|---|
+| Off at the start | `lockin_disk_check`, `meters_log_check`, `files_check` | Nothing written before Start saving; the state's `history_recording` and the log's `recording` false | As expected |
+| Stop keeps, Start continues | `lockin_disk_check`, `meters_log_check` | Stop saving writes what was gathered and keeps it; frames or values meanwhile not written; Start saving appends, the gap in the rows | As expected |
+| The message | `files_check` | `log_record` true starts the Meters log | As expected |
+| The Lock-in page | `lockin_units_check` | The button disabled without the state, its labels, the summary, the line while nothing is recorded, what each click sends, the hover text | As expected |
+| The Meters page | `meters_page_check` | The same, and Save CSV writing the page's hour while nothing is recorded | As expected |
+| Every other gateway and page check | all | Nothing else changed | All passed |
+
+Not checked: the buttons with the running gateway and a live engine.
 
 ## References
 

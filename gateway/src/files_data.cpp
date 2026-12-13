@@ -75,17 +75,13 @@ double trace_x(const Trace& t, size_t i) {
     return t.has_x ? t.x[i] : t.x0 + static_cast<double>(i) * t.dx;
 }
 
-std::string repr_float(double v) {
-    if (std::isnan(v)) return "nan";
-    if (std::isinf(v)) return v < 0 ? "-inf" : "inf";
-    if (v == 0.0) return std::signbit(v) ? "-0.0" : "0.0";
-    // The shortest digits that read back to v (as Python's repr finds them), as d.ddde+XX.
-    char buf[48];
-    const auto r = std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::scientific);
+// The shortest digits of a number, as std::to_chars writes them (d.ddde+XX, a sign first if negative), laid out as
+// Python's repr lays out a float: fixed from 1e-4 up to 1e16, else d.ddde+XX, always with a decimal point.
+static std::string repr_layout(const char* buf, const char* end) {
     const char* p = buf;
     const bool neg = *p == '-';
     if (neg) ++p;
-    const char* last = r.ptr;
+    const char* last = end;
     const char* e = std::find(p, last, 'e');
     char digits[24];
     size_t nd = 0;
@@ -125,9 +121,30 @@ std::string repr_float(double v) {
     return out;
 }
 
-// _num: empty for None and for a value that is not finite, else repr(float(v)).
-static void put_num(std::string* out, double v) {
-    if (std::isfinite(v)) *out += repr_float(v);
+std::string repr_float(double v) {
+    if (std::isnan(v)) return "nan";
+    if (std::isinf(v)) return v < 0 ? "-inf" : "inf";
+    if (v == 0.0) return std::signbit(v) ? "-0.0" : "0.0";
+    // The shortest digits that read back to v (as Python's repr finds them), as d.ddde+XX.
+    char buf[48];
+    const auto r = std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::scientific);
+    return repr_layout(buf, r.ptr);
+}
+
+std::string repr_float32(float v) {
+    if (std::isnan(v)) return "nan";
+    if (std::isinf(v)) return v < 0 ? "-inf" : "inf";
+    if (v == 0.0f) return std::signbit(v) ? "-0.0" : "0.0";
+    // The shortest digits that read back to the 32-bit v (numpy's repr of a float32), as d.ddde+XX.
+    char buf[48];
+    const auto r = std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::scientific);
+    return repr_layout(buf, r.ptr);
+}
+
+// _num: empty for None and for a value that is not finite, else repr(float(v)); a trace of 32-bit values (the lock-in
+// history) in the shortest digits of its 32-bit value, about half as long (plan Section 54.7).
+static void put_num(std::string* out, double v, bool f32 = false) {
+    if (std::isfinite(v)) *out += f32 ? repr_float32(static_cast<float>(v)) : repr_float(v);
 }
 
 // The first value json.dumps(allow_nan=False) refuses, in the order it writes them: false if there is none.
@@ -193,7 +210,7 @@ bool trace_csv(const Trace& t, std::string* out, std::string* error) {
         s += repr_float(trace_x(t, i));
         for (const auto& row : t.values) {
             s += ',';
-            put_num(&s, row[i]);
+            put_num(&s, row[i], t.float32);
         }
         s += '\n';
     }

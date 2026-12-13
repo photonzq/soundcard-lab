@@ -13,11 +13,18 @@
 // The lock-in history kept for /api/trace/lockin_stream.csv (filesweb.py, lockin_history.add): new frames of the
 // lock-in stream, whether or not a page shows the lock-in, at indices first, first + step, ... of index_rate indices
 // per second (by capture index: step D and the capture rate; without capture time: step 1 and index_rate 0, the
-// lock-in frame's index at the output rate).
+// lock-in frame's index at the output rate); with the history on disk, written there too (plan Section 54).
 void files_lockin_history_add(uint64_t first, uint64_t step, double rate, double index_rate, const float* data,
                               uint64_t frames, uint32_t channels);
-// The length of the lock-in history in seconds, held within 10 to 3600 s (filesweb.py, set_lockin_history); NaN keeps
-// the length (Python's _num with the history's own length as the default).
+// Clear the history behind Save CSV, on disk and in memory (the Lock-in page's Clear CSV; plan Section 54).
+void files_lockin_history_clear();
+// The history on disk on or off (the gateway program switches it on; the check programs leave it off).
+void files_lockin_disk_enable(bool on);
+// The Lock-in page's Start saving / Stop saving: the history written to disk or not (plan Section 56).
+void files_lockin_history_record(bool on);
+// The length of the lock-in history in seconds (filesweb.py, set_lockin_history): held within 10 to 3600 s in memory,
+// or within 10 s and 1000 h with the history on disk; NaN keeps the length (Python's _num with the history's own
+// length as the default).
 void files_lockin_history_seconds(double seconds);
 
 // ---- for the checks ------------------------------------------------------------------------------------------------
