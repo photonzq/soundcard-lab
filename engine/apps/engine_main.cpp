@@ -2067,9 +2067,19 @@ int main(int argc, char** argv) {
                     lockin_stream_follow(&host, &live, &lockin_stream_rate);
                     reply(r, 0, "demodulator off");
                 } else {
-                    r->results[0] = lockin_autophase(k, static_cast<uint32_t>(j));
-                    lockin_keep[j].c.phase_offset = r->results[0];
-                    reply(r, 0, "phase offset set");
+                    // Auto phase (interfaces.md, Section 16.4): iargs[0] 0 asks for it, 1 reads how it stands. results:
+                    // the phase offset in force (rad), the time a wait still needs (s), the state (LockinAutophase)
+                    const uint32_t jj = static_cast<uint32_t>(j);
+                    if (r->iargs[0] != 1) lockin_autophase(k, jj);
+                    double offset = 0.0, left = 0.0;
+                    const LockinAutophase st = lockin_autophase_state(k, jj, &offset, &left);
+                    r->results[0] = offset;
+                    r->results[1] = left;
+                    r->results[2] = static_cast<double>(st);
+                    lockin_keep[j].c.phase_offset = offset;  // a stream that starts again sets it with this offset
+                    reply(r, 0, st == LOCKIN_AP_APPLIED   ? "phase offset set"
+                                : st == LOCKIN_AP_WAITING ? "averaging 10 tau"
+                                                          : "no auto phase");
                 }
                 live_lockin_snapshot(&live);
                 break;

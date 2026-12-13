@@ -130,39 +130,69 @@ const sigDecimals = v => Math.min(6, Math.max(0, 3 - Math.floor(Math.log10(Math.
 // keeps its full-scale meaning. Channels the calibration cannot convert are drawn in FS on the same axis and named so.
 const scopeChannels = () => scopeFrame ? scopeFrame.channels : inputChannels();
 
-// The scope's channels shown (README, Display): a tickbox per input channel beside Scope, in the trace's colour; a
-// channel unticked is not drawn, not counted in Auto's range and left out of the persistence picture. Its trigger and
-// its measurements stay. Kept in the browser per page, as the plots' layout is.
-const scopeHidden = new Set();
-let scopeChsBuilt = -1;
-function scopeShows(ch) { return !scopeHidden.has(ch); }
-function scopeChannelBoxes(n) {
-    if (n === scopeChsBuilt) return;
-    if (scopeChsBuilt < 0) {  // the first time: the channels hidden before the reload
-        for (const v of (recalled("scope-hidden") || "").split(",")) if (v !== "" && v >= 0) scopeHidden.add(+v);
+// The channels a plot shows (README, Display): a tickbox per input channel beside the plot's name in the Display panel,
+// in the trace's colour, in the element `<name>-chs`; a channel unticked is not drawn. Kept in the browser per page
+// under `<name>-hidden` (the channels unticked, from 0), as the plots' layout is. `word` names the plot in the
+// tickboxes' tooltips; `changed` runs after a tick.
+function channelTicks(name, word, changed) {
+    const hidden = new Set();
+    let built = -1;
+    // with one channel there is no tickbox, so a channel hidden while there were more is shown again
+    const shows = ch => built <= 1 || !hidden.has(ch);
+    function build(n) {
+        if (n === built) return;
+        if (built < 0) {  // the first time: the channels hidden before the reload
+            for (const v of (recalled(name + "-hidden") || "").split(",")) if (v !== "" && v >= 0) hidden.add(+v);
+        }
+        built = n;
+        const items = [];
+        for (let ch = 0; n > 1 && ch < n; ch++) {  // one channel: nothing to choose
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.id = `${name}-ch-${ch}`;
+            cb.checked = shows(ch);
+            cb.addEventListener("change", () => {
+                if (cb.checked) hidden.delete(ch); else hidden.add(ch);
+                remember(name + "-hidden", [...hidden].sort((a, b) => a - b).join(","));
+                changed();
+            });
+            const lab = document.createElement("label");
+            lab.title = `Show channel ${ch + 1} in the ${word}`;
+            const key = document.createElement("span");
+            key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colour of its trace
+            key.textContent = String(ch + 1);
+            lab.append(cb, key);
+            items.push(lab, " ");
+        }
+        $(name + "-chs").replaceChildren(...items);
     }
-    scopeChsBuilt = n;
-    const items = [];
-    for (let ch = 0; n > 1 && ch < n; ch++) {  // one channel: nothing to choose
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.id = `scope-ch-${ch}`;
-        cb.checked = scopeShows(ch);
-        cb.addEventListener("change", () => {
-            if (cb.checked) scopeHidden.delete(ch); else scopeHidden.add(ch);
-            remember("scope-hidden", [...scopeHidden].sort((a, b) => a - b).join(","));
-            persistCache = null;  // the picture painted again without the channel
-            requestDraw();
-        });
-        const lab = document.createElement("label");
-        lab.title = `Show channel ${ch + 1} in the scope`;
-        const key = document.createElement("span");
-        key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colour of its trace
-        key.textContent = String(ch + 1);
-        lab.append(cb, key);
-        items.push(lab, " ");
-    }
-    $("scope-chs").replaceChildren(...items);
+    return {shows, build};
+}
+
+// The scope's: a channel unticked is not drawn, not counted in Auto's range and left out of the persistence picture.
+// Its trigger and its measurements stay.
+const scopeTicks = channelTicks("scope", "scope", () => {
+    persistCache = null;  // the picture painted again without the channel
+    requestDraw();
+});
+const scopeShows = scopeTicks.shows;
+const scopeChannelBoxes = scopeTicks.build;
+
+// The spectrum's: a channel unticked is not drawn, in the octave bands too. The cross-spectrum row keeps its own box
+// (Cross, in the Spectrum panel), and the cursor's readout and the measurements keep every channel, as the scope's do.
+const specTicks = channelTicks("spec", "spectrum", () => requestDraw());
+const specShows = specTicks.shows;
+
+// The mini legend at a plot's top left, as the Lock-in's strip chart has it: [text, colour variable] per trace drawn.
+function plotLegend(P, entries) {
+    const c = P.ctx;
+    c.font = FONT;
+    c.textAlign = "left";
+    c.textBaseline = "top";
+    entries.forEach(([text, colour], k) => {
+        c.fillStyle = cssVar(colour);
+        c.fillText(text, P.m.l + 8, P.m.t + 6 + 16 * k);
+    });
 }
 
 
@@ -387,17 +417,9 @@ function drawScope() {
     }
     P.unclip();
     // The mini legend at the plot's top left, as the Lock-in's strip chart has it: each channel drawn, in its colour.
-    if (scopeFrame && scopeFrame.channels > 1) {
-        c.font = FONT;
-        c.textAlign = "left";
-        c.textBaseline = "top";
-        let k = 0;
-        for (let ch = 0; ch < scopeFrame.channels; ch++) {
-            if (!scopeShows(ch)) continue;
-            c.fillStyle = cssVar(TRACES[ch % TRACES.length]);
-            c.fillText(`Ch ${ch + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k++);
-        }
-    }
+    if (scopeFrame && scopeFrame.channels > 1)
+        plotLegend(P, Array.from({length: scopeFrame.channels}, (_, ch) => ch).filter(scopeShows)
+            .map(ch => [`Ch ${ch + 1}`, TRACES[ch % TRACES.length]]));
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
     scopeCursor();
     if (!scopeFrame) P.message(noDataText());
@@ -723,10 +745,17 @@ function drawSpectrum() {
     for (let db = top; db >= bottom; db -= dy) P.gridY(Y(db), fmt(db, dy));
     P.clip();
     drawBand(P, ax, X);
+    // the traces drawn, for the legend: [text, colour variable]; null without a frame
+    let legend = null, inputRows = 0;
     if (specFrame) {
         const f = specFrame;
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;  // the cross-spectrum comes last
         const corrRow = crossRow >= 0 && corrShown() ? crossRow : -1;  // a correlation: the cross box draws it
+        inputRows = crossRow >= 0 ? f.channels - 1 : f.channels;
+        legend = [];
+        for (let ch = 0; ch < inputRows; ch++) if (specShows(ch)) legend.push([`Ch ${ch + 1}`, TRACES[ch % TRACES.length]]);
+        if (crossRow >= 0 && corrRow < 0 && !$("rta-on").checked) legend.push(["Cross", "--cross"]);
+        if (inputRows < 2 && crossRow < 0) legend = [];  // one trace: nothing to tell apart
         // Each row's levels in the units chosen: dBFS plus the channel's offset (interfaces.md, Section 22.6).
         const Yof = ch => {
             const o = ch === crossRow ? (crossOffset() ?? 0) : lvlOffset(ch);
@@ -736,14 +765,14 @@ function drawSpectrum() {
             const b = parseInt($("rta-bands").value, 10) || 3;
             const enbw = spectrumEnbw();
             for (let ch = 0; ch < f.channels; ch++) {
-                if (ch === crossRow) continue;
+                if (ch === crossRow || !specShows(ch)) continue;  // a channel unticked beside Spectrum
                 const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
                 const bands = octaveBands(f, d, enbw, b, ax.fmin);
                 drawOctaveBands(P, ax, X, Yof(ch), bands, cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
             }
         } else {
             for (let ch = 0; ch < f.channels; ch++) {
-                if (ch === corrRow) continue;
+                if (ch === corrRow || (ch !== crossRow && !specShows(ch))) continue;  // unticked beside Spectrum
                 const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
                 c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
                 c.lineWidth = 1;
@@ -755,8 +784,11 @@ function drawSpectrum() {
         }
     }
     P.unclip();
+    if (legend && legend.length) plotLegend(P, legend);
     specCursor();
     if (!specFrame) P.message(noDataText());
+    else if (inputRows > 0 && legend && !legend.length && Array.from({length: inputRows}, (_, ch) => ch).every(ch => !specShows(ch)))
+        P.message("No channel ticked beside Spectrum in the Display panel");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(ax.unit, sharedUnit(sc.rows));
@@ -2001,6 +2033,7 @@ function showState(m) {
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     showOffset(m);
     scopeChannelBoxes(inputChannels());
+    specTicks.build(inputChannels());
     if (!synced) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;

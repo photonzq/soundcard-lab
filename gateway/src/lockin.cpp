@@ -510,7 +510,78 @@ static void capture_pieces(uint64_t first, uint64_t frames, uint64_t D, std::vec
 
 // Forwards new lock-in stream frames (binary kind 4, channel-major) at every pass and the snapshot (JSON type "lockin")
 // at most ten times a second; also without a page, so that the lock-in history keeps filling.
+// ---- Auto phase waiting in the engine (command 52; interfaces.md, Section 16.4) ---------------------------------------
+//
+// With too few settled outputs in hand the engine waits for the newest 10 time constants of them and applies Auto phase
+// on its own. Meanwhile the gateway asks for its state every half second (iargs[0] 1), one demodulator at a time on a
+// thread of its own, says the time left in the demodulator's reply line when the whole seconds change, and stores the
+// new offset once it applies; each of these replies goes to the page that asked for Auto phase. A Set, Off or Restart
+// of the demodulator, which cancel the wait in the engine, drop it here too and say their own reply.
+struct ApWait {
+    bool on;
+    double next;  // the tick's time of the next question; below 0: at the first tick
+    int page;     // the page connection that asked (reply.h)
+    long said;    // the whole seconds last said
+};
+static ApWait g_ap[kLockinDemods] = {};
+static bool g_ap_asking = false;
+
+static void say(const char* panel, const std::string& text);  // the page messages' part, below
+static std::string reply_of(const CmdResult& r);
+static std::string panel_text(const char* what, int j, const std::string& text);
+
+static std::string ap_waiting_text(double left_s) {
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Auto phase averaging the newest 10 time constants, %.0f s left",
+                  std::ceil(std::max(0.0, left_s)));
+    return buf;
+}
+
+static void ap_tick(double t) {
+    if (g_ap_asking || G->engine == nullptr) return;
+    for (int j = 0; j < kLockinDemods; ++j) {
+        ApWait& w = g_ap[j];
+        if (!w.on) continue;
+        if (w.next < 0) w.next = t + 0.5;
+        if (t < w.next) continue;
+        w.next = t + 0.5;
+        g_ap_asking = true;
+        const int page = w.page;
+        gw_spawn([j, page]() {
+            const GwOrigin o(page);  // the answer goes to the page that asked
+            LockinArgs q = {};
+            q.iargs[0] = 1;
+            q.niargs = 1;
+            const CmdResult r = send(CMD_LOCKIN_AUTOPHASE, j, &q);
+            g_ap_asking = false;
+            ApWait& a = g_ap[j];
+            if (!a.on) return;  // a Set, Off or Restart came while the question waited, and said its own reply
+            const long state = cmd_ok(&r) ? std::lround(r.results[2]) : -1;
+            if (state == LOCKIN_AP_WAITING) {
+                const long s = std::lround(std::ceil(std::max(0.0, r.results[1])));
+                if (s != a.said) {
+                    a.said = s;
+                    say("demod", panel_text("demodulator", j, ap_waiting_text(r.results[1])));
+                }
+                return;
+            }
+            a.on = false;
+            if (state == LOCKIN_AP_APPLIED) {
+                yyjson_mut_val* d = cfg_rec("demods", j);
+                if (d != nullptr) jset_num(G->store.doc, d, "phase_deg", r.results[0] * (180.0 / kPi));
+                say("demod", panel_text("demodulator", j, reply_of(r)));
+            } else {
+                say("demod", panel_text("demodulator", j, "Auto phase cancelled: " +
+                                                              (cmd_ok(&r) ? std::string("the filter started again")
+                                                                          : reply_of(r))));
+            }
+        });
+        return;  // one question at a time
+    }
+}
+
 void lockin_tick(double t) {
+    ap_tick(t);
     if (G->results == nullptr || results_slot(G->results, "lockin") == nullptr) return;
     if (t >= g_t_lockin) {
         g_t_lockin = t + 0.1;
@@ -577,6 +648,7 @@ void lockin_tick(double t) {
 void lockin_results_closed() {
     close_stream();
     g_n = 0;
+    for (ApWait& w : g_ap) w.on = false;  // the engine is gone, and its waits with it
 }
 
 // Nothing of the lock-in follows the input stream: its own stream is named in the snapshot, and the offset's record
@@ -708,6 +780,7 @@ void lockin_message(const Msg* m) {
             LockinArgs a = demod_args(td, nd, jnum(cfg(), "rate", 100.0), static_cast<double>(jint(cfg(), "means", 2)));
             CmdResult r = send(CMD_LOCKIN_SET, j, &a);
             if (cmd_ok(&r)) {
+                g_ap[j].on = false;  // a Set cancels a wait for Auto phase
                 yyjson_mut_val* d = store_replace("demods", j, nd);
                 jset_bool(G->store.doc, d, "on", true);
                 jset_num(G->store.doc, d, "enbw", r.results[0]);
@@ -738,14 +811,21 @@ void lockin_message(const Msg* m) {
         } else {
             const uint32_t code = act == "off" ? CMD_LOCKIN_OFF : act == "autophase" ? CMD_LOCKIN_AUTOPHASE : CMD_LOCKIN_RESET;
             CmdResult r = send(code, j, nullptr);
+            bool waiting = false;
             if (cmd_ok(&r)) {
                 yyjson_mut_val* d = cfg_rec("demods", j);
+                g_ap[j].on = false;  // Off and Restart cancel a wait; Auto phase asked again starts it afresh
                 if (act == "off")
                     jset_bool(G->store.doc, d, "on", false);
-                else if (act == "autophase")
+                else if (act == "autophase" && std::lround(r.results[2]) == LOCKIN_AP_WAITING) {
+                    // too few settled outputs yet: the engine waits for them, and the gateway follows it (ap_tick)
+                    waiting = true;
+                    g_ap[j] = {true, -1.0, gw_origin(), std::lround(std::ceil(std::max(0.0, r.results[1])))};
+                    say("demod", panel_text("demodulator", j, ap_waiting_text(r.results[1])));
+                } else if (act == "autophase")
                     jset_num(G->store.doc, d, "phase_deg", r.results[0] * (180.0 / kPi));  // math.degrees
             }
-            say("demod", panel_text("demodulator", j, gw_said(r)));
+            if (!waiting) say("demod", panel_text("demodulator", j, gw_said(r)));
         }
     } else if ((act == "pll_set" || act == "pll_off") && j >= 0 && j < kLockinPlls) {
         if (act == "pll_set") {
