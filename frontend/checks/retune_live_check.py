@@ -255,8 +255,9 @@ async def part_pages(http, page, args, out):
     f, d = args.freq, args.delta
     CDP = prc.free_port(CDP)  # never a browser left from an earlier run
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-"))
-    edge = subprocess.Popen([str(prc.EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
-                             "--no-default-browser-check", "--disable-extensions", "--mute-audio",
+    # the system's flags first (programs.BROWSER_FLAGS: on Linux, without them every request waits for the keyring)
+    edge = subprocess.Popen([str(prc.EDGE), *programs.BROWSER_FLAGS, "--headless=new", "--disable-gpu",
+                             "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                              f"--remote-debugging-port={CDP}", f"--user-data-dir={profile}", "about:blank"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
