@@ -113,6 +113,15 @@ struct Live {
     uint64_t savg_next_full;     // and the full-rate average
 };
 
+// The longest scope trace (plan Section 57): 10 s of the input, at most its ring less 0.1 s, so that a trace's
+// first frames are still in the ring when its last arrive (the ring, rounded up to a power of two from its 10 s, leaves
+// 0.9 s or more at every common rate).
+inline uint32_t live_max_trace_frames(uint32_t rate, uint64_t ring_capacity) {
+    const uint64_t want = 10ull * rate, margin = rate / 10;
+    const uint64_t room = ring_capacity > margin ? ring_capacity - margin : 0;
+    return static_cast<uint32_t>(want < room ? want : room);
+}
+
 // The results slots must exist in the mapping: scope_slot of kind RES_SCOPE with max_points >= the largest
 // max_points used, spectrum_slot of kind RES_SPECTRUM with max_points >= max_nfft / 2 + 1, both with max_channels >=
 // the stream's channels.

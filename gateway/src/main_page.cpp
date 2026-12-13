@@ -36,7 +36,7 @@ enum { FLAG_MINMAX = 1, FLAG_CROSS = 2 };  // FLAG_CROSS, spectrum: the last row
 // flags start at bit 16 (Section 8): bits 0 to 15 are left to the engine's result flags, which the picture's message
 // carries as they are and which grow upward (RESF_PARTIAL took bit 8).
 constexpr uint32_t FLAG_ZERO_RUNS = 1u << 16;
-static const int kScopePoints = 8192;           // the engine's scope slot holds this many values per channel
+static const int kScopePoints = 131072;         // the engine's scope slot holds this many values per channel
 static const double kAutoTimeoutS = 0.25;
 static const double kSpectrumPublishS = 1.0 / 30.0;  // the shortest time between two spectra the engine publishes
 static double g_persist_rate = 10.0;  // persistence pictures per second of capture, at most (--persist-rate)
@@ -753,7 +753,7 @@ static void scope_message(const Msg* m) {
                                         "width_min", "width_max", "gen_phase_deg"};
     for (const char* k : kNums)
         if (mhas(m, k)) jset_num(d, c, k, mnum(m, k, jnum(c, k, 0.0)));
-    jset_num(d, c, "span", clampd(jnum(c, "span", 0.01), 1e-4, 1.0));
+    jset_num(d, c, "span", clampd(jnum(c, "span", 0.01), 1e-4, 10.0));  // 10 s (plan Section 57)
     jset_num(d, c, "position", clampd(jnum(c, "position", 0.1), 0.0, 1.0));
     jset_num(d, c, "holdoff", clampd(jnum(c, "holdoff", 0.0), 0.0, 1e9));  // any (plan Section 57)
     jset_num(d, c, "hysteresis", std::max(jnum(c, "hysteresis", 0.0), 0.0));
@@ -768,7 +768,8 @@ static void scope_message(const Msg* m) {
     int64_t v;
     if (m_int(m, "channel", &v)) jset_int(d, c, "channel", v);
     if (m_int(m, "gen_tone", &v)) jset_int(d, c, "gen_tone", std::min<int64_t>(std::max<int64_t>(v, 0), 3));
-    if (m_int(m, "pixels", &v)) jset_int(d, c, "pixels", std::min<int64_t>(std::max<int64_t>(v, 100), 4000));
+    // 2 points a pixel fill the engine's 131072 (plan Section 57)
+    if (m_int(m, "pixels", &v)) jset_int(d, c, "pixels", std::min<int64_t>(std::max<int64_t>(v, 100), kScopePoints / 2));
     // the action: a string, or None when absent or null; any other value is neither
     yyjson_val* av = mget(m, "action");
     const bool none = av == nullptr || yyjson_is_null(av);
@@ -900,7 +901,7 @@ static void spectrum_message(const Msg* m) {
     yyjson_mut_val* c = S("spectrum");
     const SpecKeys before = spec_keys(c);
     int64_t v;
-    if (m_int(m, "nfft", &v) && (v & (v - 1)) == 0 && v >= 256 && v <= (1 << 18)) jset_int(d, c, "nfft", v);
+    if (m_int(m, "nfft", &v) && (v & (v - 1)) == 0 && v >= 256 && v <= (1 << 19)) jset_int(d, c, "nfft", v);
     if (mstr_in(m, "window", kWindowNames, kProcWindows)) jset_str(d, c, "window", mstr(m, "window", ""));
     // below 1: the hop stays at least one frame (plan Section 57)
     if (mhas(m, "overlap"))

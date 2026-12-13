@@ -163,8 +163,8 @@ static_assert(sizeof(kFraWaitTrigger) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraAnalyzing) <= sizeof(CommandRecord::reply),
               "an FRA reply holds at most 31 characters");
 
-constexpr uint32_t kScopePoints = 8192;   // values per channel of a scope result (the gateway asks for 2 per pixel)
-constexpr uint32_t kMaxNfft = 262144;     // longest spectrum segment
+constexpr uint32_t kScopePoints = 131072;  // values per channel of a scope result (the gateway asks for 2 per pixel)
+constexpr uint32_t kMaxNfft = 524288;      // longest spectrum segment (plan Section 57: both enlarged)
 constexpr double kAutoTimeoutS = 0.25;    // auto trigger: an untriggered trace after this long without a trigger
 
 struct Options {
@@ -850,7 +850,8 @@ int main(int argc, char** argv) {
     auto live_attach = [&]() -> bool {
         if (in.slot < 0) return false;
         char e[256];
-        max_trace = in.ws.rate;  // the longest trace: 1 s
+        // the longest trace: 10 s, at most the input's ring less 0.1 s (live_max_trace_frames; plan Section 57)
+        max_trace = live_max_trace_frames(in.ws.rate, host.slots[in.slot].views.ring.capacity);
         fs_in = static_cast<double>(in.ws.rate);
         void* res = host_create_results(&host, in.slot, kScopePoints, kMaxNfft, e, sizeof(e));
         if (res == nullptr) {
