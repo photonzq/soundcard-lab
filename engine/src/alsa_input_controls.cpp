@@ -4,6 +4,10 @@
 //
 // Every outside source has a status entry whose message tells the user what failed, what the program did instead and
 // how to fix it (tool_run.h); nothing here stops the input.
+//
+// The mixer's values are read at every update (once a second), from ALSA's copy in the engine's memory, which the
+// card's events keep current; the codec's description and pw-dump only when input_controls_refresh.h says so: at an
+// open, on code 67, after an event of the card's controls, and for PipeWire's shared input now and then (Section 28.3).
 #include <alsa/asoundlib.h>
 #include <poll.h>
 #include <unistd.h>
@@ -19,6 +23,7 @@
 
 #include "codec_parse.h"
 #include "input_controls_platform.h"
+#include "input_controls_refresh.h"
 #include "pw_parse.h"
 #include "seqlock.h"
 #include "tool_run.h"
@@ -34,21 +39,31 @@ constexpr const char* kPwFix = "Check that PipeWire runs for this user: systemct
 struct Ctx {
     int card = -1;                 // the card whose mixer is open
     snd_mixer_t* mixer = nullptr;
+    snd_hctl_t* hctl = nullptr;    // the mixer's control handle: its events count every control of the card, jacks too
+    uint32_t events = 0;           // the card's control events since the slow sources were last read
     CodecInfo codecs[kMaxCodecs];
     int ncodecs = 0;
+    int codec_card = -1;           // the card whose codec description `codecs` holds, -1 when none was read
     PwInfo pw;
     bool pw_ok = false;
-    bool pw_run = false;           // pw-dump has run for the present input
+    ControlsRefresh refresh = {};  // when the slow sources are read (input_controls_refresh.h)
     InputSourceStatus status[kInputControlSources];
     InputControlRecord recs[kMaxInputControls];
     int n = 0;
     uint32_t mode = CTL_MODE_NONE;
     char card_text[64] = "";
     char mic_text[96] = "";
+    char jack_text[96] = "";       // the microphone in use as the jacks told it at the last read of the slow sources
     int pin_in_use = -1;
 };
 
 Ctx g;
+
+uint64_t now_ms() {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::steady_clock::now().time_since_epoch())
+                                     .count());
+}
 
 void set_status(int which, int code, const char* tool, const char* message) {
     InputSourceStatus* s = &g.status[which];
@@ -104,7 +119,7 @@ int count_cards(int* first) {
 // Run pw-dump and read PipeWire's source; on failure, the status says what the program does instead. Returns the card
 // to show (-1: none).
 int run_pw_dump() {
-    g.pw_run = true;
+    controls_pw_ran(&g.refresh, now_ms());
     g.pw_ok = false;
     std::string out;
     ToolOutcome o;
@@ -191,8 +206,10 @@ int card_of_mixer_name(const char* name) {
 }
 
 void close_mixer() {
-    if (g.mixer != nullptr) snd_mixer_close(g.mixer);
+    if (g.mixer != nullptr) snd_mixer_close(g.mixer);  // closes its control handle too
     g.mixer = nullptr;
+    g.hctl = nullptr;
+    g.events = 0;  // events of a card no longer read
     g.card = -1;
 }
 
@@ -216,12 +233,27 @@ bool open_mixer(int card) {
     }
     g.mixer = m;
     g.card = card;
+    // The control handle the mixer attached for the card, whose event count take_events reads; without it the mixer's
+    // own count serves, which leaves out the jacks.
+    snd_hctl_t* h = nullptr;
+    g.hctl = snd_mixer_get_hctl(m, name, &h) == 0 ? h : nullptr;
+    g.events = 0;
     set_status(kSourceMixer, SRC_OK, tool, "");
     return true;
 }
 
-// The card's codec descriptions, read every time (the converter that records can change when a jack is plugged).
-void read_codecs(int card) {
+// No codec description held: the next read of a card reads its description and jacks.
+void forget_codecs() {
+    g.ncodecs = 0;
+    g.codec_card = -1;
+    g.pin_in_use = -1;
+    g.jack_text[0] = 0;
+    g.refresh.settle_left = 0;
+}
+
+// The card's codec descriptions, read when input_controls_refresh.h says why (an open, code 67, an event of the
+// card's controls such as a jack plugged, after which the driver may record through another converter).
+void read_codecs(int card, CodecRead why) {
     g.ncodecs = 0;
     char dir[64], path[96], msg[448];
     std::snprintf(dir, sizeof(dir), "/proc/asound/card%d", card);
@@ -241,6 +273,12 @@ void read_codecs(int card) {
         ++found;
         if (codec_parse(text.data(), text.size(), &g.codecs[g.ncodecs])) ++g.ncodecs;
     }
+    g.codec_card = card;
+    bool records = false;  // a converter with a stream tag: the capture has been prepared
+    for (int k = 0; k < g.ncodecs && !records; ++k)
+        for (int i = 0; i < g.codecs[k].nnodes && !records; ++i)
+            records = g.codecs[k].nodes[i].type == CODEC_INPUT && g.codecs[k].nodes[i].streaming;
+    controls_codec_read(&g.refresh, why, g.ncodecs > 0, records);
     if (g.ncodecs > 0) {
         std::snprintf(path, sizeof(path), "%s/codec#*", dir);
         set_status(kSourceCodec, SRC_OK, path, "");
@@ -283,10 +321,11 @@ bool in_path_of(const char* element) {
 }
 
 // The microphone in use from the card's jack controls: a jack that is plugged in, otherwise the internal microphone
-// (a "Phantom Jack"). Sets g.pin_in_use and the words for it.
+// (a "Phantom Jack"). Sets g.pin_in_use and the words for it, g.jack_text. A jack plugged or pulled sends an event of
+// the card's controls, after which the next update reads them again.
 void read_jacks(int card) {
     g.pin_in_use = -1;
-    g.mic_text[0] = 0;
+    g.jack_text[0] = 0;
     char name[32];
     std::snprintf(name, sizeof(name), "hw:%d", card);
     snd_ctl_t* ctl = nullptr;
@@ -324,9 +363,9 @@ void read_jacks(int card) {
     if (use[0] == 0) return;
     for (int k = 0; k < g.ncodecs && g.pin_in_use < 0; ++k) g.pin_in_use = codec_pin_of_label(&g.codecs[k], use);
     if (plugged[0] != 0)
-        std::snprintf(g.mic_text, sizeof(g.mic_text), "%s, in its jack", plugged);
+        std::snprintf(g.jack_text, sizeof(g.jack_text), "%s, in its jack", plugged);
     else
-        std::snprintf(g.mic_text, sizeof(g.mic_text), "%s", phantom);
+        std::snprintf(g.jack_text, sizeof(g.jack_text), "%s", phantom);
 }
 
 bool capture_like(snd_mixer_elem_t* el, bool* common) {
@@ -349,11 +388,19 @@ snd_mixer_elem_t* find_elem(const char* name) {
     return snd_mixer_find_selem(g.mixer, sid);
 }
 
+// The card's control events that came since the last call: the mixer's values in the engine's memory follow them, and
+// their count in g.events tells the next update to read the slow sources again (input_controls_refresh.h). They are
+// taken through the mixer's control handle, which does what snd_mixer_handle_events does and counts every event of
+// the card, a jack's included, where the mixer's own count leaves out what is no mixer element.
 void take_events() {
     if (g.mixer == nullptr) return;
     struct pollfd fds[8];
     const int nfd = snd_mixer_poll_descriptors(g.mixer, fds, 8);
-    if (nfd > 0 && poll(fds, static_cast<nfds_t>(nfd), 0) > 0) snd_mixer_handle_events(g.mixer);
+    if (nfd <= 0 || poll(fds, static_cast<nfds_t>(nfd), 0) <= 0) return;
+    const int n = g.hctl != nullptr ? snd_hctl_handle_events(g.hctl) : snd_mixer_handle_events(g.mixer);
+    // An error while taking them counts as an event, so that the sources are read again rather than a change missed.
+    if (n > 0) g.events += static_cast<uint32_t>(n);
+    else if (n < 0) g.events += 1;
 }
 
 // One control's record from its element.
@@ -519,19 +566,26 @@ double analog_kept() {
     return sum;
 }
 
-void read_card(int card, bool shared) {
+// The card's controls: the codec's description and the jacks when `why` asks for them or the card is another than
+// the one they were read for, otherwise as read before; the mixer's values every time.
+void read_card(int card, bool shared, CodecRead why) {
     g.card_text[0] = g.mic_text[0] = 0;
     g.n = 0;
     if (card < 0) {
         close_mixer();
+        forget_codecs();
         if (shared) set_status(kSourceMixer, SRC_NOT_USED, "", "");
         set_status(kSourceCodec, SRC_NOT_USED, "", "");
     } else {
         std::snprintf(g.card_text, sizeof(g.card_text), "hw:%d", card);
-        read_codecs(card);
-        // An inserted jack can differ from the route PipeWire chose. Use the active converter for shared capture.
-        g.pin_in_use = -1;
-        if (!shared || !g.pw_ok) read_jacks(card);
+        if (why != CODEC_KEEP || card != g.codec_card) {
+            read_codecs(card, why == CODEC_KEEP ? CODEC_READ : why);
+            // An inserted jack can differ from the route PipeWire chose. Use the active converter for shared capture.
+            g.pin_in_use = -1;
+            g.jack_text[0] = 0;
+            if (!shared || !g.pw_ok) read_jacks(card);
+        }
+        if (!shared || !g.pw_ok) std::snprintf(g.mic_text, sizeof(g.mic_text), "%s", g.jack_text);
         if (open_mixer(card)) list_card_controls(!shared);
     }
     if (shared) {
@@ -547,6 +601,14 @@ void read_card(int card, bool shared) {
     }
 }
 
+// pw-dump again to read back a setting of PipeWire's, and the card's controls with it; the codec's description again
+// only when PipeWire's answer became usable or unusable or names another card (read_card).
+void reread_pipewire() {
+    const bool was_ok = g.pw_ok;
+    const int card = run_pw_dump();
+    read_card(card, true, g.pw_ok != was_ok ? CODEC_READ : CODEC_KEEP);
+}
+
 bool pw_volume_matches(double target) {
     const double vol = g.pw.route_volume;
     return g.pw_ok && std::isfinite(vol) && vol > 0.0 && std::fabs(20.0 * std::log10(vol / target)) < 0.5;
@@ -560,7 +622,7 @@ void zero_pipewire_digital() {
     if (pw_volume_matches(target) && check_digital(true) == nullptr) return;
     if (!pw_set_volume(target, "putting PipeWire's input gains at unity")) return;
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    read_card(run_pw_dump(), true);
+    reread_pipewire();
     if (g.pw_ok && !pw_volume_matches(target))
         set_status(kSourcePipeWire, SRC_NOT_APPLIED, "wpctl",
                    "PipeWire did not read back the requested input volume. Refresh to retry or use exclusive mode.");
@@ -605,7 +667,8 @@ void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bo
         g.mode = CTL_MODE_NONE;
         g.n = 0;
         g.card_text[0] = g.mic_text[0] = 0;
-        g.pw_run = false;
+        controls_refresh_forget(&g.refresh);
+        forget_codecs();
         for (uint32_t k = 0; k < kInputControlSources; ++k) set_status(static_cast<int>(k), SRC_NOT_USED, "", "");
         publish(base, channel_map);
         return;
@@ -613,21 +676,28 @@ void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bo
     const bool shared = std::strcmp(in->mixer_name, "default") == 0;
     const int previous_card = g.card;
     const int previous_pin = g.pin_in_use;
+    const uint32_t previous_mode = g.mode;
     g.mode = shared ? CTL_MODE_PIPEWIRE : CTL_MODE_CARD;
+    if (g.mode != previous_mode) controls_refresh_forget(&g.refresh);  // the other mode's sources are read afresh
+    // The card's control events since the last update decide, with `full` and the time, which slow sources this
+    // update reads (input_controls_refresh.h).
+    take_events();
     int card = -1;
+    bool pw_changed = false;
     if (shared) {
-        if (full || !g.pw_run) {
+        if (controls_pw_due(&g.refresh, full, g.events, g.status[kSourcePipeWire].code, now_ms())) {
+            const bool old_ok = g.pw_ok;
             const int old_node = g.pw_ok ? g.pw.node_id : -1;
             const int old_route = g.pw_ok && g.pw.active >= 0 ? g.pw.routes[g.pw.active].index : -1;
             card = run_pw_dump();
-            if (g.pw_ok && g.pw.active >= 0 &&
-                (g.pw.node_id != old_node || g.pw.routes[g.pw.active].index != old_route))
-                zero_digital = true;
+            const int new_node = g.pw_ok ? g.pw.node_id : -1;
+            const int new_route = g.pw_ok && g.pw.active >= 0 ? g.pw.routes[g.pw.active].index : -1;
+            if (g.pw_ok && g.pw.active >= 0 && (new_node != old_node || new_route != old_route)) zero_digital = true;
+            pw_changed = g.pw_ok != old_ok || new_node != old_node || new_route != old_route;
         } else card = g.pw_ok ? g.pw.card : g.card;
     } else {
         set_status(kSourcePipeWire, SRC_NOT_USED, "", "");
         g.pw_ok = false;
-        g.pw_run = false;
         card = card_of_mixer_name(in->mixer_name);
         if (card < 0) {
             char msg[448];
@@ -637,7 +707,9 @@ void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bo
             set_status(kSourceMixer, SRC_FAILED, in->mixer_name, msg);
         }
     }
-    read_card(card, shared);
+    const CodecRead why = controls_codec_due(&g.refresh, full, g.events, card != g.codec_card, pw_changed);
+    if (why != CODEC_KEEP) g.events = 0;  // answered by this read; events from here on count for the next update
+    read_card(card, shared, why);
     // In exclusive mode the driver handles jack selection even while the stream is open.
     if (!shared && (g.card != previous_card || g.pin_in_use != previous_pin)) zero_digital = true;
     if (zero_digital) {
@@ -690,7 +762,7 @@ int input_control_set(void* base, AudioStream* in, uint32_t channel_map, int ind
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
         // Keep the tentative gain out of shared memory until it has passed readback or been rolled back.
-        read_card(run_pw_dump(), true);
+        reread_pipewire();
         const bool same_route = g.pw_ok && g.pw.node_id == node && g.pw.active >= 0 &&
                                 g.pw.routes[g.pw.active].index == route;
         const char* off = check_digital(true);
@@ -701,7 +773,7 @@ int input_control_set(void* base, AudioStream* in, uint32_t channel_map, int ind
                                   pw_set_volume(previous, "restoring the previous input gain");
             if (restored) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(150));
-                read_card(run_pw_dump(), true);
+                reread_pipewire();
                 check_digital(true);
             }
             char msg[448];

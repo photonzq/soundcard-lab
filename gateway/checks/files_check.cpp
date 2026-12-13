@@ -33,6 +33,7 @@
 #include "fra.h"
 #include "gw.h"
 #include "lockin.h"
+#include "meters.h"
 #include "modules.h"
 #include "preview.h"
 #include "record_files.h"
@@ -849,6 +850,9 @@ static void check_history(yyjson_val* ref) {
 
 int main() {
     gw_init(30);
+    // The meter bank as a page's code 80 left it (no engine here to switch): its interval counts as current, as the
+    // reference data were made (meters_bank_running; interfaces.md, Section 19.3).
+    meters_set_bank_follow(false);
     const uint64_t nonce = static_cast<uint64_t>(mono_seconds() * 1e6);
     const int port = 31000 + static_cast<int>(nonce % 24000);
     char err[160] = {};

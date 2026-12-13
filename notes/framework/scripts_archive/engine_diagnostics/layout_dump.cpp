@@ -137,6 +137,7 @@ int main() {
     F(PersistResultInfo, width); F(PersistResultInfo, height); F(PersistResultInfo, flags);
     F(PersistResultInfo, generation); F(PersistResultInfo, records); F(PersistResultInfo, skipped);
     F(PersistResultInfo, length); F(PersistResultInfo, fade); F(PersistResultInfo, tag); F(PersistResultInfo, dropped);
+    F(PersistResultInfo, first_row); F(PersistResultInfo, end_row);
     end();
     begin("HarmonicsResultInfo", sizeof(HarmonicsResultInfo));
     F(HarmonicsResultInfo, request); F(HarmonicsResultInfo, first_index); F(HarmonicsResultInfo, frames);

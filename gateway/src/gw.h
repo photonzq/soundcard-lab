@@ -113,10 +113,102 @@ void gw_page_opened(int page);
 void gw_page_message(int page, const char* text, size_t len);
 void gw_page_closed(int page);
 
-// The latest binary message of a view, sent to a page when it starts showing the view (gateway.py, self.cached).
+// The latest binary message of a view, sent to a page when it starts showing the view (gateway.py, self.cached). The
+// cache and the pages' queues share one copy of the frame.
 void gw_send_frame(int view, const std::string& data);
 const std::string* gw_cached(int view);
 void gw_forget_cached(int view);
+// A persistence picture (kind 7) with bit 17 of its flags, aged by held_s seconds in the cache: a copy in *out with its
+// fade F (f64 at byte 64) made F exp(-lambda held_s), lambda the rate (f64 at byte 72; interfaces.md, Section 24.5).
+// False, *out untouched, for any other message, a rate of 0 or no time held: it goes as it is.
+bool persist_aged(const std::string& msg, double held_s, std::string* out);
+
+// ---- each page's queue (server.cpp; interfaces.md, Section 8.11) ------------------------------------------------------
+// A page's messages are of three classes. A newest-only message (a view's frame, the state, the readout, the lock-in
+// snapshot) takes the place of a waiting one of its key, so that at most one per key waits. A time series (the
+// spectrogram's rows, the lock-in stream, the meters) loses its oldest messages once the page's backlog passes its
+// byte budget. Every other message must be delivered and is never dropped: replies, results, the page's number, the
+// queue's own report. The frames of the newest-only views and the spectrogram's rows follow the page's frame rate.
+enum SendClass { SEND_MUST = 0, SEND_NEWEST, SEND_SERIES };
+// The keys of the newest-only messages: a view's frames by the view's number (below V_COUNT), then the text messages.
+enum SendKey { KEY_STATE = V_COUNT, KEY_READOUT, KEY_LOCKIN, KEY_COUNT };
+// The time series, by the names the queue's report gives them (kSeriesNames).
+enum SendSeries { SERIES_SPECTROGRAM = 0, SERIES_LOCKIN, SERIES_METERS, SERIES_COUNT };
+extern const char* const kSeriesNames[SERIES_COUNT];
+
+typedef std::shared_ptr<const std::string> SendData;  // a message's bytes, one copy shared by every page it goes to
+
+// Sending by class. The server's send_all, send_view and send_page send must-deliver messages (send_view to the meters
+// view a time series, since the meters' readings are its only messages), send_view_latest and send_page_latest frames.
+void send_all_newest(int key, std::string data);                  // a text message, newest-only, to every page
+void send_view_newest(int view, int key, std::string data);       // a text message, newest-only, to a view's pages
+void send_view_series(int view, int series, std::string data, bool binary);
+void send_view_frame(int view, const SendData& data);             // a view's frame (binary), newest-only
+void send_page_frame(int page, int view, const SendData& data);
+// The page's frame rate (its message {"type": "display", "max_rate": R}): frames a second, 0 for no limit.
+void set_page_rate(int page, double frames_per_s);
+
+constexpr size_t kPageBudget = size_t{2} << 20;  // bytes of a page's backlog beyond which time series are dropped
+constexpr size_t kHardLimitBudgets = 8;           // a backlog of more than this many budgets closes the page at once
+constexpr double kStallSeconds = 5.0;             // a page that falls behind this long is closed
+constexpr size_t kWriteChunk = 16384;             // bytes written at a time, so that the writer's progress is seen
+
+struct SendMsg {
+    SendData data;
+    bool binary;
+    int cls;  // SendClass
+    int key;  // SEND_NEWEST: its SendKey (a view's number for a frame); SEND_SERIES: its SendSeries; SEND_MUST: -1
+};
+
+// Why a page is given up (SendQueue::stalled).
+enum { STALL_NONE = 0, STALL_WRITE, STALL_BACKLOG, STALL_LIMIT };
+
+struct SendQueue {
+    std::deque<SendMsg> line;    // must-deliver and newest-only messages, in their order
+    std::deque<SendMsg> series;  // time series, in their order
+    SendMsg held[V_COUNT];       // per view, its newest frame that came before the page's rate let it go (or no data)
+    double next_at[V_COUNT];     // per view, when its next frame may go
+    std::vector<SendMsg> rows;   // spectrogram rows gathered for the page's rate
+    double rows_next_at;         // when the gathered rows may go
+    double rate;                 // the page's frames a second, 0 for no limit
+    size_t budget;
+    size_t newest_bytes;   // bytes of the newest-only messages waiting or held
+    size_t backlog_bytes;  // bytes of every other message waiting or gathered: what the budget limits
+    bool series_turn;      // the time series' turn next when both lanes have a message
+    bool rows_gap;         // spectrogram rows were dropped: the next rows sent begin with a break
+    double over_since;     // since when the backlog has been over the budget; -1 while it is not
+    double writing_since;  // the last progress of the message being written; -1 while none is
+    int stalled;           // STALL_NONE, or why the page is given up
+    uint64_t dropped[SERIES_COUNT], dropped_bytes[SERIES_COUNT];  // since the last report
+    uint64_t dropped_total, replaced;  // since the page opened: messages dropped, newest-only messages replaced
+    double period_start;               // since when the report's counts run (the last report, or the opening)
+    double report_at;                  // when the last report was made; -infinity before the first
+};
+
+void sq_init(SendQueue* q, double now, size_t budget);
+// A message for the page at time now (seconds of mono_seconds); false when the page has been given up.
+bool sq_put(SendQueue* q, double now, SendMsg m);
+void sq_set_rate(SendQueue* q, double frames_per_s);
+// What is due at time now: frames and rows that the rate held, the report of dropped messages, the stall's checks.
+void sq_service(SendQueue* q, double now);
+// The next message to write, if any: the two lanes (line and series) take turns while both have one. The write begins.
+bool sq_take(SendQueue* q, double now, SendMsg* out);
+void sq_progress(SendQueue* q, double now);  // a part of the message being written went out
+void sq_wrote(SendQueue* q);                 // the message being written is out (or failed)
+double sq_next_due(const SendQueue* q);      // when sq_service has something to do; infinity when nothing waits for time
+void sq_clear(SendQueue* q);                 // everything waiting dropped (a page that closes or is given up)
+size_t sq_waiting(const SendQueue* q);       // messages waiting, held or gathered
+
+// Spectrogram messages (kind 3, interfaces.md, Section 8): whether two may be joined into one (the same bins, bin
+// width, channel and row interval), and the rows of n joinable messages as one, in order, the first one's time0.
+bool spectrogram_joinable(const std::string& a, const std::string& b);
+std::string spectrogram_join(const SendMsg* parts, size_t n);
+// A WebSocket frame's header (RFC 6455, Section 5.2) from the server, unmasked: its bytes in out (at most 10), its size.
+size_t ws_frame_header(unsigned char* out, int opcode, size_t payload);
+// The validator of a page's file: its size and modification time as an entity tag; false if it is no file.
+bool http_etag_of(const std::string& path, std::string* etag);
+// Whether a request's If-None-Match (a list of entity tags, or "*") names the tag (weak comparison, RFC 9110 8.8.3.2).
+bool http_etag_matches(const char* if_none_match, const std::string& etag);
 
 // Binary messages to the pages (interfaces.md, Section 8): the header kind, channels, points, flags, x0, dx.
 std::string bin_header(uint32_t kind, uint32_t channels, uint32_t points, uint32_t flags, double x0, double dx);

@@ -521,7 +521,7 @@ header, little-endian:
 | 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1), 7 the scope's persistence picture (Section 24.5), 8 the histogram of the samples (Section 29) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
-| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5) |
+| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
@@ -565,19 +565,16 @@ width in Hz, and the header continues:
 
 followed by `rows` × `points` 32-bit floats in dBFS, row after row, the oldest first.
 
-**Sending to pages.** The gateway never waits for a page. Each page has a queue of up to 64 messages and a task of
-its own that writes them to the page's WebSocket (`PageSender` in `frontend/gateway.py`); a broadcast only puts the
-message in the queues. A page whose queue is full misses the newest messages, and only that page: the next `state`
-carries every setting again within a second and the next trace replaces a missed one, while missed spectrogram rows
-leave a gap in that page's history. On the lock-in page a missed `lockin` snapshot is replaced within 0.1 s, and a
-missed batch of kind-4 frames leaves a short gap in the strip chart: the page clears its buffer only when `x0` goes
-back (a new lock-in stream), so a forward jump draws on. A page that takes more than 5 s to take one message is given up and its connection
-closed (aborted if the close is not taken within a second), so a frozen tab or a stalled connection holds up neither
-the gateway's loop nor the other pages. Check: `frontend/checks/gateway_send_check.py`. A frame of a view of which a
-page shows only the newest (`scope`, `spectrum`, `persist`, `out_scope`, `out_spectrum`) takes the place of a frame of
-the same view still waiting in that page's queue (`gateway/src/server.cpp`, `send_view_latest`), so that a slow
-connection gets the newest trace or picture next instead of a backlog of old ones; spectrogram rows, lock-in frames and
-text messages wait their turn.
+**Sending to pages.** The gateway never waits for a page. Each page has a queue and a thread of its own that writes
+it to the page's WebSocket; a broadcast only puts the message in the queues, and a slow or frozen page holds up neither
+the gateway's loop nor the other pages. Section 8.11 gives the queue's rules: the messages of which a page needs only
+the newest (the traces and pictures, the state, the readout, the lock-in snapshot) take the place of a waiting one; the
+time series (the spectrogram's rows, the lock-in's kind-4 frames, the meters) wait in a lane of their own and are
+dropped oldest first beyond a budget of bytes per page, with the gap marked; replies and results are never dropped; a
+page is told what was dropped for it, can ask for its frames at most so often, and is closed when it falls behind for
+5 s. A missed batch of kind-4 frames leaves a short gap in the lock-in page's strip chart: the page clears its buffer
+only when `x0` goes back (a new lock-in stream), so a forward jump draws on. This replaces the queue of 64 messages of
+earlier versions, which dropped the newest message of any kind when full.
 
 ### 8.1 The generator page
 
@@ -1456,6 +1453,150 @@ settings, and they are in the gateway's default state (`tone`, 0, 0).
 against the formula, the fallback when code 77 refuses, the held trace and `next_trace_s` of a slow tone, and the
 settings' validation; `files_check`: the saved settings. `generator_page_check.js`: the
 Trigger list's entries, the phase field shown for a phase choice, the messages sent and the fallback note.
+
+### 8.11 The connection's queue, rates and stalls
+
+The gateway runs on small boards (a Raspberry Pi with the page on a better computer of the LAN) and serves pages over
+a WAN, a VPN or another slow or unreliable link. The main page alone receives about 0.9 MB/s (the spectrum 384 kB/s, the
+spectrogram's rows 386 kB/s, the scope 100 kB/s), which an upload of a few Mbit/s cannot carry. TCP then stalls (a lost
+packet is sent again and everything behind it waits), the page's writer waits in its write, and the page's queue fills.
+This subsection says how each page's queue (`gateway/src/server.cpp`) keeps what a page needs, drops what it can do
+without, limits what it sends to the page's display rate and gives up a page that has stopped taking messages. It
+replaces the queue of 64 messages that **Sending to pages** in Section 8 describes.
+
+**Three classes of message.** Every message to a page is in one of three classes, by what the page loses when a
+message of that class does not reach it.
+
+| Class | Messages | When the page falls behind |
+|---|---|---|
+| Newest-only | the frames of the views of which a page shows only the newest (kinds 1 scope, 2 spectrum, 5 and 6 the output's preview, 7 persistence, 8 histogram); `state`; `readout`; the lock-in snapshot `lockin` | At most one per key waits: a newer one takes the place of the waiting one of its key (a frame's key is its view; the state, the readout and the snapshot have one each), in that one's place in the page's line, so that a slow page gets the newest next rather than after everything queued since |
+| Time series | the spectrogram's rows (kind 3), the lock-in stream (kind 4), `meters` | Beyond the page's budget (below) the oldest are dropped, and the page is told (the report, below) |
+| Must-deliver | everything else: `page`, the replies and results sent to one page or to a view's pages (`fra_reply`, `fra_status`, `fra_result`, `fra_impulse`, `fra_gate`, the Sweeps page's `sweep_` messages, the impedance service's messages, `impedance_spot` among them, `calibration_view`, `filter_view`, `genfilter_view`, `generator_rows_reply`, `out_readout`), the traces a newly opened main page gets, and the report `queue` | Never dropped, whatever the budget |
+
+The state is newest-only because each state message carries every setting and every stored reply as they are when it
+is made (Section 8.3, replies by origin): a newer state holds all that an older one still waiting held. `events` are the
+newest 12 at the time; a page that compares consecutive states (the header's clipping count, the recording's name, the
+Calibration page's three states) sees the same changes, only fewer states on a slow link. A newer state takes the place
+of the older one in the line, so it can reach the page before a must-deliver message that was queued after the older
+state: a page must not take a state that arrives before a result as the state made after it. The lock-in snapshot holds
+every value as it is now, and a hidden Lock-in page keeps only the newest (Section 9.7).
+
+**Two lanes.** A page's queue has two lanes: the line, with the newest-only and the must-deliver messages in their
+order, and the time series' lane, in its order. While both have a message the writer takes them in turn, one from each;
+the page's number, queued before anything else (Section 8, `page`), goes first. With one lane a frame queued behind a
+backlog of rows waited the backlog's time (2 MiB at 3 Mbit/s: 5.6 s), and the scope showed a new trace every 5.6 s. The
+order is kept within each lane (but for the newest-only replacements); between the two lanes there is none. No page
+needs it: the spectrogram's rows carry their own settings, kind 4 its own `x0`, and the meters their own interval.
+
+**The budget.** Each page has a budget of 2 MiB (2 097 152 bytes) of backlog: the bytes of its must-deliver and
+time-series messages that wait, the rows gathered for the page's rate included. Newest-only messages do not count: at
+most two of each key wait (one in the line, one held for the rate), and their bytes are bounded by the frames' own
+sizes, so a picture of several MB on a slow link holds up nothing and closes nothing. Beyond the budget the time series
+nearest the front of the line go first (the oldest waiting), then the rows held for the rate, which would go after
+them; a must-deliver message counts toward the backlog and pushes time series out, but is never dropped itself.
+2 MiB is about 2 s of the main page's 0.9 MB/s, so that a LAN connection rides out a resent packet or a pause of the
+radio of that length without losing a row (5.4 s of the spectrogram's 386 kB/s), and it is small against a small
+board's memory (eight pages, 16 MiB). On a slow link the time series reach the page as late as the budget takes to
+drain: 2 MiB at half of 3 Mbit/s (the lanes' turns) is 11 s, and the rows beyond that are dropped. The memory a page
+holds is therefore its newest-only frames, the budget, and must-deliver messages beyond the budget for at most 5 s
+(stalls, below); a backlog past 8 budgets (16 MiB) with more than one message waiting gives the page up at once.
+
+When spectrogram rows are dropped for a page, the first row sent to it after them has bit 0 of its row flag set (the
+break of Section 8's spectrogram layout), in a copy for that page, so that the page's history shows the gap where it is.
+Lock-in frames dropped show as a forward jump of `x0`, across which the page draws on (Section 8); a dropped `meters`
+message is an interval the Meters page does not get.
+
+**The page's rate.** A page sends `{"type": "display", "max_rate": R}` when it connects and when the user's Display
+setting (Section 9.7) changes (`header.js` does it for every page): R frames a second, a JSON number; 0 is no limit; a
+number outside 0 to 120 is held to that range, and a value that is not a number leaves the rate as it was. The rate
+belongs to the connection and starts at 0. It changes nothing of the state and makes no state message. For that page:
+
+- each newest-only view's frames (kinds 1, 2, 5, 6, 7 and 8) enter the page's line at most R times a second per view. A
+  frame that comes earlier waits as that view's newest, in place of an older one waiting so, and goes when its time
+  comes: a frame is never lost, only later and replaced by a newer one, and the newest always goes;
+- the spectrogram's rows are gathered and go as one message at most R times a second, with `rows` the sum and `time0`
+  the first row's: every row goes once and in order, unless the budget drops it. Messages of different settings (bins,
+  bin width, input channel, row interval) are not joined; each run of equal settings is a message of its own, in order;
+- everything else (the state, the readout, the snapshot, the lock-in stream, the meters and every must-deliver message)
+  goes as it comes. A new rate lets the frames and rows held for the old one go at once.
+
+**The report.** While messages are dropped for a page, the gateway sends that page a text message, a must-deliver
+message in the line, at once for the first drop after a second without a report and then at most once a second, and
+none while nothing is dropped. Replacing a newest-only message is no drop and is not reported. The text starts exactly
+with `{"type":"queue"` (the header tells it by that start) and has these fields, in this order:
+
+| Field | Content |
+|---|---|
+| `dropped` | the time-series messages dropped for this connection since the previous report (since the connection opened, for the first); a spectrogram message may hold several rows |
+| `dropped_bytes` | their bytes |
+| `kinds` | an object with a key for each kind that dropped messages in that time, `spectrogram`, `lockin_stream` or `meters`, each `{"messages": n, "bytes": b}`; kinds without drops are left out |
+| `waiting_bytes` | the bytes of every message waiting for this page when the report was made: both lanes, the frames and rows held for the rate; not the message being written, nor the report |
+| `backlog_bytes` | the part of `waiting_bytes` that the budget limits (all but the newest-only messages) |
+| `budget_bytes` | the page's budget, 2097152 |
+| `seconds` | the time the counts cover: since the previous report, or since the connection opened (three decimals) |
+
+For example `{"type":"queue","dropped":3,"dropped_bytes":38712,"kinds":{"spectrogram":{"messages":3,"bytes":38712}},
+"waiting_bytes":2131040,"backlog_bytes":2088122,"budget_bytes":2097152,"seconds":1.000}`.
+
+**A page given up.** A page is given up when (1) no part of the message being written went out for 5 s: the writer
+writes a message in parts of 16 KiB and each part that goes restarts the clock, so a slow link that carries more than
+about 3.3 kB/s is not a stall, nor is one large message that takes long; (2) its backlog stayed over the budget for 5 s,
+which only must-deliver messages can do, since time series are dropped; the clock starts again each time the backlog is
+under the budget; or (3) its backlog passed 8 budgets with more than one message waiting (one message alone never gives
+a page up, since it would be sent again after the page connects again). The page's queue is then emptied at once and
+takes no more messages. When the write in progress returns, the writer sends a WebSocket close frame with code 4000 and
+the reason "the connection fell behind: " and one of "nothing went out for 5 s", "its backlog stayed over the budget
+for 5 s" or "its backlog passed the limit", and asks CivetWeb to close the connection; the gateway's log has a line
+for it. The page connects again (every page does so a second after its connection closes), gets a new number, the
+newest state and the newest frame of each view it asks for. A write that fails (the connection is gone, or CivetWeb gave
+up waiting for it) closes the connection without a close frame, since a frame may have gone out in part.
+
+The connection closes when the write in progress returns: at once on a connection that still moves, and on one that
+moves nothing when CivetWeb gives up the write, after `request_timeout_ms` (30 s) without progress; CivetWeb's read
+loop then ends within `websocket_timeout_ms` (10 s). When CivetWeb's own ping to the page was waiting for the
+connection meanwhile, it ends only when that ping's write gives up too (up to another 30 s). The page's memory is
+freed at the 5 s either way. The page closes such a connection from its side as well when nothing came for 6 s
+(`header.js`). Nothing can deadlock against a write that waits: only the page's own writer thread writes to and closes
+its connection; no thread waits for a write while it holds the gateway's lock, the pages' list or a page's queue; the
+close handler waits for the writer while it holds no lock, and finds the page by its connection, so that the writer's
+close (which, just as CivetWeb's read loop ends, runs CivetWeb's own close and clears the connection's user data)
+touches only its own connection.
+
+**Writing.** Each message goes as one WebSocket frame, its header and its first 16 KiB in one write, so that a small
+message is one TCP segment (CivetWeb's `mg_websocket_write` writes the header on its own, which with `tcp_nodelay` went
+as a packet of its own). A message's bytes are copied once and shared by every page it goes to and by the gateway's
+cache of each view's newest frame, instead of a copy per page.
+
+**A persistence picture sent again.** The newest picture that the gateway sends from its cache to a page that asks for
+the view again (Section 24.5, a tab shown again) goes, when it has bit 17 and a fade rate above 0, as a copy for that
+page with its fade (byte 64) made $F\,e^{-\lambda t_\mathrm{c}}$, $\lambda$ its rate (byte 72) and $t_\mathrm{c}$ the
+seconds since the gateway read the picture, so that the page's fade, counted from the picture's arrival, continues the
+engine's. The cached message and the other pages' copies are left as they are. A picture that waits in a page's queue
+(held for the rate, or behind other messages on a slow link) is not aged: its fade lags by that wait, as every frame's
+time does.
+
+**The page files over a slow link.** The pages' files (the HTML of `/` and of every page's route, and the scripts and
+styles under `/static/`) are served with `Cache-Control: no-cache` and an entity tag, `ETag: "<size>-<mtime>"`, the
+file's size and its modification time in hexadecimal (in 100 ns since 1601 on Windows, in ns since 1970 on Linux). The
+browser keeps a file and asks for it each time; a request whose `If-None-Match` names the file's tag (strong or weak,
+in a list, or `*`) gets `304 Not Modified` with the tag and the cache rule and no body, and an edited file has a new tag
+and comes whole. So a page opened again over a slow link loads none of the 1.7 MB of the pages' files that did not
+change, and an edited page is never shown from a cache. The fonts under `fonts/` keep `max-age=86400` and carry the tag
+as well. Everything the gateway makes (`/theme.css`, the API's answers, the downloads) keeps `no-store`. A route that
+serves a page's file through `http_send_file` with `no-store` gets `no-cache` and the tag.
+
+**Checks.** `gateway/checks/queue_check.cpp`, a pure check of the queue's functions with a clock of its own: the
+classes and the budget (must-deliver kept beyond it, the oldest time series dropped, room made for a must-deliver
+message, newest-only bytes not counted); the replacement in place of the state, readout, snapshot and frames; the two
+lanes' turns with the page's number first; a rate of 10 for 30 frames a second (at most one frame each 0.1 s, every
+frame sent or replaced, the newest sent); a rate of 5 for 30 rows a second (every row once and in order, at most one
+message each 0.2 s, runs of other settings not joined, `time0`); a rate set to 0 letting a held frame go; dropped rows
+and the break flag on the next row, in a copy; the report's text, its once-a-second rule and its kinds; the three ways
+a page is given up and their times, and a large newest-only frame that gives up nothing; the frame header against RFC
+6455's examples; one copy shared by two pages; the files' tags and `If-None-Match`; and a cached persistence picture's
+fade aged by its time in the cache, in a copy. `replies_check` (through the server on a loopback port): the page
+message first, also while messages go to every page, the latest trace second, and replies only to the connection that
+asked.
 
 ## 9. Colours and fonts of the page
 
@@ -3636,9 +3777,38 @@ These codes extend the table of Section 5. The engine fails both with "no meters
 
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
-| 80 | `METERS_SET` | none | `args[0]` the interval (s); 0 or less switches the meters off; between 0 and 0.001 it is taken as 0.1 | `results[0]` the interval in force (s; 0 when off), `results[1]` its length in frames | Sets the interval and starts the current one again; Leq, the largest levels and the holds go on. The engine executable keeps the interval for an input it opens again |
+| 80 | `METERS_SET` | none | `args[0]` the interval (s); 0 or less switches the meters off; between 0 and 0.001 it is taken as 0.1 | `results[0]` the interval in force (s; 0 when off), `results[1]` its length in frames | Sets the interval and starts the current one again; Leq, the largest levels and the holds go on. Switching the meters on from off starts the bank afresh, as an open of the input does: Leq, the largest levels, the holds, the time weightings and the weighting filters from nothing, and the harmonic readings as code 82 left them, their reference handed over again. The engine executable keeps the interval for an input it opens again |
 | 81 | `METERS_RESET` | none | none | none | Starts Leq, the largest Fast levels and the holds again |
 | 82 | `METERS_HARMONICS` | none | as in Section 26.6 | as in Section 26.6 | Switches the meters' harmonic readings on or off (Section 26.6) |
+
+The bank is on only while a page uses it. While the meters are on, the engine runs the A and C filters and the two time
+weightings on every sample of every channel, whether or not anyone reads the results: 5.5 % of the engine's time,
+measured on a mini PC at default settings with only the main page open. The gateway therefore switches the bank off with
+code 80 and 0 while no page shows the meters view (Section 8, `views`), and on again with the page's interval when one
+does; it sends code 80 again for each new results mapping (a new engine, or the input opened again, for which the engine
+keeps the bank as it was). The interval a page set and the harmonic setting stay the gateway's meanwhile, so the state's
+`meters_interval` and `meters_harmonics` keep them; with the bank off the harmonic readings are off too (code 82 with
+0), and they are switched on again after the bank, since the engine refuses code 82 while the meters are off. A page's
+`interval_s` while no page shows the meters is kept as the setting and sent as code 80 with 0. Nothing else in the
+gateway reads the meters slot to compute with: the recorder, the Calibration page and the sweeps do not use it. The
+Files page's `meters` trace and the snapshot take the newest interval in the slot, which, while the bank is off, is the
+one published before it went off, its `first_index` and `end_index` telling when it was measured.
+
+A page that asks for the meters gets fresh ones. The bank restarts from nothing, and the gateway sends the pages no
+interval the slot held before the command that switched it on, so the first meters message comes one interval after the
+bank is on, holds no break, and gives Leq and the holds over the time since then. The bank comes on when the page sends
+its interval, as the Meters page does on connecting, or else at the gateway's next check, within a quarter of a second
+of the page's `views` message. The time-weighted levels rise from no signal as after an open of the input: at the end of
+the first interval of length $T$ a steady level reads $10 \log_{10}\left(1 - e^{-T/\tau}\right)$ dB from its value,
+$-2.6$ dB for Fast and $-10.2$ dB for Slow at $T = 0.1$ s, and lies within 0.1 dB of it after 0.5 s (Fast) and 4 s
+(Slow). The Meters page's trend keeps its own history in the page, so a page that stays open keeps its traces across a
+pause of another page's.
+
+Checks: `meters_checks` (engine diagnostics) feeds a bank a loud tone, pauses it and starts it afresh on a quiet one,
+whose first interval holds no break and the quiet tone's Leq, peak hold and rising time weightings, where a bank kept
+across the pause still reads near the loud tone's Slow level; `meters_check` (gateway) follows codes 80 and 82 and the
+meters messages to the pages as pages show the meters or not, through a stand-in for the engine and a meters slot of
+its own.
 
 ### 19.4 The Meters page
 
@@ -4347,14 +4517,32 @@ $e^{600} \approx 4 \times 10^{260}$.
 **The bytes.** The picture of a channel is sent as one byte per pixel,
 
 $$
-b = \mathrm{round}\!\left(255 \sqrt{F\,\frac{h}{h_\mathrm{max}}}\right),
+b = \mathrm{round}\!\left(255 \sqrt{\frac{h}{h_\mathrm{max}}}\right),
 $$
 
-with $h$ the pixel's weighted hits, $h_\mathrm{max}$ the channel's largest, and $F$ the fade: 1 with a length in
-traces, and with a length in seconds $F = e^{-\lambda(t_\mathrm{now} - u_\mathrm{last})}$, $t_\mathrm{now}$ being the
-capture time of the newest frame and $u_\mathrm{last}$ the latest trace's trigger time, so that the whole picture fades
-while no trace comes. The square root lifts rare pixels: a pixel hit by 1 % of the traces reads
-$255\sqrt{0.01} = 25.5$, rounded to 26, rather than 3.
+with $h$ the pixel's weighted hits and $h_\mathrm{max}$ the channel's largest. The square root lifts rare pixels: a
+pixel hit by 1 % of the traces reads $255\sqrt{0.01} = 25.5$, rounded to 26, rather than 3.
+
+**The fade of the whole picture.** With a length in seconds the whole picture also fades while no trace comes, by
+
+$$
+F = e^{-\lambda(t_\mathrm{now} - u_\mathrm{last})},
+$$
+
+$t_\mathrm{now}$ being the capture time of the newest frame and $u_\mathrm{last}$ the latest trace's trigger time
+($F = 1$ with a length in traces). $F$ is one factor for every pixel, so the engine sends the bytes $b$ above, without
+it, and $F$ beside them (24.4), and the page applies it (24.5): it shows a pixel through the colour of index
+$\mathrm{round}(b\sqrt{F})$. The engine's own faded byte would be $b_F = \mathrm{round}(255\sqrt{F h/h_\mathrm{max}})$.
+With $x = 255\sqrt{h/h_\mathrm{max}}$ the unrounded byte, $|b - x| \le 1/2$, so before rounding the two differ by
+
+$$
+\left|\,b\sqrt{F} - x\sqrt{F}\,\right| \le \frac{\sqrt{F}}{2} \le \frac{1}{2},
+$$
+
+and after rounding by one step at most. Both round halves up: the engine truncates $y + 0.5$ (`vk_sqrt_u8`), and the
+page's `Math.round` gives the same for $y \ge 0$. Over every share $h/h_\mathrm{max} = i/2047$ of a $64 \times 32$
+picture at the fades 0.81, 0.5, 0.1, 1/255 and $10^{-5}$, 1003 of the 10 240 pixels lie one step apart and none
+further (`dsp_checks`). Sending the fade apart is what lets the engine stop sending a picture that only fades (24.4).
 
 A trace is not counted when it overlaps the trace counted before it (an auto or free-running trace can), when its
 frames were overwritten in the ring before they could be copied, or when it contains a break; `skipped` counts these.
@@ -4377,7 +4565,7 @@ $W H / 4$ per channel, and `max_points` is $1600 \times 800 / 4 = 320\,000$; `ma
 the time of the first column's left edge from the trigger, $-p/f_s$ (s), `dx` the time of one column, $S/(W f_s)$,
 `trace_frames` the span $S$, `end_index` the index after the latest trace counted and `trigger_channel` the scope's.
 `flags` has bit 7 (`RESF_FILTERED`) as the scope's results have it, and bit 4 (`RESF_STOPPED`) once single mode has
-taken its trace. Bytes 152 to 215 of the buffer header hold `PersistResultInfo` (`results_layout.h`):
+taken its trace. Bytes 152 to 223 of the buffer header hold `PersistResultInfo` (`results_layout.h`):
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
@@ -4388,13 +4576,25 @@ taken its trace. Bytes 152 to 215 of the buffer header hold `PersistResultInfo` 
 | 168 | `records` | 64-bit unsigned | Traces counted since the last clear |
 | 176 | `skipped` | 64-bit unsigned | Traces not counted: overlapping, overwritten or broken |
 | 184 | `length` | 64-bit float | $L$ (0: infinite) |
-| 192 | `fade` | 64-bit float | $F$ |
+| 192 | `fade` | 64-bit float | $F$ (24.2) at the poll that published the picture; the bytes do not include it |
 | 200 | `tag` | 64-bit float | The tag of the setting in force (code 39's `args[4]`) |
 | 208 | `dropped` | 64-bit unsigned | Triggers accepted but lost because the scope's queue was full |
+| 216 | `first_row` | 32-bit unsigned | The first of the rows any channel touched since the last clear |
+| 220 | `end_row` | 32-bit unsigned | The row after the last of them: every byte outside `first_row` to `end_row` − 1 is 0 in every channel's picture; 0 and 0 when no row was touched (after a clear, or with every trace outside the levels) |
+
+The rows are the union over the channels of the row range each channel keeps as it adds hits (`persist_rows`); they
+only grow until the next clear, so they may include rows whose bytes have faded to 0, never the reverse.
 
 The engine publishes a picture at its next poll after a setting or a clear, and then at most at the rate of code 39,
-counted in seconds of capture, while traces are counted, and, with a length in seconds, while the picture still fades
-(until its brightest pixel lies below half a step). The worst case costs a square root per pixel: $1600 \times 800$
+counted in seconds of capture, while traces are counted. A picture that only fades (a length in seconds and no new
+trace) is not published again: its bytes would be the same, and the page fades the latest picture itself from its
+`fade` and the length (24.5). This rule's earlier form published, with a length in seconds, also while the picture
+still faded, until its brightest pixel lay below half a step, which is now where the page stops redrawing. Measured by
+`dsp_checks` (`check_persist_publishing`: the live processor polled every 2 ms of capture, a trace every 0.5 s, a
+length of 2 s and pictures allowed 10 times a second): in the 5 s with traces the earlier rule published 48 pictures
+(9.6 a second; none before the first trace at 0.25 s) and this one 10, one per trace (2 a second); in the 5 s after the
+last trace the earlier rule published 43, the last 4.5 s after the trace ($2 \ln(2 \cdot 255)/\lambda$ with
+$\lambda = \ln 255/2\ \mathrm{s}$), and this one none. The worst case costs a square root per pixel: $1600 \times 800$
 pixels of 8 channels at 10 pictures a second would be $10^8$ a second, so the gateway asks for the plot's size rather
 than the largest. Each picture is due one interval $1/r$ after the last one was due, $r$ being the rate of code 39, not
 one interval after the poll that published it, so that polls coarser than the interval do not stretch it; after a
@@ -4423,7 +4623,19 @@ setting from an earlier gateway.
 **Gateway to page.** Binary messages of kind 7 to the pages that ask for the view `persist` (the main page asks for it
 with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points` $= W H$, `flags`, `x0`, `dx`), then
 32 bytes (width, height, generation and flags as 32-bit unsigned integers; the traces counted and the page's `seq` as
-64-bit floats), then the bytes. When the header's `flags` has bit 16 (65536) set, the bytes are zero-run coded
+64-bit floats), then, when the header's `flags` has bit 17 (131072) set, 24 bytes more, then the bytes:
+
+| Offset | Field | Type | Content |
+|---|---|---|---|
+| 64 | fade | 64-bit float | $F$ at the picture's publication (24.2, the slot's `fade`); 1 unless the length is in seconds |
+| 72 | rate | 64-bit float | $\lambda = \ln 255 / L$ per second for a length $L$ in seconds; 0 in traces and for infinite persistence |
+| 80 | first row | 32-bit unsigned | The slot's `first_row`, at most $H$ |
+| 84 | end row | 32-bit unsigned | The slot's `end_row`, at most $H$ |
+
+The bytes then start at offset 88 instead of 64, and they are those of fade 1. The gateway sets bit 17 on every
+picture; a page tells the two layouts apart by the bit alone: without it (a gateway from before these fields) the
+bytes start at 64, carry their fade, and every row may be lit. Bit 17 is the second of the gateway's own flags, which
+start at bit 16 (Section 8). When the header's `flags` has bit 16 (65536) set, the bytes are zero-run coded
 (`gateway/src/zero_runs.h`): tokens of the number of zero bytes and the number of literal bytes that follow, both
 unsigned LEB128 (7 bits per byte, least significant first, the high bit set on every byte but the last), then the
 literal bytes, until the picture's $C\,W\,H$ bytes ($C$ = `channels`) are filled; a literal may hold gaps of up to two zeros, which a token of their
@@ -4436,17 +4648,60 @@ everywhere). In the live measurements a picture of 511 584 bytes coded to 32 to 
 `persist`: the settings, `message` (the engine's reply) and the latest picture's `records`, `skipped` and `dropped`.
 
 **Page.** The main page draws a picture only while it carries the page's latest `seq`, scaled to the plot from `x0` over
-$W\,dx$, in place of the newest trace. In the channel's colour a pixel's opacity is $b/255 = \sqrt{F h /
-h_\mathrm{max}}$; with the colour map (the spectrogram's) the share $s = (b/255)^2$ picks the colour and the opacity is
-$\min(1, s/0.2)$, so that pixels below a fifth of the brightest fade into the background. The page colours a picture
-when it first draws it (of several pictures between two frames of the display only the newest), straight from the
-zero-run coding so that the runs of zeros are never visited, each byte through a table of its 256 colours, onto one
-canvas for all channels, which it keeps while the picture's size stays; where two channels light the same pixel, the
+$W\,dx$, in place of the newest trace. A pixel is shown through the colour of its index $v$, the byte $b$ as sent
+faded by the page (below): $v = \mathrm{round}(b\sqrt{F(t)})$. In the channel's colour its opacity is $v/255 \approx
+\sqrt{F h / h_\mathrm{max}}$; with the colour map (the spectrogram's) the share $s = (v/255)^2$ picks the colour and the
+opacity is $\min(1, s/0.2)$, so that pixels below a fifth of the brightest fade into the background.
+
+*The page's fade.* The page takes a picture's fade from the moment the picture came, on its own clock
+(`performance.now()`): $t$ seconds later it is
+
+$$
+F(t) = F\,e^{-\lambda t},
+$$
+
+$F$ and $\lambda$ as the message carries them, which is the fade the engine's own picture of $t$ seconds later would
+have had (the picture reaches the page later than the engine published it, by the gateway's pass and the connection,
+and the fade lags by the same, as every frame does). It applies the fade to the colour tables, not to the pixels: entry
+$i$ of each channel's table of 256 colours becomes the colour of entry $\mathrm{round}(i\sqrt{F(t)})$ (`Math.round`),
+256 lookups per channel, and the picture is coloured through these tables as through the plain ones. The pixels shown
+are within one step of the engine's faded bytes (24.2). A picture whose rate is above 0 asks for the next frame each
+time it is drawn, so that it fades smoothly at the page's own redraws (at most as often as the Display setting allows,
+Section 9.7), until $\mathrm{round}(255\sqrt{F(t)}) = 0$: the brightest byte of a picture with traces is 255, so from
+then on every pixel is dark, and the page asks for no more frames (after $\ln(4 \cdot 255^2)/\lambda = 2.25\,L$ from
+the latest trace, 4.5 s for $L$ = 2 s). A colouring is skipped when the index map $\mathrm{round}(i\sqrt{F})$ is the
+one drawn last. While the plots are held (Hold plots, `running` false), the fade stops at its value when the page
+first draws them held and no frame is asked for; when they run again, the fade is that of the time since the picture
+came.
+
+*A picture sent again.* The gateway sends its newest picture to a page that asks for the view again (`views`, Section
+8), as when the tab shows again. A picture with the `seq`, generation, traces counted, size and fade of the one the
+page holds is that same picture, since the engine publishes no two pictures with the same generation and traces
+counted, and it keeps the moment the first copy came, so that its fade runs on. A picture published while the tab was
+hidden reaches the page only when the tab shows again, $T$ seconds after its publication: the gateway, sending it from
+its cache, puts in that page's copy the fade multiplied by $e^{-\lambda T}$ for the $T$ seconds it held the picture
+(Section 8.11), so that the page's fade runs on from the engine's of that moment. A picture that waits in a page's
+queue (held for the page's rate, or behind other messages on a slow link) is not aged, and shows brighter by
+$e^{\lambda T}$ in $F$ for its wait $T$ until the next picture comes. A page newly opened does not meet this: it sends
+its own settings, which start the picture again under its `seq`.
+
+*Only the rows touched.* The page keeps the band of rows its image of the picture may have lit. A new colouring (a
+new picture, a step of the fade, another colouring) clears that band in the image, paints the new picture's lit bytes,
+which all lie in its rows touched (an uncoded picture is read only there; a coded literal outside them would widen
+them), and uploads only the union of the old and the new band, with `putImageData`'s dirty rectangle
+(`putImageData(image, 0, 0, 0, top, W, rows)`), rather than clearing and uploading the whole image. A fully faded
+picture uploads its band once more, cleared, and then nothing. A picture without bit 17 has every row in its band.
+
+The page colours a picture when it first draws it (of several pictures between two frames of the display only the
+newest) and at each step of its fade, straight from the zero-run coding so that the runs of zeros are never visited,
+each byte through a table of its 256 colours, onto one canvas for all channels, which it keeps while the picture's size
+stays; where two channels light the same pixel, the
 later channel's colour goes over the earlier one's (source-over without premultiplying, with $c_1$, $\alpha_1$ the
 earlier channel's colour component and opacity and $c_2$, $\alpha_2$ the later one's:
 $\alpha = \alpha_2 + \alpha_1 (1 - \alpha_2)$ and each component $(c_2 \alpha_2 + c_1 \alpha_1 (1 - \alpha_2))/\alpha$, rounded), as one channel's
 layer drawn over the other's. While a picture is shown, a scope frame alone does not redraw the scope, since its trace
-is not drawn; the pictures redraw it, at most about 10 times a second. The controls sit in the
+is not drawn; the pictures redraw it, at most about 10 times a second, and a picture that fades with time at each
+frame the display allows while it fades. The controls sit in the
 scope's side panel, explained behind an information icon: Persistence (Off, 8, 32 or 128 traces, 0.5, 2 or 10 s,
 Infinite), Counts (once per trace, per sample), Colouring (channel colour, colour map) and the button Clear persistence.
 The scope's heading counts the traces in a box of its own beside the run state while persistence is on.
@@ -4459,11 +4714,20 @@ trigger at a time such a piece gives one; normal mode on a clean 1 kHz sine fed 
 two periods gives one trace per block, 100 in 1 s, with one trigger at a time, and with every trace a trace at every
 trigger whose trace does not overlap the one before, 499, as the rule applied to the detector's own times gives;
 refused sizes and ranges; a hit 8 traces old over a fresh one, $1/255$ (error $1.7 \times 10^{-18}$); in
-seconds the same at 0.5 s, the fade $1/255$ 0.5 s after the latest trace and the brightest byte then 16; rescaling
+seconds the same at 0.5 s, the fade $1/255$ 0.5 s after the latest trace and the engine's faded brightest byte then 16
+(what the page's fade must show), and the rows touched, 8 to 24; the page's fade rule $\mathrm{round}(b\sqrt{F})$
+against the engine's faded bytes over every share $i/2047$ at five fades, one step apart at most (1003 of 10 240 pixels
+one step apart); rescaling
 (the weights' origin moved to trace 109) keeps the shares (255 to within $2.8 \times 10^{-12}$); once per trace, a step
 hits 93 pixels once each and fills its column from row 1 to row 30; the bytes 255 and 180 for $h/h_\mathrm{max} = 1$
 and $1/2$; per sample, 639 intervals in all, a flat pixel 10 (the time of ten intervals in its column), a row the step
 crosses whole $1/28.8$ of its interval, and a line leaving the levels only its time inside them (324.01).
+`check_persist_publishing`, through the live processor and the results mapping, polled every 2 ms of capture with a
+pulse every 0.5 s, a length of 2 s and 10 pictures a second allowed: 10 traces in 5 s and one picture per trace (10),
+none in the 5 s after the last trace; the last trace's picture published 8 ms after its trigger with the fade
+$e^{-\ln 255 \cdot 0.008 / 2} = 0.978$ (to $10^{-12}$), its bytes unfaded (the brightest 255), its rows touched 8 to 16
+(`first_row` 8, `end_row` 17) and no lit byte outside them; a clear publishing one empty picture at the next poll
+without traces (rows 0 and 0, fade 1).
 `core_checks` (`check_live_persist`), through the live processor and the results mapping: 333 traces of a 1 kHz tone
 with a span of 120 frames, the metadata and geometry, the trigger's column at 255 on both channels, nothing above
 0.3 FS, a scope setting with the same span keeping the picture and another span clearing it, and off freeing the
@@ -4480,7 +4744,16 @@ never ends, and the time to code a picture (at most 1 ms). `frontend/checks/page
 pictures): the page's decoding of the same hand-worked codings, a coded and an uncoded picture fed through the
 connection with every pixel against the formulas above (channel colour and colour map, channel 2 over channel 1), the
 canvas kept for a second picture of the same size and replaced for another size, a scope frame drawing nothing while a
-picture is shown, and the views asked for while the tab is hidden and shown again. Measured live,
+picture is shown, and the views asked for while the tab is hidden and shown again; with bit 17, on a clock and
+animation frames of the check's own and a canvas that keeps only the rows each upload names: the fade, rate and rows
+as sent; one channel's opacities $\mathrm{round}(b\sqrt{F(t)})$ in its colour at arrival ($F$ = 0.9) and 0.25 s later without a
+new picture, each within one step of the engine's faded bytes (18 and 17 of 96 pixels one step apart), and the colour
+map faded through its table; a new canvas uploading only the rows touched (3 to 6), a picture of rows 5 to 8 after it
+uploading the union (3 to 8) and showing everywhere; a picture left alone fading at frames 100 ms apart until the frame
+of 4.6 s (the first after $\ln(4 \cdot 255^2)/\lambda$ = 4.500 s), then asking for no frame, its rows uploaded cleared;
+a picture of rate 0 asking for no further frame; held plots keeping the fade where it was; and the same picture sent
+again keeping the moment it first came (its fade $e^{-1.5\lambda}$ 0.5 s later), a picture with one trace more starting
+from its own. Measured live,
 `frontend/tools/persist_measure.py` compares the traces counted per second of capture with the trigger's rule and
 reads the skipped and dropped counts and the pictures published and received (performance_review.md).
 
@@ -5304,7 +5577,8 @@ engine's input connected to something that is not a microphone's source.
 ### 28.2 What the engine lists and sets
 
 The engine reads the controls after the input's capture starts (at start-up and after every reopen, code 60), on
-code 67 (which reapplies the digital-gain policy), and periodically with the volume fields (Section 22.1).
+code 67 (which reapplies the digital-gain policy), and once a second with the volume fields (Section 22.1): the values
+every second, the codec's description and PipeWire's tools only when Section 28.3 says.
 
 - **A card opened directly (Linux, exclusive).** Every element of the card's mixer that acts on capture: a capture
   volume, or a common volume with capture channels, as the boosts have. Its range and positions come from ALSA's dB
@@ -5350,14 +5624,40 @@ the program did instead and how to fix it, in full sentences, never a bare "fail
   not a microphone, and shows no input gains; that this happens when the microphone's source has no available route
   or when the monitor is chosen as the input; and to choose an available microphone or plug one in. Another node is
   named with its class. The microphone in use then reads "the monitor of <output>, not a microphone", no card control
-  is listed, and the total is null. PipeWire's tools are read again every fifth second after codes 5 and 7, as when
-  they answer, so that the controls follow when a microphone is connected again; after a missing tool, a time-out or
-  an error exit only an open or code 67 runs them again.
+  is listed, and the total is null. When `pw-dump` runs is given below; after a missing tool, a time-out or an error
+  exit only an open or code 67 runs it again.
 - **The codec's description.** Missing or unreadable: the kinds of the card's controls are then unknown, and the
   message says so and which file was read; a card without one (a USB device) is no failure, its controls being of
   unknown kind by definition.
 - **The card's mixer.** A card that cannot be opened or has no capture controls: the message names the card and
   ALSA's error text.
+
+The sources differ in what a read costs, and the engine reads each as often as its cost allows
+(`engine/src/input_controls_refresh.h`, used by `alsa_input_controls.cpp`).
+
+- **The mixer's values, every second.** ALSA's mixer keeps the values in the engine's memory and updates them from
+  the card's events, which the engine takes each second through the mixer's control handle (one `poll` and, when
+  events came, one read): reading a value is a lookup without a system call.
+- **The codec's description, when something changed.** On an Intel HD-Audio card the kernel builds the text of
+  `codec#<m>` by querying the codec over its link at every read. Read every second, it took 20.8 % of the engine's
+  processor time, measured on a mini PC at default settings with the main page open, where the engine took 4 % of one
+  core at 4 GHz: $0.208 \times 0.04 \times 1\ \mathrm{s} = 8.3$ ms of processor time per read. It is read, with the
+  jacks (a few calls on the card's control device), at an open, on code 67, after an event of any of the card's
+  controls (a jack plugged or pulled, a control changed by the user, by PipeWire or by the driver's automatic
+  microphone switch, which may move the recording to another converter), for another card, and after a `pw-dump` that
+  reports another source, route or usability. A read in which no converter records yet (the driver sets a converter's
+  stream tag when the capture is prepared, which PipeWire may do a moment after the engine's input opens, with no
+  event) is followed by a read at each of the next updates, at most five, until one records. A card without a codec
+  description (a USB device) costs a failed open of each file name when it is read.
+- **`pw-dump`, PipeWire's shared input only.** A process of its own that dumps PipeWire's whole graph, which the
+  engine then parses. It runs at an open, on codes 67 and 69, to read back a setting of code 68, after an event of the
+  card's controls (PipeWire sets the card's controls when its route or its hardware volume changes), and otherwise
+  every 30 s while its last answer was usable (status ok or not applied) and every 5 s after codes 5 and 7, so that
+  the controls follow within 5 s when a microphone is connected again. A change made in PipeWire's software alone (its
+  software volume, the source it links to the engine's stream) sends the card no event and shows within 30 s, or at
+  once on code 67 (the dialog's Refresh).
+- **Windows' endpoint level, every second.** A few calls through `IAudioEndpointVolume` to Windows' audio service,
+  read every second as before.
 
 ### 28.4 Commands 67, 68 and 69
 
@@ -5424,8 +5724,10 @@ The generator preview gives null frequency, largest-tone frequency and largest-t
 ### 28.8 Checks
 
 `input_controls_checks` (engine diagnostics): the codec description and `pw-dump` output of the Linux test machine
-read into kinds, routes and volumes; the messages for each source status; on Linux, a missing tool, a tool ending with
-an error, a tool that does not answer, and output that is not JSON, each with its message. `input_controls_check`
+read into kinds, routes and volumes; the messages for each source status; when the slow sources are read (Section
+28.3), as counts of codec reads and `pw-dump` runs over a minute of once-a-second updates with and without events, on
+code 67, for another card, with a capture not yet prepared and with each PipeWire status; on Linux, a missing tool, a
+tool ending with an error, a tool that does not answer, and output that is not JSON, each with its message. `input_controls_check`
 (gateway): the state's `input_controls` from a mapping written by the check, and the page's messages turned into
 commands, refusals included. `input_controls_page_check.js` checks the dialog's rows, choices and messages. The
 engine checks include resolving the linked PipeWire source and comparing the four capture channel maps against the

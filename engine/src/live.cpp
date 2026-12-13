@@ -517,14 +517,16 @@ static void persist_trace(Live* L, const ScopeTrace& t) {
         L->persist_dirty = true;
 }
 
-// Publish the persistence picture: each channel's bytes, then the metadata at byte 152 (PersistResultInfo).
+// Publish the persistence picture: each channel's bytes, then the metadata at byte 152 (PersistResultInfo). The bytes
+// are those of fade 1, and the fade at this moment goes beside them: the fade is one factor for every pixel, which the
+// page applies through its colour tables and continues between pictures (interfaces.md, Sections 24.4 and 24.5).
 static void publish_persist(Live* L, uint64_t newest) {
     const Persist* p = &L->persist;
     const uint32_t W = p->cfg.width, H = p->cfg.height;
     const double fade = persist_fade(p, static_cast<double>(newest) / L->fs);
     ResultBuffer* b = results_begin(L->res, L->persist_slot);
     uint8_t* v = reinterpret_cast<uint8_t*>(results_values(b));
-    for (uint32_t c = 0; c < p->channels; ++c) persist_encode(p, c, fade, v + static_cast<uint64_t>(c) * W * H);
+    for (uint32_t c = 0; c < p->channels; ++c) persist_encode(p, c, 1.0, v + static_cast<uint64_t>(c) * W * H);
     uint32_t flags = 0;
     if (L->filtered_active) flags |= RESF_FILTERED;
     if (L->scope.stopped) flags |= RESF_STOPPED;
@@ -552,6 +554,7 @@ static void publish_persist(Live* L, uint64_t newest) {
     info.fade = fade;
     info.tag = L->persist_tag;
     info.dropped = L->scope.dropped;
+    persist_rows(p, &info.first_row, &info.end_row);
     std::memcpy(reinterpret_cast<uint8_t*>(b) + 152, &info, sizeof(info));
     results_publish(L->res, L->persist_slot, b);
     L->persist_last = newest;
@@ -622,11 +625,11 @@ uint32_t live_poll(Live* L) {
         queue_triggered_spectrum(L, last);
     }
     if (L->persist_on) {
-        // A snapshot after a setting, and then at most at the rate: while traces come in, and in seconds while the
-        // picture still fades (its brightest pixel above half a step of 255).
-        const bool fading = (L->persist.cfg.flags & PERSIST_SECONDS) && L->persist.records > 0 &&
-                            L->persist_last_fade > 1.0 / (510.0 * 510.0);
-        if (L->persist_due || ((L->persist_dirty || fading) && newest >= L->persist_last + L->persist_every)) {
+        // A snapshot after a setting or a clear, and then at most at the rate while traces come in. A picture that
+        // only fades (a length in seconds, no new trace) is not published again: the page fades the latest one
+        // itself from the fade it carries, and stops redrawing once its brightest pixel lies below half a step of
+        // 255, which was this rule's own stop (interfaces.md, Sections 24.4 and 24.5).
+        if (L->persist_due || (L->persist_dirty && newest >= L->persist_last + L->persist_every)) {
             // The pictures keep their schedule: the next is due one interval after this one was due, not after the
             // round that published it, so that rounds coarser than the interval do not stretch it (on Windows'
             // 15.6 ms rounds 30 a second asked for gave 22); after a setting, or a pause in the traces, the schedule

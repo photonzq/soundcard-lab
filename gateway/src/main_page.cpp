@@ -393,15 +393,26 @@ void main_results_closed() {
 
 void main_read() {
     if (G->stream == nullptr || !G->reader_on || !g_have_sgram) return;
+    // The spectrogram's rows are computed only while a page shows them and the plots run: with no page, or after
+    // "Hold plots", its FFTs and their logarithms were most of an idle gateway's time (performance_review.md, The
+    // server on a small board). The reader is still read, so that it stays at the newest input; the spectrogram takes
+    // the gap when it is fed again.
+    const bool wanted = G->running && view_wanted(V_SPECTROGRAM);
     for (int i = 0; i < 4; ++i) {  // catch up if more than a second is waiting
         ReadResult r = reader_poll(&G->reader);
-        if (r.frames > 0) spectrogram_feed(&g_sgram, r.first_index, G->reader.buf, r.pieces, r.n_pieces);
+        if (wanted && r.frames > 0) spectrogram_feed(&g_sgram, r.first_index, G->reader.buf, r.pieces, r.n_pieces);
         if (r.frames < G->reader.buf_frames) break;
     }
 }
 
-// The engine's newest persistence picture of the settings in force, to the pages that show the scope.
+// The engine's newest persistence picture of the settings in force, to the pages that show the scope. The engine
+// publishes a picture only when traces were counted (or after a setting or a clear), its bytes without the fade of a
+// length in seconds; the message carries that fade, its rate of decay and the rows touched, so that the page fades the
+// picture itself and redraws only those rows (interfaces.md, Sections 24.4 and 24.5).
 static void send_persist() {
+    // The message's layout with these fields: bit 17 of the header's flags, the second of the gateway's own (Section
+    // 8: bits 0 to 15 are the engine's result flags, bit 16 the zero-run coding).
+    constexpr uint32_t kFlagFadeRows = 1u << 17;
     if (!jbool(S("persist"), "on", false) || !has_slot("persist")) return;
     if (!results_read_slot(G->results, "persist", g_res_persist_n, &g_scratch)) return;
     g_res_persist_n = g_scratch.number;
@@ -420,7 +431,8 @@ static void send_persist() {
     zero_runs_append(&g_coded, g_scratch.values.data(), n);
     const bool coded = g_coded.size() < n;
     std::string data = bin_header(KIND_PERSIST, g_scratch.h.channels, w * h,
-                                  g_scratch.h.flags | (coded ? FLAG_ZERO_RUNS : 0u), g_scratch.h.x0, g_scratch.h.dx);
+                                  g_scratch.h.flags | (coded ? FLAG_ZERO_RUNS : 0u) | kFlagFadeRows, g_scratch.h.x0,
+                                  g_scratch.h.dx);
     // after the header: width, height, generation, flags, traces counted, the page's number for the settings
     bin_append_u32(&data, w);
     bin_append_u32(&data, h);
@@ -428,6 +440,14 @@ static void send_persist() {
     bin_append_u32(&data, info.flags);
     bin_append_f64(&data, static_cast<double>(info.records));
     bin_append_f64(&data, jnum(c, "seq", 0.0));
+    // then (bit 17) the fade F at publication, its rate lambda = ln 255 / L per second of a length L in seconds (0 when
+    // the picture does not fade with time), and the rows touched, first and end: the page shows the bytes b as
+    // round(b sqrt(F exp(-lambda t))), t the time since the picture came, and clears and uploads only those rows.
+    const bool seconds = (info.flags & PERSIST_SECONDS) && info.length > 0.0;
+    bin_append_f64(&data, seconds ? info.fade : 1.0);
+    bin_append_f64(&data, seconds ? std::log(255.0) / info.length : 0.0);
+    bin_append_u32(&data, std::min(info.first_row, h));
+    bin_append_u32(&data, std::min(info.end_row, h));
     if (coded)
         data.append(g_coded);
     else
@@ -488,7 +508,9 @@ void main_send_traces() {
     data.append(reinterpret_cast<const char*>(flags.data()), flags.size());
     data.append((4 - flags.size() % 4) % 4, '\0');
     bin_append_f32s(&data, rows.data(), rows.size());
-    send_view(V_SPECTROGRAM, data, true);
+    // a time series: gathered for a page's rate into one message, its oldest dropped beyond the page's budget, the
+    // next rows after a drop marked as a break (interfaces.md, Section 8.11)
+    send_view_series(V_SPECTROGRAM, SERIES_SPECTROGRAM, std::move(data), true);
 }
 
 void main_page_opened(int page) {

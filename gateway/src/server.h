@@ -2,9 +2,10 @@
 // WebSocket per open page (notes/framework/interfaces.md, Sections 8 and 9).
 //
 // Each page has a queue of messages and a thread of its own that writes them, so that the gateway puts a message in
-// the queue and never waits for a page that does not read (a frozen tab). A full queue drops the newest message for that
-// page only, as the Python gateway's PageSender does. Pages are named by a number, never by a pointer, so that a page
-// that closes leaves nothing dangling in the gateway's state.
+// the queue and never waits for a page that does not read (a frozen tab). The queue keeps only the newest of the
+// messages a page needs no more of, drops time series oldest first beyond a budget of bytes, never drops replies and
+// results, and closes a page that falls behind (interfaces.md, Section 8.11). Pages are named by a number, never by a
+// pointer, so that a page that closes leaves nothing dangling in the gateway's state.
 #pragma once
 
 #include <string>

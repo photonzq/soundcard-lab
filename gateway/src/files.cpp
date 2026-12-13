@@ -612,7 +612,7 @@ const RowSpec kMeterHarmonics[] = {{"reading", "harmonics: a reading of this int
 
 // The newest interval of the engine's meters, read without changing what the gateway sends the Meters page.
 bool trace_meters(Trace* t) {
-    if (!results_has("meters")) return false;
+    if (!results_has("meters") || !meters_bank_running()) return false;  // not a stale interval as current
     Result r;
     if (!results_read_slot(G->results, "meters", 0, &r)) return false;
     auto doc = parse_mut(meters_decode(r));
@@ -741,7 +741,10 @@ std::vector<std::string> traces_available() {
     if (results_has("lockin") && lockin_snapshot() != nullptr) out.insert("lockin");
     if (g_lockin_history.n) out.insert("lockin_stream");
     if (impedance_has_result()) out.insert("impedance");
-    if (results_has("meters") && results_published(G->results, "meters") > 0) out.insert("meters");
+    // the meters only while the bank runs: while no page shows them the gateway switches it off, and the slot then
+    // holds the last interval measured before, which would be saved as if it were current (meters_bank_running)
+    if (results_has("meters") && results_published(G->results, "meters") > 0 && meters_bank_running())
+        out.insert("meters");
     return std::vector<std::string>(out.begin(), out.end());
 }
 

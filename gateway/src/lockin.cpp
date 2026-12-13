@@ -485,7 +485,10 @@ void lockin_tick(double t) {
                 lockin_apply_calibration(&snap);
                 g_snap = snap;
                 g_have_snap = true;
-                if (view_wanted(V_LOCKIN)) send_view(V_LOCKIN, lockin_snapshot_json(&g_snap), false);
+                // newest-only: each snapshot holds every value as it is now, and a page shows the newest (a hidden
+                // Lock-in page keeps only the newest), so a newer one takes the place of one still waiting
+                // (interfaces.md, Section 8.11)
+                if (view_wanted(V_LOCKIN)) send_view_newest(V_LOCKIN, KEY_LOCKIN, lockin_snapshot_json(&g_snap));
                 // the impedance page's spot mode (interfaces.md, Section 13.1)
                 if (g_snapshot_hook != nullptr) g_snapshot_hook(&g_snap);
             }
@@ -504,7 +507,9 @@ void lockin_tick(double t) {
             for (uint32_t k = 0; k < ch; ++k)
                 cm[static_cast<size_t>(k * frames + i)] = g_reader_buf[static_cast<size_t>(i * ch + k)];
         bin_append_f32s(&msg, cm.data(), cm.size());
-        send_view(V_LOCKIN, msg, true);
+        // a time series: beyond the page's budget its oldest messages are dropped, and the page draws on across the
+        // forward jump of x0 (interfaces.md, Sections 8 and 8.11)
+        send_view_series(V_LOCKIN, SERIES_LOCKIN, std::move(msg), true);
     }
 }
 

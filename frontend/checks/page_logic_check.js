@@ -1962,6 +1962,204 @@ console.log("persistence pictures");
     deliver(picture(W + 4, H, 2, new Uint8Array(2 * (W + 4) * H), true, seq));
     check(`while a picture is shown: a scope frame draws nothing, a picture draws itself (${afterScope} then ${elements.scope.getContext("2d").calls.drawImage || 0} drawImage calls; 1 = yes)`,
           afterScope === 0 && (elements.scope.getContext("2d").calls.drawImage || 0) === 1 ? 1 : 0, 1, 0);
+
+    // The page's fade and the rows touched (bit 17 of the flags, Section 24.5). A picture with bit 17 carries its fade
+    // F at publication, the rate lambda (per second) and the rows touched, and its bytes are those of fade 1. The page
+    // fades it from the moment it came, F(t) = F exp(-lambda t), through faded colour tables (index i becomes
+    // round(i sqrt(F(t)))), draws it again at its own frames until its brightest pixel lies below half a step, and
+    // clears and uploads only the rows touched (putImageData's dirty rectangle). The page's clock and its animation
+    // frames are stood in for here: a frame runs when pump() says, and canvases made from here on keep a screen that
+    // takes only the rows each upload names.
+    let clockMs = 5000;
+    sandbox.performance = {now: () => clockMs};
+    const frames = [];
+    sandbox.requestAnimationFrame = cb => { frames.push(cb); };
+    // the page's timers on the same clock: a fading picture asks for its next redraw at most 100 ms on (app.js,
+    // FADE_REDRAW_MS), which the pump runs when due, before the frames it asks for
+    const timers = [];
+    sandbox.setTimeout = (fn, ms) => { timers.push({at: clockMs + (ms || 0), fn}); return timers.length; };
+    const pump = () => {
+        for (const t of timers.splice(0)) { if (t.at <= clockMs) t.fn(); else timers.push(t); }
+        const due = frames.splice(0); due.forEach(cb => cb(clockMs)); return due.length;
+    };
+    const asked = () => frames.length + timers.length;  // a frame or a timer asked for
+    const uploads = [], createElement = sandbox.document.createElement;
+    sandbox.document.createElement = tag => {
+        const el = createElement(tag);
+        if (tag !== "canvas") return el;
+        const getContext = el.getContext;
+        el.getContext = () => {
+            const cx = getContext();
+            if (!el.recording) {
+                el.recording = true;
+                const put = cx.putImageData;
+                cx.putImageData = (pic, x, y, dx = 0, dy = 0, dw = pic.width, dh = pic.height) => {
+                    el.screen = el.screen || new Uint8ClampedArray(4 * pic.width * pic.height);
+                    uploads.push([dy, dh, dx, dw]);
+                    el.screen.set(pic.data.subarray(4 * dy * pic.width, 4 * (dy + dh) * pic.width), 4 * dy * pic.width);
+                    return put(pic, x, y);
+                };
+            }
+            return cx;
+        };
+        return el;
+    };
+    // A picture with bit 17: the 32 bytes after the header (generation 2, `rec` traces counted), then the fade, the
+    // rate and the rows touched, then the bytes from offset 88.
+    const pictureV2 = (w, h, ch, b, coded, sq, fade, rate, first, end, rec) => {
+        const body = coded ? code(b) : b, buf = new ArrayBuffer(88 + body.length), dv = new DataView(buf);
+        dv.setUint32(0, 7, true); dv.setUint32(4, ch, true); dv.setUint32(8, w * h, true);
+        dv.setUint32(12, (coded ? 65536 : 0) | 131072, true); dv.setFloat64(16, -0.001, true); dv.setFloat64(24, 0.01 / w, true);
+        dv.setUint32(32, w, true); dv.setUint32(36, h, true); dv.setUint32(40, 2, true); dv.setUint32(44, 5, true);
+        dv.setFloat64(48, rec, true); dv.setFloat64(56, sq, true);
+        dv.setFloat64(64, fade, true); dv.setFloat64(72, rate, true); dv.setUint32(80, first, true); dv.setUint32(84, end, true);
+        new Uint8Array(buf, 88).set(body);
+        return buf;
+    };
+    elements.persist.value = "seconds:2";
+    fire("persist");
+    pump();
+    const seq3 = run("persistSeq"), W3 = 24, H3 = 10, lam = Math.log(255) / 2, F0 = 0.9;
+    // One channel, rows 3 to 6 lit with shares s from (1/96)^1.5 to 1, sent as the engine's bytes of fade 1,
+    // round(255 sqrt(s)); the engine's faded bytes would be round(255 sqrt(F s)).
+    const shares = new Float64Array(W3 * H3), b3 = new Uint8Array(W3 * H3);
+    for (let k = 0; k < 4 * W3; k++) {
+        const s = Math.pow((k + 1) / (4 * W3), 1.5);
+        shares[3 * W3 + k] = s;
+        b3[3 * W3 + k] = Math.floor(255 * Math.sqrt(s) + 0.5);
+    }
+    const engineFaded = (F, sh) => Array.from(sh, s => (s > 0 ? Math.floor(255 * Math.sqrt(F * s) + 0.5) : 0));
+    deliver(pictureV2(W3, H3, 1, b3, true, seq3, F0, lam, 3, 7, 400));
+    const f3 = run("persistFrame");
+    check(`bit 17: the fade, its rate and the rows touched as sent (${f3.fade}, ${f3.rate}, ${f3.rowFirst} to ${f3.rowEnd}; 1 = yes)`,
+          f3.fade === F0 && f3.rate === lam && f3.rowFirst === 3 && f3.rowEnd === 7 && f3.bytes[3 * W3 + 4 * W3 - 1] === 255 ? 1 : 0,
+          1, 0);
+    pump();
+    const cv3 = run("persistImage").cv;
+    // Channel colour: a pixel's opacity is its index, so the page's index can be read off the screen.
+    const against = (F, b, sh) => {
+        const g = Math.sqrt(F), e = engineFaded(F, sh);
+        let rule = 0, far = 0, apart = 0, colour = 0;
+        for (let i = 0; i < W3 * H3; i++) {
+            const a = cv3.screen[4 * i + 3], want = Math.round(b[i] * g), dd = Math.abs(a - e[i]);
+            rule += a !== want;
+            far += dd > 1;
+            apart += dd === 1;
+            if (a > 0) colour += cv3.screen[4 * i] !== 200 || cv3.screen[4 * i + 1] !== 40 || cv3.screen[4 * i + 2] !== 10;
+        }
+        return {rule, far, apart, colour};
+    };
+    let cmp = against(F0, b3, shares);
+    check(`fade 0.9 at arrival: pixels off the page's rule, opacity round(b sqrt(F)) in the channel's colour (${cmp.colour} off its colour)`,
+          cmp.rule + cmp.colour, 0, 0);
+    check(`fade 0.9: pixels more than one step from the engine's faded bytes round(255 sqrt(F s)) (${cmp.apart} of 96 one step apart)`,
+          cmp.far, 0, 0);
+    check(`a new canvas: the upload takes only the rows touched, 3 to 6 (${JSON.stringify(uploads)}; 1 = yes)`,
+          uploads.length === 1 && uploads[0].join(" ") === `3 4 0 ${W3}` ? 1 : 0, 1, 0);
+    check("a fading picture asks for its next redraw (frames and timers asked for)", asked(), 1, 0);
+    clockMs += 250;
+    pump();
+    const F1 = F0 * Math.exp(-lam * 0.25);
+    cmp = against(F1, b3, shares);
+    check(`0.25 s later, without a new picture: the fade F exp(-lambda t) = ${F1.toFixed(4)}, pixels off the page's rule`,
+          cmp.rule + cmp.colour, 0, 0);
+    check(`0.25 s later: pixels more than one step from the engine's faded bytes (${cmp.apart} of 96 one step apart)`,
+          cmp.far, 0, 0);
+    check(`a step of the fade uploads the rows touched only (${JSON.stringify(uploads[1])}; 1 = yes)`,
+          uploads.length === 2 && uploads[1].join(" ") === `3 4 0 ${W3}` ? 1 : 0, 1, 0);
+    // The colour map faded through its table: each pixel the map's colour at index round(b sqrt(F)), and that index
+    // within one step of the engine's faded byte.
+    elements["persist-colour"].value = "map";
+    run("requestDraw('scope')");
+    pump();
+    {
+        const g = Math.sqrt(F1), e = engineFaded(F1, shares);
+        const colourOf = v => (v === 0 ? [0, 0, 0, 0] : byMap(0, v));
+        let rule = 0, far = 0;
+        for (let i = 0; i < W3 * H3; i++) {
+            const got = Array.from(cv3.screen.subarray(4 * i, 4 * i + 4)), same = c => c.every((v, k) => v === got[k]);
+            rule += !same(colourOf(Math.round(b3[i] * g)));
+            far += ![e[i] - 1, e[i], e[i] + 1].some(v => v >= 0 && v <= 255 && same(colourOf(v)));
+        }
+        check("colour map, faded: pixels differing from the map's colour at index round(b sqrt(F))", rule, 0, 0);
+        check("colour map, faded: pixels whose colour is not that of an index within one step of the engine's faded byte",
+              far, 0, 0);
+    }
+    elements["persist-colour"].value = "channel";
+    // Another picture, rows 5 to 8 lit at fade 1: the rows of the earlier one (3 to 6) are cleared, and the upload is
+    // the union, rows 3 to 8; the screen then shows the new picture everywhere.
+    const shares4 = new Float64Array(W3 * H3), b4 = new Uint8Array(W3 * H3);
+    for (let k = 0; k < 4 * W3; k++) {
+        shares4[5 * W3 + k] = Math.pow((4 * W3 - k) / (4 * W3), 2);
+        b4[5 * W3 + k] = Math.floor(255 * Math.sqrt(shares4[5 * W3 + k]) + 0.5);
+    }
+    uploads.length = 0;
+    deliver(pictureV2(W3, H3, 1, b4, false, seq3, 1, lam, 5, 9, 401));
+    pump();
+    cmp = against(1, b4, shares4);
+    check(`an uncoded picture of rows 5 to 8: the upload is the union with the earlier rows, 3 to 8 (${JSON.stringify(uploads)}; 1 = yes)`,
+          uploads.length === 1 && uploads[0].join(" ") === `3 6 0 ${W3}` ? 1 : 0, 1, 0);
+    check("and the screen shows the new picture everywhere (pixels off the rule, the earlier rows cleared)",
+          cmp.rule + cmp.colour, 0, 0);
+    // Left alone, the picture fades at the page's frames (one each 100 ms here) until round(255 sqrt(F)) = 0, after
+    // ln(4 x 255^2) / lambda = 4.500 s, so at the frame of 4.6 s, and then asks for no more frames; the last upload
+    // clears its rows.
+    let tDark = 0;
+    for (let n = 0; n < 100 && asked(); n++) {
+        clockMs += 100;
+        pump();
+        tDark = (n + 1) * 0.1;
+    }
+    const tStop = Math.log(4 * 255 * 255) / lam;
+    check(`faded out: the last frame drawn at ${tDark.toFixed(1)} s, the first after ln(4 x 255^2) / lambda = ${tStop.toFixed(4)} s (s)`,
+          tDark, (Math.floor(tStop / 0.1) + 1) * 0.1, 1e-9);
+    check("faded out: no redraw asked for afterwards (frames and timers asked for)", asked(), 0, 0);
+    check("faded out: lit pixels on the screen", cv3.screen.reduce((a, v, k) => a + (k % 4 === 3 && v > 0), 0), 0, 0);
+    check(`faded out: the last upload cleared rows 5 to 8 (${JSON.stringify(uploads[uploads.length - 1])}; 1 = yes)`,
+          uploads[uploads.length - 1].join(" ") === `5 4 0 ${W3}` ? 1 : 0, 1, 0);
+    // A picture that does not fade with time (in records, or infinite) asks for no further frame.
+    deliver(pictureV2(W3, H3, 1, b4, true, seq3, 1, 0, 5, 9, 402));
+    pump();
+    check("a picture with rate 0 is drawn once and asks for no further redraw (frames and timers asked for)", asked(), 0, 0);
+    // Held plots (Hold plots): the fade stops where it was, and no frame is asked for.
+    run("state").running = false;
+    const held = pictureV2(W3, H3, 1, b4, true, seq3, 1, lam, 5, 9, 403);
+    deliver(held);
+    pump();
+    const heldFrames = frames.length;
+    clockMs += 1000;
+    run("requestDraw('scope')");
+    pump();
+    cmp = against(1, b4, shares4);
+    check(`held: no frame asked for (${heldFrames}), and 1 s later a redraw shows the picture as it was (pixels off fade 1)`,
+          heldFrames + cmp.rule, 0, 0);
+    run("state").running = true;
+    run("requestDraw('scope')");
+    pump();
+    cmp = against(Math.exp(-lam), b4, shares4);
+    check("running again: the fade of the time since the picture came, exp(-lambda 1 s) (pixels off the rule)",
+          cmp.rule, 0, 0);
+    // The same picture again 0.5 s later (as the gateway sends its newest when the tab shows again): its fade runs on
+    // from when it first came, exp(-lambda 1.5 s), rather than starting again at 1.
+    clockMs += 500;
+    deliver(held.slice(0));
+    pump();
+    cmp = against(Math.exp(-lam * 1.5), b4, shares4);
+    check(`the same picture again: it keeps the moment it first came (fade ${Math.exp(-lam * 1.5).toFixed(4)}; pixels off the rule)`,
+          cmp.rule, 0, 0);
+    // Another picture (one trace more) starts from its own fade, here 1.
+    deliver(pictureV2(W3, H3, 1, b4, true, seq3, 1, lam, 5, 9, 404));
+    pump();
+    cmp = against(1, b4, shares4);
+    check("a picture with one trace more: its own fade from its arrival, 1 (pixels off the rule)", cmp.rule, 0, 0);
+    // The stand-ins go: persistence off, the frame asked for run, the page's own clock and frames again.
+    elements.persist.value = "off";
+    fire("persist");
+    pump();
+    sandbox.requestAnimationFrame = cb => cb();
+    sandbox.setTimeout = () => {};
+    delete sandbox.performance;
+    sandbox.document.createElement = createElement;
     elements.persist.value = "off";
     fire("persist");
 
