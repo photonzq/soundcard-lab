@@ -43,7 +43,7 @@ Once running, the streams therefore held their alignment for 2.15 h. The record 
 237.6 s, and both slips seen so far came soon after the streams were opened: the FRA run's within about a minute after
 the page had reopened both streams at 192 kHz (Section 65.4), the lock-in run's 26.8 s after its stream started
 (Section 24.6). Whether slips happen only in the first minutes after an opening is open; records that start with the
-stream, repeated over several openings, would tell.
+stream, repeated over several openings, would tell; Section 69.3 has five such records.
 
 ![Figure 164](figures/framework_lockin_stab_phase_e2x2_192k.png)
 

@@ -911,6 +911,14 @@ the repository root as their argument unless a row says otherwise.
 | `e2x2_rate/notes_stability.py` | Inserts plan Section 67 from the file beside it, a pointer at the end of Section 65.4, and these rows. | Historical |
 | `e2x2_rate/section67.md` | The text of plan Section 67, as inserted. | Plan |
 | `../research_records/lockin_stability/lockin_stream-20261213-175153.csv` | The second lock-in record: the E2x2 at 192 kHz, 7735 s, as the Lock-in page saved it. | Plan Section 67 |
+| `e2x2_rate/e2x2_chop_probe.py` | Starts the engine on the E2x2 in exclusive mode, plays 1 kHz at -10 dBFS on outputs 1 and 3, and records what the engine wrote to its output ring and what came back on inputs 1 to 3, with the streams' counters, the flagged block records, the engine's events and ALSA's status of both PCMs every 20 ms (plan Section 69.1). Arguments in its docstring. | `../research_records/e2x2_link/<run>/report.json` and `engine.txt`; the recorded rings themselves are not kept |
+| `e2x2_rate/e2x2_chop_analyse.py` | Demodulates every whole cycle of each recorded channel: cycles below half amplitude, phase moves beyond 0.05 rad, lasting phase steps in frames, runs of exact zeros, the flagged blocks. Argument: a probe's output folder. | `../research_records/e2x2_link/<run>/analysis.txt` |
+| `e2x2_rate/e2x2_rate_probe.py` | How fast each stream's write count and ALSA's hardware pointer of each PCM advance against the monotonic clock, with `--extra=--no-render` or `--extra=--no-capture` for one direction (plan Table 134). | `../research_records/e2x2_link/rate_192k_*.txt` |
+| `e2x2_rate/slip_extract.py` | The window around a slip's run of zeros in a probe recording: the samples of inputs 1 and 3 and the phase of each cycle on inputs 1 to 3. Argument: a probe's output folder. | `../research_records/e2x2_link/slip_window_192k.npz` |
+| `e2x2_rate/fig_slip.py` | Figure 169 of plan Section 69: the two-packet slip, the digital loop's samples and the phase of each cycle. Argument: the window file. | `framework_e2x2_slip` |
+| `e2x2_rate/notes_link.py` | Inserts plan Section 69 from the file beside it, the pointers at the end of Sections 65.4 and 67.2, and these rows. | Historical |
+| `e2x2_rate/section69.md` | The text of plan Section 69, as inserted. | Plan |
+| `../research_records/e2x2_link/` | The probes' records: `run1`, `run_48000`, `run_96000` and `run_replug` with the bad connection (plan Section 69.2), `run_fixed` and `slip192_1` to `slip192_4` the five openings of Table 135, the rate counts of Table 134 and the slip's window. | Plan Section 69 |
 | `../research_records/e2x2_loopback/` | The logs of the browser loopback check at 192 kHz (the run with the alignment slip) and at 48 kHz, and of `fra_phase_probe2.py` at 192 kHz, with the work and log folders written `<work>` and `<logs>`. | Plan Sections 65.2 and 65.4 |
 
 ## Channels 1 and 2 by default, and the header's summary (`channel_default/`)

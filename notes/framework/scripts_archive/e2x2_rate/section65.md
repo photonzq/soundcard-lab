@@ -114,7 +114,8 @@ the step came 26.8 s into the run. The cause is open. Three
 observations would narrow it: repeated offset measurements (Section 24.5) on a digital loop over an hour, where a
 step shows without the analog path; the same at 48 kHz, where two packets are 12 frames; and the kernel's log of the
 USB audio driver at the time of a step. Section 67 analyses a lock-in record of 2.15 h at 192 kHz in which
-the alignment held.
+the alignment held. Section 69 catches a slip in the act: whole packets of silence
+inserted into the playback below the program.
 
 ### 65.5 Running the check
 

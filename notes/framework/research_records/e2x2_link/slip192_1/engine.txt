@@ -1,0 +1,16 @@
+input: E2x2, USB Audio
+  exclusive mode, timer-driven, int32, 192000 Hz, 6 channels; buffer 38400 frames = 200.000 ms
+output: E2x2, USB Audio
+  exclusive mode, timer-driven, int32, 192000 Hz, 6 channels; buffer 38400 frames = 200.000 ms
+directory: /scm-1000-engine
+control: /scm-1000-ctl-430902-134416782233035678
+commands: /scm-1000-cmd-430902-134416782233035678
+results: /scm-1000-res-430902-134416782233035678
+render thread: real-time priority 80 (SCHED_FIFO)
+capture thread: real-time priority 80 (SCHED_FIFO)
+running; Ctrl+C or the SHUTDOWN command stops the engine
+[18:30:24] [engine] client 0 (chop-probe, pid 430901) connected
+[18:30:24] [engine] cmd TONE_SET (target 0): ok - tone set
+[18:31:25] [engine] cmd TONE_OFF (target 0): ok - tone off
+[18:31:25] [engine] cmd SHUTDOWN (target 0): ok - shutting down
+stopped

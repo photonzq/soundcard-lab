@@ -1,0 +1,58 @@
+output ring, output 1: median amplitude 0.31623 FS (-10.00 dBFS peak), 60000 cycles, cycles below half 0, cycles with a phase move > 0.05 rad 0, events 0
+output ring, output 3: median amplitude 0.31623 FS (-10.00 dBFS peak), 60000 cycles, cycles below half 0, cycles with a phase move > 0.05 rad 0, events 0
+input 1 (analog loop): median amplitude 0.01862 FS (-34.60 dBFS peak), 51317 cycles, cycles below half 10929, cycles with a phase move > 0.05 rad 44965, events 1108
+    at    0.000 s: 27 cycles, amplitude down to 0.074 of the median, lasting phase step +11.6957 rad = +357.39 frames
+    at    0.030 s: 138 cycles, amplitude down to 0.011 of the median, lasting phase step +17.2274 rad = +526.43 frames
+    at    0.170 s: 18 cycles, amplitude down to 0.092 of the median, lasting phase step +16.2034 rad = +495.14 frames
+    at    0.192 s: 140 cycles, amplitude down to 0.009 of the median, lasting phase step +16.3477 rad = +499.55 frames
+    at    0.340 s: 63 cycles, amplitude down to 0.073 of the median, lasting phase step +26.0984 rad = +797.51 frames
+    at    0.469 s: 153 cycles, amplitude down to 0.055 of the median, lasting phase step +39.0982 rad = +1194.75 frames
+    at    0.624 s: 10 cycles, amplitude down to 0.265 of the median, lasting phase step +12.5668 rad = +384.01 frames
+    at    0.636 s: 53 cycles, amplitude down to 0.029 of the median, lasting phase step +2.9845 rad = +91.20 frames
+    at    0.693 s: 105 cycles, amplitude down to 0.005 of the median, lasting phase step +43.7357 rad = +1336.47 frames
+    at    0.801 s: 34 cycles, amplitude down to 0.090 of the median, lasting phase step +59.5728 rad = +1820.41 frames
+    at    0.837 s: 59 cycles, amplitude down to 0.125 of the median, lasting phase step +40.3270 rad = +1232.30 frames
+    at    0.898 s: 50 cycles, amplitude down to 0.064 of the median, lasting phase step +22.2199 rad = +678.99 frames
+    at    0.952 s: 24 cycles, amplitude down to 0.092 of the median, lasting phase step +3.5360 rad = +108.05 frames
+    at    0.979 s: 36 cycles, amplitude down to 0.038 of the median, lasting phase step +10.8870 rad = +332.68 frames
+    at    1.017 s: 43 cycles, amplitude down to 0.016 of the median, lasting phase step +30.5183 rad = +932.57 frames
+    ... 1093 more
+input 2 (analog loop): median amplitude 0.01873 FS (-34.55 dBFS peak), 51317 cycles, cycles below half 10932, cycles with a phase move > 0.05 rad 44968, events 1108
+    at    0.000 s: 27 cycles, amplitude down to 0.076 of the median, lasting phase step +11.7111 rad = +357.86 frames
+    at    0.030 s: 138 cycles, amplitude down to 0.010 of the median, lasting phase step +17.2300 rad = +526.51 frames
+    at    0.170 s: 18 cycles, amplitude down to 0.092 of the median, lasting phase step +16.2044 rad = +495.17 frames
+    at    0.192 s: 140 cycles, amplitude down to 0.007 of the median, lasting phase step +16.3475 rad = +499.54 frames
+    at    0.340 s: 63 cycles, amplitude down to 0.074 of the median, lasting phase step +26.0958 rad = +797.43 frames
+    at    0.469 s: 153 cycles, amplitude down to 0.053 of the median, lasting phase step +39.0822 rad = +1194.26 frames
+    at    0.624 s: 10 cycles, amplitude down to 0.264 of the median, lasting phase step +12.5550 rad = +383.65 frames
+    at    0.636 s: 53 cycles, amplitude down to 0.025 of the median, lasting phase step +2.9943 rad = +91.50 frames
+    at    0.693 s: 105 cycles, amplitude down to 0.012 of the median, lasting phase step +43.7360 rad = +1336.47 frames
+    at    0.801 s: 34 cycles, amplitude down to 0.094 of the median, lasting phase step +64.5754 rad = +1973.28 frames
+    at    0.837 s: 59 cycles, amplitude down to 0.127 of the median, lasting phase step +40.3141 rad = +1231.91 frames
+    at    0.898 s: 50 cycles, amplitude down to 0.061 of the median, lasting phase step +26.0075 rad = +794.73 frames
+    at    0.952 s: 24 cycles, amplitude down to 0.091 of the median, lasting phase step +9.8340 rad = +300.50 frames
+    at    0.979 s: 36 cycles, amplitude down to 0.038 of the median, lasting phase step +11.9265 rad = +364.45 frames
+    at    1.017 s: 43 cycles, amplitude down to 0.019 of the median, lasting phase step +24.2382 rad = +740.67 frames
+    ... 1093 more
+input 3 (digital loop): median amplitude 0.18605 FS (-14.61 dBFS peak), 51317 cycles, cycles below half 11132, cycles with a phase move > 0.05 rad 44524, events 1187
+    at    0.001 s: 12 cycles, amplitude down to 0.151 of the median, lasting phase step +16.9178 rad = +516.97 frames
+    at    0.015 s: 12 cycles, amplitude down to 0.140 of the median, lasting phase step +10.2089 rad = +311.96 frames
+    at    0.030 s: 138 cycles, amplitude down to 0.006 of the median, lasting phase step +16.5112 rad = +504.54 frames
+    at    0.170 s: 18 cycles, amplitude down to 0.413 of the median, lasting phase step +24.0422 rad = +734.67 frames
+    at    0.192 s: 140 cycles, amplitude down to 0.036 of the median, lasting phase step +42.1032 rad = +1286.58 frames
+    at    0.340 s: 63 cycles, amplitude down to 0.065 of the median, lasting phase step +33.9565 rad = +1037.63 frames
+    at    0.469 s: 153 cycles, amplitude down to 0.009 of the median, lasting phase step +50.5631 rad = +1545.09 frames
+    at    0.624 s: 65 cycles, amplitude down to 0.106 of the median, lasting phase step +32.0012 rad = +977.88 frames
+    at    0.693 s: 105 cycles, amplitude down to 0.095 of the median, lasting phase step +9.0254 rad = +275.79 frames
+    at    0.801 s: 34 cycles, amplitude down to 0.024 of the median, lasting phase step +25.3547 rad = +774.78 frames
+    at    0.837 s: 59 cycles, amplitude down to 0.101 of the median, lasting phase step +46.2210 rad = +1412.41 frames
+    at    0.898 s: 50 cycles, amplitude down to 0.044 of the median, lasting phase step +27.3589 rad = +836.03 frames
+    at    0.953 s: 23 cycles, amplitude down to 0.070 of the median, lasting phase step +12.8931 rad = +393.98 frames
+    at    0.980 s: 80 cycles, amplitude down to 0.047 of the median, lasting phase step +48.1912 rad = +1472.61 frames
+    at    1.064 s: 77 cycles, amplitude down to 0.042 of the median, lasting phase step +60.4221 rad = +1846.36 frames
+    ... 1172 more
+input 1: runs of 8 or more exact zeros: 6389: 24 frames at 0.0041 s, 24 frames at 0.0061 s, 24 frames at 0.0151 s, 24 frames at 0.0205 s, 24 frames at 0.0217 s, 24 frames at 0.0318 s, 24 frames at 0.0339 s, 24 frames at 0.0426 s, 24 frames at 0.0442 s, 24 frames at 0.0460 s
+input 3: runs of 8 or more exact zeros: 73224: 22 frames at 0.0000 s, 20 frames at 0.0005 s, 46 frames at 0.0006 s, 20 frames at 0.0018 s, 117 frames at 0.0019 s, 24 frames at 0.0026 s, 27 frames at 0.0029 s, 24 frames at 0.0031 s, 22 frames at 0.0033 s, 24 frames at 0.0041 s
+output 1: runs of 8 or more exact zeros: 0
+flagged capture blocks: 0
+flagged render blocks: 0

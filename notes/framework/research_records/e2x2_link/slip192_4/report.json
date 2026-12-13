@@ -1,0 +1,108 @@
+{
+ "engine_args": "--capture-device E2x2 --render-device E2x2 --rate 192000",
+ "capture": {
+  "device_name": "E2x2, USB Audio",
+  "sample_rate": 192000,
+  "channels": 6,
+  "buffer_frames": 38400,
+  "period_100ns": 100000,
+  "share_mode": 0,
+  "wait_mode": 1,
+  "stream_state": 2
+ },
+ "render": {
+  "device_name": "E2x2, USB Audio",
+  "sample_rate": 192000,
+  "channels": 6,
+  "buffer_frames": 38400,
+  "period_100ns": 100000,
+  "share_mode": 0,
+  "wait_mode": 1,
+  "stream_state": 2
+ },
+ "rate": 192000,
+ "seconds": 60.0,
+ "capture_first_index": 357884,
+ "render_first_index": 376124,
+ "frames": [
+  11520000,
+  11520000
+ ],
+ "lost_reading": {
+  "capture": 0,
+  "render": 0
+ },
+ "counters_before": {
+  "capture": {
+   "packets": 622,
+   "gap_events": 0,
+   "gap_frames": 0,
+   "refused_packets": 0,
+   "discontinuities": 0,
+   "timestamp_errors": 0,
+   "silent_packets": 0,
+   "repeated_packets": 0,
+   "position_corrections": 0,
+   "time_mismatches": 0
+  },
+  "render": {
+   "packets": 623,
+   "gap_events": 0,
+   "gap_frames": 0,
+   "refused_packets": 0,
+   "discontinuities": 0,
+   "timestamp_errors": 0,
+   "silent_packets": 0,
+   "repeated_packets": 0,
+   "position_corrections": 0,
+   "time_mismatches": 0
+  }
+ },
+ "counters_after": {
+  "capture": {
+   "packets": 29765,
+   "gap_events": 0,
+   "gap_frames": 0,
+   "refused_packets": 0,
+   "discontinuities": 0,
+   "timestamp_errors": 0,
+   "silent_packets": 0,
+   "repeated_packets": 0,
+   "position_corrections": 0,
+   "time_mismatches": 0
+  },
+  "render": {
+   "packets": 29812,
+   "gap_events": 0,
+   "gap_frames": 0,
+   "refused_packets": 0,
+   "discontinuities": 0,
+   "timestamp_errors": 0,
+   "silent_packets": 0,
+   "repeated_packets": 0,
+   "position_corrections": 0,
+   "time_mismatches": 0
+  }
+ },
+ "events": [],
+ "flagged_blocks": {
+  "capture": [],
+  "render": []
+ },
+ "alsa_states": [
+  [
+   "RUNNING",
+   "RUNNING"
+  ]
+ ],
+ "alsa_playback_delay_frames": [
+  18624,
+  19008,
+  19392
+ ],
+ "alsa_playback_avail_frames": [
+  19200,
+  19584,
+  19968
+ ]
+}

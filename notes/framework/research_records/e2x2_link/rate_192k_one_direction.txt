@@ -1,0 +1,12 @@
+=== 192 kHz with --no-render
+capture write count:   137183.8 frames/s =  71.45 % of 192000 Hz over 10.00 s
+render write count: not available
+ALSA capture hw_ptr:   137932.6 frames/s =  71.84 % of 192000 Hz over 10.00 s
+ALSA playback hw_ptr: not available
+engine's measured rate: capture 139601.5 Hz, render 0.0 Hz
+=== 192 kHz with --no-capture
+capture write count: not available
+render write count:   191951.9 frames/s =  99.97 % of 192000 Hz over 10.00 s
+ALSA capture hw_ptr: not available
+ALSA playback hw_ptr:   191951.9 frames/s =  99.97 % of 192000 Hz over 10.00 s
+engine's measured rate: capture 0.0 Hz, render 191931.9 Hz

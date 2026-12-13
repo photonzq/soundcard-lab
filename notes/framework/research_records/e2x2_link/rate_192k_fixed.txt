@@ -1,0 +1,5 @@
+capture write count:   191798.8 frames/s =  99.90 % of 192000 Hz over 15.00 s
+render write count:   191786.0 frames/s =  99.89 % of 192000 Hz over 15.00 s
+ALSA capture hw_ptr:   192003.6 frames/s = 100.00 % of 192000 Hz over 15.00 s
+ALSA playback hw_ptr:   192003.6 frames/s = 100.00 % of 192000 Hz over 15.00 s
+engine's measured rate: capture 191997.6 Hz, render 192001.2 Hz
