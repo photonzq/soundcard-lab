@@ -15,10 +15,16 @@ The Allan deviation follows NIST SP 1065 (Riley 2008), Eq. (11) with the level s
 frequency; the error bars use the flicker-noise degrees of freedom of its Table 5 at 68 % confidence. The plots follow
 the plotting note (Arial, the palette, notes outside the axes, 600 dpi PNG and PDF).
 
-Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix]]
+For every record it also looks for lasting steps in the phase, as for the level, and sizes them against the step a
+slip of the output against the input by two USB packets would make (Eqs. 252 and 253 of the plan: 48 frames at
+192 kHz, -90 degrees at 1 kHz), and writes a fourth figure:
+  framework_lockin_stab_phase: the phase of each input and their difference over the whole record
+Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix [setup note]]]
       (default: ../research_records/lockin_stability/lockin_stream-20261212-231246.csv, figures without suffix)
       The record's length is taken from the data; with a suffix the figures are written as
-      framework_lockin_stab_<kind>_<suffix>, so that another record does not overwrite the first one's.
+      framework_lockin_stab_<kind>_<suffix>, so that another record does not overwrite the first one's. The setup
+      note, lines separated by "|", replaces the first record's in the figures, whose inputs are then named
+      Input 1 and Input 2 without the first record's channels.
 """
 import json
 import math
@@ -70,6 +76,13 @@ def add_notes(notes_ax, handles, labels, lines, side="right", ncol=1):
     offset, anchor = ((0, -10), (0.0, 0.0)) if side == "right" else ((14, 0), (1.0, 1.0))
     return notes_ax.annotate("\n".join(lines), xy=anchor, xycoords=leg, xytext=offset, textcoords="offset points",
                              **style)
+
+
+def fmt_scientific(val, precision=1):
+    """A number as $a \\times 10^{b}$ (the plotting note's notation)."""
+    exponent = int(np.floor(np.log10(abs(val)))) if val != 0 else 0
+    coeff = val / (10 ** exponent)
+    return rf"${coeff:.{precision}f} \times 10^{{{exponent}}}$"
 
 
 SUFFIX = ""
@@ -163,6 +176,13 @@ def main():
     global SUFFIX
     csv = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_CSV
     SUFFIX = sys.argv[2] if len(sys.argv) > 2 else ""
+    # the first record's setup (Section 53), or the one given for another record
+    if len(sys.argv) > 3:
+        setup = sys.argv[3].split("|")
+        lab1, lab2 = "Input 1", "Input 2"
+    else:
+        setup = ["Topping E2x2: headphone output", "to the instrument inputs, 1 kHz"]
+        lab1, lab2 = "Input 1 (left channel)", "Input 2 (right channel)"
     configure_plot_style()
     print("Plain checks of the deviation code on synthetic data")
     rng = np.random.default_rng(20261212)
@@ -255,6 +275,34 @@ def main():
                  abs(dstep[i]) >= np.nanmax(np.abs(dstep[max(0, i - 15):i + 16]))]
         print(f"  input {c}: lasting steps beyond 5 robust standard deviations ({5 * sd * 1e6:.1f} ppm): " +
               (", ".join(f"{dstep[i] * 1e6:+.1f} ppm at {t[i] - t[0]:.1f} s of the record" for i in steps) or "none"))
+
+    # The same search on the phase. A slip of the output against the input by N frames turns the phase at the
+    # reference frequency f by -360 f N / f_s degrees (Eq. 252 of the plan); two USB packets of 125 us are
+    # N = 2 f_s 125 us frames (Eq. 253): 48 frames and -90 degrees at 1 kHz for f_s = 192 kHz.
+    f_ref = info["demodulators"]["1"]["ref_hz"]
+    fs_idx = float(info.get("index_rate", 0) or 0)
+    n_slip = 2 * fs_idx * 125e-6
+    slip = -2 * math.pi * f_ref * n_slip / fs_idx if fs_idx else float("nan")  # rad
+    print(f"\nPhase steps: a slip of two USB packets ({n_slip:.0f} frames at {fs_idx:.0f} Hz) would step the phase at "
+          f"{f_ref:g} Hz by {math.degrees(slip):+.1f} degrees = {slip:+.4f} rad")
+    phase_steps = {}
+    for key, v in (("phase 1", TH[1]), ("phase 2", TH[2]), ("phase 1 - 2", TH[1] - TH[2])):
+        wn, gd = 20, 5
+        b = np.polyfit(t, v, 1)[0]
+        dstep = np.full(n, np.nan)
+        for i in range(wn + gd, n - wn - gd):
+            dstep[i] = v[i + gd:i + gd + wn].mean() - v[i - gd - wn:i - gd].mean()
+        dstep -= b * (wn + 2 * gd) * TAU0
+        ok_ = np.isfinite(dstep)
+        sd = robust_sigma(dstep[ok_])
+        steps = [i for i in range(n) if ok_[i] and abs(dstep[i]) > 5 * sd and
+                 abs(dstep[i]) >= np.nanmax(np.abs(dstep[max(0, i - 15):i + 16]))]
+        phase_steps[key] = [(float(t[i]), float(dstep[i])) for i in steps]
+        big = float(np.nanmax(np.abs(dstep)))
+        print(f"  {key}: lasting steps beyond 5 robust standard deviations ({5 * sd * 1e9:.0f} nrad): " +
+              (", ".join(f"{dstep[i] * 1e9:+.0f} nrad at {t[i] - t[0]:.1f} s of the record" for i in steps) or "none") +
+              f"; largest step {big * 1e9:.0f} nrad = {big / abs(slip):.2e} of the two-packet step; the phase spans "
+              f"{v.min() * 1e6:+.2f} to {v.max() * 1e6:+.2f} urad")
 
     print("\nShort term: residual from a moving median of 21 frames (2 s)")
     res = {c: Y[c] - movmed(Y[c], 21) for c in (1, 2)}
@@ -389,14 +437,14 @@ def main():
     ax, nax = fig.subplots(1, 2, width_ratios=[4.2, 2.0])
     nax.axis("off")
     ax.axvspan(w0 - t[0], w1 - t[0], color=COLORS["highlight"], alpha=HIGHLIGHT_ALPHA, linewidth=0, zorder=0)
-    l1, = ax.plot(tr, Y[1] * 1e6, color=C1, lw=LW, label="Input 1 (left channel)")
-    l2, = ax.plot(tr, Y[2] * 1e6, color=C2, lw=LW, label="Input 2 (right channel)")
+    l1, = ax.plot(tr, Y[1] * 1e6, color=C1, lw=LW, label=lab1)
+    l2, = ax.plot(tr, Y[2] * 1e6, color=C2, lw=LW, label=lab2)
     l3, = ax.plot(tr, Yr * 1e6, color=CR, lw=LW, label="Ratio, input 1 / input 2")
     ax.set_xlim(0, span_s)
     ax.set_xlabel(r"Time from the start of the record, $t$ (s)")
     ax.set_ylabel("Level relative to its mean (ppm)")
     add_notes(nax, [l1, l2, l3], [l.get_label() for l in (l1, l2, l3)], [
-        "Topping E2x2: headphone output", "to the instrument inputs, 1 kHz",
+        *setup,
         r"Lock-in: $\tau$ = 0.1 s, 4 sections, 10 Sa/s",
         f"Drift: {drift['input 1'] * 3600e6:+.0f} and {drift['input 2'] * 3600e6:+.0f} ppm/h,",
         f"ratio {drift['ratio'] * 3600e6:+.0f} ppm/h",
@@ -428,8 +476,8 @@ def main():
                 axk.plot(e["t"] - w0, np.sign(e["peak"]) * (lim - 0.9), marker="v" if e["peak"] > 0 else "^",
                          ms=4, color=COLORS["annotation"], ls="none")
         axk.set_ylabel(lab)
-    pa, = axs[2].plot(tw, p1w * 1e6, color=C1, lw=LW, label="Input 1 (left channel)")
-    pb, = axs[2].plot(tw, p2w * 1e6, color=C2, lw=LW, label="Input 2 (right channel)")
+    pa, = axs[2].plot(tw, p1w * 1e6, color=C1, lw=LW, label=lab1)
+    pb, = axs[2].plot(tw, p2w * 1e6, color=C2, lw=LW, label=lab2)
     axs[2].set_ylabel(r"Phase ($\mu$rad)")
     for axk in axs[:3]:
         axk.set_xlim(0, 60)
@@ -486,10 +534,29 @@ def main():
         axk.yaxis.set_minor_formatter(NullFormatter())
     span = plt.Rectangle((0, 0), 1, 1, color=COLORS["highlight"], alpha=HIGHLIGHT_ALPHA, linewidth=0)
     add_notes(nax, hs + [hdash, dline, span],
-              ["Input 1 (left channel)", "Input 2 (right channel)", "Ratio (level), difference (phase)",
+              [lab1, lab2, "Ratio (level), difference (phase)",
                "Linear drift removed", r"Common drift, $|D|\,\tau/\sqrt{2}$", "Shaped by the lock-in's filter"],
               ["Error bars: 68 %, flicker", "degrees of freedom", "(SP 1065, Table 5)"])
     export(fig, "framework_lockin_stab_adev")
+
+    # ---- the phase over the whole record -----------------------------------------------------------------------------
+    fig = plt.figure(figsize=(4.2 + 2.0, 3.24), constrained_layout=True)
+    ax, nax = fig.subplots(1, 2, width_ratios=[4.2, 2.0])
+    nax.axis("off")
+    q1, = ax.plot(tr, TH[1] * 1e6, color=C1, lw=LW, label=lab1)
+    q2, = ax.plot(tr, TH[2] * 1e6, color=C2, lw=LW, label=lab2)
+    q3, = ax.plot(tr, (TH[1] - TH[2]) * 1e6, color=CR, lw=LW, label="Difference, input 1 - input 2")
+    ax.set_xlim(0, span_s)
+    ax.set_xlabel(r"Time from the start of the record, $t$ (s)")
+    ax.set_ylabel(r"Phase of the demodulator, $\theta$ ($\mu$rad)")
+    nsteps = sum(len(v) for v in phase_steps.values())
+    shown = max(np.ptp(TH[1]), np.ptp(TH[2]), np.ptp(TH[1] - TH[2]))
+    add_notes(nax, [q1, q2, q3], [q1.get_label(), q2.get_label(), q3.get_label()], setup + [
+        "Lasting phase steps: " + ("none" if nsteps == 0 else str(nsteps)),
+        f"A slip of two USB packets ({n_slip:.0f} frames)",
+        f"would step the phase by {math.degrees(slip):+.0f}" + r"$^\circ$,",
+        fmt_scientific(abs(slip) / shown) + " times the span shown"])
+    export(fig, "framework_lockin_stab_phase")
 
     print("\nFAILED: " + ", ".join(FAILED) if FAILED else "\nAll checks passed.")
     return 1 if FAILED else 0
