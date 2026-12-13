@@ -1611,6 +1611,54 @@ static void check_lockin() {
         check("oscillator, harmonic 2: phase (rad)", std::atan2(o.back().xy[1], o.back().xy[0]), 0.3, 1e-5);
         lockin_free(&k);
     }
+    // A running demodulator while another, switched on, raises the bank's output rate and, switched off, lowers it
+    // again (interfaces.md, Section 16.2): its filter goes on and only the means before each output start again with
+    // the new D. Demodulator 1 on a steady sine x = A sin(2 pi f n / fs), 4 poles, tau 50 ms, settled at 100 Sa/s;
+    // the largest departure of its R from A / sqrt(2) over the outputs after each change, relative to A / sqrt(2).
+    {
+        const double f = 1000.0, A = 0.1, R0 = A / std::sqrt(2.0);
+        const uint32_t n = 4 * kFs;
+        std::vector<float> x(n);
+        for (uint32_t i = 0; i < n; ++i) x[i] = static_cast<float>(A * std::sin(2.0 * kPiD * f * i / fs));
+        LockinBank k;
+        lockin_init(&k, fs, 1);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = f;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        lockin_set_rate(&k, 100.0);
+        std::vector<LockinOutput> out(kFs);
+        const auto feed = [&](uint32_t from, uint32_t to) {
+            std::vector<LockinOutput> got;
+            for (uint32_t i = from; i < to; i += 480) {
+                const uint32_t m = std::min<uint32_t>(480, to - i);
+                const uint32_t c2 = lockin_feed(&k, x.data() + i, i, m, out.data(), static_cast<uint32_t>(out.size()));
+                got.insert(got.end(), out.begin(), out.begin() + c2);
+            }
+            return got;
+        };
+        const auto departure = [&](const std::vector<LockinOutput>& o) {
+            double e = 0.0;
+            for (const LockinOutput& q : o) e = std::fmax(e, std::fabs(std::hypot(q.xy[0], q.xy[1]) - R0) / R0);
+            return e;
+        };
+        feed(0, 2 * kFs);  // its own settling, 0.5 s, well within the first 2 s
+        DemodConfig c2 = demod_defaults();
+        c2.ref = REF_OSCILLATOR;
+        c2.freq = 3000.0;
+        c2.tau = 0.001;
+        lockin_set_demod(&k, 1, &c2, nullptr, nullptr);
+        const double hi = lockin_rate(&k);
+        check("demodulator 2 on with tau 1 ms: the output rate above 100 Sa/s (1 = yes)", hi > 100.0 ? 1.0 : 0.0, 1.0, 0.0);
+        const std::vector<LockinOutput> up = feed(2 * kFs, 3 * kFs);
+        lockin_demod_off(&k, 1);
+        check("demodulator 2 off: the output rate back to 100 Sa/s", lockin_rate(&k), 100.0, 0.0);
+        const std::vector<LockinOutput> down = feed(3 * kFs, 4 * kFs);
+        std::printf("    output rate with demodulator 2 on: %g Sa/s; outputs %zu and %zu\n", hi, up.size(), down.size());
+        check("rate raised: demodulator 1's largest departure of R from A / sqrt(2) (relative)", departure(up), 0.0, 1e-4);
+        check("rate lowered: demodulator 1's largest departure of R from A / sqrt(2) (relative)", departure(down), 0.0, 1e-4);
+        lockin_free(&k);
+    }
     // Noise alone: the scatter of X against sqrt(S ENBW), 2 poles, tau = 10 ms.
     {
         const uint32_t n = 20 * kFs;
