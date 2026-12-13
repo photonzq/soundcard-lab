@@ -493,7 +493,9 @@ void spectrogram_configure(Spectrogram* g, double nfft, const char* window, doub
     double n_ov = g->overlap;
     if (!std::isnan(nfft)) {
         int64_t n = static_cast<int64_t>(nfft);
-        if ((n & (n - 1)) == 0 && n >= 256 && n <= 16384) n_nfft = static_cast<uint32_t>(n);
+        // any power of two from 16 (plan Section 57); a row's bytes times the rows a second stay the same at any
+        // length, and 2^24 keeps the transform's buffers in reason
+        if (n > 0 && (n & (n - 1)) == 0 && n >= 16 && n <= (1 << 24)) n_nfft = static_cast<uint32_t>(n);
     }
     int wk = window_code(window);
     if (wk >= 0) n_win = wk;

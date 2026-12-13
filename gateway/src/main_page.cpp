@@ -144,10 +144,12 @@ int64_t main_spectrum_count(yyjson_mut_val* c, double fs) {
     const std::string avg = jstr(c, "average", "none"), by = jstr(c, "length_by", "unbounded");
     if (avg == "peak" || avg == "none") return 0;
     const int64_t nfft = jint(c, "nfft", 8192);
-    if (by == "seconds")
-        return segments_for_seconds(jnum(c, "seconds", 1.0), fs, nfft, hop_from_overlap(nfft, jnum(c, "overlap", 0.5)));
+    if (by == "seconds")  // at most the engine's 32-bit count
+        return std::min<int64_t>(4294967295,
+                                 segments_for_seconds(jnum(c, "seconds", 1.0), fs, nfft,
+                                                      hop_from_overlap(nfft, jnum(c, "overlap", 0.5))));
     if (by == "unbounded" && avg == "linear") return 0;
-    return jint(c, "count", 100);
+    return std::min<int64_t>(4294967295, jint(c, "count", 100));
 }
 
 MainCmd main_spectrum_command(yyjson_mut_val* c, double fs) {
@@ -753,7 +755,7 @@ static void scope_message(const Msg* m) {
         if (mhas(m, k)) jset_num(d, c, k, mnum(m, k, jnum(c, k, 0.0)));
     jset_num(d, c, "span", clampd(jnum(c, "span", 0.01), 1e-4, 1.0));
     jset_num(d, c, "position", clampd(jnum(c, "position", 0.1), 0.0, 1.0));
-    jset_num(d, c, "holdoff", clampd(jnum(c, "holdoff", 0.0), 0.0, 1.0));
+    jset_num(d, c, "holdoff", clampd(jnum(c, "holdoff", 0.0), 0.0, 1e9));  // any (plan Section 57)
     jset_num(d, c, "hysteresis", std::max(jnum(c, "hysteresis", 0.0), 0.0));
     static const char* const kModes[] = {"auto", "normal", "free"};
     static const char* const kWhen[] = {"exit", "enter"};
@@ -859,7 +861,8 @@ static void measure_message(const Msg* m) {
     const double f_lo = std::max(0.0, mnum(m, "f_lo", jnum(c, "f_lo", 20.0)));
     jset_num(d, c, "f_lo", f_lo);
     jset_num(d, c, "f_hi", std::max(f_lo + 1.0, mnum(m, "f_hi", jnum(c, "f_hi", 20000.0))));
-    const double h = clampd(mnum(m, "harmonics", static_cast<double>(jint(c, "harmonics", 9))), 1.0, 50.0);
+    // any number: the measurement stops at the band's top and at Nyquist (plan Section 57); the bound keeps an int
+    const double h = clampd(mnum(m, "harmonics", static_cast<double>(jint(c, "harmonics", 9))), 1.0, 2147483645.0);
     jset_int(d, c, "harmonics", static_cast<int64_t>(h));
 }
 
@@ -899,12 +902,16 @@ static void spectrum_message(const Msg* m) {
     int64_t v;
     if (m_int(m, "nfft", &v) && (v & (v - 1)) == 0 && v >= 256 && v <= (1 << 18)) jset_int(d, c, "nfft", v);
     if (mstr_in(m, "window", kWindowNames, kProcWindows)) jset_str(d, c, "window", mstr(m, "window", ""));
-    if (mhas(m, "overlap")) jset_num(d, c, "overlap", clampd(mnum(m, "overlap", before.overlap), 0.0, 0.875));
+    // below 1: the hop stays at least one frame (plan Section 57)
+    if (mhas(m, "overlap"))
+        jset_num(d, c, "overlap", clampd(mnum(m, "overlap", before.overlap), 0.0, std::nextafter(1.0, 0.0)));
     if (mstr_in(m, "average", kAverageModes, 4)) jset_str(d, c, "average", mstr(m, "average", ""));
     if (mstr_in(m, "length_by", kLengths, 3)) jset_str(d, c, "length_by", mstr(m, "length_by", ""));
     if (mhas(m, "count"))
-        jset_int(d, c, "count", static_cast<int64_t>(clampd(mnum(m, "count", static_cast<double>(before.count)), 1.0, 1e7)));
-    if (mhas(m, "seconds")) jset_num(d, c, "seconds", clampd(mnum(m, "seconds", before.seconds), 1e-3, 86400.0));
+        jset_int(d, c, "count",
+                 static_cast<int64_t>(clampd(mnum(m, "count", static_cast<double>(before.count)), 1.0, 4294967295.0)));
+    // the count and the time only above 0; the engine's count is 32 bits (plan Section 57)
+    if (mhas(m, "seconds")) jset_num(d, c, "seconds", clampd(mnum(m, "seconds", before.seconds), 1e-9, 1e12));
     if (mstr_in(m, "cross", kCrossKinds, 5)) jset_str(d, c, "cross", mstr(m, "cross", ""));
     yyjson_val* pv = mget(m, "pair");
     if (pv != nullptr && yyjson_is_arr(pv) && yyjson_arr_size(pv) >= 2) {
@@ -963,7 +970,8 @@ static void scope_average_message(const Msg* m) {
     if (mstr_in(m, "mode", kSavgModes, 3)) jset_str(d, c, "mode", mstr(m, "mode", ""));
     if (mstr_in(m, "length_by", kSavgBy, 2)) jset_str(d, c, "length_by", mstr(m, "length_by", ""));
     if (mhas(m, "count"))
-        jset_int(d, c, "count", static_cast<int64_t>(clampd(mnum(m, "count", static_cast<double>(count0)), 1.0, 1e6)));
+        jset_int(d, c, "count",  // the engine's 32-bit count (plan Section 57)
+                 static_cast<int64_t>(clampd(mnum(m, "count", static_cast<double>(count0)), 1.0, 4294967295.0)));
     const bool changed = jstr(c, "mode", "off") != mode0 || jstr(c, "length_by", "count") != by0 ||
                          jint(c, "count", 64) != count0;
     const std::string action = mstr(m, "action", "");

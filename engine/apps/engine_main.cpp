@@ -1259,10 +1259,11 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (action == 0) {
-                    if (mode < 0 || mode > SAVG_EXPONENTIAL || count < 0 || count > 1000000 ||
+                    if (mode < 0 || mode > SAVG_EXPONENTIAL || count < 0 || count > 4294967295ll ||
                         (mode == SAVG_EXPONENTIAL && count < 1)) {
-                        DETAIL("requested: mode %lld (0 off, 1 linear, 2 exponential), count %lld (0 to 1000000; the "
-                               "exponential's at least 1)", static_cast<long long>(mode), static_cast<long long>(count));
+                        DETAIL("requested: mode %lld (0 off, 1 linear, 2 exponential), count %lld (0 to 4294967295, "
+                               "32 bits; the exponential's at least 1)", static_cast<long long>(mode),
+                               static_cast<long long>(count));
                         fail(r, &status, 3, "average mode or count out of range");
                         break;
                     }
@@ -1309,8 +1310,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "FFT length out of range");
                     break;
                 }
-                if (!(overlap >= 0.0 && overlap <= 0.875)) {
-                    DETAIL("requested: overlap %g; allowed: 0 to 0.875", overlap);
+                if (!(overlap >= 0.0 && overlap < 1.0)) {  // the hop at least one frame (plan Section 57)
+                    DETAIL("requested: overlap %g; allowed: 0 to below 1", overlap);
                     fail(r, &status, 3, "overlap out of range");
                     break;
                 }

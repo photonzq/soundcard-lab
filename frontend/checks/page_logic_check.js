@@ -2001,8 +2001,8 @@ console.log("FFT length and window");
 
     fire("sg-nfft-pick");
     tbl = elements["fft-table"].innerHTML;
-    check("the spectrogram's button retargets the open dialog: a row per length, 256 to 16384",
-          (tbl.match(/<tr data-n=/g) || []).length, 7, 0);
+    check("the spectrogram's button retargets the open dialog: a row per length, 16 to 1048576",
+          (tbl.match(/<tr data-n=/g) || []).length, 17, 0);
     check("the spectrogram's table heads its last column 'New row every' (1 = yes)",
           tbl.includes("<th>New row every</th>") ? 1 : 0, 1, 0);
     check("the 2048 row is marked current and a new row comes every 10.7 ms at 75 % overlap (1 = yes)",
