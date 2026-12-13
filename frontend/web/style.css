@@ -620,6 +620,7 @@ a {
 header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .page-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
 #hdr-health { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#hdr-health-clear { flex: none; min-width: 0; padding: 0 5px; height: 20px; font-size: 13px; line-height: 1; }
 #hdr-rec { color: var(--error); font-weight: 600; font-variant-numeric: tabular-nums; }
 #hdr-rec, #hdr-rec-stop { white-space: nowrap; flex: none; }
 #hdr-rec-stop { padding: 0 5px; height: 20px; font-size: 12px; }
