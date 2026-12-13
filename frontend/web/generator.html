@@ -229,7 +229,7 @@
             <option value="1">Raw</option>
         </select>
         <label for="d-gain" data-kind="pass">Gain (dB)<button type="button" class="info" id="d-gain-help-i" data-info="d-gain-help" aria-label="Information">&#xE946;</button><span id="d-gain-help" class="info-pop" popover="manual">The output is the gain times the input frame read L frames earlier, n_in = n_out - L. Above 0 dB it amplifies, which the gain limit allows only when raised (below). The level limit still holds the output at full scale or below.</span></label>
-        <input id="d-gain" data-kind="pass" type="number" min="-60" max="40" step="0.5" value="0">
+        <input id="d-gain" data-kind="pass" type="number" step="0.5" value="0">
         <label for="d-cq" data-kind="control">Value<button type="button" class="info" id="d-cq-help-i" data-info="d-cq-help" aria-label="Information">&#xE946;</button><span id="d-cq-help" class="info-pop" popover="manual">The newest value of a fast lock-in demodulator (Lock-in page, Feedback): X, Y or R in FS rms, or the phase in rad; or the controller's actuator value in its own units. The output is the scale times the value plus the offset, in FS. The value is taken at every render block and the output moves to it in a straight line over the block; while the value is not valid the last one is held. Most interfaces couple their outputs through a capacitor, so a slow value reaches the jack only as its changes: use an output coupled down to DC.</span></label>
         <select id="d-cq" data-kind="control">
             <option value="0" selected>X (FS rms)</option>
@@ -297,7 +297,7 @@
         <label id="d-value-lab" for="d-value" data-kind="dc">Value (FS)</label>
         <input id="d-value" data-kind="dc" type="number" min="-1" max="1" step="0.01" value="0">
         <label for="d-duty" data-kind="wave">Duty or symmetry (%)</label>
-        <input id="d-duty" data-kind="wave" type="number" min="1" max="99" step="any" value="50">
+        <input id="d-duty" data-kind="wave" type="number" min="0" max="100" step="any" value="50">
         <label for="d-phase" data-kind="wave table" title="The phase at output frame 0, shared by every tone and wave: two signals of one frequency keep the difference of their phases whenever each was started">Phase (degrees)</label>
         <input id="d-phase" data-kind="wave table" type="number" min="0" max="360" step="any" value="0">
         <label for="d-length" data-kind="sweep">Length (s)</label>
@@ -308,6 +308,14 @@
         <input id="d-repeat" data-kind="sweep" type="number" min="0" step="any" value="0">
         <label for="d-period" data-kind="periodic multitone">Period (frames)</label>
         <select id="d-period" data-kind="periodic multitone">
+            <option value="16">16</option>
+            <option value="32">32</option>
+            <option value="64">64</option>
+            <option value="128">128</option>
+            <option value="256">256</option>
+            <option value="512">512</option>
+            <option value="1024">1024</option>
+            <option value="2048">2048</option>
             <option value="4096">4096</option>
             <option value="8192">8192</option>
             <option value="16384">16384</option>
@@ -315,6 +323,10 @@
             <option value="65536" selected>65536</option>
             <option value="131072">131072</option>
             <option value="262144">262144</option>
+            <option value="524288">524288</option>
+            <option value="1048576">1048576</option>
+            <option value="2097152">2097152</option>
+            <option value="4194304">4194304</option>
         </select>
         <label for="d-order" data-kind="mls">Order</label>
         <input id="d-order" data-kind="mls" type="number" min="2" max="20" step="1" value="16">
@@ -373,7 +385,7 @@
             <label for="d-str-with">Plays with<button type="button" class="info" id="d-str-with-help-i" data-info="d-str-with-help" aria-label="Information">&#xE946;</button><span id="d-str-with-help" class="info-pop" popover="manual">Rows that play together start in the same output frame and share Play, Pause, the position and Loop; each keeps its own outputs and gain. To play two files on two outputs, choose the second file on a row of its own and set it to play with the first. The first row's rate setting and Loop count for all.</span></label>
             <select id="d-str-with"><option value="-1" selected>Its own transport</option></select>
             <label for="d-str-gain">Gain (dB)</label>
-            <input id="d-str-gain" type="number" min="-60" max="20" step="0.5" value="0">
+            <input id="d-str-gain" type="number" step="0.5" value="0">
             <label for="d-str-rate" id="d-str-rate-lab">Rate mismatch<button type="button" class="info" id="d-str-rate-help-i" data-info="d-str-rate-help" aria-label="Information">&#xE946;</button><span id="d-str-rate-help" class="info-pop" popover="manual">A file whose rate is not the output's: Resample converts it as it plays (a Kaiser-windowed sinc, about -90 dB of aliasing), Play natively plays it sample for sample at the output's rate (faster or slower, higher or lower), Refuse does not start it.</span></label>
             <select id="d-str-rate">
                 <option value="resample" selected>Resample to output rate</option>
@@ -404,7 +416,7 @@
             <label for="d-platency">Latency (ms, 0: least)<button type="button" class="info" id="d-platency-help-i" data-info="d-platency-help" aria-label="Information">&#xE946;</button><span id="d-platency-help" class="info-pop" popover="manual">0: the least latency the interface allows plus the margin, measured each time the pass-through starts. A value: the latency D from input jack to output jack, the same in every run, D = L + Delta frames with Delta the offset measured on the Lock-in page; refused if below the least plus the margin. Without a measured offset the latency shown leaves out the converters' and the drivers' part.</span></label>
             <input id="d-platency" type="number" min="0" step="any" value="0">
             <label for="d-plimit">Gain limit (dB)<button type="button" class="info" id="d-plimit-help-i" data-info="d-plimit-help" aria-label="Information">&#xE946;</button><span id="d-plimit-help" class="info-pop" popover="manual">The highest gain a pass-through source may be started with, 0 dB unless raised, so that a loop through the air from a loudspeaker to a microphone, whose coupling is below 0 dB, cannot howl. Up to 40 dB. It holds for sources started after it is set.</span></label>
-            <input id="d-plimit" type="number" min="-60" max="40" step="1" value="0">
+            <input id="d-plimit" type="number" step="1" value="0">
         </div>
         <div class="buttons"><button id="d-pset">Set the pass-through</button></div>
         <p class="small"><span id="d-pstate" class="value"></span><button type="button" class="info" id="d-pstate-help-i" data-info="d-pstate-help" aria-label="Information">&#xE946;</button><span id="d-pstate-help" class="info-pop" popover="manual">Measuring: one second, while the engine finds the least offset (silence). Playing: L is the offset in frames, the latency is (L + Delta) / fs. Headroom: how far the input is ahead of what the render thread needs; a headroom that drifts means the input and the output run from different clocks. Missing: input frames played as silence since the offset was chosen.</span></p>
