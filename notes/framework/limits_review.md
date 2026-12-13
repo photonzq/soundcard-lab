@@ -11,7 +11,8 @@ entry names the limit, its value, where the code sets it, and what forces it. Th
   exhausting memory.
 
 The 127-point limit of the stepped sine and the 1024-step limit of the generator's step schedule under it are removed
-(framework_plan.md, Section 57). The others are open: the user decides which to remove. The survey covered
+(framework_plan.md, Section 57), and so are the limits the user picked from groups A and B (Table 117 there).
+The tables below are the survey as it was taken; the rows removed since are those of the Removed table. The survey covered
 `engine/src`, `engine/apps`, `gateway/src` and `frontend/web`; vendored code (CivetWeb, yyjson) was left out. Line
 numbers are those of main when the survey ran and drift as the files change.
 
@@ -21,6 +22,8 @@ numbers are those of main when the survey ran and drift as the files change.
 |---|---|---|---|
 | Stepped-sine points (FRA page, Impedance page) | 2 to 127 | `engine/src/results_layout.h` (`kFraMaxPoints` 128), `engine/src/fra_run.cpp`, `gateway/src/impedance.cpp`, `fra.html`, `impedance.html` | 2 or more; the table travels in windows of 128 columns (plan Section 57) |
 | Steps of a stepped-sine source | 1024 | `engine/src/generator.h` (`kMaxSteps`) | allocated to the run's length |
+| The user's picks: the FRA's and the Impedance page's timing, frequency, level, sweep and sequence ranges; the main page's setting caps; the generator's; the Sweeps page's | see group A | as listed there | removed, each keeping only its genuine bound (plan Section 57, Table 117) |
+| Scope span, scope points, spectrum FFT | 1 s, 8192, 262144 | `engine_main.cpp`, `main_page.cpp` | 10 s, 131072, 524288 (the user's sizes; plan Section 57) |
 
 ## A. Arbitrary limits
 

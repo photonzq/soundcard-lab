@@ -163,8 +163,8 @@ static_assert(sizeof(kFraWaitTrigger) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraAnalyzing) <= sizeof(CommandRecord::reply),
               "an FRA reply holds at most 31 characters");
 
-constexpr uint32_t kScopePoints = 8192;   // values per channel of a scope result (the gateway asks for 2 per pixel)
-constexpr uint32_t kMaxNfft = 262144;     // longest spectrum segment
+constexpr uint32_t kScopePoints = 131072;  // values per channel of a scope result (the gateway asks for 2 per pixel)
+constexpr uint32_t kMaxNfft = 524288;      // longest spectrum segment (plan Section 57: both enlarged)
 constexpr double kAutoTimeoutS = 0.25;    // auto trigger: an untriggered trace after this long without a trigger
 
 struct Options {
@@ -852,7 +852,8 @@ int main(int argc, char** argv) {
     auto live_attach = [&]() -> bool {
         if (in.slot < 0) return false;
         char e[256];
-        max_trace = in.ws.rate;  // the longest trace: 1 s
+        // the longest trace: 10 s, at most the input's ring less 0.1 s (live_max_trace_frames; plan Section 57)
+        max_trace = live_max_trace_frames(in.ws.rate, host.slots[in.slot].views.ring.capacity);
         fs_in = static_cast<double>(in.ws.rate);
         void* res = host_create_results(&host, in.slot, kScopePoints, kMaxNfft, e, sizeof(e));
         if (res == nullptr) {
@@ -1275,10 +1276,11 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (action == 0) {
-                    if (mode < 0 || mode > SAVG_EXPONENTIAL || count < 0 || count > 1000000 ||
+                    if (mode < 0 || mode > SAVG_EXPONENTIAL || count < 0 || count > 4294967295ll ||
                         (mode == SAVG_EXPONENTIAL && count < 1)) {
-                        DETAIL("requested: mode %lld (0 off, 1 linear, 2 exponential), count %lld (0 to 1000000; the "
-                               "exponential's at least 1)", static_cast<long long>(mode), static_cast<long long>(count));
+                        DETAIL("requested: mode %lld (0 off, 1 linear, 2 exponential), count %lld (0 to 4294967295, "
+                               "32 bits; the exponential's at least 1)", static_cast<long long>(mode),
+                               static_cast<long long>(count));
                         fail(r, &status, 3, "average mode or count out of range");
                         break;
                     }
@@ -1325,8 +1327,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "FFT length out of range");
                     break;
                 }
-                if (!(overlap >= 0.0 && overlap <= 0.875)) {
-                    DETAIL("requested: overlap %g; allowed: 0 to 0.875", overlap);
+                if (!(overlap >= 0.0 && overlap < 1.0)) {  // the hop at least one frame (plan Section 57)
+                    DETAIL("requested: overlap %g; allowed: 0 to below 1", overlap);
                     fail(r, &status, 3, "overlap out of range");
                     break;
                 }
@@ -1469,9 +1471,9 @@ int main(int argc, char** argv) {
                         fail(r, &status, 3, "stream open mismatch");
                         break;
                     }
-                    if (r->args[1] > 10.0 * (1.0 + 1e-9)) {
-                        DETAIL("requested: stream gain %.2f dB; at most +20 dB", 20.0 * std::log10(r->args[1]));
-                        fail(r, &status, 3, "gain above +20 dB");
+                    if (!(std::isfinite(r->args[1]) && r->args[1] >= 0.0)) {  // any gain (plan Section 57)
+                        DETAIL("requested: stream gain %g (linear); it must be finite and not negative", r->args[1]);
+                        fail(r, &status, 3, "gain not a finite number");
                         break;
                     }
                     q.play = v;
@@ -1510,10 +1512,6 @@ int main(int argc, char** argv) {
                         DETAIL("requested: gain %.2f dB; the gain limit is %.2f dB (command 44)",
                                20.0 * std::log10(q.amplitude), pass_gain_limit_db);
                         fail(r, &status, 3, "gain above the gain limit");
-                        break;
-                    }
-                    if (q.amplitude > 0.0 && q.amplitude < 1e-3 * (1.0 - 1e-9)) {
-                        fail(r, &status, 3, "gain below -60 dB");
                         break;
                     }
                 }
@@ -1789,8 +1787,10 @@ int main(int argc, char** argv) {
             }
             case CMD_PASS_SET: {  // the pass-through's settings (interfaces.md, Section 23.2)
                 const double margin = r->args[0], latency = r->args[1], glim = r->args[2];
-                if (!(margin > 0.0 && margin <= 0.05)) {
-                    fail(r, &status, 3, "margin not in 0 to 50 ms");
+                if (!(margin > 0.0 && margin <= 0.5 * o.ring_seconds)) {  // as the latency (plan Section 57)
+                    DETAIL("requested: margin %g s; above 0 and at most half the input ring, %g s", margin,
+                           0.5 * o.ring_seconds);
+                    fail(r, &status, 3, "margin out of range");
                     break;
                 }
                 if (!(latency >= 0.0 && latency <= 0.5 * o.ring_seconds)) {
@@ -1798,8 +1798,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "latency out of range");
                     break;
                 }
-                if (!(glim >= -60.0 && glim <= 40.0)) {
-                    fail(r, &status, 3, "gain limit not in -60 to 40 dB");
+                if (!std::isfinite(glim)) {  // any gain limit (plan Section 57)
+                    fail(r, &status, 3, "gain limit not a number");
                     break;
                 }
                 pass_cfg.margin_s = margin;

@@ -122,7 +122,7 @@ table's columns so far and the 1 kHz value (`norm_db`, `norm_deg`) that $H_1$ is
          """**In the gateway.** The gateway appends each window's columns to its own table of the run; a window beyond the
 columns it holds leaves a gap, which its next status command asks for at the next tick. It divides $H_1$ by the 1 kHz
 value and sends the whole table, a result still lacking columns as partial; a large table's partial results go out at
-most every $2.5 \times 10^{-4}$ s per column (about 4000 columns a second), a complete one always. A partial stepped
+most every $2.5 \\times 10^{-4}$ s per column (about 4000 columns a second), a complete one always. A partial stepped
 result goes to the pages as `fra_result` with `"partial": true`,"""),
     ])
     rows = """| `limits/engine_fra_unbounded.py` | The engine's side of the unbounded stepped sine (Section 57): growing table, windows of 128 columns, $H_1$ un-normalized with the 1 kHz value in the info, the status command's request, the step schedule allocated to the run's length, results layout version 6. | Historical |

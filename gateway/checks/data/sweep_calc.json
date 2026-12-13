@@ -683,14 +683,31 @@
    "error": "the start level must not lie above the stop level"
   },
   {
-   "name": "too_low",
+   "name": "below_minus_140",
    "args": [
     -150.0,
     0.0,
     10.0
    ],
-   "ok": false,
-   "error": "the levels must lie from -140 to 0 dBFS"
+   "ok": true,
+   "values": [
+    -150.0,
+    -140.0,
+    -130.0,
+    -120.0,
+    -110.0,
+    -100.0,
+    -90.0,
+    -80.0,
+    -70.0,
+    -60.0,
+    -50.0,
+    -40.0,
+    -30.0,
+    -20.0,
+    -10.0,
+    0.0
+   ]
   },
   {
    "name": "too_high",
@@ -700,7 +717,7 @@
     5.0
    ],
    "ok": false,
-   "error": "the levels must lie from -140 to 0 dBFS"
+   "error": "the levels must lie at or below 0 dBFS (full scale)"
   },
   {
    "name": "bad_step",
@@ -717,10 +734,10 @@
    "args": [
     -140.0,
     0.0,
-    0.05
+    1e-05
    ],
    "ok": false,
-   "error": "at most 2000 levels"
+   "error": "at most 10000000 levels (a memory guard)"
   }
  ],
  "freq_list": [
@@ -813,10 +830,10 @@
    "args": [
     20.0,
     20000.0,
-    1000.0
+    5000000.0
    ],
    "ok": false,
-   "error": "at most 2000 frequencies"
+   "error": "at most 10000000 frequencies (a memory guard)"
   }
  ],
  "twins": [

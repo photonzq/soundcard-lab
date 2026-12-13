@@ -1977,7 +1977,7 @@ console.log("FFT length and window");
     fire("nfft-pick");
     check("the length button opens the dialog (1 = yes)", elements["fft-dialog"].open ? 1 : 0, 1, 0);
     let tbl = elements["fft-table"].innerHTML;
-    check("the spectrum's table: a row per length, 1024 to 262144", (tbl.match(/<tr data-n=/g) || []).length, 9, 0);
+    check("the spectrum's table: a row per length, 1024 to 524288", (tbl.match(/<tr data-n=/g) || []).length, 10, 0);
     check("the 262144 row: bin 0.1831 Hz, ENBW 0.6904 Hz, segment 5.46 s, a new frame every 2.73 s (1 = yes)",
           /<tr data-n="262144">.*?0\.1831 Hz.*?0\.6904 Hz.*?5\.46 s.*?2\.73 s/.test(tbl) ? 1 : 0, 1, 0);
     check(`the basis line: the input's rate and the overlap set on the page ("${elements["fft-basis"].textContent}")`,
@@ -2001,8 +2001,8 @@ console.log("FFT length and window");
 
     fire("sg-nfft-pick");
     tbl = elements["fft-table"].innerHTML;
-    check("the spectrogram's button retargets the open dialog: a row per length, 256 to 16384",
-          (tbl.match(/<tr data-n=/g) || []).length, 7, 0);
+    check("the spectrogram's button retargets the open dialog: a row per length, 16 to 1048576",
+          (tbl.match(/<tr data-n=/g) || []).length, 17, 0);
     check("the spectrogram's table heads its last column 'New row every' (1 = yes)",
           tbl.includes("<th>New row every</th>") ? 1 : 0, 1, 0);
     check("the 2048 row is marked current and a new row comes every 10.7 ms at 75 % overlap (1 = yes)",

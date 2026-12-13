@@ -53,6 +53,9 @@
 #include "nco.h"
 
 constexpr uint32_t kMaxSources = 16;
+// A cycle-mode table keeps all its harmonics; each frame sums at most this many (the render thread's budget, as the
+// 4096-sample table of before allowed; plan Section 57) and none above 0.45 fs.
+constexpr uint32_t kMaxCycleHarmonics = 2047;
 
 enum SourceKind : uint32_t {
     SRC_NONE = 0,

@@ -399,12 +399,12 @@ bool parse_plan(const Msg* m, SweepPlan* plan, std::string* err) {
     }
     plan->settle_s = settle_ms / 1000.0;
     plan->dwell_s = dwell_ms / 1000.0;
-    if (!(kSweepSettleMin <= plan->settle_s && plan->settle_s <= kSweepSettleMax)) {
-        *err = "the settling time must be 10 ms to 10 s";
+    if (!(0.0 <= plan->settle_s && plan->settle_s <= kSweepTimeMax)) {
+        *err = "the settling time must be 0 ms or more";
         return false;
     }
-    if (!(kSweepDwellMin <= plan->dwell_s && plan->dwell_s <= kSweepDwellMax)) {
-        *err = "the dwell must be 20 ms to 5 s";
+    if (!(0.0 < plan->dwell_s && plan->dwell_s <= kSweepTimeMax)) {  // the input ring bounds it (run_sweep)
+        *err = "the dwell must be above 0 ms";
         return false;
     }
 
@@ -983,6 +983,13 @@ void run_sweep(SweepPlan plan) {
         }
     }
 
+    // the dwell's one bound: it must fit in the input ring the sweep reads (plan Section 57)
+    if (rings_ok && raw != nullptr &&
+        static_cast<uint64_t>(dwell_n) + raw->v.hdr->largest_write_frames > raw->v.ring.capacity) {
+        rings_ok = false;
+        message = "The sweep failed: the dwell is longer than the input ring (" +
+                  sweep_fmt_g(static_cast<double>(raw->v.ring.capacity) / fs) + " s).";
+    }
     const bool want_filtered = plan.input == "filtered";
 
     if (rings_ok) {

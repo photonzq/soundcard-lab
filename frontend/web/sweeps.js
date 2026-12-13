@@ -19,7 +19,7 @@ function put(e, key, value) {
 // style.css, Section 9: one colour per inner sweep
 const COLORS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
 const DASHES = [[], [6, 4], [2, 3], [8, 3, 2, 3]];  // a quantity's series: solid, dashed, dotted, dash-dot
-const MAX_STEPS = 2000;
+const MAX_STEPS = 10000000;  // the gateway's memory guard (kSweepMaxSteps; plan Section 57)
 const TWIN_DEFAULT_HZ = {smpte: 7000, din: 8000, aes17: 7993, ccif: 19000};  // the methods' own pairs (Section 26.3)
 const STOP_WORDS = {clip: "clipping", thdn: "THD+N limit", compression: "compression limit"};
 const OUT_KEY = "scm-ui:/sweeps:outputs";  // the outputs ticked, kept across reloads

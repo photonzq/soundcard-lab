@@ -205,6 +205,8 @@ main.meters-main { flex-direction: column; overflow: hidden; }
                         <button type="button" id="mt-hist-fit" title="The smallest range that holds the mean and six deviations of every channel shown">Fit</button></span>
                     <span class="meter-group"><label for="mt-hist-bins">Bins</label>
                         <select id="mt-hist-bins" data-persist>
+                            <option value="16">16</option>
+                            <option value="32">32</option>
                             <option value="64">64</option>
                             <option value="128">128</option>
                             <option value="256" selected>256</option>
@@ -212,12 +214,20 @@ main.meters-main { flex-direction: column; overflow: hidden; }
                             <option value="1024">1024</option>
                             <option value="2048">2048</option>
                             <option value="4096">4096</option>
+                            <option value="8192">8192</option>
+                            <option value="16384">16384</option>
+                            <option value="32768">32768</option>
+                            <option value="65536">65536</option>
                         </select></span>
                     <span class="meter-group"><label for="mt-hist-window">Count</label>
                         <select id="mt-hist-window" data-persist>
                             <option value="0" selected>until cleared</option>
                             <option value="1">the last second</option>
                             <option value="10">the last 10 s</option>
+                            <option value="60">the last minute</option>
+                            <option value="600">the last 10 minutes</option>
+                            <option value="3600">the last hour</option>
+                            <option value="86400">the last day</option>
                         </select></span>
                     <span class="meter-group"><label for="mt-hist-show">Plot</label>
                         <select id="mt-hist-show" data-persist>

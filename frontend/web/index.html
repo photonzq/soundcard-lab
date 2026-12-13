@@ -211,6 +211,9 @@
                     <option value="0.2">200 ms</option>
                     <option value="0.5">500 ms</option>
                     <option value="1">1 s</option>
+                    <option value="2">2 s</option>
+                    <option value="5">5 s</option>
+                    <option value="10">10 s</option>
                 </select>
                 <label for="vrange">Vertical range</label>
                 <select id="vrange" data-persist>
@@ -298,7 +301,7 @@
                     <option value="1">100 % (right edge)</option>
                 </select>
                 <label for="tholdoff" title="After a trigger, crossings within this time are ignored">Holdoff (ms)</label>
-                <input id="tholdoff" type="number" min="0" max="1000" step="any" value="0">
+                <input id="tholdoff" type="number" min="0" step="any" value="0">
                 <label for="savg">Averaging<button type="button" class="info" id="savg-help-i" data-info="savg-help" aria-label="Information">&#xE946;</button><span id="savg-help" class="info-pop info-math" popover="manual">Each triggered trace adds one record to the average, sample by sample: with <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>x</mi><mi>j</mi></msub><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo></mrow></math> the record of trigger <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>j</mi></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>t</mi></mrow></math> the time from that trigger,<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mover><mrow><mi>x</mi></mrow><mo stretchy="true">&#x000AF;</mo></mover><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>m</mi></mrow></mfrac><munderover><mo>&#x2211;</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>m</mi></munderover><msub><mi>x</mi><mi>j</mi></msub><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo></mrow></math>for the linear average of <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>m</mi></mrow></math> records; the exponential one takes the mean of its first <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>N</mi></mrow></math> records and then adds each with the weight <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>1</mn><mo>/</mo><mi>N</mi></mrow></math>. What is locked to the trigger stays; noise that is not falls in rms as <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>1</mn><mo>/</mo><msqrt><mi>m</mi></msqrt></mrow></math>: 64 records lower it by <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>20</mn><msub><mi>log</mi><mn>10</mn></msub><msqrt><mn>64</mn></msqrt><mo>=</mo><mn>18.1</mn></mrow></math> dB. Each record is resampled to its trigger's interpolated time by a windowed sinc of 32 taps, flat within 0.003 dB up to 0.40 of the sample rate, so that aligning the records adds no jitter of its own. The trigger's own jitter still smooths what changes fast: a jitter of <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x3C3;</mi><mi>t</mi></msub></mrow></math> seconds rms lowers a component at <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>f</mi></mrow></math> by the factor <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msup><mi>e</mi><mrow><mo>&#x2212;</mo><msup><mo stretchy="false">(</mo><mn>2</mn><mi>&#x3C0;</mi><mi>f</mi><msub><mi>&#x3C3;</mi><mi>t</mi></msub><mo stretchy="false">)</mo><mn>2</mn></msup><mo>/</mo><mn>2</mn></mrow></msup></mrow></math>, and an edge trigger on a noisy signal jitters by about the noise's rms over the signal's slope at the level. The generator trigger (Trigger type) follows the tone's phase and has no such jitter: use it for a signal buried in noise. In Auto mode only triggered traces are added; free running adds none. The average starts again when the trigger, the span or the trigger position change. Single with a number of triggers collects that many and stops. While the average is shown the measurements below are of it, and the scope's Save CSV saves it; the persistence still draws every trace.</span></label>
                 <select id="savg">
                     <option value="off:count" selected>Off</option>
@@ -307,7 +310,7 @@
                     <option value="exponential:count" title="A running average with a time constant in triggered traces">Exponential, triggers</option>
                 </select>
                 <label for="savg-count" data-savg="count">Triggers</label>
-                <input id="savg-count" data-savg="count" type="number" min="1" max="1000000" step="1" value="64">
+                <input id="savg-count" data-savg="count" type="number" min="1" max="4294967295" step="1" value="64">
                 <label for="persist">Persistence<button type="button" class="info" id="persist-help-i" data-info="persist-help" aria-label="Information">&#xE946;</button><span id="persist-help" class="info-pop" popover="manual">Every trace the engine takes goes into one picture, as a digital-phosphor oscilloscope draws it: the more often the traces pass through a pixel, the brighter it is, so that the steady waveform stands out and a rare glitch or a jittering edge shows as a faint haze. Traces that would overlap the one before are not taken, so that every moment is counted once. With a number of traces or seconds, a hit fades to 1/255 of a fresh one after that many traces or seconds of capture; Infinite keeps every hit. Once per trace counts each pixel the trace passes through once per trace (how often the waveform goes there); Per sample counts the time the waveform spends in each pixel, as on an analog oscilloscope, so that slow parts are brighter than fast edges. Channel colour draws each pixel in its channel's colour with an opacity that grows with the square root of its share of the channel's brightest pixel; Colour map uses the spectrogram's colour map. The newest trace is not drawn while the picture is shown. A change of a scope setting, of the vertical range or of the plot's size starts the picture again, as does Clear. The picture needs the engine.</span></label>
                 <select id="persist" data-persist>
                     <option value="off" selected>Off</option>
@@ -359,6 +362,7 @@
                     <option value="65536">65536</option>
                     <option value="131072">131072</option>
                     <option value="262144">262144</option>
+                    <option value="524288">524288</option>
                 </select>
                 <select id="window" hidden>
                     <option value="flattop" selected>Flat top</option>
@@ -373,6 +377,8 @@
                     <option value="0.5" selected>50 %</option>
                     <option value="0.75">75 %</option>
                     <option value="0.875">87.5 %</option>
+                    <option value="0.9375">93.75 %</option>
+                    <option value="0.96875">96.875 %</option>
                 </select>
                 <label for="ytop">Top of the scale</label>
                 <select id="ytop" data-persist>
@@ -432,7 +438,7 @@
                     <label for="avg-count" data-avglen="count">FFT frames</label>
                     <input id="avg-count" data-avglen="count" type="number" min="1" step="1" value="100">
                     <label for="avg-seconds" data-avglen="seconds">Duration (s)</label>
-                    <input id="avg-seconds" data-avglen="seconds" type="number" min="0.001" step="any" value="1">
+                    <input id="avg-seconds" data-avglen="seconds" type="number" min="0" step="any" value="1">
                     <label for="avg-reject">Skip clipped frames<button type="button" class="info" id="avg-reject-help-i" data-info="avg-reject-help" aria-label="Information">&#xE946;</button><span id="avg-reject-help" class="info-pop" popover="manual">An FFT frame in which any sample of the input's channels reaches 0.999 of full scale or more is not added to the average, and the count of the frames left out shows below. A frame that clipped carries the clipping's harmonics over the whole spectrum, so one such frame in a long average can raise the floor for good. The frames keep their places on the hop grid, so the frames that are added are the same as without it. The count starts again with the average.</span></label>
                     <input id="avg-reject" type="checkbox">
                 </div>
@@ -497,6 +503,10 @@
                 <button type="button" id="sg-window-pick" class="fft-pick" aria-haspopup="dialog"></button>
                 <p id="sg-res" class="small value fft-res"></p>
                 <select id="sg-nfft" hidden>
+                    <option value="16">16</option>
+                    <option value="32">32</option>
+                    <option value="64">64</option>
+                    <option value="128">128</option>
                     <option value="256">256</option>
                     <option value="512">512</option>
                     <option value="1024">1024</option>
@@ -504,6 +514,12 @@
                     <option value="4096">4096</option>
                     <option value="8192">8192</option>
                     <option value="16384">16384</option>
+                    <option value="32768">32768</option>
+                    <option value="65536">65536</option>
+                    <option value="131072">131072</option>
+                    <option value="262144">262144</option>
+                    <option value="524288">524288</option>
+                    <option value="1048576">1048576</option>
                 </select>
                 <select id="sg-window" hidden>
                     <option value="hann" selected>Hann</option>
@@ -572,7 +588,7 @@
                     <label for="m-fhi">Band to (Hz)</label>
                     <input id="m-fhi" type="number" min="1" step="any" value="20000">
                     <label for="m-harm">Harmonics</label>
-                    <input id="m-harm" type="number" min="1" max="50" step="1" value="9">
+                    <input id="m-harm" type="number" min="1" step="1" value="9">
                 </div>
                 <p id="m-msg" class="small"></p>
             </details>
@@ -679,6 +695,14 @@
                 <input id="src-repeat" data-kind="sweep" type="number" min="0" step="any" value="0">
                 <label for="src-period" data-kind="periodic multitone">Period (frames)</label>
                 <select id="src-period" data-kind="periodic multitone">
+                    <option value="16">16</option>
+                    <option value="32">32</option>
+                    <option value="64">64</option>
+                    <option value="128">128</option>
+                    <option value="256">256</option>
+                    <option value="512">512</option>
+                    <option value="1024">1024</option>
+                    <option value="2048">2048</option>
                     <option value="4096">4096</option>
                     <option value="8192">8192</option>
                     <option value="16384">16384</option>
@@ -686,6 +710,10 @@
                     <option value="65536" selected>65536</option>
                     <option value="131072">131072</option>
                     <option value="262144">262144</option>
+                    <option value="524288">524288</option>
+                    <option value="1048576">1048576</option>
+                    <option value="2097152">2097152</option>
+                    <option value="4194304">4194304</option>
                 </select>
                 <label for="src-order" data-kind="mls">Order</label>
                 <input id="src-order" data-kind="mls" type="number" min="2" max="20" step="1" value="16">

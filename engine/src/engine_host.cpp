@@ -170,10 +170,10 @@ void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_po
         return nullptr;
     }
     ResultSlotRequest req[kLiveSlots];
-    // the scope's average at full rate (slot 9): the longest trace, one second of the input
-    live_slot_requests(static_cast<uint32_t>(capture_slot), h->slots[capture_slot].views.ring.channels,
-                       max_scope_points, max_nfft, req, h->slots[capture_slot].views.ring.capacity > 0 ?
-                       static_cast<uint32_t>(h->slots[capture_slot].views.hdr->sample_rate) : 0);
+    // the scope's average at full rate (slot 9): the longest trace (live_max_trace_frames, 10 s)
+    const StreamViews& cv = h->slots[capture_slot].views;
+    live_slot_requests(static_cast<uint32_t>(capture_slot), cv.ring.channels, max_scope_points, max_nfft, req,
+                       cv.ring.capacity > 0 ? live_max_trace_frames(cv.hdr->sample_rate, cv.ring.capacity) : 0);
     const uint64_t bytes = results_layout_bytes(req, kLiveSlots);
     char name[96];
     std::snprintf(name, sizeof(name), "%s-res-%u-%llu", plat_name_prefix(), h->pid,

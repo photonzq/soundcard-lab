@@ -20,7 +20,6 @@ using namespace std::chrono_literals;
 constexpr double kAnchorHz = 1000.0;
 constexpr double kPi = 3.14159265358979323846;
 constexpr float kMissing = std::numeric_limits<float>::quiet_NaN();
-constexpr uint64_t kMaxSweepRecord = 1u << 20;
 
 struct StepPlan {
     StepSchedule steps;  // its freq and step pointers are not used: the run's own copies below
@@ -445,15 +444,14 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     // frequency, and no response, when the record reaches E = after + u0 frames past its end (Eq. 156, with u0 the
     // sweep's arrival, or the latest arrival the record allows, R - T_s, where the time stamps give none). The run
     // records them while the output is silent and divides the longer record as a whole; a record that would pass
-    // kMaxSweepRecord or the ring, an interrupted or clipped stretch, gives no noise estimate rather than a failure.
+    // the ring, an interrupted or clipped stretch, gives no noise estimate rather than a failure.
     const uint64_t arrival = insertion >= 0 && static_cast<uint64_t>(insertion) + plan.frames <= plan.record
         ? static_cast<uint64_t>(insertion) : plan.record - plan.frames;
     // Eq. 156 cancels the record's lead b against the frames kept ahead only when the two are equal; with b' kept
     // the noise frames [a, a + L) need b' - b frames more (Section 46).
     const uint64_t extra = static_cast<uint64_t>(after) + arrival + (plan.ir_before - plan.before);
     uint64_t record = plan.record;
-    if (plan.record + extra <= kMaxSweepRecord &&
-        extra <= input.ring.capacity - input.hdr->largest_write_frames &&
+    if (extra <= input.ring.capacity - input.hdr->largest_write_frames &&
         read_window(run, input, capture_start + plan.record, extra, captured, blocks) &&
         !clipped(captured, in_ch, info.response_channel) &&
         !(recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel)))) {
@@ -840,15 +838,20 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     // any number of points (plan Section 57); refused only if the frequencies stop being distinct or memory runs out
     if (cfg.points < 2) return fit("Points: at least 2.");
     if (cfg.points > static_cast<int64_t>(UINT32_MAX) - 1) return fit("Too many points for the range.");
-    if (!(cfg.settle_s >= 0.01 && cfg.settle_s <= 2.0)) return fit("Settle: 10 to 2000 ms.");
-    if (!(cfg.dwell_s >= 0.05 && cfg.dwell_s <= 2.0)) return fit("Minimum dwell: 50 to 2000 ms.");
+    // settle at least the 5 ms ramp it holds; the dwell above 0 and inside the input ring (checked below); no other
+    // bound (plan Section 57), the 10^9 s only keeping the frame counts inside 64 bits
+    if (!(cfg.settle_s >= 0.005 && cfg.settle_s <= 1e9)) return fit("Settle: at least 5 ms.");
+    if (!(cfg.dwell_s > 0.0 && cfg.dwell_s <= 1e9)) return fit("Minimum dwell: above 0 ms.");
     const bool normalize = cfg.reference < 0 && cfg.normalize;
     if (normalize && kAnchorHz >= 0.5 * fs) return fit("Rate too low to normalize.");
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
     const uint64_t pilot = frames(0.35), prelude = pilot + frames(0.10), ramp = frames(0.005);
     const uint64_t settle = frames(cfg.settle_s), gap = frames(0.02);
     const double min_frequency = normalize ? std::min(cfg.low_hz, kAnchorHz) : cfg.low_hz;
-    const uint64_t dwell = frames(std::max(cfg.dwell_s, 16.0 / min_frequency));
+    // at least 16 periods of the lowest frequency; one longer than any ring becomes UINT64_MAX before it becomes a
+    // frame count, which the ring's check below refuses
+    const double dwell_s = std::max(cfg.dwell_s, 16.0 / min_frequency);
+    const uint64_t dwell = dwell_s * fs < static_cast<double>(input.ring.capacity) ? frames(dwell_s) : UINT64_MAX;
     if (pilot + search > input.ring.capacity - input.hdr->largest_write_frames ||
         pilot > output.ring.capacity - output.hdr->largest_write_frames)
         return fit("Buffers too short to align.");
@@ -951,15 +954,18 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
                                  SweepPlan& plan) {
     const uint32_t fs = staging.sample_rate;
     const bool periodic = cfg.excitation >= 2;
-    if (!periodic && !(cfg.tail_s >= 0.05 && cfg.tail_s <= 5.0)) return fit("Decay tail: 0.05 to 5 s.");
-    if (cfg.high_hz - cfg.low_hz < 10.0) return fit("Stop must be 10 Hz above start.");
+    // the tail above 0 s, bounded by the impulse result and the ring below (plan Section 57)
+    if (!periodic && !(cfg.tail_s > 0.0 && cfg.tail_s <= 1e9)) return fit("Decay tail: above 0 s.");
+    if (!(cfg.high_hz > cfg.low_hz)) return fit("Stop must be above start.");
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
     if (cfg.excitation > 5) return fit("Unknown excitation.");
-    if (periodic && (cfg.order < 10 || cfg.order > 17)) return fit("Sequence order: 10 to 17.");
+    // 4 to 20: the periodic noise's table needs 16 samples, the MLS taps reach order 20; the period must fit the
+    // impulse result, which holds one period (checked below)
+    if (periodic && (cfg.order < 4 || cfg.order > 20)) return fit("Sequence order: 4 to 20.");
     // up to the 16 bits of the command (interfaces.md, Section 13); the run reads one period at a time, so the count
     // costs time, not memory (framework_plan.md, Section 40)
     if (periodic && (cfg.points < 1 || cfg.points > 65535)) return fit("Periods averaged: 1 to 65535.");
-    if (!periodic && !(cfg.sweep_s >= 0.25 && cfg.sweep_s <= 8.0)) return fit("Sweep: 0.25 to 8 s.");
+    if (!periodic && !(cfg.sweep_s > 0.0 && cfg.sweep_s <= 1e9)) return fit("Sweep: above 0 s.");
     const SweepKind kind = cfg.excitation == 1 ? SWEEP_LINEAR : SWEEP_SYNCHRONIZED;
     const uint32_t period = periodic ? (1u << cfg.order) - (cfg.excitation == 4 ? 1u : 0u) : 0;
     const uint64_t in_room = input.ring.capacity - input.hdr->largest_write_frames;
@@ -975,12 +981,12 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
         before = std::min<uint64_t>(frames(0.1), period / 4);
         record = before + search;
         if (period > in_room || period > out_room || record > in_room) return fit("Period too long for buffers.");
+        if (period > kImpulseMaxFrames) return fit("Period too long for results.");
     } else {
         length = gen_sweep_frames(kind, cfg.low_hz, cfg.high_hz, frames(cfg.sweep_s), fs, &log_rate);
         tail = frames(cfg.tail_s);
         before = frames(0.1);
         record = before + search + length + tail;
-        if (record > kMaxSweepRecord) return fit("Sweep too long at this rate.");
         if (before + search + tail > kImpulseMaxFrames) return fit("Tail too long at this rate.");
         if (record > in_room || length > out_room) return fit("Sweep too long for the buffers.");
     }
@@ -1027,10 +1033,10 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
                       uint64_t search, const GfBank* filters) {
     const uint32_t fs = output.hdr->sample_rate;
     if (input.hdr->sample_rate != fs) return fit("Input and output rates differ.");
-    if (!(cfg.low_hz >= 10)) return fit("Start: 10 Hz or more.");
+    if (!(cfg.low_hz > 0)) return fit("Start: above 0 Hz.");
     if (!(cfg.high_hz > cfg.low_hz)) return fit("Stop must be above start.");
     if (!(cfg.high_hz < 0.5 * fs)) return fit("Stop must be below Nyquist.");
-    if (!(cfg.level_dbfs >= -75.0)) return fit("Stimulus: -75 dBFS or more.");
+    if (!std::isfinite(cfg.level_dbfs)) return fit("Stimulus level must be finite.");
     // An rms asked for by an impulse method is checked against the limit by its peak (prepare_sweep).
     if (!(cfg.swept && cfg.level_rms) && !(cfg.level_dbfs <= 20.0 * std::log10(limit)))
         return fit("Stimulus above the level limit.");
@@ -1154,12 +1160,12 @@ void fra_cancel(FraRun& run, GenCommandQueue* queue) {
 
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input) {
     const uint32_t fs = input.hdr->sample_rate;
-    if (!(cfg.sweep_s >= 0.25 && cfg.sweep_s <= 60)) return fit("Trigger timeout: 0.25 to 60 s.");
-    if (!(cfg.tail_s >= 0.05 && cfg.tail_s <= 5)) return fit("Decay tail: 0.05 to 5 s.");
+    if (!(cfg.sweep_s > 0 && cfg.sweep_s <= 1e9)) return fit("Trigger timeout: above 0 s.");
+    if (!(cfg.tail_s > 0 && cfg.tail_s <= 1e9)) return fit("Decay tail: above 0 s.");
     if (!(std::abs(cfg.trigger_level) >= 0.00001 && std::abs(cfg.trigger_level) < 1))
         return fit("Trigger level: 1e-5 to 1 FS.");
-    if (!(cfg.low_hz >= 10)) return fit("Start: 10 Hz or more.");
-    if (!(cfg.high_hz - cfg.low_hz >= 10)) return fit("Stop must be 10 Hz above start.");
+    if (!(cfg.low_hz > 0)) return fit("Start: above 0 Hz.");
+    if (!(cfg.high_hz > cfg.low_hz)) return fit("Stop must be above start.");
     if (!(cfg.high_hz < 0.5 * fs)) return fit("Stop must be below Nyquist.");
     if (cfg.response < 0 || cfg.response >= input.ring.channels) return fit("No such response input.");
     if (cfg.reference < -1 || cfg.reference >= input.ring.channels) return fit("No such reference input.");

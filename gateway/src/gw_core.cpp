@@ -880,7 +880,7 @@ static void handle(const char* kind, const Msg* m) {
         yyjson_val* v = mget(m, "max_rate");
         if (v != nullptr && yyjson_is_num(v)) {
             const double r = yyjson_get_num(v);
-            if (!std::isnan(r)) set_page_rate(m->page, r < 0.0 ? 0.0 : r > 120.0 ? 120.0 : r);
+            if (!std::isnan(r)) set_page_rate(m->page, r < 0.0 ? 0.0 : r);  // no upper bound (plan Section 57)
         }
         return;
     } else if (main_handle(kind, m) || preview_handle(kind, m) || gen_handle(kind, m) || lockin_handle(kind, m) ||
