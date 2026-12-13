@@ -32,7 +32,7 @@ function element(id) {
         click() { for (const fn of listeners.click || []) fn(); }};
 }
 const sandbox = {
-    console, Math, Number, String, Array, Object, JSON, Map, Set, WeakMap, isFinite,
+    console, Math, Number, String, Array, Object, JSON, Map, Set, WeakMap, isFinite, setTimeout, clearTimeout,
     document: {
         getElementById: id => elements[id] || null,
         addEventListener(t, fn, capture) {
@@ -55,7 +55,10 @@ function plotStandIn() {
     const handlers = {};
     const host = {children: [], classList: {add() {}}, appendChild(c) { this.children.push(c); }};
     const canvas = {style: {}, offsetLeft: 0, offsetTop: 0, parentElement: host,
-        addEventListener(t, fn, opt) { (handlers[t] = handlers[t] || []).push({fn, capture: !!(opt && opt.capture)}); },
+        addEventListener(t, fn, opt) {
+            (handlers[t] = handlers[t] || []).push({fn, capture: opt === true || !!(opt && opt.capture)});
+        },
+        removeEventListener(t, fn) { handlers[t] = (handlers[t] || []).filter(h => h.fn !== fn); },
         setPointerCapture() {}};
     return {canvas, handlers, host, m: {l: 60, t: 18}, pw: 500, ph: 300};
 }
@@ -230,6 +233,46 @@ check("after a rectangle: Undo and Home usable, Zoom shown off (1 = yes)",
 elements["t-home"].click();
 check("Home: back to the home range, both greyed (1 = yes)",
       !z.zoomed && elements["t-undo"].disabled && elements["t-home"].disabled ? 1 : 0, 1, 0);
+
+console.log("buttons shared by two plots of one group (one heading)");
+const shared = new ZoomGroup(), PS1 = plotStandIn(), PS2 = plotStandIn();
+const za2 = new Zoom(PS1, {group: shared}), zb2 = new Zoom(PS2, {group: shared});
+element("s-zoom"); element("s-undo"); element("s-home");
+zoomButtons("s", [za2, zb2]);
+za2.view({x: [10, 10000], xlog: true, y: [0, 1]});
+zb2.view({x: [10, 10000], xlog: true, y: [-180, 180]});
+elements["s-zoom"].click();
+check("Zoom arms both plots, shown pressed (1 = yes)",
+      za2.active && zb2.active && elements["s-zoom"].attrs["aria-pressed"] === "true" ? 1 : 0, 1, 0);
+drag(PS2, 100, 50, 300, 200);
+check("a rectangle on the second turns Zoom off on both, shown off (1 = yes)",
+      !za2.active && !zb2.active && elements["s-zoom"].attrs["aria-pressed"] === "false" ? 1 : 0, 1, 0);
+check("  the second's y zoomed, the first's not, x shared (1 = yes)",
+      zb2.yView && !za2.yView && shared.x ? 1 : 0, 1, 0);
+check("  Undo usable (1 = yes)", elements["s-undo"].disabled ? 0 : 1, 1, 0);
+elements["s-zoom"].click();
+elements["s-zoom"].click();
+check("Zoom pressed twice: off on both (1 = yes)", !za2.active && !zb2.active ? 1 : 0, 1, 0);
+
+console.log("the click after the button's release");
+const PC = plotStandIn(), zc = new Zoom(PC);
+zc.view({x: [0, 1], y: [0, 1]});
+zc.setActive(true);
+drag(PC, 10, 10, 200, 150);
+let swallow = (PC.handlers.click || []).filter(h => h.capture);
+check("one click listener in the capture phase after a rectangle", swallow.length, 1, 0);
+const clickEvent = {stopped: false, prevented: false, stopImmediatePropagation() { this.stopped = true; },
+                    preventDefault() { this.prevented = true; }};
+for (const h of swallow) h.fn(clickEvent);
+check("  it stops that click from reaching the page (1 = stopped and prevented)",
+      clickEvent.stopped && clickEvent.prevented ? 1 : 0, 1, 0);
+check("  and is gone after it (count left)", (PC.handlers.click || []).length, 0, 0);
+zc.setActive(true);
+drag(PC, 50, 50, 50, 50);
+check("a click with Zoom on (rule 4) is swallowed too (capture listeners)",
+      (PC.handlers.click || []).filter(h => h.capture).length, 1, 0);
+for (const h of PC.handlers.click || []) h.fn({stopImmediatePropagation() {}, preventDefault() {}});
+zc.setActive(false);
 
 console.log("grids of any range");
 const lt = linearTicks(0, 1, 5);

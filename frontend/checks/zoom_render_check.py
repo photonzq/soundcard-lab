@@ -623,7 +623,7 @@ async def editor(cdp, base, out):
     check("map: the rectangle taken (Zoom off, Home on)", st["pressed"] == "false" and st["home"], json.dumps(st))
     await cdp.shot(out / "editor_02_map_zoomed.png", "#gf-dialog")
     # another plane drops the map's view
-    await cdp.js("const s = document.getElementById('gf-pz-mode'); s.value = 'z'; s.dispatchEvent(new Event('change'))")
+    await cdp.js("{ const s = document.getElementById('gf-pz-mode'); s.value = 'z'; s.dispatchEvent(new Event('change')); }")
     await cdp.frames()
     check("map: another plane drops its view (Home greyed)", await cdp.js("document.getElementById('gf-pz-home').disabled"))
 
@@ -635,6 +635,180 @@ async def editor(cdp, base, out):
     check("Escape with Zoom on: Zoom off, the editor still open", st["pressed"] == "false" and st["open"], json.dumps(st))
     await cdp.key("Escape")
     check("Escape again: the editor closes, as before", await cdp.js("GenFilter.isOpen()") is False)
+
+
+# ---- the Impedance page -------------------------------------------------------------------------------------------------
+
+# A made-up device sweep: a loudspeaker-like impedance, 6 ohm and 0.5 mH in series with a resonance of 30 ohm at 60 Hz
+# (Q 3), on 100 points from 20 Hz to 20 kHz, in every representation.
+IMPEDANCE_RESULT = """(() => {
+  const n = 100, f = Array.from({length: n}, (_, k) => 20 * Math.pow(1000, k / (n - 1)));
+  const z = f.map(x => { const w = 2 * Math.PI * x, u = 3 * (x / 60 - 60 / x), d = 1 + u * u;
+    return [6 + 30 / d, w * 0.5e-3 - 30 * u / d]; });
+  const re = z.map(c => c[0]), im = z.map(c => c[1]), w = f.map(x => 2 * Math.PI * x);
+  const g = z.map(([a, b]) => a / (a * a + b * b)), b = z.map(([a, c]) => -c / (a * a + c * c));
+  const rep = {abs: z.map(([a, c]) => Math.hypot(a, c)), phase_deg: z.map(([a, c]) => Math.atan2(c, a) * 180 / Math.PI),
+    rs: re, xs: im, cs: im.map((x, k) => -1 / (w[k] * x)), ls: im.map((x, k) => x / w[k]), gp: g, bp: b,
+    cp: b.map((x, k) => x / w[k]), lp: b.map((x, k) => -1 / (w[k] * x)), rp: g.map(x => 1 / x),
+    q: z.map(([a, c]) => Math.abs(c) / a), d: z.map(([a, c]) => a / Math.abs(c))};
+  showResult({type: 'impedance_result', run: 5, measured_at: Date.now() / 1000, mode: 'series', r: {ohm: 10},
+    used: ['thru'], skipped: [], set_name: '', f, rep, raw_re: re.map(v => v * 1.02), raw_im: im.map(v => v * 1.02),
+    flags: f.map(() => 0), flag_names: {}, z_re: re, z_im: im, params: {}, coherence: f.map(() => 1),
+    h_re: f.map(() => 0.5), h_im: f.map(() => 0)});
+  return n;
+})()"""
+
+
+async def impedance(cdp, base, out):
+    print("Impedance page")
+    await open_page(cdp, base, "/impedance", "typeof impZoom === 'object' && typeof showResult === 'function'")
+    await cdp.js(IMPEDANCE_RESULT)
+    await cdp.frames()
+    ids = await cdp.js("['abs', 'phase', 'primary', 'secondary', 'nyquist'].filter(k => ['zoom', 'undo', 'home'].every(p =>"
+                       " document.getElementById('imp-' + k + '-' + p))).join(',')")
+    check("Zoom, Undo and Home in the headings of the five result plots", ids == "abs,phase,primary,secondary,nyquist", ids)
+    await cdp.shot(out / "impedance_01_home.png")
+    # rule 1 on |Z| (log y): x shared with the three others; the click after the release pins no cursor
+    g, px, py = await zoom_rect(cdp, "plots.abs", "imp-abs", 0.05, 0.45, 0.05, 0.55)
+    nx, ny = expected_view(g, px, py)
+    z = json.loads(await cdp.js("JSON.stringify({x: impZoom.x, y: plots.abs.zoom.yView, pinned,"
+                                " others: ['phase', 'primary', 'secondary'].map(k => plots[k].zoom.last.x)})"))
+    check("|Z|: the rectangle became its view", z["x"] is not None and z["y"] is not None, json.dumps(z))
+    if z["x"] and z["y"]:
+        check_close("|Z|: x view's ends against the rectangle's, px", px_error(g, "x", z["x"], nx), 0, 1.0)
+        check_close("|Z|: y view's ends (log axis) against the rectangle's, px", px_error(g, "y", z["y"], ny), 0, 1.0)
+        check_close("the three other plots drawn over the shared x view (largest relative difference)",
+                    max(same_range(o, z["x"]) for o in z["others"]), 0, 1e-12)
+    check("the click after the rectangle's release pins no cursor", z["pinned"] is False, f"pinned {z['pinned']}")
+    # with Zoom off, a click pins the cursor as before, and another releases it
+    gg = await geometry(cdp, "plots.phase")
+    cx, cy = gg["left"] + gg["ml"] + gg["pw"] / 2, gg["top"] + gg["mt"] + gg["ph"] / 2
+    await cdp.mouse("mouseMoved", cx, cy)
+    await cdp.mouse("mousePressed", cx, cy, 1)
+    await cdp.mouse("mouseReleased", cx, cy)
+    pinned = await cdp.js("pinned")
+    await cdp.mouse("mousePressed", cx, cy, 1)
+    await cdp.mouse("mouseReleased", cx, cy)
+    check("with Zoom off a click pins the cursor and another releases it", pinned is True and
+          await cdp.js("pinned") is False)
+    await cdp.mouse("mouseMoved", 5, 5)
+    await cdp.shot(out / "impedance_02_zoomed.png")
+    # the complex plane: a linear zoom of both axes
+    g, px, py = await zoom_rect(cdp, "plots.nyquist", "imp-nyquist", 0.10, 0.60, 0.20, 0.80)
+    nx, ny = expected_view(g, px, py)
+    nz = json.loads(await cdp.js("JSON.stringify({x: plots.nyquist.zoom.group.x, y: plots.nyquist.zoom.yView})"))
+    check("complex plane: the rectangle became its view", nz["x"] is not None and nz["y"] is not None, json.dumps(nz))
+    if nz["x"] and nz["y"]:
+        check_close("complex plane: x view's ends against the rectangle's, px", px_error(g, "x", nz["x"], nx), 0, 1.0)
+        check_close("complex plane: y view's ends against the rectangle's, px", px_error(g, "y", nz["y"], ny), 0, 1.0)
+    await cdp.shot(out / "impedance_03_complex_plane_zoomed.png", ".panel:has(#imp-nyquist)")
+    # another representation drops the primary's and secondary's y views
+    await zoom_rect(cdp, "plots.primary", "imp-primary", 0.30, 0.70, 0.20, 0.70)
+    had = await cdp.js("plots.primary.zoom.yView !== null")
+    await cdp.js("{ const r = document.getElementById('imp-rep'); r.selectedIndex = (r.selectedIndex + 1) % r.options.length;"
+                 " r.dispatchEvent(new Event('change')); }")
+    await cdp.frames()
+    check("another representation drops the primary's y view", had and await cdp.js("plots.primary.zoom.yView === null"))
+
+
+# ---- the Calibration page -----------------------------------------------------------------------------------------------
+
+# A made-up calibration view: two inputs' measured responses, compensated results, targets and equalisers, in gain and
+# phase, on 200 points from 20 Hz to 20 kHz.
+CALIBRATION_VIEW = """(() => {
+  const n = 200, f = Array.from({length: n}, (_, k) => 20 * Math.pow(1000, k / (n - 1)));
+  const resp = (ch, x) => -3 * ch + 4 * Math.exp(-Math.pow(Math.log10(x / 3000) / 0.2, 2)) - 6 * Math.max(0, Math.log10(40 / x));
+  view = {type: 'calibration_view', fs: 48000, inputs: [0, 1].map(channel => ({channel, f,
+    response_db: f.map(x => resp(channel, x)), compensated_db: f.map(x => 0.2 * Math.sin(Math.log10(x) * 9)),
+    target_db: f.map(() => 0), realised_db: f.map(x => -resp(channel, x)),
+    response_deg: f.map(x => -30 * Math.log10(x / 20)), compensated_deg: f.map(x => 5 * Math.sin(Math.log10(x) * 5)),
+    realised_deg: f.map(x => 30 * Math.log10(x / 20) - 90)}))};
+  requestDraw();
+  return n;
+})()"""
+
+
+async def calibration(cdp, base, out):
+    print("Calibration page")
+    await open_page(cdp, base, "/calibration", "typeof calZoom === 'object' && typeof requestDraw === 'function'")
+    await cdp.js(CALIBRATION_VIEW)
+    await cdp.frames()
+    st = json.loads(await cdp.js("JSON.stringify({sets: document.querySelectorAll('#cal-plot-panel .zoom-tools, "
+                                 ".panel .zoom-tools').length, ids: ['zoom', 'undo', 'home'].every(p =>"
+                                 " document.getElementById('cal-plot-' + p))})"))
+    check("one set of Zoom, Undo and Home for the gain and the phase, in their one heading",
+          st["sets"] == 1 and st["ids"], json.dumps(st))
+    await cdp.js("document.getElementById('cal-plot-zoom').click()")
+    armed = json.loads(await cdp.js("JSON.stringify([plot.zoom.active, phasePlot.zoom.active,"
+                                    " document.getElementById('cal-plot-zoom').getAttribute('aria-pressed')])"))
+    check("Zoom arms both plots", armed == [True, True, "true"], json.dumps(armed))
+    g, px, py = await zoom_rect(cdp, "phasePlot", "cal-plot", 0.30, 0.70, 0.20, 0.60, press=False)
+    nx, ny = expected_view(g, px, py)
+    cz = json.loads(await cdp.js("JSON.stringify({x: calZoom.x, phase: phasePlot.zoom.yView, gain: plot.zoom.yView,"
+                                 " gainX: plot.zoom.last.x, active: [plot.zoom.active, phasePlot.zoom.active]})"))
+    check("a rectangle on the phase: its y and the shared x taken, the gain's y not, Zoom off on both",
+          cz["x"] is not None and cz["phase"] is not None and cz["gain"] is None and cz["active"] == [False, False],
+          json.dumps(cz))
+    if cz["x"] and cz["phase"]:
+        check_close("phase: x view's ends against the rectangle's, px", px_error(g, "x", cz["x"], nx), 0, 1.0)
+        check_close("phase: y view's ends against the rectangle's, px", px_error(g, "y", cz["phase"], ny), 0, 1.0)
+        check_close("the gain drawn over the shared x view (relative)", same_range(cz["gainX"], cz["x"]), 0, 1e-12)
+    await cdp.shot(out / "calibration_01_zoomed.png", "#cal-plot-panel")
+
+
+# ---- the Sweeps page ----------------------------------------------------------------------------------------------------
+
+# A made-up level sweep at 100 Hz and 1 kHz, -60 to 0 dBFS in 2 dB steps, of a device with gain 0.5 and a cubic term
+# (the model of the Sweeps page check).
+SWEEPS_RESULT = """(() => {
+  const G = 0.5, C = 0.2, PN = 7.493e-12, db20 = x => 20 * Math.log10(x);
+  const point = (index, outer, level, freq) => { const a = 10 ** (level / 20), b1 = G * a - 0.75 * C * a ** 3, h3 = C * a ** 3 / 4;
+    const thdn = 10 * Math.log10((h3 * h3 / 2 + PN) / (b1 * b1 / 2));
+    return {index, outer, level_dbfs: level, freq_hz: freq, tones_hz: null, input_dbfs: db20(b1), gain_db: db20(b1 / a),
+      phase_deg: 0, thdn_db: thdn, thdn_pct: 100 * 10 ** (thdn / 20), thd_db: db20(h3 / b1), thd_pct: 100 * h3 / b1,
+      snr_db: 10 * Math.log10(b1 * b1 / 2 / PN), noise_dbfs: 10 * Math.log10(2 * PN),
+      hd_dbc: [-130, db20(h3 / b1), -140, -150, null, null, null, null, null], imd_pct: null, d2_pct: null, d3_pct: null,
+      ref_dbfs: level, clipped: false, stopped_by: null, frames: 24000}; };
+  const LEVELS = Array.from({length: 31}, (_, i) => -60 + 2 * i), FREQS = [100, 1000];
+  const points = FREQS.flatMap((f, j) => LEVELS.map((lv, i) => point(31 * j + i, j, lv, f)));
+  const settings = {levels: {start_dbfs: -60, stop_dbfs: 0, step_db: 2}, freqs: {start_hz: 100, stop_hz: 1000, per_decade: 1},
+    order: 'levels_inner', stimulus: 'tone', outputs: 1, response: 1, reference: 0, input: 'raw', settle_ms: 300,
+    dwell_ms: 500, window: 'periods', harmonics: 10, stops: {}, thdn_target_pct: 1, levels_dbfs: LEVELS, freqs_hz: FREQS,
+    band_hz: [20, 20000]};
+  onResult({type: 'sweep_result', run: 1, settings, sample_rate: 48000, phase: 'complete', message: 'Sweep complete.',
+    total: 62, points, readings: []});
+  return points.length;
+})()"""
+
+
+async def sweeps(cdp, base, out):
+    print("Sweeps page")
+    await open_page(cdp, base, "/sweeps", "typeof sweepZoom === 'object' && typeof onResult === 'function'")
+    await cdp.js("{ const a = document.getElementById('sw-axis'); a.value = 'gen'; a.dispatchEvent(new Event('change')); }")
+    await cdp.js(SWEEPS_RESULT)
+    await cdp.frames()
+    shown = await cdp.js("plots.filter(i => i.plot.visible).map(i => i.q).join(',')")
+    ids = await cdp.js("plots.filter(i => ['zoom', 'undo', 'home'].every(p => document.getElementById('sw-c-' + i.q + '-' + p)))"
+                       ".length + ' of ' + plots.length")
+    check("Zoom, Undo and Home in every plot's heading", ids.split(" of ")[0] == ids.split(" of ")[1], ids)
+    gain = "plots.find(i => i.q === 'gain').plot"
+    g, px, py = await zoom_rect(cdp, gain, "sw-c-gain", 0.50, 0.95, 0.10, 0.80)
+    nx, ny = expected_view(g, px, py)
+    sz = json.loads(await cdp.js("JSON.stringify({x: sweepZoom.x, y: %s.zoom.yView, others: plots.filter(i => i.q !== 'gain'"
+                                 " && i.plot.visible && i.geom && i.geom.hits).map(i => [i.geom.x0, i.geom.x1])})" % gain))
+    check("gain: the rectangle became its view", sz["x"] is not None and sz["y"] is not None, json.dumps(sz)[:300])
+    if sz["x"] and sz["y"]:
+        check_close("gain: x view's ends against the rectangle's, px", px_error(g, "x", sz["x"], nx), 0, 1.0)
+        check_close("gain: y view's ends against the rectangle's, px", px_error(g, "y", sz["y"], ny), 0, 1.0)
+        check_close("the other plots shown drawn over the shared x view (largest difference, dB)",
+                    max(max(abs(o[0] - sz["x"][0]), abs(o[1] - sz["x"][1])) for o in sz["others"]) if sz["others"]
+                    else math.inf, 0, 1e-9)
+    await cdp.shot(out / "sweeps_01_zoomed.png")
+    print(f"  (plots shown: {shown})")
+    # another quantity on the x axis drops the shared x view
+    await cdp.js("{ const a = document.getElementById('sw-axis'); a.value = 'recv'; a.dispatchEvent(new Event('change')); }")
+    await cdp.frames()
+    check("another quantity on x drops the shared x view", await cdp.js("sweepZoom.x === null"))
 
 
 async def run(args, out, base):
@@ -667,7 +841,7 @@ async def browse(args, out, base):
         await cdp.call("Page.enable")
         await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
                        deviceScaleFactor=1, mobile=False)
-        for page_check in (fra, filters, editor):
+        for page_check in (fra, filters, editor, impedance, calibration, sweeps):
             await page_check(cdp, base, out)
             check("no uncaught exception in the page", not cdp.exceptions, "; ".join(cdp.exceptions[:5]))
             cdp.exceptions.clear()

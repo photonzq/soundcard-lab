@@ -849,7 +849,7 @@ class Zoom {
         if (!b) return;
         const set = (el, attr, v) => { if (el && el.getAttribute && el.getAttribute(attr) !== v) el.setAttribute(attr, v); };
         const dis = (el, on) => { if (el && el.disabled !== on) el.disabled = on; };
-        set(b.zoom, "aria-pressed", this.active ? "true" : "false");
+        set(b.zoom, "aria-pressed", (this.peers || [this]).some(z => z.active) ? "true" : "false");
         dis(b.undo, !this.group.steps.length);
         dis(b.home, !this.group.zoomed);
     }
@@ -883,7 +883,21 @@ class Zoom {
         const d = this.drag;
         this.drop(false);
         const r = {l: Math.min(d.x0, d.x1), r: Math.max(d.x0, d.x1), t: Math.min(d.y0, d.y1), b: Math.max(d.y0, d.y1)};
-        if (this.take(r)) this.setActive(false);  // one rectangle per press of the button
+        this.swallowClick();
+        // one rectangle per press of the button, for every plot that shares the button
+        if (this.take(r)) for (const z of this.peers || [this]) z.setActive(false);
+    }
+    // The click the browser sends after the button's release belongs to the rectangle (or to the click that rule 4
+    // ignores), not to the page: a page that pins its cursor on a click (Impedance) would otherwise pin it there. It is
+    // stopped once, in the capture phase at the canvas, or forgotten after half a second.
+    swallowClick() {
+        const c = this.plot.canvas;
+        if (!c || !c.addEventListener || !c.removeEventListener) return;
+        let timer = null;
+        const done = () => { c.removeEventListener("click", stop, true); clearTimeout(timer); };
+        const stop = e => { e.stopImmediatePropagation(); e.preventDefault(); done(); };
+        c.addEventListener("click", stop, true);
+        timer = setTimeout(done, 500);
     }
     // Ends a drag without taking it; with off, Zoom turns off too (Escape).
     drop(off) {
@@ -919,10 +933,13 @@ const ZOOM_BUTTONS = [
     ["home", "\uE80F", "Show the whole range"],
 ];
 
-// Wires a plot's heading buttons <prefix>-zoom, <prefix>-undo and <prefix>-home to a Zoom. Where the page's HTML has
-// none, they are made in a span.zoom-tools in the plot's heading (the .plot-head beside the canvas, else that of the
-// .panel holding it), before its scale controls (.scales) or else its window buttons (.caption).
-function zoomButtons(prefix, zoom) {
+// Wires a plot's heading buttons <prefix>-zoom, <prefix>-undo and <prefix>-home to a Zoom, or to a list of Zooms of one
+// group whose plots share one heading (each plot then takes the rectangle drawn on it, and Zoom turns off for all once
+// one is taken). Where the page's HTML has none, they are made in a span.zoom-tools in the heading of the first plot
+// (the .plot-head beside the canvas, else that of the .panel holding it), before its scale controls (.scales) or else
+// its window buttons (.caption). Returns what it was given.
+function zoomButtons(prefix, zooms) {
+    const list = Array.isArray(zooms) ? zooms : [zooms], zoom = list[0];
     const get = id => (typeof document !== "undefined" && document && typeof document.getElementById === "function" ?
         document.getElementById(id) : null);
     const canvas = zoom.plot.canvas;
@@ -943,13 +960,19 @@ function zoomButtons(prefix, zoom) {
         const before = head.querySelector(":scope > .scales") || head.querySelector(":scope > .caption");
         if (before) head.insertBefore(tools, before); else head.appendChild(tools);
     }
-    zoom.buttons = {zoom: get(prefix + "-zoom"), undo: get(prefix + "-undo"), home: get(prefix + "-home")};
-    const {zoom: z, undo, home} = zoom.buttons;
-    if (z) z.addEventListener("click", () => zoom.setActive(!zoom.active));
-    if (undo) undo.addEventListener("click", () => zoom.undo());
-    if (home) home.addEventListener("click", () => zoom.home());
+    const buttons = {zoom: get(prefix + "-zoom"), undo: get(prefix + "-undo"), home: get(prefix + "-home")};
+    for (const z of list) {
+        z.buttons = buttons;
+        z.peers = list;
+    }
+    if (buttons.zoom) buttons.zoom.addEventListener("click", () => {
+        const on = !list.some(z => z.active);
+        for (const z of list) z.setActive(on);
+    });
+    if (buttons.undo) buttons.undo.addEventListener("click", () => zoom.undo());
+    if (buttons.home) buttons.home.addEventListener("click", () => zoom.home());
     zoom.refreshButtons();
-    return zoom;
+    return zooms;
 }
 
 // The grid of any range, so that a page works out its grid from the range it draws. linearTicks: the multiples of a
