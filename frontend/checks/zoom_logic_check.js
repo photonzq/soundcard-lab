@@ -20,6 +20,9 @@ function check(name, value, reference, tolerance) {
 
 // ---- stand-ins ------------------------------------------------------------------------------------------------------
 const docListeners = {};
+let keydownCapture = null;  // whether the last keydown listener was added for the capture phase
+// A key press as the browser gives it to a listener: preventDefault marks it handled.
+const keyEvent = key => ({key, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }});
 const elements = {};
 function element(id) {
     const attrs = {}, listeners = {};
@@ -32,7 +35,10 @@ const sandbox = {
     console, Math, Number, String, Array, Object, JSON, Map, Set, WeakMap, isFinite,
     document: {
         getElementById: id => elements[id] || null,
-        addEventListener(t, fn) { (docListeners[t] = docListeners[t] || []).push(fn); },
+        addEventListener(t, fn, capture) {
+            (docListeners[t] = docListeners[t] || []).push(fn);
+            if (t === "keydown") keydownCapture = capture === true;
+        },
         removeEventListener(t, fn) { docListeners[t] = (docListeners[t] || []).filter(f => f !== fn); },
         createElement: () => ({style: {}, hidden: false, className: ""}),
     },
@@ -193,12 +199,22 @@ z.view({x: [0, 1], y: [0, 1]});
 z.setActive(true);
 fire(P, "down", 10, 10);
 fire(P, "move", 200, 200);
-for (const fn of docListeners.keydown || []) fn({key: "Escape"});
+check("Escape is listened for in the capture phase, before a page's own (1 = yes)", keydownCapture ? 1 : 0, 1, 0);
+let esc = keyEvent("Escape");
+for (const fn of docListeners.keydown || []) fn(esc);
 check("Escape during a drag drops it and turns Zoom off (1 = off, no drag)", !z.active && !z.drag ? 1 : 0, 1, 0);
+check("  and is marked handled, so that a page's Escape (closing a dialog) leaves it (1 = yes)",
+      esc.defaultPrevented ? 1 : 0, 1, 0);
 check("and takes nothing (1 = not zoomed)", z.view({x: [0, 1], y: [0, 1]}).zoomed ? 0 : 1, 1, 0);
 z.setActive(true);
-for (const fn of docListeners.keydown || []) fn({key: "Escape"});
+for (const fn of docListeners.keydown || []) fn(keyEvent("Escape"));
 check("Escape without a drag turns Zoom off (1 = off)", z.active ? 0 : 1, 1, 0);
+check("  and its listener is removed (1 = none left)", (docListeners.keydown || []).length === 0 ? 1 : 0, 1, 0);
+const z2 = new Zoom(plotStandIn());
+z.setActive(true);
+z2.setActive(true);
+for (const fn of [...(docListeners.keydown || [])]) fn(keyEvent("Escape"));
+check("one Escape turns off every Zoom that is on (1 = both off)", !z.active && !z2.active ? 1 : 0, 1, 0);
 
 console.log("the buttons");
 P = plotStandIn();

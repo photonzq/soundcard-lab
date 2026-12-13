@@ -104,7 +104,11 @@ const GenFilter = (() => {
             sel.setAttribute("aria-label", "Plane of the map");
             for (const [v, t] of PoleZero.MODES) sel.add(new Option(t, v));
             sel.value = pzMode;
-            sel.addEventListener("change", () => { pzMode = sel.value; draw(); });
+            sel.addEventListener("change", () => {
+                pzMode = sel.value;
+                if (plots) plots.pz.zoom.reset();  // another map: its view goes (interfaces.md, Section 9.8)
+                draw();
+            });
         }
         canvases[key] = node("canvas", {id: `gf-${key}`}, box);
     }
@@ -344,8 +348,14 @@ const GenFilter = (() => {
 
     // ---- plots ---------------------------------------------------------------------------------------------------------
     function ensurePlots() {
-        if (!plots) plots = {mag: new Plot(canvases.mag, 12, draw), phase: new Plot(canvases.phase, 12, draw),
-                             gd: new Plot(canvases.gd, 12, draw), pz: new Plot(canvases.pz, 12, draw)};
+        if (plots) return;
+        plots = {mag: new Plot(canvases.mag, 12, draw), phase: new Plot(canvases.phase, 12, draw),
+                 gd: new Plot(canvases.gd, 12, draw), pz: new Plot(canvases.pz, 12, draw)};
+        // zooming (interfaces.md, Section 9.8): the three plots over frequency share one x view and one list of steps;
+        // the pole-zero map zooms on equal scales
+        const group = new ZoomGroup();
+        for (const key of ["mag", "phase", "gd"]) zoomButtons(`gf-${key}`, new Zoom(plots[key], {group, onChange: draw}));
+        zoomButtons("gf-pz", new Zoom(plots.pz, {equal: true, onChange: draw}));
     }
 
     function linTicks(r, n) {
@@ -388,10 +398,15 @@ const GenFilter = (() => {
         Pl.begin();
         const p = view_ && view_.ok && view_.f && view_.f.length ? view_ : null;
         const ax = freqAxisOf(true, 2 * 0.45 * (view_ ? view_.fs : 48000), 0, 10);
-        const X = f => ax.frac(f) * Pl.pw;
-        const r = RANGES[key](p ? p[key].filter(v => v !== null && isFinite(v)) : []);
+        const home = RANGES[key](p ? p[key].filter(v => v !== null && isFinite(v)) : []);
+        // the view (Section 9.8): the frequencies shared by the three plots, y of this plot alone
+        const zv = Pl.zoom.view({x: [ax.fmin, ax.fmax], xlog: true, y: [home.lo, home.hi]});
+        const l0 = Math.log10(zv.x[0]), l1 = Math.log10(zv.x[1]), r = {lo: zv.y[0], hi: zv.y[1]};
+        const X = f => (Math.log10(f) - l0) / (l1 - l0) * Pl.pw;
         const Y = v => (1 - (v - r.lo) / (r.hi - r.lo)) * Pl.ph;
-        frequencyGrid(Pl, ax);
+        if (zv.xZoomed) {
+            for (const [f, label] of zoomFrequencyTicks(zv.x[0], zv.x[1], Pl.pw / (l1 - l0))) Pl.gridX(X(f), label);
+        } else frequencyGrid(Pl, ax);
         for (const t of linTicks(r, key === "mag_db" ? 4 : 3)) Pl.gridY(Y(t.v), t.label);
         Pl.clip();
         if (p) trace(Pl, p.f, p[key], X, Y);

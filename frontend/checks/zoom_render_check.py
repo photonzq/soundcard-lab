@@ -175,10 +175,10 @@ class Cdp:
 
 
 # The geometry of a plot as drawn last: the canvas's place in the viewport, its margins and area, and the range drawn.
-GEOMETRY = """(() => {{ const P = {plot}; P.canvas.scrollIntoView({{block: 'center'}});
-  const r = P.canvas.getBoundingClientRect();
-  return {{left: r.left, top: r.top, ml: P.m.l, mt: P.m.t, pw: P.pw, ph: P.ph,
-          last: P.zoom.last, active: P.zoom.active}}; }})()"""
+GEOMETRY = """(() => {{ const Q = {plot}; Q.canvas.scrollIntoView({{block: 'center'}});
+  const r = Q.canvas.getBoundingClientRect();
+  return {{left: r.left, top: r.top, ml: Q.m.l, mt: Q.m.t, pw: Q.pw, ph: Q.ph,
+          last: Q.zoom.last, active: Q.zoom.active}}; }})()"""
 
 
 async def geometry(cdp, plot):
@@ -457,6 +457,186 @@ async def fra(cdp, base, out):
     await cdp.shot(out / "fra_05_room_zoomed.png", "#fra-room-panel")
 
 
+async def open_page(cdp, base, path, ready):
+    """Navigates to a page and waits until the page script `ready` holds."""
+    await cdp.call("Page.navigate", url=f"{base}{path}")
+    t0 = time.monotonic()
+    while not await cdp.js(f"(() => {{ try {{ return !!({ready}); }} catch (_) {{ return false; }} }})()"):
+        if time.monotonic() - t0 > 20:
+            raise TimeoutError(f"{path} did not load; exceptions: {cdp.exceptions[:3]}")
+        await asyncio.sleep(0.2)
+
+
+def same_range(a, b):
+    """The largest relative difference between the ends of two ranges (inf where one is missing)."""
+    return max(abs(x / y - 1) for x, y in zip(a, b)) if a and b else math.inf
+
+
+# ---- the Filters page ------------------------------------------------------------------------------------------------
+
+# A made-up filter_view: a second-order Butterworth high-pass at 20 Hz times a low-pass at 10 kHz, from 1 Hz to 24 kHz,
+# with a decaying impulse over 10 ms and a step response over 10 us to 1 s; no filter being edited.
+FILTERS_VIEW = """(() => {
+  const n = 200, f = Array.from({length: n}, (_, k) => Math.pow(24000, k / (n - 1)));
+  const mul = (p, q) => [p[0] * q[0] - p[1] * q[1], p[0] * q[1] + p[1] * q[0]];
+  const div = (p, q) => { const d = q[0] * q[0] + q[1] * q[1]; return [(p[0] * q[0] + p[1] * q[1]) / d, (p[1] * q[0] - p[0] * q[1]) / d]; };
+  const h = f.map(x => { const a = x / 20, b = x / 10000;
+    return div([-a * a, 0], mul([1 - a * a, Math.SQRT2 * a], [1 - b * b, Math.SQRT2 * b])); });
+  const mag = h.map(([r, i]) => 10 * Math.log10(r * r + i * i));
+  const ph = h.map(([r, i]) => Math.atan2(i, r) * 180 / Math.PI);
+  for (let k = 1; k < n; k++) { while (ph[k] - ph[k - 1] > 180) ph[k] -= 360; while (ph[k] - ph[k - 1] < -180) ph[k] += 360; }
+  const gd = ph.map((v, k) => { const j = Math.max(1, k); return -(ph[j] - ph[j - 1]) / 360 / (f[j] - f[j - 1]); });
+  const w = 2 * Math.PI * 10000 / Math.SQRT2;
+  const ti = Array.from({length: 480}, (_, k) => k / 48000);
+  const imp = ti.map(t => 2 * w * Math.exp(-t * w) * Math.sin(t * w) - 180 * Math.exp(-t * 180));
+  const ts = Array.from({length: 300}, (_, k) => 1e-5 * Math.pow(1e5, k / 299));
+  const st = ts.map(t => (1 - Math.exp(-t * w) * Math.cos(t * w)) * Math.exp(-t * 180));
+  view = {type: 'filter_view', fs: 48000, applied: {cfg: {}, summary: 'high-pass 20 Hz, low-pass 10 kHz', problems: [],
+    plots: {f, mag_db: mag, phase_deg: ph, group_delay_s: gd, impulse_t_s: ti, impulse_per_s: imp, step_t_s: ts, step: st}},
+    preview: null};
+  const gdBox = document.getElementById('f-show-gd'); gdBox.checked = true;
+  requestDraw();
+  return n;
+})()"""
+
+
+async def filters(cdp, base, out):
+    print("Filters page")
+    await open_page(cdp, base, "/filters", "typeof freqZoom === 'object' && typeof requestDraw === 'function'")
+    await cdp.js(FILTERS_VIEW)
+    await cdp.frames()
+    ids = await cdp.js("['mag', 'phase', 'gd', 'imp', 'step'].filter(k => ['zoom', 'undo', 'home'].every(p =>"
+                       " document.getElementById('f-' + k + '-' + p))).join(',')")
+    check("Zoom, Undo and Home in the headings of the five plots", ids == "mag,phase,gd,imp,step", ids)
+    await cdp.shot(out / "filters_01_home.png")
+
+    # rule 1 on the magnitude: x shared with the phase and the group delay
+    g, px, py = await zoom_rect(cdp, "P.mag", "f-mag", 0.55, 0.85, 0.10, 0.60)
+    nx, ny = expected_view(g, px, py)
+    got = json.loads(await cdp.js("JSON.stringify({x: freqZoom.x, y: P.mag.zoom.yView, phase: P.phase.zoom.last.x,"
+                                  " gd: P.gd.zoom.last.x})"))
+    check("magnitude: the rectangle became its view", got["x"] is not None and got["y"] is not None, json.dumps(got))
+    if got["x"] and got["y"]:
+        check_close("magnitude: x view's ends against the rectangle's, px", px_error(g, "x", got["x"], nx), 0, 1.0)
+        check_close("magnitude: y view's ends against the rectangle's, px", px_error(g, "y", got["y"], ny), 0, 1.0)
+        check_close("phase drawn over the shared x view (relative)", same_range(got["phase"], got["x"]), 0, 1e-12)
+        check_close("group delay drawn over the shared x view (relative)", same_range(got["gd"], got["x"]), 0, 1e-12)
+    # rule 3 on the group delay's log10-of-seconds axis
+    g, px, py = await zoom_rect(cdp, "P.gd", "f-gd", 0.50, 0.502, 0.15, 0.55)
+    gdz = json.loads(await cdp.js("JSON.stringify({y: P.gd.zoom.yView, x: freqZoom.x})"))
+    check("group delay: a narrow rectangle zooms its y alone", gdz["y"] is not None and same_range(gdz["x"], got["x"]) < 1e-12,
+          json.dumps(gdz))
+    await cdp.shot(out / "filters_02_freq_zoomed.png")
+    # wrapping the phase drops its y view
+    await zoom_rect(cdp, "P.phase", "f-phase", 0.40, 0.60, 0.20, 0.70)
+    before = await cdp.js("P.phase.zoom.yView !== null")
+    await cdp.js("document.getElementById('f-wrap').click()")
+    await cdp.frames()
+    check("phase: wrapping drops its y view", before and await cdp.js("P.phase.zoom.yView === null"))
+    await cdp.js("document.getElementById('f-wrap').click()")
+    await cdp.js("document.getElementById('f-mag-home').click()")
+    await cdp.frames()
+
+    # the time plots: the step's logarithmic time zoomed in x (rule 2), the impulse in both
+    g, px, py = await zoom_rect(cdp, "P.step", "f-step", 0.20, 0.55, 0.50, 0.505)
+    nx, _ = expected_view(g, px, py)
+    sx = await cdp.js("P.step.zoom.group.x")
+    check("step: a flat rectangle zooms its logarithmic time", sx is not None, json.dumps(sx))
+    if sx:
+        check_close("step: x view's ends against the rectangle's, px", px_error(g, "x", sx, nx), 0, 1.0)
+    g, px, py = await zoom_rect(cdp, "P.imp", "f-imp", 0.00, 0.30, 0.05, 0.60)
+    nx, ny = expected_view(g, px, py)
+    iz = json.loads(await cdp.js("JSON.stringify({x: P.imp.zoom.group.x, y: P.imp.zoom.yView, step: P.step.zoom.group.x})"))
+    check("impulse: zoomed on its own, the step's view kept apart", iz["x"] is not None and iz["y"] is not None and
+          iz["step"] is not None and iz["x"] != iz["step"], json.dumps(iz))
+    if iz["x"] and iz["y"]:
+        check_close("impulse: x view's ends against the rectangle's, px", px_error(g, "x", iz["x"], nx), 0, 1.0)
+        check_close("impulse: y view's ends against the rectangle's, px", px_error(g, "y", iz["y"], ny), 0, 1.0)
+    await cdp.shot(out / "filters_03_time_zoomed.png")
+
+    # a corner's drag waits while Zoom is on: the press on the low-pass corner's line becomes a rectangle
+    await cdp.js("document.getElementById('f-lowpass-on').checked = true;"
+                 "document.getElementById('f-lowpass-corner').value = '1000'; requestDraw()")
+    await cdp.frames()
+    await cdp.js("document.getElementById('f-mag-zoom').click()")
+    g = await geometry(cdp, "P.mag")
+    cx = await cdp.js("P.mag.m.l + xFraction(P.mag, 1000) * P.mag.pw")
+    x0, y0 = round(g["left"] + cx), round(g["top"] + g["mt"] + 0.3 * g["ph"])
+    await cdp.mouse("mouseMoved", x0, y0)
+    await cdp.mouse("mousePressed", x0, y0, 1)
+    await cdp.mouse("mouseMoved", x0 + 60, y0 + 40, 1)
+    corner_drag = await cdp.js("drag")
+    await cdp.mouse("mouseMoved", x0 + 120, y0 + 60, 1)
+    await cdp.mouse("mouseReleased", x0 + 120, y0 + 60)
+    await cdp.frames()
+    check("magnitude: with Zoom on, a press on a corner's line starts no corner drag", corner_drag is None,
+          f"drag {corner_drag}")
+    check_close("magnitude: the low-pass corner unchanged, Hz",
+                float(await cdp.js("document.getElementById('f-lowpass-corner').value")), 1000.0, 0)
+    check("magnitude: the press became a zoom", await cdp.js("freqZoom.x !== null"))
+
+
+# ---- the generator's filter editor --------------------------------------------------------------------------------------
+
+# Opens the editor for tone 1 and gives it a made-up view: a peaking response on 600 points from 10 Hz to 21.6 kHz,
+# and two pole pairs and a zero pair near z = 1 for the map.
+EDITOR_VIEW = """(() => {
+  GenFilter.update({type: 'state', fra_phase: 'idle', generator: {filters: {}, filter_messages: {}}});
+  GenFilter.open('tone0', 'Tone 1', null);
+  const grid = Array.from({length: 600}, (_, i) => 10 * Math.pow(21600 / 10, i / 599));
+  const fs = 48000, z = (f0, q) => { const w = 2 * Math.PI * f0, s = [-w / (2 * q), w * Math.sqrt(1 - 1 / (4 * q * q))];
+    const m = Math.exp(s[0] / fs), a = s[1] / fs; return [[m * Math.cos(a), m * Math.sin(a)], [m * Math.cos(a), -m * Math.sin(a)]]; };
+  GenFilter.view({type: 'genfilter_view', slot: 'tone0', fs, output: true, ok: true, summary: 'peaking 1 kHz', sections: 2,
+    parallel: 0, taps: 0, delay_ms: 0, streaming_ok: true, problems: [], f: grid,
+    mag_db: grid.map(x => 6 * Math.exp(-Math.pow(Math.log10(x / 1000) / 0.15, 2))),
+    phase_deg: grid.map(x => 30 * Math.sin(Math.log10(x / 1000) * 4) * Math.exp(-Math.pow(Math.log10(x / 1000) / 0.3, 2))),
+    gd_ms: grid.map(x => 0.2 * Math.exp(-Math.pow(Math.log10(x / 1000) / 0.2, 2))),
+    roots: {poles: [...z(1000, 0.7), ...z(5000, 2)], zeros: z(1000, 3), blocks: [], fir_zeros: 0, parallel_zeros: false}});
+  return GenFilter.isOpen();
+})()"""
+
+
+async def editor(cdp, base, out):
+    print("Generator page: the filter editor")
+    await open_page(cdp, base, "/generator", "typeof GenFilter === 'object' && typeof requestDraw === 'function'")
+    check("the editor opened", await cdp.js(EDITOR_VIEW) is True)
+    await cdp.frames()
+    ids = await cdp.js("['mag', 'phase', 'gd', 'pz'].filter(k => { const b = document.getElementById('gf-' + k + '-zoom');"
+                       " return b && b.closest('.gf-plot') === document.getElementById('gf-' + k).parentElement; }).join(',')")
+    check("Zoom, Undo and Home in the headings of the editor's four plots", ids == "mag,phase,gd,pz", ids)
+    await cdp.shot(out / "editor_01_home.png", "#gf-dialog")
+
+    # the map of poles and zeros: a rectangle about the upper pole pairs and zero on the s-plane's log radius. The editor's plots live inside its
+    # closure, so the zoom is read from its buttons' state and the equal scales from the screenshot (the logic check
+    # and the Nyquist plot above check them in numbers)
+    box = json.loads(await cdp.js("""(() => { const c = document.getElementById('gf-pz'); c.scrollIntoView({block: 'center'});
+        const r = c.getBoundingClientRect(); return JSON.stringify({left: r.left, top: r.top, w: r.width, h: r.height}); })()"""))
+    await cdp.js("document.getElementById('gf-pz-zoom').click()")
+    pressed = await cdp.js("document.getElementById('gf-pz-zoom').getAttribute('aria-pressed')")
+    check("map: Zoom pressed", pressed == "true", str(pressed))
+    x0, y0 = round(box["left"] + 0.36 * box["w"]), round(box["top"] + 0.14 * box["h"])
+    x1, y1 = round(box["left"] + 0.52 * box["w"]), round(box["top"] + 0.36 * box["h"])
+    await cdp.drag(x0, y0, x1, y1)
+    await cdp.frames()
+    st = json.loads(await cdp.js("JSON.stringify({pressed: document.getElementById('gf-pz-zoom').getAttribute('aria-pressed'),"
+                                 " home: !document.getElementById('gf-pz-home').disabled})"))
+    check("map: the rectangle taken (Zoom off, Home on)", st["pressed"] == "false" and st["home"], json.dumps(st))
+    await cdp.shot(out / "editor_02_map_zoomed.png", "#gf-dialog")
+    # another plane drops the map's view
+    await cdp.js("const s = document.getElementById('gf-pz-mode'); s.value = 'z'; s.dispatchEvent(new Event('change'))")
+    await cdp.frames()
+    check("map: another plane drops its view (Home greyed)", await cdp.js("document.getElementById('gf-pz-home').disabled"))
+
+    # Escape with Zoom on turns Zoom off and leaves the editor open
+    await cdp.js("document.getElementById('gf-mag-zoom').click()")
+    await cdp.key("Escape")
+    st = json.loads(await cdp.js("JSON.stringify({pressed: document.getElementById('gf-mag-zoom').getAttribute('aria-pressed'),"
+                                 " open: GenFilter.isOpen()})"))
+    check("Escape with Zoom on: Zoom off, the editor still open", st["pressed"] == "false" and st["open"], json.dumps(st))
+    await cdp.key("Escape")
+    check("Escape again: the editor closes, as before", await cdp.js("GenFilter.isOpen()") is False)
+
+
 async def run(args, out, base):
     runner = web.AppRunner(pages_app())
     await runner.setup()
@@ -487,8 +667,10 @@ async def browse(args, out, base):
         await cdp.call("Page.enable")
         await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
                        deviceScaleFactor=1, mobile=False)
-        await fra(cdp, base, out)
-        check("no uncaught exception in the page", not cdp.exceptions, "; ".join(cdp.exceptions[:5]))
+        for page_check in (fra, filters, editor):
+            await page_check(cdp, base, out)
+            check("no uncaught exception in the page", not cdp.exceptions, "; ".join(cdp.exceptions[:5]))
+            cdp.exceptions.clear()
         if cdp.other_errors:
             print(f"  (console errors without a gateway, not counted: {len(cdp.other_errors)}, first: "
                   f"{cdp.other_errors[0][:120]})")

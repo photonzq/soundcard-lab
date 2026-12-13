@@ -749,8 +749,12 @@ class Zoom {
             c.addEventListener("pointerup", e => this.up(e), {capture: true});
             c.addEventListener("pointercancel", () => this.drop(false), {capture: true});
         }
+        // Escape while Zoom is on is Zoom's: heard in the capture phase, before a page's own Escape (which shuts its
+        // dialogs, such as the filter editor holding this plot), and marked handled so that the page leaves it; every
+        // plot whose Zoom is on hears it
         this.onKey = e => {
             if (e.key !== "Escape") return;
+            e.preventDefault();
             if (this.drag) this.drop(true);
             else this.setActive(false);
         };
@@ -834,8 +838,8 @@ class Zoom {
         if (!on) this.drop(false);
         if (this.plot.canvas && this.plot.canvas.style) this.plot.canvas.style.cursor = on ? "crosshair" : "";
         if (typeof document !== "undefined" && document && document.addEventListener) {
-            if (on) document.addEventListener("keydown", this.onKey);
-            else document.removeEventListener("keydown", this.onKey);
+            if (on) document.addEventListener("keydown", this.onKey, true);
+            else document.removeEventListener("keydown", this.onKey, true);
         }
         this.refreshButtons();
     }
@@ -916,14 +920,15 @@ const ZOOM_BUTTONS = [
 ];
 
 // Wires a plot's heading buttons <prefix>-zoom, <prefix>-undo and <prefix>-home to a Zoom. Where the page's HTML has
-// none, they are made in a span.zoom-tools in the heading of the plot's panel (the .plot-head of the .panel that holds
-// the canvas, or of the canvas's parent), before its scale controls (.scales) or else its window buttons (.caption).
+// none, they are made in a span.zoom-tools in the plot's heading (the .plot-head beside the canvas, else that of the
+// .panel holding it), before its scale controls (.scales) or else its window buttons (.caption).
 function zoomButtons(prefix, zoom) {
-    const get = id => (typeof document !== "undefined" && document ? document.getElementById(id) : null);
+    const get = id => (typeof document !== "undefined" && document && typeof document.getElementById === "function" ?
+        document.getElementById(id) : null);
     const canvas = zoom.plot.canvas;
-    const panel = canvas && ((canvas.closest && canvas.closest(".panel")) || canvas.parentElement);
-    const head = panel && panel.querySelector ? panel.querySelector(":scope > .plot-head") : null;
-    if (!get(prefix + "-zoom") && head && document.createElement) {
+    const headOf = box => (box && box.querySelector ? box.querySelector(":scope > .plot-head") : null);
+    const head = canvas ? headOf(canvas.parentElement) || headOf(canvas.closest && canvas.closest(".panel")) : null;
+    if (!get(prefix + "-zoom") && head && typeof document.createElement === "function") {
         const tools = document.createElement("span");
         tools.className = "zoom-tools";
         for (const [part, glyph, text] of ZOOM_BUTTONS) {

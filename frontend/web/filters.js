@@ -290,6 +290,14 @@ function connect() {
 const P = {mag: new Plot($("f-mag"), 16, () => requestDraw()), phase: new Plot($("f-phase"), 16, () => requestDraw()),
            gd: new Plot($("f-gd"), 16, () => requestDraw()), imp: new Plot($("f-imp"), 16, () => requestDraw()),
            step: new Plot($("f-step"), 16, () => requestDraw())};
+// Zooming (interfaces.md, Section 9.8): the three plots over frequency share one x view and one list of steps; the
+// impulse (linear time) and the step (logarithmic time) zoom each on its own. Any zoom draws the page's plots again.
+const freqZoom = new ZoomGroup();
+for (const key of ["mag", "phase", "gd"])
+    zoomButtons(`f-${key}`, new Zoom(P[key], {group: freqZoom, onChange: () => requestDraw()}));
+for (const key of ["imp", "step"]) zoomButtons(`f-${key}`, new Zoom(P[key], {onChange: () => requestDraw()}));
+// The fraction of the plot's width at a frequency, on the axis as drawn last (zoomed or not).
+const xFraction = (Pl, f) => (Pl.zoom.last ? axisFraction(Pl.zoom.last.x, true, f) : freqAxis().frac(f));
 
 function traces() {
     const out = [];
@@ -332,13 +340,20 @@ function drawFreqPlot(Pl, key, yUnit, range, transform, yTicks) {
     if (!Pl.visible) return;
     Pl.begin();
     const ax = freqAxis();
-    const X = f => ax.frac(f) * Pl.pw;
     const tr = traces();
     const vals = tr.flatMap(t => t.p[key].map(transform)).filter(v => v !== null && isFinite(v));
-    const r = range(vals);
+    const home = range(vals);
+    // the view (Section 9.8): the frequencies shared by the three plots, y of this plot alone; the grid from the range
+    // drawn, the page's own grid on an axis that is not zoomed
+    const view = Pl.zoom.view({x: [ax.fmin, ax.fmax], xlog: true, y: [home.lo, home.hi]});
+    const l0 = Math.log10(view.x[0]), l1 = Math.log10(view.x[1]);
+    const r = {lo: view.y[0], hi: view.y[1]};
+    const X = f => (Math.log10(f) - l0) / (l1 - l0) * Pl.pw;
     const Y = v => (1 - (v - r.lo) / (r.hi - r.lo)) * Pl.ph;
-    frequencyGrid(Pl, ax);
-    for (const t of yTicks(r)) Pl.gridY(Y(t.v), t.label);
+    if (view.xZoomed) {
+        for (const [f, label] of zoomFrequencyTicks(view.x[0], view.x[1], Pl.pw / (l1 - l0))) Pl.gridX(X(f), label);
+    } else frequencyGrid(Pl, ax);
+    for (const t of yTicks(r, view.yZoomed, Pl.ph)) Pl.gridY(Y(t.v), t.label);
     Pl.clip();
     for (const t of tr) line(Pl, t.p.f, t.p[key].map(transform), X, Y, t.color, t.dash);
     const c = Pl.ctx;
@@ -375,6 +390,34 @@ function degreeTicks(r) {
     return out;
 }
 
+// The phase's grid: degreeTicks, or under a y zoom narrower than 135° a linear grid.
+function phaseTicks(r, zoomed) {
+    return zoomed && r.hi - r.lo < 135 ? linTicks(r, 6) : degreeTicks(r);
+}
+
+// The group delay's grid on its log10-of-seconds axis: the decades, labelled in s, ms and µs; under a y zoom the lines
+// of logTicks in seconds, each labelled in the unit of its own size to the grid's digit (Section 9.8). Over a decade or
+// more the 2 and 5 of a decade are labelled only where a decade is at least 54 px tall (Plot.roomY keeps labels 16 px
+// apart; 1 to 2 and 5 to 10 are 0.301 of a decade), so that the thinning, which works from the bottom, never drops a
+// decade's label for theirs.
+function delayTicks(r, zoomed, height = 0) {
+    const out = [];
+    if (!zoomed) {
+        for (let d = Math.ceil(r.lo); d <= Math.floor(r.hi); d++)
+            out.push({v: d, label: d >= 0 ? `${Math.pow(10, d)} s` : d >= -3 ? `${Math.pow(10, d + 3)} ms` : `${+Math.pow(10, d + 6).toPrecision(2)} µs`});
+        return out;
+    }
+    const a = Math.pow(10, r.lo), b = Math.pow(10, r.hi), decades = r.hi - r.lo;
+    const step = decades < 0.3 ? linearTicks(a, b, 5).step : null, roomy = height / decades >= 54;
+    for (const sec of logTicks(a, b)) {
+        const decade = Math.pow(10, Math.floor(Math.log10(sec) + 1e-10));
+        const t = Engineering.time(sec), st = step ?? decade;
+        const labelled = decades < 1 || roomy || Math.round(sec / decade) === 1;
+        out.push({v: Math.log10(sec), label: labelled ? `${fmt(sec / t.scale, st / t.scale)} ${t.unit}` : null});
+    }
+    return out;
+}
+
 function wrap(d) {
     return $("f-wrap").checked && d !== null ? ((d + 180) % 360 + 360) % 360 - 180 : d;
 }
@@ -399,19 +442,29 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
         for (const v of skip ? rest : ys) if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     }
     const pad = 0.08 * (hi - lo || 1);
-    const r = {lo: lo - pad, hi: hi + pad};
-    const timeAxis = Engineering.time(t1);
-    const X = log ? (s => (Math.log10(Math.max(s, t0)) - Math.log10(t0)) / (Math.log10(t1) - Math.log10(t0)) * Pl.pw)
-                  : (s => s / t1 * Pl.pw);
+    // the view (Section 9.8): time from 0 (linear) or from the first sample's time (logarithmic) to the last, and the
+    // values with their padding, unless zoomed
+    const view = Pl.zoom.view({x: [log ? t0 : 0, t1], xlog: log, y: [lo - pad, hi + pad]});
+    const [x0, x1] = view.x, r = {lo: view.y[0], hi: view.y[1]};
+    const timeAxis = Engineering.time(Math.max(Math.abs(x0), Math.abs(x1)));
+    const X = log ? (s => (Math.log10(Math.max(s, t0)) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0)) * Pl.pw)
+                  : (s => (s - x0) / (x1 - x0) * Pl.pw);
     const Y = v => (1 - (v - r.lo) / (r.hi - r.lo)) * Pl.ph;
-    if (log) {
+    if (log && view.xZoomed) {
+        const step = Math.log10(x1 / x0) < 0.3 ? linearTicks(x0, x1, 5).step : null;
+        for (const sec of logTicks(x0, x1)) {
+            const t = Engineering.time(sec), st = step ?? Math.pow(10, Math.floor(Math.log10(sec) + 1e-10));
+            Pl.gridX(X(sec), `${fmt(sec / t.scale, st / t.scale)} ${t.unit}`);
+        }
+    } else if (log) {
         for (let d = Math.ceil(Math.log10(t0)); d <= Math.floor(Math.log10(t1)); d++) {
             const s = Math.pow(10, d);
             Pl.gridX(X(s), s >= 1 ? `${s} s` : s >= 1e-3 ? `${s * 1e3} ms` : `${+(s * 1e6).toPrecision(3)} µs`);
         }
     } else {
-        const st = niceStep(t1, 6);
-        for (let t = 0; t <= t1 + st / 100; t += st) Pl.gridX(X(t), fmt(t / timeAxis.scale, st / timeAxis.scale));
+        const st = niceStep(x1 - x0, 6);
+        for (let t = Math.ceil(x0 / st - 1e-9) * st; t <= x1 + st / 100; t += st)
+            Pl.gridX(X(t), fmt(t / timeAxis.scale, st / timeAxis.scale));
     }
     for (const t of linTicks(r, 5)) Pl.gridY(Y(t.v), t.label);
     Pl.clip();
@@ -423,9 +476,11 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
         c.fillText(`t = 0: ${Number(spike.toPrecision(4))} ${yUnit}, off scale`, Pl.m.l + Pl.pw - 6, Pl.m.t + Pl.ph - 4);
     }
     Pl.frame(log ? "" : timeAxis.unit, "");
-    samplesAxis(Pl, X, t0, t1, log, yUnit);
+    samplesAxis(Pl, X, x0, x1, log, yUnit);
 }
 
+// The samples along the top, over the time drawn from t0 to t1: on a logarithmic axis the decades, or under a zoom
+// the whole numbers among logTicks; on a linear one whole numbers of a 1-2-5 step.
 function samplesAxis(Pl, X, t0, t1, log, yUnit) {
     const fs = view ? view.fs : 0;
     if (!(fs > 0)) return;
@@ -439,14 +494,15 @@ function samplesAxis(Pl, X, t0, t1, log, yUnit) {
         c.textAlign = "center";
         c.fillText(label, x, Pl.m.t - 5);
     };
-    if (log) {
-        for (let d = Math.ceil(Math.log10(t0 * fs)); d <= Math.floor(Math.log10(t1 * fs)); d++) {
-            const n = Math.pow(10, d);
-            tick(n, n >= 1e6 ? `${n / 1e6}M` : n >= 1e3 ? `${n / 1e3}k` : String(n));
-        }
+    const label = n => (n >= 1e6 ? `${n / 1e6}M` : n >= 1e3 ? `${n / 1e3}k` : String(n));
+    if (log && Pl.zoom.zoomed) {
+        for (const n of logTicks(t0 * fs, t1 * fs))
+            if (n >= 1 && Math.abs(n - Math.round(n)) < 1e-6) tick(Math.round(n), label(Math.round(n)));
+    } else if (log) {
+        for (let d = Math.ceil(Math.log10(t0 * fs)); d <= Math.floor(Math.log10(t1 * fs)); d++) tick(Math.pow(10, d), label(Math.pow(10, d)));
     } else {
-        const st = Math.max(1, niceStep(t1 * fs, 6));
-        for (let n = 0; n <= t1 * fs + 1e-9; n += st) tick(n, String(Math.round(n)));
+        const st = Math.max(1, niceStep((t1 - t0) * fs, 6));
+        for (let n = Math.ceil(t0 * fs / st - 1e-9) * st; n <= t1 * fs + 1e-9; n += st) tick(n, String(Math.round(n)));
     }
     c.textAlign = "right";
     c.fillText("samples", Pl.m.l + Pl.pw, Pl.m.t - 18);
@@ -466,18 +522,13 @@ function draw() {
     drawFreqPlot(P.phase, "phase_deg", "degrees", vals => {
         if (!vals.length) return {lo: -180, hi: 180};
         return {lo: Math.floor(Math.min(...vals) / 90) * 90 - 10, hi: Math.ceil(Math.max(...vals) / 90) * 90 + 10};
-    }, wrap, r => degreeTicks(r));
+    }, wrap, phaseTicks);
     // the delay on a logarithmic axis, its ticks labelled in s, ms and µs (ui_audit.md, FLT-20)
     drawFreqPlot(P.gd, "group_delay_s", "s, log scale", vals => {
         const pos = vals.filter(v => v > -20);
         if (!pos.length) return {lo: -6, hi: 0};
         return {lo: Math.floor(Math.min(...pos)) - 0.2, hi: Math.ceil(Math.max(...pos)) + 0.2};
-    }, v => v !== null && v > 0 ? Math.log10(v) : null, r => {
-        const out = [];
-        for (let d = Math.ceil(r.lo); d <= Math.floor(r.hi); d++)
-            out.push({v: d, label: d >= 0 ? `${Math.pow(10, d)} s` : d >= -3 ? `${Math.pow(10, d + 3)} ms` : `${+Math.pow(10, d + 6).toPrecision(2)} µs`});
-        return out;
-    });
+    }, v => v !== null && v > 0 ? Math.log10(v) : null, delayTicks);
     drawTimePlot(P.imp, "impulse_t_s", "impulse_per_s", false, "1/s");
     drawTimePlot(P.step, "step_t_s", "step", true, "");
     readouts();
@@ -571,7 +622,8 @@ function cursorReadout() {
 function freqAtEvent(Pl, ev) {
     const r = Pl.canvas.getBoundingClientRect();
     const u = (ev.clientX - r.left - Pl.m.l) / Pl.pw;
-    return u >= 0 && u <= 1 ? freqAxis().at(u) : null;
+    if (!(u >= 0 && u <= 1)) return null;
+    return Pl.zoom.last ? axisValue(Pl.zoom.last.x, true, u) : freqAxis().at(u);  // as drawn, zoomed or not
 }
 
 for (const key of ["mag", "phase", "gd"]) {
@@ -592,11 +644,12 @@ for (const key of ["mag", "phase", "gd"]) {
     Pl.canvas.addEventListener("mouseleave", () => { hoverF = null; hoverPlot = null; requestDraw(); });
 }
 P.mag.canvas.addEventListener("mousedown", ev => {
-    const ax = freqAxis(), r = P.mag.canvas.getBoundingClientRect();
+    if (P.mag.zoom.active) return;  // Zoom on: the rectangle, not a corner (Section 9.8)
+    const r = P.mag.canvas.getBoundingClientRect();
     const x = ev.clientX - r.left - P.mag.m.l;
     let best = null;
     for (const k of corners()) {
-        const d = Math.abs(ax.frac(k.f) * P.mag.pw - x);
+        const d = Math.abs(xFraction(P.mag, k.f) * P.mag.pw - x);
         if (d <= 6 && (!best || d < best.d)) best = {side: k.side, d};
     }
     if (best) { drag = best.side; ev.preventDefault(); }
@@ -641,7 +694,7 @@ $("f-preset").addEventListener("change", () => {
 });
 for (const id of ["f-show-gd", "f-show-impulse", "f-show-step"])
     $(id).addEventListener("change", () => { requestDraw(); if (id !== "f-show-gd") schedulePreview(); });
-$("f-wrap").addEventListener("change", draw);
+$("f-wrap").addEventListener("change", () => { P.phase.zoom.reset("y"); draw(); });  // another quantity on y
 $("f-apply").addEventListener("click", () => {
     if (cornersOk()) send({type: "filter", action: "apply", time: timeWanted(), ...settings()});
 });

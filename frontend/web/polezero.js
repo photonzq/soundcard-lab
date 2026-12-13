@@ -47,9 +47,15 @@ const PoleZero = (() => {
         if (!P.visible) return out;
         P.begin();
         const c = P.ctx, fs = view && view.fs ? view.fs : 48000;
-        const R = Math.max(10, Math.min(P.pw, P.ph) / 2 - 4);
-        const cx = P.m.l + P.pw / 2, cy = P.m.t + P.ph / 2;
+        // The map in units of the disk's radius: at home the disk fills the plot's shorter side less 4 px about the
+        // area's centre; where the plot has a Zoom (interfaces.md, Section 9.8; equal scales) it is drawn over the view.
+        const R0 = Math.max(10, Math.min(P.pw, P.ph) / 2 - 4);
+        const zv = P.zoom ? P.zoom.view({x: [-P.pw / (2 * R0), P.pw / (2 * R0)], y: [-P.ph / (2 * R0), P.ph / (2 * R0)]})
+            : null;
+        const R = zv ? P.pw / (zv.x[1] - zv.x[0]) : R0;
+        const cx = zv ? P.m.l - zv.x[0] * R : P.m.l + P.pw / 2, cy = zv ? P.m.t + zv.y[1] * R : P.m.t + P.ph / 2;
         const X = u => cx + u * R, Y = v => cy - v * R;
+        P.clip();
         const ring = (rho, strong) => {
             c.strokeStyle = cssVar(strong ? "--frame" : "--grid");
             c.lineWidth = 1;
@@ -127,6 +133,7 @@ const PoleZero = (() => {
             }
             if (s.n > 1) label(String(s.n), s.px + 5, s.py - 4);
         }
+        P.unclip();
         if (out.beyond) label(`${out.beyond} beyond the radius`, P.m.l + 4, P.m.t + P.ph - 2);
         P.frame(unit, "");
         if (!roots.poles.length && !roots.zeros.length) P.message("no poles or zeros");
