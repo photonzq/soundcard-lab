@@ -86,7 +86,10 @@
             <canvas id="spectrogram"></canvas>
             <div id="sg-slices-box" hidden>
                 <p id="sg-slice-info" class="small value"></p>
-                <div class="slices"><canvas id="sg-slice-row"></canvas><canvas id="sg-slice-bin"></canvas></div>
+                <div class="slices">
+                    <div class="slice"><div class="plot-head"></div><canvas id="sg-slice-row"></canvas></div>
+                    <div class="slice"><div class="plot-head"></div><canvas id="sg-slice-bin"></canvas></div>
+                </div>
             </div>
         </div>
     </section>
@@ -456,6 +459,7 @@
                             <option value="0.0001">&#xB1;0.1 ms</option>
                         </select>
                     </div>
+                    <div class="plot-head"></div>
                     <canvas id="corr-plot" class="side-plot"></canvas>
                     <p id="corr-info" class="small value msg-line-2"></p>
                 </div>

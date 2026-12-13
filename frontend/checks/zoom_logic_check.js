@@ -1,8 +1,10 @@
-// Checks the zoom of the plots (notes/framework/interfaces.md, Section 9.8) in plot.js, with stand-in plots, canvases
-// and buttons and pointer events fed to the zoom's own handlers: values at pixels on linear and logarithmic axes, the
-// four rules of the rectangle, Zoom turning off after a rectangle, the least width, the equal scales, the shared x
-// axis of a group, Undo, Home, the dropping of a view, Escape, the buttons, the page's handlers kept out of a drag, and
-// the grids of any range. No browser, gateway or engine is used.
+// Checks the zoom of the plots (notes/framework/interfaces.md, Section 9.8) in both copies of its code, plot.js's and
+// lockin.js's (the same text: the first check compares them), with stand-in plots, canvases and buttons and pointer
+// events fed to the zoom's own handlers: values at pixels on linear and logarithmic axes, the four rules of the
+// rectangle, Zoom turning off after a rectangle, the least width, the equal scales, the shared x axis of a group, Undo,
+// Home, the dropping of a view, Escape, the buttons, the page's handlers kept out of a drag, a second y axis, an x axis
+// that streams, and the grids of any range. Each copy is taken from its file between the section's heading and its end
+// marker, with the file's own niceStep. No browser, gateway or engine is used.
 //
 //     node frontend/checks/zoom_logic_check.js
 "use strict";
@@ -18,6 +20,25 @@ function check(name, value, reference, tolerance) {
     console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
 }
 
+// The zoom section of a file, from its heading to its end marker, and the file's niceStep (linearTicks uses it).
+const HEAD = "// ---- zooming a plot (interfaces.md, Section 9.8)", END = "// ---- end of zooming a plot";
+function cut(src, name) {
+    const i = src.indexOf(`function ${name}(`);
+    if (i < 0) throw new Error(`${name} not found`);
+    const end = /\n}/.exec(src.slice(i));
+    return src.slice(i, i + end.index + end[0].length);
+}
+function zoomSection(file) {
+    const src = fs.readFileSync(path.join(WEB, file), "utf8").replace(/\r\n/g, "\n");
+    const a = src.indexOf(HEAD), b = src.indexOf(END);
+    if (a < 0 || b < a) throw new Error(`${file}: no zoom section`);
+    return {section: src.slice(a, b), niceStep: cut(src, "niceStep")};
+}
+const FILES = ["plot.js", "lockin.js"], SECTIONS = Object.fromEntries(FILES.map(f => [f, zoomSection(f)]));
+check("lockin.js holds the same zoom section as plot.js (1 = the same text)",
+      SECTIONS["lockin.js"].section === SECTIONS["plot.js"].section ? 1 : 0, 1, 0);
+for (const FILE of FILES) {
+console.log(`==== ${FILE}`);
 // ---- stand-ins ------------------------------------------------------------------------------------------------------
 const docListeners = {};
 let keydownCapture = null;  // whether the last keydown listener was added for the capture phase
@@ -45,9 +66,9 @@ const sandbox = {
     getComputedStyle: () => ({getPropertyValue: () => ""}),
 };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(WEB, "plot.js"), "utf8") +
+vm.runInContext(SECTIONS[FILE].niceStep + "\n" + SECTIONS[FILE].section +
     "\nthis.Zoom = Zoom; this.ZoomGroup = ZoomGroup; this.zoomButtons = zoomButtons; this.axisValue = axisValue;" +
-    "\nthis.axisFraction = axisFraction; this.linearTicks = linearTicks; this.logTicks = logTicks;", sandbox, {filename: "plot.js"});
+    "\nthis.axisFraction = axisFraction; this.linearTicks = linearTicks; this.logTicks = logTicks;", sandbox, {filename: FILE});
 const {Zoom, ZoomGroup, zoomButtons, axisValue, axisFraction, linearTicks, logTicks} = sandbox;
 
 // A plot of 500 x 300 px with the plot area 60 px from the canvas's left and 18 px from its top.
@@ -274,6 +295,44 @@ check("a click with Zoom on (rule 4) is swallowed too (capture listeners)",
 for (const h of PC.handlers.click || []) h.fn({stopImmediatePropagation() {}, preventDefault() {}});
 zc.setActive(false);
 
+console.log("a second y axis (the Meters trend's right-hand axis)");
+const PY = plotStandIn(), zy = new Zoom(PY);
+const homeY = {x: [0, 100], y: [0, 10], y2: [-60, 0]};
+let vy = zy.view(homeY);
+check("at home the second axis's range is its home range (lower end)", vy.y2[0], -60, 0);
+zy.setActive(true);
+drag(PY, 100, 30, 300, 150);  // the rows 30 to 150 of 300: 0.9 to 0.5 of the height from the bottom
+vy = zy.view(homeY);
+check("the rectangle's rows on y: lower end", vy.y[0], 5, 1e-12);
+check("the rectangle's rows on y: upper end", vy.y[1], 9, 1e-12);
+check("the same rows on the second axis: lower end (-60 + 0.5 x 60)", vy.y2[0], -30, 1e-12);
+check("the same rows on the second axis: upper end (-60 + 0.9 x 60)", vy.y2[1], -6, 1e-12);
+check("y2Zoomed (1 = yes)", vy.y2Zoomed ? 1 : 0, 1, 0);
+zy.undo();
+check("Undo drops the second axis's view too (1 = home)", zy.view(homeY).y2Zoomed ? 0 : 1, 1, 0);
+zy.setActive(true);
+drag(PY, 100, 30, 300, 150);
+zy.reset("y");
+check("reset of y drops both y views (1 = home)", zy.yView === null && zy.yView2 === null ? 1 : 0, 1, 0);
+
+console.log("an x axis that streams (a strip chart, its home ending at the newest value)");
+const PT = plotStandIn(), zt = new Zoom(PT);
+const strip = t => ({x: [t - 30, t], y: [0, 1]});
+zt.view(strip(100));
+zt.setActive(true);
+drag(PT, 100, 20, 300, 280);  // x from 0.2 to 0.6 of the width of 70 to 100 s: 76 to 88 s
+let vt = zt.view(strip(130));
+check("thirty seconds later the zoomed x view stays: lower end (s)", vt.x[0], 76, 1e-9);
+check("  upper end (s)", vt.x[1], 88, 1e-9);
+zt.home();
+vt = zt.view(strip(130));
+check("at Home it follows again: upper end (s)", vt.x[1], 130, 0);
+zt.setActive(true);
+drag(PT, 200, 50, 202, 250);  // a narrow rectangle: y alone
+vt = zt.view(strip(140));
+check("under a y zoom alone it keeps following: upper end (s)", vt.x[1], 140, 0);
+check("  and y is zoomed (1 = yes)", vt.yZoomed ? 1 : 0, 1, 0);
+
 console.log("grids of any range");
 const lt = linearTicks(0, 1, 5);
 check("linearTicks(0, 1): step", lt.step, 0.2, 1e-12);
@@ -282,6 +341,7 @@ const wide = logTicks(20, 20000);
 check("logTicks over three decades: 1, 2 and 5 of each (count 10: 20, 50, 100 ... 20000)", wide.length, 10, 0);
 check("logTicks over half a decade: 1 to 9 (count in 1 kHz..3 kHz: 1k, 2k, 3k)", logTicks(1000, 3000).length, 3, 0);
 check("logTicks over a sixth of a decade: a linear grid (count in 1000..1500 Hz)", logTicks(1000, 1500).length, 6, 0);
+}
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

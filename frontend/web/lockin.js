@@ -221,6 +221,20 @@ class Plot {
         c.fillText(text, x + 6, this.m.t + 5);
     }
 
+    // A plot drawn over a zoom's view (interfaces.md, Section 9.8): "zoomed" in the secondary text colour on the plot
+    // area's colour, its box's right edge at `right` and its top at `top` (by default the plot area's top right, where
+    // the caller leaves room for "held"; plot.js puts it at the top left, which the strip chart's names take here).
+    zoomedMark(right = this.m.l + this.pw - 4, top = this.m.t + 2) {
+        const c = this.ctx, text = "zoomed";
+        c.font = FONT;
+        const w = (textWidth(c, text) || 7 * text.length) + 12;
+        c.fillStyle = cssVar("--plot");
+        c.fillRect(right - w, top, w, 18);
+        c.fillStyle = cssVar("--text2");
+        c.textAlign = "left"; c.textBaseline = "top";
+        c.fillText(text, right - w + 6, top + 3);
+    }
+
     // Data that stopped coming: a line at the top of the plot area in the error colour over the last picture
     // (usability review 3.1; the same as plot.js). Of several texts, the first whose box fits the canvas, so that a
     // small canvas takes a shorter one rather than cutting it at its edges (ui_audit.md, LCK-21), the last otherwise;
@@ -258,6 +272,350 @@ function ticks(lo, hi, step, scale = 1) {
         out.push([y, fmt(y / scale, step / scale)]);
     return out;
 }
+
+// ---- zooming a plot (interfaces.md, Section 9.8) ---------------------------------------------------------------------
+// A page draws a plot over its home range, the range it works out from its settings, Auto and the data. A Zoom kept by
+// the plot holds a view instead: for each axis the lowest and highest value shown, in the axis's base units, or null for
+// an axis that follows the home range. Each draw the page calls view(home) with its home range and the kinds of its
+// axes and draws over what view() returns, working out its grid from that range; xAt and yAt give the value under a
+// pixel of the last draw, for cursors. Plots stacked over one axis share a ZoomGroup: one x view and one list of steps.
+// While the Zoom button is on, a rectangle dragged over the plot area becomes the view; the button turns off once a
+// rectangle has been taken. Nothing is kept in pixels, so a resize or another unit prefix keeps the view.
+
+const ZOOM_MIN_PX = 5;  // a rectangle narrower than this on an axis leaves that axis as it is (a click: neither)
+const ZOOM_MIN_FRACTION = 1e-6;  // a view narrower than a millionth of the home range is not taken
+
+// The value at the fraction u of an axis from a to b, and the fraction of a value: linear, or logarithmic (a, b > 0).
+function axisValue(range, log, u) {
+    const [a, b] = range;
+    return log ? a * Math.pow(b / a, u) : a + u * (b - a);
+}
+function axisFraction(range, log, v) {
+    const [a, b] = range;
+    return log ? Math.log(v / a) / Math.log(b / a) : (v - a) / (b - a);
+}
+// Whether a view keeps at least ZOOM_MIN_FRACTION of the home range's width (in decades on a logarithmic axis).
+function zoomWideEnough(view, home, log) {
+    const w = log ? Math.log(view[1] / view[0]) : view[1] - view[0];
+    const hw = log ? Math.log(home[1] / home[0]) : home[1] - home[0];
+    return Number.isFinite(w) && w > 0 && w >= ZOOM_MIN_FRACTION * Math.abs(hw);
+}
+
+class ZoomGroup {
+    constructor() {
+        this.members = [];
+        this.steps = [];  // the views before each rectangle taken: {x, y: [one per member], y2: [one per member]}
+        this.x = null;  // the shared x view, or null
+    }
+    get zoomed() { return this.x !== null || this.members.some(z => z.yView !== null); }
+    snapshot() {
+        return {x: this.x && this.x.slice(), y: this.members.map(z => z.yView && z.yView.slice()),
+                y2: this.members.map(z => z.yView2 && z.yView2.slice())};
+    }
+    restore(s) {
+        this.x = s.x;
+        this.members.forEach((z, i) => { z.yView = s.y[i]; z.yView2 = s.y2 ? s.y2[i] : null; });
+    }
+    changed() {
+        for (const z of this.members) z.refreshButtons();
+        for (const z of this.members) if (z.onChange) z.onChange();
+    }
+    undo() {
+        if (!this.steps.length) return;
+        this.restore(this.steps.pop());
+        this.changed();
+    }
+    home() {
+        this.steps = [];
+        this.x = null;
+        for (const z of this.members) z.yView = z.yView2 = null;
+        this.changed();
+    }
+}
+
+class Zoom {
+    // plot: the Plot; equal: both axes keep one scale (linear axes only); group: a ZoomGroup shared with the plots
+    // stacked over the same x axis; onChange: draws the plot (and is called for every plot of the group).
+    constructor(plot, {equal = false, group = null, onChange = null} = {}) {
+        this.plot = plot;
+        plot.zoom = this;
+        this.equal = equal;
+        this.onChange = onChange;
+        this.group = group || new ZoomGroup();
+        this.group.members.push(this);
+        this.yView = null;
+        this.yView2 = null;  // a second y axis's view (home.y2), taken with y from the same rows of pixels
+        this.last = null;  // the range of the last draw: {x, y, xlog, ylog, y2, y2log}
+        this.homeRange = null;
+        this.active = false;
+        this.buttons = null;
+        this.drag = null;
+        this.rect = null;
+        const c = plot.canvas;
+        if (c && c.addEventListener) {
+            // capture: at the canvas these run before the page's own handlers, which a drag of the zoom keeps out
+            c.addEventListener("pointerdown", e => this.down(e), {capture: true});
+            c.addEventListener("pointermove", e => this.move(e), {capture: true});
+            c.addEventListener("pointerup", e => this.up(e), {capture: true});
+            c.addEventListener("pointercancel", () => this.drop(false), {capture: true});
+        }
+        // Escape while Zoom is on is Zoom's: heard in the capture phase, before a page's own Escape (which shuts its
+        // dialogs, such as the filter editor holding this plot), and marked handled so that the page leaves it; every
+        // plot whose Zoom is on hears it
+        this.onKey = e => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            if (this.drag) this.drop(true);
+            else this.setActive(false);
+        };
+    }
+
+    get zoomed() { return this.group.x !== null || this.yView !== null; }
+
+    // The range to draw: home = {x: [a, b], y: [c, d], xlog, ylog}, with y2 and y2log for a second y axis. Returns
+    // {x, y, zoomed, xZoomed, yZoomed, y2, y2Zoomed}: the ranges, and whether the plot or each axis is drawn over a
+    // view (on equal scales a zoom moves both axes). An x axis that streams (a strip chart) gives its home in absolute
+    // time, ending at its newest value: while x is zoomed its view stays, so that the plot stops following time.
+    view(home) {
+        const xlog = !!home.xlog, ylog = !!home.ylog;
+        this.homeRange = {x: home.x.slice(), y: home.y.slice(), xlog, ylog};
+        let x = this.group.x ? this.group.x.slice() : home.x.slice();
+        let y = this.yView ? this.yView.slice() : home.y.slice();
+        if (this.equal && this.zoomed) {  // one scale: the view's centre, the larger value per pixel of the two
+            const P = this.plot, cx = (x[0] + x[1]) / 2, cy = (y[0] + y[1]) / 2;
+            const u = Math.max((x[1] - x[0]) / P.pw, (y[1] - y[0]) / P.ph);
+            x = [cx - u * P.pw / 2, cx + u * P.pw / 2];
+            y = [cy - u * P.ph / 2, cy + u * P.ph / 2];
+        }
+        const y2log = !!home.y2log, y2 = home.y2 ? (this.yView2 ? this.yView2.slice() : home.y2.slice()) : null;
+        this.last = {x, y, xlog, ylog, y2, y2log};
+        this.refreshButtons();
+        const both = this.equal && this.zoomed;
+        return {x: x.slice(), y: y.slice(), zoomed: this.zoomed,
+                xZoomed: both || this.group.x !== null, yZoomed: both || this.yView !== null,
+                y2: y2 && y2.slice(), y2Zoomed: this.yView2 !== null};
+    }
+
+    // The value under a pixel of the last draw; px and py count from the canvas's left and top (offsetX, offsetY).
+    xAt(px) {
+        const L = this.last, P = this.plot;
+        return L ? axisValue(L.x, L.xlog, (px - P.m.l) / P.pw) : NaN;
+    }
+    yAt(py) {
+        const L = this.last, P = this.plot;
+        return L ? axisValue(L.y, L.ylog, 1 - (py - P.m.t) / P.ph) : NaN;
+    }
+
+    // Takes a rectangle of the plot area, r = {l, r, t, b} in pixels from the area's left and top; true if a view was
+    // taken (the four rules of Section 9.8, the equal scales, the least width).
+    take(r) {
+        const P = this.plot, L = this.last, H = this.homeRange;
+        if (!L || !H) return false;
+        const dx = r.r - r.l, dy = r.b - r.t;
+        const useX = dx >= ZOOM_MIN_PX, useY = dy >= ZOOM_MIN_PX;
+        if (!useX && !useY) return false;  // a click
+        let nx = null, ny = null;
+        if (this.equal) {
+            const ux = (L.x[1] - L.x[0]) / P.pw, uy = (L.y[1] - L.y[0]) / P.ph;
+            const u = Math.max(useX ? dx * ux / P.pw : 0, useY ? dy * uy / P.ph : 0);
+            const cx = axisValue(L.x, false, (r.l + r.r) / 2 / P.pw), cy = axisValue(L.y, false, 1 - (r.t + r.b) / 2 / P.ph);
+            nx = [cx - u * P.pw / 2, cx + u * P.pw / 2];
+            ny = [cy - u * P.ph / 2, cy + u * P.ph / 2];
+        } else {
+            if (useX) nx = [axisValue(L.x, L.xlog, r.l / P.pw), axisValue(L.x, L.xlog, r.r / P.pw)];
+            if (useY) ny = [axisValue(L.y, L.ylog, 1 - r.b / P.ph), axisValue(L.y, L.ylog, 1 - r.t / P.ph)];
+        }
+        if (nx && !zoomWideEnough(nx, H.x, H.xlog)) return false;
+        if (ny && !zoomWideEnough(ny, H.y, H.ylog)) return false;
+        this.group.steps.push(this.group.snapshot());
+        if (nx) this.group.x = nx;
+        if (ny) {
+            this.yView = ny;
+            // a second y axis takes the same rows of pixels
+            if (L.y2) this.yView2 = [axisValue(L.y2, L.y2log, 1 - r.b / P.ph), axisValue(L.y2, L.y2log, 1 - r.t / P.ph)];
+        }
+        this.group.changed();
+        return true;
+    }
+
+    undo() { this.group.undo(); }
+    home() { this.group.home(); }
+
+    // Drops the view of an axis ("x", "y" or "both") when what it shows changes, and with it the list of steps; draws
+    // nothing (the page that calls it draws).
+    reset(axis = "both") {
+        if (axis !== "y") this.group.x = null;
+        if (axis !== "x") this.yView = this.yView2 = null;
+        this.group.steps = [];
+        for (const z of this.group.members) z.refreshButtons();
+    }
+
+    setActive(on) {
+        if (this.active === on) return;
+        this.active = on;
+        if (!on) this.drop(false);
+        if (this.plot.canvas && this.plot.canvas.style) this.plot.canvas.style.cursor = on ? "crosshair" : "";
+        if (typeof document !== "undefined" && document && document.addEventListener) {
+            if (on) document.addEventListener("keydown", this.onKey, true);
+            else document.removeEventListener("keydown", this.onKey, true);
+        }
+        this.refreshButtons();
+    }
+
+    refreshButtons() {
+        const b = this.buttons;
+        if (!b) return;
+        const set = (el, attr, v) => { if (el && el.getAttribute && el.getAttribute(attr) !== v) el.setAttribute(attr, v); };
+        const dis = (el, on) => { if (el && el.disabled !== on) el.disabled = on; };
+        set(b.zoom, "aria-pressed", (this.peers || [this]).some(z => z.active) ? "true" : "false");
+        dis(b.undo, !this.group.steps.length);
+        dis(b.home, !this.group.zoomed);
+    }
+
+    // ---- the rectangle ----
+    local(e) {
+        const P = this.plot;
+        return {x: e.offsetX - P.m.l, y: e.offsetY - P.m.t};
+    }
+    down(e) {
+        if (!this.active || e.button !== 0) return;
+        const P = this.plot, p = this.local(e);
+        if (p.x < 0 || p.y < 0 || p.x > P.pw || p.y > P.ph) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (P.canvas.setPointerCapture) P.canvas.setPointerCapture(e.pointerId);
+        this.drag = {x0: p.x, y0: p.y, x1: p.x, y1: p.y};
+        this.showRect();
+    }
+    move(e) {
+        if (!this.drag) return;
+        const P = this.plot, p = this.local(e);
+        this.drag.x1 = Math.min(Math.max(p.x, 0), P.pw);
+        this.drag.y1 = Math.min(Math.max(p.y, 0), P.ph);
+        this.showRect();
+    }
+    up(e) {
+        if (!this.drag) return;
+        e.stopImmediatePropagation();
+        this.move(e);
+        const d = this.drag;
+        this.drop(false);
+        const r = {l: Math.min(d.x0, d.x1), r: Math.max(d.x0, d.x1), t: Math.min(d.y0, d.y1), b: Math.max(d.y0, d.y1)};
+        this.swallowClick();
+        // one rectangle per press of the button, for every plot that shares the button
+        if (this.take(r)) for (const z of this.peers || [this]) z.setActive(false);
+    }
+    // The click the browser sends after the button's release belongs to the rectangle (or to the click that rule 4
+    // ignores), not to the page: a page that pins its cursor on a click (Impedance) would otherwise pin it there. It is
+    // stopped once, in the capture phase at the canvas, or forgotten after half a second.
+    swallowClick() {
+        const c = this.plot.canvas;
+        if (!c || !c.addEventListener || !c.removeEventListener) return;
+        let timer = null;
+        const done = () => { c.removeEventListener("click", stop, true); clearTimeout(timer); };
+        const stop = e => { e.stopImmediatePropagation(); e.preventDefault(); done(); };
+        c.addEventListener("click", stop, true);
+        timer = setTimeout(done, 500);
+    }
+    // Ends a drag without taking it; with off, Zoom turns off too (Escape).
+    drop(off) {
+        this.drag = null;
+        if (this.rect) this.rect.hidden = true;
+        if (off) this.setActive(false);
+    }
+    // The rectangle as an element over the canvas, so that the plot is not drawn again while it moves.
+    showRect() {
+        const c = this.plot.canvas, host = c && c.parentElement;
+        if (!host || typeof document === "undefined" || !document.createElement) return;
+        if (!this.rect) {
+            if (host.classList) host.classList.add("zoom-host");
+            this.rect = document.createElement("div");
+            this.rect.className = "zoom-rect";
+            host.appendChild(this.rect);
+        }
+        const P = this.plot, d = this.drag;
+        const l = Math.min(d.x0, d.x1), t = Math.min(d.y0, d.y1);
+        const s = this.rect.style;
+        s.left = (c.offsetLeft + P.m.l + l) + "px";
+        s.top = (c.offsetTop + P.m.t + t) + "px";
+        s.width = Math.abs(d.x1 - d.x0) + "px";
+        s.height = Math.abs(d.y1 - d.y0) + "px";
+        this.rect.hidden = false;
+    }
+}
+
+// The three buttons of a plot's heading (Section 9.8): glyph, title and label.
+const ZOOM_BUTTONS = [
+    ["zoom", "\uE71E", "Zoom: drag a rectangle over the plot"],
+    ["undo", "\uE7A7", "Undo the last zoom"],
+    ["home", "\uE80F", "Show the whole range"],
+];
+
+// Wires a plot's heading buttons <prefix>-zoom, <prefix>-undo and <prefix>-home to a Zoom, or to a list of Zooms of one
+// group whose plots share one heading (each plot then takes the rectangle drawn on it, and Zoom turns off for all once
+// one is taken). Where the page's HTML has none, they are made in a span.zoom-tools in the heading of the first plot
+// (the .plot-head beside the canvas, else that of the .panel holding it), before its scale controls (.scales), or
+// else its first single scale control (.scale), else its window buttons (.caption). Returns what it was given.
+function zoomButtons(prefix, zooms) {
+    const list = Array.isArray(zooms) ? zooms : [zooms], zoom = list[0];
+    const get = id => (typeof document !== "undefined" && document && typeof document.getElementById === "function" ?
+        document.getElementById(id) : null);
+    const canvas = zoom.plot.canvas;
+    const headOf = box => (box && box.querySelector ? box.querySelector(":scope > .plot-head") : null);
+    const head = canvas ? headOf(canvas.parentElement) || headOf(canvas.closest && canvas.closest(".panel")) : null;
+    if (!get(prefix + "-zoom") && head && typeof document.createElement === "function") {
+        const tools = document.createElement("span");
+        tools.className = "zoom-tools";
+        for (const [part, glyph, text] of ZOOM_BUTTONS) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.id = prefix + "-" + part;
+            b.textContent = glyph;
+            b.title = text;
+            b.setAttribute("aria-label", text);
+            tools.appendChild(b);
+        }
+        const before = head.querySelector(":scope > .scales") || head.querySelector(":scope > .scale") ||
+            head.querySelector(":scope > .caption");
+        if (before) head.insertBefore(tools, before); else head.appendChild(tools);
+    }
+    const buttons = {zoom: get(prefix + "-zoom"), undo: get(prefix + "-undo"), home: get(prefix + "-home")};
+    for (const z of list) {
+        z.buttons = buttons;
+        z.peers = list;
+    }
+    if (buttons.zoom) buttons.zoom.addEventListener("click", () => {
+        const on = !list.some(z => z.active);
+        for (const z of list) z.setActive(on);
+    });
+    if (buttons.undo) buttons.undo.addEventListener("click", () => zoom.undo());
+    if (buttons.home) buttons.home.addEventListener("click", () => zoom.home());
+    zoom.refreshButtons();
+    return zooms;
+}
+
+// The grid of any range, so that a page works out its grid from the range it draws. linearTicks: the multiples of a
+// 1-2-5 step in [a, b], about n of them. logTicks: on a logarithmic axis, the 1, 2 and 5 of each decade where the range
+// spans more than a decade, the 1 to 9 where it spans more than a third of one, and a linear grid below that.
+function linearTicks(a, b, n = 5) {
+    const step = niceStep(b - a, n), out = [];
+    for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + step * 1e-9; v += step)
+        out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+    return {step, values: out};
+}
+function logTicks(a, b) {
+    const decades = Math.log10(b / a);
+    if (decades < 0.3) return linearTicks(a, b, 5).values;
+    const multiples = decades >= 1 ? [1, 2, 5] : [1, 2, 3, 4, 5, 6, 7, 8, 9], out = [];
+    for (let e = Math.floor(Math.log10(a)); e <= Math.ceil(Math.log10(b)); e++)
+        for (const m of multiples) {
+            const v = m * Math.pow(10, e);
+            if (v >= a * (1 - 1e-9) && v <= b * (1 + 1e-9)) out.push(v);
+        }
+    return out;
+}
+// ---- end of zooming a plot: the section from its heading to here is also in lockin.js, the same text (the user's
+// choice; frontend/checks/zoom_logic_check.js checks both copies) ------------------------------------------------------
 
 // Fixed-width numbers (interfaces.md, Section 9): a live value goes in a box `width` characters of the monospaced font
 // wide, right-aligned, so that it holds still as the value changes. The box adds no characters, so a copied value is
@@ -560,6 +918,17 @@ let refreshStripX = () => {}, refreshStripY = () => {};  // set with the control
 const strip = new Plot($("li-strip"), 14, "strip");
 const polar = new Plot($("li-polar"), 14, "polar");
 const phasor = new Plot($("li-phasor"), 8, "phasor");
+// Zooming (interfaces.md, Section 9.8): the strip chart, whose time streams (its view is kept in the history's times,
+// so that a zoomed chart stops following), and the X-Y and phasor plots on equal scales in their squares, whose places
+// their zooms read from a stand-in updated at each drawing.
+const stripZoom = zoomButtons("li-strip", new Zoom(strip, {onChange: () => requestDraw("strip")}));
+const polarSquare = {canvas: polar.canvas, m: {l: 0, t: 0}, pw: 1, ph: 1};
+const polarZoom = zoomButtons("li-polar", new Zoom(polarSquare, {equal: true, onChange: () => requestDraw("polar")}));
+const phasorSquare = {canvas: phasor.canvas, m: {l: 0, t: 0}, pw: 1, ph: 1};
+const phasorZoom = zoomButtons("li-phasor", new Zoom(phasorSquare, {equal: true, onChange: () => requestDraw("phasor")}));
+let stripAxes = null, polarUnit = null, phasorUnit = null;  // what the zoomed axes showed when last drawn
+// The right edge for "zoomed" at a plot's top right: left of "held" while the plots are held.
+const zoomedRight = P => P.m.l + P.pw - 4 - (holding ? (textWidth(P.ctx, "held") || 28) + 16 : 0);
 phasor.m = {l: 8, r: 8, t: 8, b: 8};
 const EMPTY_PLOT = "no lock-in output yet";  // the one text of the three plots while they have nothing (LCK-32)
 
@@ -1523,8 +1892,16 @@ function drawStrip() {
             (x, y) => Math.hypot(u.x(x, y), u.y(x, y));
         return [2 * j, f];
     });
-    const t1 = histT(nh - 1), t0 = t1 - num("li-span", 30), i0 = histFirstAt(t0);
-    const red = stripReduce(fns, i0, nh, t0, t1, Math.max(1, Math.ceil(P.w * P.dpr)), show === "theta");
+    // The time drawn (Section 9.8): it streams, so the view is kept in the history's own times; while x is zoomed it
+    // stays and the chart stops following, at Home it follows again. Another quantity, other lines or another unit
+    // drops the y view (the scale controls drop their axis's view).
+    const tNew = histT(nh - 1), span = num("li-span", 30), xView = stripZoom.group.x;
+    const t0 = xView ? xView[0] : tNew - span, t1 = xView ? xView[1] : tNew;
+    const i0 = histFirstAt(t0), iEnd = xView ? Math.min(nh, histFirstAt(t1) + 1) : nh;
+    const axesKey = show + lines.map(([j, w]) => `${j}${w}`).join(",") + plotUnit(on);
+    if (stripAxes !== null && stripAxes !== axesKey) stripZoom.reset("y");
+    stripAxes = axesKey;
+    const red = stripReduce(fns, i0, iEnd, t0, t1, Math.max(1, Math.ceil(P.w * P.dpr)), show === "theta");
     let lo = Infinity, hi = -Infinity;
     if (show === "theta") { lo = -180; hi = 180; } else if (stripScale !== "auto") {
         lo = show === "r" ? 0 : -stripScale; hi = stripScale;  // the scale from the heading; a trace beyond it is cut
@@ -1537,7 +1914,11 @@ function drawStrip() {
         stripAuto = {ymin: r.ymin, ymax: r.ymax, key};
         lo = r.ymin; hi = r.ymax;
     }
-    const sy = show === "theta" ? 45 : stripScale !== "auto" ? niceStep(hi - lo, 5) : (hi - lo) / 5;
+    // the view: the time above, and the values' range unless zoomed (then a 1-2-5 step of its own)
+    const view = stripZoom.view({x: [tNew - span, tNew], y: [lo, hi]});
+    if (view.yZoomed) [lo, hi] = view.y;
+    const sy = view.yZoomed ? niceStep(hi - lo, 5) : show === "theta" ? 45 : stripScale !== "auto" ?
+        niceStep(hi - lo, 5) : (hi - lo) / 5;
     // in V or Pa the axis's numbers and its unit take the SI prefix of its range (axisScale); θ stays in degrees
     const ps = show === "theta" ? 1 : axisScale(on, Math.max(Math.abs(lo), Math.abs(hi)));
     const yTicks = ticks(lo, hi, sy, ps);
@@ -1547,7 +1928,9 @@ function drawStrip() {
     P.begin();
     const X = s => (s - t0) / (t1 - t0) * P.pw, Y = y => (hi - y) / (hi - lo) * P.ph;
     const sx = niceStep(t1 - t0, 6), timeAxis = Engineering.time(t1 - t0);
-    for (let s = Math.ceil((t0 - t1) / sx) * sx; s <= 0; s += sx) P.gridX(X(t1 + s), fmt(s / timeAxis.scale, sx / timeAxis.scale));
+    // the labels are the time before the newest frame, on the multiples of the step in the time drawn
+    for (let s = Math.ceil((t0 - tNew) / sx - 1e-9) * sx; s <= t1 - tNew + sx * 1e-9; s += sx)
+        P.gridX(X(tNew + s), fmt(s / timeAxis.scale, sx / timeAxis.scale));
     for (const [y, label] of yTicks) P.gridY(Y(y), label);
     P.clip();
     const c = P.ctx;
@@ -1574,8 +1957,9 @@ function drawStrip() {
     });
     P.frame(timeAxis.unit + " (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on, ps));
     if (holding) P.held();
+    if (stripZoom.zoomed) P.zoomedMark(zoomedRight(P));
     if (staleSince) P.stale(...staleTexts());
-    stripInfo(nh, t1);
+    stripInfo(nh, tNew);
 }
 
 // The strip chart's heading says only "held" while held, and "started again" for one span after a start afresh that
@@ -1702,18 +2086,36 @@ function drawPolar() {
     polarAuto = niceRange(-(r || 1e-6), r || 1e-6, div, polarAuto);
     r = polarAuto.ymax;
     // both axes in the SI prefix of the range when it is in V or Pa (axisScale), as the scales are equal
-    const s = 2 * r / div, ps = axisScale(on, r);
-    const grid = ticks(-r, r, s, ps);
+    let s = 2 * r / div, ps = axisScale(on, r);
+    // the view (Section 9.8): equal scales in the square, whose place the zoom reads from polarSquare; another unit
+    // drops it; a zoomed view has a grid of its own on each axis, of one step
+    const unitKey = plotUnit(on);
+    if (polarUnit !== null && polarUnit !== unitKey) polarZoom.reset();
+    polarUnit = unitKey;
+    const view = polarZoom.view({x: [-r, r], y: [-r, r]});
+    const [x0, x1] = view.x, [y0, y1] = view.y;
+    if (view.zoomed) {
+        s = niceStep(x1 - x0, div);
+        ps = axisScale(on, Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)));
+    }
+    const grid = view.zoomed ? ticks(x0, x1, s, ps) : ticks(-r, r, s, ps), gridY = view.zoomed ? ticks(y0, y1, s, ps) : grid;
     // the left margin from the widest label as measured (LCK-21), before the square is placed in it
-    P.m.l = labelMargin(c, grid.map(([, lab]) => lab));
+    P.m.l = labelMargin(c, gridY.map(([, lab]) => lab));
     const sq = square(P);
-    const X = x => sq.ox + (x + r) / (2 * r) * sq.side, Y = y => sq.oy + (r - y) / (2 * r) * sq.side;
+    polarSquare.m.l = sq.ox; polarSquare.m.t = sq.oy; polarSquare.pw = polarSquare.ph = sq.side;
+    const X = x => sq.ox + (x - x0) / (x1 - x0) * sq.side, Y = y => sq.oy + (y1 - y) / (y1 - y0) * sq.side;
     c.lineWidth = 1;
-    grid.forEach(([q, lab], i) => {
-        const px = Math.round(X(q)) + 0.5, py = Math.round(Y(q)) + 0.5;
+    gridY.forEach(([q, lab]) => {  // across, labelled at the left
+        const py = Math.round(Y(q)) + 0.5;
+        c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
+        c.beginPath(); c.moveTo(sq.ox, py); c.lineTo(sq.ox + sq.side, py); c.stroke();
+        c.fillStyle = cssVar("--text2");
+        c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(lab, sq.ox - 6, py);
+    });
+    grid.forEach(([q, lab], i) => {  // up, labelled below
+        const px = Math.round(X(q)) + 0.5;
         c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
         c.beginPath(); c.moveTo(px, sq.oy); c.lineTo(px, sq.oy + sq.side); c.stroke();
-        c.beginPath(); c.moveTo(sq.ox, py); c.lineTo(sq.ox + sq.side, py); c.stroke();
         c.fillStyle = cssVar("--text2");
         // the bottom labels centred on their grid lines, but kept inside the canvas; the first starts at the square's
         // corner and the last ends at the other, so that the first does not sit under the left axis's lowest label
@@ -1723,7 +2125,6 @@ function drawPolar() {
         if (i === 0) { c.textAlign = "left"; c.fillText(lab, sq.ox, sq.oy + sq.side + 6); }
         else if (i === grid.length - 1) { c.textAlign = "right"; c.fillText(lab, sq.ox + sq.side, sq.oy + sq.side + 6); }
         else { c.textAlign = "center"; c.fillText(lab, Math.max(half, Math.min(P.w - half, px)), sq.oy + sq.side + 6); }
-        c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(lab, sq.ox - 6, py);
     });
     c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip();
     // The bands of opacity, the same for every demodulator: [first frame, frame after the last, band]. The opacity
@@ -1791,6 +2192,7 @@ function drawPolar() {
     c.fillText(fitCanvasText(c, `Y (${plotUnit(on, ps)})`, P.w - sq.ox - 2), sq.ox, Math.max(2, sq.oy - 18));
     c.textAlign = "right"; c.fillText("X", sq.ox + sq.side, sq.oy + sq.side + 18);
     if (holding) P.held();
+    if (polarZoom.zoomed) P.zoomedMark(zoomedRight(P));
     if (staleSince) P.stale(...staleTexts());
 }
 
@@ -1799,12 +2201,13 @@ function drawPolar() {
 function drawPhasor() {
     const P = phasor, c = P.ctx, on = enabled();
     const sq = square(P);
-    const cx = sq.ox + sq.side / 2, cy = sq.oy + sq.side / 2;
+    let cx = sq.ox + sq.side / 2, cy = sq.oy + sq.side / 2;
     // room for the angles outside the circle, from their widths as measured, so that "180°" and "0°" stay inside the
     // canvas (LCK-21): 22 px as before where they fit
     const tw = t => textWidth(c, t);
-    const rad = Math.max(10, Math.min(sq.side / 2 - 22, cx - 6 - tw("180°"), P.w - 6 - tw("0°") - cx, cy - 18,
-                                      P.h - cy - 18));
+    let rad = Math.max(10, Math.min(sq.side / 2 - 22, cx - 6 - tw("180°"), P.w - 6 - tw("0°") - cx, cy - 18,
+                                    P.h - cy - 18));
+    const cxHome = cx;
     if (!on.length) {  // nothing to show: the outer circle and the note, no scale for nothing (usability review 4.8)
         c.lineWidth = 1;
         c.strokeStyle = cssVar("--frame");
@@ -1824,6 +2227,17 @@ function drawPhasor() {
         phasorAuto = {step: st, rs: Math.ceil((rmax || 1e-6) * 1.05 / st) * st};
     }
     const {step, rs} = phasorAuto, ps = axisScale(on, rs);  // the SI prefix of the outer circle's R in V or Pa
+    // the view (Section 9.8): equal scales in the square, whose place the zoom reads from phasorSquare; at home the
+    // circle of R rs has the radius rad about the square's centre, and a zoom moves the centre and the scale; another
+    // unit drops the view
+    phasorSquare.m.l = sq.ox; phasorSquare.m.t = sq.oy; phasorSquare.pw = phasorSquare.ph = sq.side;
+    const unitKey = plotUnit(on);
+    if (phasorUnit !== null && phasorUnit !== unitKey) phasorZoom.reset();
+    phasorUnit = unitKey;
+    const half = sq.side / 2 / rad * rs, view = phasorZoom.view({x: [-half, half], y: [-half, half]});
+    const k = sq.side / (view.x[1] - view.x[0]);  // pixels per unit of R
+    cx = sq.ox - view.x[0] * k; cy = sq.oy + view.y[1] * k; rad = rs * k;
+    if (view.zoomed) { c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip(); }
     c.lineWidth = 1;
     for (let q = step; q <= rs * (1 + 1e-9); q += step) {
         c.strokeStyle = cssVar(q >= rs * (1 - 1e-9) ? "--frame" : "--grid");
@@ -1845,7 +2259,7 @@ function drawPhasor() {
             c.fillText(`${a > 180 ? a - 360 : a}°`, cx + (rad + 4) * ca, cy - (rad + 4) * sa);  // outside the circle
         }
     }
-    on.forEach((j, k) => {
+    on.forEach((j, n) => {
         const d = snap.demods[j], u = units[j], L = u.r(d.r) / rs * rad, ph = u.phase(d.phase);
         const ex = cx + L * Math.cos(ph), ey = cy - L * Math.sin(ph);
         c.strokeStyle = c.fillStyle = demodColour(j);
@@ -1859,13 +2273,15 @@ function drawPhasor() {
             c.closePath(); c.fill();
         }
         c.textAlign = "left"; c.textBaseline = "top";
-        c.fillText(`${j + 1}`, sq.ox + 4, sq.oy + 4 + 16 * k);
+        c.fillText(`${j + 1}`, sq.ox + 4, sq.oy + 4 + 16 * n);
     });
+    if (view.zoomed) c.restore();
     c.lineWidth = 1;
     c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "top";
     // the unit at the top right, cut where it would reach the "90°" above the circle (LCK-21)
-    const unitRoom = sq.ox + sq.side - (cx + tw("90°") / 2 + 6);
+    const unitRoom = sq.ox + sq.side - (cxHome + tw("90°") / 2 + 6);
     c.fillText(fitCanvasText(c, `R (${plotUnit(on, ps)})`, unitRoom), sq.ox + sq.side, sq.oy + 4);
+    if (view.zoomed) P.zoomedMark(sq.ox + sq.side - 4, sq.oy + sq.side - 22);  // the top's corners hold the names and R
     if (staleSince) P.stale(...staleTexts());
 }
 
@@ -2348,12 +2764,18 @@ function stripScaleText(v) {
 refreshStripX = scaleControl("li-x", {values: () => STRIP_SPANS, get: () => num("li-span", 30),
     set: v => setField($("li-span"), v)});
 refreshStripY = scaleControl("li-y", {values: () => STRIP_SCALES, get: () => stripScale,
-    set: v => { stripScale = v; stripScaleIn = CalUnits.SYSTEMS[CalUnits.system()].linear; requestDraw("strip"); },
+    set: v => {
+        stripScale = v;
+        stripScaleIn = CalUnits.SYSTEMS[CalUnits.system()].linear;
+        stripZoom.reset("y");  // the y scale control: the y view goes (Section 9.8)
+        requestDraw("strip");
+    },
     text: stripScaleText,
     auto: () => stripAuto ? Math.max(Math.abs(stripAuto.ymin), Math.abs(stripAuto.ymax)) : null,
     fixed: () => $("li-quantity").value === "theta", fixedText: "±180°"});
 ["li-quantity", "li-span", "li-persist", "li-fade"].forEach(id => $(id).addEventListener("change", requestDraw));
 $("li-span").addEventListener("change", sendStatsWindow);
+$("li-span").addEventListener("change", () => stripZoom.reset("x"));  // the time span is the x scale control
 // The units (interfaces.md, Section 22.6): full scale until the user picks volts or sound pressure on this page;
 // units.js keeps the choice for the page and offers only what the calibration in force allows for the inputs.
 // The volume warning of units.js goes to its reserved line under the readout table, beside the values it is about,

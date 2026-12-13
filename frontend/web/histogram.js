@@ -17,6 +17,7 @@
     ];
     const box = $("mt-hist-box");
     let seq = 0, frame = null, plot = null, channels = 0, yAuto = null;
+    let zoom = null, xAxisKey = null, yAxisKey = null;  // the zoom (interfaces.md, Section 9.8) and what its axes showed
 
     const wanted = () => box.open;
 
@@ -183,7 +184,10 @@
     }
 
     function draw() {
-        if (!plot) plot = new Plot($("mt-hist-plot"), 16, () => requestDraw.now("histogram"));
+        if (!plot) {
+            plot = new Plot($("mt-hist-plot"), 16, () => requestDraw.now("histogram"));
+            zoom = zoomButtons("mt-hist-plot", new Zoom(plot, {onChange: schedule}));
+        }
         const P = plot;
         if (!P.visible) return;
         const chans = shownChannels(), show = $("mt-hist-show").value, log = $("mt-hist-scale").value === "log";
@@ -206,7 +210,15 @@
         let vmax = 0, vminPos = Infinity;
         for (const v of vals) for (const x of v) { if (x > vmax) vmax = x; if (x > 0 && x < vminPos) vminPos = x; }
         if (show === "cdf") { vmax = 1; vminPos = Math.min(vminPos, 1e-3); }
-        let Y, yticks = [], ylabel;
+        // another unit or range on the value axis drops its view, another kind or scale of the vertical axis its own
+        const xKey = ax.unit + "|" + $("mt-hist-span").value, yKey = show + "|" + (log ? "log" : "lin");
+        if (xAxisKey !== null && xAxisKey !== xKey) zoom.reset("x");
+        if (yAxisKey !== null && yAxisKey !== yKey) zoom.reset("y");
+        xAxisKey = xKey;
+        yAxisKey = yKey;
+        const xView = zoom.group.x;
+        if (xView) [xlo, xhi] = xView;
+        let Y, yticks = [], ylabel, yHome;
         const pre = CalUnits.prefix(Math.max(Math.abs(xlo), Math.abs(xhi)), ax.unit);
         const densUnit = show === "density" ? `1/${pre.unit}` : show === "cdf" ? "" : "samples";
         if (log) {
@@ -215,6 +227,7 @@
             Y = v => P.ph - (Math.log10(Math.max(v, 10 ** bottom)) - bottom) / (top - bottom) * P.ph;
             for (let e = bottom; e <= top; e++) yticks.push([10 ** e, pow10(e)]);
             ylabel = densUnit;
+            yHome = [10 ** bottom, 10 ** top];
         } else {
             // from 0 to 1 for the cumulative distribution; otherwise to a round value 5 % or more above the largest,
             // kept while the largest stays between 1/1.6 of it and it, so that the axis does not move with each message
@@ -229,8 +242,29 @@
             Y = v => P.ph - v / top * P.ph;
             for (let v = 0; v <= top + step * 1e-6; v += step) yticks.push([v, fmt(v, step)]);
             ylabel = densUnit;
+            yHome = [0, top];
         }
-        P.m.l = labelMargin(P, yticks.map(t => t[1]), 60);
+        // the view (Section 9.8): the value range and the vertical range above unless zoomed; a zoomed vertical axis
+        // has a 1-2-5 step (linear) or the lines of logTicks, its decades labelled and the 2 and 5 only where a decade
+        // is at least 54 px tall (Plot.roomY keeps labels 16 px apart)
+        const view = zoom.view({x: [xlo, xhi], y: yHome, ylog: log});
+        if (view.yZoomed) {
+            const [a, b] = view.y;
+            yticks = [];
+            if (log) {
+                const la = Math.log10(a), lb = Math.log10(b), roomy = P.ph / (lb - la) >= 54;
+                Y = v => P.ph - (Math.log10(Math.max(v, a * 1e-3)) - la) / (lb - la) * P.ph;
+                for (const v of logTicks(a, b)) {
+                    const e = Math.floor(Math.log10(v) + 1e-10), lead = Math.round(v / 10 ** e);
+                    yticks.push([v, lead === 1 ? pow10(e) : roomy || lb - la < 1 ? String(Number(v.toPrecision(3))) : null]);
+                }
+            } else {
+                const t = linearTicks(a, b, 5);
+                Y = v => P.ph - (v - a) / (b - a) * P.ph;
+                for (const v of t.values) yticks.push([v, fmt(v, t.step)]);
+            }
+        }
+        P.m.l = labelMargin(P, yticks.map(t => t[1]).filter(t => t !== null), 60);
         P.begin();
         const X = x => (x - xlo) / (xhi - xlo) * P.pw;
         const xstep = niceStep((xhi - xlo) / pre.scale, 8) * pre.scale;
