@@ -15,8 +15,10 @@ The Allan deviation follows NIST SP 1065 (Riley 2008), Eq. (11) with the level s
 frequency; the error bars use the flicker-noise degrees of freedom of its Table 5 at 68 % confidence. The plots follow
 the plotting note (Arial, the palette, notes outside the axes, 600 dpi PNG and PDF).
 
-Run:  python lockin_gain_stability.py [path to the CSV]
-      (default: ../research_records/lockin_stability/lockin_stream-20261212-231246.csv)
+Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix]]
+      (default: ../research_records/lockin_stability/lockin_stream-20261212-231246.csv, figures without suffix)
+      The record's length is taken from the data; with a suffix the figures are written as
+      framework_lockin_stab_<kind>_<suffix>, so that another record does not overwrite the first one's.
 """
 import json
 import math
@@ -70,7 +72,11 @@ def add_notes(notes_ax, handles, labels, lines, side="right", ncol=1):
                              **style)
 
 
+SUFFIX = ""
+
+
 def export(fig, stem):
+    stem = stem + (f"_{SUFFIX}" if SUFFIX else "")
     FIG.mkdir(parents=True, exist_ok=True)
     fig.savefig(FIG / f"{stem}.png", dpi=600)
     fig.savefig(FIG / f"{stem}.pdf")
@@ -154,7 +160,9 @@ def load(path):
 
 
 def main():
+    global SUFFIX
     csv = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_CSV
+    SUFFIX = sys.argv[2] if len(sys.argv) > 2 else ""
     configure_plot_style()
     print("Plain checks of the deviation code on synthetic data")
     rng = np.random.default_rng(20261212)
@@ -372,7 +380,11 @@ def main():
 
     # ---- Figure 147: the record --------------------------------------------------------------------------------------
     tr = t - t[0]
-    w0, w1 = 3400.0, 3460.0
+    span_s = t[-1] - t[0] + TAU0
+    if SUFFIX == "" and t[0] <= 3400.0 and t[-1] >= 3460.0:
+        w0, w1 = 3400.0, 3460.0  # the first record's minute
+    else:
+        w0 = float(np.round(t[0] + 0.65 * span_s)); w1 = w0 + 60.0  # same relative place in another record
     fig = plt.figure(figsize=(4.2 + 2.0, 3.24), constrained_layout=True)
     ax, nax = fig.subplots(1, 2, width_ratios=[4.2, 2.0])
     nax.axis("off")
@@ -380,7 +392,7 @@ def main():
     l1, = ax.plot(tr, Y[1] * 1e6, color=C1, lw=LW, label="Input 1 (left channel)")
     l2, = ax.plot(tr, Y[2] * 1e6, color=C2, lw=LW, label="Input 2 (right channel)")
     l3, = ax.plot(tr, Yr * 1e6, color=CR, lw=LW, label="Ratio, input 1 / input 2")
-    ax.set_xlim(0, 600)
+    ax.set_xlim(0, span_s)
     ax.set_xlabel(r"Time from the start of the record, $t$ (s)")
     ax.set_ylabel("Level relative to its mean (ppm)")
     add_notes(nax, [l1, l2, l3], [l.get_label() for l in (l1, l2, l3)], [

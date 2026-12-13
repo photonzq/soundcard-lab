@@ -10338,6 +10338,97 @@ of the phases, from the record of Section 53.1.*
 | Phase drift (nrad/min) | $+4.8$ | $+38.6$ | $-33.9$ |
 | Allan deviation of the phase at 1 s and 10 s (nrad) | 24, 15 | 29, 23 | 33, 17 |
 
+### 53.7 A second record at a lower headphone volume: less drift, but not a steadier level
+
+The same wiring and settings were recorded again with the headphone output's volume turned down a little (the record
+is `research_records/lockin_stability/lockin_stream-20261213-013543.csv`; its output is
+`research_records/lockin_gain_stability_lowgain_output.txt`). It has 9018 frames, 902 s without a gap, beginning 1210 s
+after the lock-in stream started, and was analysed by the same script with the suffix `lowgain`
+(`python lockin_gain_stability.py <csv> lowgain`; the length of the record and the place of the minute of Figure 149c are
+taken from the data, and the figures take the suffix). The demodulators are as in Section 53.1, with the same noise
+bandwidth of 0.757 Hz. The levels are $R_1 = 0.335466$ and $R_2 = 0.334415$ FS rms, $-6.48$ and $-6.50$ dBFS (the sine's
+peak at 0.474 and 0.473 of full scale), 5 dB below the first record, and the ratio is now $1.003144$ ($+0.027$ dB): input
+1 has 0.31 % *more* gain than input 2, where it had 0.48 % less. The phases are $+0.25$ and $+0.17$ µrad. A step of the last bit
+is $q = 2^{-25} = 2.98 \times 10^{-8}$ FS at this level, 0.089 ppm of it, and Eq. (212) gives 0.026 ppm, still far below the
+smallest scatter.
+
+**What changed.** Table 105a puts the two records side by side.
+
+- **The warm-up trend is gone, and with it the shared drift.** The straight-line drift is $-134$ ppm/h on input 1 and
+  $+0.4$ ppm/h on input 2, against $-687$ and $-713$ ppm/h. Both channels fell together before; now they move
+  separately, so the ratio no longer cancels anything: its drift is $-134$ ppm/h, 201 % of the common drift of $-67$ ppm/h
+  (it was 3.7 %), and its change over the record, 71 ppm peak to peak, is larger than either channel's (53 and 56 ppm).
+  The two inputs' level deviations are uncorrelated at long times: $c = -0.25$ at 127 s from Eq. (219), where it was 0.92
+  at 114 s. A drift that two channels share is the interface's (converters, references, supply); what they do not share
+  here is at the level of each channel's own path. The first 100 s fall by $-488$ ppm/h on input 1 and the last 100 s by
+  $-1151$ ppm/h on input 2, so the trends are slow wanders over a few minutes (Figure 149a), not one steady drift.
+- **The short-term scatter did not improve; it is about 1.3 to 1.5 times larger.** The Allan deviation at 1 s is 1.43,
+  1.62 and 1.96 ppm for input 1, input 2 and the ratio (0.97, 1.32 and 1.52 before); at 10 s it is 2.0, 3.0 and 3.1 ppm (2.0,
+  2.7 and 2.5). The level's spectrum between 0.02 and 0.3 Hz slopes as $-1.32$ and $-1.57$ (flicker is $-1$), the flicker
+  level read from the deviation at 2 s is $h_{-1} = 2.0 \times 10^{-12}$ and $2.6 \times 10^{-12}$ (the spectrum gives
+  $2.1 \times 10^{-12}$ and $2.3 \times 10^{-12}$), twice and 1.4 times the first record's, and the AM noise in one
+  sideband at 0.1 Hz from the carrier is $-110.1$ and $-108.8$ dBc/Hz ($-113.6$ and $-110.4$). Noise
+  that does not scale with the signal (the converter's own) weighs more against a carrier 5 dB lower: the deviation would
+  rise by 1.8 times and the flicker level by 3.2 times. The deviation at 1 s rose by 1.5 and 1.2 times, less than that,
+  so the level noise is at most partly additive; the volume setting's own contribution cannot be told from two records.
+- **Beyond 100 s the curve flattens instead of rising.** The first record's deviation climbed to 17 ppm at 114 s with the
+  warm-up drift; here it reaches 5.1, 5.7 and 8.6 ppm at 127 s and then falls (5.6, 5.1 and 6.7 ppm at 225 s), the mark of
+  a wander with a time scale of minutes rather than a drift. With the straight line removed the values are 3.8, 5.7 and 7.4
+  ppm at 127 s. The drift as an Allan deviation, Eq. (217), would give only 1.3 ppm at 100 s: it explains little of
+  this record.
+- **The excursions are fewer and, but for the first minute, similar in size.** Beyond six robust standard deviations
+  there are 6 on input 1 and 8 on input 2 in 902 s, against 2 and 14 in 600 s (input 2's rate is 0.009 per second, from
+  0.023). Most lie within the first 50 s (1241 to 1248 s) and include the largest,
+  $-21.7$ ppm (area $-9.8$ ppm s) on input 2 at 1246 s, over 4 times the first record's largest; the rest are 4.3 to 4.9 ppm.
+  Two of them lie within 1 s of one on the other input (none did before) and the residuals' correlation is 0.20 (0.06): the
+  start-up transient is shared, the others are not. The phase residual is 2 % of the level's at the median and 6 % at
+  most (3 % and 3 %), so they are still changes of gain. Input 2's kurtosis is 48.8 (7.0), from the start-up events;
+  cutting the excursions out changes its deviation by 0.04 ppm at 1 s (1.62 to 1.58 ppm) and not at 10 s. No lasting
+  step beyond 5 robust standard deviations (14 and 15 ppm) occurred (the first had one, $-14.3$ ppm).
+- **The phase is five to ten times less steady.** Its Allan deviation at 1 s is 39 and 60 nrad (24 and 29 before; 6.1 and
+  9.5 ps at 1 kHz) and at 10 s 25 and 48 nrad (15 and 23); the peak to peak over the record is 1.37 and 1.83 µrad (0.32
+  and 0.58). The two phases correlate by 0.96 (0.38) and both wander at $+68$ and $+83$ nrad/min, so that their
+  difference drifts by only $-15$ nrad/min (35 nrad at 10 s, 60 nrad at 1 s): a common phase wander of the interface's
+  clock or of the reference of the demodulators, not of one channel's path. The phase difference's deviation is the
+  first record's order at 10 s (35 against 17 nrad) and grows beyond.
+
+![Figure 149a](figures/framework_lockin_stab_record_lowgain.png)
+
+*Figure 149a. The 902 s record at the lower volume: each input's level relative to its mean and the ratio of the two,
+as Figure 147. Script: `scripts_archive/lockin_gain_stability.py`.*
+
+![Figure 149b](figures/framework_lockin_stab_adev_lowgain.png)
+
+*Figure 149b. The Allan deviations of the level and of the phase of the second record, as Figure 149.*
+
+![Figure 149c](figures/framework_lockin_stab_minute_lowgain.png)
+
+*Figure 149c. A minute of the second record (t = 586 to 646 s of the record), each trace with its straight line
+removed, as Figure 148: the level's rms is 3.2 and 3.8 ppm, the phase's 49 and 81 nrad.*
+
+*Table 105a. The second record's numbers against the first's (Table 105), input 1 / input 2 / ratio or difference.*
+
+| Quantity | First record (600 s) | Second record (902 s) |
+|---|---|---|
+| Level, dBFS | $-1.57$ / $-1.53$ / $-0.042$ dB | $-6.48$ / $-6.50$ / $+0.027$ dB |
+| Drift (ppm/h) | $-687$ / $-713$ / $+26$ | $-134$ / $+0.4$ / $-134$ |
+| Allan deviation at 1 s (ppm) | 0.97 / 1.32 / 1.52 | 1.43 / 1.62 / 1.96 |
+| Allan deviation at 10 s (ppm) | 2.01 / 2.71 / 2.48 | 1.99 / 3.01 / 3.13 |
+| Allan deviation at 114 s and 127 s (ppm) | 17.0 / 16.8 / 6.9 | 5.1 / 5.7 / 8.6 |
+| Flicker level $h_{-1}$ from the deviation at 2 s | $8.8 \times 10^{-13}$ / $1.8 \times 10^{-12}$ | $2.0 \times 10^{-12}$ / $2.6 \times 10^{-12}$ |
+| Excursions beyond six robust standard deviations | 2 / 14 | 6 / 8 |
+| Phase Allan deviation at 1 s and 10 s (nrad) | 24, 15 / 29, 23 / 33, 17 | 39, 25 / 60, 48 / 60, 35 |
+| Phase correlation of the two inputs | 0.38 | 0.96 |
+
+**What it says.** Turning the volume down removed the warm-up drift that dominated the first record, and with it the
+use of the ratio as a drift canceller; it did not make the level steadier over seconds, which stayed at 1.4 to 2 ppm
+at 1 s, nor the phase, which got worse. The two records differ in more than the volume, though: the interface had been
+on longer, or shorter, the lock-in stream had run 20 instead of 50 minutes, and the room is not recorded. The drift
+of the first record was therefore the interface's warm-up at the first record's time, and the volume
+setting (a level in the analog stage after the converter) cannot be named as its cause or as the cause of the larger
+flicker. A test that separates them needs the same record repeated at one volume, from a cold start and after hours on,
+and again at the other volume, each with the room's temperature noted.
+
 ## 54. The lock-in history behind Save CSV, kept on disk
 
 A lock-in measurement is often left running for hours or days, a drift or an aging test, and its record is then
