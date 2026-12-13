@@ -1,9 +1,10 @@
-"""Figure of the performance review's section on slow links: how late the spectrogram's rows reached a page that read
+"""Figure 5 of the performance review's section on slow links: how late the spectrogram's rows reached a page that read
 at 2 and at 0.5 Mbit/s (slow_link_lag.py's printed lines: for each window of about 5 s, the smallest and the largest
-lag), against the time since the slow reading began, with the lag at which the 2 MiB budget drains at each rate's
-half share. In the style of the plotting guide.
+lag), against the time since the slow reading began: without a limit (the gateway as it was, dashed) and with the
+time series' age limit of 2 s and a page's socket holding at most 131072 bytes unsent (solid). In the style of the
+plotting guide.
 
-    python fig_slow_link_lag.py <lag-2000.txt> <lag-500.txt> <figures folder>"""
+    python fig_slow_link_lag.py <none, 2 Mbit/s> <none, 0.5 Mbit/s> <limits, 2 Mbit/s> <limits, 0.5 Mbit/s> <figures>"""
 import pathlib
 import re
 import sys
@@ -35,27 +36,26 @@ def windows(path):
     return t, lo, hi
 
 
-cases = [("2 Mbit/s", 2.0, COLORS["primary"], windows(sys.argv[1])),
-         ("0.5 Mbit/s", 0.5, COLORS["warm_accent"], windows(sys.argv[2]))]
-out = pathlib.Path(sys.argv[3])
+cases = [("2 Mbit/s, no limit", COLORS["primary"], (0, (5, 2)), windows(sys.argv[1])),
+         ("0.5 Mbit/s, no limit", COLORS["warm_accent"], (0, (5, 2)), windows(sys.argv[2])),
+         ("2 Mbit/s, age limit and cap", COLORS["primary"], "-", windows(sys.argv[3])),
+         ("0.5 Mbit/s, age limit and cap", COLORS["warm_accent"], "-", windows(sys.argv[4]))]
+out = pathlib.Path(sys.argv[5])
 fig = plt.figure(figsize=(4.2 + 1.9, 3.24), constrained_layout=True)
 ax, notes = fig.subplots(1, 2, width_ratios=[4.2, 1.9])
 notes.axis("off")
-budget_bits = 2 * 1048576 * 8
-for label, mbps, colour, (t, lo, hi) in cases:
+for label, colour, style, (t, lo, hi) in cases:
     ax.fill_between(t, lo, hi, color=colour, alpha=0.24, linewidth=0, label="_nolegend_")
-    ax.plot(t, hi, "o-", color=colour, linewidth=1.5, markersize=3, label=f"{label}, largest in each window")
-    drain = budget_bits / (mbps * 1e6 / 2)  # the time-series lane gets every second turn
-    ax.axhline(drain, color=colour, linestyle=(0, (5, 2)), linewidth=1.5,
-               label=f"{label}: 2 MiB at half the rate, {drain:.0f} s")
+    ax.plot(t, hi, color=colour, linestyle=style, linewidth=1.5, marker="o", markersize=3, label=label)
 ax.set_xlabel("Time reading slowly, $t$ (s)")
 ax.set_ylabel("Lag of the spectrogram's rows (s)")
 ax.set_xlim(0, 60)
-ax.set_ylim(0, 75)
+ax.set_ylim(0, 50)
 leg = notes.legend(*ax.get_legend_handles_labels(), loc="upper left", bbox_to_anchor=(0.0, 1.0), borderaxespad=0.0,
                    borderpad=0.0)
 notes.annotate("Main page's views (scope, spectrum,\nspectrogram), 64 kB receive buffer;\n"
-               "band: smallest to largest lag in\neach window of about 5 s",
+               "line: largest lag in each window of\nabout 5 s, band: from the smallest;\n"
+               "limits: --series-age 2,\n--tcp-unsent 131072",
                xy=(0.0, 0.0), xycoords=leg, xytext=(0, -10), textcoords="offset points", ha="left", va="top",
                linespacing=1.5)
 for ext in ("png", "pdf"):

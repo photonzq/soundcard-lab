@@ -1508,10 +1508,11 @@ board's memory (eight pages, 16 MiB). The memory a page holds is therefore its n
 must-deliver messages beyond the budget for at most 5 s (stalls, below); a backlog past 8 budgets (16 MiB) with more
 than one message waiting gives the page up at once.
 
-**The age limit.** The budget alone lets time series reach a slow page as late as the budget takes to drain: 2 MiB at
-half of the link's rate (the lanes' turns), 11 s at 3 Mbit/s. Measured with a page that reads at a fixed rate
-(performance_review.md, The server end and slow links), the spectrogram's rows came 14 to 15 s late at 2 Mbit/s, and
-48 s late and still falling behind after a minute at 0.5 Mbit/s. A time-series message therefore also goes once it has
+**The age limit.** The budget alone lets time series wait for a slow page as long as the budget takes to drain: 2 MiB
+at half of the link's rate (the lanes' turns), 11 s at 3 Mbit/s, on top of what the kernel holds (the socket's cap,
+below). Measured with a page that reads at a fixed rate (performance_review.md, The server end and slow links), with
+neither limit, the spectrogram's rows came 14 to 15 s late at 2 Mbit/s, and 48 s late and still falling behind after a
+minute at 0.5 Mbit/s. A time-series message therefore also goes once it has
 waited longer than the age limit, 2 s by default (the user's choice), set with the gateway's option `--series-age`
 (seconds, 0 for no limit, at most 3600). Its age counts from when it entered the page's queue; spectrogram rows joined
 at the page's rate are as old as their oldest row. The gateway drops what is too old when the page's writer takes its
@@ -1519,6 +1520,16 @@ next message, and when the queue's service runs; such drops are reported and mar
 report, below; the break flag of the next rows). A page on a slow link then sees gaps instead of a growing delay, while
 on a LAN a pause of the link shorter than the limit loses nothing. Newest-only and must-deliver messages are never
 dropped for their age.
+
+**The socket's cap.** The writer counts a message as sent once the operating system has taken it, and Linux takes
+megabytes for a slow page (2.5 MB unsent for a page reading at 0.5 Mbit/s, 40 s of delay that no limit in the gateway
+reached). A page's socket therefore holds at most 131072 bytes unsent, the gateway's option `--tcp-unsent` (bytes, 0
+for the system's own, at most 16777216; the user's choice), passed to CivetWeb's local option `tcp_notsent_lowat`
+(gateway/README.md, "CivetWeb"): TCP_NOTSENT_LOWAT on Linux and macOS, which leaves the bytes in flight free, so that
+a fast link is not slowed; the send buffer's size on Windows. The backlog of a slow page then stays in its queue, where
+the age limit and the budget act. Measured with both (performance_review.md, The server end and slow links): the
+spectrogram's rows 2.7 to 3.2 s late at 2 Mbit/s and 5.0 to 6.7 s at 0.5 Mbit/s, level, instead of 14 to 15 s and
+48 s and rising.
 
 When spectrogram rows are dropped for a page, the first row sent to it after them has bit 0 of its row flag set (the
 break of Section 8's spectrogram layout), in a copy for that page, so that the page's history shows the gap where it is.
