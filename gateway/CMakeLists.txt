@@ -154,13 +154,18 @@ if(WIN32)
 endif()
 
 # The checks: one program per file in checks/, printing value, reference, error and tolerance for each check.
+# Excluded from the default build so default builds only compile production targets (gateway, recorder); build a
+# single check with `--target <name>` or all of them with `--target gateway_checks`.
 file(GLOB GATEWAY_CHECKS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/checks/*_check.cpp")
+set(GATEWAY_CHECK_TARGETS "")
 foreach(check_src ${GATEWAY_CHECKS})
     get_filename_component(check_name "${check_src}" NAME_WE)
-    add_executable(${check_name} "${check_src}")
+    add_executable(${check_name} EXCLUDE_FROM_ALL "${check_src}")
     target_link_libraries(${check_name} PRIVATE gateway_lib)
     if(NOT GATEWAY_SOURCE_WEB)  # the checks serve the source tree's pages; they are never part of a package
         target_compile_definitions(${check_name} PRIVATE GATEWAY_DEFAULT_WEB="${WEB_DIR}")
     endif()
+    list(APPEND GATEWAY_CHECK_TARGETS ${check_name})
 endforeach()
 add_dependencies(recorder_check recorder)
+add_custom_target(gateway_checks DEPENDS ${GATEWAY_CHECK_TARGETS})
