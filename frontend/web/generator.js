@@ -2224,7 +2224,9 @@ function drawFreq() {
     // (half the rate by default), on either axis; no highest frequency above half the rate offered
     fitFreqLists($("pv-fmax"), rate);
     const [lo, hi] = freqLimits($("pv-fmin"), $("pv-fmax"));
-    const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192, lo, hi);
+    // before the first frame, the bin of the length chosen
+    const ax = freqAxisOf($("pv-xaxis").value === "log", rate,
+                          specFrame ? specFrame.dx : rate / (parseInt($("pv-nfft").value, 10) || 32768), lo, hi);
     const pu = previewUnits(), top = spectrumTop(pu), bottom = top + parseFloat($("pv-bottom").value);
     const X = f => ax.frac(f) * P.pw;
     const Y = v => (top - v) / (top - bottom) * P.ph;
