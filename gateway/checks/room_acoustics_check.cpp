@@ -51,7 +51,7 @@ static const double kFs = 48000.0, kPi = 3.14159265358979323846;
 
 // A standard normal value from mt19937's raw 32-bit outputs (Box-Muller). Not std::normal_distribution: its algorithm
 // is each library's own (libstdc++'s polar method and MSVC's give different values from the same seed), so the rooms,
-// and whether a statistical check passed, differed between compilers (framework plan, Section 47.6).
+// and whether a statistical check passed, differed between compilers (framework plan, Section 47).
 struct PortableNormal {
     bool have = false;
     double next = 0.0;
@@ -70,7 +70,7 @@ struct PortableNormal {
 };
 
 // One room's bias and standard deviation over 1000 independent rooms of the kind the full impulse below builds
-// (notes/framework/scripts_archive/room_acoustics_stats.cpp, seeds from 20000; framework plan, Section 47.6, Table 99):
+// (notes/framework/scripts_archive/room_acoustics_stats.cpp, seeds from 20000; framework plan, Section 47, Table 109):
 // T30 relative to T for the broadband and the octaves from 63 Hz to 8 kHz; the broadband's C50 (dB), C80 (dB), D50 and
 // Ts (ms) against the exponential's exact values (their bias is the direct sound's: 3.6 % of the energy, 2 ms early).
 static const double kT30Bias[9] = {0.0002, 0.0254, 0.0143, 0.0043, 0.0033, 0.0026, 0.0005, 0.0005, 0.0004};

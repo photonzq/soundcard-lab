@@ -744,3 +744,11 @@ vert`, so the row is one line again. | Historical |
 | `lockin_history/notes_lockin_history.py` | Inserts plan Section 54 from `section54.md` beside it, before the References. | Historical |
 | `lockin_history/section54.md` | The text of plan Section 54, as inserted. | Plan |
 | `lockin_history/renumber_section54.py` | Renumbers the section from 53 to 54 after another section took 53 on main: its equations (to 222 to 225), tables (106 to 108) and figures (150 to 152), and "Section 54" in this change's comments, interfaces paragraph, scripts and index rows. | Historical |
+| `room_acoustics_stats.cpp` | The scatter and bias of `room_acoustics()`'s decay times and clarity over many synthetic rooms of the check's kind (Section 47), with the check's portable generator, libstdc++'s normal distribution reproduced, or the build's own; copy it into `gateway/checks` as a `*_check.cpp` to build it. | Printed; Table 109 via `room_stats_data.py` |
+| `room_acoustics_gccnoise.cpp` | `room_acoustics_check.cpp` as it was before its noise was made portable, with libstdc++'s normal distribution reproduced, so that gcc's failure shows on any compiler (the eight-room mean at 250 Hz, 0.0549 against 0.04). | Printed |
+| `room_stats_data.py` | The 1000-room statistics as `room_acoustics_stats.cpp` printed them (generator 0, seeds from 20000). | Imported by the two below |
+| `room_tolerance_numbers.py` | Check runner (instant): the constants of Eq. (227), the fits of Eq. (229), Jensen's term, and each statistical check's old and new tolerance with its margin and chance of failing. | Tables 109 and 110, Eqs. (227) to (230) |
+| `fig_room_stats.py` | One room's scatter of EDT, $T_{20}$ and $T_{30}$ against $BT$, and the bias of $T_{30}$'s mean over ISO's range and the fixed window. | Figure 153, `framework_room_stats` |
+| `room_stats_notes.py` | Writes Section 47's paragraphs on the check's failure, the scatter and the bias, corrects its Checks paragraph, and adds these rows. | Historical |
+
+| `room_stats_renumber.py` | Renumbers this work's equations, tables and figure after Section 54 took the same numbers on main, maps the scripts' equation references to the plan's, and resolves the README's conflict. | Historical |
