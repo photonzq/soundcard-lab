@@ -2736,7 +2736,8 @@ correlation's window.
 
 *Figure 43. The chosen way to measure the offset: the gateway plays a short noise burst through a loopback (a cable, or
 the room), reads both rings, and finds the offset by correlation in a window round the coarse value from the time
-stamps, with a parabola for the fraction of a frame; the result goes to the engine and into the state with its
+stamps. The phase slope supplies the fraction of a frame, with a parabola as fallback (Section 24.6).
+The result goes to the engine and into the state with its
 sessions. Drawing: `scripts_archive/fig_feedback_delta.py`.*
 
 ![Figure 44](figures/framework_delta_fra.png)
@@ -2812,6 +2813,107 @@ window's DC lobe, excluded from spectrum measurements.
 | Acceptance | Peak over the next peak at least 2, 3 or 5 | A wrong offset against a refused measurement in a reverberant room |
 | When to measure | On the user's command only; or offered after each reopen | No unexpected sound against an offset that is always current |
 | Refinement | None; the phase slope of Eq. (45) through a loopback | A fraction to about 0.02 frames (Table 27) against a finer one at high frequencies |
+
+### 24.6 Fractional alignment of a stepped-sine run and the length of its pilot
+
+**Result on the E2x2.** In a cabled single-channel measurement, the FRA pilot and the separate noise-burst
+measurement in Section 24.5 agreed on the nearest frame. Fitting a parabola to the pilot's correlation peak
+left the two estimates 0.137 frame apart at 48 kHz and 0.117 frame apart at 192 kHz. Fitting the phase slope
+of the aligned pilot reduced those differences to 0.00944 and 0.0227 frame, respectively. These are individual
+comparisons within one stream session per pair, with a new run for each method. Both estimates include the
+analog path. Their difference tests agreement, not absolute delay accuracy. An independent whole-burst
+correlation of the two rings found the same nearest frame as the gateway at all six E2x2 rates.
+
+A timing error of $\epsilon$ frames rotates a single-channel result at frequency $f$ by
+$360^\circ(f/f_s)\epsilon$ in magnitude. Thus at 80 kHz with $f_s=192$ kHz the two estimates implied
+$17.55^\circ$ difference before the change and $3.41^\circ$ after it. Normalizing to zero at 1 kHz removes
+the phase error at that frequency only. The remaining rotation scales with $f-1\,\mathrm{kHz}$. For a
+two-channel ratio the common delay cancels, provided the two channels share the sampling clock and alignment.
+
+**Estimator.** The stepped run opens with 350 ms of broadband uniform noise with 5 ms edge tapers,
+followed by 100 ms of silence. A single sine at $f$ would give the delay only modulo $f_s/f$ frames,
+or 192 frames for a 1 kHz sine sampled at 192 kHz. Extending such a sine cannot resolve that ambiguity.
+The broadband pilot identifies the integer displacement $m$ by maximizing the absolute cross-correlation.
+The peak can be negative on an inverting path. Even for ideal full-band white noise the expected correlation
+near a fractional delay is sinc-shaped, so a parabola through three samples can have a systematic error.
+
+The stepped FRA takes the DFTs $X_k$ and $Y_k$ of the rendered pilot and the equal-length capture starting
+at the integer peak. This crop removes $m$ and excludes the later sine steps. The gateway instead removes
+$m$ by multiplying its cross-spectrum by $\exp(j2\pi km/N)$. For the FRA let $s$ be the sign of the peak,
+$\omega_k=2\pi k/N$ in radians per frame and $\delta$ the remaining fraction of a frame. For a pure delay
+and a real gain $g$ with sign $s$,
+
+$$
+Y_k=gX_k e^{-j\omega_k\delta}, \qquad
+C_k=sX_k^*Y_k=|g|\,|X_k|^2 e^{-j\omega_k\delta}, \qquad
+\phi_k=\arg C_k=-\omega_k\delta .
+$$
+
+The sign correction is confined to the delay fit. The measured response retains its polarity.
+Since $|\delta|\leq 1/2$ and $0\leq\omega_k\leq\pi$, the ideal residual phase lies within
+$\pm\pi/2$ without unwrapping. The fit skips DC and bins below 10 percent of the largest cross-spectrum
+magnitude. With weights $w_k=|C_k|$ over the retained bins, the objective and its stationary point are
+
+$$
+J(d)=\sum_k w_k(\phi_k+\omega_k d)^2,\qquad
+J'(d)=2\sum_k w_k\omega_k\phi_k+2d\sum_k w_k\omega_k^2=0,
+$$
+
+$$
+\widehat{\delta}=-\frac{\sum_k w_k\omega_k\phi_k}{\sum_k w_k\omega_k^2},
+\qquad J''(d)=2\sum_k w_k\omega_k^2>0 .
+$$
+
+The parabola remains the fallback if fewer than eight bins qualify, the denominator vanishes or the fit
+exceeds half a frame. In `engine/diagnostics/core_checks.cpp` an independent Fourier shift of 321.35 frames
+followed by a separate tone gave the programmed delay within $10^{-8}$ frame for either polarity. The
+hardware comparison in `frontend/checks/loopback_page_check.py` allows 0.08 frame between the two estimates.
+
+**Would longer help?** Write $\phi_k=-\omega_k\delta+b_k+\eta_k$, where $b_k$ is the phase left by the
+path's frequency response and $\eta_k$ is random phase error. Substituting into the fit gives
+
+$$
+\widehat{\delta}-\delta =
+-\frac{\sum_k w_k\omega_k b_k}{\sum_k w_k\omega_k^2}
+-\frac{\sum_k w_k\omega_k\eta_k}{\sum_k w_k\omega_k^2}.
+$$
+
+For fixed weights and independent zero-mean errors of variance $\sigma_k^2$, the second term has variance
+$\sum_k w_k^2\omega_k^2\sigma_k^2/(\sum_k w_k\omega_k^2)^2$. With a fixed usable bandwidth, comparable
+per-bin SNR and weights normalized to a common scale, the numerator grows approximately as the number of
+independent bins and the denominator as its square. That number grows with duration $T$, so the standard
+deviation falls approximately as $1/\sqrt{T}$. The first term can approach a nonzero constant.
+
+`scripts_archive/e2x2_rate/pilot_duration.py` isolates this effect in 128 synthetic trials per duration
+at 192 kHz. Each trial uses a fresh tapered uniform pilot, a known 0.30-frame residual delay, and independent
+Gaussian noise at 20 dB nominal power SNR. It gives the fit the correct integer lag. The second path adds a
+copy of amplitude 0.12 delayed by two frames, so its transfer function has an extra factor
+$1+0.12 e^{-j2\omega}$. Error is relative to the direct path. The simulation varies the pilot realization,
+whereas the FRA uses a fixed seed. These figures describe the model and do not predict the E2x2 noise floor.
+
+| Pilot length | Frames | Pure delay, standard deviation (frames) | With echo, mean error (frames) | With echo, standard deviation (frames) |
+|---:|---:|---:|---:|---:|
+| 87.5 ms | 16,800 | 0.000571 | −0.01806 | 0.000771 |
+| 350 ms | 67,200 | 0.000263 | −0.01808 | 0.000388 |
+| 700 ms | 134,400 | 0.000173 | −0.01802 | 0.000292 |
+| 1400 ms | 268,800 | 0.000133 | −0.01802 | 0.000200 |
+
+Extending the pilot from 350 ms to 1.4 s halved the random scatter and cost 1.05 s per run. The echo
+bias stayed near 0.018 frame, equivalent to $2.7^\circ$ at 80 kHz. Keep the 350 ms default pending a
+paired hardware comparison. To isolate duration, alternate 350 ms and 1.4 s on the same open streams
+at fixed level, compare repeated offsets against the digital return, and examine residual phase versus
+frequency. If a smooth phase curvature persists, a fitted scalar delay cannot remove it. Use a measured
+loopback response for frequency-dependent correction.
+
+**A later phase step.** The separate 1 kHz gain-stability run started at 19:50:25 UTC on 13 December
+2026 (`frontend/checks/e2x2_gain_stability.py`, −1 dBFS on outputs 1 and 2, 192 kHz sampling, 10 Hz
+lock-in output). The first CSV time was 8.0 s. Near capture time 26.8 s both demodulators rotated by
+about $-90^\circ$. The stream counters showed no gaps or clipping. Levels returned to approximately
+−20.824 and −20.968 dBFS after a brief dip of about 2.99 dB. A low-pass filter averaging two equal
+phasors a quarter cycle apart gives $|(1-j)/2|=1/\sqrt{2}$ at the midpoint, a 3.01 dB dip even for
+constant amplitude. This is consistent with the observed transient. The cause of the step remains open.
+Inspect the original X and Y values and treat the settling interval separately in gain-drift analysis.
+A longer pilot at startup cannot track a subsequent phase change.
 
 ## 25. HP's dynamic signal analysers compared
 
