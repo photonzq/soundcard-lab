@@ -2743,7 +2743,7 @@ console.log("the triggered averages");
           /Vector: 64 of 64 FFT frames; noise not locked to the trigger about 18\.1 dB down, complete/.test(st) ? 1 : 0, 1, 0);
 }
 
-// ---- Reopen after a lost device (framework_plan.md, Section 58) --------------------------------------------------------
+// ---- Reopen after a lost device (framework_plan.md, Section 61) --------------------------------------------------------
 deliver(JSON.stringify(state0));
 check("Reopen: disabled while the input and the output run (1 = yes)",
       elements["in-reopen"].disabled === true && elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);

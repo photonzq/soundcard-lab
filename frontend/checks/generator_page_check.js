@@ -2293,7 +2293,7 @@ console.log("the preview's phase trigger");
           !dg().some(e => e.className.split(" ").includes("held")) && !juncs().some(c => c.disabled) ? 1 : 0, 1, 0);
 }
 
-// ---- Reopen after a lost output device (framework_plan.md, Section 58) --------------------------------------------------
+// ---- Reopen after a lost output device (framework_plan.md, Section 61) --------------------------------------------------
 {
     const lost = JSON.parse(stateMsg(stream("output", 2), srcs));
     deliver(JSON.stringify(lost));

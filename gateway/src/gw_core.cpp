@@ -430,7 +430,7 @@ static void check_stream() {
     static const char* const kSilentWhy = "Every sample of every input channel is exactly zero. A muted capture switch "
         "(alsamixer, F4 for the capture controls) or a disconnected input gives zeros.";
 #endif
-    // A lost device (plan Section 58): the engine keeps running, the stream's slot open in "device lost" or "error"
+    // A lost device (plan Section 61): the engine keeps running, the stream's slot open in "device lost" or "error"
     // with every result as it was, so the status names the device and what to do, before the input's other conditions.
     const int oslot = gw_output_slot();
     const StreamStatus* os = oslot >= 0 ? &G->state.streams[oslot] : nullptr;

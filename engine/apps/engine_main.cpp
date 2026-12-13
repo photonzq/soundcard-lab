@@ -666,7 +666,7 @@ int main(int argc, char** argv) {
             have_gen = false;
         }
     };
-    // An output whose device was lost stays open, its thread ended (plan Section 58): it plays nothing until reopened.
+    // An output whose device was lost stays open, its thread ended (plan Section 61): it plays nothing until reopened.
     auto output_running = [&]() { return rslot >= 0 && rend.load() < 0; };
     if (!o.no_render) {
         if (!render_open(ren_id, o.render_share, err, sizeof(err))) {
@@ -1056,7 +1056,7 @@ int main(int argc, char** argv) {
         return ok;
     };
     // SCM_TEST_DEVICE_LOSS=input:S or output:S: that stream ends S seconds after the start as a lost device would,
-    // to check the path below without unplugging anything (plan Section 58).
+    // to check the path below without unplugging anything (plan Section 61).
     int loss_test = -1;  // 0 the input, 1 the output; -1 none
     uint64_t loss_test_ms = 0;
     if (const char* lt = std::getenv("SCM_TEST_DEVICE_LOSS")) {
@@ -1093,7 +1093,7 @@ int main(int argc, char** argv) {
             case CMD_TONE_SET:
             case CMD_TONE_OFF: {
                 if (!output_running()) {
-                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "the output device was disconnected");
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 if (r->target >= kMaxTones) {
@@ -1425,7 +1425,7 @@ int main(int argc, char** argv) {
                 break;
             case CMD_SOURCE_SET: {
                 if (!output_running()) {
-                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "the output device was disconnected");
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 if (r->target >= kMaxSourceSlots) {
@@ -1599,7 +1599,7 @@ int main(int argc, char** argv) {
             case CMD_SOURCE_OFF:
             case CMD_SOURCE_BURST: {
                 if (!output_running()) {
-                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "the output device was disconnected");
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 if (r->target >= kMaxSourceSlots) {
@@ -1634,7 +1634,7 @@ int main(int argc, char** argv) {
             }
             case CMD_SOURCE_STATUS:
                 if (!output_running()) {
-                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "the output device was disconnected");
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 r->results[0] = static_cast<double>(queue->slot_playing.load(std::memory_order_relaxed));
@@ -1747,7 +1747,7 @@ int main(int argc, char** argv) {
             case CMD_GEN_FILTER_APPLY:
             case CMD_GEN_FILTER_OFF: {  // a filter on each generator source (interfaces.md, Section 25.3)
                 if (!output_running()) {
-                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "the output device was disconnected");
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
                 if (r->target >= kGfSlots) {
@@ -2322,7 +2322,7 @@ int main(int argc, char** argv) {
                     c.out_max = r->args[4];
                     c.slew = r->args[5];
                     if (!output_running()) {
-                        fail(r, &status, 1, rslot < 0 ? "no output stream to act on" : "the output device was disconnected");
+                        fail(r, &status, 1, rslot < 0 ? "no output stream to act on" : "output device disconnected");
                         break;
                     }
                     if (!ctl_set(g_ctl, &c)) {
@@ -2577,8 +2577,8 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (in.end.load() >= 0 || (!external && !output_running())) {
-                    fail(r, &status, 1, in.end.load() >= 0 ? "the input device was disconnected"
-                                                           : "the output device was disconnected");
+                    fail(r, &status, 1, in.end.load() >= 0 ? "input device disconnected"
+                                                           : "output device disconnected");
                     break;
                 }
                 if (fra.worker.joinable()) {
@@ -2902,7 +2902,7 @@ int main(int argc, char** argv) {
             }
             loss_test = -1;
         }
-        // A stream whose device was lost, or that failed, while the engine runs (plan Section 58): its slot stays open
+        // A stream whose device was lost, or that failed, while the engine runs (plan Section 61): its slot stays open
         // in that state with its mappings, the results and the live processing as they were, so that every result can
         // still be read and exported; the engine keeps running, and codes 60 and 64 reopen the stream.
         if (in.slot < 0 || in.end.load() < 0) in_lost_said = false;

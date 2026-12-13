@@ -1912,7 +1912,7 @@ function cardId(list, id) {
     return d ? isCard(d) : String(id).startsWith("hw:");
 }
 
-// Reopen (plan Section 58): enabled while a stream is lost or failed, the engine running on with its results; it opens
+// Reopen (plan Section 61): enabled while a stream is lost or failed, the engine running on with its results; it opens
 // the same device in the mode shown again.
 const streamGone = s => !!s && (s.state === "device lost" || s.state === "error");
 function showReopen(id, s) {

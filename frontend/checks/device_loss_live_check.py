@@ -1,5 +1,5 @@
 """Live check: a lost audio device leaves the engine running, the results exportable, and the stream reopenable
-(notes/framework/framework_plan.md, Section 58; interfaces.md, Section 8.3).
+(notes/framework/framework_plan.md, Section 61; interfaces.md, Section 8.12).
 
 Two runs, each with its own engine started in shared mode with SCM_TEST_DEVICE_LOSS, which ends one stream a few
 seconds after the start exactly as a lost device ends it (its thread stopped, LOOP_DEVICE_LOST, EV_DEVICE_LOST):
@@ -7,8 +7,8 @@ seconds after the start exactly as a lost device ends it (its thread stopped, LO
 - the input: the input stream turns "device lost" and the engine keeps beating; every page's status names the device
   as an error; the scope's and the spectrum's CSV downloads still answer with the results the engine had; Reopen (the
   input in its mode, the same device) brings the stream back to "running" and the status off "error";
-- the output: the output stream turns "device lost"; the status names it; a tone is refused with "the output device
-  was disconnected"; Reopen (the output in its mode, the same device) brings it back.
+- the output: the output stream turns "device lost"; the status names it; a tone is refused with "output device
+  disconnected" (the engine's reply holds 31 characters); Reopen (the output in its mode, the same device) brings it back.
 
 No tone has to reach the input, so the check runs without a loopback cable; it needs an input and an output device and
 no other engine running. Each check prints value, reference, error and tolerance.
@@ -135,8 +135,8 @@ async def run_output(page, http, port, after):
                f"{st.get('level')}: {st.get('status')}")
     check_true("the engine keeps running", st.get("engine") is not None)
     await page.send(type="tone", on=True, freq_hz=1000.0, dbfs=-30.0, channels=1, lock_fft_bin=False)
-    ok = await page.wait(lambda s: "output device was disconnected" in ((s.get("tone") or {}).get("message") or ""), 5)
-    check_true("a tone is refused: 'the output device was disconnected'", ok,
+    ok = await page.wait(lambda s: "output device disconnected" in ((s.get("tone") or {}).get("message") or ""), 5)
+    check_true("a tone is refused: 'output device disconnected'", ok,
                str((page.state.get("tone") or {}).get("message")))
     mode = (st.get("output") or {}).get("share_mode", "shared")
     await page.send(type="output", mode=mode, device="")  # the Reopen button: the same device

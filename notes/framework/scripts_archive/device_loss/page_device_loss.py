@@ -1,4 +1,4 @@
-"""Reopen on the pages after a lost device (framework_plan.md, Section 58).
+"""Reopen on the pages after a lost device (framework_plan.md, Section 61).
 
 index.html and app.js: a Reopen button in the main page's Input panel and in its Output panel, beside "Refresh the
 device list", enabled only while that stream is "device lost" or "error" (the engine runs on with its results). Input:
@@ -18,7 +18,7 @@ OUT_TITLE = ("Opens the same output device again, in the mode shown, after it wa
              "then.")
 
 JS_COMMON = '''
-// Reopen (plan Section 58): enabled while a stream is lost or failed, the engine running on with its results; it opens
+// Reopen (plan Section 61): enabled while a stream is lost or failed, the engine running on with its results; it opens
 // the same device in the mode shown again.
 const streamGone = s => !!s && (s.state === "device lost" || s.state === "error");
 function showReopen(id, s) {

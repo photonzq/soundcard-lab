@@ -1,4 +1,4 @@
-"""The engine keeps running when an audio device is lost (framework_plan.md, Section 58).
+"""The engine keeps running when an audio device is lost (framework_plan.md, Section 61).
 
 engine/apps/engine_main.cpp:
 - A stream whose loop ends while the engine runs (a lost device, LOOP_DEVICE_LOST, or a failure, LOOP_ERROR) no longer
@@ -6,8 +6,8 @@ engine/apps/engine_main.cpp:
   mapping, the results mapping and the live processing stay as they were, so that every result can still be read and
   exported. A running FRA is cancelled; the output's tones and sources are let go. The engine says which device and
   what to do. Codes 60 and 64 reopen the stream, the lost one by default.
-- The commands that play something ask whether the output is running (output_running), not only open, and say "the
-  output device was disconnected" when it is not; the FRA also needs a running input.
+- The commands that play something ask whether the output is running (output_running), not only open, and say "output
+  device disconnected" when it is not (a reply holds 31 characters); the FRA also needs a running input.
 - SCM_TEST_DEVICE_LOSS=input:S or output:S ends that stream S seconds after the start as a lost device would (its
   thread stopped, the end LOOP_DEVICE_LOST, the event EV_DEVICE_LOST), so that the path can be checked without
   unplugging anything.
@@ -33,7 +33,7 @@ def main():
     # output_running beside the output's other steps
     rep("""    if (!o.no_render) {
         if (!render_open(ren_id, o.render_share, err, sizeof(err))) {""",
-        """    // An output whose device was lost stays open, its thread ended (plan Section 58): it plays nothing until reopened.
+        """    // An output whose device was lost stays open, its thread ended (plan Section 61): it plays nothing until reopened.
     auto output_running = [&]() { return rslot >= 0 && rend.load() < 0; };
     if (!o.no_render) {
         if (!render_open(ren_id, o.render_share, err, sizeof(err))) {""")
@@ -44,13 +44,13 @@ def main():
                     break;
                 }""",
         """                if (!output_running()) {
-                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "the output device was disconnected");
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }""", count=6, first=5)  # the sixth, code 64's, must still reopen a lost output
     rep("""                    if (rslot < 0) {
                         fail(r, &status, 1, "no output stream to act on");""",
         """                    if (!output_running()) {
-                        fail(r, &status, 1, rslot < 0 ? "no output stream to act on" : "the output device was disconnected");""")
+                        fail(r, &status, 1, rslot < 0 ? "no output stream to act on" : "output device disconnected");""")
     rep("""                if (!live_ready || (!external && rslot < 0)) {
                     fail(r, &status, 1, "FRA needs input and output");
                     break;
@@ -60,8 +60,8 @@ def main():
                     break;
                 }
                 if (in.end.load() >= 0 || (!external && !output_running())) {
-                    fail(r, &status, 1, in.end.load() >= 0 ? "the input device was disconnected"
-                                                           : "the output device was disconnected");
+                    fail(r, &status, 1, in.end.load() >= 0 ? "input device disconnected"
+                                                           : "output device disconnected");
                     break;
                 }""")
 
@@ -70,7 +70,7 @@ def main():
         observe_stop();
         fra_poll(fra, queue, host.results);""",
         """    // SCM_TEST_DEVICE_LOSS=input:S or output:S: that stream ends S seconds after the start as a lost device would,
-    // to check the path below without unplugging anything (plan Section 58).
+    // to check the path below without unplugging anything (plan Section 61).
     int loss_test = -1;  // 0 the input, 1 the output; -1 none
     uint64_t loss_test_ms = 0;
     if (const char* lt = std::getenv("SCM_TEST_DEVICE_LOSS")) {
@@ -107,7 +107,7 @@ def main():
             }
             loss_test = -1;
         }
-        // A stream whose device was lost, or that failed, while the engine runs (plan Section 58): its slot stays open
+        // A stream whose device was lost, or that failed, while the engine runs (plan Section 61): its slot stays open
         // in that state with its mappings, the results and the live processing as they were, so that every result can
         // still be read and exported; the engine keeps running, and codes 60 and 64 reopen the stream.
         if (in.slot < 0 || in.end.load() < 0) in_lost_said = false;
