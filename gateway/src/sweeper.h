@@ -37,8 +37,9 @@ void sweep_set_fra_phase_hook(const char* (*fra_phase)());
 void sweep_set_source_stopped_hook(void (*stopped)(int k));
 
 // Optional richer generator integration (wired once the generator part is present): shared-output warning, tone 0 and
-// engine source k (kSweepTwinSource) save/restore and "in use by the sweep" message. When absent, tone 0 falls back
-// to the store's "tone" object and source 7 restores via CMD_SOURCE_OFF + source_stopped_hook.
+// the two tones' engine source k save/restore, "in use by the sweep" message, and which sources are busy. When
+// absent, tone 0 falls back to the store's "tone" object, the source restores via CMD_SOURCE_OFF +
+// source_stopped_hook, and every source counts as free.
 struct SweepSavedTone {
     bool on;
     double freq_hz, dbfs, phase_deg;
@@ -58,6 +59,8 @@ struct SweepGeneratorHooks {
     void (*save_source)(int k, SweepSavedSource* out);
     void (*restore_source)(int k, bool keep_on);
     void (*set_source_message)(int k, const char* msg);
+    // engine source k is switched on or plays: a sweep of two tones takes the first of 0 to 5 that is not
+    bool (*source_busy)(int k);
 };
 void sweep_set_generator_hooks(const SweepGeneratorHooks& hooks);
 

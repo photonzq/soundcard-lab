@@ -39,7 +39,8 @@ constexpr double kSweepSettleMin = 0.01, kSweepSettleMax = 10.0;  // s
 constexpr double kSweepDwellMin = 0.02, kSweepDwellMax = 5.0;     // s
 constexpr double kSweepLevelMin = -140.0, kSweepLevelMax = 0.0;   // dBFS
 constexpr int kSweepMaxHarmonics = 10;
-constexpr int kSweepTwinSource = 7;  // engine source number 7 (the Generator page's eighth source slot) plays the twin tone
+constexpr int kSweepTwinSlots = 6;  // two tones play on the first free one of engine sources 0 to 5 (Source 1 to 6);
+                                    // 6 and 7 are the inputs' rows and are never taken
 constexpr int kSweepTwinPhases = 2;  // code 40 multitone sub-kind: zero phases, so that the two peaks meet (a1 + a2)
 constexpr double kSweepSnrSmallSignalDb = 40.0;  // steps whose SNR exceeds this give the small-signal gain (Section 26.3)
 constexpr double kSweepDrLevelDbfs = -60.0;      // the dynamic range is read within 1 dB of this level (plan, Eq. 104)
