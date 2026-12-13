@@ -31,6 +31,12 @@ const corrPlot = new Plot($("corr-plot"), 10, () => drawMarked.now("corr"));
 const sliceRowPlot = new Plot($("sg-slice-row"), 10, () => drawMarked.now("spectrogram"));
 const sliceBinPlot = new Plot($("sg-slice-bin"), 10, () => drawMarked.now("spectrogram"));
 corrPlot.m.l = sliceRowPlot.m.l = sliceBinPlot.m.l = 48;
+// Zooming (interfaces.md, Section 9.8): the correlation and the two slices zoom each on its own, with the buttons in the
+// small heading above each. The bin slice's time streams: its view is kept in absolute time (drawSlices).
+const corrZoom = zoomButtons("corr-plot", new Zoom(corrPlot, {onChange: () => requestDraw("corr")}));
+const rowZoom = zoomButtons("sg-slice-row", new Zoom(sliceRowPlot, {onChange: () => requestDraw("spectrogram")}));
+const binZoom = zoomButtons("sg-slice-bin", new Zoom(sliceBinPlot, {onChange: () => requestDraw("spectrogram")}));
+let corrForm = null, rowLog = null, sliceUnit = null;  // what the zoomed axes showed when last drawn
 
 // The frequency axis shared by the spectrum and the spectrogram (plot.js), linear or logarithmic and from the lowest
 // to the highest frequency as the Display panel says.
@@ -798,7 +804,7 @@ function drawSpectrum() {
 
 const sg = {
     bins: 0, dx: 0, rowInterval: 0, channel: 0, cap: 0,
-    rows: null, flags: null, head: 0, count: 0,
+    rows: null, flags: null, head: 0, count: 0, total: 0,  // total: the rows since the last reset (the bin slice's time)
     img: document.createElement("canvas"), ictx: null, line: null,
     F: 0, key: "", lo: null, hi: null, w: null, lut: null, scale: null,
 };
@@ -820,7 +826,8 @@ function sgReset(bins, dx, rowInterval, channel) {
     sg.bins = bins; sg.dx = dx; sg.rowInterval = rowInterval; sg.channel = channel;
     sg.rows = new Float32Array(sg.cap * bins);
     sg.flags = new Uint8Array(sg.cap);
-    sg.head = 0; sg.count = 0;
+    sg.head = 0; sg.count = 0; sg.total = 0;
+    binZoom.reset("x");  // the bin slice's absolute time starts again: its x view goes
     sg.key = "";  // repaint
 }
 
@@ -906,6 +913,7 @@ function sgAddRows(buf) {
         if (painted) sgPaintRow(sg.head);
         sg.head = (sg.head + 1) % sg.cap;
         sg.count = Math.min(sg.count + 1, sg.cap);
+        sg.total++;
     }
     if (!painted) sg.key = "";
 }
@@ -3284,19 +3292,32 @@ function drawCorrelation() {
         for (let i = i0; i <= i1; i++) big = Math.max(big, Math.abs(d[i]));
         ymax = big > 0 ? niceAbove(big) : 1;
     }
-    const X = t => (t + span) / (2 * span) * P.pw, Y = v => (ymax - v) / (2 * ymax) * P.ph;
-    const xs = niceStep(2 * span, 4);
-    for (let t = Math.ceil(-span / xs - 1e-9) * xs; t <= span * (1 + 1e-9); t += xs)
-        P.gridX(X(t), fmt(t / tAx.scale, xs / tAx.scale));
-    for (let k = -2; k <= 2; k++) P.gridY(Y(k * ymax / 2), fmt(k * ymax / 2, ymax / 2));
+    // the view (Section 9.8): the lag range and the values' range unless zoomed; another form of the correlation
+    // drops the y view (the Lag range list drops the x view)
+    const form = state && state.spectrum ? state.spectrum.cross : "";
+    if (corrForm !== null && corrForm !== form) corrZoom.reset("y");
+    corrForm = form;
+    const view = corrZoom.view({x: [-span, span], y: [-ymax, ymax]});
+    const [x0, x1] = view.x, [y0, y1] = view.y;
+    const tView = view.xZoomed ? Engineering.time(Math.max(Math.abs(x0), Math.abs(x1))) : tAx;
+    const X = t => (t - x0) / (x1 - x0) * P.pw, Y = v => (y1 - v) / (y1 - y0) * P.ph;
+    const xs = niceStep(x1 - x0, 4);
+    for (let t = Math.ceil(x0 / xs - 1e-9) * xs; t <= x1 + xs * 1e-9; t += xs)
+        P.gridX(X(t), fmt(t / tView.scale, xs / tView.scale));
+    if (view.yZoomed) {
+        const yt = linearTicks(y0, y1, 4);
+        for (const v of yt.values) P.gridY(Y(v), fmt(v, yt.step));
+    } else for (let k = -2; k <= 2; k++) P.gridY(Y(k * ymax / 2), fmt(k * ymax / 2, ymax / 2));
     P.clip();
     if (d) {
+        // the lags in the view, from the one at or left of its left edge to the one at or right of its right edge
+        const j0 = Math.max(0, Math.floor(half + x0 * rate)), j1 = Math.min(n - 1, Math.ceil(half + x1 * rate));
         c.strokeStyle = cssVar("--cross");
         c.lineWidth = 1;
-        valuePath(P, i1 - i0 + 1, i => X((i0 + i - half) / rate), i => d[i0 + i], Y);
+        if (j1 >= j0) valuePath(P, j1 - j0 + 1, i => X((j0 + i - half) / rate), i => d[j0 + i], Y);
         c.stroke();
         const k = lastReadout && lastReadout.correlation;
-        if (k && Number.isFinite(k.delay_s) && Math.abs(k.delay_s) <= span) {  // the peak the readout gives
+        if (k && Number.isFinite(k.delay_s) && k.delay_s >= x0 && k.delay_s <= x1) {  // the peak the readout gives
             const x = Math.round(P.m.l + X(k.delay_s)) + 0.5;
             c.strokeStyle = cssVar("--marker");
             c.setLineDash([3, 3]);
@@ -3307,7 +3328,7 @@ function drawCorrelation() {
     P.unclip();
     if (!d) P.message(f ? "no correlation yet" : noDataText());
     if (staleSince) P.stale(staleText());
-    P.frame(tAx.unit, "");
+    P.frame(tView.unit, "");
 }
 
 // The readout's delay line: channel b's delay against channel a, positive when b is later, in ms and in frames, and
@@ -3438,19 +3459,33 @@ function drawSlices() {
     };
     const colour = cssVar(TRACES[sg.channel % TRACES.length]);
     const hint = sg.count === 0 ? noDataText() : "point at the spectrogram";
+    // the level grid of a zoomed y axis, a 1-2-5 step over the view (Section 9.8)
+    const zoomedLevels = (P, Y, lo, hi) => {
+        const t = linearTicks(lo, hi, 5);
+        for (const v of t.values) P.gridY(Y(v), fmt(v, t.step));
+    };
+    // another level unit drops both slices' y views, another kind of frequency axis the row slice's x view
+    if (sliceUnit !== null && sliceUnit !== s.unit) { rowZoom.reset("y"); binZoom.reset("y"); }
+    sliceUnit = s.unit;
+    if (rowLog !== null && rowLog !== ax.log) rowZoom.reset("x");
+    rowLog = ax.log;
     {  // the row: level against frequency
         const P = sliceRowPlot, c = P.ctx;
         if (P.visible) {
             P.begin();
-            const Y = db => (s.top - db) / (s.top - s.bottom) * P.ph, X = fr => ax.frac(fr) * P.pw;
-            frequencyGrid(P, ax);
-            yGrid(P, Y);
+            // the view (Section 9.8): the spectrogram's frequency axis and level range unless zoomed
+            const view = rowZoom.view({x: [ax.fmin, ax.fmax], xlog: ax.log, y: [s.bottom, s.top]});
+            const [lo, hi] = view.y, vax = view.xZoomed ? {...ax, fmin: view.x[0], fmax: view.x[1]} : ax;
+            const Y = db => (hi - db) / (hi - lo) * P.ph;
+            const X = view.xZoomed ? fr => axisFraction(view.x, ax.log, fr) * P.pw : fr => ax.frac(fr) * P.pw;
+            if (view.xZoomed) zoomFrequencyGrid(P, view.x, ax.log); else frequencyGrid(P, ax);
+            if (view.yZoomed) zoomedLevels(P, Y, lo, hi); else yGrid(P, Y);
             P.clip();
             if (haveRow) {
                 const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
                 c.strokeStyle = colour;
                 c.lineWidth = 1;
-                spectrumPath(P, ax, X, db => Y(db + s.off), {x0: 0, dx: sg.dx, points: sg.bins},
+                spectrumPath(P, vax, X, db => Y(db + s.off), {x0: 0, dx: sg.dx, points: sg.bins},
                              sg.rows.subarray(slot * sg.bins, (slot + 1) * sg.bins), true);
                 c.stroke();
             }
@@ -3463,16 +3498,23 @@ function drawSlices() {
         const P = sliceBinPlot, c = P.ctx;
         if (P.visible) {
             P.begin();
-            const tAx = Engineering.time(span), tst = niceStep(span, 4);
-            const Y = db => (s.top - db) / (s.top - s.bottom) * P.ph, X = t => (t + span) / span * P.pw;
-            for (let t = 0; t <= span + 1e-9; t += tst) P.gridX(X(-t), fmt(-t / tAx.scale, tst / tAx.scale));
-            yGrid(P, Y);
+            // the view (Section 9.8): time streams, so the axis is in absolute time (the rows since the ring's last
+            // reset times the row interval), ending at the newest row; while x is zoomed the view stays and the plot
+            // stops following. The labels are the ages from the newest row.
+            const newest = Math.max(0, sg.total - 1) * sg.rowInterval;
+            const view = binZoom.view({x: [newest - span, newest], y: [s.bottom, s.top]});
+            const [x0, x1] = view.x, [lo, hi] = view.y, w = x1 - x0;
+            const tAx = Engineering.time(w), tst = niceStep(w, 4);
+            const Y = db => (hi - db) / (hi - lo) * P.ph, X = t => (t - x0) / w * P.pw;
+            for (let a = Math.ceil((x0 - newest) / tst - 1e-9) * tst; a <= x1 - newest + tst * 1e-9; a += tst)
+                P.gridX(X(newest + a), fmt(a / tAx.scale, tst / tAx.scale));
+            if (view.yZoomed) zoomedLevels(P, Y, lo, hi); else yGrid(P, Y);
             P.clip();
             if (bin >= 0 && sg.count > 0) {
                 const first = (sg.head - sg.count + sg.cap) % sg.cap;
                 c.strokeStyle = colour;
                 c.lineWidth = 1;
-                valuePath(P, sg.count, j => X(-(sg.count - 1 - j) * sg.rowInterval),
+                valuePath(P, sg.count, j => X((sg.total - sg.count + j) * sg.rowInterval),
                           j => sg.rows[((first + j) % sg.cap) * sg.bins + bin] + s.off, Y);
                 c.stroke();
             }
@@ -3488,7 +3530,7 @@ function drawSlices() {
 }
 
 $("avg-reject").addEventListener("change", () => { averagingInputs(); sendSpectrum(); });
-$("corr-span").addEventListener("change", () => requestDraw("corr"));
+$("corr-span").addEventListener("change", () => { corrZoom.reset("x"); requestDraw("corr"); });  // its scale control
 ["band-on", "band-lo", "band-hi"].forEach(id => $(id).addEventListener("change", bandFields));
 $("sg-slices").addEventListener("change", sliceFields);
 sgramPlot.canvas.addEventListener("click", e => {  // a click holds the slices' point, another releases it

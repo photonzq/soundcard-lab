@@ -62,6 +62,8 @@ main.meters-main { flex-direction: column; overflow: hidden; }
 .hist-body { display: flex; flex-direction: column; gap: 8px; height: 36vh; min-height: 240px; margin-top: 8px; }
 .hist-main { flex: 1; min-height: 0; display: flex; gap: 12px; }
 .hist-main canvas { flex: 1; min-width: 0; min-height: 0; }
+/* the histogram's canvas under its heading (the zoom buttons, interfaces.md, Section 9.8) */
+.hist-plot { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .hist-stats-box { flex: none; max-width: 48%; overflow-x: auto; overflow-y: auto; }
 #mt-hist-stats { table-layout: fixed; width: max-content; border-collapse: collapse; }
 #mt-hist-stats th { text-align: left; font-weight: normal; white-space: normal; }
@@ -186,6 +188,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
                     <p id="mt-log-err" class="small status-warning"></p>
                 </details>
                 <div id="mt-tr-list" class="trend-list small"></div>
+                <div class="plot-head"></div>
                 <canvas id="mt-tr-plot"></canvas>
             </div>
         </details>
@@ -235,7 +238,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
                     <span id="mt-hist-msg" class="small status-error" role="status"></span>
                 </div>
                 <div class="hist-main">
-                    <canvas id="mt-hist-plot"></canvas>
+                    <div class="hist-plot"><div class="plot-head"></div><canvas id="mt-hist-plot"></canvas></div>
                     <div class="hist-stats-box"><table id="mt-hist-stats" class="counters small"></table></div>
                 </div>
             </div>

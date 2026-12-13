@@ -698,14 +698,17 @@ function zoomWideEnough(view, home, log) {
 class ZoomGroup {
     constructor() {
         this.members = [];
-        this.steps = [];  // the views before each rectangle taken: {x, y: [one per member]}
+        this.steps = [];  // the views before each rectangle taken: {x, y: [one per member], y2: [one per member]}
         this.x = null;  // the shared x view, or null
     }
     get zoomed() { return this.x !== null || this.members.some(z => z.yView !== null); }
-    snapshot() { return {x: this.x && this.x.slice(), y: this.members.map(z => z.yView && z.yView.slice())}; }
+    snapshot() {
+        return {x: this.x && this.x.slice(), y: this.members.map(z => z.yView && z.yView.slice()),
+                y2: this.members.map(z => z.yView2 && z.yView2.slice())};
+    }
     restore(s) {
         this.x = s.x;
-        this.members.forEach((z, i) => { z.yView = s.y[i]; });
+        this.members.forEach((z, i) => { z.yView = s.y[i]; z.yView2 = s.y2 ? s.y2[i] : null; });
     }
     changed() {
         for (const z of this.members) z.refreshButtons();
@@ -719,7 +722,7 @@ class ZoomGroup {
     home() {
         this.steps = [];
         this.x = null;
-        for (const z of this.members) z.yView = null;
+        for (const z of this.members) z.yView = z.yView2 = null;
         this.changed();
     }
 }
@@ -735,7 +738,8 @@ class Zoom {
         this.group = group || new ZoomGroup();
         this.group.members.push(this);
         this.yView = null;
-        this.last = null;  // the range of the last draw: {x, y, xlog, ylog}
+        this.yView2 = null;  // a second y axis's view (home.y2), taken with y from the same rows of pixels
+        this.last = null;  // the range of the last draw: {x, y, xlog, ylog, y2, y2log}
         this.homeRange = null;
         this.active = false;
         this.buttons = null;
@@ -762,8 +766,10 @@ class Zoom {
 
     get zoomed() { return this.group.x !== null || this.yView !== null; }
 
-    // The range to draw: home = {x: [a, b], y: [c, d], xlog, ylog}. Returns {x, y, zoomed, xZoomed, yZoomed}: the
-    // ranges, and whether the plot or each axis is drawn over a view (on equal scales a zoom moves both axes).
+    // The range to draw: home = {x: [a, b], y: [c, d], xlog, ylog}, with y2 and y2log for a second y axis. Returns
+    // {x, y, zoomed, xZoomed, yZoomed, y2, y2Zoomed}: the ranges, and whether the plot or each axis is drawn over a
+    // view (on equal scales a zoom moves both axes). An x axis that streams (a strip chart) gives its home in absolute
+    // time, ending at its newest value: while x is zoomed its view stays, so that the plot stops following time.
     view(home) {
         const xlog = !!home.xlog, ylog = !!home.ylog;
         this.homeRange = {x: home.x.slice(), y: home.y.slice(), xlog, ylog};
@@ -775,11 +781,13 @@ class Zoom {
             x = [cx - u * P.pw / 2, cx + u * P.pw / 2];
             y = [cy - u * P.ph / 2, cy + u * P.ph / 2];
         }
-        this.last = {x, y, xlog, ylog};
+        const y2log = !!home.y2log, y2 = home.y2 ? (this.yView2 ? this.yView2.slice() : home.y2.slice()) : null;
+        this.last = {x, y, xlog, ylog, y2, y2log};
         this.refreshButtons();
         const both = this.equal && this.zoomed;
         return {x: x.slice(), y: y.slice(), zoomed: this.zoomed,
-                xZoomed: both || this.group.x !== null, yZoomed: both || this.yView !== null};
+                xZoomed: both || this.group.x !== null, yZoomed: both || this.yView !== null,
+                y2: y2 && y2.slice(), y2Zoomed: this.yView2 !== null};
     }
 
     // The value under a pixel of the last draw; px and py count from the canvas's left and top (offsetX, offsetY).
@@ -815,7 +823,11 @@ class Zoom {
         if (ny && !zoomWideEnough(ny, H.y, H.ylog)) return false;
         this.group.steps.push(this.group.snapshot());
         if (nx) this.group.x = nx;
-        if (ny) this.yView = ny;
+        if (ny) {
+            this.yView = ny;
+            // a second y axis takes the same rows of pixels
+            if (L.y2) this.yView2 = [axisValue(L.y2, L.y2log, 1 - r.b / P.ph), axisValue(L.y2, L.y2log, 1 - r.t / P.ph)];
+        }
         this.group.changed();
         return true;
     }
@@ -827,7 +839,7 @@ class Zoom {
     // nothing (the page that calls it draws).
     reset(axis = "both") {
         if (axis !== "y") this.group.x = null;
-        if (axis !== "x") this.yView = null;
+        if (axis !== "x") this.yView = this.yView2 = null;
         this.group.steps = [];
         for (const z of this.group.members) z.refreshButtons();
     }
@@ -936,8 +948,8 @@ const ZOOM_BUTTONS = [
 // Wires a plot's heading buttons <prefix>-zoom, <prefix>-undo and <prefix>-home to a Zoom, or to a list of Zooms of one
 // group whose plots share one heading (each plot then takes the rectangle drawn on it, and Zoom turns off for all once
 // one is taken). Where the page's HTML has none, they are made in a span.zoom-tools in the heading of the first plot
-// (the .plot-head beside the canvas, else that of the .panel holding it), before its scale controls (.scales) or else
-// its window buttons (.caption). Returns what it was given.
+// (the .plot-head beside the canvas, else that of the .panel holding it), before its scale controls (.scales), or
+// else its first single scale control (.scale), else its window buttons (.caption). Returns what it was given.
 function zoomButtons(prefix, zooms) {
     const list = Array.isArray(zooms) ? zooms : [zooms], zoom = list[0];
     const get = id => (typeof document !== "undefined" && document && typeof document.getElementById === "function" ?
@@ -957,7 +969,8 @@ function zoomButtons(prefix, zooms) {
             b.setAttribute("aria-label", text);
             tools.appendChild(b);
         }
-        const before = head.querySelector(":scope > .scales") || head.querySelector(":scope > .caption");
+        const before = head.querySelector(":scope > .scales") || head.querySelector(":scope > .scale") ||
+            head.querySelector(":scope > .caption");
         if (before) head.insertBefore(tools, before); else head.appendChild(tools);
     }
     const buttons = {zoom: get(prefix + "-zoom"), undo: get(prefix + "-undo"), home: get(prefix + "-home")};
@@ -994,6 +1007,22 @@ function logTicks(a, b) {
             if (v >= a * (1 - 1e-9) && v <= b * (1 + 1e-9)) out.push(v);
         }
     return out;
+}
+// ---- end of zooming a plot: the section from its heading to here is also in lockin.js, the same text (the user's
+// choice; frontend/checks/zoom_logic_check.js checks both copies) ------------------------------------------------------
+
+// The grid of a zoomed frequency axis over `range` (Hz) along a plot's x: logarithmic (zoomFrequencyTicks) or linear
+// (a 1-2-5 step, labelled in Hz, or in kHz with "k", to the step).
+function zoomFrequencyGrid(P, range, log) {
+    const [a, b] = range;
+    if (log) {
+        for (const [f, label] of zoomFrequencyTicks(a, b, P.pw / Math.log10(b / a)))
+            P.gridX(axisFraction(range, true, f) * P.pw, label);
+        return;
+    }
+    const t = linearTicks(a, b, 6);
+    for (const f of t.values)
+        P.gridX(axisFraction(range, false, f) * P.pw, Math.abs(f) >= 1000 ? fmt(f / 1000, t.step / 1000) + "k" : fmt(f, t.step));
 }
 
 // The grid of a zoomed logarithmic frequency axis from a to b Hz: [f, label] for each of logTicks's lines. Over a decade

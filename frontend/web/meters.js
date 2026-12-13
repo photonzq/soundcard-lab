@@ -59,6 +59,7 @@ const DEFAULT_TRACES = [{reading: "rms", ch: 0, unit: "dBFS"},
 const trend = {span: 60, traces: [], nextId: 1};
 const trendBox = $("mt-trend-box");
 let trendPlot = null;
+let trendZoom = null, trendUnits = null;  // the trend's zoom (Section 9.8) and the axis units it last drew
 const nowS = () => Date.now() / 1000;
 const traceSpec = t => ({reading: t.reading, ch: t.ch, unit: t.unit, weighting: t.weighting, time: t.time});
 const sameTrace = (a, b) => a.reading === b.reading && a.ch === b.ch && a.unit === b.unit &&
@@ -1177,6 +1178,7 @@ function trendTick() {
 function trendValue(tr, v) {
     const d = trendDrawn, a = d && d.axisOf.get(tr);
     if (!a || document.hidden || !trendBox.open) return;
+    if (trendZoom && trendZoom.group.x) return;  // a zoomed time stops following: a new value lies outside it
     const w = d.convOf.get(tr)(v);
     if (w >= a.lo && w <= a.hi) return;  // within the data drawn: the axis stays
     a.lo = Math.min(a.lo, w);
@@ -1198,9 +1200,12 @@ function firstAt(ts, t, lo = 0, hi = ts.length) {
 // where several values fall in one pixel column, the column's lowest and highest value, a stroke; a missing value
 // leaves a gap, the next stroke starting afresh. The strokes go into tr.sk, four numbers each (the column, the lowest
 // and the highest value in full scale, 1 where the path starts afresh), tr.nsk of them, reused from drawing to drawing;
-// the pass returns the lowest and highest value in the span, for the axes.
-function traceStrokes(tr, t0, span, pw) {
+// the pass returns the lowest and highest value in the span, for the axes. A span that ends before the newest value (a
+// zoomed view, interfaces.md, Section 9.8) gives its end t1: the values after it are neither ranged nor drawn, but the
+// first of them, so that the path reaches the edge.
+function traceStrokes(tr, t0, span, pw, t1 = Infinity) {
     const d = tr.data, T = d.t, V = d.v, first = firstAt(T, t0, d.a, d.b);
+    const stop = t1 === Infinity ? d.b : Math.min(d.b, firstAt(T, t1, first, d.b) + 1);
     let n = 0, col = NaN, lo = 0, hi = 0, pen = 1, rlo = Infinity, rhi = -Infinity;
     const emit = () => {
         if (!tr.sk || tr.sk.length < 4 * (n + 1)) {
@@ -1212,7 +1217,7 @@ function traceStrokes(tr, t0, span, pw) {
         s[k] = col; s[k + 1] = lo; s[k + 2] = hi; s[k + 3] = pen;
         pen = 0;
     };
-    for (let i = Math.max(d.a, first - 1); i < d.b; i++) {
+    for (let i = Math.max(d.a, first - 1); i < stop; i++) {
         const v = V[i];
         if (v !== v) {
             if (col === col) emit();
@@ -1220,7 +1225,7 @@ function traceStrokes(tr, t0, span, pw) {
             pen = 1;
             continue;
         }
-        if (i >= first) {
+        if (i >= first && T[i] <= t1) {
             if (v < rlo) rlo = v;
             if (v > rhi) rhi = v;
         }
@@ -1244,8 +1249,16 @@ const trendAuto = new Map();  // unit shown -> the automatic range last drawn; e
 function drawTrend() {
     const P = trendPlot;
     if (!P || !trendBox.open) { trendDrawn = null; return; }  // the box closed: its toggle draws it again
-    const now = nowS(), span = trend.span, t0 = now - span;
+    // The time drawn (Section 9.8): the trend's time streams, so its view is kept in absolute time; while x is zoomed
+    // the view stays and the plot stops following, at Home it follows again. Another pair of axis units drops the y
+    // views (the span list drops the x view).
+    const now = nowS(), xView = trendZoom.group.x;
+    const t0 = xView ? xView[0] : now - trend.span, span = xView ? xView[1] - xView[0] : trend.span;
+    const t1 = xView ? xView[1] : Infinity;
     const axes = trendAxes().map(unit => ({unit, lo: Infinity, hi: -Infinity}));
+    const unitsKey = axes.map(a => a.unit).join("|");
+    if (trendUnits !== null && trendUnits !== unitsKey) trendZoom.reset("y");
+    trendUnits = unitsKey;
     // each trace's axis, none for one in a third unit, and its conversion to the units shown (Section 22.6)
     const axisOf = new Map(trend.traces.map(t => [t, axes.find(a => a.unit === unitLabel(t.unit, t.ch, t.reading))]));
     const convOf = new Map(trend.traces.map(t => [t, converter(t.unit, t.ch, t.reading)]));
@@ -1256,7 +1269,7 @@ function drawTrend() {
     for (const tr of trend.traces) {
         const a = axisOf.get(tr), conv = convOf.get(tr);
         if (!a) continue;
-        const [lo, hi] = traceStrokes(tr, t0, span, pw);
+        const [lo, hi] = traceStrokes(tr, t0, span, pw, t1);
         if (lo <= hi) {
             const x = conv(lo), y = conv(hi);
             a.lo = Math.min(a.lo, x, y);
@@ -1275,6 +1288,17 @@ function drawTrend() {
         const pre = CalUnits.prefix(Math.max(Math.abs(lo), Math.abs(hi)), a.unit);
         return {lo, hi, step, scale: pre.scale, unit: pre.unit, Y: v => P.ph - (v - lo) / (hi - lo) * P.ph};
     });
+    // the view: the time above, and each axis's range unless zoomed (a zoomed axis takes a 1-2-5 step and the prefix
+    // of its own range)
+    const view = trendZoom.view({x: [now - trend.span, now], y: scales[0] ? [scales[0].lo, scales[0].hi] : [0, 1],
+                                 y2: scales[1] ? [scales[1].lo, scales[1].hi] : undefined});
+    const zoomedScale = (unit, [lo, hi]) => {
+        const pre = CalUnits.prefix(Math.max(Math.abs(lo), Math.abs(hi)), unit);
+        return {lo, hi, step: niceStep(hi - lo, 5), scale: pre.scale, unit: pre.unit,
+                Y: v => P.ph - (v - lo) / (hi - lo) * P.ph};
+    };
+    if (view.yZoomed && scales[0]) scales[0] = zoomedScale(axes[0].unit, view.y);
+    if (view.y2Zoomed && scales[1]) scales[1] = zoomedScale(axes[1].unit, view.y2);
     const ticks = s => {
         const out = [];
         for (let k = Math.ceil(s.lo / s.step - 1e-6); k * s.step <= s.hi + s.step * 1e-6; k++) out.push(k * s.step);
@@ -1288,7 +1312,7 @@ function drawTrend() {
     P.m.r = axes.length > 1 ? labelMargin(P, labelsOf(scales[1]), 64) : 16;
     if (P.pw !== pw) {  // new margins: the strokes again at the new width (the ranges do not depend on it)
         pw = P.pw;
-        for (const tr of trend.traces) if (axisOf.get(tr)) traceStrokes(tr, t0, span, pw);
+        for (const tr of trend.traces) if (axisOf.get(tr)) traceStrokes(tr, t0, span, pw, t1);
     }
     P.begin();
     const c = P.ctx;
@@ -1296,7 +1320,9 @@ function drawTrend() {
     const timeAxis = Engineering.time(span);
     const k = span >= 300 ? 60 : timeAxis.scale, xs = niceStep(span / k, 6);
     const X = t => (t - t0) / span * P.pw;
-    for (let u = -Math.floor(span / k / xs + 1e-9) * xs; u <= 1e-9; u += xs) P.gridX(X(now + u * k), fmt(u, xs));
+    // the labels are the time before now, on the multiples of the step that fall in the time drawn
+    for (let u = Math.ceil((t0 - now) / k / xs - 1e-9) * xs; u <= (t0 + span - now) / k + xs * 1e-9; u += xs)
+        P.gridX(X(now + u * k), fmt(u, xs));
     if (scales[0]) for (const v of ticks(scales[0])) P.gridY(scales[0].Y(v), tickText(scales[0], v));
     P.frame(k === 60 ? "min" : timeAxis.unit, scales[0] ? scales[0].unit : axes.length ? axes[0].unit : "");
     if (scales[1]) {
@@ -1329,7 +1355,7 @@ function drawTrend() {
     if (!trend.traces.length) P.message("No traces: choose a channel and a reading above, then Add trace");
     else if (scales.every(s => !s)) P.message("Waiting for values");
     // no data: said once, on the toolbar's line (mt-info), not again over the plot (ui_audit.md, REN-18)
-    trendDrawn = {col: Math.floor(now / span * P.pw), span, axisOf, convOf};
+    trendDrawn = {col: Math.floor(now / trend.span * P.pw), span: trend.span, axisOf, convOf};
 }
 
 // Every trace's values, one row per value in time order: the time in UTC, the seconds from the first value, the
@@ -1443,6 +1469,7 @@ $("mt-tr-list").addEventListener("click", ev => {
 });
 $("mt-tr-span").addEventListener("change", () => {
     trend.span = parseInt($("mt-tr-span").value, 10);
+    trendZoom.reset("x");  // the span is the time axis's scale control: its view goes (Section 9.8)
     renderTraceList();
     save();
     scheduleTrend();
@@ -1478,6 +1505,7 @@ $("mt-log-h").addEventListener("change", () => {  // hours on the page, 0.01 to 
 ["mt-harm-on", "mt-harm-tone", "mt-harm-window"].forEach(id => $(id).addEventListener("change", sendHarmonics));
 trendBox.addEventListener("toggle", scheduleTrend);
 trendPlot = new Plot($("mt-tr-plot"), 16, () => requestDraw.now("trend"));  // at once after a resize
+trendZoom = zoomButtons("mt-tr-plot", new Zoom(trendPlot, {onChange: scheduleTrend}));  // Section 9.8
 setInterval(trendTick, 1000);  // the time axis moves on while no values arrive
 setInterval(checkStale, 1000);
 // The units of the readings (interfaces.md, Section 22.6): full scale until the user picks others here; the choice
