@@ -19,8 +19,8 @@ struct Result;
 
 // ---- the block's spectrum ------------------------------------------------------------------------------------------
 
-// The engine's 7-term Blackman-Harris window (engine/src/spectrum.cpp, Albrecht 2001), periodic like the engine's,
-// and its main-lobe half width in bins (measure.LOBE_BY_CODE[4]).
+// The engine's 7-term Blackman-Harris window (engine/src/spectrum.cpp, with its source), periodic like the engine's,
+// and its main-lobe half width in bins, the number of terms (measure.LOBE_BY_CODE[4]).
 constexpr int kSweepLobe = 7;
 void sweep_window(size_t n, std::vector<double>* w);
 // One-sided power spectrum of a block (FS^2 per bin, a sine of peak amplitude A centred on a bin reads A^2/2), bins 0

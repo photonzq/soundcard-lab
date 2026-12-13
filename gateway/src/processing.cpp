@@ -16,18 +16,39 @@ static const double kPi = 3.14159265358979323846;
 
 // ---- windows and helpers ------------------------------------------------------------------------------------------------
 
-const char* const kWindowNames[kProcWindows] = {"rect", "hann", "blackmanharris", "flattop", "blackmanharris7"};
-const int kLobeHalfWidth[kProcWindows] = {1, 2, 4, 5, 7};
+// The windows, by the engine's window code, with engine/src/spectrum.cpp's coefficients (window_fill_d, where the
+// convention, w = a0 - a1 cos x + a2 cos 2x - ..., a_k = (-1)^k c_k of a source's signed c_k, and the sources are
+// given in full):
+// [H] G. Heinzel, A. Ruediger, R. Schilling, "Spectrum and spectral density estimation by the Discrete Fourier
+//     transform (DFT), including a comprehensive list of window functions and some new flat-top windows",
+//     Max-Planck-Institut fuer Gravitationsphysik (Albert-Einstein-Institut), Teilinstitut Hannover, 15 February 2002;
+//     no DOI, handle hdl:11858/00-001M-0000-0013-557A-5. Pages are the report's printed page numbers.
+// [S] SciPy 1.18.1, scipy/signal/windows/_windows.py (BSD-3-Clause licence).
+// [K] A. Kapitanov, https://github.com/hukenovs/blackman_harris_win (GPL-3.0 licence), README.md at commit
+//     c40ce8078ebe962a15b3f82b6f933950a98685b7, lines 45 to 51.
+const char* const kWindowNames[kProcWindows] = {"rect",            "hann",   "blackmanharris", "flattop",
+                                                "blackmanharris7", "hft90d", "hft116d",        "hft144d"};
+// The first zero of each window's response, in bins: rect [H] Section C.1, p. 30 (1.00); hann C.4, p. 31 (2.00);
+// blackmanharris C.6, p. 33 (4.00); hft90d D.3.3, p. 46 (5.00); hft116d D.3.4, p. 47 (6.00); hft144d D.3.5, p. 47
+// (7.00); flattop and blackmanharris7 the number of terms, 5 and 7: a K-term cosine sum's response vanishes at
+// every whole bin from K on, and for these windows nowhere before (framework_plan.md, Section 61).
+const int kLobeHalfWidth[kProcWindows] = {1, 2, 4, 5, 7, 5, 6, 7};
 
-static const double kRect[] = {1.0};
-static const double kHann[] = {0.5, 0.5};
+static const double kRect[] = {1.0};  // [H] Section C.1, p. 30, Eq. 55
+static const double kHann[] = {0.5, 0.5};  // [H] Section C.4, p. 31, Eq. 70; [S] hann
+// [H] Section C.6, p. 32, Eq. 80; [S] blackmanharris, line 613
 static const double kBH4[] = {0.35875, 0.48829, 0.14128, 0.01168};
+// SciPy's flat top: [S] flattop, line 682
 static const double kFlattop[] = {0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368};
-// The 7-term Blackman-Harris window of H.-H. Albrecht (ICASSP 2001), as in engine/src/spectrum.cpp.
+// The 7-term Blackman-Harris window: [K], lines 45 to 51
 static const double kBH7[] = {0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803,
                               0.01081174209837, 0.00077658482522, 0.00001388721735};
-static const double* const kCoefs[kProcWindows] = {kRect, kHann, kBH4, kFlattop, kBH7};
-static const int kTerms[kProcWindows] = {1, 2, 4, 5, 7};
+// Heinzel's flat tops: [H] Section D.3.3, p. 46, Eq. 170; D.3.4, p. 47, Eq. 174; D.3.5, p. 47, Eq. 178
+static const double kHFT90D[] = {1.0, 1.942604, 1.340318, 0.440811, 0.043097};
+static const double kHFT116D[] = {1.0, 1.9575375, 1.4780705, 0.6367431, 0.1228389, 0.0066288};
+static const double kHFT144D[] = {1.0, 1.96760033, 1.57983607, 0.81123644, 0.22583558, 0.02773848, 0.00090360};
+static const double* const kCoefs[kProcWindows] = {kRect, kHann, kBH4, kFlattop, kBH7, kHFT90D, kHFT116D, kHFT144D};
+static const int kTerms[kProcWindows] = {1, 2, 4, 5, 7, 5, 6, 7};
 
 const char* const kAverageModes[4] = {"linear", "exponential", "peak", "none"};
 const char* const kLengths[3] = {"unbounded", "count", "seconds"};

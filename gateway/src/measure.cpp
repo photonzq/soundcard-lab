@@ -631,8 +631,9 @@ MeasCorrelation meas_correlation_peak(const float* r, uint32_t n, uint32_t cente
 // - THD+N = sqrt((band power - P1) / P1), in % and dB, and SINAD = -THD+N in dB;
 // - SNR = P1 / noise power, the noise being the mean power of the band's bins outside the fundamental's and the
 //   harmonics' lobes and a guard of one more lobe half width on each side, times the band's bins (the window's leakage
-//   just outside a strong line is not noise; the flat-top window's far sidelobes can still lie above a low noise
-//   floor, so the 7-term Blackman-Harris window suits noise, SNR and THD+N next to a strong tone);
+//   just outside a strong line is not noise; SciPy's flat top's far sidelobes can still lie above a low noise floor,
+//   so a window with continuous ends, HFT144D or the 7-term Blackman-Harris, suits noise, SNR and THD+N next to a
+//   strong tone);
 // - ENOB = (SINAD_FS - 1.76) / 6.02, with SINAD_FS the ratio of a full-scale sine's power (0.5) to the band power
 //   outside the fundamental: the effective resolution referred to full scale (equal to the usual ENOB for a full-scale
 //   tone);

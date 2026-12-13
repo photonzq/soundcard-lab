@@ -1951,6 +1951,24 @@ console.log("FFT length and window");
     check(`the folded spectrum box's summary gives the ENBW ("${elements["sum-spectrum"].textContent}")`,
           elements["sum-spectrum"].textContent.endsWith("· ENBW 22.09 Hz") ? 1 : 0, 1, 0);
 
+    // The windows (framework_plan.md, Section 61): Heinzel's flat tops first in the spectrum's list, HFT144D the
+    // default in index.html, SciPy's flat top kept; the same three in the spectrogram's list; HFT144D's ENBW line.
+    const specWindows = elements["window"].options.map(o => o.value).join(", ");
+    check(`the spectrum's window list ("${specWindows}")`,
+          specWindows === "hft144d, hft116d, hft90d, flattop, blackmanharris7, blackmanharris, hann, rect" ? 1 : 0, 1, 0);
+    check("index.html selects HFT144D as the spectrum's window (1 = yes)",
+          /<select id="window" hidden>\s*<option value="hft144d" selected>Flat top, HFT144D<\/option>/.test(html) ? 1 : 0,
+          1, 0);
+    const sgWindows = elements["sg-window"].options.map(o => o.value).join(", ");
+    check(`the spectrogram's window list ("${sgWindows}")`,
+          sgWindows === "hann, blackmanharris, hft144d, hft116d, hft90d, flattop, rect" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(Object.assign({}, state0, {spectrum: Object.assign({}, state0.spectrum, {window: "hft144d"})})));
+    run("updateSpecInfo()");
+    check(`the spectrum's line with HFT144D: bin 5.859 Hz, ENBW 26.59 Hz (4.5386 bins) ("${elements["spec-res"].textContent}")`,
+          elements["spec-res"].textContent === "bin 5.859 Hz \u00b7 ENBW 26.59 Hz" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(state0));
+    run("updateSpecInfo()");
+
     fire("spec-fft-up");
     check("spectrum heading doubles the FFT length", sent.at(-1).nfft, 16384, 0);
     check("spectrogram length is independent", Number(elements["sg-fft-val"].textContent), 2048, 0);

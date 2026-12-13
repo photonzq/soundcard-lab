@@ -41,8 +41,11 @@ namespace {
 const char* const kTraceKeys[] = {"scope",       "spectrum",  "correlation", "measurements",  "out_scope", "out_spectrum",
                                   "fra",         "fra_impulse", "fra_gated", "lockin",        "lockin_stream", "meters",
                                   "impedance"};
-// The engine's window codes as the spectrum's info names them (filesweb.py, WINDOW_NAMES).
-const char* const kWindowCodeNames[] = {"rect", "hann", "blackmanharris", "flattop", "blackmanharris7"};
+// The engine's window codes as the spectrum's info names them (processing.cpp, kWindowNames; filesweb.py's
+// WINDOW_NAMES before it).
+const char* const kWindowCodeNames[] = {"rect",            "hann",   "blackmanharris", "flattop",
+                                        "blackmanharris7", "hft90d", "hft116d",        "hft144d"};
+constexpr unsigned kWindowCodeCount = sizeof(kWindowCodeNames) / sizeof(kWindowCodeNames[0]);
 
 SnapshotHistory g_history;
 StreamHistory make_lockin_history() {
@@ -257,7 +260,7 @@ bool trace_spectrum(Trace* t, bool density) {
     if (cross) t->columns.push_back("cross");
     put_str(t, "source", "engine");
     put_int(t, "nfft", h.nfft);
-    put_str(t, "window", h.window < 5 ? kWindowCodeNames[h.window] : std::to_string(h.window));
+    put_str(t, "window", h.window < kWindowCodeCount ? kWindowCodeNames[h.window] : std::to_string(h.window));
     put_uint(t, "segments", h.segments);
     put_real(t, "enbw_bins", h.enbw_bins);
     put_real(t, "sample_rate", h.sample_rate);

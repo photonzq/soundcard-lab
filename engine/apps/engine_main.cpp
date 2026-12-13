@@ -1314,9 +1314,9 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "overlap out of range");
                     break;
                 }
-                if (window > WIN_BLACKMAN_HARRIS_7 || average > AVG_NONE || scaling > SCALE_DENSITY_DB) {
+                if (window >= kWindowKinds || average > AVG_NONE || scaling > SCALE_DENSITY_DB) {
                     DETAIL("requested: window %u (0 to %u), averaging %u (0 to %u), scaling %u (0 to %u)", window,
-                           static_cast<unsigned>(WIN_BLACKMAN_HARRIS_7), average, static_cast<unsigned>(AVG_NONE),
+                           static_cast<unsigned>(kWindowKinds - 1), average, static_cast<unsigned>(AVG_NONE),
                            scaling, static_cast<unsigned>(SCALE_DENSITY_DB));
                     fail(r, &status, 3, "window/averaging out of range");
                     break;

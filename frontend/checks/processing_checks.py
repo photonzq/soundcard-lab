@@ -3,6 +3,7 @@ the reference, the error and the tolerance.
 
     python frontend/checks/processing_checks.py"""
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -34,7 +35,7 @@ def check_spectrum():
     rate, n = 48000, 8192
     df = rate / n
     t = np.arange(rate * 2) / rate
-    for kind in ("hann", "blackmanharris", "flattop"):
+    for kind in ("hann", "blackmanharris", "flattop", "hft90d", "hft116d", "hft144d"):
         sp = Spectrum(rate, 1)
         sp.configure(nfft=n, window_kind=kind, mode="linear", length_by="unbounded")
         x = (1.0 * np.sin(2 * np.pi * 100 * df * t)).astype(np.float32)[:, None]
@@ -45,7 +46,8 @@ def check_spectrum():
         sp.clear()
         sp.feed(0, x, [(0, len(x), True)])
         pk = sp.peak(sp.power(), 0)
-        tol = {"hann": 0.05, "blackmanharris": 0.01, "flattop": 0.005}[kind]
+        tol = {"hann": 0.05, "blackmanharris": 0.01, "flattop": 0.005, "hft90d": 0.005, "hft116d": 0.005,
+               "hft144d": 0.005}[kind]
         check(f"{kind}: -20 dBFS sine half-way between bins, level from the main lobe", pk["level_dbfs"], -20.0, tol)
         check(f"{kind}: same, frequency (Hz)", pk["freq_hz"], 123.5 * df, 0.05 * df)
     # Against scipy.signal.welch with the same conventions.
@@ -696,7 +698,7 @@ def check_tone_bin_lock():
 def check_fractional_octave():
     print("fractional-octave bands")
     fs, nfft = 48000, 8192
-    for kind in ("rect", "hann", "blackmanharris", "flattop", "blackmanharris7"):
+    for kind in ("rect", "hann", "blackmanharris", "flattop", "blackmanharris7", "hft90d", "hft116d", "hft144d"):
         sp = Spectrum(fs, 1)
         sp.configure(nfft=nfft, window_kind=kind)
         check(f"window_enbw_bins({kind}) matches Spectrum.enbw_bins", window_enbw_bins(kind), sp.enbw_bins, 1e-12)
@@ -827,12 +829,90 @@ def check_multitone_and_crosstalk():
           float(xt_eq[0] is None and xt_eq[1] is None), 1.0, 0.0)
 
 
+def check_window_sources():
+    """The window tables against their sources (framework_plan.md, Section 61; the sources are cited in
+    engine/src/spectrum.cpp, window_fill_d): the noise bandwidths Heinzel et al. print, the ends of their flat tops, the
+    first zero of every window's response, and the same numbers in the engine, the gateway, the client and the page."""
+    print("window tables against their sources")
+    from scm_client.processing import LOBE_HALF_WIDTH, WINDOWS
+    root = Path(__file__).resolve().parents[2]
+    # Heinzel, Ruediger and Schilling 2002, NENBW printed to four decimals (Eqs. 56, 71, 81, 171, 175, 179): to half a
+    # unit of the last digit.
+    printed = {"rect": 1.0000, "hann": 1.5000, "blackmanharris": 2.0044, "hft90d": 3.8832, "hft116d": 4.2186,
+               "hft144d": 4.5386}
+    for kind, value in printed.items():
+        check(f"{kind}: NENBW against the value Heinzel et al. print (bins)", window_enbw_bins(kind), value, 5e-5)
+    for kind in ("hft90d", "hft116d", "hft144d"):
+        check(f"{kind}: w(0) = sum (-1)^k a_k, 0 for a continuous end (Heinzel Eq. 161)",
+              sum((-1) ** k * ak for k, ak in enumerate(WINDOWS[kind])), 0.0, 1e-12)
+    # The first zero: the window's response over one period (the limit of a long transform),
+    # W(f) = sin(pi f) / pi * sum_m c_m f / (f^2 - m^2), c_m = (-1)^m a_m / a_0, is positive from 0 to the lobe half
+    # width and changes sign there.
+    for kind, a in WINDOWS.items():
+        c = np.array([(-1) ** m * am / a[0] for m, am in enumerate(a)])
+        m = np.arange(len(c))
+        lobe = LOBE_HALF_WIDTH[kind]
+
+        def resp(f):
+            f = np.atleast_1d(np.asarray(f, dtype=float))
+            terms = c[None, :] * f[:, None] / (f[:, None] ** 2 - m[None, :] ** 2)
+            return np.sin(np.pi * f) / np.pi * np.sum(terms, axis=1)
+
+        inside = resp(np.arange(5e-4, lobe, 1e-3))  # off the whole bins, where the formula is 0 / 0
+        check(f"{kind}: response positive from 0 to {lobe} bins (1 = yes)", float(inside.min() > 0), 1.0, 0.0)
+        check(f"{kind}: response changes sign at {lobe} bins (1 = yes)",
+              float(resp(lobe - 1e-4)[0] > 0 > resp(lobe + 1e-4)[0]), 1.0, 0.0)
+    # The page's table of noise bandwidths (frontend/web/fftdialog.js) against the coefficients.
+    js = (root / "frontend" / "web" / "fftdialog.js").read_text(encoding="utf-8")
+    body = re.search(r"const ENBW_BINS = \{([^}]*)\}", js).group(1)
+    page = {k: float(v) for k, v in re.findall(r"(\w+): ([0-9.]+)", body)}
+    check("the page's ENBW table lists every window (1 = yes)", float(set(page) == set(WINDOWS)), 1.0, 0.0)
+    for kind in WINDOWS:
+        check(f"{kind}: the page's ENBW against the coefficients' (bins)", page.get(kind, math.nan),
+              window_enbw_bins(kind), 1e-15)
+
+    # The engine's, the gateway's and the client's coefficients, names, codes and lobe half widths are the same.
+    def source(path):
+        return re.sub(r"//[^\n]*", "", (root / path).read_text(encoding="utf-8"))
+
+    def array(text, name):
+        hit = re.search(r"static const double " + name + r"\[\d*\] = \{([^}]*)\}", text)
+        return tuple(float(v) for v in hit.group(1).split(",")) if hit else None
+
+    eng = source("engine/src/spectrum.cpp")
+    gw = source("gateway/src/processing.cpp")
+    sw = source("gateway/src/sweep_calc.cpp")
+    pairs = {"hann": ("hann", "kHann"), "blackmanharris": ("bh", "kBH4"), "flattop": ("ft", "kFlattop"),
+             "blackmanharris7": ("bh7", "kBH7"), "hft90d": ("hft90d", "kHFT90D"), "hft116d": ("hft116d", "kHFT116D"),
+             "hft144d": ("hft144d", "kHFT144D")}
+    for kind, (e, g) in pairs.items():
+        check(f"{kind}: the engine's, the gateway's and the client's coefficients are equal (1 = yes)",
+              float(array(eng, e) == array(gw, g) == tuple(WINDOWS[kind])), 1.0, 0.0)
+    check("blackmanharris7: gateway/src/sweep_calc.cpp's copy is equal (1 = yes)",
+          float(array(sw, "kBh7") == tuple(WINDOWS["blackmanharris7"])), 1.0, 0.0)
+    codes = {k.lower().replace("_", ""): int(v)
+             for k, v in re.findall(r"WIN_(\w+) = (\d+)", source("engine/src/spectrum.h"))}
+    check("the engine's window codes equal layout.WINDOW_CODES (1 = yes)", float(codes == L.WINDOW_CODES), 1.0, 0.0)
+    names = re.findall(r'"(\w+)"', re.search(r"kWindowNames\[kProcWindows\] = \{([^}]*)\}", gw).group(1))
+    check("the gateway's window names in the engine's code order (1 = yes)",
+          float(names == sorted(L.WINDOW_CODES, key=L.WINDOW_CODES.get)), 1.0, 0.0)
+    files_names = re.findall(r'"(\w+)"', re.search(r"kWindowCodeNames\[\] = \{([^}]*)\}",
+                                                    source("gateway/src/files.cpp")).group(1))
+    check("gateway/src/files.cpp's window names are the same (1 = yes)", float(files_names == names), 1.0, 0.0)
+    lobes = [int(v) for v in re.search(r"kLobeHalfWidth\[kProcWindows\] = \{([^}]*)\}", gw).group(1).split(",")]
+    check("the gateway's lobe half widths equal the client's (1 = yes)",
+          float(lobes == [LOBE_HALF_WIDTH[n] for n in names]), 1.0, 0.0)
+    check("measure.LOBE_BY_CODE equals the client's lobe half widths (1 = yes)",
+          float(measure.LOBE_BY_CODE == {L.WINDOW_CODES[n]: LOBE_HALF_WIDTH[n] for n in names}), 1.0, 0.0)
+
+
 def main():
     check_spectrum()
     check_averaging()
     check_cross_spectrum()
     check_tone_bin_lock()
     check_fractional_octave()
+    check_window_sources()
     check_triggered_spectrum()
     check_fra_smoothing()
     check_multitone_and_crosstalk()

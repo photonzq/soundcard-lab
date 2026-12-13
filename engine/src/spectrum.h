@@ -8,8 +8,13 @@
 //
 // Precision: the window, the transform (double-precision FFT) and the averages are in double, so the analysis adds a
 // floor far below that of a 24-bit converter; the frames themselves are float32, which holds 24-bit samples exactly.
-// The 4-term Blackman-Harris window's sidelobes reach -92 dB, which can hide distortion products near a strong tone;
-// the 7-term Blackman-Harris window (Albrecht 2001) has sidelobes below -180 dB at the cost of a wider main lobe.
+// Windows (WindowKind; the coefficients and their sources are in spectrum.cpp, window_fill_d): the 4-term
+// Blackman-Harris window's sidelobes reach -92 dB, which can hide distortion products near a strong tone; the 7-term
+// Blackman-Harris window's stay below -180 dB, at the cost of a wider main lobe. SciPy's flat top steps at the
+// segment's ends (w(0) = -4.21051e-4), so a tone between bins leaks a skirt that falls only 6 dB per octave and
+// changes from segment to segment with the tone's phase there; Heinzel's flat tops HFT90D, HFT116D and HFT144D are
+// continuous at the ends, so their sidelobes fall 18 dB per octave from -90.2, -116.8 and -144.1 dB
+// (framework_plan.md, Section 61).
 //
 // Averaging (WelchConfig.average): AVG_LINEAR is the mean of the segments since the last clear, and with
 // average_count = N > 0 it stops at N segments (welch_complete); AVG_EXPONENTIAL starts as the mean and then weights
@@ -41,9 +46,13 @@ enum WindowKind : uint32_t {
     WIN_RECT = 0,
     WIN_HANN = 1,
     WIN_BLACKMAN_HARRIS = 2,    // 4 terms (Harris 1978), sidelobes -92 dB
-    WIN_FLATTOP = 3,
-    WIN_BLACKMAN_HARRIS_7 = 4,  // 7 terms (Albrecht 2001), sidelobes below -180 dB
+    WIN_FLATTOP = 3,            // SciPy's flat top (5 terms): its ends step
+    WIN_BLACKMAN_HARRIS_7 = 4,  // 7 terms, sidelobes below -180 dB
+    WIN_HFT90D = 5,             // Heinzel's flat tops, continuous at the ends: sidelobes -90.2 dB,
+    WIN_HFT116D = 6,            // -116.8 dB
+    WIN_HFT144D = 7,            // and -144.1 dB (the main page's default)
 };
+constexpr uint32_t kWindowKinds = 8;  // the window codes are 0 to kWindowKinds - 1
 enum AverageMode : uint32_t { AVG_LINEAR = 0, AVG_EXPONENTIAL = 1, AVG_PEAK_HOLD = 2, AVG_NONE = 3 };
 // CROSS_CORRELATION and CROSS_CORRELATION_PHAT: the cross row holds the correlation of the pair against lag
 // (welch_correlation), not a spectrum (framework_plan.md, Section 51).

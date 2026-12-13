@@ -8,17 +8,28 @@ import math
 
 import numpy as np
 
-WINDOWS = {  # cosine-sum coefficients, as in scipy.signal.windows and engine/src/spectrum.cpp
-    "rect": (1.0,),
-    "hann": (0.5, 0.5),
-    "blackmanharris": (0.35875, 0.48829, 0.14128, 0.01168),
-    "flattop": (0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368),
-    # The 7-term Blackman-Harris window of H.-H. Albrecht (ICASSP 2001), as in engine/src/spectrum.cpp.
-    "blackmanharris7": (0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803,
+# The windows: periodic cosine sums w = a0 - a1 cos x + a2 cos 2x - ..., x = 2 pi n / N, with engine/src/spectrum.cpp's
+# coefficients (window_fill_d, where the sources are given in full); a source's signed c_k (w = sum c_k cos(k x)) give
+# a_k = (-1)^k c_k. [H] Heinzel, Ruediger and Schilling 2002, hdl:11858/00-001M-0000-0013-557A-5, printed pages;
+# [S] SciPy 1.18.1, scipy/signal/windows/_windows.py; [K] github.com/hukenovs/blackman_harris_win, README.md at
+# commit c40ce8078ebe962a15b3f82b6f933950a98685b7, lines 45 to 51.
+WINDOWS = {
+    "rect": (1.0,),  # [H] Section C.1, p. 30, Eq. 55
+    "hann": (0.5, 0.5),  # [H] Section C.4, p. 31, Eq. 70; [S] hann
+    "blackmanharris": (0.35875, 0.48829, 0.14128, 0.01168),  # [H] Section C.6, p. 32, Eq. 80; [S] blackmanharris
+    "flattop": (0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368),  # SciPy's flat top: [S] flattop
+    "blackmanharris7": (0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803,  # [K]
                         0.01081174209837, 0.00077658482522, 0.00001388721735),
+    "hft90d": (1.0, 1.942604, 1.340318, 0.440811, 0.043097),  # [H] Section D.3.3, p. 46, Eq. 170
+    "hft116d": (1.0, 1.9575375, 1.4780705, 0.6367431, 0.1228389, 0.0066288),  # [H] Section D.3.4, p. 47, Eq. 174
+    "hft144d": (1.0, 1.96760033, 1.57983607, 0.81123644, 0.22583558, 0.02773848,  # [H] Section D.3.5, p. 47, Eq. 178
+                0.00090360),
 }
-# Main-lobe half width in bins (a K-term cosine sum has its first zero at K bins).
-LOBE_HALF_WIDTH = {"rect": 1, "hann": 2, "blackmanharris": 4, "flattop": 5, "blackmanharris7": 7}
+# Main-lobe half width in bins, the first zero of each window's response: rect, hann, blackmanharris [H] pp. 30, 31
+# and 33 (1.00, 2.00 and 4.00 bins); hft90d, hft116d, hft144d [H] pp. 46, 47 and 47 (5.00, 6.00 and 7.00 bins);
+# flattop and blackmanharris7 the number of terms, 5 and 7 (framework_plan.md, Section 61).
+LOBE_HALF_WIDTH = {"rect": 1, "hann": 2, "blackmanharris": 4, "flattop": 5, "blackmanharris7": 7, "hft90d": 5,
+                   "hft116d": 6, "hft144d": 7}
 
 
 def hop_from_overlap(nfft, overlap):
@@ -406,7 +417,7 @@ class Spectrum:
     def __init__(self, rate, channels):
         self.rate = rate
         self.channels = channels
-        self.nfft, self.window_kind, self.overlap = 8192, "flattop", 0.5
+        self.nfft, self.window_kind, self.overlap = 8192, "hft144d", 0.5
         self.mode, self.length_by, self.count, self.seconds = "linear", "unbounded", 100, 1.0
         self.cross, self.pair = "off", (0, min(1, channels - 1))
         self.hold = False

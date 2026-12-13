@@ -13,6 +13,9 @@ const char* window_name(WindowKind w) {
     case WIN_BLACKMAN_HARRIS: return "blackman-harris";
     case WIN_FLATTOP: return "flattop";
     case WIN_BLACKMAN_HARRIS_7: return "blackman-harris-7";
+    case WIN_HFT90D: return "hft90d";
+    case WIN_HFT116D: return "hft116d";
+    case WIN_HFT144D: return "hft144d";
     default: return "unknown";
     }
 }
@@ -27,22 +30,56 @@ static void cosine_sum(const double* a, int terms, uint32_t n, double* w) {
     }
 }
 
+// The windows' coefficients and their sources (framework_plan.md, Section 61). Each window is a periodic cosine sum
+// (cosine_sum above), w[i] = a0 - a1 cos(x) + a2 cos(2x) - ..., x = 2 pi i / N, i = 0 .. N-1, every a_k >= 0. A
+// source that writes w_j = sum_k c_k cos(k z), z = 2 pi j / N, with signed c_k ([H] Eqs. 84, 85 and 159, 160) gives
+// a_k = (-1)^k c_k: its digits without the alternating signs. The scale is free, since the spectrum divides by
+// sum(w) and sum(w^2) ([H] Eqs. 23 and 24, pp. 15 and 16), so Heinzel's flat tops keep their c_0 = 1.
+//
+// [H] G. Heinzel, A. Ruediger, R. Schilling, "Spectrum and spectral density estimation by the Discrete Fourier
+//     transform (DFT), including a comprehensive list of window functions and some new flat-top windows",
+//     Max-Planck-Institut fuer Gravitationsphysik (Albert-Einstein-Institut), Teilinstitut Hannover, 15 February 2002;
+//     no DOI, handle hdl:11858/00-001M-0000-0013-557A-5. Pages are the report's printed page numbers.
+// [S] SciPy 1.18.1, scipy/signal/windows/_windows.py (BSD-3-Clause licence).
+// [K] A. Kapitanov, https://github.com/hukenovs/blackman_harris_win (GPL-3.0 licence), README.md at commit
+//     c40ce8078ebe962a15b3f82b6f933950a98685b7, lines 45 to 51.
 bool window_fill_d(WindowKind kind, uint32_t n, double* w) {
-    // Coefficients as in scipy.signal.windows (hann; blackmanharris; flattop), and the 7-term Blackman-Harris window
-    // of H.-H. Albrecht, "A family of cosine-sum windows for high-resolution measurements", ICASSP 2001.
+    // Hann: [H] Section C.4, p. 31, Eq. 70, w_j = (1 - cos z) / 2; [S] hann, line 876, general_hamming(M, 0.5).
     static const double hann[2] = {0.5, 0.5};
+    // Blackman-Harris, 4 terms ("BH92"): [H] Section C.6, p. 32, Eq. 80, w_j = 0.35875 - 0.48829 cos z
+    // + 0.14128 cos 2z - 0.01168 cos 3z, which [H] takes from F. J. Harris, Proc. IEEE 66(1), 51-83 (1978),
+    // doi:10.1109/PROC.1978.10837; [S] blackmanharris, line 613.
     static const double bh[4] = {0.35875, 0.48829, 0.14128, 0.01168};
+    // SciPy's flat top: [S] flattop, line 682, whose docstring cites G. D'Antona, A. Ferrero, "Digital Signal
+    // Processing for Measurement Systems", Springer (2006), p. 70, doi:10.1007/0-387-28666-7 (not checked against
+    // the book). Its ends step: w(0) = a0 - a1 + a2 - a3 + a4 = -4.21051e-4.
     static const double ft[5] = {0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368};
+    // Blackman-Harris, 7 terms: [K], "Example: 7-term Blackman-Harris window coefficients", printed with their signs
+    // (a1 = -0.43329793923448, ...) and "up to 180 dB side lobe level". Usually credited to H.-H. Albrecht, "A family
+    // of cosine-sum windows for high-resolution measurements", Proc. IEEE ICASSP 2001, vol. 5, pp. 3081-3084,
+    // doi:10.1109/ICASSP.2001.940309 (not checked against that paper).
     static const double bh7[7] = {0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803,
                                   0.01081174209837, 0.00077658482522, 0.00001388721735};
+    // Heinzel's flat tops, continuous at the ends (1 + sum c_k = 0, [H] Eq. 161, p. 45, so the sidelobes fall as
+    // f^-3): HFT90D, [H] Section D.3.3, p. 46, Eq. 170 (NENBW 3.8832 bins, Eq. 171; first zero at 5.00 bins; highest
+    // sidelobe -90.2 dB at 5.58 bins); HFT116D, Section D.3.4, p. 47, Eq. 174 (4.2186 bins, Eq. 175; 6.00 bins;
+    // -116.8 dB at 7.52 bins); HFT144D, Section D.3.5, p. 47, Eq. 178 (4.5386 bins, Eq. 179; 7.00 bins; -144.1 dB
+    // at 7.07 bins).
+    static const double hft90d[5] = {1.0, 1.942604, 1.340318, 0.440811, 0.043097};
+    static const double hft116d[6] = {1.0, 1.9575375, 1.4780705, 0.6367431, 0.1228389, 0.0066288};
+    static const double hft144d[7] = {1.0,        1.96760033, 1.57983607, 0.81123644,
+                                      0.22583558, 0.02773848, 0.00090360};
     switch (kind) {
-    case WIN_RECT:
+    case WIN_RECT:  // [H] Section C.1, p. 30, Eq. 55: w_j = 1
         for (uint32_t i = 0; i < n; ++i) w[i] = 1.0;
         return true;
     case WIN_HANN: cosine_sum(hann, 2, n, w); return true;
     case WIN_BLACKMAN_HARRIS: cosine_sum(bh, 4, n, w); return true;
     case WIN_FLATTOP: cosine_sum(ft, 5, n, w); return true;
     case WIN_BLACKMAN_HARRIS_7: cosine_sum(bh7, 7, n, w); return true;
+    case WIN_HFT90D: cosine_sum(hft90d, 5, n, w); return true;
+    case WIN_HFT116D: cosine_sum(hft116d, 6, n, w); return true;
+    case WIN_HFT144D: cosine_sum(hft144d, 7, n, w); return true;
     default: return false;
     }
 }
