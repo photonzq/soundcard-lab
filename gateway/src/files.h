@@ -30,7 +30,13 @@ void files_lockin_history_seconds(double seconds);
 // ---- for the checks ------------------------------------------------------------------------------------------------
 
 // The traces of the keys that can be made now, annotated with the calibration (FilesService.traces); the lock held.
-std::vector<std::pair<std::string, Trace>> files_traces(const std::vector<std::string>& keys);
+// What a page's Save CSV asks beyond the key: the spectrum in its density view (?units=density, framework_plan.md
+// Section 60), dBFS/sqrt(Hz) instead of dBFS per bin.
+struct TraceOptions {
+    bool spectrum_density = false;
+};
+std::vector<std::pair<std::string, Trace>> files_traces(const std::vector<std::string>& keys,
+                                                        const TraceOptions& options = TraceOptions{});
 // The snapshot history and the lock-in history as they are.
 const SnapshotHistory& files_history();
 const StreamHistory& files_lockin_history();

@@ -1410,9 +1410,9 @@ check("dBV: table, level of channel 1 (dBV)", cellNum("m-spec", "Level (dBV or d
 check("dBV: table, level of channel 2 stays (dBFS)", cellNum("m-spec", "Level (dBV or dBFS)", 1), -20, 0);
 check("dBV: table cells name their units where the channels differ (1 = dBV and dBFS)",
       mtCellsOf("m-spec", "Level").map(c => c.u).join() === "dBV,dBFS" ? 1 : 0, 1, 0);
-check(`dBV, channels in different units: the labels carry none, every cell a unit slot of 12 characters for ` +
-      `dB re FS\u00b2/Hz, channel columns of 10 + 1 + 12 + 1 (${mtCols("m-wave").join(", ")})`,
-      mtCols("m-wave").join() === "13,24,24" && mtRows("m-spec").every(r => r.cells.every(c => c.u !== null)) ? 1 : 0,
+check(`dBV, channels in different units: the labels carry none, every cell a unit slot of 8 characters for ` +
+      `dBFS/\u221aHz, channel columns of 10 + 1 + 8 + 1 (${mtCols("m-wave").join(", ")})`,
+      mtCols("m-wave").join() === "13,20,20" && mtRows("m-spec").every(r => r.cells.every(c => c.u !== null)) ? 1 : 0,
       1, 0);
 // Values in volts take the row's SI prefix (0.1414 V reads 141.40 mV), with the resolution of full scale's decimals.
 check("dBV: table, RMS of channel 1, K x_rms with the row's prefix (mV)", cellNum("m-wave", "RMS (mV or FS)", 0),
@@ -1421,10 +1421,11 @@ check("dBV: table, RMS of channel 2 stays (FS)", cellNum("m-wave", "RMS (mV or F
 check("dBV: table, RMS level of channel 1 (dBV)", cellNum("m-wave", "RMS level (dBV or dBFS)", 0), -20 + DBV1, 0.005);
 check("dBV: table, peak to peak of channel 1 (mV)", cellNum("m-wave", "Peak to peak (mV or FS)", 0), K1 * 0.2 * 1e3,
       0.05);
-check("dBV: noise density of channel 1, dB re 1 FS^2/Hz + 20 log10 K (dBV/sqrt(Hz))",
-      cellNum("m-spec", "Noise density (dBV/\u221aHz or dB re FS\u00b2/Hz)", 0), -138 + 20 * Math.log10(K1), 0.05);
-check("dBV: noise density of channel 1 in nV/sqrt(Hz), K 10^(L/20)",
-      cellNum("m-spec", "Noise density (nV/\u221aHz or FS/\u221aHz)", 0), K1 * Math.pow(10, -138 / 20) * 1e9, 0.05);
+check("dBV: noise density of channel 1, dBFS/sqrt(Hz) + 20 log10(K / sqrt 2) (dBV/sqrt(Hz))",
+      cellNum("m-spec", "Noise density (dBV/\u221aHz or dBFS/\u221aHz)", 0), -138 + DBV1, 0.05);
+check("dBV: noise density of channel 1 in nV/sqrt(Hz), K 10^(L/20) / sqrt 2",
+      cellNum("m-spec", "Noise density (nV/\u221aHz or FS/\u221aHz)", 0), K1 * Math.pow(10, -138 / 20) / Math.SQRT2 * 1e9,
+      0.05);
 check("dBV: ratios stay (THD of channel 1, dB)", cellNum("m-spec", "THD (dB)", 0), -61.3, 0);
 check("dBV: ratios stay (harmonic 2 of channel 1, dBc)", cellNum("m-spec", "Harmonic 2 (dBc)", 0), -61.3, 0);
 check("dBV: the summary of the Display panel names the units (1 = yes)",
@@ -1494,7 +1495,7 @@ check("dBu: channel 1's offset, dBV + 2.2185 dB (dB, Eq. 76)", run("lvlOffset(0)
 check("dBu: units V and dBu (1 = yes)", run("linUnit(0)") === "V" && run("lvlUnit(0)") === "dBu" ? 1 : 0, 1, 0);
 check("dBu: table, level of channel 1 (dBu)", cellNum("m-spec", "Level (dBu or dBFS)", 0), -20 + DBV1 + DBU, 0.005);
 check("dBu: noise density of channel 1 (dBu/sqrt(Hz))",
-      cellNum("m-spec", "Noise density (dBu/\u221aHz or dB re FS\u00b2/Hz)", 0), -138 + 20 * Math.log10(K1) + DBU, 0.05);
+      cellNum("m-spec", "Noise density (dBu/\u221aHz or dBFS/\u221aHz)", 0), -138 + DBV1 + DBU, 0.05);
 check("dBu: the peaks (1 = -14.77 dBu)", elements.peaks.textContent.includes("-14.77 dBu") ? 1 : 0, 1, 0);
 
 choose("spl");
@@ -1505,11 +1506,11 @@ check("dB SPL: units Pa and dB SPL, channel 2 FS and dBFS (1 = yes)",
       run("lvlUnit(1)") === "dBFS" ? 1 : 0, 1, 0);
 check("dB SPL: table, level of channel 1 (dB SPL)", cellNum("m-spec", "Level (dB SPL or dBFS)", 0), 100, 0.005);
 check("dB SPL: table, RMS of channel 1 (Pa)", cellNum("m-wave", "RMS (Pa or FS)", 0), PA1 * 0.0707, 1e-4);
-check("dB SPL: noise density of channel 1, re 20 uPa/sqrt(Hz) (dB)",
-      cellNum("m-spec", "Noise density (dB SPL/\u221aHz or dB re FS\u00b2/Hz)", 0), -138 + LFS1 + 10 * Math.log10(2), 0.05);
-check("dB SPL: noise density of channel 1 in uPa/sqrt(Hz)",
-      cellNum("m-spec", "Noise density (\u00b5Pa/\u221aHz or FS/\u221aHz)", 0), PA1 * Math.pow(10, -138 / 20) * 1e6,
-      0.0005);
+check("dB SPL: noise density of channel 1, re 20 uPa/sqrt(Hz), dBFS/sqrt(Hz) + L_FS (dB)",
+      cellNum("m-spec", "Noise density (dB SPL/\u221aHz or dBFS/\u221aHz)", 0), -138 + LFS1, 0.05);
+check("dB SPL: noise density of channel 1 in uPa/sqrt(Hz), factor 10^(L/20) / sqrt 2",
+      cellNum("m-spec", "Noise density (\u00b5Pa/\u221aHz or FS/\u221aHz)", 0),
+      PA1 * Math.pow(10, -138 / 20) / Math.SQRT2 * 1e6, 0.0005);
 texts("scopePlot");
 check("dB SPL: the scope's list from niceCeil(28.3 Pa) = 50 Pa (+-1 in the list, Pa)", run("lastScopeY.ymax"), 50, 0);
 texts("specPlot");
@@ -1562,17 +1563,17 @@ check("one prefix per row: RMS (mV), channel 1 (2 V/FS x 0.0006 FS, mV)", cellNu
 check("and channel 2 in the same prefix (0.5 V/FS x 0.0016 FS, mV)", cellNum("m-wave", "RMS (mV)", 1), 0.8, 0.0005);
 check("the row's cells are bare numbers under its one unit, with full scale's resolution (1 = 1.20 and 0.800)",
       rowCells("m-wave", "RMS (mV)").join("|") === "1.20|0.800" ? 1 : 0, 1, 0);
-check(`noise density in nV/sqrt(Hz), channel 1 (K 10^(-138/20), nV${RTHZ})`,
-      cellNum("m-spec", `Noise density (nV${RTHZ})`, 0), K1 * Math.pow(10, -138 / 20) * 1e9, 0.05);
+check(`noise density in nV/sqrt(Hz), channel 1 (K 10^(-138/20) / sqrt 2, nV${RTHZ})`,
+      cellNum("m-spec", `Noise density (nV${RTHZ})`, 0), K1 * Math.pow(10, -138 / 20) / Math.SQRT2 * 1e9, 0.05);
 check(`and channel 2 in the same prefix (nV${RTHZ})`,
-      cellNum("m-spec", `Noise density (nV${RTHZ})`, 1), 0.5 * Math.pow(10, -138 / 20) * 1e9, 0.005);
+      cellNum("m-spec", `Noise density (nV${RTHZ})`, 1), 0.5 * Math.pow(10, -138 / 20) / Math.SQRT2 * 1e9, 0.005);
 prefixReadout([0.000475, 0.0016], -110);  // RMS 0.95 mV and 0.8 mV; density 6.3 and 1.6 uV/sqrt(Hz)
 check(`a row new to 0.95 mV would read uV (1 = ${MU}V, the reference for the next check)`,
       run(`CalUnits.prefix(0.00095, "V").unit`) === MU + "V" ? 1 : 0, 1, 0);
 check("hysteresis: the row keeps mV just below 1 mV (RMS (mV), channel 1, mV)", cellNum("m-wave", "RMS (mV)", 0),
       0.95, 0.005);
-check(`noise density in ${MU}V/sqrt(Hz), channel 1 (K 10^(-110/20), ${MU}V${RTHZ})`,
-      cellNum("m-spec", `Noise density (${MU}V${RTHZ})`, 0), K1 * Math.pow(10, -110 / 20) * 1e6, 0.0005);
+check(`noise density in ${MU}V/sqrt(Hz), channel 1 (K 10^(-110/20) / sqrt 2, ${MU}V${RTHZ})`,
+      cellNum("m-spec", `Noise density (${MU}V${RTHZ})`, 0), K1 * Math.pow(10, -110 / 20) / Math.SQRT2 * 1e6, 0.0005);
 prefixReadout([0.0002, 0.0004], -110);  // RMS 0.4 mV and 0.2 mV, below 0.9 of the kept mV
 check(`below 0.9 mV the row moves to ${MU}V (RMS (${MU}V), channel 1, ${MU}V)`, cellNum("m-wave", `RMS (${MU}V)`, 0),
       400, 0.5);
@@ -1661,9 +1662,44 @@ check("full scale again: the lists' texts as in index.html (1 = \u00b11 FS, -160
       elements.ybottom.options.find(o => o.value === "-160").text === "-160 dBFS" &&
       elements["sg-top"].options.find(o => o.value === "0").text === "0 dBFS" ? 1 : 0, 1, 0);
 check("full scale again: no density row in V/sqrt(Hz) (1 = none)",
-      elements["m-spec"].innerHTML.includes("/\u221aHz") ? 0 : 1, 1, 0);
-check("full scale again: the density in dB re FS^2/Hz as before (channel 1)",
-      cellNum("m-spec", "Noise density (dB re FS\u00b2/Hz)", 0), -138, 0);
+      elements["m-spec"].innerHTML.includes("V/\u221aHz") || elements["m-spec"].innerHTML.includes("Pa/\u221aHz") ? 0 : 1,
+      1, 0);
+check("full scale again: the density in dBFS/sqrt(Hz) as before (channel 1)",
+      cellNum("m-spec", "Noise density (dBFS/\u221aHz)", 0), -138, 0);
+// The spectrum's density view (framework_plan.md, Section 60): dBFS/sqrt(Hz), each value less 10 log10(ENBW x bin).
+{
+    const enbw = run("spectrumEnbw()"), bin = run("state.spectrum.bin_hz"), shift = -10 * Math.log10(enbw * bin);
+    const top = 10 * Math.ceil(shift / 10 - 1e-9) + 0;
+    const sgPower = run("sgScale().off");
+    elements["spec-units"].value = "density"; fire("spec-units");
+    texts("specPlot");
+    check(`density: the spectrum's shift, -10 log10(ENBW ${enbw.toFixed(4)} x ${bin} Hz) (dB)`,
+          run("specScale().shift"), shift, 1e-12);
+    check("density: the scale's top, the shift rounded up to 10 dB (dB)", run("specMap.top"), top, 0);
+    check("density: the axis's unit (1 = dBFS/√Hz)", run("specScale().rows[0][1]") === "dBFS/√Hz" ? 1 : 0, 1, 0);
+    check(`density: the scale list's text (1 = ${-160 + top} dBFS/√Hz)`,
+          elements.ybottom.options.find(o => o.value === "-160").text === `${-160 + top} dBFS/√Hz` ? 1 : 0, 1, 0);
+    check(`density: Save CSV asks the gateway for the density ("${elements["spec-csv"].href}"; 1 = ?units=density)`,
+          elements["spec-csv"].href === "/api/trace/spectrum.csv?units=density" ? 1 : 0, 1, 0);
+    const sgBin = run("sg.dx || inputRate() / (parseInt($('sg-nfft').value, 10) || 8192)");
+    const sgEnbw = run("FftDialog.enbwBins(state.spectrogram.window)");
+    check(`density: the spectrogram's offset, -10 log10(ENBW ${sgEnbw.toFixed(4)} x ${sgBin} Hz) more (dB)`,
+          run("sgScale().off") - sgPower, -10 * Math.log10(sgEnbw * sgBin), 1e-12);
+    check("density: the spectrogram's unit (1 = dBFS/√Hz)", run("sgScale().unit") === "dBFS/√Hz" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify({type: "readout", peaks: [{channel: 0, freq_hz: 1000, level_dbfs: -20}], triggered: true,
+        missed_frames: 0, segments: 8, target: 0, run_state: "running"}));
+    const want = (-20 + shift).toFixed(2) + " dBFS/√Hz";
+    check(`density: the peak list reads the shifted level ("${elements.peaks.textContent}"; 1 = ${want})`,
+          elements.peaks.textContent.includes(want) ? 1 : 0, 1, 0);
+    elements["spec-units"].value = "power"; fire("spec-units");
+    texts("specPlot");
+    check("dBFS per bin again: no shift (dB)", run("specScale().shift"), 0, 0);
+    check("dBFS per bin again: spectrum top 0 dBFS (dBFS)", run("specMap.top"), 0, 0);
+    check("dBFS per bin again: the list's text and the link as before (1 = -160 dBFS, no query)",
+          elements.ybottom.options.find(o => o.value === "-160").text === "-160 dBFS" &&
+          elements["spec-csv"].href === "/api/trace/spectrum.csv" ? 1 : 0, 1, 0);
+    check("dBFS per bin again: the spectrogram's offset as before (dB)", run("sgScale().off"), sgPower, 0);
+}
 // Full scale takes no prefix: a small value stays in FS with its decimals, and the axis and the list read as before.
 prefixReadout([0.0006, 0.0016], -138);
 elements.vrange.value = "0.001"; fire("vrange");
