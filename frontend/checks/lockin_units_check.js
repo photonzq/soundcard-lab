@@ -810,7 +810,7 @@ page(`(() => { const ch = 16, n = 50, buf = new ArrayBuffer(32 + 4 * ch * n), dv
     histClear(); addFrames(buf); drawStrip(); })()`);
 checkText("LCK-9: the strip chart's heading without the count", text("li-chart-info"), "");
 check(`LCK-9: the count in the Save CSV link's title ("${pageEls["li-strip-csv"].title}"; 1 = yes)`,
-      pageEls["li-strip-csv"].title.endsWith("with the settings. The strip chart holds 50 points.") ? 1 : 0, 1, 0);
+      pageEls["li-strip-csv"].title.endsWith("of those that are on. The strip chart holds 50 points.") ? 1 : 0, 1, 0);
 page("holding = true; drawStrip(); holding = false");
 checkText("LCK-9: held, the heading says so", text("li-chart-info"), "held");
 // LCK-7: no data: the rows stay with "-" and the state "no data"

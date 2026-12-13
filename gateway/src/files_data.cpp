@@ -618,6 +618,7 @@ void stream_history_init(StreamHistory* h, double seconds, uint32_t channels, ui
     h->rate = 0.0;
     h->has_end = false;
     h->end = 0;
+    h->index_rate = 0.0;
 }
 
 static void history_clear(StreamHistory* h) {
@@ -667,8 +668,9 @@ void stream_history_set_seconds(StreamHistory* h, double seconds) {
 
 void stream_history_add(StreamHistory* h, int64_t first, double rate, const float* data, uint64_t frames,
                         uint32_t data_channels) {
-    if (h->rate != rate || (h->has_end && first < h->end)) {
+    if (h->rate != rate || (h->has_end && first < h->end) || h->index_rate != 0.0) {
         history_clear(h);
+        h->index_rate = 0.0;
         h->rate = rate;
         history_resize(h, stream_history_frames_for(h, rate));
     }
@@ -690,4 +692,44 @@ void stream_history_add(StreamHistory* h, int64_t first, double rate, const floa
     }
     h->head = (h->head + m) % h->capacity;
     h->n = std::min(h->capacity, h->n + m);
+}
+
+void stream_history_add_spaced(StreamHistory* h, int64_t first, int64_t step, double rate, double index_rate,
+                               const float* data, uint64_t frames, uint32_t data_channels) {
+    if (frames == 0 || step < 1 || !(rate > 0.0) || !(index_rate >= 0.0)) return;
+    const bool fresh = h->index_rate != index_rate || (h->has_end && first < h->end) ||
+                       (index_rate == 0.0 && h->rate != rate);  // by frame index, another rate is another time base
+    if (fresh) {
+        history_clear(h);
+        h->index_rate = index_rate;
+    }
+    if (fresh || h->rate != rate) {
+        // the ring holds the length at the highest rate since the history started: frames at a lower rate before
+        // stay, and a download leaves out those older than the length (trace_lockin_stream)
+        const uint64_t need = stream_history_frames_for(h, rate);
+        if (fresh || need > h->capacity) history_resize(h, need);
+        h->rate = rate;
+    }
+    h->has_end = true;
+    h->end = first + static_cast<int64_t>(frames - 1) * step + 1;  // the index after the newest frame
+    uint64_t skip = 0, m = frames;
+    if (m > h->capacity) {  // only the newest frames of a batch longer than the ring
+        skip = m - h->capacity;
+        m = h->capacity;
+    }
+    const uint32_t copy = std::min(data_channels, h->channels);
+    for (uint64_t i = 0; i < m; ++i) {
+        const uint64_t pos = (h->head + i) % h->capacity;
+        float* dst = h->values.data() + pos * h->channels;
+        const float* src = data + (skip + i) * data_channels;
+        for (uint32_t c = 0; c < h->channels; ++c) dst[c] = c < copy ? src[c] : 0.0f;
+        h->index[pos] = first + static_cast<int64_t>(skip + i) * step;
+    }
+    h->head = (h->head + m) % h->capacity;
+    h->n = std::min(h->capacity, h->n + m);
+}
+
+double stream_history_time(const StreamHistory* h, int64_t index) {
+    const double per_s = h->index_rate > 0.0 ? h->index_rate : h->rate;
+    return per_s > 0.0 ? static_cast<double>(index) / per_s : 0.0;
 }

@@ -21,6 +21,8 @@
 #include "gen_filter.h"
 #include "generator.h"
 #include "harmonics.h"
+#include "ingest.h"
+#include "live.h"
 #include "lockin.h"
 #include "nco.h"
 #include "fra.h"
@@ -661,6 +663,134 @@ static uint32_t traces_in_one_piece(ScopeState* s, const float* x, uint32_t n, d
     return count;
 }
 
+// The pictures the live processor publishes with a length in seconds (interfaces.md, Section 24.4): a stream of one
+// channel in heap memory, fed in packets of 2 ms (96 frames) with a poll of the live processor after each, as the
+// engine's main loop polls every 2 ms. A pulse of 1 ms at 0.5 FS every 0.5 s gives a trace at 2 a second (normal mode,
+// rising edge at 0.25 FS); the picture, 64 x 32 over -1 .. 1 FS, fades over 2 s and may be published 10 times a second.
+// For 5 s the pulses come, then 5 s of silence. A picture goes out only when traces were counted (or after a setting),
+// not while the picture only fades, since the page fades it (Section 24.5): one picture per trace in the first 5 s,
+// none after. Before this rule the pictures went out 10 times a second while traces came and, in seconds, while the
+// picture still faded (4.5 s after the last trace with a length of 2 s).
+static void check_persist_publishing() {
+    std::printf("scope persistence: the pictures published with a length in seconds\n");
+    const uint64_t capacity = 1u << 17, blocks = 1024, packet = 96;
+    const StreamLayout layout = stream_layout(capacity, 1, blocks);
+    void* stream_mem = ::operator new(static_cast<size_t>(layout.total_bytes), std::align_val_t(4096));
+    std::memset(stream_mem, 0, static_cast<size_t>(layout.total_bytes));
+    StreamViews v;
+    check("publishing: stream set up", stream_init(stream_mem, layout.total_bytes, 1, kFs, 1, capacity, packet, blocks, &v),
+          1, 0);
+    Ingest in;
+    ingest_init(&in, &v.ring, &v.blocks, nullptr, FMT_F32, 1, kFs, packet, kFs);
+    ResultSlotRequest req[kLiveSlots];
+    live_slot_requests(0, 1, 1000, 8192, req);
+    const uint64_t res_bytes = results_layout_bytes(req, kLiveSlots);
+    void* res_mem = ::operator new(static_cast<size_t>(res_bytes), std::align_val_t(4096));
+    std::memset(res_mem, 0, static_cast<size_t>(res_bytes));
+    results_init(res_mem, res_bytes, req, kLiveSlots, 1);
+    Live L;
+    check("publishing: live processor set up", live_init(&L, &v, res_mem, 0, 1, kFs, 8192), 1, 0);
+    check("publishing: persistence slot found", live_persist_init(&L, kPersistSlot), 1, 0);
+    reader_start_at(&L.reader, 0);
+    LiveScopeSettings ss;
+    std::memset(&ss, 0, sizeof(ss));
+    ss.scope.trigger.type = TRIG_EDGE;
+    ss.scope.trigger.slope = SLOPE_RISING;
+    ss.scope.trigger.level = 0.25;
+    ss.scope.trigger.hysteresis = 0.01;
+    ss.scope.mode = TRIG_NORMAL;
+    ss.scope.span = 480;
+    ss.scope.pre_frames = 120;
+    ss.scope.auto_timeout = 4800;
+    ss.max_points = 1000;
+    live_set_scope(&L, &ss);
+    PersistConfig pc;
+    std::memset(&pc, 0, sizeof(pc));
+    pc.width = 64;
+    pc.height = 32;
+    pc.flags = PERSIST_ON | PERSIST_SECONDS;
+    pc.length = 2.0;
+    for (uint32_t c = 0; c < kPersistMaxChannels; ++c) {
+        pc.y_min[c] = -1.0f;
+        pc.y_max[c] = 1.0f;
+    }
+    check("publishing: persistence set (64 x 32, 2 s, 10 pictures a second)", live_set_persist(&L, &pc, 10.0, 7.0), 1, 0);
+    ResultSlotControl* ctl = results_control(res_mem, kPersistSlot);
+    std::vector<float> pkt(packet);
+    uint64_t written = 0;
+    // Feed `seconds` of capture, the pulses on or off; count the pictures published after the first poll (the picture
+    // a setting asks for), and note the capture time of the last one.
+    double last_picture_s = -1.0;
+    auto feed = [&](double seconds, bool pulses) {
+        const uint64_t before = ctl->published.load(std::memory_order_acquire);
+        const uint64_t end = written + static_cast<uint64_t>(seconds * kFs);
+        while (written < end) {
+            for (uint64_t i = 0; i < packet; ++i) {
+                const uint64_t k = (written + i) % 24000;  // a pulse of 48 frames from frame 12000 of every 0.5 s
+                pkt[i] = pulses && k >= 12000 && k < 12048 ? 0.5f : 0.0f;
+            }
+            ingest_packet(&in, pkt.data(), static_cast<uint32_t>(packet), written, written * 10000000ull / kFs, 0);
+            written += packet;
+            const uint64_t n0 = ctl->published.load(std::memory_order_acquire);
+            live_poll(&L);
+            if (ctl->published.load(std::memory_order_acquire) != n0) last_picture_s = static_cast<double>(written) / kFs;
+        }
+        return ctl->published.load(std::memory_order_acquire) - before;
+    };
+    ingest_packet(&in, pkt.data(), static_cast<uint32_t>(packet), 0, 0, 0);  // silence, and the setting's picture
+    written = packet;
+    live_poll(&L);
+    const uint64_t with_traces = feed(5.0 - static_cast<double>(packet) / kFs, true);
+    const double last_trace_s = L.persist.last_u, picture_s = last_picture_s;
+    const uint64_t traces = L.persist.records;
+    // The latest picture, of the last trace: published at the first poll after the trace's post-trigger frames came.
+    std::vector<float> vals(64 * 32 / 4);
+    ResultBuffer hdr;
+    const uint64_t number = results_read(res_mem, kPersistSlot, &hdr, vals.data(), vals.size());
+    PersistResultInfo info;
+    std::memcpy(&info, reinterpret_cast<const uint8_t*>(&hdr) + 152, sizeof(info));
+    const uint8_t* px = reinterpret_cast<const uint8_t*>(vals.data());
+    uint8_t top = 0;
+    for (uint32_t i = 0; i < 64 * 32; ++i) top = std::max(top, px[i]);
+    const uint64_t after = feed(5.0, false);
+    std::printf("  (traces counted: %llu, the last at %.4f s; pictures published: %llu in the 5 s with traces, %.1f a "
+                "second, and %llu in the 5 s after the last trace; the last picture at %.3f s)\n",
+                static_cast<unsigned long long>(traces), last_trace_s, static_cast<unsigned long long>(with_traces),
+                static_cast<double>(with_traces) / 5.0, static_cast<unsigned long long>(after), last_picture_s);
+    check("publishing: a trace every 0.5 s for 5 s (traces counted)", static_cast<double>(traces), 10, 0);
+    check("publishing: traces at 2 a second, pictures allowed at 10: one picture per trace", static_cast<double>(with_traces),
+          10, 0);
+    check("publishing: no traces for 5 s, the picture only fading: no picture", static_cast<double>(after), 0, 0);
+    // The fade beside the picture: exp(-ln(255) (t - u_last) / 2 s), t the capture time of the poll that published it
+    // and u_last the trigger time of the last trace (7.5 ms of post-trigger frames and up to one 2 ms poll before it).
+    const double fade_expected = std::exp(-std::log(255.0) * (picture_s - last_trace_s) / 2.0);
+    std::printf("  (the last trace's picture: published %.4f s after its trigger, fade %.6f)\n", picture_s - last_trace_s,
+                info.fade);
+    check("fade field: the picture's fade at its publication, exp(-ln(255) (t - u_last) / L)", info.fade, fade_expected,
+          1e-12);
+    check("fade field: below 1, as the time since the trace makes it (1 = yes)", info.fade < 1.0 ? 1 : 0, 1, 0);
+    check("fade field: the bytes without the fade, the brightest 255", top, 255, 0);
+    check("rows: the first row touched, the pulse's top at 0.5 FS (row (1 - 0.5) 16)", info.first_row, 8, 0);
+    check("rows: the end of the rows touched, after the baseline's row 16", info.end_row, 17, 0);
+    uint32_t outside = 0;
+    for (uint32_t i = 0; i < 64 * 32; ++i) outside += (i / 64 < info.first_row || i / 64 >= info.end_row) && px[i] ? 1u : 0u;
+    check("rows: lit bytes outside them", outside, 0, 0);
+    check("no picture while only fading: the latest picture is still the last trace's (result number)",
+          static_cast<double>(results_read(res_mem, kPersistSlot, &hdr, vals.data(), vals.size())),
+          static_cast<double>(number), 0);
+    // A clear (the same settings again) publishes at the next poll, although no trace comes: empty, nothing touched.
+    live_set_persist(&L, &pc, 10.0, 8.0);
+    check("a clear: one picture at the next poll without traces", static_cast<double>(feed(0.01, false)), 1, 0);
+    results_read(res_mem, kPersistSlot, &hdr, vals.data(), vals.size());
+    std::memcpy(&info, reinterpret_cast<const uint8_t*>(&hdr) + 152, sizeof(info));
+    check("a clear: no rows touched (first_row 1000 + end_row)", info.first_row * 1000.0 + info.end_row, 0, 0);
+    check("a clear: fade 1 before the first trace", info.fade, 1.0, 0.0);
+    live_free(&L);
+    ingest_free(&in);
+    ::operator delete(res_mem, std::align_val_t(4096));
+    ::operator delete(stream_mem, std::align_val_t(4096));
+}
+
 static void check_persistence() {
     std::printf("scope persistence: every trace, and the picture of them\n");
     // With every trace (the persistence on), every trigger in a piece becomes a trace, however many there are: 1 s of a
@@ -770,9 +900,52 @@ static void check_persistence() {
     const double t_last = p.last_u;
     check("seconds: no fade at the latest trace", persist_fade(&p, t_last), 1.0, 0.0);
     check("seconds: fade 0.5 s after the latest trace", persist_fade(&p, t_last + 0.5), 1.0 / 255.0, 1e-12);
+    // The live processor publishes the bytes of fade 1 and the fade beside them; these faded bytes are what the page's
+    // fade must show (interfaces.md, Section 24.5), checked against its rule below.
     std::vector<uint8_t> img(64 * 32);
     persist_encode(&p, 0, persist_fade(&p, t_last + 0.5), img.data());
     check("seconds: the brightest pixel 0.5 s after the latest trace (byte)", img[24 * 64 + 10], 16, 0);
+    uint32_t pr_first = 99, pr_end = 99;
+    persist_rows(&p, &pr_first, &pr_end);
+    check("seconds: rows touched, the traces' rows 8 and 24 (first_row 1000 + end_row)", pr_first * 1000.0 + pr_end,
+          8025.0, 0);
+
+    // The page's fade (Section 24.5): it receives the bytes b of fade 1 and shows a pixel through the colour of index
+    // round(b sqrt(F)), where the engine's faded byte is round(255 sqrt(F s)). b lies within half a step of 255 sqrt(s),
+    // so before rounding the two lie within sqrt(F) / 2 <= 1/2 of each other and differ by one step at most. Every share
+    // s = i / 2047 of a 64 x 32 picture, at five fades:
+    {
+        Persist q;
+        std::memset(&q, 0, sizeof(q));
+        PersistConfig qc = pc;
+        qc.flags = PERSIST_ON;
+        qc.length = 0.0;
+        persist_set(&q, &qc, 1);
+        for (uint32_t i = 0; i < 64 * 32; ++i) q.hits[i] = i / 2047.0;
+        q.extent[0] = {1.0, 0, 32};
+        q.records = 1;
+        std::vector<uint8_t> b1(64 * 32), bf(64 * 32);
+        persist_encode(&q, 0, 1.0, b1.data());
+        uint32_t largest = 0, differ = 0, steps = 0;
+        const double fades[] = {0.81, 0.5, 0.1, 1.0 / 255.0, 1e-5};
+        for (double f : fades) {
+            persist_encode(&q, 0, f, bf.data());
+            const double g = std::sqrt(f);
+            for (uint32_t i = 0; i < 64 * 32; ++i) {
+                const uint32_t page = static_cast<uint32_t>(b1[i] * g + 0.5), e = bf[i];
+                const uint32_t d = page > e ? page - e : e - page;
+                largest = std::max(largest, d);
+                differ += d ? 1u : 0u;
+                steps += bf[i] != 0 ? 1u : 0u;
+            }
+        }
+        std::printf("  (the page's fade against the engine's faded bytes: %u of %u pixels a step apart, at 5 fades)\n",
+                    differ, 5u * 64u * 32u);
+        check("page's fade: round(b sqrt(F)) against the engine's round(255 sqrt(F s)), largest difference (steps)", largest,
+              0, 1);
+        check("page's fade: the faded pictures are lit (lit bytes > 0, 1 = yes)", steps > 0 ? 1 : 0, 1, 0);
+        persist_free(&q);
+    }
 
     // Rescaling: with a length of 1 record a trace weighs 255 times the one before, and the buffer is rescaled every
     // 108 records or so. 200 records alternating between rows 8 and 24: row 24 holds the odd records, each 255 times
@@ -857,6 +1030,7 @@ static void check_persistence() {
         for (uint32_t x = 0; x < 64; ++x) total += hits_at(&p, 0, r, x);
     check("per sample: a line leaving the levels counts its time inside them (324 + 0.01)", total, 324.01, 1e-9);
     persist_free(&p);
+    check_persist_publishing();
 }
 
 // ---- frequency response from a sweep and from stepped sines ---------------------------------------------------------
@@ -1397,6 +1571,13 @@ static void check_lockin() {
         check("generator reference: X = A cos(theta) / sqrt(2)", last.xy[0], A * std::cos(th) / std::sqrt(2.0), 2e-7);
         check("generator reference: Y = A sin(theta) / sqrt(2)", last.xy[1], A * std::sin(th) / std::sqrt(2.0), 2e-7);
         check("generator reference: settled after the settling time", lockin_settled(&k, 0), 1, 0);
+        // the seven demodulators that are off: NaN in every frame (interfaces.md, Section 16.2)
+        {
+            size_t finite = 0;
+            for (const LockinOutput& q : o)
+                for (uint32_t c2 = 2; c2 < 2 * kMaxDemods; ++c2) finite += std::isfinite(q.xy[c2]) ? 1 : 0;
+            check("demodulators 2 to 8 off: values that are not NaN in their columns", static_cast<double>(finite), 0.0, 0.0);
+        }
         // Auto-phase: the mean phase becomes 0 and R stays.
         double off = lockin_autophase(&k, 0);
         check("auto-phase: the new offset equals the phase (rad)", off, th, 1e-6);
@@ -1428,6 +1609,75 @@ static void check_lockin() {
         const double R = std::hypot(o.back().xy[0], o.back().xy[1]);
         check("oscillator, harmonic 2: R (FS rms)", R, 0.1 / std::sqrt(2.0), 1e-7);
         check("oscillator, harmonic 2: phase (rad)", std::atan2(o.back().xy[1], o.back().xy[0]), 0.3, 1e-5);
+        lockin_free(&k);
+    }
+    // A running demodulator while another, switched on, raises the bank's output rate and, switched off, lowers it
+    // again (interfaces.md, Section 16.2): its filter goes on and only the means before each output start again with
+    // the new D, so that its first K = 2 outputs after each change have no value (NaN; they read about 0 and about
+    // half before means_whole). Demodulator 1 on a steady sine x = A sin(2 pi f n / fs), 4 poles, tau 50 ms, settled
+    // at 100 Sa/s: after each change, the outputs without a value, and the largest departure of the others' R from
+    // A / sqrt(2), relative to it.
+    {
+        const double f = 1000.0, A = 0.1, R0 = A / std::sqrt(2.0);
+        const uint32_t n = 4 * kFs;
+        std::vector<float> x(n);
+        for (uint32_t i = 0; i < n; ++i) x[i] = static_cast<float>(A * std::sin(2.0 * kPiD * f * i / fs));
+        LockinBank k;
+        lockin_init(&k, fs, 1);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = f;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        lockin_set_rate(&k, 100.0);
+        std::vector<LockinOutput> out(kFs);
+        const auto feed = [&](uint32_t from, uint32_t to) {
+            std::vector<LockinOutput> got;
+            for (uint32_t i = from; i < to; i += 480) {
+                const uint32_t m = std::min<uint32_t>(480, to - i);
+                const uint32_t c2 = lockin_feed(&k, x.data() + i, i, m, out.data(), static_cast<uint32_t>(out.size()));
+                got.insert(got.end(), out.begin(), out.begin() + c2);
+            }
+            return got;
+        };
+        // and the outputs that depart by more than 1e-6, printed: how many, and the first ones with their R / R0;
+        // none counts the outputs without a value, the first ones
+        size_t none = 0;
+        const auto departure = [&](const std::vector<LockinOutput>& o) {
+            double e = 0.0;
+            size_t bad = 0;
+            none = 0;
+            for (size_t i = 0; i < o.size(); ++i) {
+                if (!std::isfinite(o[i].xy[0]) || !std::isfinite(o[i].xy[1])) {
+                    if (none == i) ++none;  // counted only while they lead
+                    else e = INFINITY;      // an output without a value later than the first: a failure
+                    continue;
+                }
+                const double d = std::fabs(std::hypot(o[i].xy[0], o[i].xy[1]) - R0) / R0;
+                e = std::fmax(e, d);
+                if (d > 1e-6 && bad++ < 4)
+                    std::printf("    output %zu after the change (capture index %llu): R / R0 = %.6f\n", i,
+                                static_cast<unsigned long long>(o[i].index), std::hypot(o[i].xy[0], o[i].xy[1]) / R0);
+            }
+            std::printf("    outputs departing by more than 1e-6: %zu of %zu\n", bad, o.size());
+            return e;
+        };
+        feed(0, 2 * kFs);  // its own settling, 0.5 s, well within the first 2 s
+        DemodConfig c2 = demod_defaults();
+        c2.ref = REF_OSCILLATOR;
+        c2.freq = 3000.0;
+        c2.tau = 0.001;
+        lockin_set_demod(&k, 1, &c2, nullptr, nullptr);
+        const double hi = lockin_rate(&k);
+        check("demodulator 2 on with tau 1 ms: the output rate above 100 Sa/s (1 = yes)", hi > 100.0 ? 1.0 : 0.0, 1.0, 0.0);
+        const std::vector<LockinOutput> up = feed(2 * kFs, 3 * kFs);
+        lockin_demod_off(&k, 1);
+        check("demodulator 2 off: the output rate back to 100 Sa/s", lockin_rate(&k), 100.0, 0.0);
+        const std::vector<LockinOutput> down = feed(3 * kFs, 4 * kFs);
+        std::printf("    output rate with demodulator 2 on: %g Sa/s; outputs %zu and %zu\n", hi, up.size(), down.size());
+        check("rate raised: demodulator 1's largest departure of R from A / sqrt(2) (relative)", departure(up), 0.0, 1e-6);
+        check("rate raised: demodulator 1's first outputs without a value (K = 2)", static_cast<double>(none), 2.0, 0.0);
+        check("rate lowered: demodulator 1's largest departure of R from A / sqrt(2) (relative)", departure(down), 0.0, 1e-6);
+        check("rate lowered: demodulator 1's first outputs without a value (K = 2)", static_cast<double>(none), 2.0, 0.0);
         lockin_free(&k);
     }
     // Noise alone: the scatter of X against sqrt(S ENBW), 2 poles, tau = 10 ms.

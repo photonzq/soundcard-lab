@@ -36,11 +36,13 @@ from gateway_cmd import gateway_command  # noqa: E402
 
 SET = PR.SET
 # What the page holds of the newest picture: its size, the settings' number against the page's own, the traces
-# counted, its flags, how many bytes are lit and the brightest byte.
+# counted, its flags, how many bytes are lit and the brightest byte, and the brightest as the page shows it now: the
+# bytes come without the fade, which the page applies itself (interfaces.md, Section 24.5), round(b sqrt(F)).
 PICTURE = """(() => { const f = persistFrame; if (!f) return null; let lit = 0, top = 0;
   for (let i = 0; i < f.bytes.length; i++) { const v = f.bytes[i]; if (v) { lit++; if (v > top) top = v; } }
   return {w: f.w, h: f.h, channels: f.channels, seq: f.seq, page_seq: persistSeq, records: f.records,
           flags: f.pflags, lit, top, shown: persistShown() !== null,
+          faded: Math.round(top * Math.sqrt(persistFade(f, persistNow()))),
           pw: Math.floor(scopePlot.pw / 4) * 4, ph: Math.round(scopePlot.ph)}; })()"""
 
 
@@ -153,8 +155,9 @@ async def run(args, out):
         PR.check("seconds, scope stopped: no new traces", p2["records"] == p1["records"],
                  f"{p1['records']:.0f} then {p2['records']:.0f}")
         expected = 255.0 * math.exp(-math.log(255.0) * 2.0 / 0.5 / 2.0)
-        PR.check("seconds, scope stopped: the picture faded below one step after 2 s", p2["top"] <= 1,
-                 f"brightest {p2['top']}, {p1['top']} 2 s before; the fade law gives {expected:.3f}")
+        PR.check("seconds, scope stopped: the picture faded below one step after 2 s", p2["faded"] <= 1,
+                 f"brightest as shown {p2['faded']}, {p1['faded']} 2 s before (bytes {p2['top']}); the fade law "
+                 f"gives {expected:.3f}")
         await cdp.shot(out / "4_persist_faded.png")
         await cdp.js("document.getElementById('scope-run').click()")  # Run again
         await cdp.js(f"{SET}('persist', 'off')")

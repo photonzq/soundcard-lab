@@ -32,8 +32,9 @@ Gateway* G = &g_gateway;
 // Stop needs a lifetime-safe handle to the command mapping while another handler holds G->mu.
 static std::atomic<std::weak_ptr<EngineLink>> g_stop_engine;
 
-static std::string g_cached[V_COUNT];
-static bool g_have_cached[V_COUNT];
+// The latest frame of each view, one copy that the pages' queues share (interfaces.md, Section 8.11); null while none.
+static SendData g_cached[V_COUNT];
+static double g_cached_at[V_COUNT];  // when each was cached, in seconds of mono_seconds
 
 // ---- small helpers ----------------------------------------------------------------------------------------------------
 
@@ -206,16 +207,30 @@ void bin_append_f64(std::string* s, double v) { s->append(reinterpret_cast<const
 void bin_append_f32s(std::string* s, const float* v, size_t n) { s->append(reinterpret_cast<const char*>(v), 4 * n); }
 
 void gw_send_frame(int view, const std::string& data) {
-    g_cached[view] = data;
-    g_have_cached[view] = true;
-    if (view_wanted(view)) send_view_latest(view, data);
+    g_cached[view] = std::make_shared<const std::string>(data);
+    g_cached_at[view] = mono_seconds();
+    if (view_wanted(view)) send_view_frame(view, g_cached[view]);
 }
 
-const std::string* gw_cached(int view) { return g_have_cached[view] ? &g_cached[view] : nullptr; }
+const std::string* gw_cached(int view) { return g_cached[view].get(); }
 
-void gw_forget_cached(int view) {
-    g_cached[view].clear();
-    g_have_cached[view] = false;
+void gw_forget_cached(int view) { g_cached[view].reset(); }
+
+bool persist_aged(const std::string& msg, double held_s, std::string* out) {
+    const uint32_t kKindPersist = 7, kFlagFadeRows = 1u << 17;  // interfaces.md, Sections 8 and 24.5
+    if (msg.size() < 88 || !(held_s > 0.0)) return false;
+    uint32_t kind, flags;
+    double fade, rate;
+    std::memcpy(&kind, msg.data(), 4);
+    std::memcpy(&flags, msg.data() + 12, 4);
+    if (kind != kKindPersist || !(flags & kFlagFadeRows)) return false;
+    std::memcpy(&fade, msg.data() + 64, 8);
+    std::memcpy(&rate, msg.data() + 72, 8);
+    if (!(rate > 0.0) || !std::isfinite(rate) || !std::isfinite(fade)) return false;  // no fade with time
+    *out = msg;
+    const double aged = fade * std::exp(-rate * held_s);
+    std::memcpy(&(*out)[64], &aged, 8);
+    return true;
 }
 
 // ---- the accent colour ------------------------------------------------------------------------------------------------
@@ -764,10 +779,11 @@ static void pump() {
                         filter_tick(t);
                     }
                     // the readout only to the connections that show it (the view "readout", on unless a page
-                    // says otherwise), and built only while one does (performance_review.md)
+                    // says otherwise), and built only while one does (performance_review.md); a page shows only
+                    // the newest, so a newer one takes the place of one still waiting (interfaces.md, Section 8.11)
                     if (view_wanted(V_READOUT) && t >= t_readout) {
                         t_readout = t + 0.2;
-                        send_view(V_READOUT, main_readout(), false);
+                        send_view_newest(V_READOUT, KEY_READOUT, main_readout());
                     }
                 }
                 if (G->engine) preview_tick(t);
@@ -780,10 +796,12 @@ static void pump() {
             t_avail = t + 0.2;
             if (files_available_changed()) G->state_dirty = true;
         }
+        // Newest-only (interfaces.md, Section 8.11): every state carries every field and every stored reply as it is
+        // now (Section 8.3), so a newer state loses nothing of one still waiting for a slow page and takes its place.
         if (page_count() > 0 && (G->state_dirty || t >= t_state)) {
             t_state = t + 1.0;
             G->state_dirty = false;
-            send_all(state_message(), false);
+            send_all_newest(KEY_STATE, state_message());
         }
         if (t - G->t_compact > 60.0) {
             G->t_compact = t;
@@ -809,9 +827,18 @@ static void handle(const char* kind, const Msg* m) {
         }
         set_page_views(m->page, now);
         unsigned added = now & ~old;
-        for (int v = 0; v < V_COUNT; ++v)  // the latest trace of a view just asked for, at once
-            if ((added >> v & 1u) && v != V_SPECTROGRAM && gw_cached(v) != nullptr)
-                send_page_latest(m->page, v, *gw_cached(v));
+        // The latest trace of a view just asked for, at once, from the cache that the pages share. A persistence
+        // picture fades with time from its publication, and the page counts its fade from the picture's arrival: one
+        // that waited in the cache (a tab shown again) goes to this page as a copy faded by the time it waited
+        // (interfaces.md, Section 24.5), the cached one unchanged for the other pages.
+        for (int v = 0; v < V_COUNT; ++v) {
+            if (!(added >> v & 1u) || v == V_SPECTROGRAM || !g_cached[v]) continue;
+            std::string aged;
+            if (persist_aged(*g_cached[v], mono_seconds() - g_cached_at[v], &aged))
+                send_page_frame(m->page, v, std::make_shared<const std::string>(std::move(aged)));
+            else
+                send_page_frame(m->page, v, g_cached[v]);
+        }
         main_views_added(m->page, added);
         fra_views_added(m->page, added);
         sweep_views_added(m->page, added);
@@ -820,6 +847,16 @@ static void handle(const char* kind, const Msg* m) {
         preview_check();
     } else if (std::strcmp(kind, "run") == 0) {
         G->running = mbool(m, "running", true);
+    } else if (std::strcmp(kind, "display") == 0) {
+        // The page's rate (interfaces.md, Section 8.11): its newest-only views' frames and the spectrogram's rows go
+        // to it at most max_rate times a second, 0 for no limit. A number outside 0 to 120 is held to that range;
+        // anything else leaves the rate as it was. Nothing of the state changes, so no state message follows.
+        yyjson_val* v = mget(m, "max_rate");
+        if (v != nullptr && yyjson_is_num(v)) {
+            const double r = yyjson_get_num(v);
+            if (!std::isnan(r)) set_page_rate(m->page, r < 0.0 ? 0.0 : r > 120.0 ? 120.0 : r);
+        }
+        return;
     } else if (main_handle(kind, m) || preview_handle(kind, m) || gen_handle(kind, m) || lockin_handle(kind, m) ||
                meters_handle(kind, m) || filter_handle(kind, m) || incontrols_handle(kind, m) ||
                genfilter_handle(kind, m) || fra_handle(kind, m) ||
@@ -858,8 +895,10 @@ void gw_page_closed(int page) {
 
 // ---- routes -----------------------------------------------------------------------------------------------------------
 
+// A page's HTML with a validator: the browser asks each time and gets 304 for a page that did not change
+// (http_send_file; interfaces.md, Section 8.11).
 static int page_file(mg_connection* conn, const char* file) {
-    http_send_file(conn, web_dir() + "/" + file, "Cache-Control: no-store\r\n");
+    http_send_file(conn, web_dir() + "/" + file, "Cache-Control: no-cache\r\n");
     return 200;
 }
 

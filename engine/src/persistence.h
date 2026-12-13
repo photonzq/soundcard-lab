@@ -14,7 +14,10 @@
 // 0 or less is infinite persistence. Rather than decaying the whole buffer for every trace, a trace at position u (its
 // number, or its trigger time in seconds) adds exp(lambda * (u - u0)): the shares of the pixels are the same, and the
 // buffer is rescaled only when that weight passes exp(600). In seconds, the whole picture also fades while no trace
-// comes, by exp(-lambda * (now - u_last)).
+// comes, by exp(-lambda * (now - u_last)). That fade is the same factor for every pixel, so the live processor
+// publishes the picture without it and the fade beside it, and the page dims the picture itself between pictures
+// (interfaces.md, Sections 24.4 and 24.5): a picture then goes out only when traces were counted, not while it only
+// fades.
 //
 // Traces that overlap the trace counted before them are skipped, so that a sample is never counted twice (the
 // scope's triggered traces do not overlap; free-running and automatic ones can).
@@ -85,5 +88,10 @@ bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t firs
 double persist_fade(const Persist* p, double now_s);
 
 // One channel's picture as width * height bytes, row by row from the top: 255 * sqrt(share * fade), share = the
-// pixel's hits over the channel's largest; all zero before the first trace.
+// pixel's hits over the channel's largest; all zero before the first trace. The live processor publishes the picture
+// with fade 1 and the fade beside it, which the page applies (interfaces.md, Section 24.5).
 void persist_encode(const Persist* p, uint32_t channel, double fade, uint8_t* out);
+
+// The rows any channel touched since the last clear, half-open (*first .. *end - 1): every byte outside them is 0 in
+// every channel's picture, so that a page needs to clear and upload only these rows. 0 and 0 when none was touched.
+void persist_rows(const Persist* p, uint32_t* first, uint32_t* end);

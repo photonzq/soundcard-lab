@@ -872,25 +872,37 @@ static void check_retune() {
 static int g_snap_calls = 0;
 static uint64_t g_snap_number = 0;
 static int g_hist_calls = 0;
-static uint64_t g_hist_first = 0, g_hist_frames = 0;
+static uint64_t g_hist_first = 0, g_hist_frames = 0, g_hist_step = 0;
 static uint32_t g_hist_channels = 0;
-static double g_hist_rate = 0, g_hist_err = 0;
+static double g_hist_rate = 0, g_hist_index_rate = 0, g_hist_err = 0;
+struct HistCall {
+    uint64_t first, step, frames, lockin_first;  // lockin_first: the lock-in index of the first frame, from its values
+    double rate, index_rate;
+};
+static std::vector<HistCall> g_hist_log;
 
 static void snap_hook(const LockinSnapshot* s) {
     ++g_snap_calls;
     g_snap_number = s->number;
 }
 
-// The frames carry index * 16 + channel, so that each value says where it came from.
-static void hist_hook(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels) {
+// The frames carry lock-in index * 16 + channel, so that each value says where it came from. By the lock-in index
+// (index_rate 0) `first` is that index; by capture index the values give it, and the frames of a call must follow on
+// from the first.
+static void hist_hook(uint64_t first, uint64_t step, double rate, double index_rate, const float* data, uint64_t frames,
+                      uint32_t channels) {
     ++g_hist_calls;
     g_hist_first = first;
     g_hist_frames = frames;
     g_hist_channels = channels;
     g_hist_rate = rate;
+    g_hist_step = step;
+    g_hist_index_rate = index_rate;
+    const uint64_t lk = index_rate == 0.0 ? first : static_cast<uint64_t>(data[0]) / 16;
+    g_hist_log.push_back({first, step, frames, lk, rate, index_rate});
     for (uint64_t i = 0; i < frames; ++i)
         for (uint32_t k = 0; k < channels; ++k)
-            g_hist_err = std::fmax(g_hist_err, std::fabs(data[i * channels + k] - static_cast<float>((first + i) * 16 + k)));
+            g_hist_err = std::fmax(g_hist_err, std::fabs(data[i * channels + k] - static_cast<float>((lk + i) * 16 + k)));
 }
 
 static void publish_lockin(void* base, const std::vector<double>& v, uint32_t rows, const std::string& stream, double dx) {
@@ -970,6 +982,42 @@ static void check_tick(yyjson_val* snap_case) {
     check_int("tick 4: first lock-in index (the oldest intact)", static_cast<int64_t>(g_hist_first), 1500 + 32 - 1024);
     check_int("tick 4: frames", static_cast<int64_t>(g_hist_frames), 1024 - 32);
     check_num("tick 4: frames' values", g_hist_err, 0.0, 0.0);
+    check_num("tick 4: without a capture stream, the time by the lock-in index: step", static_cast<double>(g_hist_step),
+              1.0, 0.0);
+    check_num("tick 4: ... and indices per second 0, the lock-in index at the output rate", g_hist_index_rate, 0.0, 0.0);
+    // By capture index (interfaces.md, Section 16.2): a capture stream at 48 kHz (D = 480 at 100 Sa/s) and the lock-in
+    // stream's block records, the first record's device_position the capture index of its first output. Outputs
+    // 1500 to 1599 in two records, the second 10 outputs later in the capture than the first's end (a capture gap):
+    // two runs, each by capture index.
+    StreamMap cap{};
+    cap.rate = 48000;
+    G->stream = &cap;
+    const uint64_t c0 = 1500ull * 480 + 7;  // the capture index of output 1500 (any offset)
+    const BlockRecord r1 = {1500, c0, 0, 60, 0}, r2 = {1560, c0 + 70 * 480, 0, 40, 0};
+    blocks_append(&sv.blocks, &r1);
+    blocks_append(&sv.blocks, &r2);
+    for (uint64_t i = 1500; i < 1600; ++i)
+        for (uint32_t k = 0; k < 16; ++k) sv.ring.data[(i % 1024) * 16 + k] = static_cast<float>(i * 16 + k);
+    sv.ring.counts->write_count.store(1600);
+    g_hist_log.clear();
+    lockin_tick(1000.45);
+    check_int("tick 5: by capture index, history calls (two runs)", static_cast<int64_t>(g_hist_log.size()), 2);
+    if (g_hist_log.size() == 2) {
+        const HistCall& a = g_hist_log[0];
+        const HistCall& b = g_hist_log[1];
+        check_int("tick 5: run 1, first capture index", static_cast<int64_t>(a.first), static_cast<int64_t>(c0));
+        check_int("tick 5: run 1, step (capture frames per output)", static_cast<int64_t>(a.step), 480);
+        check_int("tick 5: run 1, frames", static_cast<int64_t>(a.frames), 60);
+        check_int("tick 5: run 1, its first lock-in frame", static_cast<int64_t>(a.lockin_first), 1500);
+        check_num("tick 5: run 1, indices per second, the capture rate (Hz)", a.index_rate, 48000.0, 0.0);
+        check_num("tick 5: run 1, output rate (Hz)", a.rate, 100.0, 0.0);
+        check_int("tick 5: run 2, first capture index (after the gap)", static_cast<int64_t>(b.first),
+                  static_cast<int64_t>(c0 + 70 * 480));
+        check_int("tick 5: run 2, frames", static_cast<int64_t>(b.frames), 40);
+        check_int("tick 5: run 2, its first lock-in frame", static_cast<int64_t>(b.lockin_first), 1560);
+    }
+    check_num("tick 5: frames' values", g_hist_err, 0.0, 0.0);
+    G->stream = nullptr;
     lockin_results_closed();
     results_close(G->results);
     G->results = nullptr;

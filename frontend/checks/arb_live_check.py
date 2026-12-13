@@ -39,6 +39,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from end_to_end_check import FAILED, check, engine_bin  # noqa: E402
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 from gateway_cmd import gateway_command, gateway_name  # noqa: E402
@@ -370,7 +371,9 @@ def main():
     ap.add_argument("--engine", default=os.environ.get("SCM_ENGINE_BIN", ""))
     ap.add_argument("--gateway", default=os.environ.get("SCM_GATEWAY_BIN", ""))
     args = ap.parse_args()
-    eng = args.engine or str(engine_bin())
+    # SCM_ENGINE_BIN and engine_bin() name the engine's folder, as for every other check; --engine may name either
+    eng = Path(args.engine or engine_bin())
+    eng = str(eng / programs.ENGINE if eng.is_dir() else eng)
     gw = args.gateway or str(gateway_command()[0])
     asyncio.run(run_live(args.port, eng, gw))
     print("all checks passed" if not FAILED else f"FAILED: {FAILED}")

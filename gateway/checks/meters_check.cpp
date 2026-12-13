@@ -4,7 +4,12 @@
 //      and 32 columns (results layout 2, no harmonics), with levels of no signal and flags;
 //   2. the gateway's meters messages through a stand-in for the engine (gw_set_command_hook): the interval, the
 //      reset, the harmonic readings (code 82) as pages show the meters or not, a new input stream, the engine setup and
-//      the shutdown; the commands, and the state fields meters_message, meters_interval, meters_harmonics.
+//      the shutdown; the commands, and the state fields meters_message, meters_interval, meters_harmonics. These are
+//      the Python gateway's, which left the meter bank on, so the bank's following of the pages is held here;
+//   3. the meter bank on only while a page shows the meters (interfaces.md, Section 19.3), through the same stand-in
+//      and a meters slot of the check's own: code 80 with 0 while no page shows them, at the page's interval when one
+//      does, before code 82; the interval and the harmonic setting kept across; no interval the slot held before the
+//      bank came on sent to the pages; a refused code 80 not repeated and no code 82 after it.
 // Each line: ok or FAIL, the name, the value, the reference, the error and the tolerance; at the end the count failed.
 #include <chrono>
 #include <cmath>
@@ -24,6 +29,9 @@
 #ifndef GATEWAY_SOURCE_DIR
 #define GATEWAY_SOURCE_DIR "."
 #endif
+
+// meters.cpp's switches for checks: the bank following the pages (on unless held), and the meters messages to the
+// pages handed to `send` instead of the server (null restores the server).
 
 static int g_failed = 0, g_checks = 0;
 
@@ -228,6 +236,7 @@ static void message_checks(yyjson_val* ref) {
                 "iargs and texts exact; args 1e-15 relative; state numbers 1e-15 relative)\n");
     gw_set_command_hook(stand_in);
     meters_set_wanted_hook(wanted);
+    meters_set_bank_follow(false);
     G->engine = std::shared_ptr<EngineLink>(new EngineLink(), [](EngineLink*) {});  // asked only whether there is one
     StreamMap* sm = new StreamMap();
     sm->rate = 48000;
@@ -339,6 +348,216 @@ static void message_checks(yyjson_val* ref) {
     gw_unlock();
     gw_set_command_hook(nullptr);
     meters_set_wanted_hook(nullptr);
+    meters_set_bank_follow(true);
+}
+
+// ---- 3. the meter bank on only while a page shows the meters ----------------------------------------------------------------
+
+// The meters slot of a results mapping as engine/src/results_layout.h lays it out: the slot's control (64 bytes), then
+// two buffers of a 256-byte header and two channels of 48 float32 values each.
+constexpr uint64_t kSlotBuffer = 640;  // 256 + 2 * 48 * 4, a multiple of 64
+alignas(64) static unsigned char g_slot[64 + 2 * kSlotBuffer];
+
+// One interval published into the slot as the engine's results_begin and results_publish do, ending at `end_index`.
+static void publish_interval(uint64_t end_index) {
+    ResultSlotControl* c = reinterpret_cast<ResultSlotControl*>(g_slot);
+    const uint64_t m = c->published.load(std::memory_order_relaxed);
+    ResultBuffer* b = reinterpret_cast<ResultBuffer*>(g_slot + 64 + (m % 2) * kSlotBuffer);
+    b->seq.store(2 * m + 1, std::memory_order_relaxed);
+    b->number = m + 1;
+    b->kind = RES_METERS;
+    b->channels = 2;
+    b->points = 48;
+    b->flags = 0;
+    b->first_index = end_index - 4800;
+    b->end_index = end_index;
+    b->sample_rate = 48000.0;
+    b->dx = 0.1;
+    float* v = reinterpret_cast<float*>(reinterpret_cast<unsigned char*>(b) + kResultBufferHeaderBytes);
+    for (int k = 0; k < 96; ++k) v[k] = 0.0f;
+    v[0] = v[48] = 1.0f;  // valid
+    b->seq.store(2 * m + 2, std::memory_order_release);
+    c->published.store(m + 1, std::memory_order_release);
+}
+
+static std::vector<std::string> g_pages;  // the meters messages the gateway sent to the pages
+static void to_pages(const std::string& text) { g_pages.push_back(text); }
+
+// The commands since n0 as "code(args;iargs)" with the arguments as numbers, for a comparison as text.
+static std::string commands_since(size_t n0) {
+    std::lock_guard<std::mutex> lock(g_sent_mu);
+    std::string t;
+    for (size_t k = n0; k < g_sent.size(); ++k) {
+        const Sent& s = g_sent[k];
+        t += (t.empty() ? "" : " ") + std::to_string(s.code) + "(";
+        for (size_t q = 0; q < s.args.size(); ++q) {
+            char b[32];
+            std::snprintf(b, sizeof(b), "%s%g", q ? "," : "", s.args[q]);
+            t += b;
+        }
+        t += ";";
+        for (size_t q = 0; q < s.iargs.size(); ++q) t += (q ? "," : "") + std::to_string(s.iargs[q]);
+        t += ")";
+    }
+    return t;
+}
+
+// The state's meters fields as numbers: meters_interval, and meters_harmonics' on, tone and active.
+struct MetersState {
+    double interval;
+    bool on, active;
+    double tone;
+    std::string window;
+};
+
+static MetersState state_now() {
+    const std::string st = gw_state_message();
+    yyjson_doc* d = yyjson_read(st.data(), st.size(), 0);
+    yyjson_val* root = d ? yyjson_doc_get_root(d) : nullptr;
+    yyjson_val* h = root ? get(root, "meters_harmonics") : nullptr;
+    MetersState s = {root ? num(root, "meters_interval") : NAN, h && yyjson_get_bool(get(h, "on")),
+                     h && yyjson_get_bool(get(h, "active")), h ? num(h, "tone") : NAN, h ? str(get(h, "window")) : ""};
+    if (d) yyjson_doc_free(d);
+    return s;
+}
+
+// The end_index of the newest meters message sent to the pages, -1 without one.
+static double newest_end() {
+    if (g_pages.empty()) return -1;
+    yyjson_doc* d = yyjson_read(g_pages.back().data(), g_pages.back().size(), 0);
+    const double e = d ? num(yyjson_doc_get_root(d), "end_index") : -2;
+    if (d) yyjson_doc_free(d);
+    return e;
+}
+
+// A page's message as the gateway's handler takes it.
+static void page_says(const char* text) {
+    Msg m;
+    msg_parse(text, std::strlen(text), &m);
+    gw_handle(mstr(&m, "type", "").c_str(), &m);
+    msg_free(&m);
+}
+
+// The main loop's quarter-second check, its task run to its end.
+static void quarter_check() {
+    meters_check();
+    wait_tasks();
+}
+
+static void bank_checks() {
+    std::printf("-- 3. The meter bank on only while a page shows the meters (Section 19.3), through a stand-in for the "
+                "engine and a meters slot of the check's own (tolerances: commands and texts exact, numbers 0)\n");
+    gw_set_command_hook(stand_in);
+    meters_set_wanted_hook(wanted);
+    meters_set_send_hook(to_pages);
+    meters_set_bank_follow(true);
+    static ResultsMap rm;
+    ResultsSlot s = {};
+    s.name = "meters";
+    s.index = 5;
+    s.kind = RES_METERS;
+    s.offset = 0;
+    s.buffer_bytes = kSlotBuffer;
+    s.max_channels = 2;
+    s.max_points = 48;
+    rm.slots.push_back(s);
+    rm.m.base = g_slot;
+    rm.m.bytes = sizeof(g_slot);
+    G->results = &rm;
+    G->results_name = "scm-res-3";
+    gw_lock();
+    g_refuse.clear();
+    g_wanted = false;
+    size_t n0 = sent_count();
+    page_says("{\"type\": \"meters\", \"interval_s\": 0.25}");
+    check_text("no page shows the meters, a page sets the interval 0.25 s: commands", commands_since(n0), "80(0;)");
+    check("the same: state meters_interval, the page's (s)", state_now().interval, 0.25, 0);
+
+    n0 = sent_count();
+    G->results_name = "scm-res-4";  // the input opened again: a new results mapping
+    meters_engine_setup();
+    check_text("a new results mapping, no page shows the meters: commands", commands_since(n0), "80(0;)");
+    n0 = sent_count();
+    quarter_check();
+    check_text("the next check: commands (none: the bank is off as asked)", commands_since(n0), "");
+
+    publish_interval(4800);  // an interval the slot held from before the bank went off
+    page_says("{\"type\": \"meters\", \"harmonics\": {\"on\": true, \"tone\": 2, \"window\": \"hann\"}}");
+    n0 = sent_count();
+    g_wanted = true;
+    quarter_check();
+    check_text("a page shows the meters: commands (the bank at the page's interval, then the harmonics)",
+               commands_since(n0), "80(0.25;) 82(;1,2,1)");
+    MetersState st = state_now();
+    check("the same: state meters_interval (s)", st.interval, 0.25, 0);
+    check("the same: state meters_harmonics.active", st.active ? 1 : 0, 1, 0);
+    g_pages.clear();
+    meters_tick(0.0);
+    check("the same: meters messages to the pages from the interval held before (count)",
+          static_cast<double>(g_pages.size()), 0, 0);
+    publish_interval(9600);
+    meters_tick(0.0);
+    meters_tick(0.0);
+    check("an interval published after the bank came on: messages to the pages (count)",
+          static_cast<double>(g_pages.size()), 1, 0);
+    check("its end_index", newest_end(), 9600, 0);
+
+    n0 = sent_count();
+    g_wanted = false;
+    quarter_check();
+    check_text("no page shows the meters any more: commands (the bank off, then the harmonics off)",
+               commands_since(n0), "80(0;) 82(;0,2,1)");
+    st = state_now();
+    check("the same: state meters_interval kept (s)", st.interval, 0.25, 0);
+    check("the same: state meters_harmonics.on kept", st.on ? 1 : 0, 1, 0);
+    check("the same: state meters_harmonics.tone kept", st.tone, 2, 0);
+    check_text("the same: state meters_harmonics.window kept", st.window, "hann");
+    check("the same: state meters_harmonics.active", st.active ? 1 : 0, 0, 0);
+    publish_interval(14400);  // published by the engine just before it took the bank off
+    g_pages.clear();
+    meters_tick(0.0);
+    n0 = sent_count();
+    g_wanted = true;
+    quarter_check();
+    check_text("a page shows the meters again: commands", commands_since(n0), "80(0.25;) 82(;1,2,1)");
+    meters_tick(0.0);
+    check("the same: messages to the pages from the interval held before (count)", static_cast<double>(g_pages.size()),
+          0, 0);
+    publish_interval(19200);
+    meters_tick(0.0);
+    check("the first interval after the bank came on again: its end_index", newest_end(), 19200, 0);
+
+    n0 = sent_count();
+    page_says("{\"type\": \"meters\", \"interval_s\": 0.5}");
+    quarter_check();
+    check_text("a page sets the interval 0.5 s while one shows the meters: commands (once)", commands_since(n0),
+               "80(0.5;)");
+    check("the same: state meters_interval (s)", state_now().interval, 0.5, 0);
+
+    g_wanted = false;
+    quarter_check();
+    n0 = sent_count();
+    g_refuse[CMD_METERS_SET] = {1, "no meters"};
+    g_wanted = true;
+    quarter_check();
+    check_text("the engine refuses the bank on: commands (no code 82 after it)", commands_since(n0), "80(0.5;)");
+    n0 = sent_count();
+    quarter_check();
+    check_text("the next check: commands (a refusal not repeated)", commands_since(n0), "");
+    check("the same: state meters_harmonics.active", state_now().active ? 1 : 0, 0, 0);
+    g_refuse.clear();
+
+    n0 = sent_count();
+    G->results_name = "scm-res-5";  // a new engine or input, a page showing the meters
+    meters_engine_setup();
+    quarter_check();
+    check_text("a new results mapping while a page shows the meters: commands", commands_since(n0),
+               "80(0.5;) 82(;1,2,1)");
+    gw_unlock();
+    G->results = nullptr;
+    gw_set_command_hook(nullptr);
+    meters_set_wanted_hook(nullptr);
+    meters_set_send_hook(nullptr);
 }
 
 int main() {
@@ -351,6 +570,7 @@ int main() {
     }
     decode_checks(get(yyjson_doc_get_root(d), "decode"));
     message_checks(get(yyjson_doc_get_root(d), "messages"));
+    bank_checks();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     yyjson_doc_free(d);
     return g_failed ? 1 : 0;

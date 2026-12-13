@@ -113,6 +113,10 @@ def engine_part(eng):
               f"{', '.join(f'{v:.1f}' for v in hd)} dBc, periods {row[3]:.0f}, frames {row[2]:.0f}")
         check(f"{name}: the command took under 100 ms", min(dt, 0.1), dt, 0.0)
     print("2. command 82, the meters' harmonics")
+    # the meter bank on first: a gateway attached to this engine switches it off while no page shows the meters
+    # (interfaces.md, Section 19.3), and the engine refuses code 82 while it is off
+    r = eng.command(M.CMD_METERS_SET, args=(0.1,))
+    check("the meter bank on (code 80, result code)", float(r["result_code"]), 0.0, 0.0)
     r = eng.command(L.CMD_METERS_HARMONICS, iargs=(1, 0, 0))
     check("on: accepted (result code)", float(r["result_code"]), 0.0, 0.0)
     time.sleep(1.5)

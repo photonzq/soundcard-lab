@@ -1,10 +1,11 @@
 """End-to-end check of the lock-in (notes/framework/interfaces.md, Section 16) through the gateway: starts the engine
 (both streams in shared mode) and the gateway, connects to the gateway's WebSocket as the page does, and checks the
-"lockin" messages, the lock-in stream's binary frames (kind 4) and the replies to the page's lock-in actions. Without
---silent it also plays a quiet tone from the speakers to the microphone for about ten seconds and checks a demodulator
-referenced to the generator tone (its rise with the tone on, the phase after auto-phase), a PLL locking onto the
-tone, and a demodulator referenced to that PLL. At the end the engine is stopped with the SHUTDOWN command. Each check
-prints its value, the reference, the error and the tolerance.
+"lockin" messages, the lock-in stream's binary frames (kind 4), the history across a demodulator that raises the
+output rate (the frames' capture time going on, Save CSV keeping the frames from before) and the replies to the page's
+lock-in actions. Without --silent it also plays a quiet tone from the speakers to the microphone for about ten
+seconds and checks a demodulator referenced to the generator tone (its rise with the tone on, the phase after
+auto-phase), a PLL locking onto the tone, and a demodulator referenced to that PLL. At the end the engine is
+stopped with the SHUTDOWN command. Each check prints its value, the reference, the error and the tolerance.
 
     python frontend/checks/lockin_end_to_end_check.py [--silent] [--port 8768] [--dbfs -30] [--freq 1500]"""
 import argparse
@@ -80,6 +81,53 @@ class Page:
         return self.snap["demods"][j]
 
 
+async def history_across_rates(page, http, args):
+    """A demodulator switched on that raises the output rate, then off again: the frames' time (capture time) goes on
+    across both new streams, and the gateway's history for Save CSV keeps the frames from before each (interfaces.md,
+    Section 16.2)."""
+    print("demodulator 4 on with tau 1 ms (a higher output rate), then off again")
+    page.frames.clear()
+    await asyncio.sleep(1.0)
+    before = list(page.frames)
+    t_switch = before[-1][0] + before[-1][2].shape[1] * before[-1][1] if before else float("nan")
+    await page.message_after(action="set", index=3, rate=100, settings=dict(DEMOD, tau=0.001))
+    await asyncio.sleep(1.5)
+    rate_hi = page.snap["demods"][3]["rate"] if page.snap["demods"][3]["enabled"] else float("nan")
+    check_at_least("demodulator 4 on: the output rate rose above 100 Sa/s (Sa/s)", rate_hi, 200.0)
+    await page.message_after(action="off", index=3)
+    await asyncio.sleep(1.5)
+    fr = list(page.frames)
+    back = sum(1 for a, b in zip(fr, fr[1:]) if b[0] < a[0] + (a[2].shape[1] - 1) * a[1] - 1e-9)
+    check("across the two rate changes: frames whose time went back (messages)", float(back), 0.0, 0)
+    spacings = sorted({round(1.0 / f[1]) for f in fr})
+    check("across the two rate changes: two output rates among the frames (count)", float(len(spacings)), 2.0, 0)
+    gaps = [b[0] - (a[0] + a[2].shape[1] * a[1]) for a, b in zip(fr, fr[1:])]
+    check("across the two rate changes: the longest pause between messages (s)", max(gaps) if gaps else 0.0, 0.0, 0.5)
+    pre = np.concatenate([f[2] for f in before], axis=1) if before else np.zeros((16, 0))
+    check("before the switch: demodulator 4's frames NaN (values that are not NaN)",
+          float(np.count_nonzero(np.isfinite(pre[6:8]))), 0.0, 0)
+    async with http.get(f"http://127.0.0.1:{args.port}/api/trace/lockin_stream.csv") as resp:
+        body = await resp.text()
+    lines = body.splitlines()
+    info = json.loads(next(ln for ln in lines if ln.startswith("# info: "))[len("# info: "):])
+    head = next(i for i, ln in enumerate(lines) if ln.startswith("time_s,"))
+    cols = lines[head].split(",")
+    rows = [ln.split(",") for ln in lines[head + 1:] if ln]
+    times = [float(r[0]) for r in rows]
+    check("Save CSV: the time basis is capture time (1 = yes)", float("capture" in info.get("time_basis", "")), 1.0, 0)
+    check("Save CSV: columns of demodulators 1 and 4 (1 = yes)", float({"X1", "Y1", "X4", "Y4"} <= set(cols)), 1.0, 0)
+    check("Save CSV: frames from before the switch kept (1 = yes)", float(bool(times) and times[0] < t_switch), 1.0, 0)
+    c4 = cols.index("X4") if "X4" in cols else None
+    n4 = sum(1 for r in rows if c4 is not None and r[c4] != "")
+    check_at_least("Save CSV: demodulator 4's values while it was on (frames)", float(n4), 0.5 * rate_hi)
+    check("Save CSV: demodulator 4 off at the download (1 = yes)",
+          float(info.get("demodulators", {}).get("4", {}).get("on") is False), 1.0, 0)
+    check("Save CSV: times never go back (frames)", float(sum(1 for a, b in zip(times, times[1:]) if b < a)), 0.0, 0)
+    print(f"  output rate with demodulator 4 on {rate_hi:g} Sa/s; CSV {len(rows)} frames from {times[0]:.3f} s, "
+          f"demodulator 4 from {info['demodulators']['4']['first_s']:.3f} to {info['demodulators']['4']['last_s']:.3f} s"
+          if times and "4" in info.get("demodulators", {}) else "  CSV without demodulator 4")
+
+
 DEMOD = {"input": "single", "a": 0, "b": 1, "ref": "oscillator", "ref_index": 0, "freq_hz": 1000.0, "harmonic": 1,
          "phase_deg": 0.0, "poles": 4, "tau": 0.05, "periods": 1, "ratio_to": -1, "window": 0.5}
 
@@ -128,7 +176,9 @@ async def run(args):
             gaps = [round((b[0] - (a[0] + a[2].shape[1] * a[1])) / a[1]) for a, b in zip(fr, fr[1:])]
             check("stream: frames missing between messages", float(sum(abs(g) for g in gaps)), 0.0, 0)
             last = np.concatenate([f[2] for f in fr], axis=1)
-            check("stream: demodulator 2 to 8 columns zero (largest |value|)", float(np.max(np.abs(last[2:]))), 0.0, 0)
+            check("stream: demodulators 2 to 8 off, NaN in their columns (values that are not NaN)",
+                  float(np.count_nonzero(np.isfinite(last[2:]))), 0.0, 0)
+        await history_across_rates(page, http, args)
         if not args.silent:
             print(f"tone {args.freq} Hz at {args.dbfs} dBFS on output 1; demodulator 2 referenced to generator tone 1")
             await page.message_after(action="set", index=1, rate=100,

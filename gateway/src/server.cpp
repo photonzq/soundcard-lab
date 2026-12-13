@@ -1,39 +1,414 @@
 #include "server.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <limits>
 #include <mutex>
 #include <thread>
 
 #include "civetweb.h"
 #include "gw.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
 const char* const kViewNames[V_COUNT] = {"scope",   "spectrum", "spectrogram", "out_scope",   "out_spectrum",
                                          "lockin",  "fra",      "meters",      "impedance",   "filter",
                                          "calibration", "persist", "sweep", "readout", "histogram"};
 
-static const size_t kSendQueue = 64;  // messages waiting for one page, about two seconds of its traces
+const char* const kSeriesNames[SERIES_COUNT] = {"spectrogram", "lockin_stream", "meters"};
 
-struct OutMsg {
-    std::string data;
-    bool binary;
-    int latest;  // the view whose newest frame this is (a newer one takes its place in the queue), or -1
-};
+static const double kInf = std::numeric_limits<double>::infinity();
+static const double kReportPeriod = 1.0;  // at most one report of dropped messages a second to a page
+static const uint32_t KIND_SPECTROGRAM = 3;  // the binary messages' kind of spectrogram rows (interfaces.md, Section 8)
+static const uint16_t kCloseFellBehind = 4000;  // the close code of a page given up (Section 8.11; RFC 6455's private range)
 
+// ---- a page's queue (interfaces.md, Section 8.11) ---------------------------------------------------------------------
+// Pure: the functions take the time as an argument and touch nothing but the queue, so that the check program
+// (checks/queue_check.cpp) drives them with a clock of its own. The server keeps one queue per page under the page's lock.
+
+static size_t bytes_of(const SendMsg& m) { return m.data ? m.data->size() : 0; }
+
+static void count_in(SendQueue* q, const SendMsg& m) {
+    (m.cls == SEND_NEWEST ? q->newest_bytes : q->backlog_bytes) += bytes_of(m);
+}
+
+static void count_out(SendQueue* q, const SendMsg& m) {
+    size_t& b = m.cls == SEND_NEWEST ? q->newest_bytes : q->backlog_bytes;
+    b -= std::min(b, bytes_of(m));
+}
+
+void sq_init(SendQueue* q, double now, size_t budget) {
+    q->line.clear();
+    q->series.clear();
+    q->rows.clear();
+    for (int k = 0; k < V_COUNT; ++k) {
+        q->held[k] = SendMsg{nullptr, true, SEND_NEWEST, k};
+        q->next_at[k] = 0.0;
+    }
+    q->rows_next_at = 0.0;
+    q->rate = 0.0;
+    q->budget = budget;
+    q->newest_bytes = q->backlog_bytes = 0;
+    q->series_turn = false;
+    q->rows_gap = false;
+    q->over_since = -1.0;
+    q->writing_since = -1.0;
+    q->stalled = STALL_NONE;
+    for (int s = 0; s < SERIES_COUNT; ++s) q->dropped[s] = q->dropped_bytes[s] = 0;
+    q->dropped_total = q->replaced = 0;
+    q->period_start = now;
+    q->report_at = -kInf;
+}
+
+void sq_clear(SendQueue* q) {
+    q->line.clear();
+    q->series.clear();
+    q->rows.clear();
+    for (int k = 0; k < V_COUNT; ++k) q->held[k].data.reset();
+    q->newest_bytes = q->backlog_bytes = 0;
+    q->over_since = -1.0;
+}
+
+size_t sq_waiting(const SendQueue* q) {
+    size_t n = q->line.size() + q->series.size() + q->rows.size();
+    for (int k = 0; k < V_COUNT; ++k) n += q->held[k].data ? 1 : 0;
+    return n;
+}
+
+void sq_set_rate(SendQueue* q, double frames_per_s) {
+    q->rate = frames_per_s > 0.0 ? frames_per_s : 0.0;
+    // what the old rate held goes at the next service, and the new rate counts from the next frame
+    for (int k = 0; k < V_COUNT; ++k) q->next_at[k] = 0.0;
+    q->rows_next_at = 0.0;
+}
+
+// A newest-only message takes the place of the waiting one of its key, in that one's place in the line, so that a slow
+// page gets the newest next rather than after everything queued since (a newer one that went to the end each time
+// could wait behind the other messages for ever); otherwise it joins the line's end.
+static void enter_line(SendQueue* q, SendMsg m) {
+    for (SendMsg& w : q->line) {
+        if (w.cls == SEND_NEWEST && w.key == m.key) {
+            count_out(q, w);
+            count_in(q, m);
+            w = std::move(m);
+            ++q->replaced;
+            return;
+        }
+    }
+    count_in(q, m);
+    q->line.push_back(std::move(m));
+}
+
+// A spectrogram message's layout (interfaces.md, Section 8): kind 3, the bins at byte 8, the rows at byte 32, the rows'
+// flags from byte 56 padded to a multiple of 4, then rows x bins 32-bit floats; false for anything else.
+static bool sgram_layout(const std::string& s, uint32_t* rows, size_t* data_at) {
+    if (s.size() < 56) return false;
+    uint32_t kind, bins, n;
+    std::memcpy(&kind, s.data(), 4);
+    std::memcpy(&bins, s.data() + 8, 4);
+    std::memcpy(&n, s.data() + 32, 4);
+    if (kind != KIND_SPECTROGRAM || n > s.size() || bins > s.size()) return false;
+    const size_t at = 56 + size_t{n} + (4 - n % 4) % 4;
+    if (s.size() != at + size_t{n} * bins * 4) return false;
+    *rows = n;
+    *data_at = at;
+    return true;
+}
+
+bool spectrogram_joinable(const std::string& a, const std::string& b) {
+    uint32_t ra, rb;
+    size_t da, db;
+    if (!sgram_layout(a, &ra, &da) || !sgram_layout(b, &rb, &db)) return false;
+    // channels, bins, flags, x0 and the bin width; then the input channel and the row interval
+    return std::memcmp(a.data() + 4, b.data() + 4, 28) == 0 && std::memcmp(a.data() + 36, b.data() + 36, 12) == 0;
+}
+
+std::string spectrogram_join(const SendMsg* parts, size_t n) {
+    std::vector<uint32_t> rows(n);
+    std::vector<size_t> at(n);
+    uint32_t total = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (!sgram_layout(*parts[i].data, &rows[i], &at[i])) return std::string();  // the callers join joinable ones
+        total += rows[i];
+    }
+    const std::string& first = *parts[0].data;
+    std::string out(first.data(), 32);
+    out.append(reinterpret_cast<const char*>(&total), 4);
+    out.append(first.data() + 36, 20);  // channel, row interval, the first row's time
+    for (size_t i = 0; i < n; ++i) out.append(parts[i].data->data() + 56, rows[i]);
+    out.append((4 - total % 4) % 4, '\0');
+    for (size_t i = 0; i < n; ++i) out.append(parts[i].data->data() + at[i], parts[i].data->size() - at[i]);
+    return out;
+}
+
+// The rows gathered for the page's rate, into the time series' lane as one message per run of joinable messages (a
+// change of the spectrogram's settings between them starts a new one), in their order.
+static void gather_rows(SendQueue* q) {
+    for (const SendMsg& m : q->rows) count_out(q, m);
+    const size_t n = q->rows.size();
+    size_t i = 0;
+    while (i < n) {
+        size_t j = i + 1;
+        while (j < n && spectrogram_joinable(*q->rows[i].data, *q->rows[j].data)) ++j;
+        SendMsg m;
+        if (j - i == 1)
+            m = std::move(q->rows[i]);
+        else
+            m = SendMsg{std::make_shared<const std::string>(spectrogram_join(&q->rows[i], j - i)), true, SEND_SERIES,
+                        SERIES_SPECTROGRAM};
+        count_in(q, m);
+        q->series.push_back(std::move(m));
+        i = j;
+    }
+    q->rows.clear();
+}
+
+// The frames and the rows that the page's rate held, once due.
+static void release_due(SendQueue* q, double now) {
+    for (int k = 0; k < V_COUNT; ++k) {
+        if (!q->held[k].data || (q->rate > 0.0 && now < q->next_at[k])) continue;
+        SendMsg m = std::move(q->held[k]);
+        q->held[k].data.reset();
+        count_out(q, m);
+        enter_line(q, std::move(m));
+        if (q->rate > 0.0) q->next_at[k] = now + 1.0 / q->rate;
+    }
+    if (!q->rows.empty() && (q->rate <= 0.0 || now >= q->rows_next_at)) {
+        gather_rows(q);
+        if (q->rate > 0.0) q->rows_next_at = now + 1.0 / q->rate;
+    }
+}
+
+static void drop_series(SendQueue* q, const SendMsg& m) {
+    const int s = m.key >= 0 && m.key < SERIES_COUNT ? m.key : SERIES_METERS;
+    ++q->dropped[s];
+    q->dropped_bytes[s] += bytes_of(m);
+    ++q->dropped_total;
+    count_out(q, m);
+    if (s == SERIES_SPECTROGRAM) q->rows_gap = true;  // the page is told of the gap by the next rows' break flag
+}
+
+// Beyond the budget, the time series nearest the front of the page's line go first (the oldest waiting), then the rows
+// gathered for the rate, which would go after them. Must-deliver messages count toward the backlog but are never
+// dropped; newest-only messages, of which at most two per key wait (one in the line, one held), do not count.
+static void trim(SendQueue* q) {
+    while (q->backlog_bytes > q->budget) {
+        if (!q->series.empty()) {
+            drop_series(q, q->series.front());
+            q->series.pop_front();
+        } else if (!q->rows.empty()) {
+            drop_series(q, q->rows.front());
+            q->rows.erase(q->rows.begin());
+        } else {
+            break;
+        }
+    }
+}
+
+static void note_over(SendQueue* q, double now) {
+    if (q->backlog_bytes > q->budget) {
+        if (q->over_since < 0.0) q->over_since = now;
+    } else {
+        q->over_since = -1.0;
+    }
+}
+
+static bool drops_pending(const SendQueue* q) {
+    for (int s = 0; s < SERIES_COUNT; ++s)
+        if (q->dropped[s] != 0) return true;
+    return false;
+}
+
+// The report {"type":"queue", ...} of the messages dropped since the last one (interfaces.md, Section 8.11), as a
+// must-deliver message at the end of the line.
+static void report(SendQueue* q, double now) {
+    char buf[200];
+    std::string kinds;
+    unsigned long long n = 0, b = 0;
+    for (int s = 0; s < SERIES_COUNT; ++s) {
+        if (q->dropped[s] == 0) continue;
+        std::snprintf(buf, sizeof(buf), "%s\"%s\":{\"messages\":%llu,\"bytes\":%llu}", kinds.empty() ? "" : ",",
+                      kSeriesNames[s], static_cast<unsigned long long>(q->dropped[s]),
+                      static_cast<unsigned long long>(q->dropped_bytes[s]));
+        kinds += buf;
+        n += q->dropped[s];
+        b += q->dropped_bytes[s];
+        q->dropped[s] = q->dropped_bytes[s] = 0;
+    }
+    std::string t = "{\"type\":\"queue\"";
+    std::snprintf(buf, sizeof(buf), ",\"dropped\":%llu,\"dropped_bytes\":%llu,\"kinds\":{", n, b);
+    t += buf;
+    t += kinds;
+    std::snprintf(buf, sizeof(buf), "},\"waiting_bytes\":%llu,\"backlog_bytes\":%llu,\"budget_bytes\":%llu,\"seconds\":%.3f}",
+                  static_cast<unsigned long long>(q->newest_bytes + q->backlog_bytes),
+                  static_cast<unsigned long long>(q->backlog_bytes), static_cast<unsigned long long>(q->budget),
+                  now - q->period_start);
+    t += buf;
+    q->report_at = now;
+    q->period_start = now;
+    SendMsg m{std::make_shared<const std::string>(std::move(t)), false, SEND_MUST, -1};
+    count_in(q, m);
+    q->line.push_back(std::move(m));
+}
+
+static void stall(SendQueue* q, int why) {
+    sq_clear(q);
+    q->stalled = why;
+}
+
+static void check_stall(SendQueue* q, double now) {
+    if (q->stalled != STALL_NONE) return;
+    // the times compared as sq_next_due gives them, so that the writer never wakes for a check that is not yet due
+    if (q->writing_since >= 0.0 && now >= q->writing_since + kStallSeconds)
+        stall(q, STALL_WRITE);
+    else if (q->over_since >= 0.0 && now >= q->over_since + kStallSeconds)
+        stall(q, STALL_BACKLOG);
+    else if (q->backlog_bytes > kHardLimitBudgets * q->budget && sq_waiting(q) > 1)
+        stall(q, STALL_LIMIT);  // one message alone never closes a page: it would be sent again after the reconnection
+}
+
+void sq_service(SendQueue* q, double now) {
+    if (q->stalled != STALL_NONE) return;
+    release_due(q, now);
+    note_over(q, now);
+    if (drops_pending(q) && now >= q->report_at + kReportPeriod) report(q, now);
+    check_stall(q, now);
+}
+
+bool sq_put(SendQueue* q, double now, SendMsg m) {
+    if (q->stalled != STALL_NONE || !m.data) return false;
+    release_due(q, now);  // what was due goes before this message
+    const int key = m.key;
+    if (m.cls == SEND_NEWEST) {
+        const bool frame = key >= 0 && key < V_COUNT;
+        if (frame && q->rate > 0.0 && now < q->next_at[key]) {
+            // too early for the page's rate: it waits as the view's newest, in place of an older one held
+            SendMsg& h = q->held[key];
+            if (h.data) {
+                count_out(q, h);
+                ++q->replaced;
+            }
+            count_in(q, m);
+            h = std::move(m);
+        } else {
+            enter_line(q, std::move(m));
+            if (frame && q->rate > 0.0) q->next_at[key] = now + 1.0 / q->rate;
+        }
+    } else if (m.cls == SEND_SERIES) {
+        const bool rows = key == SERIES_SPECTROGRAM && q->rate > 0.0;
+        if (rows && (now < q->rows_next_at || !q->rows.empty())) {
+            count_in(q, m);
+            q->rows.push_back(std::move(m));  // gathered until the page's rate lets them go, as one message
+        } else {
+            if (rows) q->rows_next_at = now + 1.0 / q->rate;
+            count_in(q, m);
+            q->series.push_back(std::move(m));
+        }
+        trim(q);
+    } else {
+        count_in(q, m);
+        q->line.push_back(std::move(m));
+        trim(q);  // a must-deliver message counts toward the backlog: the time series make room for it
+    }
+    note_over(q, now);
+    if (drops_pending(q) && now >= q->report_at + kReportPeriod) report(q, now);
+    check_stall(q, now);
+    return q->stalled == STALL_NONE;
+}
+
+bool sq_take(SendQueue* q, double now, SendMsg* out) {
+    if (q->stalled != STALL_NONE) return false;
+    // The two lanes take turns while both have a message, so that neither a backlog of time series delays the newest
+    // frames, the state and the results, nor the newest-only views use up a slow link and starve the time series.
+    bool from_series;
+    if (!q->line.empty() && !q->series.empty())
+        from_series = q->series_turn;
+    else if (!q->line.empty())
+        from_series = false;
+    else if (!q->series.empty())
+        from_series = true;
+    else
+        return false;
+    std::deque<SendMsg>& lane = from_series ? q->series : q->line;
+    *out = std::move(lane.front());
+    lane.pop_front();
+    count_out(q, *out);
+    q->series_turn = !from_series;
+    if (out->cls == SEND_SERIES && out->key == SERIES_SPECTROGRAM && q->rows_gap) {
+        uint32_t rows;
+        size_t at;
+        if (sgram_layout(*out->data, &rows, &at) && rows > 0) {
+            // rows before these were dropped: their first row says the data before it do not follow on (Section 8)
+            std::string s = *out->data;
+            s[56] = static_cast<char>(s[56] | 1);
+            out->data = std::make_shared<const std::string>(std::move(s));
+            q->rows_gap = false;
+        }
+    }
+    q->writing_since = now;
+    note_over(q, now);
+    return true;
+}
+
+void sq_progress(SendQueue* q, double now) {
+    if (q->writing_since >= 0.0) q->writing_since = now;
+}
+
+void sq_wrote(SendQueue* q) { q->writing_since = -1.0; }
+
+double sq_next_due(const SendQueue* q) {
+    if (q->stalled != STALL_NONE) return -kInf;
+    double t = kInf;
+    for (int k = 0; k < V_COUNT; ++k)
+        if (q->held[k].data) t = std::min(t, q->rate > 0.0 ? q->next_at[k] : -kInf);
+    if (!q->rows.empty()) t = std::min(t, q->rate > 0.0 ? q->rows_next_at : -kInf);
+    if (drops_pending(q)) t = std::min(t, q->report_at + kReportPeriod);
+    if (q->over_since >= 0.0) t = std::min(t, q->over_since + kStallSeconds);
+    return t;
+}
+
+size_t ws_frame_header(unsigned char* h, int opcode, size_t len) {
+    h[0] = static_cast<unsigned char>(0x80u | (static_cast<unsigned>(opcode) & 0x0Fu));  // FIN, one frame per message
+    if (len < 126) {
+        h[1] = static_cast<unsigned char>(len);
+        return 2;
+    }
+    if (len <= 0xFFFF) {
+        h[1] = 126;
+        h[2] = static_cast<unsigned char>(len >> 8);
+        h[3] = static_cast<unsigned char>(len & 0xFF);
+        return 4;
+    }
+    h[1] = 127;
+    const uint64_t n = len;
+    for (int i = 0; i < 8; ++i) h[2 + i] = static_cast<unsigned char>(n >> (8 * (7 - i)));
+    return 10;
+}
+
+// ---- pages ------------------------------------------------------------------------------------------------------------
+
+// Lock order: g_pages_mu before a page's mu; a page's mu may be taken inside the connection's CivetWeb lock (the
+// writer's progress), and never the other way round; nobody holds g_pages_mu or a page's mu while waiting for a write.
 struct Page {
     int id;
     mg_connection* conn;
     unsigned views;
-    std::mutex mu;
+    std::mutex mu;  // guards q and closing
     std::condition_variable cv;
-    std::deque<OutMsg> queue;
+    SendQueue q;
     bool closing;
-    unsigned dropped;   // messages not queued because the queue was full
-    unsigned replaced;  // frames replaced in the queue by a newer frame of their view before they went out
     std::thread writer;
-    std::string partial;  // a text message arriving in several frames
+    std::string partial;               // a text message arriving in several frames
+    std::vector<unsigned char> chunk;  // the writer's buffer: a frame's header and the first part of its payload
 };
 
 static mg_context* g_ctx = nullptr;
@@ -52,79 +427,158 @@ const std::string& web_dir() { return g_web_dir; }
 
 void server_route(const char* pattern, RouteHandler handler) { g_routes.push_back(Route{pattern, handler}); }
 
-// ---- pages ------------------------------------------------------------------------------------------------------------
+// One message as one WebSocket frame, written as CivetWeb's mg_websocket_write writes it (under the connection's lock,
+// so that CivetWeb's pings go between frames), but in parts of kWriteChunk bytes, the frame's header with the first.
+// A small message is then one send(): mg_websocket_write writes the header on its own, which with tcp_nodelay went as a
+// packet of its own. And the progress of each part tells a slow connection from a stalled one (Section 8.11). False if
+// the connection failed or CivetWeb gave up on it (request_timeout_ms without progress).
+static bool page_write(Page* p, int opcode, const char* data, size_t len) {
+    unsigned char* buf = p->chunk.data();
+    const size_t head = ws_frame_header(buf, opcode, len);
+    const size_t first = std::min(len, kWriteChunk - head);
+    if (first > 0) std::memcpy(buf + head, data, first);
+    mg_lock_connection(p->conn);
+    bool ok = mg_write(p->conn, buf, head + first) == static_cast<int>(head + first);
+    for (size_t off = first; ok && off < len;) {
+        {
+            std::lock_guard<std::mutex> lock(p->mu);
+            sq_progress(&p->q, mono_seconds());
+        }
+        const size_t n = std::min(kWriteChunk, len - off);
+        ok = mg_write(p->conn, data + off, n) == static_cast<int>(n);
+        off += n;
+    }
+    mg_unlock_connection(p->conn);
+    return ok;
+}
+
+// A page given up (Section 8.11): a close frame with the reason, then CivetWeb's close, which ends the connection's
+// read loop at its next pass (at most websocket_timeout_ms). Only the writer does this, after its last write returned:
+// nothing waits for a write while it holds a lock, so a write blocked in a stalled connection holds up nothing but
+// this thread, until CivetWeb's request timeout ends it.
+static void page_give_up(Page* p, int why) {
+    const char* text = why == STALL_WRITE     ? "nothing went out for 5 s"
+                       : why == STALL_BACKLOG ? "its backlog stayed over the budget for 5 s"
+                                              : "its backlog passed the limit";
+    gw_log("page %d fell behind (%s): its connection is closed, so that it connects again", p->id, text);
+    std::string payload;
+    payload += static_cast<char>(kCloseFellBehind >> 8);
+    payload += static_cast<char>(kCloseFellBehind & 0xFF);
+    payload += "the connection fell behind: ";
+    payload += text;
+    page_write(p, MG_WEBSOCKET_OPCODE_CONNECTION_CLOSE, payload.data(), payload.size());
+    mg_close_connection(p->conn);
+}
 
 static void writer_loop(Page* p) {
+    std::unique_lock<std::mutex> lock(p->mu);
     for (;;) {
-        OutMsg m;
-        {
-            std::unique_lock<std::mutex> lock(p->mu);
-            p->cv.wait(lock, [p] { return p->closing || !p->queue.empty(); });
-            if (p->closing) return;
-            m = std::move(p->queue.front());
-            p->queue.pop_front();
-        }
-        int r = mg_websocket_write(p->conn, m.binary ? MG_WEBSOCKET_OPCODE_BINARY : MG_WEBSOCKET_OPCODE_TEXT,
-                                   m.data.data(), m.data.size());
-        if (r <= 0) {  // the connection is gone; its close handler stops this thread
-            std::lock_guard<std::mutex> lock(p->mu);
-            p->closing = true;
-            p->queue.clear();
+        if (p->closing) return;
+        const double now = mono_seconds();
+        sq_service(&p->q, now);
+        if (p->q.stalled != STALL_NONE) {
+            const int why = p->q.stalled;
+            lock.unlock();
+            page_give_up(p, why);
             return;
         }
+        SendMsg m;
+        if (sq_take(&p->q, now, &m)) {
+            lock.unlock();
+            const int opcode = m.binary ? MG_WEBSOCKET_OPCODE_BINARY : MG_WEBSOCKET_OPCODE_TEXT;
+            const bool ok = page_write(p, opcode, m.data->data(), m.data->size());
+            m.data.reset();  // its last page frees a large frame here, outside the lock
+            lock.lock();
+            sq_wrote(&p->q);
+            if (!ok) {
+                // The connection is gone, or a frame went out in part: nothing more can be sent on it. The close
+                // handler stops this thread if it runs already; otherwise CivetWeb's close ends the read loop, which
+                // would else wait for the page or ping it (which waits for this connection's lock in turn).
+                const bool closing = p->closing;
+                p->closing = true;
+                sq_clear(&p->q);
+                lock.unlock();
+                if (!closing) {
+                    gw_log("page %d: a write failed; its connection is closed", p->id);
+                    mg_close_connection(p->conn);
+                }
+                return;
+            }
+            continue;
+        }
+        const double due = sq_next_due(&p->q);
+        if (due == kInf)
+            p->cv.wait(lock);
+        else if (due > now)
+            p->cv.wait_for(lock, std::chrono::duration<double>(due - now));
     }
 }
 
-// A frame of a view that shows only its newest (`latest` >= 0) takes the place of one of the same view still waiting
-// in the page's queue, so that a slow connection gets the newest trace or picture next rather than a backlog of old
-// ones; every other message waits its turn.
-static void put(Page* p, const std::string& data, bool binary, int latest = -1) {
+static void put(Page* p, double now, const SendMsg& m) {
     std::lock_guard<std::mutex> lock(p->mu);
     if (p->closing) return;
-    if (latest >= 0) {
-        for (OutMsg& m : p->queue) {
-            if (m.latest == latest) {
-                m.data = data;
-                ++p->replaced;
-                return;
-            }
-        }
-    }
-    if (p->queue.size() >= kSendQueue) {
-        ++p->dropped;
-        return;
-    }
-    p->queue.push_back(OutMsg{data, binary, latest});
+    sq_put(&p->q, now, m);
     p->cv.notify_one();
 }
 
-void send_all(const std::string& data, bool binary) {
+// A message to every page (page 0, view -1), the pages that show a view (view >= 0) or one page (page > 0). The bytes
+// are shared by the pages: data when given, or else one copy of *text made for the first page that takes it.
+static void deliver(int page, int view, SendData data, const std::string* text, bool binary, int cls, int key) {
+    const double now = mono_seconds();
     std::lock_guard<std::mutex> lock(g_pages_mu);
-    for (Page* p : g_pages) put(p, data, binary);
+    for (Page* p : g_pages) {
+        if (page > 0 ? p->id != page : (view >= 0 && !(p->views >> view & 1u))) continue;
+        if (!data) data = std::make_shared<const std::string>(*text);
+        put(p, now, SendMsg{data, binary, cls, key});
+    }
 }
 
+void send_all(const std::string& data, bool binary) { deliver(0, -1, nullptr, &data, binary, SEND_MUST, -1); }
+
+// The meters' readings are the only messages to the meters view (meters.cpp, meters_tick): a time series.
 void send_view(int view, const std::string& data, bool binary) {
-    std::lock_guard<std::mutex> lock(g_pages_mu);
-    for (Page* p : g_pages)
-        if (p->views >> view & 1u) put(p, data, binary);
+    if (view == V_METERS)
+        deliver(0, view, nullptr, &data, binary, SEND_SERIES, SERIES_METERS);
+    else
+        deliver(0, view, nullptr, &data, binary, SEND_MUST, -1);
 }
 
 void send_page(int page, const std::string& data, bool binary) {
-    std::lock_guard<std::mutex> lock(g_pages_mu);
-    for (Page* p : g_pages)
-        if (p->id == page) put(p, data, binary);
+    if (page > 0) deliver(page, -1, nullptr, &data, binary, SEND_MUST, -1);
 }
 
-void send_view_latest(int view, const std::string& data) {
-    std::lock_guard<std::mutex> lock(g_pages_mu);
-    for (Page* p : g_pages)
-        if (p->views >> view & 1u) put(p, data, true, view);
-}
+void send_view_latest(int view, const std::string& data) { deliver(0, view, nullptr, &data, true, SEND_NEWEST, view); }
 
 void send_page_latest(int page, int view, const std::string& data) {
+    if (page > 0) deliver(page, -1, nullptr, &data, true, SEND_NEWEST, view);
+}
+
+void send_view_frame(int view, const SendData& data) { deliver(0, view, data, nullptr, true, SEND_NEWEST, view); }
+
+void send_page_frame(int page, int view, const SendData& data) {
+    if (page > 0) deliver(page, -1, data, nullptr, true, SEND_NEWEST, view);
+}
+
+void send_all_newest(int key, std::string data) {
+    deliver(0, -1, std::make_shared<const std::string>(std::move(data)), nullptr, false, SEND_NEWEST, key);
+}
+
+void send_view_newest(int view, int key, std::string data) {
+    deliver(0, view, std::make_shared<const std::string>(std::move(data)), nullptr, false, SEND_NEWEST, key);
+}
+
+void send_view_series(int view, int series, std::string data, bool binary) {
+    deliver(0, view, std::make_shared<const std::string>(std::move(data)), nullptr, binary, SEND_SERIES, series);
+}
+
+void set_page_rate(int page, double frames_per_s) {
     std::lock_guard<std::mutex> lock(g_pages_mu);
-    for (Page* p : g_pages)
-        if (p->id == page) put(p, data, true, view);
+    for (Page* p : g_pages) {
+        if (p->id != page) continue;
+        std::lock_guard<std::mutex> page_lock(p->mu);
+        sq_set_rate(&p->q, frames_per_s);
+        p->cv.notify_one();
+    }
 }
 
 int page_count() {
@@ -183,14 +637,15 @@ static void ws_ready(mg_connection* conn, void*) {
     p->conn = conn;
     p->views = kDefaultViews;  // the lock-in and generator pages ask for their views
     p->closing = false;
-    p->dropped = 0;
-    p->replaced = 0;
+    p->chunk.resize(kWriteChunk);
+    const double now = mono_seconds();
+    sq_init(&p->q, now, kPageBudget);
     {
         std::lock_guard<std::mutex> lock(g_pages_mu);
         p->id = g_next_page++;
         // The page's number first (interfaces.md, Section 8): queued before the page joins the pages, so that no state
-        // message or trace sent meanwhile can come before it.
-        put(p, gw_page_id_message(p->id), false);
+        // message or trace sent meanwhile can come before it (the line goes first while both lanes have a message).
+        sq_put(&p->q, now, SendMsg{std::make_shared<const std::string>(gw_page_id_message(p->id)), false, SEND_MUST, -1});
         g_pages.push_back(p);
     }
     mg_set_user_connection_data(conn, p);
@@ -219,24 +674,29 @@ static int ws_data(mg_connection* conn, int bits, char* data, size_t len, void*)
     return 1;
 }
 
+// The page is found by its connection, not by the connection's user data: a writer that closes its connection just as
+// CivetWeb's read loop ends runs CivetWeb's own close, which clears the user data before this handler may read it. The
+// connection stays this page's until the handler returns, and the handler waits for the writer, so the writer's close
+// never touches a connection that serves another page.
 static void ws_close(const mg_connection* conn, void*) {
-    Page* p = static_cast<Page*>(mg_get_user_connection_data(conn));
-    if (p == nullptr) return;
+    Page* p = nullptr;
     {
         std::lock_guard<std::mutex> lock(g_pages_mu);
         for (size_t i = 0; i < g_pages.size(); ++i)
-            if (g_pages[i] == p) {
+            if (g_pages[i]->conn == conn) {
+                p = g_pages[i];
                 g_pages.erase(g_pages.begin() + static_cast<long>(i));
                 break;
             }
     }
+    if (p == nullptr) return;
     {
         std::lock_guard<std::mutex> lock(p->mu);
         p->closing = true;
-        p->queue.clear();
+        sq_clear(&p->q);
         p->cv.notify_one();
     }
-    if (p->writer.joinable()) p->writer.join();
+    if (p->writer.joinable()) p->writer.join();  // no lock held: a writer blocked in a write ends at CivetWeb's timeout
     gw_page_closed(p->id);
     delete p;
 }
@@ -276,7 +736,72 @@ void http_send(mg_connection* conn, int status, const char* content_type, const 
 
 void http_not_found(mg_connection* conn) { http_send(conn, 404, "text/plain", "404: Not Found"); }
 
+bool http_etag_of(const std::string& path, std::string* etag) {
+    unsigned long long size = 0, mtime = 0;
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &a) || (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return false;
+    size = (static_cast<unsigned long long>(a.nFileSizeHigh) << 32) | a.nFileSizeLow;
+    // in units of 100 ns
+    mtime = (static_cast<unsigned long long>(a.ftLastWriteTime.dwHighDateTime) << 32) | a.ftLastWriteTime.dwLowDateTime;
+#else
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    size = static_cast<unsigned long long>(st.st_size);
+#if defined(__linux__)
+    mtime = static_cast<unsigned long long>(st.st_mtim.tv_sec) * 1000000000ull + static_cast<unsigned long long>(st.st_mtim.tv_nsec);
+#else
+    mtime = static_cast<unsigned long long>(st.st_mtime);
+#endif
+#endif
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "\"%llx-%llx\"", size, mtime);
+    *etag = buf;
+    return true;
+}
+
+bool http_etag_matches(const char* h, const std::string& etag) {
+    if (h == nullptr) return false;
+    const char* s = h;
+    while (*s != 0) {
+        while (*s == ' ' || *s == '\t' || *s == ',') ++s;
+        if (*s == 0) break;
+        if (*s == '*') return true;  // any version: the file exists
+        if (s[0] == 'W' && s[1] == '/') s += 2;  // a weak tag compares by its opaque part
+        if (*s == '"') {
+            const char* e = std::strchr(s + 1, '"');
+            if (e == nullptr) return false;
+            const size_t n = static_cast<size_t>(e - s) + 1;
+            if (n == etag.size() && std::memcmp(s, etag.data(), n) == 0) return true;
+            s = e + 1;
+        } else {
+            while (*s != 0 && *s != ',') ++s;  // not an entity tag: skipped
+        }
+    }
+    return false;
+}
+
+// A file of the pages: every caller serves one (the page routes and /static/). It carries a validator, an entity tag
+// from its size and modification time, and a request that already holds this version (If-None-Match) gets 304 Not
+// Modified without the file, so that a page opened again over a slow link asks for each file but loads none that did
+// not change (interfaces.md, Section 8.11). The callers' "Cache-Control: no-store" (so that an edited page is never
+// shown from a cache) is served as no-cache, which with the validator does the same: the browser may keep the file but
+// asks every time, and an edited file has a new tag. Other headers, such as the fonts' max-age, are kept.
 void http_send_file(mg_connection* conn, const std::string& path, const char* extra_headers) {
+    static const char kNoStore[] = "Cache-Control: no-store\r\n";
+    std::string headers = extra_headers ? extra_headers : "";
+    const size_t at = headers.find(kNoStore);
+    if (at != std::string::npos) headers.replace(at, sizeof(kNoStore) - 1, "Cache-Control: no-cache\r\n");
+    std::string etag;
+    if (http_etag_of(path, &etag)) {
+        headers += "ETag: " + etag + "\r\n";
+        if (http_etag_matches(mg_get_header(conn, "If-None-Match"), etag)) {
+            // no Content-Length: a 304's would have to be the file's (RFC 9110, Section 8.6)
+            mg_printf(conn, "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n%s\r\n", headers.c_str());
+            return;
+        }
+    }
     FILE* f = std::fopen(path.c_str(), "rb");
     if (f == nullptr) {
         http_not_found(conn);
@@ -287,7 +812,7 @@ void http_send_file(mg_connection* conn, const std::string& path, const char* ex
     size_t n;
     while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) body.append(buf, n);
     std::fclose(f);
-    http_send(conn, 200, mime_type(path), body, extra_headers);
+    http_send(conn, 200, mime_type(path), body, headers.c_str());
 }
 
 std::string http_body(mg_connection* conn) {
@@ -306,9 +831,10 @@ std::string http_query(mg_connection* conn, const char* name) {
     return n >= 0 ? std::string(value, static_cast<size_t>(n)) : std::string();
 }
 
-// The page files (no-store, as the Python gateway serves them, so that an edited page is never shown from a cache).
-// The fonts in fonts/ (interfaces.md, Section 9) change only with a new release of the pages: a day's cache, so that
-// a page loaded on a system without the Windows fonts does not fetch them again each time.
+// The page files with a validator and no-cache (http_send_file): the browser keeps them and asks each time, and gets
+// 304 for a file that did not change, so that an edited page is never shown from a cache and a page opened again over
+// a slow link loads nothing twice. The fonts in fonts/ (interfaces.md, Section 9) change only with a new release of the
+// pages: a day's cache, so that a page loaded on a system without the Windows fonts does not ask for them each time.
 static int static_handler(mg_connection* conn, void*) {
     const mg_request_info* ri = mg_get_request_info(conn);
     std::string uri = ri->local_uri ? ri->local_uri : "";
@@ -319,7 +845,7 @@ static int static_handler(mg_connection* conn, void*) {
     }
     const bool is_font = rel.compare(0, 6, "fonts/") == 0;
     http_send_file(conn, g_web_dir + "/" + rel,
-                   is_font ? "Cache-Control: max-age=86400\r\n" : "Cache-Control: no-store\r\n");
+                   is_font ? "Cache-Control: max-age=86400\r\n" : "Cache-Control: no-cache\r\n");
     return 200;
 }
 

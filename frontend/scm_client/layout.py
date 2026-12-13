@@ -142,7 +142,8 @@ PERSIST_MIN_SIZE, PERSIST_MAX_WIDTH, PERSIST_MAX_HEIGHT, PERSIST_MAX_CHANNELS = 
 PERSIST_INFO_OFFSET = 152
 PERSIST_INFO = _struct([
     ("width", "<u4", 0), ("height", "<u4", 4), ("flags", "<u4", 8), ("generation", "<u4", 12), ("records", "<u8", 16),
-    ("skipped", "<u8", 24), ("length", "<f8", 32), ("fade", "<f8", 40), ("tag", "<f8", 48), ("dropped", "<u8", 56)], 64)
+    ("skipped", "<u8", 24), ("length", "<f8", 32), ("fade", "<f8", 40), ("tag", "<f8", 48), ("dropped", "<u8", 56),
+    ("first_row", "<u4", 64), ("end_row", "<u4", 68)], 72)
 CMD_SOURCE_SET, CMD_SOURCE_OFF, CMD_SOURCE_BURST, CMD_SOURCE_STATUS = 40, 41, 42, 43
 
 # The results mapping (engine/src/results_layout.h; interfaces.md, Section 10).

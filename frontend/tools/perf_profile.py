@@ -37,7 +37,9 @@ numbers from a run without it. --cpu-throttle R
 slows the page's main thread R times (Emulation.setCPUThrottlingRate), a first view of a slower computer: it slows the
 scripts, the style, the layout and the canvases drawn on the main thread, not the GPU, the network or the memory; it
 applies to the pages measured one by one, not to the window with every page open. --scale sets the device pixel ratio
-(1 by default; 2 is a high-density display, with four times the canvas pixels).
+(1 by default; 2 is a high-density display, with four times the canvas pixels). --link-kbps K (and --link-latency-ms)
+imitates a slow link with the browser's own network throttling, to see what the gateway's queue does over it: the
+messages of type "queue" it then sends are counted with the others.
 
 On Linux, --clock MHZ caps every CPU's clock for the run, which slows every part (the browser's threads, the engine,
 the gateway) as a slower computer would: it runs --clock-cmd with {mhz} filled in before the run and again with "max"
@@ -426,6 +428,10 @@ async def profile(args, base, profile_dir, server_watch):
                        deviceScaleFactor=args.scale, mobile=False)
         if args.cpu_throttle > 1:
             await cdp.call("Emulation.setCPUThrottlingRate", rate=args.cpu_throttle)
+        if args.link_kbps > 0:  # a slow link (a WAN, a VPN): the browser's own throttling of what the page receives
+            bps = args.link_kbps * 1000 / 8
+            await cdp.call("Network.emulateNetworkConditions", offline=False, latency=args.link_latency_ms,
+                           downloadThroughput=bps, uploadThroughput=bps)
         if args.cpu_profile:
             await cdp.call("Profiler.enable")
             await cdp.call("Profiler.setSamplingInterval", interval=args.cpu_profile_interval)
@@ -555,6 +561,9 @@ def main():
                     help="record the browser's trace over each window and list its threads and events by time")
     ap.add_argument("--cpu-throttle", type=float, default=1, help="slow the page's main thread this many times")
     ap.add_argument("--scale", type=float, default=1, help="the device pixel ratio (2: a high-density display)")
+    ap.add_argument("--link-kbps", type=float, default=0,
+                    help="a slow link: the page's throughput limited to this many kbit/s each way (DevTools throttling)")
+    ap.add_argument("--link-latency-ms", type=float, default=0, help="--link-kbps: the latency added (ms)")
     ap.add_argument("--clock", default=None, metavar="MHZ", help="Linux: cap every CPU's clock for the run")
     ap.add_argument("--clock-cmd", default="sudo -n /usr/local/sbin/scm-cpu-cap {mhz}",
                     help="--clock: the command that sets the cap, {mhz} filled in (\"max\" at the end)")
