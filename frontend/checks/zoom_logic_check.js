@@ -1,0 +1,228 @@
+// Checks the zoom of the plots (notes/framework/interfaces.md, Section 9.8) in plot.js, with stand-in plots, canvases
+// and buttons and pointer events fed to the zoom's own handlers: values at pixels on linear and logarithmic axes, the
+// four rules of the rectangle, Zoom turning off after a rectangle, the least width, the equal scales, the shared x
+// axis of a group, Undo, Home, the dropping of a view, Escape, the buttons, the page's handlers kept out of a drag, and
+// the grids of any range. No browser, gateway or engine is used.
+//
+//     node frontend/checks/zoom_logic_check.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const WEB = path.join(__dirname, "..", "web");
+const failed = [];
+function check(name, value, reference, tolerance) {
+    const err = Math.abs(value - reference), ok = err <= tolerance;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
+}
+
+// ---- stand-ins ------------------------------------------------------------------------------------------------------
+const docListeners = {};
+const elements = {};
+function element(id) {
+    const attrs = {}, listeners = {};
+    return elements[id] = {id, disabled: false, attrs, listeners,
+        setAttribute(k, v) { attrs[k] = String(v); }, getAttribute(k) { return k in attrs ? attrs[k] : null; },
+        addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+        click() { for (const fn of listeners.click || []) fn(); }};
+}
+const sandbox = {
+    console, Math, Number, String, Array, Object, JSON, Map, Set, WeakMap, isFinite,
+    document: {
+        getElementById: id => elements[id] || null,
+        addEventListener(t, fn) { (docListeners[t] = docListeners[t] || []).push(fn); },
+        removeEventListener(t, fn) { docListeners[t] = (docListeners[t] || []).filter(f => f !== fn); },
+        createElement: () => ({style: {}, hidden: false, className: ""}),
+    },
+    getComputedStyle: () => ({getPropertyValue: () => ""}),
+};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(WEB, "plot.js"), "utf8") +
+    "\nthis.Zoom = Zoom; this.ZoomGroup = ZoomGroup; this.zoomButtons = zoomButtons; this.axisValue = axisValue;" +
+    "\nthis.axisFraction = axisFraction; this.linearTicks = linearTicks; this.logTicks = logTicks;", sandbox, {filename: "plot.js"});
+const {Zoom, ZoomGroup, zoomButtons, axisValue, axisFraction, linearTicks, logTicks} = sandbox;
+
+// A plot of 500 x 300 px with the plot area 60 px from the canvas's left and 18 px from its top.
+function plotStandIn() {
+    const handlers = {};
+    const host = {children: [], classList: {add() {}}, appendChild(c) { this.children.push(c); }};
+    const canvas = {style: {}, offsetLeft: 0, offsetTop: 0, parentElement: host,
+        addEventListener(t, fn, opt) { (handlers[t] = handlers[t] || []).push({fn, capture: !!(opt && opt.capture)}); },
+        setPointerCapture() {}};
+    return {canvas, handlers, host, m: {l: 60, t: 18}, pw: 500, ph: 300};
+}
+// A pointer event at a point of the plot area (x, y from the area's left and top), fired at the zoom's handlers.
+function fire(P, type, x, y, button = 0) {
+    const e = {offsetX: P.m.l + x, offsetY: P.m.t + y, button, pointerId: 1, stopped: false, prevented: false,
+        stopImmediatePropagation() { this.stopped = true; }, preventDefault() { this.prevented = true; }};
+    for (const h of P.handlers["pointer" + type] || []) h.fn(e);
+    return e;
+}
+function drag(P, x0, y0, x1, y1) {
+    fire(P, "down", x0, y0);
+    fire(P, "move", x1, y1);
+    return fire(P, "up", x1, y1);
+}
+const near = (a, b) => Math.abs(a - b);
+
+console.log("values at pixels");
+check("linear axis 0..1000 at a quarter", axisValue([0, 1000], false, 0.25), 250, 1e-9);
+check("logarithmic axis 20 Hz..20 kHz at the middle (sqrt(20 x 20000))", axisValue([20, 20000], true, 0.5), Math.sqrt(4e5), 1e-9);
+check("logarithmic: fraction of 632.456 Hz", axisFraction([20, 20000], true, Math.sqrt(4e5)), 0.5, 1e-12);
+
+console.log("the rectangle");
+let P = plotStandIn(), redraws = 0;
+// the redraw a page does: it calls view() with its home range
+let z = new Zoom(P, {onChange: () => { redraws++; z.view({x: [0, 1000], y: [-50, 10]}); }});
+let v = z.view({x: [0, 1000], y: [-50, 10]});
+check("without a zoom the view is the home range (1 = yes)", v.x[0] === 0 && v.x[1] === 1000 && v.y[0] === -50 && !v.zoomed ? 1 : 0, 1, 0);
+let e = fire(P, "down", 100, 50);
+check("Zoom off: a press reaches the page's handlers (1 = not stopped)", e.stopped ? 0 : 1, 1, 0);
+z.setActive(true);
+e = drag(P, 100, 50, 300, 150);
+v = z.view({x: [0, 1000], y: [-50, 10]});
+check("rule 1: x from the rectangle's 100..300 px of 500 (lowest, Hz-free units)", v.x[0], 200, 1e-9);
+check("rule 1: x highest", v.x[1], 600, 1e-9);
+check("rule 1: y from 50..150 px of 300 down from the top (lowest)", v.y[0], -20, 1e-9);
+check("rule 1: y highest", v.y[1], 0, 1e-9);
+check("a rectangle taken redraws the plot (count)", redraws, 1, 0);
+check("Zoom turns off after a rectangle (1 = off)", z.active ? 0 : 1, 1, 0);
+check("the press of the drag was kept from the page's handlers (1 = stopped)", e.stopped ? 1 : 0, 1, 0);
+check("value under a pixel of the zoomed draw: x at 60 + 250 px", z.xAt(60 + 250), 400, 1e-9);
+check("value under a pixel: y at the area's top", z.yAt(18), 0, 1e-9);
+
+z.home();
+z.setActive(true);
+drag(P, 100, 100, 300, 103);
+v = z.view({x: [0, 1000], y: [-50, 10]});
+check("rule 2: a flat rectangle zooms x alone (1 = x 200..600, y home)", near(v.x[0], 200) < 1e-9 && near(v.x[1], 600) < 1e-9 && v.y[0] === -50 && v.y[1] === 10 ? 1 : 0, 1, 0);
+z.home();
+z.setActive(true);
+drag(P, 100, 0, 103, 150);
+v = z.view({x: [0, 1000], y: [-50, 10]});
+check("rule 3: a narrow rectangle zooms y alone (1 = x home, y -20..10)", v.x[0] === 0 && v.x[1] === 1000 && near(v.y[0], -20) < 1e-9 && near(v.y[1], 10) < 1e-9 ? 1 : 0, 1, 0);
+z.home();
+z.setActive(true);
+const before = redraws;
+drag(P, 100, 100, 102, 102);
+check("rule 4: a click changes nothing (redraws)", redraws, before, 0);
+check("rule 4: Zoom stays on after a click (1 = on)", z.active ? 1 : 0, 1, 0);
+z.setActive(false);
+
+console.log("logarithmic x and the least width");
+P = plotStandIn();
+z = new Zoom(P);
+z.view({x: [20, 20000], y: [-60, 0], xlog: true});
+z.setActive(true);
+drag(P, 0, 100, 250, 200);
+v = z.view({x: [20, 20000], y: [-60, 0], xlog: true});
+check("log x: the left half of 20 Hz..20 kHz ends at 632.456 Hz", v.x[1], Math.sqrt(4e5), 1e-9);
+P = plotStandIn();
+z = new Zoom(P);
+z.group.x = [0, 1e-5];
+z.view({x: [0, 1], y: [0, 1]});
+z.setActive(true);
+drag(P, 0, 0, 5, 300);
+v = z.view({x: [0, 1], y: [0, 1]});
+check("a view narrower than a millionth of the home range is not taken (1 = x kept)", v.x[1] === 1e-5 ? 1 : 0, 1, 0);
+check("and Zoom stays on (1 = on)", z.active ? 1 : 0, 1, 0);
+
+console.log("equal scales");
+P = plotStandIn();
+z = new Zoom(P, {equal: true});
+z.view({x: [-5, 5], y: [-3, 3]});  // 0.02 per pixel on both axes
+z.setActive(true);
+drag(P, 0, 0, 250, 50);
+v = z.view({x: [-5, 5], y: [-3, 3]});
+check("equal: x widened to one scale about the rectangle's centre (lowest)", v.x[0], -5, 1e-9);
+check("equal: x highest", v.x[1], 0, 1e-9);
+check("equal: y lowest", v.y[0], 1, 1e-9);
+check("equal: y highest", v.y[1], 4, 1e-9);
+check("equal: one value per pixel on both axes", (v.x[1] - v.x[0]) / 500 - (v.y[1] - v.y[0]) / 300, 0, 1e-12);
+P.pw = 400;  // a resize keeps one scale
+v = z.view({x: [-5, 5], y: [-3, 3]});
+check("equal after a resize: still one value per pixel", (v.x[1] - v.x[0]) / 400 - (v.y[1] - v.y[0]) / 300, 0, 1e-12);
+
+console.log("a shared x axis, Undo and Home");
+const g = new ZoomGroup();
+const PA = plotStandIn(), PB = plotStandIn();
+let drawnA = 0, drawnB = 0;
+const za = new Zoom(PA, {group: g, onChange: () => drawnA++}), zb = new Zoom(PB, {group: g, onChange: () => drawnB++});
+const homeA = {x: [20, 20000], y: [-60, 0], xlog: true}, homeB = {x: [20, 20000], y: [-180, 180], xlog: true};
+za.view(homeA); zb.view(homeB);
+za.setActive(true);
+drag(PA, 0, 0, 250, 150);
+let va = za.view(homeA), vb = zb.view(homeB);
+check("x zoomed in A gives B the same x (1 = yes)", vb.x[1] === va.x[1] && near(va.x[1], Math.sqrt(4e5)) < 1e-9 ? 1 : 0, 1, 0);
+check("B's y stays home (1 = yes)", vb.y[0] === -180 && vb.y[1] === 180 ? 1 : 0, 1, 0);
+check("both plots drawn again (1 = A and B)", drawnA === 1 && drawnB === 1 ? 1 : 0, 1, 0);
+zb.setActive(true);
+drag(PB, 250, 0, 500, 150);
+vb = zb.view(homeB);
+check("a second step in B narrows the shared x again (1 = x starts above 20 Hz)", vb.x[0] > 20 ? 1 : 0, 1, 0);
+zb.undo();
+va = za.view(homeA); vb = zb.view(homeB);
+check("Undo in B takes back B's step: x as after A's step (Hz)", va.x[1], Math.sqrt(4e5), 1e-9);
+check("Undo restores B's y to home (1 = yes)", vb.y[0] === -180 ? 1 : 0, 1, 0);
+zb.undo();
+va = za.view(homeA);
+check("a second Undo, from B, takes back A's step (1 = A at home)", !va.zoomed && va.x[0] === 20 && va.y[0] === -60 ? 1 : 0, 1, 0);
+za.setActive(true);
+drag(PA, 0, 0, 250, 150);
+zb.home();
+va = za.view(homeA); vb = zb.view(homeB);
+check("Home in B returns both to home (1 = neither zoomed)", !va.zoomed && !vb.zoomed ? 1 : 0, 1, 0);
+check("Home empties the steps", g.steps.length, 0, 0);
+
+console.log("dropping a view");
+za.setActive(true);
+drag(PA, 0, 0, 250, 150);
+za.reset("y");
+va = za.view(homeA);
+check("reset of y drops A's y and keeps the shared x (1 = yes)", va.y[0] === -60 && va.x[1] !== 20000 ? 1 : 0, 1, 0);
+check("a reset empties the steps", g.steps.length, 0, 0);
+za.reset("x");
+check("reset of x drops the shared x (1 = home)", za.view(homeA).zoomed ? 0 : 1, 1, 0);
+
+console.log("Escape");
+P = plotStandIn();
+z = new Zoom(P);
+z.view({x: [0, 1], y: [0, 1]});
+z.setActive(true);
+fire(P, "down", 10, 10);
+fire(P, "move", 200, 200);
+for (const fn of docListeners.keydown || []) fn({key: "Escape"});
+check("Escape during a drag drops it and turns Zoom off (1 = off, no drag)", !z.active && !z.drag ? 1 : 0, 1, 0);
+check("and takes nothing (1 = not zoomed)", z.view({x: [0, 1], y: [0, 1]}).zoomed ? 0 : 1, 1, 0);
+z.setActive(true);
+for (const fn of docListeners.keydown || []) fn({key: "Escape"});
+check("Escape without a drag turns Zoom off (1 = off)", z.active ? 0 : 1, 1, 0);
+
+console.log("the buttons");
+P = plotStandIn();
+element("t-zoom"); element("t-undo"); element("t-home");
+z = zoomButtons("t", new Zoom(P));
+z.view({x: [0, 1], y: [0, 1]});
+check("at first Undo and Home are greyed (1 = yes)", elements["t-undo"].disabled && elements["t-home"].disabled ? 1 : 0, 1, 0);
+elements["t-zoom"].click();
+check("the Zoom button turns Zoom on, aria-pressed true (1 = yes)", z.active && elements["t-zoom"].attrs["aria-pressed"] === "true" ? 1 : 0, 1, 0);
+drag(P, 0, 0, 100, 100);
+check("after a rectangle: Undo and Home usable, Zoom shown off (1 = yes)",
+      !elements["t-undo"].disabled && !elements["t-home"].disabled && elements["t-zoom"].attrs["aria-pressed"] === "false" ? 1 : 0, 1, 0);
+elements["t-home"].click();
+check("Home: back to the home range, both greyed (1 = yes)",
+      !z.zoomed && elements["t-undo"].disabled && elements["t-home"].disabled ? 1 : 0, 1, 0);
+
+console.log("grids of any range");
+const lt = linearTicks(0, 1, 5);
+check("linearTicks(0, 1): step", lt.step, 0.2, 1e-12);
+check("linearTicks(0, 1): count", lt.values.length, 6, 0);
+const wide = logTicks(20, 20000);
+check("logTicks over three decades: 1, 2 and 5 of each (count 10: 20, 50, 100 ... 20000)", wide.length, 10, 0);
+check("logTicks over half a decade: 1 to 9 (count in 1 kHz..3 kHz: 1k, 2k, 3k)", logTicks(1000, 3000).length, 3, 0);
+check("logTicks over a sixth of a decade: a linear grid (count in 1000..1500 Hz)", logTicks(1000, 1500).length, 6, 0);
+
+console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+process.exit(failed.length ? 1 : 0);
