@@ -798,6 +798,52 @@ run("showSummaries(state || {})");
 check(`... and none while Auto and Half the rate stand ("${elements["sum-display"].textContent}") (1 = none)`,
       / to /.test(elements["sum-display"].textContent) ? 0 : 1, 1, 0);
 
+// ---- the scope's channels shown and its mini legend (README, Display) -----------------------------------------------
+{
+    const small = 0.1, big = 0.9;  // channel 1 and channel 2's amplitudes, FS
+    const vals = new Float32Array(2 * 480).map((_, i) => (i < 480 ? small : big) * Math.sin(i / 10));
+    deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, vals));
+    run("scopeChannelBoxes(2)");
+    const boxes = (elements["scope-chs"].options || []).filter(o => typeof o === "object");
+    check("a tickbox per input channel beside Scope (2 channels)", boxes.length, 2, 0);
+    const box = n => Object.entries(elements).find(([, e]) => e.id === `scope-ch-${n}`);
+    const tick = (n, on) => { const [key, e] = box(n); e.checked = on; (listeners[key] || []).forEach(fn => fn()); };
+    const sctx = elements.scope.getContext();
+    const drawn = () => {
+        sctx.texts = [];
+        sctx.strokes = [];
+        run("drawScope()");
+        return {texts: sctx.texts, strokes: sctx.strokes};
+    };
+    let d = drawn();
+    check("both ticked: both traces drawn (1 = --ch1 and --ch2 stroked)",
+          d.strokes.includes("--ch1") && d.strokes.includes("--ch2") ? 1 : 0, 1, 0);
+    check(`both ticked: the legend names both, as on the Lock-in page (${d.texts.filter(t => /^Ch /.test(t))})`,
+          d.texts.includes("Ch 1") && d.texts.includes("Ch 2") ? 1 : 0, 1, 0);
+    const prevRange = elements["vrange"].value;
+    elements["vrange"].value = "auto";
+    const autoTop = () => run("scopeAutoRange(scopeFrame).ymax");
+    check("Auto holds the larger channel 2 while it is shown (top at least 0.9 FS)", autoTop() >= big ? 1 : 0, 1, 0);
+    tick(1, false);
+    d = drawn();
+    check("channel 2 unticked: its trace is not drawn (1 = --ch1 only)",
+          d.strokes.includes("--ch1") && !d.strokes.includes("--ch2") ? 1 : 0, 1, 0);
+    check(`channel 2 unticked: the legend names channel 1 only (${d.texts.filter(t => /^Ch /.test(t))})`,
+          d.texts.includes("Ch 1") && !d.texts.includes("Ch 2") ? 1 : 0, 1, 0);
+    check("channel 2 unticked: Auto holds channel 1 alone (top below 0.5 FS)", autoTop() < 0.5 ? 1 : 0, 1, 0);
+    tick(0, false);
+    d = drawn();
+    check("no channel ticked: no trace, and the plot says why (1 = yes)",
+          !d.strokes.includes("--ch1") && !d.strokes.includes("--ch2") &&
+          d.texts.some(t => /No channel ticked/.test(t)) ? 1 : 0, 1, 0);
+    tick(0, true);
+    tick(1, true);
+    d = drawn();
+    check("both ticked again: both drawn (1 = yes)", d.strokes.includes("--ch1") && d.strokes.includes("--ch2") ? 1 : 0, 1, 0);
+    elements["vrange"].value = prevRange;
+    deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));
+}
+
 // ---- triggered spectrum checkbox -------------------------------------------------------------------------------------
 check("trigger with scope is unticked by default (0 = off)", elements["spec-triggered"].checked ? 1 : 0, 0, 0);
 elements["spec-triggered"].checked = true;
@@ -1419,8 +1465,9 @@ check("dB SPL: spectrum top (dB SPL)", run("specMap.top"), 120, 0);
 deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)), {calibration: calibration(0.5)})));
 choose("dbv");
 st = texts("scopePlot");
+// (the mini legend's lines are exactly "Ch n"; an axis label naming a channel is anything else with "Ch 1" in it)
 check("both channels with K: the scope axis says V alone (1 = yes)",
-      st.includes("V") && !st.some(t => /Ch 1/.test(t)) ? 1 : 0, 1, 0);
+      st.includes("V") && !st.some(t => /Ch 1/.test(t) && !/^Ch \d+$/.test(t)) ? 1 : 0, 1, 0);
 check("both channels with K: the cross-spectrum's offset, the mean of the two (dB)", run("crossOffset()"),
       (DBV1 + 20 * Math.log10(0.5 / Math.SQRT2)) / 2, 1e-12);
 st = texts("specPlot");

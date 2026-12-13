@@ -198,7 +198,10 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   mode, Windows' sound settings, and, on a device without a raw input, switching the enhancements off with your
   consent, put back when the engine closes); otherwise each panel is folded to its device and mode
   (`notes/framework/interfaces.md`, Sections 17.3 and 17.6).
-- **Display**: which of the three plots are shown (a hidden plot is not sent by the gateway), the frequency axis of
+- **Display**: which of the three plots are shown (a hidden plot is not sent by the gateway), with a tickbox per input
+  channel beside Scope, in the trace's colour, that hides the channel's scope trace (it then also leaves Auto's
+  vertical range and the persistence picture; its trigger and measurements stay; kept in the browser; the scope names
+  the channels it draws at its top left in their colours, as the Lock-in page's strip chart does), the frequency axis of
   the spectrum and the spectrogram (logarithmic or linear) with its lowest frequency (Auto: 20 Hz logarithmic, 0 Hz
   linear; or 10 Hz to 1 kHz) and its highest (1 to 20 kHz, or half the rate, the default; none above half the rate is
   offered), and Hold, which stops all traces.

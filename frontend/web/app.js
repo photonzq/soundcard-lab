@@ -123,6 +123,42 @@ const sigDecimals = v => Math.min(6, Math.max(0, 3 - Math.floor(Math.log10(Math.
 // keeps its full-scale meaning. Channels the calibration cannot convert are drawn in FS on the same axis and named so.
 const scopeChannels = () => scopeFrame ? scopeFrame.channels : inputChannels();
 
+// The scope's channels shown (README, Display): a tickbox per input channel beside Scope, in the trace's colour; a
+// channel unticked is not drawn, not counted in Auto's range and left out of the persistence picture. Its trigger and
+// its measurements stay. Kept in the browser per page, as the plots' layout is.
+const scopeHidden = new Set();
+let scopeChsBuilt = -1;
+function scopeShows(ch) { return !scopeHidden.has(ch); }
+function scopeChannelBoxes(n) {
+    if (n === scopeChsBuilt) return;
+    if (scopeChsBuilt < 0) {  // the first time: the channels hidden before the reload
+        for (const v of (recalled("scope-hidden") || "").split(",")) if (v !== "" && v >= 0) scopeHidden.add(+v);
+    }
+    scopeChsBuilt = n;
+    const items = [];
+    for (let ch = 0; n > 1 && ch < n; ch++) {  // one channel: nothing to choose
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.id = `scope-ch-${ch}`;
+        cb.checked = scopeShows(ch);
+        cb.addEventListener("change", () => {
+            if (cb.checked) scopeHidden.delete(ch); else scopeHidden.add(ch);
+            remember("scope-hidden", [...scopeHidden].sort((a, b) => a - b).join(","));
+            persistCache = null;  // the picture painted again without the channel
+            requestDraw();
+        });
+        const lab = document.createElement("label");
+        lab.title = `Show channel ${ch + 1} in the scope`;
+        const key = document.createElement("span");
+        key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colour of its trace
+        key.textContent = String(ch + 1);
+        lab.append(cb, key);
+        items.push(lab, " ");
+    }
+    $("scope-chs").replaceChildren(...items);
+}
+
+
 function scopeScale() {
     const fs = listValues($("vrange"));  // ascending
     const ks = Array.from({length: scopeChannels()}, (_, c) => chanFactor(c)).filter(k => k !== null);
@@ -213,6 +249,7 @@ function scopeAutoRange(frame) {
     let lo = Infinity, hi = -Infinity;
     const d = frame.data, n = frame.points || d.length, nch = frame.channels || 1;
     for (let ch = 0; ch < nch; ch++) {
+        if (!scopeShows(ch)) continue;  // Auto holds the channels shown
         const k = linFactor(ch), end = Math.min(d.length, (ch + 1) * n);
         for (let i = ch * n; i < end; i++) {
             const v = d[i] * k;
@@ -332,6 +369,7 @@ function drawScope() {
     if (scopeFrame && !picture) {  // the newest trace, which the persistence picture replaces
         const f = scopeFrame;
         for (let ch = 0; ch < f.channels; ch++) {
+            if (!scopeShows(ch)) continue;  // a channel unticked beside Scope
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
             const k = linFactor(ch);  // v = K x (interfaces.md, Section 22.6)
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
@@ -341,9 +379,23 @@ function drawScope() {
         }
     }
     P.unclip();
+    // The mini legend at the plot's top left, as the Lock-in's strip chart has it: each channel drawn, in its colour.
+    if (scopeFrame && scopeFrame.channels > 1) {
+        c.font = FONT;
+        c.textAlign = "left";
+        c.textBaseline = "top";
+        let k = 0;
+        for (let ch = 0; ch < scopeFrame.channels; ch++) {
+            if (!scopeShows(ch)) continue;
+            c.fillStyle = cssVar(TRACES[ch % TRACES.length]);
+            c.fillText(`Ch ${ch + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k++);
+        }
+    }
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
     scopeCursor();
     if (!scopeFrame) P.message(noDataText());
+    else if (!Array.from({length: scopeFrame.channels}, (_, ch) => ch).some(scopeShows))
+        P.message("No channel ticked beside Scope in the Display panel");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(xUnit, yp.unit || sharedUnit(scopeUnitRows()));
@@ -462,6 +514,7 @@ function persistCanvas(f) {
     px.fill(0);
     // the lit bytes of channel ch from offset `at` of its picture, `count` of them from src[from]
     const paint = (ch, at, src, from, count) => {
+        if (!scopeShows(ch)) return;  // a channel unticked beside Scope
         const t = tables[ch];
         for (let j = 0; j < count; j++) {
             const v = src[from + j];
@@ -1868,6 +1921,7 @@ function showState(m) {
     CalUnits.update(m);  // the calibration in force; a change redraws (unitsChanged)
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     showOffset(m);
+    scopeChannelBoxes(inputChannels());
     if (!synced) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;

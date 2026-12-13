@@ -136,3 +136,7 @@ dialog.ic-dialog {
 #avg-hold { min-width: 9.5em; }
 #tone-toggle { min-width: 7em; }
 #src-start { min-width: 9.5em; }
+
+/* The scope's channel tickboxes beside Scope in the Display panel (layout only). */
+.scope-chs { margin-left: 6px; }
+.scope-chs label { margin-right: 4px; white-space: nowrap; }
