@@ -149,7 +149,8 @@ yyjson_mut_val* scope_settings(yyjson_mut_doc* d) {
 
 yyjson_mut_val* spectrum_settings(yyjson_mut_doc* d) {
     return settings_copy(d, "spectrum", {"nfft", "window", "overlap", "average", "length_by", "count", "seconds",
-                                         "cross", "pair", "hold", "triggered", "reject_overload"}, "");
+                                         "cross", "pair", "hold", "triggered", "reject_overload", "vector"},
+                       "");
 }
 
 yyjson_mut_val* preview_settings_copy(yyjson_mut_doc* d) {
@@ -177,12 +178,22 @@ bool trace_scope(Trace* t) {
     if (r == nullptr || G->stream == nullptr) return false;
     std::vector<float> x;
     StreamMap* stream = G->stream;
-    // The plotted trace can be min/max pairs: the original samples of its range, refused if overwritten.
-    if (!stream_copy_range(stream, r->h.first_index, r->h.end_index, &x)) return false;
+    // The plotted trace can be min/max pairs: the original samples of its range, refused if overwritten; while the
+    // scope shows the triggered average, the average's full-rate frames (slot 9; plan Section 52).
+    const Result* avg = main_scope_average_result();
+    if (avg != nullptr && avg->h.channels == stream->channels) {
+        const uint32_t ch = avg->h.channels, n = avg->h.points;
+        x.resize(static_cast<size_t>(ch) * n);
+        for (uint32_t c = 0; c < ch; ++c)
+            for (uint32_t i = 0; i < n; ++i) x[static_cast<size_t>(i) * ch + c] = avg->f32()[static_cast<size_t>(c) * n + i];
+    } else if (!stream_copy_range(stream, r->h.first_index, r->h.end_index, &x)) {
+        return false;
+    }
     const uint32_t ch = stream->channels;
     const double rate = stream->rate;
     *t = trace_new(TRACE_TIME);
-    t->title = "Scope: the input's samples of the trace shown, time from the trigger";
+    t->title = avg != nullptr ? "Scope: the triggered average of the input's records, time from the trigger"
+                              : "Scope: the input's samples of the trace shown, time from the trigger";
     t->unit = "FS";
     t->x0 = r->h.x0;
     t->dx = 1.0 / rate;
@@ -193,6 +204,11 @@ bool trace_scope(Trace* t) {
         for (uint32_t c = 0; c < ch; ++c) t->values[c][i] = x[i * ch + c];
     put_str(t, "source", "engine");
     put_uint(t, "first_index", r->h.first_index);
+    if (avg != nullptr) {  // how many records the average holds (Section 52)
+        ScopeResultInfo si;
+        std::memcpy(&si, avg->raw_header + 152, sizeof(si));
+        put_uint(t, "average_records", si.records);
+    }
     put(t, "triggered", yyjson_mut_bool(t->doc.get(), (r->h.flags & RESF_TRIGGERED) != 0));
     put(t, "sample_rate", rate_val(t->doc.get(), rate));
     put(t, "settings", scope_settings(t->doc.get()));
