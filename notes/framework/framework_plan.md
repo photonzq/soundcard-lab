@@ -661,7 +661,7 @@ Table 14 lists the files, those that exist and those planned.
 | `src/recorder.cpp`, `.h` | Planned | The recorder thread and the recording formats |
 | `src/control.cpp`, `.h` | Planned | The control server and the command queue |
 | `apps/engine_main.cpp` | Exists | The engine executable: start-up, one capture and one render stream, the command mapping |
-| [Engine diagnostics archive](scripts_archive/engine_diagnostics/) | Optional | Native checks, synthetic packet source, endpoint and layout tools, FFT demo, loopback probe and SciPy spectrum comparison |
+| [Engine diagnostics](../../engine/diagnostics/) | Optional | Native checks, synthetic packet source, endpoint and layout tools, FFT demo, loopback probe and SciPy spectrum comparison |
 | `third_party/pocketfft/` | Exists | pocketfft's header and licence, at a fixed upstream commit |
 
 The rules:
@@ -3612,7 +3612,7 @@ shows the gateway's reason in their place.
 
 Each is a plain check that prints the value, the reference, the error and the tolerance (Section 12).
 
-1. **The engine against SciPy** (`scripts_archive/engine_diagnostics/input_filter_check.py`, which feeds packets with a
+1. **The engine against SciPy** (`engine/diagnostics/input_filter_check.py`, which feeds packets with a
    dc offset, a tone, noise, filter changes and a gap through the engine's own ingest and filter in
    `filter_feed_tool`): before any filter the filtered ring is the input bit for bit; the audio band of Figure 52 agrees
    with SciPy's `sosfilt`, started from `sosfilt_zi` times the first frame, within $2.9 \times 10^{-8}$, the rounding
@@ -4410,7 +4410,7 @@ drift that shows two clocks is taken from the smallest headroom of each second a
 from single blocks: with timer-driven streams the headroom jumps by a packet from block to block (2 to 13 ms in the
 exclusive timer-driven runs below), which a comparison of single blocks took for a drift of 6 ms in the first live run.
 
-The offline checks (`engine_diagnostics/pass_checks.cpp`) passed: the output equals the gain times the input $L$ frames
+The offline checks (`engine/diagnostics/pass_checks.cpp`) passed: the output equals the gain times the input $L$ frames
 earlier to the bit, gaps and breaks are silent with raised-cosine ramps and one event at the right index, a late capture
 counts the frames not written, a drift of 208 ppm gives one event, and jitter on one clock (packets of half and one
 and a half blocks in turn) gives none.
@@ -6479,7 +6479,7 @@ endpoints' identifiers; `platform_win.cpp`, `platform_posix.cpp`), `shm.h` (the 
 change) and `audio.h` (the streams and devices under one set of names, `audio_open`, `audio_capture_loop` and so on;
 WASAPI, or ALSA in `alsa_stream.cpp`). The settings, readings and device records both audio layers share are in
 `stream_types.h`. With these the engine's own files, the host, the directory and the device list, have no
-operating-system call left. A check program, `platform_checks` (`scripts_archive/engine_diagnostics`), checks the
+operating-system call left. A check program, `platform_checks` (`engine/diagnostics`), checks the
 layer on both systems: the prefix, the clocks against the C library's, a process that runs and one that cannot,
 UTF-8 round trips with non-Latin text, identifiers too long for their buffer refused, the shared memory (a new mapping
 zero-filled, a name that exists refused, a client's write seen by the creator, the name gone after close), and on
@@ -6539,7 +6539,7 @@ gateway wrote on Windows (Section 36.9), not where the gateway's behaviour diffe
   library lead it.
 
 The check library was then run against the Linux engine with `capture_records_probe.py`
-(`scripts_archive/engine_diagnostics`, now on both systems), which prints the input's first block records. In all
+(`engine/diagnostics`, now on both systems), which prints the input's first block records. In all
 three modes tried, exclusive event-driven (10 ms and 5 ms periods), exclusive timer-driven and shared event-driven,
 the index follows the position with no gap, and the position's advance from record to record agrees with the time
 stamps' elapsed time within 3.3 frames event-driven and 28 frames (0.6 ms) timer-driven, against the time rule's
@@ -7327,7 +7327,7 @@ $1/f$, so which leaves less noise in a given band follows from where the device'
 *Figure 109. The rms error of the response against the measuring time, from Table 80: the averaged periods with
 Eq. (127), the whole record of the same train divided at once, and a synchronized sweep of the same length and rms.
 Drawing: `scripts_archive/fig_periodic.py`, from
-`scripts_archive/engine_diagnostics/data/fra_periodic_checks_output.txt`.*
+`engine/diagnostics/data/fra_periodic_checks_output.txt`.*
 
 ### 40.4 The stimulus level, set as the peak or as the rms
 
@@ -7362,7 +7362,7 @@ rms and the peak as played and the periods averaged.
 
 ### 40.6 What was checked
 
-- `fra_periodic_checks` (`scripts_archive/engine_diagnostics`, no sound card): the level set as the peak and as the rms
+- `fra_periodic_checks` (`engine/diagnostics`, no sound card): the level set as the peak and as the rms
   against one period of what is played, for the three noises and the MLS (to $10^{-4}$ dB); the response measured on a
   known device, a delay of 100 frames and a resonant low-pass at 2 kHz, against its exact response (largest relative
   error at most $1.6 \times 10^{-6}$ for every stimulus, one and four periods); and the noise left against Eq. (127) for
@@ -8288,7 +8288,7 @@ plots do, and the browser remembers each panel's state (the user's choices). Tab
 
 ### 45.8 What was checked
 
-The check program `engine_diagnostics/fra_snr_checks.cpp` compares each estimator with the error that Gaussian white
+The check program `engine/diagnostics/fra_snr_checks.cpp` compares each estimator with the error that Gaussian white
 noise of known level actually leaves on the response, over many trials with fixed seeds, through the engine's own
 functions; Table 88 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
 $|\hat H - H|^2$ of the whole window's fit over 4000 trials, at an SNR near 30 dB; the error itself agrees with the
