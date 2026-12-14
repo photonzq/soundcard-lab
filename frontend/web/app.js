@@ -2082,31 +2082,16 @@ function showSummaries(m) {
 
 // The input's clipped samples on a line of their own under the levels, which stays while the levels are rebuilt, with
 // the × that clears them: the input's counters reset (code 66 bit 0, as Reset counters in the Engine panel), which
-// zeroes every count of the input stream, the runs of exact zeros beside them among them. The × is off while there is
-// no count to clear.
+// zeroes every count of the input stream. The × is off while there is no count to clear.
 function showInputClips(input) {
-    const t = $("input-clips-text"), x = $("input-clips-clear"), z = $("input-zero-runs");
+    const t = $("input-clips-text"), x = $("input-clips-clear");
     if (!t || !x) return;
     const n = input?.counters?.clipped_samples;
     const text = `Clipped samples ${n ?? "-"}`;
     if (t.textContent !== text) t.textContent = text;
     const cls = n ? "status-error" : "";
     if (t.className !== cls) t.className = cls;
-    // the runs of exact zeros (framework_plan.md, Section 71): a suspicion, in the caution colour; the last run that
-    // ended in the tooltip, its length also in USB packets of 125 µs
-    const zr = input?.counters?.zero_runs;
-    if (z) {
-        const zt = `Zero runs ${zr ?? "-"}`;
-        if (z.textContent !== zt) z.textContent = zt;
-        const zc = zr ? "status-warning" : "";
-        if (z.className !== zc) z.className = zc;
-        const last = input?.zero_run_last, rate = input?.rate;
-        const title = last ? `Last: input ${last.channel}, ${last.frames} frames` + (rate > 0 ?
-            ` (${(last.frames / rate * 1e3).toFixed(3)} ms, ${+(last.frames / (rate * 125e-6)).toFixed(2)} USB packets of 125 µs)` : "")
-            : "No run of exact zeros has ended since the input's counts were cleared";
-        if (z.title !== title) z.title = title;
-    }
-    x.disabled = !n && !zr;
+    x.disabled = !n;
 }
 
 // These readings follow capture even while Scope holds an older trace.

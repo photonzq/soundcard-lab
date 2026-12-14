@@ -1200,20 +1200,6 @@ static void check_status_detail() {
     check_str("breaks text: all kinds", gw_input_breaks_text(3, 2, 1, 1, 4),
               "3 gap events, 2 discontinuities, 1 repeated packet, 1 time mismatch, 4 refused packets; "
               "discontinuities and time mismatches beyond one per stream session");
-    // the status of the input's runs of exact zeros (framework_plan.md, Section 71), a suspicion worded as one
-    check_str("zero runs text: none", gw_zero_runs_text(0, 3, 48, 192000.0), "");
-    check_str("zero runs text: one, none ended yet", gw_zero_runs_text(1, 0, 0, 192000.0),
-              "1 run of more than 10 exact zeros on the input since its counts were cleared. A suspicion only: an "
-              "interface or a driver that replaces samples with silence gives such runs; the samples are left as they "
-              "are. The \xC3\x97 beside the counts in the header, or beside Zero runs in the main page's Input panel, "
-              "clears the count.");
-    const std::string two = gw_zero_runs_text(2, 3, 48, 192000.0);
-    check_str("zero runs text: two, the last with its length (48 frames at 192 kHz is 0.25 ms)",
-              two.substr(0, two.find(". A suspicion")),
-              "2 runs of more than 10 exact zeros on the input since its counts were cleared; the last: input 3, "
-              "48 frames (0.25 ms)");
-    check_str("zero runs text: no rate, no ms", gw_zero_runs_text(1, 1, 11, 0.0).find(" ms)") == std::string::npos
-              ? "none" : "ms", "none");
     gw_set_status("running, with breaks in the input", "warning", gw_input_breaks_text(0, 0, 2, 0, 0));
     std::string text = gw_state_message();
     yyjson_doc* sd = yyjson_read(text.data(), text.size(), 0);

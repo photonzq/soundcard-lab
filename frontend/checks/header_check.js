@@ -134,20 +134,6 @@ check("clicking health clear resets both stream counters",
       resetCounters && resetCounters.type === "counters" && resetCounters.action === "reset" && resetCounters.streams === "both" ? 1 : 0, 1, 0);
 deliver(state({}));
 check("after counters clear, health clear button hides again", clearHidden() ? 1 : 0, 1, 0);
-// the gateway's status of the input's runs of exact zeros (plan Section 71): no gap, but the × shows to clear it
-deliver(state({input: {state: "running", rate: 192000, share_mode: "exclusive", buffer_frames: 38400,
-                       counters: {gap_events: 0, clipped_samples: 0, zero_runs: 1}},
-               output: {state: "running", counters: {gap_events: 0, clipped_samples: 0}},
-               status: "running, runs of exact zeros in the input", level: "warning"}));
-check("runs of exact zeros show the header health clear button", clearHidden() ? 0 : 1, 1, 0);
-check("runs of exact zeros leave the summary in the text colour (the count is on the Input panel only)",
-      ids["hdr-health"].classList.contains("status-warning") ? 0 : 1, 1, 0);
-ids["hdr-health-clear"].fire("click");
-const resetZeroRuns = ws.sent.pop();
-check("its click resets both stream counters, the runs' count with them",
-      resetZeroRuns && resetZeroRuns.type === "counters" && resetZeroRuns.streams === "both" ? 1 : 0, 1, 0);
-deliver(state({}));
-check("after the reset, health clear button hides again", clearHidden() ? 1 : 0, 1, 0);
 const icon = ids["hdr-output"];
 const SPEAKER = "\uE767", MUTE = "\uE74F";
 check("nothing plays, output open: the mute glyph in the text colour (1 = yes)",

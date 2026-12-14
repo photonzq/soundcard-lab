@@ -32,7 +32,11 @@ Of the five slips whose time is known, four came between 23.3 and 26.8 s after t
 choice the user's: wait about 30 s after opening the streams before measuring anything that relies on the alignment, or
 measure the offset of Section 24.5 again after that time; keep the streams open rather than reopening them; on an
 interface with a digital loop, play a timing pilot on a loop channel, which shows every slip exactly and lets the
-program correct its alignment; and report the behaviour, with these recordings, to the interface's maker.
+program correct its alignment; and report the behaviour, with these recordings, to the interface's maker. Runs of
+exact zeros on the inputs do not reveal the slip in a measurement through the converters: in both slips of Table 135
+the digital loop returned the inserted frames as exact zeros, but the analog input 1 had no run of even 8 exact zeros,
+only a dip of two or three cycles and the same lasting step (`research_records/e2x2_link/run_fixed` and `slip192_2`),
+because the silence passes the device's converters and comes back with their noise.
 
 ![Figure 170](figures/framework_e2x2_wire.png)
 
