@@ -1,0 +1,89 @@
+=== 500s: 58 openings
+   1 2026-12-14T01:41:23 label '' 500 s from 0.52 s: slips 48 frames (2 pk) at 49.41 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   2 2026-12-14T01:50:07 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 49.43 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   3 2026-12-14T01:58:53 label '' 500 s from 0.56 s: slips 47 frames (1.958 pk) at 186.50 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   4 2026-12-14T02:07:38 label '' 500 s from 0.57 s: slips 71 frames (2.958 pk) at 256.05 s on 3 inputs, zeros 71; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   5 2026-12-14T02:16:24 label '' 500 s from 0.56 s: slips 49 frames (2.042 pk) at 0.81 s on 3 inputs, zeros 49, 47 frames (1.958 pk) at 176.46 s on 3 inputs, zeros 47, 72 frames (3 pk) at 232.88 s on 3 inputs, zeros 72; zero runs 3; other events 0; counter increments 0; kernel lines 0
+   6 2026-12-14T02:25:09 label '' 500 s from 0.57 s: slips 49 frames (2.042 pk) at 0.96 s on 3 inputs, zeros 49, 47 frames (1.958 pk) at 326.27 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+   7 2026-12-14T02:33:54 label '' 500 s from 0.57 s: slips 49 frames (2.042 pk) at 38.41 s on 3 inputs, zeros 49; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   8 2026-12-14T02:42:39 label '' 500 s from 0.55 s: slips 48 frames (2 pk) at 141.14 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   9 2026-12-14T02:51:24 label '' 500 s from 0.57 s: slips 47 frames (1.958 pk) at 0.59 s on 3 inputs, zeros 47, 48 frames (2 pk) at 186.70 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  10 2026-12-14T03:00:09 label '' 500 s from 0.58 s: slips 49 frames (2.042 pk) at 49.07 s on 3 inputs, zeros 49; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  11 2026-12-14T03:08:54 label '' 500 s from 0.56 s: slips 49 frames (2.042 pk) at 4.52 s on 3 inputs, zeros 49; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  12 2026-12-14T03:17:40 label '' 500 s from 0.54 s: slips none; zero runs 0; other events 0; counter increments 0; kernel lines 0
+  13 2026-12-14T03:26:24 label '' 500 s from 0.57 s: slips 49 frames (2.042 pk) at 361.14 s on 3 inputs, zeros 49; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  14 2026-12-14T03:35:09 label '' 500 s from 0.56 s: slips 50 frames (2.083 pk) at 395.13 s on 3 inputs, zeros 50; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  15 2026-12-14T03:43:54 label '' 500 s from 0.56 s: slips 46 frames (1.917 pk) at 0.72 s on 3 inputs, zeros 46, 48 frames (2 pk) at 292.21 s on 3 inputs, zeros 49; zero runs 2; other events 0; counter increments 0; kernel lines 1
+       kernel: wlp58s0: Limiting TX power to 30 (30 - 0) dBm as advertised by 8c:76:3f:9a:52:bf
+  16 2026-12-14T03:52:39 label '' 500 s from 0.55 s: slips 50 frames (2.083 pk) at 324.55 s on 3 inputs, zeros 50; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  17 2026-12-14T04:01:24 label '' 500 s from 0.57 s: slips none; zero runs 0; other events 0; counter increments 0; kernel lines 0
+  18 2026-12-14T04:10:09 label '' 500 s from 0.57 s: slips 47 frames (1.958 pk) at 0.80 s on 3 inputs, zeros 47, 49 frames (2.042 pk) at 245.10 s on 3 inputs, zeros 49; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  19 2026-12-14T04:18:54 label '' 500 s from 0.56 s: slips 47 frames (1.958 pk) at 0.98 s on 3 inputs, zeros 47, 48 frames (2 pk) at 48.40 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  20 2026-12-14T04:27:38 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 6.21 s on 3 inputs, zeros 48, 49 frames (2.042 pk) at 232.91 s on 3 inputs, zeros 49; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  21 2026-12-14T04:36:24 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 0.59 s on 3 inputs, zeros 48, 47 frames (1.958 pk) at 486.32 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  22 2026-12-14T04:45:09 label '' 500 s from 0.55 s: slips 48 frames (2 pk) at 2.20 s on 3 inputs, zeros 48, 49 frames (2.042 pk) at 232.96 s on 3 inputs, zeros 49; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  23 2026-12-14T04:53:55 label '' 500 s from 0.56 s: slips 47 frames (1.958 pk) at 429.48 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  24 2026-12-14T05:02:41 label '' 500 s from 0.55 s: slips 47 frames (1.958 pk) at 0.87 s on 3 inputs, zeros 47, 48 frames (2 pk) at 440.12 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  25 2026-12-14T05:11:26 label '' 500 s from 0.55 s: slips 48 frames (2 pk) at 186.79 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  26 2026-12-14T05:20:11 label '' 500 s from 0.55 s: slips none; zero runs 0; other events 0; counter increments 0; kernel lines 0
+  27 2026-12-14T05:28:58 label '' 500 s from 0.57 s: slips 47 frames (1.958 pk) at 1.05 s on 3 inputs, zeros 47, 48 frames (2 pk) at 164.41 s on 3 inputs, zeros 48, 49 frames (2.042 pk) at 370.23 s on 3 inputs, zeros 49; zero runs 3; other events 0; counter increments 0; kernel lines 0
+  28 2026-12-14T05:37:45 label '' 500 s from 0.55 s: slips 48 frames (2 pk) at 2.98 s on 3 inputs, zeros 48, 49 frames (2.042 pk) at 130.57 s on 3 inputs, zeros 49, -97 frames (-4.042 pk) at 140.90 s on 1 inputs, zeros 95, 95 frames (3.958 pk) at 140.90 s on 2 inputs, zeros 95; zero runs 3; other events 0; counter increments 0; kernel lines 0
+  29 2026-12-14T05:46:30 label '' 500 s from 0.56 s: slips 47 frames (1.958 pk) at 48.56 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  30 2026-12-14T05:55:16 label '' 500 s from 0.56 s: slips 47 frames (1.958 pk) at 393.54 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  31 2026-12-14T06:04:02 label '' 500 s from 0.58 s: slips 49 frames (2.042 pk) at 2.10 s on 3 inputs, zeros 49, 47 frames (1.958 pk) at 26.21 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  32 2026-12-14T06:12:47 label '' 500 s from 0.56 s: slips 47 frames (1.958 pk) at 337.66 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  33 2026-12-14T06:21:32 label '' 500 s from 0.57 s: slips 49 frames (2.042 pk) at 1.75 s on 3 inputs, zeros 49, 47 frames (1.958 pk) at 94.21 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  34 2026-12-14T06:30:17 label '' 500 s from 0.55 s: slips 47 frames (1.958 pk) at 4.43 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  35 2026-12-14T06:39:02 label '' 500 s from 0.56 s: slips 49 frames (2.042 pk) at 1.29 s on 3 inputs, zeros 49, 48 frames (2 pk) at 232.61 s on 3 inputs, zeros 48, 71 frames (2.958 pk) at 255.65 s on 3 inputs, zeros 71; zero runs 3; other events 0; counter increments 0; kernel lines 0
+  36 2026-12-14T06:47:48 label '' 500 s from 0.55 s: slips 48 frames (2 pk) at 164.66 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  37 2026-12-14T06:56:34 label '' 500 s from 0.55 s: slips 48 frames (2 pk) at 1.00 s on 3 inputs, zeros 48, 48 frames (2 pk) at 141.09 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  38 2026-12-14T07:05:19 label '' 500 s from 0.57 s: slips 49 frames (2.042 pk) at 5.18 s on 3 inputs, zeros 49, 47 frames (1.958 pk) at 209.36 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  39 2026-12-14T07:14:06 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 441.04 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  40 2026-12-14T07:22:53 label '' 500 s from 0.57 s: slips 47 frames (1.958 pk) at 186.58 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  41 2026-12-14T07:31:41 label '' 500 s from 0.58 s: slips 47 frames (1.958 pk) at 0.60 s on 3 inputs, zeros 47, 48 frames (2 pk) at 475.23 s on 3 inputs, zeros 49; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  42 2026-12-14T07:40:28 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 200.19 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  43 2026-12-14T07:49:16 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 3.88 s on 3 inputs, zeros 48, 47 frames (1.958 pk) at 26.25 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  44 2026-12-14T07:58:04 label '' 500 s from 0.56 s: slips 47 frames (1.958 pk) at 231.12 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  45 2026-12-14T08:06:51 label '' 500 s from 0.56 s: slips 49 frames (2.042 pk) at 0.78 s on 3 inputs, zeros 49, 47 frames (1.958 pk) at 84.91 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  46 2026-12-14T08:15:39 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 131.05 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  47 2026-12-14T08:24:26 label '' 500 s from 0.55 s: slips 49 frames (2.042 pk) at 1.69 s on 3 inputs, zeros 49, 47 frames (1.958 pk) at 164.25 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  48 2026-12-14T08:33:13 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 71.43 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  49 2026-12-14T08:42:00 label '' 500 s from 0.55 s: slips 48 frames (2 pk) at 3.10 s on 3 inputs, zeros 48, 48 frames (2 pk) at 486.68 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  50 2026-12-14T08:50:47 label '' 500 s from 0.56 s: slips 47 frames (1.958 pk) at 0.72 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  51 2026-12-14T08:59:34 label '' 500 s from 0.57 s: slips 49 frames (2.042 pk) at 0.59 s on 3 inputs, zeros 49, 48 frames (2 pk) at 256.30 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  52 2026-12-14T09:08:21 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 371.79 s on 3 inputs, zeros 48, -97 frames (-4.042 pk) at 394.83 s on 1 inputs, zeros 95, 95 frames (3.958 pk) at 394.83 s on 2 inputs, zeros 95; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  53 2026-12-14T09:17:08 label '' 500 s from 0.57 s: slips 48 frames (2 pk) at 118.67 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  54 2026-12-14T09:25:55 label '' 500 s from 0.58 s: slips 47 frames (1.958 pk) at 1.32 s on 3 inputs, zeros 47, 48 frames (2 pk) at 462.72 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  55 2026-12-14T09:34:42 label '' 500 s from 0.56 s: slips 48 frames (2 pk) at 6.92 s on 3 inputs, zeros 48, 48 frames (2 pk) at 324.83 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  56 2026-12-14T09:43:28 label '' 500 s from 0.56 s: slips 47 frames (1.958 pk) at 131.09 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  57 2026-12-14T09:52:15 label '' 500 s from 0.57 s: slips 46 frames (1.917 pk) at 3.44 s on 3 inputs, zeros 46, 49 frames (2.042 pk) at 26.38 s on 3 inputs, zeros 49; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  58 2026-12-14T10:01:01 label '' 500 s from 0.57 s: slips none; zero runs 0; other events 0; counter increments 0; kernel lines 0
+
+500s: 54 of 58 openings slipped = 93 % (95 % interval 83 to 98 %); slips 87; per opening 1.50; recording lengths [500.0] s
+  slips per second recorded: 87 in 29000 s = 0.0030
+  slip times after the streams started: [0.59, 0.59, 0.59, 0.6, 0.72, 0.72, 0.78, 0.8, 0.81, 0.87, 0.96, 0.98, 1.0, 1.05, 1.29, 1.32, 1.69, 1.75, 2.1, 2.2, 2.98, 3.1, 3.44, 3.88, 4.43, 4.52, 5.18, 6.21, 6.92, 26.21, 26.25, 26.38, 38.41, 48.4, 48.56, 49.07, 49.41, 49.43, 71.43, 84.91, 94.21, 118.67, 130.57, 131.05, 131.09, 140.9, 140.9, 141.09, 141.14, 164.25, 164.41, 164.66, 176.46, 186.5, 186.58, 186.7, 186.79, 200.19, 209.36, 231.12, 232.61, 232.88, 232.91, 232.96, 245.1, 255.65, 256.05, 256.3, 292.21, 324.55, 324.83, 326.27, 337.66, 361.14, 370.23, 371.79, 393.54, 394.83, 394.83, 395.13, 429.48, 440.12, 441.04, 462.72, 475.23, 486.32, 486.68]
+  sizes (packets: count): {-4.042: 2, 1.917: 2, 1.958: 26, 2.0: 31, 2.042: 19, 2.083: 2, 2.958: 2, 3.0: 1, 3.958: 2}; with a zero run 87 of 87; on all recorded inputs 83 of 87
+pooled: 54 of 58 openings slipped = 93 % (95 % interval 83 to 98 %); slips 87; per opening 1.50; recording lengths [500.0] s
+  slips per second recorded: 87 in 29000 s = 0.0030
+  slip times after the streams started: [0.59, 0.59, 0.59, 0.6, 0.72, 0.72, 0.78, 0.8, 0.81, 0.87, 0.96, 0.98, 1.0, 1.05, 1.29, 1.32, 1.69, 1.75, 2.1, 2.2, 2.98, 3.1, 3.44, 3.88, 4.43, 4.52, 5.18, 6.21, 6.92, 26.21, 26.25, 26.38, 38.41, 48.4, 48.56, 49.07, 49.41, 49.43, 71.43, 84.91, 94.21, 118.67, 130.57, 131.05, 131.09, 140.9, 140.9, 141.09, 141.14, 164.25, 164.41, 164.66, 176.46, 186.5, 186.58, 186.7, 186.79, 200.19, 209.36, 231.12, 232.61, 232.88, 232.91, 232.96, 245.1, 255.65, 256.05, 256.3, 292.21, 324.55, 324.83, 326.27, 337.66, 361.14, 370.23, 371.79, 393.54, 394.83, 394.83, 395.13, 429.48, 440.12, 441.04, 462.72, 475.23, 486.32, 486.68]
+  sizes (packets: count): {-4.042: 2, 1.917: 2, 1.958: 26, 2.0: 31, 2.042: 19, 2.083: 2, 2.958: 2, 3.0: 1, 3.958: 2}; with a zero run 87 of 87; on all recorded inputs 83 of 87
+
+pooled: share of openings that had slipped by time t (first slip of each opening):
+  by   1 s: 12 of 58 = 21 %
+  by   2 s: 18 of 58 = 31 %
+  by   5 s: 26 of 58 = 45 %
+  by  10 s: 29 of 58 = 50 %
+  by  20 s: 29 of 58 = 50 %
+  by  30 s: 29 of 58 = 50 %
+  by  50 s: 34 of 58 = 59 %
+  by 100 s: 35 of 58 = 60 %
+pooled: slips per opening-second in time bins (exposure = recorded opening-seconds in the bin):
+    0.5 to   2.00 s: 18 slips in    83.5 opening-seconds = 0.2157 per s
+      2 to   5.00 s: 8 slips in   174.0 opening-seconds = 0.0460 per s
+      5 to  10.00 s: 3 slips in   290.0 opening-seconds = 0.0103 per s
+     10 to  20.00 s: 0 slips in   580.0 opening-seconds = 0.0000 per s
+     20 to  30.00 s: 3 slips in   580.0 opening-seconds = 0.0052 per s
+     30 to  50.00 s: 6 slips in  1160.0 opening-seconds = 0.0052 per s
+     50 to 500.58 s: 49 slips in 26132.5 opening-seconds = 0.0019 per s
+pooled: from 20 s on 58 slips in 27872.5 opening-seconds = 0.00208 per s (95 % interval 0.00158 to 0.00269); over 7735 s that predicts 16.1 slips (12.2 to 20.8); chance of none at the interval's lower end 4.92e-06
+pooled: a slip between 1.9 and 31.9 s in 11 of 58 openings = 19 %; the earlier openings 4 of 9 = 44 %; Fisher p = 0.10

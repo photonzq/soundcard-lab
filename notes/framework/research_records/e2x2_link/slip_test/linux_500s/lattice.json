@@ -1,0 +1,106 @@
+{
+ "file": "slip_results_first58.jsonl",
+ "openings": 58,
+ "slipped": 54,
+ "events": 85,
+ "steps_listed": 87,
+ "sizes": {
+  "48": 31,
+  "47": 26,
+  "71": 2,
+  "49": 19,
+  "72": 1,
+  "50": 2,
+  "46": 2,
+  "+-96": 2
+ },
+ "spans": [
+  {
+   "from": 0.5,
+   "to": 2,
+   "events": 18,
+   "seconds": 83.5
+  },
+  {
+   "from": 2,
+   "to": 5,
+   "events": 8,
+   "seconds": 174
+  },
+  {
+   "from": 5,
+   "to": 10,
+   "events": 3,
+   "seconds": 290
+  },
+  {
+   "from": 10,
+   "to": 20,
+   "events": 0,
+   "seconds": 580
+  },
+  {
+   "from": 20,
+   "to": 50,
+   "events": 9,
+   "seconds": 1740
+  },
+  {
+   "from": 50,
+   "to": 100,
+   "events": 3,
+   "seconds": 2900
+  },
+  {
+   "from": 100,
+   "to": 200,
+   "events": 15,
+   "seconds": 5800
+  },
+  {
+   "from": 200,
+   "to": 300,
+   "events": 12,
+   "seconds": 5800
+  },
+  {
+   "from": 300,
+   "to": 400,
+   "events": 10,
+   "seconds": 5800
+  },
+  {
+   "from": 400,
+   "to": 501,
+   "events": 7,
+   "seconds": 5832.5
+  }
+ ],
+ "lattice": {
+  "events": 56,
+  "R": 0.9204,
+  "T_scan": 11.51,
+  "mc_trials": 2000,
+  "mc_reached": 0,
+  "mc_p99": 0.4244,
+  "t0": 3.1596,
+  "T": 11.50742,
+  "se_t0": 0.1948,
+  "se_T": 0.00858,
+  "rms": 0.7456
+ },
+ "other": {
+  "openings of 100 s under Linux": {
+   "events": 12,
+   "within_rms": 6,
+   "within_largest_residual": 11,
+   "largest_residual_s": 2.189
+  },
+  "openings under Windows": {
+   "events": 4,
+   "within_rms": 3,
+   "within_largest_residual": 3,
+   "largest_residual_s": 2.189
+  }
+ }
+}
