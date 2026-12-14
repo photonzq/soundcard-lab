@@ -12618,7 +12618,7 @@ that a summary compares.
 
 The test starts the engine in exclusive mode on the interface whose name contains `--device`, at the rate given, plays
 one tone (1 kHz at $-10$ dBFS peak by default) on the outputs given (1 and 3 by default: the cabled analog loop and the
-E2x2's digital loop) and records the inputs given (1 to 3) and the engine's output ring for `--seconds` (45 by
+E2x2's digital loop) and records the inputs given (1 to 3) and the engine's output ring for `--seconds` (100 by
 default), from about 0.5 s after the streams opened. It then searches each channel:
 
 - every whole cycle of the tone (192 frames at 1 kHz and 192 kHz) is demodulated, and a cycle whose amplitude falls
@@ -12652,8 +12652,10 @@ python frontend/checks/loopback_slip_test.py --openings 30 --label "supply B"
 python frontend/checks/loopback_slip_test.py --summary slip_results.jsonl
 ```
 
-An opening of 45 s takes about 53 s with the engine's start and stop and the pause between openings, so 30 openings take
-about 27 minutes. Thirty openings per condition tell a share of 40 % from one of 10 % (12 of 30 against 3 of 30 gives
+An opening of 100 s takes about 115 s with the engine's start and stop, its analysis and the pause between openings, so 30
+openings take close to an hour. The test prints a line when each opening starts and one when it ends, with its result
+and the line of the results file it was appended as, and between them a status line with the seconds recorded, the
+tally so far and the time left in the series; the results file's full path is printed when the run starts. Thirty openings per condition tell a share of 40 % from one of 10 % (12 of 30 against 3 of 30 gives
 $p = 0.015$) but not from one of 20 % (12 of 30 against 6 of 30 gives $p = 0.16$), and the 95 % interval of 12 of 30
 runs from 23 to 59 %.
 
