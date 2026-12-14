@@ -1,0 +1,509 @@
+{
+ "windows": {
+  "both off": {
+   "openings": 6,
+   "stepped": 1,
+   "ci95": [
+    0.00421074451448947,
+    0.6412345789976748
+   ],
+   "steps": [
+    {
+     "t_s": 72.402,
+     "frames": 24,
+     "inputs": [
+      "input 1",
+      "input 2"
+     ],
+     "min_amp_rel": 0.2118,
+     "zero_frames": 0
+    }
+   ]
+  },
+  "standby on, safe mode on": {
+   "openings": 2,
+   "stepped": 1,
+   "ci95": [
+    0.01257911709342505,
+    0.9874208829065749
+   ],
+   "steps": [
+    {
+     "t_s": 26.849,
+     "frames": -2,
+     "inputs": [
+      "input 1",
+      "input 2"
+     ],
+     "min_amp_rel": 0.4064,
+     "zero_frames": 0
+    }
+   ]
+  },
+  "safe mode on": {
+   "openings": 8,
+   "stepped": 0,
+   "ci95": [
+    0.0,
+    0.36941664755281917
+   ],
+   "steps": []
+  }
+ },
+ "linux": {
+  "openings": 23,
+  "stepped": 20,
+  "ci95": [
+   0.6641108624628791,
+   0.9722484925772068
+  ],
+  "steps": [
+   {
+    "t_s": 2.282,
+    "frames": 49,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6427,
+    "zero_frames": 49
+   },
+   {
+    "t_s": 0.773,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6782,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 84.861,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.3656,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 6.408,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6489,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 0.803,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6552,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 5.242,
+    "frames": 46,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6474,
+    "zero_frames": 46
+   },
+   {
+    "t_s": 49.102,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.7276,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 26.478,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.7341,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 84.209,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.3537,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 85.119,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.5842,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 1.623,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.653,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 72.337,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.5607,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 1.187,
+    "frames": 45,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6717,
+    "zero_frames": 45
+   },
+   {
+    "t_s": 10.1,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.5775,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 0.954,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6552,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 94.871,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.7622,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 3.031,
+    "frames": 46,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6919,
+    "zero_frames": 46
+   },
+   {
+    "t_s": 2.0,
+    "frames": 47,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6535,
+    "zero_frames": 47
+   },
+   {
+    "t_s": 4.274,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.641,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 49.596,
+    "frames": 49,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6624,
+    "zero_frames": 49
+   },
+   {
+    "t_s": 62.27,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6834,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 0.841,
+    "frames": 48,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6472,
+    "zero_frames": 48
+   },
+   {
+    "t_s": 62.142,
+    "frames": 49,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6758,
+    "zero_frames": 49
+   },
+   {
+    "t_s": 1.352,
+    "frames": 49,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6458,
+    "zero_frames": 49
+   },
+   {
+    "t_s": 15.612,
+    "frames": 47,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.7558,
+    "zero_frames": 47
+   },
+   {
+    "t_s": 0.681,
+    "frames": 47,
+    "inputs": [
+     "input 1",
+     "input 2",
+     "input 3"
+    ],
+    "min_amp_rel": 0.6555,
+    "zero_frames": 47
+   }
+  ]
+ },
+ "windows_pooled": {
+  "openings": 16,
+  "stepped": 2,
+  "ci95": [
+   0.015513603815413885,
+   0.38347623684926346
+  ],
+  "steps": [
+   {
+    "t_s": 72.402,
+    "frames": 24,
+    "inputs": [
+     "input 1",
+     "input 2"
+    ],
+    "min_amp_rel": 0.2118,
+    "zero_frames": 0
+   },
+   {
+    "t_s": 26.849,
+    "frames": -2,
+    "inputs": [
+     "input 1",
+     "input 2"
+    ],
+    "min_amp_rel": 0.4064,
+    "zero_frames": 0
+   }
+  ]
+ },
+ "fisher": {
+  "with any step": {
+   "windows": [
+    2,
+    16
+   ],
+   "linux": [
+    20,
+    23
+   ],
+   "p": 6.223658234664617e-06
+  },
+  "with a step of at least one packet": {
+   "windows": [
+    1,
+    16
+   ],
+   "linux": [
+    20,
+    23
+   ],
+   "p": 4.5845722328363865e-07
+  },
+  "with a step by 2 s": {
+   "windows": [
+    0,
+    16
+   ],
+   "linux": [
+    9,
+    23
+   ],
+   "p": 0.0053070301747022005
+  }
+ },
+ "spans": [
+  {
+   "from_s": 0.5,
+   "to_s": 2,
+   "linux_slips": 8,
+   "linux_s": 33.016,
+   "windows_s": 23.48,
+   "expected": 5.689362733220257,
+   "windows_steps": 0
+  },
+  {
+   "from_s": 2,
+   "to_s": 5,
+   "linux_slips": 4,
+   "linux_s": 69,
+   "windows_s": 48,
+   "expected": 2.782608695652174,
+   "windows_steps": 0
+  },
+  {
+   "from_s": 5,
+   "to_s": 10,
+   "linux_slips": 2,
+   "linux_s": 115,
+   "windows_s": 80,
+   "expected": 1.391304347826087,
+   "windows_steps": 0
+  },
+  {
+   "from_s": 10,
+   "to_s": 20,
+   "linux_slips": 2,
+   "linux_s": 230,
+   "windows_s": 160,
+   "expected": 1.391304347826087,
+   "windows_steps": 0
+  },
+  {
+   "from_s": 20,
+   "to_s": 30,
+   "linux_slips": 1,
+   "linux_s": 230,
+   "windows_s": 160,
+   "expected": 0.6956521739130435,
+   "windows_steps": 1
+  },
+  {
+   "from_s": 30,
+   "to_s": 50,
+   "linux_slips": 2,
+   "linux_s": 460,
+   "windows_s": 320,
+   "expected": 1.391304347826087,
+   "windows_steps": 0
+  },
+  {
+   "from_s": 50,
+   "to_s": 100.6,
+   "linux_slips": 7,
+   "linux_s": 1162.984,
+   "windows_s": 808.3199999999999,
+   "expected": 4.865277596252399,
+   "windows_steps": 1
+  }
+ ],
+ "conditional_binomial": {
+  "before": {
+   "windows": 0,
+   "linux": 16,
+   "share_s": 0.41065476943846774,
+   "p": 0.000389126388069879
+  },
+  "from": {
+   "windows": 2,
+   "linux": 10,
+   "share_s": 0.41012267516929274,
+   "p": 0.13950168870286836
+  }
+ },
+ "expected": {
+  "early": [
+   11.254580124524605,
+   0
+  ],
+  "late": [
+   6.95223411799153,
+   2,
+   1
+  ],
+  "windows_late_rate_ci95": [
+   0.00018800397303772741,
+   0.005607836304430546
+  ],
+  "windows_late_s": 1288.32
+ }
+}

@@ -3,7 +3,8 @@ against the pooled openings under Linux (exclusive mode, Section 70.4), read sta
 Windows setting of the vendor's control panel and pooled, the openings that stepped with
 their Clopper-Pearson intervals, every step with its size, time, inputs and depth of dip; Fisher's exact tests of
 Windows against Linux (any step, a step of at least one USB packet, a step by 2 s); and the steps Windows would have
-shown at Linux's rate in each span after the streams started, with the Poisson chance of seeing no more than it did.
+shown at Linux's rate in each span after the streams started, with the Poisson chance of seeing no more than it did,
+and the conditional binomial test of the two systems' steps before and after 20 s.
 Steps are found again from each opening's events with the rule of loopback_slip_test.py (a lasting step of a whole,
 non-zero number of frames, merged across inputs within 0.1 s), each input counted once. Lines of a results file that
 record a failed start are left out: they came from faults of earlier builds of the test and the engine.
@@ -14,7 +15,7 @@ import math
 import sys
 from pathlib import Path
 
-from scipy.stats import beta, chi2, fisher_exact, poisson
+from scipy.stats import beta, binomtest, chi2, fisher_exact, poisson
 
 WHOLE = 0.05          # frames: a step within this of a whole number is a slip (loopback_slip_test.py, WHOLE)
 MERGE_S = 0.1         # s: events on several inputs within this are one slip (loopback_slip_test.py, slips_of)
@@ -139,6 +140,17 @@ def main():
     print(f"  from {LATE_S:g} s on: expected {exp_late:.2f}, seen {seen_late} (of them {seen_late_pk} of at least one "
           f"packet); chance of no more than {seen_late}: {poisson.cdf(seen_late, exp_late):.2g}, of no more than "
           f"{seen_late_pk}: {poisson.cdf(seen_late_pk, exp_late):.2g}")
+    # the same spans compared without taking Linux's rate as exact: of the steps of both systems in a span, the share
+    # that falls in the Windows openings against their share of the recorded seconds (conditional binomial test)
+    cond = {}
+    for label, lo, hi in (("before", edges[0], LATE_S), ("from", LATE_S, end)):
+        el, ew = exposure(linux, lo, hi), exposure(win_all, lo, hi)
+        nl = sum(1 for t in lin_t if lo <= t < hi)
+        nw = sum(1 for x in win_steps if lo <= x["t_s"] < hi)
+        pb = binomtest(nw, nw + nl, ew / (ew + el)).pvalue if nw + nl else 1.0
+        print(f"  {label} {LATE_S:g} s, Windows {nw} and Linux {nl} steps, Windows' share of the seconds "
+              f"{ew / (ew + el):.3f}: conditional binomial p = {pb:.2g}")
+        cond[label] = {"windows": nw, "linux": nl, "share_s": ew / (ew + el), "p": pb}
     ew_late = exposure(win_all, LATE_S, end)
     lo_r = chi2.ppf(0.025, 2 * seen_late) / 2 / ew_late if seen_late else 0.0
     hi_r = chi2.ppf(0.975, 2 * seen_late + 2) / 2 / ew_late
@@ -147,6 +159,7 @@ def main():
     amps = sorted(round(x["min_amp_rel"], 2) for r in linux for x in steps(r))
     print(f"\nLinux's slips, deepest dip of each (fraction of the median amplitude): {amps}")
     report["spans"] = spans
+    report["conditional_binomial"] = cond
     report["expected"] = {"early": [exp_early, seen_early], "late": [exp_late, seen_late, seen_late_pk],
                           "windows_late_rate_ci95": [lo_r, hi_r], "windows_late_s": ew_late}
     if out_json:
