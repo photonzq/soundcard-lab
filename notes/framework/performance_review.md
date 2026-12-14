@@ -1210,6 +1210,7 @@ little for their complexity.
 
 1. Block processing with 32 outputs per pass, FMA chosen at run time, in both filters: 2.3 to 4.6 times the present
    kernel, measured; the render and capture loops filter blocks; no added latency; rounding as the plain loop.
+   Built in both filters (plan Section 71).
 2. The linear-phase fold for symmetric FIRs on top of it: 2.45 times at 4095 taps in the dot-product form, the
    combination not measured.
 3. The gateway's previews: the vector kernel, an FFT convolution for the time responses, and an FFT or the

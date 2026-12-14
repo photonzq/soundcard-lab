@@ -82,8 +82,9 @@ the speed relative to Section 64's AVX dot product, the median of the ratios tak
 minimum over the runs: (a) the development laptop, (b) the Linux test computer.*
 
 The kernel chosen on both computers, AVX with FMA, is {gains("laptop")} times as fast as Section 64's kernel at 31,
-255, 1023 and 4095 taps on the laptop, and {gains("linux")} times on the Linux computer, in line with the benchmark's
-2.3 to 4.6 times on the laptop (performance_review.md). FMA's own share, the block AVX row against the block AVX with
+255, 1023 and 4095 taps on the laptop, and {gains("linux")} times on the Linux computer. From 255 taps on this is
+in line with the benchmark of performance_review.md (2.3 to 4.6 times on the laptop); at 31 taps the gain is larger
+here because the dot product's timing calls the kernel once for every output, which a block does once for 256. FMA's own share, the block AVX row against the block AVX with
 FMA row within each run, is {fmas("laptop")} times on the laptop and {fmas("linux")} on the Linux computer. By plan
 Eq. (248), $\\eta = t_\\mathrm{{frame}}\\, f_s$, a streaming source with the 1023 taps the streaming kinds allow now takes
 ${tl["laptop"][1023]:.1f}\\ \\mathrm{{ns}} \\times 48\\,000\\ \\mathrm{{s^{{-1}}}} = {tl["laptop"][1023] * 0.0048:.2f}\\ \\%$

@@ -978,3 +978,14 @@ the repository root as their argument unless a row says otherwise.
 | `fir_speed/fig_fir_kernels.py` | Figures 6 and 7 of performance_review.md: the time per output frame against the FIR's length (minimum of the runs), and FMA's gain within each kernel. | `performance_fir_kernels`, `performance_fir_fma` |
 | `fir_speed/notes_fir_speed.py` | Inserts the section into performance_review.md with the benchmark's commands, a pointer at the end of plan Section 64.6, and these rows. | Historical |
 | `fir_speed/section_fir_arithmetic.md` | The text of performance_review.md's section "The FIR filters' arithmetic, and further ways to speed it up", as inserted. | Performance review |
+| `fir_block/gen_filter_block.py` | The generator's streaming FIR over blocks: a linear history (`kGfHistoryRoom`), `gf_stream_run_block` and `gf_stream_block`, the per-frame functions through the block form (plan Section 71). | Historical |
+| `fir_block/generator_block.py` | The render loop hands the streaming filter blocks of up to 256 frames: the sources of `gen_render` and the stream source. | Historical |
+| `fir_block/input_filter_block.py` | The input filter over pieces of up to 256 frames per channel: a linear history (`kFilterHistoryRoom`), `run_channel_block`, the new `write_range`. | Historical |
+| `fir_block/dsp_checks_blocks.py` | `dsp_checks`: a stream a block at a time against one frame at a time, and `gf_stream_block` against the per-frame formula with a cross-fade and the source's end. | Historical |
+| `fir_block/simd_checks_block.py` | `simd_checks`: every kind of `vk_fir_block` against its exact reference, the same output however a stream is cut, its timings; no contraction for the checks and `gen_filter.cpp` outside MSVC. | Historical |
+| `fir_block/input_filter_check_blocks.py` | `input_filter_check.py`'s case of two channels through packets of 1 to 4096 frames. | Historical |
+| `fir_block/timing_summary.py` | The minimum and median FIR times of the `simd_checks --time` runs and each kernel's speed relative to plan Section 64's, taken within each run. | `../research_records/fir_block/summary.txt`, `linux/summary.txt` |
+| `fir_block/fig_fir_block.py` | Figure 172 of plan Section 71: the time per output frame against the FIR's length on the laptop and the Linux computer, for the plain loop, Section 64's kernel and the block kernels. | Figure 172, `framework_fir_block` |
+| `fir_block/renumber_section_71.py` | The section became 71 (main's last was 70): the lines this work added now cite 71 instead of 72. | Historical |
+| `fir_block/notes_fir_block.py` | Inserts plan Section 71 with Tables 139 to 141, marks the review's first choice as built, and adds these rows. | Historical |
+| `fir_block/section71.md` | The text of plan Section 71, as inserted. | Plan |
