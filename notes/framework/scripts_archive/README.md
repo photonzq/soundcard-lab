@@ -925,6 +925,8 @@ the repository root as their argument unless a row says otherwise.
 | `e2x2_rate/fig_wire.py` | Figure 170 of plan Section 69.5: the host's playback and the device's returned digital loop around a slip, from the USB wire. Argument: the window file. | `framework_e2x2_wire` |
 | `e2x2_rate/notes_usbmon.py` | Inserts plan Section 69.5 from the file beside it, points Section 69.4 at it, and adds these rows. | Historical |
 | `e2x2_rate/section69_5.md` | The text of plan Section 69.5, as inserted. | Plan |
+| `e2x2_rate/notes_slip_test.py` | Inserts plan Section 70 (the slip test) from the file beside it, the test's paragraph in `frontend/README.md`, and these rows. The test itself is `frontend/checks/loopback_slip_test.py`. | Historical |
+| `e2x2_rate/section70.md` | The text of plan Section 70, as inserted. | Plan |
 | `../research_records/e2x2_link/usbmon/` | The four recorded openings of Table 136: the series' output, each opening's probe report and analysis, tcpdump's counts, and for openings 2 and 4 the summaries of both readers and the samples around the slip (the recordings themselves, 360 MB each, are not kept). | Plan Section 69.5 |
 | `../research_records/e2x2_loopback/` | The logs of the browser loopback check at 192 kHz (the run with the alignment slip) and at 48 kHz, and of `fra_phase_probe2.py` at 192 kHz, with the work and log folders written `<work>` and `<logs>`. | Plan Sections 65.2 and 65.4 |
 
