@@ -13263,8 +13263,15 @@ USB transfers, at the cost of one buffer of output latency. Neither Topping nor 
 FIFO (lib_xua's rule above) cannot see the setting, which stays in the host. Topping's guide lists the buffer size, in
 samples, and the safe mode as settings for Windows only, and the automatic standby as a function of the device, which
 goes to standby after a minute without a USB, OTG or analog input signal [U10]. The openings of this section ran with a
-buffer of 2048 samples, 10.7 ms at 192 kHz. How many packets the driver keeps ahead of the device, how it starts the two
-streams and whether the buffer setting reaches the shared-mode path is not published.
+buffer of 2048 samples, 10.7 ms at 192 kHz. A support article for a driver with the same settings describes two layers
+[U16]: a USB streaming layer, whose buffer sets the period at which the driver exchanges data with the USB and under
+which both the ASIO buffers and the WDM interface run, the WDM interface being the base of MME, DirectSound and
+WASAPI; and the WDM buffers, which "Windows or the application" sets and the driver cannot adjust, so that the latency
+through WDM depends on both. Since version 4.30 the control panel no longer has a USB buffer setting of its own and maps
+the ASIO buffer to a number of USB buffers [U9]. The buffer size set in Topping's panel therefore most likely sets the
+driver's USB layer under shared and exclusive WASAPI alike, while the WASAPI buffer above it is Windows' audio engine's
+in shared mode and the program's in exclusive mode; Thesycon does not publish the mapping. How many packets the driver
+keeps ahead of the device and how it starts the two streams is not published either.
 
 With a margin of about one packet in the device's FIFO, an OUT packet that arrives late by more than about 125 µs
 would start a re-prime and its two packets of silence; this is an inference from the reference firmware, not a
@@ -13680,3 +13687,8 @@ would test it, and which to make is the user's choice:
 - [U15] Mackie, USB Driver Installation Instructions (for Mackie's USB audio driver, a build of Thesycon's driver),
   page 4, "SAFE MODE" (the driver "tolerates that a processing interval extends and overlaps with the next interval").
   https://mackie.com/img/file_resources/USB%20Driver%20Installation%20Instructions.pdf
+- [U16] Allen & Heath, "General Windows USB Audio Drivers understanding and troubleshooting" (support article; its
+  driver has a USB Streaming Mode setting beside its ASIO buffer), the sections on
+  the processing period ("determined by the buffer size the driver uses to exchange data with the USB"), "Why is the
+  ASIO Buffer Size dependent on the USB Streaming Mode?" and "Can I change the WDM Buffer Size?". Archived copy of
+  2023-10-01: https://web.archive.org/web/20231001143657/https://support.allen-heath.com/hc/en-gb/articles/4403658837009-General-Windows-USB-Audio-Drivers-understanding-and-troubleshooting-
