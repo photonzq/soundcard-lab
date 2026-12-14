@@ -222,6 +222,30 @@ check("no input stream: 'Clipped samples -', the × off, the line kept (1 = yes)
       elements["input-clips-text"].textContent === "Clipped samples -" && elements["input-clips-clear"].disabled &&
       elements["input-levels"].textContent === "Input levels unavailable" ? 1 : 0, 1, 0);
 
+// the input's runs of exact zeros beside them (framework_plan.md, Section 70): a suspicion in the caution colour, the last
+// run that ended in the tooltip with its length in USB packets of 125 us, the × on for them alone
+console.log("input zero runs");
+const zrState = Object.assign(JSON.parse(JSON.stringify(state0)), {
+    input: Object.assign(stream("input"), {rate: 192000, counters: Object.assign({}, counters, {clipped_samples: 0, zero_runs: 2}),
+                                           zero_run_last: {channel: 3, frames: 48},
+                                           levels: [{peak: 0.5, rms: 0.2}, {peak: 0.5, rms: 0.2}]})});
+deliver(JSON.stringify(zrState));
+check("2 zero runs: 'Zero runs 2' in the caution colour (1 = yes)",
+      elements["input-zero-runs"].textContent === "Zero runs 2" && elements["input-zero-runs"].className === "status-warning" ?
+      1 : 0, 1, 0);
+check("its tooltip: input 3, 48 frames, 0.250 ms, 2 USB packets (1 = yes)",
+      elements["input-zero-runs"].title === "Last: input 3, 48 frames (0.250 ms, 2 USB packets of 125 \u00b5s)" ? 1 : 0, 1, 0);
+check("the × on for the zero runs alone, with no clipped sample (1 = yes)",
+      !elements["input-clips-clear"].disabled && elements["input-clips-text"].className === "" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(zrState)), {
+    input: Object.assign(stream("input"), {rate: 192000, counters: Object.assign({}, counters, {clipped_samples: 0, zero_runs: 0}),
+                                           zero_run_last: null, levels: [{peak: 0.5, rms: 0.2}, {peak: 0.5, rms: 0.2}]})})));
+check("none: 'Zero runs 0', not in the caution colour, the × off, the tooltip says so (1 = yes)",
+      elements["input-zero-runs"].textContent === "Zero runs 0" && elements["input-zero-runs"].className === "" &&
+      elements["input-clips-clear"].disabled &&
+      elements["input-zero-runs"].title === "No run of exact zeros has ended since the input's counts were cleared" ? 1 : 0,
+      1, 0);
+
 // the Rate lists (interfaces.md, Section 17.6): in exclusive mode the rates the device in use accepts, the stream's
 // selected; a rate chosen reopens the direction on the same device in exclusive mode at that rate
 console.log("rate lists");

@@ -1396,6 +1396,9 @@ static void counters_message(const Msg* m) {
     // again with the input's counters, so that the main page's warning of them goes with Reset counters
     // (ui_audit.md, MAIN-3).
     if (cmd_ok(&r) && (which & 1) != 0) G->reader.missed_total = 0;
+    // the input's runs of exact zeros, counted here from the engine's events, start again with its counters
+    // (framework_plan.md, Section 70)
+    if (cmd_ok(&r) && (which & 1) != 0) zero_runs_clear(&G->zero_runs);
     const char* name = which == 1 ? "input" : which == 2 ? "output" : "input and output";
     G->counters_message = cmd_ok(&r) ? std::string(name) + " counters reset at " + clock_text()
                                      : std::string(name) + " counters: " + r.reply;

@@ -861,6 +861,85 @@ static void missed_frames_checks() {
     gw_unlock();
 }
 
+// 7. The input's runs of exact zeros (engine event 25; framework_plan.md, Section 70): the tally counts the events that
+// mark a run passing 10 frames (arg1 0) for the input stream now open, keeps the channel (1-based) and length of the
+// last run that ended, leaves out another slot, starts again with another generation, and goes back to zero with the
+// input's counters; the state message carries it as the input's counters.zero_runs and zero_run_last.
+static void zero_run_checks() {
+    std::printf("7. The input's runs of exact zeros\n");
+    auto ev = [](uint32_t stream, uint64_t channel, uint64_t length) {
+        EventData e = {};
+        e.code = EV_ZERO_RUN;
+        e.stream = stream;
+        e.index = 1000;
+        e.arg0 = channel;
+        e.arg1 = length;
+        return e;
+    };
+    ZeroRunTally t;
+    zero_runs_take(&t, ev(0, 2, 0), 0, 7);
+    zero_runs_take(&t, ev(0, 2, 48), 0, 7);
+    zero_runs_take(&t, ev(1, 0, 0), 0, 7);  // another slot: left out
+    EventData gap = ev(0, 0, 0);
+    gap.code = EV_GAP;                      // another event: left out
+    zero_runs_take(&t, gap, 0, 7);
+    check_num("one run counted for the input slot", static_cast<double>(t.count), 1, 0);
+    check_num("its channel, 1-based (input 3)", static_cast<double>(t.last_channel), 3, 0);
+    check_num("its length (frames)", static_cast<double>(t.last_frames), 48, 0);
+    zero_runs_take(&t, ev(0, 0, 0), 0, 8);  // the input reopened: a new generation
+    check_num("another generation starts the tally again (count)", static_cast<double>(t.count), 1, 0);
+    check_num("  and forgets the last run's length", static_cast<double>(t.last_frames), 0, 0);
+
+    gw_lock();
+    std::memset(&G->state, 0, sizeof(G->state));
+    G->state.stream_count = 1;
+    StreamStatus& in = G->state.streams[0];
+    in.in_use = 1;
+    in.direction = DIR_CAPTURE;
+    in.sample_rate = 192000;
+    in.channels = 6;
+    in.generation = 4;
+    std::snprintf(in.stream_mapping, sizeof(in.stream_mapping), "scm-in-0");
+    std::snprintf(in.device_name, sizeof(in.device_name), "Interface (stand-in)");
+    G->have_state = true;
+    G->zero_runs = ZeroRunTally{};
+    zero_runs_take(&G->zero_runs, ev(0, 2, 0), 0, 4);
+    zero_runs_take(&G->zero_runs, ev(0, 2, 72), 0, 4);
+    zero_runs_take(&G->zero_runs, ev(0, 0, 0), 0, 4);
+    const std::string s = gw_state_message();
+    yyjson_doc* d = yyjson_read(s.data(), s.size(), 0);
+    yyjson_val* input = d ? yyjson_obj_get(yyjson_doc_get_root(d), "input") : nullptr;
+    yyjson_val* counters = input ? yyjson_obj_get(input, "counters") : nullptr;
+    yyjson_val* last = input ? yyjson_obj_get(input, "zero_run_last") : nullptr;
+    check_num("state: input.counters.zero_runs", counters ? yyjson_get_num(yyjson_obj_get(counters, "zero_runs")) : -1, 2, 0);
+    check_num("state: input.zero_run_last.channel", last ? yyjson_get_num(yyjson_obj_get(last, "channel")) : -1, 3, 0);
+    check_num("state: input.zero_run_last.frames", last ? yyjson_get_num(yyjson_obj_get(last, "frames")) : -1, 72, 0);
+    yyjson_doc_free(d);
+
+    gw_set_command_hook(stand_in);
+    std::shared_ptr<EngineLink> fake(new EngineLink(), [](EngineLink* e) { delete e; });
+    G->engine = fake;
+    auto reset = [](const char* streams) {
+        const std::string m_text = std::string("{\"type\":\"counters\",\"action\":\"reset\",\"streams\":\"") + streams + "\"}";
+        Msg m;
+        if (msg_parse(m_text.c_str(), m_text.size(), &m)) {
+            gw_handle("counters", &m);
+            msg_free(&m);
+        }
+        settle();
+    };
+    g_refuse.clear();
+    reset("output");
+    check_num("Reset counters of the output: the input's zero runs kept", static_cast<double>(G->zero_runs.count), 2, 0);
+    reset("input");
+    check_num("a reset of the input: its zero runs back to 0", static_cast<double>(G->zero_runs.count), 0, 0);
+    check_num("  and the last run forgotten", static_cast<double>(G->zero_runs.last_channel), 0, 0);
+    gw_set_command_hook(nullptr);
+    G->engine.reset();
+    G->have_state = false;
+    gw_unlock();
+}
+
 int main() {
     std::string dir = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/";
     yyjson_doc* dd = read_file(dir + "gen_design.json");
@@ -877,6 +956,7 @@ int main() {
     message_checks(yyjson_obj_get(yyjson_doc_get_root(mdoc), "steps"));
     missed_frames_checks();
     shared_sentence_checks();
+    zero_run_checks();
     yyjson_doc_free(dd);
     yyjson_doc_free(mdoc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);

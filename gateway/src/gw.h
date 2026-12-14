@@ -24,6 +24,22 @@
 #include "server.h"
 #include "stream_reader.h"
 
+// The input's runs of exact zeros (engine event 25, EV_ZERO_RUN; framework_plan.md, Section 70), for the input stream
+// now open: how many passed 10 frames, and the channel (1-based) and length of the last one that ended. Cleared with
+// the input's counters (the counters message) and when another input stream opens.
+struct ZeroRunTally {
+    uint64_t count = 0;
+    int64_t last_channel = 0;  // 0: none ended yet
+    int64_t last_frames = 0;
+    int slot = -1;             // the input slot and generation the counts belong to
+    uint32_t generation = 0;
+};
+// One engine event into the tally: only code 25 of the input stream now open (slot, generation) counts; an event of
+// another slot is left out, and a new slot or generation starts the tally again.
+void zero_runs_take(ZeroRunTally* t, const EventData& e, int slot, uint32_t generation);
+// The counts back to zero, the stream they belong to kept.
+void zero_runs_clear(ZeroRunTally* t);
+
 struct Gateway {
     std::mutex mu;
     double period;  // seconds per pass of the main loop
@@ -39,6 +55,7 @@ struct Gateway {
     bool running;  // the page's Run/Stop of the traces
     std::deque<std::string> events;  // the newest engine events as JSON objects (text)
     uint64_t event_next;
+    ZeroRunTally zero_runs;  // the input's runs of exact zeros (engine event 25; framework_plan.md, Section 70)
 
     // The input stream (the filtered one when the engine has it) and its reader.
     StreamMap* stream;

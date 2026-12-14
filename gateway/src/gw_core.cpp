@@ -469,16 +469,40 @@ static void check_stream() {
         gw_set_status("running", "ok");
 }
 
+void zero_runs_take(ZeroRunTally* t, const EventData& e, int slot, uint32_t generation) {
+    if (e.code != EV_ZERO_RUN || slot < 0 || static_cast<int>(e.stream) != slot) return;
+    if (t->slot != slot || t->generation != generation) {
+        *t = ZeroRunTally{};
+        t->slot = slot;
+        t->generation = generation;
+    }
+    if (e.arg1 == 0) {
+        ++t->count;
+    } else {
+        t->last_channel = static_cast<int64_t>(e.arg0) + 1;
+        t->last_frames = static_cast<int64_t>(e.arg1);
+    }
+}
+
+void zero_runs_clear(ZeroRunTally* t) {
+    t->count = 0;
+    t->last_channel = 0;
+    t->last_frames = 0;
+}
+
 static void read_events() {
     std::vector<EventData> evs;
     G->event_next = engine_events(G->engine.get(), G->event_next, &evs, nullptr);
     if (evs.empty()) return;
     yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    const int in_slot = gw_input_slot();
+    const StreamStatus* in_status = in_slot >= 0 ? gw_slot(in_slot) : nullptr;
     for (const EventData& e : evs) {
+        if (in_status != nullptr) zero_runs_take(&G->zero_runs, e, in_slot, in_status->generation);
         yyjson_mut_val* o = yyjson_mut_obj(d);
         jset_int(d, o, "number", static_cast<int64_t>(e.number));
         jset_int(d, o, "code", e.code);
-        const char* name = e.code >= 1 && e.code <= 24 ? event_name(e.code) : "?";
+        const char* name = e.code >= 1 && e.code <= EV_ZERO_RUN ? event_name(e.code) : "?";
         jset_str(d, o, "name", name);
         jset_int(d, o, "stream", e.stream);
         jset_int(d, o, "index", static_cast<int64_t>(e.index));
@@ -568,7 +592,21 @@ static yyjson_mut_val* stream_info(yyjson_mut_doc* d, int slot, const StreamStat
     jset_int(d, c, "position_corrections", static_cast<int64_t>(s.position_corrections));
     jset_int(d, c, "clipped_samples", static_cast<int64_t>(s.clipped_samples));
     jset_int(d, c, "time_mismatches", static_cast<int64_t>(s.time_mismatches));
+    // the input's runs of exact zeros (engine event 25), a suspicion only (framework_plan.md, Section 70)
+    const ZeroRunTally& zr = G->zero_runs;
+    const bool zr_here = s.direction == DIR_CAPTURE && zr.slot == slot && zr.generation == s.generation;
+    if (s.direction == DIR_CAPTURE) jset_int(d, c, "zero_runs", zr_here ? static_cast<int64_t>(zr.count) : 0);
     jset_val(d, o, "counters", c);
+    if (s.direction == DIR_CAPTURE) {
+        if (zr_here && zr.last_channel > 0) {
+            yyjson_mut_val* z = yyjson_mut_obj(d);
+            jset_int(d, z, "channel", zr.last_channel);
+            jset_int(d, z, "frames", zr.last_frames);
+            jset_val(d, o, "zero_run_last", z);
+        } else {
+            jset_val(d, o, "zero_run_last", yyjson_mut_null(d));
+        }
+    }
     yyjson_mut_val* p = yyjson_mut_obj(d);
     jset_bool(d, p, "raw_supported", s.raw_supported != 0);
     jset_bool(d, p, "raw_active", s.raw_active != 0);
