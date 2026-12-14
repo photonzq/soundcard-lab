@@ -1,0 +1,19 @@
+=== opening 1: input 3: runs of 8 or more exact zeros: 0; 0 packets dropped by kernel
+=== opening 2: input 3: runs of 8 or more exact zeros: 1: 48 frames at 24.3557 s; 0 packets dropped by kernel
+OUT: 281056 packets; sizes (bytes: count) {'552': 62, '576': 280994}; silent runs after the tone began: 0
+IN: 281152 packets; sizes (bytes: count) {'0': 89, '552': 62, '576': 281001}; silent runs after the tone began: 0
+IN packet statuses (status: count): {'0': 281063, '-18': 89}
+IN error runs: 2
+    at   35.1321 s of the capture: 88 packets, status -18
+    at   35.1321 s of the capture: 1 packets, status -18
+first OUT packet at 0.0000 s, first IN packet at 0.0000 s of the capture
+=== opening 3: input 3: runs of 8 or more exact zeros: 0; 0 packets dropped by kernel
+=== opening 4: input 3: runs of 8 or more exact zeros: 1: 48 frames at 24.6227 s; 0 packets dropped by kernel
+OUT: 280720 packets; sizes (bytes: count) {'552': 62, '576': 280658}; silent runs after the tone began: 0
+IN: 280816 packets; sizes (bytes: count) {'0': 91, '552': 62, '576': 280663}; silent runs after the tone began: 0
+IN packet statuses (status: count): {'0': 280725, '-18': 91}
+IN error runs: 2
+    at   35.0899 s of the capture: 88 packets, status -18
+    at   35.0899 s of the capture: 3 packets, status -18
+first OUT packet at 0.0000 s, first IN packet at 0.0000 s of the capture
+openings with a slip: 2

@@ -1,0 +1,41 @@
+{
+ "pcap": "usb_2.pcap",
+ "out": {
+  "packets": 281056,
+  "sizes_bytes": {
+   "552": 62,
+   "576": 280994
+  },
+  "first_sound_t": 1797205912.553975,
+  "silent_runs_after_sound": [],
+  "silent_runs_count": 0
+ },
+ "in": {
+  "packets": 281152,
+  "sizes_bytes": {
+   "0": 89,
+   "552": 62,
+   "576": 281001
+  },
+  "first_sound_t": 1797205910.962853,
+  "silent_runs_after_sound": [],
+  "silent_runs_count": 0
+ },
+ "in_status_counts": {
+  "0": 281063,
+  "-18": 89
+ },
+ "in_error_runs": [
+  {
+   "t": 35.13208794593811,
+   "packets": 88,
+   "status": -18
+  },
+  {
+   "t": 35.1321120262146,
+   "packets": 1,
+   "status": -18
+  }
+ ],
+ "out_near_in_runs": []
+}

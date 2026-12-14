@@ -1,0 +1,4 @@
+tcpdump: listening on usbmon3, link-type USB_LINUX_MMAPPED (USB with padded Linux header), snapshot length 245824 bytes
+140610 packets captured
+140610 packets received by filter
+0 packets dropped by kernel

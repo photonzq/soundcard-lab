@@ -1,0 +1,13 @@
+output ring, output 1: median amplitude 0.31623 FS (-10.00 dBFS peak), 33000 cycles, cycles below half 0, cycles with a phase move > 0.05 rad 0, events 0
+output ring, output 3: median amplitude 0.31623 FS (-10.00 dBFS peak), 33000 cycles, cycles below half 0, cycles with a phase move > 0.05 rad 0, events 0
+input 1 (analog loop): median amplitude 0.03298 FS (-29.64 dBFS peak), 33000 cycles, cycles below half 0, cycles with a phase move > 0.05 rad 2, events 1
+    at   24.355 s: 2 cycles, amplitude down to 0.790 of the median, lasting phase step -1.5708 rad = -48.00 frames
+input 2 (analog loop): median amplitude 0.04476 FS (-26.98 dBFS peak), 33000 cycles, cycles below half 0, cycles with a phase move > 0.05 rad 2, events 1
+    at   24.355 s: 2 cycles, amplitude down to 0.790 of the median, lasting phase step -1.5708 rad = -48.00 frames
+input 3 (digital loop): median amplitude 0.31623 FS (-10.00 dBFS peak), 33000 cycles, cycles below half 0, cycles with a phase move > 0.05 rad 2, events 1
+    at   24.355 s: 2 cycles, amplitude down to 0.765 of the median, lasting phase step -1.5708 rad = -48.00 frames
+input 1: runs of 8 or more exact zeros: 0
+input 3: runs of 8 or more exact zeros: 1: 48 frames at 24.3557 s
+output 1: runs of 8 or more exact zeros: 0
+flagged capture blocks: 0
+flagged render blocks: 0
