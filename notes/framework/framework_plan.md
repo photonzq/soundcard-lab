@@ -14070,3 +14070,46 @@ The candidate makes predictions that can be checked, and which to check is the u
 - Whether a slip at a lattice point is more likely early in the opening or late cannot be told from one or two later
   slips per opening; the 43 lattice points an opening passes give a probability of a slip per point of about
   $56 / (58 \times 43) = 0.022$ on average.
+
+### 74.5 The two-hour record opened its streams from the pages, where the capture starts before the playback opens
+
+At the rate of Section 74.1 the 7735 s of Section 67's record would have held about 15 slips, and it held none, so
+that run differed from the slip test's openings in something the device sees. What the record and the Linux computer
+still show narrows it down.
+
+The record's own header gives the capture index's rate as 192 000 Hz and counts its time from the capture stream's
+start, so the first frame, at 237.6 s, came about four minutes after the capture started, and the stream ran at
+192 kHz. A shared-mode run of the engine on the same computer on 12 December took 48 kHz from PipeWire, so the record's
+streams were most likely exclusive, as Section 67.1 states. Which engine build served the run is not recorded. That
+afternoon the computer held two: the build that `start.sh` starts, rebuilt at 19:28 from e9a83136 without a record of
+what it was before, and a separate build, made at 14:47 from the source as of 14:44 by the session that ran the
+gain-stability check of Section 24.6, as the build's folder is named. The computer's shell history shows `start.sh`
+started without device options shortly before the first slip tests, so the E2x2 and its rate were most likely chosen
+on the main page; neither the start time nor the device choices were logged.
+
+The two ways of opening the E2x2 start its streams in different orders (`engine/apps/engine_main.cpp`):
+
+- When the engine starts with both devices named, as the slip test starts it, it opens and configures the capture and
+  the playback PCMs first (`input_open`, `render_open`) and then starts both, the capture's thread first and the
+  playback's right after (`input_start`, `render_start`).
+- When a page chooses a rate on a card that both directions use (codes 60 and 64 with a rate), the engine closes the
+  playback, reopens the capture and starts it, and only then opens the playback PCM, which sets up its USB interface,
+  and starts it (`reopen_pair`). The capture is already streaming while the playback's interface is set up.
+
+Under implicit feedback the OUT stream advances only as capture transfers come back (Section 72.5), so how far the
+playback starts ahead of the device can depend on whether the capture already runs when the playback starts. This is
+the one difference in what the device sees that the code shows between the two paths; whether it matters is not
+measured. The record also differed in the host's load, since the lock-in and the pages' processing ran in the engine,
+and in its analog setup: its inputs 1 and 2 read the tone at $-20.7$ and $-21.0$ dBFS, nearly equal, while the slip
+test's 58 openings all read $-15.3$ and $-33.5$ dBFS (their results' `median_dbfs`, both peak levels), so the
+cabling, the outputs that played the tone or the input gains were not those of Section 65.1 and of the slip test.
+
+Two observations would tell whether the opening path decides, and which to make is the user's choice:
+
+- A run like the record, started with `start.sh` and the E2x2 chosen at 192 kHz on the main page, with the lock-in on
+  inputs 1 and 2 and its history saved from the start of the stream. At the rate from 20 s on of Section 74.1,
+  0.0020 per s, an hour holds $0.0020 \times 3600 = 7.2$ slips on average, and none has the chance
+  $e^{-7.2} = 7 \times 10^{-4}$; each would show as a step of $-90^\circ$ in the lock-in's phase (Eq. 252).
+- The slip test with an option to open the E2x2 as the pages do, with the engine started on the capture alone and the
+  playback opened through command 64, repeated over many openings, would show whether the lattice and the rate change
+  with the opening path alone, without the lock-in's load.
