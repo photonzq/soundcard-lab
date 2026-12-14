@@ -925,6 +925,9 @@ the repository root as their argument unless a row says otherwise.
 | `e2x2_rate/fig_wire.py` | Figure 170 of plan Section 69.5: the host's playback and the device's returned digital loop around a slip, from the USB wire. Argument: the window file. | `framework_e2x2_wire` |
 | `e2x2_rate/notes_usbmon.py` | Inserts plan Section 69.5 from the file beside it, points Section 69.4 at it, and adds these rows. | Historical |
 | `e2x2_rate/section69_5.md` | The text of plan Section 69.5, as inserted. | Plan |
+| `e2x2_rate/notes_slip_test.py` | Inserts plan Section 70 (the slip test) from the file beside it, the test's paragraph in `frontend/README.md`, and these rows. The test itself is `frontend/checks/loopback_slip_test.py`. | Historical |
+| `e2x2_rate/section70.md` | The text of plan Section 70, as inserted. | Plan |
+| `e2x2_rate/edit_slip_progress.py` | The slip test's 100 s default, its start and end lines per opening, its live status line and the results file's full path; Section 70's text follows. | Historical |
 | `../research_records/e2x2_link/usbmon/` | The four recorded openings of Table 136: the series' output, each opening's probe report and analysis, tcpdump's counts, and for openings 2 and 4 the summaries of both readers and the samples around the slip (the recordings themselves, 360 MB each, are not kept). | Plan Section 69.5 |
 | `../research_records/e2x2_loopback/` | The logs of the browser loopback check at 192 kHz (the run with the alignment slip) and at 48 kHz, and of `fra_phase_probe2.py` at 192 kHz, with the work and log folders written `<work>` and `<logs>`. | Plan Sections 65.2 and 65.4 |
 
@@ -955,3 +958,11 @@ the repository root as their argument unless a row says otherwise.
 | `lockin_bar/lockin_bar_measure.py` | The Lock-in page served statically (no gateway) in a headless browser at several window widths: how far the strip chart heading's items reach past its right edge, its height, each item's width and the saving button's width with either label; screenshots. `BAR_WIDTHS` picks the widths and `BAR_CSS` injects rules to try. Arguments: the pages' folder, `frontend/checks` and an output folder. | `ui_audit.md`, LCK-36 |
 | `lockin_bar/edit_lockin_bar.py` | The heading tightened (`lockin.css`, `lockin.html`) and the information icons of plot headings kept at their width (`style.css`). Argument: the repository root. | Historical |
 | `lockin_bar/notes_lockin_bar.py` | Added LCK-36 to `ui_audit.md` and these rows. Argument: the repository root. | Historical |
+
+## Saving keeps the meters running with every page closed (`recording_optin/`, plan Section 56.4)
+
+| Script | What it did | Status |
+|---|---|---|
+| `recording_optin/edit_meters_keep_bank.py` | While the trend's log is saved: the last page's traces held when it closes (`kMlogHeldPage`), `mlog_wants`, the meter bank wanted for them (`meters_wanted`), the readout built for them (`gw_core.cpp`); the Start saving button's hover text; comments. | Historical |
+| `recording_optin/edit_meters_keep_bank_checks.py` | The checks: the held traces in `meters_log_check`, the bank staying on and going off in `meters_check`. | Historical |
+| `recording_optin/notes_meters_keep_bank.py` | Plan Sections 55.2 and 56.4, Tables 113 and 114, interfaces Sections 19.3 and 19.5, these rows. | Historical |

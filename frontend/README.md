@@ -724,6 +724,18 @@ python frontend/checks/loopback_page_check.py --device E2x2 --rate 192000 --out 
 python frontend/checks/loopback_page_check.py --device E2x2 --rate 48000 --high-freq 15000 --high 20000 --out DIR
 ```
 
+`frontend/checks/loopback_slip_test.py` counts how often an interface's output-to-input alignment slips
+(framework_plan.md, Section 70): it opens the streams again and again in exclusive mode, plays a tone on the outputs
+given while recording the inputs given, finds in each opening the lasting phase steps of whole frames, the runs of exact
+zeros and the dips, and appends each opening to a results file under a condition label; `--summary` compares the
+labels (share of openings that slipped with its 95 % interval, slip times and sizes, Fisher's exact test between each
+pair). It plays sound on the outputs given and refuses to start while another engine runs:
+
+```
+python frontend/checks/loopback_slip_test.py --device E2x2 --rate 192000 --openings 30 --label "supply A"
+python frontend/checks/loopback_slip_test.py --summary slip_results.jsonl
+```
+
 `frontend/checks/e2x2_gain_stability.py` records the gain and phase of such a loop with the lock-in for an hour
 (framework_plan.md, Section 53), with the columns `scripts_archive/lockin_gain_stability.py` reads.
 

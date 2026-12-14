@@ -4290,8 +4290,8 @@ These codes extend the table of Section 5. The engine fails both with "no meters
 The bank is on only while a page uses it. While the meters are on, the engine runs the A and C filters and the two time
 weightings on every sample of every channel, whether or not anyone reads the results: 5.5 % of the engine's time,
 measured on a mini PC at default settings with only the main page open. The gateway therefore switches the bank off with
-code 80 and 0 while no page shows the meters view (Section 8, `views`), and on again with the page's interval when one
-does; it sends code 80 again for each new results mapping (a new engine, or the input opened again, for which the engine
+code 80 and 0 while no page shows the meters view (Section 8, `views`) and the trend's log is not being saved with a
+trace the meters feed (Section 19.5), and on again with the page's interval when one does or saving needs it; it sends code 80 again for each new results mapping (a new engine, or the input opened again, for which the engine
 keeps the bank as it was). The interval a page set and the harmonic setting stay the gateway's meanwhile, so the state's
 `meters_interval` and `meters_harmonics` keep them; with the bank off the harmonic readings are off too (code 82 with
 0), and they are switched on again after the bank, since the engine refuses code 82 while the meters are off. A page's
@@ -4388,8 +4388,11 @@ The gateway program logs the Meters trend's traces to disk for Save CSV (framewo
 when it connects and whenever its traces change; the gateway logs the union of the traces of the pages open, and a
 closed page's traces leave it. Each meters message and each readout the gateway builds gives every trace it feeds a
 value, by the page's rules (an rms in dBFS as $20\log_{10}(\sqrt 2\, x)$, a peak as $20\log_{10} x$, the crest
-factor in dB as $20\log_{10} x$, none where the message has none), stamped with the gateway's clock in UTC. The bank
-follows the pages (Section 19.3), so the log has values only while a Meters page is open. The values go to segment
+factor in dB as $20\log_{10} x$, none where the message has none), stamped with the gateway's clock in UTC. While
+saving (`recording`), the last page with trend traces that closes leaves its traces in the log, held until a page sends
+`log_traces` again or saving stops, and the gateway keeps the bank on (Section 19.3) and builds the readout for them
+with or without a page; with saving off the bank follows the pages and a closed page's traces leave the log
+(framework_plan.md, Section 56.4). The values go to segment
 files `seg-N.mlg` in a folder `meters_log` of the data folder, 24-byte records (time, value in full-scale terms,
 trace), for a length of 10 s to 1000 h, 10 h at the start (`log_s`), whole segments older than it deleted; a new data
 folder, `log_clear` and an earlier run's files start it again. The state carries `meters_log`: `seconds`, `kept`

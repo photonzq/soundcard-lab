@@ -877,7 +877,9 @@ static void pump() {
                     // the readout only to the connections that show it (the view "readout", on unless a page
                     // says otherwise), and built only while one does (performance_review.md); a page shows only
                     // the newest, so a newer one takes the place of one still waiting (interfaces.md, Section 8.11)
-                    if (view_wanted(V_READOUT) && t >= t_readout) {
+                    // and while the Meters trend's log is being saved with a spectrum or waveform trace, with or
+                    // without a page (framework_plan.md, Section 56.4)
+                    if ((view_wanted(V_READOUT) || meters_log_wants("readout")) && t >= t_readout) {
                         t_readout = t + 0.2;
                         std::string readout = main_readout();
                         meters_log_readout(readout);  // the Meters trend's traces from the readout (plan Section 55)

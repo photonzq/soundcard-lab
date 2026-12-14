@@ -251,6 +251,8 @@ double mlog_value(const MlogTrace& tr, const char* source, const std::string& me
 }
 
 void mlog_set_page_traces(MetersLog* h, int page, const std::vector<MlogTrace>& traces) {
+    if (page == kMlogHeldPage) return;
+    h->page_keys.erase(kMlogHeldPage);  // a page's own list takes over from the traces held for a closed one
     std::vector<std::string> keys;
     for (const MlogTrace& tr : traces) {
         if (reading_of(tr.reading) == nullptr || tr.key.empty()) continue;
@@ -263,7 +265,26 @@ void mlog_set_page_traces(MetersLog* h, int page, const std::vector<MlogTrace>& 
         h->page_keys[page] = keys;
 }
 
-void mlog_page_closed(MetersLog* h, int page) { h->page_keys.erase(page); }
+void mlog_page_closed(MetersLog* h, int page) {
+    const auto it = h->page_keys.find(page);
+    if (it == h->page_keys.end()) return;
+    // the last page with trend traces, while saving: its traces stay, held, and are logged on (Section 56.4)
+    if (h->recording && h->page_keys.size() == 1) h->page_keys[kMlogHeldPage] = it->second;
+    h->page_keys.erase(page);
+}
+
+bool mlog_wants(const MetersLog* h, const char* source) {
+    if (!h->enabled || !h->recording) return false;
+    for (const auto& [page, keys] : h->page_keys)
+        for (const std::string& key : keys)
+            for (const MlogTrace& tr : h->traces) {
+                if (tr.key != key) continue;
+                const Reading* r = reading_of(tr.reading);
+                if (r != nullptr && feeds(r, source)) return true;
+                break;
+            }
+    return false;
+}
 
 size_t mlog_traces_now(const MetersLog* h) {
     std::set<std::string> keys;
@@ -312,6 +333,7 @@ void mlog_set_recording(MetersLog* h, bool on) {
         if (h->cur != nullptr) std::fflush(h->cur);
     }
     h->recording = on;
+    if (!on) h->page_keys.erase(kMlogHeldPage);  // nothing more to keep logging for a closed page
 }
 
 void mlog_clear(MetersLog* h) {

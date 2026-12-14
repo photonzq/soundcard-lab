@@ -167,7 +167,12 @@ static void (*g_send_hook)(const std::string&) = nullptr;
 void meters_set_wanted_hook(bool (*wanted)()) { g_wanted_hook = wanted; }
 void meters_reset_sent() { g_have_sent = false; }
 
-static bool meters_wanted() { return g_wanted_hook != nullptr ? g_wanted_hook() : view_wanted(V_METERS); }
+static bool log_keeps_meters();  // with the log, below
+// The meters are wanted while a page shows them, or while the trend's log is being saved with a trace they feed, with
+// or without a page (framework_plan.md, Section 56.4).
+static bool meters_wanted() {
+    return (g_wanted_hook != nullptr ? g_wanted_hook() : view_wanted(V_METERS)) || log_keeps_meters();
+}
 
 static void follow_results() {
     // a new mapping counts its results from 0 (gateway.py, _check_stream)
@@ -180,7 +185,8 @@ static void follow_results() {
 
 // ---- the meter bank on only while a page shows the meters (Section 19.3) ------------------------------------------------
 // The engine runs the weighting filters and time weightings of every sample of every channel while its bank is on,
-// whether or not anyone reads them. The gateway switches it off (code 80 with 0) while no page shows the meters view,
+// whether or not anyone reads them. The gateway switches it off (code 80 with 0) while no page shows the meters view
+// and the trend's log is not being saved with a trace it feeds (Section 56.4),
 // and on at the page's interval when one does; the page's interval and harmonic setting stay the gateway's meanwhile
 // (meters_interval, meters_harmonics in the state). The engine starts a bank switched on from off afresh (Leq, holds
 // and time weightings from nothing), and the gateway sends the pages no interval the slot held before that command, so
@@ -337,6 +343,8 @@ static double unix_now() {
 }
 
 void meters_log_enable(bool on) { g_mlog.enabled = on; }
+static bool log_keeps_meters() { return mlog_wants(&g_mlog, "meters"); }
+bool meters_log_wants(const char* source) { return mlog_wants(&g_mlog, source); }
 MetersLog* meters_log() { return &g_mlog; }
 void meters_log_readout(const std::string& readout) { mlog_sample(&g_mlog, record_folder(), "readout", readout, unix_now()); }
 void meters_log_page_closed(int page) {
