@@ -32,6 +32,9 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
     in->repeat_reported = false;
     in->prev_raw =
         static_cast<uint8_t*>(std::malloc(static_cast<size_t>(largest_write) * format_bytes(format) * channels));
+    in->zr_len = static_cast<uint32_t*>(std::calloc(channels, sizeof(uint32_t)));
+    in->zr_first = static_cast<uint64_t*>(std::calloc(channels, sizeof(uint64_t)));
+    in->zr_armed = static_cast<uint8_t*>(std::calloc(channels, sizeof(uint8_t)));
     in->prev_frames = 0;
     in->prev_qpc = 0;
     in->has_prev = false;
@@ -51,12 +54,54 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
     for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
     c->reset_request.store(0, std::memory_order_relaxed);
     c->reset_done.store(0, std::memory_order_relaxed);
-    return in->prev_raw != nullptr;
+    return in->prev_raw != nullptr && in->zr_len != nullptr && in->zr_first != nullptr && in->zr_armed != nullptr;
 }
 
 void ingest_free(Ingest* in) {
     std::free(in->prev_raw);
     in->prev_raw = nullptr;
+    std::free(in->zr_len);
+    std::free(in->zr_first);
+    std::free(in->zr_armed);
+    in->zr_len = nullptr;
+    in->zr_first = nullptr;
+    in->zr_armed = nullptr;
+}
+
+// Zeros the ingest writes itself (a gap, a silent packet) or a new session: no channel's run continues across them, and
+// each channel waits for a non-zero sample again (framework_plan.md, Section 70).
+static void zero_runs_clear(Ingest* in) {
+    if (in->zr_len == nullptr) return;
+    for (uint32_t c = 0; c < in->channels; ++c) {
+        in->zr_len[c] = 0;
+        in->zr_armed[c] = 0;
+    }
+}
+
+// The runs of exact zeros in `frames` frames just written at ring index `first` (after the channel mapping): a run longer
+// than kZeroRunFlag after a non-zero sample on its channel is reported when it passes that length (arg1 0) and again
+// with its length when it ends (EV_ZERO_RUN).
+static void zero_runs_scan(Ingest* in, const sample_t* f, uint64_t frames, uint64_t first) {
+    if (in->zr_len == nullptr) return;
+    const uint32_t ch = in->channels;
+    for (uint64_t i = 0; i < frames; ++i) {
+        const sample_t* x = f + i * ch;
+        for (uint32_t c = 0; c < ch; ++c) {
+            if (x[c] == 0.0f) {
+                if (!in->zr_armed[c]) continue;
+                if (in->zr_len[c] == 0) in->zr_first[c] = first + i;
+                if (in->zr_len[c] < UINT32_MAX) ++in->zr_len[c];
+                if (in->zr_len[c] == kZeroRunFlag + 1)
+                    event_write(in->events, in->stream_id, EV_ZERO_RUN, in->zr_first[c], 0, in->session, c, 0, nullptr);
+            } else {
+                if (in->zr_len[c] > kZeroRunFlag)
+                    event_write(in->events, in->stream_id, EV_ZERO_RUN, in->zr_first[c], 0, in->session, c,
+                                in->zr_len[c], nullptr);
+                in->zr_len[c] = 0;
+                in->zr_armed[c] = 1;
+            }
+        }
+    }
 }
 
 void ingest_set_time_tolerance(Ingest* in, uint64_t frames) { in->time_tolerance = frames; }
@@ -84,6 +129,7 @@ static void start_session(Ingest* in, uint64_t p, uint64_t w, uint64_t qpc) {
     in->session_open = true;
     in->repeat_reported = false;
     in->exact_next = false;
+    zero_runs_clear(in);
     ++in->session;
     bump(&in->counters.sessions);
     event_write(in->events, in->stream_id, EV_SESSION_START, w, qpc, in->session, p, 0, nullptr);
@@ -122,8 +168,11 @@ static void write_frames(Ingest* in, const uint8_t* src, uint64_t n, uint32_t ma
                 for (uint64_t i = 0; i < span * in->channels; ++i)
                     clips += dst[i] >= rail || dst[i] <= (in->format == FMT_I16 ? -1.0f : -rail);
                 if (clips) bump(&in->counters.clipped_samples, clips);
-            } else
+                zero_runs_scan(in, dst, span, w + done);
+            } else {
                 std::memset(dst, 0, static_cast<size_t>(span * in->channels) * sizeof(sample_t));
+                zero_runs_clear(in);
+            }
             if (src != nullptr) src += span * frame_bytes;
             done += span;
         }
