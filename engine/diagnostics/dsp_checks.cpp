@@ -3216,7 +3216,7 @@ static void check_gen_filter_exact() {
     std::free(F);
 }
 
-// The streaming filter over blocks (plan Section 72). A stream run a block at a time gives exactly the values it gives
+// The streaming filter over blocks (plan Section 71). A stream run a block at a time gives exactly the values it gives
 // one frame at a time, however the frames are cut and across its history's move to the buffer's start (every output
 // adds its terms in tap order); and gf_stream_block gives, frame for frame, what the per-frame formula of plan Section 31
 // gives: the new filter, the cross-fade from the old one over its frames, and after the source's end the free response,
@@ -3261,7 +3261,7 @@ static double ref_stream_value(GfSource& f, uint64_t end, uint64_t n, double x) 
 }
 
 static void check_gen_filter_blocks() {
-    std::printf("generator filter: the streaming filter over blocks against frame by frame (plan Section 72)\n");
+    std::printf("generator filter: the streaming filter over blocks against frame by frame (plan Section 71)\n");
     const std::vector<double> asym = gf_asym_fir();
     GenFilter* Fa = gf_new(kGfSos, 3, kGfPar, 2, asym.data(), 256);  // the new filter: sections, parallel group, FIR
     std::vector<double> long_fir(600);

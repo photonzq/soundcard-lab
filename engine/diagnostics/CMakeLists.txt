@@ -17,7 +17,7 @@ add_engine_diagnostic(core_checks engine_test_source)
 add_engine_diagnostic(command_checks engine_core)
 add_engine_diagnostic(dsp_checks engine_core)
 add_engine_diagnostic(simd_checks engine_core)
-# The references of the FIR over blocks (plan Section 72) are the arithmetic as written: no contraction into fused
+# The references of the FIR over blocks (plan Section 71) are the arithmetic as written: no contraction into fused
 # multiply-adds by GCC or Clang where the processor has them (MSVC contracts only when asked).
 if(NOT MSVC)
     set_source_files_properties(simd_checks.cpp dsp_checks.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")

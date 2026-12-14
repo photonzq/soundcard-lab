@@ -31,7 +31,7 @@ bool vk_dot_kind(VectorKind kind, const double* a, const double* b, uint32_t n, 
 VectorKind vk_best();
 const char* vk_name(VectorKind kind);
 
-// The FIR over a block (gen_filter.cpp, the streaming filter; input_filter.cpp, the FIR; plan Section 72):
+// The FIR over a block (gen_filter.cpp, the streaming filter; input_filter.cpp, the FIR; plan Section 71):
 // y[j] = sum over k < L of h[k] x[j - k] for j < n, where x points at the block's first input in a buffer that holds
 // the L - 1 inputs before it. Each tap is loaded once per pass and multiplied into many outputs at once: 32 per pass
 // with AVX, 16 with SSE2 and NEON (performance_review.md, "The FIR filters' arithmetic"). Every output adds its terms

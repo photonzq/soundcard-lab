@@ -80,7 +80,7 @@ add_library(engine_core STATIC
     src/tool_message.cpp)
 # The byte conversion has two separate rounding steps. Fusing 255*sqrt(s)+0.5 can
 # change pixels at a half-code boundary on processors with FMA (including AArch64). The FIR over blocks fuses only where
-# it says so (plan Section 72), and the streaming filter's other arithmetic (gen_filter.cpp) stays as written, so that a
+# it says so (plan Section 71), and the streaming filter's other arithmetic (gen_filter.cpp) stays as written, so that a
 # stream filtered a block at a time gives the values frame by frame gives, with every compiler.
 if(NOT MSVC)
     set_source_files_properties(src/vector_kernels.cpp src/gen_filter.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")

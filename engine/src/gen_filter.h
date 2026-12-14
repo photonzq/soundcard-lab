@@ -78,7 +78,7 @@ struct GfStream {
     double* sos;    // sections x 5
     double* state;  // sections x 2, transposed direct form II
     double* fir;    // taps
-    double* lin;    // taps - 1 + kGfHistoryRoom inputs of the FIR, oldest first (plan Section 72)
+    double* lin;    // taps - 1 + kGfHistoryRoom inputs of the FIR, oldest first (plan Section 71)
 };
 
 // The filter's part of a source (generator.h, Source::gf). All zero: no filter.

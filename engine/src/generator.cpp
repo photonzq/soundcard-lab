@@ -768,7 +768,7 @@ static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out
     }
     const bool filtered = C == 1 && (s->gf.stream != nullptr || s->gf.fade_frames != 0);
     // With the streaming filter (one channel), the values wait in xb, with their frame's weight and whether it was silent,
-    // for gf_stream_block over up to kGfBlock frames, and are then added (plan Section 72).
+    // for gf_stream_block over up to kGfBlock frames, and are then added (plan Section 71).
     double xb[kGfBlock], yb[kGfBlock], wb[kGfBlock];
     bool silent_b[kGfBlock];
     uint32_t nb = 0, ib = 0;
@@ -878,7 +878,7 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
         if (s->kind == SRC_TONE || s->kind == SRC_WAVE || (s->kind == SRC_TABLE && s->table_play != TABLE_NATIVE))
             tone_fold(&s->tone, first);
         // a kind without a period through its slot's streaming filter, its envelope included (gen_filter.h): its values
-        // wait in xb for gf_stream_block over up to kGfBlock frames, then go to the channels (plan Section 72)
+        // wait in xb for gf_stream_block over up to kGfBlock frames, then go to the channels (plan Section 71)
         const bool filtered = s->gf.stream != nullptr || s->gf.fade_frames != 0;
         double xb[kGfBlock], yb[kGfBlock];
         uint32_t nb = 0, ib = 0;

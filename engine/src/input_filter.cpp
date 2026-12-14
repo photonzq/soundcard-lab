@@ -216,7 +216,7 @@ static inline double run_sections(FilterChannelState* s, double x) {
 }
 
 // One channel over m <= kFilterBlock frames: the sections frame by frame, then the FIR over the piece at once with the
-// processor's vector instructions (plan Section 72). Every output adds its terms in tap order, so how the frames are
+// processor's vector instructions (plan Section 71). Every output adds its terms in tap order, so how the frames are
 // cut into pieces does not change them.
 static void run_channel_block(FilterChannelState* s, const double* x, double* y, uint32_t m) {
     const uint32_t n = s->n_taps;

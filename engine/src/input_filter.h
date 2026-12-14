@@ -28,7 +28,7 @@
 constexpr uint32_t kFilterMaxSections = 16;  // second-order sections per channel (both sides together)
 constexpr uint32_t kFilterMaxTaps = 255;     // FIR taps per channel, at most
 constexpr uint32_t kFilterMaxChannels = 32;
-// The capture thread filters each channel over pieces of at most this many frames (plan Section 72), and a channel's FIR
+// The capture thread filters each channel over pieces of at most this many frames (plan Section 71), and a channel's FIR
 // history has this much room after it before the newest taps - 1 inputs move to its start.
 constexpr uint32_t kFilterBlock = 256;
 constexpr uint32_t kFilterHistoryRoom = 4096;
@@ -63,7 +63,7 @@ struct FilterChannelState {
     double sos[kFilterMaxSections][5];
     double s[kFilterMaxSections][2];
     double taps[kFilterMaxTaps];
-    double lin[kFilterMaxTaps - 1 + kFilterHistoryRoom];  // the FIR's inputs, oldest first (plan Section 72)
+    double lin[kFilterMaxTaps - 1 + kFilterHistoryRoom];  // the FIR's inputs, oldest first (plan Section 71)
 };
 
 struct InputFilter {

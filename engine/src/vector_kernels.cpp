@@ -243,7 +243,7 @@ double dot_neon(const double* a, const double* b, uint32_t n) {
 }
 #endif
 
-// ---- the FIR over a block (plan Section 72) -------------------------------------------------------------------------
+// ---- the FIR over a block (plan Section 71) -------------------------------------------------------------------------
 // y[j] = sum over k < L of h[k] x[j - k]; each output's terms added in tap order. A pass holds a group of consecutive
 // outputs in the lanes of several accumulators, broadcasts one tap at a time and multiplies it into all of them, so that
 // a tap is loaded once per group instead of once per output and the accumulators' additions do not wait on each other.

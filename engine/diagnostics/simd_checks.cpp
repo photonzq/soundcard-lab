@@ -176,7 +176,7 @@ static void check_dot() {
     std::printf("dot product: %d kinds, %zu lengths, largest error %.3g of sum |a b|\n", kinds, lengths.size(), worst);
 }
 
-// vk_fir_block (plan Section 72): every kind against its exact reference at lengths 0 to 40 and longer ones and at
+// vk_fir_block (plan Section 71): every kind against its exact reference at lengths 0 to 40 and longer ones and at
 // block sizes around each group's width, x placed after a history of 4100 values. The kinds without fused multiply-add
 // must give the plain loop's values exactly, the kinds with it the chain of std::fma in tap order exactly. And the
 // kind chosen gives the same outputs for a stream however it is cut into blocks.
@@ -307,7 +307,7 @@ static void timing() {
         }
     }
 
-    // the FIR over blocks (plan Section 72): 4096 outputs in blocks of 256, as the filters run it
+    // the FIR over blocks (plan Section 71): 4096 outputs in blocks of 256, as the filters run it
     for (uint32_t taps : {31u, 255u, 1023u, 4095u}) {
         std::vector<double> sig(taps + 4096), t(taps), y(4096);
         for (size_t i = 0; i < sig.size(); ++i) sig[i] = std::sin(0.001 * static_cast<double>(i));

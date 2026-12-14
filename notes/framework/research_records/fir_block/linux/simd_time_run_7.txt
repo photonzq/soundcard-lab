@@ -1,0 +1,40 @@
+scalar: exact pixel bytes
+SSE2: exact pixel bytes
+AVX: exact pixel bytes
+1.2M phases: maximum complex error 1.64e-13
+dot product: 3 kinds, 54 lengths, largest error 1.11e-15 of sum |a b|
+FIR over blocks: 4 kinds, 3744 cases exact; this processor uses AVX with FMA
+SIMD checks passed
+SSE2 1024x512 full image: 0.348 ms
+AVX 1024x512 full image: 0.261 ms
+AVX 1024x512 trace spanning 128 rows: 0.029 ms
+rotator + mix: 2.604 ns/frame (checksum -0.12612482)
+FIR of   31 taps, scalar:    18.98 ns/frame,   0.09% of one core at 48 kHz,   0.36% at 192 kHz (checksum 703149)
+FIR of   31 taps, SSE2  :    10.58 ns/frame,   0.05% of one core at 48 kHz,   0.20% at 192 kHz (checksum 703149)
+FIR of   31 taps, AVX   :    10.94 ns/frame,   0.05% of one core at 48 kHz,   0.21% at 192 kHz (checksum 703149)
+FIR of  255 taps, scalar:   223.01 ns/frame,   1.07% of one core at 48 kHz,   4.28% at 192 kHz (checksum 654902)
+FIR of  255 taps, SSE2  :    61.84 ns/frame,   0.30% of one core at 48 kHz,   1.19% at 192 kHz (checksum 654902)
+FIR of  255 taps, AVX   :    35.77 ns/frame,   0.17% of one core at 48 kHz,   0.69% at 192 kHz (checksum 654902)
+FIR of 1023 taps, scalar:   996.62 ns/frame,   4.78% of one core at 48 kHz,  19.14% at 192 kHz (checksum 420305)
+FIR of 1023 taps, SSE2  :   257.98 ns/frame,   1.24% of one core at 48 kHz,   4.95% at 192 kHz (checksum 420305)
+FIR of 1023 taps, AVX   :   134.47 ns/frame,   0.65% of one core at 48 kHz,   2.58% at 192 kHz (checksum 420305)
+FIR of 4095 taps, scalar:  4092.19 ns/frame,  19.64% of one core at 48 kHz,  78.57% at 192 kHz (checksum -282150)
+FIR of 4095 taps, SSE2  :  1056.01 ns/frame,   5.07% of one core at 48 kHz,  20.28% at 192 kHz (checksum -282150)
+FIR of 4095 taps, AVX   :   805.04 ns/frame,   3.86% of one core at 48 kHz,  15.46% at 192 kHz (checksum -282150)
+FIR block of   31 taps, scalar       :    20.15 ns/frame,   0.10% of one core at 48 kHz,   0.39% at 192 kHz (checksum -370.208)
+FIR block of   31 taps, SSE2         :     4.49 ns/frame,   0.02% of one core at 48 kHz,   0.09% at 192 kHz (checksum -370.208)
+FIR block of   31 taps, AVX          :     2.12 ns/frame,   0.01% of one core at 48 kHz,   0.04% at 192 kHz (checksum -370.208)
+FIR block of   31 taps, AVX with FMA :     1.65 ns/frame,   0.01% of one core at 48 kHz,   0.03% at 192 kHz (checksum -370.208)
+FIR block of  255 taps, scalar       :   227.68 ns/frame,   1.09% of one core at 48 kHz,   4.37% at 192 kHz (checksum -395.224)
+FIR block of  255 taps, SSE2         :    36.21 ns/frame,   0.17% of one core at 48 kHz,   0.70% at 192 kHz (checksum -395.224)
+FIR block of  255 taps, AVX          :    16.63 ns/frame,   0.08% of one core at 48 kHz,   0.32% at 192 kHz (checksum -395.224)
+FIR block of  255 taps, AVX with FMA :    12.24 ns/frame,   0.06% of one core at 48 kHz,   0.24% at 192 kHz (checksum -395.224)
+FIR block of 1023 taps, scalar       :  1001.83 ns/frame,   4.81% of one core at 48 kHz,  19.24% at 192 kHz (checksum -427.292)
+FIR block of 1023 taps, SSE2         :   144.43 ns/frame,   0.69% of one core at 48 kHz,   2.77% at 192 kHz (checksum -427.292)
+FIR block of 1023 taps, AVX          :    66.10 ns/frame,   0.32% of one core at 48 kHz,   1.27% at 192 kHz (checksum -427.292)
+FIR block of 1023 taps, AVX with FMA :    48.46 ns/frame,   0.23% of one core at 48 kHz,   0.93% at 192 kHz (checksum -427.292)
+FIR block of 4095 taps, scalar       :  4098.19 ns/frame,  19.67% of one core at 48 kHz,  78.69% at 192 kHz (checksum -27.2248)
+FIR block of 4095 taps, SSE2         :   578.91 ns/frame,   2.78% of one core at 48 kHz,  11.12% at 192 kHz (checksum -27.2248)
+FIR block of 4095 taps, AVX          :   263.40 ns/frame,   1.26% of one core at 48 kHz,   5.06% at 192 kHz (checksum -27.2248)
+FIR block of 4095 taps, AVX with FMA :   197.89 ns/frame,   0.95% of one core at 48 kHz,   3.80% at 192 kHz (checksum -27.2248)
+8 demodulators, 2 poles, 192 kHz: 57.03 ns/input frame, 1.10% of one core

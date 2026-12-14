@@ -356,7 +356,7 @@ static inline void history_room(GfStream* s, uint32_t m) {
 }
 
 // The sections frame by frame, then the FIR over the block at once with the processor's vector instructions (plan
-// Section 72): every output adds its terms in tap order, so one frame at a time gives the same values.
+// Section 71): every output adds its terms in tap order, so one frame at a time gives the same values.
 void gf_stream_run_block(GfStream* s, const double* x, double* y, uint32_t n) {
     const uint32_t L = s->taps;
     for (uint32_t done = 0; done < n;) {
@@ -416,7 +416,7 @@ uint64_t gf_tail_frames(const GfSource* f) {
     return d + r;
 }
 
-// Frame by frame as it was (plan Section 31), the filters over the block at once (plan Section 72): the new filter on
+// Frame by frame as it was (plan Section 31), the filters over the block at once (plan Section 71): the new filter on
 // every frame; the old one (or the unfiltered value) on the frames inside the cross-fade, which ends at the first frame
 // past it; and after the source's end the free response, exact for d frames, then faded over r. A frame inside the
 // cross-fade counts the old filter's taps in d, as frame by frame it did; a frame after the cross-fade does not.
