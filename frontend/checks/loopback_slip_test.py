@@ -131,11 +131,13 @@ def kernel_messages(since):
 def one_opening(a, engine_path, report=None):
     rec = {"label": a.label, "started": datetime.now().isoformat(timespec="seconds"), "rate": a.rate, "freq": a.freq,
            "dbfs": a.dbfs, "seconds": a.seconds, "outputs": a.outputs, "inputs": a.inputs, "device": a.device,
-           "capture_name": a.capture_device, "render_name": a.render_device, "system": platform.system()}
+           "capture_name": a.capture_device, "render_name": a.render_device, "shared": a.shared, "system": platform.system()}
     since = time.strftime("%Y-%m-%d %H:%M:%S")
     elog = tempfile.TemporaryFile(mode="w+")
     eng = subprocess.Popen([str(engine_path), "--capture-device", a.capture_device, "--render-device",
-                            a.render_device, "--rate", str(a.rate)], stdout=elog, stderr=subprocess.STDOUT)
+                            a.render_device, "--rate", str(a.rate)]
+                           + (["--capture-shared", "--render-shared"] if a.shared else []),
+                           stdout=elog, stderr=subprocess.STDOUT)
     e = None
     try:
         t0 = time.monotonic()
@@ -425,6 +427,8 @@ def main():
     ap.add_argument("--render-device", help="part of the output device's name, if it differs from --device "
                     "(on Windows 'Playback 1/2', ...)")
     ap.add_argument("--rate", type=int, default=192000)
+    ap.add_argument("--shared", action="store_true", help="open both streams in shared mode (Windows: then the "
+                    "rate is the one set for the device in Windows' sound settings)")
     ap.add_argument("--openings", type=int, default=30)
     ap.add_argument("--seconds", type=float, default=100.0, help="recording per opening")
     ap.add_argument("--outputs", type=channel_list, default=[1, 3], help="outputs that play the tone, from 1")
