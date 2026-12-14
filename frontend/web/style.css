@@ -347,6 +347,12 @@ body.splitter-dragging { cursor: col-resize; user-select: none; }
     line-height: 16px;
     min-width: 24px;
 }
+/* A button placed directly among the scale controls (the lock-in strip chart's Clear) is the size of the scale and
+   zoom buttons beside it, not the page's larger text. */
+.plot-head .scales > button {
+    font-size: 12px;
+    line-height: 16px;
+}
 
 /* The icon font (interfaces.md, Section 9): Segoe Fluent Icons on Windows 11 or Segoe MDL2 Assets on Windows 10 [U9];
    where neither is installed, "SCM Icons" from fonts/: the twelve code points the pages use, with outlines from
