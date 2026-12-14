@@ -989,3 +989,4 @@ the repository root as their argument unless a row says otherwise.
 | `fir_block/renumber_section_71.py` | The section became 71 (main's last was 70): the lines this work added now cite 71 instead of 72. | Historical |
 | `fir_block/notes_fir_block.py` | Inserts plan Section 71 with Tables 139 to 141, marks the review's first choice as built, and adds these rows. | Historical |
 | `fir_block/section71.md` | The text of plan Section 71, as inserted. | Plan |
+| `fir_block/notes_fir_block_opt.py` | Plan Section 71.6 and Table 142: the Linux build's -O3 (already the Release default) against -O2 and -O3 -march=native, checked and timed; the text as inserted in `section71_6.md`. | Plan |
