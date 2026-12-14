@@ -1,0 +1,14 @@
+500s: 64 openings, recorded to 500.6 s, first 2026-12-14T01:41:23, last 2026-12-14T10:53:34; 94 events
+1200s: 19 openings, recorded to 1200.6 s, first 2026-12-14T11:43:26, last 2026-12-14T18:10:12; 27 events
+slipped before 2 s: 500s 19 of 64, 1200s 1 of 19; Fisher's p = 0.033
+slipped before 10 s: 500s 31 of 64, 1200s 5 of 19; Fisher's p = 0.12
+rates in the spans both runs recorded:
+  20 to 100 s, 500s against 1200s: 13 in 5120 s (0.00254 per s) against 2 in 1520 s (0.00132 per s); conditional binomial p = 0.54
+  100 to 501 s, 500s against 1200s: 49 in 25636 s (0.00191 per s) against 14 in 7611 s (0.00184 per s); conditional binomial p = 1
+  20 to 501 s, 500s against 1200s: 62 in 30756 s (0.00202 per s) against 16 in 9131 s (0.00175 per s); conditional binomial p = 0.69
+1200s before and after 500 s:
+  20 to 500 s against 500 s to the end: 16 in 9120 s (0.00175 per s) against 5 in 13311 s (0.00038 per s); conditional binomial p = 0.0013
+  Garwood's 95 % intervals: 0.00100 to 0.00285 per s before, 0.00012 to 0.00088 per s after
+Section 67's record (237.6 to 7972.1 s) at 1200s's rates, the later one carried on past 1201 s: 0.00175 x 262.4 + 0.00038 x 7472.1 = 3.27 slips expected, chance of none exp(-3.27) = 0.038; at the intervals' lower ends 1.17, chance 0.309
+both runs pooled from 20 s: 83 events in 53187 s; a decaying rate lam0 exp(-t/tau) fits best at tau = 415 s (95 % interval 283 to 713 s), lam0 = 0.00340 per s; against a constant rate the likelihood ratio is 26.1, p = 3.3e-07
+  Section 67's record (237.6 to 7972.1 s) at the fitted rate: lam0 tau (exp(-237.6/tau) - exp(-7972.1/tau)) = 0.80 slips expected, chance of none 0.452; over tau's interval 0.54 to 1.31 slips, chance of none 0.270 to 0.581

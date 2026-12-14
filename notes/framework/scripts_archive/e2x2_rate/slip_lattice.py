@@ -11,10 +11,11 @@ t0 + k T. For the lattice it scans the period T and computes the Rayleigh statis
 which is 1 when every time lies on one lattice and about 1/sqrt(N) for times at random; the peak's significance comes
 from the same scan on uniform random times over the openings' recorded spans (Monte Carlo). The lattice is then fitted
 by least squares (t0, T) with each event's nearest index k, and the events of other results files (Section 70.4's
-openings of 100 s, Section 72's Windows openings) are placed on it.
+openings of 100 s, Section 72's Windows openings, any other results file given with --other) are placed on it. The
+spans run in steps of 100 s to the end of the longest recording (Section 74.7 reads openings of 1200 s with it).
 
-    python slip_lattice.py RESULTS_500S [--linux100 FILE ...] [--windows FILE ...] [--tmin 10] [--trials 2000]
-        [--json OUT]"""
+    python slip_lattice.py RESULTS [--linux100 FILE ...] [--windows FILE ...] [--other FILE ...] [--tmin 10]
+        [--trials 2000] [--json OUT]"""
 import json
 import math
 import sys
@@ -97,7 +98,9 @@ def main():
           dict(sorted({n: sum(1 for r in rows if len(r['events']) == n) for n in range(6)}.items())))
     rep.update(slipped=slipped, events=len(ev), steps_listed=raw, sizes={str(k): v for k, v in sizes.items()})
 
-    edges = [0.5, 2, 5, 10, 20, 50, 100, 200, 300, 400, 501]
+    end = max(r["to"] for r in rows)
+    edges = [0.5, 2, 5, 10, 20, 50] + [float(x) for x in range(100, int(end // 100) * 100 + 1, 100)]
+    edges = [e for e in edges if e < end] + [math.ceil(end)]
     print("events per second in spans after the streams started:")
     rep["spans"] = []
     for a, b in zip(edges[:-1], edges[1:]):
@@ -184,7 +187,8 @@ def main():
                       f"residual {e[0] - t0 - kk * T:+6.3f} s")
     rep["other"] = {}
     for name, files in (("openings of 100 s under Linux", opts("--linux100")),
-                        ("openings under Windows", opts("--windows"))):
+                        ("openings under Windows", opts("--windows")),
+                        ("openings of the other results files", opts("--other"))):
         if not files:
             continue
         print(f"  {name} on the lattice (events after {t_min:g} s):")

@@ -1,0 +1,150 @@
+{
+ "file": "slip_results_first19.jsonl",
+ "openings": 19,
+ "slipped": 19,
+ "events": 27,
+ "steps_listed": 27,
+ "sizes": {
+  "48": 15,
+  "72": 1,
+  "47": 6,
+  "49": 5
+ },
+ "spans": [
+  {
+   "from": 0.5,
+   "to": 2,
+   "events": 1,
+   "seconds": 27.1
+  },
+  {
+   "from": 2,
+   "to": 5,
+   "events": 3,
+   "seconds": 57
+  },
+  {
+   "from": 5,
+   "to": 10,
+   "events": 1,
+   "seconds": 95
+  },
+  {
+   "from": 10,
+   "to": 20,
+   "events": 1,
+   "seconds": 190
+  },
+  {
+   "from": 20,
+   "to": 50,
+   "events": 2,
+   "seconds": 570
+  },
+  {
+   "from": 50,
+   "to": 100.0,
+   "events": 0,
+   "seconds": 950.0
+  },
+  {
+   "from": 100.0,
+   "to": 200.0,
+   "events": 7,
+   "seconds": 1900.0
+  },
+  {
+   "from": 200.0,
+   "to": 300.0,
+   "events": 1,
+   "seconds": 1900.0
+  },
+  {
+   "from": 300.0,
+   "to": 400.0,
+   "events": 4,
+   "seconds": 1900.0
+  },
+  {
+   "from": 400.0,
+   "to": 500.0,
+   "events": 2,
+   "seconds": 1900.0
+  },
+  {
+   "from": 500.0,
+   "to": 600.0,
+   "events": 2,
+   "seconds": 1900.0
+  },
+  {
+   "from": 600.0,
+   "to": 700.0,
+   "events": 0,
+   "seconds": 1900.0
+  },
+  {
+   "from": 700.0,
+   "to": 800.0,
+   "events": 0,
+   "seconds": 1900.0
+  },
+  {
+   "from": 800.0,
+   "to": 900.0,
+   "events": 1,
+   "seconds": 1900.0
+  },
+  {
+   "from": 900.0,
+   "to": 1000.0,
+   "events": 1,
+   "seconds": 1900.0
+  },
+  {
+   "from": 1000.0,
+   "to": 1100.0,
+   "events": 0,
+   "seconds": 1900.0
+  },
+  {
+   "from": 1100.0,
+   "to": 1200.0,
+   "events": 1,
+   "seconds": 1900.0
+  },
+  {
+   "from": 1200.0,
+   "to": 1201,
+   "events": 0,
+   "seconds": 10.9
+  }
+ ],
+ "lattice": {
+  "events": 22,
+  "R": 0.879,
+  "T_scan": 11.485,
+  "mc_trials": 2000,
+  "mc_reached": 0,
+  "mc_p99": 0.6738,
+  "t0": 3.6703,
+  "T": 11.4844,
+  "se_t0": 0.3189,
+  "se_T": 0.00809,
+  "rms": 0.9293
+ },
+ "other": {
+  "openings of 100 s under Linux": {
+   "events": 12,
+   "within_rms": 8,
+   "within_largest_residual": 11,
+   "largest_residual_s": 2.437
+  },
+  "openings of the other results files": {
+   "events": 63,
+   "within_rms": 45,
+   "within_largest_residual": 63,
+   "largest_residual_s": 2.437
+  }
+ }
+}

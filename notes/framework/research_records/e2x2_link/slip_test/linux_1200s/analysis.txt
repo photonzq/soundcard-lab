@@ -1,0 +1,49 @@
+=== 1200s: 19 openings
+   1 2026-12-14T11:43:26 label '' 1200 s from 0.55 s: slips 48 frames (2 pk) at 164.27 s on 3 inputs, zeros 48, 72 frames (3 pk) at 463.79 s on 3 inputs, zeros 72; zero runs 2; other events 0; counter increments 0; kernel lines 0
+   2 2026-12-14T12:04:54 label '' 1200 s from 0.59 s: slips 48 frames (2 pk) at 117.99 s on 3 inputs, zeros 48, 47 frames (1.958 pk) at 875.74 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+   3 2026-12-14T12:26:23 label '' 1200 s from 0.54 s: slips 49 frames (2.042 pk) at 359.34 s on 3 inputs, zeros 49; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   4 2026-12-14T12:47:54 label '' 1200 s from 0.59 s: slips 48 frames (2 pk) at 348.53 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   5 2026-12-14T13:09:22 label '' 1200 s from 0.56 s: slips 48 frames (2 pk) at 544.93 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   6 2026-12-14T13:30:48 label '' 1200 s from 0.58 s: slips 49 frames (2.042 pk) at 5.14 s on 3 inputs, zeros 49, 48 frames (2 pk) at 118.36 s on 3 inputs, zeros 49; zero runs 2; other events 0; counter increments 0; kernel lines 0
+   7 2026-12-14T13:52:19 label '' 1200 s from 0.59 s: slips 49 frames (2.042 pk) at 39.06 s on 3 inputs, zeros 49; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   8 2026-12-14T14:13:50 label '' 1200 s from 0.57 s: slips 47 frames (1.958 pk) at 476.97 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+   9 2026-12-14T14:35:21 label '' 1200 s from 0.56 s: slips 48 frames (2 pk) at 3.07 s on 3 inputs, zeros 48, 48 frames (2 pk) at 324.80 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  10 2026-12-14T14:56:52 label '' 1200 s from 0.58 s: slips 49 frames (2.042 pk) at 2.22 s on 3 inputs, zeros 49, 47 frames (1.958 pk) at 16.09 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  11 2026-12-14T15:18:22 label '' 1200 s from 0.57 s: slips 48 frames (2 pk) at 1.85 s on 3 inputs, zeros 48, 48 frames (2 pk) at 140.90 s on 3 inputs, zeros 48; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  12 2026-12-14T15:39:53 label '' 1200 s from 0.59 s: slips 48 frames (2 pk) at 900.58 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  13 2026-12-14T16:01:22 label '' 1200 s from 0.58 s: slips 48 frames (2 pk) at 2.50 s on 3 inputs, zeros 48, 47 frames (1.958 pk) at 117.83 s on 3 inputs, zeros 47; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  14 2026-12-14T16:22:52 label '' 1200 s from 0.58 s: slips 47 frames (1.958 pk) at 599.88 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  15 2026-12-14T16:44:19 label '' 1200 s from 0.57 s: slips 48 frames (2 pk) at 141.21 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  16 2026-12-14T17:05:48 label '' 1200 s from 0.57 s: slips 48 frames (2 pk) at 38.74 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  17 2026-12-14T17:27:15 label '' 1200 s from 0.57 s: slips 48 frames (2 pk) at 209.57 s on 3 inputs, zeros 48, 49 frames (2.042 pk) at 1105.36 s on 3 inputs, zeros 49; zero runs 2; other events 0; counter increments 0; kernel lines 0
+  18 2026-12-14T17:48:43 label '' 1200 s from 0.58 s: slips 47 frames (1.958 pk) at 346.79 s on 3 inputs, zeros 47; zero runs 1; other events 0; counter increments 0; kernel lines 0
+  19 2026-12-14T18:10:12 label '' 1200 s from 0.56 s: slips 48 frames (2 pk) at 186.78 s on 3 inputs, zeros 48; zero runs 1; other events 0; counter increments 0; kernel lines 0
+
+1200s: 19 of 19 openings slipped = 100 % (95 % interval 82 to 100 %); slips 27; per opening 1.42; recording lengths [1200.0] s
+  slips per second recorded: 27 in 22800 s = 0.0012
+  slip times after the streams started: [1.85, 2.22, 2.5, 3.07, 5.14, 16.09, 38.74, 39.06, 117.83, 117.99, 118.36, 140.9, 141.21, 164.27, 186.78, 209.57, 324.8, 346.79, 348.53, 359.34, 463.79, 476.97, 544.93, 599.88, 875.74, 900.58, 1105.36]
+  sizes (packets: count): {1.958: 6, 2.0: 15, 2.042: 5, 3.0: 1}; with a zero run 27 of 27; on all recorded inputs 27 of 27
+pooled: 19 of 19 openings slipped = 100 % (95 % interval 82 to 100 %); slips 27; per opening 1.42; recording lengths [1200.0] s
+  slips per second recorded: 27 in 22800 s = 0.0012
+  slip times after the streams started: [1.85, 2.22, 2.5, 3.07, 5.14, 16.09, 38.74, 39.06, 117.83, 117.99, 118.36, 140.9, 141.21, 164.27, 186.78, 209.57, 324.8, 346.79, 348.53, 359.34, 463.79, 476.97, 544.93, 599.88, 875.74, 900.58, 1105.36]
+  sizes (packets: count): {1.958: 6, 2.0: 15, 2.042: 5, 3.0: 1}; with a zero run 27 of 27; on all recorded inputs 27 of 27
+
+pooled: share of openings that had slipped by time t (first slip of each opening):
+  by   1 s: 0 of 19 = 0 %
+  by   2 s: 1 of 19 = 5 %
+  by   5 s: 4 of 19 = 21 %
+  by  10 s: 5 of 19 = 26 %
+  by  20 s: 5 of 19 = 26 %
+  by  30 s: 5 of 19 = 26 %
+  by  50 s: 7 of 19 = 37 %
+  by 100 s: 7 of 19 = 37 %
+pooled: slips per opening-second in time bins (exposure = recorded opening-seconds in the bin):
+    0.5 to   2.00 s: 1 slips in    27.1 opening-seconds = 0.0369 per s
+      2 to   5.00 s: 3 slips in    57.0 opening-seconds = 0.0526 per s
+      5 to  10.00 s: 1 slips in    95.0 opening-seconds = 0.0105 per s
+     10 to  20.00 s: 1 slips in   190.0 opening-seconds = 0.0053 per s
+     20 to  30.00 s: 0 slips in   190.0 opening-seconds = 0.0000 per s
+     30 to  50.00 s: 2 slips in   380.0 opening-seconds = 0.0053 per s
+     50 to 1200.60 s: 19 slips in 21860.9 opening-seconds = 0.0009 per s
+pooled: from 20 s on 21 slips in 22430.9 opening-seconds = 0.00094 per s (95 % interval 0.00058 to 0.00143); over 7735 s that predicts 7.2 slips (4.5 to 11.1); chance of none at the interval's lower end 1.13e-02
+pooled: a slip between 1.9 and 31.9 s in 4 of 19 openings = 21 %; the earlier openings 4 of 9 = 44 %; Fisher p = 0.37

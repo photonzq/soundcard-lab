@@ -1,0 +1,16 @@
+{
+ "from_s": 20.0,
+ "events": 83,
+ "seconds": 53186.8,
+ "tau_s": 415.0,
+ "tau_lo_s": 283.1,
+ "tau_hi_s": 712.9,
+ "lam0_per_s": 0.003397,
+ "lr": 26.05,
+ "p_const": 3.33e-07,
+ "record_expected": 0.795,
+ "record_expected_range": [
+  0.542,
+  1.308
+ ]
+}

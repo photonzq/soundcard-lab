@@ -1,0 +1,24 @@
+=== window from 3 to 60 s
+linux1200: 14 of 19 openings had no slip from 3 to 60 s = 74 % (95 % interval 49 to 91 %); 5 events in the window, 0.263 per opening, Poisson chance of none exp(-0.263) = 77 %
+  after a slip before 3 s: 2 of 3 free; without one: 12 of 16 free; Fisher's p = 1
+  from 3 s to the end of the recording: 3 events in 3593 s (0.00084 per s) after a slip before 3 s, 21 in 19161 s (0.00110 per s) without one; conditional binomial p = 1
+linux500: 48 of 64 openings had no slip from 3 to 60 s = 75 % (95 % interval 63 to 85 %); 19 events in the window, 0.297 per opening, Poisson chance of none exp(-0.297) = 74 %
+  after a slip before 3 s: 21 of 23 free; without one: 27 of 41 free; Fisher's p = 0.034
+  from 3 s to the end of the recording: 26 events in 11444 s (0.00227 per s) after a slip before 3 s, 45 in 20400 s (0.00221 per s) without one; conditional binomial p = 0.9
+=== window from 7 to 60 s
+linux1200: 16 of 19 openings had no slip from 7 to 60 s = 84 % (95 % interval 60 to 97 %); 3 events in the window, 0.158 per opening, Poisson chance of none exp(-0.158) = 85 %
+  after a slip before 7 s: 4 of 5 free; without one: 12 of 14 free; Fisher's p = 1
+  from 7 s to the end of the recording: 5 events in 5968 s (0.00084 per s) after a slip before 7 s, 17 in 16710 s (0.00102 per s) without one; conditional binomial p = 0.81
+linux500: 54 of 64 openings had no slip from 7 to 60 s = 84 % (95 % interval 73 to 92 %); 11 events in the window, 0.172 per opening, Poisson chance of none exp(-0.172) = 84 %
+  after a slip before 7 s: 27 of 31 free; without one: 27 of 33 free; Fisher's p = 0.73
+  from 7 s to the end of the recording: 32 events in 15300 s (0.00209 per s) after a slip before 7 s, 31 in 16287 s (0.00190 per s) without one; conditional binomial p = 0.8
+=== window from 7 to 600 s
+linux1200: 1 of 19 openings had no slip from 7 to 600 s = 5 % (95 % interval 0 to 26 %); 19 events in the window, 1.000 per opening, Poisson chance of none exp(-1.000) = 37 %
+  after a slip before 7 s: 0 of 5 free; without one: 1 of 14 free; Fisher's p = 1
+  from 7 s to the end of the recording: 5 events in 5968 s (0.00084 per s) after a slip before 7 s, 17 in 16710 s (0.00102 per s) without one; conditional binomial p = 0.81
+linux500: no opening recorded the whole window
+=== window from 7 to 1200 s
+linux1200: 0 of 19 openings had no slip from 7 to 1200 s = 0 % (95 % interval 0 to 18 %); 22 events in the window, 1.158 per opening, Poisson chance of none exp(-1.158) = 31 %
+  after a slip before 7 s: 0 of 5 free; without one: 0 of 14 free; Fisher's p = 1
+  from 7 s to the end of the recording: 5 events in 5968 s (0.00084 per s) after a slip before 7 s, 17 in 16710 s (0.00102 per s) without one; conditional binomial p = 0.81
+linux500: no opening recorded the whole window

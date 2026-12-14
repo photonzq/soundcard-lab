@@ -1,0 +1,131 @@
+research_records/e2x2_link/slip_test/linux_500s/slip_results_all64.jsonl: 64 openings recorded from 0.52 to 500.6 s; 60 slipped; 94 events (96 steps as the test lists them); first opening 2026-12-14T01:41:23, last 2026-12-14T10:53:34
+event sizes (frames: count): {'+-96': 2, 46: 3, 47: 29, 48: 34, 49: 20, 50: 3, 71: 2, 72: 1}
+events per opening (count: openings): {0: 4, 1: 30, 2: 26, 3: 4, 4: 0, 5: 0}
+events per second in spans after the streams started:
+    0.5 to     2 s:  19 in     92.0 s = 0.20643 per s
+    2.0 to     5 s:   9 in    192.0 s = 0.04688 per s
+    5.0 to    10 s:   3 in    320.0 s = 0.00937 per s
+   10.0 to    20 s:   1 in    640.0 s = 0.00156 per s
+   20.0 to    50 s:  10 in   1920.0 s = 0.00521 per s
+   50.0 to   100 s:   3 in   3200.0 s = 0.00094 per s
+  100.0 to   200 s:  18 in   6400.0 s = 0.00281 per s
+  200.0 to   300 s:  13 in   6400.0 s = 0.00203 per s
+  300.0 to   400 s:  11 in   6400.0 s = 0.00172 per s
+  400.0 to   500 s:   7 in   6400.0 s = 0.00109 per s
+  500.0 to   501 s:   0 in     36.0 s = 0.00000 per s
+  from 20 s on: 62 in 30756 s = 0.00202 per s
+slipped by 2 s: 19 of 64 here, 8 of 23 in the openings of 100 s; Fisher's p = 0.793
+slipped by 20 s: 32 of 64 here, 15 of 23 in the openings of 100 s; Fisher's p = 0.233
+20 to 100 s: 13 in 5120 s (0.00254 per s) here, 10 in 1840 s (0.00543 per s) in the openings of 100 s; conditional binomial p = 0.094
+here, 100 s to the end against 20 to 100 s: 49 in 25636 s against 13 in 5120 s; conditional binomial p = 0.392
+lattice: 63 events after 10 s; R(T) peaks at T = 11.505 s with R = 0.914; times at random give about 1/sqrt(N) = 0.126
+  the highest separate peaks: 11.505 s: 0.914, 5.750 s: 0.695, 7.670 s: 0.595, 23.025 s: 0.563, 23.530 s: 0.413
+  Monte Carlo, 2000 sets of 63 uniform times over the openings' spans, the same scan: its maximum reached 0.914 in 0 sets; median of the maxima 0.302, 99th percentile 0.404, largest 0.462
+  least-squares lattice: t0 = 3.254 +- 0.188 s, T = 11.5022 +- 0.0085 s (one standard error); residuals rms 0.776 s, median |r| 0.589 s, largest |r| 2.179 s; k from 1 to 42
+  residual against k: slope +0.0 ms per k; mean residual -0.000 s
+  events up to 10 s: 31, from 0.59 to 6.92 s (lattice point k = 0 at 3.25 s)
+  lattice phase of the events, ten bins from -0.5 to +0.5 of a period: [0, 0, 0, 3, 30, 24, 6, 0, 0, 0]
+  every event after T_MIN:
+    opening   1:   49.415 s,  +48 frames on 3 inputs, k =   4, residual +0.152 s
+    opening   2:   49.433 s,  +48 frames on 3 inputs, k =   4, residual +0.170 s
+    opening   3:  186.504 s,  +47 frames on 3 inputs, k =  16, residual -0.786 s
+    opening   4:  256.047 s,  +71 frames on 3 inputs, k =  22, residual -0.256 s
+    opening   5:  176.464 s,  +47 frames on 3 inputs, k =  15, residual +0.677 s
+    opening   5:  232.881 s,  +72 frames on 3 inputs, k =  20, residual -0.417 s
+    opening   6:  326.272 s,  +47 frames on 3 inputs, k =  28, residual +0.956 s
+    opening   7:   38.412 s,  +49 frames on 3 inputs, k =   3, residual +0.651 s
+    opening   8:  141.143 s,  +48 frames on 3 inputs, k =  12, residual -0.138 s
+    opening   9:  186.701 s,  +48 frames on 3 inputs, k =  16, residual -0.589 s
+    opening  10:   49.068 s,  +49 frames on 3 inputs, k =   4, residual -0.195 s
+    opening  13:  361.136 s,  +49 frames on 3 inputs, k =  31, residual +1.313 s
+    opening  14:  395.133 s,  +50 frames on 3 inputs, k =  34, residual +0.804 s
+    opening  15:  292.210 s,  +48 frames on 3 inputs, k =  25, residual +1.401 s
+    opening  16:  324.546 s,  +50 frames on 3 inputs, k =  28, residual -0.770 s
+    opening  18:  245.102 s,  +49 frames on 3 inputs, k =  21, residual +0.301 s
+    opening  19:   48.395 s,  +48 frames on 3 inputs, k =   4, residual -0.868 s
+    opening  20:  232.914 s,  +49 frames on 3 inputs, k =  20, residual -0.384 s
+    opening  21:  486.324 s,  +47 frames on 3 inputs, k =  42, residual -0.023 s
+    opening  22:  232.963 s,  +49 frames on 3 inputs, k =  20, residual -0.335 s
+    opening  23:  429.482 s,  +47 frames on 3 inputs, k =  37, residual +0.646 s
+    opening  24:  440.125 s,  +48 frames on 3 inputs, k =  38, residual -0.213 s
+    opening  25:  186.787 s,  +48 frames on 3 inputs, k =  16, residual -0.503 s
+    opening  27:  164.409 s,  +48 frames on 3 inputs, k =  14, residual +0.124 s
+    opening  27:  370.231 s,  +49 frames on 3 inputs, k =  32, residual -1.094 s
+    opening  28:  130.574 s,  +49 frames on 3 inputs, k =  11, residual +0.795 s
+    opening  28:  140.904 s,  -97 frames on 3 inputs, k =  12, residual -0.377 s
+    opening  29:   48.556 s,  +47 frames on 3 inputs, k =   4, residual -0.707 s
+    opening  30:  393.536 s,  +47 frames on 3 inputs, k =  34, residual -0.793 s
+    opening  31:   26.210 s,  +47 frames on 3 inputs, k =   2, residual -0.049 s
+    opening  32:  337.662 s,  +47 frames on 3 inputs, k =  29, residual +0.844 s
+    opening  33:   94.208 s,  +47 frames on 3 inputs, k =   8, residual -1.064 s
+    opening  35:  232.611 s,  +48 frames on 3 inputs, k =  20, residual -0.687 s
+    opening  35:  255.651 s,  +71 frames on 3 inputs, k =  22, residual -0.652 s
+    opening  36:  164.661 s,  +48 frames on 3 inputs, k =  14, residual +0.376 s
+    opening  37:  141.091 s,  +48 frames on 3 inputs, k =  12, residual -0.190 s
+    opening  38:  209.360 s,  +47 frames on 3 inputs, k =  18, residual -0.934 s
+    opening  39:  441.037 s,  +48 frames on 3 inputs, k =  38, residual +0.699 s
+    opening  40:  186.584 s,  +47 frames on 3 inputs, k =  16, residual -0.706 s
+    opening  41:  475.234 s,  +48 frames on 3 inputs, k =  41, residual +0.389 s
+    opening  42:  200.192 s,  +48 frames on 3 inputs, k =  17, residual +1.400 s
+    opening  43:   26.254 s,  +47 frames on 3 inputs, k =   2, residual -0.005 s
+    opening  44:  231.119 s,  +47 frames on 3 inputs, k =  20, residual -2.179 s
+    opening  45:   84.914 s,  +47 frames on 3 inputs, k =   7, residual +1.144 s
+    opening  46:  131.053 s,  +48 frames on 3 inputs, k =  11, residual +1.274 s
+    opening  47:  164.249 s,  +47 frames on 3 inputs, k =  14, residual -0.036 s
+    opening  48:   71.433 s,  +48 frames on 3 inputs, k =   6, residual -0.835 s
+    opening  49:  486.681 s,  +48 frames on 3 inputs, k =  42, residual +0.334 s
+    opening  51:  256.300 s,  +48 frames on 3 inputs, k =  22, residual -0.003 s
+    opening  52:  371.794 s,  +48 frames on 3 inputs, k =  32, residual +0.469 s
+    opening  52:  394.833 s,  -97 frames on 3 inputs, k =  34, residual +0.504 s
+    opening  53:  118.670 s,  +48 frames on 3 inputs, k =  10, residual +0.394 s
+    opening  54:  462.719 s,  +48 frames on 3 inputs, k =  40, residual -0.623 s
+    opening  55:  324.831 s,  +48 frames on 3 inputs, k =  28, residual -0.485 s
+    opening  56:  131.090 s,  +47 frames on 3 inputs, k =  11, residual +1.311 s
+    opening  57:   26.384 s,  +49 frames on 3 inputs, k =   2, residual +0.125 s
+    opening  59:   16.041 s,  +47 frames on 3 inputs, k =   1, residual +1.284 s
+    opening  59:   49.485 s,  +48 frames on 3 inputs, k =   4, residual +0.222 s
+    opening  60:  187.775 s,  +47 frames on 3 inputs, k =  16, residual +0.485 s
+    opening  61:  163.129 s,  +46 frames on 3 inputs, k =  14, residual -1.156 s
+    opening  62:  118.663 s,  +49 frames on 3 inputs, k =  10, residual +0.387 s
+    opening  63:  256.495 s,  +48 frames on 3 inputs, k =  22, residual +0.192 s
+    opening  64:  323.543 s,  +47 frames on 3 inputs, k =  28, residual -1.773 s
+  openings of 100 s under Linux on the lattice (events after 10 s):
+    slip_results_extpowerconnected_typeCcbl_NUC.jsonl, opening 2:   84.861 s,  +48 frames, k =   7, residual +1.091 s
+    slip_results_extpowerconnected_typeCcbl_NUC.jsonl, opening 7:   49.102 s,  +48 frames, k =   4, residual -0.161 s
+    slip_results_extpowerconnected_typeCcbl_NUC.jsonl, opening 9:   26.478 s,  +48 frames, k =   2, residual +0.219 s
+    slip_results_extpowerconnected_typeCcbl_NUC.jsonl, opening 10:   84.209 s,  +48 frames, k =   7, residual +0.439 s
+    slip_results_extpowerconnected_typeCcbl_NUC.jsonl, opening 12:   85.119 s,  +48 frames, k =   7, residual +1.349 s
+    slip_results_extpowerconnected_typeCcbl_NUC.jsonl, opening 13:   72.337 s,  +48 frames, k =   6, residual +0.069 s
+    slip_results_extpowerconnected_typeCcbl_NUC.jsonl, opening 15:   10.100 s,  +48 frames, k =   1, residual -4.657 s
+    slip_results_extpowerconnected_typeCcbl_NUC.jsonl, opening 16:   94.871 s,  +48 frames, k =   8, residual -0.401 s
+    slip_results_NOextpowerconnected_typeCcbl_NUC.jsonl, opening 2:   49.596 s,  +49 frames, k =   4, residual +0.333 s
+    slip_results_NOextpowerconnected_typeCcbl_NUC.jsonl, opening 3:   62.270 s,  +48 frames, k =   5, residual +1.505 s
+    slip_results_NOextpowerconnected_typeCcbl_NUC.jsonl, opening 4:   62.142 s,  +49 frames, k =   5, residual +1.377 s
+    slip_results_NOextpowerconnected_typeCcbl_NUC.jsonl, opening 5:   15.612 s,  +47 frames, k =   1, residual +0.855 s
+    within 0.776 s (the rms residual above) of a lattice point: 6 of 12; a time at random lies so near with chance 0.135, and 6 or more of 12 so near has chance 0.0027
+    within 2.18 s (the largest residual above) of a lattice point: 11 of 12; a time at random lies so near with chance 0.379, and 11 or more of 12 so near has chance 0.00018
+  openings of the other results files on the lattice (events after 10 s):
+    slip_results_first19.jsonl, opening 1:  164.269 s,  +48 frames, k =  14, residual -0.016 s
+    slip_results_first19.jsonl, opening 1:  463.785 s,  +72 frames, k =  40, residual +0.443 s
+    slip_results_first19.jsonl, opening 2:  117.987 s,  +48 frames, k =  10, residual -0.289 s
+    slip_results_first19.jsonl, opening 2:  875.736 s,  +47 frames, k =  76, residual -1.686 s
+    slip_results_first19.jsonl, opening 3:  359.341 s,  +49 frames, k =  31, residual -0.482 s
+    slip_results_first19.jsonl, opening 4:  348.531 s,  +48 frames, k =  30, residual +0.211 s
+    slip_results_first19.jsonl, opening 5:  544.927 s,  +48 frames, k =  47, residual +1.069 s
+    slip_results_first19.jsonl, opening 6:  118.356 s,  +48 frames, k =  10, residual +0.080 s
+    slip_results_first19.jsonl, opening 7:   39.062 s,  +49 frames, k =   3, residual +1.301 s
+    slip_results_first19.jsonl, opening 8:  476.968 s,  +47 frames, k =  41, residual +2.123 s
+    slip_results_first19.jsonl, opening 9:  324.797 s,  +48 frames, k =  28, residual -0.519 s
+    slip_results_first19.jsonl, opening 10:   16.089 s,  +47 frames, k =   1, residual +1.332 s
+    slip_results_first19.jsonl, opening 11:  140.896 s,  +48 frames, k =  12, residual -0.385 s
+    slip_results_first19.jsonl, opening 12:  900.575 s,  +48 frames, k =  78, residual +0.149 s
+    slip_results_first19.jsonl, opening 13:  117.827 s,  +47 frames, k =  10, residual -0.449 s
+    slip_results_first19.jsonl, opening 14:  599.885 s,  +47 frames, k =  52, residual -1.484 s
+    slip_results_first19.jsonl, opening 15:  141.205 s,  +48 frames, k =  12, residual -0.076 s
+    slip_results_first19.jsonl, opening 16:   38.744 s,  +48 frames, k =   3, residual +0.983 s
+    slip_results_first19.jsonl, opening 17:  209.575 s,  +48 frames, k =  18, residual -0.719 s
+    slip_results_first19.jsonl, opening 17: 1105.362 s,  +49 frames, k =  96, residual -2.104 s
+    slip_results_first19.jsonl, opening 18:  346.786 s,  +47 frames, k =  30, residual -1.534 s
+    slip_results_first19.jsonl, opening 19:  186.780 s,  +48 frames, k =  16, residual -0.510 s
+    within 0.776 s (the rms residual above) of a lattice point: 13 of 22; a time at random lies so near with chance 0.135, and 13 or more of 22 so near has chance 7.4e-07
+    within 2.18 s (the largest residual above) of a lattice point: 22 of 22; a time at random lies so near with chance 0.379, and 22 or more of 22 so near has chance 5.4e-10
