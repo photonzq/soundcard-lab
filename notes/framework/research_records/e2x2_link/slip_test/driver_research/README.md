@@ -29,6 +29,21 @@ sources, not measurements.
 - lib_xua CHANGELOG (https://github.com/xmos/lib_xua/blob/v5.5.0/CHANGELOG.rst): implicit feedback became the default
   in the older sc_usb_audio 6.13.0 (line 783); explicit feedback became the default again in lib_xua 3.2.0 (line 409).
 
+## The parts on the board, read from their markings
+
+- The XMOS chip: U30870C10 on line 1 and GT251001 on line 2. XMOS AN02037 (XCORE Part Number List, 2025-02-12),
+  Table 2, gives U30870C10 for XU208-128-TQ64-C10, XU208-128-TQ128-C10 and XU208-128-QF48-C10 (commercial,
+  500 MHz); the archived copy is
+  https://web.archive.org/web/20251011162546/https://www.xmos.com/download/XMOS-Part-Numbers-and-Part-Markings(1).pdf/
+  (xmos.com refuses scripted downloads). The XU208-128-QF48 datasheet's Figure 33 decodes line 1 as family U,
+  reserved 3, 08 logical cores, RAM $2^7$ KB, flash code 0 (none), grade C, speed 10, and line 2 as manufacturer GT,
+  year 25, week 10, reserved 01; Section 8.2 describes the boot from an external SPI flash.
+- A part marked UC25H040: by its 25-series name a 4-Mbit SPI flash, the XU208's boot memory; no datasheet found under
+  that marking.
+- An STM32G030 microcontroller (ST).
+- Dual op-amps in SOIC-8 marked OP1678 (Texas Instruments' OPA1678) and 33078 (an MC33078, made by several vendors).
+- A small 16-pin part marked 3710: not identified; searches for that marking on 16-pin audio parts found nothing.
+
 ## Linux, the kernel's USB audio driver (mainline v7.0; the computer runs Ubuntu's 7.0.0-44)
 
 - `sound/usb/endpoint.c`: `snd_usb_endpoint_start` submits no OUT transfer for an implicit-feedback playback unless

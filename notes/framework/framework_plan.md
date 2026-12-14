@@ -13128,10 +13128,17 @@ The slips of Section 70.4 have one size, about two packets, and leave every fram
 three steps under Windows do not look like them. The USB controller of the E2x2 and the two hosts' drivers explain a
 part of that.
 
-Topping names the E2x2's USB controller only as an XMOS chip [U5]; no part number or photo of the board is published.
-The device reports `bcdDevice` 1.13, the firmware version V1.13 that toppingctl's notes give for the E2x2 [U1], and
-its vendor ID 152a is Thesycon's [U9]. In an XMOS chip the USB audio buffering is firmware: the chip's USB PHY hands
-its data to software through ports [U6]. XMOS's reference firmware for USB audio, lib_xua [U7], keeps the host's
+Topping names the E2x2's USB controller only as an XMOS chip [U5] and publishes no part number. On the board the chip
+is marked U30870C10 and GT251001. XMOS's part list gives U30870C10 as the XU208-128 [U13], and the datasheet's marking
+scheme reads it as an xCORE-200 processor with eight logical cores, 128 KB of RAM, no flash of its own, commercial
+grade and 500 MIPS, and the second line as manufacturer GT, year 25 and week 10 [U6, Sections 14.1 and 15]. Without
+flash of its own it boots from an external SPI flash [U6, Section 8.2], on this board a part marked UC25H040, a
+4-Mbit serial flash by the 25-series naming whose maker we did not find. The board also carries an STM32G030
+microcontroller, two dual op-amps marked OP1678 (Texas Instruments' OPA1678) and 33078 (an MC33078), both in SOIC-8,
+and a small 16-pin part marked 3710 that we did not identify. The device reports `bcdDevice` 1.13, the firmware
+version V1.13 that toppingctl's notes give for the E2x2 [U1], and its vendor ID 152a is Thesycon's [U9]. In an XMOS
+chip the USB audio buffering is firmware: the chip's USB PHY hands its data to software through ports, and a library
+implements the USB device [U6, Section 10]. XMOS's reference firmware for USB audio, lib_xua [U7], keeps the host's
 playback in a FIFO of four packets of the largest size. When its read pointer reaches its write pointer it declares an
 underflow and sends silent samples to the converters, and it leaves the underflow only when the FIFO again holds one
 packet of the largest size; it keeps taking in the host's packets throughout, so the silence is inserted and nothing
@@ -13539,9 +13546,12 @@ would test it, and which to make is the user's choice:
 - [U5] Topping, E2x2 product page, the image "High-resolution production experience" ("E2x2 adopts the excellent XMOS
   chip"). https://topping.pro/e2x2/ (image
   https://upload.topping.pro/contents/2024/31/d7/4iew7yUK4ZlFZQvrEyWDiEXnBDJjyFpHRT7h06Xs.jpg)
-- [U6] XMOS, XU208-128-QF48 Datasheet (X010462, 2018), Section 10, USB PHY (the PHY's data reach the digital node
-  through ports; the USB device functions are a software library). Copy at
-  https://atta.szlcsc.com/upload/public/pdf/source/20260721/C1808D94D680285AC3FFD29DF56529DB.pdf
+- [U6] XMOS, XU208-128-QF48 Datasheet (X010462, 2018): Section 8.2, boot from SPI master (a READ from address 0 of
+  an external SPI flash); Section 10, USB PHY (the PHY's data reach the digital node through ports; a library, XUD,
+  implements the USB device); Section 14.1, Figure 33, part marking (line 1 family, logical cores, RAM, flash,
+  temperature and speed grade; line 2 manufacturer, year and week); Section 15, Figure 34, ordering information
+  (XU208-128-QF48-C10 marked U30870C10). The same die comes in TQ64 and TQ128 packages with the same marking [U13].
+  Copy at https://atta.szlcsc.com/upload/public/pdf/source/20260721/C1808D94D680285AC3FFD29DF56529DB.pdf
 - [U7] XMOS, lib_xua v3.5.1, `lib_xua/src/core/buffer/decouple/decouple.xc`: `BUFFER_PACKET_COUNT` (4) at line 46,
   `OUT_BUFFER_PREFILL` (one packet of the largest size) at line 57, the underflow's silent samples and its end at
   lines 236 to 256, the underflow condition at line 639.
@@ -13566,3 +13576,7 @@ would test it, and which to make is the user's choice:
 - [U12] Linux v7.0, `sound/usb/quirks.c` (`QUIRK_FLAG_PLAYBACK_FIRST`, the vendor entry for 152a with
   `QUIRK_FLAG_DSD_RAW` only) and `Documentation/sound/alsa-configuration.rst` (the `quirk_flags` parameter).
   https://github.com/torvalds/linux/blob/v7.0/sound/usb/quirks.c
+- [U13] XMOS, AN02037: XCORE Part Number List (XM-015269-PC v1.0.0, 2025-02-12), Table 2, XCORE200 (U30870C10:
+  XU208-128-TQ64-C10, -TQ128-C10 and -QF48-C10, commercial, 500 MHz, active).
+  https://www.xmos.com/download/XMOS-Part-Numbers-and-Part-Markings(1).pdf (archived copy:
+  https://web.archive.org/web/20251011162546/https://www.xmos.com/download/XMOS-Part-Numbers-and-Part-Markings(1).pdf/)
