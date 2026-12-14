@@ -229,7 +229,9 @@
         const text = summary.filter(Boolean).join(" · ");
         put(health, "textContent", text);
         put(health, "title", text + (input ? " · Input buffer " + input.buffer_frames + " frames" : ""));
-        const hasBreaks = !!(gaps || underruns || (m?.status && /\bbreaks\b/i.test(m.status)));
+        // the × also with the gateway's status of the input's runs of exact zeros, whose count it clears too (plan
+        // Section 70); the count itself is shown on the main page's Input panel only (the user's choice)
+        const hasBreaks = !!(gaps || underruns || (m?.status && /\bbreaks\b|\bexact zeros\b/i.test(m.status)));
         health.classList.toggle("status-warning", !!(gaps || underruns));  // (a toggle to the same state writes nothing)
         healthClear?.classList.toggle("slot-hidden", !hasBreaks);  // its room kept while hidden
 

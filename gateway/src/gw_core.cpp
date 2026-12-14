@@ -88,6 +88,25 @@ std::string gw_input_breaks_text(uint64_t gap_events, uint64_t discontinuities, 
     return out;
 }
 
+std::string gw_zero_runs_text(uint64_t count, int64_t last_channel, int64_t last_frames, double rate_hz) {
+    if (count == 0) return "";
+    std::string out = std::to_string(count) + (count == 1 ? " run" : " runs") +
+                      " of more than 10 exact zeros on the input since its counts were cleared";
+    if (last_channel > 0) {
+        out += "; the last: input " + std::to_string(last_channel) + ", " + std::to_string(last_frames) +
+               (last_frames == 1 ? " frame" : " frames");
+        if (rate_hz > 0.0) {
+            char ms[32];
+            std::snprintf(ms, sizeof ms, " (%.3g ms)", 1000.0 * static_cast<double>(last_frames) / rate_hz);
+            out += ms;
+        }
+    }
+    out += ". A suspicion only: an interface or a driver that replaces samples with silence gives such runs; the "
+           "samples are left as they are. The \xC3\x97 beside the counts in the header, or beside Zero runs in the main "
+           "page's Input panel, clears the count.";
+    return out;
+}
+
 void gw_lock() { G->mu.lock(); }
 void gw_unlock() { G->mu.unlock(); }
 
@@ -418,6 +437,8 @@ static void check_stream() {
     if (extra_tm < 0) extra_tm = 0;
     uint64_t warn = s.gap_events + static_cast<uint64_t>(extra_disc) + s.repeated_packets +
                     static_cast<uint64_t>(extra_tm) + s.refused_packets;
+    const ZeroRunTally& zr = G->zero_runs;
+    const uint64_t zr_count = zr.slot == slot && zr.generation == s.generation ? zr.count : 0;
     // The pages show the status only at "warning" or "error" (interfaces.md, Section 8.3), every page alike, so the
     // text names no part of one page; the counts go to status_detail, which the pages put in the status's tooltip.
     // An input that has given only exact zeros for 2 s, on every channel: a device or a system that withholds the
@@ -465,6 +486,11 @@ static void check_stream() {
         gw_set_status("running, with breaks in the input", "warning",
                       gw_input_breaks_text(s.gap_events, static_cast<uint64_t>(extra_disc), s.repeated_packets,
                                            static_cast<uint64_t>(extra_tm), s.refused_packets));
+    else if (zr_count != 0)
+        // runs of exact zeros on the input (engine event 25), a suspicion worded as one, after the breaks
+        // (framework_plan.md, Section 70; the user's choice)
+        gw_set_status("running, runs of exact zeros in the input", "warning",
+                      gw_zero_runs_text(zr_count, zr.last_channel, zr.last_frames, static_cast<double>(s.sample_rate)));
     else
         gw_set_status("running", "ok");
 }

@@ -93,6 +93,10 @@ void gw_set_status(const std::string& text, const std::string& level, const std:
 // 1 repeated packet"; discontinuities and time mismatches are those beyond one per stream session. Empty when all are 0.
 std::string gw_input_breaks_text(uint64_t gap_events, uint64_t discontinuities, uint64_t repeated_packets,
                                  uint64_t time_mismatches, uint64_t refused_packets);
+// The detail of "running, runs of exact zeros in the input" (framework_plan.md, Section 70): the count, the last run
+// that ended (channel 1-based, its length in frames and, with a rate above 0, in ms) and that it is a suspicion only.
+// Empty when the count is 0.
+std::string gw_zero_runs_text(uint64_t count, int64_t last_channel, int64_t last_frames, double rate_hz);
 
 // The lock (see above). gw_lock and gw_unlock are for threads the gateway did not start (the server's).
 void gw_lock();
