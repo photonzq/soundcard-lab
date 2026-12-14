@@ -736,10 +736,12 @@ python frontend/checks/loopback_slip_test.py --device E2x2 --rate 192000 --openi
 python frontend/checks/loopback_slip_test.py --summary slip_results.jsonl
 ```
 
-On Windows the E2x2's driver offers stereo devices only and refuses exclusive mode for playback, so the test there
-names the two devices, opens them in shared mode and records the analog loop (framework_plan.md, Section 70.5):
+On Windows the E2x2's driver offers stereo devices only, so the test there names the two devices and records the
+analog loop (framework_plan.md, Section 70.5). The driver accepts exclusive mode only at the rate set in its control
+panel, so `--rate` must equal that rate; `--shared` opens the devices in shared mode at whatever rate that is:
 
 ```
+python frontend/checks/loopback_slip_test.py --capture-device "Analog 1/2" --render-device "Playback 1/2" --rate 192000 --outputs 1 --inputs 1,2 --openings 30 --label "windows exclusive"
 python frontend/checks/loopback_slip_test.py --capture-device "Analog 1/2" --render-device "Playback 1/2" --shared --outputs 1 --inputs 1,2 --openings 30 --label windows
 ```
 

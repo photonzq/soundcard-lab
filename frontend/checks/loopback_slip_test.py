@@ -24,10 +24,10 @@ begins about 1 s after the streams start, so a slip in the first second is not s
 power messages during each opening are kept with it.
 
 On Windows the E2x2's driver offers stereo devices only ('Analog 1/2', 'Loopback 1/2', 'Loopback 3/4' for capture,
-'Playback 1/2', 'Playback 3/4', 'Playback 5/6' for render) and refuses exclusive mode for playback, and the engine opens
-one capture device, so name the two devices, open them in shared mode and stay within two channels, for the analog
-loop for example (Section 70.5)
-    --capture-device "Analog 1/2" --render-device "Playback 1/2" --shared --outputs 1 --inputs 1,2"""
+'Playback 1/2', 'Playback 3/4', 'Playback 5/6' for render) and accepts exclusive mode only at the rate set in its
+control panel, and the engine opens one capture device, so name the two devices, give that rate (or --shared) and
+stay within two channels, for the analog loop for example (Section 70.5)
+    --capture-device "Analog 1/2" --render-device "Playback 1/2" --rate 192000 --outputs 1 --inputs 1,2"""
 import argparse
 import json
 import math

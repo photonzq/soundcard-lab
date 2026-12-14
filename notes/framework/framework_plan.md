@@ -12769,7 +12769,7 @@ than 100 s tell the two apart: with `--seconds 600`, a constant rate of 0.0054 p
 first 20 s of each opening ($0.0054 \times 580 = 3.1$), and ten such openings, about 1.7 h with the pauses, would show
 whether the rate falls toward zero after a few minutes.
 
-### 70.5 On Windows the test runs on the E2x2's stereo devices and in shared mode
+### 70.5 On Windows the test runs on the E2x2's stereo devices, in exclusive mode only at the rate set in the driver's control panel
 
 The test's defaults fit the E2x2 under Linux, where it is one device with all its inputs and outputs, and they fail
 under Windows, where Topping's driver presents it otherwise. Three things had to change before the test ran there.
@@ -12810,6 +12810,19 @@ phase step, so the test still finds it, but the engine's counters then report on
 exchanges with it, not on the device's stream. Openings in shared mode under Windows therefore carry a label of their
 own and are not pooled with the exclusive-mode openings under Linux of Section 70.4; Section 72 compares the
 two.
+
+Later the same evening, with the E2x2 enumerated afresh (Windows' instance label had become '(3- E2x2)') and running at
+192 kHz, the engine opened 'Analog 1/2' and 'Playback 1/2' in exclusive mode at 192 kHz, both with 2 channels, while
+at 48 kHz it found no format that either device accepted. The driver therefore accepts exclusive mode at the rate the
+device runs at, which its control panel sets, and refuses every other rate. The first attempts above met the device
+at 44.1 kHz, where the capture device was accepted, and asked the render device for the 8 channels its mix format then
+reported, which it refused. Without `--shared`, and with `--rate` equal to the rate set in the control panel, the test
+runs in exclusive mode under Windows as well, which removes Windows' audio engine from the comparison that Section
+72.4 lists among the differences between the two systems:
+
+```
+python frontend/checks/loopback_slip_test.py --capture-device "Analog 1/2" --render-device "Playback 1/2" --rate 192000 --outputs 1 --inputs 1,2 --openings 30 --label "windows exclusive"
+```
 
 ## 71. The FIR filters run over blocks, 32 outputs per pass with fused multiply-adds
 
