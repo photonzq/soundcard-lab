@@ -1406,7 +1406,13 @@ const calibration = (k2, extra) => Object.assign({name: "bench", note: "", f_cal
 const calState = Object.assign(JSON.parse(JSON.stringify(baseState)), {calibration: calibration(null)});
 deliver(JSON.stringify(calState));
 const choose = sys => { elements.units.value = sys; fire("units"); };
-const texts = plot => { run(plot + ".ctx").texts = []; sandbox.requestDraw(); return run(plot + ".ctx").texts || []; };
+// what a plot draws, all of it: its margins painted again (keepAxes paints them only when they change; Section 9.9)
+const texts = plot => {
+    run(plot + ".ctx").texts = [];
+    run(plot + ".marginSig = null");
+    sandbox.requestDraw();
+    return run(plot + ".ctx").texts || [];
+};
 // The cells of a measurements row named "Label (unit)" or "Label (unit or unit)": the row of that label whose cells'
 // units are the ones named (the units sit in the cells now, Section 9.4), each cell as the page wrote it before the
 // fixed layout, the number alone, or with its unit where the row's channels differ in unit.
@@ -1974,6 +1980,18 @@ check("MAIN-17 (d): at +-0.001 FS the margin holds '-0.0010' (px, 7 x 7.2 + 10 r
 elements.vrange.value = "1"; fire("vrange");
 check("MAIN-17 (d) and Section 9.9: back at +-1 FS, a range chosen, the margin follows its labels again (px)",
       run("scopePlot.m.l"), 60, 0);
+// Section 9.9, keepAxes: drawn again with its axes unchanged, the scope paints its plot area alone (no tick label and
+// no unit, the texts of the margins); with its margins' record reset (as after a resize) it paints them again
+for (const [name, word] of [["scopePlot", "scope"], ["specPlot", "spectrum"]]) {
+    const all = texts(name).filter(t => /^[-\u2212]?\d/.test(t));
+    run(name + ".ctx").texts = [];
+    sandbox.requestDraw();
+    const again = (run(name + ".ctx").texts || []).filter(t => /^[-\u2212]?\d/.test(t));
+    check(`Section 9.9: the ${word} drawn in full has its tick labels (count)`, all.length > 3 ? 1 : 0, 1, 0);
+    check(`Section 9.9: drawn again with the same axes, the ${word} draws no tick label (count)`, again.length, 0, 0);
+    check(`Section 9.9: after its margins' record is reset the ${word} draws them all again (count)`,
+          texts(name).filter(t => /^[-\u2212]?\d/.test(t)).length, all.length, 0);
+}
 check("MAIN-17 (c): the spectrum heading's line carries its text as title (1 = yes)",
       elements["spec-info"].title === elements["spec-info"].textContent ? 1 : 0, 1, 0);
 

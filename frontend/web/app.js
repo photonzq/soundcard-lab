@@ -23,8 +23,9 @@ let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (c
 
 // The spectrum and the spectrogram share the right margin (the spectrogram's colour bar), so that in the waterfall
 // orientation their frequency axes line up.
-const scopePlot = new Plot($("scope"), 14, () => onResize("scope"));
-const specPlot = new Plot($("spectrum"), 70, () => onResize("spectrum"));
+// the two plots that stream paint only their plot areas while their axes stay (keepAxes; interfaces.md, Section 9.9)
+const scopePlot = new Plot($("scope"), 14, () => onResize("scope"), {keepAxes: true});
+const specPlot = new Plot($("spectrum"), 70, () => onResize("spectrum"), {keepAxes: true});
 const sgramPlot = new Plot($("spectrogram"), 70, () => onResize("spectrogram"));
 // the cross box's correlation and the spectrogram's slices (Section 51), drawn with their own data
 const corrPlot = new Plot($("corr-plot"), 10, () => drawMarked.now("corr"));

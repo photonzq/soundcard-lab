@@ -1328,16 +1328,13 @@ function drawTrend() {
     for (let u = Math.ceil((t0 - now) / k / xs - 1e-9) * xs; u <= (t0 + span - now) / k + xs * 1e-9; u += xs)
         P.gridX(X(now + u * k), fmt(u, xs));
     if (scales[0]) for (const v of ticks(scales[0])) P.gridY(scales[0].Y(v), tickText(scales[0], v));
-    P.frame(k === 60 ? "min" : timeAxis.unit, scales[0] ? scales[0].unit : axes.length ? axes[0].unit : "");
+    // the second axis's labels and unit in the right margin, painted with the margins (plot.js, marginText)
     if (scales[1]) {
-        c.fillStyle = cssVar("--text2");
-        c.textAlign = "left";
-        c.textBaseline = "middle";
-        for (const v of ticks(scales[1])) c.fillText(tickText(scales[1], v), P.m.l + P.pw + 6, P.m.t + scales[1].Y(v));
-        c.textBaseline = "bottom";
-        c.textAlign = "right";
-        c.fillText(scales[1].unit, P.m.l + P.pw, P.m.t - 5);
+        for (const v of ticks(scales[1]))
+            P.marginText(tickText(scales[1], v), P.m.l + P.pw + 6, P.m.t + scales[1].Y(v), "left", "middle");
+        P.marginText(scales[1].unit, P.m.l + P.pw, P.m.t - 5, "right", "bottom");
     }
+    P.frame(k === 60 ? "min" : timeAxis.unit, scales[0] ? scales[0].unit : axes.length ? axes[0].unit : "");
     P.clip();
     for (const tr of trend.traces) {
         const s = scales[axes.indexOf(axisOf.get(tr))], conv = convOf.get(tr);
@@ -1508,7 +1505,8 @@ $("mt-log-h").addEventListener("change", () => {  // hours on the page, 0.01 to 
 });
 ["mt-harm-on", "mt-harm-tone", "mt-harm-window"].forEach(id => $(id).addEventListener("change", sendHarmonics));
 trendBox.addEventListener("toggle", scheduleTrend);
-trendPlot = new Plot($("mt-tr-plot"), 16, () => requestDraw.now("trend"));  // at once after a resize
+trendPlot = new Plot($("mt-tr-plot"), 16, () => requestDraw.now("trend"),  // at once after a resize
+                     {keepAxes: true});  // it streams: only its plot area painted while its axes stay (Section 9.9)
 trendZoom = zoomButtons("mt-tr-plot", new Zoom(trendPlot, {onChange: scheduleTrend}));  // Section 9.8
 setInterval(trendTick, 1000);  // the time axis moves on while no values arrive
 setInterval(checkStale, 1000);

@@ -2394,6 +2394,18 @@ the margin of its own labels. Checks: `lockin_units_check.js` (the strip chart k
 shorter; after Clear it follows them again), `page_logic_check.js` (a range chosen back gives its own margin again)
 and `meters_page_check.js` (`labelMargin` with and without a key).
 
+With the plot area fixed, a plot that streams need not paint its axes at every frame. A `Plot` made with
+`keepAxes` (in `plot.js` and in `lockin.js`'s own) paints only its plot area in `begin()`, its background, and then
+the grid lines and traces the page draws into it; the tick labels, the units and a second axis's labels
+(`marginText`) are recorded, and `frame()` paints the margins again with them only when what they hold differs
+from the last frame painted into the canvas (its size, margins and colours, the texts and their places), after a
+resize, or when the last frame drew into them besides (a stale line wider than the plot area, which then waits for
+the margins to be painted). The backdrop is laid over whole pixels from the plot area's near edges to one pixel past
+its far ones, where the grid's last lines lie, so that a frame comes out pixel for pixel as a full repaint draws it
+(`keep_axes_bench.py`; performance_review.md, "Plot areas that stay put, and painting
+only the plot area"), and no text is drawn twice, which would thicken it on an opaque canvas. Opted in: the main page's scope and spectrum, the lock-in's strip chart and the
+Meters trend, the plots that redraw many times a second; every other plot paints whole, as before.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared

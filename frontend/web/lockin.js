@@ -110,9 +110,14 @@ class Plot {
     // The canvas is opaque and painted with the colour behind it (backdropOf), and its pixels per CSS pixel follow the
     // display settings (display.js: one in low-power drawing), whose change resizes it and draws it again, as plot.js
     // does.
-    constructor(canvas, marginRight, name) {
+    // keepAxes: only the plot area painted at each draw, the margins only when what they hold changed (plot.js, Plot;
+    // interfaces.md, Section 9.9)
+    constructor(canvas, marginRight, name, {keepAxes = false} = {}) {
         this.canvas = canvas;
         this.name = name;  // its name for requestDraw
+        this.keepAxes = keepAxes;
+        this.marginSig = null;  // what the margins hold as painted last (paintMargins)
+        this.outsideNow = this.outsideLast = false;
         this.ctx = canvas.getContext("2d", {alpha: false});
         this.m = {l: 60, r: marginRight, t: 20, b: 30};  // the unit of y above the plot area
         allPlots.push(this);
@@ -133,6 +138,7 @@ class Plot {
         this.backdrop = ScmDisplay.backdropOf(this.canvas);
         this.ctx.fillStyle = this.backdrop;  // a new size empties the canvas, black when opaque: never shown so
         this.ctx.fillRect(0, 0, this.w, this.h);
+        this.marginSig = null;  // the margins emptied with it
     }
 
     get pw() { return Math.max(1, this.w - this.m.l - this.m.r); }
@@ -141,6 +147,23 @@ class Plot {
     begin() {
         const c = this.ctx;
         this.lastLabelY = this.lastLabelXEnd = undefined;  // label thinning starts afresh (roomX, roomY)
+        this.outsideLast = this.outsideNow;  // the last frame drew into the margins besides them (stale)
+        this.outsideNow = false;
+        if (this.keepAxes) {
+            // only the plot area (interfaces.md, Section 9.9); the backdrop first over whole pixels from its near edges
+            // to one pixel past its far ones, where the grid's last lines lie, so that its anti-aliased edges and those
+            // lines come out as a full repaint gives them
+            this.marginOps = [];
+            this.marginLate = [];
+            this.framed = false;
+            const L = Math.floor(this.m.l), T = Math.floor(this.m.t);
+            c.fillStyle = this.backdrop;
+            c.fillRect(L, T, Math.ceil(this.m.l + this.pw) + 1 - L, Math.ceil(this.m.t + this.ph) + 1 - T);
+            c.fillStyle = cssVar("--plot");
+            c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
+            c.font = FONT;
+            return;
+        }
         c.fillStyle = this.backdrop;  // the canvas is opaque: the colour behind it instead of clearing
         c.fillRect(0, 0, this.w, this.h);
         c.fillStyle = cssVar("--plot");
@@ -153,6 +176,7 @@ class Plot {
         c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
         c.beginPath(); c.moveTo(X, this.m.t); c.lineTo(X, this.m.t + this.ph); c.stroke();
         if (!this.roomX(X, label)) return;
+        if (this.keepAxes) { this.marginOps.push(["t", label, X, this.m.t + this.ph + 6, "center", "top"]); return; }
         c.fillStyle = cssVar("--text2"); c.textAlign = "center"; c.textBaseline = "top";
         c.fillText(label, X, this.m.t + this.ph + 6);
     }
@@ -162,6 +186,7 @@ class Plot {
         c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
         c.beginPath(); c.moveTo(this.m.l, Y); c.lineTo(this.m.l + this.pw, Y); c.stroke();
         if (!this.roomY(Y)) return;
+        if (this.keepAxes) { this.marginOps.push(["t", label, this.m.l - 6, Y, "right", "middle"]); return; }
         c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "middle";
         c.fillText(label, this.m.l - 6, Y);
     }
@@ -186,10 +211,51 @@ class Plot {
         const c = this.ctx;
         c.strokeStyle = cssVar("--frame"); c.lineWidth = 1;
         c.strokeRect(this.m.l + 0.5, this.m.t + 0.5, this.pw - 1, this.ph - 1);
-        c.fillStyle = cssVar("--text2"); c.textAlign = "left"; c.textBaseline = "top";
-        c.fillText(yUnit, this.m.l, 4);
-        c.textAlign = "right";
-        c.fillText(xUnit, this.m.l + this.pw, this.m.t + this.ph + 18);
+        const units = [["t", yUnit, this.m.l, 4, "left", "top"],
+                       ["t", xUnit, this.m.l + this.pw, this.m.t + this.ph + 18, "right", "top"]];
+        if (this.keepAxes) this.paintMargins(units);
+        else for (const op of units) this.marginDraw(op);
+    }
+
+    // A text in a margin, as an operation ["t", text, x, y, align, baseline], in the secondary text colour.
+    marginDraw([, text, x, y, align, baseline]) {
+        const c = this.ctx;
+        c.font = FONT;
+        c.fillStyle = cssVar("--text2");
+        c.textAlign = align; c.textBaseline = baseline;
+        c.fillText(text, x, y);
+    }
+
+    // A text in a margin, such as a second axis's labels: kept with the margins under keepAxes, else drawn at once.
+    marginText(text, x, y, align, baseline) {
+        const op = ["t", text, x, y, align, baseline];
+        if (this.keepAxes) this.marginOps.push(op); else this.marginDraw(op);
+    }
+
+    // keepAxes (interfaces.md, Section 9.9): the margins painted again, with the labels and units recorded since
+    // begin(), only when what they hold differs from the last frame painted into this canvas (its size, margins and
+    // colours, the texts and their places), or when the last frame drew into them besides (a stale line wider than the
+    // plot area); otherwise they stay as painted. A text drawn twice on an opaque canvas would thicken, so the texts are
+    // drawn only with their margins.
+    paintMargins(units) {
+        const c = this.ctx, ops = this.marginOps.concat(units);
+        const sig = [this.w, this.h, this.dpr, this.m.l, this.m.r, this.m.t, this.m.b, this.backdrop, cssVar("--text2"),
+                     ...ops.map(op => op.join("\u0001"))].join("\u0002");
+        if (sig !== this.marginSig || c !== this.marginCtx || this.outsideLast) {
+            const L = Math.floor(this.m.l), T = Math.floor(this.m.t);
+            // from one pixel past the plot area's far edges: that band is begin()'s, with the grid's last lines
+            const R = Math.ceil(this.m.l + this.pw) + 1, B = Math.ceil(this.m.t + this.ph) + 1;
+            c.fillStyle = this.backdrop;
+            c.fillRect(0, 0, this.w, T);
+            c.fillRect(0, B, this.w, this.h - B);
+            c.fillRect(0, T, L, B - T);
+            c.fillRect(R, T, this.w - R, B - T);
+            for (const op of ops) this.marginDraw(op);
+            this.marginSig = sig;
+            this.marginCtx = c;
+        }
+        this.framed = true;
+        for (const draw of this.marginLate) draw();
     }
 
     clip() {
@@ -246,11 +312,21 @@ class Plot {
         const text = texts.find(t => width(t) <= this.w - 4) ?? texts[texts.length - 1];
         const w = width(text);
         const x = Math.min(Math.max(this.m.l + this.pw / 2, w / 2 + 2), this.w - w / 2 - 2);
-        c.fillStyle = cssVar("--plot");
-        c.fillRect(x - w / 2, this.m.t + 2, w, 18);
-        c.fillStyle = cssVar("--error");
-        c.textAlign = "center"; c.textBaseline = "top";
-        c.fillText(text, x, this.m.t + 5);
+        const draw = () => {
+            c.font = FONT;
+            c.fillStyle = cssVar("--plot");
+            c.fillRect(x - w / 2, this.m.t + 2, w, 18);
+            c.fillStyle = cssVar("--error");
+            c.textAlign = "center"; c.textBaseline = "top";
+            c.fillText(text, x, this.m.t + 5);
+        };
+        // keepAxes: a line beyond the plot area reaches into the margins, which the next frame paints again; before
+        // frame() it waits until the margins are painted (paintMargins)
+        if (this.keepAxes && (x - w / 2 < this.m.l || x + w / 2 > this.m.l + this.pw)) {
+            this.outsideNow = true;
+            if (!this.framed) { this.marginLate.push(draw); return; }
+        }
+        draw();
     }
 }
 
@@ -930,7 +1006,7 @@ let stripScale = "auto", stripScaleIn = "FS";
 const STRIP_SCALES = steps125(1e-9, 10);
 const STRIP_SPANS = steps125(1, 10000);  // the strip chart's time span (s): the field's least value is 1 s
 let refreshStripX = () => {}, refreshStripY = () => {};  // set with the controls, at the end of the file
-const strip = new Plot($("li-strip"), 14, "strip");
+const strip = new Plot($("li-strip"), 14, "strip", {keepAxes: true});  // it streams: its margins kept (Section 9.9)
 const polar = new Plot($("li-polar"), 14, "polar");
 const phasor = new Plot($("li-phasor"), 8, "phasor");
 // Zooming (interfaces.md, Section 9.8): the strip chart, whose time streams (its view is kept in the history's times,
