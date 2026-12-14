@@ -8,8 +8,9 @@ cable, rate, host load) can be compared with --summary: per condition the share 
 interval, the slips' times after the streams started and their sizes, and Fisher's exact test between each pair of
 conditions.
 
-    python frontend/checks/loopback_slip_test.py [--device E2x2] [--rate 192000] [--openings 30] [--seconds 100]
-        [--outputs 1,3] [--inputs 1,2,3] [--freq 1000] [--dbfs -10] [--label NAME] [--results FILE] [--pause 3]
+    python frontend/checks/loopback_slip_test.py [--device E2x2] [--capture-device NAME] [--render-device NAME]
+        [--rate 192000] [--openings 30] [--seconds 100] [--outputs 1,3] [--inputs 1,2,3] [--freq 1000] [--dbfs -10]
+        [--label NAME] [--results FILE] [--pause 3]
     python frontend/checks/loopback_slip_test.py --summary FILE
 
 It prints a line when each opening starts and one when it ends (its result and where it was appended), and between them
@@ -20,7 +21,12 @@ sound on those outputs only, starts the engine itself (SCM_ENGINE_BIN names anot
 checks) in exclusive mode on the interface whose name contains --device, and refuses to start while another engine
 runs. The tone's frequency must divide the rate (192 frames a cycle at 1 kHz and 192 kHz). The recording of an opening
 begins about 1 s after the streams start, so a slip in the first second is not seen. On Linux the kernel's USB and
-power messages during each opening are kept with it."""
+power messages during each opening are kept with it.
+
+On Windows the E2x2's driver offers stereo devices only ('Analog 1/2', 'Loopback 1/2', 'Loopback 3/4' for capture,
+'Playback 1/2', 'Playback 3/4', 'Playback 5/6' for render), and the engine opens one capture device, so name the two
+devices and stay within two channels, for the analog loop for example
+    --capture-device "Analog 1/2" --render-device "Playback 1/2" --outputs 1 --inputs 1,2"""
 import argparse
 import json
 import math
@@ -125,11 +131,11 @@ def kernel_messages(since):
 def one_opening(a, engine_path, report=None):
     rec = {"label": a.label, "started": datetime.now().isoformat(timespec="seconds"), "rate": a.rate, "freq": a.freq,
            "dbfs": a.dbfs, "seconds": a.seconds, "outputs": a.outputs, "inputs": a.inputs, "device": a.device,
-           "system": platform.system()}
+           "capture_name": a.capture_device, "render_name": a.render_device, "system": platform.system()}
     since = time.strftime("%Y-%m-%d %H:%M:%S")
     elog = tempfile.TemporaryFile(mode="w+")
-    eng = subprocess.Popen([str(engine_path), "--capture-device", a.device, "--render-device", a.device, "--rate",
-                            str(a.rate)], stdout=elog, stderr=subprocess.STDOUT)
+    eng = subprocess.Popen([str(engine_path), "--capture-device", a.capture_device, "--render-device",
+                            a.render_device, "--rate", str(a.rate)], stdout=elog, stderr=subprocess.STDOUT)
     e = None
     try:
         t0 = time.monotonic()
@@ -143,7 +149,12 @@ def one_opening(a, engine_path, report=None):
             except (EngineGone, FileNotFoundError, ValueError, OSError):
                 time.sleep(0.2)
         if e is None:
-            rec["failed"] = "the engine did not start"
+            code = eng.poll()
+            elog.flush()
+            elog.seek(0)
+            said = " | ".join(ln.strip() for ln in elog.read().splitlines()[-6:] if ln.strip())
+            rec["failed"] = ("the engine did not start" + (f" (it exited with {code})" if code is not None else "")
+                             + (f"; it said: {said}" if said else ""))
             return rec
         slots = {}
         t0 = time.monotonic()
@@ -153,7 +164,10 @@ def one_opening(a, engine_path, report=None):
                      if int(s["in_use"]) and int(s["write_count"]) > 0}
             time.sleep(0.1)
         if len(slots) < 2:
-            rec["failed"] = "the engine did not open both streams on the device"
+            names = {nm: bytes(st["streams"][k]["device_name"]).rstrip(b"\x00").decode(errors="replace")
+                     for nm, k in slots.items()}
+            rec["failed"] = ("the engine did not open both streams (opened: "
+                             + (", ".join(f"{nm} '{v}'" for nm, v in names.items()) or "none") + ")")
             return rec
         st = e.state()
         for name, k in slots.items():
@@ -165,7 +179,9 @@ def one_opening(a, engine_path, report=None):
             return rec
         cap, ren = e.stream(slots["capture"]), e.stream(slots["render"])
         if max(a.inputs) > cap.channels or max(a.outputs) > ren.channels:
-            rec["failed"] = f"the device has {cap.channels} inputs and {ren.channels} outputs"
+            rec["failed"] = (f"the capture device '{rec['capture_device']}' has {cap.channels} inputs and the "
+                             f"render device '{rec['render_device']}' {ren.channels} outputs; choose --inputs and "
+                             f"--outputs within them (on Windows the E2x2's driver offers stereo devices only)")
             return rec
         fields = ("gap_events", "gap_frames", "refused_packets", "discontinuities", "timestamp_errors",
                   "silent_packets", "repeated_packets", "position_corrections", "time_mismatches")
@@ -404,6 +420,10 @@ def channel_list(text):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--device", default="E2x2", help="a word of the interface's name")
+    ap.add_argument("--capture-device", help="part of the input device's name, if it differs from --device "
+                    "(on Windows the E2x2's driver names them 'Analog 1/2', 'Loopback 1/2', ...)")
+    ap.add_argument("--render-device", help="part of the output device's name, if it differs from --device "
+                    "(on Windows 'Playback 1/2', ...)")
     ap.add_argument("--rate", type=int, default=192000)
     ap.add_argument("--openings", type=int, default=30)
     ap.add_argument("--seconds", type=float, default=100.0, help="recording per opening")
@@ -416,6 +436,8 @@ def main():
     ap.add_argument("--pause", type=float, default=3.0, help="seconds between openings")
     ap.add_argument("--summary", metavar="FILE", help="summarise a results file instead of measuring")
     a = ap.parse_args()
+    a.capture_device = a.capture_device or a.device
+    a.render_device = a.render_device or a.device
     if a.summary:
         summary(a.summary)
         return 0
@@ -428,7 +450,9 @@ def main():
     engine_path = programs.engine_dir() / programs.ENGINE
     results = Path(a.results).resolve()
     held = sum(1 for ln in results.read_text(encoding="utf-8").splitlines() if ln.strip()) if results.exists() else 0
-    print(f"Slip test: {a.openings} openings of {a.seconds:g} s each at {a.rate} Hz on '{a.device}', {a.freq} Hz at "
+    where_dev = (f"'{a.device}'" if a.capture_device == a.render_device == a.device else
+                 f"capture '{a.capture_device}' and render '{a.render_device}'")
+    print(f"Slip test: {a.openings} openings of {a.seconds:g} s each at {a.rate} Hz on {where_dev}, {a.freq} Hz at "
           f"{a.dbfs:g} dBFS on outputs {a.outputs}, recording inputs {a.inputs}", flush=True)
     print(f"  engine:  {engine_path}", flush=True)
     print(f"  label:   '{a.label}'", flush=True)
