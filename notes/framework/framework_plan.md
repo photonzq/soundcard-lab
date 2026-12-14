@@ -12203,7 +12203,7 @@ subscription every 2 s; [U1] does not describe a subscription for the E2x2. Tabl
 section needs.
 
 *Table 130. Registers of the E2x2's HID channel that matter here, as published in [U1]; none was sent on this unit,
-and the meters were read on it under Windows (Section 66.5).*
+and the meters and 11 01 were read on it under Windows (Section 66.5).*
 
 | Group, parameter | Value | Direction | Meaning |
 |---|---|---|---|
@@ -12227,10 +12227,9 @@ controls as the manual describes them [U14]. The large knob printed MONITOR sets
 signal to the speakers. The smaller knob printed INPUT and PLAYBACK at its two ends, which the manual calls the
 monitor mix knob and [U1] calls Monitor Mix, sets the balance between the live inputs and the computer's playback in
 the direct monitoring while MON is lit; by the manual it does not change what the E2x2 sends to the computer. Only
-this mix knob has a published register, 11 01. No source gives a register for the MONITOR knob, and none says whether
-it acts before or after the device's digital meters of the line outputs; the registers 31 01 and 31 02 [U1] set a
-digital line output level from the host and are not tied to the knob. Whether the MONITOR knob is analog or reports
-anything on the HID channel is for a read with the controls moved to show (Sections 66.4 and 66.5).
+this mix knob has a published register, 11 01, and its frames were read on this unit (Section 66.5). The MONITOR knob
+is an analog control of the line output's level, as the user knows from the device; no source gives a register for
+it, and the registers 31 01 and 31 02 [U1], which set a digital line output level from the host, are not tied to it.
 In this section "the mix knob" is always the INPUT and PLAYBACK knob, never MONITOR.
 
 *Table 146. The E2x2's front-panel controls, as printed and as the manual describes them (page 2, items 1 to 12)
@@ -12241,8 +12240,8 @@ In this section "the mix knob" is always the INPUT and PLAYBACK knob, never MONI
 | The two input gain knobs, without a label (4) | The gain of the microphone, instrument or line input of IN1 and IN2 | None published; 21 04 and 22 04 set a digital input gain from the host and are not tied to the knobs |
 | MON, one per input (5) | Direct monitoring: that input straight to the headphone output, mono to both sides, without delay | 21 01, 22 01, reported on change |
 | INST (2) and 48V (3), one each per input | Line or instrument input; phantom power on the XLR socket | 21 03, 22 03; 21 02, 22 02 |
-| MONITOR, the large knob (8) | The level of the rear LINE OUT, to the speakers | None published |
-| The mix knob, printed INPUT and PLAYBACK (9) | While MON is lit, the balance between the live inputs and the computer's playback; not the level sent to the computer | 11 01, 0 to 100, reported when it turns |
+| MONITOR, the large knob (8) | The level of the rear LINE OUT, to the speakers | None: an analog level control, as the user knows from the device |
+| The mix knob, printed INPUT and PLAYBACK (9) | While MON is lit, the balance between the live inputs and the computer's playback; not the level sent to the computer | 11 01, 0 to 100, one frame per step while it turns (read under Windows, Section 66.5) |
 | The headphone volume knob, the headphone symbol (10) | The headphone level | None: analog |
 | GAIN (12) | The headphone gain, low or high | 11 02, the phone output's level, +17 or 0 dBu |
 
@@ -12285,7 +12284,8 @@ The vendor's application and the program would both write the same registers [U1
 
 Three steps, in this order, would confirm Table 130 on this unit. First, read the HID interface passively while
 pressing MON and turning the knobs, sending nothing: on Linux with the udev rule in place, on Windows with nothing
-installed (`hid_windows_probe.py`, which has read the idle frame and the meters so far, Section 66.5). Second, to see what the vendor's
+installed (`hid_windows_probe.py` and `hid_windows_watch.py`, which have read the idle frame, the meters and the mix
+knob so far, Section 66.5). Second, to see what the vendor's
 application sends for one of its settings, record the USB traffic of that application on its own computer (on Windows
 with USBPcap and Wireshark, filtered on interface 4's endpoints 0x02 and 0x82). Third, only then send frames, one
 register at a time, never 21 02 or 22 02 (phantom power), never 1a 03 (the flash memory), and never anything to
@@ -12331,9 +12331,16 @@ during the read, as a steady signal from the running engine would leave them. Wh
 the vendor's application was not separated, since that application stays open on this computer; [U2] reports that the
 M62 reports only while the host repeats a subscription every 2 s.
 
-**What is left to check under Windows.** A read while MON is pressed and the mix knob and the MONITOR knob are
-turned, one after the other, the first step of Section 66.4 for the controls, which also shows whether the MONITOR
-knob reports anything or moves the line outputs' meters (Table 146), and only after it any write: an output report of 17 bytes with `WriteFile`, which goes
+**The mix knob reports each step while it turns.** In a second read of 90 s, during which the user turned the mix knob
+back and forth (`hid_windows_watch.py`, which prints each register whose value changes, with its time), register 11 01
+arrived 99 times, between 4.2 and 11.4 s after the start: once for each change of its value and never while the knob
+rested. The value ran between 34 and 75 on its scale of 0 to 100, in steps of 1 or 2, and the changes came 12 ms to a
+few hundred milliseconds apart, with a median of 44 ms (`hid_watch_summary.py`). Every CRC matched [U1]. The meters
+kept their values throughout, those of the line outputs at $-0.9$ dB. The knob was read, as the meters were, while the
+vendor's application ran.
+
+**What is left to check under Windows.** A read while MON is pressed, which completes the first step of Section
+66.4 for the controls, and only after it any write: an output report of 17 bytes with `WriteFile`, which goes
 out on the interrupt endpoint 0x02. The vendor's application would then write the same registers as the program [U1].
 
 ## 67. Two hours at 192 kHz on the E2x2 without a slip of the alignment
