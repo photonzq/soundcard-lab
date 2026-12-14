@@ -1,0 +1,25 @@
+case  library  level  input  mean_bytes  code_ms  decode_ms
+infinite_2ms  brotli 1.2.0  1  raw  46312  0.5872  1.0347
+infinite_2ms  brotli 1.2.0  1  zero-run  47564  0.2123  0.2529
+infinite_2ms  brotli 1.2.0  4  raw  43596  1.5434  0.8293
+infinite_2ms  brotli 1.2.0  4  zero-run  43868  1.0656  0.2750
+infinite_2ms  brotli 1.2.0  6  raw  37790  2.6891  0.9372
+infinite_2ms  brotli 1.2.0  6  zero-run  37471  1.9161  0.3872
+records32_1ms  brotli 1.2.0  1  raw  9288  0.2320  0.6026
+records32_1ms  brotli 1.2.0  1  zero-run  8188  0.1045  0.1082
+records32_1ms  brotli 1.2.0  4  raw  7664  0.9238  0.7178
+records32_1ms  brotli 1.2.0  4  zero-run  7542  0.4208  0.1049
+records32_1ms  brotli 1.2.0  6  raw  6127  1.1448  0.7166
+records32_1ms  brotli 1.2.0  6  zero-run  6225  0.6149  0.1069
+records32_2ms  brotli 1.2.0  1  raw  21405  0.3645  0.7018
+records32_2ms  brotli 1.2.0  1  zero-run  21431  0.2199  0.2289
+records32_2ms  brotli 1.2.0  4  raw  18562  1.5155  0.7878
+records32_2ms  brotli 1.2.0  4  zero-run  18485  0.9148  0.2239
+records32_2ms  brotli 1.2.0  6  raw  16280  2.3749  0.7788
+records32_2ms  brotli 1.2.0  6  zero-run  16384  1.6399  0.2376
+records32_2ms_sample_map  brotli 1.2.0  1  raw  22956  0.3456  0.7011
+records32_2ms_sample_map  brotli 1.2.0  1  zero-run  22760  0.1943  0.2125
+records32_2ms_sample_map  brotli 1.2.0  4  raw  20456  1.4090  0.7811
+records32_2ms_sample_map  brotli 1.2.0  4  zero-run  20289  0.8272  0.2066
+records32_2ms_sample_map  brotli 1.2.0  6  raw  18695  2.2065  0.7893
+records32_2ms_sample_map  brotli 1.2.0  6  zero-run  18560  1.4934  0.2392

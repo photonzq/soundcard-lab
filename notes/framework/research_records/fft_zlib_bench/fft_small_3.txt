@@ -1,0 +1,28 @@
+# FFTW fftw-3.3.10-sse2-avx-avx2-avx2_128
+# PFFFT variant AVX/x86_64_v3
+# MKL Intel(R) oneAPI Math Kernel Library Version 2025.0-Product Build 20241009 for Intel(R) 64 architecture applications
+N  engine  ns/transform  ns/(N log2 N)  error
+16  pocketfft  73.9  1.1553  0.00e+00
+16  pocketfft, no reordering  69.2  1.0815  0.00e+00
+16  FFTW 3.3.10  21.0  0.3287  5.86e-17
+16  PFFFT  no plan
+16  KissFFT  54.8  0.8558  1.21e-16
+16  MKL 2025.0  29.9  0.4675  2.93e-17
+32  pocketfft  126.3  0.7894  0.00e+00
+32  pocketfft, no reordering  119.0  0.7436  0.00e+00
+32  FFTW 3.3.10  44.9  0.2803  6.44e-17
+32  PFFFT  30.9  0.1930  1.15e-16
+32  KissFFT  96.4  0.6026  2.88e-16
+32  MKL 2025.0  46.1  0.2879  8.15e-17
+64  pocketfft  191.9  0.4997  0.00e+00
+64  pocketfft, no reordering  175.1  0.4559  0.00e+00
+64  FFTW 3.3.10  74.2  0.1932  1.93e-16
+64  PFFFT  58.4  0.1522  1.93e-16
+64  KissFFT  256.0  0.6667  2.23e-16
+64  MKL 2025.0  67.6  0.1762  9.73e-17
+128  pocketfft  390.1  0.4354  0.00e+00
+128  pocketfft, no reordering  353.9  0.3950  0.00e+00
+128  FFTW 3.3.10  123.1  0.1373  2.03e-16
+128  PFFFT  93.0  0.1038  2.52e-16
+128  KissFFT  467.0  0.5212  3.18e-16
+128  MKL 2025.0  118.0  0.1317  1.87e-16

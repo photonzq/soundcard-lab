@@ -1,0 +1,17 @@
+case  library  level  input  mean_bytes  code_ms  decode_ms
+infinite_2ms  zstd 1.5.7  1  raw  46718  0.3101  0.0927
+infinite_2ms  zstd 1.5.7  1  zero-run  47335  0.1463  0.0582
+infinite_2ms  zstd 1.5.7  3  raw  43852  0.4706  0.1553
+infinite_2ms  zstd 1.5.7  3  zero-run  45172  0.3330  0.0710
+records32_1ms  zstd 1.5.7  1  raw  8520  0.1595  0.0849
+records32_1ms  zstd 1.5.7  1  zero-run  8081  0.0627  0.0363
+records32_1ms  zstd 1.5.7  3  raw  7815  0.1860  0.1046
+records32_1ms  zstd 1.5.7  3  zero-run  7517  0.0809  0.0355
+records32_2ms  zstd 1.5.7  1  raw  21456  0.2864  0.1136
+records32_2ms  zstd 1.5.7  1  zero-run  20679  0.1566  0.0820
+records32_2ms  zstd 1.5.7  3  raw  19478  0.3370  0.1437
+records32_2ms  zstd 1.5.7  3  zero-run  19226  0.2102  0.0813
+records32_2ms_sample_map  zstd 1.5.7  1  raw  22549  0.2759  0.1064
+records32_2ms_sample_map  zstd 1.5.7  1  zero-run  21808  0.1387  0.0715
+records32_2ms_sample_map  zstd 1.5.7  3  raw  21265  0.3244  0.1355
+records32_2ms_sample_map  zstd 1.5.7  3  zero-run  20815  0.1983  0.0711

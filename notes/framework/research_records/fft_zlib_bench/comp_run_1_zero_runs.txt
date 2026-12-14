@@ -1,0 +1,5 @@
+case  library  level  input  mean_bytes  code_ms  decode_ms
+infinite_2ms  zero-run  -  raw  54794  0.0971  0.0107
+records32_1ms  zero-run  -  raw  19908  0.0739  0.0099
+records32_2ms  zero-run  -  raw  45937  0.1176  0.0179
+records32_2ms_sample_map  zero-run  -  raw  41403  0.1050  0.0150

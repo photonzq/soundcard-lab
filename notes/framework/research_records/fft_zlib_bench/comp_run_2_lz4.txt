@@ -1,0 +1,9 @@
+case  library  level  input  mean_bytes  code_ms  decode_ms
+infinite_2ms  LZ4 1.9.4  default  raw  53267  0.1858  0.0433
+infinite_2ms  LZ4 1.9.4  default  zero-run  48810  0.1177  0.0381
+records32_1ms  LZ4 1.9.4  default  raw  12166  0.1127  0.0469
+records32_1ms  LZ4 1.9.4  default  zero-run  10024  0.0417  0.0257
+records32_2ms  LZ4 1.9.4  default  raw  28003  0.1915  0.0637
+records32_2ms  LZ4 1.9.4  default  zero-run  25570  0.1037  0.0521
+records32_2ms_sample_map  LZ4 1.9.4  default  raw  28287  0.1850  0.0587
+records32_2ms_sample_map  LZ4 1.9.4  default  zero-run  25744  0.0896  0.0437
