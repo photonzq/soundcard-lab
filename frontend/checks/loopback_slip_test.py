@@ -268,7 +268,8 @@ def slips_of(rec):
     merged = []
     for t, s, name in found:
         if merged and abs(t - merged[-1]["t_s"]) <= 0.1 and merged[-1]["frames"] == s:
-            merged[-1]["inputs"].append(name)
+            if name not in merged[-1]["inputs"]:  # an input with two events in the 0.1 s is listed once
+                merged[-1]["inputs"].append(name)
         else:
             merged.append({"t_s": t, "frames": s, "packets": round(s / (rec["rate"] * PACKET_S), 3), "inputs": [name]})
     for m in merged:
