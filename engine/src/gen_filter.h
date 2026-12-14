@@ -50,6 +50,11 @@ constexpr uint32_t kGfMaxSections = 48;
 constexpr uint32_t kGfMaxParallel = 8;
 constexpr uint32_t kGfMaxTaps = 4095;        // any length up to it, symmetric or not (plan Section 64)
 constexpr uint32_t kGfMaxStreamTaps = 1023;  // the streaming kinds (plan, Eq. 92)
+// The streaming filter works on blocks of at most this many frames (gf_stream_block; the render loop's own pieces).
+constexpr uint32_t kGfBlock = 256;
+// Frames of room after a stream's FIR history: the newest taps - 1 inputs move to the buffer's start only when a block
+// would pass its end, once in at least this many frames.
+constexpr uint32_t kGfHistoryRoom = 8192;
 
 // One filter: `sections` sections (b0, b1, b2, a1, a2; a0 = 1), the last `parallel` of them summed, then `taps` taps.
 // Immutable once built; allocated in one block with std::malloc.
@@ -69,11 +74,11 @@ struct GfStream {
     uint32_t sections;
     uint32_t parallel;
     uint32_t taps;
-    uint32_t pos;   // the FIR history's position
+    uint32_t wpos;  // where the FIR's next input goes in `lin`; the taps - 1 inputs before it are its history
     double* sos;    // sections x 5
     double* state;  // sections x 2, transposed direct form II
     double* fir;    // taps
-    double* hist;   // 2 x taps: each value twice, so that the newest `taps` values are contiguous from pos
+    double* lin;    // taps - 1 + kGfHistoryRoom inputs of the FIR, oldest first (plan Section 72)
 };
 
 // The filter's part of a source (generator.h, Source::gf). All zero: no filter.
@@ -131,10 +136,14 @@ double gf_dc_gain(GfSource* f, uint64_t n);
 // Step k of a stepped sine: |H(f_k)| sin(phase + arg H(f_k)); the pilot's filtered value at frame `rel` of it.
 double gf_step_sin(const GfSource* f, uint32_t k, uint64_t phase);
 double gf_pilot_value(const GfSource* f, uint64_t rel);
-// A streaming source's value x at index n through its filter (and the cross-fade, and the fade after its end).
+// A streaming source's values x[i] at indices n0 + i, i < count, through its filter (and the cross-fade, and the fade
+// after its end), into y[i] (not x): the same as gf_stream_value frame by frame, the FIR over the whole block at once.
+void gf_stream_block(GfSource* f, const Source* s, uint64_t n0, uint32_t count, const double* x, double* y);
+// The same for one frame.
 double gf_stream_value(GfSource* f, const Source* s, uint64_t n, double x);
-// Run a stream on one value (also for checks).
+// Run a stream on one value, or on n values x into y (not x); the same values either way (also for checks).
 double gf_stream_run(GfStream* s, double x);
+void gf_stream_run_block(GfStream* s, const double* x, double* y, uint32_t n);
 // Frames a streaming source plays on after its own end (0 without a streaming filter, or after an urgent stop).
 uint64_t gf_tail_frames(const GfSource* f);
 // Start a move of a tone's or DC's response to (mag, arg) at index n.

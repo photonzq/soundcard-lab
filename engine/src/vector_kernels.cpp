@@ -9,8 +9,10 @@
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
 #define VK_TARGET_AVX  // MSVC accepts explicit AVX instructions without /arch:AVX
+#define VK_TARGET_AVX_FMA
 #else
 #define VK_TARGET_AVX __attribute__((target("avx")))
+#define VK_TARGET_AVX_FMA __attribute__((target("avx,fma")))
 #endif
 #elif defined(__aarch64__) || defined(_M_ARM64)
 #define VK_HAVE_NEON 1
@@ -144,6 +146,19 @@ bool have_avx() {
     return __builtin_cpu_supports("avx") != 0;  // libgcc and compiler-rt check the system's support too
 #endif
 }
+
+// FMA3 (fused multiply-add on the 32-byte registers): the processor's instruction, on top of AVX's register saving.
+bool have_fma() {
+    if (!have_avx()) return false;
+#if defined(_MSC_VER) && !defined(__clang__)
+    int r[4];
+    __cpuid(r, 1);
+    return (r[2] & (1 << 12)) != 0;
+#else
+    __builtin_cpu_init();
+    return __builtin_cpu_supports("fma") != 0;
+#endif
+}
 #endif
 
 #if defined(VK_HAVE_NEON)
@@ -228,6 +243,203 @@ double dot_neon(const double* a, const double* b, uint32_t n) {
 }
 #endif
 
+// ---- the FIR over a block (plan Section 72) -------------------------------------------------------------------------
+// y[j] = sum over k < L of h[k] x[j - k]; each output's terms added in tap order. A pass holds a group of consecutive
+// outputs in the lanes of several accumulators, broadcasts one tap at a time and multiplies it into all of them, so that
+// a tap is loaded once per group instead of once per output and the accumulators' additions do not wait on each other.
+// The outputs past the last whole group take narrower groups and then one at a time, with the same operations per lane.
+
+void fir_scalar(const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
+    for (uint32_t j = 0; j < n; ++j) {
+        const double* p = x + j;
+        double s = 0.0;
+        for (uint32_t k = 0; k < L; ++k) s += h[k] * *(p - k);
+        y[j] = s;
+    }
+}
+
+#if defined(VK_HAVE_X86)
+// Sixteen outputs per pass in eight 2-lane accumulators, then two at a time, then the plain loop.
+void fir_sse2(const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
+    uint32_t j = 0;
+    for (; j + 16 <= n; j += 16) {
+        __m128d a0 = _mm_setzero_pd(), a1 = _mm_setzero_pd(), a2 = _mm_setzero_pd(), a3 = _mm_setzero_pd();
+        __m128d a4 = _mm_setzero_pd(), a5 = _mm_setzero_pd(), a6 = _mm_setzero_pd(), a7 = _mm_setzero_pd();
+        const double* p = x + j;
+        for (uint32_t k = 0; k < L; ++k) {
+            const __m128d hk = _mm_set1_pd(h[k]);
+            const double* q = p - k;
+            a0 = _mm_add_pd(a0, _mm_mul_pd(hk, _mm_loadu_pd(q)));
+            a1 = _mm_add_pd(a1, _mm_mul_pd(hk, _mm_loadu_pd(q + 2)));
+            a2 = _mm_add_pd(a2, _mm_mul_pd(hk, _mm_loadu_pd(q + 4)));
+            a3 = _mm_add_pd(a3, _mm_mul_pd(hk, _mm_loadu_pd(q + 6)));
+            a4 = _mm_add_pd(a4, _mm_mul_pd(hk, _mm_loadu_pd(q + 8)));
+            a5 = _mm_add_pd(a5, _mm_mul_pd(hk, _mm_loadu_pd(q + 10)));
+            a6 = _mm_add_pd(a6, _mm_mul_pd(hk, _mm_loadu_pd(q + 12)));
+            a7 = _mm_add_pd(a7, _mm_mul_pd(hk, _mm_loadu_pd(q + 14)));
+        }
+        _mm_storeu_pd(y + j, a0);
+        _mm_storeu_pd(y + j + 2, a1);
+        _mm_storeu_pd(y + j + 4, a2);
+        _mm_storeu_pd(y + j + 6, a3);
+        _mm_storeu_pd(y + j + 8, a4);
+        _mm_storeu_pd(y + j + 10, a5);
+        _mm_storeu_pd(y + j + 12, a6);
+        _mm_storeu_pd(y + j + 14, a7);
+    }
+    for (; j + 2 <= n; j += 2) {
+        __m128d a = _mm_setzero_pd();
+        const double* p = x + j;
+        for (uint32_t k = 0; k < L; ++k) a = _mm_add_pd(a, _mm_mul_pd(_mm_set1_pd(h[k]), _mm_loadu_pd(p - k)));
+        _mm_storeu_pd(y + j, a);
+    }
+    fir_scalar(h, L, x + j, y + j, n - j);
+}
+
+// Thirty-two outputs per pass in eight 4-lane accumulators, then four at a time, then the plain loop.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+VK_TARGET_AVX void fir_avx(const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
+    uint32_t j = 0;
+    for (; j + 32 <= n; j += 32) {
+        __m256d a0 = _mm256_setzero_pd(), a1 = _mm256_setzero_pd(), a2 = _mm256_setzero_pd(), a3 = _mm256_setzero_pd();
+        __m256d a4 = _mm256_setzero_pd(), a5 = _mm256_setzero_pd(), a6 = _mm256_setzero_pd(), a7 = _mm256_setzero_pd();
+        const double* p = x + j;
+        for (uint32_t k = 0; k < L; ++k) {
+            const __m256d hk = _mm256_broadcast_sd(h + k);
+            const double* q = p - k;
+            a0 = _mm256_add_pd(a0, _mm256_mul_pd(hk, _mm256_loadu_pd(q)));
+            a1 = _mm256_add_pd(a1, _mm256_mul_pd(hk, _mm256_loadu_pd(q + 4)));
+            a2 = _mm256_add_pd(a2, _mm256_mul_pd(hk, _mm256_loadu_pd(q + 8)));
+            a3 = _mm256_add_pd(a3, _mm256_mul_pd(hk, _mm256_loadu_pd(q + 12)));
+            a4 = _mm256_add_pd(a4, _mm256_mul_pd(hk, _mm256_loadu_pd(q + 16)));
+            a5 = _mm256_add_pd(a5, _mm256_mul_pd(hk, _mm256_loadu_pd(q + 20)));
+            a6 = _mm256_add_pd(a6, _mm256_mul_pd(hk, _mm256_loadu_pd(q + 24)));
+            a7 = _mm256_add_pd(a7, _mm256_mul_pd(hk, _mm256_loadu_pd(q + 28)));
+        }
+        _mm256_storeu_pd(y + j, a0);
+        _mm256_storeu_pd(y + j + 4, a1);
+        _mm256_storeu_pd(y + j + 8, a2);
+        _mm256_storeu_pd(y + j + 12, a3);
+        _mm256_storeu_pd(y + j + 16, a4);
+        _mm256_storeu_pd(y + j + 20, a5);
+        _mm256_storeu_pd(y + j + 24, a6);
+        _mm256_storeu_pd(y + j + 28, a7);
+    }
+    for (; j + 4 <= n; j += 4) {
+        __m256d a = _mm256_setzero_pd();
+        const double* p = x + j;
+        for (uint32_t k = 0; k < L; ++k)
+            a = _mm256_add_pd(a, _mm256_mul_pd(_mm256_broadcast_sd(h + k), _mm256_loadu_pd(p - k)));
+        _mm256_storeu_pd(y + j, a);
+    }
+    _mm256_zeroupper();  // no AVX-to-SSE transition penalty in the code after it
+    fir_scalar(h, L, x + j, y + j, n - j);
+}
+
+// The same with fused multiply-adds, one rounding per term; the last outputs one at a time with the scalar fused
+// multiply-add, so that every output is the same chain of fused operations wherever it falls.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+VK_TARGET_AVX_FMA void fir_avx_fma(const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
+    uint32_t j = 0;
+    for (; j + 32 <= n; j += 32) {
+        __m256d a0 = _mm256_setzero_pd(), a1 = _mm256_setzero_pd(), a2 = _mm256_setzero_pd(), a3 = _mm256_setzero_pd();
+        __m256d a4 = _mm256_setzero_pd(), a5 = _mm256_setzero_pd(), a6 = _mm256_setzero_pd(), a7 = _mm256_setzero_pd();
+        const double* p = x + j;
+        for (uint32_t k = 0; k < L; ++k) {
+            const __m256d hk = _mm256_broadcast_sd(h + k);
+            const double* q = p - k;
+            a0 = _mm256_fmadd_pd(hk, _mm256_loadu_pd(q), a0);
+            a1 = _mm256_fmadd_pd(hk, _mm256_loadu_pd(q + 4), a1);
+            a2 = _mm256_fmadd_pd(hk, _mm256_loadu_pd(q + 8), a2);
+            a3 = _mm256_fmadd_pd(hk, _mm256_loadu_pd(q + 12), a3);
+            a4 = _mm256_fmadd_pd(hk, _mm256_loadu_pd(q + 16), a4);
+            a5 = _mm256_fmadd_pd(hk, _mm256_loadu_pd(q + 20), a5);
+            a6 = _mm256_fmadd_pd(hk, _mm256_loadu_pd(q + 24), a6);
+            a7 = _mm256_fmadd_pd(hk, _mm256_loadu_pd(q + 28), a7);
+        }
+        _mm256_storeu_pd(y + j, a0);
+        _mm256_storeu_pd(y + j + 4, a1);
+        _mm256_storeu_pd(y + j + 8, a2);
+        _mm256_storeu_pd(y + j + 12, a3);
+        _mm256_storeu_pd(y + j + 16, a4);
+        _mm256_storeu_pd(y + j + 20, a5);
+        _mm256_storeu_pd(y + j + 24, a6);
+        _mm256_storeu_pd(y + j + 28, a7);
+    }
+    for (; j + 4 <= n; j += 4) {
+        __m256d a = _mm256_setzero_pd();
+        const double* p = x + j;
+        for (uint32_t k = 0; k < L; ++k) a = _mm256_fmadd_pd(_mm256_broadcast_sd(h + k), _mm256_loadu_pd(p - k), a);
+        _mm256_storeu_pd(y + j, a);
+    }
+    _mm256_zeroupper();  // before the 16-byte-register code below and the caller's
+    for (; j < n; ++j) {
+        __m128d a = _mm_setzero_pd();
+        const double* p = x + j;
+        for (uint32_t k = 0; k < L; ++k) a = _mm_fmadd_sd(_mm_set_sd(h[k]), _mm_set_sd(*(p - k)), a);
+        y[j] = _mm_cvtsd_f64(a);
+    }
+}
+#endif
+
+#if defined(VK_HAVE_NEON)
+// Sixteen outputs per pass in eight 2-lane accumulators with fused multiply-adds (every 64-bit ARM processor has
+// them), then two at a time, then one at a time with the scalar fused multiply-add.
+void fir_neon(const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
+    uint32_t j = 0;
+    for (; j + 16 <= n; j += 16) {
+        float64x2_t a0 = vdupq_n_f64(0.0), a1 = a0, a2 = a0, a3 = a0, a4 = a0, a5 = a0, a6 = a0, a7 = a0;
+        const double* p = x + j;
+        for (uint32_t k = 0; k < L; ++k) {
+            const float64x2_t hk = vdupq_n_f64(h[k]);
+            const double* q = p - k;
+            a0 = vfmaq_f64(a0, hk, vld1q_f64(q));
+            a1 = vfmaq_f64(a1, hk, vld1q_f64(q + 2));
+            a2 = vfmaq_f64(a2, hk, vld1q_f64(q + 4));
+            a3 = vfmaq_f64(a3, hk, vld1q_f64(q + 6));
+            a4 = vfmaq_f64(a4, hk, vld1q_f64(q + 8));
+            a5 = vfmaq_f64(a5, hk, vld1q_f64(q + 10));
+            a6 = vfmaq_f64(a6, hk, vld1q_f64(q + 12));
+            a7 = vfmaq_f64(a7, hk, vld1q_f64(q + 14));
+        }
+        vst1q_f64(y + j, a0);
+        vst1q_f64(y + j + 2, a1);
+        vst1q_f64(y + j + 4, a2);
+        vst1q_f64(y + j + 6, a3);
+        vst1q_f64(y + j + 8, a4);
+        vst1q_f64(y + j + 10, a5);
+        vst1q_f64(y + j + 12, a6);
+        vst1q_f64(y + j + 14, a7);
+    }
+    for (; j + 2 <= n; j += 2) {
+        float64x2_t a = vdupq_n_f64(0.0);
+        const double* p = x + j;
+        for (uint32_t k = 0; k < L; ++k) a = vfmaq_f64(a, vdupq_n_f64(h[k]), vld1q_f64(p - k));
+        vst1q_f64(y + j, a);
+    }
+    for (; j < n; ++j) {
+        const double* p = x + j;
+        double s = 0.0;
+        for (uint32_t k = 0; k < L; ++k) s = std::fma(h[k], *(p - k), s);
+        y[j] = s;
+    }
+}
+#endif
+
+VkFirKind detect_fir() {
+#if defined(VK_HAVE_X86)
+    return have_avx() ? (have_fma() ? VKF_AVX_FMA : VKF_AVX) : VKF_SSE2;
+#elif defined(VK_HAVE_NEON)
+    return VKF_NEON;
+#else
+    return VKF_SCALAR;
+#endif
+}
+
 VectorKind detect() {
 #if defined(VK_HAVE_X86)
     return have_avx() ? VK_AVX : VK_SSE2;
@@ -311,4 +523,62 @@ DotFn dot_choice() {
 double vk_dot(const double* a, const double* b, uint32_t n) {
     static const DotFn fn = dot_choice();  // once; thread-safe since C++11, and nothing allocates
     return fn(a, b, n);
+}
+
+VkFirKind vk_fir_best() {
+    static const VkFirKind kind = detect_fir();  // once; thread-safe since C++11
+    return kind;
+}
+
+const char* vk_fir_name(VkFirKind kind) {
+    switch (kind) {
+    case VKF_SSE2: return "SSE2";
+    case VKF_AVX: return "AVX";
+    case VKF_AVX_FMA: return "AVX with FMA";
+    case VKF_NEON: return "NEON with FMA";
+    default: return "scalar";
+    }
+}
+
+bool vk_fir_block_kind(VkFirKind kind, const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
+    switch (kind) {
+    case VKF_SCALAR: fir_scalar(h, L, x, y, n); return true;
+#if defined(VK_HAVE_X86)
+    case VKF_SSE2: fir_sse2(h, L, x, y, n); return true;
+    case VKF_AVX:
+        if (vk_best() != VK_AVX) return false;
+        fir_avx(h, L, x, y, n);
+        return true;
+    case VKF_AVX_FMA:
+        if (vk_fir_best() != VKF_AVX_FMA) return false;
+        fir_avx_fma(h, L, x, y, n);
+        return true;
+#endif
+#if defined(VK_HAVE_NEON)
+    case VKF_NEON: fir_neon(h, L, x, y, n); return true;
+#endif
+    default: return false;
+    }
+}
+
+namespace {
+typedef void (*FirFn)(const double*, uint32_t, const double*, double*, uint32_t);
+FirFn fir_choice() {
+    switch (vk_fir_best()) {
+#if defined(VK_HAVE_X86)
+    case VKF_AVX_FMA: return fir_avx_fma;
+    case VKF_AVX: return fir_avx;
+    case VKF_SSE2: return fir_sse2;
+#endif
+#if defined(VK_HAVE_NEON)
+    case VKF_NEON: return fir_neon;
+#endif
+    default: return fir_scalar;
+    }
+}
+}  // namespace
+
+void vk_fir_block(const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
+    static const FirFn fn = fir_choice();  // once; thread-safe since C++11, and nothing allocates
+    fn(h, L, x, y, n);
 }

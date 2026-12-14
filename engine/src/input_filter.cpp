@@ -165,7 +165,7 @@ static void take_pending(InputFilter* f) {
         std::memcpy(s->taps, q->taps, sizeof(s->taps));
         s->active = s->n_sections > 0 || s->n_taps > 0;
         s->needs_init = true;
-        s->pos = 0;
+        s->wpos = 0;
     }
     f->change_pending = true;
     f->change_generation = p->generation;
@@ -191,8 +191,9 @@ static void init_steady(FilterChannelState* s, double x) {
         for (uint32_t k = nc; k < s->n_sections; ++k) sum += steady_section(s->sos[k], s->s[k], x);
         x = sum;
     }
-    for (uint32_t i = 0; i < 2 * s->n_taps; ++i) s->hist[i] = x;
-    s->pos = 0;
+    const uint32_t keep = s->n_taps > 0 ? s->n_taps - 1 : 0;
+    for (uint32_t i = 0; i < keep; ++i) s->lin[i] = x;
+    s->wpos = keep;
     s->needs_init = false;
 }
 
@@ -203,7 +204,7 @@ static inline double run_section(const double* q, double* st, double x) {  // tr
     return y;
 }
 
-static inline double run_channel(FilterChannelState* s, double x) {
+static inline double run_sections(FilterChannelState* s, double x) {
     const uint32_t nc = s->n_sections - s->n_parallel;
     for (uint32_t k = 0; k < nc; ++k) x = run_section(s->sos[k], s->s[k], x);
     if (s->n_parallel > 0) {
@@ -211,45 +212,58 @@ static inline double run_channel(FilterChannelState* s, double x) {
         for (uint32_t k = nc; k < s->n_sections; ++k) sum += run_section(s->sos[k], s->s[k], x);
         x = sum;
     }
-    const uint32_t n = s->n_taps;
-    if (n > 0) {
-        s->pos = s->pos == 0 ? n - 1 : s->pos - 1;
-        s->hist[s->pos] = x;
-        s->hist[s->pos + n] = x;
-        const double* h = s->hist + s->pos;  // h[k] = x[t - k]
-        x = vk_dot(s->taps, h, n);  // with the processor's vector instructions (plan Section 64)
-    }
     return x;
 }
 
-// Write frames [first, first + n) of the filtered ring from the raw ring (or zeros), publishing at most K at a time.
+// One channel over m <= kFilterBlock frames: the sections frame by frame, then the FIR over the piece at once with the
+// processor's vector instructions (plan Section 72). Every output adds its terms in tap order, so how the frames are
+// cut into pieces does not change them.
+static void run_channel_block(FilterChannelState* s, const double* x, double* y, uint32_t m) {
+    const uint32_t n = s->n_taps;
+    if (n == 0) {
+        for (uint32_t i = 0; i < m; ++i) y[i] = run_sections(s, x[i]);
+        return;
+    }
+    const uint32_t keep = n - 1;
+    if (s->wpos + m > keep + kFilterHistoryRoom) {  // the newest n - 1 inputs to the buffer's start
+        std::memmove(s->lin, s->lin + (s->wpos - keep), static_cast<size_t>(keep) * sizeof(double));
+        s->wpos = keep;
+    }
+    double* in = s->lin + s->wpos;
+    for (uint32_t i = 0; i < m; ++i) in[i] = run_sections(s, x[i]);
+    vk_fir_block(s->taps, n, in, y, m);
+    s->wpos += m;
+}
+
 static void write_range(InputFilter* f, const Ring* raw, uint64_t first, uint64_t n, bool zeros) {
     Ring* out = &f->out->ring;
     const uint32_t C = f->channels;
     uint64_t idx = first;
     const uint64_t end = first + n;
+    double x[kFilterBlock], y[kFilterBlock];
     while (idx < end) {
         uint64_t piece = end - idx;
         if (piece > f->largest_write) piece = f->largest_write;
         const uint64_t stop = idx + piece;
-        for (; idx < stop; ++idx) {
-            sample_t* dst = ring_frame(out, idx);
-            if (zeros) {
-                std::memset(dst, 0, C * sizeof(sample_t));
-                continue;
-            }
-            const sample_t* src = ring_frame(raw, idx);
-            for (uint32_t c = 0; c < C; ++c) {
-                FilterChannelState* s = &f->ch[c];
-                if (!s->active) {
-                    dst[c] = src[c];
-                    continue;
+        if (zeros) {
+            for (uint64_t t = idx; t < stop; ++t) std::memset(ring_frame(out, t), 0, C * sizeof(sample_t));
+        } else {
+            for (uint64_t t0 = idx; t0 < stop; t0 += kFilterBlock) {
+                const uint32_t m = static_cast<uint32_t>(stop - t0 < kFilterBlock ? stop - t0 : kFilterBlock);
+                for (uint32_t c = 0; c < C; ++c) {
+                    FilterChannelState* s = &f->ch[c];
+                    if (!s->active) {
+                        for (uint32_t i = 0; i < m; ++i) ring_frame(out, t0 + i)[c] = ring_frame(raw, t0 + i)[c];
+                        continue;
+                    }
+                    for (uint32_t i = 0; i < m; ++i) x[i] = ring_frame(raw, t0 + i)[c];
+                    if (s->needs_init) init_steady(s, x[0]);
+                    run_channel_block(s, x, y, m);
+                    for (uint32_t i = 0; i < m; ++i) ring_frame(out, t0 + i)[c] = static_cast<sample_t>(y[i]);
                 }
-                const double x = src[c];
-                if (s->needs_init) init_steady(s, x);
-                dst[c] = static_cast<sample_t>(run_channel(s, x));
             }
         }
+        idx = stop;
         ring_publish(out, stop);
     }
     f->fed_frames.fetch_add(n, std::memory_order_relaxed);
