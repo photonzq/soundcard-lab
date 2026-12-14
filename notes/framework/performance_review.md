@@ -1586,6 +1586,12 @@ code zlib and libdeflate took 0.04 to 0.30 ms per picture for both decoding step
    interface only (`libdeflate.h`), could not. Neither was measured on snapshot data, and a snapshot is written once,
    not continuously.
 
+The user decided: FFTW in the engine and the gateway, its GPL being no problem for the releases, with measured plans
+kept in a wisdom file and its SSE2 and AVX2 code; zlib-ng 2.2.4 at level 1 after the zero-run coding, slightly larger
+pictures than libdeflate's being fine; the snapshots left as they are for now. Both are built (framework_plan.md,
+Section 73): the engine's spectrum segment takes 1.8 to 2.0 times less time, and a default persistence picture is
+sent in about half the bytes.
+
 ## Repeating the measurements
 
 ```powershell

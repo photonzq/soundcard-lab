@@ -66,7 +66,7 @@ gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate
   `GATEWAY_SOURCE_WEB=ON` (the default for development builds).
 - `--fftw-wisdom`: in a gateway built with FFTW (`GATEWAY_FFTW`, below), the file that keeps the spectrogram's and the
   spectrum's measured FFT plans between runs: `fftw-wisdom.txt` in `soundcard-gateway` under `%LOCALAPPDATA%` on
-  Windows, under `~/.cache` (or `$XDG_CACHE_HOME`) on Linux, by default. The first time a length is used on a computer
+  Windows, under `~/.cache` (or the folder that `XDG_CACHE_HOME` names) on Linux, by default. The first time a length is used on a computer
   FFTW measures the fastest way to transform it, which holds the gateway's loop for about 0.1 s at a few thousand
   points and about 11 s at 524288 on the Linux test computer, more at longer lengths (`engine/src/fft.h`); `off` estimates every plan instead (at once, 1.5 to 2 times
   slower to run) and keeps no file.

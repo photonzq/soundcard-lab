@@ -1,10 +1,10 @@
 ## 73. FFTW for the double-precision transforms, and the persistence pictures deflated with zlib-ng
 
-performance_review.md ("The FFT engines and zlib on the Linux computer") measured pocketfft, as the engine calls it,
-at 2.2 to 4.5 times the time of FFTW, PFFFT and MKL, and deflate after the zero-run coding shrinking the persistence
-pictures 1.3 to 2.6 times. The user then decided: build with FFTW, whose GPL is no problem for the releases, minding
-the library's size; deflate the pictures with zlib-ng 2.2.4 at level 1, slightly larger pictures than zlib's being
-fine; leave the HDF5 snapshots alone for now. Asked how FFTW should plan and what it should carry (73.1), the user chose
+performance_review.md ("The FFT engines and zlib on the Linux computer") measured pocketfft, as the engine calls it, at
+2.2 to 4.5 times the time of FFTW, PFFFT and MKL, and deflate after the zero-run coding shrinking the persistence
+pictures 1.3 to 2.6 times. The user then decided: build with FFTW, whose GPL is no problem for the releases, minding the
+library's size; deflate the pictures with zlib-ng 2.2.4 at level 1, slightly larger pictures than zlib's being fine;
+leave the HDF5 snapshots alone for now. Asked how FFTW should plan and what it should carry (73.1), the user chose
 measured plans kept in a wisdom file, FFTW's SSE2 and AVX2 code, and FFTW in both the engine and the gateway. This
 section gives how that was built, checked and measured on the Linux test computer. The Windows build was not run yet
 (73.6).
@@ -19,18 +19,18 @@ stripped program that plans and runs a transform (against an empty program, 14 3
 
 TABLE_VARIANTS
 
-*Table 147. FFTW 3.3.10's SIMD variants on the Linux computer (Intel Core i7-7567U, GCC 13.3): sizes, and the time
-of one real transform with an estimated and with a measured plan (`research_records/fftw_build/fftwvar_runs`; these
-builds still carried FFTW's version string 3.3.9, 73.4).*
+*Table 147. FFTW 3.3.10's SIMD variants on the Linux computer (Intel Core i7-7567U, GCC 13.3): sizes, and the time of
+one real transform with an estimated and with a measured plan (`research_records/fftw_build/fftwvar_runs`; these builds
+still carried FFTW's version string 3.3.9, 73.4).*
 
 With estimated plans the AVX2 code gained only 1.07 times at 8192 points and 1.13 times at 524288 over SSE2; with
 measured plans, 1.6 and 1.5 times. The AVX code beside AVX2 added 0.48 MB and gained nothing on this processor, which
 has AVX2; FFTW chooses at run time among the code it carries (by the processor's CPUID), so that a processor without
-AVX2 runs the SSE2 code. Measuring is slow: with SSE2 and AVX2 it took 0.10 s at 1024 points, 0.24 s at 8192, 1.12 s
-at 65536 and 11.2 s at 524288, against 0.6 to 8.0 ms for an estimate from 256 to 524288 points. FFTW's planning time limit
+AVX2 runs the SSE2 code. Measuring is slow: with SSE2 and AVX2 it took 0.10 s at 1024 points, 0.24 s at 8192, 1.12 s at
+65536 and 11.2 s at 524288, against 0.6 to 8.0 ms for an estimate from 256 to 524288 points. FFTW's planning time limit
 (`fftw_set_timelimit`) does not shorten that usefully: whenever the limit cut the measurement short, FFTW returned
-exactly the estimated plan (the two plans' outputs identical), at 0.05 s for every length from 1024 up and at 0.2 s
-from 8192 up (`run-tl-*.txt`).
+exactly the estimated plan (the two plans' outputs identical), at 0.05 s for every length from 1024 up and at 0.2 s from
+8192 up (`run-tl-*.txt`).
 
 ### 73.2 Which plans are measured, and how the wisdom is kept
 
@@ -48,48 +48,48 @@ double-precision transform when the build links it (`SCM_FFTW`), pocketfft other
 
 At start each program calls `fft_planning_configure`: with the default, it measures the reused plans and keeps what it
 measured in `fftw-wisdom.txt`, in `soundcard-engine` or `soundcard-gateway` under `%LOCALAPPDATA%` on Windows and under
-`$XDG_CACHE_HOME` (else `~/.cache`) on Linux; `--fftw-wisdom FILE` names another file, and `--fftw-wisdom off`
-estimates every plan and keeps no file. A reused plan first asks FFTW for the length's plan from the wisdom alone
+`XDG_CACHE_HOME` (else `~/.cache`) on Linux; `--fftw-wisdom FILE` names another file, and `--fftw-wisdom off` estimates
+every plan and keeps no file. A reused plan first asks FFTW for the length's plan from the wisdom alone
 (`FFTW_WISDOM_ONLY`); only a length the wisdom lacks is measured, after which the wisdom is written into a file beside
-the old one and then put in its place, so that no reader sees half a file. A wisdom file that cannot be read is
-reported at start, and every length is measured again. Each program prints its FFT at start, for example `FFT: FFTW
-3.3.10 (sse2-avx2-avx2_128), reused plans measured, wisdom in ...`, and a line before and after each measurement.
-Without the call, as in the checks, every plan is estimated, which is quick and gives the same values every run.
+the old one and then put in its place, so that no reader sees half a file. A wisdom file that cannot be read is reported
+at start, and every length is measured again. Each program prints its FFT at start, for example
+`FFT: FFTW 3.3.10 (sse2-avx2-avx2_128), reused plans measured, wisdom in ...`, and a line before and after each
+measurement. Without the call, as in the checks, every plan is estimated, which is quick and gives the same values every
+run.
 
 FFTW's new-array execute runs one plan on other arrays from several threads at once, provided the arrays have the
 alignment the plan was made for. The plans are made on arrays from `fftw_malloc`; `fftw_alignment_of` counts the
 alignment modulo 16 bytes even with the AVX2 code built in (checked: offsets of 0, 16, 32 and 48 bytes from a 64-byte
-boundary give 0, offsets of 8, 24, 40 and 56 give 8), so the arrays that `new[]`, `malloc` and `std::vector` return
-take the planned code. For an array of another alignment, such as an offset into a larger array, a second plan is
-made on first use with `FFTW_UNALIGNED`, which leaves out the SIMD code that needs alignment. The forward plans keep
-their input (`FFTW_PRESERVE_INPUT`), so the wrapper no longer copies the input into the work array, and FFTW's output
-is already the (re, im) pairs of fft.h, so nothing is reordered; a call with the output on the input reads the input
-from the work array. The inverse copies the half spectrum (FFTW's complex-to-real transform overwrites its input),
-sets the imaginary parts of $X_0$ and, for even $N$, $X_{N/2}$ to zero as fft.h says they are ignored, and scales by
-$1/N$. FFTW's planner and wisdom are not thread-safe, so making, destroying and the wisdom run under one lock; the
-transforms run without it.
+boundary give 0, offsets of 8, 24, 40 and 56 give 8), so the arrays that `new[]`, `malloc` and `std::vector` return take
+the planned code. For an array of another alignment, such as an offset into a larger array, a second plan is made on
+first use with `FFTW_UNALIGNED`, which leaves out the SIMD code that needs alignment. The forward plans keep their input
+(`FFTW_PRESERVE_INPUT`), so the wrapper no longer copies the input into the work array, and FFTW's output is already the
+(re, im) pairs of fft.h, so nothing is reordered; a call with the output on the input reads the input from the work
+array. The inverse copies the half spectrum (FFTW's complex-to-real transform overwrites its input), sets the imaginary
+parts of $X_0$ and, for even $N$, $X_{N/2}$ to zero as fft.h says they are ignored, and scales by $1/N$. FFTW's planner
+and wisdom are not thread-safe, so making, destroying and the wisdom run under one lock; the transforms run without it.
 
-The first use of a length on a computer waits for its measurement in the thread that makes the plan. In the engine
-that is the control loop (`live_set_spectrum`), which then publishes nothing and beats no heartbeat: the gateway reports
-that the engine is not answering and waits with the settings kept (performance_review.md, The engine's heartbeat
-lapsed once on Windows), and a measurement longer than the capture ring (10 s by default, `--ring-seconds`) leaves a
-gap in the live views, which restart their averages. The times are those of Table 148's last column: 0.10 s at 1024
-points to 11.6 s at 524288. In the gateway the spectrogram's first use of a length holds the gateway's loop the same
-way. Every later use, and every later run, plans the length from the wisdom: in the runs of Table 148 after the
-first, the whole `welch_init`, the window's computation included, took 0 to 45 ms, against 0 to 38 ms with pocketfft;
-`fft_checks` planned 2048 points in 0.133 s measuring and in under 0.1 ms from the wisdom.
+The first use of a length on a computer waits for its measurement in the thread that makes the plan. In the engine that
+is the control loop (`live_set_spectrum`), which then publishes nothing and beats no heartbeat: the gateway reports that
+the engine is not answering and waits with the settings kept (performance_review.md, The engine's heartbeat lapsed once
+on Windows), and a measurement longer than the capture ring (10 s by default, `--ring-seconds`) leaves a gap in the live
+views, which restart their averages. The times are those of Table 148's last column: 0.10 s at 1024 points to 11.6 s at
+524288. In the gateway the spectrogram's first use of a length holds the gateway's loop the same way. Every later use,
+and every later run, plans the length from the wisdom: in the runs of Table 148 after the first, the whole `welch_init`,
+the window's computation included, took 0 to 45 ms, against 0 to 38 ms with pocketfft; `fft_checks` planned 2048 points
+in 0.133 s measuring and in under 0.1 ms from the wisdom.
 
 ### 73.3 The persistence pictures are deflated after their zero-run coding
 
 A gateway built with zlib-ng (`GATEWAY_ZLIBNG`) deflates every persistence picture after its zero-run coding, at level
 1, in the zlib format (RFC 1950), with zlib-ng's own interface (`zng_` functions), which stays apart from the zlib that
-HDF5 links (`gateway/src/picture_deflate.h`). One stream is kept and reset for each picture. The deflated bytes go
-when they are shorter, with bit 18 (262144) of the header's flags; otherwise the picture goes as before. The page
-inflates a picture with bit 18 with the browser's `DecompressionStream("deflate")` and then reads it as before
-(bit 16, the zero-run coding; bit 17, the fade and the rows); inflating is asynchronous, so of pictures that arrive while
-one is inflated the page takes the newest and drops a picture that finishes after a newer one, and a picture that does
-not inflate is left out with a warning on the page's console (interfaces.md, Section 24.5). A gateway without zlib-ng
-never sets the bit.
+HDF5 links (`gateway/src/picture_deflate.h`). One stream is kept and reset for each picture. The deflated bytes go when
+they are shorter, with bit 18 (262144) of the header's flags; otherwise the picture goes as before. The page inflates a
+picture with bit 18 with the browser's `DecompressionStream("deflate")` and then reads it as before (bit 16, the
+zero-run coding; bit 17, the fade and the rows); inflating is asynchronous, so of pictures that arrive while one is
+inflated the page takes the newest and drops a picture that finishes after a newer one, and a picture that does not
+inflate is left out with a warning on the page's console (interfaces.md, Section 24.5). A gateway without zlib-ng never
+sets the bit.
 
 On the 48 saved pictures, zlib-ng 2.2.4 at level 1 after the zero-run coding made the default case's picture 22.6 kB
 instead of 45.9 kB, for 0.21 ms more per picture (performance_review.md, "The FFT engines and zlib on the Linux
@@ -102,21 +102,21 @@ the Linux computer.
 
 `packaging/build_deps_linux.sh` and `packaging\build_deps_windows.cmd` build FFTW 3.3.10 and zlib-ng 2.2.4 beside zlib
 and HDF5 into the dependency folder (`soundcard-deps/install/fftw` and `zlib-ng`), static, from the release archives
-whose SHA-256 the scripts check (FFTW's `56c93254...e467`, zlib-ng's `a73343c3...f5a3`; the Linux script downloads
-them, the Windows one expects them in its `src` folder): FFTW in double precision only, without threads, with its SSE2
-and AVX2 code on x86-64 (FFTW has no SIMD code for doubles on other processors), zlib-ng with its own interface. FFTW
+whose SHA-256 the scripts check (FFTW's `56c93254...e467`, zlib-ng's `a73343c3...f5a3`; the Linux script downloads them,
+the Windows one expects them in its `src` folder): FFTW in double precision only, without threads, with its SSE2 and
+AVX2 code on x86-64 (FFTW has no SIMD code for doubles on other processors), zlib-ng with its own interface. FFTW
 3.3.10's `CMakeLists.txt` names its version 3.3.9, which its `fftw_version` string and its wisdom then carry;
 `packaging/fftw_version.cmake` corrects that line before configuring. As with HDF5, the libraries carry no path of the
 build computer: the source files that FFTW's assertions name are mapped to relative paths
 (`fftw-3.3.10/kernel/planner.c`), checked with `strings` on the built library.
 
 `build.sh` and `build.ps1` link them when the dependency folder has them (`--fftw` and `--zlib-ng`, `-Fftw` and
-`-ZlibNg`: `auto`, `on`, `off`), through the CMake options `ENGINE_FFTW`, `GATEWAY_FFTW` and `GATEWAY_ZLIBNG`, and
-write their versions into `build-info.txt`. On Windows the libraries are built with the static C runtime, as HDF5 is, so
-a program that links one uses it too, the engine included. The package presets turn all three options on, and the
-package carries FFTW's licence (`licenses/FFTW-COPYING.txt`, the GPL version 2, and `FFTW-COPYRIGHT.txt`) and
-zlib-ng's (`zlib-ng-LICENSE.md`); `licenses/README.txt` says that the package as a whole is therefore distributed under
-the GPL. Table 149 gives what the two libraries add to the programs.
+`-ZlibNg`: `auto`, `on`, `off`), through the CMake options `ENGINE_FFTW`, `GATEWAY_FFTW` and `GATEWAY_ZLIBNG`, and write
+their versions into `build-info.txt`. On Windows the libraries are built with the static C runtime, as HDF5 is, so a
+program that links one uses it too, the engine included. The package presets turn all three options on, and the package
+carries FFTW's licence (`licenses/FFTW-COPYING.txt`, the GPL version 2, and `FFTW-COPYRIGHT.txt`) and zlib-ng's
+(`zlib-ng-LICENSE.md`); `licenses/README.txt` says that the package as a whole is therefore distributed under the GPL.
+Table 149 gives what the two libraries add to the programs.
 
 ### 73.5 The checks and the measured gain
 
@@ -167,8 +167,8 @@ TABLE_SIZES
 *Table 149. The programs' sizes on Linux, stripped, built from this section's commit with and without FFTW and zlib-ng
 (HDF5 static in both; `research_records/fftw_build/fftw_engine/sizes.txt`).*
 
-FFTW adds 2.15 MB to the engine and, with zlib-ng, 2.26 MB to the gateway, as Table 147's SSE2 and AVX2 variant
-foretold (2.21 MB); the recorder links neither.
+FFTW adds 2.15 MB to the engine and, with zlib-ng, 2.26 MB to the gateway, as Table 147's SSE2 and AVX2 variant foretold
+(2.21 MB); the recorder links neither.
 
 ### 73.6 What is still open
 
