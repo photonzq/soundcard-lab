@@ -12559,10 +12559,11 @@ Section 69.1.*
 
 Of the runs on the two controllers so far, the two slips before this section came on the chipset's USB-A port (the FRA
 run of Section 65.4 and the gain-stability run of Section 24.6), the 2.15 h record of Section 67 on the USB-C port had
-none, and the slip of Section 69.3 came on the USB-C port; every slip seen came within about a minute of the streams
-opening. The E2x2's playback takes its packet sizes from its capture (implicit feedback, Section 65.1), so the host's
-USB audio driver and the device's own buffer both hold the playback's timing. A recording of the USB traffic during
-two slips tells which of them inserts the silence: the device (Section 69.5).
+none, and the slip of Section 69.3 came on the USB-C port; every slip seen up to then came within about a minute of the
+streams opening (the openings of 100 s in Section 70.4 later found slips at any time). The E2x2's playback takes its
+packet sizes from its capture (implicit feedback, Section 65.1), so the host's USB audio driver and the device's own
+buffer both hold the playback's timing. A recording of the USB traffic during two slips tells which of them inserts the
+silence: the device (Section 69.5).
 
 ### 69.5 The device inserts the silence: the host's playback ran on unbroken
 
@@ -12595,7 +12596,8 @@ host can see the slip except in the returned signal.
 Of the five slips whose time is known, four came between 23.3 and 26.8 s after the streams started (23.33 s in Section
 69.3, 26.35 and 26.59 s here, 26.8 s in Section 24.6) and one at 3.59 s; the 2.15 h record of Section 67, which began
 237.6 s after its stream started, had none. The program can live with this in several ways, none of them built and the
-choice the user's: wait about 30 s after opening the streams before measuring anything that relies on the alignment, or
+choice the user's: wait about 30 s after opening the streams (Section 70.4 later found slips throughout the first
+100 s, so no fixed wait avoids them) before measuring anything that relies on the alignment, or
 measure the offset of Section 24.5 again after that time; keep the streams open rather than reopening them; on an
 interface with a digital loop, play a timing pilot on a loop channel, which shows every slip exactly and lets the
 program correct its alignment; and report the behaviour, with these recordings, to the interface's maker. Runs of
@@ -12613,7 +12615,7 @@ packets the device returned, its digital loop of output 3, from the first of the
 
 ## 70. A slip test anyone can run: how often an interface's alignment slips, and under which conditions
 
-Section 69 found that the E2x2 inserts whole packets of silence into its playback soon after its streams open, which
+Section 69 found that the E2x2 inserts whole packets of silence into its playback after its streams open, which
 moves the output-to-input alignment by 48 or 72 frames at 192 kHz. How often that happens, and whether it depends on
 the conditions, such as the power supply, the port, the cable, the rate or the host's load, needs many openings under
 each condition. `frontend/checks/loopback_slip_test.py` repeats the probe of Section 69.1 for any interface, decides in
@@ -12658,12 +12660,12 @@ python frontend/checks/loopback_slip_test.py --openings 30 --label "supply B"
 python frontend/checks/loopback_slip_test.py --summary slip_results.jsonl
 ```
 
-An opening of 100 s takes about 115 s with the engine's start and stop, its analysis and the pause between openings, so 30
-openings take close to an hour. The test prints a line when each opening starts and one when it ends, with its result
-and the line of the results file it was appended as, and between them a status line with the seconds recorded, the
-tally so far and the time left in the series; the results file's full path is printed when the run starts. Thirty openings per condition tell a share of 40 % from one of 10 % (12 of 30 against 3 of 30 gives
-$p = 0.015$) but not from one of 20 % (12 of 30 against 6 of 30 gives $p = 0.16$), and the 95 % interval of 12 of 30
-runs from 23 to 59 %.
+An opening of 100 s takes about 115 s with the engine's start and stop, its analysis and the pause between openings, so
+30 openings take close to an hour. The test prints a line when each opening starts and one when it ends, with its result
+and the line of the results file it was appended as, and between them a status line with the seconds recorded, the tally
+so far and the time left in the series; the results file's full path is printed when the run starts. Thirty openings per
+condition tell a share of 40 % from one of 10 % (12 of 30 against 3 of 30 gives $p = 0.015$) but not from one of 20 %
+(12 of 30 against 6 of 30 gives $p = 0.16$), and the 95 % interval of 12 of 30 runs from 23 to 59 %.
 
 ### 70.3 What the test cannot see
 
@@ -12674,6 +12676,97 @@ runs from 23 to 59 %.
   tells the cases apart.
 - A real change of what lies in the loop that equals a whole number of frames would be called a slip; with a cable or a
   digital loop in the loop that does not arise.
+
+### 70.4 Twenty-three openings with and without the external power: no effect of the supply, and slips at any time
+
+The test ran on the E2x2 at 192 kHz on the Linux computer of Section 65 with its default settings (openings of 100 s,
+1 kHz at $-10$ dBFS on outputs 1 and 3, inputs 1 to 3 recorded) and the E2x2 on its Type-C cable: first 17 openings
+with the E2x2's external power connected, then 6 openings without it. Every opening was recorded for 100 s from 0.53 to
+0.59 s after the streams started. The two results files, the analysis's output and its JSON summary are in
+`research_records/e2x2_link/slip_test/`; `scripts_archive/e2x2_rate/slip_records_analysis.py` produces the numbers of
+this section from them and `scripts_archive/e2x2_rate/fig_slip_stats.py` draws Figure 171.
+
+Fourteen of the 17 openings with the external power slipped, and all 6 without it (Table 137). The two shares, 82 %
+and 100 %, lie inside each other's intervals, and Fisher's exact test gives $p = 0.54$. The slips counted per second
+recorded, 17 in 1700 s against 9 in 600 s, compared as Poisson counts by the binomial test of 17 of the 26 slips
+against the share 1700/2300 = 0.739 of the recorded time, give $p = 0.37$. Neither shows an effect of the supply, and
+the two sets are pooled below. Six openings can only reveal a large effect: against 14 of 17, a share of 2 of 6
+(33 %) would have given $p = 0.045$, one of 3 of 6 (50 %) only $p = 0.28$. The 6 openings without the external power
+all came after the 17 with it, so a change over that hour would also have added to, or hidden, an effect of the supply.
+
+*Table 137. The slip test on the E2x2 at 192 kHz, openings of 100 s, by the E2x2's external power; the intervals are
+Clopper and Pearson's 95 % intervals.*
+
+| External power | Openings | Slipped | Share slipped (95 % interval) | Slips | Slips per opening | Slips per second recorded |
+|---|---|---|---|---|---|---|
+| Connected | 17 | 14 | 82 % (57 to 96 %) | 17 | 1.00 | 0.0100 |
+| Not connected | 6 | 6 | 100 % (54 to 100 %) | 9 | 1.50 | 0.0150 |
+| Both | 23 | 20 | 87 % (66 to 97 %) | 26 | 1.13 | 0.0113 |
+
+All 26 slips came on inputs 1 to 3 together, each with a run of exact zeros on the digital loop (input 3) exactly as
+long as the lasting step, and none came with an event on the output ring, an increment of the engine's counters or a
+kernel message: they are the insertions inside the device of Section 69.5. Sixteen were 48 frames (two packets of 24
+frames), and the others 45 frames (once), 46 (twice), 47 (three times) and 49 (four times). Slips of 46 and 47 frames
+are two packets of which one or both carry 23 frames, the two sizes seen on the wire in Section 69.5, while slips of 45
+and 49 frames are not two whole packets of 23 or 24 frames. No slip of three packets (72 frames, Section 69.3) came.
+Three openings had no slip, fourteen had one and six had two.
+
+The slips come at any time, most densely just after the streams open (Figure 171, Table 138). The first slip of an
+opening had come in 22 % of the openings by 1 s, 39 % by 2 s, 52 % by 5 s, 61 % by 10 s, 70 % by 30 s and 87 % by the
+end of the 100 s. The rate of slips in a span of time after the streams started is
+
+$$
+\lambda = \frac{n}{E} , \tag{256}
+$$
+
+with $n$ the slips in the span and $E$ (s) the seconds of recording that all openings together had in it. It falls from
+0.24 per s before 2 s to between 0.004 and 0.006 per s after 20 s, and stays there to the end of the recording. From
+20 s on, $n = 10$ and $E = 1853$ s give $\lambda = 10/1853 = 0.0054$ per s, one slip in about 3.1 min, with Garwood's
+95 % interval for a Poisson count (from the chi-squared distribution) of 0.0026 to 0.0099 per s.
+
+*Table 138. Slips per second of recording after the streams started, the 23 openings of Table 137 pooled; the seconds
+of recording are those all openings together had in each span.*
+
+| Span after the streams started (s) | Slips | Seconds of recording | Slips per second |
+|---|---|---|---|
+| 0.5 to 2 | 8 | 33 | 0.24 |
+| 2 to 5 | 4 | 69 | 0.058 |
+| 5 to 10 | 2 | 115 | 0.017 |
+| 10 to 20 | 2 | 230 | 0.0087 |
+| 20 to 30 | 1 | 230 | 0.0043 |
+| 30 to 50 | 2 | 460 | 0.0043 |
+| 50 to the end (100.6) | 7 | 1163 | 0.0060 |
+
+![Figure 171](figures/framework_e2x2_slip_stats.png)
+
+*Figure 171. The slips of the 23 openings of Table 137. Top, one row per opening in the order run (rows 1 to 17 with
+the external power connected, rows 18 to 23 without it): the span recorded and a marker at each slip, on a logarithmic
+time axis from the start of the streams. Bottom, the share of the openings whose first slip had come by each time, for
+each condition and for both. Script: `scripts_archive/e2x2_rate/fig_slip_stats.py`; data:
+`research_records/e2x2_link/slip_test/`.*
+
+The earlier openings agree where they overlap. The nine of Sections 69.3 and 69.5 all recorded from 1.9 to 31.9 s
+after the streams started and slipped in that window in 4 cases (44 %), against 9 of these 23 openings (39 %; Fisher's
+$p = 1.0$). They missed the early slips because they began recording at 1.9 s, and the late ones because they ended at
+35 to 62 s. Slips therefore do not come only within about a minute of the streams opening, and no fixed wait after
+opening avoids them: after 30 s an opening still slips about once in three minutes.
+
+The late rate does not fit the 2.15 h record of Section 67, which held no step in 7735 s of one stream from 237.6 s
+on. At that rate the record would have held, on average,
+
+$$
+\bar{n} = \lambda T \tag{257}
+$$
+
+slips, with $T = 7735$ s the record's length: $\bar{n} = 0.0054 \times 7735 = 42$, and $0.0026 \times 7735 = 20$ at the
+lower end of the interval, where the chance of none, $e^{-\bar{n}}$, is $2 \times 10^{-9}$. A slip of 48 frames at
+1 kHz and 192 kHz is a phase step of $\pi/2$ rad by Eq. (255), far above the record's step thresholds of about
+1 µrad (Section 67.2), so the record would have shown every one. Either the slips stop some minutes after the streams
+open, which openings of 100 s cannot show, or something in that run differed from these openings, such as the engine's
+settings when it is started from the program's pages, or the conditions on the USB link that day. Openings much longer
+than 100 s tell the two apart: with `--seconds 600`, a constant rate of 0.0054 per s gives about three slips after the
+first 20 s of each opening ($0.0054 \times 580 = 3.1$), and ten such openings, about 1.7 h with the pauses, would show
+whether the rate falls toward zero after a few minutes.
 
 ## References
 
