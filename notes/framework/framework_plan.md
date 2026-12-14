@@ -13252,15 +13252,19 @@ size of its IN packet, 62 packets of 23 frames in each direction and the rest of
 empty the FIFO. A packet that reached the device later than its converter needed it would have, and joining the
 packets' contents into one signal, as Section 69.5 did, does not show when each packet crossed the bus.
 
-Topping's driver under Windows, version 5.74.0, is Thesycon's TUSBAudio of 20 December 2024 [U9]. Thesycon states
-that the driver takes the incoming sample stream as the clock reference for the outgoing one when there is an IN
-path, which is implicit feedback as well, and that the buffer depths can be set by the user; its history records that
-since version 4.30 the control panel's buffer is the ASIO buffer, mapped to a number of USB buffers, and that an
-additional USB OUT buffer can be added [U9]. Topping's guide lists the buffer size, in samples, and the safe mode as
-settings for Windows only, and the automatic standby as a function of the device, which goes to standby after a
-minute without a USB, OTG or analog input signal [U10]. The openings of this section ran with a buffer of 2048
-samples, 10.7 ms at 192 kHz. How many packets the driver keeps ahead of the device, how it starts the two streams and
-whether the buffer setting reaches the shared-mode path is not published.
+Topping's driver under Windows, version 5.74.0, is Thesycon's TUSBAudio of 20 December 2024 [U9]. Thesycon states that
+the driver takes the incoming sample stream as the clock reference for the outgoing one when there is an IN path, which
+is implicit feedback as well, and that the buffer depths can be set by the user; its history records that since version
+4.30 the control panel's buffer is the ASIO buffer, mapped to a number of USB buffers, and that an additional USB OUT
+buffer can be added, which "adds extra latency to the OUT path" [U9]. Mackie's instructions for its build of the same
+driver describe the safe mode as letting one processing interval of the driver run into the next [U15]. Read together,
+the two suggest that the safe mode adds that OUT buffer: one more buffer of playback queued in the driver ahead of the
+USB transfers, at the cost of one buffer of output latency. Neither Topping nor Thesycon says so, and the device's own
+FIFO (lib_xua's rule above) cannot see the setting, which stays in the host. Topping's guide lists the buffer size, in
+samples, and the safe mode as settings for Windows only, and the automatic standby as a function of the device, which
+goes to standby after a minute without a USB, OTG or analog input signal [U10]. The openings of this section ran with a
+buffer of 2048 samples, 10.7 ms at 192 kHz. How many packets the driver keeps ahead of the device, how it starts the two
+streams and whether the buffer setting reaches the shared-mode path is not published.
 
 With a margin of about one packet in the device's FIFO, an OUT packet that arrives late by more than about 125 µs
 would start a re-prime and its two packets of silence; this is an inference from the reference firmware, not a
@@ -13673,3 +13677,6 @@ would test it, and which to make is the user's choice:
   level sent to the computer), 10 (耳机音量旋钮, the headphone volume knob) and 12 (GAIN, the headphone gain). The
   pages are images; read rendered. https://download.topping.pro/downloads/e2x2.pdf (linked from
   https://topping.pro/download/onxeZd)
+- [U15] Mackie, USB Driver Installation Instructions (for Mackie's USB audio driver, a build of Thesycon's driver),
+  page 4, "SAFE MODE" (the driver "tolerates that a processing interval extends and overlaps with the next interval").
+  https://mackie.com/img/file_resources/USB%20Driver%20Installation%20Instructions.pdf
