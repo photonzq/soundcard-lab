@@ -17,6 +17,8 @@ What is compared:
   6. Off: after FILTER_OFF the ring is the raw input again, bit for bit.
   8. Raw taps (plan Section 64): six taps that are not symmetric and sum to 0, a high-pass FIR, against a direct
      convolution with the first frame held before the start.
+  9. Pieces (plan Section 72): two channels, a second-order high-pass at 50 Hz and 255 taps, through packets of 1 to
+     4096 frames, against SciPy's sosfilt from the steady state and a direct convolution, per channel.
   7. The gateway's design (frontend/scm_client/input_filter.py) of a fourth-order Butterworth high-pass at 20 Hz
      chained with an eighth-order step-invariant Bessel low-pass at 20 kHz, whose sections the engine sums (its
      parallel group), against SciPy from the steady state: the chain by sosfilt, each parallel section by lfilter.
@@ -196,6 +198,30 @@ def main():
     check("raw taps (sum 0, not symmetric): settle frames, the taps' count", info["settle_frames"], len(raw), 0)
     check("raw taps (sum 0, not symmetric): largest error against the convolution", float(np.max(np.abs(y - ref))),
           0.0, 2e-7)
+    # ---- case F: two channels, sections and 255 taps through packets of uneven sizes (plan Section 72) ----
+    fs, C = 48000.0, 2
+    sizes = [1, 7, 33, 255, 256, 257, 300, 1000, 4096, 2, 31, 32, 513] * 4
+    N = sum(sizes)
+    hp50 = signal.butter(2, 50.0, "highpass", fs=fs, output="sos")
+    taps = 0.02 * rng.standard_normal(255)
+    xf = (0.3 * rng.standard_normal((N, C)) + np.array([0.1, -0.2])).astype(np.float32)
+    lines = [f"stream {C} {fs} 4096 {1 << 17} 8192", f"taps {len(taps)} " + " ".join(repr(float(v)) for v in taps),
+             f"apply 3 0 {len(hp50)} 0 0"] + sos_lines(hp50)
+    pos = 0
+    for m in sizes:
+        lines.append(f"packet {m} {pos} 0")
+        pos += m
+    y, recs, info = run(lines, xf)
+    y = y.reshape(-1, C)
+    worst = 0.0
+    for c in range(C):
+        x0 = float(xf[0, c])
+        y1, _ = signal.sosfilt(hp50, xf[:, c].astype(float), zi=signal.sosfilt_zi(hp50) * x0)
+        dc = float(np.prod([np.sum(r[:3]) / np.sum(r[3:]) for r in hp50])) * x0  # the sections' steady output
+        ref = np.convolve(np.concatenate([np.full(len(taps) - 1, dc), y1]), taps, mode="valid")
+        worst = max(worst, float(np.max(np.abs(y[:, c] - ref))))
+    check(f"two channels, high-pass and 255 taps, {len(sizes)} packets of 1 to 4096 frames: largest error against "
+          "SciPy and the convolution", worst, 0.0, 2e-7)
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks pass")
     return 0 if all(RESULTS) else 1
 
