@@ -24,9 +24,10 @@ begins about 1 s after the streams start, so a slip in the first second is not s
 power messages during each opening are kept with it.
 
 On Windows the E2x2's driver offers stereo devices only ('Analog 1/2', 'Loopback 1/2', 'Loopback 3/4' for capture,
-'Playback 1/2', 'Playback 3/4', 'Playback 5/6' for render), and the engine opens one capture device, so name the two
-devices and stay within two channels, for the analog loop for example
-    --capture-device "Analog 1/2" --render-device "Playback 1/2" --outputs 1 --inputs 1,2"""
+'Playback 1/2', 'Playback 3/4', 'Playback 5/6' for render) and refuses exclusive mode for playback, and the engine opens
+one capture device, so name the two devices, open them in shared mode and stay within two channels, for the analog
+loop for example (Section 70.5)
+    --capture-device "Analog 1/2" --render-device "Playback 1/2" --shared --outputs 1 --inputs 1,2"""
 import argparse
 import json
 import math
@@ -131,7 +132,8 @@ def kernel_messages(since):
 def one_opening(a, engine_path, report=None):
     rec = {"label": a.label, "started": datetime.now().isoformat(timespec="seconds"), "rate": a.rate, "freq": a.freq,
            "dbfs": a.dbfs, "seconds": a.seconds, "outputs": a.outputs, "inputs": a.inputs, "device": a.device,
-           "capture_name": a.capture_device, "render_name": a.render_device, "shared": a.shared, "system": platform.system()}
+           "capture_name": a.capture_device, "render_name": a.render_device, "shared": a.shared,
+           "system": platform.system()}
     since = time.strftime("%Y-%m-%d %H:%M:%S")
     elog = tempfile.TemporaryFile(mode="w+")
     eng = subprocess.Popen([str(engine_path), "--capture-device", a.capture_device, "--render-device",
@@ -427,8 +429,8 @@ def main():
     ap.add_argument("--render-device", help="part of the output device's name, if it differs from --device "
                     "(on Windows 'Playback 1/2', ...)")
     ap.add_argument("--rate", type=int, default=192000)
-    ap.add_argument("--shared", action="store_true", help="open both streams in shared mode (Windows: then the "
-                    "rate is the one set for the device in Windows' sound settings)")
+    ap.add_argument("--shared", action="store_true", help="open both streams in shared mode, for drivers that "
+                    "refuse exclusive mode; the streams then run at the rate the device runs at")
     ap.add_argument("--openings", type=int, default=30)
     ap.add_argument("--seconds", type=float, default=100.0, help="recording per opening")
     ap.add_argument("--outputs", type=channel_list, default=[1, 3], help="outputs that play the tone, from 1")

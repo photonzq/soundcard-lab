@@ -736,6 +736,13 @@ python frontend/checks/loopback_slip_test.py --device E2x2 --rate 192000 --openi
 python frontend/checks/loopback_slip_test.py --summary slip_results.jsonl
 ```
 
+On Windows the E2x2's driver offers stereo devices only and refuses exclusive mode for playback, so the test there
+names the two devices, opens them in shared mode and records the analog loop (framework_plan.md, Section 70.5):
+
+```
+python frontend/checks/loopback_slip_test.py --capture-device "Analog 1/2" --render-device "Playback 1/2" --shared --outputs 1 --inputs 1,2 --openings 30 --label windows
+```
+
 `frontend/checks/e2x2_gain_stability.py` records the gain and phase of such a loop with the lock-in for an hour
 (framework_plan.md, Section 53), with the columns `scripts_archive/lockin_gain_stability.py` reads.
 
