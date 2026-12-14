@@ -24,7 +24,8 @@ Opens the input and the output in shared mode, so that other programs keep using
 --capture-shared --render-shared). Without it the engine opens both exclusively, its default.
 
 .PARAMETER EngineArgs
-Further options for the engine, as `engine.exe --help` lists them, for example -EngineArgs '--buffer-ms','10'.
+Further options for the engine, as `engine.exe --help` lists them, for example -EngineArgs '--buffer-ms','10'. A
+value with spaces, such as a device name, is passed as one argument.
 
 .PARAMETER Preset
 The build preset whose programs run (default msvc-release).
@@ -34,6 +35,7 @@ Does not open the page.
 
 .EXAMPLE
 .\start.ps1 -Shared
+.\start.ps1 -LocalOnly -EngineArgs '--capture-device','Analog 1/2','--render-device','Playback 1/2','--rate','192000'
 #>
 param(
     [int]$Port = 8765,
@@ -53,7 +55,9 @@ foreach ($exe in $engineExe, $gatewayExe) {
 
 $engineOptions = @()
 if ($Shared) { $engineOptions += "--capture-shared", "--render-shared" }
-$engineOptions += $EngineArgs
+# Start-Process joins its arguments with spaces and quotes none of them, so a value with a space, such as a device
+# name like 'Analog 1/2', is quoted here to reach the engine as one argument; a value already in quotes is kept.
+$engineOptions += $EngineArgs | ForEach-Object { if ($_ -match '\s' -and $_ -notmatch '^".*"$') { "`"$_`"" } else { $_ } }
 
 $engine = $null
 $other = Get-Process -Name engine -ErrorAction SilentlyContinue | Select-Object -First 1
