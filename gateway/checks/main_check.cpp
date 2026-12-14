@@ -1200,7 +1200,7 @@ static void check_status_detail() {
     check_str("breaks text: all kinds", gw_input_breaks_text(3, 2, 1, 1, 4),
               "3 gap events, 2 discontinuities, 1 repeated packet, 1 time mismatch, 4 refused packets; "
               "discontinuities and time mismatches beyond one per stream session");
-    // the status of the input's runs of exact zeros (framework_plan.md, Section 70), a suspicion worded as one
+    // the status of the input's runs of exact zeros (framework_plan.md, Section 71), a suspicion worded as one
     check_str("zero runs text: none", gw_zero_runs_text(0, 3, 48, 192000.0), "");
     check_str("zero runs text: one, none ended yet", gw_zero_runs_text(1, 0, 0, 192000.0),
               "1 run of more than 10 exact zeros on the input since its counts were cleared. A suspicion only: an "

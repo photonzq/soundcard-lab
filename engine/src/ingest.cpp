@@ -69,7 +69,7 @@ void ingest_free(Ingest* in) {
 }
 
 // Zeros the ingest writes itself (a gap, a silent packet) or a new session: no channel's run continues across them, and
-// each channel waits for a non-zero sample again (framework_plan.md, Section 70).
+// each channel waits for a non-zero sample again (framework_plan.md, Section 71).
 static void zero_runs_clear(Ingest* in) {
     if (in->zr_len == nullptr) return;
     for (uint32_t c = 0; c < in->channels; ++c) {

@@ -222,7 +222,7 @@ check("no input stream: 'Clipped samples -', the × off, the line kept (1 = yes)
       elements["input-clips-text"].textContent === "Clipped samples -" && elements["input-clips-clear"].disabled &&
       elements["input-levels"].textContent === "Input levels unavailable" ? 1 : 0, 1, 0);
 
-// the input's runs of exact zeros beside them (framework_plan.md, Section 70): a suspicion in the caution colour, the last
+// the input's runs of exact zeros beside them (framework_plan.md, Section 71): a suspicion in the caution colour, the last
 // run that ended in the tooltip with its length in USB packets of 125 us, the × on for them alone
 console.log("input zero runs");
 const zrState = Object.assign(JSON.parse(JSON.stringify(state0)), {

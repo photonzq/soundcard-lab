@@ -256,7 +256,7 @@ static void check_lossy_reader() {
 
 // ---- event ring with several writers ------------------------------------------------------------------------------
 
-// Runs of exact zeros on a channel that carried signal (framework_plan.md, Section 70): reported once longer than
+// Runs of exact zeros on a channel that carried signal (framework_plan.md, Section 71): reported once longer than
 // kZeroRunFlag frames (an event with arg1 0 at the run's first frame) and again with the length when the run ends;
 // a channel that never carried signal, a run of exactly kZeroRunFlag frames, single zeros at a sine's crossings and
 // the ingest's own silent packets are not reported.

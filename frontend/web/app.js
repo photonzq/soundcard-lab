@@ -2092,7 +2092,7 @@ function showInputClips(input) {
     if (t.textContent !== text) t.textContent = text;
     const cls = n ? "status-error" : "";
     if (t.className !== cls) t.className = cls;
-    // the runs of exact zeros (framework_plan.md, Section 70): a suspicion, in the caution colour; the last run that
+    // the runs of exact zeros (framework_plan.md, Section 71): a suspicion, in the caution colour; the last run that
     // ended in the tooltip, its length also in USB packets of 125 µs
     const zr = input?.counters?.zero_runs;
     if (z) {

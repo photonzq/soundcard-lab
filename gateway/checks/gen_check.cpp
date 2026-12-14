@@ -861,7 +861,7 @@ static void missed_frames_checks() {
     gw_unlock();
 }
 
-// 7. The input's runs of exact zeros (engine event 25; framework_plan.md, Section 70): the tally counts the events that
+// 7. The input's runs of exact zeros (engine event 25; framework_plan.md, Section 71): the tally counts the events that
 // mark a run passing 10 frames (arg1 0) for the input stream now open, keeps the channel (1-based) and length of the
 // last run that ended, leaves out another slot, starts again with another generation, and goes back to zero with the
 // input's counters; the state message carries it as the input's counters.zero_runs and zero_run_last.

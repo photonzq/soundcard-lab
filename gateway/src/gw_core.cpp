@@ -488,7 +488,7 @@ static void check_stream() {
                                            static_cast<uint64_t>(extra_tm), s.refused_packets));
     else if (zr_count != 0)
         // runs of exact zeros on the input (engine event 25), a suspicion worded as one, after the breaks
-        // (framework_plan.md, Section 70; the user's choice)
+        // (framework_plan.md, Section 71; the user's choice)
         gw_set_status("running, runs of exact zeros in the input", "warning",
                       gw_zero_runs_text(zr_count, zr.last_channel, zr.last_frames, static_cast<double>(s.sample_rate)));
     else
@@ -618,7 +618,7 @@ static yyjson_mut_val* stream_info(yyjson_mut_doc* d, int slot, const StreamStat
     jset_int(d, c, "position_corrections", static_cast<int64_t>(s.position_corrections));
     jset_int(d, c, "clipped_samples", static_cast<int64_t>(s.clipped_samples));
     jset_int(d, c, "time_mismatches", static_cast<int64_t>(s.time_mismatches));
-    // the input's runs of exact zeros (engine event 25), a suspicion only (framework_plan.md, Section 70)
+    // the input's runs of exact zeros (engine event 25), a suspicion only (framework_plan.md, Section 71)
     const ZeroRunTally& zr = G->zero_runs;
     const bool zr_here = s.direction == DIR_CAPTURE && zr.slot == slot && zr.generation == s.generation;
     if (s.direction == DIR_CAPTURE) jset_int(d, c, "zero_runs", zr_here ? static_cast<int64_t>(zr.count) : 0);

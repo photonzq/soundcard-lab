@@ -884,8 +884,9 @@ vert`, so the row is one line again. | Historical |
 
 ## The exclusive rate and the E2x2 test setup (`e2x2_rate/`)
 
-Scripts of the exclusive-mode rate choice, the measurement band above DC's main lobe and the E2x2 test setup (plan
-Sections 24.6, 65 and 66). The edit scripts replace exact pieces of text and refuse to write if a piece does not occur
+Scripts of the exclusive-mode rate choice, the measurement band above DC's main lobe, the E2x2 test setup, its
+lock-in stability, its link, its slips and the slip test, and the check for runs of exact zeros (plan Sections 24.6,
+65 to 67 and 69 to 71). The edit scripts replace exact pieces of text and refuse to write if a piece does not occur
 as counted; they are the record of those edits, and the files in the repository are the current state. Run them with
 the repository root as their argument unless a row says otherwise.
 
@@ -930,6 +931,12 @@ the repository root as their argument unless a row says otherwise.
 | `e2x2_rate/edit_slip_progress.py` | The slip test's 100 s default, its start and end lines per opening, its live status line and the results file's full path; Section 70's text follows. | Historical |
 | `../research_records/e2x2_link/usbmon/` | The four recorded openings of Table 136: the series' output, each opening's probe report and analysis, tcpdump's counts, and for openings 2 and 4 the summaries of both readers and the samples around the slip (the recordings themselves, 360 MB each, are not kept). | Plan Section 69.5 |
 | `../research_records/e2x2_loopback/` | The logs of the browser loopback check at 192 kHz (the run with the alignment slip) and at 48 kHz, and of `fra_phase_probe2.py` at 192 kHz, with the work and log folders written `<work>` and `<logs>`. | Plan Sections 65.2 and 65.4 |
+| `e2x2_rate/fig_zero_runs.py` | Figure 171 of plan Section 71: the states of the check for runs of exact zeros on one input channel (state diagram, layout check). No argument. | `framework_zero_runs` |
+| `e2x2_rate/notes_zero_runs.py` | Inserts plan Section 71 and `interfaces.md` Section 33 from the files beside it, the runs of exact zeros in `interfaces.md`'s state row, Section 8.4 and the Input panel's paragraph, and these rows. | Historical |
+| `e2x2_rate/renumber_zero_runs.py` | Moved the check's text from plan Section 70 to Section 71 in the files beside it, after the slip test took Section 70, and pointed it at the slip test; run before `notes_zero_runs.py`. | Historical |
+| `e2x2_rate/section71.md` | The text of plan Section 71, as inserted. | Plan |
+| `e2x2_rate/section33_interfaces.md` | The text of `interfaces.md` Section 33, as inserted. | Interfaces |
+| `../research_records/e2x2_link/zero_runs/live_openings.txt` | The live test of plan Table 138: five openings of the engine with the check on the E2x2 at 192 kHz, its events 25 against the probe's runs of exact zeros, the streams' counters and the five analyses, as printed on the console (the probe's report files were not kept). | Plan Section 71.3 |
 
 ## Channels 1 and 2 by default, and the header's summary (`channel_default/`)
 

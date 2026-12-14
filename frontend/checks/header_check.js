@@ -134,7 +134,7 @@ check("clicking health clear resets both stream counters",
       resetCounters && resetCounters.type === "counters" && resetCounters.action === "reset" && resetCounters.streams === "both" ? 1 : 0, 1, 0);
 deliver(state({}));
 check("after counters clear, health clear button hides again", clearHidden() ? 1 : 0, 1, 0);
-// the gateway's status of the input's runs of exact zeros (plan Section 70): no gap, but the × shows to clear it
+// the gateway's status of the input's runs of exact zeros (plan Section 71): no gap, but the × shows to clear it
 deliver(state({input: {state: "running", rate: 192000, share_mode: "exclusive", buffer_frames: 38400,
                        counters: {gap_events: 0, clipped_samples: 0, zero_runs: 1}},
                output: {state: "running", counters: {gap_events: 0, clipped_samples: 0}},

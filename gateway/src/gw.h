@@ -24,7 +24,7 @@
 #include "server.h"
 #include "stream_reader.h"
 
-// The input's runs of exact zeros (engine event 25, EV_ZERO_RUN; framework_plan.md, Section 70), for the input stream
+// The input's runs of exact zeros (engine event 25, EV_ZERO_RUN; framework_plan.md, Section 71), for the input stream
 // now open: how many passed 10 frames, and the channel (1-based) and length of the last one that ended. Cleared with
 // the input's counters (the counters message) and when another input stream opens.
 struct ZeroRunTally {
@@ -55,7 +55,7 @@ struct Gateway {
     bool running;  // the page's Run/Stop of the traces
     std::deque<std::string> events;  // the newest engine events as JSON objects (text)
     uint64_t event_next;
-    ZeroRunTally zero_runs;  // the input's runs of exact zeros (engine event 25; framework_plan.md, Section 70)
+    ZeroRunTally zero_runs;  // the input's runs of exact zeros (engine event 25; framework_plan.md, Section 71)
 
     // The input stream (the filtered one when the engine has it) and its reader.
     StreamMap* stream;
@@ -93,7 +93,7 @@ void gw_set_status(const std::string& text, const std::string& level, const std:
 // 1 repeated packet"; discontinuities and time mismatches are those beyond one per stream session. Empty when all are 0.
 std::string gw_input_breaks_text(uint64_t gap_events, uint64_t discontinuities, uint64_t repeated_packets,
                                  uint64_t time_mismatches, uint64_t refused_packets);
-// The detail of "running, runs of exact zeros in the input" (framework_plan.md, Section 70): the count, the last run
+// The detail of "running, runs of exact zeros in the input" (framework_plan.md, Section 71): the count, the last run
 // that ended (channel 1-based, its length in frames and, with a rate above 0, in ms) and that it is a suspicion only.
 // Empty when the count is 0.
 std::string gw_zero_runs_text(uint64_t count, int64_t last_channel, int64_t last_frames, double rate_hz);

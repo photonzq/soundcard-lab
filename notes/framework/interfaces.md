@@ -486,7 +486,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 
 | `type` | When | Fields |
 |---|---|---|
-| `state` | once a second and after a change (the folder scan of the recordings, every 0.5 s, counts as a change only when the running or finished recordings changed; the free space alone waits for the next second; a change of the traces offered, `files.available`, looked at five times a second, also counts) | `status` (text), `level` (`ok`, `warning` or `error`), `status_detail` (text, usually empty: what the status sums up, at present the counts of the breaks in the input; the pages put it in the status line's tooltip), `platform` (`windows` or `linux`: the platform the gateway was built for; the main page words its Input and Output panels from it, Section 27.5), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, the frequency played, `requested_freq_hz`, the frequency asked for, `lock_fft_bin`, `fft_bin`, the bin played while locked or null, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `delta` (the offset record: `frames`, `source` (`none`, `measured` or `hand`), `in_key` and `out_key` (the input's and the output's stream mapping name, generation and session when it was set), `stale` (true when either stream's key has changed since, so the offset belongs to other streams), `set_at` (seconds since 1970), `quality`, `ratio` (the peak over the next) and `coarse` (frames) of the last measurement, with `queue_ms` (the median output queue from the output ring's block records), `outside_ms` (fine minus coarse offset), `loop_ms` (their sum plus 4 ms for the two polls, framework_plan.md Eq. 41) and `crossover_hz` (Eq. 42 at a 45° margin), `measuring`, `message`, `rate` (Hz), and the measurement's settings `level_db`, `seconds`, `outputs` and `input`), `input_message` (the engine's reply to the page's last `input` request; "reopening the input" while a reopening waits for the engine), `output_message` (to the last `output` request), `counters_message` (the last reset of the streams' counters, with its time, or the engine's refusal), `request_message` (the last page request the gateway could not understand, with its time; only the page that sent it shows it, under the panel that sent it), `meters_message` and `meters_interval` (the `meters` row), `replies` (the origin of the stored replies, Section 8.3: an object whose keys are the replies' paths in this message and whose values are the number of the page connection whose request the reply answers; a reply the gateway made on its own has no key), `impedance` (Section 13.1: `cfg`, the settings of the `impedance` message with `set_name` and `set_comment`; `steps`, per step `measured`, `skipped`, `measured_at`, `points`, `f_lo`, `f_hi`, `found` (its parameter at 1 kHz), `check` (why it lies outside its expected size, or empty), `differs` (the settings it was measured with that differ from the present ones); `used` (the steps in the correction); `pending` (the role of the sweep running, or null); `device` (`measured_at`, `run`, `differs`); `spot` (`on`, `message` and `level`: the spot mode's reply to Start and Stop and its level, `demods`); `sets` (`name`, `comment`, `saved_at`, `mode`, `steps`); `messages` and `levels` (per panel of the page, `device`, `thru`, `open`, `short`, `load`, `calibration` and `sets`, its last reply and that reply's level, `ok`, `warning` or `error`, `ok` while empty; Section 13.1); `message`, `level` (the last reply of any panel, kept for older clients); `input_types` and `limits`), `calibration` (Section 22.4: the calibration in force, its volume settings against the streams', the last reading, and each panel's reply in `messages`), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
+| `state` | once a second and after a change (the folder scan of the recordings, every 0.5 s, counts as a change only when the running or finished recordings changed; the free space alone waits for the next second; a change of the traces offered, `files.available`, looked at five times a second, also counts) | `status` (text), `level` (`ok`, `warning` or `error`), `status_detail` (text, usually empty: what the status sums up, at present the counts of the breaks in the input or the input's runs of exact zeros, Section 33.3; the pages put it in the status line's tooltip), `platform` (`windows` or `linux`: the platform the gateway was built for; the main page words its Input and Output panels from it, Section 27.5), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record and, for the input, `zero_runs`, the gateway's count of the input's runs of exact zeros, with `zero_run_last` beside `counters` (Section 33.2); or null), `tone` (`on`, `freq_hz`, the frequency played, `requested_freq_hz`, the frequency asked for, `lock_fft_bin`, `fft_bin`, the bin played while locked or null, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `delta` (the offset record: `frames`, `source` (`none`, `measured` or `hand`), `in_key` and `out_key` (the input's and the output's stream mapping name, generation and session when it was set), `stale` (true when either stream's key has changed since, so the offset belongs to other streams), `set_at` (seconds since 1970), `quality`, `ratio` (the peak over the next) and `coarse` (frames) of the last measurement, with `queue_ms` (the median output queue from the output ring's block records), `outside_ms` (fine minus coarse offset), `loop_ms` (their sum plus 4 ms for the two polls, framework_plan.md Eq. 41) and `crossover_hz` (Eq. 42 at a 45° margin), `measuring`, `message`, `rate` (Hz), and the measurement's settings `level_db`, `seconds`, `outputs` and `input`), `input_message` (the engine's reply to the page's last `input` request; "reopening the input" while a reopening waits for the engine), `output_message` (to the last `output` request), `counters_message` (the last reset of the streams' counters, with its time, or the engine's refusal), `request_message` (the last page request the gateway could not understand, with its time; only the page that sent it shows it, under the panel that sent it), `meters_message` and `meters_interval` (the `meters` row), `replies` (the origin of the stored replies, Section 8.3: an object whose keys are the replies' paths in this message and whose values are the number of the page connection whose request the reply answers; a reply the gateway made on its own has no key), `impedance` (Section 13.1: `cfg`, the settings of the `impedance` message with `set_name` and `set_comment`; `steps`, per step `measured`, `skipped`, `measured_at`, `points`, `f_lo`, `f_hi`, `found` (its parameter at 1 kHz), `check` (why it lies outside its expected size, or empty), `differs` (the settings it was measured with that differ from the present ones); `used` (the steps in the correction); `pending` (the role of the sweep running, or null); `device` (`measured_at`, `run`, `differs`); `spot` (`on`, `message` and `level`: the spot mode's reply to Start and Stop and its level, `demods`); `sets` (`name`, `comment`, `saved_at`, `mode`, `steps`); `messages` and `levels` (per panel of the page, `device`, `thru`, `open`, `short`, `load`, `calibration` and `sets`, its last reply and that reply's level, `ok`, `warning` or `error`, `ok` while empty; Section 13.1); `message`, `level` (the last reply of any panel, kept for older clients); `input_types` and `limits`), `calibration` (Section 22.4: the calibration in force, its volume settings against the streams', the last reading, and each panel's reply in `messages`), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
 | `page` | once, to each page connection as it opens, before anything else the gateway sends it, its first `state` and the latest traces included | `id`: the connection's number, which `replies` in the state names (Section 8.3); a page that connects again gets a new number |
 | `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `history_s`, `history_frames` (the frames the history holds at the stream's rate, 0 before it is known; on disk round(`history_s` × rate) + 1, both ends of the length counted), `history_kept` (the frames kept so far), `history_capped` (true when the frame cap shortens the history; on disk, true when the history could not be written), `history_bytes` (with the history on disk: the bytes of its files) and `history_recording` (with the history on disk: whether the gateway is saving it), `history_recent` (with the history on disk: the frames of the memory ring, which Save CSV gives while nothing is recorded), `history_error` (with the history on disk: why it is not being written, such as a full disk, followed by "; Save CSV gives the last 10 minutes, kept in memory", or empty), `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply), `messages` (the last reply per panel: `demod`, `pll`, `fast`, `ctl` and `stats`, which the page shows each in its own panel) and, in each demodulator record, `enbw` and `settle_s` of its last accepted `set`. The gateway stores a setting only when the engine accepts it; a refused one leaves the settings in force and its reply says so |
 | `impedance_result` | after a sweep of the device, a change of a setting or of a step, and to a page that newly shows the `impedance` view | `run`, `measured_at`, `mode`, `r`, `std`, `used`, `skipped`, `set_name`, `f`, `z_re`, `z_im` (the corrected impedance), `raw_re`, `raw_im` (Eq. 1 or 2 of impedance_plan.md with $R$ as entered), `h_re`, `h_im` (the measured ratio), `coherence`, `flags` (bits, `flag_names` names them), `rep` (the quantities of the plan's Eq. 27: `abs`, `phase_deg`, `rs`, `xs`, `cs`, `ls`, `gp`, `bp`, `cp`, `lp`, `rp`, `q`, `d`), `params` (real and imaginary parts of `r_eff`, `y`, `z_l`, `h_thru` per frequency); `f` is empty without a sweep |
@@ -1065,6 +1065,10 @@ capture switch or a disconnected input. Any non-zero sample clears it. A break i
 the stream's own state before both. While it holds, the main page's empty scope, spectrum and spectrogram say "input
 silent" rather than "no data" (ui_audit.md, REN-3).
 
+The status says "running, runs of exact zeros in the input" (caution colour) while the gateway's count of the input's
+runs of exact zeros (Section 33) is above zero; `status_detail` gives the count and the last run. The stream's own
+state, a silent input and a break in the input are said before it, and the counters' reset of the input clears it.
+
 *Table 8.4. The engine's accumulated statistics, their reset and the control on the pages.*
 
 | Statistic | Kept by | Reset | Control |
@@ -1073,7 +1077,7 @@ silent" rather than "no data" (ui_audit.md, REN-3).
 | Meters: Leq, the largest Fast levels, peak, largest and smallest holds | processing thread (meters) | code 81, `meters` `action` `reset` | Meters page: Reset Leq and holds |
 | Lock-in statistics: mean and standard deviation of $X$ and $Y$ over the window | processing thread (lock-in bank) | code 65 with bit 0, `lockin` `stats` `reset` (Section 16.4); also a `set` | Lock-in page, strip chart: Clear (the window is the chart's time span) |
 | Lock-in filters (their state, and so the settling) | processing thread | code 53, `lockin` `reset` | Lock-in page: Restart |
-| Input stream counters: packets, clipped samples, gap events and frames, refused packets, discontinuities, time-stamp errors, silent packets, steps back, long gaps, repeats dropped, position corrections, the largest correction, packets dropped by the time rule | capture thread (ingest) | code 66 bit 0, `counters` `reset` `input`; the first repeat after it is reported again | Main page, Engine panel: Reset counters; Input panel: the × beside the clipped samples |
+| Input stream counters: packets, clipped samples, gap events and frames, refused packets, discontinuities, time-stamp errors, silent packets, steps back, long gaps, repeats dropped, position corrections, the largest correction, packets dropped by the time rule | capture thread (ingest) | code 66 bit 0, `counters` `reset` `input`; the first repeat after it is reported again | Main page, Engine panel: Reset counters; Input panel: the × at the end of the clipped samples and the runs of exact zeros |
 | Output stream counters: packets, underruns, frames skipped, clipped samples | render thread (output) | code 66 bit 1, `counters` `reset` `output`; the first clip after it is reported again | Generator page, output box: Reset counters |
 
 Some figures are not reset because they are not accumulated statistics: the frames written, the sessions and the ring's
@@ -1082,8 +1086,9 @@ the stream's session that starts again with each session; a PLL's phase-error rm
 and start again when it is set (code 54); and the fast demodulators and the controller, which keep no statistics (the
 controller's integral starts again with each `ctl_set`). The gateway's own count of the input frames its reader missed
 (the readout's `missed_frames`) is not the engine's; an input counters reset that the engine accepts starts it again at
-0 as well (`generator.cpp`, `counters_message`; `gen_check.cpp` part 5). The preview's count of missed output frames is
-not reset.
+0 as well (`generator.cpp`, `counters_message`; `gen_check.cpp` part 5). The gateway's count of the input's runs of
+exact zeros (Section 33.2) is its own as well, and the same reset sets it to 0 (`gen_check.cpp` part 7). The preview's
+count of missed output frames is not reset.
 
 ### 8.5 The FRA and the lock-in beside the generator's sources
 
@@ -6263,11 +6268,12 @@ The input panel keeps live levels visible while folded. When available, `state.i
 largest absolute sample. The display converts RMS to sine-referenced dBFS and shows headroom as negative
 peak dBFS. The cumulative clip counter uses both int16 rails or absolute amplitude ≥ 0.99999 FS for other formats.
 It stands on a line of its own under the levels, which stays while the levels are rebuilt: "Clipped samples"
-and the count, in the error colour above zero, then a × that sends the input's counters reset (`counters`
+and the count, in the error colour above zero, then "Zero runs" and the count of the input's runs of exact zeros, in
+the caution colour above zero (Section 33.4), then a × that sends the input's counters reset (`counters`
 `reset` `input`, code 66 bit 0), as Reset counters in the Engine panel does, so that every count of the input
-stream returns to zero (the user's choice: one reset for all the input's counts); its reply shows on the
-Engine panel's line. The × is off while the count is zero or unknown, and the line reads "Clipped samples -"
-without an input stream.
+stream returns to zero, the runs of exact zeros included (the user's choice: one reset for all the input's counts);
+its reply shows on the Engine panel's line. The × is off while both counts are zero or unknown, and the line reads
+"Clipped samples - · Zero runs -" without an input stream.
 The generator preview gives null frequency, largest-tone frequency and largest-tone level for constant samples.
 
 ### 28.8 Checks
@@ -6603,6 +6609,59 @@ the commands the input filter sends; `frontend/checks/coeffparse_check.js` check
 `genfilter_page_check.js` and `filters_page_check.js` check the fields on the pages; `engine/diagnostics/simd_checks`,
 `dsp_checks`, `command_checks` and `input_filter_check.py` check the engine's general FIR and code 98 (plan, Table
 123).
+
+## 33. Runs of exact zeros in the input
+
+A run of more than 10 consecutive samples that are exactly zero on an input channel, after a non-zero sample on that
+channel, is reported as a suspicion: a live input of 24 bits or floating point never gives exact zeros, so such a run
+points to data replaced by silence between the converter and the program (framework_plan.md, Sections 69 and 71; an
+idle 16-bit input can give them by chance, plan Section 71.3). The samples are left as they are and no count of the
+stream status record changes.
+
+### 33.1 The engine's event
+
+The capture thread checks every packet it writes, per channel and after the channel mapping (`engine/src/ingest.cpp`,
+`zero_runs_scan`; the length in `ingest.h`, `kZeroRunFlag` = 10). A channel is counted from its first non-zero sample on;
+the zeros the ingest writes itself (a gap, a silent packet) and a new session send every channel back to waiting for
+one. A run gives two events of code 25:
+
+| Code | Name | `index` | `arg0` | `arg1` | `text` |
+|---|---|---|---|---|---|
+| 25 | `EV_ZERO_RUN` | the run's first frame (input index) | the channel, 0-based | 0 when the run passes 10 frames; its length in frames when it ends | none |
+
+A run that has not ended when the stream stops gives the first event only. The control mapping's layout does not
+change: the event ring holds the new code like the others, and its name is "zero run".
+
+### 33.2 The gateway's count and the state
+
+The gateway counts the events with `arg1` 0 whose `stream` is the input slot now open, for that slot and generation;
+another input stream starts the count again. It keeps the channel (1-based) and length of the last run that ended.
+The state's `input` carries them: `counters.zero_runs` (the count) and `zero_run_last` (`channel`, `frames`, or null).
+The `counters` message with `streams` `input` or `both` sets both back to zero, with the engine's counters of the
+input (code 66). The state's `events` name the code "zero run".
+
+### 33.3 The status every page shows
+
+While the count is above zero and the input has no break, the status reads "running, runs of exact zeros in the input"
+in the caution colour (`level` `warning`, the user's choice of a wording of its own), after the stream's own state,
+"input silent: every sample zero" and the breaks of Section 8.4, which come first. Its `status_detail`, which the pages
+put in the status line's tooltip, gives the count, the last run that ended ("the last: input 3, 48 frames (0.25 ms)"),
+that it is a suspicion only, and where to clear it. The header's Clear (Section 8.3), which resets both streams'
+counters, shows with this status as it does with the breaks, and clears the count. The header's acquisition summary
+does not show the count: the user chose the Input panel alone for it.
+
+### 33.4 The main page
+
+The Input panel's line under the levels reads "Clipped samples N · Zero runs N": the zero runs in the caution colour
+above zero, "Zero runs -" without an input stream, an information icon beside them, and the last run's input, length,
+duration and length in USB packets of 125 µs (Eq. 253 of the plan) in their tooltip. The × at the end of the line sends
+the input's counters reset and clears both counts; it is off while both are zero or unknown.
+
+### 33.5 Checks
+
+`engine/diagnostics/core_checks` (runs of exact zeros), `gateway/checks/gen_check` (part 7),
+`gateway/checks/main_check` (the status's detail), `frontend/checks/page_logic_check.js` (input zero runs) and
+`frontend/checks/header_check.js` (the header's Clear with the status); framework_plan.md, Section 71.3.
 
 ## References
 

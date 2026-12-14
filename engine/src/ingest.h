@@ -104,7 +104,7 @@ struct Ingest {
     // on two-channel streams only.
     std::atomic<uint32_t> channel_map;
     uint32_t applied_channel_map;  // writer's mapping for the last accepted packet
-    // Runs of exact zeros on a channel that carried signal (framework_plan.md, Section 70): per channel the length of
+    // Runs of exact zeros on a channel that carried signal (framework_plan.md, Section 71): per channel the length of
     // the current run (0: none), its first frame, and whether a non-zero sample came before it. A live analog input never
     // gives exact zeros, so a run longer than kZeroRunFlag after a non-zero sample is reported (EV_ZERO_RUN) as a
     // suspicion: data replaced by silence on its way from the converter. Zeros the ingest writes itself (gaps, silent
@@ -115,7 +115,7 @@ struct Ingest {
 };
 
 // A run of exact zeros is reported once it is longer than this many frames: the user's choice (framework_plan.md,
-// Section 70), which a one-packet insertion at 44.1 or 48 kHz (5 or 6 frames) stays below and two packets pass.
+// Section 71), which a one-packet insertion at 44.1 or 48 kHz (5 or 6 frames) stays below and two packets pass.
 constexpr uint32_t kZeroRunFlag = 10;
 
 // Set up for a stream; allocates the copy of the previous packet and the zero-run state of each channel (the only
