@@ -17,7 +17,7 @@ ANCHOR = r"""  slips per opening; the 43 lattice points an opening passes give a
 """
 
 SECTION = r"""
-### 74.5 The two-hour record opened its streams from the pages, where the capture starts before the playback opens
+### 74.5 The two-hour record most likely opened its streams from the pages, where the capture starts first
 
 At the rate of Section 74.1 the 7735 s of Section 67's record would have held about 15 slips, and it held none, so
 that run differed from the slip test's openings in something the device sees. What the record and the Linux computer
