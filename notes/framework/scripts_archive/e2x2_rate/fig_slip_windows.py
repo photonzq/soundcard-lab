@@ -1,12 +1,14 @@
 """Figure 173 of the plan (framework_plan.md, Section 72): the slip test's openings of the E2x2 under Windows (shared
 mode, the cabled analog loop) against those under Linux (exclusive mode, Section 70.4). Top, one row per Windows
 opening, grouped by the setting of the vendor's control panel in the order run: the span recorded, a marker at each
-lasting step of a whole number of frames, and a mark at the first opening after the E2x2 was plugged in afresh. Bottom,
+lasting step of a whole number of frames, and a mark at each opening that followed a fresh plug-in of the E2x2 (the
+first of each run, and every opening of the runs listed after --replugged). Bottom,
 the share of the openings that had stepped by each time, Windows against Linux. Steps are found again from each
 opening's events as slip_windows_compare.py does; lines of a results file that record a failed start are left out. The
 plot follows the plotting note (Arial, the palette, legend and notes outside the axes, 600 dpi PNG and PDF).
 
-    python fig_slip_windows.py --linux FILE [FILE ...] --windows NAME=FILE [NAME=FILE ...]"""
+    python fig_slip_windows.py --linux FILE [FILE ...] --windows NAME=FILE[,FILE] [NAME=FILE[,FILE] ...]
+        [--replugged FILE ...]"""
 import sys
 from pathlib import Path
 
@@ -64,15 +66,29 @@ def share_stepped(records):
 def main():
     configure_plot_style()
     argv = sys.argv[1:]
-    i_l, i_w = argv.index("--linux"), argv.index("--windows")
-    linux = [r for f in argv[i_l + 1:i_w] if not f.startswith("--") for r in rows(f) if "failed" not in r]
+    flags = [i for i, a in enumerate(argv) if a.startswith("--")] + [len(argv)]
+
+    def after(flag):
+        if flag not in argv:
+            return []
+        i = argv.index(flag)
+        return argv[i + 1:min(k for k in flags if k > i)]
+
+    linux = [r for f in after("--linux") for r in rows(f) if "failed" not in r]
+    replugged = {Path(f).resolve() for f in after("--replugged")}
     groups = []
-    for spec in argv[i_w + 1:]:
-        name, path = spec.split("=", 1)
-        groups.append((name, [r for r in rows(path) if "failed" not in r]))
+    for spec in after("--windows"):
+        name, paths = spec.split("=", 1)
+        recs = []
+        for path in paths.split(","):
+            for r in rows(path):
+                if "failed" not in r:
+                    r["_replugged"] = Path(path).resolve() in replugged or r.get("opening") == 1
+                    recs.append(r)
+        groups.append((name, recs))
     windows = [r for _, g in groups for r in g]
 
-    w, h1, h2, panel = 4.2, 3.0, 1.9, 2.2
+    w, h1, h2, panel = 4.2, 3.6, 1.9, 2.2
     fig = plt.figure(figsize=(w + panel, h1 + h2), constrained_layout=True)
     gs = fig.add_gridspec(2, 2, width_ratios=[w, panel], height_ratios=[h1, h2])
     a1 = fig.add_subplot(gs[0, 0])
@@ -87,7 +103,7 @@ def main():
             row += 1
             t0 = r["recorded_from_s"]
             a1.plot([t0, t0 + r["recorded_s"]], [row, row], color=COLORS["grey"], lw=0.8, alpha=0.5, zorder=1)
-            if r.get("opening") == 1:
+            if r["_replugged"]:
                 a1.plot([T_MIN * 1.04], [row], ls="none", marker=">", ms=3.5, color=COLORS["neutral"], zorder=3,
                         clip_on=False)
             for x in steps(r):
@@ -125,7 +141,7 @@ def main():
     labels = [f"Windows, a step of {PACKET_FRAMES} frames or more",
               f"Windows, a step of fewer frames",
               "Span recorded",
-              "First opening after plugging in",
+              "Opening after a fresh plug-in",
               f"Linux, {len(linux)} openings, stepped by $t$",
               f"Windows, {len(windows)} openings, stepped by $t$"]
     leg = nax.legend(handles, labels, loc="upper left", bbox_to_anchor=(0.0, 1.0), borderaxespad=0.0,

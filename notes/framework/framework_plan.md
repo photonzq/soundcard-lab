@@ -12978,56 +12978,60 @@ the filters no longer use it. `-march=native` also makes a program that stops
 with an illegal instruction on a processor without this one's instructions, so the release builds keep their present
 flags: `-O3` with GCC and `/O2` with MSVC, the kernels chosen at run time.
 
-## 72. The slip test under Windows: no early slips in 16 openings, and few later ones
+## 72. The slip test under Windows: no early slips in 33 openings, even with the device plugged in afresh
 
 Under Linux the E2x2 slipped in 20 of 23 openings of 100 s, most of the slips within 2 s of the streams starting
-(Section 70.4). The same test under Windows, run as Section 70.5 describes, found far fewer steps. This section
-compares the two sets statically, separates the early slips from the later ones, and states what the comparison cannot
-tell apart.
+(Section 70.4). The same test under Windows, run as Section 70.5 describes, found a step in 3 of 33 openings. This
+section compares the two sets statically, separates the early slips from the later ones, and states what the comparison
+cannot tell apart.
 
-### 72.1 Sixteen openings under three settings of the vendor's control panel
+### 72.1 Thirty-three openings under three settings of the vendor's control panel
 
-The test ran on the Windows computer at 192 kHz in shared mode on the E2x2's stereo devices 'Analog 1/2' and
-'Playback 1/2', playing 1 kHz at $-10$ dBFS on output 1 and recording the cabled analog loop on inputs 1 and 2, for
-100 s per opening from 0.43 to 0.60 s after the streams started. The control panel of Topping's driver offers a buffer
-safe mode and an automatic standby function, and the openings ran with both off (6 openings in three runs of the test),
-with both on (2 openings in one run) and with the buffer safe mode on alone (8 openings in one run), in that order. The
-E2x2 was plugged in afresh before each run, so the first opening of each of the five runs began with a freshly
-enumerated device. Lines of the results files that record a failed start came from faults of earlier builds of the
-test and the engine and are left out. The three results files and the comparison's output are in
+The test ran on the Windows computer at 192 kHz in shared mode on the E2x2's stereo devices 'Analog 1/2' and 'Playback
+1/2', playing 1 kHz at $-10$ dBFS on output 1 and recording the cabled analog loop on inputs 1 and 2, for 100 s per
+opening from 0.42 to 0.61 s after the streams started. In shared mode Windows' audio engine runs the device at the rate
+and with the buffer set in the control panel of Topping's driver (version 5.74.0), which also offers a buffer safe mode
+and an automatic standby function. The openings followed each other in this order: both settings off (6 openings in
+three runs of the test), both on (2 openings in one run), the buffer safe mode on alone (8 openings in one run), the
+buffer safe mode on alone again (11 openings in one run) and both on again (6 openings in one run). The E2x2 was plugged
+in afresh before each run, and in the last two runs before every opening, so 22 of the 33 openings began with a freshly
+enumerated device. Lines of the results files that record a failed start came from faults of earlier builds of the test
+and the engine and are left out. The five results files and the comparison's output are in
 `research_records/e2x2_link/slip_test/windows/`; `scripts_archive/e2x2_rate/slip_windows_compare.py` produces the
 numbers of this section from them and from the Linux files of Section 70.4, finding each opening's steps again with the
 test's rule (a lasting step of a whole, non-zero number of frames, merged across inputs within 0.1 s), and
 `scripts_archive/e2x2_rate/fig_slip_windows.py` draws Figure 173.
 
-Two of the 16 openings under Windows had a step, against 20 of 23 under Linux (Table 143). Fisher's exact test gives
-$p = 6 \times 10^{-6}$ for any step, $p = 5 \times 10^{-7}$ for a step of at least one packet (24 frames), and
-$p = 0.005$ for a step within the first 2 s, which none of the Windows openings had and 9 of the Linux openings did.
-The three settings cannot be told apart from each other: with 6, 2 and 8 openings, and 0 of 8 with the buffer safe
-mode on, the interval of that setting still reaches 37 %.
+Three of the 33 openings under Windows had a step, against 20 of 23 under Linux (Table 143, Figure 173). Fisher's exact
+test gives $p = 3 \times 10^{-9}$ for any step and $p = 4 \times 10^{-11}$ for a step of at least one packet
+(24 frames), which one Windows opening had. None of the Windows openings stepped within the first 2 s, against 9 of
+the Linux openings ($p = 1 \times 10^{-4}$), and one within the first 20 s, against 15 ($p = 4 \times 10^{-7}$). The
+settings are not told apart from each other: 1 of 6 with both off, 2 of 8 with both on and 0 of 19 with the buffer safe
+mode alone, where the last two give Fisher's $p = 0.08$.
 
 *Table 143. The slip test on the E2x2 at 192 kHz, openings of 100 s: under Windows in shared mode on the analog loop,
-by the settings of the vendor's control panel, and under Linux in exclusive mode (Section 70.4, both power settings);
-the intervals are Clopper and Pearson's 95 % intervals.*
+by the settings of the vendor's control panel and for the openings that followed a fresh plug-in, and under Linux in
+exclusive mode (Section 70.4, both power settings); the intervals are Clopper and Pearson's 95 % intervals.*
 
-| System and setting | Openings | With a step | Share with a step (95 % interval) | Steps |
+| System and openings | Openings | With a step | Share with a step (95 % interval) | Steps |
 |---|---|---|---|---|
 | Windows, buffer safe mode and automatic standby off | 6 | 1 | 17 % (0 to 64 %) | $+24$ frames at 72.40 s |
-| Windows, buffer safe mode and automatic standby on | 2 | 1 | 50 % (1 to 99 %) | $-2$ frames at 26.85 s |
-| Windows, buffer safe mode on | 8 | 0 | 0 % (0 to 37 %) | None |
-| Windows, all | 16 | 2 | 12 % (2 to 38 %) | 2 |
+| Windows, buffer safe mode and automatic standby on | 8 | 2 | 25 % (3 to 65 %) | $-2$ frames at 26.85 s and at 15.33 s |
+| Windows, buffer safe mode on | 19 | 0 | 0 % (0 to 18 %) | None |
+| Windows, the openings after a fresh plug-in | 22 | 2 | 9 % (1 to 29 %) | The two of $-2$ frames |
+| Windows, all | 33 | 3 | 9 % (2 to 24 %) | 3 |
 | Linux, exclusive mode | 23 | 20 | 87 % (66 to 97 %) | 26, of $+45$ to $+49$ frames |
 
 ![Figure 173](figures/framework_e2x2_slip_windows.png)
 
-*Figure 173. The slip test's 16 openings under Windows against the 23 under Linux. Top, one row per Windows opening in
+*Figure 173. The slip test's 33 openings under Windows against the 23 under Linux. Top, one row per Windows opening in
 the order run, grouped by the settings of the vendor's control panel (both off; automatic standby and buffer safe mode
 on; buffer safe mode on): the span recorded, a marker at each lasting step of a whole number of frames, and a mark at
-the first opening after the E2x2 was plugged in afresh. Bottom, the share of the openings that had stepped by each time,
+each opening that followed a fresh plug-in of the E2x2. Bottom, the share of the openings that had stepped by each time,
 Linux (Figure 171, both power settings pooled) against Windows. Script: `scripts_archive/e2x2_rate/fig_slip_windows.py`;
 data: `research_records/e2x2_link/slip_test/`.*
 
-### 72.2 The early slips are missing; the later ones are rarer or as frequent
+### 72.2 The early slips are missing even when every opening starts the device afresh
 
 Linux's rate in each span after the streams started (Eq. (256), Table 138), applied to the seconds that the Windows
 openings recorded in the same span, gives the steps the Windows openings would have shown at Linux's rates:
@@ -13038,61 +13042,71 @@ $$
 
 with $\lambda_{\mathrm{L},i}$ (per s) Linux's rate in span $i$ and $E_{\mathrm{W},i}$ (s) the seconds that all Windows
 openings together recorded in it (Table 144). Before 20 s,
-$\bar{n}_\mathrm{W} = 0.2423 \times 23.48 + 0.05797 \times 48 + 0.01739 \times 80 + 0.008696 \times 160$
-$= 5.69 + 2.78 + 1.39 + 1.39 = 11.25$, and none came; the chance of none at that mean, $e^{-11.25}$, is
-$1.3 \times 10^{-5}$. From 20 s on, Eq. (260) gives 6.95 and two came, a chance of 0.031 for two or fewer.
+$\bar{n}_\mathrm{W} = 0.2423 \times 48.70 + 0.05797 \times 99 + 0.01739 \times 165 + 0.008696 \times 330$
+$= 11.80 + 5.74 + 2.87 + 2.87 = 23.28$, and one step came; the chance of one or none at that mean,
+$e^{-23.28} (1 + 23.28)$, is $2 \times 10^{-9}$. From 20 s on, Eq. (260) gives 14.34 and two came, a chance of
+$7 \times 10^{-5}$ for two or fewer.
 
 These chances take Linux's rates as exact, while they are themselves estimates from 26 slips. A test that does not take
-them as exact compares the two systems' counts within a span: the Windows openings had 41 % of the seconds recorded in
-each span (their spans are nearly the same as Linux's, 16 openings of 39), so if both systems had the same rate, 41 % of
-the steps of a span would fall in the Windows openings. Before 20 s none of the two systems' 16 steps did, a conditional
-binomial $p = 0.0004$; from 20 s on, 2 of their 12 did, $p = 0.14$. From 20 s on the Windows openings had 2 steps in
-1288 s, 0.0016 per s (Garwood's 95 % interval 0.0002 to 0.0056), against Linux's 0.0054 per s (0.0026 to 0.0099). The
-early slips, which under Linux had come in 39 % of the openings by 2 s and in 65 % by 20 s, are therefore missing under
-Windows; the later rate may be lower as well, but 16 openings do not show it. The five first openings after a fresh
-plug-in, taken alone, had no step in their first 20 s; at Linux's 39 % by 2 s, five openings without a slip by 2 s have
-a chance of $(1 - 9/23)^5 = 0.084$.
+them as exact compares the two systems' counts within a span: the Windows openings had 59 % of the seconds recorded in
+each span (their spans are nearly the same as Linux's, 33 openings of 56), so if both systems had the same rate, 59 %
+of the steps of a span would fall in the Windows openings. Before 20 s, 1 of the two systems' 17 steps did, a
+conditional binomial $p = 7 \times 10^{-6}$; from 20 s on, 2 of their 12 did, $p = 0.005$. From 20 s on the Windows
+openings had 2 steps in 2657 s, 0.00075 per s (Garwood's 95 % interval 0.00009 to 0.0027), against Linux's 0.0054 per s
+(0.0026 to 0.0099), about seven times as many.
+
+The 22 openings that followed a fresh plug-in show the same. None of them stepped within 2 s, against 9 of the 23 Linux
+openings (Fisher's $p = 0.0015$), and before 20 s they had one step where Linux's rates give 15.5, a conditional
+binomial $p = 0.0003$ against the Linux openings. The early slips are therefore missing under Windows also when each
+opening starts the device's streams from a fresh enumeration, and the later steps are rarer as well.
 
 *Table 144. Linux's rate of slips in each span after the streams started (Table 138) and the steps it predicts for the
-Windows openings by Eq. (260), against the steps they had.*
+33 Windows openings by Eq. (260), against the steps they had.*
 
 | Span after the streams started (s) | Linux's rate (per s) | Seconds the Windows openings recorded | Steps expected at Linux's rate | Steps under Windows |
 |---|---|---|---|---|
-| 0.5 to 2 | 0.2423 | 23.5 | 5.69 | 0 |
-| 2 to 5 | 0.0580 | 48 | 2.78 | 0 |
-| 5 to 10 | 0.0174 | 80 | 1.39 | 0 |
-| 10 to 20 | 0.0087 | 160 | 1.39 | 0 |
-| 20 to 30 | 0.0043 | 160 | 0.70 | 1 |
-| 30 to 50 | 0.0043 | 320 | 1.39 | 0 |
-| 50 to the end (100.6) | 0.0060 | 808 | 4.87 | 1 |
-| Before 20, in all | | 312 | 11.25 | 0 |
-| From 20 on, in all | | 1288 | 6.95 | 2 |
+| 0.5 to 2 | 0.2423 | 48.7 | 11.80 | 0 |
+| 2 to 5 | 0.0580 | 99 | 5.74 | 0 |
+| 5 to 10 | 0.0174 | 165 | 2.87 | 0 |
+| 10 to 20 | 0.0087 | 330 | 2.87 | 1 |
+| 20 to 30 | 0.0043 | 330 | 1.44 | 1 |
+| 30 to 50 | 0.0043 | 660 | 2.87 | 0 |
+| 50 to the end (100.6) | 0.0060 | 1667 | 10.03 | 1 |
+| Before 20, in all | | 643 | 23.28 | 1 |
+| From 20 on, in all | | 2657 | 14.34 | 2 |
 
-### 72.3 The two steps under Windows are unlike Linux's slips
+### 72.3 The three steps under Windows are unlike Linux's slips
 
-The two steps under Windows were $+24$ frames (one packet) at 72.40 s with both settings off, and $-2$ frames at 26.85
-s, in the first opening after a fresh plug-in with the automatic standby and the buffer safe mode on. All 26 of Linux's
-slips lengthened the delay, by 45 to 49 frames. The cycles of the tone fell to 0.21 and 0.41 of the median amplitude
-during the two Windows steps, against 0.35 to 0.76, mostly about 0.65, during Linux's slips. Read as $-2$ rather than
-$+190$ frames, the second step shortened the loop, so frames were lost rather than silence inserted. Without a digital
-loop under Windows (Section 70.5) no run of exact zeros shows whether silence was inserted, and a step is known only
-modulo the tone's 192 frames (Section 70.3). Whether the two steps come from the device, from Topping's driver or from
-Windows' audio engine is not established.
+The first step under Windows lengthened the loop by 24 frames (one packet) at 72.40 s, with both settings off and not
+after a fresh plug-in, while the tone fell to 0.21 of its median amplitude. The other two shortened it by 2 frames, read
+as $-2$ rather than $+190$ frames, both with the automatic standby and the buffer safe mode on and both in an opening
+after a fresh plug-in: at 26.85 s the tone fell to 0.41 of its median amplitude, and at 15.33 s it vanished to the
+noise floor, $10^{-4}$ of its median amplitude or about $-109$ dBFS on input 1, for about four cycles. In that opening
+the same pattern came again 0.62 s later without a lasting step, which a gap of a whole number of tone periods
+(192 frames each, Section 70.3) would also give. In all three steps two disturbances of the tone came 8 to 14 ms
+apart. All 26 of Linux's slips lengthened the delay, by 45 to 49 frames, and the tone fell to 0.35 to 0.76, mostly
+about 0.65, of its median amplitude during them.
+
+Neither input held a run of exact zeros during any of the three steps, so the missing signal passed through the
+device's converters: the playback carried the silence, whether the host sent it or the device inserted it, rather
+than the capture losing samples that Windows' audio engine filled with zeros. Without a digital loop under Windows
+(Section 70.5) the length of a silence is not seen directly. Whether the steps come from the device, from Topping's
+driver or from Windows' audio engine is not established, and that both steps of $-2$ frames came with the automatic
+standby on (2 of 8 openings against 0 of 19 with the buffer safe mode alone) is too few to blame that function.
 
 ### 72.4 What the comparison cannot separate
 
 - The two sets differ in more than the operating system: the driver (Topping's under Windows, Linux's USB audio driver
-  under Linux), shared against exclusive mode, the computer and its USB controller, and the port and cable, which the
-  Windows openings do not record. Any of these may hold the cause.
-- In shared mode an opening of the test opens a stream to Windows' audio engine, and whether the E2x2's USB streams
-  restart with it, 3 s after the previous opening ended, is not recorded. The five first openings after a fresh plug-in
-  did start them, and none had an early step; for the other eleven, the missing early slips may also mean that the
-  device's streams kept running between openings.
+  under Linux), shared against exclusive mode and with them who sets the device's rate and buffering (the driver's
+  control panel under Windows, the program's own period settings through ALSA under Linux), the computer and its USB
+  controller, and the port and cable, which the Windows openings do not record. Any of these may hold the cause.
+- A fresh start of the device's streams does not bring the early slips back under Windows: 22 openings followed a
+  fresh plug-in, in which the device's streams started with the opening, and none stepped within 15 s.
 - The analog loop alone does not miss Linux's kind of slip: every one of Linux's 26 slips showed on inputs 1 and 2
   with the same step, so the Windows openings would have shown them.
-- A series in which every opening follows a fresh plug-in, or a pause long enough for the driver to stop the device's
-  streams, tells whether the early slips need the device's streams to start; exclusive mode under Windows, if the
-  driver accepts it, removes the audio engine from the comparison.
+- Exclusive mode under Windows, if the driver accepts it, removes the audio engine from the comparison; larger or
+  smaller ALSA periods and buffers under Linux test whether the amount of playback queued ahead of the device decides
+  the slips; and either system on the other's computer separates the computer and its USB controller from the system.
 
 ## References
 

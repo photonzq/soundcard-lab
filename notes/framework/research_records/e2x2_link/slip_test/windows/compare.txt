@@ -1,56 +1,101 @@
 Linux, exclusive, both power settings: 23 openings recorded (from 0.53 to 0.59 s, 100 s each); 20 stepped = 87 % (95 % interval 66 to 97 %); steps 26
-    2026-12-13T19:43:13: +49 frames (+2.042 packets) at 2.28 s on input 1, input 2, input 3; deepest dip 0.64 of the median; zero run 49
-    2026-12-13T19:45:01: +48 frames (+2.000 packets) at 0.77 s on input 1, input 2, input 3; deepest dip 0.68 of the median; zero run 48
-    2026-12-13T19:45:01: +48 frames (+2.000 packets) at 84.86 s on input 1, input 2, input 3; deepest dip 0.37 of the median; zero run 48
-    2026-12-13T19:46:49: +48 frames (+2.000 packets) at 6.41 s on input 1, input 2, input 3; deepest dip 0.65 of the median; zero run 48
-    2026-12-13T19:48:37: +48 frames (+2.000 packets) at 0.80 s on input 1, input 2, input 3; deepest dip 0.66 of the median; zero run 48
-    2026-12-13T19:52:14: +46 frames (+1.917 packets) at 5.24 s on input 1, input 2, input 3; deepest dip 0.65 of the median; zero run 46
-    2026-12-13T19:54:02: +48 frames (+2.000 packets) at 49.10 s on input 1, input 2, input 3; deepest dip 0.73 of the median; zero run 48
-    2026-12-13T19:57:38: +48 frames (+2.000 packets) at 26.48 s on input 1, input 2, input 3; deepest dip 0.73 of the median; zero run 48
-    2026-12-13T19:59:26: +48 frames (+2.000 packets) at 84.21 s on input 1, input 2, input 3; deepest dip 0.35 of the median; zero run 48
-    2026-12-13T20:03:02: +48 frames (+2.000 packets) at 85.12 s on input 1, input 2, input 3; deepest dip 0.58 of the median; zero run 48
-    2026-12-13T20:04:50: +48 frames (+2.000 packets) at 1.62 s on input 1, input 2, input 3; deepest dip 0.65 of the median; zero run 48
-    2026-12-13T20:04:50: +48 frames (+2.000 packets) at 72.34 s on input 1, input 2, input 3; deepest dip 0.56 of the median; zero run 48
-    2026-12-13T20:06:39: +45 frames (+1.875 packets) at 1.19 s on input 1, input 2, input 3; deepest dip 0.67 of the median; zero run 45
-    2026-12-13T20:08:27: +48 frames (+2.000 packets) at 10.10 s on input 1, input 2, input 3; deepest dip 0.58 of the median; zero run 48
-    2026-12-13T20:10:15: +48 frames (+2.000 packets) at 0.95 s on input 1, input 2, input 3; deepest dip 0.66 of the median; zero run 48
-    2026-12-13T20:10:15: +48 frames (+2.000 packets) at 94.87 s on input 1, input 2, input 3; deepest dip 0.76 of the median; zero run 48
-    2026-12-13T20:12:03: +46 frames (+1.917 packets) at 3.03 s on input 1, input 2, input 3; deepest dip 0.69 of the median; zero run 46
-    2026-12-13T20:14:51: +47 frames (+1.958 packets) at 2.00 s on input 1, input 2, input 3; deepest dip 0.65 of the median; zero run 47
-    2026-12-13T20:16:39: +48 frames (+2.000 packets) at 4.27 s on input 1, input 2, input 3; deepest dip 0.64 of the median; zero run 48
-    2026-12-13T20:16:39: +49 frames (+2.042 packets) at 49.60 s on input 1, input 2, input 3; deepest dip 0.66 of the median; zero run 49
-    2026-12-13T20:18:27: +48 frames (+2.000 packets) at 62.27 s on input 1, input 2, input 3; deepest dip 0.68 of the median; zero run 48
-    2026-12-13T20:20:15: +48 frames (+2.000 packets) at 0.84 s on input 1, input 2, input 3; deepest dip 0.65 of the median; zero run 48
-    2026-12-13T20:20:15: +49 frames (+2.042 packets) at 62.14 s on input 1, input 2, input 3; deepest dip 0.68 of the median; zero run 49
-    2026-12-13T20:22:04: +49 frames (+2.042 packets) at 1.35 s on input 1, input 2, input 3; deepest dip 0.65 of the median; zero run 49
-    2026-12-13T20:22:04: +47 frames (+1.958 packets) at 15.61 s on input 1, input 2, input 3; deepest dip 0.76 of the median; zero run 47
-    2026-12-13T20:23:52: +47 frames (+1.958 packets) at 0.68 s on input 1, input 2, input 3; deepest dip 0.66 of the median; zero run 47
+    2026-12-13T19:43:13: +49 frames (+2.042 packets) at 2.282 s on input 1, input 2, input 3; deepest dip 0.6427 of the median; zero run 49; after a fresh plug-in False
+    2026-12-13T19:45:01: +48 frames (+2.000 packets) at 0.773 s on input 1, input 2, input 3; deepest dip 0.6782 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T19:45:01: +48 frames (+2.000 packets) at 84.861 s on input 1, input 2, input 3; deepest dip 0.3656 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T19:46:49: +48 frames (+2.000 packets) at 6.408 s on input 1, input 2, input 3; deepest dip 0.6489 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T19:48:37: +48 frames (+2.000 packets) at 0.803 s on input 1, input 2, input 3; deepest dip 0.6552 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T19:52:14: +46 frames (+1.917 packets) at 5.242 s on input 1, input 2, input 3; deepest dip 0.6474 of the median; zero run 46; after a fresh plug-in False
+    2026-12-13T19:54:02: +48 frames (+2.000 packets) at 49.102 s on input 1, input 2, input 3; deepest dip 0.7276 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T19:57:38: +48 frames (+2.000 packets) at 26.478 s on input 1, input 2, input 3; deepest dip 0.7341 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T19:59:26: +48 frames (+2.000 packets) at 84.209 s on input 1, input 2, input 3; deepest dip 0.3537 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:03:02: +48 frames (+2.000 packets) at 85.119 s on input 1, input 2, input 3; deepest dip 0.5842 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:04:50: +48 frames (+2.000 packets) at 1.623 s on input 1, input 2, input 3; deepest dip 0.6530 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:04:50: +48 frames (+2.000 packets) at 72.337 s on input 1, input 2, input 3; deepest dip 0.5607 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:06:39: +45 frames (+1.875 packets) at 1.187 s on input 1, input 2, input 3; deepest dip 0.6717 of the median; zero run 45; after a fresh plug-in False
+    2026-12-13T20:08:27: +48 frames (+2.000 packets) at 10.100 s on input 1, input 2, input 3; deepest dip 0.5775 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:10:15: +48 frames (+2.000 packets) at 0.954 s on input 1, input 2, input 3; deepest dip 0.6552 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:10:15: +48 frames (+2.000 packets) at 94.871 s on input 1, input 2, input 3; deepest dip 0.7622 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:12:03: +46 frames (+1.917 packets) at 3.031 s on input 1, input 2, input 3; deepest dip 0.6919 of the median; zero run 46; after a fresh plug-in False
+    2026-12-13T20:14:51: +47 frames (+1.958 packets) at 2.000 s on input 1, input 2, input 3; deepest dip 0.6535 of the median; zero run 47; after a fresh plug-in False
+    2026-12-13T20:16:39: +48 frames (+2.000 packets) at 4.274 s on input 1, input 2, input 3; deepest dip 0.6410 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:16:39: +49 frames (+2.042 packets) at 49.596 s on input 1, input 2, input 3; deepest dip 0.6624 of the median; zero run 49; after a fresh plug-in False
+    2026-12-13T20:18:27: +48 frames (+2.000 packets) at 62.270 s on input 1, input 2, input 3; deepest dip 0.6834 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:20:15: +48 frames (+2.000 packets) at 0.841 s on input 1, input 2, input 3; deepest dip 0.6472 of the median; zero run 48; after a fresh plug-in False
+    2026-12-13T20:20:15: +49 frames (+2.042 packets) at 62.142 s on input 1, input 2, input 3; deepest dip 0.6758 of the median; zero run 49; after a fresh plug-in False
+    2026-12-13T20:22:04: +49 frames (+2.042 packets) at 1.352 s on input 1, input 2, input 3; deepest dip 0.6458 of the median; zero run 49; after a fresh plug-in False
+    2026-12-13T20:22:04: +47 frames (+1.958 packets) at 15.612 s on input 1, input 2, input 3; deepest dip 0.7558 of the median; zero run 47; after a fresh plug-in False
+    2026-12-13T20:23:52: +47 frames (+1.958 packets) at 0.681 s on input 1, input 2, input 3; deepest dip 0.6555 of the median; zero run 47; after a fresh plug-in False
 Windows, shared, both off: 6 openings recorded (from 0.46 to 0.59 s, 100 s each); 1 stepped = 17 % (95 % interval 0 to 64 %); steps 1
-    2026-12-13T20:44:02: +24 frames (+1.000 packets) at 72.40 s on input 1, input 2; deepest dip 0.21 of the median; zero run 0
-Windows, shared, standby on, safe mode on: 2 openings recorded (from 0.57 to 0.60 s, 100 s each); 1 stepped = 50 % (95 % interval 1 to 99 %); steps 1
-    2026-12-13T20:54:43: -2 frames (-0.083 packets) at 26.85 s on input 1, input 2; deepest dip 0.41 of the median; zero run 0
-Windows, shared, safe mode on: 8 openings recorded (from 0.43 to 0.60 s, 100 s each); 0 stepped = 0 % (95 % interval 0 to 37 %); steps 0
-Windows pooled: 16 openings recorded (from 0.43 to 0.60 s, 100 s each); 2 stepped = 12 % (95 % interval 2 to 38 %); steps 2
-    2026-12-13T20:44:02: +24 frames (+1.000 packets) at 72.40 s on input 1, input 2; deepest dip 0.21 of the median; zero run 0
-    2026-12-13T20:54:43: -2 frames (-0.083 packets) at 26.85 s on input 1, input 2; deepest dip 0.41 of the median; zero run 0
+    2026-12-13T20:44:02: +24 frames (+1.000 packets) at 72.402 s on input 1, input 2; deepest dip 0.2118 of the median; zero run 0; after a fresh plug-in False
+Windows, shared, standby on, safe mode on: 8 openings recorded (from 0.43 to 0.60 s, 100 s each); 2 stepped = 25 % (95 % interval 3 to 65 %); steps 2
+    2026-12-13T20:54:43: -2 frames (-0.083 packets) at 26.849 s on input 1, input 2; deepest dip 0.4064 of the median; zero run 0; after a fresh plug-in True
+    2026-12-13T21:34:09: -2 frames (-0.083 packets) at 15.329 s on input 1, input 2; deepest dip 0.0000 of the median; zero run 0; after a fresh plug-in True
+    2026-12-13T21:34:09: event without a step on input 1: {'t_s': 15.945, 'cycles': 3, 'min_amp_rel': 0.6812, 'step_frames': 0.0}
+    2026-12-13T21:34:09: event without a step on input 1: {'t_s': 15.959, 'cycles': 4, 'min_amp_rel': 0.0001, 'step_frames': 0.0}
+    2026-12-13T21:34:09: event without a step on input 2: {'t_s': 15.945, 'cycles': 3, 'min_amp_rel': 0.6795, 'step_frames': 0.0}
+    2026-12-13T21:34:09: event without a step on input 2: {'t_s': 15.959, 'cycles': 4, 'min_amp_rel': 0.0, 'step_frames': -0.0}
+Windows, shared, safe mode on: 19 openings recorded (from 0.42 to 0.61 s, 100 s each); 0 stepped = 0 % (95 % interval 0 to 18 %); steps 0
+Windows pooled: 33 openings recorded (from 0.42 to 0.61 s, 100 s each); 3 stepped = 9 % (95 % interval 2 to 24 %); steps 3
+    2026-12-13T20:44:02: +24 frames (+1.000 packets) at 72.402 s on input 1, input 2; deepest dip 0.2118 of the median; zero run 0; after a fresh plug-in False
+    2026-12-13T20:54:43: -2 frames (-0.083 packets) at 26.849 s on input 1, input 2; deepest dip 0.4064 of the median; zero run 0; after a fresh plug-in True
+    2026-12-13T21:34:09: -2 frames (-0.083 packets) at 15.329 s on input 1, input 2; deepest dip 0.0000 of the median; zero run 0; after a fresh plug-in True
+    2026-12-13T21:34:09: event without a step on input 1: {'t_s': 15.945, 'cycles': 3, 'min_amp_rel': 0.6812, 'step_frames': 0.0}
+    2026-12-13T21:34:09: event without a step on input 1: {'t_s': 15.959, 'cycles': 4, 'min_amp_rel': 0.0001, 'step_frames': 0.0}
+    2026-12-13T21:34:09: event without a step on input 2: {'t_s': 15.945, 'cycles': 3, 'min_amp_rel': 0.6795, 'step_frames': 0.0}
+    2026-12-13T21:34:09: event without a step on input 2: {'t_s': 15.959, 'cycles': 4, 'min_amp_rel': 0.0, 'step_frames': -0.0}
+Windows, openings after a fresh plug-in: 22 openings recorded (from 0.42 to 0.61 s, 100 s each); 2 stepped = 9 % (95 % interval 1 to 29 %); steps 2
+    2026-12-13T20:54:43: -2 frames (-0.083 packets) at 26.849 s on input 1, input 2; deepest dip 0.4064 of the median; zero run 0; after a fresh plug-in True
+    2026-12-13T21:34:09: -2 frames (-0.083 packets) at 15.329 s on input 1, input 2; deepest dip 0.0000 of the median; zero run 0; after a fresh plug-in True
+    2026-12-13T21:34:09: event without a step on input 1: {'t_s': 15.945, 'cycles': 3, 'min_amp_rel': 0.6812, 'step_frames': 0.0}
+    2026-12-13T21:34:09: event without a step on input 1: {'t_s': 15.959, 'cycles': 4, 'min_amp_rel': 0.0001, 'step_frames': 0.0}
+    2026-12-13T21:34:09: event without a step on input 2: {'t_s': 15.945, 'cycles': 3, 'min_amp_rel': 0.6795, 'step_frames': 0.0}
+    2026-12-13T21:34:09: event without a step on input 2: {'t_s': 15.959, 'cycles': 4, 'min_amp_rel': 0.0, 'step_frames': -0.0}
+Windows, other openings: 11 openings recorded (from 0.43 to 0.60 s, 100 s each); 1 stepped = 9 % (95 % interval 0 to 41 %); steps 1
+    2026-12-13T20:44:02: +24 frames (+1.000 packets) at 72.402 s on input 1, input 2; deepest dip 0.2118 of the median; zero run 0; after a fresh plug-in False
 
-Windows against Linux, Fisher's exact test of the share of openings:
-  with any step: Windows 2 of 16, Linux 20 of 23; p = 6.2e-06
-  with a step of at least one packet: Windows 1 of 16, Linux 20 of 23; p = 4.6e-07
-  with a step by 2 s: Windows 0 of 16, Linux 9 of 23; p = 0.0053
+Windows pooled against Linux, Fisher's exact test of the share of openings:
+  with any step: Windows 3 of 33, Linux 20 of 23; p = 3.1e-09
+  with a step of at least one packet: Windows 1 of 33, Linux 20 of 23; p = 4.4e-11
+  with a step by 2 s: Windows 0 of 33, Linux 9 of 23; p = 0.00011
+  with a step by 20 s: Windows 1 of 33, Linux 15 of 23; p = 3.9e-07
 
-Linux's rate in each span and the steps it predicts for the Windows openings' recording:
-    0.5 to   2.00 s: Linux 8 in    33.0 s = 0.2423 per s; Windows   23.5 s, expected  5.69, seen 0
-      2 to   5.00 s: Linux 4 in    69.0 s = 0.0580 per s; Windows   48.0 s, expected  2.78, seen 0
-      5 to  10.00 s: Linux 2 in   115.0 s = 0.0174 per s; Windows   80.0 s, expected  1.39, seen 0
-     10 to  20.00 s: Linux 2 in   230.0 s = 0.0087 per s; Windows  160.0 s, expected  1.39, seen 0
-     20 to  30.00 s: Linux 1 in   230.0 s = 0.0043 per s; Windows  160.0 s, expected  0.70, seen 1
-     30 to  50.00 s: Linux 2 in   460.0 s = 0.0043 per s; Windows  320.0 s, expected  1.39, seen 0
-     50 to 100.60 s: Linux 7 in  1163.0 s = 0.0060 per s; Windows  808.3 s, expected  4.87, seen 1
-  before 20 s: expected 11.25, seen 0; chance of no more than that 1.3e-05
-  from 20 s on: expected 6.95, seen 2 (of them 1 of at least one packet); chance of no more than 2: 0.031, of no more than 1: 0.0076
-  before 20 s, Windows 0 and Linux 16 steps, Windows' share of the seconds 0.411: conditional binomial p = 0.00039
-  from 20 s, Windows 2 and Linux 10 steps, Windows' share of the seconds 0.410: conditional binomial p = 0.14
-  Windows from 20 s on: 2 steps in 1288.3 s = 0.0016 per s (95 % interval 0.0002 to 0.0056)
+Windows after a fresh plug-in against Linux, Fisher's exact test of the share of openings:
+  with any step: Windows 2 of 22, Linux 20 of 23; p = 1.2e-07
+  with a step of at least one packet: Windows 0 of 22, Linux 20 of 23; p = 6.3e-10
+  with a step by 2 s: Windows 0 of 22, Linux 9 of 23; p = 0.0015
+  with a step by 20 s: Windows 1 of 22, Linux 15 of 23; p = 2.3e-05
+
+The settings against each other, Fisher's exact test of the share of openings with a step:
+  both off 1 of 6 against standby on, safe mode on 2 of 8: p = 1
+  both off 1 of 6 against safe mode on 0 of 19: p = 0.24
+  standby on, safe mode on 2 of 8 against safe mode on 0 of 19: p = 0.08
+
+Windows pooled: Linux's rate in each span and the steps it predicts for these Windows openings:
+    0.5 to   2.00 s: Linux 8 in    33.0 s = 0.24231 per s; Windows   48.70 s, expected 11.800, seen 0
+      2 to   5.00 s: Linux 4 in    69.0 s = 0.05797 per s; Windows   99.00 s, expected  5.739, seen 0
+      5 to  10.00 s: Linux 2 in   115.0 s = 0.01739 per s; Windows  165.00 s, expected  2.870, seen 0
+     10 to  20.00 s: Linux 2 in   230.0 s = 0.00870 per s; Windows  330.00 s, expected  2.870, seen 1
+     20 to  30.00 s: Linux 1 in   230.0 s = 0.00435 per s; Windows  330.00 s, expected  1.435, seen 1
+     30 to  50.00 s: Linux 2 in   460.0 s = 0.00435 per s; Windows  660.00 s, expected  2.870, seen 0
+     50 to 100.61 s: Linux 7 in  1163.0 s = 0.00602 per s; Windows 1666.73 s, expected 10.032, seen 1
+  before 20 s: expected 23.279, seen 1; chance of no more than that 1.9e-09
+  from 20 s on: expected 14.336, seen 2 (of them 1 of at least one packet); chance of no more than 2: 7e-05, of no more than 1: 9.1e-06
+  before 20 s, Windows 1 and Linux 16 steps, Windows' share of the seconds 0.590: conditional binomial p = 6.7e-06
+  from 20 s, Windows 2 and Linux 10 steps, Windows' share of the seconds 0.589: conditional binomial p = 0.0053
+  Windows from 20 s on: 2 steps in 2656.7 s = 0.00075 per s (95 % interval 0.00009 to 0.00272)
+
+Windows after a fresh plug-in: Linux's rate in each span and the steps it predicts for these Windows openings:
+    0.5 to   2.00 s: Linux 8 in    33.0 s = 0.24231 per s; Windows   32.42 s, expected  7.856, seen 0
+      2 to   5.00 s: Linux 4 in    69.0 s = 0.05797 per s; Windows   66.00 s, expected  3.826, seen 0
+      5 to  10.00 s: Linux 2 in   115.0 s = 0.01739 per s; Windows  110.00 s, expected  1.913, seen 0
+     10 to  20.00 s: Linux 2 in   230.0 s = 0.00870 per s; Windows  220.00 s, expected  1.913, seen 1
+     20 to  30.00 s: Linux 1 in   230.0 s = 0.00435 per s; Windows  220.00 s, expected  0.957, seen 1
+     30 to  50.00 s: Linux 2 in   460.0 s = 0.00435 per s; Windows  440.00 s, expected  1.913, seen 0
+     50 to 100.61 s: Linux 7 in  1163.0 s = 0.00602 per s; Windows 1111.21 s, expected  6.688, seen 0
+  before 20 s: expected 15.508, seen 1; chance of no more than that 3e-06
+  from 20 s on: expected 9.558, seen 1 (of them 0 of at least one packet); chance of no more than 1: 0.00075, of no more than 0: 7.1e-05
+  before 20 s, Windows 1 and Linux 16 steps, Windows' share of the seconds 0.489: conditional binomial p = 0.00029
+  from 20 s, Windows 1 and Linux 10 steps, Windows' share of the seconds 0.489: conditional binomial p = 0.012
+  Windows from 20 s on: 1 steps in 1771.2 s = 0.00056 per s (95 % interval 0.00001 to 0.00315)
 
 Linux's slips, deepest dip of each (fraction of the median amplitude): [0.35, 0.37, 0.56, 0.58, 0.58, 0.64, 0.64, 0.65, 0.65, 0.65, 0.65, 0.65, 0.65, 0.66, 0.66, 0.66, 0.66, 0.67, 0.68, 0.68, 0.68, 0.69, 0.73, 0.73, 0.76, 0.76]
