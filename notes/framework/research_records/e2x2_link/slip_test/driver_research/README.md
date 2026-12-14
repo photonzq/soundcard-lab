@@ -42,7 +42,8 @@ sources, not measurements.
   that marking.
 - An STM32G030 microcontroller (ST).
 - Dual op-amps in SOIC-8 marked OP1678 (Texas Instruments' OPA1678) and 33078 (an MC33078, made by several vendors).
-- A small 16-pin part marked 3710: not identified; searches for that marking on 16-pin audio parts found nothing.
+- A small part in a QFN-like package with about 16 pins, its marking read as 3710 or 371D, probably part of the
+  analog front end: not identified; searches for either marking on small QFN parts found nothing.
 
 ## Linux, the kernel's USB audio driver (mainline v7.0; the computer runs Ubuntu's 7.0.0-44)
 

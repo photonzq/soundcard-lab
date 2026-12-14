@@ -13128,21 +13128,22 @@ The slips of Section 70.4 have one size, about two packets, and leave every fram
 three steps under Windows do not look like them. The USB controller of the E2x2 and the two hosts' drivers explain a
 part of that.
 
-Topping names the E2x2's USB controller only as an XMOS chip [U5] and publishes no part number. On the board the chip
-is marked U30870C10 and GT251001. XMOS's part list gives U30870C10 as the XU208-128 [U13], and the datasheet's marking
-scheme reads it as an xCORE-200 processor with eight logical cores, 128 KB of RAM, no flash of its own, commercial
-grade and 500 MIPS, and the second line as manufacturer GT, year 25 and week 10 [U6, Sections 14.1 and 15]. Without
-flash of its own it boots from an external SPI flash [U6, Section 8.2], on this board a part marked UC25H040, a
-4-Mbit serial flash by the 25-series naming whose maker we did not find. The board also carries an STM32G030
-microcontroller, two dual op-amps marked OP1678 (Texas Instruments' OPA1678) and 33078 (an MC33078), both in SOIC-8,
-and a small 16-pin part marked 3710 that we did not identify. The device reports `bcdDevice` 1.13, the firmware
-version V1.13 that toppingctl's notes give for the E2x2 [U1], and its vendor ID 152a is Thesycon's [U9]. In an XMOS
-chip the USB audio buffering is firmware: the chip's USB PHY hands its data to software through ports, and a library
-implements the USB device [U6, Section 10]. XMOS's reference firmware for USB audio, lib_xua [U7], keeps the host's
-playback in a FIFO of four packets of the largest size. When its read pointer reaches its write pointer it declares an
-underflow and sends silent samples to the converters, and it leaves the underflow only when the FIFO again holds one
-packet of the largest size; it keeps taking in the host's packets throughout, so the silence is inserted and nothing
-of the host's signal is lost. The largest packet the FIFO stores, with its 4-byte length word, is
+Topping names the E2x2's USB controller only as an XMOS chip [U5] and publishes no part number. On the board the chip is
+marked U30870C10 and GT251001. XMOS's part list gives U30870C10 as the XU208-128 [U13], and the datasheet's marking
+scheme reads it as an xCORE-200 processor with eight logical cores, 128 KB of RAM, no flash of its own, commercial grade
+and 500 MIPS, and the second line as manufacturer GT, year 25 and week 10 [U6, Sections 14.1 and 15]. Without flash of
+its own it boots from an external SPI flash [U6, Section 8.2], on this board a part marked UC25H040, a 4-Mbit serial
+flash by the 25-series naming whose maker we did not find. The board also carries an STM32G030 microcontroller, two dual
+op-amps marked OP1678 (Texas Instruments' OPA1678) and 33078 (an MC33078), both in SOIC-8, and a small part in a
+QFN-like package, marked 3710 or 371D, probably part of the analog front end, that we did not identify. The device
+reports `bcdDevice` 1.13, the firmware version V1.13 that toppingctl's notes give for the E2x2 [U1], and its vendor ID
+152a is Thesycon's [U9]. In an XMOS chip the USB audio buffering is firmware: the chip's USB PHY hands its data to
+software through ports, and a library implements the USB device [U6, Section 10]. XMOS's reference firmware for USB
+audio, lib_xua [U7], keeps the host's playback in a FIFO of four packets of the largest size. When its read pointer
+reaches its write pointer it declares an underflow and sends silent samples to the converters, and it leaves the
+underflow only when the FIFO again holds one packet of the largest size; it keeps taking in the host's packets
+throughout, so the silence is inserted and nothing of the host's signal is lost. The largest packet the FIFO stores,
+with its 4-byte length word, is
 
 $$
 B_\mathrm{max} = \left( \frac{f_s}{8000\ \mathrm{s^{-1}}} + 1 \right) N_\mathrm{ch} \, b + 4 , \tag{261}
