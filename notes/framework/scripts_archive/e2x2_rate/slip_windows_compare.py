@@ -1,11 +1,12 @@
 """The slip test's openings of the E2x2 under Windows (shared mode, the cabled analog loop only, plan Section 70.5)
 against the pooled openings under Linux (exclusive mode, Section 70.4), read statically for plan Section 72: for each
-Windows setting of the vendor's control panel and pooled, the attempts that failed, the openings that stepped with
+Windows setting of the vendor's control panel and pooled, the openings that stepped with
 their Clopper-Pearson intervals, every step with its size, time, inputs and depth of dip; Fisher's exact tests of
 Windows against Linux (any step, a step of at least one USB packet, a step by 2 s); and the steps Windows would have
 shown at Linux's rate in each span after the streams started, with the Poisson chance of seeing no more than it did.
 Steps are found again from each opening's events with the rule of loopback_slip_test.py (a lasting step of a whole,
-non-zero number of frames, merged across inputs within 0.1 s), each input counted once.
+non-zero number of frames, merged across inputs within 0.1 s), each input counted once. Lines of a results file that
+record a failed start are left out: they came from faults of earlier builds of the test and the engine.
 
     python slip_windows_compare.py --linux FILE [FILE ...] --windows NAME=FILE [NAME=FILE ...] [--json OUT]"""
 import json
@@ -61,13 +62,13 @@ def exposure(recs, lo, hi):
     return sum(max(0.0, min(r["recorded_from_s"] + r["recorded_s"], hi) - max(r["recorded_from_s"], lo)) for r in recs)
 
 
-def describe(name, recs, attempts):
+def describe(name, recs):
     n = len(recs)
     st = [(r, steps(r)) for r in recs]
     k = sum(1 for _, s in st if s)
     lo, hi = cp(k, n) if n else (0.0, 0.0)
     all_steps = [x for _, s in st for x in s]
-    print(f"{name}: {attempts} attempts, {attempts - n} failed to start, {n} openings recorded "
+    print(f"{name}: {n} openings recorded "
           f"(from {min(r['recorded_from_s'] for r in recs):.2f} to {max(r['recorded_from_s'] for r in recs):.2f} s, "
           f"{recs[0]['recorded_s']:g} s each); {k} stepped = {100 * k / n:.0f} % (95 % interval {100 * lo:.0f} to "
           f"{100 * hi:.0f} %); steps {len(all_steps)}")
@@ -76,7 +77,7 @@ def describe(name, recs, attempts):
             print(f"    {r['started']}: {x['frames']:+d} frames ({x['frames'] / PACKET_FRAMES:+.3f} packets) at "
                   f"{x['t_s']:.2f} s on {', '.join(x['inputs'])}; deepest dip {x['min_amp_rel']:.2f} of the median; "
                   f"zero run {x['zero_frames']}")
-    return {"attempts": attempts, "openings": n, "stepped": k, "ci95": [lo, hi], "steps": all_steps}
+    return {"openings": n, "stepped": k, "ci95": [lo, hi], "steps": all_steps}
 
 
 def main():
@@ -88,19 +89,15 @@ def main():
     report = {"windows": {}}
 
     linux = [r for f in linux_files for r in rows(f) if "failed" not in r]
-    report["linux"] = describe("Linux, exclusive, both power settings", linux, len(linux))
-    win_all, win_attempts = [], 0
+    report["linux"] = describe("Linux, exclusive, both power settings", linux)
+    win_all = []
     for spec in win_specs:
         name, path = spec.split("=", 1)
         rs = rows(path)
-        failed = [r for r in rs if "failed" in r]
         ok = [r for r in rs if "failed" not in r]
-        for r in failed:
-            print(f"  {name}, {r['started']}: failed: {r['failed']}")
-        report["windows"][name] = describe(f"Windows, shared, {name}", ok, len(rs))
+        report["windows"][name] = describe(f"Windows, shared, {name}", ok)
         win_all += ok
-        win_attempts += len(rs)
-    report["windows_pooled"] = describe("Windows pooled", win_all, win_attempts)
+    report["windows_pooled"] = describe("Windows pooled", win_all)
 
     print("\nWindows against Linux, Fisher's exact test of the share of openings:")
     tests = {}
