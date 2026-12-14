@@ -133,7 +133,7 @@ int main(int argc, char** argv) {
                         "(--host 127.0.0.1) keeps it\nto this computer. Without --web the pages are taken from web/ "
                         "beside the program or one folder up. With FFTW, --fftw-wisdom names the file that keeps "
                         "the spectrogram's\nmeasured FFT plans (default fftw-wisdom.txt in soundcard-gateway under "
-                        "%LOCALAPPDATA% on Windows,\n~/.cache on Linux); off estimates every plan and keeps no file "
+                        "%%LOCALAPPDATA%% on Windows,\n~/.cache on Linux); off estimates every plan and keeps no file "
                         "(engine/src/fft.h).\n");
             return a == "--help" || a == "-h" ? 0 : 2;
         }

@@ -157,7 +157,8 @@ def main():
     root = tops[0]
     for rel in ("soundcardlab.exe", "bin/engine.exe", "bin/gateway.exe", "bin/recorder.exe", "web/index.html",
                 "README.txt", "VERSION", "licenses/README.txt", "licenses/HDF5-COPYING.txt",
-                "licenses/CivetWeb-LICENSE.md", "licenses/SciPy-LICENSE.txt"):
+                "licenses/CivetWeb-LICENSE.md", "licenses/SciPy-LICENSE.txt", "licenses/FFTW-COPYING.txt",
+                "licenses/FFTW-COPYRIGHT.txt", "licenses/zlib-ng-LICENSE.md"):
         check(f"{rel} is there", (root / rel).is_file())
     check("the program's own licence is there (licenses/soundcardlab-LICENSE.txt)",
           (root / "licenses" / "soundcardlab-LICENSE.txt").is_file())

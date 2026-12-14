@@ -19,7 +19,7 @@ memory allocated when a stream is opened, the standard library only where it rem
 | `src/shm_layout.h` | The shared structures: control mapping (header, state record, events) and stream mapping (header, block records, samples) |
 | `src/shm_win.cpp`, `.h` | Named shared-memory mappings on Windows |
 | `src/ingest.cpp`, `.h` | Everything done with a packet: index, tolerance for jittering positions, dropping of repeated packets and of stale buffers (the time rule), gaps, refusal, sessions, block records |
-| `src/fft.cpp`, `.h` | Real FFT behind a plan-and-execute interface, implemented with pocketfft |
+| `src/fft.cpp`, `.h` | Real FFT behind a plan-and-execute interface: FFTW for double precision in a build with `ENGINE_FFTW` (measured plans kept in a wisdom file, `--fftw-wisdom`), pocketfft otherwise and for single precision |
 | `src/spectrum.cpp`, `.h` | Streaming averaged spectrum (Welch), with the conventions of `scipy.signal.welch` |
 | `src/stream_reader.h` | Reader of a stream mapping: new frames, missed frames, continuous pieces |
 | `src/engine_host.cpp`, `.h` | The engine's start-up: the control mapping with up to eight stream slots, a stream mapping per slot, the set-up of a capture ingest or a render output, heartbeat, state record |
@@ -347,6 +347,14 @@ both streams through the sound server's default device:
 The cards and their devices are listed by `aplay -l` and `arecord -l` (package `alsa-utils`). At start the engine prints
 whether its audio threads got real-time priority (`--rt-priority`, 80 by default, 0 for normal priority). Ctrl+C, or
 `kill -INT` or `kill -TERM` of its process, stops it.
+
+An engine built with FFTW (`ENGINE_FFTW`; `build.sh` and `build.ps1` link the dependency folder's, BUILDING.md) prints
+`FFT: FFTW 3.3.10 (...), reused plans measured, wisdom in <file>` at start. The first time a spectrum length is used on
+a computer, FFTW measures the fastest way to transform it: about 0.1 s at a few thousand points and about 11 s at
+524288 on the Linux test computer, during which the engine's loop waits (the gateway then reports that the engine is not answering, and waits
+with the settings kept). The result goes into the wisdom file (`fftw-wisdom.txt` in `soundcard-engine` under
+`%LOCALAPPDATA%` on Windows, `~/.cache` on Linux; `--fftw-wisdom FILE` names another), so the next run plans that length
+at once. `--fftw-wisdom off` estimates every plan instead, at once and 1.5 to 2 times slower to run (`src/fft.h`).
 
 ### Starting both on Linux
 

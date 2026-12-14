@@ -10,7 +10,7 @@ aid, are built and run only on request (-Checks, -RunChecks). It finds Visual St
 builds the engine (engine/) and the gateway (gateway/) with their CMake presets, into
 %LOCALAPPDATA%\soundcard-engine-build\<preset> and %LOCALAPPDATA%\soundcard-gateway-build\<preset>, checks that the
 programs start, and writes build-info.txt into each build folder: the commit, the tools' versions, the options, the
-HDF5 and zlib versions and the programs' SHA-256, so that a build can be traced and repeated.
+libraries' versions and the programs' SHA-256, so that a build can be traced and repeated.
 
 HDF5 exports (gateway/README.md, "HDF5 exports"):
   auto    static HDF5 and zlib from -DepsDir when they are there (packaging\build_deps_windows.cmd builds them), else
@@ -21,15 +21,26 @@ HDF5 exports (gateway/README.md, "HDF5 exports"):
   off     no HDF5 exports (raw, WAV, RF64 and CSV remain)
 A build folder configured with another HDF5 linkage is configured afresh, as the README asks.
 
+FFTW, for the double-precision transforms of the engine and the gateway (engine\src\fft.h), and zlib-ng, for the
+persistence pictures (interfaces.md, Section 24.5): auto (the default) links the static library of -DepsDir when it is
+there (packaging\build_deps_windows.cmd builds both), on requires it, off leaves it out (pocketfft; the zero-run coding
+alone). A program that links one of them uses the static C runtime, as the libraries do.
+
 .PARAMETER Preset
 The configure and build preset of both projects (default msvc-release; msvc-debug builds the same with debugging).
 
 .PARAMETER Hdf5
 auto (default), static, shared or off, as above.
 
+.PARAMETER Fftw
+auto (default), on or off, as above.
+
+.PARAMETER ZlibNg
+auto (default), on or off, as above.
+
 .PARAMETER DepsDir
-The install folder of the static zlib and HDF5 (default: the environment variable SOUNDCARD_DEPS, else
-%USERPROFILE%\soundcard-deps\install), holding zlib\ and hdf5\.
+The install folder of the static libraries (default: the environment variable SOUNDCARD_DEPS, else
+%USERPROFILE%\soundcard-deps\install), holding zlib\, hdf5\, fftw\ and zlib-ng\.
 
 .PARAMETER Checks
 Also builds the engine's diagnostics and the gateway's check programs.
@@ -49,6 +60,8 @@ Configures both projects from scratch.
 param(
     [string]$Preset = "msvc-release",
     [ValidateSet("auto", "static", "shared", "off")][string]$Hdf5 = "auto",
+    [ValidateSet("auto", "on", "off")][string]$Fftw = "auto",
+    [ValidateSet("auto", "on", "off")][string]$ZlibNg = "auto",
     [string]$DepsDir = $(if ($env:SOUNDCARD_DEPS) { $env:SOUNDCARD_DEPS } else { Join-Path $env:USERPROFILE "soundcard-deps\install" }),
     [switch]$Checks,
     [switch]$RunChecks,
@@ -100,6 +113,20 @@ $gatewayOptions = switch ($mode) {
     "off"     { @("-DGATEWAY_HDF5=OFF") }
 }
 
+# ---- FFTW and zlib-ng -----------------------------------------------------------------------------------------------
+$depsFftw = Join-Path $DepsDir "fftw"
+$depsZlibNg = Join-Path $DepsDir "zlib-ng"
+if ($Fftw -eq "auto") { $Fftw = if (Test-Path $depsFftw) { "on" } else { "off" } }
+if ($Fftw -eq "on" -and -not (Test-Path $depsFftw)) { Fail "-Fftw on needs the static FFTW in $depsFftw`: run packaging\build_deps_windows.cmd once, or give -DepsDir." }
+if ($ZlibNg -eq "auto") { $ZlibNg = if (Test-Path $depsZlibNg) { "on" } else { "off" } }
+if ($ZlibNg -eq "on" -and -not (Test-Path $depsZlibNg)) { Fail "-ZlibNg on needs the static zlib-ng in $depsZlibNg`: run packaging\build_deps_windows.cmd once, or give -DepsDir." }
+# the libraries are built with the static C runtime (/MT): a program that links one uses it too
+$staticRuntime = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
+$engineOptions = if ($Fftw -eq "on") { @("-DENGINE_FFTW=ON", "-DFFTW3_ROOT=$depsFftw", $staticRuntime) } else { @("-DENGINE_FFTW=OFF") }
+$gatewayOptions += if ($Fftw -eq "on") { @("-DGATEWAY_FFTW=ON", "-DFFTW3_ROOT=$depsFftw") } else { @("-DGATEWAY_FFTW=OFF") }
+$gatewayOptions += if ($ZlibNg -eq "on") { @("-DGATEWAY_ZLIBNG=ON", "-Dzlib-ng_ROOT=$depsZlibNg") } else { @("-DGATEWAY_ZLIBNG=OFF") }
+if (($Fftw -eq "on" -or $ZlibNg -eq "on") -and $gatewayOptions -notcontains $staticRuntime) { $gatewayOptions += $staticRuntime }
+
 function BuildDir([string]$project) { Join-Path $env:LOCALAPPDATA "soundcard-$project-build\$Preset" }
 function CacheValue([string]$dir, [string]$name) {
     $cache = Join-Path $dir "CMakeCache.txt"
@@ -145,7 +172,7 @@ function Build([string]$project, [string[]]$options, [string[]]$targets) {
 $script:warnings = 0
 $engineTargets = @("all") + $(if ($Checks) { @("diagnostics") } else { @() })
 $gatewayTargets = @("all") + $(if ($Checks) { @("gateway_checks") } else { @() })
-Build "engine" @() $engineTargets
+Build "engine" $engineOptions $engineTargets
 Build "gateway" $gatewayOptions $gatewayTargets
 
 # ---- the programs start ---------------------------------------------------------------------------------------------
@@ -179,6 +206,9 @@ $hdf5Dir = CacheValue (BuildDir "gateway") "HDF5_DIR"
 $hdf5Version = if ($mode -ne "off" -and $hdf5Dir) { FileVersion (Join-Path $hdf5Dir "hdf5-config-version.cmake") 'set\(PACKAGE_VERSION "([^"]+)"\)' } else { $null }
 $zlibInclude = CacheValue (BuildDir "gateway") "ZLIB_INCLUDE_DIR"
 $zlibVersion = if ($zlibInclude) { FileVersion (Join-Path $zlibInclude "zlib.h") '#define ZLIB_VERSION "([^"]+)"' } else { $null }
+$fftwDir = CacheValue (BuildDir "engine") "FFTW3_DIR"
+$fftwVersion = if ($Fftw -eq "on" -and $fftwDir) { FileVersion (Join-Path $fftwDir "FFTW3ConfigVersion.cmake") 'set *\(PACKAGE_VERSION "([^"]+)"\)' } else { $null }
+$zlibNgVersion = if ($ZlibNg -eq "on") { FileVersion (Join-Path $depsZlibNg "include\zlib-ng.h") '#define ZLIBNG_VERSION "([^"]+)"' } else { $null }
 foreach ($project in "engine", "gateway") {
     $dir = BuildDir $project
     $programs = if ($project -eq "engine") { @($engineExe) } else { @($gatewayExe, $recorderExe) }
@@ -191,11 +221,13 @@ foreach ($project in "engine", "gateway") {
         "compiler: $cl",
         "c++ flags (release): $(CacheValue $dir 'CMAKE_CXX_FLAGS_RELEASE')",
         "msvc runtime: $(if (CacheValue $dir 'CMAKE_MSVC_RUNTIME_LIBRARY') { CacheValue $dir 'CMAKE_MSVC_RUNTIME_LIBRARY' } else { 'default (MultiThreadedDLL)' })",
-        "compiler warnings in this run: $script:warnings$(if (-not $Fresh) { ' (in what this run compiled; -Fresh compiles and counts everything)' })"
+        "compiler warnings in this run: $script:warnings$(if (-not $Fresh) { ' (in what this run compiled; -Fresh compiles and counts everything)' })",
+        "fft: $(if ($Fftw -eq 'on') { "FFTW, static$(if ($fftwVersion) { ", version $fftwVersion" })" } else { 'pocketfft' })"
     )
     if ($project -eq "gateway") {
         $lines += "hdf5: $mode$(if ($hdf5Version) { ", version $hdf5Version" })"
         if ($mode -eq "static") { $lines += "zlib: static$(if ($zlibVersion) { ", version $zlibVersion" })" }
+        $lines += "zlib-ng: $(if ($ZlibNg -eq 'on') { "static$(if ($zlibNgVersion) { ", version $zlibNgVersion" })" } else { 'off' })"
     }
     foreach ($p in $programs) { $lines += "sha256 $(Split-Path $p -Leaf): $((Get-FileHash $p -Algorithm SHA256).Hash.ToLower())" }
     Set-Content -Path (Join-Path $dir "build-info.txt") -Value $lines -Encoding utf8

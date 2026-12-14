@@ -35,7 +35,7 @@ HDF5 C library (see "HDF5 exports" below); without it the gateway builds and run
 
 ```text
 gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--series-age 2]
-        [--tcp-unsent 131072] [--web DIR]
+        [--tcp-unsent 131072] [--web DIR] [--fftw-wisdom FILE|off]
 ```
 
 - `--host`: the address the gateway listens on, `0.0.0.0` by default: every network interface, so other computers and
@@ -64,6 +64,16 @@ gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate
 - `--web`: the folder of the pages. Without it the gateway takes `web/` beside the program, then `web/` one folder up
   (the package's layout), then the source tree's `frontend/web` when the build was configured with
   `GATEWAY_SOURCE_WEB=ON` (the default for development builds).
+- `--fftw-wisdom`: in a gateway built with FFTW (`GATEWAY_FFTW`, below), the file that keeps the spectrogram's and the
+  spectrum's measured FFT plans between runs: `fftw-wisdom.txt` in `soundcard-gateway` under `%LOCALAPPDATA%` on
+  Windows, under `~/.cache` (or `$XDG_CACHE_HOME`) on Linux, by default. The first time a length is used on a computer
+  FFTW measures the fastest way to transform it, which holds the gateway's loop for about 0.1 s at a few thousand
+  points and about 11 s at 524288 on the Linux test computer, more at longer lengths (`engine/src/fft.h`); `off` estimates every plan instead (at once, 1.5 to 2 times
+  slower to run) and keeps no file.
+
+At start the gateway prints its FFT (`FFT: FFTW 3.3.10 (sse2-avx2-avx2_128), reused plans measured, wisdom in ...`,
+or `FFT: pocketfft`) and how it sends the persistence pictures (with zlib-ng: zero-run coding, then deflate at level
+1; interfaces.md, Section 24.5).
 
 The gateway attaches to the engine that runs on the computer; start the engine first, or use `start.ps1` at the
 repository's root (Windows) or the package's launcher, which start and stop both.
@@ -142,8 +152,8 @@ shows its panel (`interfaces.md`, Section 8.3). The gateway's side is `src/reply
 
 ## Numerical code
 
-Numerical code is plain loops over `std::vector<double>` or `std::vector<float>`; the engine's `fft.h` (pocketfft) is
-the FFT, and the pages get float32. The replacements of library routines that framework_plan.md Section 36.2 lists
+Numerical code is plain loops over `std::vector<double>` or `std::vector<float>`; the engine's `fft.h` (FFTW in a build
+with `GATEWAY_FFTW`, pocketfft otherwise) is the FFT, and the pages get float32. The replacements of library routines that framework_plan.md Section 36.2 lists
 (filter design, root finding, bounded least squares, polynomial roots) are plain functions with headers of their own,
 so that other parts can use them.
 

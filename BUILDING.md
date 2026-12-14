@@ -48,7 +48,8 @@ running groups.
 | The Python checks (optional) | `python3-numpy`, `python3-scipy`, `python3-aiohttp`, `python3-psutil`; `python3-h5py` (`files_live_check.py`) and `python3-pil` (`all_pages_render_check.py`) | The check library `frontend/scm_client` and the checks in `frontend/checks` |
 | The render checks (optional) | Google Chrome (Google's `.deb`) or Chromium (`chromium-browser`, a snap on Ubuntu) | The headless browser of the render and live checks (`SCM_BROWSER` names another) |
 | Regenerating page assets (optional) | `python3-fonttools`, `python3-brotli`; `python3-matplotlib` | `make_icon_font.py` and `make_colormaps.py` above |
-| Packages (optional) | `wget` or `curl`, `tar`, `coreutils` | `packaging/build_deps_linux.sh` downloads zlib and HDF5 and checks their SHA-256 |
+| FFTW and zlib-ng (optional) | none from the distribution | `packaging/build_deps_linux.sh` builds both into `~/soundcard-deps`; `build.sh` links them when they are there: FFTW for the double-precision FFT of the engine and the gateway (without it pocketfft), zlib-ng for the persistence pictures (without it the zero-run coding alone) |
+| Packages (optional) | `wget` or `curl`, `tar`, `coreutils` | `packaging/build_deps_linux.sh` downloads zlib, HDF5, FFTW and zlib-ng and checks their SHA-256 |
 | The page's formulas (optional) | `fonts-lmodern` | A full math font for a Linux computer that shows the pages |
 
 D-Bus is not needed: the engine raises its audio threads to real-time priority itself, within the limit that step 2
@@ -140,7 +141,7 @@ hand or on a build server. By default they build only the programs themselves (t
 recorder) with the release preset; the checks, a development aid, are built only on request. On Windows the script
 finds Visual Studio's C++ tools itself when the shell has none, so it runs from an ordinary PowerShell. Both scripts
 check that the programs start, and write `build-info.txt` into each build folder: the commit (and whether it had
-uncommitted changes), the time, the versions of CMake, Ninja and the compiler, the flags, the HDF5 and zlib versions,
+uncommitted changes), the time, the versions of CMake, Ninja and the compiler, the flags, the libraries' versions,
 the SHA-256 of each program and the number of compiler warnings, so that a build can be traced and repeated. The
 warnings are counted in what the run compiled: Ninja recompiles only what changed, so a full count needs `-Fresh`
 (`--fresh`); the scripts print the count at the end, and say so. Their options:
@@ -149,7 +150,9 @@ warnings are counted in what the run compiled: Ninja recompiles only what change
 |---|---|---|
 | `-Preset msvc-release` | `--preset linux-release` | The preset of both projects (the default shown); `msvc-debug` or `linux-debug` builds with debugging |
 | `-Hdf5 auto` | `--hdf5 auto` | HDF5 exports: `auto` (the default) links the static HDF5 and zlib of the dependency folder when it is there, else the HDF5 CMake finds, else none; `static`, `shared` and `off` choose one. A build folder configured with another linkage is configured afresh |
-| `-DepsDir DIR` | `--deps DIR` | The dependency folder with `hdf5/` and `zlib/` (default `SOUNDCARD_DEPS`, else `soundcard-deps/install` in the home folder), as `packaging/build_deps_*` builds it |
+| `-Fftw auto` | `--fftw auto` | FFTW for the double-precision transforms of the engine and the gateway: `auto` (the default) links the dependency folder's static FFTW when it is there, else pocketfft; `on` requires it, `off` leaves it out |
+| `-ZlibNg auto` | `--zlib-ng auto` | zlib-ng for the persistence pictures (deflate after the zero-run coding, interfaces.md Section 24.5): `auto` (the default) links the dependency folder's static zlib-ng when it is there; `on` requires it, `off` leaves it out |
+| `-DepsDir DIR` | `--deps DIR` | The dependency folder with `hdf5/`, `zlib/`, `fftw/` and `zlib-ng/` (default `SOUNDCARD_DEPS`, else `soundcard-deps/install` in the home folder), as `packaging/build_deps_*` builds it |
 | `-Checks` | `--checks` | Also builds the engine's diagnostics and the gateway's check programs |
 | `-RunChecks` | `--run-checks` | Builds and runs the checks that need no sound card (below): the engine's diagnostics, every gateway check program, and the page checks where Node.js is found; exits with 1 if any failed |
 | `-Fresh` | `--fresh` | Configures both projects from scratch |
@@ -158,7 +161,8 @@ On Windows a shared HDF5 library needs its DLLs on the `PATH` whenever the gatew
 another program's installation (a Python distribution's, for example) is usually not on it, and the gateway then stops
 at start for want of `hdf5.dll`. The static build avoids that: with the dependency folder built once
 (`packaging\build_deps_windows.cmd`), `build.ps1` links HDF5 and zlib statically, with the static C runtime they were
-built with, and the gateway needs no DLL beyond Windows' own.
+built with, and the gateway needs no DLL beyond Windows' own. A program that links the folder's FFTW or zlib-ng uses
+the static C runtime too, the engine included.
 
 **By hand on Windows**, from the repository's root:
 
@@ -221,10 +225,12 @@ Wi-Fi, switch off the wireless card's power saving on the computer that runs the
 A package is a folder that runs wherever it is unpacked (`notes/framework/framework_plan.md`, Section 38): the engine,
 the gateway and the recorder in `bin/`, the pages in `web/`, the licences in `licenses/`, and the launcher
 `soundcardlab`, which starts both programs, opens the page and stops both together. It links the C and C++ runtimes and
-HDF5 statically.
+HDF5, FFTW and zlib-ng statically. FFTW is under the GNU General Public License (version 2 or later), so the package
+as a whole is distributed under the GPL (`licenses/README.txt`).
 
-**Windows**, in a developer shell: `packaging\build_deps_windows.cmd` once (it downloads zlib and HDF5, checks their
-SHA-256 and builds them statically into `%USERPROFILE%\soundcard-deps`), then `packaging\build_package_windows.cmd`,
+**Windows**, in a developer shell: `packaging\build_deps_windows.cmd` once (it builds zlib, HDF5, FFTW and zlib-ng
+statically into `%USERPROFILE%\soundcard-deps` from their source archives, which it expects in that folder's `src`;
+the script lists their addresses and SHA-256), then `packaging\build_package_windows.cmd`,
 which builds with the root preset `package-windows` and writes `soundcardlab-<version>-windows-x64.zip` into
 `%USERPROFILE%\soundcard-package-build\windows`.
 
@@ -251,7 +257,7 @@ folder:
 cmake --build --preset msvc-release --target diagnostics
 ```
 
-and run `core_checks`, `command_checks`, `dsp_checks`, `meters_checks`, `pass_checks`, `platform_checks` and
+and run `core_checks`, `command_checks`, `dsp_checks`, `fft_checks`, `meters_checks`, `pass_checks`, `platform_checks` and
 `input_controls_checks` from the build folder (on Linux the same names, built with `--preset linux-release`; there
 `input_controls_checks` also runs outside tools that fail in each way). `layout_dump`, built with them, is compared with
 the Python check library's layout by `python frontend/checks/layout_check.py <path of layout_dump>`. The diagnostics
@@ -293,7 +299,8 @@ that start the engine (`page_render_check.py`, `pages_header_check.py`, `meters_
   CMake and Ninja come with Visual Studio. `build.ps1` sets it up itself, so a workflow step can be
   `.\build.ps1 -RunChecks` on Windows and `./build.sh --run-checks` on Linux; each exits with 1 on a failed build or
   check, and its `build-info.txt` in each build folder can be kept with the build's log.
-- The dependency folders (`soundcard-deps`) depend only on the zlib and HDF5 versions in the `build_deps_*` scripts and
+- The dependency folders (`soundcard-deps`) depend only on the versions of zlib, HDF5, FFTW and zlib-ng in the
+  `build_deps_*` scripts and
   can be cached between runs under a key made from those scripts.
 - The Linux package's oldest supported glibc is the build computer's; build on the oldest distribution to be supported.
 - The engine, its diagnostics and the gateway build without a warning (`build.ps1 -Fresh -Checks` and

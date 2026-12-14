@@ -521,7 +521,7 @@ header, little-endian:
 | 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1), 7 the scope's persistence picture (Section 24.5), 8 the histogram of the samples (Section 29) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
-| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5) |
+| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5); bit 18, persistence picture: its bytes (zero-run coded when bit 16 is set) are deflated in the zlib format, to be inflated first (Section 24.5) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
@@ -5216,7 +5216,19 @@ every page, in one pass (0.11 ms for a picture of $1168 \times 219$ pixels and t
 0.14 ms on the Linux one), and sends it uncoded, without the bit, when the coding would be longer (a picture lit almost
 everywhere). In the live measurements a picture of 511 584 bytes coded to 32 to 84 kB with a tone and 32 traces
 (6 to 16 times smaller), 53 to 180 kB with infinite persistence and 9 to 25 kB with the input's noise alone
-(performance_review.md, The persistence after its fixes). The gateway forwards only pictures that carry its latest tag. The state message has
+(performance_review.md, The persistence after its fixes).
+
+When the header's `flags` has bit 18 (262144) set, the bytes after the header and its fields, as bits 16 and 17
+describe them, are deflated in the zlib format (RFC 1950): the page inflates them first, with the browser's
+`DecompressionStream("deflate")`, and then reads them as a picture without bit 18. A gateway built with zlib-ng
+(`GATEWAY_ZLIBNG`, `gateway/src/picture_deflate.h`) deflates every picture at level 1 after its zero-run coding, and
+sends it undeflated, without the bit, when deflating would not make it shorter; a gateway built without zlib-ng never
+sets the bit. On the 48 pictures of performance_review.md ("The FFT engines and zlib on the Linux computer") level 1
+made a picture of the default case 22.6 kB instead of 45.9 kB, for 0.21 ms more per picture on the Linux computer
+(framework_plan.md, Section 73). Inflating is asynchronous in a browser: of pictures that arrive while one is inflated,
+the page takes the newest, and drops a picture that finishes after a newer one has come; a picture that does not
+inflate is left out, with a warning on the page's console. The gateway forwards only pictures that carry its latest
+tag. The state message has
 `persist`: the settings, `message` (the engine's reply) and the latest picture's `records`, `skipped` and `dropped`.
 
 **Page.** The main page draws a picture only while it carries the page's latest `seq`, scaled to the plot from `x0` over

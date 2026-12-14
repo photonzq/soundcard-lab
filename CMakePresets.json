@@ -8,7 +8,7 @@
   "configurePresets": [
     {
       "name": "package-windows",
-      "displayName": "Package for Windows (MSVC, release, static runtime, static HDF5)",
+      "displayName": "Package for Windows (MSVC, release, static runtime, static HDF5, FFTW and zlib-ng)",
       "generator": "Ninja",
       "binaryDir": "$env{USERPROFILE}/soundcard-package-build/windows",
       "cacheVariables": {
@@ -17,7 +17,12 @@
         "GATEWAY_HDF5_STATIC": "ON",
         "GATEWAY_ZLIB_STATIC": "ON",
         "HDF5_ROOT": "$env{USERPROFILE}/soundcard-deps/install/hdf5",
-        "ZLIB_ROOT": "$env{USERPROFILE}/soundcard-deps/install/zlib"
+        "ZLIB_ROOT": "$env{USERPROFILE}/soundcard-deps/install/zlib",
+        "ENGINE_FFTW": "ON",
+        "GATEWAY_FFTW": "ON",
+        "FFTW3_ROOT": "$env{USERPROFILE}/soundcard-deps/install/fftw",
+        "GATEWAY_ZLIBNG": "ON",
+        "zlib-ng_ROOT": "$env{USERPROFILE}/soundcard-deps/install/zlib-ng"
       },
       "condition": {
         "type": "equals",
@@ -27,7 +32,7 @@
     },
     {
       "name": "package-linux",
-      "displayName": "Package for Linux (release, static libstdc++, static HDF5)",
+      "displayName": "Package for Linux (release, static libstdc++, static HDF5, FFTW and zlib-ng)",
       "generator": "Ninja",
       "binaryDir": "$env{HOME}/soundcard-package-build/linux",
       "cacheVariables": {
@@ -36,7 +41,12 @@
         "GATEWAY_HDF5_STATIC": "ON",
         "GATEWAY_ZLIB_STATIC": "ON",
         "HDF5_ROOT": "$env{HOME}/soundcard-deps/install/hdf5",
-        "ZLIB_ROOT": "$env{HOME}/soundcard-deps/install/zlib"
+        "ZLIB_ROOT": "$env{HOME}/soundcard-deps/install/zlib",
+        "ENGINE_FFTW": "ON",
+        "GATEWAY_FFTW": "ON",
+        "FFTW3_ROOT": "$env{HOME}/soundcard-deps/install/fftw",
+        "GATEWAY_ZLIBNG": "ON",
+        "zlib-ng_ROOT": "$env{HOME}/soundcard-deps/install/zlib-ng"
       },
       "condition": {
         "type": "equals",

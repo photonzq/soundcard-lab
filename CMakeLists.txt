@@ -73,6 +73,14 @@ if(GATEWAY_HDF5 AND GATEWAY_HDF5_STATIC)
     install(FILES "${SCM_LICENSES}/HDF5-COPYING.txt" "${SCM_LICENSES}/HDF5-COPYING_LBNL.txt"
                   "${SCM_LICENSES}/zlib-LICENSE.txt" DESTINATION licenses)
 endif()
+# FFTW, when the engine or the gateway links it (ENGINE_FFTW, GATEWAY_FFTW): the GPL's text and FFTW's notice; zlib-ng,
+# when the gateway links it (GATEWAY_ZLIBNG)
+if(ENGINE_FFTW OR GATEWAY_FFTW)
+    install(FILES "${SCM_LICENSES}/FFTW-COPYING.txt" "${SCM_LICENSES}/FFTW-COPYRIGHT.txt" DESTINATION licenses)
+endif()
+if(GATEWAY_ZLIBNG)
+    install(FILES "${SCM_LICENSES}/zlib-ng-LICENSE.md" DESTINATION licenses)
+endif()
 
 configure_file(packaging/VERSION.in "${CMAKE_CURRENT_BINARY_DIR}/VERSION" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VERSION" DESTINATION .)
