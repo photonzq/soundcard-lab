@@ -328,7 +328,10 @@ preview at the right (`notes/framework/interfaces.md`, Section 8.1).
   rising edge on an output, or free running), the vertical range, the FFT length (32768 points at first), the window,
   the averaging and the
   axes (the spectrum from 100 Hz to half the rate and from 0 to -150 dBFS until another lowest frequency (Auto, 10 or
-  20 Hz), highest frequency (10 or 20 kHz) or bottom is chosen); a table gives per output the rms, peak, crest factor, DC, frequency and the strongest tone.
+  20 Hz), highest frequency (10 or 20 kHz) or bottom is chosen), and which outputs each plot shows ("Output in time
+  shows", "Output spectrum shows": a box per output, outputs 1 and 2 until a box is ticked, kept in the browser;
+  `notes/framework/framework_plan.md`, Section 68.3); a table gives, per output either plot shows, the rms, peak, crest
+  factor, DC, frequency and the strongest tone.
 - **Filters** (`notes/framework/interfaces.md`, Section 25): each row's filter box, between its block and the buses,
   reads "No filter" or the active blocks in short with their sections, taps and delay, and "(not loaded)" when the
   engine does not have the filter. A click on it opens the filter editor (`genfilter.js`) beside it, a dialog of its

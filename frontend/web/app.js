@@ -150,55 +150,10 @@ const sigDecimals = v => Math.min(6, Math.max(0, 3 - Math.floor(Math.log10(Math.
 // keeps its full-scale meaning. Channels the calibration cannot convert are drawn in FS on the same axis and named so.
 const scopeChannels = () => scopeFrame ? scopeFrame.channels : inputChannels();
 
-// The channels a plot shows (README, Display): a tickbox per input channel beside the plot's name in the Display panel,
-// in the trace's colour, in the element `<name>-chs`; a channel unticked is not drawn. Kept in the browser per page
-// under `<name>-hidden` (the channels unticked, from 0), as the plots' layout is. Until a box is ticked or unticked
-// (nothing kept in the browser), a stream with more than DEFAULT_CHANNELS channels shows its first DEFAULT_CHANNELS
-// only (framework_plan.md, Section 68): an interface that lists loopback or other channels beside its two analog ones
-// starts with those two. `word` names the plot in the tickboxes' tooltips; `changed` runs after a tick.
-const DEFAULT_CHANNELS = 2;  // the user's choice (framework_plan.md, Section 68)
-function channelTicks(name, word, changed) {
-    const hidden = new Set();
-    let built = -1;
-    let chosen = false;  // a box ticked or unticked, on this page or before the reload (an empty list kept counts)
-    // with one channel there is no tickbox, so a channel hidden while there were more is shown again
-    const shows = ch => built <= 1 || !hidden.has(ch);
-    function build(n) {
-        if (n === built) return;
-        if (built < 0) {  // the first time: the channels hidden before the reload
-            const kept = recalled(name + "-hidden");
-            chosen = kept !== null && kept !== undefined;
-            for (const v of (kept || "").split(",")) if (v !== "" && v >= 0) hidden.add(+v);
-        }
-        if (!chosen) {  // the default, again for each channel count until a choice is made
-            hidden.clear();
-            for (let ch = DEFAULT_CHANNELS; ch < n; ch++) hidden.add(ch);
-        }
-        built = n;
-        const items = [];
-        for (let ch = 0; n > 1 && ch < n; ch++) {  // one channel: nothing to choose
-            const cb = document.createElement("input");
-            cb.type = "checkbox";
-            cb.id = `${name}-ch-${ch}`;
-            cb.checked = shows(ch);
-            cb.addEventListener("change", () => {
-                chosen = true;
-                if (cb.checked) hidden.delete(ch); else hidden.add(ch);
-                remember(name + "-hidden", [...hidden].sort((a, b) => a - b).join(","));
-                changed();
-            });
-            const lab = document.createElement("label");
-            lab.title = `Show channel ${ch + 1} in the ${word}`;
-            const key = document.createElement("span");
-            key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colour of its trace
-            key.textContent = String(ch + 1);
-            lab.append(cb, key);
-            items.push(lab, " ");
-        }
-        $(name + "-chs").replaceChildren(...items);
-    }
-    return {shows, build};
-}
+// The channels a plot shows (README, Display): a tickbox per input channel beside the plot's name in the Display panel
+// (channelTicks, plot.js; channels 1 and 2 until a box is ticked, framework_plan.md, Section 68), kept in the browser
+// per page under `<name>-hidden` (the channels unticked, from 0), as the plots' layout is.
+const PLOT_STORE = {get: k => recalled(k), set: (k, v) => remember(k, v)};
 
 // The scope's: a channel unticked is not drawn, not counted in Auto's range and left out of the persistence picture.
 // Its trigger stays; its column in the Measurements tables goes when the spectrum does not show it either.
@@ -206,7 +161,7 @@ const scopeTicks = channelTicks("scope", "scope", () => {
     persistCache = null;  // the picture painted again without the channel
     requestDraw();
     redrawReadout();
-});
+}, PLOT_STORE);
 const scopeShows = scopeTicks.shows;
 const scopeChannelBoxes = scopeTicks.build;
 
@@ -216,7 +171,7 @@ const scopeChannelBoxes = scopeTicks.build;
 const specTicks = channelTicks("spec", "spectrum", () => {
     requestDraw();
     redrawReadout();
-});
+}, PLOT_STORE);
 const specShows = specTicks.shows;
 
 // The mini legend at a plot's top left, as the Lock-in's strip chart has it: [text, colour variable] per trace drawn.

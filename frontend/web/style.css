@@ -504,6 +504,11 @@ details > .form {
 .fra-result-bar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 2px 4px; min-width: 0; }
 #fra-result-info, #sw-result-info, #imp-result-info { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A colour key: a name in the colour of its trace (the FRA distortion plot; usability review 6.4). */
+/* A plot's tickboxes, one per channel (channelTicks, plot.js): the main page's Display, the Generator's
+   Preview settings. */
+.plot-chs { margin-left: 2px; display: inline-block; white-space: nowrap; }
+.plot-chs label { margin-right: 2px; }
+.plot-chs input { margin-left: 2px; margin-right: 1px; }
 .trace-key-1 { color: var(--ch1); font-weight: 600; }
 .trace-key-2 { color: var(--ch2); font-weight: 600; }
 .trace-key-3 { color: var(--ch3); font-weight: 600; }

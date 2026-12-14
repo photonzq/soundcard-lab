@@ -2308,5 +2308,59 @@ console.log("the preview's phase trigger");
           re && re.device === elements["out-device"].value && re.mode === elements["out-mode"].value ? 1 : 0, 1, 0);
 }
 
+// ---- outputs 1 and 2 by default in the preview (framework_plan.md, Section 68.3) -----------------------------------
+console.log("outputs 1 and 2 by default in the preview");
+{
+    // a stream of six outputs with no choice made: Preview settings' boxes, the plots and the readout table
+    run("pvTimeTicks.build(6)");
+    run("pvFreqTicks.build(6)");
+    const shown = (ticks, n) => Array.from({length: n}, (_, c) => c).filter(c => run(`${ticks}.shows(${c})`))
+        .map(c => c + 1).join(",");
+    check(`six outputs, no choice made: the time plot shows outputs ${shown("pvTimeTicks", 6)} (1 = "1,2")`,
+          shown("pvTimeTicks", 6) === "1,2" ? 1 : 0, 1, 0);
+    check(`  and the spectrum outputs ${shown("pvFreqTicks", 6)} (1 = "1,2")`, shown("pvFreqTicks", 6) === "1,2" ? 1 : 0, 1, 0);
+    const boxes = name => elements[name].children.filter(x => x && typeof x === "object").map(lab => lab.children[0]);
+    check("  a box per output beside each plot's row, 1 and 2 ticked, 3 to 6 unticked (1 = yes)",
+          boxes("pvt-chs").length === 6 && boxes("pvt-chs").map(b => (b.checked ? 1 : 0)).join("") === "110000" &&
+          boxes("pvf-chs").map(b => (b.checked ? 1 : 0)).join("") === "110000" ? 1 : 0, 1, 0);
+    const count = (ctx, key) => ctx.strokes.filter(s => s === key).length;
+    tctx.strokes.length = 0;
+    deliver(frame(5, 6, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(6 * 240).map((_, i) => 0.1 * Math.sin(i / 7.6))));
+    check(`  the time plot draws outputs 1 and 2 once each, not 3 to 6 (--ch1 ${count(tctx, "--ch1")}, --ch3 ` +
+          `${count(tctx, "--ch3")}; 1 = yes)`, count(tctx, "--ch1") === 1 && count(tctx, "--ch2") === 1 &&
+          count(tctx, "--ch3") === 0 && count(tctx, "--ch4") === 0 ? 1 : 0, 1, 0);
+    fctx.strokes.length = 0;
+    deliver(frame(6, 6, 4097, 0, 0, 48000 / 8192, new Float32Array(6 * 4097).fill(-150)));
+    check("  and so does the spectrum (1 = yes)", count(fctx, "--ch1") === 1 && count(fctx, "--ch2") === 1 &&
+          count(fctx, "--ch3") === 0 ? 1 : 0, 1, 0);
+    const six = Array.from({length: 6}, (_, c) => ({rms_dbfs: -20 - c, peak: 0.1, crest: Math.SQRT2, mean: 0,
+                                                     freq_hz: 1000, tone_hz: 1000, tone_dbfs: -20 - c}));
+    deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true, segments: 8, missed_frames: 0,
+        bin_hz: 48000 / 8192, enbw_bins: 2.0, channels: six}));
+    const heads = () => [...innerHtmlOf(elements["pv-table"]).matchAll(/>Output (\d+)</g)].map(x => +x[1]).join(",");
+    check(`  the readout table's columns: outputs ${heads()} (1 = "1,2")`, heads() === "1,2" ? 1 : 0, 1, 0);
+    const tick = (name, k, on) => { const b = boxes(name)[k]; b.checked = on; fire(b, "change"); };
+    tick("pvt-chs", 3, true);
+    check(`output 4 ticked beside the time plot: the table at once has outputs ${heads()} (1 = "1,2,4")`,
+          heads() === "1,2,4" ? 1 : 0, 1, 0);
+    tctx.strokes.length = 0;
+    deliver(frame(5, 6, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(6 * 240).map((_, i) => 0.1 * Math.sin(i / 7.6))));
+    check("  and the time plot draws it (1 = --ch4 stroked)", count(tctx, "--ch4") === 1 ? 1 : 0, 1, 0);
+    run("pvTimeTicks.build(8)");
+    check(`  a choice made stays when the count changes (eight outputs: ${shown("pvTimeTicks", 8)}; 1 = "1,2,4,7,8")`,
+          shown("pvTimeTicks", 8) === "1,2,4,7,8" ? 1 : 0, 1, 0);
+    run("pvTimeTicks.build(6)");
+    for (const k of [0, 1, 3]) tick("pvt-chs", k, false);
+    tctx.texts.length = 0;
+    deliver(frame(5, 6, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(6 * 240)));
+    check("no output ticked beside the time plot: it says so (1 = yes)",
+          tctx.texts.some(s => /No output ticked/.test(s)) ? 1 : 0, 1, 0);
+    run("showPreviewChannels({output: {channels: 1}})");
+    check("one output: the two rows hidden, nothing to choose (1 = yes)",
+          elements["pvt-lab"].hidden && elements["pvt-chs"].hidden && elements["pvf-lab"].hidden ? 1 : 0, 1, 0);
+    run("showPreviewChannels({output: {channels: 2}})");
+    check("  two outputs: the rows shown again (1 = yes)", !elements["pvt-lab"].hidden && !elements["pvf-chs"].hidden ? 1 : 0, 1, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

@@ -24,6 +24,59 @@ if (typeof matchMedia === "function")
         if (typeof requestDraw === "function") requestDraw();
     });
 const TRACES = ["--ch1", "--ch2", "--ch3", "--ch4"];
+
+// The channels a plot shows (frontend/README.md, Display; the Generator page's Preview settings): a tickbox per channel
+// in the trace's colour, in the element `<name>-chs`; a channel unticked is not drawn. `store` ({get(key),
+// set(key, value)}; none: nothing kept) keeps the choice in the browser under `<name>-hidden`, the channels unticked
+// from 0. Until a box is ticked or unticked, with nothing kept, a stream of more than DEFAULT_CHANNELS channels shows
+// its first DEFAULT_CHANNELS only, again for each count of channels (framework_plan.md, Section 68): an interface that
+// lists loopback or other channels beside its two analog ones starts with those two. A choice made, an empty one
+// included (every channel shown), stays, and channels beyond the count it was made for are shown. `word` names the
+// plot in the tooltips, `noun` the channel ("channel", "output"); `changed` runs after a tick. One channel: no box.
+const DEFAULT_CHANNELS = 2;  // the user's choice (framework_plan.md, Section 68)
+function channelTicks(name, word, changed, store, noun = "channel") {
+    const keep = store || {get: () => null, set() {}};
+    const hidden = new Set();
+    let built = -1;
+    let chosen = false;  // a box ticked or unticked, on this page or before the reload (an empty list kept counts)
+    // with one channel there is no tickbox, so a channel hidden while there were more is shown again
+    const shows = ch => built <= 1 || !hidden.has(ch);
+    function build(n) {
+        if (n === built) return;
+        if (built < 0) {  // the first time: the channels hidden before the reload
+            const kept = keep.get(name + "-hidden");
+            chosen = kept !== null && kept !== undefined;
+            for (const v of (kept || "").split(",")) if (v !== "" && v >= 0) hidden.add(+v);
+        }
+        if (!chosen) {  // the default, again for each channel count until a choice is made
+            hidden.clear();
+            for (let ch = DEFAULT_CHANNELS; ch < n; ch++) hidden.add(ch);
+        }
+        built = n;
+        const items = [];
+        for (let ch = 0; n > 1 && ch < n; ch++) {  // one channel: nothing to choose
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.id = `${name}-ch-${ch}`;
+            cb.checked = shows(ch);
+            cb.addEventListener("change", () => {
+                chosen = true;
+                if (cb.checked) hidden.delete(ch); else hidden.add(ch);
+                keep.set(name + "-hidden", [...hidden].sort((a, b) => a - b).join(","));
+                changed();
+            });
+            const lab = document.createElement("label");
+            lab.title = `Show ${noun} ${ch + 1} in the ${word}`;
+            const key = document.createElement("span");
+            key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colour of its trace
+            key.textContent = String(ch + 1);
+            lab.append(cb, key);
+            items.push(lab, " ");
+        }
+        document.getElementById(name + "-chs").replaceChildren(...items);
+    }
+    return {shows, build};
+}
 const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot text in a fixed-width font (style.css)
 
 class Plot {

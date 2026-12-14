@@ -12379,6 +12379,8 @@ once. Table 133 lists the defaults before and after; Figure 168 shows what decid
 | Largest-tones line | Every channel | The channels the spectrum shows | Spectrum's boxes |
 | Tone, tones 2 to 4, sources 1 to 6 | Mask 0, every output | Mask 3, outputs 1 and 2 | A mask a page or a message sets |
 | Sources 7 and 8 | Output 1, output 2 | Unchanged | A mask a page or a message sets |
+| Generator: Output in time, Output spectrum | Every output shown | Outputs 1 and 2 shown, the others' boxes unticked (Section 68.3) | A box ticked in Preview settings; the choice kept in the browser |
+| Generator: the readout table | A column per output | A column per output either preview plot shows | The preview's boxes |
 
 ![Figure 168](figures/framework_channel_default.png)
 
@@ -12406,7 +12408,20 @@ statically, so that nothing attached to an engine: on the main page and the Gene
 with three summaries of different lengths and the Clear shown and hidden, the Display button, the output indicator,
 Stop output and the second row stayed in place, and the second row began 34 px from the top at both widths.
 
-### 68.3 Checks
+### 68.3 The Generator's preview shows outputs 1 and 2 as well
+
+The Generator page's output preview drew every output in its time plot and its spectrum and gave every output a column
+of its readout table. Its Preview settings now have a row of tickboxes per plot, "Output in time shows" and "Output
+spectrum shows", one box per output in the trace's colour, with the same rule as the main page's: outputs 1 and 2
+until a box is ticked, a choice kept in the browser for this page and kept when the count of outputs changes. An output
+unticked is not drawn and leaves the time plot's Auto range; with none ticked a plot says so. The readout table shows
+the outputs either plot shows, its Peak and DC rows' prefix taken from those columns, and a tick redraws it at once.
+With one output there is nothing to choose and the two rows are hidden. The routing in the block diagram keeps a bus
+per output, since a block must be able to play on any of them; its default is the gateway's (Table 133). Both pages
+use one implementation of the tickboxes, `channelTicks` in `frontend/web/plot.js`, which each page gives its own
+store in the browser.
+
+### 68.4 Checks
 
 `frontend/checks/page_logic_check.js` checks the default on a six-channel stream, the default again after a change of
 the count, a choice kept when the count changes, the tables' columns and the largest-tones line as boxes are unticked,
@@ -12415,6 +12430,11 @@ hidden. `gen_check`'s reference (`gateway/checks/data/gen_messages.json`) was ma
 the steps' states and 12 in their engine commands moved from 0 to 3, while every mask a message set to 0 on purpose
 stayed 0 (`scripts_archive/channel_default/regen_gen_messages_outputs.py`); `gen_check` then passes its 1789 checks.
 The outline of `frontend/checks/pages_header_check.py`, a live check, follows the new rows.
+`frontend/checks/generator_page_check.js` checks the preview's default on six outputs (the boxes, the time plot's and
+the spectrum's traces, the table's columns), a box ticked (the table at once, the trace drawn), a choice kept when the
+count changes, the plot's note with no output ticked, and the rows hidden with one output.
+`scripts_archive/channel_default/generator_ticks_shot.py` showed the two rows inside Preview settings at 1600 and
+1280 px.
 
 ## 69. Packets lost or inserted below ALSA: a chopped output and the two-packet slip
 

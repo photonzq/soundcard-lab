@@ -936,6 +936,9 @@ the repository root as their argument unless a row says otherwise.
 | `channel_default/fig_channel_default.py` | Figure 168 of plan Section 68: what decides the channels a plot shows (flow diagram, layout check). No argument. | `framework_channel_default` |
 | `channel_default/notes_channel_default.py` | Inserts plan Section 68 from `section68.md`, interfaces Section 8.3's rows of the header and the default masks of the `tone` and `source` messages, the README's Display entry and these rows. | Historical |
 | `channel_default/section68.md` | The text of plan Section 68, as inserted. | Plan |
+| `channel_default/edit_generator_channels.py` | The Generator page's preview: outputs 1 and 2 until a box is ticked in Preview settings (two rows of tickboxes), the plots and the readout table following them; `channelTicks` moved from `app.js` to `plot.js` with the store passed in, shared by both pages; `.plot-chs` into `style.css` (plan Section 68.3). | Historical |
+| `channel_default/generator_ticks_shot.py` | Screenshots of the Generator's Preview settings with the tickboxes built for six outputs, the pages served statically, and the rows' right edges against the form's. Arguments: the repository root and the output folder. | Plan Section 68.4 |
+| `channel_default/notes_generator_channels.py` | Plan Section 68.3, Table 133's two rows, 68.4's Generator checks, the README's Preview entry and these rows. | Historical |
 | `channel_default/renumber_section_68.py` | Renumbered this work from Section 67 to 68 (Table 132 to 133, Figure 164 to 168) after main took Section 67, in the files this work changed or wrote; `section67.md` became `section68.md`. | Historical |
 
 ## The Lock-in strip chart's heading (`lockin_bar/`)

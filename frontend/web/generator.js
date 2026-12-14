@@ -2103,6 +2103,7 @@ function previewAutoRange(frame) {
     let lo = Infinity, hi = -Infinity;
     const d = frame.data, chans = frame.channels || 1, n = frame.points || d.length;
     for (let ch = 0; ch < chans; ch++) {  // each output's samples in its own units (K > 0 keeps the order)
+        if (!pvTimeTicks.shows(ch)) continue;  // Auto holds the outputs shown
         const k = pu.k(ch);
         for (let i = ch * n; i < Math.min((ch + 1) * n, d.length); i++) {
             const v = d[i] * k;
@@ -2174,6 +2175,7 @@ function drawTime() {
     if (timeFrame) {
         const f = timeFrame;
         for (let ch = 0; ch < f.channels; ch++) {
+            if (!pvTimeTicks.shows(ch)) continue;  // unticked in Preview settings
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
             const k = pu.k(ch);  // the output's samples in V with its own factor (Eq. 75), or in FS
@@ -2183,6 +2185,8 @@ function drawTime() {
     }
     P.unclip();
     if (!timeFrame) P.message(state && !state.output ? "no output stream" : "no data");
+    else if (!Array.from({length: timeFrame.channels}, (_, ch) => ch).some(pvTimeTicks.shows))
+        P.message("No output ticked in Preview settings");
     if (staleSince && timeFrame) P.stale(staleText());
     P.frame(xUnit, pre.unit);
 }
@@ -2237,6 +2241,7 @@ function drawFreq() {
     if (specFrame) {
         const f = specFrame, paths = spectrumPaths(P, ax, X, f);
         for (let ch = 0; ch < f.channels; ch++) {
+            if (!pvFreqTicks.shows(ch)) continue;  // unticked in Preview settings
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
             // a bin's level, a sine's peak in dBFS, plus the output's offset is that sine's rms in dBV or dBu (Eq. 76)
@@ -2251,6 +2256,8 @@ function drawFreq() {
     }
     P.unclip();
     if (!specFrame) P.message(state && !state.output ? "no output stream" : "no data");
+    else if (!Array.from({length: specFrame.channels}, (_, ch) => ch).some(pvFreqTicks.shows))
+        P.message("No output ticked in Preview settings");
     if (staleSince && specFrame) P.stale(staleText());
     P.frame(ax.unit, pu.unit);
 }
@@ -2295,27 +2302,52 @@ function readoutPrefix(ch, pu) {
 // The readout table's elements (outTable): built for a number of outputs, a heading row and the rows' names and
 // values below it, and then written cell by cell, only where the text changed, five times a second.
 const PV_ROWS = 7;
-let pvCells = null;  // {n: the columns, names: a name cell per row, cells: per row a value cell per column}
+let pvCells = null;  // {key: the outputs shown, names: a name cell per row, cells: per row a value cell per column}
+
+// The outputs the preview shows (framework_plan.md, Section 68): a tickbox per output beside "Output in time shows" and
+// "Output spectrum shows" in Preview settings (channelTicks, plot.js), outputs 1 and 2 until a box is ticked, kept in
+// the browser for this page. The readout table shows the outputs either plot shows. With one output there is nothing
+// to choose, and the two rows are hidden.
+const PV_STORE = {
+    get: k => { try { return globalThis.localStorage ? localStorage.getItem("scm-ui:/generator:plot-" + k) : null; }
+                catch (_) { return null; } },
+    set: (k, v) => { try { if (globalThis.localStorage) localStorage.setItem("scm-ui:/generator:plot-" + k, v); }
+                     catch (_) { /* not kept */ } },
+};
+const pvTimeTicks = channelTicks("pvt", "output in time", () => { requestDraw("time"); redrawOutTable(); },
+                                 PV_STORE, "output");
+const pvFreqTicks = channelTicks("pvf", "output spectrum", () => { requestDraw("freq"); redrawOutTable(); },
+                                 PV_STORE, "output");
+function showPreviewChannels(m) {
+    const C = m && m.output ? m.output.channels : 0;
+    pvTimeTicks.build(C);
+    pvFreqTicks.build(C);
+    for (const id of ["pvt-lab", "pvt-chs", "pvf-lab", "pvf-chs"]) put($(id), "hidden", C <= 1);
+}
+function redrawOutTable() {
+    if (lastReadout) outTable(lastReadout.channels || [], !!staleSince);
+}
 
 // A fixed layout (interfaces.md, Section 9.4; ui_audit.md, LAY-6): the names 16 characters wide, wrapped; a column of
 // 10 characters and a character of space per output, each value fitted to it (fitText, its full value on hover), each
 // column headed with its output in that output's trace colour.
-function pvTable(n) {
-    if (pvCells && pvCells.n === n) return pvCells;
+function pvTable(cs) {  // cs: the outputs shown, from 0
+    const key = cs.join(","), n = cs.length;
+    if (pvCells && pvCells.key === key) return pvCells;
     const t = $("pv-table");
     t.textContent = "";
     t.style.width = `${16 + 11 * n}ch`;
     const cg = el("colgroup", null, t);
     el("col", null, cg).style.width = "16ch";
-    for (let c = 0; c < n; c++) el("col", null, cg).style.width = "11ch";
+    for (let k = 0; k < n; k++) el("col", null, cg).style.width = "11ch";
     const head = el("tr", null, t);
     el("th", null, head);
-    for (let c = 0; c < n; c++) {
+    for (const c of cs) {
         const th = el("th", "num", head);
         th.style.color = `var(${TRACES[c % TRACES.length]})`;
         th.textContent = `Output ${c + 1}`;
     }
-    pvCells = {n, names: [], cells: []};
+    pvCells = {key, names: [], cells: []};
     for (let r = 0; r < PV_ROWS; r++) {
         const tr = el("tr", null, t);
         pvCells.names.push(el("td", null, tr));
@@ -2329,9 +2361,11 @@ function pvTable(n) {
 // move (ui_audit.md, GEN-15); its unit and prefix stay those shown last. A table the user has selected text in is left
 // as it is until the selection goes (usability review 7).
 function outTable(ch, stale) {
-    const pu = previewUnits(), pre = readoutPrefix(stale ? [] : ch, pu);  // with no peak, the prefix shown last
-    const n = ch.length || Math.max(1, pu.C);
-    const cols = Array.from({length: n}, (_, c) => (stale ? {} : ch[c] || {}));
+    const pu = previewUnits(), n = ch.length || Math.max(1, pu.C);
+    // the columns: the outputs the time plot or the spectrum shows (Section 68); the prefix follows them
+    const cs = Array.from({length: n}, (_, c) => c).filter(c => pvTimeTicks.shows(c) || pvFreqTicks.shows(c));
+    const pre = readoutPrefix(stale ? [] : ch.map((x, c) => (cs.includes(c) ? x : {})), pu);  // none: the last
+    const cols = cs.map(c => (stale ? {} : ch[c] || {}));
     const lin = (v, c) => times(v, pu.k(c) / pre.scale);  // a value in FS in the rows' unit, V with its prefix or FS
     const cell = (v, dec) => v === null || v === undefined || !Number.isFinite(Number(v)) ? "-" :
         fitText(Number(v), dec, 10);
@@ -2344,10 +2378,10 @@ function outTable(ch, stale) {
         ["Largest tone (Hz)", x => cell(x.tone_hz, 2)],
         [`Largest tone (${pu.unit})`, (x, c) => cell(plus(x.tone_dbfs, pu.off(c)), 2)]];
     if (selectionIn($("pv-table"))) return;
-    const t = pvTable(n);
+    const t = pvTable(cs);
     rowsShown.forEach(([name, f], r) => {
         put(t.names[r], "textContent", name);
-        cols.forEach((x, c) => put(t.cells[r][c], "textContent", f(x, c)));
+        cols.forEach((x, k) => put(t.cells[r][k], "textContent", f(x, cs[k])));
     });
 }
 
@@ -2565,6 +2599,7 @@ function showState(m) {
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     GenFilter.update(m);  // the generator filters applied (Section 25.5), which the diagram's filter boxes show
     showOutputDevice(m);
+    showPreviewChannels(m);
     showDiagram(m);
     setTriggerOptions(m);
     previewUnitTexts();  // a new output stream can have outputs without a factor
