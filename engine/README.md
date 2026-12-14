@@ -324,7 +324,7 @@ cmake --build --preset linux-release --target diagnostics
 Run the check programs, which need no sound card:
 
 ```bash
-cd ~/soundcard-engine-build/linux-release && ./core_checks && ./command_checks && ./dsp_checks && ./simd_checks && ./meters_checks && ./pass_checks && ./platform_checks
+cd ~/soundcard-engine-build/linux-release && ./core_checks && ./command_checks && ./dsp_checks && ./fft_checks && ./simd_checks && ./meters_checks && ./pass_checks && ./platform_checks
 ```
 
 The preset `linux-debug` builds without optimisation and `linux-tsan` with ThreadSanitizer.

@@ -1,10 +1,12 @@
 #!/bin/sh
-# Builds the static zlib and HDF5 C libraries that the packaged gateway links (notes/framework/framework_plan.md,
-# Section 38.3), position-independent so that they link into the distribution's PIE programs, into
-# $HOME/soundcard-deps/install. Needs a C compiler, CMake, Ninja and wget or curl; the sources are downloaded into
-# $HOME/soundcard-deps/src and their SHA-256 checked. Only HDF5's C library is built (no high-level, C++, Fortran,
-# tools, tests or examples), with zlib's deflate filter. SOUNDCARD_DEPS_BUILD sets where the build folders go
-# (default $HOME/soundcard-deps/build).
+# Builds the static libraries that the packaged programs link (notes/framework/framework_plan.md, Sections 38.3 and
+# 73), position-independent so that they link into the distribution's PIE programs, into $HOME/soundcard-deps/install:
+# zlib and HDF5's C library for the gateway's HDF5 files, FFTW for the engine's and the gateway's transforms, and
+# zlib-ng for the gateway's persistence pictures. Needs a C compiler, CMake, Ninja and wget or curl; the sources are
+# downloaded into $HOME/soundcard-deps/src and their SHA-256 checked. Only HDF5's C library is built (no high-level,
+# C++, Fortran, tools, tests or examples), with zlib's deflate filter; FFTW in double precision only, with its SSE2
+# and AVX2 code (chosen at run time), without threads; zlib-ng with its own interface (zng_ functions), so that it
+# stays apart from zlib. SOUNDCARD_DEPS_BUILD sets where the build folders go (default $HOME/soundcard-deps/build).
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEPS="$HOME/soundcard-deps"
@@ -24,15 +26,21 @@ fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz 
     9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
 fetch https://github.com/HDFGroup/hdf5/releases/download/hdf5_1.14.6/hdf5-1.14.6.tar.gz hdf5-1.14.6.tar.gz \
     e4defbac30f50d64e1556374aa49e574417c9e72c6b1de7a4ff88c4b1bea6e9b
+fetch https://www.fftw.org/fftw-3.3.10.tar.gz fftw-3.3.10.tar.gz \
+    56c932549852cddcfafdab3820b0200c7742675be92179e59e6215b340e26467
+fetch https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.2.4.tar.gz zlib-ng-2.2.4.tar.gz \
+    a73343c3093e5cdc50d9377997c3815b878fd110bf6511c2c7759f2afb90f5a3
 [ -d zlib-1.3.1 ] || tar -xzf zlib-1.3.1.tar.gz
 [ -d hdf5-1.14.6 ] || tar -xzf hdf5-1.14.6.tar.gz
+[ -d fftw-3.3.10 ] || tar -xzf fftw-3.3.10.tar.gz
+[ -d zlib-ng-2.2.4 ] || tar -xzf zlib-ng-2.2.4.tar.gz
 
 COMMON="-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON"
 # No path of this computer in the libraries, which end up inside the gateway: HDF5's error messages name their source
 # files (__FILE__), mapped here to paths relative to the sources and the build folders; its embedded build information
 # (install and build folders, flags) is left out below (HDF5_ENABLE_EMBEDDED_LIBINFO=OFF).
 export CFLAGS="-ffile-prefix-map=$SRC/= -ffile-prefix-map=$BUILD/="
-rm -rf "$BUILD/zlib" "$BUILD/hdf5"  # fresh build folders, so that the flags apply to every file
+rm -rf "$BUILD/zlib" "$BUILD/hdf5" "$BUILD/fftw" "$BUILD/zlib-ng"  # fresh build folders, so that the flags apply
 cmake -S zlib-1.3.1 -B "$BUILD/zlib" $COMMON -DCMAKE_INSTALL_PREFIX="$OUT/zlib"
 cmake --build "$BUILD/zlib" --target install
 # zlib installs a shared and a static library; HDF5 and the gateway take the static one
@@ -48,4 +56,19 @@ cmake -S hdf5-1.14.6 -B "$BUILD/hdf5" $COMMON -DCMAKE_INSTALL_PREFIX="$OUT/hdf5"
 cmake -DFILE="$BUILD/hdf5/src/H5build_settings.c" "-DPREFIXES=$DEPS;$BUILD" \
     -P "$HERE/scrub_build_settings.cmake"
 cmake --build "$BUILD/hdf5" --target install
-echo "static zlib and HDF5 installed in $OUT"
+
+# FFTW's CMakeLists.txt calls 3.3.10 3.3.9, the version its fftw_version string and its wisdom carry: corrected first
+cmake -DFILE="$SRC/fftw-3.3.10/CMakeLists.txt" -P "$HERE/fftw_version.cmake"
+# SSE2 and AVX2 on x86-64 (FFTW picks them at run time); FFTW has no SIMD code for doubles on other processors
+case "$(uname -m)" in
+    x86_64|amd64) FFTW_SIMD="-DENABLE_SSE2=ON -DENABLE_AVX2=ON" ;;
+    *) FFTW_SIMD="" ;;
+esac
+cmake -S fftw-3.3.10 -B "$BUILD/fftw" $COMMON -DCMAKE_INSTALL_PREFIX="$OUT/fftw" \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DENABLE_FLOAT=OFF -DENABLE_THREADS=OFF -DENABLE_OPENMP=OFF $FFTW_SIMD
+cmake --build "$BUILD/fftw" --target install
+
+cmake -S zlib-ng-2.2.4 -B "$BUILD/zlib-ng" $COMMON -DCMAKE_INSTALL_PREFIX="$OUT/zlib-ng" \
+    -DBUILD_SHARED_LIBS=OFF -DZLIB_COMPAT=OFF -DZLIB_ENABLE_TESTS=OFF -DZLIBNG_ENABLE_TESTS=OFF -DWITH_GTEST=OFF
+cmake --build "$BUILD/zlib-ng" --target install
+echo "static zlib, HDF5, FFTW and zlib-ng installed in $OUT"

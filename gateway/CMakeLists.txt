@@ -42,6 +42,29 @@ target_include_directories(gateway_lib PUBLIC src "${ENGINE_SRC}")
 # pocketfft (BSD-3), as the engine vendors it, for the engine's fft.cpp
 target_include_directories(gateway_lib SYSTEM PUBLIC "${ENGINE_SRC}/../third_party/pocketfft")
 target_link_libraries(gateway_lib PUBLIC civetweb yyjson)
+# FFTW 3.3.10 (GPL-2.0-or-later) for the engine's fft.cpp, as the engine takes it (engine/CMakeLists.txt, ENGINE_FFTW):
+# the static FFTW found through FFTW3_ROOT; without it, pocketfft.
+option(GATEWAY_FFTW "Use the static FFTW found through FFTW3_ROOT for the double-precision transforms" OFF)
+if(GATEWAY_FFTW)
+    find_package(FFTW3 CONFIG REQUIRED)
+    target_compile_definitions(gateway_lib PUBLIC SCM_FFTW)
+    target_link_libraries(gateway_lib PUBLIC FFTW3::fftw3)
+    message(STATUS "Gateway FFT: FFTW ${FFTW3_VERSION} from ${FFTW3_DIR}")
+else()
+    message(STATUS "Gateway FFT: pocketfft")
+endif()
+# zlib-ng 2.2.4 (zlib licence), its own interface (zng_ functions, apart from HDF5's zlib), for the persistence
+# pictures: deflated after their zero-run coding (interfaces.md, Section 24.5). The static zlib-ng that
+# packaging/build_deps_* builds, found through zlib-ng_ROOT (its install folder). Without it, the zero-run coding alone.
+option(GATEWAY_ZLIBNG "Deflate the persistence pictures with the static zlib-ng found through zlib-ng_ROOT" OFF)
+if(GATEWAY_ZLIBNG)
+    find_package(zlib-ng CONFIG REQUIRED)
+    target_compile_definitions(gateway_lib PUBLIC SCM_ZLIBNG)
+    target_link_libraries(gateway_lib PUBLIC zlib-ng::zlib)
+    message(STATUS "Gateway persistence pictures: zero-run coding and zlib-ng ${zlib-ng_VERSION} from ${zlib-ng_DIR}")
+else()
+    message(STATUS "Gateway persistence pictures: zero-run coding")
+endif()
 # HDF5 is an optional native dependency. Without it, the recorder still writes raw, WAV and RF64.
 option(GATEWAY_HDF5 "Enable native HDF5 exports if HDF5 is available" ON)
 option(GATEWAY_HDF5_STATIC "Require the static HDF5 C library when HDF5 exports are enabled" OFF)

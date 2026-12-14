@@ -1,12 +1,15 @@
 // The compiled gateway's program: its arguments, the server and the main loop (gateway.py, main).
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include "gw.h"
+#include "fft.h"
 #include "files.h"
 #include "modules.h"
 #include "net_addresses.h"
+#include "picture_deflate.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -106,7 +109,7 @@ static std::string default_web() {
 int main(int argc, char** argv) {
     // Every network interface by default, so that other computers and phones open the page; --local-only (or --host
     // 127.0.0.1) keeps it to this computer (interfaces.md, Section 8.9).
-    std::string host = "0.0.0.0", web;
+    std::string host = "0.0.0.0", web, fftw_wisdom;
     int port = 8765;
     double fps = 30.0, persist_rate = 10.0, series_age = kSeriesMaxAge, tcp_unsent = kTcpUnsent;
     for (int i = 1; i < argc; ++i) {
@@ -119,14 +122,19 @@ int main(int argc, char** argv) {
         else if (a == "--series-age" && i + 1 < argc) series_age = std::atof(argv[++i]);
         else if (a == "--tcp-unsent" && i + 1 < argc) tcp_unsent = std::atof(argv[++i]);
         else if (a == "--web" && i + 1 < argc) web = argv[++i];
+        else if (a == "--fftw-wisdom" && i + 1 < argc) fftw_wisdom = argv[++i];
         else {
             std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
                         "Section 8).\n\nusage: gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] "
                         "[--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] [--web DIR]\n"
+                        "               [--fftw-wisdom FILE|off]\n"
                         "The gateway listens on every network interface (--host 0.0.0.0) and asks no password, so every "
                         "device on\nthose networks can open the page and control the instrument; --local-only "
                         "(--host 127.0.0.1) keeps it\nto this computer. Without --web the pages are taken from web/ "
-                        "beside the program or one folder up.\n");
+                        "beside the program or one folder up. With FFTW, --fftw-wisdom names the file that keeps "
+                        "the spectrogram's\nmeasured FFT plans (default fftw-wisdom.txt in soundcard-gateway under "
+                        "%LOCALAPPDATA% on Windows,\n~/.cache on Linux); off estimates every plan and keeps no file "
+                        "(engine/src/fft.h).\n");
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
@@ -153,6 +161,12 @@ int main(int argc, char** argv) {
     }
     server_set_tcp_unsent(static_cast<int>(tcp_unsent));
     if (web.empty()) web = default_web();
+    // The FFT's planning (fft.h): the spectrogram's plans measured and kept in the wisdom file, unless off.
+    const bool fft_measure = fftw_wisdom != "off";
+    char wisdom[1024] = "", why[1200] = "";
+    if (fft_measure && !fftw_wisdom.empty()) std::snprintf(wisdom, sizeof(wisdom), "%s", fftw_wisdom.c_str());
+    else if (fft_measure) fft_default_wisdom_path("gateway", wisdom, sizeof(wisdom));
+    const bool wisdom_read = fft_planning_configure(fft_measure, wisdom, why, sizeof(why));
 #ifndef _WIN32
     stop_on_signals();  // before the server starts its threads, which inherit the mask
 #endif
@@ -168,6 +182,15 @@ int main(int argc, char** argv) {
     SetConsoleCtrlHandler(on_console, TRUE);
 #endif
     gw_log("accent %s (%s)", G->accent_dark1.c_str(), G->accent_source.c_str());
+    if (!wisdom_read) gw_log("%s", why);
+    if (std::strncmp(fft_backend_text(), "FFTW", 4) == 0 && fft_measure && wisdom[0] != 0)
+        gw_log("FFT: %s, wisdom in %s", fft_backend_text(), wisdom);
+    else
+        gw_log("FFT: %s", fft_backend_text());
+    if (picture_deflate_available())
+        gw_log("persistence pictures: zero-run coding, then deflate (zlib-ng %s, level 1)", picture_deflate_version());
+    else
+        gw_log("persistence pictures: zero-run coding");
     for (const std::string& line : page_address_lines(host, port, host_is_any(host) ? lan_ipv4_addresses()
                                                                                     : std::vector<std::string>()))
         gw_log("%s", line.c_str());

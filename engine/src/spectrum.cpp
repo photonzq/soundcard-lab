@@ -106,7 +106,7 @@ bool welch_init(Welch* s, const WelchConfig* cfg) {
         return false;
     s->cfg = *cfg;
     const uint32_t n = cfg->nfft, bins = n / 2 + 1;
-    s->fft = fft_reald_create(n);
+    s->fft = fft_reald_create_reused(n);  // a transform per segment: measured when planning is configured (fft.h)
     s->window = static_cast<double*>(std::malloc(n * sizeof(double)));
     s->segment = static_cast<float*>(std::malloc(size_t{n} * cfg->channels * sizeof(float)));
     s->buf = static_cast<double*>(std::malloc(n * sizeof(double)));

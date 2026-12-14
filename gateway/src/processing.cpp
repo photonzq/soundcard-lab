@@ -116,14 +116,15 @@ double snap_to_fft_bin(double freq_hz, double fs, int64_t nfft, int64_t* bin) {
     return static_cast<double>(k) * fs / static_cast<double>(nfft);
 }
 
-FftRealD* fft_plan_d(uint32_t n) {
+FftRealD* fft_plan_d(uint32_t n, bool reused) {
     static std::mutex mu;
-    static std::vector<std::pair<uint32_t, FftRealD*>> plans;
+    static std::vector<std::pair<uint64_t, FftRealD*>> plans;  // keyed by n and kind
+    const uint64_t key = (static_cast<uint64_t>(n) << 1) | (reused ? 1u : 0u);
     std::lock_guard<std::mutex> lock(mu);
     for (auto& p : plans)
-        if (p.first == n) return p.second;
-    FftRealD* f = fft_reald_create(n);
-    if (f != nullptr) plans.push_back({n, f});
+        if (p.first == key) return p.second;
+    FftRealD* f = reused ? fft_reald_create_reused(n) : fft_reald_create(n);
+    if (f != nullptr) plans.push_back({key, f});
     return f;
 }
 
@@ -479,7 +480,7 @@ static void sgram_setup(Spectrogram* g) {
     g->rows.clear();
     g->flags.clear();
     g->times.clear();
-    g->plan = fft_plan_d(g->nfft);
+    g->plan = fft_plan_d(g->nfft, true);
     g->x.assign(g->nfft, 0.0);
     g->X.assign(2 * (g->nfft / 2 + 1), 0.0);
     g->work.assign(g->nfft, 0.0);
@@ -634,7 +635,7 @@ static void spec_setup(Spectrum* s) {
     const uint32_t B = s->nfft / 2 + 1;
     s->scale.assign(B, 2.0 / (s->sum_w * s->sum_w));
     s->scale[0] = s->scale[B - 1] = 1.0 / (s->sum_w * s->sum_w);  // DC and Nyquist are not doubled
-    s->plan = fft_plan_d(s->nfft);
+    s->plan = fft_plan_d(s->nfft, true);
     s->x.clear();
     s->X.clear();
     s->work.clear();

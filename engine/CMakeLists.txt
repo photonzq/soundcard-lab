@@ -94,6 +94,17 @@ target_include_directories(engine_yyjson SYSTEM PUBLIC ${SCM_YYJSON_DIR})
 target_link_libraries(engine_core PUBLIC engine_yyjson)
 # pocketfft (BSD-3), vendored at a fixed upstream commit; see third_party/pocketfft/README.md.
 target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
+# FFTW 3.3.10 (GPL-2.0-or-later) for the double-precision transforms (fft.h; framework_plan.md, Section 73): the static
+# FFTW that packaging/build_deps_* builds, found through FFTW3_ROOT (its install folder). Without it, pocketfft.
+option(ENGINE_FFTW "Use the static FFTW found through FFTW3_ROOT for the double-precision transforms" OFF)
+if(ENGINE_FFTW)
+    find_package(FFTW3 CONFIG REQUIRED)
+    target_compile_definitions(engine_core PUBLIC SCM_FFTW)
+    target_link_libraries(engine_core PUBLIC FFTW3::fftw3)
+    message(STATUS "Engine FFT: FFTW ${FFTW3_VERSION} from ${FFTW3_DIR}")
+else()
+    message(STATUS "Engine FFT: pocketfft")
+endif()
 target_link_libraries(engine_core PUBLIC Threads::Threads)
 
 # The platform layer (framework plan, Section 37.3): the names' prefix, the clocks, the console's stop and the shared

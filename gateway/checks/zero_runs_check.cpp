@@ -1,7 +1,9 @@
 // Checks of the zero-run coding of the persistence pictures (zero_runs.h; interfaces.md, Section 24.5): codings worked
 // out by hand byte by byte, round trips of pictures of the plot's size (a sine's band, as the scope draws a tone, and
-// noise lit everywhere), the decoder refusing damaged codings, and the time to code a picture. Each check prints ok or
-// FAIL, its name, value, reference, error and tolerance.
+// noise lit everywhere), the decoder refusing damaged codings, and the time to code a picture; then the deflate after
+// it (picture_deflate.h), in a gateway built with zlib-ng: the zlib format, the round trip, the size, a picture that
+// does not shrink, damaged data and the time. Each check prints ok or FAIL, its name, value, reference, error and
+// tolerance.
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -9,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "picture_deflate.h"
 #include "zero_runs.h"
 
 static int g_failed = 0, g_count = 0;
@@ -141,6 +144,52 @@ int main() {
     }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / reps;
     check_at_most("milliseconds per picture (under 1 ms keeps 10 pictures a second under 1 % of a core)", ms, 1.0);
+
+    std::printf("deflate after the zero-run coding: %s\n",
+                picture_deflate_available() ? (std::string("zlib-ng ") + picture_deflate_version() + ", level 1").c_str()
+                                            : "not in this build (GATEWAY_ZLIBNG off)");
+    const std::string zr = code(band);
+    std::string d;
+    const bool done = picture_deflate(reinterpret_cast<const uint8_t*>(zr.data()), zr.size(), &d);
+    if (!picture_deflate_available()) {
+        check_num("without zlib-ng the picture goes undeflated (1 = declined, nothing written)",
+                  !done && d.empty() ? 1 : 0, 1, 0);
+    } else {
+        check_num("a tone's band, zero-run coded: deflated (1 = yes)", done ? 1 : 0, 1, 0);
+        // RFC 1950: CMF 0x78 (deflate, a 32 KiB window); FLG 0x01 (fastest compression, check bits making CMF FLG a
+        // multiple of 31: 0x7801 = 30721 = 31 x 991)
+        check_text("the zlib format's header, as DecompressionStream(\"deflate\") reads it", hex(d.substr(0, 2)), "7801");
+        std::vector<uint8_t> back(zr.size(), 0xAB);
+        const bool inflated =
+            picture_inflate(reinterpret_cast<const uint8_t*>(d.data()), d.size(), back.data(), back.size());
+        long diff = inflated ? 0 : -1;
+        for (size_t i = 0; inflated && i < zr.size(); ++i) diff += back[i] != static_cast<uint8_t>(zr[i]);
+        check_num("inflated again: bytes differing from the zero-run coding", static_cast<double>(diff), 0, 0);
+        std::printf("    (zero-run coding %zu bytes, deflated %zu bytes, %.2f times smaller)\n", zr.size(), d.size(),
+                    static_cast<double>(zr.size()) / d.size());
+        check_at_most("deflated size, at most the zero-run coding's less one byte (bytes)", static_cast<double>(d.size()),
+                      static_cast<double>(zr.size()) - 1);
+        // The picture lit everywhere goes as it is (its zero-run coding would be longer); random bytes do not shrink.
+        std::string dn;
+        check_num("noise lit everywhere: not deflated, as it does not shrink (1 = declined, nothing written)",
+                  !picture_deflate(noise.data(), noise.size(), &dn) && dn.empty() ? 1 : 0, 1, 0);
+        check_num("data cut short by one byte: refused (0 = refused)",
+                  picture_inflate(reinterpret_cast<const uint8_t*>(d.data()), d.size() - 1, back.data(), back.size()) ?
+                      1 : 0, 0, 0);
+        check_num("inflated into one byte more than it holds: refused (0 = refused)",
+                  picture_inflate(reinterpret_cast<const uint8_t*>(d.data()), d.size(), back.data(), back.size() - 1) ?
+                      1 : 0, 0, 0);
+        std::string z2, d2;
+        const auto t1 = std::chrono::steady_clock::now();
+        for (int r = 0; r < reps; ++r) {
+            z2.clear();
+            zero_runs_append(&z2, band.data(), band.size());
+            picture_deflate(reinterpret_cast<const uint8_t*>(z2.data()), z2.size(), &d2);
+        }
+        const double ms2 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count() / reps;
+        check_at_most("milliseconds per picture, zero-run coding and deflate (under 1 ms: under 1 % of a core at 10 a "
+                      "second)", ms2, 1.0);
+    }
 
     std::printf("%d of %d checks failed\n", g_failed, g_count);
     return g_failed ? 1 : 0;

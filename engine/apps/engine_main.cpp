@@ -24,6 +24,7 @@
 #include "device_list.h"
 #include "engine_dir.h"
 #include "engine_host.h"
+#include "fft.h"
 #include "fra_run.h"
 #include "gen_commands.h"
 #include "harmonics.h"
@@ -189,6 +190,7 @@ struct Options {
     bool no_render;
     ProcessingMode processing;  // shared input: raw (default) or Windows' processing
     uint32_t rt_priority;       // Linux: SCHED_FIFO priority of the stream threads (0: normal scheduling)
+    char fftw_wisdom[1024];     // --fftw-wisdom: the FFT wisdom file, "off" (every plan estimated), or empty: the default
 };
 
 static void usage() {
@@ -211,6 +213,9 @@ static void usage() {
         "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
         "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
         "  --rt-priority P      Linux: SCHED_FIFO priority of the stream threads, 1 to 99 (default 80; 0: normal)\n"
+        "  --fftw-wisdom FILE|off  with FFTW: the file that keeps the spectrum's measured FFT plans between runs\n"
+        "                       (default fftw-wisdom.txt in soundcard-engine under %LOCALAPPDATA% on Windows, ~/.cache\n"
+        "                       on Linux); off: every plan estimated, none measured, no file (engine/src/fft.h)\n"
         "  --no-capture | --no-render\n"
         "Options in the environment variable SCM_ENGINE_ARGS, separated by spaces, follow the command line's and\n"
         "override them.\n");
@@ -279,6 +284,8 @@ static bool parse(int argc, char** argv, Options* o) {
             if (v < 0 || v > 99) return false;
             o->rt_priority = static_cast<uint32_t>(v);
         }
+        else if (!std::strcmp(a, "--fftw-wisdom") && has_value)
+            std::snprintf(o->fftw_wisdom, sizeof(o->fftw_wisdom), "%s", argv[++i]);
         else if (!std::strcmp(a, "--processing")) {
             const char* m = argv[++i];
             if (!std::strcmp(m, "raw")) o->processing = PROC_RAW;
@@ -648,6 +655,19 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (!env_words.empty()) std::printf("options from SCM_ENGINE_ARGS: %s\n", env_args.c_str());
+    // The FFT's planning (fft.h): the spectrum's plans measured and kept in the wisdom file, unless --fftw-wisdom off.
+    {
+        const bool measure = std::strcmp(o.fftw_wisdom, "off") != 0;
+        char wisdom[1024] = "", why[1200] = "";
+        if (measure && o.fftw_wisdom[0] != 0) std::snprintf(wisdom, sizeof(wisdom), "%s", o.fftw_wisdom);
+        else if (measure) fft_default_wisdom_path("engine", wisdom, sizeof(wisdom));
+        if (!fft_planning_configure(measure, wisdom, why, sizeof(why))) std::printf("%s\n", why);
+        const bool fftw = std::strncmp(fft_backend_text(), "FFTW", 4) == 0;
+        if (fftw && measure && wisdom[0] != 0)
+            std::printf("FFT: %s, wisdom in %s\n", fft_backend_text(), wisdom);
+        else
+            std::printf("FFT: %s\n", fft_backend_text());
+    }
     g_rate_req[0] = g_rate_req[1] = o.rate;
     char err[256];
     if (!plat_init(&g_stop, err, sizeof(err))) {

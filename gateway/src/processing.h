@@ -322,5 +322,7 @@ void fractional_octave_bands(const double* p, uint32_t n_bins, double fs, int64_
                              int bands_per_octave, double f_min, double f_max, std::vector<double>* fc,
                              std::vector<double>* f_lo, std::vector<double>* f_hi, std::vector<double>* level_dbfs);
 
-// A real FFT plan of n points, double precision, shared by length (made once, kept until the program ends).
-FftRealD* fft_plan_d(uint32_t n);
+// A real FFT plan of n points, double precision, shared by length and kind (made once, kept until the program ends).
+// reused: for a transform run segment after segment (the spectrogram, the spectrum), measured when the gateway
+// measures its plans (fft.h, fft_reald_create_reused); otherwise estimated, for a transform run once per call.
+FftRealD* fft_plan_d(uint32_t n, bool reused = false);

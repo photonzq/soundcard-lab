@@ -22,6 +22,7 @@
 #include "measure.h"
 #include "modules.h"
 #include "persistence.h"
+#include "picture_deflate.h"
 #include "processing.h"
 #include "spectrum.h"
 #include "trigger.h"
@@ -36,6 +37,9 @@ enum { FLAG_MINMAX = 1, FLAG_CROSS = 2 };  // FLAG_CROSS, spectrum: the last row
 // flags start at bit 16 (Section 8): bits 0 to 15 are left to the engine's result flags, which the picture's message
 // carries as they are and which grow upward (RESF_PARTIAL took bit 8).
 constexpr uint32_t FLAG_ZERO_RUNS = 1u << 16;
+// A persistence picture whose bytes (after the zero-run coding, when bit 16 is set) are deflated in the zlib format:
+// the page inflates them first (picture_deflate.h; interfaces.md, Section 24.5).
+constexpr uint32_t FLAG_DEFLATE = 1u << 18;
 static const int kScopePoints = 131072;         // the engine's scope slot holds this many values per channel
 static const double kAutoTimeoutS = 0.25;
 static const double kSpectrumPublishS = 1.0 / 30.0;  // the shortest time between two spectra the engine publishes
@@ -63,6 +67,7 @@ static Result g_avg_res;
 static bool g_have_avg_res = false;
 static Result g_scope_res, g_spec_res, g_scratch;
 static std::string g_coded;  // the latest persistence picture's zero-run coding, its buffer kept between pictures
+static std::string g_deflated;  // and its deflated form, when this gateway deflates (picture_deflate.h)
 static bool g_have_scope_res = false, g_have_spec_res = false;
 // The persistence (Section 24.4): the picture's size and each channel's level range follow the page's plot; the tag
 // numbers the settings, so that a picture of older settings is not sent.
@@ -465,7 +470,7 @@ void main_read() {
 // picture itself and redraws only those rows (interfaces.md, Sections 24.4 and 24.5).
 static void send_persist() {
     // The message's layout with these fields: bit 17 of the header's flags, the second of the gateway's own (Section
-    // 8: bits 0 to 15 are the engine's result flags, bit 16 the zero-run coding).
+    // 8: bits 0 to 15 are the engine's result flags, bit 16 the zero-run coding, bit 18 deflate).
     constexpr uint32_t kFlagFadeRows = 1u << 17;
     if (!jbool(S("persist"), "on", false) || !has_slot("persist")) return;
     if (!results_read_slot(G->results, "persist", g_res_persist_n, &g_scratch)) return;
@@ -478,15 +483,19 @@ static void send_persist() {
     jset_int(SD(), c, "skipped", static_cast<int64_t>(info.skipped));
     jset_int(SD(), c, "dropped", static_cast<int64_t>(info.dropped));
     const uint32_t w = info.width, h = info.height;
-    // The bytes zero-run coded, unless the coding would be longer (a picture lit almost everywhere): one pass, once
-    // per picture for every page.
+    // The bytes zero-run coded, unless the coding would be longer (a picture lit almost everywhere), then deflated
+    // when this gateway has zlib-ng and that is shorter: once per picture for every page.
     const size_t n = std::min(g_scratch.values.size(), static_cast<size_t>(g_scratch.h.channels) * w * h);
     g_coded.clear();
     zero_runs_append(&g_coded, g_scratch.values.data(), n);
     const bool coded = g_coded.size() < n;
+    const uint8_t* body = coded ? reinterpret_cast<const uint8_t*>(g_coded.data()) : g_scratch.values.data();
+    const size_t body_n = coded ? g_coded.size() : n;
+    const bool deflated = picture_deflate(body, body_n, &g_deflated);
     std::string data = bin_header(KIND_PERSIST, g_scratch.h.channels, w * h,
-                                  g_scratch.h.flags | (coded ? FLAG_ZERO_RUNS : 0u) | kFlagFadeRows, g_scratch.h.x0,
-                                  g_scratch.h.dx);
+                                  g_scratch.h.flags | (coded ? FLAG_ZERO_RUNS : 0u) | (deflated ? FLAG_DEFLATE : 0u) |
+                                      kFlagFadeRows,
+                                  g_scratch.h.x0, g_scratch.h.dx);
     // after the header: width, height, generation, flags, traces counted, the page's number for the settings
     bin_append_u32(&data, w);
     bin_append_u32(&data, h);
@@ -502,10 +511,10 @@ static void send_persist() {
     bin_append_f64(&data, seconds ? std::log(255.0) / info.length : 0.0);
     bin_append_u32(&data, std::min(info.first_row, h));
     bin_append_u32(&data, std::min(info.end_row, h));
-    if (coded)
-        data.append(g_coded);
+    if (deflated)
+        data.append(g_deflated);
     else
-        data.append(reinterpret_cast<const char*>(g_scratch.values.data()), n);
+        data.append(reinterpret_cast<const char*>(body), body_n);
     gw_send_frame(V_PERSIST, data);
 }
 

@@ -4,11 +4,12 @@
 # the programs themselves are built, with the release preset; the checks, a development aid, are built and run only on
 # request (--checks, --run-checks).
 #
-#   ./build.sh [--preset linux-release] [--hdf5 auto|static|shared|off] [--deps DIR] [--checks] [--run-checks] [--fresh]
+#   ./build.sh [--preset linux-release] [--hdf5 auto|static|shared|off] [--fftw auto|on|off] [--zlib-ng auto|on|off]
+#              [--deps DIR] [--checks] [--run-checks] [--fresh]
 #
 # It configures and builds engine/ and gateway/ with their CMake presets, into ~/soundcard-engine-build/<preset> and
 # ~/soundcard-gateway-build/<preset>, checks that the programs start, and writes build-info.txt into each build folder:
-# the commit, the tools' versions, the options, the HDF5 and zlib versions and the programs' SHA-256.
+# the commit, the tools' versions, the options, the libraries' versions and the programs' SHA-256.
 #
 # HDF5 exports (gateway/README.md, "HDF5 exports"):
 #   auto    static HDF5 and zlib from --deps when they are there (packaging/build_deps_linux.sh builds them), else the
@@ -18,6 +19,11 @@
 #   off     no HDF5 exports (raw, WAV, RF64 and CSV remain)
 # A build folder configured with another HDF5 linkage is configured afresh, as the README asks.
 #
+# FFTW, for the double-precision transforms of the engine and the gateway (engine/src/fft.h), and zlib-ng, for the
+# persistence pictures (interfaces.md, Section 24.5): auto (the default) links the static library of --deps when it is
+# there (packaging/build_deps_linux.sh builds both), on requires it, off leaves it out (pocketfft; the zero-run coding
+# alone).
+#
 # --deps defaults to $SOUNDCARD_DEPS, else ~/soundcard-deps/install. --run-checks runs the checks that need no sound
 # card (BUILDING.md): the engine's diagnostics, every gateway check program and, where Node.js is found, the page
 # checks; the script exits with 1 if any failed.
@@ -26,6 +32,8 @@ set -u
 
 preset=linux-release
 hdf5=auto
+fftw=auto
+zng=auto
 deps=${SOUNDCARD_DEPS:-$HOME/soundcard-deps/install}
 checks=0
 run_checks=0
@@ -39,15 +47,19 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --preset) [ $# -ge 2 ] || fail "--preset needs a name"; preset=$2; shift 2 ;;
         --hdf5) [ $# -ge 2 ] || fail "--hdf5 needs auto, static, shared or off"; hdf5=$2; shift 2 ;;
+        --fftw) [ $# -ge 2 ] || fail "--fftw needs auto, on or off"; fftw=$2; shift 2 ;;
+        --zlib-ng) [ $# -ge 2 ] || fail "--zlib-ng needs auto, on or off"; zng=$2; shift 2 ;;
         --deps) [ $# -ge 2 ] || fail "--deps needs a folder"; deps=$2; shift 2 ;;
         --checks) checks=1; shift ;;
         --run-checks) checks=1; run_checks=1; shift ;;
         --fresh) fresh=1; shift ;;
-        -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) fail "unknown option $1 (--help lists them)" ;;
     esac
 done
 case "$hdf5" in auto|static|shared|off) ;; *) fail "--hdf5 takes auto, static, shared or off, not $hdf5" ;; esac
+case "$fftw" in auto|on|off) ;; *) fail "--fftw takes auto, on or off, not $fftw" ;; esac
+case "$zng" in auto|on|off) ;; *) fail "--zlib-ng takes auto, on or off, not $zng" ;; esac
 
 for tool in cmake ninja git; do
     command -v "$tool" >/dev/null 2>&1 || fail "$tool was not found: install it (Ubuntu and Debian: sudo apt install -y build-essential cmake ninja-build git; BUILDING.md, 'A fresh Linux machine')."
@@ -69,6 +81,20 @@ case "$mode" in
     shared|default) gw_opts="-DGATEWAY_HDF5=ON -DGATEWAY_HDF5_STATIC=OFF" ;;
     off) gw_opts="-DGATEWAY_HDF5=OFF" ;;
 esac
+
+# ---- FFTW and zlib-ng -----------------------------------------------------------------------------------------------
+if [ "$fftw" = auto ]; then if [ -d "$deps/fftw" ]; then fftw=on; else fftw=off; fi; fi
+[ "$fftw" = on ] && [ ! -d "$deps/fftw" ] && fail "--fftw on needs the static FFTW in $deps/fftw: run packaging/build_deps_linux.sh once, or give --deps."
+if [ "$zng" = auto ]; then if [ -d "$deps/zlib-ng" ]; then zng=on; else zng=off; fi; fi
+[ "$zng" = on ] && [ ! -d "$deps/zlib-ng" ] && fail "--zlib-ng on needs the static zlib-ng in $deps/zlib-ng: run packaging/build_deps_linux.sh once, or give --deps."
+if [ "$fftw" = on ]; then
+    eng_opts="-DENGINE_FFTW=ON -DFFTW3_ROOT=$deps/fftw"
+    gw_opts="$gw_opts -DGATEWAY_FFTW=ON -DFFTW3_ROOT=$deps/fftw"
+else
+    eng_opts="-DENGINE_FFTW=OFF"
+    gw_opts="$gw_opts -DGATEWAY_FFTW=OFF"
+fi
+if [ "$zng" = on ]; then gw_opts="$gw_opts -DGATEWAY_ZLIBNG=ON -Dzlib-ng_ROOT=$deps/zlib-ng"; else gw_opts="$gw_opts -DGATEWAY_ZLIBNG=OFF"; fi
 
 build_dir() { printf '%s/soundcard-%s-build/%s' "$HOME" "$1" "$preset"; }
 cache_value() {  # the value of a cache entry, or nothing
@@ -113,10 +139,10 @@ rc_file=$(mktemp) || fail "mktemp failed"
 trap 'rm -f "$log_file" "$rc_file"' EXIT
 
 if [ $checks = 1 ]; then
-    build engine "" all diagnostics
+    build engine "$eng_opts" all diagnostics
     build gateway "$gw_opts" all gateway_checks
 else
-    build engine "" all
+    build engine "$eng_opts" all
     build gateway "$gw_opts" all
 fi
 
@@ -148,6 +174,11 @@ for project in engine gateway; do
         echo "compiler: $("$compiler" --version 2>/dev/null | head -n 1)"
         echo "c++ flags (release): $(cache_value "$dir" CMAKE_CXX_FLAGS_RELEASE)"
         echo "compiler warnings in this run: $warnings$( [ "$fresh" = 1 ] || printf ' (in what this run compiled; --fresh compiles and counts everything)')"
+        # FFTW's version as its package records it (FFTW3ConfigVersion.cmake)
+        fv=""; fd=$(cache_value "$dir" FFTW3_DIR)
+        [ "$fftw" = on ] && [ -n "$fd" ] && [ -f "$fd/FFTW3ConfigVersion.cmake" ] && \
+            fv=$(sed -n 's/^set *(PACKAGE_VERSION "\([^"]*\)").*/\1/p' "$fd/FFTW3ConfigVersion.cmake" | head -n 1)
+        if [ "$fftw" = on ]; then echo "fft: FFTW, static$( [ -n "$fv" ] && printf ', version %s' "$fv")"; else echo "fft: pocketfft"; fi
         if [ "$project" = gateway ]; then
             # the versions as the libraries record them: HDF5 in hdf5-config-version.cmake, zlib in zlib.h
             hv=""; hd=$(cache_value "$dir" HDF5_DIR)
@@ -157,6 +188,9 @@ for project in engine gateway; do
             zv=""; zi=$(cache_value "$dir" ZLIB_INCLUDE_DIR)
             [ -n "$zi" ] && [ -f "$zi/zlib.h" ] && zv=$(sed -n 's/^#define ZLIB_VERSION "\([^"]*\)".*/\1/p' "$zi/zlib.h" | head -n 1)
             [ "$mode" = static ] && echo "zlib: static$( [ -n "$zv" ] && printf ', version %s' "$zv")"
+            nv=""; [ "$zng" = on ] && [ -f "$deps/zlib-ng/include/zlib-ng.h" ] && \
+                nv=$(sed -n 's/^#define ZLIBNG_VERSION "\([^"]*\)".*/\1/p' "$deps/zlib-ng/include/zlib-ng.h" | head -n 1)
+            if [ "$zng" = on ]; then echo "zlib-ng: static$( [ -n "$nv" ] && printf ', version %s' "$nv")"; else echo "zlib-ng: off"; fi
             for p in "$gateway_exe" "$recorder_exe"; do echo "sha256 $(basename "$p"): $(sha256sum "$p" | cut -d' ' -f1)"; done
         else
             echo "sha256 engine: $(sha256sum "$engine_exe" | cut -d' ' -f1)"
@@ -174,7 +208,7 @@ if [ $run_checks = 1 ]; then
         if [ $code = 0 ]; then printf '   %-28s ok  %s\n' "$2" "$summary"; else printf '   %-28s FAIL %s\n' "$2" "$summary"; failed="$failed $2"; fi
     }
     step "engine diagnostics"
-    for n in core_checks command_checks dsp_checks meters_checks pass_checks platform_checks input_controls_checks; do
+    for n in core_checks command_checks dsp_checks fft_checks meters_checks pass_checks platform_checks input_controls_checks; do
         exe=$(build_dir engine)/$n
         if [ -x "$exe" ]; then run_check "$exe" "$n"; else echo "   $n was not built"; failed="$failed $n"; fi
     done

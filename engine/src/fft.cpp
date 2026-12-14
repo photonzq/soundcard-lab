@@ -1,11 +1,35 @@
 #include "fft.h"
 
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <new>
+#include <string>
 
 // One-dimensional transforms need no thread pool.
 #define POCKETFFT_NO_MULTITHREADING
 #include "pocketfft_hdronly.h"
+
+#ifdef SCM_FFTW
+#include <atomic>
+#include <filesystem>
+#include <mutex>
+
+#include <fftw3.h>
+#endif
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+// ---- single precision: pocketfft -------------------------------------------------------------------------------------
 
 struct FftReal {
     pocketfft::detail::pocketfft_r<float>* plan;
@@ -76,6 +100,262 @@ int fft_real_inverse(const FftReal* f, const float* in, float* out) {
     return 0;
 }
 
+// ---- the default wisdom file -----------------------------------------------------------------------------------------
+
+#ifdef _WIN32
+static std::string utf8_of(const wchar_t* w) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return std::string();
+    std::string s(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
+    s.resize(static_cast<size_t>(n) - 1);
+    return s;
+}
+#endif
+
+void fft_default_wisdom_path(const char* program, char* path, unsigned len) {
+    std::string base;
+#ifdef _WIN32
+    const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+    if (local != nullptr && local[0] != 0) base = utf8_of(local) + "\\soundcard-" + program + "\\fftw-wisdom.txt";
+#else
+    const char* cache = std::getenv("XDG_CACHE_HOME");
+    const char* home = std::getenv("HOME");
+    if (cache != nullptr && cache[0] == '/')  // the XDG rule: a relative value is ignored
+        base = std::string(cache) + "/soundcard-" + program + "/fftw-wisdom.txt";
+    else if (home != nullptr && home[0] != 0)
+        base = std::string(home) + "/.cache/soundcard-" + program + "/fftw-wisdom.txt";
+#endif
+    std::snprintf(path, len, "%s", base.size() < len ? base.c_str() : "");
+}
+
+#ifdef SCM_FFTW
+// ---- double precision: FFTW ------------------------------------------------------------------------------------------
+//
+// FFTW's new-array execute (fftw_execute_dft_r2c and _c2r) runs one plan on other arrays from several threads at
+// once, provided the arrays have the alignment the plan was made for (FFTW manual, Section 4.6). The plans are made
+// on arrays from fftw_malloc, alignment 0 by fftw_alignment_of, which new[], malloc and std::vector give on x86-64
+// (16 bytes); for arrays of another alignment, such as an offset into a larger array, a second plan is made on first
+// use with FFTW_UNALIGNED, which leaves out the SIMD code that needs alignment.
+
+namespace {
+
+std::mutex g_planner;  // FFTW's planner and its wisdom are not thread-safe (FFTW manual, Section 5)
+bool g_measure = false;
+std::string g_wisdom;  // UTF-8; empty: the measurements are not kept
+char g_backend[96] = "";
+
+FILE* open_utf8(const std::string& path, bool write) {
+#ifdef _WIN32
+    const int n = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+    if (n <= 0) return nullptr;
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &w[0], n);
+    return _wfopen(w.c_str(), write ? L"w" : L"r");
+#else
+    return std::fopen(path.c_str(), write ? "w" : "r");
+#endif
+}
+
+std::filesystem::path fs_path(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
+// Write the wisdom anew (under g_planner): into a file beside it, then in its place, so that a reader never sees half
+// a file. The folder is made when missing. A failure leaves the measurement in memory for this run only.
+void save_wisdom() {
+    if (g_wisdom.empty()) return;
+    std::error_code ec;
+    const std::filesystem::path target = fs_path(g_wisdom), tmp = fs_path(g_wisdom + ".tmp");
+    if (target.has_parent_path()) std::filesystem::create_directories(target.parent_path(), ec);
+    FILE* f = open_utf8(g_wisdom + ".tmp", true);
+    if (f == nullptr) {
+        std::printf("fft: the wisdom file %s.tmp could not be written; the measurement is kept for this run only\n",
+                    g_wisdom.c_str());
+        return;
+    }
+    fftw_export_wisdom_to_file(f);
+    const bool ok = std::fclose(f) == 0;
+    if (ok) std::filesystem::rename(tmp, target, ec);  // replaces the old file (MoveFileEx on Windows)
+    if (!ok || ec) {
+        std::filesystem::remove(tmp, ec);
+        std::printf("fft: the wisdom file %s could not be replaced; the measurement is kept for this run only\n",
+                    g_wisdom.c_str());
+    }
+}
+
+// fftw_version, "fftw-3.3.10-sse2-avx2-avx2_128": "FFTW 3.3.10 (sse2-avx2-avx2_128)"
+std::string version_text() {
+    std::string v = fftw_version;
+    if (v.rfind("fftw-", 0) == 0) v = v.substr(5);
+    const size_t dash = v.find('-');
+    return dash == std::string::npos ? "FFTW " + v : "FFTW " + v.substr(0, dash) + " (" + v.substr(dash + 1) + ")";
+}
+
+}  // namespace
+
+struct FftRealD {
+    uint32_t n;
+    fftw_plan fwd;                                   // r2c on arrays of alignment 0
+    mutable std::atomic<fftw_plan> fwd_any{nullptr};  // r2c with FFTW_UNALIGNED, made on first use
+    mutable std::atomic<fftw_plan> inv{nullptr};      // c2r, estimated, made on the first inverse
+};
+
+static FftRealD* create(uint32_t n, bool reused) {
+    if (n == 0 || n > 0x7FFFFFFFu) return nullptr;
+    FftRealD* f = new (std::nothrow) FftRealD;
+    if (f == nullptr) return nullptr;
+    f->n = n;
+    f->fwd = nullptr;
+    double* x = fftw_alloc_real(n);
+    fftw_complex* y = fftw_alloc_complex(n / 2 + 1);
+    if (x != nullptr && y != nullptr) {
+        std::lock_guard<std::mutex> lock(g_planner);
+        const int len = static_cast<int>(n);
+        if (reused && g_measure) {
+            // Planning with FFTW_MEASURE overwrites x and y, which hold nothing yet. A length already in the wisdom is
+            // planned from it at once; a new one is measured, and the wisdom written again.
+            f->fwd = fftw_plan_dft_r2c_1d(len, x, y, FFTW_MEASURE | FFTW_PRESERVE_INPUT | FFTW_WISDOM_ONLY);
+            if (f->fwd == nullptr) {
+                std::printf("fft: measuring the fastest transform of %u points on this computer (once per length)\n",
+                            n);
+                std::fflush(stdout);
+                const auto t0 = std::chrono::steady_clock::now();
+                f->fwd = fftw_plan_dft_r2c_1d(len, x, y, FFTW_MEASURE | FFTW_PRESERVE_INPUT);
+                const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                std::printf("fft: %u points measured in %.2f s\n", n, s);
+                std::fflush(stdout);
+                if (f->fwd != nullptr) save_wisdom();
+            }
+        } else {
+            f->fwd = fftw_plan_dft_r2c_1d(len, x, y, FFTW_ESTIMATE | FFTW_PRESERVE_INPUT);
+        }
+    }
+    fftw_free(x);
+    fftw_free(y);
+    if (f->fwd == nullptr) {
+        delete f;
+        return nullptr;
+    }
+    return f;
+}
+
+FftRealD* fft_reald_create(uint32_t n) { return create(n, false); }
+FftRealD* fft_reald_create_reused(uint32_t n) { return create(n, true); }
+
+void fft_reald_destroy(FftRealD* f) {
+    if (f == nullptr) return;
+    std::lock_guard<std::mutex> lock(g_planner);
+    fftw_destroy_plan(f->fwd);
+    if (fftw_plan p = f->fwd_any.load()) fftw_destroy_plan(p);
+    if (fftw_plan p = f->inv.load()) fftw_destroy_plan(p);
+    delete f;
+}
+
+// The plan in `slot`, made on first use (`make`, under the planner's lock) when it is not there yet.
+template <class Make>
+static fftw_plan lazy_plan(std::atomic<fftw_plan>& slot, Make make) {
+    fftw_plan p = slot.load(std::memory_order_acquire);
+    if (p != nullptr) return p;
+    std::lock_guard<std::mutex> lock(g_planner);
+    p = slot.load(std::memory_order_relaxed);
+    if (p == nullptr) {
+        p = make();
+        slot.store(p, std::memory_order_release);
+    }
+    return p;
+}
+
+int fft_reald_forward(const FftRealD* f, const double* in, double* out, double* work) {
+    const uint32_t n = f->n;
+    // The plans are out of place: a call with the output on the input reads the input from work instead.
+    if (in == out) {
+        std::memcpy(work, in, n * sizeof(double));
+        in = work;
+    }
+    double* x = const_cast<double*>(in);  // not written: the plans preserve their input (FFTW_PRESERVE_INPUT)
+    fftw_complex* y = reinterpret_cast<fftw_complex*>(out);
+    fftw_plan p = f->fwd;
+    if (fftw_alignment_of(x) != 0 || fftw_alignment_of(out) != 0) {
+        p = lazy_plan(f->fwd_any, [n] {
+            double* a = fftw_alloc_real(n);
+            fftw_complex* b = fftw_alloc_complex(n / 2 + 1);
+            fftw_plan q = nullptr;
+            if (a != nullptr && b != nullptr)
+                q = fftw_plan_dft_r2c_1d(static_cast<int>(n), a, b, FFTW_ESTIMATE | FFTW_UNALIGNED | FFTW_PRESERVE_INPUT);
+            fftw_free(a);
+            fftw_free(b);
+            return q;
+        });
+    }
+    if (p == nullptr) {
+        std::memset(out, 0, 2 * (n / 2 + 1) * sizeof(double));
+        return -1;
+    }
+    fftw_execute_dft_r2c(p, x, y);
+    return 0;
+}
+
+int fft_reald_inverse(const FftRealD* f, const double* in, double* out) {
+    const uint32_t n = f->n, h = n / 2 + 1;
+    fftw_plan p = lazy_plan(f->inv, [n, h] {
+        fftw_complex* a = fftw_alloc_complex(h);
+        double* b = fftw_alloc_real(n);
+        fftw_plan q = nullptr;
+        if (a != nullptr && b != nullptr) q = fftw_plan_dft_c2r_1d(static_cast<int>(n), a, b, FFTW_ESTIMATE);
+        fftw_free(a);
+        fftw_free(b);
+        return q;
+    });
+    // A complex-to-real transform overwrites its input: the half spectrum is copied, with the imaginary parts of X_0
+    // and, for even N, X_{N/2} set to zero, as fft.h says they are ignored. The output goes into an array of
+    // alignment 0 when out has another.
+    fftw_complex* X = p != nullptr ? fftw_alloc_complex(h) : nullptr;
+    double* y = fftw_alignment_of(out) == 0 ? out : (X != nullptr ? fftw_alloc_real(n) : nullptr);
+    if (X == nullptr || y == nullptr) {
+        fftw_free(X);
+        if (y != out) fftw_free(y);
+        std::memset(out, 0, n * sizeof(double));
+        return -1;
+    }
+    std::memcpy(X, in, h * sizeof(fftw_complex));
+    X[0][1] = 0.0;
+    if (n % 2 == 0) X[n / 2][1] = 0.0;
+    fftw_execute_dft_c2r(p, X, y);
+    const double scale = 1.0 / static_cast<double>(n);
+    for (uint32_t i = 0; i < n; ++i) out[i] = y[i] * scale;
+    fftw_free(X);
+    if (y != out) fftw_free(y);
+    return 0;
+}
+
+bool fft_planning_configure(bool measure, const char* wisdom, char* err, unsigned errlen) {
+    std::lock_guard<std::mutex> lock(g_planner);
+    g_measure = measure;
+    g_wisdom = measure && wisdom != nullptr ? wisdom : "";
+    std::snprintf(g_backend, sizeof(g_backend), "%s, reused plans %s", version_text().c_str(),
+                  measure ? "measured" : "estimated");
+    if (g_wisdom.empty()) return true;
+    FILE* f = open_utf8(g_wisdom, false);
+    if (f == nullptr) return true;  // none yet: the first measurement writes it
+    const int ok = fftw_import_wisdom_from_file(f);
+    std::fclose(f);
+    if (ok) return true;
+    if (err != nullptr && errlen > 0)
+        std::snprintf(err, errlen, "the FFT wisdom file %s could not be read; FFTW measures each length again",
+                      g_wisdom.c_str());
+    return false;
+}
+
+const char* fft_backend_text() {
+    std::lock_guard<std::mutex> lock(g_planner);
+    if (g_backend[0] == 0) std::snprintf(g_backend, sizeof(g_backend), "%s, plans estimated", version_text().c_str());
+    return g_backend;
+}
+
+#else
+// ---- double precision: pocketfft (a build without FFTW) --------------------------------------------------------------
+
 struct FftRealD {
     pocketfft::detail::pocketfft_r<double>* plan;
     uint32_t n;
@@ -94,6 +374,8 @@ FftRealD* fft_reald_create(uint32_t n) {
     }
     return f;
 }
+
+FftRealD* fft_reald_create_reused(uint32_t n) { return fft_reald_create(n); }
 
 void fft_reald_destroy(FftRealD* f) {
     if (f == nullptr) return;
@@ -139,3 +421,8 @@ int fft_reald_inverse(const FftRealD* f, const double* in, double* out) {
     }
     return 0;
 }
+
+bool fft_planning_configure(bool, const char*, char*, unsigned) { return true; }
+
+const char* fft_backend_text() { return "pocketfft"; }
+#endif

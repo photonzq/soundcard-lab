@@ -8,6 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const zlib = require("zlib");
 
 const WEB = path.join(__dirname, "..", "web");
 const failed = [];
@@ -145,6 +146,7 @@ const sandbox = {
     setTimeout: () => {}, clearTimeout: () => {},
     setInterval: fn => { intervals.push(fn); return intervals.length; },  // run by the checks when they need it
     WebSocket: FakeSocket,
+    Blob, Response, DecompressionStream,  // Node's own, as a browser has them: the persistence pictures' inflation
     Option: function (text, value) { this.text = text; this.value = value; },
     confirm: text => { confirms.push(text); return true; },
 };
@@ -2939,5 +2941,71 @@ console.log("channels 1 and 2 by default on a stream with more");
     for (const name of ["scope", "spec"]) for (let n = 0; n < 4; n++) stick(name, n, true);
 }
 
-console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
-process.exit(failed.length ? 1 : 0);
+// ---- deflated persistence pictures (bit 18; interfaces.md, Section 24.5) -----------------------------------------------
+// The gateway deflates a picture's zero-run coding with zlib-ng in the zlib format; the page inflates it with
+// DecompressionStream before it takes the picture. The inflation finishes only after the synchronous checks above, so
+// these run last: a deflated picture taken once inflated, with the picture's bytes; an older deflated picture that
+// finishes after a newer one has come, dropped; a damaged one left out.
+(async () => {
+    console.log("deflated persistence pictures");
+    const settle = async () => { for (let i = 0; i < 100; i++) await new Promise(r => setImmediate(r)); };
+    const code = b => {  // the zero-run coding, a token per stretch of zeros and of lit bytes
+        const out = [];
+        const varint = n => { while (n >= 128) { out.push((n & 127) | 128); n >>>= 7; } out.push(n); };
+        let i = 0;
+        while (i < b.length) {
+            let z = i;
+            while (z < b.length && b[z] === 0) z++;
+            let e = z;
+            while (e < b.length && b[e] !== 0) e++;
+            varint(z - i); varint(e - z);
+            for (let k = z; k < e; k++) out.push(b[k]);
+            i = e;
+        }
+        return Uint8Array.from(out);
+    };
+    const W = 24, H = 10, C = 2;
+    const picture = (body, flags, records, seq) => {
+        const buf = new ArrayBuffer(64 + body.length), dv = new DataView(buf);
+        dv.setUint32(0, 7, true); dv.setUint32(4, C, true); dv.setUint32(8, W * H, true); dv.setUint32(12, flags, true);
+        dv.setFloat64(16, -0.001, true); dv.setFloat64(24, 0.01 / W, true);
+        dv.setUint32(32, W, true); dv.setUint32(36, H, true); dv.setUint32(40, 1, true); dv.setUint32(44, 1, true);
+        dv.setFloat64(48, records, true); dv.setFloat64(56, seq, true);
+        new Uint8Array(buf, 64).set(body);
+        return buf;
+    };
+    const bytes = new Uint8Array(C * W * H);
+    for (let c = 0; c < C; c++)
+        for (let y = 3; y < 7; y++)
+            for (let x = 0; x < W; x++) bytes[c * W * H + y * W + x] = 1 + ((c * 53 + y * 29 + x * 13) % 255);
+    const seq = run("persistSeq");
+    const deflated = zlib.deflateSync(code(bytes), {level: 1});
+    check(`the gateway's form: zlib format, first byte 0x78 (deflate, 32 KiB window; ${deflated[0].toString(16)})`,
+          deflated[0], 0x78, 0);
+    deliver(picture(deflated, 65536 | 262144, 777, seq));
+    check("a deflated picture is not taken before it is inflated (1 = not yet)",
+          run("persistFrame") && run("persistFrame").records === 777 ? 0 : 1, 1, 0);
+    await settle();
+    const f = run("persistFrame");
+    check("a deflated picture is taken once inflated (its traces counted)", f ? f.records : -1, 777, 0);
+    const diff = f ? Array.from(f.bytes).reduce((a, v, i) => a + (v !== bytes[i]), 0) : -1;
+    check("a deflated picture: bytes differing from the picture's after inflating and decoding", diff, 0, 0);
+    // An older deflated picture still inflating when a newer one (zero-run coded only) comes is dropped.
+    deliver(picture(deflated, 65536 | 262144, 778, seq));
+    deliver(picture(code(bytes), 65536, 779, seq));
+    await settle();
+    check("an older deflated picture that finishes after a newer one: dropped (the newer one's traces counted)",
+          run("persistFrame").records, 779, 0);
+    // A damaged deflated picture is left out (the page warns on its console) and the last good one stays.
+    const warn = console.warn;
+    let warned = 0;
+    console.warn = () => { warned++; };
+    deliver(picture(Uint8Array.from([0x78, 0x01, 1, 2, 3, 4, 5]), 65536 | 262144, 780, seq));
+    await settle();
+    console.warn = warn;
+    check("a damaged deflated picture: left out (the last good one's traces counted)", run("persistFrame").records,
+          779, 0);
+    check("  and the page warned once on its console (warnings)", warned, 1, 0);
+    console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+    process.exit(failed.length ? 1 : 0);
+})();

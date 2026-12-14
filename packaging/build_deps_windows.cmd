@@ -1,12 +1,20 @@
 @echo off
-rem Builds the static zlib and HDF5 C libraries that the packaged gateway links (notes/framework/framework_plan.md,
-rem Section 38.3), with the static C runtime (/MT) of the package build, into %USERPROFILE%\soundcard-deps\install.
-rem Needs Visual Studio's C++ tools, CMake and Ninja, and the two source releases in %USERPROFILE%\soundcard-deps\src:
+rem Builds the static libraries that the packaged programs link (notes/framework/framework_plan.md, Sections 38.3 and
+rem 73), with the static C runtime (/MT) of the package build, into %USERPROFILE%\soundcard-deps\install: zlib and
+rem HDF5's C library for the gateway's HDF5 files, FFTW for the engine's and the gateway's transforms, and zlib-ng for
+rem the gateway's persistence pictures. Needs Visual Studio's C++ tools, CMake and Ninja, and the four source releases
+rem in %USERPROFILE%\soundcard-deps\src:
 rem   https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
 rem     sha256 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
 rem   https://github.com/HDFGroup/hdf5/releases/download/hdf5_1.14.6/hdf5-1.14.6.tar.gz
 rem     sha256 e4defbac30f50d64e1556374aa49e574417c9e72c6b1de7a4ff88c4b1bea6e9b
-rem Only HDF5's C library is built (no high-level, C++, Fortran, tools, tests or examples), with zlib's deflate filter.
+rem   https://www.fftw.org/fftw-3.3.10.tar.gz
+rem     sha256 56c932549852cddcfafdab3820b0200c7742675be92179e59e6215b340e26467
+rem   https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.2.4.tar.gz, saved as zlib-ng-2.2.4.tar.gz
+rem     sha256 a73343c3093e5cdc50d9377997c3815b878fd110bf6511c2c7759f2afb90f5a3
+rem Only HDF5's C library is built (no high-level, C++, Fortran, tools, tests or examples), with zlib's deflate filter;
+rem FFTW in double precision only, with its SSE2 and AVX2 code (chosen at run time), without threads; zlib-ng with its
+rem own interface (zng_ functions), so that it stays apart from zlib.
 setlocal
 set VCVARS=C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat
 if not exist "%VCVARS%" set VCVARS=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat
@@ -25,6 +33,8 @@ if exist "%DEPS%\build" rmdir /s /q "%DEPS%\build"
 cd /d "%SRC%" || exit /b 1
 if not exist zlib-1.3.1 tar -xzf zlib-1.3.1.tar.gz || exit /b 1
 if not exist hdf5-1.14.6 tar -xzf hdf5-1.14.6.tar.gz || exit /b 1
+if not exist fftw-3.3.10 tar -xzf fftw-3.3.10.tar.gz || exit /b 1
+if not exist zlib-ng-2.2.4 tar -xzf zlib-ng-2.2.4.tar.gz || exit /b 1
 
 cmake -S zlib-1.3.1 -B "%DEPS%\build\zlib" -G Ninja %RT% -DCMAKE_INSTALL_PREFIX="%OUT%\zlib" || exit /b 1
 cmake --build "%DEPS%\build\zlib" --target install || exit /b 1
@@ -41,4 +51,16 @@ cmake -S hdf5-1.14.6 -B "%DEPS%\build\hdf5" -G Ninja %RT% -DCMAKE_INSTALL_PREFIX
 rem HDF5 compiles its build settings (folders, flags, host) into the library: those of this computer are removed
 cmake -DFILE="%DEPS%\build\hdf5\src\H5build_settings.c" -DPREFIXES="%DEPS%" -P "%~dp0scrub_build_settings.cmake" || exit /b 1
 cmake --build "%DEPS%\build\hdf5" --target install || exit /b 1
-echo static zlib and HDF5 installed in %OUT%
+
+rem FFTW's CMakeLists.txt calls 3.3.10 3.3.9, the version its fftw_version string and its wisdom carry: corrected first
+cmake -DFILE="%SRC%\fftw-3.3.10\CMakeLists.txt" -P "%~dp0fftw_version.cmake" || exit /b 1
+cmake -S fftw-3.3.10 -B "%DEPS%\build\fftw" -G Ninja %RT% -DCMAKE_INSTALL_PREFIX="%OUT%\fftw" ^
+  -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DENABLE_FLOAT=OFF -DENABLE_THREADS=OFF -DENABLE_OPENMP=OFF ^
+  -DENABLE_SSE2=ON -DENABLE_AVX2=ON || exit /b 1
+cmake --build "%DEPS%\build\fftw" --target install || exit /b 1
+
+cmake -S zlib-ng-2.2.4 -B "%DEPS%\build\zlib-ng" -G Ninja %RT% -DCMAKE_INSTALL_PREFIX="%OUT%\zlib-ng" ^
+  -DBUILD_SHARED_LIBS=OFF -DZLIB_COMPAT=OFF -DZLIB_ENABLE_TESTS=OFF -DZLIBNG_ENABLE_TESTS=OFF -DWITH_GTEST=OFF ^
+  || exit /b 1
+cmake --build "%DEPS%\build\zlib-ng" --target install || exit /b 1
+echo static zlib, HDF5, FFTW and zlib-ng installed in %OUT%

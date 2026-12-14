@@ -8,6 +8,7 @@ const $ = id => document.getElementById(id);
 const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, FLAG_CROSS = 2;
 const FLAG_ZERO_RUNS = 1 << 16;  // a persistence picture's bytes are zero-run coded (interfaces.md, Sections 8, 24.5)
 const FLAG_FADE_ROWS = 1 << 17;  // a persistence picture carries its fade and its rows touched (Section 24.5)
+const FLAG_DEFLATE = 1 << 18;    // a persistence picture's bytes are deflated (zlib format) after any zero-run coding
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
 
@@ -1645,13 +1646,46 @@ function parseFrame(buf) {
         }
         f.arrived = persistClock();
         // The bytes are decoded when the picture is first drawn or read: of several pictures that arrive between two
-        // frames of the display only the newest is decoded.
-        const n = f.channels * f.w * f.h, body = new Uint8Array(buf, at);
-        f.coded = (f.flags & FLAG_ZERO_RUNS) ? body : null;
-        let bytes = f.coded ? null : body.subarray(0, n);
-        Object.defineProperty(f, "bytes", {get: () => bytes || (bytes = zeroRunsDecode(body, n))});
+        // frames of the display only the newest is decoded. Deflated bytes (bit 18) are inflated first, by
+        // inflatePersist, which then sets them.
+        const body = new Uint8Array(buf, at);
+        if (f.flags & FLAG_DEFLATE) f.deflated = body;
+        else persistBody(f, body);
     }
     return f;
+}
+
+// A persistence picture's bytes from its body: the zero-run coding (bit 16), decoded on first use, or the bytes.
+function persistBody(f, body) {
+    const n = f.channels * f.w * f.h;
+    f.coded = (f.flags & FLAG_ZERO_RUNS) ? body : null;
+    let bytes = f.coded ? null : body.subarray(0, n);
+    Object.defineProperty(f, "bytes", {get: () => bytes || (bytes = zeroRunsDecode(body, n)), configurable: true});
+}
+
+// A deflated picture (bit 18; interfaces.md, Section 24.5) is inflated with the browser's DecompressionStream, which
+// works asynchronously. Of pictures that arrive while one is inflated the newest wins: a picture that finishes after a
+// newer one has come is dropped. The returned promise settles when the picture is taken or dropped.
+let persistTicket = 0;  // the number of the newest picture that arrived
+function inflatePersist(f, ticket) {
+    const stream = new Blob([f.deflated]).stream().pipeThrough(new DecompressionStream("deflate"));
+    return new Response(stream).arrayBuffer().then(buf => {
+        if (ticket !== persistTicket) return;
+        delete f.deflated;
+        persistBody(f, new Uint8Array(buf));
+        takePersist(f);
+    }, err => console.warn("persistence picture: inflating failed", err));
+}
+
+function takePersist(f) {
+    // The same picture again (the gateway's newest, which it sends when the page asks for the view again, as when the
+    // tab shows again) keeps the moment it first came, from which its fade runs (Section 24.5): the engine publishes
+    // no two pictures of the same settings, generation and traces counted.
+    const p = persistFrame;
+    if (p && p.seq === f.seq && p.generation === f.generation && p.records === f.records && p.w === f.w &&
+        p.h === f.h && p.fade === f.fade) f.arrived = p.arrived;
+    persistFrame = f;
+    requestDraw("scope");
 }
 
 // Zero-run coding (interfaces.md, Section 24.5; gateway/src/zero_runs.h): tokens of the number of zero bytes and the
@@ -2665,14 +2699,9 @@ function connect() {
             // scope; the pictures do (at most 10 a second), and they bring the newest trace's axis and cursor along.
             if (f.kind === KIND_SCOPE) { scopeFrame = f; if (!persistShown()) requestDraw("scope"); }
             else if (f.kind === KIND_PERSIST) {
-                // The same picture again (the gateway's newest, which it sends when the page asks for the view again,
-                // as when the tab shows again) keeps the moment it first came, from which its fade runs (Section
-                // 24.5): the engine publishes no two pictures of the same settings, generation and traces counted.
-                const p = persistFrame;
-                if (p && p.seq === f.seq && p.generation === f.generation && p.records === f.records && p.w === f.w &&
-                    p.h === f.h && p.fade === f.fade) f.arrived = p.arrived;
-                persistFrame = f;
-                requestDraw("scope");
+                const ticket = ++persistTicket;
+                if (f.deflated) inflatePersist(f, ticket);
+                else takePersist(f);
             }
             else if (f.kind === KIND_SPECTRUM) {
                 if (specSingleSkip > 0) { specSingleSkip--; return; }

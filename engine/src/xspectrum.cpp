@@ -11,7 +11,7 @@ bool xspec_init(XSpectrum* s, const WelchConfig* cfg) {
     if (cfg->nfft < 4 || cfg->hop == 0 || cfg->hop > cfg->nfft) return false;
     s->cfg = *cfg;
     const uint32_t n = cfg->nfft, bins = n / 2 + 1;
-    s->fft = fft_reald_create(n);
+    s->fft = fft_reald_create_reused(n);  // a transform per segment: measured when planning is configured (fft.h)
     s->window = static_cast<double*>(std::malloc(n * sizeof(double)));
     s->xseg = static_cast<float*>(std::malloc(n * sizeof(float)));
     s->yseg = static_cast<float*>(std::malloc(n * sizeof(float)));
