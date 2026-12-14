@@ -3,11 +3,12 @@
 Section 69 found two ways in which an interface changes the samples where the program cannot see it: a bad connection
 that lost packets, and an interface (the E2x2) that inserted silence into its own playback. Where the inserted silence
 comes back on a path that is digital from end to end (a digital loop, a digital input, or an interface that inserts
-silence into its capture), it arrives as exact zeros. A live analog input of 24 bits never gives exact zeros, since its
-noise fills every sample, so a run of them in a channel that carried signal is a cheap, general sign of such a fault on
-any interface, with no pilot signal and no particular routing. The engine now looks for these runs on every input
-channel and reports them; it flags them only, and leaves the samples and the measurement as they are. The slip test of
-Section 70 counts slips over openings made for that purpose; this check watches every measurement.
+silence into its capture), it arrives as exact zeros. A live analog input of 24 bits almost never gives exact zeros,
+since its noise fills every sample (Section 71.4), so a run of them in a channel that carried signal is a cheap, general
+sign of such a fault on any interface, with no pilot signal and no particular routing. The engine now looks for these
+runs on every input channel and reports them; it flags them only, and leaves the samples and the measurement as they
+are. The slip test of Section 70 counts slips over openings made for that purpose; this check watches every
+measurement.
 
 ### 71.1 The rule is more than 10 exact zeros after a non-zero sample
 
@@ -16,14 +17,15 @@ grows longer than 10 frames is reported (Figure 171). The rule has no level thre
 "real signal" is decided by its having given a non-zero sample before the run. Zeros that the engine writes itself
 (the zeros of a gap it fills, a packet the driver marks as silent) and a new session send every channel back to
 waiting for signal, since those are reported as gaps and silent packets already. The minimum length was the user's
-choice among the cases of Table 137; its last column is the one case in which the rule can fire without a fault, an idle
-16-bit input, worked out in Section 71.3.
+choice among the cases of Table 137; its last column is the case in which the rule can fire without a fault, an idle
+input whose noise is small against the converter's step, as on a 16-bit converter, worked out in Section 71.4.
 
 *Table 137. The shortest run of exact zeros reported, its cases and their consequences; more than 10 was chosen. A USB
 packet holds 5 or 6 frames at 44.1 kHz, 6 at 48 kHz, 11 or 12 at 88.2 kHz, 12 at 96 kHz and 24 at 192 kHz (Eq. 253).
-The last column is Eq. (257) with the run's length in place of 11.*
+The last column is Eq. (257) with $L$ the shortest run reported, for analog noise of one and of two steps
+ahead of the rounding (Section 71.4).*
 
-| Shortest run reported | What it catches | What it lets pass | Chance runs on an idle 16-bit input at 48 kHz, noise of 1 and of 2 steps |
+| Shortest run reported | What it catches | What it lets pass | Chance runs on an idle 16-bit input at 48 kHz, analog noise of 1 and of 2 steps |
 |---|---|---|---|
 | 2 frames | Every insertion longer than one sample | Single zeros | 4300 and 1500 a second |
 | 4 frames | One packet at every rate | Insertions shorter than one packet | 640 and 59 a second |
@@ -110,34 +112,6 @@ that have one, and was left out (the user's choice); a lock-in phase step and a 
 possible ways to see a slip in an analog loop during a measurement, and are not built; the slip test of Section 70
 sees such slips in its own openings as lasting phase steps.
 
-An idle input of a 16-bit capture is the other limit: there the rule can raise a suspicion without a fault. The engine
-accepts 16-bit samples on both platforms (`FMT_I16` in `engine/src/sample.cpp`), whose step $q$ is $2^{-15}$ of full
-scale, $-90.3$ dB. Take white, zero-mean noise of standard deviation $\sigma$ at the converter's output and no signal.
-A sample is coded as zero when the noise lies within half a step of zero, which happens with the probability
-
-$$
-p_0 = \mathrm{erf}\left(\frac{q}{2\sqrt{2}\,\sigma}\right) \tag{256}
-$$
-
-and a run of more than 10 zeros begins after a non-zero sample at the rate
-
-$$
-r = f_s\,(1 - p_0)\,p_0^{11} \tag{257}
-$$
-
-where $f_s$ is the sample rate. At $f_s = 48$ kHz, noise of one step ($\sigma = q$, an rms of $-90.3$ dB of full scale)
-gives $p_0 = \mathrm{erf}(0.354) = 0.383$ and
-
-$$
-r = 48\,000\ \mathrm{s^{-1}} \times 0.617 \times 0.383^{11} = 0.77\ \mathrm{s^{-1}},
-$$
-
-two steps ($-84.3$ dB) give $p_0 = \mathrm{erf}(0.177) = 0.197$ and $r = 6.8 \times 10^{-4}\ \mathrm{s^{-1}}$, 2.5 an
-hour, and four steps ($-78.3$ dB) give $p_0 = 0.0995$ and $r = 1.5 \times 10^{-3}$ an hour. A DC offset of a few steps
-at the converter's output would remove these runs, but most converters filter their offset away. The step of a 24-bit
-capture is $2^{-23}$ of full scale, $-138.5$ dB, so a converter's noise near $-110$ dB covers about 27 steps
-($p_0 = 0.0148$), and Eq. (257) gives $5 \times 10^{-12}$ an hour even at 192 kHz; a floating-point capture carries the
-converter's 24 bits. The premise of the rule, that an interface does not give runs of exact zeros, thus holds for
-24-bit and floating-point captures but not for a 16-bit capture of an input whose noise is below about two steps, such
-as an idle input at low gain. Whether to leave this as it is, to ask for a longer run with 16-bit samples, or to leave
-16-bit captures out of the check is the user's choice; the rule is built as chosen, for every format.
+An idle input whose noise is small against the converter's step is the other limit: there the rule can raise a
+suspicion without a fault. Section 71.4 works out how often, for 16-bit and 24-bit converters, and leaves the choice for
+16 bits open until a 16-bit interface is at hand.

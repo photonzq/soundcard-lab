@@ -6613,9 +6613,10 @@ the commands the input filter sends; `frontend/checks/coeffparse_check.js` check
 ## 33. Runs of exact zeros in the input
 
 A run of more than 10 consecutive samples that are exactly zero on an input channel, after a non-zero sample on that
-channel, is reported as a suspicion: a live input of 24 bits or floating point never gives exact zeros, so such a run
-points to data replaced by silence between the converter and the program (framework_plan.md, Sections 69 and 71; an
-idle 16-bit input can give them by chance, plan Section 71.3). The samples are left as they are and no count of the
+channel, is reported as a suspicion: a live input whose converter has 24 bits almost never gives exact zeros, so such a
+run points to data replaced by silence between the converter and the program (framework_plan.md, Sections 69 and 71;
+an idle input whose noise is small against the converter's step, as on a 16-bit converter, can give them by chance,
+plan Section 71.4). The samples are left as they are and no count of the
 stream status record changes.
 
 ### 33.1 The engine's event

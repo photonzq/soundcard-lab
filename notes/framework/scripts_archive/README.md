@@ -937,6 +937,9 @@ the repository root as their argument unless a row says otherwise.
 | `e2x2_rate/section71.md` | The text of plan Section 71, as inserted. | Plan |
 | `e2x2_rate/section33_interfaces.md` | The text of `interfaces.md` Section 33, as inserted. | Interfaces |
 | `../research_records/e2x2_link/zero_runs/live_openings.txt` | The live test of plan Table 138: five openings of the engine with the check on the E2x2 at 192 kHz, its events 25 against the probe's runs of exact zeros, the streams' counters and the five analyses, as printed on the console (the probe's report files were not kept). | Plan Section 71.3 |
+| `e2x2_rate/fig_chance_runs.py` | Table 139 and Figure 172 of plan Section 71.4: how often an idle input gives a run of exact zeros by chance, for 16-bit and 24-bit converters, from its noise level; prints the table's rows and the numbers the text quotes. No argument. | `framework_chance_runs`; the rows of Table 139 |
+| `e2x2_rate/notes_chance_runs.py` | Inserts plan Section 71.4 from the file beside it in place of the 16-bit paragraph of 71.3, its pointers in Sections 71 and 71.1, Table 137's caption and column, the row of Table 17, reference [A16] and `interfaces.md` Section 33's opening sentence, the same in the inserted copies, and these rows. | Historical |
+| `e2x2_rate/section71_4.md` | The text of plan Section 71.4, as inserted. | Plan |
 
 ## Channels 1 and 2 by default, and the header's summary (`channel_default/`)
 
