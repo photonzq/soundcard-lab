@@ -1,0 +1,16 @@
+# FFT: FFTW 3.3.10 (sse2-avx2-avx2_128), reused plans measured
+N  overlap  vector  init_s  ns/segment  ns_transforms  share
+fft: measuring the fastest transform of 1024 points on this computer (once per length)
+fft: 1024 points measured in 0.10 s
+1024  0.96875  0  0.102  5656  1938  0.343
+fft: measuring the fastest transform of 8192 points on this computer (once per length)
+fft: 8192 points measured in 0.25 s
+8192  0.50000  0  0.248  65742  24351  0.370
+8192  0.50000  1  0.001  117247  24303  0.207
+fft: measuring the fastest transform of 65536 points on this computer (once per length)
+fft: 65536 points measured in 1.12 s
+65536  0.75000  0  1.128  620933  303679  0.489
+fft: measuring the fastest transform of 524288 points on this computer (once per length)
+fft: 524288 points measured in 11.56 s
+524288  0.96875  0  11.605  7090796  4216737  0.595
+524288  0.96875  1  0.053  10218904  4025379  0.394

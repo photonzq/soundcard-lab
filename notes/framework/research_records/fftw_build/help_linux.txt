@@ -1,0 +1,34 @@
+usage: engine [options]
+  --capture-device D   capture endpoint: its index from device_lister, or a word of its identifier or
+                       name, such as E2x2 (default: the default endpoint)
+  --render-device D    render endpoint, as --capture-device (default: the default endpoint)
+  --capture-shared     capture in shared mode (default exclusive)
+  --render-shared      render in shared mode (default exclusive)
+  --capture-exclusive | --render-exclusive  exclusive mode again (the default; overrides a shared option)
+  --rate HZ            the rate asked of an endpoint opened in exclusive mode, 8000 to 768000 (default: the
+                       device's own, 48 kHz on Linux, Windows' mix rate on Windows)
+  --event | --timer    event-driven or timer-driven waiting (default timer-driven)
+  --buffer-ms B        buffer duration (default 200 ms timer-driven, the period event-driven)
+  --poll-ms P          poll interval in timer-driven mode (default 2)
+  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)
+  --ring-seconds T     ring length (default 10)
+  --limit-dbfs L       output level limit (default 0 dBFS, full scale; lower it to protect a load)
+  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)
+  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it
+  --rt-priority P      Linux: SCHED_FIFO priority of the stream threads, 1 to 99 (default 80; 0: normal)
+  --fftw-wisdom FILE|off  with FFTW: the file that keeps the spectrum's measured FFT plans between runs
+                       (default fftw-wisdom.txt in soundcard-engine under %LOCALAPPDATA% on Windows, ~/.cache
+                       on Linux); off: every plan estimated, none measured, no file (engine/src/fft.h)
+  --no-capture | --no-render
+Options in the environment variable SCM_ENGINE_ARGS, separated by spaces, follow the command line's and
+override them.
+
+Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, Section 8).
+
+usage: gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] [--web DIR]
+               [--fftw-wisdom FILE|off]
+The gateway listens on every network interface (--host 0.0.0.0) and asks no password, so every device on
+those networks can open the page and control the instrument; --local-only (--host 127.0.0.1) keeps it
+to this computer. Without --web the pages are taken from web/ beside the program or one folder up. With FFTW, --fftw-wisdom names the file that keeps the spectrogram's
+measured FFT plans (default fftw-wisdom.txt in soundcard-gateway under %LOCALAPPDATA% on Windows,
+~/.cache on Linux); off estimates every plan and keeps no file (engine/src/fft.h).

@@ -1,0 +1,5 @@
+none library_bytes 2344398 stripped_program_bytes 1124576
+sse2 library_bytes 3448700 stripped_program_bytes 1632480
+sse2_avx2 library_bytes 5259126 stripped_program_bytes 2226400
+sse2_avx_avx2 library_bytes 6355362 stripped_program_bytes 2705632
+empty stripped_program_bytes 14336

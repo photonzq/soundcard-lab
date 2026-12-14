@@ -131,10 +131,10 @@ int main(int argc, char** argv) {
                         "The gateway listens on every network interface (--host 0.0.0.0) and asks no password, so every "
                         "device on\nthose networks can open the page and control the instrument; --local-only "
                         "(--host 127.0.0.1) keeps it\nto this computer. Without --web the pages are taken from web/ "
-                        "beside the program or one folder up. With FFTW, --fftw-wisdom names the file that keeps "
-                        "the spectrogram's\nmeasured FFT plans (default fftw-wisdom.txt in soundcard-gateway under "
-                        "%%LOCALAPPDATA%% on Windows,\n~/.cache on Linux); off estimates every plan and keeps no file "
-                        "(engine/src/fft.h).\n");
+                        "beside the program or one folder up.\nWith FFTW, --fftw-wisdom names the file that keeps "
+                        "the spectrogram's measured FFT plans (default fftw-wisdom.txt\nin soundcard-gateway under "
+                        "%%LOCALAPPDATA%% on Windows, ~/.cache on Linux); off estimates every plan and keeps no\n"
+                        "file (engine/src/fft.h).\n");
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
