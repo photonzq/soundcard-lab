@@ -12003,7 +12003,9 @@ Apply, its fields are disabled while it is off, a preset leaves it as it is, and
 An FFT convolution for streaming FIRs longer than 1023 taps (Eq. 250) is not built, for the latency it adds; the
 polynomial form $b, a$ and NumPy or MATLAB binary files are not offered, as the user decided; trimming an imported
 FIR's trailing zeros waits for the user's decision; and the import has been checked without sound, against SciPy and
-through stand-ins for the engine, not yet with a device playing an imported filter.
+through stand-ins for the engine, not yet with a device playing an imported filter. Further ways to make the FIR
+faster, measured on the development laptop (FMA, many outputs per pass, the linear-phase fold, AVX-512), are in
+performance_review.md, "The FIR filters' arithmetic, and further ways to speed it up".
 
 ## 65. A Topping E2x2 as the test setup for exclusive rates up to 192 kHz
 
