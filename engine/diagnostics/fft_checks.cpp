@@ -157,7 +157,7 @@ static void check_inverse() {
 
 static void check_wisdom() {
     const bool fftw = std::strncmp(fft_backend_text(), "FFTW", 4) == 0;
-    std::printf("measured plans and the wisdom file (%s)\n", fft_backend_text());
+    std::printf("measured plans and the wisdom file\n");
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path dir = fs::temp_directory_path(ec) / ("scm_fft_checks_" + std::to_string(std::chrono::steady_clock::now()
@@ -167,6 +167,7 @@ static void check_wisdom() {
     char err[1400] = "";
     const bool read = fft_planning_configure(true, path.c_str(), err, sizeof(err));
     check("no wisdom file yet: configured without complaint (1 = yes)", read ? 1 : 0, 1, 0);
+    std::printf("    (%s)\n", fft_backend_text());
     const uint32_t n = 2048;
     const std::vector<double> x = noise(n, 11);
     const std::vector<double> ref = forward(n, x);  // estimated (fft_reald_create)
