@@ -13117,9 +13117,10 @@ standby on (2 of 8 openings against 0 of 19 with the buffer safe mode alone) is 
   fresh plug-in, in which the device's streams started with the opening, and none stepped within 15 s.
 - The analog loop alone does not miss Linux's kind of slip: every one of Linux's 26 slips showed on inputs 1 and 2
   with the same step, so the Windows openings would have shown them.
-- Exclusive mode under Windows, if the driver accepts it, removes the audio engine from the comparison; larger or
-  smaller ALSA periods and buffers under Linux test whether the amount of playback queued ahead of the device decides
-  the slips; and either system on the other's computer separates the computer and its USB controller from the system.
+- Exclusive mode under Windows, which the driver accepts at the rate set in its control panel (Section 70.5), removes
+  the audio engine from the comparison; other ALSA periods under Linux test whether the driver's transfers decide the
+  slips (Section 72.5); and either system on the other's computer separates the computer and its USB controller from
+  the system.
 
 ### 72.5 What the device does when its playback runs dry, and how the two drivers feed it
 
