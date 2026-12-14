@@ -10802,9 +10802,9 @@ the page reads, by the page's rules: a reading of the meters slot or a sound lev
 measurement of the spectrum or the waveform from a readout; an rms in dBFS as $20\log_{10}(\sqrt 2\, x)$, a peak as
 $20\log_{10} x$, the crest factor in dB as $20\log_{10} x$, and no value (an empty cell) where the message has none. A
 value is stamped with the gateway's clock when it builds the message, where the page stamped it with the browser's
-clock when it arrived; the two differ by the time the message takes to reach the page. As before, the meter bank runs
-only while a page shows the meters (interfaces.md, Section 19.3), and the readout is built only while a page asks for
-it, so the log has values only while a Meters page is open.
+clock when it arrived; the two differ by the time the message takes to reach the page. The meter bank runs while a
+page shows the meters (interfaces.md, Section 19.3), and the readout is built while a page asks for it; while the log
+is being saved, both also go on with every page closed, for the traces of the last page that closed (Section 56.4).
 
 ### 55.3 The files
 
@@ -10874,7 +10874,7 @@ Not checked: the log written by the running gateway from a live engine.
 | Choice | Made | Other cases |
 |---|---|---|
 | What is logged | The trend's traces as the pages name them (the user's choice) | Every reading of the meter bank, independent of the pages |
-| While no Meters page is open | No values: the bank follows the pages (the user's choice) | The bank kept running while logging |
+| While no Meters page is open | The bank and the readout kept running while saving, for the last page's traces (the user's later choice, Section 56.4) | No values: the bank follows the pages (the first choice) |
 | The time of a value | The gateway's clock when it builds the message | The engine's capture index of the interval |
 | How often records are written | Every 10 s, or a tenth of the length | Shorter loses less at a crash |
 | A restart of the gateway | The earlier run's files deleted | Kept, with the table of traces saved beside them |
@@ -10928,9 +10928,31 @@ saving again continues it with a gap.
 | The message | `files_check` | `log_record` true starts the Meters log | As expected |
 | The Lock-in page | `lockin_units_check` | The button disabled without the state, its labels, the summary, the line while nothing is recorded, what each click sends, the hover text | As expected |
 | The Meters page | `meters_page_check` | The same, and Save CSV writing the page's hour while nothing is recorded | As expected |
+| Held traces (Section 56.4) | `meters_log_check` | The last page's traces held while saving and logged on (a meters message and a readout each write a value); a page's list taking over; Stop saving dropping them; a page closing while not saving, or while another shows traces, taking its traces out | As expected |
+| The bank kept on (Section 56.4) | `meters_check` | Saving with the last page closed: no code 80 (the bank stays on) and its new interval read; Stop saving with no page: the bank and the harmonics off | As expected |
+| The message's path (Section 56.4) | `files_check` | The last page closed while saving: its traces held; a page's own list taking over | As expected |
 | Every other gateway and page check | all | Nothing else changed | All passed |
 
 Not checked: the buttons with the running gateway and a live engine.
+
+### 56.4 Saving keeps the meters running with every page closed
+
+The lock-in's history fills whether or not a page is open, since the gateway reads the lock-in's results in its main
+loop. The Meters trend's log did not: the gateway switched the meter bank off while no page showed the meters, built
+the readout only while a page asked for it, and took a closed page's traces out of the log, so closing the Meters page
+ended the recording. The user asked that saving go on regardless. While saving is on:
+
+- the last page with trend traces that closes leaves its traces in the log, held for it, and the gateway logs them on;
+  a page that opens again and sends its traces takes over from the held ones, and Stop saving drops them;
+- the meter bank stays on while a trace logged now takes its values from the meters (a reading of the meters slot or a
+  sound level), and the readout is built while one takes them from it (a measurement of the spectrum or the waveform),
+  with or without a page;
+- a page that closes while another still shows trend traces takes its own out of the log, as before.
+
+With saving off, nothing changes: the bank follows the pages, and a closed page's traces leave the log. The bank
+running without a page costs the engine what it costs with a page, 5.5 % of its time on a mini PC at default
+settings (interfaces.md, Section 19.3), for as long as saving is on. Table 114's rows marked Section 56.4 give the
+checks; the gateway with a live engine and every page closed is not checked yet (the user tests it later).
 
 ## 57. The stepped sine with any number of points, and the other limits a user can hit
 

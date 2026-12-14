@@ -7,8 +7,10 @@
 // traces of the pages open. Each new meters interval and each new readout that the gateway sends to the pages gives
 // every trace it feeds one value, taken from the same message by the page's rules (meters.js, valueFs): a reading of
 // the meters slot, a sound level, or a measurement of the readout, an rms or peak in dBFS as 20 log10 of it (times
-// sqrt 2 for an rms), the crest factor in dB as 20 log10 of it, NaN where there is none. The bank runs only while a
-// page shows the meters (interfaces.md, Section 19.3), so the log has values only then.
+// sqrt 2 for an rms), the crest factor in dB as 20 log10 of it, NaN where there is none. The bank runs while a page
+// shows the meters (interfaces.md, Section 19.3), and while saving needs it: the traces of the last page that closes
+// while saving stay, held under kMlogHeldPage, until a page sends its traces again or saving stops, and the gateway
+// keeps the bank and the readout going for them (framework_plan.md, Section 56.4).
 //
 // The values are gathered in memory and written every 10 s (or a tenth of the length kept) as records of 24 bytes:
 // the time (seconds since 1970, UTC, as a double), the value in full-scale terms (a double) and the trace's number (a
@@ -91,7 +93,13 @@ struct MlogConversion {
 // The traces of one page's trend (each with key, reading, ch, unit, weighting, time and title); an empty list for a
 // page that shows none or closed.
 void mlog_set_page_traces(MetersLog* h, int page, const std::vector<MlogTrace>& traces);
+// A page closed: its traces leave the union, except those of the last page with trend traces while saving, which stay
+// under kMlogHeldPage (Section 56.4).
 void mlog_page_closed(MetersLog* h, int page);
+constexpr int kMlogHeldPage = -1;  // the page number of the traces held for a closed page; no page has it
+// Whether saving needs the messages of `source` ("meters": the meters messages; "readout": the readouts): saving is on
+// and a trace logged now (a page's, or held) takes its values from them (Section 56.4).
+bool mlog_wants(const MetersLog* h, const char* source);
 // The number of traces logged now (the union of the pages').
 size_t mlog_traces_now(const MetersLog* h);
 void mlog_set_seconds(MetersLog* h, double seconds);

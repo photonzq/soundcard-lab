@@ -24,6 +24,7 @@
 
 #include "gw.h"
 #include "meters.h"
+#include "meters_log.h"
 #include "modules.h"
 
 #ifndef GATEWAY_SOURCE_DIR
@@ -553,6 +554,37 @@ static void bank_checks() {
     quarter_check();
     check_text("a new results mapping while a page shows the meters: commands", commands_since(n0),
                "80(0.5;) 82(;1,2,1)");
+
+    // Saving the trend's log keeps the meters running without a page (framework_plan.md, Section 56.4).
+    MetersLog* lg = meters_log();
+    lg->enabled = true;
+    mlog_set_recording(lg, true);
+    MlogTrace tr;
+    tr.key = "rms|0|dBFS";
+    tr.reading = "rms";
+    tr.ch = 0;
+    tr.unit = "dBFS";
+    tr.title = "Channel 1: rms";
+    mlog_set_page_traces(lg, 7, {tr});
+    mlog_page_closed(lg, 7);  // the last page with trend traces closes while saving
+    n0 = sent_count();
+    g_wanted = false;
+    quarter_check();
+    check_text("saving, the last Meters page closed: commands (none: the bank stays on)", commands_since(n0), "");
+    check("the same: the bank running (1 = yes)", meters_bank_running() ? 1 : 0, 1, 0);
+    g_pages.clear();
+    publish_interval(24000);
+    meters_tick(0.0);
+    meters_tick(0.0);
+    check("the same: its new interval read for the log (messages built, count)", static_cast<double>(g_pages.size()), 1,
+          0);
+    n0 = sent_count();
+    mlog_set_recording(lg, false);
+    quarter_check();
+    check_text("saving stopped with no page: commands (the bank off, then the harmonics off)", commands_since(n0),
+               "80(0;) 82(;0,2,1)");
+    check("the same: the held traces dropped (traces logged now)", static_cast<double>(mlog_traces_now(lg)), 0, 0);
+    lg->enabled = false;
     gw_unlock();
     G->results = nullptr;
     gw_set_command_hook(nullptr);

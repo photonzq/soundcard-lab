@@ -853,7 +853,8 @@ std::vector<std::string> traces_available() {
     if (g_lockin_history.n || lkd_frames(&g_lockin_disk) > 0) out.insert("lockin_stream");
     if (impedance_has_result()) out.insert("impedance");
     if (mlog_records(meters_log()) > 0) out.insert("meters_log");  // the Meters trend's log on disk (plan Section 55)
-    // the meters only while the bank runs: while no page shows them the gateway switches it off, and the slot then
+    // the meters only while the bank runs: while no page shows them and the trend's log is not being saved the gateway
+    // switches it off (plan Section 56.4), and the slot then
     // holds the last interval measured before, which would be saved as if it were current (meters_bank_running)
     if (results_has("meters") && results_published(G->results, "meters") > 0 && meters_bank_running())
         out.insert("meters");

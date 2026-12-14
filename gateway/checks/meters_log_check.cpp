@@ -234,6 +234,43 @@ int main() {
     check("an error is said (1 = yes)", bad.error.empty() ? 0 : 1, 1, 0);
     std::printf("  (the error: %s)\n", bad.error.c_str());
 
+    std::printf("saving, the last page closes: its traces stay and are logged on (plan Section 56.4)\n");
+    MetersLog k;
+    k.enabled = true;
+    mlog_set_recording(&k, true);
+    const fs::path held = base / "held";
+    fs::create_directories(held);
+    mlog_set_page_traces(&k, 3, {trace("rms", 0, "dBFS"), trace("peak_freq", 0, "Hz")});
+    check("saving needs the meters messages (1 = yes)", mlog_wants(&k, "meters") ? 1 : 0, 1, 0);
+    check("  and the readouts (1 = yes)", mlog_wants(&k, "readout") ? 1 : 0, 1, 0);
+    mlog_page_closed(&k, 3);
+    check("the last page closed while saving: traces logged now", static_cast<double>(mlog_traces_now(&k)), 2, 0);
+    check("  still needs the meters messages (1 = yes)", mlog_wants(&k, "meters") ? 1 : 0, 1, 0);
+    mlog_sample(&k, held.string(), "meters", mm, t0);
+    mlog_sample(&k, held.string(), "readout", ro, t0 + 0.1);
+    check("  a meters message and a readout still write a value each (records)", static_cast<double>(mlog_records(&k)),
+          2, 0);
+    mlog_set_page_traces(&k, 4, {trace("level", 0, "dBFS")});
+    check("a page sends its traces: they take over from the held ones (traces)", static_cast<double>(mlog_traces_now(&k)),
+          1, 0);
+    check("  the readouts no longer needed (1 = yes)", mlog_wants(&k, "readout") ? 0 : 1, 1, 0);
+    mlog_page_closed(&k, 4);
+    check("that page closes while saving: its traces held (traces)", static_cast<double>(mlog_traces_now(&k)), 1, 0);
+    mlog_set_recording(&k, false);
+    check("Stop saving drops the held traces (traces)", static_cast<double>(mlog_traces_now(&k)), 0, 0);
+    check("  and needs nothing (1 = yes)", mlog_wants(&k, "meters") || mlog_wants(&k, "readout") ? 0 : 1, 1, 0);
+    mlog_set_page_traces(&k, 5, {trace("rms", 0, "dBFS")});
+    mlog_page_closed(&k, 5);
+    check("not saving, the last page closes: its traces leave as before (traces)",
+          static_cast<double>(mlog_traces_now(&k)), 0, 0);
+    mlog_set_recording(&k, true);
+    mlog_set_page_traces(&k, 6, {trace("rms", 0, "dBFS")});
+    mlog_set_page_traces(&k, 7, {trace("crest", 1, "dB")});
+    mlog_page_closed(&k, 7);
+    check("saving, a page closes while another shows traces: its traces leave as before (traces)",
+          static_cast<double>(mlog_traces_now(&k)), 1, 0);
+    mlog_clear(&k);
+
     mlog_clear(&h);
     std::error_code ec;
     fs::remove_all(base, ec);

@@ -955,3 +955,11 @@ the repository root as their argument unless a row says otherwise.
 | `lockin_bar/lockin_bar_measure.py` | The Lock-in page served statically (no gateway) in a headless browser at several window widths: how far the strip chart heading's items reach past its right edge, its height, each item's width and the saving button's width with either label; screenshots. `BAR_WIDTHS` picks the widths and `BAR_CSS` injects rules to try. Arguments: the pages' folder, `frontend/checks` and an output folder. | `ui_audit.md`, LCK-36 |
 | `lockin_bar/edit_lockin_bar.py` | The heading tightened (`lockin.css`, `lockin.html`) and the information icons of plot headings kept at their width (`style.css`). Argument: the repository root. | Historical |
 | `lockin_bar/notes_lockin_bar.py` | Added LCK-36 to `ui_audit.md` and these rows. Argument: the repository root. | Historical |
+
+## Saving keeps the meters running with every page closed (`recording_optin/`, plan Section 56.4)
+
+| Script | What it did | Status |
+|---|---|---|
+| `recording_optin/edit_meters_keep_bank.py` | While the trend's log is saved: the last page's traces held when it closes (`kMlogHeldPage`), `mlog_wants`, the meter bank wanted for them (`meters_wanted`), the readout built for them (`gw_core.cpp`); the Start saving button's hover text; comments. | Historical |
+| `recording_optin/edit_meters_keep_bank_checks.py` | The checks: the held traces in `meters_log_check`, the bank staying on and going off in `meters_check`. | Historical |
+| `recording_optin/notes_meters_keep_bank.py` | Plan Sections 55.2 and 56.4, Tables 113 and 114, interfaces Sections 19.3 and 19.5, these rows. | Historical |

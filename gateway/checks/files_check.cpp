@@ -1272,7 +1272,13 @@ static void check_meters_log(int port) {
     gw_lock();
     const size_t now_traces = mlog_traces_now(meters_log());
     gw_unlock();
-    check_int("a closed page's traces leave the log", static_cast<int64_t>(now_traces), 0);
+    check_int("the last page closed while saving: its traces stay, held (plan Section 56.4)",
+              static_cast<int64_t>(now_traces), 1);
+    meters_from(5, R"({"type": "meters", "log_traces": []})");
+    gw_lock();
+    const size_t after_list = mlog_traces_now(meters_log());
+    gw_unlock();
+    check_int("  a page's own list (none) takes over from them", static_cast<int64_t>(after_list), 0);
     meters_from(4, R"({"type": "meters", "log_clear": true})");
     check_int("Clear CSV: nothing left to download", http(port, "GET", "/api/trace/meters_log.csv").status, 404);
     meters_from(4, R"({"type": "meters", "log_s": 7200})");

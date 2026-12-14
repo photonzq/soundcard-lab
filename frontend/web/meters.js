@@ -798,7 +798,8 @@ function showMeters(m) {
 }
 
 // ---- the harmonic readings (interfaces.md, Section 26.6) ------------------------------------------------------------
-// The setting goes to the gateway, which has the engine compute them only while a Meters page is open with it on.
+// The setting goes to the gateway, which has the engine compute them only while a Meters page is open with it on, or
+// while the trend's log is being saved (plan Section 56.4).
 // The table: per channel the tone's frequency, the fundamental's level in the units chosen (its offset, Eq. 76 or
 // 79; dBFS where the channel cannot be converted), its phase against the tone, THD in dB and % and harmonics 2 to
 // 5 in dBc, or "no reading" for an interval in which the tone was off or changing.
