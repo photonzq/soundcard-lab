@@ -879,16 +879,31 @@ function fitCanvasText(ctx, text, width) {
 // the plots' font, the 6 px between a label and the axis and 4 px to the canvas's edge; at least the 60 px the plots
 // have always had, so that a plot whose labels fit stays as it was. The margin is kept per canvas until its labels
 // change, which they do only when the range does.
+// With a key, naming what the axis shows (its quantity and unit, the history or run it draws, home or zoomed), the
+// margin never shrinks while the key stays the same: labels whose width changes as an automatic range follows the data
+// (a minus sign, one digit more) would otherwise move the plot area sideways at a draw, and with it the x axis and the
+// grid, which the user saw "dither" (interfaces.md, Section 9.9). Another key, after a deliberate change, starts from
+// its own labels again.
 const margins = new WeakMap();  // per canvas context: {labels, least, margin} of the last call
-function labelMargin(ctx, labels, least = 60) {
+const keptMargins = new WeakMap();  // per canvas context: key -> the widest margin drawn under it
+function labelMargin(ctx, labels, least = 60, key) {
     const last = margins.get(ctx);
+    let margin;
     if (last && last.least === least && last.labels.length === labels.length &&
-        last.labels.every((text, i) => text === labels[i])) return last.margin;
-    let widest = 0;
-    for (const text of labels) widest = Math.max(widest, textWidth(ctx, text));
-    const margin = Math.max(least, Math.ceil(widest) + 10);
-    margins.set(ctx, {labels: labels.slice(), least, margin});
-    return margin;
+        last.labels.every((text, i) => text === labels[i])) {
+        margin = last.margin;
+    } else {
+        let widest = 0;
+        for (const text of labels) widest = Math.max(widest, textWidth(ctx, text));
+        margin = Math.max(least, Math.ceil(widest) + 10);
+        margins.set(ctx, {labels: labels.slice(), least, margin});
+    }
+    if (key === undefined) return margin;
+    let kept = keptMargins.get(ctx);
+    if (!kept || (kept.size > 64 && !kept.has(key))) keptMargins.set(ctx, kept = new Map());
+    const held = Math.max(margin, kept.get(key) || 0);
+    kept.set(key, held);
+    return held;
 }
 
 // Numbers as a list in words: "3", "3 and 5", "3, 5 and 6".
@@ -1923,8 +1938,11 @@ function drawStrip() {
     const ps = show === "theta" ? 1 : axisScale(on, Math.max(Math.abs(lo), Math.abs(hi)));
     const yTicks = ticks(lo, hi, sy, ps);
     // the left margin from the widest y label as measured, so that "0.0001005" is not cut at the canvas's edge (LCK-21);
-    // set before the plot area is drawn, since its width follows from it
-    P.m.l = labelMargin(P.ctx, yTicks.map(([, label]) => label));
+    // set before the plot area is drawn, since its width follows from it; kept while the axis shows the same (the
+    // quantity, the lines, the unit, the scale, the history since Clear, home or zoomed: Section 9.9), so that the
+    // plot area, the time axis and its grid stay put as the range follows the data
+    P.m.l = labelMargin(P.ctx, yTicks.map(([, label]) => label), 60,
+        `${axesKey}|${stripScale}|${chart.gen}|${view.yZoomed ? "zoom" : "home"}`);
     P.begin();
     const X = s => (s - t0) / (t1 - t0) * P.pw, Y = y => (hi - y) / (hi - lo) * P.ph;
     const sx = niceStep(t1 - t0, 6), timeAxis = Engineering.time(t1 - t0);
@@ -2099,8 +2117,10 @@ function drawPolar() {
         ps = axisScale(on, Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)));
     }
     const grid = view.zoomed ? ticks(x0, x1, s, ps) : ticks(-r, r, s, ps), gridY = view.zoomed ? ticks(y0, y1, s, ps) : grid;
-    // the left margin from the widest label as measured (LCK-21), before the square is placed in it
-    P.m.l = labelMargin(c, gridY.map(([, lab]) => lab));
+    // the left margin from the widest label as measured (LCK-21), before the square is placed in it; kept while the
+    // axes show the same (Section 9.9), so that the square stays put as the range follows the data
+    P.m.l = labelMargin(c, gridY.map(([, lab]) => lab), 60,
+        `${unitKey}|${div}|${chart.gen}|${view.zoomed ? "zoom" : "home"}`);
     const sq = square(P);
     polarSquare.m.l = sq.ox; polarSquare.m.t = sq.oy; polarSquare.pw = polarSquare.ph = sq.side;
     const X = x => sq.ox + (x - x0) / (x1 - x0) * sq.side, Y = y => sq.oy + (y1 - y) / (y1 - y0) * sq.side;

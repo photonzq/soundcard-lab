@@ -364,8 +364,10 @@ function drawScope() {
         yValues = Array.from({length: 9}, (_, i) => ymin + i * ystep);
         yLabels = Array.from({length: 9}, (_, i) => i % 2 === 0 ? tick(i) : null);
     }
-    // the left margin holds the widest label, at least the usual 60 px ("-0.00010" is wider; MAIN-17 (d))
-    P.m.l = labelMargin(P, yLabels, 60);
+    // the left margin holds the widest label, at least the usual 60 px ("-0.00010" is wider; MAIN-17 (d)), and is
+    // kept while the axis shows the same unit and range setting (Section 9.9), so that Auto's range following the
+    // traces does not move the plot area
+    P.m.l = labelMargin(P, yLabels, 60, `${yKey}|${$("vrange").value}|${view.yZoomed ? "zoom" : "home"}`);
     P.begin();
     lastScopeY = {ymin, ymax};
     levelSteps();

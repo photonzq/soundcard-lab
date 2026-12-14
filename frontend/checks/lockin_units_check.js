@@ -1089,6 +1089,22 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
     check("LCK-21: that label's left edge inside the canvas (px from the edge, at least 4)",
           Math.min(4, ml - 6 - 7 * widest), 4, 0);
     check("LCK-21: labels that long need more than the old 60 px (1 = yes)", 7 * widest + 10 > 60 ? 1 : 0, 1, 0);
+    // the margin kept (labelMargin's key; interfaces.md, Section 9.9): the same history at 0.25 and 0.35 FS has short
+    // labels, and drawn on the same canvas the strip chart keeps its wider margin, so that its plot area, time axis and
+    // grid stay put as the range follows the data; after Clear (a new history) the margin follows its labels again
+    const mlWide = page("strip.m.l");
+    page(`for (let i = 0; i < chart.v.length; i++) if (chart.v[i] > 0) chart.v[i] = chart.v[i] > 4.05e-5 ? 0.35 : 0.25;
+          stripAuto = null; drawStrip()`);
+    check("Section 9.9: the strip chart keeps its margin when its labels get shorter (px)", page("strip.m.l"), mlWide, 0);
+    page(`(() => {
+        const ch = 16, n = 50, buf = new ArrayBuffer(32 + 4 * ch * n), dv = new DataView(buf);
+        dv.setUint32(0, 4, true); dv.setUint32(4, ch, true); dv.setUint32(8, n, true);
+        dv.setFloat64(16, 100, true); dv.setFloat64(24, 0.01, true);
+        const d = new Float32Array(buf, 32, ch * n);
+        for (let k = 0; k < n; k++) d[k] = k % 2 ? 0.35 : 0.25;
+        histClear(); addFrames(buf); stripAuto = null; drawStrip(); })()`);
+    check("Section 9.9: after Clear the margin follows its short labels again, the least 60 px (px)",
+          page("strip.m.l"), 60, 0);
     texts = drawOn("polar", 220, "drawPolar");
     ml = page("polar.m.l");
     const sqx = page("polar.m.l + (polar.pw - Math.min(polar.pw, polar.ph)) / 2");

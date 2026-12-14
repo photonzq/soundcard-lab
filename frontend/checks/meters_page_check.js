@@ -1229,6 +1229,12 @@ console.log("MTR-9: the value fitted to its panel; MTR-13: the trend's margins f
     check("MTR-13: one axis: the right margin stays 16 px (px)", P.ev("trendPlot.m.r"), 16, 0);
     check("MTR-13: labelMargin keeps the least margin for short labels (px)", P.ev("labelMargin(trendPlot, ['-20', '0'], 60)"),
           60, 0);
+    // Section 9.9: with a key the margin never shrinks while the key stays; another key starts from its own labels
+    check("Section 9.9: a key keeps the widest margin drawn under it ('-0.00004', then '0' and '1'; px)",
+          P.ev("labelMargin(trendPlot, ['-0.00004'], 60, 'k'), labelMargin(trendPlot, ['0', '1'], 60, 'k')"),
+          Math.ceil(8 * 7.2 + 10), 0);
+    check("Section 9.9: another key starts from its own labels (px)",
+          P.ev("labelMargin(trendPlot, ['0', '1'], 60, 'k2')"), 60, 0);
 }
 
 // ---- the histogram of the samples (histogram.js; interfaces.md, Section 29) --------------------------------------------

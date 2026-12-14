@@ -334,7 +334,12 @@ function sourceLevelLabel(kind) {
 // that a long label such as "1000.005" or "-0.00004" is not cut by a fixed margin (ui_audit.md, MTR-13 and MAIN-17).
 // The page sets P.m.l or P.m.r from it before P.begin(); a label's width falls back to 7.2 px a character where the
 // canvas cannot measure (the checks' stand-ins).
-function labelMargin(P, labels, least) {
+// With a key, naming what the axis shows (its quantity and unit, the history or run it draws, home or zoomed), the
+// margin never shrinks while the key stays the same: labels whose width changes as an automatic range follows the data
+// (a minus sign, one digit more) would otherwise move the plot area sideways at a draw, and with it the x axis and the
+// grid, which the user saw "dither" (interfaces.md, Section 9.9). Another key, after a deliberate change, starts from
+// its own labels again.
+function labelMargin(P, labels, least, key) {
     const c = P.ctx;
     c.font = FONT;
     let w = 0;
@@ -343,7 +348,13 @@ function labelMargin(P, labels, least) {
         const m = c.measureText(String(t)), tw = m && m.width > 0 ? m.width : 7.2 * String(t).length;
         if (tw > w) w = tw;
     }
-    return Math.max(least, Math.ceil(w + 6 + 4));
+    const need = Math.max(least, Math.ceil(w + 6 + 4));
+    if (key === undefined) return need;
+    const kept = P.labelMargins || (P.labelMargins = new Map());  // key -> the widest margin drawn under it
+    if (kept.size > 64 && !kept.has(key)) kept.clear();
+    const margin = Math.max(need, kept.get(key) || 0);
+    kept.set(key, margin);
+    return margin;
 }
 
 function niceStep(range, n) {

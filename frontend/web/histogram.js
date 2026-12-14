@@ -264,7 +264,9 @@
                 for (const v of t.values) yticks.push([v, fmt(v, t.step)]);
             }
         }
-        P.m.l = labelMargin(P, yticks.map(t => t[1]).filter(t => t !== null), 60);
+        // kept while the vertical axis shows the same (Section 9.9): the counts' labels widen as they grow
+        P.m.l = labelMargin(P, yticks.map(t => t[1]).filter(t => t !== null), 60,
+            `${yKey}|${densUnit}|${view.yZoomed ? "zoom" : "home"}`);
         P.begin();
         const X = x => (x - xlo) / (xhi - xlo) * P.pw;
         const xstep = niceStep((xhi - xlo) / pre.scale, 8) * pre.scale;

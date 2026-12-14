@@ -1307,10 +1307,13 @@ function drawTrend() {
     };
     const tickText = (s, v) => fmt(v / s.scale, s.step / s.scale);  // decimals by the step, both in the prefix
     // The margins from the tick labels as written (ui_audit.md, MTR-13): at least the 60 px on the left and 64 px on
-    // the right of the second axis, more for a label such as "1000.005" of a peak frequency.
+    // the right of the second axis, more for a label such as "1000.005" of a peak frequency; each kept while its axis
+    // shows the same unit (Section 9.9), so that the plot area and its time axis stay put as the ranges follow the data.
     const labelsOf = s => (s ? ticks(s).map(v => tickText(s, v)) : []);
-    P.m.l = labelMargin(P, labelsOf(scales[0]), 60);
-    P.m.r = axes.length > 1 ? labelMargin(P, labelsOf(scales[1]), 64) : 16;
+    P.m.l = labelMargin(P, labelsOf(scales[0]), 60,
+        `l|${axes.length ? axes[0].unit : ""}|${view.yZoomed ? "zoom" : "home"}`);
+    P.m.r = axes.length > 1 ?
+        labelMargin(P, labelsOf(scales[1]), 64, `r|${axes[1].unit}|${view.y2Zoomed ? "zoom" : "home"}`) : 16;
     if (P.pw !== pw) {  // new margins: the strokes again at the new width (the ranges do not depend on it)
         pw = P.pw;
         for (const tr of trend.traces) if (axisOf.get(tr)) traceStrokes(tr, t0, span, pw, t1);

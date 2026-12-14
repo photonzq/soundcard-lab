@@ -2375,6 +2375,25 @@ strip chart, and the lock-in's strip chart, X-Y plot and phasor diagram; then, a
 spectrum as "The scope and the spectrum" above describes. A zoomed scope's grid has a 1-2-5 step over the view on both
 axes (time labelled on every other line, as at home); its points asked for are `scopePixels()`.
 
+### 9.9 Plot areas that stay put
+
+The user's rule: a plot's axes and grid are drawn once and stay; the data streaming in does not move them. A plot
+area's left margin (and the right one of a second axis) holds its widest tick label (ui_audit.md, LCK-21, MTR-13,
+MAIN-17), and the labels change width as an automatic range follows the data (a minus sign, one digit more), which
+moved the plot area, its x axis and its grid sideways by a few pixels at such a draw: the user saw them "dither".
+So the margins of the plots that stream are kept: `labelMargin` (`plot.js`, and `lockin.js` its own) takes a key
+naming what the axis shows, and while the key stays the margin only grows. The keys: for the lock-in's strip chart,
+the quantity, the demodulators drawn, the unit, the scale chosen, the history (a new one after Clear) and home or
+zoomed; for its X-Y plot, the unit, the number of divisions, the history and home or zoomed; for the main page's
+scope, the unit, the vertical range chosen (or Auto) and home or zoomed; for the Meters trend, each axis's unit and
+home or zoomed; for the histogram, its quantity and scale, the unit and home or zoomed. A deliberate change (another
+quantity, unit or range, or Clear) gives another key, whose margin starts from its own labels. The x axes of the
+plots that stream were already fixed: their grid lines stand on the multiples of a step counted back from the newest
+frame, at the same places whatever the data. The FRA page's impulse plot, drawn once for each measurement, keeps
+the margin of its own labels. Checks: `lockin_units_check.js` (the strip chart keeps its margin when its labels get
+shorter; after Clear it follows them again), `page_logic_check.js` (a range chosen back gives its own margin again)
+and `meters_page_check.js` (`labelMargin` with and without a key).
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared

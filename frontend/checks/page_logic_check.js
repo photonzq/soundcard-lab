@@ -1972,6 +1972,8 @@ check("MAIN-17 (d): at +-1 FS the scope keeps its 60 px left margin (px)", run("
 elements.vrange.value = "0.001"; fire("vrange");
 check("MAIN-17 (d): at +-0.001 FS the margin holds '-0.0010' (px, 7 x 7.2 + 10 rounded up)", run("scopePlot.m.l"), 61, 0);
 elements.vrange.value = "1"; fire("vrange");
+check("MAIN-17 (d) and Section 9.9: back at +-1 FS, a range chosen, the margin follows its labels again (px)",
+      run("scopePlot.m.l"), 60, 0);
 check("MAIN-17 (c): the spectrum heading's line carries its text as title (1 = yes)",
       elements["spec-info"].title === elements["spec-info"].textContent ? 1 : 0, 1, 0);
 
