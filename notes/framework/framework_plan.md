@@ -12194,16 +12194,16 @@ $$
 
 so 0x02000000 is a gain of 1 (0 dB) and 0x14000000 a gain of 10 (+20 dB).
 
-The device sends a frame of zeros about 250 times a second while nothing changes, one per 4 ms report. It sends a
+While nothing changes, the device sends an idle frame about 250 times a second, one per 4 ms report: the header, group, parameter and value 0, and the CRC 0x3D42 (read on this unit under Windows, Section 66.5). It sends a
 register's frame on its own only when that register changes and only for the registers behind buttons (MON, INST,
 48 V, the phone output's level switch), and when the Monitor Mix knob turns; levels, crosspoints, sources and settings
-written by the host are applied without an answer, and the device has no published way to read its whole state [U1].
+written by the host are applied without an answer, and the device has no published way to read its whole state [U1]. On this unit, with the vendor's application running, the meters of Table 130 also arrived about 18 times a second each (Section 66.5).
 [U2] adds that its M62 stays silent until the host subscribes and stops reporting if the host does not repeat the
 subscription every 2 s; [U1] does not describe a subscription for the E2x2. Table 130 lists the registers this
 section needs.
 
-*Table 130. Registers of the E2x2's HID channel that matter here, as published in [U1]; none was sent or read on this
-unit.*
+*Table 130. Registers of the E2x2's HID channel that matter here, as published in [U1]; none was sent on this unit,
+and the meters were read on it under Windows (Section 66.5).*
 
 | Group, parameter | Value | Direction | Meaning |
 |---|---|---|---|
@@ -12253,18 +12253,63 @@ measured paths. Drawing: `scripts_archive/e2x2_rate/fig_e2x2_hid.py`.*
 
 Every case that reads or writes the HID channel needs access to it. On Linux that is a udev rule giving the logged-in
 user the hidraw node, `SUBSYSTEM=="hidraw", ATTRS{idVendor}=="152a", ATTRS{idProduct}=="8752", TAG+="uaccess"` [U3],
-which the user installs once with administrator rights. On Windows the HID interface is served by the operating
-system's own HID class driver, not by the audio driver; whether a user-mode program may open it there was not checked.
+which the user installs once with administrator rights. On Windows nothing is installed: Windows' own HID drivers
+serve the interface, and any program of the logged-in user may open it (Section 66.5).
 The vendor's application and the program would both write the same registers [U1].
 
 ### 66.4 Confirming the channel on this unit needs no part of the vendor's software
 
-Three steps, in this order, would confirm Table 130 on this unit. First, with the udev rule in place, read the HID
-interface passively while pressing MON and turning the knobs; nothing is sent. Second, to see what the vendor's
+Three steps, in this order, would confirm Table 130 on this unit. First, read the HID interface passively while
+pressing MON and turning the knobs, sending nothing: on Linux with the udev rule in place, on Windows with nothing
+installed (`hid_windows_probe.py`, which has read the idle frame and the meters so far, Section 66.5). Second, to see what the vendor's
 application sends for one of its settings, record the USB traffic of that application on its own computer (on Windows
 with USBPcap and Wireshark, filtered on interface 4's endpoints 0x02 and 0x82). Third, only then send frames, one
 register at a time, never 21 02 or 22 02 (phantom power), never 1a 03 (the flash memory), and never anything to
 interface 3 (firmware upgrade).
+
+### 66.5 On Windows a program opens the HID interface without a driver or administrator rights
+
+On Linux the HID channel needs a udev rule, installed with administrator rights, before the program may open it
+(Section 66.3). On Windows nothing is installed: the interface is open to any program of the logged-in user, as the
+following shows on the Windows test computer, where the E2x2 runs with Topping's driver.
+
+**Where the interface sits.** Topping's driver (service `ToppingProUsbAudio`) binds the whole USB device, not only its
+audio interfaces, and presents interface 4 to Windows as a child device of its own,
+`USB\VID_152A&PID_8752&REV_0113&MI_04`. Windows' own USB HID driver (`HidUsb`, from `input.inf`) serves that child,
+and the HID class driver above it makes one top-level collection, shown as "HID-compliant device", with usage page
+0x0001 (Generic Desktop) and usage 0x0000 (undefined). Windows opens all keyboard and mouse collections for its
+exclusive use [W21]; this collection is neither, so a program opens it as any other HID collection: with `CreateFile`
+on the collection's device interface, the `HidD_` routines for its attributes and capabilities, `ReadFile` for input
+reports and `WriteFile` for output reports [W20].
+
+**What was read.** `scripts_archive/e2x2_rate/hid_windows_probe.py`, plain Python calling the system's own
+`setupapi.dll` and `hid.dll`, found the collection, opened it for reading and writing in shared mode as an ordinary
+user, and read for 5 s; it sent nothing. The collection reports vendor 152a, product 8752, version 0113 and the product
+string "E2x2". Its input and output reports are 17 bytes each, the report-ID byte 0 and the 16 bytes of Section 66.2,
+with no feature report, and the HID class driver keeps 32 input reports for the handle. Input reports arrived 250 times
+a second, one per 4 ms report period, and the CRC of every frame matched [U1]'s description, which is the first check
+of it on frames from this unit. The vendor's application (`ToppingPro.exe`) and an engine of the program were running,
+and the probe received a report every 4 ms while the vendor's application ran beside it. Table 145 counts the
+frames by register.
+
+*Table 145. The frames of the E2x2's HID interface read in 5 s under Windows, by register (Table 130), with the
+vendor's application and an engine running; nothing was pressed or turned.*
+
+| Group, parameter | Frames | Value | Meaning |
+|---|---|---|---|
+| 00 00 | 715 | 0 | The idle frame, `22 33 20 01 01 00 00 00 00 00 00 3d 42 66 77` |
+| 21 05, 22 05 | 90 each | $-56$, $-11$ | The meters of inputs 1 and 2: $-5.6$ and $-1.1$ dB |
+| 31 03, 31 04 | 89 each | $-9$ | The meters of the line outputs, left and right: $-0.9$ dB |
+| 41 01, 41 02 | 89 each | $-9$ | The meters of playback 1 and 2: $-0.9$ dB |
+
+The meters arrived about 18 times a second each without the probe asking for them, and their values stayed constant
+during the read, as a steady signal from the running engine would leave them. Whether the device sends them without
+the vendor's application was not separated, since that application stays open on this computer; [U2] reports that the
+M62 reports only while the host repeats a subscription every 2 s.
+
+**What is left to check under Windows.** A read while MON is pressed and the Monitor Mix knob is turned, the first step
+of Section 66.4 for the controls, and only after it any write: an output report of 17 bytes with `WriteFile`, which goes
+out on the interrupt endpoint 0x02. The vendor's application would then write the same registers as the program [U1].
 
 ## 67. Two hours at 192 kHz on the E2x2 without a slip of the alignment
 
@@ -13248,6 +13293,13 @@ would test it, and which to make is the user's choice:
   stream). https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclock-getfrequency
 - [W19] Microsoft, IAudioRenderClient::ReleaseBuffer (the silent flag makes the engine treat a packet as silence).
   https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiorenderclient-releasebuffer
+- [W20] Microsoft, Opening HID Collections (a user-mode application calls CreateFile to open a file on a HID
+  collection, HidD_Xxx routines for its preparsed data, ReadFile for input reports and WriteFile for output reports).
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/opening-hid-collections
+- [W21] Microsoft, Developing Keyboard and Mouse HID Client Drivers, section "Architecture and overview", "Important
+  notes" ("The system opens all keyboard and mouse collections for its exclusive use"; vendor-specific top-level
+  collections for proprietary data).
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers
 - [P1] Python documentation, mmap: memory-mapped file support (`tagname` on Windows).
   https://docs.python.org/3/library/mmap.html
 - [P2] Python documentation, multiprocessing.shared_memory (attaching with `create=False`; on Windows a block is
