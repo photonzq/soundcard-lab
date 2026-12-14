@@ -1,7 +1,7 @@
 """Figure of the plan's section on the E2x2's front panel over its vendor HID channel (framework_plan.md, Section 66).
 
 A flow diagram with flow_style.py (the layout check must pass; no numbers in the diagram):
-  framework_e2x2_hid: the front panel's MON buttons and Monitor Mix knob reach the host as frames on the HID
+  framework_e2x2_hid: the front panel's MON buttons and mix knob (INPUT and PLAYBACK) reach the host as frames on the HID
     interface, through the operating system's own HID driver; a reader in the gateway (proposed, not built) would turn
     them into the pages' controls, and write the MON register to light the MON lamp; the device's mixer decides
     whether MON and the knob reach the line outputs; the DFU interface, phantom power and the store to flash are never
@@ -35,7 +35,7 @@ GRID = dict(cell_w=1.32, cell_h=0.9, gap_x=0.95, gap_y=0.72, legend_rows=3, lege
 def hid_path():
     d = Diagram(cols=4, rows=2, verdict="Open: the user chooses which front-panel controls the program takes",
                 verdict_kind="open", **GRID)
-    d.block("panel", 0, 0, "Front panel", ["MON buttons", "and lamps,", "Monitor Mix knob"], role="hw")
+    d.block("panel", 0, 0, "Front panel", ["MON buttons", "and lamps,", "the mix knob"], role="hw")
     d.block("hid", 1, 0, "HID interface", ["frames in", "both directions"], role="hw")
     d.block("os", 2, 0, "HID driver", ["hidraw on Linux,", "the HID class", "on Windows"], role="os")
     d.block("gw", 3, 0, "Gateway reader", ["frames to", "controls"], role="prog")

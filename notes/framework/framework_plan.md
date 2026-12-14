@@ -12143,7 +12143,7 @@ instead of the computer's own card.
 The E2x2 has its own mixer between the program's channels and its sockets: an output source, a monitor mix, loopback
 sources and a direct-monitoring switch (MON) per input. A setting changed on the front panel or by the vendor's
 application changes what the program measures without the program knowing. The same channel could also let the
-program use the MON buttons, their lamps and the Monitor Mix knob as its own controls and indicators. This section
+program use the MON buttons, their lamps and the mix knob (Table 146) as its own controls and indicators. This section
 records how the front panel and the host talk, what is published about it, and the cases for using it; nothing of it
 is built.
 
@@ -12196,7 +12196,7 @@ so 0x02000000 is a gain of 1 (0 dB) and 0x14000000 a gain of 10 (+20 dB).
 
 While nothing changes, the device sends an idle frame about 250 times a second, one per 4 ms report: the header, group, parameter and value 0, and the CRC 0x3D42 (read on this unit under Windows, Section 66.5). It sends a
 register's frame on its own only when that register changes and only for the registers behind buttons (MON, INST,
-48 V, the phone output's level switch), and when the Monitor Mix knob turns; levels, crosspoints, sources and settings
+48 V, the phone output's level switch), and when the mix knob turns; levels, crosspoints, sources and settings
 written by the host are applied without an answer, and the device has no published way to read its whole state [U1]. On this unit, with the vendor's application running, the meters of Table 130 also arrived about 18 times a second each (Section 66.5).
 [U2] adds that its M62 stays silent until the host subscribes and stops reporting if the host does not repeat the
 subscription every 2 s; [U1] does not describe a subscription for the E2x2. Table 130 lists the registers this
@@ -12211,16 +12211,40 @@ and the meters were read on it under Windows (Section 66.5).*
 | 21 02, 22 02 | on, off | written; reported on change | 48 V phantom power: never sent by the program |
 | 21 03, 22 03 | on, off | written; reported on change | INST (high impedance) |
 | 21 04, 22 04 | gain, Eq. (254), 0 to +20 dB | written only | Input gain; 0 also mutes it and a negative value inverts it |
-| 11 01 | 0 to 100, 50 in the middle | reported when the knob turns | Monitor Mix balance |
+| 11 01 | 0 to 100, 50 in the middle | reported when the knob turns | The mix knob, printed INPUT and PLAYBACK ("Monitor Mix" in [U1]): the balance of the direct monitoring; not the MONITOR knob |
 | 11 02 | on, off | written; reported on change | Phone output level, +17 dBu or 0 dBu |
 | 31 01, 31 02 | gain, 0 dB at most | written only | Line output level, left and right |
 | 31 05 | a source | written only | Line output source: mix A, B or C, input 1, input 2, inputs 1 and 2, or playback 1/2, 3/4 or 5/6 |
 | 32 05, 33 05 | a source | written only | Loopback 1/2 and 3/4 sources |
-| 10 06 | 1 | written; answered | Device information: firmware (10 04) and hardware (10 03) versions, settings, Monitor Mix |
+| 10 06 | 1 | written; answered | Device information: firmware (10 04) and hardware (10 03) versions, settings, the mix knob's position |
 | 1a 03 | 0 | written | Store the state in the device's flash memory: never sent by the program |
 | 21 05, 22 05, 31 03 and 04, 41 to 43 | tenths of a dB | reported | Input, output and playback meters |
 
 The headphone volume knob is analog and has no register; no report of the input gain is published [U1].
+
+**Two knobs carry "monitor" in their names, and only the mix knob has a published register.** Table 146 lists the front panel's
+controls as the manual describes them [U14]. The large knob printed MONITOR sets the level of the rear LINE OUT, the
+signal to the speakers. The smaller knob printed INPUT and PLAYBACK at its two ends, which the manual calls the
+monitor mix knob and [U1] calls Monitor Mix, sets the balance between the live inputs and the computer's playback in
+the direct monitoring while MON is lit; by the manual it does not change what the E2x2 sends to the computer. Only
+this mix knob has a published register, 11 01. No source gives a register for the MONITOR knob, and none says whether
+it acts before or after the device's digital meters of the line outputs; the registers 31 01 and 31 02 [U1] set a
+digital line output level from the host and are not tied to the knob. Whether the MONITOR knob is analog or reports
+anything on the HID channel is for a read with the controls moved to show (Sections 66.4 and 66.5).
+In this section "the mix knob" is always the INPUT and PLAYBACK knob, never MONITOR.
+
+*Table 146. The E2x2's front-panel controls, as printed and as the manual describes them (page 2, items 1 to 12)
+[U14], with their registers on the HID channel as published in [U1].*
+
+| Control, as printed (manual's item) | What it does [U14] | On the HID channel [U1] |
+|---|---|---|
+| The two input gain knobs, without a label (4) | The gain of the microphone, instrument or line input of IN1 and IN2 | None published; 21 04 and 22 04 set a digital input gain from the host and are not tied to the knobs |
+| MON, one per input (5) | Direct monitoring: that input straight to the headphone output, mono to both sides, without delay | 21 01, 22 01, reported on change |
+| INST (2) and 48V (3), one each per input | Line or instrument input; phantom power on the XLR socket | 21 03, 22 03; 21 02, 22 02 |
+| MONITOR, the large knob (8) | The level of the rear LINE OUT, to the speakers | None published |
+| The mix knob, printed INPUT and PLAYBACK (9) | While MON is lit, the balance between the live inputs and the computer's playback; not the level sent to the computer | 11 01, 0 to 100, reported when it turns |
+| The headphone volume knob, the headphone symbol (10) | The headphone level | None: analog |
+| GAIN (12) | The headphone gain, low or high | 11 02, the phone output's level, +17 or 0 dBu |
 
 ### 66.3 The MON lamp cannot light without switching MON
 
@@ -12229,15 +12253,15 @@ as an indicator therefore also switches direct monitoring of that input. Whether
 on the device's mixer. With the line outputs fed from a mix that holds the inputs, MON closes a loop in the test setup
 of Section 65: output 1 reaches input 1 at $-20$ dB and input 1 reaches output 1 through the mix, so the program
 measures the closed loop instead of the cable. With the line outputs and the loopback channels fed from the playback
-directly (register 31 05 set to playback 1/2), MON and the Monitor Mix knob stay out of every path the program
+directly (register 31 05 set to playback 1/2), MON and the mix knob stay out of every path the program
 measures; what they then change in the headphone output was not checked.
 
 Figure 163 shows the path. Table 131 lists the ways the program could use it; the user chooses among them.
 
 ![Figure 163](figures/framework_e2x2_hid.png)
 
-*Figure 163. The E2x2's front panel and the program: button presses and knob turns arrive as frames on the HID
-interface through the operating system's own HID driver; a reader in the gateway, proposed and not built, would turn
+*Figure 163. The E2x2's front panel and the program: MON presses and turns of the mix knob (printed INPUT and
+PLAYBACK, not the MONITOR knob) arrive as frames on the HID interface through the operating system's own HID driver; a reader in the gateway, proposed and not built, would turn
 them into the pages' controls and write the MON register for a lamp. The device's mixer decides whether MON reaches the
 measured paths. Drawing: `scripts_archive/e2x2_rate/fig_e2x2_hid.py`.*
 
@@ -12249,7 +12273,7 @@ measured paths. Drawing: `scripts_archive/e2x2_rate/fig_e2x2_hid.py`.*
 | Read only | Frames read from the HID interface; the Feature Units read through the audio class | The pages can show MON, the output source and the gains and warn when one would alter a measurement; the source registers are never reported, so only changes the device announces are seen |
 | MON button as a start and stop key | The reader, and the line outputs fed from the playback | A press also toggles direct monitoring in the device; the program can switch it back, with a short change in the headphone output |
 | MON lamp as an indicator | Writes of the MON register | Two lamps; each switches direct monitoring with it; a press or the vendor's application changes it under the program |
-| Monitor Mix knob as a level or step control | The reader | 101 positions; the knob also sets the monitor mix's balance |
+| The mix knob (INPUT and PLAYBACK) as a level or step control | The reader | 101 positions; the knob also sets the monitor mix's balance |
 
 Every case that reads or writes the HID channel needs access to it. On Linux that is a udev rule giving the logged-in
 user the hidraw node, `SUBSYSTEM=="hidraw", ATTRS{idVendor}=="152a", ATTRS{idProduct}=="8752", TAG+="uaccess"` [U3],
@@ -12307,8 +12331,9 @@ during the read, as a steady signal from the running engine would leave them. Wh
 the vendor's application was not separated, since that application stays open on this computer; [U2] reports that the
 M62 reports only while the host repeats a subscription every 2 s.
 
-**What is left to check under Windows.** A read while MON is pressed and the Monitor Mix knob is turned, the first step
-of Section 66.4 for the controls, and only after it any write: an output report of 17 bytes with `WriteFile`, which goes
+**What is left to check under Windows.** A read while MON is pressed and the mix knob and the MONITOR knob are
+turned, one after the other, the first step of Section 66.4 for the controls, which also shows whether the MONITOR
+knob reports anything or moves the line outputs' meters (Table 146), and only after it any write: an output report of 17 bytes with `WriteFile`, which goes
 out on the interrupt endpoint 0x02. The vendor's application would then write the same registers as the program [U1].
 
 ## 67. Two hours at 192 kHz on the E2x2 without a slip of the alignment
@@ -13633,3 +13658,11 @@ would test it, and which to make is the user's choice:
   XU208-128-TQ64-C10, -TQ128-C10 and -QF48-C10, commercial, 500 MHz, active).
   https://www.xmos.com/download/XMOS-Part-Numbers-and-Part-Markings(1).pdf (archived copy:
   https://web.archive.org/web/20251011162546/https://www.xmos.com/download/XMOS-Part-Numbers-and-Part-Markings(1).pdf/)
+- [U14] Topping, E2x2 user manual (Chinese), page 2, "3. 部件与名称", "前面板" (the front panel): the drawing with the
+  printed labels and items 1 to 12, among them 4 (输入增益旋钮, the input gain knobs), 5 (MON: 直接监听, direct
+  monitoring to the headphone output), 8 (MONITOR: 该旋钮调节后面板LINE OUT输出到音箱的信号电平大小, the level of
+  the rear LINE OUT to the speakers), 9 (监听混音旋钮, the monitor mix knob: the balance between the live input and
+  the computer's playback while MON is lit; 使用该旋钮不影响E2x2传输到电脑的信号的电平大小, it does not change the
+  level sent to the computer), 10 (耳机音量旋钮, the headphone volume knob) and 12 (GAIN, the headphone gain). The
+  pages are images; read rendered. https://download.topping.pro/downloads/e2x2.pdf (linked from
+  https://topping.pro/download/onxeZd)
