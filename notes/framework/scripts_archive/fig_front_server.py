@@ -10,8 +10,14 @@ diagram for each way to open the pages that the section weighs.
       authentication (limited: a TLS library in both packages and a certificate the browsers trust).
   framework_front_proxy: a reverse proxy such as nginx in front of the gateway (limited: a slow page's backlog sits in
       the proxy, beyond the gateway's queue).
+  framework_front_digest: a password without encryption through CivetWeb's digest authentication (limited: the
+      browser's own prompt and no sign-out; whether browsers answer the WebSocket's challenge is untried).
+  framework_front_cookie: a password without encryption through a sign-in page and a session cookie, checked by an
+      authorization handler of the gateway's own with the WebSocket's Origin (good).
+  framework_front_token: a token made at start and printed in the page's address, turned into the same cookie (limited:
+      a new address at every start unless the token is kept).
 Diagrams with flow_style.py (the layout check must pass); no numbers in the diagrams.
-Run:  python fig_front_server.py
+Run:  python fig_front_server.py [figure name ...]   (all of them without a name)
 """
 from pathlib import Path
 
@@ -113,12 +119,64 @@ def proxy():
     return d
 
 
+def digest():
+    d = Diagram(cols=4, rows=2, verdict="Limited: the browser's own prompt, no sign-out; the WebSocket's challenge untried",
+                verdict_kind="limited", **{**GRID, "legend_rows": 3})
+    d.block("page", 0, 0, "Page", ["the browser's", "own sign-in", "prompt"], role="page")
+    d.block("lan", 1, 0, "LAN", ["plain HTTP;", "a hash of the", "password"], role="net")
+    d.block("gw", 2, 0, "Gateway", ["CivetWeb checks", "every request", "against a file"], role="gw")
+    d.block("eng", 3, 0, "Engine", ["the sound", "card's streams"], role="gw")
+    d.block("ws", 0, 1, "WebSocket", ["the page's, also", "challenged; the", "answer untried"], role="limit")
+    d.block("file", 2, 1, "Password file", ["written by", "the gateway's", "option"], role="gw")
+    d.link("lan", "page", sa="l", sb="r", both=True)
+    d.link("gw", "lan", sa="l", sb="r", both=True)
+    d.link("eng", "gw", sa="l", sb="r", kind="control", both=True)
+    d.link("page", "ws", sa="b", sb="t", both=True)
+    d.link("file", "gw", sa="t", sb="b", kind="optional")
+    return d
+
+
+def cookie():
+    d = Diagram(cols=4, rows=2, verdict="Good: a sign-in page and a cookie the WebSocket carries; checked with its Origin",
+                verdict_kind="good", **GRID)
+    d.block("page", 0, 0, "Page", ["signed in once,", "a sign-out", "button"], role="page")
+    d.block("lan", 1, 0, "LAN", ["plain HTTP;", "the password", "once, a cookie"], role="net")
+    d.block("gw", 2, 0, "Gateway", ["its handler", "checks cookie", "and Origin"], role="gw")
+    d.block("eng", 3, 0, "Engine", ["the sound", "card's streams"], role="gw")
+    d.block("login", 0, 1, "Sign-in page", ["a password", "field, served", "by the gateway"], role="page")
+    d.block("pw", 2, 1, "Password", ["chosen by the", "user, kept as", "a salted hash"], role="gw")
+    d.link("lan", "page", sa="l", sb="r", both=True)
+    d.link("gw", "lan", sa="l", sb="r", both=True)
+    d.link("eng", "gw", sa="l", sb="r", kind="control", both=True)
+    d.link("login", "page", sa="t", sb="b")
+    d.link("pw", "gw", sa="t", sb="b", kind="optional")
+    return d
+
+
+def token():
+    d = Diagram(cols=4, rows=2, verdict="Limited: a new address at every start unless the token is kept",
+                verdict_kind="limited", **{**GRID, "legend_rows": 3})
+    d.block("page", 0, 0, "Page", ["opened once at", "the address with", "the token"], role="page")
+    d.block("lan", 1, 0, "LAN", ["plain HTTP;", "the token once,", "then a cookie"], role="net")
+    d.block("gw", 2, 0, "Gateway", ["its handler", "checks cookie", "and Origin"], role="gw")
+    d.block("eng", 3, 0, "Engine", ["the sound", "card's streams"], role="gw")
+    d.block("start", 2, 1, "Start", ["prints the", "addresses with", "a new token"], role="limit")
+    d.link("lan", "page", sa="l", sb="r", both=True)
+    d.link("gw", "lan", sa="l", sb="r", both=True)
+    d.link("eng", "gw", sa="l", sb="r", kind="control", both=True)
+    d.link("start", "gw", sa="t", sb="b", kind="optional")
+    return d
+
+
 DIAGRAMS = {"framework_front_lan": lan, "framework_front_ssh": ssh, "framework_front_vpn": vpn,
-            "framework_front_tls": tls, "framework_front_proxy": proxy}
+            "framework_front_tls": tls, "framework_front_proxy": proxy, "framework_front_digest": digest,
+            "framework_front_cookie": cookie, "framework_front_token": token}
 
 if __name__ == "__main__":
+    import sys
+    names = sys.argv[1:] or list(DIAGRAMS)
     total = 0
-    for name, build in DIAGRAMS.items():
+    for name, build in ((n, DIAGRAMS[n]) for n in names):
         problems = build().save(FIG / name)
         total += len(problems)
         print("saved", name, "problems:", len(problems))
