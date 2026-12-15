@@ -12,10 +12,11 @@ set(ENGINE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src")
 set(WEB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../frontend/web")
 
 # CivetWeb (MIT licence): HTTP, files and WebSocket, without TLS, CGI, Lua or server-side includes. One local change:
-# the option tcp_notsent_lowat (README.md, "CivetWeb").
+# the option tcp_notsent_lowat (README.md, "CivetWeb"). USE_IPV6 builds in its IPv6 listening, which the gateway uses
+# only when asked (--ipv6 or an IPv6 address in --host; src/listen_address.h).
 add_library(civetweb STATIC third_party/civetweb/civetweb.c)
 target_include_directories(civetweb PUBLIC third_party/civetweb)
-target_compile_definitions(civetweb PUBLIC NO_SSL USE_WEBSOCKET NO_CGI NO_CACHING)
+target_compile_definitions(civetweb PUBLIC NO_SSL USE_WEBSOCKET NO_CGI NO_CACHING USE_IPV6)
 if(MSVC)
     target_compile_options(civetweb PRIVATE /W0)
     target_compile_definitions(civetweb PRIVATE _CRT_SECURE_NO_WARNINGS)

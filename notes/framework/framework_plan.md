@@ -7206,6 +7206,90 @@ gateway still ran and the page answered, `/shutdown` answered 200, the launcher 
 engine printed `stopped` and the gateway logged `gateway stopped`, and nothing was ended outright
 (`research_records/launcher_shutdown/package_check_linux.txt` and `package_check_windows.txt`).
 
+### 38.9 The gateway listens on IPv6 when asked
+
+The gateway could not listen on IPv6 at all, which a reading of the code showed. CivetWeb keeps every piece of its IPv6
+code (reading an IPv6 listening address, `IPV6_V6ONLY`, binding an IPv6 socket, printing an IPv6 client) behind
+`USE_IPV6`, and the gateway's build did not set it. The shipped gateways bore this out: the Linux package
+0.1.0+c191abb, the Windows package and the shared `msvc-release` build held none of CivetWeb's IPv6 bind messages. Every
+IPv6 `--host` failed: the gateway wrote `listening_ports` as `HOST:PORT`, so `::` became `:::8765`, `::1` became
+`::1:8765` and `[::1]` became `[::1]:8765`, which CivetWeb without `USE_IPV6` refuses as invalid; the gateway then
+ended with exit code 1. Interfaces Section 8.9 said that a page over IPv6 needed `--host` with an IPv6 address; that
+was wrong and is corrected there. The pages needed nothing: they open their WebSocket at `ws://${location.host}/ws`,
+and `location.host` carries the brackets of an IPv6 address.
+
+The user asked for IPv6 support, opt-in, and chose all of the following:
+
+- Both ways of asking: `--ipv6`, which adds IPv6 to the choice of interfaces, and an IPv6 address in `--host`.
+- `--host ::` (and `--ipv6` on every interface) listens on IPv6 and IPv4 on one socket, so that asking for IPv6 loses
+  nothing.
+- The start lines list this computer's global and unique-local IPv6 addresses, without the loopback, link-local,
+  temporary and deprecated ones.
+
+What was built (interfaces Section 8.9 gives the rules in full):
+
+- **CivetWeb with `USE_IPV6`** (`gateway/CMakeLists.txt`). The default listening address is written as before,
+  `0.0.0.0:PORT` or `127.0.0.1:PORT`, and CivetWeb reads an IPv4 address first, so a gateway started without the option
+  listens as it did.
+- **One header for both programs**, `gateway/src/listen_address.h`. It turns `--host` and `--ipv6` into CivetWeb's
+  listening addresses: `+PORT` for every interface on both families, `127.0.0.1:PORT,[::1]:PORT` for `--local-only
+  --ipv6`, and `[ADDRESS]:PORT` for an IPv6 address. It refuses `--ipv6` with one IPv4 address, and a host with a
+  comma or a space. It also gives the page's address on this computer, with an IPv6 address in brackets. The gateway
+  and the launcher both include it, so the launcher refuses the same combinations before it starts a program, asks
+  for the page where the gateway listens, and opens `http://[::1]:PORT/` for `--host ::1`.
+- **CivetWeb's reason when the gateway cannot listen.** Its messages had gone nowhere (no `error_log_file`), so a
+  failure said only "the server could not listen on …". The gateway now takes CivetWeb's first message during the
+  start through its `log_message` callback. With IPv6 asked for, it adds that IPv6 needs the address on this computer
+  and IPv6 switched on. On Windows CivetWeb printed a Winsock error's number with `strerror(errno)`, whose text belongs
+  to another error (10049, WSAEADDRNOTAVAIL, came out as "No such file or directory"); the gateway replaces that text
+  with Windows's own text for the number.
+- **The IPv6 addresses printed at start** (`lan_ipv6_addresses` in `gateway/src/net_addresses.cpp`), for a gateway
+  on every interface with IPv6. On Linux they are read from `/proc/net/if_inet6`, because `getifaddrs` gives no address
+  flags; on Windows they come from `GetAdaptersAddresses`, as the IPv4 ones do.
+- **The launcher's `--ipv6`, `start.sh --ipv6` and `start.ps1 -IPv6`** pass the option to the gateway; `start.sh`
+  puts an IPv6 address in brackets in the page's address.
+- **Checks.** `net_addresses_check` grew from 14 checks to 61. It now checks CivetWeb's listening address for each
+  form of `--host` and `--ipv6`, the refusals, the page's address, which IPv6 addresses are listed (from text and from
+  lines of `/proc/net/if_inet6` with their flags), the start lines with IPv6, and that this computer's own IPv6 list
+  holds only global and unique-local addresses, none twice. Each package check has a new case: the launcher with
+  `--local-only --ipv6`, the page asked for at `http://[::1]:PORT/` as well as at `127.0.0.1`, the gateway's line
+  naming both addresses, then Shut down.
+
+The Windows build of this change had 0 compiler warnings and passed every check that needs no sound card
+(`net_addresses_check` 0 of 61 failed). On this Windows computer the list held 3 IPv6 addresses: a manual one, a
+DHCPv6 one and the public address from router advertisement. Its fourth global address, the temporary one, was left
+out; Windows marked it with a random suffix and the public one with a link-layer suffix. A live check started the
+gateway without an engine on a port of its own and asked for the page at `127.0.0.1` and at `[::1]`
+(`scripts_archive/ipv6_optin/ipv6_live.py`). The results:
+
+- Without an option, with `--local-only` and with the default (every interface), the page answered at `127.0.0.1`
+  and not at `[::1]`.
+- With `--local-only --ipv6`, `--ipv6` and `--host ::`, it answered at both addresses.
+- With `--host ::1` and `--host [::1]`, it answered at `[::1]` alone.
+- Each run was stopped by `POST /shutdown` with exit code 0.
+- `--host 2001:db8::5`, an address this computer does not have, ended the gateway with exit code 1 and CivetWeb's
+  reason.
+- `--host 192.168.1.20 --ipv6` was refused with exit code 2 before the server started.
+
+All of these checks passed (`research_records/ipv6_optin/ipv6_live_windows.txt`, addresses masked).
+
+The Windows package built from this change passed its check in full, 69 checks; it is named 0.1.0+f2e5416-dirty
+because the working tree then also held another session's unfinished work, which this change does not touch. In the
+new sixth case the launcher started with `--local-only --ipv6`. The page answered 200 at `http://[::1]:8899/` as well as
+at `127.0.0.1`, and the gateway printed `open http://127.0.0.1:8899/ or http://[::1]:8899/ (this computer only)`.
+`POST /shutdown` answered 200, and the launcher ended 4.5 s after its start with both programs stopped as on Ctrl+C
+(`research_records/ipv6_optin/package_check_windows.txt`). A first run of the check stopped in its own helper,
+`processes_named`: Windows PowerShell wrote the process paths to the pipe in the console's code page, in which the `ü`
+of the unpacked folder's name is byte 0x81, and the helper read them as UTF-8. Earlier runs, started from a PowerShell
+console, had passed. The helper now sets PowerShell's output to UTF-8 itself, so the check no longer depends on the
+console that starts it.
+
+The Linux side is built from the same code but was not built or run for this change, at the user's choice (Windows
+only for now): the Linux package on the Linux test computer stays 0.1.0+c191abb, without IPv6. Not yet seen on Linux:
+the dual-stack socket, the list read from `/proc/net/if_inet6` on a real interface, and the Linux package check's new
+case. Not seen anywhere: a page opened over IPv6 from another computer (on this Windows computer the firewall blocks
+the `msvc-release` gateway's inbound connections on public networks).
+
 ## 39. Radio reception below about 100 kHz, an idea for later
 
 The user has set this idea aside for later: nothing in this section is planned for building now. It records what an

@@ -1,12 +1,14 @@
 """Check of a Linux package (notes/framework/framework_plan.md, Section 38): the archive unpacked into a folder whose
 path has spaces and letters beyond ASCII, its layout and licences, the launcher starting the engine and the gateway
-with the pages beside them, and the three ways of stopping, each of which must stop both programs as on their own
+with the pages beside them, and four runs that stop it, each of which must stop both programs as on their own
 Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end the launcher:
 
   1. Ctrl+C: SIGINT to the launcher's process group, as a terminal sends it to its foreground group;
   2. the terminal closed (SIGHUP to the launcher's process group, as when an SSH session ends): the launcher and both
      programs keep running and the page answers; then the main page's Shut down (POST /shutdown) stops them;
-  3. the gateway ended outright (SIGKILL): the launcher stops the engine.
+  3. the gateway ended outright (SIGKILL): the launcher stops the engine;
+  4. with --ipv6 (IPv6 is opt-in): the page answers at http://[::1]:PORT/ as well as at 127.0.0.1 and the gateway
+     names both addresses; then the main page's Shut down stops both programs.
 
 The launcher runs in a session of its own, its output (and its programs', which share its descriptors) in a file. It
 plays nothing; the engine opens the shared device (--shared). No other engine may run. Each check prints its value.
@@ -49,9 +51,9 @@ def processes_named(name, under):
     return ids
 
 
-def page_answers(port):
+def page_answers(port, host="127.0.0.1"):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1) as r:
+        with urllib.request.urlopen(f"http://{host}:{port}/", timeout=1) as r:
             return r.status, r.read().decode("utf-8", "replace")
     except OSError:
         return None, ""
@@ -68,12 +70,12 @@ def shutdown(port):
         return None
 
 
-def run_case(title, exe, root, port, log_path, how):
+def run_case(title, exe, root, port, log_path, how, extra=()):
     print(title)
     log = open(log_path, "wb")
     # --local-only: the page on this computer, and no firewall question about the freshly unpacked gateway
-    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--local-only", "--port", str(port)], stdout=log,
-                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--local-only", "--port", str(port), *extra],
+                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
     t0 = time.monotonic()
     status, body = None, ""
     while time.monotonic() - t0 < 15 and status is None and p.poll() is None:
@@ -88,6 +90,9 @@ def run_case(title, exe, root, port, log_path, how):
     check("one gateway runs from the package's bin", len(gateways) == 1, str(gateways))
     check("the programs run in process groups other than the launcher's",
           all(os.getpgid(q) != os.getpgid(p.pid) for q in engines + gateways))
+    if "--ipv6" in extra:  # IPv6 as well (gateway/src/listen_address.h): the page on ::1 too
+        status6, _ = page_answers(port, "[::1]")
+        check("with --ipv6 the page also answers at http://[::1]:PORT/ (HTTP status)", status6 == 200, str(status6))
     time.sleep(1.0)
     if how == "ctrl-c":
         os.killpg(os.getpgid(p.pid), signal.SIGINT)
@@ -99,6 +104,9 @@ def run_case(title, exe, root, port, log_path, how):
               processes_named("engine", root) == engines and processes_named("gateway", root) == gateways)
         later, _ = page_answers(port)
         check("  and the page still answers (HTTP status)", later == 200, str(later))
+        code = shutdown(port)
+        check("the main page's Shut down, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
+    elif how == "shutdown":
         code = shutdown(port)
         check("the main page's Shut down, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
     else:
@@ -123,6 +131,9 @@ def run_case(title, exe, root, port, log_path, how):
         check("the gateway stopped as on Ctrl+C (it logged 'gateway stopped')", "gateway stopped" in text)
     else:
         check("the launcher said it stops the engine", "stopping the other program too" in text)
+    if "--ipv6" in extra:
+        line = f"open http://127.0.0.1:{port}/ or http://[::1]:{port}/ (this computer only)"
+        check("the gateway names both addresses of the page", line in text, line)
     check("nothing was ended outright by the launcher", "it is ended" not in text)
 
 
@@ -163,6 +174,8 @@ def main():
     run_case("3. The terminal closed, then Shut down on the main page", root / "soundcardlab", root, a.port,
              log_dir / "hangup.txt", "hangup")
     run_case("4. The gateway ended outright", root / "soundcardlab", root, a.port, log_dir / "kill.txt", "kill-gateway")
+    run_case("5. IPv6 as well (--ipv6), then Shut down on the main page", root / "soundcardlab", root, a.port,
+             log_dir / "ipv6.txt", "shutdown", ("--ipv6",))
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)
     print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")

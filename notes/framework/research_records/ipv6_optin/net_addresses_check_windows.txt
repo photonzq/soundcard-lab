@@ -1,0 +1,72 @@
+CivetWeb's listening addresses (IPv6 only when asked)
+  ok   default, every interface: value "0.0.0.0:8765", reference "0.0.0.0:8765", error 0, tolerance 0
+  ok   no host: value "0.0.0.0:8765", reference "0.0.0.0:8765", error 0, tolerance 0
+  ok   --local-only: value "127.0.0.1:8765", reference "127.0.0.1:8765", error 0, tolerance 0
+  ok   localhost: value "localhost:8765", reference "localhost:8765", error 0, tolerance 0
+  ok   one IPv4 address: value "192.168.1.20:8765", reference "192.168.1.20:8765", error 0, tolerance 0
+  ok   --ipv6, every interface on both: value "+8765", reference "+8765", error 0, tolerance 0
+  ok   --host ::, every interface on both: value "+8765", reference "+8765", error 0, tolerance 0
+  ok   --host [::]: value "+8790", reference "+8790", error 0, tolerance 0
+  ok   --local-only --ipv6, a socket for each: value "127.0.0.1:8765,[::1]:8765", reference "127.0.0.1:8765,[::1]:8765", error 0, tolerance 0
+  ok   localhost --ipv6: value "127.0.0.1:8765,[::1]:8765", reference "127.0.0.1:8765,[::1]:8765", error 0, tolerance 0
+  ok   --host ::1: value "[::1]:8765", reference "[::1]:8765", error 0, tolerance 0
+  ok   --host [::1]: value "[::1]:8765", reference "[::1]:8765", error 0, tolerance 0
+  ok   --host 2001:db8::5 --ipv6: value "[2001:db8::5]:8765", reference "[2001:db8::5]:8765", error 0, tolerance 0
+  ok   --ipv6 with one IPv4 address is refused: value "refused: --ipv6 adds IPv6 to every interface (the default) or to --local-only; for the address of one interface, give its IPv6 address with --host", reference "refused: --ipv6 adds IPv6 to every interface (the default) or to --local-only; for the address of one interface, give its IPv6 address with --host", error 0, tolerance 0
+  ok   a host with a comma is refused: value "refused: --host 0.0.0.0,[::]: one address, without commas or spaces", reference "refused: --host 0.0.0.0,[::]: one address, without commas or spaces", error 0, tolerance 0
+  ok   0.0.0.0 takes IPv6 (0 = no): value 0, reference 0, error 0, tolerance 0
+  ok   127.0.0.1 takes IPv6 (0 = no): value 0, reference 0, error 0, tolerance 0
+  ok   0.0.0.0 with --ipv6 takes IPv6 (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   :: takes IPv6 (1 = yes): value 1, reference 1, error 0, tolerance 0
+the page's address on this computer
+  ok   every interface: value "127.0.0.1", reference "127.0.0.1", error 0, tolerance 0
+  ok   :: (both families): value "127.0.0.1", reference "127.0.0.1", error 0, tolerance 0
+  ok   --local-only: value "127.0.0.1", reference "127.0.0.1", error 0, tolerance 0
+  ok   ::1: value "[::1]", reference "[::1]", error 0, tolerance 0
+  ok   [::1]: value "[::1]", reference "[::1]", error 0, tolerance 0
+  ok   an IPv6 address: value "[2001:db8::5]", reference "[2001:db8::5]", error 0, tolerance 0
+  ok   a name: value "lab-pc", reference "lab-pc", error 0, tolerance 0
+the IPv6 addresses listed
+  ok   2001:db8::5, global (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   fd12:3456::1, unique-local (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   [2001:db8::5] in brackets (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   ::1, loopback (0 = no): value 0, reference 0, error 0, tolerance 0
+  ok   fe80::1, link-local (0 = no): value 0, reference 0, error 0, tolerance 0
+  ok   ff02::1, multicast (0 = no): value 0, reference 0, error 0, tolerance 0
+  ok   ::ffff:192.168.1.20, IPv4-mapped (0 = no): value 0, reference 0, error 0, tolerance 0
+  ok   192.168.1.20, not IPv6 (0 = no): value 0, reference 0, error 0, tolerance 0
+  ok   /proc/net/if_inet6, a permanent global address: value "2001:db8::5 on eth0", reference "2001:db8::5 on eth0", error 0, tolerance 0
+  ok   /proc/net/if_inet6, a temporary address, flag 0x01 (0 = not listed): value 0, reference 0, error 0, tolerance 0
+  ok   /proc/net/if_inet6, a deprecated address, flag 0x20 (0 = not listed): value 0, reference 0, error 0, tolerance 0
+  ok   /proc/net/if_inet6, a tentative address, flag 0x40 (0 = not listed): value 0, reference 0, error 0, tolerance 0
+  ok   /proc/net/if_inet6, a link-local address (0 = not listed): value 0, reference 0, error 0, tolerance 0
+  ok   /proc/net/if_inet6, the loopback (0 = not listed): value 0, reference 0, error 0, tolerance 0
+  ok   /proc/net/if_inet6, a unique-local address from SLAAC: value "fd12:3456:789a:1::2 on enp1s0", reference "fd12:3456:789a:1::2 on enp1s0", error 0, tolerance 0
+the listening address
+  ok   0.0.0.0 takes every interface (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   :: takes every interface (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   127.0.0.1 does not (0 = no): value 0, reference 0, error 0, tolerance 0
+  ok   192.168.1.20 does not (0 = no): value 0, reference 0, error 0, tolerance 0
+the lines printed at start
+  ok   every interface: lines: value 3, reference 3, error 0, tolerance 0
+  ok   every interface: this computer: value "open http://127.0.0.1:8765/ on this computer", reference "open http://127.0.0.1:8765/ on this computer", error 0, tolerance 0
+  ok   every interface: the network addresses: value "on the network: http://192.168.1.20:8765/  http://10.0.0.5:8765/", reference "on the network: http://192.168.1.20:8765/  http://10.0.0.5:8765/", error 0, tolerance 0
+  ok   every interface: the warning: value "every device on these networks can open the page and control the instrument without a password; --local-only keeps it to this computer", reference "every device on these networks can open the page and control the instrument without a password; --local-only keeps it to this computer", error 0, tolerance 0
+  ok   every interface, no address found: value "open http://127.0.0.1:8790/ on this computer | on the network: no address of this computer found; the page answers on every network interface | every device on these networks can open the page and control the instrument without a password; --local-only keeps it to this computer", reference "open http://127.0.0.1:8790/ on this computer | on the network: no address of this computer found; the page answers on every network interface | every device on these networks can open the page and control the instrument without a password; --local-only keeps it to this computer", error 0, tolerance 0
+  ok   --local-only: value "open http://127.0.0.1:8765/ (this computer only)", reference "open http://127.0.0.1:8765/ (this computer only)", error 0, tolerance 0
+  ok   one address: value "open http://192.168.1.20:8765/", reference "open http://192.168.1.20:8765/", error 0, tolerance 0
+  ok   --ipv6, every interface: the network addresses, IPv6 in brackets: value "on the network: http://192.168.1.20:8765/  http://[2001:db8::5]:8765/  http://[fd12:3456::1]:8765/", reference "on the network: http://192.168.1.20:8765/  http://[2001:db8::5]:8765/  http://[fd12:3456::1]:8765/", error 0, tolerance 0
+  ok   --local-only --ipv6: value "open http://127.0.0.1:8765/ or http://[::1]:8765/ (this computer only)", reference "open http://127.0.0.1:8765/ or http://[::1]:8765/ (this computer only)", error 0, tolerance 0
+  ok   --host ::1: value "open http://[::1]:8765/ (this computer only)", reference "open http://[::1]:8765/ (this computer only)", error 0, tolerance 0
+  ok   --host 2001:db8::5: value "open http://[2001:db8::5]:8765/", reference "open http://[2001:db8::5]:8765/", error 0, tolerance 0
+this computer's network addresses
+  (address <ipv4>)
+  (address <ipv4>)
+  (address <ipv4>)
+  ok   loopback addresses listed: value 0, reference 0, error 0, tolerance 0
+  ok   link-local addresses listed: value 0, reference 0, error 0, tolerance 0
+  ok   addresses listed twice: value 0, reference 0, error 0, tolerance 0
+  (3 IPv6 addresses)
+  ok   IPv6 addresses neither global nor unique-local: value 0, reference 0, error 0, tolerance 0
+  ok   IPv6 addresses listed twice: value 0, reference 0, error 0, tolerance 0
+0 of 61 checks failed

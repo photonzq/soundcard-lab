@@ -16,6 +16,7 @@ Starting
                                           devices (by default the engine opens both exclusively)
   soundcardlab.exe --port 8766            another port for the page
   soundcardlab.exe --local-only           the page on this computer only (see below)
+  soundcardlab.exe --ipv6                 IPv6 as well as IPv4 (see below)
   soundcardlab.exe --no-browser           does not open the page
   soundcardlab.exe --engine-arg --help    passes an option to the engine (bin\engine.exe --help lists them)
   soundcardlab.exe --help                 all options
@@ -28,6 +29,11 @@ Opening the page from another device
   an SSH server, a tunnel then reaches it from another computer: on the other computer run
     ssh -L 8765:127.0.0.1:8765 <user>@<this computer>
   and open http://127.0.0.1:8765/ there.
+
+  The gateway listens on IPv4 alone unless asked. With --ipv6 it listens on IPv6 as well and prints this computer's
+  IPv6 addresses beside the IPv4 ones (open one as http://[address]:8765/); --local-only --ipv6 adds
+  http://[::1]:8765/. --host also takes an IPv6 address: --host :: is every interface on both, and any other IPv6
+  address is listened on alone.
 
   Over Wi-Fi, a wireless adapter that saves power sleeps between packets, so a page waits up to a few hundred
   milliseconds whenever little is being sent; the live traces keep it awake, but a click on a quiet page waits for it.

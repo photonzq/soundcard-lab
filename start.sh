@@ -9,10 +9,11 @@
 # An engine that already runs for this user is used as it is and left running. If this script is itself ended with
 # SIGKILL, the programs keep running: stop them with Ctrl+C in a new run of this script, or kill -INT their processes.
 #
-#   ./start.sh [--shared] [--port 8765] [--local-only | --host 0.0.0.0] [--no-browser] [--preset linux-release]
-#              [--engine-arg ARG ...]
+#   ./start.sh [--shared] [--port 8765] [--local-only | --host 0.0.0.0] [--ipv6] [--no-browser]
+#              [--preset linux-release] [--engine-arg ARG ...]
 #
-# The gateway listens on every network interface by default; --local-only keeps the page to this computer.
+# The gateway listens on every network interface by default; --local-only keeps the page to this computer. It listens
+# on IPv4 alone unless --ipv6, or an IPv6 address in --host, asks for IPv6 as well.
 #
 # SCM_ENGINE_BIN and SCM_GATEWAY_BIN name other programs than the preset builds'; SCM_ENGINE_PROCESS names the process
 # looked for as an engine that already runs (engine by default; the checks set it to their stand-in's name).
@@ -21,6 +22,7 @@ set -u
 
 port=8765
 host=0.0.0.0
+ipv6=0
 shared=0
 browser=1
 preset=linux-release
@@ -30,7 +32,7 @@ nl='
 
 usage() {
     cat <<'EOF'
-usage: ./start.sh [--shared] [--port 8765] [--local-only | --host 0.0.0.0] [--no-browser]
+usage: ./start.sh [--shared] [--port 8765] [--local-only | --host 0.0.0.0] [--ipv6] [--no-browser]
                   [--preset linux-release] [--engine-arg ARG ...]
 
   --shared          the input and the output through PipeWire's shared device, so that other programs keep using
@@ -39,7 +41,10 @@ usage: ./start.sh [--shared] [--port 8765] [--local-only | --host 0.0.0.0] [--no
   --local-only      the page on this computer only (--host 127.0.0.1); by default the gateway listens on every
                     network interface, so every device on those networks can open the page and control the
                     instrument, and it asks for no password
-  --host H          the address the gateway listens on (0.0.0.0 by default)
+  --host H          the address the gateway listens on (0.0.0.0 by default); an IPv6 address listens on IPv6,
+                    :: on every interface over IPv6 and IPv4
+  --ipv6            IPv6 as well as IPv4 (the gateway listens on IPv4 alone without it): every interface, or with
+                    --local-only also http://[::1]:N/
   --no-browser      does not open the page
   --preset P        the preset build to start (linux-release, linux-debug, linux-tsan)
   --engine-arg ARG  one more option for the engine (repeat it; the engine's --help lists them)
@@ -54,6 +59,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --shared) shared=1 ;;
         --local-only) host=127.0.0.1 ;;
+        --ipv6) ipv6=1 ;;
         --no-browser) browser=0 ;;
         --port|--host|--preset|--engine-arg)
             if [ $# -lt 2 ]; then say "$1 needs a value."; usage >&2; exit 2; fi
@@ -132,13 +138,21 @@ fi
 
 gpid=""
 if [ -z "$stop" ]; then
-    setsid "$gateway" --host "$host" --port "$port" --web "$root/frontend/web" &
+    gw_ipv6=""  # empty, or the one word --ipv6, so it is left unquoted below
+    if [ "$ipv6" -eq 1 ]; then gw_ipv6=--ipv6; fi
+    setsid "$gateway" --host "$host" $gw_ipv6 --port "$port" --web "$root/frontend/web" &
     gpid=$!
 fi
 
 # ---- the page ---------------------------------------------------------------------------------------------------
-url="http://127.0.0.1:$port/"
-if [ "$host" != "127.0.0.1" ] && [ "$host" != "0.0.0.0" ]; then url="http://$host:$port/"; fi
+# 127.0.0.1 for every interface, an IPv6 address in brackets, any other host as it is (gateway/src/listen_address.h)
+case "$host" in
+    ""|0.0.0.0|::|"[::]") url_host=127.0.0.1 ;;
+    \[*\]) url_host=$host ;;
+    *:*) url_host="[$host]" ;;
+    *) url_host=$host ;;
+esac
+url="http://$url_host:$port/"
 if [ -n "$stop" ]; then
     :
 elif [ "$browser" -eq 1 ]; then

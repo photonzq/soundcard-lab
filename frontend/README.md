@@ -62,8 +62,8 @@ starts the engine and the gateway in that window and opens `http://127.0.0.1:876
 or closing the window stops both. `-Shared` shares the input and the output with other programs; without it the engine
 opens both exclusively, timer-driven, its default. `-EngineArgs` passes further engine options (`engine.exe --help`
 lists them: devices, buffer, level limit, ramp time), `-Port` the gateway's port, `-LocalOnly` keeps the page to this
-computer (the gateway otherwise listens on every network interface and prints the page's addresses), and `-NoBrowser`
-leaves the browser alone. An engine already running is used as it is.
+computer (the gateway otherwise listens on every network interface and prints the page's addresses), `-IPv6` adds IPv6
+to IPv4, and `-NoBrowser` leaves the browser alone. An engine already running is used as it is.
 
 The two programs can also be started by hand, each in its own window: the engine first, then the gateway, which finds
 the engine by itself and keeps looking if the engine starts later or restarts.
@@ -77,8 +77,9 @@ the engine by itself and keeps looking if the engine starts later or restarts.
 ```
 
 The gateway listens on every network interface by default, with no password, and prints the page's addresses at start
-(`notes/framework/interfaces.md`, Section 8.9); `--local-only` keeps it to this computer and `--host` sets one address,
-`--port` the port and `--web` the folder of the pages (by default this folder's `web`). `recorder.exe`
+(`notes/framework/interfaces.md`, Section 8.9); `--local-only` keeps it to this computer, `--host` sets one address,
+`--ipv6` adds IPv6 to IPv4, `--port` sets the port and `--web` the folder of the pages (by default this folder's
+`web`). `recorder.exe`
 must stay beside `gateway.exe`. The checks find both programs in the same build folders, or in the folders the
 environment variables `SCM_ENGINE_BIN` (the engine's) and `SCM_GATEWAY_BIN` (the gateway's program or folder) name
 (`scm_client/programs.py`).

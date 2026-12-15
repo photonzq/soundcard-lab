@@ -1,0 +1,48 @@
+--local-only (IPv4 alone, as before)
+  ok   the page at 127.0.0.1: value 200, reference 200
+  ok   the page at [::1]: value URLError, reference URLError
+  ok   POST /shutdown stopped it (exit code): value 0, reference 0
+    log: [gateway] open http://127.0.0.1:8931/ (this computer only)
+no option, every interface (IPv4 alone, as before)
+  ok   the page at 127.0.0.1: value 200, reference 200
+  ok   the page at [::1]: value URLError, reference URLError
+  ok   POST /shutdown stopped it (exit code): value 0, reference 0
+    log: [gateway] open http://127.0.0.1:8931/ on this computer
+    log: [gateway] on the network: http://<ipv4>:8931/  http://<ipv4>:8931/  http://<ipv4>:8931/
+--local-only --ipv6
+  ok   the page at 127.0.0.1: value 200, reference 200
+  ok   the page at [::1]: value 200, reference 200
+  ok   POST /shutdown stopped it (exit code): value 0, reference 0
+    log: [gateway] open http://127.0.0.1:8931/ or http://[::1]:8931/ (this computer only)
+  ok   the gateway names both addresses: value present, reference open http://127.0.0.1:8931/ or http://[::1]:8931/ (this computer only)
+--host :: (every interface, IPv6 and IPv4)
+  ok   the page at 127.0.0.1: value 200, reference 200
+  ok   the page at [::1]: value 200, reference 200
+  ok   POST /shutdown stopped it (exit code): value 0, reference 0
+    log: [gateway] open http://127.0.0.1:8931/ on this computer
+    log: [gateway] on the network: http://<ipv4>:8931/  http://<ipv4>:8931/  http://<ipv4>:8931/  http://[<ipv6>]:8931/  http://[<ipv6>]:8931/  http://[<ipv6>]:8931/
+--ipv6 (every interface, IPv6 and IPv4)
+  ok   the page at 127.0.0.1: value 200, reference 200
+  ok   the page at [::1]: value 200, reference 200
+  ok   POST /shutdown stopped it (exit code): value 0, reference 0
+    log: [gateway] open http://127.0.0.1:8931/ on this computer
+    log: [gateway] on the network: http://<ipv4>:8931/  http://<ipv4>:8931/  http://<ipv4>:8931/  http://[<ipv6>]:8931/  http://[<ipv6>]:8931/  http://[<ipv6>]:8931/
+--host ::1 (IPv6 alone)
+  ok   the page at 127.0.0.1: value URLError, reference URLError
+  ok   the page at [::1]: value 200, reference 200
+  ok   POST /shutdown stopped it (exit code): value 0, reference 0
+    log: [gateway] open http://[::1]:8931/ (this computer only)
+  ok   the gateway names the bracketed address: value present, reference open http://[::1]:8931/ (this computer only)
+--host [::1] (IPv6 alone)
+  ok   the page at 127.0.0.1: value URLError, reference URLError
+  ok   the page at [::1]: value 200, reference 200
+  ok   POST /shutdown stopped it (exit code): value 0, reference 0
+    log: [gateway] open http://[::1]:8931/ (this computer only)
+an IPv6 address this computer does not have (2001:db8::5)
+  ok   the gateway ends with exit code 1: value 1, reference 1
+  ok   it says where it could not listen: value [10:45:22] [gateway] the server could not listen on [<ipv6>]:8931: cannot bind to IPv6 [<ipv6>]:8931: 10049 (The requested address is not valid in its context) (IPv6 needs the address on this computer and IPv6 switched on), reference the server could not listen on [<ipv6>]:PORT: <CivetWeb's reason>
+  ok   CivetWeb's reason is in the line: value True, reference True
+--ipv6 with one IPv4 address
+  ok   refused with exit code 2: value 2, reference 2
+  ok   before the server starts, with the reason: value --ipv6 adds IPv6 to every interface (the default) or to --local-only; for the address of one interface, give its IPv6 address with --host, reference --ipv6 adds IPv6 ...
+all checks passed

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <limits>
@@ -13,6 +14,7 @@
 
 #include "civetweb.h"
 #include "gw.h"
+#include "listen_address.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -900,15 +902,54 @@ static int g_tcp_unsent = kTcpUnsent;  // --tcp-unsent: bytes a socket may hold 
 
 void server_set_tcp_unsent(int bytes) { g_tcp_unsent = bytes > 0 ? bytes : 0; }
 
-bool server_start(const char* host, int port, const char* dir, char* err, size_t errlen) {
+// CivetWeb's messages while it starts (its log_message callback): the first one says why it could not listen, such as
+// a port in use, an address this computer does not have, or IPv6 switched off. Outside the start they go where they
+// always went, nowhere (no error_log_file).
+static std::mutex g_start_mutex;
+static bool g_starting = false;
+static std::string g_start_error;
+
+static int start_message(const mg_connection*, const char* message) {
+    std::lock_guard<std::mutex> lock(g_start_mutex);
+    if (!g_starting) return 0;
+    if (g_start_error.empty() && message != nullptr) g_start_error = message;
+    return 1;
+}
+
+#ifdef _WIN32
+// CivetWeb ends a failed bind with the Winsock error's number and, in parentheses, strerror(errno), whose text
+// belongs to another error: WSAEADDRNOTAVAIL (10049) came out as "No such file or directory". Windows's own text for
+// the number (FormatMessage) takes the parentheses' place; a message without such an ending stays as it is.
+static std::string winsock_reason(const std::string& reason) {
+    const size_t open = reason.rfind(" (");
+    if (open == std::string::npos || open == 0 || reason.back() != ')') return reason;
+    const size_t start = reason.rfind(' ', open - 1);
+    if (start == std::string::npos) return reason;
+    const std::string number = reason.substr(start + 1, open - start - 1);
+    if (number.empty() || number.find_first_not_of("0123456789") != std::string::npos) return reason;
+    const unsigned long code = std::strtoul(number.c_str(), nullptr, 10);
+    if (code < 10000) return reason;  // the Winsock errors start at WSABASEERR, 10000 (winerror.h)
+    char text[256] = {};
+    DWORD n = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
+                             static_cast<DWORD>(code), 0, text, sizeof(text), nullptr);
+    while (n > 0 && std::strchr("\r\n .", text[n - 1]) != nullptr) text[--n] = 0;  // the line end and full stop
+    if (n == 0) return reason;
+    return reason.substr(0, open) + " (" + text + ")";
+}
+#endif
+
+bool server_start(const char* host, int port, const char* dir, char* err, size_t errlen, bool ipv6) {
+    std::string ports, why;
+    if (!listen_address::spec(host, ipv6, port, &ports, &why)) {
+        std::snprintf(err, errlen, "%s", why.c_str());
+        return false;
+    }
     g_web_dir = dir;
     mg_init_library(0);
-    char ports[96];
-    std::snprintf(ports, sizeof(ports), "%s:%d", host, port);
     char unsent[24];
     std::snprintf(unsent, sizeof(unsent), "%d", g_tcp_unsent);
     const char* options[] = {"listening_ports",
-                             ports,
+                             ports.c_str(),
                              "num_threads",
                              "64",
                              "enable_websocket_ping_pong",
@@ -926,9 +967,28 @@ bool server_start(const char* host, int port, const char* dir, char* err, size_t
                              nullptr};
     mg_callbacks callbacks;
     std::memset(&callbacks, 0, sizeof(callbacks));
+    callbacks.log_message = start_message;
+    {
+        std::lock_guard<std::mutex> lock(g_start_mutex);
+        g_starting = true;
+        g_start_error.clear();
+    }
     g_ctx = mg_start(&callbacks, nullptr, options);
+    std::string reason;
+    {
+        std::lock_guard<std::mutex> lock(g_start_mutex);
+        g_starting = false;
+        reason = g_start_error;
+    }
+#ifdef _WIN32
+    reason = winsock_reason(reason);
+#endif
     if (g_ctx == nullptr) {
-        std::snprintf(err, errlen, "the server could not listen on %s", ports);
+        std::snprintf(err, errlen, "the server could not listen on %s: %s%s", ports.c_str(),
+                      reason.empty() ? "CivetWeb gave no reason" : reason.c_str(),
+                      listen_address::takes_ipv6(host, ipv6)
+                          ? " (IPv6 needs the address on this computer and IPv6 switched on)"
+                          : "");
         return false;
     }
     mg_set_request_handler(g_ctx, "/static/", static_handler, nullptr);

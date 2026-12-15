@@ -34,17 +34,23 @@ HDF5 C library (see "HDF5 exports" below); without it the gateway builds and run
 ## Starting
 
 ```text
-gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--series-age 2]
+gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--fps 30] [--persist-rate 10] [--series-age 2]
         [--tcp-unsent 131072] [--web DIR] [--fftw-wisdom FILE|off]
 ```
 
 - `--host`: the address the gateway listens on, `0.0.0.0` by default: every network interface, so other computers and
   phones open the page at this computer's network address, which the gateway prints at start
   (`notes/framework/interfaces.md`, Section 8.9). The gateway asks for no password, so every device on those networks
-  can open the pages and control the instrument.
+  can open the pages and control the instrument. `--host` also takes an IPv6 address, with or without brackets: `::`
+  is every interface on IPv6 and IPv4, and any other IPv6 address is listened on over IPv6 alone.
 - `--local-only`: the same as `--host 127.0.0.1`, the page on this computer only. Reach such a gateway from another
   computer through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open `http://127.0.0.1:8765/`).
   On Windows, the first start of a gateway at a new path makes the firewall ask whether to let it through.
+- `--ipv6`: IPv6 as well as IPv4. Without it, or an IPv6 address in `--host`, the gateway listens on IPv4 alone. On
+  every interface one socket takes both families; with `--local-only` the gateway listens on `::1` beside
+  `127.0.0.1`. With one IPv4 address other than 127.0.0.1 it is refused: give that interface's IPv6 address with
+  `--host` instead. On every interface the gateway then also prints this computer's global and unique-local IPv6
+  addresses.
 - `--port`: the HTTP and WebSocket port, 8765 by default. A port the server cannot take is refused by it.
 - `--fps`: the rate at which traces are sent to the pages: the gateway's passes per second, each sending the newest
   scope trace, spectrum and persistence picture that came since the pass before. An infinite rate is refused (its pass
@@ -232,7 +238,9 @@ scripts (`packaging/build_deps_windows.cmd`, `packaging/build_deps_linux.sh`) do
 `tcp_nodelay` (a block marked "Local change of the sound-card gateway", the option's line in `config_options` and its
 entry in the enum before it). A number of bytes above 0 sets TCP_NOTSENT_LOWAT where the system has it (Linux, macOS)
 and the send buffer's size (SO_SNDBUF) elsewhere (Windows); no value or 0 leaves the system's own. The gateway passes
-`--tcp-unsent` to it. A newer CivetWeb needs the change made again.
+`--tcp-unsent` to it. A newer CivetWeb needs the change made again. CivetWeb is built with `USE_IPV6`, which builds in
+its IPv6 listening; the gateway uses it only when asked (`--ipv6`, or an IPv6 address in `--host`;
+`src/listen_address.h` writes CivetWeb's `listening_ports` from the two options).
 
 ## Style
 

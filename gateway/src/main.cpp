@@ -10,6 +10,7 @@
 #include "fft.h"
 #include "files.h"
 #include "modules.h"
+#include "listen_address.h"
 #include "net_addresses.h"
 #include "picture_deflate.h"
 
@@ -112,12 +113,14 @@ int main(int argc, char** argv) {
     // Every network interface by default, so that other computers and phones open the page; --local-only (or --host
     // 127.0.0.1) keeps it to this computer (interfaces.md, Section 8.9).
     std::string host = "0.0.0.0", web, fftw_wisdom;
+    bool ipv6 = false;  // --ipv6: IPv6 as well, opt-in (listen_address.h; interfaces.md, Section 8.9)
     int port = 8765;
     double fps = 30.0, persist_rate = 10.0, series_age = kSeriesMaxAge, tcp_unsent = kTcpUnsent;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--host" && i + 1 < argc) host = argv[++i];
         else if (a == "--local-only") host = "127.0.0.1";
+        else if (a == "--ipv6") ipv6 = true;
         else if (a == "--port" && i + 1 < argc) {
             // std::strtol, not std::atoi, which is undefined on overflow; a port the server cannot take is refused by it
             const long v = std::strtol(argv[++i], nullptr, 10);
@@ -141,12 +144,14 @@ int main(int argc, char** argv) {
         else if (a == "--fftw-wisdom" && i + 1 < argc) fftw_wisdom = argv[++i];
         else {
             std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
-                        "Section 8).\n\nusage: gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] "
-                        "[--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] [--web DIR]\n"
-                        "               [--fftw-wisdom FILE|off]\n"
+                        "Section 8).\n\nusage: gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] "
+                        "[--fps 30] [--persist-rate 10] [--series-age 2]\n"
+                        "               [--tcp-unsent 131072] [--web DIR] [--fftw-wisdom FILE|off]\n"
                         "The gateway listens on every network interface (--host 0.0.0.0) and asks no password, so every "
                         "device on\nthose networks can open the page and control the instrument; --local-only "
-                        "(--host 127.0.0.1) keeps it\nto this computer. Without --web the pages are taken from web/ "
+                        "(--host 127.0.0.1) keeps it\nto this computer. It listens on IPv4 alone unless asked: --ipv6 "
+                        "adds IPv6, on every interface (one socket\nfor both) or with --local-only on ::1 too; --host "
+                        "also takes an IPv6 address (:: is every interface, on both).\nWithout --web the pages are taken from web/ "
                         "beside the program or one folder up.\nWith FFTW, --fftw-wisdom names the file that keeps "
                         "the spectrogram's measured FFT plans (default fftw-wisdom.txt\nin soundcard-gateway under "
                         "%%LOCALAPPDATA%% on Windows, ~/.cache on Linux); off estimates every plan and keeps no\n"
@@ -176,6 +181,13 @@ int main(int argc, char** argv) {
         return 2;
     }
     server_set_tcp_unsent(static_cast<int>(tcp_unsent));
+    {
+        std::string listen, why;  // --host and --ipv6 that do not go together end here, before anything starts
+        if (!listen_address::spec(host, ipv6, port, &listen, &why)) {
+            std::printf("%s\n", why.c_str());
+            return 2;
+        }
+    }
     if (web.empty()) web = default_web();
     // The FFT's planning (fft.h): the spectrogram's plans measured and kept in the wisdom file, unless off.
     const bool fft_measure = fftw_wisdom != "off";
@@ -189,8 +201,8 @@ int main(int argc, char** argv) {
     gw_init(fps);
     files_lockin_disk_enable(true);  // the lock-in history behind Save CSV on disk (plan Section 54)
     meters_log_enable(true);         // the Meters trend's log on disk (plan Section 55)
-    char err[160];
-    if (!server_start(host.c_str(), port, web.c_str(), err, sizeof(err))) {
+    char err[512];
+    if (!server_start(host.c_str(), port, web.c_str(), err, sizeof(err), ipv6)) {
         gw_log("%s", err);
         return 1;
     }
@@ -207,9 +219,13 @@ int main(int argc, char** argv) {
         gw_log("persistence pictures: zero-run coding, then deflate (zlib-ng %s, level 1)", picture_deflate_version());
     else
         gw_log("persistence pictures: zero-run coding");
-    for (const std::string& line : page_address_lines(host, port, host_is_any(host) ? lan_ipv4_addresses()
-                                                                                    : std::vector<std::string>()))
-        gw_log("%s", line.c_str());
+    std::vector<std::string> lan;  // the addresses on the network, for a gateway on every interface
+    if (host_is_any(host)) {
+        lan = lan_ipv4_addresses();
+        if (listen_address::takes_ipv6(host, ipv6))
+            for (const std::string& a : lan_ipv6_addresses()) lan.push_back(a);
+    }
+    for (const std::string& line : page_address_lines(host, ipv6, port, lan)) gw_log("%s", line.c_str());
     gw_run();
     gw_shutdown();
     server_stop();

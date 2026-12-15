@@ -368,8 +368,8 @@ runs is used and left running. It needs `setsid` (package util-linux) and finds 
 ./start.sh --shared
 ```
 
-`--port`, `--local-only`, `--host`, `--no-browser`, `--preset` (another preset build) and `--engine-arg ARG` (repeated)
-work as for the package's launcher; `./start.sh --help` lists them.
+`--port`, `--local-only`, `--host`, `--ipv6`, `--no-browser`, `--preset` (another preset build) and `--engine-arg ARG`
+(repeated) work as for the package's launcher; `./start.sh --help` lists them.
 
 ### The gateway on Linux
 

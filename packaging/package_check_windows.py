@@ -1,12 +1,14 @@
 """Check of a Windows package (notes/framework/framework_plan.md, Section 38): the archive unpacked into a folder whose
 path has spaces and letters beyond ASCII, its layout and licences, the launcher starting the engine and the gateway
-with the pages beside them, and the three ways of stopping, each of which must stop both programs as on their own
+with the pages beside them, and five runs that stop it, each of which must stop both programs as on their own
 Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end the launcher:
 
   1. Ctrl+C in the launcher's console;
   2. the console window closed;
   3. the gateway ended outright (Task Manager): the launcher stops the engine;
-  4. the main page's Shut down (POST /shutdown): the engine and the gateway stop, and the launcher ends.
+  4. the main page's Shut down (POST /shutdown): the engine and the gateway stop, and the launcher ends;
+  5. with --ipv6 (IPv6 is opt-in): the page answers at http://[::1]:PORT/ as well as at 127.0.0.1 and the gateway
+     names both addresses; then the main page's Shut down stops both programs.
 
 The launcher runs in a hidden console of its own, its output (and its programs', which share its handles) in a file.
 It plays nothing; the engine opens the default devices in shared mode. No other engine may run. Each check prints its
@@ -59,7 +61,10 @@ sys.exit(0 if ok else 3)
 
 def processes_named(name, under):
     """The ids of the running processes of this executable name whose path lies under the folder `under`."""
+    # UTF-8 out of PowerShell too: it writes to a pipe in the console's code page, in which the ü of the unpacked
+    # folder's name is not UTF-8 (byte 0x81 in code page 850), unless the console that runs this check is set to UTF-8
     out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                          "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
                           f"Get-Process -Name {name} -ErrorAction SilentlyContinue | "
                           "ForEach-Object { \"$($_.Id)`t$($_.Path)\" }"],
                          capture_output=True, text=True, encoding="utf-8").stdout
@@ -71,9 +76,9 @@ def processes_named(name, under):
     return ids
 
 
-def page_answers(port):
+def page_answers(port, host="127.0.0.1"):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1) as r:
+        with urllib.request.urlopen(f"http://{host}:{port}/", timeout=1) as r:
             return r.status, r.read().decode("utf-8", "replace")
     except OSError:
         return None, ""
@@ -90,21 +95,21 @@ def shutdown(port):
         return None
 
 
-def start_launcher(exe, port, log_path):
+def start_launcher(exe, port, log_path, extra=()):
     si = subprocess.STARTUPINFO()
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     si.wShowWindow = 0  # SW_HIDE: a console of its own, not shown
     log = open(log_path, "wb")
     # --local-only: the page on this computer, and no firewall question about the freshly unpacked gateway
-    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--local-only", "--port", str(port)], stdout=log,
-                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+    p = subprocess.Popen([str(exe), "--no-browser", "--shared", "--local-only", "--port", str(port), *extra],
+                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                          creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
     return p, log
 
 
-def run_case(title, exe, root, port, log_path, how):
+def run_case(title, exe, root, port, log_path, how, extra=()):
     print(title)
-    p, log = start_launcher(exe, port, log_path)
+    p, log = start_launcher(exe, port, log_path, extra)
     t0 = time.monotonic()
     status, body = None, ""
     while time.monotonic() - t0 < 15 and status is None and p.poll() is None:
@@ -118,6 +123,9 @@ def run_case(title, exe, root, port, log_path, how):
     gateways = processes_named("gateway", root)
     check("one engine runs from the package's bin", len(engines) == 1, str(engines))
     check("one gateway runs from the package's bin", len(gateways) == 1, str(gateways))
+    if "--ipv6" in extra:  # IPv6 as well (gateway/src/listen_address.h): the page on ::1 too
+        status6, _ = page_answers(port, "[::1]")
+        check("with --ipv6 the page also answers at http://[::1]:PORT/ (HTTP status)", status6 == 200, str(status6))
     time.sleep(1.0)
     if how == "kill-gateway":
         for g in gateways:
@@ -149,6 +157,9 @@ def run_case(title, exe, root, port, log_path, how):
         check("the gateway stopped as on Ctrl+C (it logged 'gateway stopped')", "gateway stopped" in text)
     else:
         check("the launcher said it stops the engine", "stopping the other program too" in text)
+    if "--ipv6" in extra:
+        line = f"open http://127.0.0.1:{port}/ or http://[::1]:{port}/ (this computer only)"
+        check("the gateway names both addresses of the page", line in text, line)
     check("nothing was ended outright by the launcher", "it is ended" not in text)
     return text
 
@@ -187,6 +198,8 @@ def main():
              "kill-gateway")
     run_case("5. Shut down on the main page", root / "soundcardlab.exe", root, a.port, log_dir / "shutdown.txt",
              "shutdown")
+    run_case("6. IPv6 as well (--ipv6), then Shut down on the main page", root / "soundcardlab.exe", root, a.port,
+             log_dir / "ipv6.txt", "shutdown", ("--ipv6",))
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)
     print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")

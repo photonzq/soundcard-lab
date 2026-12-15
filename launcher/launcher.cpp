@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "../gateway/src/listen_address.h"  // --host and --ipv6 read as the gateway reads them
 #include "engine_dir.h"
 #include "platform.h"
 #include "shm.h"
@@ -64,6 +65,7 @@ static const int kBrowserSeconds = 10;  // how long the page may take to answer 
 struct Options {
     int port = 8765;
     std::string host = "0.0.0.0";  // every network interface; --local-only: this computer only (interfaces.md, 8.9)
+    bool ipv6 = false;             // --ipv6: IPv6 as well, opt-in (listen_address.h)
     bool shared = false;
     bool browser = true;
     std::vector<std::string> engine_args;
@@ -81,12 +83,15 @@ static void usage() {
         "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
         "in the default browser. Ctrl+C, or Shut down on the main page, stops both; so does closing this window on\n"
         "Windows, while on Linux closing the terminal or ending the SSH session leaves both running.\n\n"
-        "usage: soundcardlab [--port 8765] [--local-only | --host 0.0.0.0] [--shared] [--no-browser]\n"
+        "usage: soundcardlab [--port 8765] [--local-only | --host 0.0.0.0] [--ipv6] [--shared] [--no-browser]\n"
         "                    [--engine-arg ARG ...]\n\n"
         "  --port N          the gateway's port; the page is http://127.0.0.1:N/ on this computer\n"
         "  --local-only      the page on this computer only (--host 127.0.0.1); by default every device on this\n"
         "                    computer's networks can open it and control the instrument, without a password\n"
-        "  --host H          the address the gateway listens on (0.0.0.0, the default: every network interface)\n"
+        "  --host H          the address the gateway listens on (0.0.0.0, the default: every network interface);\n"
+        "                    an IPv6 address listens on IPv6, :: on every interface over IPv6 and IPv4\n"
+        "  --ipv6            IPv6 as well as IPv4 (the gateway listens on IPv4 alone without it): every interface,\n"
+        "                    or with --local-only also http://[::1]:N/\n"
         "  --shared          the input and the output in shared mode, so that other programs keep using them\n"
         "  --no-browser      do not open the page\n"
         "  --engine-arg ARG  one more option for the engine (repeat it; `bin/engine --help` lists them)\n"
@@ -107,6 +112,8 @@ static int parse(int argc, char** argv, Options* o) {
             o->host = argv[++i];
         } else if (a == "--local-only") {
             o->host = "127.0.0.1";
+        } else if (a == "--ipv6") {
+            o->ipv6 = true;
         } else if (a == "--shared") {
             o->shared = true;
         } else if (a == "--no-browser") {
@@ -120,6 +127,11 @@ static int parse(int argc, char** argv, Options* o) {
             usage();
             return a == "--help" || a == "-h" ? 0 : 2;
         }
+    }
+    std::string listen, why;  // --host and --ipv6 that do not go together end here, before a program starts
+    if (!listen_address::spec(o->host, o->ipv6, o->port, &listen, &why)) {
+        say("%s", why.c_str());
+        return 2;
     }
     return -1;  // go on
 }
@@ -138,10 +150,9 @@ static uint32_t running_engine() {
     return pid != 0 && plat_process_alive(pid) ? pid : 0;
 }
 
-// The address the page is reached at: the host it listens on, or this computer's for 0.0.0.0 and ::.
-static std::string page_host(const Options& o) {
-    return o.host == "0.0.0.0" || o.host == "::" || o.host.empty() ? std::string("127.0.0.1") : o.host;
-}
+// The host in the page's address: the host the gateway listens on, an IPv6 one in brackets, or 127.0.0.1 for every
+// interface (listen_address.h, url_host).
+static std::string page_host(const Options& o) { return listen_address::url_host(o.host); }
 
 #ifdef _WIN32
 // ---- Windows --------------------------------------------------------------------------------------------------------
@@ -241,7 +252,8 @@ static bool page_answers(const std::string& host, int port) {
     hints.ai_socktype = SOCK_STREAM;
     char ports[16];
     std::snprintf(ports, sizeof(ports), "%d", port);
-    if (getaddrinfo(host.c_str(), ports, &hints, &res) != 0 || res == nullptr) return false;
+    const std::string bare = listen_address::bare(host);  // getaddrinfo takes no brackets
+    if (getaddrinfo(bare.c_str(), ports, &hints, &res) != 0 || res == nullptr) return false;
     SOCKET s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     bool ok = s != INVALID_SOCKET && connect(s, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0;
     if (s != INVALID_SOCKET) closesocket(s);
@@ -306,6 +318,7 @@ int main(int argc, char** argv) {
     }
 
     std::vector<std::wstring> gargs = {L"--port", std::to_wstring(o.port), L"--host", wide(o.host)};
+    if (o.ipv6) gargs.push_back(L"--ipv6");
     if (dir_exists(root + L"\\web")) {
         gargs.push_back(L"--web");
         gargs.push_back(root + L"\\web");
@@ -404,7 +417,8 @@ static bool page_answers(const std::string& host, int port) {
     hints.ai_socktype = SOCK_STREAM;
     char ports[16];
     std::snprintf(ports, sizeof(ports), "%d", port);
-    if (getaddrinfo(host.c_str(), ports, &hints, &res) != 0 || res == nullptr) return false;
+    const std::string bare = listen_address::bare(host);  // getaddrinfo takes no brackets
+    if (getaddrinfo(bare.c_str(), ports, &hints, &res) != 0 || res == nullptr) return false;
     const int s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     const bool ok = s >= 0 && connect(s, res->ai_addr, res->ai_addrlen) == 0;
     if (s >= 0) close(s);
@@ -477,6 +491,7 @@ int main(int argc, char** argv) {
         engine = start(engine_exe, args, old_mask);
     }
     std::vector<std::string> gargs = {"--port", std::to_string(o.port), "--host", o.host};
+    if (o.ipv6) gargs.push_back("--ipv6");
     if (dir_exists(root + "/web")) {
         gargs.push_back("--web");
         gargs.push_back(root + "/web");

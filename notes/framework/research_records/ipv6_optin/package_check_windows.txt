@@ -1,0 +1,77 @@
+1. The archive's layout
+  ok   the archive unpacks into one folder: soundcardlab-0.1.0-f2e5416-dirty-windows-x64
+  ok   soundcardlab.exe is there
+  ok   bin/engine.exe is there
+  ok   bin/gateway.exe is there
+  ok   bin/recorder.exe is there
+  ok   web/index.html is there
+  ok   README.txt is there
+  ok   VERSION is there
+  ok   licenses/README.txt is there
+  ok   licenses/HDF5-COPYING.txt is there
+  ok   licenses/CivetWeb-LICENSE.md is there
+  ok   licenses/SciPy-LICENSE.txt is there
+  ok   licenses/FFTW-COPYING.txt is there
+  ok   licenses/FFTW-COPYRIGHT.txt is there
+  ok   licenses/zlib-ng-LICENSE.md is there
+  ok   licenses/turbo-colormap-LICENSE.txt is there
+  ok   the program's own licence is there (licenses/soundcardlab-LICENSE.txt)
+  ok   soundcardlab.exe --version names the package's version: soundcardlab 0.1.0+f2e5416-dirty
+2. Stopping by Ctrl+C
+  ok   the page answers within 15 s (HTTP status): 200
+  ok   the page is the package's web/index.html: 117626 characters
+  ok   one engine runs from the package's bin: [15548]
+  ok   one gateway runs from the package's bin: [3444]
+  ok   the ctrl-c event was delivered (helper's exit code): 0x0
+  ok   the launcher ended within 20 s: 2.9 s after its start
+  ok   no engine or gateway of the package is left running: []
+  ok   the engine stopped as on Ctrl+C (it printed 'stopped')
+  ok   the gateway stopped as on Ctrl+C (it logged 'gateway stopped')
+  ok   nothing was ended outright by the launcher
+3. Stopping by closing the window
+  ok   the page answers within 15 s (HTTP status): 200
+  ok   the page is the package's web/index.html: 117626 characters
+  ok   one engine runs from the package's bin: [25608]
+  ok   one gateway runs from the package's bin: [27640]
+  ok   the close event was delivered (helper's exit code): 0xc000013a
+  ok   the launcher ended within 20 s: 5.3 s after its start
+  ok   no engine or gateway of the package is left running: []
+  ok   the engine stopped as on Ctrl+C (it printed 'stopped')
+  ok   the gateway stopped as on Ctrl+C (it logged 'gateway stopped')
+  ok   nothing was ended outright by the launcher
+4. The gateway ended outright
+  ok   the page answers within 15 s (HTTP status): 200
+  ok   the page is the package's web/index.html: 117626 characters
+  ok   one engine runs from the package's bin: [26276]
+  ok   one gateway runs from the package's bin: [31708]
+  ok   the launcher ended within 20 s: 2.7 s after its start
+  ok   no engine or gateway of the package is left running: []
+  ok   the engine stopped as on Ctrl+C (it printed 'stopped')
+  ok   the launcher said it stops the engine
+  ok   nothing was ended outright by the launcher
+5. Shut down on the main page
+  ok   the page answers within 15 s (HTTP status): 200
+  ok   the page is the package's web/index.html: 117626 characters
+  ok   one engine runs from the package's bin: [12708]
+  ok   one gateway runs from the package's bin: [21184]
+  ok   the main page's Shut down, POST /shutdown, is answered (HTTP status): 200
+  ok   the launcher ended within 20 s: 4.1 s after its start
+  ok   no engine or gateway of the package is left running: []
+  ok   the engine stopped as on Ctrl+C (it printed 'stopped')
+  ok   the gateway stopped as on Ctrl+C (it logged 'gateway stopped')
+  ok   nothing was ended outright by the launcher
+6. IPv6 as well (--ipv6), then Shut down on the main page
+  ok   the page answers within 15 s (HTTP status): 200
+  ok   the page is the package's web/index.html: 117626 characters
+  ok   one engine runs from the package's bin: [2808]
+  ok   one gateway runs from the package's bin: [29900]
+  ok   with --ipv6 the page also answers at http://[::1]:PORT/ (HTTP status): 200
+  ok   the main page's Shut down, POST /shutdown, is answered (HTTP status): 200
+  ok   the launcher ended within 20 s: 4.5 s after its start
+  ok   no engine or gateway of the package is left running: []
+  ok   the engine stopped as on Ctrl+C (it printed 'stopped')
+  ok   the gateway stopped as on Ctrl+C (it logged 'gateway stopped')
+  ok   the gateway names both addresses of the page: open http://127.0.0.1:8899/ or http://[::1]:8899/ (this computer only)
+  ok   nothing was ended outright by the launcher
+logs in %LOCALAPPDATA%\Temp\scm-package-logs-tcn6_3hj
+all checks passed

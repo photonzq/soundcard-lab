@@ -205,9 +205,9 @@ On Windows, `start.ps1` at the repository's root starts the engine and the gatew
 page and stops both when the gateway ends (`frontend/README.md`, "Building and starting", lists its options). On Linux,
 `./start.sh` at the repository's root does the same from the `linux-release` builds: Ctrl+C, closing the terminal, or
 either program ending stops both, each as on its own Ctrl+C, and an engine that already runs is used and left running
-(`./start.sh --help` lists its options: `--shared`, `--port`, `--local-only`, `--host`, `--no-browser`, `--preset`,
-`--engine-arg`). Each program can also be started by hand (`engine/README.md`, "Running the engine on Linux" and "The
-gateway on Linux"). The page is `http://127.0.0.1:8765/` on the computer itself.
+(`./start.sh --help` lists its options: `--shared`, `--port`, `--local-only`, `--host`, `--ipv6`, `--no-browser`,
+`--preset`, `--engine-arg`). Each program can also be started by hand (`engine/README.md`, "Running the engine on Linux"
+and "The gateway on Linux"). The page is `http://127.0.0.1:8765/` on the computer itself.
 
 The gateway listens on every network interface and prints at start the addresses where the page is opened, so another
 computer or a phone opens it at `http://<this computer's address>:8765/`. It asks for no password: every device on those
@@ -215,7 +215,9 @@ networks can open the pages and control the instrument. On a network you do not 
 (`start.ps1 -LocalOnly`), which keeps the gateway on 127.0.0.1, and reach it from another computer through an SSH
 tunnel (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open `http://127.0.0.1:8765/` there). On Windows the
 firewall asks once whether to let a newly built gateway through; on Linux a firewall such as ufw may need the port
-opened. The pages take the fonts of the computer whose browser shows them: on
+opened. The gateway listens on IPv4 alone unless `--ipv6` (`start.ps1 -IPv6`) or an IPv6 address in `--host` asks for
+IPv6 as well (`notes/framework/interfaces.md`, Section 8.9). The pages take the fonts of the computer whose browser
+shows them: on
 a Linux computer that shows them, a full math font is suggested for the formulas (`engine/README.md`, Linux set-up
 step 5; on Ubuntu and Debian `sudo apt install -y fonts-lmodern`), and a Windows computer has one, Cambria Math. Over
 Wi-Fi, switch off the wireless card's power saving on the computer that runs the gateway (the package READMEs and `engine/README.md`, Linux set-up step 6, show how): with it on, a quiet page waited up to 300 ms for the card to wake.

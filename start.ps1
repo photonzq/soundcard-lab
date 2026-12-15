@@ -10,7 +10,7 @@ each then stops as it does on its own Ctrl+C (the engine ramps its output down, 
 engine that already runs, started elsewhere, is used as it is and left running at the end. The page opens in the
 default browser once the gateway answers. The gateway listens on every network interface, so other computers and
 phones open the page at this computer's address (the gateway prints them); it asks no password, and -LocalOnly keeps
-the page to this computer.
+the page to this computer. The gateway listens on IPv4 alone unless -IPv6 asks for IPv6 as well.
 
 .PARAMETER Port
 The gateway's port (default 8765); the page is http://127.0.0.1:<Port>/ on this computer.
@@ -18,6 +18,9 @@ The gateway's port (default 8765); the page is http://127.0.0.1:<Port>/ on this 
 .PARAMETER LocalOnly
 The page on this computer only (the gateway's --local-only); without it every device on this computer's networks can
 open the page and control the instrument.
+
+.PARAMETER IPv6
+IPv6 as well as IPv4 (the gateway's --ipv6): on every interface, or with -LocalOnly also http://[::1]:<Port>/.
 
 .PARAMETER Shared
 Opens the input and the output in shared mode, so that other programs keep using the devices (the engine's
@@ -41,6 +44,7 @@ param(
     [int]$Port = 8765,
     [switch]$Shared,
     [switch]$LocalOnly,
+    [switch]$IPv6,
     [string[]]$EngineArgs = @(),
     [string]$Preset = "msvc-release",
     [switch]$NoBrowser
@@ -73,6 +77,7 @@ if ($other) {
 $web = Join-Path $PSScriptRoot "frontend\web"
 $gatewayArgs = @("--port", "$Port", "--web", "`"$web`"")
 if ($LocalOnly) { $gatewayArgs += "--local-only" }
+if ($IPv6) { $gatewayArgs += "--ipv6" }
 $gateway = Start-Process -FilePath $gatewayExe -ArgumentList $gatewayArgs -NoNewWindow -PassThru
 $page = "http://127.0.0.1:$Port/"
 if (-not $NoBrowser) {

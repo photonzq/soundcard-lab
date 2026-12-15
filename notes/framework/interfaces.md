@@ -1461,8 +1461,30 @@ the gateway offers it on the network unless told not to.
   one; Windows lists them with `GetAdaptersAddresses`, Linux with `getifaddrs` (`gateway/src/net_addresses.cpp`). With
   `--local-only` the gateway prints `open http://127.0.0.1:PORT/ (this computer only)`, and with one address the page's
   address on it. `gateway/checks/net_addresses_check.cpp` checks these lines and that the list holds no loopback,
-  link-local or repeated address.
-- **IPv4 only.** CivetWeb listens on IPv4 for `0.0.0.0`; a page over IPv6 needs `--host` with an IPv6 address.
+  link-local or repeated address. With IPv6 on every interface (`--ipv6` or `--host ::`) the list goes on with this
+  computer's global (2000::/3) and unique-local (fc00::/7) IPv6 addresses, in brackets: `http://[2001:db8::5]:8765/`.
+  It leaves out the loopback `::1`, the link-local `fe80::` addresses, the temporary addresses that change daily
+  (RFC 4941) and those that are deprecated or not yet usable. Linux reads them from `/proc/net/if_inet6`, whose flags
+  mark the temporary, deprecated and tentative ones (`getifaddrs` gives no flags), and keeps those on interfaces
+  `getifaddrs` lists as up; Windows lists them with `GetAdaptersAddresses`, leaving out tunnels (Teredo, 6to4), the
+  addresses not in the preferred state and those it marks with a random suffix, its temporary ones. With
+  `--local-only --ipv6` the gateway prints `open http://127.0.0.1:PORT/ or http://[::1]:PORT/ (this computer only)`,
+  and with an IPv6 address in `--host` that address in brackets.
+- **IPv6 only when asked.** Without an option the gateway listens on IPv4 alone, as it always did; IPv6 is opt-in, as
+  the user decided. `--ipv6` adds it to the choice above: on every interface one socket takes IPv6 and IPv4 alike
+  (CivetWeb's `+PORT`, with `IPV6_V6ONLY` off), and with `--local-only` the gateway listens on `::1` beside
+  `127.0.0.1`, a socket for each. `--host` also takes an IPv6 address, with or without brackets: `::` (or `[::]`) is
+  every interface on both families, as `--ipv6` is, and any other IPv6 address, `::1` or one of this computer's, is
+  listened on over IPv6 alone. `--ipv6` with the address of one interface (an IPv4 address other than 127.0.0.1) is
+  refused, since there is no IPv6 counterpart to add; so is a host with a comma or a space, which CivetWeb would read
+  as a list. One header, `gateway/src/listen_address.h`, turns the two options into CivetWeb's listening addresses and
+  into the page's address on this computer (`http://[::1]:PORT/` for `--host ::1`, `http://127.0.0.1:PORT/` for every
+  interface), for the gateway and the launcher alike; CivetWeb is built with `USE_IPV6` for it
+  (`gateway/CMakeLists.txt`). The launcher (`soundcardlab --ipv6`), `start.sh --ipv6` and `start.ps1 -IPv6` pass the
+  option on. When the gateway cannot listen it ends with CivetWeb's own reason, such as an address this computer does
+  not have, and with IPv6 asked for it adds that IPv6 needs the address on this computer and IPv6 switched on. A
+  link-local address (`fe80::`) can be listened on with `--host`, but Chromium-based browsers, Edge and Chrome among
+  them, take no zone index in a page's address, so the page is not opened there.
 - **Firewalls.** On Windows, the first start of a gateway program at a new path makes Windows's firewall ask whether to
   let it through; the page on this computer works either way. On Linux a firewall such as ufw or firewalld may need
   the port opened. The checks start the gateway and the package's launcher with `--local-only`, so a run of the checks
