@@ -1489,7 +1489,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Sound level meter with A, C and Z weighting | VA [M1, level-meter]; ARTA [M2, §9.2, p. 170]; Daqarta [M5, dw_ll11]; REW [M6, splmeter.html] | Built | `src/meters.cpp`, the Meters page (Section 23), in dB SPL with the microphone's calibration (Section 29) |
 | Histogram of the samples | Daqarta [M5, dw_0vhh]; partly VA, histograms of readings [M1, uncertainty] | Built | The gateway's own reader of every sample, the Meters page (Section 42) |
 | AM, FM and PM demodulation | Partly Daqarta, an envelope and a phase plotter [M5, dw_0xpp, dw_0o0p] | Built, AM and PM | The lock-in's amplitude and phase against time (Section 22); FM only as the PLL's frequency |
-| Order tracking with a tachometer | Partly Daqarta, an RPM counter and a CPM axis [M5, dw_kkrr, dw_0xcc] | To build | A tachometer channel and resampling against it |
+| Order tracking with a tachometer | Partly Daqarta, an RPM counter and a CPM axis [M5, dw_kkrr, dw_0xcc] | To build; on hold, the user's decision (Section 25) | A tachometer channel and resampling against it |
 | **Generator** | | | |
 | Standard waveforms and noise | VA [M1, generator]; ARTA [M2, §2, pp. 26–27]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | Built | The generator page, `frontend/web/generator.html` |
 | Sweeps | VA [M1, generator]; ARTA [M2, §5, p. 83]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | Built | The generator page |
@@ -3007,7 +3007,8 @@ harmonics of the PLL's phase (Section 22), which on the pulses would be a tracki
 technique the computed order records replaced; the X–Y window draws one input against another (Section 76), an orbit
 without the turn's synchronisation; and the frequency-response page draws Nyquist plots (Section 51.6), the polar
 form of a run-up. Missing are the record resampled at fixed angles of the shaft, the order spectrum and the order map
-on it, the track against RPM with arming by RPM steps, and a check of them on a known signal.
+on it, the track against RPM with arming by RPM steps, and a check of them on a known signal. The user put order
+tracking on hold as not practical for the program.
 
 **Noise relative to full scale needs converting before it can be compared.** The analysers state their noise as a
 density on the most sensitive range or as a floor in each FFT bin; the interface states a dynamic range over 20 Hz to
