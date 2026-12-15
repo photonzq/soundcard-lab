@@ -3148,6 +3148,100 @@ console.log("the X–Y window");
     delete sandbox.performance;
 }
 
+// ---- the 3D waterfall window (framework_plan.md, Section 80; interfaces.md, Section 35) ------------------------------
+// The stand-in window.open gives the X-Y block's window, which records what the page posts to it; the waterfall's
+// messages are told apart by their type.
+console.log("the 3D waterfall window");
+{
+    sandbox.performance = {now: () => clock.t};
+    const lastSent = type => sent.filter(q => q.type === type).at(-1);
+    const wfMessage = (data, origin = "http://127.0.0.1:8765", source = xyWindow) =>
+        (winListeners.message || []).forEach(fn => fn({origin, data, source}));
+    const posts = type => xyPosted.filter(p => p.m && p.m.type === type);
+    // A frame of spectrogram rows (interfaces.md, Section 8): 1025 bins of 23.4375 Hz, 10.67 ms between rows, input 1.
+    const rowsFrame = (nrows, flagBytes, level) => {
+        const bins = 1025, pad = (4 - nrows % 4) % 4;
+        const buf = new ArrayBuffer(56 + nrows + pad + 4 * nrows * bins), dv = new DataView(buf);
+        dv.setUint32(0, 3, true); dv.setUint32(4, 1, true); dv.setUint32(8, bins, true); dv.setUint32(12, 0, true);
+        dv.setFloat64(16, 0, true); dv.setFloat64(24, 48000 / 2048, true);
+        dv.setUint32(32, nrows, true); dv.setUint32(36, 0, true); dv.setFloat64(40, 512 / 48000, true);
+        dv.setFloat64(48, 1.0, true);
+        new Uint8Array(buf, 56, nrows).set(flagBytes);
+        const d = new Float32Array(buf, 56 + nrows + pad, nrows * bins);
+        for (let i = 0; i < d.length; i++) d[i] = level(Math.floor(i / bins));
+        return buf;
+    };
+    elements["show-spectrogram"].checked = false;
+    run("sendViews()");
+    check("3D waterfall: the spectrogram unticked and no window, its rows not asked for (1 = yes)",
+          lastSent("views").spectrogram === false ? 1 : 0, 1, 0);
+    const nOpen = xyOpened.length;
+    fire("sg-3d");
+    check("3D waterfall: the button opens /static/waterfall.html in the window named scm-waterfall (1 = yes)",
+          xyOpened.length - nOpen === 1 && xyOpened.at(-1).url === "/static/waterfall.html" &&
+          xyOpened.at(-1).name === "scm-waterfall" ? 1 : 0, 1, 0);
+    check("3D waterfall: opened, the spectrogram's rows asked for with the spectrogram unticked (1 = yes)",
+          lastSent("views").spectrogram === true ? 1 : 0, 1, 0);
+    const n0 = posts("scm-wf-rows").length;
+    deliver(rowsFrame(3, [0, 1, 0], r => -100 + r));
+    const rp = posts("scm-wf-rows").at(-1);
+    check("3D waterfall: a frame of rows is posted to the window (rows messages)", posts("scm-wf-rows").length - n0, 1, 0);
+    check("3D waterfall: to this page's origin, its flags and data handed over (1 = yes)",
+          rp.origin === "http://127.0.0.1:8765" && rp.transfer && rp.transfer[0] === rp.m.flags.buffer &&
+          rp.transfer[1] === rp.m.data.buffer ? 1 : 0, 1, 0);
+    check("3D waterfall: the rows as they came, 3 of 1025 bins, flags 0 1 0, levels -100 -99 -98 (1 = yes)",
+          rp.m.history === false && rp.m.rows === 3 && rp.m.bins === 1025 && Array.from(rp.m.flags).join() === "0,1,0" &&
+          rp.m.data[0] === -100 && rp.m.data[1025] === -99 && rp.m.data[2 * 1025 + 7] === -98 ? 1 : 0, 1, 0);
+    check("3D waterfall: with the bin width, the row interval and the channel (1 = yes)",
+          rp.m.dx === 48000 / 2048 && Math.abs(rp.m.rowInterval - 512 / 48000) < 1e-15 && rp.m.channel === 0 ? 1 : 0, 1, 0);
+    const sc = run("sgScale()");
+    check("3D waterfall: with the spectrogram's level offset, shift and unit (1 = yes)",
+          rp.m.off === sc.off && rp.m.shift === sc.shift && rp.m.unit === sc.unit ? 1 : 0, 1, 0);
+    check("3D waterfall: with the frequency axis's kind, its ends (0: the default) and the rate (1 = yes)",
+          rp.m.log === (elements.xaxis.value === "log") && rp.m.fLo >= 0 && rp.m.fHi >= 0 &&
+          rp.m.rate === run("inputRate()") ? 1 : 0, 1, 0);
+    // Seven rows of known levels, a break before the third; the window asks for 3 slices of 2 rows each: the newest row
+    // and every 2nd back from it, rows 7, 5 and 3 of the frame, the oldest first, the slice of rows 2 and 3 flagged.
+    deliver(rowsFrame(7, [0, 0, 1, 0, 0, 0, 0], r => -50 - r));
+    const nH = posts("scm-wf-rows").length;
+    wfMessage({type: "scm-wf-hello", seq: 5, slices: 3, every: 2});
+    const hp = posts("scm-wf-rows").at(-1);
+    check("3D waterfall: a hello asking for slices is answered with them (rows messages)",
+          posts("scm-wf-rows").length - nH, 1, 0);
+    check("3D waterfall: marked as the answer to that request (1 = history, seq 5)",
+          hp.m.history === true && hp.m.seq === 5 ? 1 : 0, 1, 0);
+    check("3D waterfall: every 2nd row back from the newest, 3 of them, the oldest first (1 = -52, -54, -56)",
+          hp.m.rows === 3 && hp.m.data.length === 3 * 1025 && hp.m.data[0] === -52 && hp.m.data[1025] === -54 &&
+          hp.m.data[2050] === -56 ? 1 : 0, 1, 0);
+    check("3D waterfall: a slice flagged when one of its 2 rows follows a break (1 = flags 1 0 0)",
+          Array.from(hp.m.flags).join() === "1,0,0" ? 1 : 0, 1, 0);
+    const nC = posts("scm-wf-context").length;
+    wfMessage({type: "scm-wf-hello", seq: 5, slices: 0, every: 2});
+    check("3D waterfall: a hello asking for no slices is answered with the context alone (1 = yes)",
+          posts("scm-wf-context").length - nC === 1 && posts("scm-wf-context").at(-1).m.rate === run("inputRate()") ? 1 : 0,
+          1, 0);
+    const nAll = xyPosted.length;
+    wfMessage({type: "scm-wf-hello", seq: 6, slices: 3, every: 1}, "http://elsewhere.example");
+    check("3D waterfall: a hello from another origin is not answered (messages)", xyPosted.length - nAll, 0, 0);
+    wfMessage({type: "scm-wf-bye"});
+    check("3D waterfall: a bye: the rows no longer asked for, the spectrogram unticked (1 = yes)",
+          lastSent("views").spectrogram === false ? 1 : 0, 1, 0);
+    const nR = posts("scm-wf-rows").length;
+    deliver(rowsFrame(1, [0], () => -60));
+    check("3D waterfall: gone, no rows posted (rows messages)", posts("scm-wf-rows").length - nR, 0, 0);
+    wfMessage({type: "scm-wf-hello", seq: 7, slices: 0, every: 1});
+    check("3D waterfall: a hello finds the window again, the rows asked for (1 = yes)",
+          lastSent("views").spectrogram === true ? 1 : 0, 1, 0);
+    clock.t += 4000;  // no hello for 4 s: the window counts as gone
+    run("wfCheck()");
+    check("3D waterfall: no hello for 3 s, the rows no longer asked for (1 = yes)",
+          lastSent("views").spectrogram === false ? 1 : 0, 1, 0);
+    elements["show-spectrogram"].checked = true;
+    run("sendViews()");
+    run("wfWin = null");  // the later blocks run without the window and the clock
+    delete sandbox.performance;
+}
+
 (async () => {
     console.log("deflated persistence pictures");
     const settle = async () => { for (let i = 0; i < 100; i++) await new Promise(r => setImmediate(r)); };

@@ -76,13 +76,13 @@ check("  and not the page's (0)", yes(R.mine(tagged("record.message", 21), "reco
 check("  the panel shows a state without replies as before (1)", yes(P.mine(untagged, "record.message")), 1, 0);
 
 // ---- the pages -----------------------------------------------------------------------------------------------------
-console.log("the ten pages and the X–Y window");
+console.log("the ten pages, the X–Y window and the 3D waterfall");
 const pages = fs.readdirSync(WEB).filter(f => f.endsWith(".html")).sort();
-check("pages in web/ (ten and the X–Y window)", pages.length, 11, 0);
-// The X-Y window (interfaces.md, Section 33) has no connection to the gateway of its own: the main page hands it its
-// traces and pictures, and the header keeps its own connection, which never takes a page message. So it loads no
-// replies.js, and its script opens no WebSocket.
-const NO_CONNECTION = {"xy.html": "xy.js"};
+check("pages in web/ (ten and the two windows)", pages.length, 12, 0);
+// The X-Y window and the 3D waterfall (interfaces.md, Sections 33 and 35) have no connection to the gateway of their
+// own: the main page hands them its traces, pictures and spectrogram rows, and the header keeps its own connection,
+// which never takes a page message. So they load no replies.js, and their scripts open no WebSocket.
+const NO_CONNECTION = {"xy.html": "xy.js", "waterfall.html": "waterfall.js"};
 for (const [page, script] of Object.entries(NO_CONNECTION)) {
     const html = fs.readFileSync(path.join(WEB, page), "utf8"), js = fs.readFileSync(path.join(WEB, script), "utf8");
     check(`${page}: no connection of its own (${script} opens no WebSocket) and no replies.js (1 = yes)`,

@@ -1,0 +1,352 @@
+// Runs the 3D waterfall window's script (web/waterfall.js, with display.js, plot.js, units.js and colormaps.js) in
+// Node against stand-ins for the browser's document, its canvases and the main page that opened the window, feeds it
+// the main page's messages (notes/framework/interfaces.md, Section 35) and checks what it asks for, the slices it
+// keeps, the geometry of the plan's Eqs. (295) and (296), and the drawing calls of design B (framework_plan.md,
+// Section 80.3): the picture copied one step toward the front, the new slice drawn behind what is there with
+// destination-over, its stroke before its fill, and every slice drawn again, back to front, at the times the plan
+// gives. No browser is used; the drawing calls are recorded, not rendered.
+//
+//     node frontend/checks/waterfall_page_check.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const WEB = path.join(__dirname, "..", "web");
+const ORIGIN = "http://127.0.0.1:8765";
+const failed = [];
+function check(name, value, reference, tolerance) {
+    const err = Math.abs(value - reference), ok = err <= tolerance;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
+}
+const yes = b => (b ? 1 : 0);
+
+// ---- stand-ins ----------------------------------------------------------------------------------------------------
+// A colour reads as its CSS variable's name (getComputedStyle below), and a 1-pixel canvas filled with it reads back
+// these values (waterfall.js, cssRgb).
+const RGB = {"--plot": [255, 255, 255], "--ch1": [0, 120, 212], "--ch2": [196, 43, 28], "--marker": [202, 80, 16]};
+function mockContext(canvas) {
+    const ops = [];  // every call: {name, args, op (the compositing operation), fill, stroke}
+    const t = {globalCompositeOperation: "source-over", fillStyle: "", strokeStyle: "", lineWidth: 1,
+               imageSmoothingEnabled: true, font: "", textAlign: "", textBaseline: "", lineJoin: ""};
+    return new Proxy(t, {
+        get(target, k) {
+            if (k === "ops") return ops;
+            if (k === "canvas") return canvas;
+            if (k in target) return target[k];
+            if (k === "measureText") return text => ({width: 7 * String(text).length});
+            if (k === "getImageData") return () => ({data: Uint8ClampedArray.from([...(RGB[target.fillStyle] || [0, 0, 0]), 255])});
+            if (k === "createLinearGradient") return (...args) => {
+                const g = {args, stops: [], addColorStop(o, c) { this.stops.push([o, c]); }};
+                ops.push({name: "createLinearGradient", args, op: target.globalCompositeOperation});
+                return g;
+            };
+            return (...args) => {
+                ops.push({name: k, args, op: target.globalCompositeOperation, fill: target.fillStyle,
+                          stroke: target.strokeStyle});
+            };
+        },
+        set(target, k, v) { target[k] = v; return true; },
+    });
+}
+const canvases = [];
+function mockCanvas(w, h) {
+    const c = {width: 0, height: 0, offsetParent: {}, style: {},
+               getBoundingClientRect: () => ({left: 0, top: 0, width: w, height: h}), _l: {},
+               addEventListener(type, fn) { (this._l[type] = this._l[type] || []).push(fn); }};
+    c.getContext = () => (c.ctx = c.ctx || mockContext(c));
+    canvases.push(c);
+    return c;
+}
+
+// The window's elements from waterfall.html: each id, a list with its options and the option selected.
+const html = fs.readFileSync(path.join(WEB, "waterfall.html"), "utf8");
+const elements = {};
+function element(id, init) {
+    const el = Object.assign({id, value: "", hidden: false, disabled: false, textContent: "", className: "", title: "",
+                              dataset: {}, style: {}, _l: {},
+                              classList: {toggle(cls, on) { el.className = on ? cls : ""; }, add() {}, remove() {}},
+                              addEventListener(type, fn) { (this._l[type] = this._l[type] || []).push(fn); },
+                              dispatchEvent(ev) { for (const fn of this._l[ev.type] || []) fn(ev); return true; },
+                              click() { this.dispatchEvent({type: "click"}); }}, init || {});
+    return el;
+}
+for (const m of html.matchAll(/<(\w+)\b[^>]*\bid="([\w-]+)"[^>]*>/g)) {
+    const [whole, tag, id] = m;
+    if (tag === "canvas") { elements[id] = mockCanvas(920, 520); continue; }
+    const el = element(id, {hidden: /\bhidden\b/.test(whole)});
+    if (tag === "select") {
+        const body = html.slice(m.index, html.indexOf("</select>", m.index));
+        el.options = [...body.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)]
+            .map(o => ({value: o[1], text: o[3], selected: !!o[2]}));
+        el.value = (el.options.find(o => o.selected) || el.options[0]).value;
+    }
+    elements[id] = el;
+}
+
+const posted = [], listeners = {}, rafs = [], timeouts = [], intervals = [], clock = {t: 50000};
+const opener = {closed: false, postMessage: (m, origin) => posted.push({m, origin})};
+const win = {opener, closed: false, devicePixelRatio: 1, close() { this.closed = true; },
+             addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); }};
+const sandbox = {
+    console, Math, JSON, Object, Array, Map, Set, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Int32Array,
+    Uint32Array, Number, String, Proxy, Infinity, NaN, parseFloat, parseInt, isFinite, Error, Symbol, Promise,
+    window: win, devicePixelRatio: 1,
+    document: {getElementById: id => elements[id] || null,
+               createElement: tag => (tag === "canvas" ? mockCanvas(0, 0) : element("created")),
+               documentElement: {}, addEventListener() {}, hidden: false},
+    getComputedStyle: () => ({getPropertyValue: name => name, backgroundColor: "rgb(255, 255, 255)"}),
+    ResizeObserver: class { observe() {} },
+    requestAnimationFrame: cb => { rafs.push(cb); return rafs.length; },
+    setTimeout: fn => { timeouts.push(fn); return timeouts.length; }, clearTimeout: () => {},
+    setInterval: fn => { intervals.push(fn); return intervals.length; },
+    performance: {now: () => clock.t},
+    location: {origin: ORIGIN, pathname: "/static/waterfall.html"},
+    Event: function (type) { this.type = type; },
+};
+vm.createContext(sandbox);
+for (const f of ["display.js", "plot.js", "units.js", "colormaps.js", "waterfall.js"])
+    vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+const run = code => vm.runInContext(code, sandbox);
+// The timers and animation frames the page asked for, run until none is left.
+function flush() {
+    for (let i = 0; i < 100 && (rafs.length || timeouts.length); i++) {
+        for (const fn of timeouts.splice(0)) fn();
+        for (const fn of rafs.splice(0)) fn(clock.t);
+    }
+}
+const deliver = (data, origin = ORIGIN) => { (listeners.message || []).forEach(fn => fn({origin, data, source: opener})); flush(); };
+const setSel = (id, v) => { elements[id].value = String(v); elements[id].dispatchEvent({type: "change"}); flush(); };
+const hellos = () => posted.filter(p => p.m.type === "scm-wf-hello");
+
+// The main page's context (interfaces.md, Section 35.2) and its rows: 1025 bins of 23.4375 Hz (a 2048-point FFT at
+// 48 kHz), 10.67 ms between rows, input 1. Row r is flat at its level plus a peak of +40 dB at bin 100 (2.34 kHz).
+const CONTEXT = {rate: 48000, off: 0, shift: 0, unit: "dBFS", log: true, fLo: 0, fHi: 0, fftWindow: "Hann", held: false};
+const BINS = 1025, DX = 48000 / 2048, RI = 512 / 48000;
+function rowsMsg(levels, flags, extra) {
+    const data = new Float32Array(levels.length * BINS);
+    levels.forEach((v, r) => { data.fill(v, r * BINS, (r + 1) * BINS); data[r * BINS + 100] = v + 40; });
+    return Object.assign({type: "scm-wf-rows", history: false, seq: 0, bins: BINS, dx: DX, rowInterval: RI, channel: 0,
+                          rows: levels.length, flags: Uint8Array.from(flags || levels.map(() => 0)), data}, CONTEXT,
+                         extra || {});
+}
+const picOps = () => run("pic").cx.ops;
+const sliceLevel = k => run(`slices[${k}].data[0]`);
+
+// ---- the first hello ------------------------------------------------------------------------------------------------
+console.log("the first hello");
+flush();
+let h = hellos();
+check("one hello once the script and the settings have run (hellos)", h.length, 1, 0);
+check("  it asks for 60 slices of 1 row each, request 1, at the page's origin (1 = yes)",
+      yes(h[0].m.slices === 60 && h[0].m.every === 1 && h[0].m.seq === 1 && h[0].origin === ORIGIN), 1, 0);
+
+// ---- the answer: the slices from the rows the main page keeps -----------------------------------------------------------
+console.log("the answer to the request");
+deliver(rowsMsg([-100, -90, -80, -70, -60], [0, 0, 1, 0, 0], {history: true, seq: 1}));
+check("the answer's five slices kept (slices)", run("slices.length"), 5, 0);
+check("  the newest first: slice 0 is the answer's last row (dBFS)", sliceLevel(0), -60, 0);
+check("  slice 2, the third row, flagged as following a break (1 = yes)",
+      yes(run("slices[2].brk") === true && run("slices[1].brk") === false), 1, 0);
+const P = run("plot"), g = run("geometry(plot)");
+const W = Math.round(P.pw), H = Math.round(P.ph), hs = Math.round(0.55 * H), dy = Math.floor((H - hs) / 59);
+check("geometry: the picture is the plot area in device pixels (px, W + H)", g.W + g.H, W + H, 0);
+check("geometry: a slice takes round(0.55 H) (px)", g.hs, hs, 0);
+check("geometry: dy = floor((H - hs) / (N - 1)), Eq. (296) with the floor (px)", g.dy, dy, 0);
+check("geometry: at 45 degrees dx = round(dy tan 45) = dy (px)", g.dx, dy, 0);
+check("geometry: the front slice's columns Mw = W - (N - 1) dx (px)", g.Mw, W - 59 * dy, 0);
+check("geometry: the newest slice's baseline (N - 1) dy above the last row (px)", g.y0, H - 1 - 59 * dy, 0);
+check("geometry: the stack and a slice fit the height (1 = yes)", yes(g.y0 - g.hs >= 0), 1, 0);
+let ops = picOps();
+const fills = ops.filter(o => o.name === "fill"), strokes = ops.filter(o => o.name === "stroke");
+check("first draw: every slice drawn, five fills and five strokes (count)", fills.length + strokes.length, 10, 0);
+check("  back to front with source-over (1 = yes)", yes(ops.every(o => o.op === "source-over")), 1, 0);
+const order = ops.filter(o => o.name === "fill" || o.name === "stroke").map(o => o.name[0]).join("");
+check(`  each slice's fill before its stroke ("${order}"; 1 = fsfsfsfsfs)`, yes(order === "fsfsfsfsfs"), 1, 0);
+const starts = ops.filter(o => o.name === "moveTo").map(o => o.args);
+const want = k => [(59 - k) * g.dx, g.y0 + k * g.dy + 0.5];
+check("  slice 0 (the newest) at the back, its area from ((N - 1) dx, y0) (1 = yes)",
+      yes(starts[0][0] === want(0)[0] && starts[0][1] === want(0)[1]), 1, 0);
+check("  slice 4 one step in front of slice 3: (-dx, +dy) (1 = yes)",
+      yes(starts[8][0] - starts[6][0] === -g.dx && starts[8][1] - starts[6][1] === g.dy), 1, 0);
+check("  slice 2 (after a break) stroked in the marker colour, the others in channel 1's (1 = yes)",
+      yes(strokes[2].stroke === "--marker" && strokes[0].stroke === "--ch1" && strokes[4].stroke === "--ch1"), 1, 0);
+check("  filled with channel 1's colour at 15 % over the background (1 = rgb(217, 235, 249))",
+      yes(fills[0].fill === "rgb(217, 235, 249)"), 1, 0);
+const vis = elements.wf.ctx.ops, blit = vis.filter(o => o.name === "drawImage").at(-1);
+check("the picture drawn into the plot area at its CSS size (1 = yes)",
+      yes(blit && blit.args[0] === run("pic").cv && blit.args[1] === P.m.l && blit.args[2] === P.m.t &&
+          blit.args[3] === g.W && blit.args[4] === g.H), 1, 0);
+const texts = () => vis.filter(o => o.name === "fillText").map(o => String(o.args[0]));
+check("labels: the time of the newest slice, 0 ms, and the level unit (1 = yes)",
+      yes(texts().includes("0 ms") && texts().includes("dBFS") && texts().includes("Hz")), 1, 0);
+check("side panel: 5 of 60 slices, one every 10.7 ms (1 = yes)",
+      yes(elements["wf-info"].textContent.startsWith("5 of 60 slices, one every 10.7 ms")), 1, 0);
+check("side panel: input 1, the FFT length and the window (1 = yes)",
+      yes(elements["wf-source"].textContent === "Input 1, 2048-point FFT, Hann"), 1, 0);
+
+// ---- a new slice: design B --------------------------------------------------------------------------------------------
+console.log("a new slice, design B");
+const before = run("pic"), spareBefore = run("spare");
+deliver(rowsMsg([-50]));
+const after = run("pic");
+check("the picture and the spare canvas swapped (1 = yes)", yes(after === spareBefore && run("spare") === before), 1, 0);
+ops = after.cx.ops;
+const copy = ops.filter(o => o.name === "drawImage");
+check("the picture copied once (copies)", copy.length, 1, 0);
+check("  from the old picture, one step toward the front: (-dx, +dy) (1 = yes)",
+      yes(copy[0].args[0] === before.cv && copy[0].args[1] === -g.dx && copy[0].args[2] === g.dy &&
+          copy[0].op === "source-over"), 1, 0);
+check("  after the spare was cleared (1 = yes)", yes(ops.findIndex(o => o.name === "clearRect") < ops.indexOf(copy[0])), 1, 0);
+const late = ops.slice(ops.indexOf(copy[0]) + 1).filter(o => o.name === "fill" || o.name === "stroke");
+check(`the new slice: its stroke, then its fill ("${late.map(o => o.name).join(", ")}"; 1 = stroke, fill)`,
+      yes(late.length === 2 && late[0].name === "stroke" && late[1].name === "fill"), 1, 0);
+check("  both behind what is there: destination-over (1 = yes)",
+      yes(late.every(o => o.op === "destination-over")), 1, 0);
+const newStart = ops.slice(ops.indexOf(copy[0]) + 1).find(o => o.name === "moveTo");
+check("  at the back: its curve from x = (N - 1) dx + 0.5 (px)", newStart.args[0], 59 * g.dx + 0.5, 0);
+check("  the context left at source-over (1 = yes)", yes(after.cx.globalCompositeOperation === "source-over"), 1, 0);
+check("six slices, the new one first (slices, dBFS)", run("slices.length") * 1000 + sliceLevel(0), 6 * 1000 - 50, 0);
+check("only one slice drawn for it: no repaint (fills on the new picture)", ops.filter(o => o.name === "fill").length, 1, 0);
+
+// ---- every slice again after N slices added so ----------------------------------------------------------------------
+console.log("every slice again once N slices have been added");
+setSel("wf-slices", 20);
+check("20 slices: a hello asks for 20 more from the main page (slices asked)", hellos().at(-1).m.slices, 20, 0);
+deliver(rowsMsg(Array.from({length: 19}, (_, i) => -45 + i)));
+let shifts = 0;
+for (const c of canvases) if (c.ctx) shifts += c.ctx.ops.filter(o => o.name === "drawImage" && o.args[1] < 0).length;
+const sinceRep = run("sinceRepaint");
+check("after the change every slice was drawn again, then 19 new slices each shifted (since the repaint)",
+      sinceRep, 19, 0);
+deliver(rowsMsg([-20]));
+check("the 20th: every slice drawn again instead (since the repaint)", run("sinceRepaint"), 0, 0);
+check("  the 20 slices of the stack, back to front with source-over (fills)",
+      run("pic").cx.ops.filter(o => o.name === "fill" && o.op === "source-over").length >= 20 ? 20 : -1, 20, 0);
+check("  the stack holds N = 20 slices (slices)", run("slices.length"), 20, 0);
+
+// ---- every slice again once the slices stop ---------------------------------------------------------------------------
+console.log("the slices stop");
+const fillsBefore = run("pic").cx.ops.filter(o => o.name === "fill").length;
+clock.t += 1500;
+intervals.forEach(fn => fn());
+flush();
+check("1.5 s without a slice: every slice drawn again once (fills added)",
+      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, 20, 0);
+intervals.forEach(fn => fn());
+flush();
+check("  and not again at the next second (fills added)",
+      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, 20, 0);
+check("  the hello goes on each second (1 = yes)", yes(hellos().length >= 4), 1, 0);
+clock.t += 3000;
+deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
+run("requestDraw.now('wf')");
+check("no row for 3 s: the plot marked stale (1 = yes)", yes(texts().some(t => /no new row for 3 s/.test(t))), 1, 0);
+deliver(Object.assign({type: "scm-wf-context"}, CONTEXT, {held: true}));
+run("requestDraw.now('wf')");
+check("held by the main page: the plot marked held (1 = yes)", yes(texts().includes("held")), 1, 0);
+deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
+
+// ---- the look ----------------------------------------------------------------------------------------------------------
+console.log("the look");
+setSel("wf-draw", "lines");
+run("requestDraw.now('wf')");
+ops = run("pic").cx.ops;
+const lastRepaint = ops.slice(ops.map(o => o.name).lastIndexOf("clearRect"));
+check("lines: every slice filled with the plot's background beneath its line (1 = yes)",
+      yes(lastRepaint.filter(o => o.name === "fill").every(o => o.fill === "rgb(255, 255, 255)")), 1, 0);
+setSel("wf-colour", "map");
+check("by level: the colour map's row shown (1 = yes)", yes(elements["wf-cmap-row"].hidden === false), 1, 0);
+run("requestDraw.now('wf')");
+ops = run("pic").cx.ops;
+const grads = ops.slice(ops.map(o => o.name).lastIndexOf("clearRect")).filter(o => o.name === "createLinearGradient");
+check("by level: a gradient per slice for the line, lines filled plain (gradients)", grads.length, 20, 0);
+const g20 = run("geometry(plot)");  // the stack of 20 slices
+check("  from the newest slice's baseline up to the top of its height (1 = yes)",
+      yes(grads[0].args[0] === 0 && grads[0].args[1] === g20.y0 && grads[0].args[3] === g20.y0 - g20.hs), 1, 0);
+setSel("wf-draw", "filled");
+run("requestDraw.now('wf')");
+ops = run("pic").cx.ops;
+check("by level, filled: two gradients per slice, line and fill (gradients)",
+      ops.slice(ops.map(o => o.name).lastIndexOf("clearRect")).filter(o => o.name === "createLinearGradient").length, 40, 0);
+setSel("wf-colour", "channel");
+
+// ---- the floor and the scale ----------------------------------------------------------------------------------------------
+console.log("the floor and the scale");
+const hOf = level => run(`heights({data: new Float32Array(${BINS}).fill(${level})}, columns(geometry(plot)), scale(), new Float32Array(4))[0]`);
+check("no floor: -130 dBFS at (-130 + 140) / 140 of the height", hOf(-130), 10 / 140, 1e-6);
+setSel("wf-floor", "-120");
+check("floor -120 dBFS: -130 dBFS at the baseline", hOf(-130), 0, 0);
+check("  -110 dBFS still at (-110 + 140) / 140: the scale stays", hOf(-110), 30 / 140, 1e-6);
+setSel("wf-floor", "none");
+deliver(Object.assign({type: "scm-wf-context"}, CONTEXT, {shift: 20, unit: "dBV", off: 7}));
+check("the main page's units: the lists relabelled, 0 dBFS as 20 dBV (1 = yes)",
+      yes(elements["wf-top"].options.find(o => o.value === "0").text === "20 dBV"), 1, 0);
+check("  the scale's ends moved by the shift (dB, top + bottom)", run("scale().top + scale().bottom"), 20 + (-120), 0);
+check("  a row's level shows plus the offset: -147 dBFS at the bottom of the scale", run(
+      `heights({data: new Float32Array(${BINS}).fill(-127.0001)}, columns(geometry(plot)), scale(), new Float32Array(4))[0]`),
+      0, 1e-5);
+deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
+elements["wf-top-dn"].click();
+flush();
+check("the heading's Top: - steps the list from 0 to -20 dBFS (dB)", parseFloat(elements["wf-top"].value), -20, 0);
+check("  its box shows it (1 = -20)", yes(elements["wf-top-val"].textContent === "-20"), 1, 0);
+setSel("wf-top", "0");
+
+// ---- the angle --------------------------------------------------------------------------------------------------------
+console.log("the angle");
+setSel("wf-angle", "0");
+const g0 = run("geometry(plot)");
+check("0 degrees: dx = 0, the slices straight above each other, the axis the whole width (px)", g0.dx * 1e6 + g0.Mw, g0.W, 0);
+setSel("wf-angle", "60");
+const g60 = run("geometry(plot)");
+check("60 degrees: dx = round(dy tan 60) (px)", g60.dx, Math.round(g60.dy * Math.tan(Math.PI / 3)), 0);
+check("  the angle drawn, atan(dx / dy) (degrees)", g60.angle, Math.atan2(g60.dx, g60.dy) * 180 / Math.PI, 1e-12);
+setSel("wf-angle", "45");
+
+// ---- the rows per slice and the requests --------------------------------------------------------------------------------
+console.log("the rows per slice");
+setSel("wf-every", "5");
+h = hellos().at(-1).m;
+check("5 rows per slice: a new request asks for 20 slices of 5 rows (1 = yes)", yes(h.slices === 20 && h.every === 5), 1, 0);
+const seq = h.seq, nSlices = run("slices.length");
+deliver(rowsMsg([-99, -98], [0, 0], {history: true, seq: seq - 1}));
+check("an answer to an older request is ignored (slices)", run("slices.length"), nSlices, 0);
+deliver(rowsMsg([-99, -98], [0, 0], {history: true, seq}));
+check("the answer to this one rebuilds the stack, even with fewer slices (slices)", run("slices.length"), 2, 0);
+deliver(rowsMsg([-10, -11, -12, -13, -14]));
+check("five new rows make one slice, the fifth (slices, dBFS)", run("slices.length") * 1000 + sliceLevel(0), 3 * 1000 - 14, 0);
+deliver(rowsMsg([-15, -16, -17, -18], [0, 1, 0, 0]));
+check("four more rows make none yet (slices)", run("slices.length"), 3, 0);
+deliver(rowsMsg([-19]));
+check("the fifth makes a slice, flagged for the break among its rows (1 = yes)",
+      yes(run("slices.length") === 4 && sliceLevel(0) === -19 && run("slices[0].brk") === true), 1, 0);
+setSel("wf-every", "1");
+deliver(rowsMsg([-30], [0], {channel: 1}));
+check("rows of another channel start the stack again (slices)", run("slices.length"), 1, 0);
+check("  drawn in that channel's colour (1 = yes)",
+      yes(run("pic").cx.ops.filter(o => o.name === "stroke").at(-1).stroke === "--ch2"), 1, 0);
+
+// ---- Clear, other origins, the opener -------------------------------------------------------------------------------------
+console.log("Clear and the opener");
+elements["wf-clear"].click();
+flush();
+check("Clear empties the stack (slices)", run("slices.length"), 0, 0);
+run("requestDraw.now('wf')");
+check("  and the plot waits for rows (1 = yes)",
+      yes(texts().some(t => t.startsWith("Waiting for the spectrogram's rows"))), 1, 0);
+deliver(rowsMsg([-40]), "http://elsewhere.example");
+check("rows from another origin are ignored (slices)", run("slices.length"), 0, 0);
+deliver(rowsMsg([-40]));
+check("rows from the main page's origin start it again (slices)", run("slices.length"), 1, 0);
+(listeners.pagehide || []).forEach(fn => fn({}));
+check("closing: a bye to the main page (1 = yes)", yes(posted.at(-1).m.type === "scm-wf-bye"), 1, 0);
+opener.closed = true;
+intervals.forEach(fn => fn());
+check("the main page closed: the window closes itself (1 = yes)", yes(win.closed === true), 1, 0);
+check("  and says so where the browser keeps it open (1 = yes)",
+      yes(elements["wf-message"].textContent === "The main page is closed: no new rows come."), 1, 0);
+
+console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+process.exit(failed.length ? 1 : 0);

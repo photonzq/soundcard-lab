@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D waterfall</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+/* Layout only (notes/framework/interfaces.md, Section 35): one plot beside a narrow side panel. */
+.wf-plots .plot { min-height: 240px; }
+.wf-row { grid-column: 1 / -1; }
+.wf-row .form { margin: 0; }
+/* The heading's scale controls go onto a second line in a narrow window rather than overflow the panel; its parts keep
+   their sizes, so a line of it moves only when the window's width changes. */
+.wf-plots .plot-head { flex-wrap: wrap; row-gap: 2px; }
+</style>
+</head>
+<body>
+<header>
+    <h1>3D waterfall</h1>
+    <nav class="page-links" aria-label="Pages">
+        <a href="/" target="scm-main">Scope and spectrum</a>
+        <a href="/generator" target="scm-generator">Generator</a>
+        <a href="/lockin" target="scm-lockin">Lock-in</a>
+        <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/sweeps" target="scm-sweeps">Sweeps</a>
+        <a href="/impedance" target="scm-impedance">Impedance</a>
+        <a href="/meters" target="scm-meters">Meters</a>
+        <a href="/files" target="scm-files">Files</a>
+        <a href="/filters" target="scm-filters">Filters</a>
+        <a href="/calibration" target="scm-calibration">Calibration</a>
+    </nav>
+    <div class="header-end">
+        <span id="hdr-output" class="output-icon output-none" role="status" title="Connecting to the gateway" aria-label="Connecting to the gateway">&#xE74F;</span>
+        <button type="button" class="stop-engine">Stop output</button>
+    </div>
+    <div class="header-line">
+        <span id="status" title="connecting to the gateway">connecting to the gateway</span>
+        <span id="hdr-clip-in" class="small status-error clip-badge off" role="status">Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge off" role="status">Output clipping</span>
+        <span class="stop-message small" role="status"></span>
+    </div>
+</header>
+<main>
+    <section class="plots wf-plots">
+        <div class="panel plot" id="wf-panel">
+            <div class="plot-head"><h2>3D waterfall</h2><button type="button" class="info" id="wf-plot-about-i" data-info="wf-plot-about" aria-label="Information">&#xE946;</button><span id="wf-plot-about" class="info-pop" popover="manual">The main page's spectrogram rows drawn one behind another in an oblique view, as the SR785's waterfall: the newest slice at the back, at the top right, and each older one a step further toward the front, at the bottom left, so that a component at a constant frequency forms a ridge across the slices. Each slice is the spectrum of one row of the spectrogram's channel, with its FFT length, window and overlap, taken every so many rows. The frequency axis is the main page's, along the front slice; the level scale stands at the front slice's left edge, and the times at the slices' right ends count back from the newest. A new slice moves the picture one step toward the front and is drawn behind what is there; every slice is drawn again after a change of the settings, once the stack has moved on by all its slices, and when no new slice has come for a second.</span>
+                <span class="scales">
+                    <span class="scale small"><span>Top</span>
+                        <button type="button" id="wf-top-dn" title="Lower top of the level scale" aria-label="Lower top of the level scale">&minus;</button>
+                        <span id="wf-top-val" class="fw" style="width: 4ch"></span>
+                        <button type="button" id="wf-top-up" title="Higher top of the level scale" aria-label="Higher top of the level scale">+</button>
+                    </span>
+                    <span class="scale small"><span>Bottom</span>
+                        <button type="button" id="wf-bottom-dn" title="Lower bottom of the level scale" aria-label="Lower bottom of the level scale">&minus;</button>
+                        <span id="wf-bottom-val" class="fw" style="width: 5ch"></span>
+                        <button type="button" id="wf-bottom-up" title="Higher bottom of the level scale" aria-label="Higher bottom of the level scale">+</button>
+                    </span>
+                </span></div>
+            <canvas id="wf" aria-label="Spectra drawn one behind another"></canvas>
+        </div>
+    </section>
+    <aside>
+        <div class="panel">
+            <h2>Slices<button type="button" class="info" id="wf-slices-about-i" data-info="wf-slices-about" aria-label="Information">&#xE946;</button><span id="wf-slices-about" class="info-pop" popover="manual">Slices: how many spectra the stack shows. One slice every: a slice is the newest row each time so many rows of the spectrogram have come, the others left out, as the SR785 skips records; the time between slices is that many row intervals. Angle: the stack's lean from the vertical, toward the right at the back. Height: the share of the plot's height one slice takes; the steps between the slices take the rest. Both steps are whole pixels, so that moving the picture by one step copies it exactly, and the angle drawn is the nearest those pixels allow. Clear starts the stack again from the next row; a change of the count or of the rows per slice fills it again from the rows the main page keeps.</span></h2>
+            <div class="form">
+                <label for="wf-slices">Slices</label>
+                <select id="wf-slices" data-persist>
+                    <option value="20">20</option>
+                    <option value="40">40</option>
+                    <option value="60" selected>60</option>
+                    <option value="100">100</option>
+                    <option value="200">200</option>
+                </select>
+                <label for="wf-every">One slice every</label>
+                <select id="wf-every" data-persist>
+                    <option value="1" selected>1 row</option>
+                    <option value="2">2 rows</option>
+                    <option value="5">5 rows</option>
+                    <option value="10">10 rows</option>
+                    <option value="20">20 rows</option>
+                </select>
+                <label for="wf-angle">Angle</label>
+                <select id="wf-angle" data-persist>
+                    <option value="0">0° (straight up)</option>
+                    <option value="20">20°</option>
+                    <option value="30">30°</option>
+                    <option value="45" selected>45°</option>
+                    <option value="60">60°</option>
+                </select>
+                <label for="wf-height">Height</label>
+                <select id="wf-height" data-persist>
+                    <option value="30">30 %</option>
+                    <option value="40">40 %</option>
+                    <option value="55" selected>55 %</option>
+                    <option value="70">70 %</option>
+                </select>
+            </div>
+            <div class="buttons"><button type="button" id="wf-clear">Clear</button></div>
+            <p id="wf-info" class="small value msg-line"></p>
+            <p id="wf-source" class="small value msg-line"></p>
+            <p id="wf-message" class="small msg-line-2 status-warning"></p>
+        </div>
+        <div class="panel">
+            <h2>Look<button type="button" class="info" id="wf-look-about-i" data-info="wf-look-about" aria-label="Information">&#xE946;</button><span id="wf-look-about" class="info-pop" popover="manual">Draw: each slice filled down to its baseline, or as a line whose hidden parts are removed, the slice then filled with the plot's background beneath its line; both hide what lies behind them. Colouring: the channel's colour, or the level through a colour map, from the bottom of the level scale to its top. Floor: levels below it are drawn at the baseline, so that the noise floor does not clutter the slices, as the SR785's threshold does; the scale itself stays. Top and Bottom: the level scale, as the spectrogram's colour scale, in the units the main page shows. A slice whose rows include a break in the data is drawn in the marker colour.</span></h2>
+            <div class="form">
+                <label for="wf-draw">Draw</label>
+                <select id="wf-draw" data-persist>
+                    <option value="filled" selected>Filled</option>
+                    <option value="lines">Lines, hidden parts removed</option>
+                </select>
+                <label for="wf-colour">Colouring</label>
+                <select id="wf-colour" data-persist>
+                    <option value="channel" selected>The channel's colour</option>
+                    <option value="map">By level</option>
+                </select>
+                <div class="wf-row" id="wf-cmap-row" hidden>
+                    <div class="form">
+                        <label for="wf-cmap">Colour map</label>
+                        <select id="wf-cmap" data-persist>
+                            <option value="viridis" selected>viridis</option>
+                            <option value="magma">magma</option>
+                            <option value="inferno">inferno</option>
+                            <option value="cividis">cividis</option>
+                            <option value="plasma">plasma</option>
+                            <option value="turbo">turbo</option>
+                        </select>
+                    </div>
+                </div>
+                <label for="wf-floor">Floor</label>
+                <select id="wf-floor" data-persist>
+                    <option value="none" selected>None</option>
+                    <option value="-160">-160 dBFS</option>
+                    <option value="-140">-140 dBFS</option>
+                    <option value="-120">-120 dBFS</option>
+                    <option value="-100">-100 dBFS</option>
+                    <option value="-80">-80 dBFS</option>
+                    <option value="-60">-60 dBFS</option>
+                </select>
+                <label for="wf-top">Top</label>
+                <select id="wf-top" data-persist>
+                    <option value="0" selected>0 dBFS</option>
+                    <option value="-20">-20 dBFS</option>
+                    <option value="-40">-40 dBFS</option>
+                    <option value="-60">-60 dBFS</option>
+                </select>
+                <label for="wf-bottom">Bottom</label>
+                <select id="wf-bottom" data-persist>
+                    <option value="-200">-200 dBFS</option>
+                    <option value="-180">-180 dBFS</option>
+                    <option value="-160">-160 dBFS</option>
+                    <option value="-140" selected>-140 dBFS</option>
+                    <option value="-120">-120 dBFS</option>
+                    <option value="-100">-100 dBFS</option>
+                    <option value="-80">-80 dBFS</option>
+                </select>
+            </div>
+        </div>
+    </aside>
+</main>
+<script src="/static/display.js"></script>
+<script src="/static/settings.js"></script>
+<script src="/static/plot.js"></script>
+<script src="/static/units.js"></script>
+<script src="/static/colormaps.js"></script>
+<script src="/static/waterfall.js"></script>
+<script src="/static/header.js"></script>
+</body>
+</html>

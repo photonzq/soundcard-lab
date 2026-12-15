@@ -1,0 +1,531 @@
+"use strict";
+// The 3D waterfall (notes/framework/framework_plan.md, Section 80; interfaces.md, Section 35): the main page's
+// spectrogram rows drawn one behind another in an oblique view, the newest slice at the back (top right) and each older
+// one a step (-dx, dy) of whole device pixels toward the front (bottom left), the plan's Eqs. (295) and (296). The main
+// page opens this page in a window of its own (/static/waterfall.html) and hands it every spectrogram row it receives
+// with window.postMessage (app.js, the 3D waterfall window), with the level offset, the unit and the frequency axis it
+// shows them with; this page never asks the gateway for anything. While the window is open the main page asks for the
+// spectrogram's rows even with its spectrogram unticked.
+//
+// Drawing (plan Section 80.3, design B): the slices are kept as a picture of the plot area's device pixels with a
+// transparent background. A new slice copies the picture one step toward the front into a second canvas and is drawn
+// at the back with the compositing operation destination-over, so that it shows only where no nearer slice has painted
+// (the stroke first, then the fill, which so lies behind its own line). Every slice is drawn again, back to front with
+// source-over (design A), after a change of the settings, the plot's size or the main page's units or axis; once N new
+// slices have come, since the slices that left the front cover parts of the stack until they have scrolled out; and
+// once when no new slice has come for 1 s.
+//
+// Messages, both ways at this origin only:
+//   to the opener    {type: "scm-wf-hello", seq, slices, every} once a second, and soon after the slices are wanted
+//                    (slices: the slices wanted from the rows the main page keeps, 0 when none, each the newest of
+//                    `every` rows; seq numbers the request), {type: "scm-wf-bye"} when the window closes
+//   from the opener  {type: "scm-wf-rows", history, seq, bins, dx, rowInterval, channel, rows, flags (Uint8Array, bit 0:
+//                    the data before the row do not follow on), data (Float32Array, rows x bins in dBFS, the oldest
+//                    first), and the context}; with history the answer to the request numbered seq, its rows the slices
+//                    themselves, every `every`-th kept row back from the newest, each flagged when one of its `every`
+//                    rows follows a break; and {type: "scm-wf-context", and the context} at each hello that wants no
+//                    slices. The context: rate, off and shift (the level offset from dBFS and the shift of the scale's
+//                    ends, as the main page's spectrogram has them, sgScale), unit, log, fLo and fHi (its frequency
+//                    axis; 0 for the default ends), fftWindow (the window's name) and held (the display held).
+
+const $ = id => document.getElementById(id);
+const plot = new Plot($("wf"), 72, () => { repaintDue = true; requestDraw.now("wf"); });
+const requestDraw = ScmDisplay.scheduler(["wf"], () => draw());
+
+let context = null;     // the newest context from the main page (above)
+let src = null;         // the rows' settings: {bins, dx, rowInterval, channel}
+let slices = [];        // newest first: {data (Float32Array of bins, dBFS), brk (a break among its rows)}
+let sinceSlice = 0;     // rows since the newest slice
+let brkSince = false;   // a break among those rows
+let lastSliceAt = -Infinity, lastRowsAt = -Infinity;
+let historySeq = 0;     // the number of the request for slices from the main page's kept rows
+let historyWant = 0;    // the slices that request asks for, 0 when none is open
+let historyWhy = "";    // "every": take the answer whatever it holds; "more": only if it fills more slices
+let helloQueued = false;
+let repaintDue = true;  // every slice to be drawn again at the next draw
+let sinceRepaint = 0;   // slices added by the shift since every slice was last drawn
+let stoppedDrawn = true;  // every slice drawn again since the slices stopped coming
+let pic = null, spare = null;  // {cv, cx}: the picture and the canvas it is copied into, in device pixels
+let picKey = "";        // what the picture was drawn with: the geometry, the columns, the scale and the look
+let cols = null;        // the bins of each pixel column of the frequency axis (columns)
+let openerNote = "";    // the side panel's message about the main page (hello)
+
+const N = () => parseInt($("wf-slices").value, 10) || 60;
+const every = () => parseInt($("wf-every").value, 10) || 1;
+
+// ---- the geometry -----------------------------------------------------------------------------------------------------
+
+// The plan's Eqs. (295) and (296) in device pixels of the plot area, W by H: a slice takes hs = round(eta H); the steps
+// share the rest, dy = max(1, floor((H - hs) / (N - 1))), the floor keeping the back slice's full height in the picture;
+// dx = round(dy tan(angle)), at most what leaves the frequency axis half the width, Mw = W - (N - 1) dx. The front
+// slice's baseline is the picture's last row, the newest slice's (N - 1) dy above it.
+function geometry(P) {
+    const W = Math.max(2, Math.round(P.pw * P.dpr)), H = Math.max(2, Math.round(P.ph * P.dpr));
+    const n = N(), steps = Math.max(1, n - 1), eta = (parseFloat($("wf-height").value) || 55) / 100;
+    const hs = Math.max(1, Math.round(eta * H));
+    const dy = Math.max(1, Math.floor((H - hs) / steps));
+    const want = Math.round(dy * Math.tan((parseFloat($("wf-angle").value) || 0) * Math.PI / 180));
+    const dx = Math.max(0, Math.min(want, Math.floor(W / 2 / steps)));
+    const yFront = H - 1;
+    return {W, H, n, hs, dy, dx, Mw: W - steps * dx, yFront, y0: yFront - steps * dy, dpr: P.dpr,
+            angle: Math.atan2(dx, dy) * 180 / Math.PI};
+}
+
+// The frequency axis, the main page's (plot.js, freqAxisOf), over the front slice's Mw columns.
+function axis() {
+    return freqAxisOf(!!context.log, context.rate, src.dx, context.fLo, context.fHi);
+}
+
+// For each pixel column of a slice, as the main page's spectrogram (app.js, sgColumns): the bins whose centres fall in
+// it, of which the largest is drawn, or where the bins are wider than a pixel the two around its centre and the weight
+// for interpolating.
+function columns(g) {
+    const ax = axis(), key = `${g.Mw}|${src.bins}|${src.dx}|${ax.log}|${ax.fmin}|${ax.fmax}`;
+    if (cols && cols.key === key) return cols;
+    const lo = new Int32Array(g.Mw), hi = new Int32Array(g.Mw), w = new Float32Array(g.Mw);
+    for (let c = 0; c < g.Mw; c++) {
+        const fa = ax.at(c / g.Mw), fb = ax.at((c + 1) / g.Mw);
+        const ia = Math.ceil(fa / src.dx), ib = Math.ceil(fb / src.dx) - 1;
+        if (ib >= ia) {
+            lo[c] = Math.max(0, ia); hi[c] = Math.min(src.bins - 1, ib);
+        } else {
+            const u = Math.min(src.bins - 1.000001, Math.max(0, ax.at((c + 0.5) / g.Mw) / src.dx));
+            lo[c] = Math.floor(u); hi[c] = -1; w[c] = u - Math.floor(u);
+        }
+    }
+    cols = {key, lo, hi, w, ax};
+    return cols;
+}
+
+// The level scale and the floor in the units the main page shows: a list's value plus the shift, as the main page's
+// spectrogram moves its colour scale with the channel's full-scale level; a row's level v (dBFS) shows as v + off.
+function scale() {
+    const shift = context ? context.shift : 0, off = context ? context.off : 0, f = $("wf-floor").value;
+    return {top: parseFloat($("wf-top").value) + shift, bottom: parseFloat($("wf-bottom").value) + shift,
+            floor: f === "none" ? null : parseFloat(f) + shift, off};
+}
+
+// The heights of a slice per pixel column, 0 at its baseline and 1 at the top of the scale: the column's level
+// (columns) in the units shown, the bottom of the scale at 0, and a level below the floor at 0 as well.
+function heights(slice, C, sc, out) {
+    const r = slice.data, k = 1 / (sc.top - sc.bottom);
+    for (let c = 0; c < out.length; c++) {
+        let v;
+        if (C.hi[c] >= 0) {
+            v = -Infinity;
+            for (let i = C.lo[c]; i <= C.hi[c]; i++) if (r[i] > v) v = r[i];
+        } else {
+            const i = C.lo[c], w = C.w[c];
+            v = (1 - w) * r[i] + w * r[i + 1];
+        }
+        v += sc.off;
+        const s = sc.floor !== null && v < sc.floor ? 0 : Math.min(1, Math.max(0, (v - sc.bottom) * k));
+        out[c] = s >= 0 ? s : 0;  // no level (NaN) at the baseline
+    }
+    return out;
+}
+
+// ---- the look ---------------------------------------------------------------------------------------------------------
+
+const rgbCache = new Map();
+function cssRgb(color) {  // [r, g, b] of a CSS colour, as xy.js's
+    if (!rgbCache.has(color)) {
+        const cv = document.createElement("canvas");
+        cv.width = cv.height = 1;
+        const cx = cv.getContext("2d");
+        cx.fillStyle = color;
+        cx.fillRect(0, 0, 1, 1);
+        const d = cx.getImageData(0, 0, 1, 1).data;
+        rgbCache.set(color, [d[0], d[1], d[2]]);
+    }
+    return rgbCache.get(color);
+}
+// The colour that a share t of rgb over the background bg gives, as an opaque CSS colour.
+const mix = (bg, rgb, t) => `rgb(${bg.map((v, i) => Math.round(v + (rgb[i] - v) * t)).join(", ")})`;
+
+function look() {
+    const line = cssVar(TRACES[(src ? src.channel : 0) % TRACES.length]), marker = cssVar("--marker");
+    return {draw: $("wf-draw").value, colour: $("wf-colour").value, cmap: $("wf-cmap").value, line, marker,
+            bg: cssRgb(cssVar("--plot")), lineRgb: cssRgb(line), markerRgb: cssRgb(marker)};
+}
+
+// The stroke and the fill of a slice whose baseline lies at yb: one colour, the channel's for the line and that colour
+// at 15 % over the plot's background for the fill; or by level, a vertical gradient through the colour map from the
+// baseline (the bottom of the scale) to the top of the scale, the fill the same at 40 % over the background. Lines with
+// their hidden parts removed are filled with the background itself, so that they hide what lies behind them as a
+// filled slice does. A slice with a break among its rows takes the marker colour.
+function styles(cx, L, yb, hs, brk) {
+    const bg = mix(L.bg, L.bg, 0), lines = L.draw === "lines";
+    if (brk) return {stroke: L.marker, fill: lines ? bg : mix(L.bg, L.markerRgb, 0.15)};
+    if (L.colour !== "map") return {stroke: L.line, fill: lines ? bg : mix(L.bg, L.lineRgb, 0.15)};
+    const map = COLORMAPS[L.cmap] || COLORMAPS.viridis;
+    const ramp = share => {
+        const gr = cx.createLinearGradient(0, yb, 0, yb - hs);
+        for (let i = 0; i <= 8; i++) {
+            const e = map[Math.round(i / 8 * 255)];
+            gr.addColorStop(i / 8, mix(L.bg, [255 * e[0], 255 * e[1], 255 * e[2]], share));
+        }
+        return gr;
+    };
+    return {stroke: ramp(1), fill: lines ? bg : ramp(0.4)};
+}
+
+// Slice k of the stack (0 the newest, at the back) into the picture's context, from its heights h: the curve stroked,
+// and the polygon closed down to its baseline filled. behind (destination-over): the stroke first, so that the fill
+// lies behind its own line; otherwise (source-over, back to front) the fill first.
+function drawSlice(cx, g, k, h, st, behind) {
+    const xo = (g.n - 1 - k) * g.dx, yb = g.y0 + k * g.dy;
+    const curve = () => {
+        cx.beginPath();
+        for (let c = 0; c < h.length; c++) {
+            const x = xo + c + 0.5, y = yb - h[c] * g.hs;
+            if (c === 0) cx.moveTo(x, y); else cx.lineTo(x, y);
+        }
+    };
+    const area = () => {
+        cx.beginPath();
+        cx.moveTo(xo, yb + 0.5);
+        for (let c = 0; c < h.length; c++) cx.lineTo(xo + c + 0.5, yb - h[c] * g.hs);
+        cx.lineTo(xo + h.length, yb + 0.5);
+        cx.closePath();
+    };
+    cx.lineWidth = Math.max(1, Math.round(g.dpr));
+    cx.lineJoin = "round";
+    cx.strokeStyle = st.stroke;
+    cx.fillStyle = st.fill;
+    if (behind) { curve(); cx.stroke(); area(); cx.fill(); }
+    else { area(); cx.fill(); curve(); cx.stroke(); }
+}
+
+// ---- the picture --------------------------------------------------------------------------------------------------------
+
+function canvasOf(w, h, old) {
+    const cv = old ? old.cv : document.createElement("canvas");
+    if (cv.width !== w) cv.width = w;
+    if (cv.height !== h) cv.height = h;
+    return {cv, cx: old ? old.cx : cv.getContext("2d")};
+}
+
+const pictureKey = (g, C, sc, L) => [g.W, g.H, g.n, g.hs, g.dy, g.dx, C.key, sc.top, sc.bottom, sc.floor, sc.off,
+                                     L.draw, L.colour, L.cmap, L.line, L.marker, L.bg.join(",")].join("|");
+
+// Every slice drawn again, back to front with source-over (plan Section 80.3, design A).
+function repaint(g, C, sc, L, key) {
+    pic = canvasOf(g.W, g.H, pic);
+    spare = canvasOf(g.W, g.H, spare);
+    const cx = pic.cx;
+    cx.globalCompositeOperation = "source-over";
+    cx.clearRect(0, 0, g.W, g.H);
+    const h = new Float32Array(g.Mw), n = Math.min(slices.length, g.n);
+    for (let k = 0; k < n; k++)
+        drawSlice(cx, g, k, heights(slices[k], C, sc, h), styles(cx, L, g.y0 + k * g.dy, g.hs, slices[k].brk), false);
+    picKey = key;
+    sinceRepaint = 0;
+    repaintDue = false;
+}
+
+// A new slice (design B): the picture moved one step toward the front, and the slice drawn at the back behind what is
+// there. Where the picture cannot take it so (none yet, or drawn with other settings), or once N slices have been
+// added so since every slice was drawn, every slice is drawn again at the next draw.
+function addSlice(slice) {
+    const n = N();
+    slices.unshift(slice);
+    if (slices.length > n) slices.length = n;
+    lastSliceAt = performance.now();
+    stoppedDrawn = false;
+    if (repaintDue || !pic || !src || !context) { repaintDue = true; return; }
+    if (++sinceRepaint >= n) { repaintDue = true; return; }
+    const g = geometry(plot), C = columns(g), sc = scale(), L = look();
+    if (pictureKey(g, C, sc, L) !== picKey) { repaintDue = true; return; }
+    const s = spare.cx;
+    s.globalCompositeOperation = "source-over";
+    s.clearRect(0, 0, g.W, g.H);
+    s.drawImage(pic.cv, -g.dx, g.dy);
+    [pic, spare] = [spare, pic];
+    pic.cx.globalCompositeOperation = "destination-over";
+    drawSlice(pic.cx, g, 0, heights(slice, C, sc, new Float32Array(g.Mw)), styles(pic.cx, L, g.y0, g.hs, slice.brk), true);
+    pic.cx.globalCompositeOperation = "source-over";
+}
+
+// ---- drawing ------------------------------------------------------------------------------------------------------------
+
+function say(id, text) {
+    const el = $(id);
+    if (el.textContent !== text) el.textContent = text;
+}
+
+function showNote() {
+    say("wf-message", openerNote);
+}
+
+const nfftOf = bins => 2 * (bins - 1);
+const sliceSeconds = () => (src ? every() * src.rowInterval : 0);
+
+// The side panel's lines: the slices held of N, the time between slices and the stack's span, and the angle drawn;
+// the rows' channel, FFT length and window.
+function showInfo(g) {
+    if (!src) { say("wf-info", ""); say("wf-source", ""); return; }
+    const dt = sliceSeconds(), t = Engineering.time(Math.max(dt, 1e-9)), n = N();
+    const total = (n - 1) * dt, tt = Engineering.time(Math.max(total, 1e-9));
+    say("wf-info", `${Math.min(slices.length, n)} of ${n} slices, one every ${(dt / t.scale).toPrecision(3)} ${t.unit}, ` +
+        `${(total / tt.scale).toPrecision(3)} ${tt.unit} in all` + (g ? `; ${g.angle.toFixed(1)}° drawn` : ""));
+    say("wf-source", `Input ${src.channel + 1}, ${nfftOf(src.bins)}-point FFT` +
+        (context && context.fftWindow ? `, ${context.fftWindow}` : ""));
+}
+
+// The floor of the stack under the picture: the front and back baselines joined at both ends, and a line from front to
+// back at each frequency of the axis's grid.
+function drawFloor(c, P, g, ax) {
+    const X = x => P.m.l + x / g.dpr, Y = y => P.m.t + y / g.dpr, back = (g.n - 1) * g.dx;
+    c.lineWidth = 1;
+    c.strokeStyle = cssVar("--grid");
+    c.beginPath();
+    for (const t of ax.ticks) {
+        const u = ax.frac(t.f) * g.Mw;
+        c.moveTo(X(u), Y(g.yFront)); c.lineTo(X(u + back), Y(g.y0));
+    }
+    c.stroke();
+    c.strokeStyle = cssVar("--frame");
+    c.beginPath();
+    c.moveTo(X(0), Y(g.yFront)); c.lineTo(X(g.Mw), Y(g.yFront));
+    c.lineTo(X(g.Mw + back), Y(g.y0)); c.lineTo(X(back), Y(g.y0)); c.closePath();
+    c.stroke();
+}
+
+// The axes' labels: the frequencies under the front slice, as the main page's (frequencyGrid), with their unit at the
+// axis's end; the level scale at the front slice's left edge, a line from its baseline to the top of the scale, with
+// the unit above it; and the times at the slices' right ends, 0 at the newest back, each kept 16 px from the last.
+function drawLabels(c, P, g, ax, sc, unit) {
+    const X = x => P.m.l + x / g.dpr, Y = y => P.m.t + y / g.dpr;
+    c.font = FONT;
+    c.fillStyle = cssVar("--text2");
+    const density = (g.Mw / g.dpr) / Math.log10(ax.fmax / ax.fmin);
+    c.textAlign = "center"; c.textBaseline = "top";
+    for (const t of ax.ticks) {
+        const label = ax.log ? logFrequencyLabel(t.f, density) : t.label, x = X(ax.frac(t.f) * g.Mw);
+        if (label !== null && P.roomX(x, label)) c.fillText(label, x, P.m.t + P.ph + 6);
+    }
+    c.textAlign = "right";
+    c.fillText(ax.unit, X(g.Mw), P.m.t + P.ph + 18);
+    const span = sc.top - sc.bottom, st = span > 100 ? 40 : 20, yb = Y(g.yFront), ht = g.hs / g.dpr;
+    c.strokeStyle = cssVar("--frame");
+    c.lineWidth = 1;
+    c.beginPath(); c.moveTo(P.m.l + 0.5, yb); c.lineTo(P.m.l + 0.5, yb - ht); c.stroke();
+    c.textAlign = "right"; c.textBaseline = "middle";
+    for (let v = Math.ceil(sc.bottom / st) * st; v <= sc.top + 1e-9; v += st) {
+        const y = yb - (v - sc.bottom) / span * ht;
+        c.beginPath(); c.moveTo(P.m.l - 4, Math.round(y) + 0.5); c.lineTo(P.m.l, Math.round(y) + 0.5); c.stroke();
+        if (P.roomY(y)) c.fillText(fmt(v, st), P.m.l - 6, y);
+    }
+    c.textBaseline = "bottom";
+    c.fillText(unit, P.m.l - 6, yb - ht - 10);
+    const dt = sliceSeconds();
+    if (dt > 0) {
+        const total = (g.n - 1) * dt, step = niceStep(Math.max(total, dt), 4), tu = Engineering.time(Math.max(total, step));
+        c.textAlign = "left"; c.textBaseline = "middle";
+        let lastY = null;
+        for (let t = 0; t <= total * (1 + 1e-9); t += step) {
+            const q = t / dt, x = X(g.Mw + (g.n - 1 - q) * g.dx), y = Y(g.y0 + q * g.dy);
+            if (lastY !== null && Math.abs(y - lastY) < 16) continue;
+            lastY = y;
+            c.beginPath(); c.moveTo(x + 1, Math.round(y) + 0.5); c.lineTo(x + 5, Math.round(y) + 0.5); c.stroke();
+            c.fillText(fmt(-t / tu.scale, step / tu.scale) + (t === 0 ? ` ${tu.unit}` : ""), x + 7, y);
+        }
+    }
+}
+
+function draw() {
+    const P = plot, c = P.ctx;
+    if (!P.visible) return;
+    P.m.l = 64; P.m.r = 72;
+    P.begin();
+    if (!context || !src || slices.length === 0) {
+        P.message(window.opener ? "Waiting for the spectrogram's rows from the main page" :
+            "Open the 3D waterfall from the main page's spectrogram (its 3D button)");
+        P.frame("", "");
+        showInfo(null);
+        showNote();
+        return;
+    }
+    const g = geometry(P), C = columns(g), sc = scale(), L = look(), key = pictureKey(g, C, sc, L);
+    if (repaintDue || key !== picKey || !pic) repaint(g, C, sc, L, key);
+    drawFloor(c, P, g, C.ax);
+    const smooth = c.imageSmoothingEnabled;
+    c.imageSmoothingEnabled = false;
+    c.drawImage(pic.cv, P.m.l, P.m.t, g.W / g.dpr, g.H / g.dpr);
+    c.imageSmoothingEnabled = smooth;
+    drawLabels(c, P, g, C.ax, sc, context.unit || "dBFS");
+    if (context.held) P.held();
+    else if (performance.now() - lastRowsAt > Math.max(3000, 3000 * src.rowInterval)) P.stale("no new row for 3 s");
+    P.frame("", "");
+    showInfo(g);
+    showNote();
+}
+
+// ---- the side panel ---------------------------------------------------------------------------------------------------
+
+// The level lists in the units the main page shows, as its spectrogram's (app.js, relabel): each value plus the shift.
+function relabel() {
+    const shift = context ? context.shift : 0, unit = context ? context.unit : "dBFS";
+    for (const id of ["wf-floor", "wf-top", "wf-bottom"]) {
+        for (const o of $(id).options || []) {
+            if (o.value === "none") continue;
+            const t = `${parseFloat(o.value) + shift} ${unit}`;
+            if (o.text !== t) o.text = t;
+        }
+    }
+    refreshTop();
+    refreshBottom();
+}
+
+// The heading's Top and Bottom (interfaces.md, Section 9.2) step through the side panel's lists, as the main page's
+// spectrogram's do (app.js, spectralScale).
+function listScale(id) {
+    const select = $(id), options = Array.from(select.options).sort((a, b) => Number(a.value) - Number(b.value));
+    return scaleControl(id, {
+        values: () => options.map((_, i) => i + 1),
+        get: () => options.findIndex(o => o.value === select.value) + 1,
+        set: pos => setField(select, options[pos - 1].value),
+        text: pos => {
+            const o = options[pos - 1];
+            return o ? (o.text || o.value).split(" ")[0] : "-";
+        },
+    });
+}
+const refreshTop = listScale("wf-top"), refreshBottom = listScale("wf-bottom");
+
+// Slices wanted from the rows the main page keeps: N slices of `every` rows. why "every": the slices' spacing changed,
+// so the answer is taken whatever it holds; "more": more slices are wanted, so it is taken only if it fills more. The
+// hello goes out once the page's script and the restored settings have run (helloSoon), not once per setting.
+function wantHistory(why) {
+    historyWant = N();
+    historyWhy = why;
+    historySeq++;
+    helloSoon();
+}
+function helloSoon() {
+    if (helloQueued) return;
+    helloQueued = true;
+    setTimeout(() => { helloQueued = false; hello(); }, 0);
+}
+
+for (const id of ["wf-slices", "wf-every", "wf-angle", "wf-height", "wf-draw", "wf-colour", "wf-cmap", "wf-floor",
+                  "wf-top", "wf-bottom"]) {
+    $(id).addEventListener("change", () => {
+        if (id === "wf-every") wantHistory("every");
+        else if (id === "wf-slices") {
+            if (slices.length > N()) slices.length = N();
+            else wantHistory("more");
+        }
+        $("wf-cmap-row").hidden = $("wf-colour").value !== "map";
+        repaintDue = true;
+        refreshTop();
+        refreshBottom();
+        requestDraw("wf");
+    });
+}
+$("wf-clear").addEventListener("click", () => {  // the stack starts again from the next row
+    slices = [];
+    sinceSlice = 0;
+    brkSince = false;
+    historyWant = 0;
+    repaintDue = true;
+    requestDraw.now("wf");
+});
+
+// ---- the opener -------------------------------------------------------------------------------------------------------
+
+const CONTEXT_KEYS = ["rate", "off", "shift", "unit", "log", "fLo", "fHi", "fftWindow", "held"];
+function takeContext(m) {
+    const next = {};
+    for (const k of CONTEXT_KEYS) next[k] = m[k];
+    if (!(next.rate > 0)) return;
+    const changed = !context || CONTEXT_KEYS.some(k => context[k] !== next[k]);
+    context = next;
+    if (changed) { relabel(); requestDraw("wf"); }
+}
+
+const sameSource = m => !!src && src.bins === m.bins && src.dx === m.dx && src.rowInterval === m.rowInterval &&
+    src.channel === m.channel;
+
+// Rows from the main page. The answer to the request in force holds the slices themselves, the oldest first: it
+// rebuilds the stack (with "more" only if it holds more slices than the stack). New rows add a slice at every
+// `every`-th row, marked when a row since the slice before follows a break; rows of other settings (bins, bin width,
+// row interval, channel) start the stack again.
+function takeRows(m) {
+    if (!(m.data instanceof Float32Array) || !(m.flags instanceof Uint8Array) || !(m.bins > 1) ||
+        m.data.length !== m.rows * m.bins || m.flags.length !== m.rows) return;
+    takeContext(m);
+    if (m.history) {
+        if (m.seq !== historySeq || historyWant === 0) return;  // an older request's answer, or one cleared
+        historyWant = 0;
+        if (historyWhy === "more" && sameSource(m) && m.rows <= slices.length) return;
+        src = {bins: m.bins, dx: m.dx, rowInterval: m.rowInterval, channel: m.channel};
+        slices = [];
+        for (let j = m.rows - 1; j >= 0 && slices.length < N(); j--)
+            slices.push({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: (m.flags[j] & 1) !== 0});
+        sinceSlice = 0;
+        brkSince = false;
+        repaintDue = true;
+        if (m.rows) { lastRowsAt = lastSliceAt = performance.now(); stoppedDrawn = false; }
+        requestDraw("wf");
+        return;
+    }
+    if (!sameSource(m)) {
+        src = {bins: m.bins, dx: m.dx, rowInterval: m.rowInterval, channel: m.channel};
+        slices = [];
+        sinceSlice = 0;
+        brkSince = false;
+        repaintDue = true;
+    }
+    if (m.rows) lastRowsAt = performance.now();
+    for (let j = 0; j < m.rows; j++) {
+        if (m.flags[j] & 1) brkSince = true;
+        if (++sinceSlice < every()) continue;
+        addSlice({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: brkSince});
+        sinceSlice = 0;
+        brkSince = false;
+    }
+    requestDraw("wf");
+}
+
+window.addEventListener("message", ev => {
+    if (ev.origin !== location.origin || !ev.data || typeof ev.data !== "object") return;
+    if (ev.data.type === "scm-wf-rows") takeRows(ev.data);
+    else if (ev.data.type === "scm-wf-context") takeContext(ev.data);
+});
+
+// Whether the window was opened by a page, kept from the start: a browser may give `window.opener` as null once that
+// page is closed, and a closed main page is then told apart from no main page by this.
+const hadOpener = !!window.opener;
+function hello() {
+    if (window.opener && !window.opener.closed) {
+        openerNote = "";
+        try {
+            window.opener.postMessage({type: "scm-wf-hello", seq: historySeq, slices: historyWant, every: every()},
+                                      location.origin);
+        } catch (_) { /* opener gone */ }
+    } else {
+        // the main page is closed (not reloaded: a reload keeps the opener open): this window closes with it, and
+        // the message stays where the browser keeps the window open
+        if (hadOpener) window.close();
+        openerNote = hadOpener ? "The main page is closed: no new rows come." :
+            "This window was not opened from the main page: open it from the main page's spectrogram (its 3D button).";
+    }
+    showNote();
+}
+wantHistory("every");
+setInterval(() => {
+    hello();
+    // the slices stopped: every slice drawn again once, as the SR785 draws its records again when paused
+    if (!stoppedDrawn && slices.length && performance.now() - lastSliceAt > 1000) { stoppedDrawn = true; repaintDue = true; }
+    if (src) requestDraw("wf");  // the stale mark after 3 s without a row
+}, 1000);
+window.addEventListener("pagehide", () => {
+    if (window.opener && !window.opener.closed) {
+        try { window.opener.postMessage({type: "scm-wf-bye"}, location.origin); } catch (_) { /* opener gone */ }
+    }
+});
+$("wf-cmap-row").hidden = $("wf-colour").value !== "map";
+relabel();
+requestDraw("wf");

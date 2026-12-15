@@ -330,10 +330,11 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
         check(`${page}: the ten links in order, Sweeps after FRA (1 = yes)`,
               JSON.stringify(got) === JSON.stringify(LINKS) ? 1 : 0, 1, 0);
     }
-    // The windows a page opens (the X-Y window, from the main page's scope; interfaces.md, Section 33) carry the shared
-    // header but have no link of their own: their heading and title are their own name.
-    const POPUPS = {"xy.html": "X–Y"};
-    check("the pages with the shared header (sweeps.html among them), and the X–Y window", pages.filter(p =>
+    // The windows a page opens (the X-Y window, from the main page's scope, and the 3D waterfall, from its spectrogram;
+    // interfaces.md, Sections 33 and 35) carry the shared header but have no link of their own: their heading and title
+    // are their own name.
+    const POPUPS = {"xy.html": "X–Y", "waterfall.html": "3D waterfall"};
+    check("the pages with the shared header (sweeps.html among them), and the two windows", pages.filter(p =>
         fs.readFileSync(path.join(WEB, p), "utf8").includes('class="page-links"')).length,
           10 + Object.keys(POPUPS).length, 0);
     // Each page's heading and window title are its link's name (ui_audit.md, SHR-16), a window's its own name.

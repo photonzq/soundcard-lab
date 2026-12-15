@@ -1212,6 +1212,93 @@ $("scope-xy").addEventListener("click", () => {
     }
 });
 
+// ---- the 3D waterfall window (framework_plan.md, Section 80; interfaces.md, Section 35) ----------------------------------
+//
+// The 3D waterfall runs in a window of its own (waterfall.html), opened from the spectrogram's heading. This page hands
+// it every spectrogram row it receives with postMessage, with the level offset, the unit and the frequency axis this
+// page draws its spectrogram with (sgScale, freqAxis), and while the window is open asks for the spectrogram's rows even
+// with the spectrogram unticked. At the window's asking (its hello's `slices`) it hands it the slices it wants from the
+// rows kept here (sg): every `every`-th row back from the newest. The window says hello once a second and counts as
+// open as the X–Y window does.
+let wfWin = null, wfHelloAt = -Infinity, wfWasOpen = false;
+const wfOpen = () => !!(wfWin && !wfWin.closed && performance.now() - wfHelloAt < 3000);
+function wfCheck() {  // the window opened or went: the views asked for change with it
+    const open = wfOpen();
+    if (open === wfWasOpen) return;
+    wfWasOpen = open;
+    if (synced) sendViews();
+}
+// What the window needs to draw the rows as this page draws its spectrogram: the level offset from dBFS, the shift of
+// the scale's ends and the unit (sgScale), the frequency axis (freqAxis), the window's name and the hold.
+function wfContext() {
+    const s = sgScale(), [lo, hi] = freqLimits($("f-lo"), $("f-hi")), win = $("sg-window");
+    const opt = win.options ? Array.from(win.options).find(o => o.value === win.value) : null;
+    return {rate: inputRate(), off: s.off, shift: s.shift, unit: s.unit, log: $("xaxis").value === "log",
+            fLo: lo || 0, fHi: hi || 0, fftWindow: opt && opt.text ? opt.text : win.value,
+            held: !!(state && state.running === false)};
+}
+function postWaterfall(m, transfer) {
+    try {
+        wfWin.postMessage(m, location.origin, transfer);
+    } catch (_) {
+        wfHelloAt = -Infinity;  // the window is gone
+    }
+}
+// The rows of one spectrogram frame, laid out as sgAddRows reads them, copied and handed over.
+function forwardWaterfall(buf) {
+    if (!wfOpen()) return;
+    const dv = new DataView(buf);
+    const bins = dv.getUint32(8, true), dx = dv.getFloat64(24, true), rows = dv.getUint32(32, true);
+    const channel = dv.getUint32(36, true), rowInterval = dv.getFloat64(40, true);
+    const flags = new Uint8Array(buf, 56, rows).slice();
+    const data = new Float32Array(buf, 56 + rows + ((4 - rows % 4) % 4), rows * bins).slice();
+    postWaterfall(Object.assign({type: "scm-wf-rows", history: false, seq: 0, bins, dx, rowInterval, channel, rows,
+                                 flags, data}, wfContext()), [flags.buffer, data.buffer]);
+}
+// The slices the window asks for from the rows kept here: every `every`-th row back from the newest, at most `want`,
+// the oldest first, each flagged when one of its `every` rows follows a break (the oldest row kept counts none, as the
+// spectrogram marks none on it).
+function postWaterfallSlices(want, every, seq) {
+    const k = Math.max(1, every | 0), bins = sg.bins, picks = [];
+    for (let j = sg.count - 1; j >= 0 && picks.length < want; j -= k) picks.push(j);  // j: 0 the oldest row kept
+    picks.reverse();
+    const rows = picks.length, flags = new Uint8Array(rows), data = new Float32Array(rows * bins);
+    const slot = j => (sg.head - sg.count + j + sg.cap) % sg.cap;
+    picks.forEach((j, r) => {
+        for (let i = Math.max(1, j - k + 1); i <= j; i++) if (sg.flags[slot(i)] & 1) flags[r] = 1;
+        data.set(sg.rows.subarray(slot(j) * bins, (slot(j) + 1) * bins), r * bins);
+    });
+    postWaterfall(Object.assign({type: "scm-wf-rows", history: true, seq, bins, dx: sg.dx, rowInterval: sg.rowInterval,
+                                 channel: sg.channel, rows, flags, data}, wfContext()), [flags.buffer, data.buffer]);
+}
+if (typeof window.addEventListener === "function") {
+    window.addEventListener("message", ev => {
+        if (ev.origin !== location.origin || !ev.data || typeof ev.data !== "object") return;
+        if (ev.data.type === "scm-wf-hello") {
+            wfWin = ev.source;
+            wfHelloAt = performance.now();
+            wfCheck();
+            const want = Math.min(400, Math.max(0, ev.data.slices | 0));
+            if (want > 0 && sg.count > 0) postWaterfallSlices(want, ev.data.every, ev.data.seq);
+            else postWaterfall(Object.assign({type: "scm-wf-context"}, wfContext()));
+        } else if (ev.data.type === "scm-wf-bye" && ev.source === wfWin) {
+            wfHelloAt = -Infinity;
+            wfCheck();
+        }
+    });
+}
+setInterval(wfCheck, 1000);
+$("sg-3d").addEventListener("click", () => {
+    const w = typeof window.open === "function" ?
+        window.open("/static/waterfall.html", "scm-waterfall", "popup,width=1100,height=700") : null;
+    if (w) {
+        wfWin = w;
+        wfHelloAt = performance.now();  // its first hello comes once it has loaded
+        wfCheck();
+        if (w.focus) w.focus();
+    }
+});
+
 // ---- messages ---------------------------------------------------------------------------------------------------------
 
 function send(obj) {
@@ -1524,11 +1611,12 @@ function sendSpectrogram() {
 // so does the readout. When the tab shows again the gateway sends each view's newest frame at once (Section 8); the
 // engine counts every trace into the persistence meanwhile.
 // While the X-Y window is open the scope's traces are asked for with the tab hidden too, since the window draws
-// them, and its picture (xy_persist) while its grading is on (Section 33).
+// them, and its picture (xy_persist) while its grading is on (Section 33). While the 3D waterfall window is open the
+// spectrogram's rows are asked for with the spectrogram unticked too, since the window draws them (Section 35).
 function sendViews() {
     const shown = !document.hidden;
     send({type: "views", scope: (shown && $("show-scope").checked) || xyOpen(), spectrum: shown && $("show-spectrum").checked,
-          spectrogram: $("show-spectrogram").checked, persist: shown && $("show-scope").checked, readout: true,
+          spectrogram: $("show-spectrogram").checked || wfOpen(), persist: shown && $("show-scope").checked, readout: true,
           xy_persist: xyGrade !== null});
 }
 document.addEventListener("visibilitychange", () => { if (synced) sendViews(); });
@@ -2662,7 +2750,11 @@ function connect() {
                     sendSpectrum({action: "stop"});
                 }
             }
-            else if (f.kind === KIND_SPECTROGRAM) { sgAddRows(ev.data); requestDraw("spectrogram"); }
+            else if (f.kind === KIND_SPECTROGRAM) {
+                sgAddRows(ev.data);
+                forwardWaterfall(ev.data);  // the 3D waterfall window's rows (Section 35)
+                requestDraw("spectrogram");
+            }
             else requestDraw();
         }
     };
