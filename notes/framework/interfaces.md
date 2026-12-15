@@ -615,8 +615,9 @@ moving rows between a tone slot and a source slot are described in Section 25.5.
 - **Sum and output.** Above the first row the buses pass through a narrow strip that spans only the buses: a Σ for the
   sum and the limiter's clipped transfer characteristic as a bare curve (flat, rising, flat; IEC 60617 draws it in a
   box), with no count: the curve is drawn in the error colour while the output clips, that is while the output
-  stream's `clipped_samples` has risen within the last 5 s (the rule of the header's clipping badge), and greyed
-  without an output stream; its tooltip, the strip's ("Sum and level limit: the output clips" or "does not clip")
+  stream's `clipped_samples` has risen within the last 5 s and has not fallen since (the rule of the header's
+  clipping badge), and greyed without an output stream; its tooltip, the strip's
+  ("Sum and level limit: the output clips" or "does not clip")
   and the strip's label say the same, and the count stays in the output stream's counters under the diagram. Above it are the outputs' symbols; the output device's name and, under it, its state first and its
   format ("Running · 48000 Hz, 2 channels, float32, shared, buffer 480 frames") stand at the diagram's top left. The
   wires of every block that plays, and of the buses it reaches from its row up to the output, are drawn in the accent
@@ -786,8 +787,12 @@ active recorder by PID. With several recordings, the link shows a count and File
    their numbers on the generator page), "Output open; nothing is sending", "No output stream" or "The gateway is not
    reachable", and "Connecting to the gateway" before the header's connection opens. In row 2, before the Stop reply,
    "Input clipping" and "Output clipping" in the error colour while the stream's `clipped_samples` count has risen
-   within the last 5 s, so that a short overload is still seen, with the count since the stream opened in the tooltip. A
-   falling count (a reopened stream) is not a rise. Off, each gives its room back to the status line.
+   within the last 5 s, so that a short overload is still seen, with the count since the stream opened or its counters
+   were reset in the tooltip. A falling count is not a rise and ends the hold at once: the stream's counters were reset
+   (the × beside the input's clipped samples in the main page's Input panel, Reset counters in its Engine panel or on
+   the Generator page, the header's Clear on any page) or the stream reopened, so the badge goes off on every page with
+   the next state and shows again at the next rise. Off, each keeps its room (the class `off` hides it by visibility),
+   so that nothing beside it moves.
 4. **The status line**, at the left of row 2, taking the room the badges and the reply leave, on one line cut with an
    ellipsis, its full text as its title. It shows trouble only: the gateway's `status` while its `level` is `warning` or
    `error`, in that level's colour, with `status_detail` in brackets in the title; and the page's own words about its

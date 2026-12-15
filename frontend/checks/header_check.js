@@ -1,7 +1,8 @@
 // Runs the shared header's script (web/header.js) in Node against a stand-in for the page's document, the WebSocket,
 // fetch, the timers and localStorage, feeds it state messages, and checks the page links, the output indicator, the
-// clipping badges with their hold time (switched by the class "off", which keeps their room), the Stop reply with its
-// title clearing itself, a folding box remembered, and the status line that the pages write through ScmHeader: empty
+// clipping badges with their hold time, which a falling count (a counters reset) ends at once (switched by the class
+// "off", which keeps their room), the Stop reply with its title clearing itself, a folding box remembered, and the
+// status line that the pages write through ScmHeader: empty
 // at the level "ok", the text at "warning" and "error" with the gateway's detail in the title, a page's own state
 // ("sweeping", "measuring") alone in the accent colour or before a trouble, the lost connection in one wording. Then,
 // from the markup of the ten pages: the same two-row header on each, its slots in the same order, and the links. Last,
@@ -171,12 +172,27 @@ advance(2000);
 check("6 s later, no new clipping: badge off (1 = yes)", off("hdr-clip-in") ? 1 : 0, 1, 0);
 deliver(state({input: stream(3)}));  // a reopened stream counts from zero again: not a rise
 check("count falls (stream reopened): badge off (1 = yes)", off("hdr-clip-in") ? 1 : 0, 1, 0);
+// A reset of the counters (the × beside the input's clipped samples, Reset counters, the header's Clear) makes the
+// count fall: the badge goes off with that state, within the hold, and shows again at the next rise.
+deliver(state({input: stream(20)}));
+check("the input clips again: badge shown (1 = yes)", off("hdr-clip-in") ? 0 : 1, 1, 0);
+advance(1000);
+deliver(state({input: stream(0)}));
+check("1 s later its counters are reset (the count falls to 0): badge off at once, within the 5 s hold (1 = yes)",
+      off("hdr-clip-in") ? 1 : 0, 1, 0);
+advance(1000);
+check("  still off a second later, when the header is written again (1 = yes)", off("hdr-clip-in") ? 1 : 0, 1, 0);
+deliver(state({input: stream(4)}));
+check("  a rise after the reset: badge shown again (1 = yes)", off("hdr-clip-in") ? 0 : 1, 1, 0);
 deliver(state({output: stream(5)}));
 deliver(state({output: stream(9)}));
 check("output clipped samples rise: output badge shown (1 = yes)", ids["hdr-clip-out"].classList.contains("off") ? 0 : 1,
       1, 0);
 check("  its class list otherwise as in the markup (1 = yes)",
       ids["hdr-clip-out"].className === "small status-error clip-badge" ? 1 : 0, 1, 0);
+deliver(state({output: stream(0)}));
+check("the output's counters reset (Generator, the header's Clear): output badge off at once (1 = yes)",
+      off("hdr-clip-out") ? 1 : 0, 1, 0);
 deliver(state({input: null, output: null}));
 check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ? 1 : 0) + (off("hdr-clip-out") ? 1 : 0),
       2, 0);

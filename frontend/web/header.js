@@ -164,8 +164,11 @@
 
     // ---- output and clipping indicators -----------------------------------------------------------------------------
     // A clip badge shows while the stream's count of clipped samples has risen in the last HOLD_MS, so that a short
-    // overload is still seen; its tooltip gives the count since the stream opened. Off, it keeps its room (the class
-    // "off" hides it by visibility), so that nothing beside it moves.
+    // overload is still seen; its tooltip gives the count since the stream opened. A falling count is not a rise and
+    // ends the hold at once: the stream's counters were reset (the × beside the input's clipped samples, Reset
+    // counters, the header's Clear, from any page) or the stream reopened, so the badge goes off with the next state
+    // on every page and shows again at the next rise. Off, it keeps its room (the class "off" hides it by
+    // visibility), so that nothing beside it moves.
     const HOLD_MS = 5000;
     const clip = {input: {last: null, at: -Infinity}, output: {last: null, at: -Infinity}};  // at: the last rise
     const badgeOff = (badge, off) => badge.classList.toggle("off", off);
@@ -174,6 +177,7 @@
         if (!stream) { c.last = null; badgeOff(badge, true); return; }
         const n = stream.counters.clipped_samples;
         if (c.last !== null && n > c.last) c.at = now;
+        else if (c.last !== null && n < c.last) c.at = -Infinity;  // counters reset or stream reopened: the hold ends
         c.last = n;
         badgeOff(badge, now - c.at > HOLD_MS);
         const title = `${n} clipped samples since the ${dir} stream opened or its counters were reset`;

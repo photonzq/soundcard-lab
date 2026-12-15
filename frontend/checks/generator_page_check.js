@@ -537,7 +537,8 @@ check("the trigger choices: free running and outputs 1 and 2, before the phase c
 }
 
 // ---- the output's clipping state at the limiter's symbol, with no count shown -----------------------------------------
-// clipping while the output's clipped samples rose within the last 5 s, as the header's badge (header.js, HOLD_MS)
+// clipping while the output's clipped samples rose within the last 5 s, as the header's badge (header.js, HOLD_MS); a
+// falling count (a counters reset) ends it at once
 console.log("clipping state");
 const sumOf = () => descendants(d).find(e => e.className === "block sum-block");
 const limOf = () => sumOf().children.find(e => e.tagName === "SVG");
@@ -567,6 +568,10 @@ deliver(stateMsg(outWith(0), srcs));
 check("a counters reset (the count falls): not clipping (1 = yes)", !limRed() ? 1 : 0, 1, 0);
 deliver(stateMsg(outWith(3), srcs));
 check("a rise after the reset: clipping again (1 = yes)", limRed() ? 1 : 0, 1, 0);
+run("Date.now = () => 1007000");
+deliver(stateMsg(outWith(0), srcs));
+check("the counters reset 1 s after that rise, within the 5 s hold: not clipping at once (1 = yes)", !limRed() ? 1 : 0,
+      1, 0);
 run("Date.now = globalThis.__dateNow");
 
 // ---- no output stream --------------------------------------------------------------------------------------------------

@@ -52,11 +52,13 @@ let pendingOpen = null;  // the slot whose settings open once its row is shown (
 const ROW_ADD = $("row-add-box");
 let svg = null, sumBox = null, limSign = null, limTitle = null, outLines = null, geo = null;
 // The output's clipping state for the limiter's symbol, by the header badges' rule (header.js, HOLD_MS): clipping
-// while the output stream's count of clipped samples has risen within the last 5 s, so that a short overload is seen.
+// while the output stream's count of clipped samples has risen within the last 5 s, so that a short overload is seen;
+// a falling count (the output's counters reset, or the stream reopened) ends the hold at once.
 const CLIP_HOLD_MS = 5000;
 const outClip = {last: null, at: -Infinity};  // at: the last rise
 function outputClipping(n, now) {
     if (outClip.last !== null && n > outClip.last) outClip.at = now;
+    else if (outClip.last !== null && n < outClip.last) outClip.at = -Infinity;  // a falling count ends the hold
     outClip.last = n;
     return now - outClip.at <= CLIP_HOLD_MS;
 }
