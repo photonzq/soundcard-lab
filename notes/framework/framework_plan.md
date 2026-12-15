@@ -13721,6 +13721,14 @@ would test it, and which to make is the user's choice:
   https://bugzilla.kernel.org/show_bug.cgi?id=215934 (the tracker refuses automated reads; read from a copy of the
   page). The Windows driver for 1397:0509 as Thesycon's TUSBAudio:
   https://drivermax.com/BEHRINGER-UMC-404HD-192k-BEHRINGER-TUSBAUDIO-ENUM-VID-1397-PID-0509-KS-5_57_0_27269-2023-05-11-4578684-driver.htm
+- [U22] Reports read for Section 75.9: Zhang Heng, "usb-audio: Fix boot-time crackling for Generic USB Audio device",
+  and the reply by T. Iwai (linux-kernel, 14 July 2026): https://lkml.iu.edu/2607.1/13345.html ,
+  https://lkml.iu.edu/2607.1/13480.html ; L. Crestez, "[RFC] ALSA: usb-audio: Fix missing xrun report in lowlatency
+  mode" (20 November 2024): https://lkml.iu.edu/2411.2/04726.html ; XMOS, sw_usb_audio issue 120, "Analogue output
+  glitches at 44.1, 48kHz with built-in Windows driver": https://github.com/xmos/sw_usb_audio/issues/120 ; XMOS,
+  lib_xua issue 434, "UAC2 mode does not come out of input underflow when FS=16k and ch=2":
+  https://github.com/xmos/lib_xua/issues/434 ; Ubuntu bug 1908634, "[USB-Audio - DAC-X6, playback] Underruns,
+  dropouts or crackling sound": https://bugs.launchpad.net/ubuntu/+source/alsa-driver/+bug/1908634
 
 ## 73. FFTW for the double-precision transforms, and the persistence pictures deflated with zlib-ng
 
@@ -14519,3 +14527,35 @@ the rate the device plays produces. That belongs to the same family as the E2x2'
 For the E2x2 the main part of the Behringer fix, following the capture stream, is what Linux already does, because the
 E2x2 declares it (Section 75.1). Only the playback-first half is new, and the report does not show it helping on its
 own. The test of Section 75.7 is cheap and worth running, but the precedent does not promise a change.
+
+### 75.9 Other reports of USB audio dropouts, and what they add
+
+Six further reports were read while looking for the Behringer precedent [U22]. None describes the E2x2's pattern of
+two-packet silences on a lattice, but three of them add something.
+
+- A patch of July 2026 for a device sold as "Generic USB Audio" (USB ID 1e0b:d01e) with crackling while a computer
+  starts found many warnings of the host controller's driver about frame synchronization in the kernel's log. It makes
+  that device's transfers start as soon as possible (`URB_ISO_ASAP`) and skips its first four feedback packets, and
+  the maintainer asked for the change as a flag of the quirk table; it was not confirmed upstream in the thread. The
+  host controller's driver warns at that level when a transfer's frame lies outside the window it can schedule
+  (`xhci_get_isoc_frame_id`, [U18]). The slip test keeps every kernel message about USB, the host controller, power,
+  PCIe, Thunderbolt and sound during each opening (`loopback_slip_test.py`, `kernel_messages`). Over the 107 Linux
+  openings of Sections 70.4 and 74, 23 of 100 s, 64 of 500 s and 20 of 1200 s, it kept a single line, about the
+  computer's Wi-Fi transmit power. The host controller's driver therefore warned about no transfer around any slip,
+  consistent with Section 75.3. Its messages about missed microframes are at debug level and would not appear.
+- XMOS's own reference design (issue 120 of `sw_usb_audio`, opened in January 2023) had periodic glitches with missing
+  samples at 44.1 and 48 kHz under Windows' built-in driver through ASIO4ALL 2.15, not at 88.2 to 192 kHz, and with
+  version 2.14 at 176.4 kHz. XMOS told host from device by recording the USB data from host to device and finding the
+  same glitches in it, which pointed at the host's driver. That is the method of the USB recordings proposed in
+  Section 75.6.
+- lib_xua's issue 434 (October 2024) is a capture-side underflow at 16 kHz with two channels that never ends: the
+  firmware leaves the underflow only while the FIFO's fill level lies from two up to three of the smallest packets,
+  24 to below 36 in that issue's numbers, but its overflow handling drains the FIFO only down to two of the largest
+  packets, 40, so the window is never reached. It shows that the thresholds of Section 75.4 have corner cases that
+  depend on the rate and the number of channels.
+
+The other three, a request for comments of November 2024 on xruns not being reported in Linux's low-latency playback
+mode, the maintainer's reply to the July 2026 patch, and an Ubuntu report of pops of about 15 ms at regular intervals
+from an FX-Audio DAC-X6, do not bear on the slip. Reports of stuttering with TC-Helicon's GoXLR (kernel bugs 211211 and
+215079), Yamaha's THR5 (kernel bug 219567) and Steinberg's UR22 also involve implicit feedback; they were found but not
+read.
