@@ -2451,145 +2451,24 @@ function parseFrame(buf) {
     return f;
 }
 
-// ---- output device selector (same controls and protocol as the main page's Output panel) ----------------------------
-const onLinux = m => !!(m && m.platform === "linux");
-const isCard = d => !!d && (d.rate === 0 || String(d.id).startsWith("hw:"));
+// ---- the output stream's line ---------------------------------------------------------------------------------------
+// The Output panel shows the stream; its device, mode and rate are chosen in the header's Settings dialog (settings.js;
+// framework_plan.md, Section 78).
 const shortName = name => String(name).replace(/\s*\(.*\)\s*$/, "");
 const outModeName = s => (!s ? "" : s.share_mode === "exclusive" ? "Exclusive" : "Shared");
-const LINUX_OUT_MODES = {
-    shared: ["Shared", "Shared with other programs through PipeWire's default output"],
-    exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"],
-};
-let outModesLinux = false, outDeviceKey = "", outRefreshAsked = null, outRefreshNote = null;
 
-function wordOutMode(linux) {
-    if (linux === outModesLinux) return;
-    const sel = $("out-mode");
-    if (sel) for (const o of sel.options) {
-        if (o.windowsWords === undefined) o.windowsWords = [o.text, o.title];
-        [o.text, o.title] = (linux && LINUX_OUT_MODES[o.value]) || o.windowsWords;
-    }
-    outModesLinux = linux;
-}
-
-function cardId(list, id) {
-    const d = list.find(x => x.id === id);
-    return d ? isCard(d) : String(id).startsWith("hw:");
-}
-
-function linuxOutDevice(list, select, exclusive) {
-    if (!exclusive) {
-        const d = list.find(x => !isCard(x));
-        return d ? d.id : "default";
-    }
-    const chosen = list.find(x => x.id === select.value);
-    if (isCard(chosen)) return chosen.id;
-    const card = list.find(x => isCard(x) && x.exclusive) || list.find(isCard);
-    return card ? card.id : "";
-}
-
-function fillOutDevices(select, list) {
-    const key = JSON.stringify(list.map(d => [d.id, d.name, d.default]));
-    if (key !== outDeviceKey && document.activeElement !== select) {
-        select.innerHTML = "";
-        for (const d of list) select.add(new Option(d.name + (d.default ? " (default)" : ""), d.id));
-        outDeviceKey = key;
-    }
-    const used = list.find(d => d.in_use);
-    if (used && document.activeElement !== select && select.value !== used.id) select.value = used.id;
-    const cur = list.find(d => d.id === select.value);
-    put(select, "title", cur ? cur.name : "");
-    return used || null;
-}
-
-function outReplyKind(text) {
-    const t = text || "";
-    if (!t) return null;
-    if (/^output (exclusive|shared|and input reopened)/.test(t)) return null;
-    if (/undone$/.test(t)) return "warning";
-    return "error";
-}
-
-// Open / Reopen (plan Sections 61 and 62): enabled while a stream is lost or failed, the engine running on with its
-// results ("Reopen"), and while none is open and the device list holds a device ("Open"); it opens the device selected
-// in the Device list, in the mode shown, as choosing it there does: the list cannot, since a device already selected
-// changes nothing when chosen again.
-const streamGone = s => !!s && (s.state === "device lost" || s.state === "error");
-function showReopen(id, s, devices) {
-    const el = $(id);
-    if (!el) return;
-    const on = streamGone(s) || (!s && (devices || []).length > 0);
-    if (el.disabled !== !on) el.disabled = !on;
-    const label = s ? "Reopen" : "Open";
-    if (el.textContent !== label) el.textContent = label;
-}
-
-function showOutputDevice(m) {
-    showReopen("out-reopen", m.output, (m.devices || {}).outputs);
-    const sel = $("out-device"), outMode = $("out-mode");
-    if (!sel || !outMode) return;
-    const dv = m.devices || {inputs: [], outputs: []};
-    const linux = onLinux(m);
-    wordOutMode(linux);
-    if (outRefreshAsked !== null && m.devices && m.devices.refreshes > outRefreshAsked) {
-        outRefreshNote = {text: `Device list refreshed: ${dv.inputs.length} inputs, ${dv.outputs.length} outputs.`,
-                          at: Date.now()};
-        outRefreshAsked = null;
-    }
-    const rt = outRefreshNote && Date.now() - outRefreshNote.at < 6000 ? outRefreshNote.text : "";
-    put($("out-refresh-note"), "textContent", rt);
-    put($("out-refresh-note"), "title", rt);
-    const rep = own(m, "output_message", m.output_message), rk = outReplyKind(rep);
-    const repText = rk !== null ? rep : "";
-    put($("out-reply"), "textContent", repText);
-    put($("out-reply"), "title", repText);
-    put($("out-reply"), "className", "small msg-line" + (rk ? " status-" + rk : ""));
-    const used = fillOutDevices(sel, dv.outputs);
+function showOutputStream(m) {
     const out = m.output;
-    ScmRates.fill($("out-rate"), out || null, used);  // the rates it accepts in exclusive mode (Section 17.6)
     if (!out) {
         put($("out-line"), "textContent", "No output stream.");
         put($("out-summary"), "textContent", "none");
         put($("out-summary"), "title", "No output stream");
         return;
     }
-    if (document.activeElement !== outMode && outMode.value !== out.share_mode) outMode.value = out.share_mode;
-    const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
-                              : !(used && !used.exclusive);
-    if (document.activeElement !== outMode) {
-        for (const o of outMode.options)
-            if (o.value === "exclusive" && o.disabled !== !exclusiveOk) o.disabled = !exclusiveOk;
-    }
     put($("out-line"), "textContent",
         `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${outModeName(out)}.`);
     put($("out-summary"), "textContent", shortName(out.device) + " \u2014 " + outModeName(out));
     put($("out-summary"), "title", out.device);
-}
-
-function sendOutput(how) {
-    const playing = state && ((state.tone && state.tone.on) ||
-        (state.tones || []).some(t => t && t.on) ||
-        (state.sources || []).some(x => x.on || x.playing));
-    if (playing && !confirm("Changing the output stops the tone and the signal sources. Change it?")) {
-        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-        showOutputDevice(state);
-        return;
-    }
-    send(Object.assign({type: "output"}, selectedOutput(how)));
-}
-
-// The device selected with its mode (how: "device" when the device was chosen, "mode" when the mode was); on Linux a
-// card with exclusive mode and PipeWire's default with shared mode.
-function selectedOutput(how) {
-    let mode = $("out-mode").value, device = $("out-device").value;
-    if (how === "rate")  // the device in use, in exclusive mode, at the rate chosen (Section 17.6)
-        return {mode: "exclusive", device, rate: Number($("out-rate").value)};
-    if (onLinux(state)) {
-        const list = state.devices ? state.devices.outputs : [];
-        if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
-        else device = linuxOutDevice(list, $("out-device"), mode === "exclusive");
-    }
-    return {mode, device};
 }
 
 function showState(m) {
@@ -2600,7 +2479,7 @@ function showState(m) {
     CalUnits.update(m);
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     GenFilter.update(m);  // the generator filters applied (Section 25.5), which the diagram's filter boxes show
-    showOutputDevice(m);
+    showOutputStream(m);
     showPreviewChannels(m);
     showDiagram(m);
     setTriggerOptions(m);
@@ -2711,6 +2590,7 @@ function connect() {
         }
     };
     ws.onclose = () => {
+        if (globalThis.ScmHeader?.isShutDown) return;  // shut down from this page (settings.js): nothing to connect to
         globalThis.ScmHeader?.retrying();
         setTimeout(connect, 1000);
     };
@@ -2718,14 +2598,6 @@ function connect() {
 
 // ---- controls ------------------------------------------------------------------------------------------------------
 
-$("out-mode").addEventListener("change", () => sendOutput("mode"));
-$("out-device").addEventListener("change", () => sendOutput("device"));
-$("out-rate").addEventListener("change", () => sendOutput("rate"));
-$("out-reopen").addEventListener("click", () => send(Object.assign({type: "output"}, selectedOutput("device"))));
-$("out-refresh").addEventListener("click", () => {
-    outRefreshAsked = state && state.devices ? state.devices.refreshes : 0;
-    send({type: "devices", action: "refresh"});
-});
 $("out-counters-reset").addEventListener("click", () => send({type: "counters", action: "reset", streams: "output"}));
 // The counters' table is filled while its box is open (showCounters): at once when it is opened.
 $("out-box").addEventListener("toggle", () => { if (state && !document.hidden) showCounters(state); });

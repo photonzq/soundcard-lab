@@ -5,10 +5,10 @@ Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end
 
   1. Ctrl+C: SIGINT to the launcher's process group, as a terminal sends it to its foreground group;
   2. the terminal closed (SIGHUP to the launcher's process group, as when an SSH session ends): the launcher and both
-     programs keep running and the page answers; then the main page's Shut down (POST /shutdown) stops them;
+     programs keep running and the page answers; then Shut down in the pages' Settings (POST /shutdown) stops them;
   3. the gateway ended outright (SIGKILL): the launcher stops the engine;
   4. with --ipv6 (IPv6 is opt-in): the page answers at http://[::1]:PORT/ as well as at 127.0.0.1 and the gateway
-     names both addresses; then the main page's Shut down stops both programs.
+     names both addresses; then Shut down stops both programs.
 
 The launcher runs in a session of its own, its output (and its programs', which share its descriptors) in a file. It
 plays nothing; the engine opens the shared device (--shared). No other engine may run. Each check prints its value.
@@ -60,7 +60,7 @@ def page_answers(port, host="127.0.0.1"):
 
 
 def shutdown(port):
-    """The main page's Shut down: POST /shutdown with an empty JSON body; the HTTP status, or None."""
+    """Shut down in the pages' Settings: POST /shutdown with an empty JSON body; the HTTP status, or None."""
     req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown", data=b"{}", method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
@@ -105,10 +105,10 @@ def run_case(title, exe, root, port, log_path, how, extra=()):
         later, _ = page_answers(port)
         check("  and the page still answers (HTTP status)", later == 200, str(later))
         code = shutdown(port)
-        check("the main page's Shut down, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
+        check("Shut down in the pages' Settings, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
     elif how == "shutdown":
         code = shutdown(port)
-        check("the main page's Shut down, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
+        check("Shut down in the pages' Settings, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
     else:
         for g in gateways:
             os.kill(g, signal.SIGKILL)
@@ -171,10 +171,10 @@ def main():
 
     log_dir = Path(tempfile.mkdtemp(prefix="scm-package-logs-"))
     run_case("2. Stopping by Ctrl+C", root / "soundcardlab", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")
-    run_case("3. The terminal closed, then Shut down on the main page", root / "soundcardlab", root, a.port,
+    run_case("3. The terminal closed, then Shut down in Settings", root / "soundcardlab", root, a.port,
              log_dir / "hangup.txt", "hangup")
     run_case("4. The gateway ended outright", root / "soundcardlab", root, a.port, log_dir / "kill.txt", "kill-gateway")
-    run_case("5. IPv6 as well (--ipv6), then Shut down on the main page", root / "soundcardlab", root, a.port,
+    run_case("5. IPv6 as well (--ipv6), then Shut down in Settings", root / "soundcardlab", root, a.port,
              log_dir / "ipv6.txt", "shutdown", ("--ipv6",))
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)

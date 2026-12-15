@@ -1,0 +1,464 @@
+// The Settings dialog behind the header's gear (notes/framework/interfaces.md, Section 9.7), the same on every page, in
+// three sections: the audio interface (the input's and the output's device, mode and rate, Refresh the device list, and
+// Open or Reopen for a stream that is not open or whose device was lost), the display settings (display.js), and Shut
+// down. The interface's controls live here alone: the main page's Input and Output panels and the Generator page's
+// Output panel show the streams but no longer choose them (framework_plan.md, Section 78).
+//
+// Loaded on every page after display.js and before the page's own script, which may register what reopening the input
+// restarts there (inputLosses) and send requests of its own about a stream (input, sent); header.js, loaded last, gives
+// it the page's connection (link) and every state message (state), and says when the connection is lost (lost). The
+// dialog is built at load, before header.js wires the information icons, so that its icons are among them. Not modal:
+// the gear again, Close or Escape shuts it.
+"use strict";
+
+(() => {
+    const $ = id => document.getElementById(id);
+    const put = (el, prop, v) => { if (el && el[prop] !== v) el[prop] = v; };
+
+    // ---- what the page and the header give it -----------------------------------------------------------------------
+    let link = null;    // header.js: {send(message): bool, mine(state, path): bool}
+    let state = null;   // the last state message
+    const losses = [];  // the pages' functions that list what reopening the input restarts there
+    // Who sent the last request about each direction: "dialog", or "page" for a page's own panel (the main page's
+    // processing buttons). A reply shows under the part that asked: the dialog's line, or the page's own line.
+    const sender = {input: null, output: null};
+    let shutDown = false;  // the gateway answered Shut down: nothing more to send
+
+    function send(message, direction, from) {
+        if (direction) sender[direction] = from || "dialog";
+        if (link && link.send(message)) return true;
+        globalThis.ScmHeader?.notSent();  // not dropped in silence: the header says the change was not sent
+        return false;
+    }
+    const mine = (m, path) => (link ? link.mine(m, path) : true);
+
+    // ---- the rate lists (formerly rates.js; interfaces.md, Section 17.6) --------------------------------------------
+    // In exclusive mode a list holds the rates the device in use accepts there (the device list's `rates`) and the
+    // stream's own, the one in use selected; in shared mode it holds the stream's rate alone and is off, since the
+    // system's mixer sets that rate. A rate chosen reopens the direction on the same device in exclusive mode at that
+    // rate (the `rate` of the `input` or `output` message).
+    const rateLabel = r => {
+        const k = r / 1000;
+        return (Number.isInteger(k) ? String(k) : k.toFixed(1)) + " kHz";
+    };
+    function fillRates(select, stream, device) {
+        if (!select) return;
+        const exclusive = !!stream && stream.share_mode === "exclusive";
+        const rates = exclusive && device && Array.isArray(device.rates) ? device.rates.slice() : [];
+        if (stream && !rates.includes(stream.rate)) rates.push(stream.rate);
+        rates.sort((a, b) => a - b);
+        const key = rates.join(",");
+        if (select.rateKey !== key && document.activeElement !== select) {
+            select.innerHTML = "";
+            for (const r of rates) select.add(new Option(rateLabel(r), String(r)));
+            select.rateKey = key;
+        }
+        const cur = stream ? String(stream.rate) : "";
+        if (document.activeElement !== select && select.value !== cur) select.value = cur;
+        put(select, "disabled", !exclusive || rates.length < 2);
+        put(select, "title", !stream ? "No stream" : exclusive
+            ? "The rate the device runs at; the list holds the rates it accepts in exclusive mode"
+            : "Shared mode runs at the system's mixing rate; exclusive mode offers the device's own rates");
+    }
+
+    // ---- the markup -------------------------------------------------------------------------------------------------
+    const info = (id, text) => `<button type="button" class="info" id="${id}-i" data-info="${id}" ` +
+        `aria-label="Information">&#xE946;</button><span id="${id}" class="info-pop" popover="manual">${text}</span>`;
+    const D = globalThis.ScmDisplay;
+    const redrawChoice = v => `<option value="${v}">${v ? `${v} frames/s` : "Automatic"}</option>`;
+    const built = !!(document.body && typeof document.body.insertAdjacentHTML === "function" &&
+                     document.querySelector && document.querySelector(".header-end"));
+    if (built) {
+        // the gear first in the header's end, where header.js then puts the acquisition summary before it
+        document.querySelector(".header-end").insertAdjacentHTML("afterbegin",
+            '<button type="button" id="hdr-settings-open" class="hdr-icon" title="Settings" ' +
+            'aria-label="Settings">&#xE713;</button>');
+        document.body.insertAdjacentHTML("beforeend",
+            '<dialog id="hdr-settings" class="floating settings-dialog" aria-labelledby="hdr-settings-title">' +
+            '<h2><span id="hdr-settings-title">Settings</span></h2>' +
+            '<h3>Audio interface' + info("set-audio-about",
+                "A device, mode or rate chosen here reopens that stream: the engine closes the device and opens it " +
+                "again as chosen. Shared mode goes through the system's mixer (on Linux, PipeWire) and runs at its " +
+                "rate; exclusive mode opens the device alone and offers the rates the device accepts. On Windows, " +
+                "Shared, raw bypasses Windows' processing of the input; on Linux a card opens only in exclusive " +
+                "mode. Open opens a stream while none is open; Reopen opens it again after its device was unplugged " +
+                "or failed, with the device and mode shown. Refresh the device list asks the engine for its devices " +
+                "again, for one plugged in after it started.") + '</h3>' +
+            '<div class="form settings-form">' +
+            '<label for="in-device">Input</label><select id="in-device"></select>' +
+            '<span></span><span class="settings-pair"><select id="in-mode" aria-label="Input mode">' +
+            '<option value="raw" title="Shared with other programs, with Windows\' processing (effects) bypassed">' +
+            'Shared, raw</option>' +
+            '<option value="default" title="Shared with other programs, through the effects Windows applies to the ' +
+            'device">Shared</option>' +
+            '<option value="exclusive" title="This program alone uses the device, without Windows\' mixing or ' +
+            'effects">Exclusive</option></select>' +
+            '<select id="in-rate" aria-label="Input rate"></select></span>' +
+            '<label for="out-device">Output</label><select id="out-device"></select>' +
+            '<span></span><span class="settings-pair"><select id="out-mode" aria-label="Output mode">' +
+            '<option value="shared">Shared</option><option value="exclusive">Exclusive</option></select>' +
+            '<select id="out-rate" aria-label="Output rate"></select></span>' +
+            '</div>' +
+            '<div class="buttons"><button type="button" id="dev-refresh">Refresh the device list</button>' +
+            '<button type="button" id="in-reopen" disabled>Open input</button>' +
+            '<button type="button" id="out-reopen" disabled>Open output</button></div>' +
+            '<p id="dev-reply" class="small msg-line"></p>' +
+            '<p id="dev-refresh-note" class="small msg-line"></p>' +
+            (D ? '<h3>Display' + info("hdr-display-about",
+                "Limit plot redraws to reduce CPU use. Measurements and saved data keep their original rates. " +
+                "Low-power drawing limits each canvas to one pixel per CSS pixel. On a high-density screen this " +
+                "makes plot lines and text less sharp. These settings apply to all pages of this gateway in this " +
+                "browser.") + '</h3>' +
+                '<div class="form"><label for="hdr-redraw">Plot redraws</label><select id="hdr-redraw">' +
+                D.REDRAW_CHOICES.map(redrawChoice).join("") + '</select>' +
+                '<label for="hdr-lowpower">Low-power drawing</label><input type="checkbox" id="hdr-lowpower"></div>'
+                : '') +
+            '<h3>Engine' + info("set-engine-about",
+                "Shut down stops the engine and the gateway, each as on its own Ctrl+C: the output ramps down and " +
+                "the audio settings are put back. It asks first. Every page then loses its connection, and this page " +
+                "stops trying to connect: start the program again on its computer, then reload the page.") + '</h3>' +
+            '<div class="buttons"><button type="button" id="shutdown">Shut down&hellip;</button></div>' +
+            '<p id="shutdown-msg" class="small msg-line"></p>' +
+            '<div class="buttons dialog-buttons"><button id="hdr-settings-close" type="button">Close</button></div>' +
+            '</dialog>');
+    }
+
+    // ---- the dialog: opening and closing ----------------------------------------------------------------------------
+    const dlg = $("hdr-settings"), gear = $("hdr-settings-open");
+    if (dlg && gear) {
+        gear.addEventListener("click", () => {
+            if (dlg.open) { dlg.close(); return; }
+            if (state) showState(state);
+            dlg.show();
+            const b = gear.getBoundingClientRect(), r = dlg.getBoundingClientRect();
+            dlg.style.left = Math.round(Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8))) + "px";
+            dlg.style.top = Math.round(Math.max(8, Math.min(b.bottom + 6, innerHeight - r.height - 8))) + "px";
+        });
+        $("hdr-settings-close")?.addEventListener("click", () => dlg.close());
+        document.addEventListener?.("keydown", e => {
+            if (e.key === "Escape" && !e.defaultPrevented && dlg.open) dlg.close();
+        });
+    }
+
+    // ---- the display settings (display.js) --------------------------------------------------------------------------
+    // How often the plots are redrawn at most, and low-power drawing; they hold for every page of the gateway in this
+    // browser, and a change reaches the other open pages at once.
+    const redraw = $("hdr-redraw"), low = $("hdr-lowpower");
+    if (D && redraw && low) {
+        const showDisplay = () => {
+            if (redraw.value !== String(D.settings.redraw)) redraw.value = String(D.settings.redraw);
+            if (low.checked !== D.settings.lowPower) low.checked = D.settings.lowPower;
+        };
+        showDisplay();
+        D.onChange(showDisplay);
+        redraw.addEventListener("change", () => D.set({redraw: parseInt(redraw.value, 10) || 0}));
+        low.addEventListener("change", () => D.set({lowPower: low.checked}));
+    }
+
+    // ---- the audio interface ----------------------------------------------------------------------------------------
+    // On Linux (interfaces.md, Section 27) the input has no raw or Windows-processed shared mode: shared mode is
+    // PipeWire's PCM "default" and takes no other device, and a card opens only in exclusive mode (Section 27.3). The
+    // gateway names its platform in the state's `platform`.
+    const onLinux = m => !!(m && m.platform === "linux");
+    const isCard = d => !!d && (d.rate === 0 || String(d.id).startsWith("hw:"));
+    function cardId(list, id) {
+        const d = list.find(x => x.id === id);
+        return d ? isCard(d) : String(id).startsWith("hw:");
+    }
+    // The Mode lists' words on Linux; the choices keep the one set of names, "Shared" and "Exclusive" (ui_audit.md,
+    // MAIN-19), and on Windows the lists keep the words of the markup above.
+    const LINUX_MODES = {
+        "in-mode": {default: ["Shared", "Shared with other programs through PipeWire's default input"],
+                    exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"]},
+        "out-mode": {shared: ["Shared", "Shared with other programs through PipeWire's default output"],
+                     exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"]}};
+    let modesLinux = false;
+    function wordModes(linux) {
+        if (linux === modesLinux) return;
+        for (const id of Object.keys(LINUX_MODES)) for (const o of $(id).options) {
+            if (o.windowsWords === undefined) o.windowsWords = [o.text, o.title];
+            [o.text, o.title] = (linux && LINUX_MODES[id][o.value]) || o.windowsWords;
+            if (o.value === "raw") o.hidden = linux;
+        }
+        modesLinux = linux;
+    }
+    // The device a mode is sent with on Linux: PipeWire's "default" for shared mode; for exclusive mode the card
+    // selected in the list, else the first card that accepts a format in exclusive mode. (On Windows an empty device
+    // keeps the one in use; on Linux that would send the card with shared mode, or "default" with exclusive mode, which
+    // the engine refuses.)
+    function linuxDevice(list, select, exclusive) {
+        if (!exclusive) {
+            const d = list.find(x => !isCard(x));
+            return d ? d.id : "default";
+        }
+        const chosen = list.find(x => x.id === select.value);
+        if (isCard(chosen)) return chosen.id;
+        const card = list.find(x => isCard(x) && x.exclusive) || list.find(isCard);
+        return card ? card.id : "";
+    }
+
+    // The device lists (Section 17.6): filled from the engine's list, the endpoint in use selected; rebuilt only when
+    // the list changes, and not set while the user has the list open. Each list's title is the full endpoint name,
+    // which a narrow list cuts off and which often differs only in its brackets (usability review 4.7).
+    const deviceKey = {};
+    function fillDevices(select, list) {
+        const key = JSON.stringify(list.map(d => [d.id, d.name, d.default]));
+        if (key !== deviceKey[select.id] && document.activeElement !== select) {
+            select.innerHTML = "";
+            for (const d of list) select.add(new Option(d.name + (d.default ? " (default)" : ""), d.id));
+            deviceKey[select.id] = key;
+        }
+        const used = list.find(d => d.in_use);
+        if (used && document.activeElement !== select && select.value !== used.id) select.value = used.id;
+        const shown = list.find(d => d.id === select.value);
+        put(select, "title", shown ? shown.name : "");
+        return used || null;
+    }
+
+    // Open / Reopen (plan Sections 61 and 62): enabled while a stream is lost or failed, the engine running on with its
+    // results ("Reopen"), and while none is open and the device list holds a device ("Open"); it opens the device
+    // selected in the list, in the mode shown, as choosing it there does: the list cannot, since a device already
+    // selected changes nothing when chosen again.
+    const streamGone = s => !!s && (s.state === "device lost" || s.state === "error");
+    function showReopen(button, s, devices, words) {
+        if (!button) return;
+        put(button, "disabled", !(streamGone(s) || (!s && (devices || []).length > 0)));
+        put(button, "textContent", (s ? "Reopen " : "Open ") + words);
+    }
+
+    // What the reply to an input or output request is (generator.cpp, input_message and output_message; the engine's
+    // replies to codes 60 to 62 and 64): "error" for a refusal or a failure ("no engine", "reopen failed; input as
+    // before", "switching the enhancements off needs your consent", "write refused", "status 3"), "warning" for "no
+    // effect on device; undone", "" for "reopening the input" while the engine reopens it (usability review 5.3), and
+    // null for a plain confirmation ("input shared, raw", "output exclusive", "input and output reopened" or "output
+    // and input reopened" when a new rate reopened both directions of one card, "enhancements off", "enhancements
+    // restored", "Windows' sound settings opened on the engine's computer"), which is not shown.
+    function replyKind(text) {
+        const t = text || "";
+        if (!t) return null;
+        if (/^(input (exclusive|shared, default|shared, raw|and output reopened)|output (exclusive|shared|and input reopened)|enhancements (off|restored)|Windows' sound settings opened)/.test(t))
+            return null;
+        if (t === "reopening the input") return "";
+        if (/undone$/.test(t)) return "warning";
+        return "error";
+    }
+
+    // The refresh: the dialog notes the list's count of refreshes and says what the new list holds once it comes, on a
+    // line of its own for 6 s (ui_audit.md, MAIN-4).
+    let refreshAsked = null, refreshNote = null;
+
+    function showState(m) {
+        if (!dlg) return;
+        const dv = m.devices || {inputs: [], outputs: []};
+        const linux = onLinux(m);
+        wordModes(linux);
+        showReopen($("in-reopen"), m.input, dv.inputs, "input");
+        showReopen($("out-reopen"), m.output, dv.outputs, "output");
+        // the input: also without a stream, so that one can be chosen (ui_audit.md, MAIN-20)
+        const inDevice = $("in-device"), inMode = $("in-mode");
+        const usedIn = fillDevices(inDevice, dv.inputs);
+        fillRates($("in-rate"), m.input || null, usedIn);
+        if (m.input) {
+            const p = m.input.processing;
+            const mode = m.input.share_mode === "exclusive" ? "exclusive" : (p && p.raw_active ? "raw" : "default");
+            if (document.activeElement !== inMode && inMode.value !== mode) inMode.value = mode;
+            // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a
+            // format, on Linux where a card of the list does.
+            const exclusive = m.input.share_mode === "exclusive";
+            const exclusiveOk = linux ? exclusive || dv.inputs.some(d => isCard(d) && d.exclusive)
+                                      : !(usedIn && !usedIn.exclusive);
+            if (document.activeElement !== inMode) {
+                for (const o of inMode.options) {
+                    if (o.value === "raw") put(o, "disabled", !!(p && !p.raw_supported && !exclusive));
+                    if (o.value === "exclusive") put(o, "disabled", !exclusiveOk);
+                }
+            }
+        }
+        // the output
+        const outMode = $("out-mode"), out = m.output;
+        const usedOut = fillDevices($("out-device"), dv.outputs);
+        fillRates($("out-rate"), out || null, usedOut);
+        if (out) {
+            if (document.activeElement !== outMode && outMode.value !== out.share_mode) outMode.value = out.share_mode;
+            const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
+                                      : !(usedOut && !usedOut.exclusive);
+            if (document.activeElement !== outMode)
+                for (const o of outMode.options) if (o.value === "exclusive") put(o, "disabled", !exclusiveOk);
+        }
+        // the replies to this dialog's requests: the input's and the output's on one line, coloured by the worse
+        const parts = [];
+        for (const [dir, path] of [["input", "input_message"], ["output", "output_message"]]) {
+            if (sender[dir] === "page") continue;  // the page's own panel asked: its reply shows there
+            const t = mine(m, path) ? m[path] || "" : "", kind = replyKind(t);
+            if (t && kind !== null) parts.push({t, kind});
+        }
+        const reply = $("dev-reply"), text = parts.map(x => x.t).join(" · ");
+        put(reply, "textContent", text);
+        put(reply, "title", text);
+        put(reply, "className", "small msg-line" + (parts.some(x => x.kind === "error") ? " status-error"
+            : parts.some(x => x.kind === "warning") ? " status-warning" : ""));
+        if (refreshAsked !== null && m.devices && m.devices.refreshes > refreshAsked) {
+            refreshNote = {text: `Device list refreshed: ${dv.inputs.length} inputs, ${dv.outputs.length} outputs.`,
+                           at: Date.now()};
+            refreshAsked = null;
+        }
+        const note = refreshNote && Date.now() - refreshNote.at < 6000 ? refreshNote.text : "";
+        put($("dev-refresh-note"), "textContent", note);
+        put($("dev-refresh-note"), "title", note);
+        for (const id of ["in-device", "in-mode", "out-device", "out-mode", "dev-refresh"])
+            put($(id), "disabled", false);
+    }
+    // No connection: the lists keep what they showed, but nothing can be chosen until the gateway answers again.
+    function lost() {
+        if (!dlg) return;
+        for (const id of ["in-device", "in-mode", "in-rate", "out-device", "out-mode", "out-rate", "dev-refresh",
+                          "in-reopen", "out-reopen"]) put($(id), "disabled", true);
+    }
+
+    // Whether anything plays: a tone, a source.
+    const playing = m => !!m && ((m.tone && m.tone.on) || (m.tones || []).some(t => t && t.on) ||
+                                 (m.sources || []).some(s => s.on || s.playing));
+    // Back to what is in use, after a question answered No: the lists are not refilled while they have the focus.
+    function undoChoice() {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        if (state) showState(state);
+    }
+
+    // Reopening the input (a new device, mode or rate) restarts what the page keeps of the input (the main page's
+    // average and spectrogram, which it registers), and a new rate on a card whose output is open in exclusive mode
+    // reopens that output too, which stops the tone and the sources; the dialog asks first when either applies,
+    // naming it (usability review 5.3). The gateway reports "reopening the input" until the engine answers.
+    function reopenInput(action, device, rate, from) {
+        const output = state && state.output;
+        const card = id => String(id || "").split(",")[0];  // hw:CARD=X of hw:CARD=X,DEV=0
+        const linked = rate && device && String(device).startsWith("hw:CARD=") && output &&
+            output.share_mode === "exclusive" && card(device) === card(output.device_id);
+        const lost = losses.flatMap(fn => { try { return fn() || []; } catch { return []; } });
+        const warnings = [];
+        if (lost.length) warnings.push(`Reopening the input restarts ${lost.join(" and ")}.`);
+        if (linked && playing(state))
+            warnings.push("Changing the rate on this card stops the tone and the signal sources.");
+        if (warnings.length && !confirm(warnings.join(" ") + " Reopen it?")) { undoChoice(); return false; }
+        const message = {type: "input", action};
+        if (device !== undefined) message.device = device;
+        if (rate) message.rate = rate;  // the exclusive-mode rate to ask (Section 17.6)
+        return send(message, "input", from);
+    }
+    // A mode chosen: on Windows the device in use, on Linux each mode with a device it takes (Section 27.3).
+    function inputMode(action, from) {
+        if (!onLinux(state)) return reopenInput(action, undefined, 0, from);
+        return reopenInput(action, linuxDevice(state.devices ? state.devices.inputs : [], $("in-device"),
+                                               action === "exclusive"), 0, from);
+    }
+    // The device selected with its mode: on Linux a card with exclusive mode and PipeWire's default with shared mode.
+    function selectedInput() {
+        const id = $("in-device").value;
+        if (!onLinux(state)) return {action: $("in-mode").value, device: id};
+        return {action: cardId(state.devices ? state.devices.inputs : [], id) ? "exclusive" : "default", device: id};
+    }
+    // The output's device and mode (how: "device", "mode" or "rate", the list the user changed): on Linux a card goes
+    // in exclusive mode and PipeWire's default in shared mode (interfaces.md, Section 27.3); a rate goes with the
+    // device in use in exclusive mode (Section 17.6).
+    function selectedOutput(how) {
+        let mode = $("out-mode").value, device = $("out-device").value;
+        if (how === "rate") return {mode: "exclusive", device, rate: Number($("out-rate").value)};
+        if (onLinux(state)) {
+            const list = state.devices ? state.devices.outputs : [];
+            if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
+            else device = linuxDevice(list, $("out-device"), mode === "exclusive");
+        }
+        return {mode, device};
+    }
+    // Reopening the output makes the generator again: a playing tone or source stops, so the dialog asks first.
+    function sendOutput(how) {
+        if (playing(state) && !confirm("Changing the output stops the tone and the signal sources. Change it?")) {
+            undoChoice();
+            return;
+        }
+        send(Object.assign({type: "output"}, selectedOutput(how)), "output");
+    }
+
+    if (dlg) {
+        $("in-mode").addEventListener("change", () => inputMode($("in-mode").value, "dialog"));
+        $("in-device").addEventListener("change", () => {
+            const s = selectedInput();
+            reopenInput(s.action, s.device, 0, "dialog");
+        });
+        $("in-rate").addEventListener("change", () =>
+            reopenInput("exclusive", state && state.input && state.input.device_id ? state.input.device_id : undefined,
+                        Number($("in-rate").value), "dialog"));
+        $("out-mode").addEventListener("change", () => sendOutput("mode"));
+        $("out-device").addEventListener("change", () => sendOutput("device"));
+        $("out-rate").addEventListener("change", () => sendOutput("rate"));
+        $("in-reopen").addEventListener("click", () => {
+            if (state && state.input && !confirm(`Reopen ${state.input.device}?\n\nThe results kept since the device ` +
+                "was lost (the scope, the spectrum, the measurements and an FRA run) are replaced by new ones: save " +
+                "what you need first.")) return;
+            // the device selected, the lost one unless changed
+            send(Object.assign({type: "input"}, selectedInput()), "input");
+        });
+        $("out-reopen").addEventListener("click", () => send(Object.assign({type: "output"}, selectedOutput("device")),
+                                                             "output"));
+        $("dev-refresh").addEventListener("click", () => {
+            refreshAsked = state && state.devices ? state.devices.refreshes : 0;
+            send({type: "devices", action: "refresh"});
+        });
+    }
+
+    // ---- Shut down --------------------------------------------------------------------------------------------------
+    // The engine and the gateway stop, each as on its own Ctrl+C (the gateway's POST /shutdown; interfaces.md,
+    // Section 8), after a question, which names a recording that would end. The reply goes on the line under the
+    // button; once the gateway has answered, the header says the instrument was shut down and this page no longer
+    // connects (the pages' scripts ask ScmHeader.isShutDown before they connect again).
+    const shutdownButton = $("shutdown");
+    shutdownButton?.addEventListener("click", async () => {
+        const recording = (state?.record?.running || []).some(r => r.alive);
+        if (!confirm("Shut down the instrument? The engine and the gateway stop, every page loses its connection, " +
+                     "and the program has to be started again on its computer." +
+                     (recording ? " The recording that is running ends." : ""))) return;
+        const line = $("shutdown-msg");
+        put(line, "textContent", "Shutting down…");
+        put(line, "title", "");
+        put(line, "className", "small msg-line");
+        try {
+            const r = await fetch("/shutdown", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                body: "{}"});
+            const reply = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(reply.message || `the gateway answered ${r.status}`);
+            shutDown = true;
+            put(line, "textContent", reply.message || "Shut down.");
+            put(line, "title", reply.message || "");
+            put(shutdownButton, "disabled", true);
+            lost();
+            globalThis.ScmHeader?.shutDown?.();
+        } catch (e) {
+            const text = `Not shut down: ${e.message}`;
+            put(line, "textContent", text);
+            put(line, "title", text);
+            put(line, "className", "small msg-line status-error");
+        }
+    });
+
+    globalThis.ScmSettings = {
+        // header.js: the page's connection, as {send(message): bool, mine(state, path): bool}
+        link(l) { link = l; },
+        // header.js: every state message
+        state(m) {
+            state = m;
+            if (!shutDown) showState(m);
+        },
+        // header.js: the connection closed
+        lost,
+        // a page: fn() lists what reopening the input restarts there ("the average of 12 FFT frames")
+        inputLosses(fn) { losses.push(fn); },
+        // a page's own panel reopens the input with a mode (the main page's Use Shared, raw and Use Exclusive): asked
+        // and sent as the dialog does, its reply then shown under that panel
+        inputMode: action => inputMode(action, "page"),
+        // a page's own panel sent a request about a direction itself (the enhancements' switch): its reply shows there
+        sent(direction) { sender[direction] = "page"; },
+        // who sent the last request about a direction: "dialog", "page" or null
+        from: direction => sender[direction],
+        replyKind,
+        rateLabel,
+    };
+})();

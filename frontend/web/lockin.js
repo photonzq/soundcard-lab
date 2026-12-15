@@ -2436,6 +2436,7 @@ function connect() {
         }
     };
     ws.onclose = () => {
+        if (globalThis.ScmHeader?.isShutDown) return;  // shut down from this page (settings.js): nothing to connect to
         globalThis.ScmHeader?.retrying();
         setTimeout(connect, 1000);
     };

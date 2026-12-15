@@ -1,6 +1,6 @@
 // The header shared by every page (notes/framework/interfaces.md, Section 8.3), in two rows that keep their height
 // whatever they show: row 1 the links to the other pages with the current one marked, the acquisition summary (rate,
-// mode, gaps, underruns) with its Clear, the Display settings button, the output indicator and Stop output; row 2 the
+// mode, gaps, underruns) with its Clear, the Settings button, the output indicator and Stop output; row 2 the
 // recording's indicator, the status line, the clipping badges for the input and the output, and Stop output's reply,
 // each in room of its own. It also keeps the page's layout across reloads, and gives every list (<select>) the selected
 // option's text as its title, so that a text cut in a narrow list can still be read. It keeps its own WebSocket to the
@@ -26,8 +26,8 @@
     // warning, until `until` (a few seconds after the last report), so that a status written by every state message
     // does not hide it (interfaces.md, Section 8, the queue's report).
     let linkNote = {text: "", until: 0};
-    // Once the page has shut the instrument down (the main page's Shut down), the line says so whatever comes after:
-    // the connection's loss that follows is the shutdown, not trouble to retry.
+    // Once the page has shut the instrument down (Shut down in the Settings dialog), the line says so whatever comes
+    // after: the connection's loss that follows is the shutdown, not trouble to retry.
     const SHUT_DOWN = "the engine and the gateway were shut down from this page; start them again on their computer";
     let shutDown = false;
     function status(text, level, pageState, detail, fromState) {
@@ -56,6 +56,8 @@
         notSent: () => status(UNREACHABLE + "; the last change was not sent", "error"),
         // the page shut the instrument down: the line says so from now on
         shutDown: () => { shutDown = true; status(SHUT_DOWN, "warning"); },
+        // whether the page shut the instrument down: its scripts then no longer connect (the user's choice)
+        get isShutDown() { return shutDown; },
         // from the page's socket and the last state it received: closing or closed, retrying; open with a state, the
         // gateway's status; still connecting, or open before the first state, the line is left as it is
         connection: (socket, m, pageState) => {
@@ -121,53 +123,12 @@
         }
     }
 
-    // ---- display settings (display.js; interfaces.md, Section 9.7) --------------------------------------------------
-    // The Settings glyph left of the output indicator opens a dialog of the settings that make the pages cheaper on a
-    // slow computer: how often the plots are redrawn at most, and low-power drawing. They hold for every page of the
-    // gateway in this browser, and a change reaches the other open pages at once. Not modal: Close, Escape or the
-    // glyph again shuts it. Built before the information icons below are wired, so that its icon is one of them.
-    const D = globalThis.ScmDisplay;
-    if (D && document.querySelector && document.body && typeof document.body.insertAdjacentHTML === "function") {
-        document.querySelector(".header-end")?.insertAdjacentHTML("afterbegin",
-            '<button type="button" id="hdr-display-open" class="hdr-icon" title="Display" ' +
-            'aria-label="Display settings">&#xE713;</button>');
-        const choice = v => `<option value="${v}">${v ? `${v} frames/s` : "Automatic"}</option>`;
-        document.body.insertAdjacentHTML("beforeend",
-            '<dialog id="hdr-display" class="floating" aria-labelledby="hdr-display-title">' +
-            '<h2><span id="hdr-display-title">Display</span><button type="button" class="info" id="hdr-display-i" ' +
-            'data-info="hdr-display-about" aria-label="Information">&#xE946;</button><span id="hdr-display-about" ' +
-            'class="info-pop" popover="manual">Limit plot redraws to reduce CPU use. Measurements and saved data ' +
-            'keep their original rates. Low-power drawing limits each canvas to one pixel per CSS pixel. On a ' +
-            'high-density screen this makes plot lines and text less sharp. These settings apply to all pages ' +
-            'of this gateway in this browser.</span></h2>' +
-            '<div class="form"><label for="hdr-redraw">Plot redraws</label><select id="hdr-redraw" autofocus>' +
-            D.REDRAW_CHOICES.map(choice).join("") + '</select>' +
-            '<label for="hdr-lowpower">Low-power drawing</label><input type="checkbox" id="hdr-lowpower"></div>' +
-            '<div class="buttons dialog-buttons"><button id="hdr-display-close" type="button">Close</button></div>' +
-            '</dialog>');
-        const dlg = $("hdr-display"), redraw = $("hdr-redraw"), low = $("hdr-lowpower"), open = $("hdr-display-open");
-        if (dlg && redraw && low && open) {
-            const showDisplay = () => {
-                if (redraw.value !== String(D.settings.redraw)) redraw.value = String(D.settings.redraw);
-                if (low.checked !== D.settings.lowPower) low.checked = D.settings.lowPower;
-            };
-            showDisplay();
-            D.onChange(showDisplay);
-            redraw.addEventListener("change", () => D.set({redraw: parseInt(redraw.value, 10) || 0}));
-            low.addEventListener("change", () => D.set({lowPower: low.checked}));
-            open.addEventListener("click", () => {
-                if (dlg.open) { dlg.close(); return; }
-                dlg.show();
-                const b = open.getBoundingClientRect(), r = dlg.getBoundingClientRect();
-                dlg.style.left = Math.round(Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8))) + "px";
-                dlg.style.top = Math.round(Math.max(8, Math.min(b.bottom + 6, innerHeight - r.height - 8))) + "px";
-            });
-            $("hdr-display-close")?.addEventListener("click", () => dlg.close());
-            document.addEventListener("keydown", e => {
-                if (e.key === "Escape" && !e.defaultPrevented && dlg.open) dlg.close();
-            });
-        }
-    }
+    // ---- the Settings dialog (settings.js; interfaces.md, Section 9.7) ----------------------------------------------
+    // The gear left of the output indicator opens the Settings dialog: the audio interface, the display settings and
+    // Shut down. settings.js builds it before this script runs, so that its information icons are wired below with
+    // the page's; this script gives it the page's connection (below, link) and every state message, and says when the
+    // connection is lost.
+    const S = globalThis.ScmSettings;
 
     // ---- output and clipping indicators -----------------------------------------------------------------------------
     // A clip badge shows while the stream's count of clipped samples has risen in the last HOLD_MS, so that a short
@@ -208,7 +169,7 @@
     // A page request the gateway could not understand (the state's request_message) is not said here: the page that
     // sent it shows it under the panel that sent it (interfaces.md, Section 8.3; ui_audit.md, SHR-6).
     let lastState = null;
-    // The acquisition summary and its Clear open row 1, left of the Display settings button (framework_plan.md,
+    // The acquisition summary and its Clear open row 1, left of the Settings button (framework_plan.md,
     // Section 68): the summary in a slot of fixed width, the Clear's room kept while it is hidden (slot-hidden), so
     // that neither moves the header. The recording's indicator and Stop recording open row 2.
     document.querySelector(".header-end")?.insertAdjacentHTML("afterbegin",
@@ -290,6 +251,7 @@
     // none within a second gets a connection of the header's own, as before.
     let own = null, pageSocket = null;
     function lost() {
+        S?.lost();
         showAcquisition(null);
         for (const id of ["hdr-clip-in", "hdr-clip-out"]) badgeOff($(id), true);
         outputIcon("none", "The gateway is not reachable");
@@ -332,7 +294,9 @@
         if (typeof data !== "string") return;
         if (data.startsWith('{"type":"queue"')) { onQueue(JSON.parse(data)); return; }
         if (!data.startsWith('{"type":"state"')) return;
-        show(JSON.parse(data));
+        const m = JSON.parse(data);
+        show(m);
+        S?.state(m);
     }
     function attach(ws) {
         if (!ws || typeof ws.addEventListener !== "function") return;
@@ -359,16 +323,35 @@
         own = ws;
         ws.onopen = () => ws.send(JSON.stringify({type: "views", scope: false, spectrum: false, spectrogram: false,
                                                   readout: false}));
-        // this connection's own `page` message is left alone: the replies a page shows are those of the page's own
-        // connection (replies.js)
-        ws.onmessage = ev => onText(ev.data);
+        // this connection's own `page` message names it for the Settings dialog's replies alone (ownReplies, below):
+        // the replies a page shows are those of the page's own connection (replies.js)
+        ws.onmessage = ev => {
+            const pageMessage = typeof ev.data === "string" && ev.data.startsWith('{"type":"page"');
+            if (pageMessage) ownReplies?.hello(JSON.parse(ev.data));
+            onText(ev.data);
+        };
         ws.onclose = () => {
             if (own !== ws) return;
             own = null;
             lost();
-            setTimeout(connect, 2000);
+            if (!shutDown) setTimeout(connect, 2000);  // shut down from this page: nothing to connect to
         };
     }
+    // The Settings dialog sends on the page's connection, or on the header's own where the page has none, and shows a
+    // reply only when it answers this connection's request (replies.js): the page's tracker for the page's connection,
+    // a tracker of the header's own for its own (a page without replies.js shows every reply).
+    const ownReplies = globalThis.ScmReplies?.connection?.() || null;
+    S?.link({
+        send(message) {
+            const socket = pageSocket || own;
+            if (!socket || socket.readyState !== 1) return false;
+            try { socket.send(JSON.stringify(message)); return true; } catch { return false; }
+        },
+        mine(m, path) {
+            if (own && !pageSocket) return ownReplies ? ownReplies.mine(m, path) : true;
+            return globalThis.ScmReplies ? globalThis.ScmReplies.mine(m, path) : true;
+        },
+    });
     const registered = Array.isArray(globalThis.scmSockets) ? globalThis.scmSockets : [];
     globalThis.scmSockets = {push(ws) { attach(ws); return 1; }};
     registered.forEach(attach);

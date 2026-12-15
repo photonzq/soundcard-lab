@@ -635,7 +635,7 @@ a {
    output indicator and Stop output at the right end. */
 header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .page-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
-/* Row 1, left of the Display settings button (Section 68): the acquisition summary in a slot of fixed width, its
+/* Row 1, left of the Settings button (Section 68): the acquisition summary in a slot of fixed width, its
    text at the slot's right end and cut with an ellipsis (its title holds it whole); its Clear keeps its room while
    hidden (slot-hidden). A change of either moves nothing in the header. */
 #hdr-health { flex: 0 1 46ch; width: 46ch; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -763,8 +763,8 @@ table.fft-table button.fft-row { min-width: 72px; text-align: right; }
 /* Toggle buttons of a fixed width on two pages: the main page's Run and the Lock-in page's Hold. */
 #run, #li-hold { min-width: 9.5em; }
 
-/* The header's Display button (header.js, display.js; interfaces.md, Section 9.7): the Settings glyph of the icon font
-   on a button of the header's height, left of the output indicator. */
+/* The header's Settings button (settings.js; interfaces.md, Section 9.7): the Settings glyph of the icon font on a
+   button of the header's height, left of the output indicator. */
 button.hdr-icon {
     font-family: var(--icons);
     font-size: 16px;
@@ -773,6 +773,16 @@ button.hdr-icon {
     padding-right: 6px;
     align-self: center;
 }
+
+/* The Settings dialog under the gear (settings.js; framework_plan.md, Section 78): its sections' headings, each with
+   its information icon; the device lists wide enough for an endpoint's name, a direction's mode and rate side by side
+   under its device; and Open and Reopen of one width, so that the label's change moves nothing (plan Section 62). */
+dialog.settings-dialog h3 { font-size: 13px; line-height: 18px; font-weight: 600; margin: 12px 0 4px 0; }
+dialog.settings-dialog h2 + h3 { margin-top: 4px; }
+dialog.settings-dialog .settings-form { grid-template-columns: auto 280px; }
+.settings-pair { display: flex; gap: 6px; }
+.settings-form .settings-pair select { flex: 1 1 0; min-width: 0; }
+#in-reopen, #out-reopen { min-width: 8em; }
 
 /* The cross box's correlation against lag and the spectrogram's slices (framework_plan.md, Section 51): plots of a
    fixed height, outside the panels' flexible canvas. */

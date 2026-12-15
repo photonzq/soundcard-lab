@@ -763,7 +763,7 @@ WAV downloads, a recording's stream and an impulse response alike, are sent as `
 Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`, `sweeps.html`, `impedance.html`, `meters.html`,
 `files.html`, `filters.html`, `calibration.html`) has the same header and loads `web/header.js` last. The header has two
 rows. The current link identifies the page visually and the heading remains available to screen readers.
-The first row shows, left of the Display settings button, the acquisition summary: the input rate and mode, input gaps and output
+The first row shows, left of the Settings button, the acquisition summary: the input rate and mode, input gaps and output
 underruns, with a Clear that resets the streams' counters, in a slot of fixed width that shrinks with an ellipsis in a narrow
 window (framework_plan.md, Section 68.2). The second row shows the recording, the status and the clipping badges.
 During recording the Files link shows the longest reported stream duration. Stop recording targets the single
@@ -859,7 +859,8 @@ On the scope and spectrum page:
   summaries read "unknown" in the plain colour. The Input and Output panels stay without a stream, saying "No input
   stream." / "No output stream."; the input's line gives the rate, channels and format; the Engine panel's information
   icon holds the accent colour's source.
-- The Engine panel's Shut down, beside Reset counters, stops the engine and the gateway, each as on its own Ctrl+C, so
+- Shut down, in the Engine section of the header's Settings dialog on every page (Section 9.7; until plan Section 78 in
+  the main page's Engine panel, beside Reset counters), stops the engine and the gateway, each as on its own Ctrl+C, so
   that a program started on a computer reached over the network can be ended from the page (plan Section 38.8). It asks
   first ("Shut down the instrument? The engine and the gateway stop, every page loses its connection, and the program
   has to be started again on its computer.", with "The recording that is running ends." while one runs), then posts an
@@ -868,13 +869,16 @@ On the scope and spectrum page:
   to the engine, answers 200 with `engine` (true when the engine accepted) and `message` ("The engine and the gateway
   stop.", "The engine did not answer; the gateway stops." or, without an engine, "No engine was attached; the gateway
   stops."), and ends its loop; a launcher that started both ends with them. Another method than POST is answered 404,
-  another content type 415. The reply stands on the panel's own line under the buttons (`#shutdown-msg`, one line), a
-  failure as "Not shut down: …" in the error colour. Once the gateway has answered, the page no longer connects, and
-  the header's status line reads "the engine and the gateway were shut down from this page; start them again on their
-  computer" whatever comes after. Like every control of the pages it needs no password: anyone who can open the page
-  can shut the instrument down (Section 8.9). Checks: `frontend/checks/page_logic_check.js` (the question, its
-  recording sentence, the request, a refusal and the reply, no reconnection), `header_check.js` (the status line) and
-  the package checks (`packaging/package_check_*.py`, the route end to end).
+  another content type 415. The reply stands on the dialog's line under the button (`#shutdown-msg`, one line), a
+  failure as "Not shut down: …" in the error colour. Once the gateway has answered, the header's flag is set
+  (`ScmHeader.isShutDown`): the page where Shut down was pressed no longer connects, its scripts and the header's own
+  connection asking the flag before they connect again, while other open pages keep trying (the user's choice); the
+  header's status line reads "the engine and the gateway were shut down from this page; start them again on their
+  computer" whatever comes after, and the dialog's lists and buttons stay off. Like every control of the pages it needs
+  no password: anyone who can open the page can shut the instrument down (Section 8.9). Checks:
+  `frontend/checks/page_logic_check.js` (the question, its recording sentence, the request, a refusal and the reply, no
+  reconnection), `settings_check.js` (the header told, its own connection not opened again), `header_check.js` (the
+  status line) and the package checks (`packaging/package_check_*.py`, the route end to end).
 
 On the frequency-response page, the impulse gate's edges are drawn on the impulse plot and can be dragged; the
 view holds still while an edge moves, the Start or End field follows, and releasing the edge applies the gate.
@@ -1729,16 +1733,17 @@ The gateway's status, which every page shows in its header, is then at the level
 input device was disconnected (<device>)", "the output device was disconnected (<device>)", or "the input and output
 devices were disconnected (<input>; <output>)", and "the input stream failed (<device>)" for an error; `status_detail`
 says that the engine keeps running with the results it had and that the device comes back with Reopen. It comes before
-the input's other conditions. The main page's Input and Output panels and the Generator page's output have a Reopen
-button beside "Refresh the device list", enabled while that stream is "device lost" or "error" (it reads "Reopen")
-and while no such stream is open and the device list holds one (it reads "Open"); its width stays one. It sends the
-device selected in the Device list with its mode, as choosing it does: `{type: "input", action, device}` and
-`{type: "output", mode, device}`; after a loss the input's asks first, since the results kept are replaced.
+the input's other conditions. The header's Settings dialog (Section 9.7) has, beside "Refresh the device list", a button
+for each direction, enabled while that stream is "device lost" or "error" (it reads "Reopen input" or "Reopen output")
+and while no such stream is open and the device list holds one ("Open input", "Open output"); its width stays one.
+(Until plan Section 78 these buttons were in the main page's Input and Output panels and the Generator page's output.)
+It sends the device selected in the direction's device list with its mode, as choosing it does: `{type: "input", action,
+device}` and `{type: "output", mode, device}`; after a loss the input's asks first, since the results kept are replaced.
 
 An engine whose endpoint is missing at the start (the interface unplugged, an index that names none) says so and runs
 on without that stream (framework_plan.md, Section 62); codes 60 and 64 open one later. While no input is open, the
 gateway's status reads "no input device open" (level `warning`), its `status_detail` saying to plug the device in,
-refresh the device list and choose it in the main page's Input panel.
+open Settings (the gear at the top right of any page), refresh the device list and choose it in the Input list.
 
 For checks, the environment variable `SCM_TEST_DEVICE_LOSS=input:S` or `output:S` makes the engine end that stream S
 seconds after its start as a lost device would (the thread stopped, `EV_DEVICE_LOST` written, the loop's end
@@ -2186,10 +2191,35 @@ hover; a text field longer than it shows, its value; a text that fits again lose
 own is kept; and every box that scrolls, given content wider than itself, gets no title when the pointer rests on a
 line in it.
 
-### 9.7 Display settings shared by the pages
+### 9.7 The Settings dialog shared by the pages
 
-The gear beside the output indicator opens a non-modal **Display** dialog. The settings apply immediately.
-Close, Escape or the gear closes it. They apply to the pages of the same browser origin (protocol, host
+The gear beside the output indicator, on every page, opens a non-modal **Settings** dialog under it, in three sections:
+Audio interface, Display and Engine (`web/settings.js`; plan Section 78, Figure 194 there). Close, Escape or the gear
+again closes it, and a change applies at once. `settings.js`, which every page loads second, after `display.js`,
+builds the dialog at load, before `header.js`, so that the header wires its information icons with the page's.
+`header.js` hands it the connection to send on, the page's own or the header's own where the page registers none, and
+every state message, and says when the connection is lost: the dialog's lists and buttons are then off until the next
+state.
+
+**Audio interface.** For each direction a device list, with its Mode list and its Rate list side by side under it;
+then Refresh the device list, Open input or Reopen input, and Open output or Reopen output; under them a reserved line
+for the replies to the dialog's own requests, the input's and the output's on one line in the error or the caution
+colour, and one for the refresh's note ("Device list refreshed: N inputs, M outputs.", for 6 s). The lists, the
+modes with their words on Windows and Linux, the rates, the messages sent and the questions asked are those of
+Sections 17.6 and 27.3 and plan Sections 61 and 62, moved here from the main page's Input and Output panels and the
+Generator page's Output panel, which show the streams but choose nothing since plan Section 78. A page registers what
+reopening the input restarts there (`ScmSettings.inputLosses`; the main page: the spectrum's average and the
+spectrogram's history), which the question names. The main page's own processing buttons (Use Shared, raw; Use
+Exclusive) send their mode through the dialog's path (`ScmSettings.inputMode`), asking the same questions. A reply
+shows under the part of the page that sent the last request about its direction: in the dialog for the dialog's
+requests, under the Input panel for the panel's own buttons. A reply to a request sent on the page's connection is
+read with the page's number, one sent on the header's own connection with that connection's number, kept in a
+tracker of its own (`ScmReplies.connection()`), so that the page's number stays the page's (Section 8.3); the X–Y
+window, which loads no `replies.js`, shows every reply.
+
+**Engine.** Shut down…, which asks first, with its reply on a reserved line under it (Section 8.3).
+
+**Display.** The settings below apply to the pages of the same browser origin (protocol, host
 and port). `display.js` reads `scm-display` in local storage and listens for changes from other tabs. If
 storage is unavailable, the current page can still use the settings.
 
@@ -2211,6 +2241,12 @@ A plot whose canvas was resized is drawn at once, in the resize observer's callb
 setting allows (`request.now` of the scheduler): a resize empties the canvas, and the browser runs resize observers
 after the frame's animation-frame callbacks, so a plot left for the next frame showed empty for a frame, and for as
 long as a window or a separator was dragged. Only the resized plot is drawn then.
+
+Checks of the dialog: `frontend/checks/settings_check.js` (every page loads `settings.js` second; the gear and the
+three sections; opening and shutting; the display settings; the requests on the page's connection or the header's
+own, and their replies; the lists off while the connection is lost; Shut down telling the header),
+`page_logic_check.js` (the lists, modes, rates, questions, messages, replies, Open and Reopen, and Shut down, with the
+main page) and `generator_page_check.js` (the Generator page's output line and summary).
 
 ### 9.8 Zooming a plot
 
@@ -4191,7 +4227,9 @@ page can move either to another endpoint while the engine runs:
 3. **The page.** The Input panel and the Output panel come first in the sidebar, each with a device dropdown
    (the list, with the endpoint in use selected) and a mode dropdown (input: shared and raw, shared with Windows'
    processing, exclusive; output: shared, exclusive), a line with the stream's rate, channels and format, a button
-   that lists the devices again, and the engine's reply. Each folds to its title and the device with its mode.
+   that lists the devices again, and the engine's reply. Each folds to its title and the device with its mode. Since
+   plan Section 78 the lists, the button and the reply are in the header's Settings dialog (Section 9.7), on every
+   page; the panels keep the stream's line and their summaries.
 
 Checks: `page_logic_check.js` (the dropdowns, the messages, the confirmation before the output changes),
 `page_render_check.py` (the dropdowns in a browser, the endpoints in use selected) and
@@ -6195,8 +6233,9 @@ message saying so (Section 37.1 of the plan).
 - `SIGINT` and `SIGTERM` stop the gateway as Ctrl+C does on Windows.
 - The data folder defaults to `soundcard-recordings` in the user's home, as on Windows.
 - The page's accent colour is the fallback of Section 9, since Linux has no system accent to read.
-- With `platform` `linux` in the state, the main page's Input and Output panels say "Mode: Shared. The input goes
-  through PipeWire." or "Mode: Exclusive. The engine opens the card directly, without PipeWire.", their Mode lists offer
+- With `platform` `linux` in the state, the main page's Input panel says "Mode: Shared. The input goes
+  through PipeWire." or "Mode: Exclusive. The engine opens the card directly, without PipeWire.", the Settings
+  dialog's Mode lists (Section 9.7) offer
   "Shared" and "Exclusive", whose titles say PipeWire's default and the card, without the raw choice, a card chosen from
   the device list (mix rate 0 or an identifier starting "hw:") is sent with exclusive mode and PipeWire's `default` with
   shared mode, and a mode chosen is sent with a device it takes: `default` for shared, the card selected or else the

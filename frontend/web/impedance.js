@@ -1227,6 +1227,7 @@ function connect() {
     socket.addEventListener("close", () => {
         deviceState = null;
         showState();
+        if (globalThis.ScmHeader?.isShutDown) return;  // shut down from this page (settings.js): nothing to connect to
         setTimeout(connect, 1000);
     });
 }

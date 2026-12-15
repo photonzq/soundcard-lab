@@ -23,9 +23,10 @@ results go to --json and a table to the console. Nothing is played: --local open
 
 --set PAGE:ID=VALUE (repeatable) sets a control of a page after it loads and fires its change event, as a user's choice
 does, before the warm-up: --set main:persist=records:32 --set main:persist-count=sample --set main:persist-colour=map
-measures the scope's persistence (colour grading), for example; a checkbox takes "true" or "false". The header's
-Display dialog is on every page: --set main:hdr-redraw=15 caps the plots' redraws at 15 a second and --set
-main:hdr-lowpower=true draws at one pixel per point (display.js); they then hold for the pages measured after it.
+measures the scope's persistence (colour grading), for example; a checkbox takes "true" or "false". The Display
+section of the header's Settings dialog is on every page: --set main:hdr-redraw=15 caps the plots' redraws at 15 a
+second and --set main:hdr-lowpower=true draws at one pixel per point (display.js); they then hold for the pages
+measured after it.
 
 --cpu-profile samples the page's JavaScript over each window with the protocol's profiler (every
 --cpu-profile-interval microseconds) and gives the functions and the scripts with the most time of their own, in

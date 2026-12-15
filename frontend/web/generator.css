@@ -137,7 +137,6 @@ main.generator > .diagram-panel {
     text-overflow: ellipsis;
 }
 #d-msg, #t-msg, #out-counters-msg, #d-tbl-msg { min-height: 16px; }
-.out-form { grid-template-columns: auto minmax(180px, 340px); justify-content: start; }
 /* Arbitrary waveform loader inside the source dialog. */
 .arb-box {
     margin-top: 8px;
@@ -348,5 +347,3 @@ dialog.gf-dialog .form {
 @media (max-width: 1300px) {
     .plots > .panel.plot > .plot-head { flex-wrap: wrap; row-gap: 2px; }
 }
-/* Open and Reopen keep one width, so that the label's change moves nothing (plan Section 62). */
-#out-reopen { min-width: 5.5em; }

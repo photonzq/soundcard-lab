@@ -494,6 +494,7 @@
                 staleSince = stateAt;
                 if (rstate) showRunning(rstate.running, rstate.starting || []);
             }
+            if (globalThis.ScmHeader?.isShutDown) return;  // shut down from this page (settings.js): no gateway
             setTimeout(connect, 1000);
         };
     }

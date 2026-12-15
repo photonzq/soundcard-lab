@@ -750,9 +750,9 @@ int main(int argc, char** argv) {
     // without that stream; codes 60 and 64 open one later (plan Section 62).
     wchar_t cap_id[256], ren_id[256];
     bool have_cap_id = device_id_at(false, o.capture_device, o.capture_name, cap_id, 256, err, sizeof(err));
-    if (!have_cap_id && !o.no_capture) std::printf("capture endpoint: %s; the engine runs without an input; plug the device in, refresh the device list and choose it on the main page\n", err);
+    if (!have_cap_id && !o.no_capture) std::printf("capture endpoint: %s; the engine runs without an input; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
     bool have_ren_id = device_id_at(true, o.render_device, o.render_name, ren_id, 256, err, sizeof(err));
-    if (!have_ren_id && !o.no_render) std::printf("render endpoint: %s; the engine runs without an output; plug the device in, refresh the device list and choose it on the main page\n", err);
+    if (!have_ren_id && !o.no_render) std::printf("render endpoint: %s; the engine runs without an output; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
     // Probe before opening either exclusive PCM. ALSA cannot probe a busy endpoint a second time.
     // The device list (Section 17.6): every active endpoint, for the page's device selectors.
     SharedMapping dev_map;
@@ -779,7 +779,7 @@ int main(int argc, char** argv) {
         if (input_open(&in, &host, o, cap_id, o.capture_share, o.processing, false, err, sizeof(err)))
             print_stream("input", in.ws);
         else
-            std::printf("capture stream: %s; the engine runs without an input; plug the device in, refresh the device list and choose it on the main page\n", err);
+            std::printf("capture stream: %s; the engine runs without an input; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
     }
     // The output: opened, started and closed by these steps, so that it can be reopened on another endpoint (code 64).
     // The generator, its staging copy and the command queue are made for the output's channels and rate, and made
@@ -869,7 +869,7 @@ int main(int argc, char** argv) {
         if (render_open(ren_id, o.render_share, err, sizeof(err)))
             print_stream("output", rs);
         else
-            std::printf("render stream: %s; the engine runs without an output; plug the device in, refresh the device list and choose it on the main page\n", err);
+            std::printf("render stream: %s; the engine runs without an output; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
     }
 
     // The input's controls (interfaces.md, Section 28): the gains, their kinds, the microphones and the channel map.

@@ -97,18 +97,6 @@
         <div class="panel" id="in-panel">
             <details id="proc-fold">
             <summary><h2>Input</h2> <span id="proc-summary" class="small"></span><span id="ic-summary" class="small"></span></summary>
-            <div class="form">
-                <label for="in-device">Device</label>
-                <select id="in-device"></select>
-                <label for="in-mode">Mode</label>
-                <select id="in-mode">
-                    <option value="raw" title="Shared with other programs, with Windows' processing (effects) bypassed">Shared, raw</option>
-                    <option value="default" title="Shared with other programs, through the effects Windows applies to the device">Shared</option>
-                    <option value="exclusive" title="This program alone uses the device, without Windows' mixing or effects">Exclusive</option>
-                </select>
-                <label for="in-rate">Rate</label>
-                <select id="in-rate"></select>
-            </div>
             <p id="in-line" class="small value"></p>
             <p id="ic-line" class="small value">Gain: not reported</p>
             <div class="buttons"><button id="ic-open" type="button" disabled>Gain and microphone&hellip;</button></div>
@@ -127,9 +115,8 @@
                 <div class="buttons"><button id="proc-restore">Restore Windows&rsquo; setting</button></div>
             </div>
             <p class="small"><span id="filt-line">Input filter: none</span><button type="button" class="info" id="filt-about-i" data-info="filt-about" aria-label="Information">&#xE946;</button><span id="filt-about" class="info-pop" popover="manual">A high-pass and a low-pass that the engine applies in software to the input before the scope, the spectrum, the spectrogram and the meters, set on the Filters page. The lock-in always reads the unfiltered input.</span></p>
-            <div class="buttons"><button id="in-filters" type="button">Filters&hellip;</button><button id="in-refresh">Refresh the device list</button><button id="in-reopen" type="button" disabled title="Opens the device selected in the Device list, in the mode shown: when no input is open (Open), or after the input device was disconnected or failed (Reopen); enabled only then. After a loss, the results kept since are replaced by new ones.">Open</button></div>
+            <div class="buttons"><button id="in-filters" type="button">Filters&hellip;</button></div>
             <p id="proc-reply" class="small"></p>
-            <p id="in-refresh-note" class="small msg-line"></p>
             </details>
             <div id="input-levels" class="small" title="Latest 250 ms before the input filter. RMS uses a full-scale sine as 0 dBFS. Headroom is relative to the largest absolute sample."></div>
             <p id="input-clips" class="small"><span id="input-clips-text" title="Samples near full scale since the input stream opened or its counters were reset">Clipped samples -</span> &middot; <span id="input-zero-runs">Zero runs -</span><button type="button" class="info" id="zero-runs-about-i" data-info="zero-runs-about" aria-label="Information">&#xE946;</button><span id="zero-runs-about" class="info-pop" popover="manual">Runs of more than 10 samples in a row that are exactly zero on an input channel that carried signal before them, counted since the input stream opened or its counts were cleared. A live analog input never gives exact zeros, so such a run is a suspicion: data replaced by silence between the converter and the program, for instance by the interface's own buffer. The samples are left as they are. The count's tooltip gives the last run's input and length.</span> <button type="button" id="input-clips-clear" title="Clear: sets the input stream's counts back to zero, the clipped samples and the zero runs among them, as Reset counters in the Engine panel does" aria-label="Clear the input's counts" disabled>&times;</button></p>
@@ -137,21 +124,7 @@
         <div class="panel" id="out-panel">
             <details id="out-fold">
             <summary><h2>Output</h2> <span id="out-summary" class="small"></span></summary>
-            <div class="form">
-                <label for="out-device">Device</label>
-                <select id="out-device"></select>
-                <label for="out-mode">Mode</label>
-                <select id="out-mode">
-                    <option value="shared">Shared</option>
-                    <option value="exclusive">Exclusive</option>
-                </select>
-                <label for="out-rate">Rate</label>
-                <select id="out-rate"></select>
-            </div>
             <p id="out-line" class="small value"></p>
-            <div class="buttons"><button id="out-refresh">Refresh the device list</button><button id="out-reopen" type="button" disabled title="Opens the device selected in the Device list, in the mode shown: when no output is open (Open), or after the output device was disconnected or failed (Reopen); enabled only then.">Open</button></div>
-            <p id="out-reply" class="small"></p>
-            <p id="out-refresh-note" class="small msg-line"></p>
             </details>
         </div>
         <div class="panel">
@@ -758,10 +731,8 @@
             <details class="panel-fold" id="fold-engine">
             <summary><h2>Engine</h2><button type="button" class="info" id="engine-about-i" data-info="engine-about" aria-label="Information" hidden>&#xE946;</button><span id="engine-about" class="info-pop" popover="manual"></span> <span id="sum-engine" class="small"></span></summary>
             <div id="engine" class="small value"></div>
-            <div class="buttons"><button id="counters-reset" title="Sets the input stream's counts (packets, gaps, discontinuities, time-stamp errors, repeats, corrections) back to zero; the engine zeroes them at the next packet. The frames the gateway missed start again from zero too">Reset counters</button>
-                <button id="shutdown" type="button" title="Stops the engine and the gateway, each as on its own Ctrl+C (the output ramps down and the audio settings are put back), after a question. Every page then loses its connection; the program is started again on its computer">Shut down</button></div>
+            <div class="buttons"><button id="counters-reset" title="Sets the input stream's counts (packets, gaps, discontinuities, time-stamp errors, repeats, corrections) back to zero; the engine zeroes them at the next packet. The frames the gateway missed start again from zero too">Reset counters</button></div>
             <p id="counters-msg" class="small"></p>
-            <p id="shutdown-msg" class="small msg-line"></p>
             </details>
         </div>
         <div class="panel">
@@ -812,13 +783,13 @@
     <div class="buttons dialog-buttons"><button id="ic-refresh" type="button">Refresh</button><button id="ic-close" type="button">Close</button></div>
 </dialog>
 <script src="/static/display.js"></script>
+<script src="/static/settings.js"></script>
 <script src="/static/colormaps.js"></script>
 <script src="/static/plot.js"></script>
 <script src="/static/replies.js"></script>
 <script src="/static/units.js"></script>
 <script src="/static/fftdialog.js"></script>
 <script src="/static/knob.js"></script>
-<script src="/static/rates.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/inputcontrols.js"></script>
 <script src="/static/save.js"></script>

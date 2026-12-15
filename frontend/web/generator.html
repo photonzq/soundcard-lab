@@ -48,21 +48,7 @@
         </div>
         <details id="out-fold">
             <summary class="summary-line">Output: <span id="out-summary" class="small">none</span></summary>
-            <div class="form out-form">
-                <label for="out-device">Device</label>
-                <select id="out-device"></select>
-                <label for="out-mode">Mode</label>
-                <select id="out-mode">
-                    <option value="shared">Shared</option>
-                    <option value="exclusive">Exclusive</option>
-                </select>
-                <label for="out-rate">Rate</label>
-                <select id="out-rate"></select>
-            </div>
             <p id="out-line" class="small value"></p>
-            <div class="buttons"><button type="button" id="out-refresh">Refresh the device list</button><button type="button" id="out-reopen" disabled title="Opens the device selected in the Device list, in the mode shown: when no output is open (Open), or after the output device was disconnected or failed (Reopen); enabled only then.">Open</button></div>
-            <p id="out-reply" class="small msg-line"></p>
-            <p id="out-refresh-note" class="small msg-line"></p>
         </details>
         <details id="out-box">
             <summary id="out-sum" class="summary-line">Output stream: none</summary>
@@ -480,6 +466,7 @@
     <div class="buttons dialog-buttons"><button id="t-start">Start</button><button id="t-close">Close</button></div>
 </dialog>
 <script src="/static/display.js"></script>
+<script src="/static/settings.js"></script>
 <script src="/static/plot.js"></script>
 <script src="/static/replies.js"></script>
 <script src="/static/units.js"></script>
@@ -489,7 +476,6 @@
 <script src="/static/filterblocks.js"></script>
 <script src="/static/polezero.js"></script>
 <script src="/static/genfilter.js"></script>
-<script src="/static/rates.js"></script>
 <script src="/static/generator.js"></script>
 <script src="/static/save.js"></script>
 <script src="/static/splitter.js"></script>

@@ -384,8 +384,8 @@ static void check_stream() {
         close_results();
         // an engine without an input (none at its start, or none chosen yet) opens one on code 60 (plan Section 62)
         gw_set_status("no input device open", "warning",
-                      "The engine runs without an input. Plug the device in, press Refresh the device list in the main "
-                      "page's Input panel, and choose it in its Device list.");
+                      "The engine runs without an input. Plug the device in, open Settings (the gear at the top right "
+                      "of any page), press Refresh the device list and choose it in the Input list.");
         return;
     }
     const StreamStatus& s = G->state.streams[slot];
@@ -475,8 +475,8 @@ static void check_stream() {
                    out_name + ")";
         gw_set_status(text, "error",
                       "The engine keeps running with the results it had, so every result, log and snapshot can still be "
-                      "saved. Reconnect the device, then press Reopen in the main page's Input or Output panel, or "
-                      "choose another device there.");
+                      "saved. Reconnect the device, then press Reopen input or Reopen output in Settings (the gear at "
+                      "the top right of any page), or choose another device there.");
         return;
     }
     if (std::strcmp(state, "running") != 0)
@@ -1065,10 +1065,10 @@ static int r_stop(mg_connection* c, void*) {
 }
 
 // POST /shutdown (interfaces.md, Section 8): the engine and the gateway stop, each as on its own Ctrl+C, so that a
-// program started on a computer reached over the network can be ended from the page (the main page's Shut down, behind
-// a question). Tones, sources and the meters' bank go off as at the gateway's own stop, the engine gets SHUTDOWN (code
-// 99), its link is closed so that nothing more is sent to it, and the gateway answers and then ends its loop. A launcher
-// that started both sees them end and ends too. The body carries no parameters, as for /stop.
+// program started on a computer reached over the network can be ended from the page (Shut down in the pages' Settings
+// dialog, behind a question). Tones, sources and the meters' bank go off as at the gateway's own stop, the engine gets
+// SHUTDOWN (code 99), its link is closed so that nothing more is sent to it, and the gateway answers and then ends its
+// loop. A launcher that started both sees them end and ends too. The body carries no parameters, as for /stop.
 static int r_shutdown(mg_connection* c, void*) {
     const mg_request_info* ri = mg_get_request_info(c);
     if (std::strcmp(ri->request_method, "POST") != 0) {

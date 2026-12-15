@@ -194,7 +194,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "coeffparse.js", "filterblocks.js", "polezero.js", "genfilter.js", "rates.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "coeffparse.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const last = type => sent.filter(m => m.type === type).pop();
@@ -2183,44 +2183,27 @@ console.log("the preview's phase trigger");
     elements["src-dialog"].close();
 }
 
-// Output device selector on the generator page
+// The Output panel on the generator page: the stream's summary and line; its device, mode and rate are chosen in the
+// header's Settings dialog (settings.js, checked in page_logic_check.js), so the page has no lists of its own
 {
-    console.log("output device selector");
-    const st = JSON.parse(JSON.stringify(run("state")));
-    st.tone.on = false;
-    st.sources.forEach(s => { s.on = false; s.playing = false; });
+    console.log("the output stream's summary");
+    const before = JSON.stringify(run("state"));  // given back at the end
+    const st = JSON.parse(before);
     st.output.device = "Speakers (USB DAC)";
     st.output.share_mode = "shared";
-    st.devices = {
-        refreshes: 1,
-        inputs: [{id: "in-1", name: "Mic (USB DAC)", default: true, in_use: true, exclusive: true}],
-        outputs: [
-            {id: "out-1", name: "Speakers (USB DAC)", default: true, in_use: true, exclusive: true},
-            {id: "out-2", name: "Headphones (Built-in)", default: false, in_use: false, exclusive: false},
-        ],
-    };
     deliver(JSON.stringify(st));
-    check("output device dropdown filled with both outputs (count)", elements["out-device"].options.length, 2, 0);
-    check("output device selected is the one in use (1 = yes)", elements["out-device"].value === "out-1" ? 1 : 0, 1, 0);
     check("output summary shows short device name and mode (1 = yes)",
           elements["out-summary"].textContent === "Speakers \u2014 Shared" ? 1 : 0, 1, 0);
-    elements["out-device"].value = "out-2";
-    fire(elements["out-device"], "change");
-    let om = sent.filter(x => x.type === "output").pop();
-    check("changing output device sends output message with new id and mode (1 = yes)",
-          om && om.device === "out-2" && om.mode === "shared" ? 1 : 0, 1, 0);
-    elements["out-mode"].value = "exclusive";
-    fire(elements["out-mode"], "change");
-    om = sent.filter(x => x.type === "output").pop();
-    check("changing output mode sends output message with exclusive (1 = yes)",
-          om && om.mode === "exclusive" && om.device === "out-2" ? 1 : 0, 1, 0);
-    fire(elements["out-refresh"], "click");
-    const dm = sent.filter(x => x.type === "devices").pop();
-    check("Refresh sends devices refresh (1 = yes)", dm && dm.action === "refresh" ? 1 : 0, 1, 0);
-    st.devices.refreshes = 2;
+    check(`the output's line gives rate, channels, format and mode ("${elements["out-line"].textContent}"; 1 = yes)`,
+          /^\d+ Hz, \d+ channels, .+\. Mode: Shared\.$/.test(elements["out-line"].textContent) ? 1 : 0, 1, 0);
+    check("the page holds no device, mode or rate list and no Open or Reopen of its own (1 = yes)",
+          !/id="out-(device|mode|rate|reopen|refresh|reply)"/.test(html) ? 1 : 0, 1, 0);
+    st.output = null;
     deliver(JSON.stringify(st));
-    check("after refresh: note reports input and output counts (1 = yes)",
-          elements["out-refresh-note"].textContent === "Device list refreshed: 1 inputs, 2 outputs." ? 1 : 0, 1, 0);
+    check("without an output stream the summary and the line say so (1 = yes)",
+          elements["out-summary"].textContent === "none" && elements["out-line"].textContent === "No output stream." ?
+          1 : 0, 1, 0);
+    deliver(before);
 }
 
 // The row a sweep of the Sweeps page holds while it runs (interfaces.md, Sections 8.1 and 26.3)
@@ -2296,21 +2279,6 @@ console.log("the preview's phase trigger");
           rowNames().join("|") === "Input 1|Input 2|Tone generator|Source 1|FRA stimulus" ? 1 : 0, 1, 0);
     check("no row dashed and no crossing disabled (1 = yes)",
           !dg().some(e => e.className.split(" ").includes("held")) && !juncs().some(c => c.disabled) ? 1 : 0, 1, 0);
-}
-
-// ---- Reopen after a lost output device (framework_plan.md, Section 61) --------------------------------------------------
-{
-    const lost = JSON.parse(stateMsg(stream("output", 2), srcs));
-    deliver(JSON.stringify(lost));
-    check("Reopen: disabled while the output runs (1 = yes)", elements["out-reopen"].disabled === true ? 1 : 0, 1, 0);
-    lost.output.state = "device lost";
-    deliver(JSON.stringify(lost));
-    check("Reopen: enabled once the output device is lost (1 = yes)", elements["out-reopen"].disabled === false ? 1 : 0, 1, 0);
-    const n = sent.length;
-    fire(elements["out-reopen"], "click");
-    const re = sent.slice(n).map(x => typeof x === "string" ? JSON.parse(x) : x).filter(x => x.type === "output").pop();
-    check("  and sends the output in the mode shown, on the device selected (1 = yes)",
-          re && re.device === elements["out-device"].value && re.mode === elements["out-mode"].value ? 1 : 0, 1, 0);
 }
 
 // ---- outputs 1 and 2 by default in the preview (framework_plan.md, Section 68.3) -----------------------------------

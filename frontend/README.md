@@ -12,9 +12,11 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 
 ## Display settings
 
-The gear beside the output indicator opens **Display**. For a slower computer, try **15 frames/s** under
-**Plot redraws**. On a high-density screen, **Low-power drawing** also reduces the number of pixels the
-browser paints. Plot text and lines may look coarser. Choose **Automatic** and turn low-power drawing off
+The gear beside the output indicator opens **Settings**, whose **Display** section holds these. (Its **Audio
+interface** section chooses the input's and the output's device, mode and rate and opens them again after a device was
+unplugged, and its **Engine** section has Shut down; `notes/framework/interfaces.md`, Section 9.7.) For a slower
+computer, try **15 frames/s** under **Plot redraws**. On a high-density screen, **Low-power drawing** also reduces
+the number of pixels the browser paints. Plot text and lines may look coarser. Choose **Automatic** and turn low-power drawing off
 to restore the defaults.
 
 The settings apply to all open tabs at the same gateway address and persist in this browser. They change

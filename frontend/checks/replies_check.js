@@ -6,7 +6,8 @@
 // over an HTTP route, which names no page), and no for a tagged reply before the page message; a panel with a
 // connection of its own (ScmReplies.connection) keeps a number of its own. Then, from the markup and the scripts of the
 // ten pages: each page loads replies.js once, before its own scripts and before header.js; every page script takes its
-// connection's page message; header.js takes none. No browser, gateway or engine is used.
+// connection's page message; header.js never takes it into the page's tracker, only its own connection's into a tracker
+// of its own, for the Settings dialog's replies (settings.js). No browser, gateway or engine is used.
 //
 //     node frontend/checks/replies_check.js
 "use strict";
@@ -88,7 +89,8 @@ for (const [page, script] of Object.entries(NO_CONNECTION)) {
           yes(!/new WebSocket\(/.test(js) && !html.includes("/static/replies.js")), 1, 0);
 }
 // each page's own scripts: those after replies.js other than the shared ones
-const SHARED = new Set(["display.js", "colormaps.js", "plot.js", "units.js", "save.js", "header.js", "replies.js"]);
+const SHARED = new Set(["display.js", "settings.js", "colormaps.js", "plot.js", "units.js", "save.js", "header.js",
+                         "replies.js"]);
 for (const page of pages.filter(p => !NO_CONNECTION[p])) {
     const html = fs.readFileSync(path.join(WEB, page), "utf8");
     const scripts = [...html.matchAll(/<script src="\/static\/([\w.]+)"><\/script>/g)].map(m => m[1]);
@@ -114,8 +116,11 @@ const scriptsWithSocket = fs.readdirSync(WEB).filter(f => f.endsWith(".js") &&
 check(`every script with a connection of its own is listed above or is header.js (${scriptsWithSocket.join(", ")})`,
       scriptsWithSocket.filter(f => !(f in TAKES) && f !== "header.js").length, 0, 0);
 const header = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
-check("header.js never takes the page message, so the page's number stays the page's (1 = yes)",
+check("header.js never gives a page message to the page's tracker, so the page's number stays the page's (1 = yes)",
       yes(!/ScmReplies\.hello|m\.type === "page"/.test(header)), 1, 0);
+check("  its own connection's page message goes to a tracker of its own, for the Settings dialog (1 = yes)",
+      yes(/const ownReplies = globalThis\.ScmReplies\?\.connection\?\.\(\)/.test(header) &&
+          /ownReplies\?\.hello\(/.test(header)), 1, 0);
 check("record.js keeps a tracker of its own (1 = yes)",
       yes(fs.readFileSync(path.join(WEB, "record.js"), "utf8").includes("ScmReplies.connection()")), 1, 0);
 

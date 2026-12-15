@@ -5,10 +5,10 @@
 // handles), so their lines show as they do when each is started by hand, and a redirection of the launcher's output
 // takes theirs too.
 //
-// Stopping: Ctrl+C, the main page's Shut down (the gateway's POST /shutdown, which stops the engine and the gateway),
-// closing the console window and logging off on Windows, or either program ending stops both, each as on its own
-// Ctrl+C (the engine ramps its output down and puts back the endpoints' settings; the gateway closes its pages). One
-// that has not ended 10 s later is ended outright. On Linux a hang-up does not stop them (below).
+// Stopping: Ctrl+C, Shut down in the pages' Settings (the gateway's POST /shutdown, which stops the engine and the
+// gateway), closing the console window and logging off on Windows, or either program ending stops both, each as on its
+// own Ctrl+C (the engine ramps its output down and puts back the endpoints' settings; the gateway closes its pages).
+// One that has not ended 10 s later is ended outright. On Linux a hang-up does not stop them (below).
 // - Windows: the three programs share one console, so Ctrl+C and the closing of the window reach each of them; the
 //   launcher only waits. When one program ends by itself, the launcher sends Ctrl+C to the console's programs. A job
 //   object ends both outright if the launcher itself is ended without stopping (Task Manager), so none is left behind.
@@ -81,8 +81,8 @@ static void say(const char* fmt, const char* a = "", const char* b = "") {
 static void usage() {
     std::printf(
         "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
-        "in the default browser. Ctrl+C, or Shut down on the main page, stops both; so does closing this window on\n"
-        "Windows, while on Linux closing the terminal or ending the SSH session leaves both running.\n\n"
+        "in the default browser. Ctrl+C, or Shut down in the pages' Settings, stops both; so does closing this\n"
+        "window on Windows, while on Linux closing the terminal or ending the SSH session leaves both running.\n\n"
         "usage: soundcardlab [--port 8765] [--local-only | --host 0.0.0.0] [--ipv6] [--shared] [--no-browser]\n"
         "                    [--engine-arg ARG ...]\n\n"
         "  --port N          the gateway's port; the page is http://127.0.0.1:N/ on this computer\n"
@@ -340,8 +340,8 @@ int main(int argc, char** argv) {
             if (!up) Sleep(100);
         }
         if (up && o.browser) ShellExecuteW(nullptr, L"open", wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        if (up) say("Page: %s  (Ctrl+C, closing this window or Shut down on the main page stops the gateway and the "
-                    "engine.)", url.c_str());
+        if (up) say("Page: %s  (Ctrl+C, closing this window or Shut down in the page's Settings stops the gateway and "
+                    "the engine.)", url.c_str());
     }
 
     // Wait for a stop, or for one program to end by itself.
@@ -543,8 +543,8 @@ int main(int argc, char** argv) {
             if (page_answers(page_host(o), o.port)) {
                 page_done = true;
                 if (o.browser) open_browser(url);
-                say("Page: %s  (Ctrl+C, or Shut down on the main page, stops the gateway and the engine; closing "
-                    "the terminal does not.)", url.c_str());
+                say("Page: %s  (Ctrl+C, or Shut down in the page's Settings, stops the gateway and the engine; "
+                    "closing the terminal does not.)", url.c_str());
             } else if (time(nullptr) >= page_deadline) {
                 page_done = true;
             }

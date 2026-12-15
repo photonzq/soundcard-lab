@@ -6,9 +6,9 @@ Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end
   1. Ctrl+C in the launcher's console;
   2. the console window closed;
   3. the gateway ended outright (Task Manager): the launcher stops the engine;
-  4. the main page's Shut down (POST /shutdown): the engine and the gateway stop, and the launcher ends;
+  4. Shut down in the pages' Settings (POST /shutdown): the engine and the gateway stop, and the launcher ends;
   5. with --ipv6 (IPv6 is opt-in): the page answers at http://[::1]:PORT/ as well as at 127.0.0.1 and the gateway
-     names both addresses; then the main page's Shut down stops both programs.
+     names both addresses; then Shut down stops both programs.
 
 The launcher runs in a hidden console of its own, its output (and its programs', which share its handles) in a file.
 It plays nothing; the engine opens the default devices in shared mode. No other engine may run. Each check prints its
@@ -85,7 +85,7 @@ def page_answers(port, host="127.0.0.1"):
 
 
 def shutdown(port):
-    """The main page's Shut down: POST /shutdown with an empty JSON body; the HTTP status, or None."""
+    """Shut down in the pages' Settings: POST /shutdown with an empty JSON body; the HTTP status, or None."""
     req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown", data=b"{}", method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
@@ -132,7 +132,7 @@ def run_case(title, exe, root, port, log_path, how, extra=()):
             subprocess.run(["taskkill", "/PID", str(g), "/F"], capture_output=True)
     elif how == "shutdown":
         code = shutdown(port)
-        check("the main page's Shut down, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
+        check("Shut down in the pages' Settings, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
     else:
         r = subprocess.run([sys.executable, "-c", HELPER, str(p.pid), how], capture_output=True,
                            creationflags=subprocess.CREATE_NO_WINDOW)
@@ -196,9 +196,9 @@ def main():
     run_case("3. Stopping by closing the window", root / "soundcardlab.exe", root, a.port, log_dir / "close.txt", "close")
     run_case("4. The gateway ended outright", root / "soundcardlab.exe", root, a.port, log_dir / "kill.txt",
              "kill-gateway")
-    run_case("5. Shut down on the main page", root / "soundcardlab.exe", root, a.port, log_dir / "shutdown.txt",
+    run_case("5. Shut down in Settings", root / "soundcardlab.exe", root, a.port, log_dir / "shutdown.txt",
              "shutdown")
-    run_case("6. IPv6 as well (--ipv6), then Shut down on the main page", root / "soundcardlab.exe", root, a.port,
+    run_case("6. IPv6 as well (--ipv6), then Shut down in Settings", root / "soundcardlab.exe", root, a.port,
              log_dir / "ipv6.txt", "shutdown", ("--ipv6",))
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)

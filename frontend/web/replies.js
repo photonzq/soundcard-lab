@@ -12,8 +12,9 @@
 // Loaded before the page's own script. The page's script gives the `page` message of its connection to
 // ScmReplies.hello and asks ScmReplies.mine(state, path) before it shows a reply. A panel with a connection of its own
 // (the Record panel, record.js) takes a tracker of its own from ScmReplies.connection(), with the same three members.
-// The shared header (header.js) keeps a connection of its own too and never calls hello, so that the page's number
-// stays the page's.
+// The shared header (header.js) keeps a connection of its own too, where a page registers none, and never calls the
+// page's hello, so that the page's number stays the page's: its own connection's number goes to a tracker of its own
+// (connection()), with which the Settings dialog (settings.js) reads the replies to its requests sent there.
 "use strict";
 
 (() => {

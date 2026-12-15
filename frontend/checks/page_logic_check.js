@@ -1,7 +1,8 @@
-// Runs the page's script (web/colormaps.js, web/app.js and web/inputcontrols.js) in Node against a stand-in for the browser's document,
-// canvas and WebSocket, feeds it the gateway's messages (state, readout, scope, spectrum, spectrogram rows), and checks
-// that nothing fails and that the spectrogram paints the colours of its colour map. No browser is used; drawing calls
-// are recorded, not rendered.
+// Runs the page's script (web/colormaps.js, web/app.js and web/inputcontrols.js) and the header's Settings dialog
+// (web/settings.js: the device, mode and rate lists, Open and Reopen, Shut down) in Node against a stand-in for the
+// browser's document, canvas and WebSocket, feeds them the gateway's messages (state, readout, scope, spectrum,
+// spectrogram rows), and checks that nothing fails and that the spectrogram paints the colours of its colour map. No
+// browser is used; drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/page_logic_check.js
 "use strict";
@@ -68,7 +69,8 @@ function element(id, props) {
         addEventListener(type, fn) { (listeners[id] = listeners[id] || []).push(fn); },
         add(opt) { this.options.push(opt); if (this.options.length === 1) this.value = opt.value; },
         replaceChildren(...kids) { this.options = kids; },  // units.js fills its list so
-        querySelectorAll: () => [], append() {}, after() {}, contains: () => false}, props);
+        querySelectorAll: () => [], append() {}, after() {}, contains: () => false,
+        insertAdjacentHTML(where, text) { elementsFrom(text); }}, props);
     Object.defineProperty(el, "innerHTML", {
         get() { return this._html || ""; },
         set(v) { this._html = v; this.textContent = String(v).replace(/<[^>]*>/g, ""); if (v === "") this.options = []; },
@@ -87,22 +89,27 @@ function datasetOf(a) {
     for (const k of Object.keys(a)) if (k.startsWith("data-")) d[k.slice(5)] = a[k];
     return d;
 }
-for (const m of html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
-    const a = attrsOf(m[1]);
-    const opts = [...m[2].matchAll(/<option value="([^"]*)"( selected)?/g)];
-    const sel = opts.find(o => o[2]) || opts[0];
-    element(a.id, {value: sel ? sel[1] : "", options: opts.map(o => ({value: o[1]})), dataset: datasetOf(a)});
+// The elements of a piece of markup: index.html's, and what a script inserts (the Settings dialog, settings.js).
+function elementsFrom(text) {
+    for (const m of text.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
+        const a = attrsOf(m[1]);
+        const opts = [...m[2].matchAll(/<option value="([^"]*)"([^>]*)>([^<]*)</g)];
+        const sel = opts.find(o => / selected\b/.test(o[2])) || opts[0];
+        element(a.id, {value: sel ? sel[1] : "", dataset: datasetOf(a),
+                       options: opts.map(o => ({value: o[1], text: o[3], title: attrsOf(o[2]).title || ""}))});
+    }
+    for (const m of text.matchAll(/<input\b([^>]*)>/g)) {
+        const a = attrsOf(m[1]);
+        if (!a.id) continue;
+        if (a.type === "checkbox") element(a.id, {checked: a.checked !== undefined, dataset: datasetOf(a)});
+        else element(a.id, {value: typeof a.value === "string" ? a.value : "", dataset: datasetOf(a)});
+    }
+    for (const m of text.matchAll(/<\w+\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {  // other tags with an id, with their dataset
+        const a = attrsOf(m[1]);
+        if (!elements[a.id]) element(a.id, {dataset: datasetOf(a)});
+    }
 }
-for (const m of html.matchAll(/<input\b([^>]*)>/g)) {
-    const a = attrsOf(m[1]);
-    if (!a.id) continue;
-    if (a.type === "checkbox") element(a.id, {checked: a.checked !== undefined, dataset: datasetOf(a)});
-    else element(a.id, {value: typeof a.value === "string" ? a.value : "", dataset: datasetOf(a)});
-}
-for (const m of html.matchAll(/<\w+\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {  // other tags with an id, with their dataset
-    const a = attrsOf(m[1]);
-    if (!elements[a.id]) element(a.id, {dataset: datasetOf(a)});
-}
+elementsFrom(html);
 elements.scope = Object.assign(elements.scope, mockCanvas(800, 300));
 elements.spectrum = Object.assign(elements.spectrum, mockCanvas(800, 300));
 elements.spectrogram = Object.assign(elements.spectrogram, mockCanvas(800, 300));
@@ -148,6 +155,7 @@ const sandbox = {
             return m ? Object.values(elements).filter(e => e.dataset && e.dataset[m[1]] !== undefined) : [];
         },
         querySelector: sel => selected[sel] || (selected[sel] = element("query " + sel)),
+        body: {insertAdjacentHTML: (where, text) => elementsFrom(text)},  // the Settings dialog (settings.js)
         documentElement: {},
         addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
     },
@@ -164,10 +172,16 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "rates.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "settings.js", "colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const docEvent = (type, ev) => (docListeners[type] || []).forEach(fn => fn(Object.assign({key: "x"}, ev || {})));
-const deliver = data => run("ws").onmessage({data});
+// What header.js (not run here) does for the Settings dialog: it sends on the page's connection, reads its replies by
+// the page's number, and gets every state message, here the very state the page keeps.
+run("ScmSettings.link({send: m => { ws.send(JSON.stringify(m)); return true; }, mine: (s, p) => ScmReplies.mine(s, p)})");
+const deliver = data => {
+    run("ws").onmessage({data});
+    if (typeof data === "string" && data.startsWith('{"type":"state"')) run("ScmSettings.state(state)");
+};
 const fire = id => (listeners[id] || []).forEach(fn => fn());
 
 // The page's own elements: every id the script looks up must exist in index.html (the stand-in above creates any
@@ -687,7 +701,7 @@ fire("out-mode");
 const om = sent.filter(m => m.type === "output").pop();
 check("changing the output while a tone plays asks first (prompts)", confirms.length - nc, 1, 0);
 check("then sends the output request (1 = yes)", om && om.mode === "exclusive" && om.device === "{out-1}" ? 1 : 0, 1, 0);
-fire("in-refresh");
+fire("dev-refresh");
 check("refresh asks for the device list (1 = yes)", sent.filter(m => m.type === "devices").pop().action === "refresh" ? 1 : 0,
       1, 0);
 
@@ -771,11 +785,13 @@ check(`Windows: the processing line names the mode as the list does and speaks o
       elements["proc-line"].textContent}")`,
       elements["proc-line"].textContent.startsWith("Mode: Shared. Windows processes this input") ? 1 : 0, 1, 0);
 {
-    // the Windows words, from index.html: one set of mode names, Shared, raw, Shared and Exclusive (MAIN-19)
-    const sel = html.slice(html.indexOf('<select id="in-mode">'), html.indexOf("</select>", html.indexOf('<select id="in-mode">')));
-    const words = [...sel.matchAll(/<option value="(\w+)"[^>]*>([^<]*)<\/option>/g)].map(m => `${m[1]}=${m[2]}`).join(", ");
+    // the Windows words, the Settings dialog's markup's (settings.js): one set of mode names, Shared, raw, Shared and
+    // Exclusive (MAIN-19)
+    const words = elements["in-mode"].options.map(o => `${o.value}=${o.text}`).join(", ");
     check(`Windows: the input's Mode list reads Shared, raw; Shared; Exclusive (MAIN-19; ${words})`,
           words === "raw=Shared, raw, default=Shared, exclusive=Exclusive" ? 1 : 0, 1, 0);
+    check("the main page holds no device, mode or rate list, no Open or Reopen and no Shut down of its own (1 = yes)",
+          !/id="(in|out)-(device|mode|rate|reopen|refresh)"|id="shutdown/.test(html) ? 1 : 0, 1, 0);
 }
 elements["in-device"].value = "{in-1}";
 fire("in-device");
@@ -1345,7 +1361,8 @@ check("the Generator page's counters refusal: not under this page's Reset counte
 deliver(JSON.stringify(tagged({counters_message: "input counters: no such stream open"}, {counters_message: 5})));
 check("this page's counters refusal: shown, error colour (1 = yes)",
       line("counters-msg").text === "input counters: no such stream open" && line("counters-msg").error ? 1 : 0, 1, 0);
-// the Input and Output panels' replies (the page's own note of a refreshed device list may follow them)
+// The replies to the Input panel's own buttons on its line (the enhancements' switch, sent from the page itself)...
+fire("proc-restore");
 const inReply = (text, page) => {
     deliver(JSON.stringify(tagged({input_message: text}, page === undefined ? undefined : {input_message: page})));
     return line("proc-reply");
@@ -1362,12 +1379,19 @@ check("this page's \"no effect on device; undone\": a warning (1 = yes)", ir.tex
 ir = inReply("reopening the input", 5);
 check("\"reopening the input\" while the engine works: shown, no colour (1 = yes)",
       ir.text.startsWith("reopening the input") && !ir.error && !ir.warning ? 1 : 0, 1, 0);
+check("  and not on the Settings dialog's line (1 = empty)", line("dev-reply").text === "" ? 1 : 0, 1, 0);
+// ...and the replies to the Settings dialog's requests on the dialog's line, the input's and the output's (settings.js)
+fire("in-reopen");  // a request of the dialog's about the input
+ir = inReply("reopen failed; input as before", 5);
+check("the dialog's request: its refusal on the dialog's line, in the error colour (1 = yes)",
+      line("dev-reply").text === "reopen failed; input as before" && line("dev-reply").error ? 1 : 0, 1, 0);
+check("  and not on the Input panel's (1 = empty)", ir.text === "" ? 1 : 0, 1, 0);
 deliver(JSON.stringify(tagged({output_message: "output exclusive"}, {output_message: 5})));
 check("this page's plain \"output exclusive\": not shown (1 = yes)",
-      !line("out-reply").text.includes("output exclusive") ? 1 : 0, 1, 0);
+      !line("dev-reply").text.includes("output exclusive") ? 1 : 0, 1, 0);
 deliver(JSON.stringify(tagged({output_message: "reopen failed; output as before"}, {output_message: 5})));
-check("this page's \"reopen failed; output as before\": shown, error colour (1 = yes)",
-      line("out-reply").text.startsWith("reopen failed; output as before") && line("out-reply").error ? 1 : 0, 1, 0);
+check("this page's \"reopen failed; output as before\": shown on the dialog's line, error colour (1 = yes)",
+      line("dev-reply").text.startsWith("reopen failed; output as before") && line("dev-reply").error ? 1 : 0, 1, 0);
 deliver(JSON.stringify(baseState));
 }
 // ---- empty fields are named, not sent (usability review 2.8) -------------------------------------------------------
@@ -1858,16 +1882,16 @@ fire("persist");
     check("MAIN-20: the three 'filtered' marks keep their room, hidden by their visibility (count)",
           (html.match(/<span class="small accent-text filtered-mark slot-hidden">filtered<\/span>/g) || []).length, 3, 0);
 }
-// MAIN-4: the device list's refresh note under the panel that asked, on a line of its own
-fire("in-refresh");
+// MAIN-4: the device list's refresh note in the Settings dialog, on a line of its own
+fire("dev-refresh");
 check("MAIN-4: Refresh asks for the device list (1 = yes)", sent.filter(m => m.type === "devices").pop().action === "refresh"
       ? 1 : 0, 1, 0);
 deliver(JSON.stringify(fresh({devices: {refreshes: 1, inputs: [{id: "a", name: "A", default: true, in_use: true}],
                                         outputs: [{id: "b", name: "B", default: true, in_use: true}]}})));
-check(`MAIN-4: the note on the Input panel's own line ("${elements["in-refresh-note"].textContent}"; 1 = yes)`,
-      elements["in-refresh-note"].textContent === "Device list refreshed: 1 inputs, 1 outputs." &&
-      elements["out-refresh-note"].textContent === "" && !/refreshed/.test(elements["proc-reply"].textContent) &&
-      !/refreshed/.test(elements["out-reply"].textContent) ? 1 : 0, 1, 0);
+check(`MAIN-4: the note on the dialog's own line ("${elements["dev-refresh-note"].textContent}"; 1 = yes)`,
+      elements["dev-refresh-note"].textContent === "Device list refreshed: 1 inputs, 1 outputs." &&
+      !/refreshed/.test(elements["proc-reply"].textContent) && !/refreshed/.test(elements["dev-reply"].textContent) ?
+      1 : 0, 1, 0);
 // MAIN-5: the summaries' titles
 check("MAIN-5: the averaging's and the cross-spectrum's summaries carry their text as title (1 = yes)",
       elements["avg-sum"].title === elements["avg-sum"].textContent && elements["avg-sum"].title.startsWith("Averaging:") &&
@@ -2008,7 +2032,7 @@ check("MAIN-20: without streams the Input and Output panels stay (1 = not hidden
 check(`MAIN-20: their lines say so ("${elements["in-line"].textContent}", "${elements["out-line"].textContent}"; 1 = yes)`,
       elements["in-line"].textContent === "No input stream." && elements["out-line"].textContent === "No output stream." &&
       elements["proc-summary"].textContent === "none" && elements["out-summary"].textContent === "none" ? 1 : 0, 1, 0);
-check("MAIN-20: their device lists offer the engine's devices, so that one can be chosen here (options)",
+check("MAIN-20: the Settings dialog's device lists offer the engine's devices without a stream (options)",
       elements["in-device"].options.length + elements["out-device"].options.length, 2, 0);
 deliver(JSON.stringify(fresh()));
 check("MAIN-20: the y range's box carries its text as title (1 = yes)",
@@ -2882,7 +2906,8 @@ check("Reopen asks first, saying the kept results are replaced (1 = yes)",
 const reIn = sent.slice(nReopen).filter(m => m.type === "input").pop();
 check("  then sends the input in the mode shown, on the device selected (1 = yes)",
       reIn && reIn.action === elements["in-mode"].value && reIn.device === elements["in-device"].value ? 1 : 0, 1, 0);
-check("  the button reads Reopen after a loss (1 = yes)", elements["in-reopen"].textContent === "Reopen" ? 1 : 0, 1, 0);
+check("  the button reads Reopen input after a loss (1 = yes)",
+      elements["in-reopen"].textContent === "Reopen input" ? 1 : 0, 1, 0);
 const lostOut = JSON.parse(JSON.stringify(state0));
 lostOut.output.state = "error";
 deliver(JSON.stringify(lostOut));
@@ -2900,8 +2925,8 @@ const noIn = JSON.parse(JSON.stringify(state0));
 delete noIn.input;
 noIn.devices = {inputs: [{id: "in-1", name: "USB interface", in_use: false}], outputs: [], refreshes: 2};
 deliver(JSON.stringify(noIn));
-check("Open: enabled while no input is open and the list holds a device, and reads Open (1 = yes)",
-      elements["in-reopen"].disabled === false && elements["in-reopen"].textContent === "Open" ? 1 : 0, 1, 0);
+check("Open: enabled while no input is open and the list holds a device, and reads Open input (1 = yes)",
+      elements["in-reopen"].disabled === false && elements["in-reopen"].textContent === "Open input" ? 1 : 0, 1, 0);
 nReopen = sent.length;
 const qOpen = confirms.length;
 fire("in-reopen");
@@ -3184,11 +3209,14 @@ console.log("the X–Y window");
           779, 0);
     check("  and the page warned once on its console (warnings)", warned, 1, 0);
 
-    // ---- Shut down (the gateway's POST /shutdown; interfaces.md, Section 8) -------------------------------------
+    // ---- Shut down (the Settings dialog, settings.js; the gateway's POST /shutdown; interfaces.md, Section 8) ------
     // Asked first; declined, nothing is sent. A refusal shows on the line under the button as an error. Accepted, the
-    // page posts an empty JSON body to /shutdown, shows the gateway's reply, and no longer connects when its socket
-    // closes. A running recording is named in the question.
+    // dialog posts an empty JSON body to /shutdown, shows the gateway's reply and tells the header, and the page no
+    // longer connects when its socket closes. A running recording is named in the question.
     console.log("Shut down");
+    // the header's flag (header.js, not run here): set by the dialog, read by the page before it connects again
+    sandbox.ScmHeader = {isShutDown: false, shutDown() { this.isShutDown = true; }, notSent() {}, retrying() {},
+                         gateway() {}};
     const line = elements["shutdown-msg"];
     const confirmSaved = sandbox.confirm;
     let asked = [];
@@ -3215,13 +3243,15 @@ console.log("the X–Y window");
     check(`a refusal shows under the button as an error ("${line.textContent}"; 1 = yes)`,
           line.textContent === "Not shut down: Engine disconnected." && /status-error/.test(line.className) ? 1 : 0,
           1, 0);
-    check("  and the page still reconnects after a refusal (1 = not shut down)", run("shutDown") ? 0 : 1, 1, 0);
+    check("  and the page still reconnects after a refusal (1 = not shut down)", sandbox.ScmHeader.isShutDown ? 0 : 1, 1, 0);
     fetchReply = () => ({ok: true, status: 200, json: async () => ({engine: true,
                                                                     message: "The engine and the gateway stop."})});
     fire("shutdown");
     await settle();
     check(`the gateway's reply shows under the button ("${line.textContent}"; 1 = yes)`,
           line.textContent === "The engine and the gateway stop." && !/status-error/.test(line.className) ? 1 : 0, 1, 0);
+    check("  the header is told, and the button is off (1 = yes)",
+          sandbox.ScmHeader.isShutDown && elements.shutdown.disabled === true ? 1 : 0, 1, 0);
     const timers = [];
     const setTimeoutSaved = sandbox.setTimeout;
     sandbox.setTimeout = (fn, ms) => { timers.push(ms); return 1; };

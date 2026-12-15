@@ -94,7 +94,7 @@ dialog.ic-dialog {
 }
 
 /* Main page reserved reply lines and fixed-width toggle buttons. */
-#m-msg, #tone-msg, #src-msg, #counters-msg, #proc-reply, #out-reply,
+#m-msg, #tone-msg, #src-msg, #counters-msg, #proc-reply,
 #scope-msg, #persist-msg, #spec-msg {
     min-height: 16px;
     white-space: nowrap;
@@ -139,5 +139,3 @@ dialog.ic-dialog {
 
 /* The channel tickboxes beside Scope and Spectrum in the Display panel (layout only). */
 /* the group stays on its plot's line, moving under it as a whole only where the panel is too narrow */
-/* Open and Reopen keep one width, so that the label's change moves nothing (plan Section 62). */
-#in-reopen, #out-reopen { min-width: 5.5em; }

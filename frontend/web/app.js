@@ -19,7 +19,6 @@ let ws = null;
 let synced = false;  // controls set from the gateway's first state message
 let sourcesFollowed = false;  // the source fields filled from the state at least once (followSource)
 let state = null;
-let shutDown = false;  // the instrument was shut down from this page (Shut down): no reconnecting
 let scopeFrame = null, specFrame = null;
 let persistFrame = null;  // the newest persistence picture (interfaces.md, Section 24.4)
 let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (cursor readouts)
@@ -1382,29 +1381,17 @@ function genReply(m, path, text) {
 // error colour; the plain "input counters reset at hh:mm:ss" is not shown (ui_audit.md, MAIN-8).
 const countersRefusal = t => (/^(input|output|input and output) counters: /.test(t || "") ? t : "");
 
-// What the reply to an input or output request is (generator.cpp, input_message and output_message; the engine's
-// replies to codes 60 to 62 and 64): "error" for a refusal or a failure ("no engine", "reopen failed; input as before",
-// "switching the enhancements off needs your consent", "write refused", "status 3"), "warning" for "no effect on device;
-// undone", "" for "reopening the input" while the engine reopens it (usability review 5.3), and null for a plain
-// confirmation ("input shared, raw", "output exclusive", "input and output reopened" or "output and input reopened" when
-// a new rate reopened both directions of one card, "enhancements off", "enhancements restored", "Windows' sound
-// settings opened on the engine's computer"), which is not shown.
-function streamReplyKind(text) {
-    const t = text || "";
-    if (!t) return null;
-    if (/^(input (exclusive|shared, default|shared, raw|and output reopened)|output (exclusive|shared|and input reopened)|enhancements (off|restored)|Windows' sound settings opened)/.test(t))
-        return null;
-    if (t === "reopening the input") return "";
-    if (/undone$/.test(t)) return "warning";
-    return "error";
-}
+// What the reply to an input request is: an error, a warning, "" (shown plain) or null (not shown); the Settings dialog
+// keeps the one list of the engine's replies (settings.js, replyKind).
+const streamReplyKind = text => (globalThis.ScmSettings ? ScmSettings.replyKind(text) : null);
 
-// A reply line of the Input or the Output panel: the reply when it is this page's own and says something, then the
-// page's own note; coloured by the reply's kind. The refresh's note has a line of its own (MAIN-4).
-function streamReply(id, m, path, note) {
-    const t = own(m, path, m[path]), kind = streamReplyKind(t);
+// The Input panel's reply line: the reply to the panel's own request (its processing buttons below) when it is this
+// page's own and says something; the replies to the Settings dialog's requests show in the dialog (settings.js).
+function streamReply(id, m, path) {
+    const t = globalThis.ScmSettings?.from("input") === "page" ? own(m, path, m[path]) : "";
+    const kind = streamReplyKind(t);
     const el = $(id);
-    el.textContent = (kind !== null ? t : "") + note;
+    el.textContent = kind !== null ? t : "";
     el.title = el.textContent;
     el.className = "small" + (kind ? " status-" + kind : "");
 }
@@ -1895,26 +1882,15 @@ function streamText(s, title) {
 let procProblem = false;
 
 // On Linux (interfaces.md, Section 27) the input has no raw or Windows-processed shared mode: shared mode is PipeWire's
-// PCM "default" and takes no other device, and a card opens only in exclusive mode (Section 27.3). The gateway names
-// its platform in the state's `platform`.
+// PCM "default", and a card opens only in exclusive mode (Section 27.3); the panel's mode line says which. The gateway
+// names its platform in the state's `platform`.
 const onLinux = m => !!(m && m.platform === "linux");
-const isCard = d => !!d && (d.rate === 0 || String(d.id).startsWith("hw:"));
 
 function showProcessing(m) {
     const s = m.input, p = s ? s.processing : null;
-    if (refreshAsked !== null && m.devices && m.devices.refreshes > refreshAsked.count) {
-        refreshNote = {text: `Device list refreshed: ${m.devices.inputs.length} inputs, ${m.devices.outputs.length} ` +
-                             "outputs.", at: Date.now(), panel: refreshAsked.panel};
-        refreshAsked = null;
-    }
-    // the refresh's note on a line of its own under the panel whose button asked, for 6 s (ui_audit.md, MAIN-4)
-    for (const panel of ["in", "out"]) {
-        const t = refreshNote && refreshNote.panel === panel && Date.now() - refreshNote.at < 6000 ? refreshNote.text : "";
-        putText($(`${panel}-refresh-note`), t, t);
-    }
-    streamReply("proc-reply", m, "input_message", "");
-    // The panel stays without an input stream, with its device list, so that an input can be chosen here
-    // (ui_audit.md, MAIN-20); its lines say there is none.
+    streamReply("proc-reply", m, "input_message");
+    // The panel stays without an input stream, its lines saying there is none (ui_audit.md, MAIN-20); an input is
+    // chosen in the Settings dialog (settings.js).
     if (!s) {
         putText($("in-line"), "No input stream.");
         putText($("proc-line"), "");
@@ -1970,26 +1946,8 @@ function showProcessing(m) {
     }
 }
 
-// The device dropdowns (Section 17.6): filled from the engine's list, the endpoint in use selected; rebuilt only when
-// the list changes, and not set while the user has the dropdown open.
+// A device's name without its bracketed endpoint part, for the panels' one-line summaries.
 const shortName = name => String(name).replace(/\s*\(.*\)\s*$/, "");
-let deviceKey = {input: "", output: ""};
-function fillDevices(select, list, dir) {
-    const key = JSON.stringify(list.map(d => [d.id, d.name, d.default]));
-    if (key !== deviceKey[dir] && document.activeElement !== select) {
-        select.innerHTML = "";
-        for (const d of list) select.add(new Option(d.name + (d.default ? " (default)" : ""), d.id));
-        deviceKey[dir] = key;
-    }
-    const used = list.find(d => d.in_use);
-    if (used && document.activeElement !== select && select.value !== used.id) select.value = used.id;
-    // the full endpoint name, which a narrow list cuts off and which often differs only in its brackets
-    // (usability review 4.7)
-    const shown = list.find(d => d.id === select.value);
-    const title = shown ? shown.name : "";
-    if (select.title !== title) select.title = title;
-    return used || null;
-}
 
 // The input filter (interfaces.md, Section 20.5): its summary in the Input panel, and a mark on every plot that
 // shows the filtered input while a filter is set.
@@ -2001,187 +1959,38 @@ function showFilter(m) {
     for (const el of document.querySelectorAll(".filtered-mark")) el.classList.toggle("slot-hidden", !f.active);
 }
 
-// The Mode lists' titles on Linux, where shared mode goes through PipeWire, exclusive mode opens a card, and the input
-// has no raw choice (interfaces.md, Section 27); the choices keep the one set of names, "Shared" and "Exclusive"
-// (ui_audit.md, MAIN-19), and on Windows the lists keep the words of index.html.
-const LINUX_MODES = {
-    "in-mode": {default: ["Shared", "Shared with other programs through PipeWire's default input"],
-                exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"]},
-    "out-mode": {shared: ["Shared", "Shared with other programs through PipeWire's default output"],
-                 exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"]}};
-let modesLinux = false;  // whether the Mode lists carry Linux's words
-function wordModes(linux) {
-    if (linux === modesLinux) return;
-    for (const id of Object.keys(LINUX_MODES)) for (const o of $(id).options) {
-        if (o.windowsWords === undefined) o.windowsWords = [o.text, o.title];
-        [o.text, o.title] = (linux && LINUX_MODES[id][o.value]) || o.windowsWords;
-        if (o.value === "raw") o.hidden = linux;
-    }
-    modesLinux = linux;
-}
-
-// The device a mode is sent with on Linux: PipeWire's "default" for shared mode; for exclusive mode the card selected
-// in the list, else the first card that accepts a format in exclusive mode. (On Windows an empty device keeps the one
-// in use; on Linux that would send the card with shared mode, or "default" with exclusive mode, which the engine
-// refuses.)
-function linuxDevice(list, select, exclusive) {
-    if (!exclusive) {
-        const d = list.find(x => !isCard(x));
-        return d ? d.id : "default";
-    }
-    const chosen = list.find(x => x.id === select.value);
-    if (isCard(chosen)) return chosen.id;
-    const card = list.find(x => isCard(x) && x.exclusive) || list.find(isCard);
-    return card ? card.id : "";
-}
-
-// Whether a device of the list (by its identifier) is a card, which opens only in exclusive mode on Linux.
-function cardId(list, id) {
-    const d = list.find(x => x.id === id);
-    return d ? isCard(d) : String(id).startsWith("hw:");
-}
-
-// Open / Reopen (plan Sections 61 and 62): enabled while a stream is lost or failed, the engine running on with its
-// results ("Reopen"), and while none is open and the device list holds a device ("Open"); it opens the device selected
-// in the Device list, in the mode shown, as choosing it there does: the list cannot, since a device already selected
-// changes nothing when chosen again.
-const streamGone = s => !!s && (s.state === "device lost" || s.state === "error");
-function showReopen(id, s, devices) {
-    const el = $(id);
-    if (!el) return;
-    const on = streamGone(s) || (!s && (devices || []).length > 0);
-    if (el.disabled !== !on) el.disabled = !on;
-    const label = s ? "Reopen" : "Open";
-    if (el.textContent !== label) el.textContent = label;
-}
-
-function showDevices(m) {
-    showReopen("in-reopen", m.input, (m.devices || {}).inputs);
-    showReopen("out-reopen", m.output, (m.devices || {}).outputs);
-    const dv = m.devices || {inputs: [], outputs: []};
-    const linux = onLinux(m);
+// The streams' lines in the Input and Output panels and the Output panel's summary; the devices, modes and rates are
+// chosen in the header's Settings dialog (settings.js; framework_plan.md, Section 78).
+function showStreams(m) {
     showFilter(m);
-    wordModes(linux);
-    const usedIn = fillDevices($("in-device"), dv.inputs, "input");  // also without a stream (MAIN-20)
-    ScmRates.fill($("in-rate"), m.input || null, usedIn);  // the rates it accepts in exclusive mode (Section 17.6)
-    if (m.input) {
-        const used = usedIn;
-        const p = m.input.processing;
-        const mode = m.input.share_mode === "exclusive" ? "exclusive" : (p && p.raw_active ? "raw" : "default");
-        const inMode = $("in-mode");
-        if (document.activeElement !== inMode && inMode.value !== mode) inMode.value = mode;
-        // the stream's rate, channels and format, as the Output panel gives them (interfaces.md, Section 17.6); the
-        // mode is the Mode list's and the processing line's (ui_audit.md, MAIN-14)
-        putText($("in-line"), `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}.`);
-        // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a format,
-        // on Linux where a card of the list does.
-        const exclusiveOk = linux ? m.input.share_mode === "exclusive" || dv.inputs.some(d => isCard(d) && d.exclusive)
-                                  : !(used && !used.exclusive);
-        if (document.activeElement !== inMode) {
-            for (const o of inMode.options) {
-                if (o.value === "raw") {
-                    const dis = !!(p && !p.raw_supported && m.input.share_mode !== "exclusive");
-                    if (o.disabled !== dis) o.disabled = dis;
-                }
-                if (o.value === "exclusive" && o.disabled !== !exclusiveOk) o.disabled = !exclusiveOk;
-            }
-        }
-    }
+    if (m.input) putText($("in-line"), `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}.`);
     const out = m.output;
-    const usedOut = fillDevices($("out-device"), dv.outputs, "output");  // also without a stream (MAIN-20)
-    ScmRates.fill($("out-rate"), out || null, usedOut);
-    streamReply("out-reply", m, "output_message", "");
     if (!out) {
         putText($("out-line"), "No output stream.");
         putText($("out-summary"), "none", "No output stream");
-    }
-    if (out) {
-        const used = usedOut;
-        const outMode = $("out-mode");
-        if (document.activeElement !== outMode && outMode.value !== out.share_mode) outMode.value = out.share_mode;
-        const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
-                                  : !(used && !used.exclusive);
-        if (document.activeElement !== outMode) {
-            for (const o of outMode.options)
-                if (o.value === "exclusive" && o.disabled !== !exclusiveOk) o.disabled = !exclusiveOk;
-        }
-        putText($("out-line"),
-            `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${modeName(out, false)}.`);
-        putText($("out-summary"), shortName(out.device) + " \u2014 " + modeName(out, false), out.device);
-    }
-}
-
-// Reopening the output makes the generator again: a playing tone or source stops, so the page asks first. `how` is
-// "mode" or "device", the list the user changed: on Linux a card goes in exclusive mode and PipeWire's default in
-// shared mode (interfaces.md, Section 27.3).
-function sendOutput(how) {
-    const playing = state && ((state.tone && state.tone.on) || (state.sources || []).some(x => x.on || x.playing));
-    if (playing && !confirm("Changing the output stops the tone and the signal sources. Change it?")) {
-        // back to the output in use at once: the dropdowns are not refilled while they have focus, so let go of it
-        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-        showDevices(state);
         return;
     }
-    send(Object.assign({type: "output"}, selectedOutput(how)));
+    putText($("out-line"), `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${modeName(out, false)}.`);
+    putText($("out-summary"), shortName(out.device) + " \u2014 " + modeName(out, false), out.device);
 }
 
-// The device selected with its mode (how: "device" when the device was chosen, "mode" when the mode was); on Linux a
-// card with exclusive mode and PipeWire's default with shared mode.
-function selectedOutput(how) {
-    let mode = $("out-mode").value, device = $("out-device").value;
-    if (how === "rate")  // the device in use, in exclusive mode, at the rate chosen (Section 17.6)
-        return {mode: "exclusive", device, rate: Number($("out-rate").value)};
-    if (onLinux(state)) {
-        const list = state.devices ? state.devices.outputs : [];
-        if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
-        else device = linuxDevice(list, $("out-device"), mode === "exclusive");
-    }
-    return {mode, device};
-}
-
-// Reopening the input (a new device or mode) restarts the spectrum's average and empties the spectrogram, so the page
-// asks first when either holds something, naming it (usability review 5.3); the gateway reports "reopening the input"
-// until the engine answers.
-function reopenInput(action, device, rate) {
-    // A rate change on a common ALSA card also recreates the generator.
-    const output = state && state.output;
-    const linked = rate && device && device.startsWith("hw:CARD=") && output &&
-        output.share_mode === "exclusive" && device.split(",")[0] === (output.device_id || "").split(",")[0];
-    const playing = linked && ((state.tone && state.tone.on) || (state.tones || []).some(t => t && t.on) ||
-        (state.sources || []).some(s => s.on || s.playing));
-    const lost = [];
-    if (lastSegments > 1) lost.push(`the average of ${lastSegments} FFT frames`);
-    if (sg.count > 0 && $("show-spectrogram").checked) lost.push("the spectrogram's history");
-    const warnings = [];
-    if (lost.length) warnings.push(`Reopening the input restarts ${lost.join(" and ")}.`);
-    if (playing) warnings.push("Changing the rate on this card stops the tone and the signal sources.");
-    if (warnings.length && !confirm(warnings.join(" ") + " Reopen it?")) {
-        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-        showDevices(state);  // back to the device and mode in use
-        return;
-    }
-    const msg = {type: "input", action};
-    if (device !== undefined) msg.device = device;
-    if (rate) msg.rate = rate;  // the exclusive-mode rate to ask (Section 17.6)
-    send(msg);
-}
-
+// The Input panel's own buttons, the processing warning's ways out (interfaces.md, Section 17.3): a mode goes as the
+// Settings dialog sends one, asking first as it does (settings.js); the others are sent as they are. Their replies
+// show on the panel's line.
 function sendInput(action) {
-    if (action === "raw" || action === "default" || action === "exclusive") {
-        if (!onLinux(state)) return reopenInput(action);
-        // on Linux each mode with a device it takes (Section 27.3)
-        return reopenInput(action, linuxDevice(state.devices ? state.devices.inputs : [], $("in-device"),
-                                               action === "exclusive"));
-    }
+    const S = globalThis.ScmSettings;
+    if (S && (action === "raw" || action === "exclusive")) { S.inputMode(action); return; }
     if (action === "sysfx_off") {
         const dev = state && state.input ? state.input.device : "this device";
         if (!confirm(`Switch off Windows' audio enhancements for ${dev}?\n\nThis changes a Windows setting that ` +
                      "applies to every program using this device, until you restore it here or the engine closes. " +
                      "The engine notes the old value first, puts it back if the switch does not help, and puts it " +
                      "back at its next start if it stopped unexpectedly.")) return;
+        S?.sent("input");
         send({type: "input", action, consent: true});
         return;
     }
+    S?.sent("input");
     send({type: "input", action});
 }
 
@@ -2426,7 +2235,7 @@ function showState(m) {
     putText($("counters-msg"), cshow, cshow);
     setCls($("counters-msg"), "small status-error");
     showProcessing(m);
-    showDevices(m);
+    showStreams(m);
     // the input's gains and microphone (inputcontrols.js, loaded after this file; Section 28.7)
     if (typeof showInputControls === "function") showInputControls(m);
     showFftPicks();  // the length and window buttons, their line and an open dialog follow the state (fftdialog.js)
@@ -2859,7 +2668,7 @@ function connect() {
     };
     ws.onclose = () => {
         showInputLevels(null);
-        if (shutDown) return;  // the instrument was shut down from this page: nothing to connect to (Shut down, below)
+        if (globalThis.ScmHeader?.isShutDown) return;  // shut down from this page (settings.js): nothing to connect to
         if (!notSentShown) globalThis.ScmHeader?.retrying();  // "…; the last change was not sent" stays (MAIN-11)
         setTimeout(connect, 1000);
     };
@@ -2870,30 +2679,6 @@ function connect() {
 $("counters-reset").addEventListener("click", () => {
     passedReplies.delete("counters-msg");  // the reply to this click shows, also when it repeats the last
     send({type: "counters", action: "reset", streams: "input"});
-});
-// Shut down: the engine and the gateway stop, each as on its own Ctrl+C (the gateway's POST /shutdown; interfaces.md,
-// Section 8), after a question, which names a recording that would end. The reply goes on the line under the button;
-// once the gateway has answered, the header says the instrument was shut down and the page no longer connects.
-$("shutdown").addEventListener("click", async () => {
-    const recording = (state?.record?.running || []).some(r => r.alive);
-    if (!confirm("Shut down the instrument? The engine and the gateway stop, every page loses its connection, and " +
-                 "the program has to be started again on its computer." +
-                 (recording ? " The recording that is running ends." : ""))) return;
-    const line = $("shutdown-msg");
-    putText(line, "Shutting down…", "");
-    setCls(line, "small msg-line");
-    try {
-        const r = await fetch("/shutdown", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
-        const reply = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(reply.message || `the gateway answered ${r.status}`);
-        shutDown = true;
-        putText(line, reply.message || "Shut down.", reply.message || "");
-        globalThis.ScmHeader?.shutDown?.();
-    } catch (e) {
-        const text = `Not shut down: ${e.message}`;
-        putText(line, text, text);
-        setCls(line, "small msg-line status-error");
-    }
 });
 // the × beside the input's clipped samples: the same reset, its reply on the Engine panel's line
 $("input-clips-clear").addEventListener("click", () => {
@@ -3173,40 +2958,15 @@ $("tone-toggle").addEventListener("click", () => sendTone(!(state && state.tone.
 for (const [id, action] of [["proc-raw", "raw"], ["proc-exclusive", "exclusive"], ["proc-settings", "open_settings"],
                             ["proc-sysfx", "sysfx_off"], ["proc-restore", "sysfx_restore"]])
     $(id).addEventListener("click", () => sendInput(action));
-$("in-mode").addEventListener("change", () => sendInput($("in-mode").value));
-// A device chosen goes with the mode in use; on Linux a card with exclusive mode and PipeWire's default with shared
-// mode, the only pairs the engine takes there (interfaces.md, Section 27.3).
-// The device selected with its mode: on Linux a card with exclusive mode and PipeWire's default with shared mode.
-function selectedInput() {
-    const id = $("in-device").value;
-    if (!onLinux(state)) return {action: $("in-mode").value, device: id};
-    return {action: cardId(state.devices ? state.devices.inputs : [], id) ? "exclusive" : "default", device: id};
-}
-$("in-device").addEventListener("change", () => {
-    const s = selectedInput();
-    reopenInput(s.action, s.device);
+// What reopening the input restarts on this page, which the Settings dialog names in its question (settings.js;
+// usability review 5.3): the spectrum's average and the spectrogram's history.
+globalThis.ScmSettings?.inputLosses(() => {
+    const lost = [];
+    if (lastSegments > 1) lost.push(`the average of ${lastSegments} FFT frames`);
+    if (sg.count > 0 && $("show-spectrogram").checked) lost.push("the spectrogram's history");
+    return lost;
 });
-$("out-mode").addEventListener("change", () => sendOutput("mode"));
-$("out-device").addEventListener("change", () => sendOutput("device"));
-$("out-rate").addEventListener("change", () => sendOutput("rate"));
-// A rate chosen reopens the input on the device in use in exclusive mode at that rate (Section 17.6).
-$("in-rate").addEventListener("change", () =>
-    reopenInput("exclusive", state && state.input && state.input.device_id ? state.input.device_id : undefined,
-                Number($("in-rate").value)));
-$("in-reopen").addEventListener("click", () => {
-    if (state && state.input && !confirm(`Reopen ${state.input.device}?\n\nThe results kept since the device was lost ` +
-        "(the scope, the spectrum, the measurements and an FRA run) are replaced by new ones: save what you need first."))
-        return;
-    send(Object.assign({type: "input"}, selectedInput()));  // the device selected, the lost one unless changed
-});
-$("out-reopen").addEventListener("click", () => send(Object.assign({type: "output"}, selectedOutput("device"))));
-// Refresh the device list: the page notes the list's count of refreshes and says what the new list holds once it comes.
-let refreshAsked = null, refreshNote = null;
 $("in-filters").addEventListener("click", () => window.open("/filters", "scm-filters"));  // Section 20.5
-for (const id of ["in-refresh", "out-refresh"]) $(id).addEventListener("click", () => {
-    refreshAsked = {count: state && state.devices ? state.devices.refreshes : 0, panel: id === "in-refresh" ? "in" : "out"};
-    send({type: "devices", action: "refresh"});
-});
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
 $("freq-knob").addEventListener("click", () => Knob.open(KNOB_TONE, $("freq-knob")));
 // The tone generator's level knob: in dBFS to 0.01 dB, from 160 dB below full scale to 0 dBFS, sent as the frequency's.

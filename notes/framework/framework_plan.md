@@ -7056,8 +7056,8 @@ default browser. Its options are those of `start.ps1`: `--port`, `--local-only`,
    - Linux: the engine and the gateway run in process groups of their own, so that the terminal's signals (Ctrl+C's
      SIGINT, SIGQUIT) reach the launcher alone, which sends each program SIGINT, the signal both stop on. The kernel
      sends each SIGTERM if the launcher ends without stopping them. A hang-up (SIGHUP, from a closing terminal or an
-     ending SSH session) stopped both at first; it now leaves them running, and the main page's Shut down stops them
-     (Section 38.8).
+     ending SSH session) stopped both at first; it now leaves them running, and Shut down stops them (Section 38.8;
+     in the pages' Settings dialog since Section 78).
 
 **Closing a console window on Windows.** Windows ends a process as soon as its console handler returns from the close
 event, so until now closing the window of `start.ps1`, or of the engine, ended the engine before it had ramped its
@@ -16671,3 +16671,94 @@ lock-in's is a count in `lockin_feed` with one of the three actions above, the s
 for the pages and the record, and checks in `core_checks` alike for each. Both build on mechanisms that exist, and
 neither changes how the threads work together. Which action the lock-in takes, and whether the feedback holds as well,
 are open (Table 17).
+
+## 78. The audio interface, the display settings and Shut down sit behind the gear on every page
+
+The gear at the right of every page's header opened the display settings alone. Choosing the input and the output,
+their modes and rates, reopening a device after it was unplugged and shutting the instrument down were controls of
+the main page's side column (its Input, Output and Engine panels), with a copy of the output's on the Generator page,
+so that from any other page the audio interface could not be changed. The user asked to "design and add engine
+shutdown and interface selection/rate setting/reconnecting into the gears symbol on the right top" and chose, from the
+designs offered:
+
+- The controls live behind the gear alone, on every page. The main page's Input and Output panels and the Generator
+  page's Output panel drop their device, mode and rate lists, Refresh the device list and Open or Reopen, and the main
+  page's Engine panel drops Shut down. The other design kept the panels' controls beside the gear's.
+- The gear opens one Settings dialog in three sections, Audio interface, Display and Engine. The other design was a
+  short menu of three items, each opening a dialog of its own.
+- Reconnecting means Reopen, with Refresh the device list. A button that connects the page to the gateway again and a
+  restart of the engine were offered and not chosen.
+- After Shut down, the page where it was pressed stays disconnected, as the main page did, while the other open pages
+  keep trying. Pages that connect again by themselves once the program runs again were offered and not chosen.
+
+### 78.1 One Settings dialog in three sections
+
+Figure 194 shows the dialog. It opens under the gear, not modal, and shuts with the gear, Close or Escape, as the
+display dialog did. The Audio interface section has, for each direction, its device list with the Mode and Rate lists
+side by side under it, then Refresh the device list, Open input or Reopen input, and Open output or Reopen output,
+and two reserved lines: the replies to the dialog's requests, the input's and the output's on one line coloured by the
+worse, and the refresh's note. The Display section holds the two settings of interfaces Section 9.7 as they were. The
+Engine section has Shut down…, which asks first, with its reply on a reserved line. Each section's information icon
+explains it, and the visible text stays at labels and button names.
+
+![Figure 194](figures/settings_dialog.png)
+
+*Figure 194. The Settings dialog under the gear on the main page, with a stand-in state on Windows: the input
+exclusive at 96 kHz on a USB interface, the output shared at 48 kHz (its Rate list off, as in shared mode), both
+running, so that Open and Reopen are off. The pages served statically, without an engine or a gateway. Screenshot:
+`scripts_archive/settings_dialog/render_settings.py`.*
+
+The lists, the modes and the rates behave as they did in the panels (interfaces Sections 17.6 and 27.3; plan
+Sections 61 and 62). A device, mode or rate chosen sends the same `input` or `output` message; on Linux a card goes
+with exclusive mode and PipeWire's default with shared mode, and a rate is offered in exclusive mode only. The
+questions are the same: a change of the output while a tone or a source plays, Reopen input after a loss, and a new
+input rate on a card whose output is open in exclusive mode. Reopening the input asks first when the page holds
+something the reopening restarts. A page registers what that is (`ScmSettings.inputLosses`), and the main page names
+the spectrum's average and the spectrogram's history, as its Input panel did.
+
+### 78.2 What the pages keep, and how the dialog reaches the gateway
+
+The main page's Input panel keeps the stream's line, the gain and microphone, Windows' processing with its buttons,
+the input filter with Filters… and the levels. Its Output panel keeps the stream's line and summary, and its Engine
+panel the engine's lines and Reset counters. The Generator page's Output panel keeps the stream's line and summary,
+and its Output stream box the counters. The rate lists' code (`rates.js`) went into `settings.js`, its only user.
+
+`settings.js` builds the dialog, and every page loads it second, after `display.js`. A page's script can then
+register with it, and `header.js`, loaded last, wires its information icons. The header gives it the connection to
+send on: the page's own, or the header's own where the page registers none, as on the X–Y window. A reply is shown
+only under the part of the page that sent the last request about its direction: the dialog's line for the dialog's
+requests, the main page's Input panel line for that panel's own buttons. Use Shared, raw and Use Exclusive go through
+the dialog's path (`ScmSettings.inputMode`), so that they ask the same questions. A reply to a request sent on the
+header's own connection is read with that connection's number, kept in a tracker of its own
+(`ScmReplies.connection()`), so that the page's number stays the page's.
+
+While the connection is lost, the dialog's lists and buttons are off, and the next state turns them on. Once the
+gateway has answered Shut down, the header's flag (`ScmHeader.isShutDown`) is set: the header's status line says the
+instrument was shut down, the dialog stays off, and every page script, the header's own connection included, asks the
+flag before it connects again.
+
+The words that sent users to the panels changed with them. The gateway's status detail without an input now reads
+"The engine runs without an input. Plug the device in, open Settings (the gear at the top right of any page), press
+Refresh the device list and choose it in the Input list.", and after a device was lost "Reconnect the device, then
+press Reopen input or Reopen output in Settings (the gear at the top right of any page), or choose another device
+there." The engine's start-up lines without an endpoint end "choose it in a page's Settings". The launcher's usage
+and Page lines, the package READMEs and the package checks' case names say Shut down in the pages' Settings.
+
+### 78.3 Checks
+
+Table 173 lists the checks run for this change on Windows; all passed. None of the checks that need the engine and
+the gateway in a browser was run (`pages_header_check.py`, `page_render_check.py`, `loopback_page_check.py`,
+`usability_interactions_check.py`, `device_loss_live_check.py`). The controls kept their ids in the dialog, and
+`pages_header_check.py` now looks for the gear as `hdr-settings-open`. The dialog was not used with a live engine.
+
+*Table 173. The checks of the Settings dialog, on Windows.*
+
+| Check | What it covers | Result |
+|---|---|---|
+| `frontend/checks/settings_check.js` (new) | Every page loads `settings.js` second and no `rates.js`; the gear and the three sections; the gear, Close and Escape; the display settings; requests on the page's connection or the header's own, their replies by number; lists off while the connection is lost; Shut down telling the header; the X–Y window | 40 of 40 |
+| `page_logic_check.js` | The lists, rates, modes and Linux words, the questions, the messages, the replies, the refresh's note, Open and Reopen, and Shut down against the dialog's elements; the main page holding none of its own | 696 of 696 |
+| `generator_page_check.js` | The Generator page's output line and summary, no lists of its own | 482 of 482 |
+| `header_check.js`, `replies_check.js`, `info_icons_check.js` | The header without the dialog; `settings.js` loaded as a shared script, the header's own tracker; the information icons | 150, 54 and 308, all passing |
+| `build.ps1 -RunChecks` | The engine and the gateway built with the new texts, every check that needs no sound card | All passed, 0 compiler warnings |
+| The launcher, in the package build | Compiled with the new texts | Compiled, 0 warnings |
+| `scripts_archive/settings_dialog/render_settings.py` | The dialog in headless Edge on the main and Lock-in pages, Windows and Linux states, looked at by eye; no page errors | Figure 194 |

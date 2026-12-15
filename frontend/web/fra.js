@@ -1873,6 +1873,7 @@ function connect() {
         pending = false;
         // the header's status line says that the gateway is not reachable; the message line does not repeat it (FRA-18)
         showStatus({run: status.run, phase: "idle", done: 0, total: 0, message: ""});
+        if (globalThis.ScmHeader?.isShutDown) return;  // shut down from this page (settings.js): nothing to connect to
         setTimeout(connect, 1000);
     });
 }
