@@ -3,20 +3,20 @@
 
 The input is the Lock-in page's history saved as CSV: X and Y of demodulators 1 and 2 at 10 Sa/s for 600 s, the
 headphone output's left channel wired to instrument input 1 and the right channel to input 2, a 1 kHz tone, the
-low-pass filter four sections of tau = 0.1 s. The script prints every number of Section 53 and Table 105, runs plain
+low-pass filter four sections of tau = 0.1 s. The script prints every number of Section 53 and Table 106, runs plain
 checks of its Allan and Hadamard deviation code on synthetic data, and writes three figures:
   framework_lockin_stab_record: the whole record, each channel's level and the ratio of the two relative to their
-      means (Figure 147)
+      means (Figure 148)
   framework_lockin_stab_minute: one minute with a straight-line baseline removed from each trace: the level of each
-      channel and the phase of both, on one scale (Figure 148)
+      channel and the phase of both, on one scale (Figure 149)
   framework_lockin_stab_adev: the overlapping Allan deviation of the level (each channel, their ratio, and each with
-      its linear drift removed) and of the phase (Figure 149)
+      its linear drift removed) and of the phase (Figure 150)
 The Allan deviation follows NIST SP 1065 (Riley 2008), Eq. (11) with the level samples in the place of fractional
 frequency; the error bars use the flicker-noise degrees of freedom of its Table 5 at 68 % confidence. The plots follow
 the plotting note (Arial, the palette, notes outside the axes, 600 dpi PNG and PDF).
 
 For every record it also looks for lasting steps in the phase, as for the level, and sizes them against the step a
-slip of the output against the input by two USB packets would make (Eqs. 252 and 253 of the plan: 48 frames at
+slip of the output against the input by two USB packets would make (Eqs. 258 and 259 of the plan: 48 frames at
 192 kHz, -90 degrees at 1 kHz), and writes a fourth figure:
   framework_lockin_stab_phase: the phase of each input and their difference over the whole record
 Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix [setup note]]]
@@ -216,7 +216,7 @@ def main():
     print(f"  impulse response: peak at {tt[np.argmax(h)]:.3f} s, width at half height {above[-1] - above[0]:.3f} s; "
           f"step response 10 to 90 % in {tt[np.searchsorted(step, 0.9)] - tt[np.searchsorted(step, 0.1)]:.3f} s, "
           f"99 % at {tt[np.searchsorted(step, 0.99)]:.3f} s")
-    print(f"  Eq. (214) of the plan: peak of the four sections' impulse response 4.5 e^-3 / tau = "
+    print(f"  Eq. (220) of the plan: peak of the four sections' impulse response 4.5 e^-3 / tau = "
           f"{4.5 * math.exp(-3) / tau_f:.3f} per s (numerically {h.max():.3f})")
     # with the bank's two means: each a mean over the 0.1 s before an output, in cascade
     box = np.ones(int(round(TAU0 / 1e-4)))
@@ -277,8 +277,8 @@ def main():
               (", ".join(f"{dstep[i] * 1e6:+.1f} ppm at {t[i] - t[0]:.1f} s of the record" for i in steps) or "none"))
 
     # The same search on the phase. A slip of the output against the input by N frames turns the phase at the
-    # reference frequency f by -360 f N / f_s degrees (Eq. 252 of the plan); two USB packets of 125 us are
-    # N = 2 f_s 125 us frames (Eq. 253): 48 frames and -90 degrees at 1 kHz for f_s = 192 kHz.
+    # reference frequency f by -360 f N / f_s degrees (Eq. 258 of the plan); two USB packets of 125 us are
+    # N = 2 f_s 125 us frames (Eq. 259): 48 frames and -90 degrees at 1 kHz for f_s = 192 kHz.
     f_ref = info["demodulators"]["1"]["ref_hz"]
     fs_idx = float(info.get("index_rate", 0) or 0)
     n_slip = 2 * fs_idx * 125e-6
@@ -357,7 +357,7 @@ def main():
               f"{min(span_t) - t[0]:.0f} s or the last {t[-1] - max(span_t):.0f} s")
         lam = len(ev2) / (t[-1] - t[0] + TAU0)
         a2 = float(np.mean([e["area"] ** 2 for e in ev2]))
-        print(f"  input 2: rate {lam:.4f} per s, rms area {math.sqrt(a2) * 1e6:.2f} ppm s; Eq. (220) of the plan, sigma(tau) = "
+        print(f"  input 2: rate {lam:.4f} per s, rms area {math.sqrt(a2) * 1e6:.2f} ppm s; Eq. (226) of the plan, sigma(tau) = "
               f"sqrt(lambda a^2 / tau): " + ", ".join(f"{math.sqrt(lam * a2 / tau) * 1e6:.2f} ppm at {tau:g} s"
                                                     for tau in (1, 3, 10)))
         # input 2 with its events cut out: each event's span, widened by 0.5 s, replaced by a straight line
@@ -390,7 +390,7 @@ def main():
         sel = (ms * TAU0 >= 1.0)
         k = int(np.argmin(np.where(sel, curves[name], np.inf)))
         print(f"  {name}: smallest ADEV at tau >= 1 s: {curves[name][k] * 1e6:.2f} ppm at {ms[k] * TAU0:.1f} s")
-    # the two inputs' correlation at each tau from the ratio's deviation: sigma_r^2 = s1^2 + s2^2 - 2 c s1 s2 (Eq. 219 of the plan)
+    # the two inputs' correlation at each tau from the ratio's deviation: sigma_r^2 = s1^2 + s2^2 - 2 c s1 s2 (Eq. 225 of the plan)
     for tau_q in (1.1, 10.0, 114.4):
         k = int(np.argmin(np.abs(ms * TAU0 - tau_q)))
         s1, s2, sr = curves["input 1"][k], curves["input 2"][k], curves["ratio"][k]
@@ -402,7 +402,7 @@ def main():
         print(f"  68 % interval at tau = {m * TAU0:.1f} s (flicker edf {edf_flicker(n + 1, int(m)):.1f}): "
               f"{lo:.2f} to {hi:.2f} times the value")
     D = abs(drift["common mode"])
-    print(f"  common drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 217 of the plan): " + ", ".join(
+    print(f"  common drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 223 of the plan): " + ", ".join(
         f"{D * tau / math.sqrt(2) * 1e6:.2f} ppm at {tau:g} s" for tau in (1, 10, 100)))
     for c, name in ((1, "input 1, drift removed"), (2, "input 2, drift removed")):
         sig = float(np.interp(math.log(2.0), np.log(ms * TAU0), curves[name]))
@@ -426,7 +426,7 @@ def main():
               f"({phc[name][k1] / (2 * math.pi * 1000) * 1e12:.1f} and {phc[name][k10] / (2 * math.pi * 1000) * 1e12:.1f} "
               f"ps at 1 kHz)")
 
-    # ---- Figure 147: the record --------------------------------------------------------------------------------------
+    # ---- Figure 148: the record --------------------------------------------------------------------------------------
     tr = t - t[0]
     span_s = t[-1] - t[0] + TAU0
     if SUFFIX == "" and t[0] <= 3400.0 and t[-1] >= 3460.0:
@@ -448,10 +448,10 @@ def main():
         r"Lock-in: $\tau$ = 0.1 s, 4 sections, 10 Sa/s",
         f"Drift: {drift['input 1'] * 3600e6:+.0f} and {drift['input 2'] * 3600e6:+.0f} ppm/h,",
         f"ratio {drift['ratio'] * 3600e6:+.0f} ppm/h",
-        "Shaded: the minute of Figure 148"])
+        "Shaded: the minute of Figure 149"])
     export(fig, "framework_lockin_stab_record")
 
-    # ---- Figure 148: one minute, baseline removed --------------------------------------------------------------------
+    # ---- Figure 149: one minute, baseline removed --------------------------------------------------------------------
     win = (t >= w0) & (t < w1)
     tw = t[win] - w0
 
@@ -463,7 +463,7 @@ def main():
     lim = 8.0
     l1w, l2w = line_removed(Y[1]), line_removed(Y[2])
     p1w, p2w = line_removed(TH[1]), line_removed(TH[2])
-    print(f"\nThe minute of Figure 148 (t = {w0:.0f} to {w1:.0f} s, record {w0 - t[0]:.1f} to {w1 - t[0]:.1f} s), each trace "
+    print(f"\nThe minute of Figure 149 (t = {w0:.0f} to {w1:.0f} s, record {w0 - t[0]:.1f} to {w1 - t[0]:.1f} s), each trace "
           f"with its own straight line removed: level rms {l1w.std() * 1e6:.2f} and {l2w.std() * 1e6:.2f} ppm, peak to peak "
           f"{np.ptp(l1w) * 1e6:.1f} and {np.ptp(l2w) * 1e6:.1f} ppm; phase rms {p1w.std() * 1e9:.0f} and {p2w.std() * 1e9:.0f} "
           f"nrad, peak to peak {np.ptp(p1w) * 1e9:.0f} and {np.ptp(p2w) * 1e9:.0f} nrad")
@@ -494,7 +494,7 @@ def main():
         f"{l1w.std() * 1e6:.1f} and {l2w.std() * 1e6:.1f} ppm"], side="bottom", ncol=1)
     export(fig, "framework_lockin_stab_minute")
 
-    # ---- Figure 149: Allan deviations --------------------------------------------------------------------------------
+    # ---- Figure 150: Allan deviations --------------------------------------------------------------------------------
     taus = ms * TAU0
     nphase = n + 1
     fig = plt.figure(figsize=(3.3 + 3.3 + 2.1, 3.0), constrained_layout=True)

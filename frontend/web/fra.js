@@ -523,7 +523,7 @@ function showResult(data) {
 
 // The sweep's harmonics for the impulse shown (interfaces.md, Section 13.3), as rows laid out as the stepped result's:
 // the frequencies in row 0, the THD in row 6 and the 2nd to the 5th harmonic in rows 7 to 10, then the noise floors of
-// the 2nd to the 5th in rows 11 to 14 and the THD's in row 15 (plan, Eq. 166), NaN where not read; null when the
+// the 2nd to the 5th in rows 11 to 14 and the THD's in row 15 (plan, Eq. 172), NaN where not read; null when the
 // impulse shown has none.
 function harmonicsShown() {
     const h = sweepHarmonics;
@@ -1606,7 +1606,7 @@ function drawResponse(due) {
             yScale = timeAxis.scale;
             traces = traces.map(t => t.map(v => (Number.isFinite(v) ? v / timeAxis.scale : null)));
         }
-        // a sweep's 2nd harmonic's noise floor (Eq. 166), drawn dashed with the harmonics and inside the plot's range
+        // a sweep's 2nd harmonic's noise floor (Eq. 172), drawn dashed with the harmonics and inside the plot's range
         const noise = distortion && swept ? src.rows[11] : null;
         const [spanLo, spanHi] = freqSpan(result, swept);
         const limitValues = limited ? limits.f.flatMap((fr, k) => (fr >= spanLo && fr <= spanHi ?
@@ -2043,7 +2043,7 @@ const csvCalibration = () => '"' + (CalUnits.calibration()?.name || "(unsaved)")
 
 // The Distortion plot's own Save CSV for a synchronised sweep's harmonics (Section 13.3), on their frequencies, which
 // are not the gated response's: the THD and the 2nd to the 5th harmonic in dBc, then their noise floors (plan,
-// Eq. 166), empty where not read.
+// Eq. 172), empty where not read.
 el("dist-csv").addEventListener("click", () => {
     const h = harmonicsShown();
     if (!h) return;

@@ -1,4 +1,4 @@
-"""Figures 160 and 161 of framework_plan.md, Section 63, from research_records/floor_flicker (written by
+"""Figures 161 and 162 of framework_plan.md, Section 63, from research_records/floor_flicker (written by
 floor_flicker/archive_records.py from engine/diagnostics/floor_flicker_tool's output):
 
   framework_floor_flicker_spectra  three successive FFT frames of a -20 dBFS 1 kHz tone through SciPy's flat top, and
@@ -89,7 +89,7 @@ def spectra_figure():
     ax.set_ylabel(r"Level per bin, $L$ (dBFS)")
     add_notes(ax, notes_ax, [r"Tone 1000 Hz, $-20$ dBFS", r"$f_s$ = 48 kHz, $N$ = 8192",
                              "hop 4096, no averaging", "frames 20 to 22 start at", "0.853, 0.939 and 1.024 s",
-                             "shaded: the band of Figure 161"])
+                             "shaded: the band of Figure 162"])
     export(fig, "framework_floor_flicker_spectra")
 
 
@@ -104,7 +104,7 @@ def frames_figure():
     t, lv, model = np.array(data["flattop"]).T
     ax.plot(t, lv, color=COLORS["warm_accent"], linewidth=LINEWIDTH, label="SciPy flat top")
     ax.plot(t, model, linestyle="none", marker="o", markersize=3, markerfacecolor="none",
-            markeredgecolor=COLORS["neutral"], markeredgewidth=0.8, label="Edge-step model, Eq. (240)")
+            markeredgecolor=COLORS["neutral"], markeredgewidth=0.8, label="Edge-step model, Eq. (246)")
     t, lv, _ = np.array(data["blackman-harris-4"]).T
     ax.plot(t, lv, color=COLORS["brown_accent"], linewidth=LINEWIDTH, label="Blackman-Harris, 4 terms")
     t, lv, _ = np.array(data["hft144d"]).T

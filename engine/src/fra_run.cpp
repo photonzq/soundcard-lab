@@ -275,7 +275,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             if (p.harmonics >= 3) h3_dbc[k] = to_dbc(p.harmonic[1]);
             if (p.harmonics >= 4) h4_dbc[k] = to_dbc(p.harmonic[2]);
         };
-        // The point's SNR from the scatter of its window's segments (plan Section 45.2, Eq. 151), in dB; a point with
+        // The point's SNR from the scatter of its window's segments (plan Section 45.2, Eq. 157), in dB; a point with
         // no response above the noise (an estimate at or below 0.001) is stored as -30 dB, a noiseless one as 200 dB.
         const auto keep_snr = [&](double snr) {
             if (std::isnan(snr)) return;
@@ -436,18 +436,18 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
         return;
     }
     // b' frames kept ahead of the origin: 0.1 s, or for the synchronised sweep enough for its harmonics' responses
-    // (plan, Section 46, Eq. 165)
+    // (plan, Section 46, Eq. 171)
     const auto before = static_cast<int64_t>(plan.ir_before);
     const auto after = static_cast<int64_t>(search + plan.tail);
     const int64_t length = before + after;
     // The noise (plan Section 45.4): the frames [after, after + length) of the impulse response hold the noise of every
-    // frequency, and no response, when the record reaches E = after + u0 frames past its end (Eq. 156, with u0 the
+    // frequency, and no response, when the record reaches E = after + u0 frames past its end (Eq. 162, with u0 the
     // sweep's arrival, or the latest arrival the record allows, R - T_s, where the time stamps give none). The run
     // records them while the output is silent and divides the longer record as a whole; a record that would pass
     // the ring, an interrupted or clipped stretch, gives no noise estimate rather than a failure.
     const uint64_t arrival = insertion >= 0 && static_cast<uint64_t>(insertion) + plan.frames <= plan.record
         ? static_cast<uint64_t>(insertion) : plan.record - plan.frames;
-    // Eq. 156 cancels the record's lead b against the frames kept ahead only when the two are equal; with b' kept
+    // Eq. 162 cancels the record's lead b against the frames kept ahead only when the two are equal; with b' kept
     // the noise frames [a, a + L) need b' - b frames more (Section 46).
     const uint64_t extra = static_cast<uint64_t>(after) + arrival + (plan.ir_before - plan.before);
     uint64_t record = plan.record;
@@ -589,7 +589,7 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
     };
     // The noise (plan Section 45.3): the alternating sums of the periods, sy and sx, after each period, and their values
     // ey and ex after the latest even count of periods. For the mean of `count` periods, d = e / sqrt(P' count) with
-    // P' = 2 floor(count / 2) holds noise of the mean's variance and no response (Eq. 153); its division (Eq. 154) goes
+    // P' = 2 floor(count / 2) holds noise of the mean's variance and no response (Eq. 159); its division (Eq. 160) goes
     // to run.noise on the frames of run.impulse. A reference taken from the output is periodic and has no noise (dx
     // null). Returns false, and leaves run.noise empty, for one period or a failed division.
     std::vector<double> sy(N, 0.0), sx(recorded ? N : 0, 0.0), ey(N, 0.0), ex(recorded ? N : 0, 0.0), dy(N), dx;
@@ -648,7 +648,7 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
         for (uint64_t i = 0; i < N; ++i) y[i] += captured[i * in_ch + info.response_channel];
         if (recorded)
             for (uint64_t i = 0; i < N; ++i) x[i] += captured[i * in_ch + info.reference_channel];
-        const double sign = (p & 1u) ? -1.0 : 1.0;  // (-1)^p of Eq. (153)
+        const double sign = (p & 1u) ? -1.0 : 1.0;  // (-1)^p of Eq. (159)
         for (uint64_t i = 0; i < N; ++i) sy[i] += sign * captured[i * in_ch + info.response_channel];
         if (recorded)
             for (uint64_t i = 0; i < N; ++i) sx[i] += sign * captured[i * in_ch + info.reference_channel];
@@ -935,7 +935,7 @@ double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uin
 }
 
 // The frames of a synchronised sweep's impulse result ahead of the reference origin (framework_plan.md, Section 46,
-// Eq. 165): b = max(0.1 s, L ln(K + 1)) with K = min(5, floor(f2/f1)) the highest harmonic read, so that the K-th
+// Eq. 171): b = max(0.1 s, L ln(K + 1)) with K = min(5, floor(f2/f1)) the highest harmonic read, so that the K-th
 // harmonic's response, L ln K ahead of the linear one, and its window are kept; at least `before`, and at most what
 // fits in the impulse result (kImpulseMaxFrames) and ahead of the causal part of the circular response.
 static uint64_t sweep_harmonics_before(double L, double f1, double f2, uint32_t fs, uint64_t before, uint64_t after,

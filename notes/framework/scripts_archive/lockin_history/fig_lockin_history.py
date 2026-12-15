@@ -6,8 +6,8 @@ Flow diagrams with flow_style.py (the layout check must pass; no numbers in the 
   framework_lkh_memory: the memory ring stretched to the whole length (rejected).
 Plot (the plotting guide's style):
   framework_lkh_storage: the bytes a history of length T takes at 100 Sa/s: the memory ring (72 bytes a frame,
-    Eq. 222), the files on disk with one and with eight demodulators (Eq. 223), and the CSV of one demodulator, its
-    row length measured by formatting values as the gateway does (repr of the float32 value as a double, Eq. 224).
+    Eq. 228), the files on disk with one and with eight demodulators (Eq. 229), and the CSV of one demodulator, its
+    row length measured by formatting values as the gateway does (repr of the float32 value as a double, Eq. 230).
 
 Run:  python fig_lockin_history.py
 """
@@ -114,11 +114,11 @@ def storage():
           f"(full digits of the doubles, as before: {csv_row_bytes(rate, shortest=False):.1f})")
     hours = np.logspace(-2, 3, 200)
     frames = hours * 3600 * rate
-    memory_b = frames * 72.0                      # Eq. (222): 16 float32 values and an int64 index
+    memory_b = frames * 72.0                      # Eq. (228): 16 float32 values and an int64 index
     blocks = np.maximum(1.0, hours * 3600 / 10)   # blocks of 10 s
-    disk1 = frames * 8.0 + 48.0 * blocks          # Eq. (223), one demodulator
+    disk1 = frames * 8.0 + 48.0 * blocks          # Eq. (229), one demodulator
     disk8 = frames * 64.0 + 48.0 * blocks         # eight
-    csv1 = frames * row                           # Eq. (224)
+    csv1 = frames * row                           # Eq. (230)
     for h in (10.0, 1000.0):
         f = h * 3600 * rate
         b = max(1.0, h * 3600 / 10)

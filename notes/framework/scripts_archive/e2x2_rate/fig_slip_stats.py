@@ -1,4 +1,4 @@
-"""Figure 171 of the plan (framework_plan.md, Section 70.4): the slips of 23 openings of the E2x2 at 192 kHz, 17 with
+"""Figure 172 of the plan (framework_plan.md, Section 70.4): the slips of 23 openings of the E2x2 at 192 kHz, 17 with
 the external power connected and 6 without it. Top, one row per opening: the span it was recorded (grey) and a marker at
 each slip, on a logarithmic time axis from the start of the streams. Bottom, the share of the openings that had slipped
 by each time (the first slip of each opening), for each condition and pooled. Data: the two results files of

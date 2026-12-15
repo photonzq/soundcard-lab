@@ -8090,7 +8090,8 @@ Table 84 lists the decisions with their cases and consequences; none is made.
 A recording now gives each sample's UTC through the computer's clock (Section 41.7), to about a millisecond. Some
 measurements need more: lining up recordings made on different computers to within a sample, timing an event against a
 GPS-timed instrument, or following the card's rate second by second. This section notes how far the computer's clock
-can go, and the design that goes below a sample, for later; nothing of it is built.
+can go, the design that goes below a sample, and how audio hardware shares a sample clock with what that means for
+the designs (Sections 44.3 and 44.4), for later; nothing of it is built.
 
 The unit of the comparison is one sample period,
 
@@ -8180,17 +8181,191 @@ same converter on the same clock; each pulse's edge fitted in the recording, the
 the edges with their UTC seconds in the sidecar. The converter's delay cancels between the two channels.*
 
 A third design locks the card's sample clock itself to a GPS-disciplined reference through a word-clock input
-(Figure 119). The rate is then exact, but the start of the recording still needs a pulse or a time code, and only interfaces
-with a word-clock input can take it; it complements the time channel rather than replacing it.
+(Figure 119): a master clock makes the sample rate from the reference's frequency, and the card's own phase-locked loop
+locks its oscillator to that word clock. The rate is then exact, but the start of the recording still needs a pulse or a
+time code, and only interfaces with a word-clock input can take it; it complements the time channel rather than
+replacing it. Section 44.4 weighs it against the hardware of Section 44.3.
 
 ![Figure 119](figures/framework_time_wordclock.png)
 
-*Figure 119. The sample clock locked to a GPS-disciplined word clock. Limited: it needs an interface with a word-clock
-input, and a pulse or a time code for the epoch.*
+*Figure 119. The sample clock locked to a GPS-disciplined word clock: the reference's frequency, a master clock that
+makes the sample rate from it, and the card's PLL that locks its own oscillator to it. Limited: it needs an interface
+with a word-clock input, and a pulse or a time code for the epoch.*
 
-### 44.3 Choices to make when it is built
+### 44.3 How audio hardware shares one sample clock
 
-*Table 86. The time channel's open choices.*
+Both designs above rest on how a card makes its sample clock and how one device's clock reaches another: the time
+channel measures the card's clock against GPS, the word clock replaces it with a reference. This subsection sets out
+the hardware behind both; Section 44.4 weighs the designs with it.
+
+**Each device samples on its own oscillator.** A card makes its sample rate $f_s$ from a crystal oscillator, in most
+devices through a binary divider from a master clock $F_m = f_s \times 2^P$ with $P$ a whole number [U4, Section
+5.12.4.2, p. 74]. Two devices that run on their own oscillators differ in rate by a fraction $\delta$, and one gains on
+the other by
+
+$$\Delta f = \delta\, f_s \tag{148}$$
+
+samples a second. The Linux test machine's card ran $\delta = -19.1$ ppm against UTC (Section 41.5): against a device
+with an exact clock at 48 kHz it falls behind by $19.1 \times 10^{-6} \times 48\,000\ \mathrm{s^{-1}} = 0.92$ samples a
+second, $0.92 \times 86\,400 = 79\,000$ samples or 1.65 s a day. A stream that passes from one such device to another
+fills or empties the buffer between them at that rate until it overflows or runs dry, unless the two devices share one
+clock or the stream is resampled. The inputs and outputs of one card run from one oscillator, so the delay between them
+holds still (Section 53.5).
+
+**Four kinds of link carry a clock to another device** (Table 86).
+
+*Word clock* is a square wave at the sample rate, ideally of 5 V, on coaxial cable with BNC connectors; to avoid loss
+and reflections both the cable and the resistor that terminates the end of the chain should be of 75 Ω [CK1, Section
+22.3, p. 48]. The interface taken as the example locks its input from 27 to 200 kHz at 1.0 to 5.6 Vpp, with a 75 Ω
+termination that can be switched in, and its output drives 4.0 Vpp into 75 Ω [CK1, Section 22.1, p. 46, and Sections
+39.4 and 39.5, p. 112].
+
+*A digital audio signal* carries its clock in its own transitions. AES3 and S/PDIF are biphase coded, and a receiver
+recovers the source's clock from the signal with a phase-locked loop: the receiver chip taken as the example derives its
+system clock this way, with 50 ps of jitter on the recovered clock [CK2, Section 1, p. 1, and Sections 8.1 and 8.2,
+p. 11]. The audio comes in frames of one sample period each, grouped in blocks of 192 frames that carry the channel
+status [CK3, Section 17.2, p. 51]. ADAT carries 8 channels of 24 bits at up to 48 kHz over an optical connector, 4 at
+96 kHz and 2 at 192 kHz, and its receiver too locks a PLL to the signal's bit clock [CK1, Section 39.4, p. 111].
+
+*A network* carries time rather than a clock: devices agree on the time with the Precision Time Protocol, IEEE 1588,
+whose accuracy Table 85 gives, and each makes its sample clock from that time. That is the route of network audio
+interfaces, a class this project's cards do not belong to.
+
+*USB* joins the card to the computer, and which side's clock rules is set by the endpoint's synchronisation type [U4,
+Section 5.12.4.1, Table 5-12, p. 72]: a synchronous endpoint locks its sample clock to the bus's start-of-frame tick of
+1 ms, an adaptive one to the rate of the data it receives, and an asynchronous one runs free on its own clock [U4,
+Sections 5.12.4.1.1 to 5.12.4.1.3, pp. 72 and 73]. An asynchronous sink reports its rate to the host as $F_f$, the
+samples per frame of 1 ms (full speed) or microframe of 125 µs (high speed), resolved to better than 1 Hz from a count
+over $2^K$ (micro)frames, $K = 10$ or 13, which is 1.024 s at either speed; the value goes as a 10.10 number in a 10.14
+field of three bytes at full speed and as a 12.13 number in a 16.16 field of four bytes at high speed [U4, Section
+5.12.4.2, pp. 73 and 74]. The host varies the samples it sends in each (micro)frame so that their average matches
+$F_f$. One hertz is 21 ppm of 48 kHz, so one report does not resolve an offset like the test card's 19 ppm; the
+average of many does. Section 75 follows the E2x2's two endpoints this way.
+
+*Table 86. How a sample clock reaches another device.*
+
+| Link | What carries the clock | How the receiver follows | The examples' figures |
+|---|---|---|---|
+| Word clock | A square wave at the sample rate on 75 Ω coaxial cable, terminated at the end of the chain | A PLL locks the device's own oscillator to it | 27 to 200 kHz and 1.0 to 5.6 Vpp in, 4.0 Vpp into 75 Ω out [CK1] |
+| AES3, S/PDIF | The transitions of the biphase-coded audio signal | A PLL recovers the clock from the signal | 50 ps of jitter on the recovered clock [CK2]; blocks of 192 frames [CK3] |
+| ADAT | The optical audio signal's bit clock | A PLL on the bit clock | 8 channels at up to 48 kHz [CK1] |
+| Network (PTP) | Time stamps, not a clock | Each device steers a local oscillator to the network's time | Table 85 |
+| USB, synchronous | The bus's start-of-frame tick of 1 ms | The device's PLL locks to it | [U4, Table 5-12] |
+| USB, adaptive | The rate of the data received | The device's PLL follows the data | [U4, Table 5-12] |
+| USB, asynchronous | None: the device's own oscillator rules | The host follows the device's feedback $F_f$ | resolved to 1 Hz over 1.024 s [U4, Section 5.12.4.2] |
+
+**A receiver follows the reference with a phase-locked loop, whose bandwidth decides what passes.** A PLL compares the
+reference's phase $\theta_i$ with the phase $\theta_o$ of its own oscillator divided down, in a phase detector of gain
+$K_d$; a loop filter $F(s) = (1 + s\tau_2)/(s\tau_1)$ steers the oscillator, whose phase integrates its control voltage
+with the gain $K_o$. The open-loop gain is $G(s) = K_d K_o F(s)/s = K_d K_o (1 + s\tau_2)/(s^2\tau_1)$, and the output
+follows the input through $H = G/(1 + G)$:
+
+$$H(s) = \frac{\theta_o(s)}{\theta_i(s)} = \frac{2\zeta\omega_n s + \omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^2} \tag{149}$$
+
+with the loop's natural frequency $\omega_n = \sqrt{K_d K_o/\tau_1}$ and its damping $\zeta = \tau_2\omega_n/2$; the
+oscillator's own phase noise reaches the output through $1 - H(s) = s^2/(s^2 + 2\zeta\omega_n s + \omega_n^2)$. Below
+$\omega_n$, $H \to 1$: the output follows the reference's phase, its wander and jitter included. Above it,
+$|H| \to 2\zeta\omega_n/\omega$, falling by 20 dB a decade: the reference's jitter is attenuated, and what remains is the
+device's own oscillator's phase noise, high-passed by $1 - H$. A narrow loop with a quiet oscillator therefore cleans the
+reference; the example interface specifies more than 50 dB of suppression of an external clock's jitter above 1 Hz [CK1,
+Section 39.3, p. 111]. A wide loop locks fast and follows a reference that moves, and passes its jitter. The other way to
+join two clocks keeps both: an asynchronous sample-rate converter computes the samples of one clock at the instants of
+the other, as in the USB specification's example of an adaptive source, a CD player whose converter makes any rate in
+its range [U4, Section 5.12.4.1.3, p. 73].
+
+**Only the jitter at the converter's sampling instant reaches the samples.** A link's jitter does no harm while its
+bits are read right and the samples are clocked into the converter by the converter's own clock; what degrades a
+recording is jitter of the clock that times the converter. A full-scale sine $x(t) = A\sin(\omega t)$ with
+$\omega = 2\pi f$, sampled at $t + \delta t$ instead of $t$, reads
+
+$$x(t + \delta t) \approx A\sin(\omega t) + A\omega\cos(\omega t)\,\delta t,$$
+
+an error of power $\tfrac{1}{2}A^2\omega^2\sigma_t^2$ for random jitter of rms $\sigma_t$, uncorrelated with the signal,
+against the signal's $\tfrac{1}{2}A^2$. Their ratio bounds the signal-to-noise ratio:
+
+$$\mathrm{SNR} = -20\log_{10}(2\pi f \sigma_t)\ \mathrm{dB}. \tag{150}$$
+
+At $f = 20$ kHz and $\sigma_t = 1$ ns this is
+$-20\log_{10}(2\pi \times 2 \times 10^{4}\ \mathrm{s^{-1}} \times 10^{-9}\ \mathrm{s}) = -20\log_{10}(1.26 \times 10^{-4}) = 78$
+dB; 100 ps gives 98 dB and 10 ps 118 dB (Figure 120). The 112 dB of the example interface's analog-to-digital
+converters [CK1, Section 39.1, p. 110] needs, at 20 kHz,
+$\sigma_t \le 10^{-112/20}/(2\pi \times 2 \times 10^{4}\ \mathrm{s^{-1}}) = 2.5 \times 10^{-6}/(1.26 \times 10^{5}\ \mathrm{s^{-1}}) = 20$
+ps, and the ideal 24-bit converter's $6.02 \times 24 + 1.76 = 146$ dB less than 1 ps.
+
+![Figure 120](figures/framework_clock_jitter.png)
+
+*Figure 120. The signal-to-noise ratio that a sampling clock's random jitter allows for a full-scale sine, Eq. (150),
+against the sine's frequency, for rms jitter of 1 ns, 100 ps, 10 ps and 1 ps, with the ideal 16-bit and 24-bit
+quantisation limits.*
+
+A clock whose timing swings sinusoidally by a peak of $\Delta t$ at a frequency $f_j$ phase-modulates the sine with a
+peak deviation $\beta = 2\pi f \Delta t$. For $\beta \ll 1$ the first sidebands, at $f \pm f_j$, have the amplitude
+$J_1(\beta) \approx \beta/2$ of the Bessel function against the carrier's $J_0(\beta) \approx 1$, a level of
+
+$$L_\mathrm{sb} = 20\log_{10}(\beta/2) = 20\log_{10}(\pi f \Delta t)\ \mathrm{dBc}. \tag{151}$$
+
+At 10 kHz and 100 ps this is
+$20\log_{10}(\pi \times 10^{4}\ \mathrm{s^{-1}} \times 10^{-10}\ \mathrm{s}) = 20\log_{10}(3.1 \times 10^{-6}) = -110$
+dBc, a spur that the spectrum and the harmonic meters would read.
+
+A clock given by its single-sideband phase noise $\mathcal{L}(f_m)$, a ratio per hertz at the offset $f_m$ from its
+frequency $f_0$, has for small deviations the phase's spectral density $S_\varphi(f_m) = 2\mathcal{L}(f_m)$. The phase's
+variance $\sigma_\varphi^2$ is the integral of $S_\varphi$, and a phase of $2\pi$ is one period $1/f_0$, so the time
+jitter is
+
+$$\sigma_t = \frac{\sigma_\varphi}{2\pi f_0} = \frac{1}{2\pi f_0}\sqrt{2\int_{f_1}^{f_2} \mathcal{L}(f_m)\,df_m}, \tag{152}$$
+
+integrated over the offsets $f_1$ to $f_2$ that put sidebands where they matter, the band of Eq. (151)'s $f_j$.
+
+### 44.4 What the hardware means for this section's designs
+
+The question for each design is what it needs and what it gives on the cards this project uses.
+
+**The time channel needs only a spare input**, so it works on any card, the test cards included: the pulse passes
+through the same converter on the same clock as the signal, and that clock's jitter (Eq. 150) affects both alike. Three
+practical points follow from Section 44.3 and enter the choices (Table 87).
+
+- *The pulse's edge.* A logic edge carries energy far above the audio band, and a delta-sigma converter samples its input
+  at many times $f_s$ and narrows the band only afterwards, in a digital filter. An RC low-pass ahead of the attenuator,
+  with its corner inside the band, gives the converter an edge of known, repeatable shape for the template of Section
+  44.2, and a slower edge couples less into the signal's channel.
+- *The pulse's width.* Only the rising edge is fitted, but a pulse of width $\tau$ well below $1/(2B)$ in a band $B$
+  reaches the samples as a blip of about $2B\tau$ of its height rather than a step, and the SNR of Eq. (146) falls with
+  it; at $B = 20$ kHz a pulse of 1 µs keeps $2 \times 2 \times 10^{4}\ \mathrm{s^{-1}} \times 10^{-6}\ \mathrm{s} = 0.04$
+  of its height. A pulse of milliseconds arrives as a full step.
+- *Isolation.* The receiver's ground meets the input's; a transformer or an isolated buffer keeps a ground loop's hum out
+  of the signal's channel.
+
+**The word-clock design needs three things that a card without a clock input lacks** (Figure 119).
+
+- A card with a word-clock input, or one that takes its clock from an S/PDIF, AES3 or ADAT input, as the example
+  interface does [CK1, Section 39.3, p. 111]. A card without such an input can be timed by the time channel but not
+  locked.
+- A master clock that makes the sample rate from the GPS reference. A GPS-disciplined oscillator gives a reference
+  frequency, 10 MHz for example, and a pulse each second, not the sample rate. For 48 kHz the ratio is
+
+  $$\frac{f_s}{f_\mathrm{ref}} = \frac{48\,000\ \mathrm{Hz}}{10\,000\,000\ \mathrm{Hz}} = \frac{3}{625}, \tag{153}$$
+
+  so an integer synthesiser can multiply by 3, to 30 MHz, and divide by 625; the 44.1 kHz family needs
+  $441/100\,000$, which takes a fractional-N or a direct digital synthesiser.
+- The card's own PLL between the master clock and the converter. With the example's 50 dB of suppression above 1 Hz the
+  converter keeps its own oscillator's short-term stability and takes from the reference only its rate over seconds and
+  longer, which is what a time base needs: the reference's long-term accuracy is what the design buys, and its jitter
+  matters little.
+
+The design still leaves the start of a recording to a pulse or a time code (Section 44.2), so it adds to the time
+channel rather than replacing it.
+
+**Recordings from different computers** line up in two ways. With cards locked to one GPS reference, both run at one
+rate and only the epoch differs, which each recording's time channel gives. With cards that cannot be locked, the time
+channel of each recording gives its card's rate and epoch (Eq. 147), and one recording is resampled onto the other's time
+base afterwards, the asynchronous rate conversion of Section 44.3 done offline, to within the edges' precision of 0.1 to
+1 µs (Section 44.2). Network audio, every device on a PTP grandmaster (Table 85), would give both at once, but needs
+interfaces of that class.
+
+### 44.5 Choices to make when it is built
+
+*Table 87. The time channel's open choices.*
 
 | Choice | Cases | What follows from them |
 |---|---|---|
@@ -8199,6 +8374,10 @@ input, and a pulse or a time code for the epoch.*
 | Finding the edge | A template of the channel's response, fitted; or a threshold crossing, interpolated | The template reaches the bound of Eq. (146); the crossing is simpler and coarser |
 | Where it is found | The recorder, as the recording runs; an export step afterwards | Live, the sidecar carries the edges at once; afterwards, the fit can be changed and run again |
 | Naming the second | The computer's clock; the receiver's NMEA sentences; IRIG-B as audio | The computer's clock needs only to be within half a second; NMEA and IRIG-B need no network |
+| The pulse's edge | An RC low-pass ahead of the attenuator, its corner inside the band; the receiver's edge as it is | The RC gives an edge of known shape for the template and couples less into the signal's channel; the raw edge needs no parts (Section 44.4) |
+| The pulse's width | Milliseconds; a short pulse lengthened by a monostable; a short pulse as it is | A pulse well below $1/(2B)$ arrives as a blip of about $2B\tau$ of its height, with the SNR of Eq. (146) lowered (Section 44.4) |
+| Isolation | The receiver's ground on the input's; a transformer or an isolated buffer | Direct is simplest; a ground loop's hum would enter the signal's channel, which isolation prevents |
+| Locking the rate as well | None, the card timed only; a word clock or a digital input from a master clock on the GPS reference | Locking needs a card with such an input and a master clock (Section 44.4); timing alone works on any card |
 
 ## 45. The signal-to-noise ratio of a measured frequency response
 
@@ -8219,7 +8398,7 @@ impulse method on the bins of the gated impulse response. Noise that is not lock
 $\Delta H(f)$ to that estimate. The signal-to-noise ratio shown is
 
 $$
-\mathrm{SNR}(f) = \frac{|H(f)|^2}{\mathrm{E}\,|\Delta H(f)|^2} , \tag{148}
+\mathrm{SNR}(f) = \frac{|H(f)|^2}{\mathrm{E}\,|\Delta H(f)|^2} , \tag{154}
 $$
 
 the power of the response over the expected power of its error, both at the same frequency and after everything the
@@ -8231,7 +8410,7 @@ deviations of the gain $G = 20 \log_{10} |H|$ and of the phase $\varphi = \arg H
 
 $$
 \sigma_G = \frac{20}{\ln 10} \frac{1}{\sqrt{2\,\mathrm{SNR}}}\ \mathrm{dB}, \qquad
-\sigma_\varphi = \frac{180^\circ}{\pi} \frac{1}{\sqrt{2\,\mathrm{SNR}}} . \tag{149}
+\sigma_\varphi = \frac{180^\circ}{\pi} \frac{1}{\sqrt{2\,\mathrm{SNR}}} . \tag{155}
 $$
 
 An SNR of 20 dB ($10^2$) gives $\sigma_G = 8.686/\sqrt{200} = 0.61$ dB and $\sigma_\varphi = 57.3^\circ/\sqrt{200} =
@@ -8249,16 +8428,16 @@ $m$ is $H_m = Y_m / X_m$, so that with two inputs the noise on both inputs count
 
 $$
 \bar H = \frac{1}{M} \sum_{m=1}^{M} H_m , \qquad
-\hat v = \frac{1}{M (M - 1)} \sum_{m=1}^{M} |H_m - \bar H|^2 , \tag{150}
+\hat v = \frac{1}{M (M - 1)} \sum_{m=1}^{M} |H_m - \bar H|^2 , \tag{156}
 $$
 
 $\hat v$ estimates the variance of $\bar H$ without bias. For Gaussian noise $\hat v / \mathrm{E}\,\hat v$ is
 distributed as $\chi^2_{2(M-1)} / (2(M - 1))$, so that $\mathrm{E}\,(1/\hat v) = (M-1) / ((M-2)\,\mathrm{E}\,\hat v)$,
 while $\mathrm{E}\,|\bar H|^2 = |H|^2 + \mathrm{E}\,\hat v$ and $\bar H$ is independent of $\hat v$. The SNR shown is the
-estimate whose expected value is Eq. (148):
+estimate whose expected value is Eq. (154):
 
 $$
-\widehat{\mathrm{SNR}} = \frac{M - 2}{M - 1} \cdot \frac{|\bar H|^2}{\hat v} - 1 . \tag{151}
+\widehat{\mathrm{SNR}} = \frac{M - 2}{M - 1} \cdot \frac{|\bar H|^2}{\hat v} - 1 . \tag{157}
 $$
 
 The segments' mean has the same white-noise variance as the whole window's fit, which the page plots as the gain and
@@ -8266,26 +8445,26 @@ phase: a Hann window of $W$ frames has an equivalent noise bandwidth of $1.5 f_s
 $1.5 f_s M / W$, and the mean of $M$ independent segments divides that by $M$:
 
 $$
-B_\mathrm{whole} = \frac{1.5 f_s}{W} = \frac{1}{M} \cdot \frac{1.5 f_s}{W / M} . \tag{152}
+B_\mathrm{whole} = \frac{1.5 f_s}{W} = \frac{1}{M} \cdot \frac{1.5 f_s}{W / M} . \tag{158}
 $$
 
-So Eq. (151) is the SNR of the plotted point, under the assumption that the noise is flat over the segments' bandwidth
+So Eq. (157) is the SNR of the plotted point, under the assumption that the noise is flat over the segments' bandwidth
 $1.5 f_s M / W$. A narrow interference that the whole window rejects but a segment does not, such as mains hum a few
 hertz from a low test frequency, lowers the SNR shown below the point's true one; the panel errs on the safe side. The
 segment count is $M = \min(16, \max(4, \lfloor c/4 \rfloor))$ with $c = W f / f_s$ the cycles of the test frequency in
 the window, so that every segment holds at least four cycles where it can (the window holds at least 16 cycles at the
 lowest frequency, `prepare_steps` in `engine/src/fra_run.cpp`). The fit already removes the tone's own image at $-f$ exactly (`demod_result`, a
 two-term least-squares fit), so the tone does not leak into the scatter; an offset and the harmonics leak through the
-Hann window's sidelobes at four cycles or more by less than $-45$ dB of their own level. The estimate of Eq. (151) has
+Hann window's sidelobes at four cycles or more by less than $-45$ dB of their own level. The estimate of Eq. (157) has
 $2(M - 1)$ degrees of freedom, so it scatters by about $+2.0/-3.7$ dB (one standard deviation of $\hat v$) for $M = 4$
 and $+1.0/-1.3$ dB for $M = 16$. A point with no response above the noise has an estimate at or below zero; the
-engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise". Figure 120 shows the
+engine stores it as $-30$ dB, which the panel's bubble names as "no response above the noise". Figure 121 shows the
 design.
 
-![Figure 120](figures/framework_snr_stepped.png)
+![Figure 121](figures/framework_snr_stepped.png)
 
-*Figure 120. The chosen design for the stepped sine: the measuring window gives the plotted point by one fit, and the
-same fit on each of $M$ segments gives the scatter from which the SNR row follows (Eqs. 150 and 151). Drawing:
+*Figure 121. The chosen design for the stepped sine: the measuring window gives the plotted point by one fit, and the
+same fit on each of $M$ segments gives the scatter from which the SNR row follows (Eqs. 156 and 157). Drawing:
 `scripts_archive/fig_fra_snr.py`.*
 
 ### 45.3 The periodic excitations: the alternating sum of the periods
@@ -8296,7 +8475,7 @@ With $P' = 2 \lfloor P/2 \rfloor$, the even number of periods used,
 
 $$
 d_y[n] = \sqrt{\frac{P'}{P}} \cdot \frac{1}{P'} \sum_{p=1}^{P'} (-1)^p\, y[n_0 + pN + n] , \qquad n = 0, \dots, N-1 ,
-\tag{153}
+\tag{159}
 $$
 
 holds only noise, of the same variance as the noise in the mean $\bar y$ of Eq. (124): $\sigma^2/P'$ times $P'/P$.
@@ -8304,19 +8483,19 @@ The reference gives $d_x$ in the same way; a reference taken from the output is 
 order in the noise, Eq. (125) changes by
 
 $$
-\Delta H_k = \frac{(D_{y,k} - H_k D_{x,k})\, \bar X_k^*}{|\bar X_k|^2 + \varepsilon_k} , \tag{154}
+\Delta H_k = \frac{(D_{y,k} - H_k D_{x,k})\, \bar X_k^*}{|\bar X_k|^2 + \varepsilon_k} , \tag{160}
 $$
 
 with $D_{y,k}$ and $D_{x,k}$ the transforms of $d_y$ and $d_x$ over the $N$ frames. Its inverse transform is the noise
 impulse response: an impulse response of the noise alone, with the same statistics as the noise in the measured one,
 which the run stores beside it on the same frames. A run of one period ($P = 1$) has no second period to compare and no
 SNR. A response that changes from period to period, a device still warming up, shows as noise, which is what it is to
-the averaged result. Figure 121 shows the design.
+the averaged result. Figure 122 shows the design.
 
-![Figure 121](figures/framework_snr_periodic.png)
+![Figure 122](figures/framework_snr_periodic.png)
 
-*Figure 121. The chosen design for the periodic excitations: beside the mean of the periods and its division, the
-periods summed with alternating signs and divided to first order (Eqs. 153 and 154) give the noise impulse, which the
+*Figure 122. The chosen design for the periodic excitations: beside the mean of the periods and its division, the
+periods summed with alternating signs and divided to first order (Eqs. 159 and 160) give the noise impulse, which the
 gateway gates as it gates the impulse. Drawing: `scripts_archive/fig_fra_snr.py`.*
 
 ### 45.4 The sweeps: the noise after the impulse, from a longer record
@@ -8325,14 +8504,14 @@ A synchronised or linear sweep is divided as a whole record (interfaces.md, Sect
 input at record frame $u$ and frequency $f$ lands in the impulse response at frame
 
 $$
-t = u - u_0 - \tau(f) , \tag{155}
+t = u - u_0 - \tau(f) , \tag{161}
 $$
 
 with $u_0$ the record frame at which the sweep arrives and $\tau(f)$ the frames from the sweep's start to the moment it
 passes $f$ (the division by the sweep's spectrum undoes that delay). The impulse response is kept over the frames
 $[-b, a)$, with $b = 0.1\ \mathrm{s} \cdot f_s$ before the origin (for the synchronised sweep, enough for its
-harmonics' responses, $b' = \max(0.1\ \mathrm{s},\, L\ln(K + 1))$ of Section 46, Eq. 165, and the record goes on
-$b' - b$ frames longer, since Eq. 156 below cancels the record's lead $b$ against the frames kept) and $a$ the alignment search plus the decay tail
+harmonics' responses, $b' = \max(0.1\ \mathrm{s},\, L\ln(K + 1))$ of Section 46, Eq. 171, and the record goes on
+$b' - b$ frames longer, since Eq. 162 below cancels the record's lead $b$ against the frames kept) and $a$ the alignment search plus the decay tail
 after it, $L = a + b$ frames in all. The frames $[a, a + L)$ right after it hold no response: the linear response has
 decayed by the end of the tail, and a synchronised sweep's harmonics lie before the origin (Section 21). They hold the
 noise of every frequency, as the window $[-b, a)$ does, only if the record covers $u \le u_0 + T_s + a + L$ for the
@@ -8340,30 +8519,30 @@ sweep's last frequency, with $T_s$ the sweep's frames. The record of $R = b + s 
 $s$, tail $T_t$) ends at frame $R$, so the run records
 
 $$
-E = a + L - (R - u_0 - T_s) \tag{156}
+E = a + L - (R - u_0 - T_s) \tag{162}
 $$
 
 more frames after it, during which the output is silent. The origin $u_0$ comes from the streams' time stamps, as for
 the single-input sweep; where they give none, the run takes the latest origin the record allows, $u_0 = R - T_s$. The
 noise impulse is the impulse response's frames $[a, a + L)$, stored on the frames $[-b, a)$, from the same division of
-the longer record. With $u_0 = b + \ell$, $\ell$ the path's latency, Eq. (156) gives $E = L + \ell$: at the page's
+the longer record. With $u_0 = b + \ell$, $\ell$ the path's latency, Eq. (162) gives $E = L + \ell$: at the page's
 default settings, a 2 s sweep with a 1 s tail and a search of about 0.53 s at 48 kHz, $L = 0.1 + 0.53 + 1 = 1.63$ s and
 the run takes about 1.7 s longer, 3.6 s becoming 5.3 s. A record that would then pass the engine's limit for a sweep
 (`kMaxSweepRecord`, $2^{20}$ frames) gives no SNR rather than a refusal. Two designs were rejected. The noise in the
 impulse response's own tail, past the frames kept, without a longer record, lacks the noise of the sweep's last
-frequencies there (Eq. 155), so it would make the end of the band look cleaner than it is (Figure 123; Section 45.8
+frequencies there (Eq. 161), so it would make the end of the band look cleaner than it is (Figure 124; Section 45.8
 measures it at 0.14 of the true noise from 2 to 9 kHz). The input of the moments before the run, which the ring still
-holds, costs no time but holds whatever the user played before pressing Start. Figure 122 shows the chosen design.
+holds, costs no time but holds whatever the user played before pressing Start. Figure 123 shows the chosen design.
 
-![Figure 122](figures/framework_snr_sweep.png)
+![Figure 123](figures/framework_snr_sweep.png)
 
-*Figure 122. The chosen design for the sweeps: the record goes on in silence for $E$ frames (Eq. 156), the longer
+*Figure 123. The chosen design for the sweeps: the record goes on in silence for $E$ frames (Eq. 162), the longer
 record is divided as a whole, and the frames right after the impulse are the noise impulse. Drawing:
 `scripts_archive/fig_fra_snr.py`.*
 
-![Figure 123](figures/framework_snr_sweep_tail.png)
+![Figure 124](figures/framework_snr_sweep_tail.png)
 
-*Figure 123. The rejected design: the same frames from the record as it was lack the noise of the sweep's last
+*Figure 124. The rejected design: the same frames from the record as it was lack the noise of the sweep's last
 frequencies, so the top of the band would look cleaner than it is. Drawing: `scripts_archive/fig_fra_snr.py`.*
 
 ### 45.5 The external trigger: the frames before the trigger
@@ -8380,47 +8559,47 @@ the gateway averages the noise power over the bins within $\pm 1/12$ octave of e
 two neighbours:
 
 $$
-\widehat{\mathrm{SNR}}(f) = \frac{|H(f)|^2}{\langle |N|^2 \rangle_{f/2^{1/12} \le f' \le 2^{1/12} f}} . \tag{157}
+\widehat{\mathrm{SNR}}(f) = \frac{|H(f)|^2}{\langle |N|^2 \rangle_{f/2^{1/12} \le f' \le 2^{1/12} f}} . \tag{163}
 $$
 
 The gain plotted is not averaged that way; the page's smoothing, when chosen, applies to the gain alone as before.
 
 ### 45.7 Interface
 
-The stepped result's slot gains an eleventh row (`kFraRows` = 11): the SNR of Eq. (151) in dB, missing where the point
+The stepped result's slot gains an eleventh row (`kFraRows` = 11): the SNR of Eq. (157) in dB, missing where the point
 is missing. The impulse slot holds two channels where it held one: the impulse response, then the noise impulse on the
 same frames; `channels` = 1 where the run has no noise estimate. Both slots grow, so the results mapping's layout
 version becomes 4. The gateway passes row 10 on in `fra_result`, adds `snr_db` to `fra_gate`, and adds an `snr_db`
 column to both CSV files. The FRA page shows an SNR panel, against frequency in dB, with an information bubble, for
-every method that has an estimate; its information bubble gives the definition, Eq. (149) with its three cases, and
+every method that has an estimate; its information bubble gives the definition, Eq. (155) with its three cases, and
 each method's estimator with its equations. The bubble is long, so every information bubble now stops at 400 px high
 and scrolls inside (the user's choice; interfaces.md, Section 9.3). The panel's y axis starts at 0 dB, where the
 response equals its noise, and goes up in 10 dB steps to the next multiple of 10 dB above the highest point (at least
 40 dB), so that runs compare; points below 0 dB, such as the $-30$ dB of a point without a response, extend it
 downwards. The Coherence, SNR and Distortion panels fold to their heading with a minimize button, as the main page's
-plots do, and the browser remembers each panel's state (the user's choices). Table 87 lists the estimators.
+plots do, and the browser remembers each panel's state (the user's choices). Table 88 lists the estimators.
 
-*Table 87. The noise estimate of each method, its cost and when it is missing.*
+*Table 88. The noise estimate of each method, its cost and when it is missing.*
 
 | Method | Noise from | Extra measuring time | Missing when |
 |---|---|---|---|
-| Stepped sine, one or two inputs | Scatter of $H_m$ between $M$ segments of the window (Eqs. 150, 151) | None | The point is missing |
-| Periodic noise, MLS | Alternating sum of the periods (Eqs. 153, 154) | None | One period averaged |
-| Synchronised and linear sweeps | Frames $[a, a+L)$ of the division of a longer record (Eqs. 155, 156) | $E$ frames, about $L$ plus the latency | Longer record passes $2^{20}$ frames |
+| Stepped sine, one or two inputs | Scatter of $H_m$ between $M$ segments of the window (Eqs. 156, 157) | None | The point is missing |
+| Periodic noise, MLS | Alternating sum of the periods (Eqs. 159, 160) | None | One period averaged |
+| Synchronised and linear sweeps | Frames $[a, a+L)$ of the division of a longer record (Eqs. 161, 162) | $E$ frames, about $L$ plus the latency | Longer record passes $2^{20}$ frames |
 | External trigger | The $L$ frames before the trigger | None | Ring no longer holds them |
 
 ### 45.8 What was checked
 
 The check program `engine/diagnostics/fra_snr_checks.cpp` compares each estimator with the error that Gaussian white
 noise of known level actually leaves on the response, over many trials with fixed seeds, through the engine's own
-functions; Table 88 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
+functions; Table 89 gives its results. For the stepped sine the reference is $|H|^2$ over the mean of
 $|\hat H - H|^2$ of the whole window's fit over 4000 trials, at an SNR near 30 dB; the error itself agrees with the
 Hann window's $6\sigma^2/(W A^2)$ within 2 %. For the periodic excitation (white, order 13, a delay and a two-tap filter)
 the reference is the response's error power over the bins of 200 Hz to 8 kHz in 20 trials. For the synchronised sweep
-(1 s, 100 Hz to 10 kHz, the record of Eq. 156 with $b = 0.1$ s, a search of 0.2 s, a tail of 0.2 s and a latency of
+(1 s, 100 Hz to 10 kHz, the record of Eq. 162 with $b = 0.1$ s, a search of 0.2 s, a tail of 0.2 s and a latency of
 0.05 s) the reference is the error of the impulse on $[-b, a)$ against a noiseless run, in three bands, over 4 trials.
 The gateway's `fra_check` adds a unit impulse with a noise impulse of $\sigma = 10^{-3}$ on 4096 frames: the noise power
-read back from the SNR of Eq. (157) is 1.006 times $\sigma^2 n$, the expected power of every bin, and the gain is the
+read back from the SNR of Eq. (163) is 1.006 times $\sigma^2 n$, the expected power of every bin, and the gain is the
 same with and without the noise impulse. The page's `fra_page_check.js` checks that the panel shows for a result with an
 SNR and hides without one, for the stepped and the gated results, the value at the cursor, the axis labels (0 to 70 dB
 in steps of 10 dB for a highest point of 61.25 dB, and no label between the steps), and that each of the three panels
@@ -8428,7 +8607,7 @@ folds and unfolds with its button and the state is stored. Not yet checked: a ru
 chose to leave until a loopback cable is fitted, since the built-in speaker and microphone would measure mostly the
 room, and the external trigger's noise, which needs an outside pulse.
 
-*Table 88. Each estimator's mean against the error that the noise actually leaves (ratio; 1 is exact).*
+*Table 89. Each estimator's mean against the error that the noise actually leaves (ratio; 1 is exact).*
 
 | Case | Ratio | Tolerance |
 |---|---|---|
@@ -8468,7 +8647,7 @@ harmonics, the gateway turns each harmonic's response into its level against fre
 **Where each harmonic lies.** The engine's synchronised sweep (excitation 0, `gen_sweep_phase`) has the phase
 
 $$
-\varphi(t) = 2\pi f_1 L \left(e^{t/L} - 1\right), \qquad L = \frac{n}{f_1}, \tag{158}
+\varphi(t) = 2\pi f_1 L \left(e^{t/L} - 1\right), \qquad L = \frac{n}{f_1}, \tag{164}
 $$
 
 for the band $f_1$ to $f_2$, with $L$ the rate constant and $n$ a whole number of cycles chosen so that the sweep lasts
@@ -8477,7 +8656,7 @@ turns the sweep into the sum of its harmonics, the $k$-th carrying the phase $k\
 sweep's phase is
 
 $$
-\varphi(t + L\ln k) = k\varphi(t) + 2\pi f_1 L\,(k - 1), \tag{159}
+\varphi(t + L\ln k) = k\varphi(t) + 2\pi f_1 L\,(k - 1), \tag{165}
 $$
 
 so that the $k$-th harmonic at the time $t$ is the sweep itself $L \ln k$ later, less $n(k - 1)$ whole cycles. After
@@ -8494,7 +8673,7 @@ $\tfrac{1}{2} A \sqrt{L/\nu}$, and their ratio leaves $A_k/A$ at every $\nu$. Th
 $h_k$ thus holds at $\nu = kf$ the harmonic that the input made at $f$, and
 
 $$
-\mathrm{HD}_k(f) = \frac{A_k(f)}{A_1(f)} = \frac{\lvert H_k(kf)\rvert}{\lvert H_1(f)\rvert}. \tag{160}
+\mathrm{HD}_k(f) = \frac{A_k(f)}{A_1(f)} = \frac{\lvert H_k(kf)\rvert}{\lvert H_1(f)\rvert}. \tag{166}
 $$
 
 This is the ratio of the harmonic responses that Section 21 takes from the same sweep [A6, equations 10 and 34].
@@ -8505,12 +8684,12 @@ interface's own distortion.
 **The windows.** The gateway cuts each response out of the impulse result with a window around
 
 $$
-t_k = t_1 - L\ln k, \qquad w = \min\!\left(0.8\,L\ln\frac{K}{K - 1},\; 0.1\ \mathrm{s}\right), \qquad p = \frac{w}{5}, \tag{161}
+t_k = t_1 - L\ln k, \qquad w = \min\!\left(0.8\,L\ln\frac{K}{K - 1},\; 0.1\ \mathrm{s}\right), \qquad p = \frac{w}{5}, \tag{167}
 $$
 
 from $t_k - p$ to $t_k + w$, with half-Hann tapers of $p$ at both ends, for $k = 1$ to $K$: $t_1$ is the linear
 response's peak, $w$ the part after $t_k$, four fifths of the smallest gap between two harmonics' places (that between
-$K$ and $K - 1$) but at most 0.1 s, for the noise's sake (Eq. 167), and $p$ the part before it. Every response, the linear one included, has the same window, so that
+$K$ and $K - 1$) but at most 0.1 s, for the noise's sake (Eq. 173), and $p$ the part before it. Every response, the linear one included, has the same window, so that
 their spectra are smoothed alike. The harmonics read are 2 to $K = \min(5, \lfloor f_2/f_1 \rfloor)$, as many as the
 band allows up to the 5th, the harmonics that the Sweeps page and the Meters page read. Each window is transformed
 with zero padding to a power of two of at least twice its length and half the sample rate, as the gate is.
@@ -8520,7 +8699,7 @@ power over its band of a 24th of an octave,
 
 $$
 P_k(\nu) = \left\langle \lvert H_k \rvert^2 \right\rangle_{\nu\,2^{-1/48}}^{\,\nu\,2^{1/48}}, \qquad
-\mathrm{HD}_k(f) = \sqrt{\frac{P_k(kf)}{P_1(f)}}, \tag{162}
+\mathrm{HD}_k(f) = \sqrt{\frac{P_k(kf)}{P_1(f)}}, \tag{168}
 $$
 
 or from the power interpolated at $\nu$ where the band holds fewer than two bins of the transform. Every point thus
@@ -8531,13 +8710,13 @@ or too low. The window's short length smooths the response's edge at $f_1$ over 
 $1/(w + p)$. A level is therefore read only where
 
 $$
-f \ge \max\!\left(f_1\,e^{\tau/L},\; f_1 + \frac{5}{w + p}\right), \qquad f \le \frac{f_2\,e^{-\tau/L}}{k}. \tag{163}
+f \ge \max\!\left(f_1\,e^{\tau/L},\; f_1 + \frac{5}{w + p}\right), \qquad f \le \frac{f_2\,e^{-\tau/L}}{k}. \tag{169}
 $$
 
 The total harmonic distortion is that of the harmonics read at $f$,
 
 $$
-\mathrm{THD}(f) = \sqrt{\sum_{k} \mathrm{HD}_k(f)^2}, \tag{164}
+\mathrm{THD}(f) = \sqrt{\sum_{k} \mathrm{HD}_k(f)^2}, \tag{170}
 $$
 
 over every $k$ from 2 to $K$ with a level at $f$, as the stepped sine sums the harmonics in band; it holds no noise.
@@ -8548,7 +8727,7 @@ reference (interface note, Section 20.4), as the stepped sine's harmonics are.
 **What the engine keeps.** The run keeps the deconvolved response from
 
 $$
-b = \max\!\left(0.1\ \mathrm{s},\; L\ln(K + 1)\right) \tag{165}
+b = \max\!\left(0.1\ \mathrm{s},\; L\ln(K + 1)\right) \tag{171}
 $$
 
 ahead of the reference origin for the synchronised sweep, instead of 0.1 s, so that the window of the $K$-th
@@ -8559,12 +8738,12 @@ the record leaves the harmonics clear of the causal part. The impulse result hol
 harmonics whose windows no longer fit are reported as cut, with the remedy (a shorter tail or sweep).
 
 **The noise floor.** Each level comes with the floor that the measurement's noise sets on its reading: the same
-reading, Eq. (162), of a window of the same length $w + p$ at the end of the decay tail, from $T_\mathrm{tail} - (w + p)$
+reading, Eq. (168), of a window of the same length $w + p$ at the end of the decay tail, from $T_\mathrm{tail} - (w + p)$
 to $T_\mathrm{tail}$ after the origin, with $T_\mathrm{tail}$ the decay tail asked for, where neither the response nor
 a harmonic lies,
 
 $$
-N_k(f) = \sqrt{\frac{P_n(kf)}{P_1(f)}}, \tag{166}
+N_k(f) = \sqrt{\frac{P_n(kf)}{P_1(f)}}, \tag{172}
 $$
 
 with $P_n$ the noise window's band power. Noise at the frequency $\nu$ reaches the deconvolved response at the time
@@ -8582,77 +8761,77 @@ $d\nu$, so that the deconvolved noise of density $N_0$ holds $N_0\,\nu\,T_w / ((
 length $T_w = w + p$. At $\nu = kf$ their ratio is
 
 $$
-\frac{1}{N_k(f)^2} \approx \frac{P_\mathrm{rx}\,L}{k f\,N_0(kf)\,T_w}. \tag{167}
+\frac{1}{N_k(f)^2} \approx \frac{P_\mathrm{rx}\,L}{k f\,N_0(kf)\,T_w}. \tag{173}
 $$
 
-With $T_w$ growing as $L$, a longer sweep would buy resolution and no lower floor; the cap of Eq. (161) lets a sweep
+With $T_w$ growing as $L$, a longer sweep would buy resolution and no lower floor; the cap of Eq. (167) lets a sweep
 longer than the one that reaches it lower the floor by $10\log_{10}$ of the ratio of its $L$ to that sweep's, less
 that of the windows' lengths.
 
-**Where it is computed.** Three designs were weighed (Figure 124, Figure 125 and Figure 126). The gateway already
+**Where it is computed.** Three designs were weighed (Figure 125, Figure 126 and Figure 127). The gateway already
 transforms windows of the impulse result for the page's gate, off its event loop, and corrects them for the input
-filter; cutting out the harmonics' responses is the same work at $K + 1$ places, once per run (Figure 124). The page
+filter; cutting out the harmonics' responses is the same work at $K + 1$ places, once per run (Figure 125). The page
 fetches the impulse's samples and could do it too, but the levels would then live in that page alone, without the
-input filter's correction and out of the Files page's reach (Figure 125). The engine could do it after the
+input filter's correction and out of the Files page's reach (Figure 126). The engine could do it after the
 deconvolution, but that would need rows of its own in a results slot, in the program that keeps the real-time
-streams, for work that needs no real time (Figure 126).
+streams, for work that needs no real time (Figure 127).
 
-![Figure 124](figures/framework_sweepharm_gateway.png)
+![Figure 125](figures/framework_sweepharm_gateway.png)
 
-*Figure 124. The chosen design: the engine keeps the deconvolved response from ahead of the last harmonic; the
+*Figure 125. The chosen design: the engine keeps the deconvolved response from ahead of the last harmonic; the
 gateway cuts out each harmonic's response with a window, transforms it and divides its level by band by the linear
 response's; the FRA page draws the harmonics and the THD against frequency. Drawing:
 `scripts_archive/fig_sweep_harmonics.py`.*
 
-![Figure 125](figures/framework_sweepharm_page.png)
+![Figure 126](figures/framework_sweepharm_page.png)
 
-*Figure 125. A limited design: the page computes the levels from the impulse samples it fetches, so that they live in
+*Figure 126. A limited design: the page computes the levels from the impulse samples it fetches, so that they live in
 that page only, without the gateway's input-filter correction. Drawing: `scripts_archive/fig_sweep_harmonics.py`.*
 
-![Figure 126](figures/framework_sweepharm_engine.png)
+![Figure 127](figures/framework_sweepharm_engine.png)
 
-*Figure 126. The design not taken: the engine computes the levels after the deconvolution and publishes them in a
+*Figure 127. The design not taken: the engine computes the levels after the deconvolution and publishes them in a
 results slot of a new layout. Drawing: `scripts_archive/fig_sweep_harmonics.py`.*
 
 **The method checked in a prototype.** `scripts_archive/sweep_harmonics_prototype.py` plays the engine's synchronised
 sweep, with its fades, at $A = 0.5$ FS through the polynomial $x + 0.02x^2 + 0.04x^3 + 0.01x^4 + 0.02x^5$, each
 harmonic synthesised at the sweep's amplitude and faded out between 0.40 and 0.45 of the sample rate as a converter
-passes it, deconvolves the response by the engine's regularised division and reads the levels by Eqs. (161) to (163).
+passes it, deconvolves the response by the engine's regularised division and reads the levels by Eqs. (167) to (169).
 The exact levels follow from the polynomial: $-45.07$, $-50.85$, $-76.20$ and $-82.22$ dBc for the 2nd to the 5th
-harmonic. Over each harmonic's range of Eq. (163), from 20 Hz to 20 kHz at 48 kHz, the levels read lie within
+harmonic. Over each harmonic's range of Eq. (169), from 20 Hz to 20 kHz at 48 kHz, the levels read lie within
 0.16 dB of these for sweeps of 0.5, 2 and 8 s, and within 0.28 dB for 1 s, the largest errors at the ends of
-the ranges. Without the limits of Eq. (163), the fades put errors of 0.4 dB at the top of a 2 s sweep's range and of
-25 dB at that of a 0.5 s sweep, whose last 20 ms cover everything above 13 kHz. Figure 127 shows the deconvolved
+the ranges. Without the limits of Eq. (169), the fades put errors of 0.4 dB at the top of a 2 s sweep's range and of
+25 dB at that of a 0.5 s sweep, whose last 20 ms cover everything above 13 kHz. Figure 128 shows the deconvolved
 response with the windows.
 
-![Figure 127](figures/framework_sweepharm_response.png)
+![Figure 128](figures/framework_sweepharm_response.png)
 
-*Figure 127. The deconvolved response of the simulated device for a sweep of 2 s from 20 Hz to 20 kHz at 48 kHz
+*Figure 128. The deconvolved response of the simulated device for a sweep of 2 s from 20 Hz to 20 kHz at 48 kHz
 ($L = 0.3$ s), its magnitude against time from the linear response's peak, with the window of every response shaded:
 the 2nd to the 5th harmonics' responses lie at $-L\ln k$, and the floor near $-90$ dB is the ringing of the
 deconvolution's band edges at $f_1$ and $f_2$, outside the bands read. Drawing:
 `scripts_archive/fig_sweep_harmonics.py`, from the prototype's data.*
 
-For the page's default sweep, 2 s from 100 Hz to 10 kHz, Eq. (158) gives
-$n = \mathrm{round}(100 \times 2 / \ln 100) = 43$ cycles and $L = 0.43$ s; Eq. (161) gives $w = 0.8 \times 0.43 \times \ln 1.25 = 76.8$ ms and $p = 15.4$ ms, a
-resolution of $1/(92.1\ \mathrm{ms}) = 10.9$ Hz; and Eq. (163) reads the levels from
+For the page's default sweep, 2 s from 100 Hz to 10 kHz, Eq. (164) gives
+$n = \mathrm{round}(100 \times 2 / \ln 100) = 43$ cycles and $L = 0.43$ s; Eq. (167) gives $w = 0.8 \times 0.43 \times \ln 1.25 = 76.8$ ms and $p = 15.4$ ms, a
+resolution of $1/(92.1\ \mathrm{ms}) = 10.9$ Hz; and Eq. (169) reads the levels from
 $\max(100\,e^{0.02/0.43},\, 100 + 5 \times 10.9) = 154$ Hz up to $10\,000\,e^{-0.02/0.43}/k = 9550/k$ Hz: 4.8 kHz
 for the 2nd harmonic and 1.9 kHz for the 5th. The engine keeps $b = 0.43 \ln 6 = 0.77$ s ahead of the origin.
 
-**The settings.** Table 89 lists the choices with their cases and the one taken; the user asked for the feature and
+**The settings.** Table 90 lists the choices with their cases and the one taken; the user asked for the feature and
 may change any of them.
 
-*Table 89. The harmonics from a synchronised sweep: the choices, their cases and the one taken.*
+*Table 90. The harmonics from a synchronised sweep: the choices, their cases and the one taken.*
 
 | Setting | Cases | Taken |
 |---|---|---|
-| Where the levels are computed | The gateway, from the impulse result; the page, from the samples it fetches; the engine, in a results slot | The gateway (Figure 124) |
+| Where the levels are computed | The gateway, from the impulse result; the page, from the samples it fetches; the engine, in a results slot | The gateway (Figure 125) |
 | Harmonics | 2 to 5, as the Sweeps and Meters pages read them; 2 to 9 | 2 to $K = \min(5, \lfloor f_2/f_1 \rfloor)$ |
-| Windows | One length for all, from the smallest gap (Eq. 161); a length per harmonic from its own gap; at most 0.1 s, or as long as the gap allows | One length for all, the linear response's included, at most 0.1 s (after the live run) |
-| Noise floor | A window of the same length at the end of the decay tail (Eq. 166); none | Each harmonic's floor and the THD's in the message, the 2nd's drawn dashed (after the live run) |
-| Frequencies | 24 per octave, each the mean power of its band (Eq. 162); the transform's bins | 24 per octave |
-| Range | Limited by the fades and the window's resolution (Eq. 163); the whole band | Limited by Eq. (163) |
-| THD | The harmonics read at each frequency (Eq. 164); only where all are read | Those read at each frequency |
+| Windows | One length for all, from the smallest gap (Eq. 167); a length per harmonic from its own gap; at most 0.1 s, or as long as the gap allows | One length for all, the linear response's included, at most 0.1 s (after the live run) |
+| Noise floor | A window of the same length at the end of the decay tail (Eq. 172); none | Each harmonic's floor and the THD's in the message, the 2nd's drawn dashed (after the live run) |
+| Frequencies | 24 per octave, each the mean power of its band (Eq. 168); the transform's bins | 24 per octave |
+| Range | Limited by the fades and the window's resolution (Eq. 169); the whole band | Limited by Eq. (169) |
+| THD | The harmonics read at each frequency (Eq. 170); only where all are read | Those read at each frequency |
 | When | Once per run, when a synchronised sweep's impulse arrives; on the page's request | Once per run |
 | Where shown | The FRA page's distortion plot, with the impulse plot marking the harmonics' places | The distortion plot, and the marks in the impulse plot |
 | Corrections | The input filter at $f$ and $kf$, as for the stepped sine; the loopback compensation | The input filter only, as for the stepped sine |
@@ -8664,7 +8843,7 @@ Section 13.3.
 
 **Checks.** `gateway/checks/sweep_harmonics_check.cpp` plays the synchronised sweep through the same polynomial with
 band-limited harmonics, deconvolves it by the engine's regularised division and checks the levels against the exact
-ones (within 0.16 dB, as the prototype read them), the range of Eq. (163), the THD of Eq. (164), the harmonics cut
+ones (within 0.16 dB, as the prototype read them), the range of Eq. (169), the THD of Eq. (170), the harmonics cut
 when the response kept is short, the input filter's correction with a real high-pass on the response, the noise
 floor (at $-94$ dBc without noise; with white noise over the whole record, the 2nd harmonic reading the power sum of
 its level and its floor within 0.11 dB and the 5th, far under its floor, reading the floor), the window's cap for an
@@ -8678,35 +8857,35 @@ their floors (117 checks pass).
 **Live results.** On the Windows test computer, through the built-in speaker and the built-in microphone, with the
 page's default sweep (2 s from 100 Hz to 10 kHz at $-16$ dBFS, a tail of 1 s), the impulse result
 starts $L\ln 6 = 0.77$ s ahead of the origin, and `fra_harmonics` holds the four harmonics over their ranges of
-Eq. (163), from 154 Hz up to 4.8 kHz for the 2nd and 1.9 kHz for the 5th, with no harmonic cut (Figure 128 and
-Figure 129). Through this path every level read lies within 10 dB of its noise floor, and the stepped sine at the same
+Eq. (169), from 154 Hz up to 4.8 kHz for the 2nd and 1.9 kHz for the 5th, with no harmonic cut (Figure 129 and
+Figure 130). Through this path every level read lies within 10 dB of its noise floor, and the stepped sine at the same
 level reads the 2nd and 3rd harmonics 12 to 18 dB lower (the median over three runs): the sweep's levels here are its
-floor, $-20$ to $-40$ dBc, and the device's harmonics, $-35$ to $-60$ dBc by the stepped sine, lie under it. Eq. (167)
+floor, $-20$ to $-40$ dBc, and the device's harmonics, $-35$ to $-60$ dBc by the stepped sine, lie under it. Eq. (173)
 with the room's noise as the live check measured it with nothing playing ($-72$ dBFS per bin of 5.9 Hz at 1 kHz,
 falling to $-87$ dBFS at 5 kHz) and $P_\mathrm{rx}$ at $-25.5$ dB relative to full scale, as the Meters page read the
 1 kHz tone at this level, puts the 2nd harmonic's floor near $-39$ dBc at 1 kHz; the floor read there is near
 $-25$ dBc. The noise in the response is thus some 14 dB above that of the quiet room, and the floor is flatter with
 frequency than the room's noise; what adds it, whether the room's noise moving between the measurements, the device's
 or the converter's processing in shared mode, or the streams' timing, was not settled. Windows' input processing
-switched off ("raw") changed the floor by less than its scatter. The floor scales with the sweep's length as Eq. (167)
+switched off ("raw") changed the floor by less than its scatter. The floor scales with the sweep's length as Eq. (173)
 says: an 8 s sweep, its window at the cap ($w + p = 120$ ms), lowered it by 4 to 6 dB against the 2 s sweep (from
-$-26.6$ to $-32.0$ dBc at 1.17 kHz and from $-34.6$ to $-40.3$ dBc at 2.9 kHz), where Eq. (167) gives
+$-26.6$ to $-32.0$ dBc at 1.17 kHz and from $-34.6$ to $-40.3$ dBc at 2.9 kHz), where Eq. (173) gives
 $10\log_{10}(1.74/0.43) - 10\log_{10}(120/92) = 4.9$ dB; before the cap, an 8 s sweep did not lower it. Below about
 300 Hz some levels stand up to 15 dB above the floor while the stepped sine reads lower still, noise that the tail
 does not hold. In this room, then, the stepped sine and the Sweeps page are the tools for harmonics below about
 $-30$ dBc; the sweep's harmonics need a quieter path, such as an interface's output cabled to its input, a higher
 level, or a longer sweep.
 
-![Figure 128](figures/framework_sweepharm_page_distortion.png)
+![Figure 129](figures/framework_sweepharm_page_distortion.png)
 
-*Figure 128. The FRA page's Distortion plot for the page's default sweep through the built-in speaker and microphone:
+*Figure 129. The FRA page's Distortion plot for the page's default sweep through the built-in speaker and microphone:
 the THD and the 2nd to the 4th harmonic, and the 2nd harmonic's noise floor (dashed, grey), with the readout at
 259 Hz. The levels follow the floor: here they are the measurement's noise, not the speaker's distortion, which the
 stepped sine reads 12 to 18 dB lower. Screenshot: `scripts_archive/sweepharm_shots.py`.*
 
-![Figure 129](figures/framework_sweepharm_page_impulse.png)
+![Figure 130](figures/framework_sweepharm_page_impulse.png)
 
-*Figure 129. The impulse plot of the same run over the whole record kept, from $-0.77$ s to 2 s, with the places of
+*Figure 130. The impulse plot of the same run over the whole record kept, from $-0.77$ s to 2 s, with the places of
 the 2nd to the 5th harmonic marked at $-L\ln k$ ahead of the linear response's peak, the gate shaded around it.
 Screenshot: `scripts_archive/sweepharm_shots.py`.*
 
@@ -8734,7 +8913,7 @@ octave band [GF2] from nominal 63 Hz to 8 kHz whose band edges lie inside the me
 \min(f_\mathrm{hi},\, 0.45\,f_s)]$:
 
 $$
-f_m = 1000 \times 10^{0.3 m}, \qquad f_1 = f_m\,10^{-0.15}, \qquad f_2 = f_m\,10^{0.15}, \qquad m \in \{-4,\dots,3\}. \tag{168}
+f_m = 1000 \times 10^{0.3 m}, \qquad f_1 = f_m\,10^{-0.15}, \qquad f_2 = f_m\,10^{0.15}, \qquad m \in \{-4,\dots,3\}. \tag{174}
 $$
 
 Each band-pass filter is a 3rd-order Butterworth prototype transformed to a six-pole band-pass (`lp2bp`) with bilinear
@@ -8763,14 +8942,14 @@ Lundeby's iterative truncation and compensation [AC4]:
    the late-decay exponential $e(t) = 10^{(a + b t)/10}$, decay constant $k = -b\ln 10 / 10$:
 
 $$
-C = f_s \frac{e(t_c)}{k}, \qquad M_C = C\left(t_c + \frac{1}{k}\right). \tag{169}
+C = f_s \frac{e(t_c)}{k}, \qquad M_C = C\left(t_c + \frac{1}{k}\right). \tag{175}
 $$
 
 **Schroeder integration and reverberation times.** With the tail compensation $C$, Schroeder's backward-integrated decay
 curve [AC3] is
 
 $$
-E[i] = C + \sum_{j=i}^{n_c - 1} e[j], \qquad D[i] = 10\log_{10}\frac{E[i]}{E[0]}, \qquad 0 \le i < n_c. \tag{170}
+E[i] = C + \sum_{j=i}^{n_c - 1} e[j], \qquad D[i] = 10\log_{10}\frac{E[i]}{E[0]}, \qquad 0 \le i < n_c. \tag{176}
 $$
 
 Least-squares lines are fitted to $D(t)$ over the ISO 3382-1 ranges [AC1]: $0$ to $-10$ dB for $\mathrm{EDT}$, $-5$ to
@@ -8788,15 +8967,15 @@ $$
 C_{50} = 10\log_{10}\frac{E_{50}}{E_\mathrm{tot} - E_{50}}, \qquad
 C_{80} = 10\log_{10}\frac{E_{80}}{E_\mathrm{tot} - E_{80}}, \qquad
 D_{50} = \frac{E_{50}}{E_\mathrm{tot}}, \qquad
-T_s = 1000\,\frac{M_C + \sum_{i=0}^{n_c - 1} t_i\,e[i]}{E_\mathrm{tot}}\ \mathrm{ms}, \tag{171}
+T_s = 1000\,\frac{M_C + \sum_{i=0}^{n_c - 1} t_i\,e[i]}{E_\mathrm{tot}}\ \mathrm{ms}, \tag{177}
 $$
 
 where $E_\mathrm{tot} = C + \sum_{i=0}^{n_c - 1} e[i]$ and $E_\tau = \sum_{i=0}^{n_\tau - 1} e[i]$. $C_{50}$ and $C_{80}$
 are left `null` if the early or late energy is zero.
 
-**Design choices.** Table 90 lists the choices taken; the message contract is in the interface note, Section 13.4.
+**Design choices.** Table 91 lists the choices taken; the message contract is in the interface note, Section 13.4.
 
-*Table 90. Room-acoustic parameters from an impulse response: the choices, their cases and the one taken.*
+*Table 91. Room-acoustic parameters from an impulse response: the choices, their cases and the one taken.*
 
 | Setting | Cases | Taken |
 |---|---|---|
@@ -8844,7 +9023,7 @@ raw 32-bit outputs $m_1, m_2$ of `std::mt19937`, which every standard library co
 $$
 u_j = \frac{m_j + 1/2}{2^{32}} \in (0, 1), \qquad
 z_1 = \sqrt{-2 \ln u_1}\,\cos 2\pi u_2, \qquad
-z_2 = \sqrt{-2 \ln u_1}\,\sin 2\pi u_2. \tag{226}
+z_2 = \sqrt{-2 \ln u_1}\,\sin 2\pi u_2. \tag{232}
 $$
 
 Only `std::log`, `std::cos` and `std::sin` remain library-dependent, and only in the last bit, so both compilers now
@@ -8853,15 +9032,15 @@ compute the same rooms to rounding.
 **One room's scatter falls as $1/\sqrt{BT}$.** To set the tolerances from statistics rather than from one draw,
 `scripts_archive/room_acoustics_stats.cpp` analyses 1000 independent rooms of the kind the check's full impulse builds.
 Each room is a direct sound at 10 ms, 20 dB above the reverberation's start, then the reverberation from 12 ms with
-$T = 0.8$ s, a floor 70 dB under it, 20 Hz to 20 kHz at 48 kHz, periodic-noise excitation. Table 109 and Figure 153 give
+$T = 0.8$ s, a floor 70 dB under it, 20 Hz to 20 kHz at 48 kHz, periodic-noise excitation. Table 110 and Figure 154 give
 the results. Over all nine bands, one room's standard deviation of each decay time relative to $T$ follows
 
 $$
 \frac{\sigma_X}{T} \approx \frac{k_X}{\sqrt{B\,T}}, \qquad
-k_\mathrm{EDT} = 1.58, \quad k_{T_{20}} = 0.80, \quad k_{T_{30}} = 0.50, \tag{227}
+k_\mathrm{EDT} = 1.58, \quad k_{T_{20}} = 0.80, \quad k_{T_{30}} = 0.50, \tag{233}
 $$
 
-where $B = f_2 - f_1$ is the band's width. For an octave of Eq. (168), $B = (10^{0.15} - 10^{-0.15})\,f_m = 0.7046\,f_m$;
+where $B = f_2 - f_1$ is the band's width. For an octave of Eq. (174), $B = (10^{0.15} - 10^{-0.15})\,f_m = 0.7046\,f_m$;
 for the broadband from 20 Hz to 20 kHz, $B = 19\,980$ Hz. Each $k$ is the mean over the nine bands, which spread from
 1.51 to 1.65, 0.78 to 0.81 and 0.49 to 0.52. The decay of a band of noise of width $B$ that lasts about $T$ carries of
 the order of $BT$ independent samples, so its relative fluctuations go as $1/\sqrt{BT}$. For the 63 Hz octave,
@@ -8878,10 +9057,10 @@ order, with $\sigma_T/T \approx \sigma_b/\lvert b\rvert$:
 $$
 \mathrm{E}[\hat T] = \mathrm{E}\!\left[\frac{-60}{b\,(1 + \varepsilon)}\right]
 = T\,\mathrm{E}\!\left[1 - \varepsilon + \varepsilon^2 - \dots\right]
-\approx T\left(1 + \frac{\sigma_T^2}{T^2}\right). \tag{228}
+\approx T\left(1 + \frac{\sigma_T^2}{T^2}\right). \tag{234}
 $$
 
-With Eq. (227), the relative bias is $\sigma_T^2/T^2 \approx k_{T_{30}}^2/(BT) = 0.25/(BT)$. For the 63 Hz octave it is
+With Eq. (233), the relative bias is $\sigma_T^2/T^2 \approx k_{T_{30}}^2/(BT) = 0.25/(BT)$. For the 63 Hz octave it is
 $0.0836^2 = 0.70$ %, less than a third of the $2.54$ % measured. The rest comes mostly from
 the evaluation range. ISO 3382-1 places the range where the measured curve itself crosses $-5$ and $-35$ dB [AC1], so
 the range's ends depend on the same fluctuations that the fit measures. A second estimate, fitted over the fixed window
@@ -8889,7 +9068,7 @@ where the true decay lies between $-5$ and $-35$ dB (70 ms to 470 ms after the s
 fits of
 
 $$
-\frac{\mathrm{E}[\hat T_{30}] - T}{T} \approx \frac{c}{B\,T}, \tag{229}
+\frac{\mathrm{E}[\hat T_{30}] - T}{T} \approx \frac{c}{B\,T}, \tag{235}
 $$
 
 weighted by the inverse squared standard errors, give $c = 0.92$ for ISO's range found on the curve itself and
@@ -8904,10 +9083,10 @@ For a real room measured once, the 63 Hz octave's $T_{30}$ at $T = 0.8$ s thus r
 beside one room's scatter of 8 %. Averaging $N$ positions shrinks the scatter by $\sqrt{N}$ but leaves this bias, which
 the gateway does not correct. Choosing the range on the curve is what ISO 3382-1 prescribes, so it stays.
 
-*Table 109. One room's scatter and the bias of the mean over 1000 synthetic rooms ($T = 0.8$ s), per band. $\sigma/T$
+*Table 110. One room's scatter and the bias of the mean over 1000 synthetic rooms ($T = 0.8$ s), per band. $\sigma/T$
 is one room's standard deviation relative to $T$. The bias of the mean of $T_{30}$ is given over ISO 3382's range on
 the curve itself and over the fixed window, each with one standard error, beside Jensen's term
-$(\sigma_{T_{30}}/T)^2$ of Eq. (228). Program: `scripts_archive/room_acoustics_stats.cpp`; numbers:
+$(\sigma_{T_{30}}/T)^2$ of Eq. (234). Program: `scripts_archive/room_acoustics_stats.cpp`; numbers:
 `scripts_archive/room_tolerance_numbers.py`.*
 
 | Band | $B$ (Hz) | $BT$ | $\sigma_\mathrm{EDT}/T$ (%) | $\sigma_{T_{20}}/T$ (%) | $\sigma_{T_{30}}/T$ (%) | Bias of $T_{30}$, ISO range (%) | Bias of $T_{30}$, fixed window (%) | $(\sigma_{T_{30}}/T)^2$ (%) |
@@ -8922,41 +9101,41 @@ $(\sigma_{T_{30}}/T)^2$ of Eq. (228). Program: `scripts_archive/room_acoustics_s
 | 4 kHz | 2805.0 | 2244.0 | 3.26 | 1.69 | 1.06 | $+0.05 \pm 0.03$ | $+0.03 \pm 0.03$ | 0.01 |
 | 8 kHz | 5596.8 | 4477.4 | 2.39 | 1.20 | 0.76 | $+0.04 \pm 0.02$ | $+0.03 \pm 0.02$ | 0.01 |
 
-![Figure 153](figures/framework_room_stats.png)
+![Figure 154](figures/framework_room_stats.png)
 
-*Figure 153. The scatter and the bias of the decay times over 1000 synthetic rooms ($T = 0.8$ s, the check's full
+*Figure 154. The scatter and the bias of the decay times over 1000 synthetic rooms ($T = 0.8$ s, the check's full
 impulse: a direct sound, a floor 70 dB down, 20 Hz to 20 kHz), against the band's bandwidth-time product $BT$. The
 broadband is the point at the right and the octaves from 63 Hz the others. (a) One room's standard deviation of
-$\mathrm{EDT}$, $T_{20}$ and $T_{30}$ relative to $T$, with the lines of Eq. (227). (b) The bias of the mean of $T_{30}$,
+$\mathrm{EDT}$, $T_{20}$ and $T_{30}$ relative to $T$, with the lines of Eq. (233). (b) The bias of the mean of $T_{30}$,
 over ISO 3382's range found on the curve itself and over the fixed window where the true decay lies between $-5$ and
-$-35$ dB, with the fits of Eq. (229) and Jensen's term of Eq. (228); the error bars are one standard error. Script:
+$-35$ dB, with the fits of Eq. (235) and Jensen's term of Eq. (234); the error bars are one standard error. Script:
 `scripts_archive/fig_room_stats.py`.*
 
 **The tolerances now come from these statistics.** A statistical check now compares a value from $N$ rooms (one, or the
 mean of 32) with the exact one, with the tolerance
 
 $$
-\epsilon_\mathrm{tol} = \lvert\beta\rvert + 4\,\frac{\sigma}{\sqrt{N}}, \tag{230}
+\epsilon_\mathrm{tol} = \lvert\beta\rvert + 4\,\frac{\sigma}{\sqrt{N}}, \tag{236}
 $$
 
-where $\beta$ is the bias and $\sigma$ one room's standard deviation, both from Table 109 or, for the clarity values,
+where $\beta$ is the bias and $\sigma$ one room's standard deviation, both from Table 110 or, for the clarity values,
 from the broadband's statistics. A correct analysis then fails any one such check with a probability of at most
 $2\,P(Z > 4) = 6.3 \times 10^{-5}$ for any set of rooms. For all 28 such checks together the probability is at most
 0.18 %. For the 250 Hz octave and $N = 32$, $\epsilon_\mathrm{tol} = 0.0043 + 4 \times 0.0429/\sqrt{32} = 0.0346$,
 which is 0.0277 s at $T = 0.8$ s. Each band is now checked on its own, for one room and as the mean of 32 rooms (eight
 before), and the broadband's mean $C_{50}$, $C_{80}$, $D_{50}$ and $T_s$ over the 32 rooms are new checks. Without
-noise, $T_{20}$'s tolerance becomes 0.02 s instead of 0.016 s. By Eq. (227) with the unfiltered noise's $B = 24$ kHz,
+noise, $T_{20}$'s tolerance becomes 0.02 s instead of 0.016 s. By Eq. (233) with the unfiltered noise's $B = 24$ kHz,
 $\sigma_{T_{20}}/T = 0.80/\sqrt{24\,000 \times 0.8} = 0.58$ %. The old 2 % bound was therefore 3.5 standard deviations,
 and the new 2.5 % is 4.3. The $\mathrm{EDT}$ (5 %, 4.4 standard deviations) and $T_{30}$ (2 %, 5.5) bounds stay.
-Table 110 sets the old tolerances beside the new ones: about one fresh set of rooms in two (49 %) would have failed at
+Table 111 sets the old tolerances beside the new ones: about one fresh set of rooms in two (49 %) would have failed at
 least one old check. MSVC's set passed; gcc's set lay 3.3 standard errors out at 250 Hz.
 
-*Table 110. The statistical checks of `room_acoustics_check`, before and after. The margin is the tolerance minus
+*Table 111. The statistical checks of `room_acoustics_check`, before and after. The margin is the tolerance minus
 $\lvert\beta\rvert$, in standard deviations of the checked value, at the narrowest band. The chance is that of a fresh,
 correct set of rooms failing the check, for Gaussian scatter and independent bands. Numbers:
 `scripts_archive/room_tolerance_numbers.py`.*
 
-| Check | Old tolerance | Old margin (sd) | Old chance of failing | New tolerance, Eq. (230) |
+| Check | Old tolerance | Old margin (sd) | Old chance of failing | New tolerance, Eq. (236) |
 |---|---|---:|---:|---|
 | One room, $T_{30}$ of the octaves from 250 Hz to 8 kHz | Largest error 5 % | 1.07 (250 Hz) | 33 % | Per band: 17.6 % at 250 Hz to 3.1 % at 8 kHz |
 | One room, $T_{30}$ of the 125 Hz octave | 15 % | 2.28 | 1.4 % | 25.2 % |
@@ -9063,32 +9242,32 @@ made in another program), a stereo file whose two channels go to two outputs, or
 output, that must stay sample-aligned. A short table cannot hold these: ten minutes of a stereo file at 48 kHz are
 about 230 MB in memory, and a table has no pause, no seek and one channel. The user asked for long WAV files from disk,
 for a two-channel file to appear as two sources on the Generator page that route like any other, and for two separate
-files to play one on each channel. This section describes the design as built; Table 91 weighs it against the
-alternatives, and Figures 135 to 137 draw them.
+files to play one on each channel. This section describes the design as built; Table 92 weighs it against the
+alternatives, and Figures 136 to 138 draw them.
 
-*Table 91. Playback of long audio files and client signals: architectures weighed.*
+*Table 92. Playback of long audio files and client signals: architectures weighed.*
 
 | Option | How it works | Trade-offs | Verdict |
 |---|---|---|---|
-| **A. Client-fed playback ring (`SRC_STREAM`)** | The gateway makes a lock-free single-producer, single-consumer ring in shared memory (`engine/src/playback.h`, on `ring.h`) of up to 8 channels and fills it ahead from a feeder thread that reads the files, picks their channels and resamples them; the render thread plays one ring frame per output frame. | The render thread stays free of input and output, file formats and allocation; the level limit, the preview and the recording see the stream as any other source; a Python client could fill the same ring. | **Built** (Figure 135) |
-| B. Engine-side disk reader thread | The engine opens a file path on a worker thread and fills a private ring. | Puts file formats and resampling into the real-time program, cannot take a file sent from the browser without the gateway spooling it, and gives other clients no way in. | Not taken (Figure 137) |
-| C. Raise the table's limit | Long files decoded whole into `SRC_TABLE`. | 230 MB for 10 min of stereo at 48 kHz (920 MB at 192 kHz), one channel, no seek or pause, a stall while the whole file is resampled. | Not taken (Figure 136) |
+| **A. Client-fed playback ring (`SRC_STREAM`)** | The gateway makes a lock-free single-producer, single-consumer ring in shared memory (`engine/src/playback.h`, on `ring.h`) of up to 8 channels and fills it ahead from a feeder thread that reads the files, picks their channels and resamples them; the render thread plays one ring frame per output frame. | The render thread stays free of input and output, file formats and allocation; the level limit, the preview and the recording see the stream as any other source; a Python client could fill the same ring. | **Built** (Figure 136) |
+| B. Engine-side disk reader thread | The engine opens a file path on a worker thread and fills a private ring. | Puts file formats and resampling into the real-time program, cannot take a file sent from the browser without the gateway spooling it, and gives other clients no way in. | Not taken (Figure 138) |
+| C. Raise the table's limit | Long files decoded whole into `SRC_TABLE`. | 230 MB for 10 min of stereo at 48 kHz (920 MB at 192 kHz), one channel, no seek or pause, a stall while the whole file is resampled. | Not taken (Figure 137) |
 
-![Figure 135](figures/framework_stream_ring.png)
+![Figure 136](figures/framework_stream_ring.png)
 
-*Figure 135. The chosen design: the gateway's feeder thread reads one or several files, picks the channels each row
+*Figure 136. The chosen design: the gateway's feeder thread reads one or several files, picks the channels each row
 plays and resamples them into a playback ring in shared memory, written ahead; the engine's render thread plays one
 frame of the ring per output frame, each channel on its own outputs with its own gain, and ramps at a pause, a seek
 and an underrun. Drawing: `scripts_archive/fig_stream_playback.py`.*
 
-![Figure 136](figures/framework_stream_table.png)
+![Figure 137](figures/framework_stream_table.png)
 
-*Figure 136. A limited design: the whole file decoded into a table in memory and played natively, which holds a few
+*Figure 137. A limited design: the whole file decoded into a table in memory and played natively, which holds a few
 seconds at most and has no pause or seek. Drawing: `scripts_archive/fig_stream_playback.py`.*
 
-![Figure 137](figures/framework_stream_engine.png)
+![Figure 138](figures/framework_stream_engine.png)
 
-*Figure 137. A rejected design: a reader thread in the engine decodes and resamples the file, which puts file formats
+*Figure 138. A rejected design: a reader thread in the engine decodes and resamples the file, which puts file formats
 and resampling into the real-time program and leaves uploads and other clients out. Drawing:
 `scripts_archive/fig_stream_playback.py`.*
 
@@ -9097,7 +9276,7 @@ and resampling into the real-time program and leaves uploads and other clients o
 power of two that holds $T_r = 4$ s at the output's rate $f_s$, within $2^{12} \le C \le 2^{22}$:
 
 $$
-C = 2^{\lceil \log_2 (T_r f_s) \rceil}, \qquad M = 4\,\mathrm{B} \times C N_c, \tag{174}
+C = 2^{\lceil \log_2 (T_r f_s) \rceil}, \qquad M = 4\,\mathrm{B} \times C N_c, \tag{180}
 $$
 
 with $M$ the memory of the ring. At $f_s = 48$ kHz, $T_r f_s = 192\,000$ frames, so $C = 2^{18} = 262\,144$ frames,
@@ -9106,7 +9285,7 @@ the lossless kind of `ring.h`: the gateway alone moves the write count and the r
 the gateway writes only into the room the render thread has freed, so that no frame is ever overwritten before it is
 played.
 
-*Table 96. The playback ring's header (`PlaybackHeader`, `engine/src/playback.h`); the frames follow at a 64-byte
+*Table 97. The playback ring's header (`PlaybackHeader`, `engine/src/playback.h`); the frames follow at a 64-byte
 boundary.*
 
 | Field | Written by | Meaning |
@@ -9132,7 +9311,7 @@ takes $A$, the frames the ring holds, and plays at most one ring frame per outpu
 play and the files have not ended, it holds back as soon as the ring runs low, and starts again once it has refilled:
 
 $$
-\text{ramp out when } A < B + R, \qquad \text{play again when } A \ge B + R + W, \qquad W = 0.05\,f_s, \tag{175}
+\text{ramp out when } A < B + R, \qquad \text{play again when } A \ge B + R + W, \qquad W = 0.05\,f_s, \tag{181}
 $$
 
 with $R$ the source's ramp in frames (10 ms, 480 frames at 48 kHz, when the row's ramp is 0, which starts the file at
@@ -9142,7 +9321,7 @@ frames remain. Running low while playing counts one underrun; waiting for the fi
 pause, a seek and running low all fade with a raised cosine over $R$ frames,
 
 $$
-g_p = \tfrac{1}{2} - \tfrac{1}{2}\cos\!\left(\frac{\pi p}{R}\right), \qquad p = 0, 1, \ldots, R, \tag{176}
+g_p = \tfrac{1}{2} - \tfrac{1}{2}\cos\!\left(\frac{\pi p}{R}\right), \qquad p = 0, 1, \ldots, R, \tag{182}
 $$
 
 where $p$ counts the frames into the fade and moves by one for each frame played, so that a paused stream has read
@@ -9153,7 +9332,7 @@ $$
 \begin{aligned}
 g_c(i) &= g_{c,0} + \left(g_{c,1} - g_{c,0}\right) w_i, \qquad w_i = \frac{i + 1}{B}, \\
 y_{\text{left}}(i) &= v(i)\,(1 - w_i), \qquad y_{\text{reached}}(i) = v(i)\,w_i,
-\end{aligned} \tag{177}
+\end{aligned} \tag{183}
 $$
 
 where $g_{c,0}$ and $g_{c,1}$ are the gains before and after the change, $i$ the frame within the block, $v(i)$ the
@@ -9161,7 +9340,7 @@ channel's frame with its gain, and $y_{\text{left}}$ and $y_{\text{reached}}$ wh
 reaches receive; an output kept in both masks receives $v(i)$ itself. A seek is a handshake: the gateway raises
 `flush_request` and stops writing; the source fades out, then sets the read count to the write count (the ring is
 empty), answers in `flush_done` and waits, silent, for the new position's frames, which it fades in once
-Eq. (175) lets it. Once `eof` is set and the ring is empty, the source sets its own stop index and the generator
+Eq. (181) lets it. Once `eof` is set and the ring is empty, the source sets its own stop index and the generator
 removes it, so the row reports "ended". A ring of one channel passes through the slot's streaming filter
 (Section 31); a ring of more channels plays unfiltered.
 
@@ -9178,7 +9357,7 @@ $$
 x_m &= \lambda + m\,\frac{f_{\text{in}}}{f_{\text{out}}}, \qquad
 y_m = \frac{\sum_i k(x_m - i)\,s_i}{\sum_i k(x_m - i)}, \\
 k(x) &= \rho\,\mathrm{sinc}(\rho x)\,\frac{I_0\!\left(\beta\sqrt{1 - (x/h)^2}\right)}{I_0(\beta)},
-\end{aligned} \tag{178}
+\end{aligned} \tag{184}
 $$
 
 with $s_i$ the file's samples (zero before the file's start and after its end), $\lambda$ the zeros put before the
@@ -9197,7 +9376,7 @@ starts again from its first frame without a gap and without resetting its resamp
 frames read ahead $T_a$ and the stall it survives $T_s$ follow from the eighth:
 
 $$
-\frac{7C/8}{f_s} - T_w \le T_a \le \frac{C}{f_s}, \qquad T_s \approx \frac{7C/8 - B - R}{f_s}, \tag{179}
+\frac{7C/8}{f_s} - T_w \le T_a \le \frac{C}{f_s}, \qquad T_s \approx \frac{7C/8 - B - R}{f_s}, \tag{185}
 $$
 
 which at 48 kHz, with $B = R = 480$ frames, gives $T_a$ between $229\,376/48\,000 - 0.020 = 4.76$ s and 5.46 s and
@@ -9241,10 +9420,10 @@ its first, a 44.1 kHz file at 997.02 Hz and $-15.00$ dBFS after resampling, and 
 peak, plays it with its second channel on a new row (outputs 1 and 2) through the engine and gateway it starts, and
 compares every frame the engine rendered with the file's, reading the output ring every 20 ms. Each second it records
 the position, the frames read ahead, the underruns and the frames compared, differing and missed, and the engine's and
-the gateway's processor use (`psutil`, in % of one core). Table 97 gives the results, Figure 138 the
+the gateway's processor use (`psutil`, in % of one core). Table 98 gives the results, Figure 139 the
 Windows run's record.
 
-*Table 97. The minimarathon: ten minutes of a two-channel file at $-15$ dBFS, every frame compared with the file.
+*Table 98. The minimarathon: ten minutes of a two-channel file at $-15$ dBFS, every frame compared with the file.
 Read ahead: least and mean in the steady state (from 3 s to 7 s before the end, outside the prefill and the final
 drain); processor and memory: over the same seconds.*
 
@@ -9253,15 +9432,15 @@ drain); processor and memory: over the same seconds.*
 | Windows | 48000 | 28,800,000 | 28,800,000 | 0 | 0 | 0 | 0 | 4.75 / 5.11 | 3.98 | 1.36 | 26 to 31 | yes |
 | Linux | 48000 | 28,800,000 | 28,800,000 | 0 | 0 | 0 | 0 | 4.78 / 5.12 | 4.28 | 0.76 | 28 to 32 | yes |
 
-![Figure 138](figures/framework_stream_minimarathon.png)
+![Figure 139](figures/framework_stream_minimarathon.png)
 
-*Figure 138. The minimarathon on Windows: the frames read ahead in the ring (top) and the engine's and the
+*Figure 139. The minimarathon on Windows: the frames read ahead in the ring (top) and the engine's and the
 gateway's processor use (bottom) against the position in the file. Drawing: `scripts_archive/fig_stream_playback.py`
 from the run's record.*
 
-On Windows (shared output, 48 kHz, the computer's speakers) every one of the 28 800 000 frames of both outputs was the file's, the reader missed none, and the ring never ran low: in the steady state it held 4.75 s to 5.46 s, where Eq. (179) gives 4.76 s to 5.46 s (the 10 ms below is a wake of the feeder later than its 20 ms). In the last 5 s the ring drained, as it must once the file's last frame was written, and the rows ended by themselves. The engine used 4.0 % of a core on average and the gateway 1.4 % (both measured once a second; the peaks of 15 % and 9 % are single seconds), and the gateway's memory stayed between 26 MB and 31 MB for the whole run.
+On Windows (shared output, 48 kHz, the computer's speakers) every one of the 28 800 000 frames of both outputs was the file's, the reader missed none, and the ring never ran low: in the steady state it held 4.75 s to 5.46 s, where Eq. (185) gives 4.76 s to 5.46 s (the 10 ms below is a wake of the feeder later than its 20 ms). In the last 5 s the ring drained, as it must once the file's last frame was written, and the rows ended by themselves. The engine used 4.0 % of a core on average and the gateway 1.4 % (both measured once a second; the peaks of 15 % and 9 % are single seconds), and the gateway's memory stayed between 26 MB and 31 MB for the whole run.
 
-On the Linux mini PC (Ubuntu 24.04, PipeWire's default output at 48 kHz, a headset in the jack, the engine and the gateway built from the same commit by `scripts_archive/stream_nuc_run.sh`) the result was the same: all 28 800 000 frames of both outputs were the file's, none was missed, there was no underrun and no gap, and the rows ended by themselves. The ring held 4.78 s to 5.46 s, Eq. (179)'s range itself; the engine used 4.3 % of a core (at most 6.0 % in a second), the gateway 0.8 % (at most 2.0 %), and the gateway's memory stayed between 28 MB and 32 MB. The same build passed `command_checks`, `arb_stream_check` and the 26 checks of `stream_live_check.py` there.
+On the Linux mini PC (Ubuntu 24.04, PipeWire's default output at 48 kHz, a headset in the jack, the engine and the gateway built from the same commit by `scripts_archive/stream_nuc_run.sh`) the result was the same: all 28 800 000 frames of both outputs were the file's, none was missed, there was no underrun and no gap, and the rows ended by themselves. The ring held 4.78 s to 5.46 s, Eq. (185)'s range itself; the engine used 4.3 % of a core (at most 6.0 % in a second), the gateway 0.8 % (at most 2.0 %), and the gateway's memory stayed between 28 MB and 32 MB. The same build passed `command_checks`, `arb_stream_check` and the 26 checks of `stream_live_check.py` there.
 
 ### 48.3 The J-test: Dunn's exact samples as a preset
 
@@ -9284,7 +9463,7 @@ $$
 x[n] &= \frac{s[n]\,2^{b-2} - \ell[n]}{2^{b-1}}, \\
 s[n] &= \begin{cases} -1, & n \bmod 4 \in \{0, 1\} \\ +1, & n \bmod 4 \in \{2, 3\} \end{cases}, \qquad
 \ell[n] = \begin{cases} 0, & n \bmod 192 < 96 \\ 1, & n \bmod 192 \ge 96 \end{cases},
-\end{aligned} \tag{180}
+\end{aligned} \tag{186}
 $$
 
 so that the high-level square wave takes half of full scale, $\pm 2^{b-2}$ LSB, and the second half of the cycle reads
@@ -9302,17 +9481,17 @@ $$
 \begin{aligned}
 L_{f_s/4} &= 20\log_{10}\!\left(\sqrt{2}\,\frac{2^{b-2}}{2^{b-1}}\right) = 20\log_{10}\frac{\sqrt{2}}{2} = -3.01\ \mathrm{dBFS}, \\
 L_k &= 20\log_{10}\frac{4a}{P\sin(\pi k/P)}\ \mathrm{dBFS}, \quad k \text{ odd},
-\end{aligned} \tag{181}
+\end{aligned} \tag{187}
 $$
 
 where $L_k$ is the level of the line at $k f_s/192$ as a sine's peak, and the mean is $-\tfrac12$ LSB. For $k = 1$ in
 24 bits, $4a/(P\sin(\pi/P)) = 4 \times 2^{-24}/(192 \times 0.016\,362) = 7.59 \times 10^{-8}$, $-142.40$ dBFS; in 16
-bits $-94.23$ dBFS. Table 98 gives the lines nearest the high-level tone and the lowest. A jitter of the converter's
+bits $-94.23$ dBFS. Table 99 gives the lines nearest the high-level tone and the lowest. A jitter of the converter's
 clock with peak-to-peak amplitude $J$ at the angular frequency $\omega_j$ puts sidebands at $\omega_i \pm \omega_j$
 around a tone at $\omega_i$, each at the ratio
 
 $$
-R_j = 20\log_{10}\frac{J\,\omega_i}{4}\ \mathrm{dB} \tag{182}
+R_j = 20\log_{10}\frac{J\,\omega_i}{4}\ \mathrm{dB} \tag{188}
 $$
 
 to the tone [J1, Section 3.1, printed page 5, Model 1]; at $f_i = f_s/4 = 12$ kHz, a pair of sidebands at $-120$ dBc
@@ -9323,7 +9502,7 @@ sideband adds to a line as a vector, a line can also read below its level. Stere
 in a window of $\pm 3.5$ kHz about 11.025 kHz and labels the tone "at $-6$ dBFS" [J4], which matches the samples'
 magnitude, half of full scale ($-6.02$ dB), rather than the sine's peak.
 
-*Table 98. The J-test's lines (Eq. 181): the high-level tone, the first harmonic of the LSB square wave, and the
+*Table 99. The J-test's lines (Eq. 187): the high-level tone, the first harmonic of the LSB square wave, and the
 harmonics beside the tone ($k = 47$ and $49$ are $f_s/4 \mp f_s/192$); dBFS as a sine's peak. The check
 `arb_table_check.cpp` computes the levels of $k = 1$, 33 and 63 from the preset's samples within 0.01 dB.*
 
@@ -9338,7 +9517,7 @@ harmonics beside the tone ($k = 47$ and $49$ are $f_s/4 \mp f_s/192$); dBFS as a
 | $k = 63$ | $63 f_s/192$ | $-128.62$ | $-176.79$ |
 
 **In this program.** The Generator page's arbitrary-waveform presets "J-test, 24 bit" and "J-test, 16 bit" load the
-192-sample cycle of Eq. (180) at the output's rate (`arb_preset`, `jtest24` and `jtest16`) and play it as a native loop
+192-sample cycle of Eq. (186) at the output's rate (`arb_preset`, `jtest24` and `jtest16`) and play it as a native loop
 at a level of 0 dB, without normalisation, which would scale the LSB; the reply sets the dialog's level, playback and
 Normalise box to match. Every value is exact in float32 ($0.5 - 2^{-23}$ needs 24 significant bits), so the engine's
 output ring holds Dunn's words exactly, and a device of that word length receives them bit for bit when the output is
@@ -9347,10 +9526,10 @@ system's mixer, and the engine converts to an integer format without dither (int
 than 0 dB, or a level limit below 0 dBFS, changes the words and so the test. At rates other than 44.1 and 48 kHz the
 192-sample definition puts the components at $f_s/4$ and $f_s/192$ (500 Hz at 96 kHz), which no source read here
 measures. A new output rate makes the preset again at that rate, as for the DIM presets. To read a converter's
-jitter, play the J-test into it and look at its analog output in the main page's spectrum, beside Table 98.
+jitter, play the J-test into it and look at its analog output in the main page's spectrum, beside Table 99.
 
 **Checks.** `gateway/checks/arb_table_check.cpp` checks both presets: 192 samples at the output's rate, every sample
-Dunn's word exactly (16 and 24 bits), the $f_s/4$ line at $-3.0103$ dBFS, the lines $k = 1$, 33 and 63 at Eq. (181)'s
+Dunn's word exactly (16 and 24 bits), the $f_s/4$ line at $-3.0103$ dBFS, the lines $k = 1$, 33 and 63 at Eq. (187)'s
 levels, no even line besides $f_s/4$, a mean of $-\tfrac12$ LSB, and the samples unchanged when prepared without
 normalisation. `frontend/checks/generator_page_check.js` checks the presets offered and the reply's level, playback
 and Normalise box. `frontend/checks/arb_live_check.py` (part 6) loads `jtest24` through the gateway's route and finds,
@@ -9440,9 +9619,9 @@ only while a page asks for it: the readout and the histogram are built only whil
 window only while a page shows the meters, and the output preview only while a page shows it (`gw_core.cpp`,
 `meters.cpp`, `preview.cpp`), so a program must be able to ask for views as a page does. Third, every engine result
 carries the span of input it was computed from, `first_index` and `end_index` (`main_page.cpp`), so "a result measured
-after my last setting" can be stated exactly. Table 92 lists the ways in that exist today.
+after my last setting" can be stated exactly. Table 93 lists the ways in that exist today.
 
-*Table 92. The ways into the program that exist today.*
+*Table 93. The ways into the program that exist today.*
 
 | Way in | What it carries | Who uses it |
 |---|---|---|
@@ -9455,41 +9634,41 @@ can do over the network, a page on the same network can already do.
 
 ### 50.2 One remote layer, under a REST and an SCPI front end
 
-The recommended design (Figure 130) adds one layer to the gateway, the remote layer, and puts two front ends on it: a
+The recommended design (Figure 131) adds one layer to the gateway, the remote layer, and puts two front ends on it: a
 REST interface on the HTTP server the gateway already runs, and an SCPI interface on a TCP socket. A program's session
 is a page to the gateway, so its commands go through the same handlers, with the same refusals and replies, and the
 pages show what the program set. Four other designs were weighed. Publishing the pages' own WebSocket protocol as the
-interface (Figure 131) needs no code, since the live checks already work this way, but it ties programs to messages
+interface (Figure 132) needs no code, since the live checks already work this way, but it ties programs to messages
 made for the pages, which change with them, and gives a program results only as they are pushed, not when it asks.
-Driving the engine's command ring (Figure 132) is rejected, because the measurements live in the gateway. HiSLIP with
-network discovery (Figure 133) is for later, on the same layer, for users of VISA who need its service requests and
-locks. VXI-11 (Figure 134) is rejected: its remote procedure calls go through a port mapper, a system service the
+Driving the engine's command ring (Figure 133) is rejected, because the measurements live in the gateway. HiSLIP with
+network discovery (Figure 134) is for later, on the same layer, for users of VISA who need its service requests and
+locks. VXI-11 (Figure 135) is rejected: its remote procedure calls go through a port mapper, a system service the
 program does not own (Section 50.6).
 
-![Figure 130](figures/framework_remote_layer.png)
+![Figure 131](figures/framework_remote_layer.png)
 
-*Figure 130. The chosen design: a REST client and an SCPI client reach the gateway through its HTTP routes and a TCP
+*Figure 131. The chosen design: a REST client and an SCPI client reach the gateway through its HTTP routes and a TCP
 listener; the remote layer makes each session a page, waits for completion and for fresh results, and hands the
 commands to the same handlers as the pages'; the pages see the same state, and that a program rules.*
 
-![Figure 131](figures/framework_remote_pages.png)
+![Figure 132](figures/framework_remote_pages.png)
 
-*Figure 131. The pages' WebSocket protocol published as it is. Limited: it works today, as the live checks show, but it
+*Figure 132. The pages' WebSocket protocol published as it is. Limited: it works today, as the live checks show, but it
 is tied to the pages, and a program reads completion from the state it is sent.*
 
-![Figure 132](figures/framework_remote_engine.png)
+![Figure 133](figures/framework_remote_engine.png)
 
-*Figure 132. A program on the engine's command ring. Rejected: the analysis, the settings and the pages' view of them
+*Figure 133. A program on the engine's command ring. Rejected: the analysis, the settings and the pages' view of them
 are in the gateway.*
 
-![Figure 133](figures/framework_remote_hislip.png)
+![Figure 134](figures/framework_remote_hislip.png)
 
-*Figure 133. HiSLIP and network discovery on the same remote layer. For later: for users of VISA who need device
+*Figure 134. HiSLIP and network discovery on the same remote layer. For later: for users of VISA who need device
 clear, service requests and locks.*
 
-![Figure 134](figures/framework_remote_vxi11.png)
+![Figure 135](figures/framework_remote_vxi11.png)
 
-*Figure 134. VXI-11. Rejected: remote procedure calls through a system port mapper.*
+*Figure 135. VXI-11. Rejected: remote procedure calls through a system port mapper.*
 
 ### 50.3 The remote layer turns commands into page messages and waits for their results
 
@@ -9510,7 +9689,7 @@ REST front end answers a request when it is complete if asked to wait, and the S
 **A fresh result is one measured after the command.** After a setting changes at time $t_c$, the first spectrum that
 contains only signal from after the change ends no earlier than
 
-$$t_\mathrm{fresh} = t_c + d + \frac{N}{f_s}, \tag{172}$$
+$$t_\mathrm{fresh} = t_c + d + \frac{N}{f_s}, \tag{178}$$
 
 with $d$ the delay from the output to the input of the setup (the offset the state record carries, interfaces.md,
 Section 15.2), $N$ the spectrum's FFT length and $f_s$ the rate. For $N = 65\,536$ at $f_s = 48$ kHz the frame alone
@@ -9526,7 +9705,7 @@ block of IEEE 754 numbers of 32 bits, SCPI's `FORMat:DATA REAL,32` [RC4]. Such a
 then $n$ digits that give the byte count, then the bytes (the IEEE 488.2 convention that PyVISA reads by default [RC10];
 the IEEE 488.2 text itself was not read here). A spectrum of $N/2 + 1$ points of 4 bytes, for $N = 65\,536$, is
 
-$$B = 4\left(\frac{N}{2} + 1\right) = 4 \times 32\,769 = 131\,076\ \mathrm{bytes}, \tag{173}$$
+$$B = 4\left(\frac{N}{2} + 1\right) = 4 \times 32\,769 = 131\,076\ \mathrm{bytes}, \tag{179}$$
 
 six digits, so its block begins `#6131076` and adds 8 bytes to the data.
 
@@ -9550,9 +9729,9 @@ measurements need its Pro licence [RC2].
 
 The REST front end here takes REW's shape: resources with JSON bodies under `/api/v1/` on the gateway's own port (the
 `/api/files` routes stay as they are), a description in OpenAPI at `/api/v1/openapi.json`, a choice per request to wait
-for completion, and subscriptions through the WebSocket the pages already use. Table 93 drafts the resources.
+for completion, and subscriptions through the WebSocket the pages already use. Table 94 drafts the resources.
 
-*Table 93. A draft of the REST front end's resources.*
+*Table 94. A draft of the REST front end's resources.*
 
 | Resource | Methods | What it does |
 |---|---|---|
@@ -9574,15 +9753,15 @@ newline. An SCPI instrument must implement the thirteen common commands of IEEE 
 `*CLS`, `*ESE`, `*ESE?`, `*ESR?`, `*IDN?`, `*OPC`, `*OPC?`, `*RST`, `*SRE`, `*SRE?`, `*STB?`, `*TST?` and `*WAI`
 [RC3]. Here `*IDN?` names the program and its version, `*RST` returns the settings to their defaults, `*OPC?` waits for
 the remote layer's completion, and `SYSTem:ERRor?` reads a queue of the refusals. The commands themselves would follow
-SCPI's tree; Table 94 drafts its first branches.
+SCPI's tree; Table 95 drafts its first branches.
 
-*Table 94. A draft of the SCPI command tree's first branches.*
+*Table 95. A draft of the SCPI command tree's first branches.*
 
 | Command | What it does |
 |---|---|
 | `SOURce:TONE<n>:FREQuency <Hz>`, `:LEVel <dBFS>`, `:STATe ON\|OFF`, `:CHANnel <mask>` | A tone, as the Generator page sets it |
 | `SENSe:SPECtrum:POINts <N>`, `:WINDow <name>`, `:AVERage:COUNt <n>` | The spectrum's FFT length, window and averaging |
-| `INITiate`, `FETCh:SPECtrum?`, `READ:SPECtrum?` | Wait for a fresh spectrum (Eq. 172); the newest; both |
+| `INITiate`, `FETCh:SPECtrum?`, `READ:SPECtrum?` | Wait for a fresh spectrum (Eq. 178); the newest; both |
 | `MEASure:THD?`, `MEASure:THDN?`, `MEASure:SINAD?`, `MEASure:LEVel?` | One measurement of the main page, on a fresh spectrum |
 | `SENSe:FRA:STARt <Hz>`, `:STOP <Hz>`, `:POINts <n>`, `INITiate:FRA`, `FETCh:FRA?` | An FRA run and its response |
 | `FORMat:DATA REAL,32` | Arrays as blocks of 32-bit floats [RC4] |
@@ -9591,7 +9770,7 @@ SCPI's tree; Table 94 drafts its first branches.
 A parser can be taken or written. The C library `scpi-parser` parses SCPI on the instrument's side, is published under
 the BSD 2-Clause licence, aims at SCPI-99 "as much as possible", handles short and long forms, compound commands,
 numeric suffixes and arbitrary blocks, and calls its own examples "not production ready" [RC9]; a parser of the subset
-in Table 94 is also small. Over a raw socket there is no second channel: device clear, service requests and locks have
+in Table 95 is also small. Over a raw socket there is no second channel: device clear, service requests and locks have
 no out-of-band path, which is what HiSLIP's second connection carries (Section 50.6).
 
 ### 50.6 HiSLIP and discovery can follow; VXI-11 and LXI certification are not pursued
@@ -9625,7 +9804,7 @@ going. The pages gain the header's note that a program holds the instrument.
 
 ### 50.8 Choices to make when it is built
 
-*Table 95. The open choices of remote control.*
+*Table 96. The open choices of remote control.*
 
 | Choice | Cases | What follows from them |
 |---|---|---|
@@ -9654,7 +9833,7 @@ $a$ and $b$, $j = 1, \ldots, m$, the averaged products are
 
 $$
 \bar G_k = \frac{1}{m} \sum_{j=1}^{m} X_{a,k}^{(j)*}\, X_{b,k}^{(j)} , \qquad
-\bar P_{a,k} = \frac{1}{m} \sum_{j=1}^{m} \lvert X_{a,k}^{(j)} \rvert^2 , \tag{183}
+\bar P_{a,k} = \frac{1}{m} \sum_{j=1}^{m} \lvert X_{a,k}^{(j)} \rvert^2 , \tag{189}
 $$
 
 and $\bar P_{b,k}$ alike, with the weights of the average chosen in the Averaging box. Two new forms of the cross row
@@ -9662,18 +9841,18 @@ transform them back to lag. The plain form is a correlation coefficient:
 
 $$
 \rho(\tau) = \frac{\dfrac{1}{N} \displaystyle\sum_{k=0}^{N-1} \bar G_k\, e^{\,i 2\pi k \tau / N}}
-{c_w(\tau)\, \sqrt{\bar P_a\, \bar P_b}} , \tag{184}
+{c_w(\tau)\, \sqrt{\bar P_a\, \bar P_b}} , \tag{190}
 $$
 
 with $N$ the FFT length, the sum over the whole two-sided spectrum ($\bar G_{N-k} = \bar G_k^{*}$), and
 
 $$
 \bar P_a = \frac{1}{N} \sum_{k=0}^{N-1} \bar P_{a,k} , \qquad
-c_w(\tau) = \frac{\sum_{n} w_n\, w_{(n + \tau) \bmod N}}{\sum_{n} w_n^2} , \tag{185}
+c_w(\tau) = \frac{\sum_{n} w_n\, w_{(n + \tau) \bmod N}}{\sum_{n} w_n^2} , \tag{191}
 $$
 
 $w_n$ being the window. Why each factor is there follows from what the sums are. By the convolution theorem the
-numerator of Eq. (184) is the circular correlation of the two windowed segments,
+numerator of Eq. (190) is the circular correlation of the two windowed segments,
 $\sum_n w_n x_a[n]\, w_{n+\tau} x_b[n + \tau]$, averaged over the segments. For stationary signals its expected value
 is $R_{ab}(\tau) \sum_n w_n w_{n+\tau}$, the signals' correlation $R_{ab}(\tau) = \mathrm{E}\,x_a[n]\,x_b[n + \tau]$
 times the window's own correlation: the window lowers the peak at large lags and pulls a broad peak towards lag 0.
@@ -9691,7 +9870,7 @@ channel $a$'s signal $c$ delayed by $\tau_0$ plus noise $e$ of its own,
 
 $$
 \rho(\tau_0) = \frac{\sigma_c^2}{\sigma_c \sqrt{\sigma_c^2 + \sigma_e^2}} = \frac{1}{\sqrt{1 + \sigma_e^2/\sigma_c^2}} ,
-\tag{186}
+\tag{192}
 $$
 
 so the height of the peak is the share of the power the channels have in common: 1 for one signal delayed, and
@@ -9701,14 +9880,14 @@ The second form, the phase transform, keeps only the phase of each bin:
 
 $$
 \rho_\mathrm{PHAT}(\tau) = \frac{1}{c_w(\tau)} \cdot \frac{1}{N} \sum_{k=0}^{N-1}
-\frac{\bar G_k}{\lvert \bar G_k \rvert}\, e^{\,i 2\pi k \tau / N} , \tag{187}
+\frac{\bar G_k}{\lvert \bar G_k \rvert}\, e^{\,i 2\pi k \tau / N} , \tag{193}
 $$
 
 with bins below $10^{-12}$ of the largest $\lvert \bar G_k \rvert$ set to zero. Every frequency counts alike, so a delay
 gives a sharp peak whatever the signal's colour, where the plain form's peak is as broad as the signal's own
-correlation. Figure 141 shows both on low-passed noise.
+correlation. Figure 142 shows both on low-passed noise.
 
-The cross row then holds $\rho(\tau)$, linear, not in dB (Table 99). The gateway finds the peak's lag to a fraction of
+The cross row then holds $\rho(\tau)$, linear, not in dB (Table 100). The gateway finds the peak's lag to a fraction of
 a frame with a parabola through the largest value $\rho_0$ at index $i$ and its neighbours $\rho_{-1}$ and
 $\rho_{+1}$. A parabola $r(x) = \alpha x^2 + \beta x + \gamma$ through $x = -1, 0, 1$ has
 $\gamma = \rho_0$, $\beta = (\rho_{+1} - \rho_{-1})/2$ and $\alpha = (\rho_{-1} - 2\rho_0 + \rho_{+1})/2$, so its vertex
@@ -9717,41 +9896,41 @@ lies at $x = -\beta/(2\alpha)$:
 $$
 \delta = \frac{\rho_{-1} - \rho_{+1}}{2\,(\rho_{-1} - 2\rho_0 + \rho_{+1})} , \qquad
 \hat\rho = \rho_0 - \frac{(\rho_{-1} - \rho_{+1})\,\delta}{4} , \qquad
-\tau_d = \frac{i - N/4 + \delta}{f_s} , \tag{188}
+\tau_d = \frac{i - N/4 + \delta}{f_s} , \tag{194}
 $$
 
 used only where $\alpha < 0$ (a maximum). The readout's `correlation` gives $\tau_d$ in seconds, the lag
 $i - N/4 + \delta$ in frames and the height $\hat\rho$. For a sampled parabola the vertex is exact: the gateway's check
 places it at 37.3 and $-12.75$ frames to within $6 \times 10^{-7}$ frames, the error of the 32-bit values.
 
-*Table 99. What the spectrum's cross row holds in each form (`cross_form` of the result, command 37's `iargs[0]`).*
+*Table 100. What the spectrum's cross row holds in each form (`cross_form` of the result, command 37's `iargs[0]`).*
 
 | Form | Name in the state | The row |
 |---|---|---|
 | 0 | `off` | No cross row |
 | 1 | `magnitude` | $10 \log_{10}(2\lvert G_{ab} \rvert)$ in the result's scaling, $-300$ where not positive |
 | 2 | `real` | $10 \log_{10}(2 \max(\mathrm{Re}\,G_{ab}, 0^+))$, $-300$ where not positive |
-| 3 | `correlation` | $\rho(\tau)$ of Eq. (184), linear, lags $-N/4$ to $N/4$ |
-| 4 | `correlation_phat` | $\rho_\mathrm{PHAT}(\tau)$ of Eq. (187), linear, the same lags |
+| 3 | `correlation` | $\rho(\tau)$ of Eq. (190), linear, lags $-N/4$ to $N/4$ |
+| 4 | `correlation_phat` | $\rho_\mathrm{PHAT}(\tau)$ of Eq. (193), linear, the same lags |
 
-The design runs in the engine, on the average the spectrum already keeps (Figure 139): the correlation costs one
+The design runs in the engine, on the average the spectrum already keeps (Figure 140): the correlation costs one
 inverse transform per published spectrum, and it inherits the averaging, so its noise falls as the frames add up. The
-alternative, the correlation of one scope trace worked out in the page (Figure 140), was rejected: a trace is reduced
+alternative, the correlation of one scope trace worked out in the page (Figure 141), was rejected: a trace is reduced
 to pixels for drawing, one trace has no average, and the page would repeat a transform the engine has already done.
 
-![Figure 139](figures/framework_corr_engine.png)
+![Figure 140](figures/framework_corr_engine.png)
 
-*Figure 139. The chosen design: the segments of the spectrum, their averaged cross products and powers, one inverse
+*Figure 140. The chosen design: the segments of the spectrum, their averaged cross products and powers, one inverse
 transform (plain or of the phase only), the window's own correlation divided out, and the peak found by the gateway
 for the cross box. Drawing: `scripts_archive/low_hanging/fig_low_hanging.py`.*
 
-![Figure 140](figures/framework_corr_page.png)
+![Figure 141](figures/framework_corr_page.png)
 
-*Figure 140. The rejected design: the correlation of one scope trace in the page, without the spectrum's average.*
+*Figure 141. The rejected design: the correlation of one scope trace in the page, without the spectrum's average.*
 
-![Figure 141](figures/framework_corr_example.png)
+![Figure 142](figures/framework_corr_example.png)
 
-*Figure 141. The plain correlation, Eq. (184), and the phase transform, Eq. (187), of low-passed noise (a first-order
+*Figure 142. The plain correlation, Eq. (190), and the phase transform, Eq. (193), of low-passed noise (a first-order
 low-pass, pole at 0.95) with channel $b$ later by 37 frames, $N = 4096$, Hann window, 119 frames averaged, computed
 with the engine's definitions in numpy. Both peak at lag 37 with heights 1.000 and 1.001; the plain peak is 28 frames
 wide at half height, the phase transform's 2 frames. The engine's check on the same kind of signal gives the same
@@ -9772,7 +9951,7 @@ power of bin $k$ averaged over $m$ frames, $\bar P_k = \frac{1}{m}\sum_j P_k^{(j
 floor $P_0$ raises the average at that bin by
 
 $$
-\Delta L = 10 \log_{10}\!\left(1 + \frac{P_c}{m P_0}\right) \mathrm{dB} . \tag{189}
+\Delta L = 10 \log_{10}\!\left(1 + \frac{P_c}{m P_0}\right) \mathrm{dB} . \tag{195}
 $$
 
 Clipping products 60 dB above the floor ($P_c/P_0 = 10^6$) in an average of $m = 100$ frames give
@@ -9781,18 +9960,18 @@ $10 \log_{10}(1 + 10^6/100) = 10 \log_{10}(10\,001) = 40.0$ dB, so a single clip
 mean, and leaves it out of the average when
 
 $$
-\max_{c,\,n} \lvert x_c[n] \rvert \ge 0.999\ \mathrm{FS} \tag{190}
+\max_{c,\,n} \lvert x_c[n] \rvert \ge 0.999\ \mathrm{FS} \tag{196}
 $$
 
-over every channel of the stream, $0.999$ FS being $20 \log_{10} 0.999 = -0.0087$ dBFS (Figure 142). The segments
+over every channel of the stream, $0.999$ FS being $20 \log_{10} 0.999 = -0.0087$ dBFS (Figure 143). The segments
 keep their places on the hop grid, so the segments that are added are the same as without the test. The count of
 segments left out since the average started is published in the spectrum's own info at byte 152 of its result, as
 every result kind keeps its own info there (interfaces.md, Section 30.2), and the Averaging box shows it on a line of
 its own. The flag is bit 17 of code 33's `iargs[2]`; a change starts the average again.
 
-![Figure 142](figures/framework_clip_skip.png)
+![Figure 143](figures/framework_clip_skip.png)
 
-*Figure 142. The chosen design: each complete segment is tested for a sample at full scale before it is added; the
+*Figure 143. The chosen design: each complete segment is tested for a sample at full scale before it is added; the
 ones that clipped are counted instead, and the count reaches the page with the spectrum.*
 
 ### 51.3 A band's power on the spectrum
@@ -9810,13 +9989,13 @@ therefore
 
 $$
 L_\mathrm{band} = 10 \log_{10}\!\left( \frac{1}{B} \sum_{f_1 \le k\,\Delta f \le f_2} 10^{L_k/10} \right) \mathrm{dBFS} ,
-\tag{191}
+\tag{197}
 $$
 
 over the bins whose centres lie in the band, and its rms
 
 $$
-x_\mathrm{rms} = \frac{10^{L_\mathrm{band}/20}}{\sqrt 2}\ \mathrm{FS} \tag{192}
+x_\mathrm{rms} = \frac{10^{L_\mathrm{band}/20}}{\sqrt 2}\ \mathrm{FS} \tag{198}
 $$
 
 (a full-scale sine, 0 dBFS, has an rms of $1/\sqrt 2$ FS), times the channel's volts or pascals per full scale where
@@ -9845,13 +10024,13 @@ the fullest bin below the middle and $b_H$ the fullest above,
 
 $$
 L = x_\mathrm{min} + \left(b_L + \tfrac12\right) \Delta , \qquad H = x_\mathrm{min} + \left(b_H + \tfrac12\right)\Delta ,
-\qquad A = H - L . \tag{193}
+\qquad A = H - L . \tag{199}
 $$
 
 A level $v$ is crossed between frames $n$ and $n + 1$ at the interpolated frame
 
 $$
-t = n + \frac{v - x_n}{x_{n+1} - x_n} . \tag{194}
+t = n + \frac{v - x_n}{x_{n+1} - x_n} . \tag{200}
 $$
 
 The rise time runs from the first upward crossing of $L + 0.1A$ to the next upward crossing of $L + 0.9A$, the fall
@@ -9860,7 +10039,7 @@ from the first upward crossing of $L + 0.5A$ to the next downward one, each divi
 
 $$
 \text{overshoot} = \frac{x_\mathrm{max} - H}{A} \cdot 100\ \% , \qquad
-\text{duty cycle} = t_\mathrm{width}\, f \cdot 100\ \% , \tag{195}
+\text{duty cycle} = t_\mathrm{width}\, f \cdot 100\ \% , \tag{201}
 $$
 
 with $f$ the trace's frequency of Section 18. A duty cycle above 100 % means that the first pulse's width and the
@@ -9870,18 +10049,18 @@ A trace counts as a pulse train only when its two levels are more than a tenth o
 
 $$
 \frac{1}{n_\mathrm{frames}} \,\Big\lvert \big\{ n : \lvert x_n - L \rvert \le 0.1 A \ \text{or}\ \lvert x_n - H \rvert \le 0.1A \big\} \Big\rvert
-\ \ge\ \frac12 , \tag{196}
+\ \ge\ \frac12 , \tag{202}
 $$
 
 that is, when at least half of its samples sit within a tenth of the step of one of the levels; otherwise every pulse
 value, the levels included, is none and the table shows "-". A sine fails this on purpose: its levels lie near $\pm A_s$,
 so the condition asks for $\lvert \sin\theta \rvert \ge 0.8$, and with $\theta$ uniform over a period that holds for
 $1 - \frac{2}{\pi}\arcsin 0.8 = 1 - 0.5903 = 0.41$ of the samples, under one half. Noise fails it by more. The
-trapezoid of the gateway's check (Figure 143) passes with 95 %.
+trapezoid of the gateway's check (Figure 144) passes with 95 %.
 
-![Figure 143](figures/framework_pulse_levels.png)
+![Figure 144](figures/framework_pulse_levels.png)
 
-*Figure 143. The pulse measurements on the trapezoid train of the gateway's check: low $-0.4$ FS, high $0.6$ FS, a
+*Figure 144. The pulse measurements on the trapezoid train of the gateway's check: low $-0.4$ FS, high $0.6$ FS, a
 rise over 20 frames with a one-frame spike to 0.7 FS at its top, a fall over 10 frames, a period of 480 frames at
 48 kHz. The histogram's levels are the centres of bins 0 and 90, $L = -0.3945$ and $H = 0.5955$ FS, so $A = 0.99$ FS;
 the crossings of 10, 50 and 90 % of the step are marked.*
@@ -9901,7 +10080,7 @@ shown, from its gain $G_k$ in dB and its unwrapped phase $\varphi_k$, in the rat
 calibration converts both channels, FS/FS otherwise; Section 28). The Nyquist plot draws
 
 $$
-\mathrm{Re}\,H_k = 10^{G_k/20} \cos\varphi_k , \qquad \mathrm{Im}\,H_k = 10^{G_k/20} \sin\varphi_k \tag{197}
+\mathrm{Re}\,H_k = 10^{G_k/20} \cos\varphi_k , \qquad \mathrm{Im}\,H_k = 10^{G_k/20} \sin\varphi_k \tag{203}
 $$
 
 on equal scales, with the unit circle dashed and the critical point $-1$, or $+1$ when Loop margins says the loop is
@@ -9913,7 +10092,7 @@ implies:
 $$
 d_\mathrm{min} = \min_k \lvert H_k - c \rvert , \qquad
 \lvert S \rvert_\mathrm{max} = \frac{1}{d_\mathrm{min}} , \qquad
-20 \log_{10} \lvert S \rvert_\mathrm{max} = -20 \log_{10} d_\mathrm{min}\ \mathrm{dB} , \tag{198}
+20 \log_{10} \lvert S \rvert_\mathrm{max} = -20 \log_{10} d_\mathrm{min}\ \mathrm{dB} , \tag{204}
 $$
 
 since for a loop gain $L$ the sensitivity is $S = 1/(1 + L)$ and $\lvert 1 + L \rvert$ is the distance from $-1$. For a
@@ -9931,7 +10110,7 @@ against the logarithm of the frequency between its two neighbouring frequencies 
 
 $$
 G_s(f) = G_{s,i} + \frac{\log_{10} f - \log_{10} f_i}{\log_{10} f_{i+1} - \log_{10} f_i}\,\bigl(G_{s,i+1} - G_{s,i}\bigr) ,
-\tag{199}
+\tag{205}
 $$
 
 and alike for $\varphi_s$, with none beyond its first and last frequency or next to a point without a value. Overlay
@@ -9940,7 +10119,7 @@ Difference draws
 
 $$
 \Delta G = G - G_s = 20 \log_{10} \frac{\lvert H \rvert}{\lvert H_s \rvert}\ \mathrm{dB} , \qquad
-\Delta\varphi = \bigl((\varphi - \varphi_s + 180^\circ) \bmod 360^\circ\bigr) - 180^\circ , \tag{200}
+\Delta\varphi = \bigl((\varphi - \varphi_s + 180^\circ) \bmod 360^\circ\bigr) - 180^\circ , \tag{206}
 $$
 
 and Ratio draws $\lvert H \rvert / \lvert H_s \rvert = 10^{\Delta G / 20}$ with the same $\Delta\varphi$. The page's check
@@ -9949,13 +10128,13 @@ $10^{1/20} = 1.12$.
 
 **Limit lines.** "Limits…" reads a CSV file of the frequency in Hz, an upper and a lower limit in dB of the
 magnitude's unit as shown; an empty field or a dash is no limit there, a first line of names is skipped, and the
-frequencies must rise. Between two lines a limit runs straight against $\log_{10} f$ as in Eq. (199). The magnitude
+frequencies must rise. Between two lines a limit runs straight against $\log_{10} f$ as in Eq. (205). The magnitude
 checked is the result's own, H1 unsmoothed, in the units chosen, at each measured frequency $f_k$; with $U(f)$ and
 $D(f)$ the upper and lower limits where defined,
 
 $$
 \text{point } k \text{ fails} \iff G_k > U(f_k)\ \text{or}\ G_k < D(f_k) , \qquad
-\text{the run passes} \iff \text{no point fails} . \tag{201}
+\text{the run passes} \iff \text{no point fails} . \tag{207}
 $$
 
 The limits are drawn on the magnitude plot in the error colour, the points that fail are circled, and a line names the
@@ -9966,34 +10145,34 @@ the page's check, limits of 1, 2 and 3 dB up and $-1$, none and $-3$ dB down at 
 
 ### 51.8 What was checked
 
-*Table 100. The checks of the eight additions. All passed on the merged code; the time checks of `core_checks` failed
+*Table 101. The checks of the eight additions. All passed on the merged code; the time checks of `core_checks` failed
 once under load and passed when run again, as before.*
 
 | Check | Program | What it shows | Result |
 |---|---|---|---|
 | Correlation of white noise delayed by +37 and $-120$ frames | `spectrum_extras_checks` | Both forms peak at the delay with height 1 | Lags exact; heights 0.999998 (plain), 1.0005 to 1.006 (phase transform), tolerance 0.03 |
-| The same with independent noise of equal power | `spectrum_extras_checks` | Eq. (186): $1/\sqrt 2$ | 0.7077 against 0.7071 |
-| Low-passed noise delayed by 37 frames | `spectrum_extras_checks`, Figure 141 | The phase transform's peak is narrower | Half-height widths 2 and 28 frames |
+| The same with independent noise of equal power | `spectrum_extras_checks` | Eq. (192): $1/\sqrt 2$ | 0.7077 against 0.7071 |
+| Low-passed noise delayed by 37 frames | `spectrum_extras_checks`, Figure 142 | The phase transform's peak is narrower | Half-height widths 2 and 28 frames |
 | Clipped segments, 5 of 20 at 0.9995 FS | `spectrum_extras_checks` | Left out and counted; all 20 with the test off; the count restarts | 15 averaged, 5 counted; 20 and 0; 0 |
-| The parabola's vertex at 37.3, $-12.75$ and 0 frames; a row without a positive value; a peak at the first lag | `main_check` | Eq. (188) and its limits | Within $6 \times 10^{-7}$ frames; none; $-100$ exactly |
-| The trapezoid of Figure 143; a constant; a sine | `main_check` | Eqs. (193) to (196) in closed form | Levels within $10^{-8}$ FS, times within $10^{-11}$ s; none for the constant and the sine |
+| The parabola's vertex at 37.3, $-12.75$ and 0 frames; a row without a positive value; a peak at the first lag | `main_check` | Eq. (194) and its limits | Within $6 \times 10^{-7}$ frames; none; $-100$ exactly |
+| The trapezoid of Figure 144; a constant; a sine | `main_check` | Eqs. (199) to (202) in closed form | Levels within $10^{-8}$ FS, times within $10^{-11}$ s; none for the constant and the sine |
 | The waveform cases of the reference data | `main_check` against `reference_pulse_reject.py` | The pulse values computed separately in numpy | 1 of 30 channels a pulse train; all agree |
 | The readout's `rejected`, the state's `reject_overload`, the CSV rows and settings, the trace `correlation` | `main_check`, `preview_check`, `files_check` | The reference data, updated for the new keys | All 26 gateway check programs pass |
 | The result header's layout | `layout_check.py` | Each kind's own info starts at byte 152; `SpectrumResultInfo` | 241 comparisons, no problem |
 | The cross box, the clipped frames, the band power, the slices, the pulse rows | `page_logic_check.js` | Sent messages, readouts and drawing | All pass |
-| Store, Difference, Ratio, Overlay; the limits' file and verdict; Nyquist and Nichols | `fra_page_check.js` | Readouts at the cursor, the verdict's text and colour, Eq. (198) | All pass |
+| Store, Difference, Ratio, Overlay; the limits' file and verdict; Nyquist and Nichols | `fra_page_check.js` | Readouts at the cursor, the verdict's text and colour, Eq. (204) | All pass |
 | Every page with the tone through the air, at 1536 × 864 and 1100 × 760 | `render_low_hanging.py`, by eye | Layout and readings while measuring | Read; the FRA result's line, the slices' height, the Nyquist plot's height and the pulse rows for noise were corrected from it |
 
 ### 51.9 Choices made, which the user may change
 
-*Table 101. The choices made in building the eight additions.*
+*Table 102. The choices made in building the eight additions.*
 
 | Choice | Made | Other cases |
 |---|---|---|
-| The clip threshold of Eq. (190) | 0.999 FS on any channel of the stream | Only the pair or channel shown; a threshold the user sets |
+| The clip threshold of Eq. (196) | 0.999 FS on any channel of the stream | Only the pair or channel shown; a threshold the user sets |
 | The lag range | $\pm N/4$ frames, the spectrum row's size | $\pm N/2$ in a row of its own, at twice the values |
 | The phase transform's floor | Bins under $10^{-12}$ of the largest set to zero | A floor relative to the noise, or a weighting between the two forms |
-| What counts as a pulse train, Eq. (196) | Half of the samples within $0.1A$ of a level | Pulse values for every trace, as many oscilloscopes give them; another share |
+| What counts as a pulse train, Eq. (202) | Half of the samples within $0.1A$ of a level | Pulse values for every trace, as many oscilloscopes give them; another share |
 | The duty cycle | None above 100 % | The width over the mean period between rising crossings |
 | The band's bins | Those whose centres lie in the band | The edge bins weighted by the part inside |
 | Where the stored response and the limits live | This browser, for the FRA page | A file on the gateway, shared by every browser |
@@ -10018,7 +10197,7 @@ index $t_j$ (Section 11 of interfaces.md: the edge trigger interpolates its cros
 trigger computes it from the tone's phase). The record of trigger $j$ is the signal at the times
 
 $$
-x_j[i] = x(t_j - P + i) , \qquad i = 0, \ldots, S - 1 , \tag{202}
+x_j[i] = x(t_j - P + i) , \qquad i = 0, \ldots, S - 1 , \tag{208}
 $$
 
 so that sample $P$ of every record lies on its trigger. The linear average of $m$ records and the exponential one with
@@ -10026,7 +10205,7 @@ the time constant $N$ records are, with the weights of the spectrum's averages (
 
 $$
 \bar x_m = \bar x_{m-1} + \frac{x_m - \bar x_{m-1}}{m} \quad (m \le N \text{ or linear}) , \qquad
-\bar x_m = \bar x_{m-1} + \frac{x_m - \bar x_{m-1}}{N} \quad (m > N,\ \text{exponential}) , \tag{203}
+\bar x_m = \bar x_{m-1} + \frac{x_m - \bar x_{m-1}}{N} \quad (m > N,\ \text{exponential}) , \tag{209}
 $$
 
 the first being the plain mean $\frac{1}{m}\sum_{j=1}^m x_j$. If each record is the locked waveform $s[i]$ plus noise
@@ -10034,7 +10213,7 @@ $n_j[i]$ of rms $\sigma$, independent between records, the mean holds $s[i]$ and
 
 $$
 \bar x_m[i] = s[i] + \frac{1}{m}\sum_{j=1}^{m} n_j[i] , \qquad
-\sigma_{\bar x} = \frac{\sigma}{\sqrt m} , \tag{204}
+\sigma_{\bar x} = \frac{\sigma}{\sqrt m} , \tag{210}
 $$
 
 64 records lowering the noise by $20\log_{10}\sqrt{64} = 18.1$ dB and 1024 by 30.1 dB. The exponential average settles
@@ -10050,23 +10229,23 @@ $t_0 = t_j - P$, $\mu = t_0 - \lfloor t_0 \rfloor$ and $H = 16$,
 
 $$
 x_j[i] = \sum_{k=-H+1}^{H} x\bigl[\lfloor t_0 \rfloor + i + k\bigr]\, h(k - \mu) , \qquad
-h(u) = \frac{\sin \pi u}{\pi u} \cdot \frac{I_0\!\bigl(\beta\sqrt{1 - (u/H)^2}\bigr)}{I_0(\beta)} , \tag{205}
+h(u) = \frac{\sin \pi u}{\pi u} \cdot \frac{I_0\!\bigl(\beta\sqrt{1 - (u/H)^2}\bigr)}{I_0(\beta)} , \tag{211}
 $$
 
 a windowed sinc of 32 taps with Kaiser's window, $\beta = 7$, $I_0$ the modified Bessel function of order zero. For a
 component $e^{i 2\pi f n}$ ($f$ in cycles per frame) the result is the wanted $e^{i 2\pi f (t_0 + i)}$ times
 
 $$
-G(f, \mu) = \sum_{k=-H+1}^{H} h(k - \mu)\, e^{\,i 2\pi f (k - \mu)} , \tag{206}
+G(f, \mu) = \sum_{k=-H+1}^{H} h(k - \mu)\, e^{\,i 2\pi f (k - \mu)} , \tag{212}
 $$
 
 whose magnitude lies within 0.003 dB of 1 up to $f = 0.40$ at every shift $\mu$, and is at worst $-0.39$ dB at
-$0.45$ (the gateway's and the engine's checks, Figure 146). Aligning to the nearest frame instead leaves each record
+$0.45$ (the gateway's and the engine's checks, Figure 147). Aligning to the nearest frame instead leaves each record
 shifted by $u_j$, spread evenly over $\pm\tfrac12$ frame, and the average keeps of each component the mean
 $\mathrm{E}\,e^{i 2\pi f u}$:
 
 $$
-\int_{-1/2}^{1/2} e^{\,i 2\pi f u}\, du = \frac{\sin \pi f}{\pi f} , \tag{207}
+\int_{-1/2}^{1/2} e^{\,i 2\pi f u}\, du = \frac{\sin \pi f}{\pi f} , \tag{213}
 $$
 
 $\sin(\pi/4)/(\pi/4) = 0.900$, $-0.91$ dB, at a quarter of the sample rate and $-3.1$ dB at $0.45$, however many records
@@ -10079,7 +10258,7 @@ with the slope $\dot x$ at a time off by about $\sigma_t = \sigma_n/\dot x$, and
 keeps, for Gaussian jitter, $\mathrm{E}\,e^{i 2\pi f \delta} = e^{-(2\pi f \sigma_t)^2/2}$:
 
 $$
-g_\mathrm{jitter}(f) = e^{-(2\pi f \sigma_t)^2 / 2} , \qquad \sigma_t = \frac{\sigma_n}{\dot x} . \tag{208}
+g_\mathrm{jitter}(f) = e^{-(2\pi f \sigma_t)^2 / 2} , \qquad \sigma_t = \frac{\sigma_n}{\dot x} . \tag{214}
 $$
 
 For a tone of amplitude $A$ at $f_0$, $\dot x = 2\pi f_0 A$ at its zero crossing; 0.5 FS at 1 kHz with 0.02 FS of noise
@@ -10087,21 +10266,21 @@ gives $\sigma_t = 0.02/(2\pi \times 1000 \times 0.5) = 6.4\ \mu$s and at 1 kHz $
 10^{-6})^2/2} = 0.9992$, $-0.007$ dB, but at 10 kHz $-0.70$ dB. The generator trigger follows the tone's phase and has
 none of this jitter, so the bubble recommends it for a signal buried in noise.
 
-![Figure 144](figures/framework_tavg_engine.png)
+![Figure 145](figures/framework_tavg_engine.png)
 
-*Figure 144. The chosen design: the engine takes every trigger, copies its record with the margin from the input ring,
+*Figure 145. The chosen design: the engine takes every trigger, copies its record with the margin from the input ring,
 resamples it to its trigger's time and adds it; the scope's slot shows the average reduced to pixels, and slot 9 holds
 it at full rate for the gateway's measurements. Drawing: `scripts_archive/triggered_average/fig_triggered_average.py`.*
 
-![Figure 145](figures/framework_tavg_page.png)
+![Figure 146](figures/framework_tavg_page.png)
 
-*Figure 145. The rejected design: averaging in the page the traces it receives. They are the newest of each poll, not
+*Figure 146. The rejected design: averaging in the page the traces it receives. They are the newest of each poll, not
 every trigger, and reduced to pairs of minimum and maximum for drawing, so that neither the noise nor the alignment
 could be right.*
 
-![Figure 146](figures/framework_tavg_alignment.png)
+![Figure 147](figures/framework_tavg_alignment.png)
 
-*Figure 146. The gain the alignment leaves on the average, Eq. (206) at its worst shift and Eq. (207) for alignment to
+*Figure 147. The gain the alignment leaves on the average, Eq. (212) at its worst shift and Eq. (213) for alignment to
 the nearest frame.*
 
 ### 52.3 The spectrum's vector average
@@ -10111,28 +10290,28 @@ first whole frame at or after the trigger, $\lceil t_j \rceil$, a fraction $d_j 
 late. The vector averages average the frames' complex spectra, each rotated back by that fraction:
 
 $$
-\bar X_k = \frac{1}{m} \sum_{j=1}^{m} X_k^{(j)}\, e^{-i 2\pi k d_j / N} , \tag{209}
+\bar X_k = \frac{1}{m} \sum_{j=1}^{m} X_k^{(j)}\, e^{-i 2\pi k d_j / N} , \tag{215}
 $$
 
-with the weights of Eq. (203) for the exponential one, and the row shows $|\bar X_k|^2$ in the spectrum's scaling. The
+with the weights of Eq. (209) for the exponential one, and the row shows $|\bar X_k|^2$ in the spectrum's scaling. The
 rotation follows from the shift theorem: frame $j$ holds $s(n + d_j)$, whose transform is $S_k\, e^{+i 2\pi k d_j / N}$
-for the component at bin $k$, so that the factor in Eq. (209) brings every frame to the trigger. Since the transform is
+for the component at bin $k$, so that the factor in Eq. (215) brings every frame to the trigger. Since the transform is
 linear, $\bar X_k$ is the transform of the time-averaged frame. With noise of power $\sigma_X^2$ per bin and frame,
 
 $$
-\mathrm{E}\,|\bar X_k|^2 = |S_k|^2 + \frac{\sigma_X^2}{m} , \tag{210}
+\mathrm{E}\,|\bar X_k|^2 = |S_k|^2 + \frac{\sigma_X^2}{m} , \tag{216}
 $$
 
 so the floor of noise not locked to the trigger falls by $10\log_{10} m$ dB, 18.1 dB for 64 frames, while a locked tone
 keeps its level; the power average only steadies the floor at $\sigma_X^2$. Without the rotation the frames would
-disagree by up to a frame in time, which lowers a tone at frequency $f$ as in Eq. (207). The engine's check shows both
-(Table 103). The cross row keeps the average of each frame's products. Peak hold has no vector form, and a vector
+disagree by up to a frame in time, which lowers a tone at frequency $f$ as in Eq. (213). The engine's check shows both
+(Table 104). The cross row keeps the average of each frame's products. Peak hold has no vector form, and a vector
 average needs the triggered frames; the gateway and the engine refuse it otherwise. The averaging line states the fall,
 $10 \log_{10} m_\mathrm{eq}$ dB with $m_\mathrm{eq}$ the equivalent count.
 
 ### 52.4 How it is switched on and shown
 
-*Table 102. The controls and what they send (interfaces.md, Section 31).*
+*Table 103. The controls and what they send (interfaces.md, Section 31).*
 
 | Panel | Control | Sends | Shows |
 |---|---|---|---|
@@ -10149,16 +10328,16 @@ position change, but not when only the plot's width does.
 
 ### 52.5 What was checked
 
-*Table 103. The checks of the triggered averages. All passed.*
+*Table 104. The checks of the triggered averages. All passed.*
 
 | Check | Program | What it shows | Result |
 |---|---|---|---|
-| The interpolation's gain, Eq. (206), at 20 shifts | `triggered_average_checks` | Flat to 0.40 fs; at 0.45 fs | Within 0.0024 dB; loss at most 0.39 dB |
+| The interpolation's gain, Eq. (212), at 20 shifts | `triggered_average_checks` | Flat to 0.40 fs; at 0.45 fs | Within 0.0024 dB; loss at most 0.39 dB |
 | A tone at 0.4 cycles per frame, 64 records at random fractional trigger times | `triggered_average_checks` | The average keeps the tone | Largest error $4.5 \times 10^{-5}$ FS of 0.5 FS |
-| Noise only, 16 and 256 records | `triggered_average_checks` | Eq. (204), times the interpolation's noise gain $\sqrt{\sum h^2} = 0.985$ | Ratios 1.02 and 1.04 against 0.985, within 0.15 |
-| Linear count, exponential weights, hold | `triggered_average_checks` | Eq. (203) | 10 of 15 taken; 2.000 exactly; none taken while held |
-| A tone off the bin grid, 64 frames at random fractions, vector | `triggered_average_checks` | Eq. (209): the level kept; without the rotation lower | 0.00 dB; 1.32 dB lower without |
-| Noise floor, vector against power average, 64 frames | `triggered_average_checks` | Eq. (210), $-10\log_{10}64 = -18.06$ dB | $-18.14$ dB |
+| Noise only, 16 and 256 records | `triggered_average_checks` | Eq. (210), times the interpolation's noise gain $\sqrt{\sum h^2} = 0.985$ | Ratios 1.02 and 1.04 against 0.985, within 0.15 |
+| Linear count, exponential weights, hold | `triggered_average_checks` | Eq. (209) | 10 of 15 taken; 2.000 exactly; none taken while held |
+| A tone off the bin grid, 64 frames at random fractions, vector | `triggered_average_checks` | Eq. (215): the level kept; without the rotation lower | 0.00 dB; 1.32 dB lower without |
+| Noise floor, vector against power average, 64 frames | `triggered_average_checks` | Eq. (216), $-10\log_{10}64 = -18.06$ dB | $-18.14$ dB |
 | Live: a tone with noise through ingest and the live processor, 16 records | `triggered_average_checks` | `RESF_AVERAGED`, `ScopeResultInfo`, slot 9 equal to slot 0, residual $0.2/\sqrt{16} \times 0.985$ | All; residual 0.0476 against 0.0493 FS |
 | Live: the triggered vector spectrum, 16 frames | `triggered_average_checks` | 16 frames, the tone at its level | 16; $-6.024$ against $-6.02$ dBFS |
 | The results mapping of ten slots, slot 9 after slot 8 | `command_checks`, `layout_check.py` | Layout version 5, `ScopeResultInfo` | All; 249 comparisons, no problem |
@@ -10167,7 +10346,7 @@ position change, but not when only the plot's width does.
 
 ### 52.6 Choices made, which the user may change
 
-*Table 104. The choices made in building the triggered averages.*
+*Table 105. The choices made in building the triggered averages.*
 
 | Choice | Made | Other cases |
 |---|---|---|
@@ -10206,7 +10385,7 @@ level relative to its mean are
 
 $$
 R = \sqrt{X^2 + Y^2} , \qquad \theta = \operatorname{atan2}(Y, X) , \qquad y(t) = \frac{R(t)}{\langle R \rangle} - 1 ,
-\tag{211}
+\tag{217}
 $$
 
 with $\langle R \rangle$ the mean over the record. $y$ is the fractional deviation of the gain from the output's digital
@@ -10221,7 +10400,7 @@ of the last bit is $q = 2^{-24} = 5.96 \times 10^{-8}$ FS, 0.10 ppm of the level
 
 $$
 \sigma_q = \frac{q}{\sqrt{12}} = \frac{5.96 \times 10^{-8}\ \text{FS}}{3.46} = 1.72 \times 10^{-8}\ \text{FS} ,
-\tag{212}
+\tag{218}
 $$
 
 0.029 ppm of the level, fifteen times below the smallest scatter found in Section 53.3. The storage does not limit this
@@ -10229,7 +10408,7 @@ record; it would limit a reading steadier than about 0.03 ppm per frame.
 
 ### 53.2 A drift common to both channels, slowing as the interface warms
 
-Figure 147 shows the whole record. Both levels fall by about 120 ppm over the ten minutes: a straight line fitted to
+Figure 148 shows the whole record. Both levels fall by about 120 ppm over the ten minutes: a straight line fitted to
 each gives $-687$ ppm/h for input 1 and $-713$ ppm/h for input 2, and the fall slows from about $-1080$ ppm/h over the
 first 100 s to about $-460$ ppm/h over the last 100 s, a warm-up that had not ended when the record began, 50 minutes
 after the lock-in stream started.
@@ -10238,7 +10417,7 @@ The ratio of the two channels cancels what they share. With $\rho = R_1/R_2$, it
 
 $$
 y_\rho = \frac{\rho}{\langle \rho \rangle} - 1 \approx y_1 - y_2
-\tag{213}
+\tag{219}
 $$
 
 to first order in $y$. Its drift is $+26$ ppm/h, 3.7 % of the common drift of $-700$ ppm/h, and its change over the
@@ -10246,15 +10425,15 @@ record 38 ppm peak to peak against 116 and 126 ppm for the channels. The drift t
 share, the interface's converters, references, supply and temperature, and not to the parts of the left or the right
 channel alone.
 
-![Figure 147](figures/framework_lockin_stab_record.png)
+![Figure 148](figures/framework_lockin_stab_record.png)
 
-*Figure 147. The ten-minute record: each input's level relative to its mean, and the ratio of the two levels, from the
+*Figure 148. The ten-minute record: each input's level relative to its mean, and the ratio of the two levels, from the
 lock-in's frames at 10 Sa/s. Topping E2x2, headphone output to the instrument inputs, 1 kHz, four filter sections of
-0.1 s. The shaded minute is drawn in Figure 148. Script: `scripts_archive/lockin_gain_stability.py`.*
+0.1 s. The shaded minute is drawn in Figure 149. Script: `scripts_archive/lockin_gain_stability.py`.*
 
 ### 53.3 The short excursions that look like pepper noise are changes of one channel's gain
 
-On the Lock-in page's strip chart the level shows sharp, sparse spikes up and down. Figure 148 shows one minute of both
+On the Lock-in page's strip chart the level shows sharp, sparse spikes up and down. Figure 149 shows one minute of both
 levels with a straight line fitted over the minute removed from each, and the two phases on the same scale, a
 microradian of phase drawn as high as a part per million of level. Over that minute the level varies by 2.1 and
 2.2 ppm rms, the phase by 36 and 47 nrad rms.
@@ -10272,7 +10451,7 @@ and 9 down. Three observations place them.
 
   $$
   h(3\tau) = \frac{27\tau^3 e^{-3}}{6\tau^4} = \frac{4.5\,e^{-3}}{\tau} = \frac{0.224}{0.1\ \text{s}} = 2.24\ \text{s}^{-1} ,
-  \tag{214}
+  \tag{220}
   $$
 
   2.18 s⁻¹ with the two means, at a width of 0.42 s at half height. A pulse of 0.3 s comes out 0.47 s wide and one of
@@ -10284,7 +10463,7 @@ and 9 down. Three observations place them.
 
   $$
   \frac{\delta R}{R} = \varepsilon \cos\psi , \qquad \delta\theta = \varepsilon \sin\psi ,
-  \tag{215}
+  \tag{221}
   $$
 
   both of rms $\varepsilon/\sqrt{2}$ over random angles. At the excursions the phase moved by a median 0.016, and at most
@@ -10293,7 +10472,7 @@ and 9 down. Three observations place them.
 - **They belong to one channel.** No excursion of one input lies within 1 s of an excursion of the other, and the two
   inputs' residuals correlate by 0.06. Input 2's fourteen fall between 193 and 440 s of the record, none in its first
   193 s or its last 160 s, and input 2 also stepped down by 14.3 ppm within half a second at 359 s and stayed there
-  (Figure 147). Input 1 shows no such step.
+  (Figure 148). Input 1 shows no such step.
 
 The pepper noise is thus an intermittent process in the gain of one channel's own parts, with short excursions in both
 directions and an occasional lasting step, as a burst ("popcorn") process in a gain-setting part would produce; this
@@ -10302,9 +10481,9 @@ input side, in input 2, would be settled by swapping the two cables: excursions 
 output. Their true length and shape would show in a recording at the full sample rate, demodulated afterwards, or in
 the lock-in with a time constant of a few milliseconds and an output rate to match.
 
-![Figure 148](figures/framework_lockin_stab_minute.png)
+![Figure 149](figures/framework_lockin_stab_minute.png)
 
-*Figure 148. One minute of the record, from 391 s, each trace with its own straight-line fit over the minute removed:
+*Figure 149. One minute of the record, from 391 s, each trace with its own straight-line fit over the minute removed:
 the level of input 1 and of input 2, and the phase of both, on one scale (ppm for the level, µrad for the phase). The
 markers show the excursions beyond six robust standard deviations of the residual from a 2 s running median. The level
 varies by 2.1 and 2.2 ppm rms, the phase by 36 and 47 nrad rms. Script: `scripts_archive/lockin_gain_stability.py`.*
@@ -10318,13 +10497,13 @@ $N = 6001$ values and $\tau = m\tau_0$, the overlapping estimate is
 
 $$
 \sigma_y^2(\tau) = \frac{1}{2\,(N - 2m)\,\tau^2} \sum_{j=1}^{N-2m} \left(x_{j+2m} - 2x_{j+m} + x_j\right)^2
-\tag{216}
+\tag{222}
 $$
 
 [N1, Section 5.2.4, Eq. (11), p. 16]. On logarithmic axes a slope of $\tau^{-1/2}$ is white noise of the level,
 $\tau^{0}$ flicker ($1/f$) noise, $\tau^{+1/2}$ a random walk and $\tau^{+1}$ a linear drift [N1, Figure 3(a), p. 10;
 p. 12]. The script checks its code on synthetic white noise, which gives $\sigma_0/\sqrt{m}$ within its statistical
-error, and on a linear drift, which gives Eq. (217) to $10^{-14}$. The error bars of Figure 149 are 68 % intervals from
+error, and on a linear drift, which gives Eq. (223) to $10^{-14}$. The error bars of Figure 150 are 68 % intervals from
 the chi-square distribution [N1, Eq. (12), p. 17] with the degrees of freedom of flicker noise [N1, Table 5, p. 40]:
 $\pm 1$ % at 0.1 s, $-6$ to $+7$ % at 6 s, and 0.76 to 1.94 times the value at 150 s, where the record holds only four
 intervals.
@@ -10334,13 +10513,13 @@ A linear drift $y = a + Dt$ makes the means over neighbouring intervals differ b
 $$
 \sigma_y^2(\tau) = \tfrac{1}{2}\left\langle(\bar y_{k+1} - \bar y_k)^2\right\rangle = \tfrac{1}{2}D^2\tau^2 , \qquad
 \sigma_y(\tau) = \frac{|D|\,\tau}{\sqrt{2}} .
-\tag{217}
+\tag{223}
 $$
 
 With the common drift $D = -0.1945$ ppm/s ($-700$ ppm/h) this is 0.14 ppm at 1 s, 1.38 ppm at 10 s and 13.8 ppm at
-100 s, the dotted line of Figure 149.
+100 s, the dotted line of Figure 150.
 
-The level's deviation (Figure 149, left) reads in three parts.
+The level's deviation (Figure 150, left) reads in three parts.
 
 - **Below 1 s the curve is the filter's.** The four sections' impulse response peaks at 0.30 s and is 0.41 s wide at
   half height, and their step response reaches 99 % at 1.0 s, so frames closer than about a second average overlapping
@@ -10359,7 +10538,7 @@ The level's deviation (Figure 149, left) reads in three parts.
   $$
   h_{-1} = \frac{\sigma_y^2}{2\ln 2} , \qquad
   \mathcal{L}_\mathrm{AM}(f) = 10\log_{10}\frac{S_a(f)}{2} = 10\log_{10}\frac{h_{-1}}{2f} .
-  \tag{218}
+  \tag{224}
   $$
 
   With the linear drift removed, $\sigma_y(2\ \text{s}) = 1.10$ ppm for input 1 gives
@@ -10368,17 +10547,17 @@ The level's deviation (Figure 149, left) reads in three parts.
   itself (Welch's method, segments of 100 s) agrees: $f\,S_a(f)$ has the medians $8.2 \times 10^{-13}$ and
   $1.7 \times 10^{-12}$ from 0.02 to 0.3 Hz, though its slope, $-1.3$ and $-1.6$, is steeper than flicker's $-1$, a
   share of random walk or of the drift's curvature. Above about 0.5 Hz the filter hides the spectrum.
-- **Beyond 10 s the common drift dominates.** As measured, both inputs approach Eq. (217) from about 20 s on: 4.6 and
+- **Beyond 10 s the common drift dominates.** As measured, both inputs approach Eq. (223) from about 20 s on: 4.6 and
   5.3 ppm at 30 s against its 4.1 ppm, and 17.0 and 16.8 ppm at 114 s against its 15.7 ppm. With a straight line removed from each, input 1 has 1.5 ppm at 10 s and 7.0 ppm at 114 s, input 2
   2.3 and 5.2 ppm; what remains there is the drift's curvature and a slower wander, from only four or five intervals.
 
 The ratio of the two inputs (green) is noisier than either input below 10 s, since their short-term fluctuations are
-largely independent, and much steadier beyond, since their drift is common. For $y_\rho \approx y_1 - y_2$ (Eq. 213),
+largely independent, and much steadier beyond, since their drift is common. For $y_\rho \approx y_1 - y_2$ (Eq. 219),
 with a correlation $c$ between the two inputs' fluctuations at the averaging time $\tau$,
 
 $$
 \sigma_\rho^2(\tau) = \sigma_1^2 + \sigma_2^2 - 2\,c\,\sigma_1\sigma_2 ,
-\tag{219}
+\tag{225}
 $$
 
 and the measured deviations give $c = 0.15$ at 1.1 s ($\sigma_\rho = 1.52$ ppm, against 1.64 ppm for independent
@@ -10392,7 +10571,7 @@ neighbouring means then differ by $\pm a/\tau$ with the probability $2\lambda\ta
 
 $$
 \sigma_y^2(\tau) = \tfrac{1}{2} \cdot 2\lambda\tau \cdot \left(\frac{a}{\tau}\right)^2 = \frac{\lambda\,a^2}{\tau} .
-\tag{220}
+\tag{226}
 $$
 
 Input 2's fourteen in 600 s, $\lambda = 0.0233$ s⁻¹ with an rms area of 1.99 ppm s, give 0.30 ppm at 1 s and 0.10 ppm
@@ -10400,11 +10579,11 @@ at 10 s. Cutting them out of the record, each replaced by a straight line from 0
 lowers input 2's deviation from 1.28 to 1.19 ppm at 1 s and from 1.81 to 1.75 ppm at 3 s, and leaves 2.71 ppm at 10 s:
 input 2 is less steady than input 1 mainly through its twice larger flicker level, not through the excursions.
 
-![Figure 149](figures/framework_lockin_stab_adev.png)
+![Figure 150](figures/framework_lockin_stab_adev.png)
 
-*Figure 149. Overlapping Allan deviation (Eq. 216) of the level (left) and of the phase (right) of input 1 (left
+*Figure 150. Overlapping Allan deviation (Eq. 222) of the level (left) and of the phase (right) of input 1 (left
 channel) and input 2 (right channel), of the ratio of the two levels and of the difference of the two phases; dashed,
-each input's level with its straight-line drift removed; dotted, the common drift as Eq. (217). Below 1 s (shaded) the
+each input's level with its straight-line drift removed; dotted, the common drift as Eq. (223). Below 1 s (shaded) the
 lock-in's filter shapes the curves. Error bars: 68 % intervals with the degrees of freedom of flicker noise [N1, Table
 5]. Script: `scripts_archive/lockin_gain_stability.py`.*
 
@@ -10416,7 +10595,7 @@ the frequency $f$ is a change of the path's delay by
 
 $$
 \delta t = \frac{\delta\theta}{2\pi f} = \frac{24 \times 10^{-9}\ \text{rad}}{2\pi \times 1000\ \text{Hz}} = 3.8\ \text{ps}
-\tag{221}
+\tag{227}
 $$
 
 for input 1 at 1 s, and 2.3 ps at 10 s; input 2 has 4.6 and 3.7 ps. Input 2's phase drifts by $+38.6$ nrad/min
@@ -10426,7 +10605,7 @@ instead turn the phase at $2\pi f$ times their fractional frequency difference: 
 
 ### 53.6 What the record says about measurements with this interface
 
-Table 105 collects the numbers.
+Table 106 collects the numbers.
 
 - **Over seconds,** a level read with the lock-in at $\tau = 0.1$ s is repeatable to about 1 ppm on input 1 and 1.5 ppm
   on input 2: averages over 1 s differ from the next by $\sqrt{2}\,\sigma_y = 1.4$ and 1.9 ppm rms. Averaging longer
@@ -10437,12 +10616,12 @@ Table 105 collects the numbers.
   and mostly on input 2; they add about 0.3 ppm to its deviation at 1 s.
 - **The phase** holds to 15 to 30 nrad, 2 to 5 ps of delay at 1 kHz, from seconds to minutes; input 2's path delay
   drifts by 6 ps/min.
-- **The stream's 32-bit values** (Eq. 212) are fifteen times finer than the smallest scatter.
+- **The stream's 32-bit values** (Eq. 218) are fifteen times finer than the smallest scatter.
 
 Still open: a record over hours from a cold start would show when the drift ends; the cable swap and a recording at the
 full rate would locate the excursions and show their shape.
 
-*Table 105. The loopback's numbers: each input's level relative to its mean, the ratio of the levels and the difference
+*Table 106. The loopback's numbers: each input's level relative to its mean, the ratio of the levels and the difference
 of the phases, from the record of Section 53.1.*
 
 | Quantity | Input 1 (left channel) | Input 2 (right channel) | Ratio or difference |
@@ -10467,24 +10646,24 @@ The same wiring and settings were recorded again with the headphone output's vol
 is `research_records/lockin_stability/lockin_stream-20261213-013543.csv`; its output is
 `research_records/lockin_gain_stability_lowgain_output.txt`). It has 9018 frames, 902 s without a gap, beginning 1210 s
 after the lock-in stream started, and was analysed by the same script with the suffix `lowgain`
-(`python lockin_gain_stability.py <csv> lowgain`; the length of the record and the place of the minute of Figure 149c are
+(`python lockin_gain_stability.py <csv> lowgain`; the length of the record and the place of the minute of Figure 150c are
 taken from the data, and the figures take the suffix). The demodulators are as in Section 53.1, with the same noise
 bandwidth of 0.757 Hz. The levels are $R_1 = 0.335466$ and $R_2 = 0.334415$ FS rms, $-6.48$ and $-6.50$ dBFS (the sine's
 peak at 0.474 and 0.473 of full scale), 5 dB below the first record, and the ratio is now $1.003144$ ($+0.027$ dB): input
 1 has 0.31 % *more* gain than input 2, where it had 0.48 % less. The phases are $+0.25$ and $+0.17$ µrad. A step of the last bit
-is $q = 2^{-25} = 2.98 \times 10^{-8}$ FS at this level, 0.089 ppm of it, and Eq. (212) gives 0.026 ppm, still far below the
+is $q = 2^{-25} = 2.98 \times 10^{-8}$ FS at this level, 0.089 ppm of it, and Eq. (218) gives 0.026 ppm, still far below the
 smallest scatter.
 
-**What changed.** Table 105a puts the two records side by side.
+**What changed.** Table 106a puts the two records side by side.
 
 - **The warm-up trend is gone, and with it the shared drift.** The straight-line drift is $-134$ ppm/h on input 1 and
   $+0.4$ ppm/h on input 2, against $-687$ and $-713$ ppm/h. Both channels fell together before; now they move
   separately, so the ratio no longer cancels anything: its drift is $-134$ ppm/h, 201 % of the common drift of $-67$ ppm/h
   (it was 3.7 %), and its change over the record, 71 ppm peak to peak, is larger than either channel's (53 and 56 ppm).
-  The two inputs' level deviations are uncorrelated at long times: $c = -0.25$ at 127 s from Eq. (219), where it was 0.92
+  The two inputs' level deviations are uncorrelated at long times: $c = -0.25$ at 127 s from Eq. (225), where it was 0.92
   at 114 s. A drift that two channels share is the interface's (converters, references, supply); what they do not share
   here is at the level of each channel's own path. The first 100 s fall by $-488$ ppm/h on input 1 and the last 100 s by
-  $-1151$ ppm/h on input 2, so the trends are slow wanders over a few minutes (Figure 149a), not one steady drift.
+  $-1151$ ppm/h on input 2, so the trends are slow wanders over a few minutes (Figure 150a), not one steady drift.
 - **The short-term scatter did not improve; it is about 1.3 to 1.5 times larger.** The Allan deviation at 1 s is 1.43,
   1.62 and 1.96 ppm for input 1, input 2 and the ratio (0.97, 1.32 and 1.52 before); at 10 s it is 2.0, 3.0 and 3.1 ppm (2.0,
   2.7 and 2.5). The level's spectrum between 0.02 and 0.3 Hz slopes as $-1.32$ and $-1.57$ (flicker is $-1$), the flicker
@@ -10497,7 +10676,7 @@ smallest scatter.
 - **Beyond 100 s the curve flattens instead of rising.** The first record's deviation climbed to 17 ppm at 114 s with the
   warm-up drift; here it reaches 5.1, 5.7 and 8.6 ppm at 127 s and then falls (5.6, 5.1 and 6.7 ppm at 225 s), the mark of
   a wander with a time scale of minutes rather than a drift. With the straight line removed the values are 3.8, 5.7 and 7.4
-  ppm at 127 s. The drift as an Allan deviation, Eq. (217), would give only 1.3 ppm at 100 s: it explains little of
+  ppm at 127 s. The drift as an Allan deviation, Eq. (223), would give only 1.3 ppm at 100 s: it explains little of
   this record.
 - **The excursions are fewer and, but for the first minute, similar in size.** Beyond six robust standard deviations
   there are 6 on input 1 and 8 on input 2 in 902 s, against 2 and 14 in 600 s (input 2's rate is 0.009 per second, from
@@ -10515,21 +10694,21 @@ smallest scatter.
   clock or of the reference of the demodulators, not of one channel's path. The phase difference's deviation is the
   first record's order at 10 s (35 against 17 nrad) and grows beyond.
 
-![Figure 149a](figures/framework_lockin_stab_record_lowgain.png)
+![Figure 150a](figures/framework_lockin_stab_record_lowgain.png)
 
-*Figure 149a. The 902 s record at the lower volume: each input's level relative to its mean and the ratio of the two,
-as Figure 147. Script: `scripts_archive/lockin_gain_stability.py`.*
+*Figure 150a. The 902 s record at the lower volume: each input's level relative to its mean and the ratio of the two,
+as Figure 148. Script: `scripts_archive/lockin_gain_stability.py`.*
 
-![Figure 149b](figures/framework_lockin_stab_adev_lowgain.png)
+![Figure 150b](figures/framework_lockin_stab_adev_lowgain.png)
 
-*Figure 149b. The Allan deviations of the level and of the phase of the second record, as Figure 149.*
+*Figure 150b. The Allan deviations of the level and of the phase of the second record, as Figure 150.*
 
-![Figure 149c](figures/framework_lockin_stab_minute_lowgain.png)
+![Figure 150c](figures/framework_lockin_stab_minute_lowgain.png)
 
-*Figure 149c. A minute of the second record (t = 586 to 646 s of the record), each trace with its straight line
-removed, as Figure 148: the level's rms is 3.2 and 3.8 ppm, the phase's 49 and 81 nrad.*
+*Figure 150c. A minute of the second record (t = 586 to 646 s of the record), each trace with its straight line
+removed, as Figure 149: the level's rms is 3.2 and 3.8 ppm, the phase's 49 and 81 nrad.*
 
-*Table 105a. The second record's numbers against the first's (Table 105), input 1 / input 2 / ratio or difference.*
+*Table 106a. The second record's numbers against the first's (Table 106), input 1 / input 2 / ratio or difference.*
 
 | Quantity | First record (600 s) | Second record (902 s) |
 |---|---|---|
@@ -10570,7 +10749,7 @@ The memory history keeps every frame of the lock-in stream with all 16 channels 
 takes
 
 $$
-B_{\mathrm{mem}} = 72\ \mathrm{B} \times T f_{\mathrm{out}} . \tag{222}
+B_{\mathrm{mem}} = 72\ \mathrm{B} \times T f_{\mathrm{out}} . \tag{228}
 $$
 
 At the default output rate $f_{\mathrm{out}} = 100$ Sa/s, 10 h ($T = 36\,000$ s) give
@@ -10582,7 +10761,7 @@ files on disk keep only the demodulators that have values, $n_{\mathrm{d}}$ of t
 
 $$
 B_{\mathrm{disk}} = 8\ \mathrm{B} \times n_{\mathrm{d}}\, T f_{\mathrm{out}} + 48\ \mathrm{B} \times N_{\mathrm{b}} ,
-\qquad N_{\mathrm{b}} \approx \frac{T}{10\ \mathrm{s}} , \tag{223}
+\qquad N_{\mathrm{b}} \approx \frac{T}{10\ \mathrm{s}} , \tag{229}
 $$
 
 where $N_{\mathrm{b}}$ is the number of blocks, one for every 10 s of the stream while the batches are short. With one
@@ -10592,33 +10771,33 @@ demodulator, 10 h take $8 \times 1 \times 36\,000 \times 100 + 48 \times 3600 = 
 $\bar L$ bytes a row:
 
 $$
-B_{\mathrm{csv}} = \bar L \times T f_{\mathrm{out}} , \qquad \bar L = 35.9\ \mathrm{B} \ \text{for one demodulator} , \tag{224}
+B_{\mathrm{csv}} = \bar L \times T f_{\mathrm{out}} , \qquad \bar L = 35.9\ \mathrm{B} \ \text{for one demodulator} , \tag{230}
 $$
 
 where $\bar L$ was measured by formatting 200 000 rows of a lock-in output of about 1 mFS with noise exactly as the
 gateway formats them (the time, then X and Y in the shortest digits that read back to each 32-bit value, Section
 54.4; written in full, as the 64-bit number each value widens to, a row would take 53.5 B). A history of 10 h of one
 demodulator is a CSV of $35.9 \times 3.6 \times 10^{6} = 1.29 \times 10^{8}$ B, 129 MB, and one of 1000 h is 12.9 GB.
-Figure 152 shows the four sizes against $T$. The files
+Figure 153 shows the four sizes against $T$. The files
 fit on any disk the data folder is on; the CSV of a very long history is large enough that downloading it takes
 minutes.
 
-![Figure 150](figures/framework_lkh_disk.png)
+![Figure 151](figures/framework_lkh_disk.png)
 
-*Figure 150. The chosen design: the gateway's reader gathers the lock-in stream's frames into blocks, writes each
+*Figure 151. The chosen design: the gateway's reader gathers the lock-in stream's frames into blocks, writes each
 block to the newest segment file in the data folder, and deletes whole segments older than the length kept; Save CSV
 streams the header and the rows from the files. The memory ring keeps the last ten minutes for snapshots and serves
 Save CSV only when the files cannot be written.*
 
-![Figure 151](figures/framework_lkh_memory.png)
+![Figure 152](figures/framework_lkh_memory.png)
 
-*Figure 151. The rejected design: the memory ring stretched to the whole length. It needs every channel of every frame
-in memory, Eq. (222), and Save CSV would build the whole file in memory before sending it.*
+*Figure 152. The rejected design: the memory ring stretched to the whole length. It needs every channel of every frame
+in memory, Eq. (228), and Save CSV would build the whole file in memory before sending it.*
 
-![Figure 152](figures/framework_lkh_storage.png)
+![Figure 153](figures/framework_lkh_storage.png)
 
-*Figure 152. The size of a history of length $T$ at 100 Sa/s: the memory ring, Eq. (222); the files with eight and
-with one demodulator, Eq. (223); and the CSV of one demodulator, Eq. (224), with its measured row length.*
+*Figure 153. The size of a history of length $T$ at 100 Sa/s: the memory ring, Eq. (228); the files with eight and
+with one demodulator, Eq. (229); and the CSV of one demodulator, Eq. (230), with its measured row length.*
 
 ### 54.2 The files and their blocks
 
@@ -10632,11 +10811,11 @@ $r_{\mathrm{idx}}$. Frames are gathered in memory into a block and written when 
 (or a tenth of the length kept, when that is shorter, at least 1 s), or holds 4 MB of values. A batch that the reader
 takes is never split between blocks. A batch with another step or rate, a gap in the indices (frames that the reader
 missed), or a demodulator with values that the block does not hold begins a new block. Each block is written as the
-header of Table 106 and then, frame by frame, X and Y of each demodulator in its mask as 32-bit floats, NaN where a
+header of Table 107 and then, frame by frame, X and Y of each demodulator in its mask as 32-bit floats, NaN where a
 demodulator had no value. A segment spans at most an hour of the time base, or a tenth of the length kept when that
 is shorter, so that the history is trimmed by deleting whole files.
 
-*Table 106. The header of a block, 48 bytes, little-endian.*
+*Table 107. The header of a block, 48 bytes, little-endian.*
 
 | Bytes | Field | Meaning |
 |---|---|---|
@@ -10655,7 +10834,7 @@ The history holds the frames within $T$ of the newest, both ends included, as th
 them: with $k_{\mathrm{last}}$ the newest frame's index, a frame at index $k$ is kept when
 
 $$
-k \ge k_{\mathrm{last}} - \operatorname{round}(T\, r_{\mathrm{idx}}) , \tag{225}
+k \ge k_{\mathrm{last}} - \operatorname{round}(T\, r_{\mathrm{idx}}) , \tag{231}
 $$
 
 with the output rate in place of $r_{\mathrm{idx}}$ when the index counts frames. At a steady output rate this is
@@ -10699,15 +10878,15 @@ are separate buffers, each keeping its own points, and that clearing one leaves 
 
 ### 54.6 What was checked
 
-*Table 107. The checks of the history on disk. All passed.*
+*Table 108. The checks of the history on disk. All passed.*
 
 | Check | Program | What it shows | Result |
 |---|---|---|---|
 | Nothing written while the history is off | `lockin_disk_check` | No file, no frame, no view | As expected |
-| Rows from the files, a demodulator without values | `lockin_disk_check` | The rows, empty cells, the bytes of Table 106 and Eq. (223), the first pass's indices | All equal |
+| Rows from the files, a demodulator without values | `lockin_disk_check` | The rows, empty cells, the bytes of Table 107 and Eq. (229), the first pass's indices | All equal |
 | A new demodulator with values | `lockin_disk_check` | A block of its own | Bytes $48 + 80 \times 16 + 48 + 20 \times 16$ |
 | Clear while a download reads | `lockin_disk_check` | The file deleted at the end of the download | As expected |
-| 10 s kept at 100 Sa/s | `lockin_disk_check` | Eq. (225): 1001 frames, the oldest at index 1999; whole segments deleted | 1001 frames, 7 files, as worked out in the check |
+| 10 s kept at 100 Sa/s | `lockin_disk_check` | Eq. (231): 1001 frames, the oldest at index 1999; whole segments deleted | 1001 frames, 7 files, as worked out in the check |
 | The output rate rising and falling by capture index | `lockin_disk_check` | The history kept across both changes, the times on one base | 310 frames, rows at 2.0 s and 2.5 s |
 | What starts it again | `lockin_disk_check` | Index going back, another index rate, another rate by the frame's index, another folder, an earlier run's files | Each as expected; a file that is not a segment stays |
 | A folder that cannot be written | `lockin_disk_check` | An error said, no view | As expected |
@@ -10723,7 +10902,7 @@ history takes.
 
 ### 54.7 Choices made, which the user may change
 
-*Table 108. The choices made in building the history on disk.*
+*Table 109. The choices made in building the history on disk.*
 
 | Choice | Made | Other cases |
 |---|---|---|
@@ -10757,7 +10936,7 @@ and the CSV built from them would be a string of several gigabytes: a browser ta
 it. The gateway writes each value as a record of 24 bytes (Section 55.3), so the files take
 
 $$
-B_{\mathrm{files}} = 24\ \mathrm{B} \times n_{\mathrm{tr}}\, \frac{T}{\Delta t} , \tag{231}
+B_{\mathrm{files}} = 24\ \mathrm{B} \times n_{\mathrm{tr}}\, \frac{T}{\Delta t} , \tag{237}
 $$
 
 where $n_{\mathrm{tr}}$ is the number of traces logged and $\Delta t$ the interval between values. For two traces at
@@ -10765,31 +10944,31 @@ $\Delta t = 0.1$ s, 10 h ($T = 36\,000$ s) take $24 \times 2 \times 36\,000 / 0.
 1000 h take $1.73 \times 10^{9}$ B, 1.7 GB. The CSV that Save CSV streams from them writes a row per value:
 
 $$
-B_{\mathrm{csv}} = \bar L \times n_{\mathrm{tr}}\, \frac{T}{\Delta t} , \qquad \bar L = 98.6\ \mathrm{B} , \tag{232}
+B_{\mathrm{csv}} = \bar L \times n_{\mathrm{tr}}\, \frac{T}{\Delta t} , \qquad \bar L = 98.6\ \mathrm{B} , \tag{238}
 $$
 
 where $\bar L$ was measured by formatting 100 000 rows as the gateway writes them, for the RMS level and the A-weighted
 Fast level of channel 1 (the time in UTC with milliseconds, the seconds from the first value, the trace's title in
 quotes, 58 characters for the sound level, the value as JavaScript writes a 64-bit number, and the unit). Two traces
-make a CSV of $98.6 \times 7.2 \times 10^{5} = 7.1 \times 10^{7}$ B, 71 MB, for 10 h, and 7.1 GB for 1000 h. Figure 156
+make a CSV of $98.6 \times 7.2 \times 10^{5} = 7.1 \times 10^{7}$ B, 71 MB, for 10 h, and 7.1 GB for 1000 h. Figure 157
 shows both against $T$, with the hour the page kept before shaded.
 
-![Figure 154](figures/framework_mlog_disk.png)
+![Figure 155](figures/framework_mlog_disk.png)
 
-*Figure 154. The chosen design: the Meters pages name their trend traces; the gateway takes each trace's value from the
+*Figure 155. The chosen design: the Meters pages name their trend traces; the gateway takes each trace's value from the
 meters and readout messages it sends to the pages, by the page's own rules, gathers the records and writes them to
 segment files in the data folder, deleting whole segments older than the length kept; Save CSV streams them, converted
 as the page shows the values. The trend plot keeps its own hour in the tab.*
 
-![Figure 155](figures/framework_mlog_page.png)
+![Figure 156](figures/framework_mlog_page.png)
 
-*Figure 155. The rejected design, as the page worked before: every value of the length held in arrays in the browser
+*Figure 156. The rejected design, as the page worked before: every value of the length held in arrays in the browser
 tab, lost on a reload or a close, and the CSV built whole in the tab.*
 
-![Figure 156](figures/framework_mlog_storage.png)
+![Figure 157](figures/framework_mlog_storage.png)
 
-*Figure 156. The size of a log of length $T$ for two traces at the default interval of 100 ms: the files, Eq. (231),
-and the CSV, Eq. (232), with its measured row length. The shaded hour is what the page kept before.*
+*Figure 157. The size of a log of length $T$ for two traces at the default interval of 100 ms: the files, Eq. (237),
+and the CSV, Eq. (238), with its measured row length. The shaded hour is what the page kept before.*
 
 ### 55.2 What the gateway logs
 
@@ -10810,7 +10989,7 @@ is being saved, both also go on with every page closed, for the traces of the la
 
 Once the page has started saving (Section 56; off when the gateway starts), the gateway writes the log to segment
 files `seg-N.mlg` in a folder `meters_log` of the data folder
-(`gateway/src/meters_log.h` and `.cpp`), as records of Table 111. Records are gathered in memory and written when they
+(`gateway/src/meters_log.h` and `.cpp`), as records of Table 112. Records are gathered in memory and written when they
 span 10 s, or a tenth of the length kept when that is shorter, or reach 4 MB. A segment spans at most an hour, or a
 tenth of the length kept, so that the log is trimmed by deleting whole files. The log holds the records within $T$ of
 the newest, both ends included. The state's count of the values kept counts the oldest segment, part of which may be
@@ -10819,7 +10998,7 @@ within $T$. A new data folder and Clear CSV start the log again; the files left 
 deleted when the log is first used, so the log does not survive a restart of the gateway. If a file cannot be created
 or written, the gateway stops writing, the state's `error` says why, and Save CSV writes the hour the page holds.
 
-*Table 111. A record of the meters log, 24 bytes, little-endian.*
+*Table 112. A record of the meters log, 24 bytes, little-endian.*
 
 | Bytes | Field | Meaning |
 |---|---|---|
@@ -10852,7 +11031,7 @@ CSV all say that the trend plot and the gateway's log are separate buffers, each
 
 ### 55.6 What was checked
 
-*Table 112. The checks of the meters log. All passed.*
+*Table 113. The checks of the meters log. All passed.*
 
 | Check | Program | What it shows | Result |
 |---|---|---|---|
@@ -10869,7 +11048,7 @@ Not checked: the log written by the running gateway from a live engine.
 
 ### 55.7 Choices made, which the user may change
 
-*Table 113. The choices made in building the meters log.*
+*Table 114. The choices made in building the meters log.*
 
 | Choice | Made | Other cases |
 |---|---|---|
@@ -10892,7 +11071,7 @@ states, what the buttons send, and the checks. The contract is in interfaces.md,
 ### 56.1 The states and what Save CSV gives in each
 
 Saving is off when the gateway starts, and nothing is written to the data folder until a page's Start saving
-(Figure 157). While saving, every frame of the lock-in stream, or every value of the trend's traces, goes to disk as
+(Figure 158). While saving, every frame of the lock-in stream, or every value of the trend's traces, goes to disk as
 Sections 54 and 55 describe. Stop saving writes what was gathered in memory and keeps the files; Save CSV then gives
 that recording, and the length kept is still counted back from its newest frame, so nothing ages out while saving is
 stopped. Start saving again appends to the same files, and the CSV shows the time the stream ran unsaved as a gap,
@@ -10902,9 +11081,9 @@ recorded, Save CSV gives the recent buffer: the lock-in's last 10 minutes from t
 trend's last hour from the page. Saving is a setting of the gateway, the same for every page; it is not kept when the
 gateway stops.
 
-![Figure 157](figures/framework_rec_states.png)
+![Figure 158](figures/framework_rec_states.png)
 
-*Figure 157. Saving to disk as the user's choice: off when the gateway starts; Start saving writes to the data folder;
+*Figure 158. Saving to disk as the user's choice: off when the gateway starts; Start saving writes to the data folder;
 Stop saving keeps the recording for Save CSV; Start saving again continues it, with a gap; Clear CSV deletes it.*
 
 ### 56.2 The buttons
@@ -10919,7 +11098,7 @@ saving again continues it with a gap.
 
 ### 56.3 What was checked
 
-*Table 114. The checks of saving as the user's choice. All passed.*
+*Table 115. The checks of saving as the user's choice. All passed.*
 
 | Check | Program | What it shows | Result |
 |---|---|---|---|
@@ -10951,7 +11130,7 @@ ended the recording. The user asked that saving go on regardless. While saving i
 
 With saving off, nothing changes: the bank follows the pages, and a closed page's traces leave the log. The bank
 running without a page costs the engine what it costs with a page, 5.5 % of its time on a mini PC at default
-settings (interfaces.md, Section 19.3), for as long as saving is on. Table 114's rows marked Section 56.4 give the
+settings (interfaces.md, Section 19.3), for as long as saving is on. Table 115's rows marked Section 56.4 give the
 checks; the gateway with a live engine and every page closed is not checked yet (the user tests it later).
 
 ## 57. The stepped sine with any number of points, and the other limits a user can hit
@@ -11012,7 +11191,7 @@ $-3.3 \times 10^{-6}$°. B, which first saw only the newest window, and C both e
 **The limits the user picked.** From the overview the user chose to remove the FRA's and the Impedance page's step
 timing, frequency and level ranges and sweep and sequence lengths; the main page's setting caps; the generator's; the
 Sweeps page's; and, of the fixed buffers, to enlarge the scope's span ten times (to 10 s), its points sixteen times
-(to 131072) and the spectrum's FFT two times (to 524288), the other buffers staying. Table 117 lists what changed and
+(to 131072) and the spectrum's FFT two times (to 524288), the other buffers staying. Table 118 lists what changed and
 the bound each keeps. Two of the old caps turned out to guard something real, and the guard was kept where the cost
 arises rather than in the setting: the cycle-mode table now keeps any number of harmonics, and each frame still sums
 at most 2047 of them (the 4096-sample table of before allowed as many; one complex multiply per harmonic and frame in
@@ -11020,7 +11199,7 @@ the render thread); the histogram's time may be any length, kept in at most 100 
 $\max(0.1\ \mathrm{s}, T/100)$, so that an hour costs 100 blocks instead of 36000, with blocks over 512 MB refused. Where an old cap was the
 only check against a frame count overflowing 64 bits, a bound of $10^9$ s stays.
 
-*Table 117. The limits the user picked, removed: the old range, the bound kept and why. Scripts:
+*Table 118. The limits the user picked, removed: the old range, the bound kept and why. Scripts:
 `scripts_archive/limits/`.*
 
 | Where | Setting | Was | Now | Bound kept |
@@ -11120,7 +11299,7 @@ ratio of the mean's phase error to the immediate output's is
 $$
 \rho_n(T) = \frac{\sigma_{\theta,T}}{\sigma_{\theta,0}}
 = \left[ \frac{\int_0^\infty \lvert H_n(f) \rvert^2\, \mathrm{sinc}^2(fT)\, df}{\int_0^\infty \lvert H_n(f) \rvert^2\, df}
-\right]^{1/2} . \tag{233}
+\right]^{1/2} . \tag{239}
 $$
 
 For $T$ long against the filter's memory, the sinc lets through only frequencies near 0, where $\lvert H_n \rvert = 1$,
@@ -11128,18 +11307,18 @@ and $\int_0^\infty \mathrm{sinc}^2(fT)\, df = 1/(2T)$, so that
 
 $$
 \rho_n(T) \to \frac{1}{\sqrt{2 T B_n}} , \qquad
-B_n = \frac{\Gamma(n - \tfrac{1}{2})}{4 \sqrt{\pi}\, \Gamma(n)\, \tau} . \tag{234}
+B_n = \frac{\Gamma(n - \tfrac{1}{2})}{4 \sqrt{\pi}\, \Gamma(n)\, \tau} . \tag{240}
 $$
 
-For $n$ = 1 to 4 sections, Eq. (234) gives $B_n = 1/(4\tau)$, $1/(8\tau)$, $3/(32\tau)$ and $5/(64\tau)$. With one
+For $n$ = 1 to 4 sections, Eq. (240) gives $B_n = 1/(4\tau)$, $1/(8\tau)$, $3/(32\tau)$ and $5/(64\tau)$. With one
 section and $T = 10\tau$ the limit is $1/\sqrt{2 \times 10\tau \times 1/(4\tau)} = 1/\sqrt{5} = 0.447$, and the full
-integral of Eq. (233), evaluated numerically, gives 0.424. With the default four sections the limit is
+integral of Eq. (239), evaluated numerically, gives 0.424. With the default four sections the limit is
 $1/\sqrt{2 \times 10 \times 5/64} = 0.800$ and the integral gives 0.707: four sections already average over about
 $1/(2 B_4) = 6.4\tau$, so 10 time constants gain less than they do after one section. For a synchronous mean of length
-$L$, $B = 1/(2L)$, and 10 lengths give 0.311. Table 115 gives Eq. (233) for averages of 5 to 50 time constants.
+$L$, $B = 1/(2L)$, and 10 lengths give 0.311. Table 116 gives Eq. (239) for averages of 5 to 50 time constants.
 
-**Table 115.** The phase error of Auto phase's mean over $T$ relative to the immediate output's, $\rho_n(T)$ of
-Eq. (233), evaluated numerically (`scripts_archive/engine_edits/autophase_gain_numbers.py`); for the synchronous mean,
+**Table 116.** The phase error of Auto phase's mean over $T$ relative to the immediate output's, $\rho_n(T)$ of
+Eq. (239), evaluated numerically (`scripts_archive/engine_edits/autophase_gain_numbers.py`); for the synchronous mean,
 $T$ in its lengths.
 
 | Filter | $T = 5\tau$ | $10\tau$ (the user's choice) | $20\tau$ | $50\tau$ |
@@ -11174,7 +11353,7 @@ While it waits, the time still needed is
 
 $$
 t_{\mathrm{left}} = \frac{\max\!\left(0,\ N_s - (n - n_0)\right) + \max\!\left(0,\ N_{10} - N_{\mathrm{have}}\right)}{f_s} ,
-\tag{235}
+\tag{241}
 $$
 
 with $N_s$ the chain's settling time in frames (the divisor's too for a ratio, whichever is longer), $n$ the next
@@ -11191,7 +11370,7 @@ the strip chart's information bubble say the new rule.
 
 **Checks.** `check_autophase` in `dsp_checks.cpp` uses a fixed oscillator at 1 kHz, four sections of 50 ms and 100
 outputs a second, at which the chain settles in 0.512 s. Asked 0.25 s after the Set, Auto phase waits and needs
-$0.512 - 0.25 + 0.5 = 0.762$ s by Eq. (235). Fed until 50 ms short, it still waits with 0.05 s left; 100 ms later it
+$0.512 - 0.25 + 0.5 = 0.762$ s by Eq. (241). Fed until 50 ms short, it still waits with 0.05 s left; 100 ms later it
 has applied on its own, at the tone's phase of 0.4 rad within $1.2 \times 10^{-6}$ rad. That residue is the start-up
 transient of the $2f$ term, which the first section passes at about $1/(4\pi f \tau) = 1/628$ of its size and which has
 not quite died when the filter counts as settled. With the tone's phase stepped from 0.4 to −1.1 rad 1.5 s before the
@@ -11257,7 +11436,7 @@ bin width ([A4], Eqs. (21) and (22), p. 14, and Eq. (24), p. 16). With a full-sc
 
 $$
 L_\mathrm{d} = 10\log_{10}\frac{P_m / B_N}{0.5\ \mathrm{FS^2/Hz}} = L_\mathrm{p} - 10\log_{10}\frac{B_N}{1\ \mathrm{Hz}} ,
-\qquad B_N = \mathrm{NENBW}\,\Delta f , \tag{236}
+\qquad B_N = \mathrm{NENBW}\,\Delta f , \tag{242}
 $$
 
 in dBFS/√Hz: ten times the logarithm of a power density is twenty times that of the amplitude density, which is its
@@ -11277,7 +11456,7 @@ An octave band's level is its band power $L_\mathrm{band}$ in dBFS; in the densi
 density:
 
 $$
-L_\mathrm{band,d} = L_\mathrm{band} - 10\log_{10}\frac{f_\mathrm{hi} - f_\mathrm{lo}}{1\ \mathrm{Hz}} , \tag{237}
+L_\mathrm{band,d} = L_\mathrm{band} - 10\log_{10}\frac{f_\mathrm{hi} - f_\mathrm{lo}}{1\ \mathrm{Hz}} , \tag{243}
 $$
 
 where $f_\mathrm{lo}$ and $f_\mathrm{hi}$ are the band's edges: the 1/3-octave band at 1 kHz runs from
@@ -11286,7 +11465,7 @@ power. With a calibration the level offsets of Eqs. (76) and (79) apply as they 
 relative to 1 V/√Hz), dBu/√Hz and dB SPL/√Hz, and the voltage noise density is
 
 $$
-e_n = K\,\frac{10^{L_\mathrm{d}/20}}{\sqrt{2}}\ \mathrm{V/\sqrt{Hz}} , \tag{238}
+e_n = K\,\frac{10^{L_\mathrm{d}/20}}{\sqrt{2}}\ \mathrm{V/\sqrt{Hz}} , \tag{244}
 $$
 
 with $K$ the input's V/FS (Eq. 75), the $\sqrt 2$ being a full-scale sine's rms of $1/\sqrt2$ FS. For $K = 2$ V/FS and
@@ -11298,15 +11477,15 @@ V/√Hz it is unchanged.
 ### 60.2 What follows the choice
 
 The Units list beside the spectrum's scale (dBFS per bin or dBFS/√Hz) is the page's own, kept by the browser as the
-scale's lists are, and its bubble gives the rule. Table 116 lists what follows it.
+scale's lists are, and its bubble gives the rule. Table 117 lists what follows it.
 
-*Table 116. What the main page's Units list changes.*
+*Table 117. What the main page's Units list changes.*
 
 | Item | In the density view (dBFS/√Hz) |
 |---|---|
-| The spectrum's channel rows | Shifted by $-10\log_{10} B_N$ (Eq. 236), $B_N$ from the window in force and the bin width |
+| The spectrum's channel rows | Shifted by $-10\log_{10} B_N$ (Eq. 242), $B_N$ from the window in force and the bin width |
 | The cross-spectrum row (magnitude, real part) | The same shift; the correlation forms unchanged |
-| The octave bands (RTA) | Each band's mean density (Eq. 237) |
+| The octave bands (RTA) | Each band's mean density (Eq. 243) |
 | The spectrogram and its slices | Shifted by its own $-10\log_{10}(\mathrm{NENBW}\,\Delta f)$, from its own window and bin width |
 | The scale's top and the lists' texts | The top moves by the shift rounded up to 10 dB; the lists name dBFS/√Hz |
 | The cursors and the peak list | The shifted value, per √Hz |
@@ -11318,7 +11497,7 @@ The page converts what it draws, with the noise bandwidth of the window in force
 bin width of the frame; the engine and the gateway keep the power scaling, so the measurements, the band power and the
 peak finding are untouched. The gateway converts only the spectrum's Save CSV, when the link asks with
 `?units=density`; a snapshot of the Files page keeps dBFS per bin, with `enbw_bins` and the bin width in its info, from
-which Eq. (236) gives the density. The engine's own density scaling stays unused.
+which Eq. (242) gives the density. The engine's own density scaling stays unused.
 
 ### 60.3 What was checked
 
@@ -11327,20 +11506,20 @@ $-10\log_{10}(3.7703 \times 5.859375) = -13.4423$ dB to $10^{-12}$, the scale's 
 texts in dBFS/√Hz ($-170$ dBFS/√Hz at the bottom), the Save CSV link with `?units=density`, the spectrogram's offset
 $-10\log_{10}(1.5 \times 23.4375) = -15.4600$ dB more, the peak list's $-20$ dBFS tone at $-33.44$ dBFS/√Hz, and every
 one as before back at dBFS per bin; its measurements table reads the noise density in dBFS/√Hz, dBV/√Hz, dBu/√Hz and
-dB SPL/√Hz and, by Eq. (238), 178.0 nV/√Hz. `gateway/checks/files_check.cpp` fetches the spectrum's Save CSV with and
+dB SPL/√Hz and, by Eq. (244), 184.0 nV/√Hz. `gateway/checks/files_check.cpp` fetches the spectrum's Save CSV with and
 without `?units=density` from the stand-in mappings: `enbw_hz` equals NENBW times the bin width, the unit line reads
 dBFS/sqrt(Hz), every value is the power file's less $10\log_{10}$ `enbw_hz` (largest error 0), and the two −300 values
 stay. `frontend/checks/processing_checks.py` gives white noise's density as $-120.774$ dBFS/√Hz against
 $10\log_{10}(\sigma^2/(f_s/2)/0.5) = -120.792$ (tolerance 0.1 dB). The reference data of `main_check`, `sweep_check` and
 `files_check` were brought to the new reference (every computed noise density 3.0103 dB higher, the rows' labels, and
 the calibrated rows per √Hz). On the Linux mini PC `frontend/checks/page_render_check.py` turns the view on with the
-cross-spectrum running (Figure 158): the axis, the cross row and the spectrogram read dBFS/√Hz, the shift is
+cross-spectrum running (Figure 159): the axis, the cross row and the spectrogram read dBFS/√Hz, the shift is
 $-13.44$ dB and the top $-10$, and the gateway's Save CSV comes in dBFS/sqrt(Hz). All 29 gateway check programs, the
 22 Node page checks, `all_pages_render_check.py` and `usability_interactions_check.py` pass.
 
-![Figure 158](figures/framework_spectrum_density.png)
+![Figure 159](figures/framework_spectrum_density.png)
 
-*Figure 158. The main page in the density view with the cross-spectrum of the two inputs (real part, green), room
+*Figure 159. The main page in the density view with the cross-spectrum of the two inputs (real part, green), room
 noise at the input of the Linux mini PC: the spectrum (8192 points, flat-top window, ENBW 22.09 Hz) from −10 to
 −170 dBFS/√Hz, the spectrogram's colour scale (2048 points, Hann window, ENBW 35.16 Hz) from −10 to −150 dBFS/√Hz.*
 
@@ -11364,7 +11543,7 @@ When a stream's loop ends while the engine runs, with a lost device (`LOOP_DEVIC
 open in the state `ST_DEVICE_LOST` or `ST_ERROR` (which the shared layout always had and nothing set), so that the
 stream's mapping, the results mapping and the live processing stay as they were: the scope, the spectrum, the
 measurements, the lock-in, the meters and an FRA table hold their last values, and every download, snapshot and log
-keeps answering (Figure 159). A running FRA is cancelled, since it can measure neither without its input nor without
+keeps answering (Figure 160). A running FRA is cancelled, since it can measure neither without its input nor without
 its output; after a lost output the tones and sources are let go. The commands that play something (the tone, the
 sources, the generator filters, the controller, the FRA) ask whether the output is running, not only open, and are
 refused with "output device disconnected" (a command's reply holds 31 characters); the FRA is also refused
@@ -11377,9 +11556,9 @@ Code 60 (`INPUT_REOPEN`) and code 64 (`OUTPUT_REOPEN`) reopen a lost stream as t
 the slot and open the endpoint again, the lost one when no other is named. A reopened input creates a new results
 mapping, so the results kept since the loss are replaced; a reopened output makes the generator again.
 
-![Figure 159](figures/framework_lost_states.png)
+![Figure 160](figures/framework_lost_states.png)
 
-*Figure 159. A stream and its device: a lost device leaves the stream's slot open in "device lost" with every result
+*Figure 160. A stream and its device: a lost device leaves the stream's slot open in "device lost" with every result
 kept and the engine running; Reopen (codes 60 and 64) opens the device again, and only a reopened input replaces the
 results kept. An engine without a device (started without one, Section 62) opens one from the Device list or with
 Open.*
@@ -11405,7 +11584,7 @@ after its start exactly as a lost device ends it: the stream's thread is stopped
 and the loop's end set to `LOOP_DEVICE_LOST`, so that everything after the platform's own detection runs as for a
 real unplug. The platform's detection itself (the codes above) is unchanged and is checked by unplugging the device.
 
-*Table 118. The checks of a lost device. All passed.*
+*Table 119. The checks of a lost device. All passed.*
 
 | Check | Program | What it shows | Result |
 |---|---|---|---|
@@ -11420,7 +11599,7 @@ Not checked by a program: the platform's detection of a real unplug, which the u
 
 ### 61.4 Choices made, which the user may change
 
-*Table 119. The choices made for a lost device.*
+*Table 120. The choices made for a lost device.*
 
 | Choice | Made | Other cases |
 |---|---|---|
@@ -11436,7 +11615,7 @@ left: an engine started while the interface is unplugged, which still stopped at
 engine with no stream at all, for which codes 60 and 64 answered only "no input stream" or "no output stream", so
 that a page could not pick up an interface plugged in later. The user asked that the engine pick up a new interface,
 or rescan for the old one, by hand; this section gives what was built for that. Picking a device up by itself, as it
-arrives, was not asked for and is left open (Table 119).
+arrives, was not asked for and is left open (Table 120).
 
 ### 62.1 The engine
 
@@ -11461,11 +11640,11 @@ no stream is open: it reads "Open" then and "Reopen" after a loss, keeps one wid
 nothing, and is enabled only in those two cases. It sends the device selected with its mode, as choosing it does, and
 asks nothing then; after a loss the input's still asks first, since the results kept are replaced. The output's no
 longer goes through the question about the tone and the sources, which nothing plays when the output is lost or absent.
-Figure 159 shows the two cases beside the lost device.
+Figure 160 shows the two cases beside the lost device.
 
 ### 62.3 What was checked
 
-*Table 120. The checks of an engine without a device. All passed.*
+*Table 121. The checks of an engine without a device. All passed.*
 
 | Check | Program | What it shows | Result |
 |---|---|---|---|
@@ -11498,7 +11677,7 @@ $n = 0, \dots, N-1$, with every $a_k \ge 0$ ([A4], Section C.7, Eqs. (84) and (8
 Its value at the frame's ends, $n = 0$ and, continued periodically, $n = N$, is
 
 $$
-w(0) = \sum_{k=0}^{K-1} (-1)^k a_k . \tag{239}
+w(0) = \sum_{k=0}^{K-1} (-1)^k a_k . \tag{245}
 $$
 
 For SciPy's flat top ($K = 5$),
@@ -11515,7 +11694,7 @@ cosine-sum window leaks as the rectangular window does, scaled by its value at t
 by $(\sum_n w_n)^2 = (a_0 N)^2$, and the rectangular window's by $N^2$, so in each FFT frame
 
 $$
-L_w(m) \approx L_\mathrm{rect}(m) + 20\log_{10}\left\lvert \frac{w(0)}{a_0} \right\rvert , \tag{240}
+L_w(m) \approx L_\mathrm{rect}(m) + 20\log_{10}\left\lvert \frac{w(0)}{a_0} \right\rvert , \tag{246}
 $$
 
 where $L(m) = 10\log_{10}(2P_m)$ dBFS is bin $m$'s level as the page shows it (Section 60.1). For SciPy's flat top the
@@ -11529,7 +11708,7 @@ $w(0)$, so that far above the tone, $m \gg \kappa$ with $\kappa = f_0 N/f_s$ the
 
 $$
 L(m) \approx 20\log_{10}\frac{\lvert w(0)\rvert\,\lvert x(s) - x(s+N)\rvert}{a_0 N \sin(\pi m/N)} , \qquad
-\lvert x(s) - x(s+N)\rvert = 2A\,\lvert\sin(\pi\kappa)\rvert\,\lvert\cos(\varphi_s + \pi\kappa)\rvert . \tag{241}
+\lvert x(s) - x(s+N)\rvert = 2A\,\lvert\sin(\pi\kappa)\rvert\,\lvert\cos(\varphi_s + \pi\kappa)\rvert . \tag{247}
 $$
 
 The step, and with it the leakage, is zero only for a tone on a bin, $\kappa$ whole. Otherwise it depends on the tone's
@@ -11544,14 +11723,14 @@ $20\log_{10}[4.21051 \times 10^{-4} \times 2 \times 0.1 \times 0.866/(0.21557895
 dBFS. The phase advances by $1000 \times 4096/48\,000 = 85\tfrac{1}{3}$ cycles per hop, so that
 $\lvert\cos(\varphi_s + \pi\kappa)\rvert$ takes the values 1, 0.5 and 0.5 in turn, and the band from 10 to 12 kHz should
 read $-144.06$, $-150.08$ and $-150.08$ dBFS in a cycle of three frames. The engine reads $-144.0$, $-149.0$ and
-$-151.0$ dBFS; the $\pm 1$ dB is the step in the slope across the ends, which Eq. (241) leaves out and Eq. (240) keeps.
+$-151.0$ dBFS; the $\pm 1$ dB is the step in the slope across the ends, which Eq. (247) leaves out and Eq. (246) keeps.
 A tone of 997 Hz has $\kappa = 170.155$ and $\lvert\sin(\pi\kappa)\rvert = 0.4741$; its phase advances by 0.0773 cycles
 per hop, so that the cosine sweeps from 1 to 0 and back every 6.5 frames (0.55 s), and the band swings between $-149.30$
-dBFS, which Eq. (241) gives for the largest step, and $-171.7$ dBFS (Figure 161); the engine's highest frame reads
+dBFS, which Eq. (247) gives for the largest step, and $-171.7$ dBFS (Figure 162); the engine's highest frame reads
 $-149.3$ dBFS.
 
-Eq. (241) also gives the skirt's shape: $1/\sin(\pi m/N)$, a fall of 6 dB per octave away from the tone, which beside a
-tone looks like the pedestal of phase noise (Figure 160). A window whose value at the ends is zero also has a zero slope
+Eq. (247) also gives the skirt's shape: $1/\sin(\pi m/N)$, a fall of 6 dB per octave away from the tone, which beside a
+tone looks like the pedestal of phase noise (Figure 161). A window whose value at the ends is zero also has a zero slope
 there, since every cosine's derivative vanishes at $n = 0$, so that its first step is in the second derivative and its
 sidelobes fall as $f^{-3}$, 18 dB per octave ([A4], Section D.3, p. 45, the text after Eq. (161)).
 
@@ -11563,16 +11742,16 @@ sidelobes fall as $f^{-3}$, 18 dB per octave ([A4], Section D.3, p. 45, the text
 frames of 12 s. `scripts_archive/floor_flicker/flicker_reference.py` computes the same frames with NumPy and SciPy's own
 windows: the engine agrees to $5 \times 10^{-5}$ dB in every frame and band above $-180$ dBFS and in every bin of three
 frames' spectra above $-180$ dBFS, and its flat-top and 4-term Blackman-Harris coefficients give SciPy's windows exactly
-(largest difference 0). Eq. (240), with the rectangular window's level in the same frame, reproduces the flat top's
+(largest difference 0). Eq. (246), with the rectangular window's level in the same frame, reproduces the flat top's
 level to a median difference of 0.00 dB from 3 kHz above the tone on, and of 0.28 dB at 300 to 500 Hz above it.
-Table 121 gives two of the bands.
+Table 122 gives two of the bands.
 
-*Table 121. The mean level in two bands of each FFT frame, without averaging, for a tone at $-20$ dBFS ($N$ = 8192,
+*Table 122. The mean level in two bands of each FFT frame, without averaging, for a tone at $-20$ dBFS ($N$ = 8192,
 $f_s$ = 48 kHz, hop 4096, 139 frames in 12 s): the median over the frames in dBFS, and in brackets the spread from the
 lowest frame to the highest in dB. Computed by `engine/diagnostics/floor_flicker_tool.cpp`; its output is in
 `research_records/floor_flicker/floor_flicker_tool_output.txt`.*
 
-| Window | $w(0)$ (Eq. 239) | 1000 Hz: 300 to 500 Hz above it | 1000 Hz: 10 to 12 kHz | 997 Hz: 300 to 500 Hz above it | 997 Hz: 10 to 12 kHz |
+| Window | $w(0)$ (Eq. 245) | 1000 Hz: 300 to 500 Hz above it | 1000 Hz: 10 to 12 kHz | 997 Hz: 300 to 500 Hz above it | 997 Hz: 10 to 12 kHz |
 |---|---|---|---|---|---|
 | Rectangular | 1 | $-68.0$ (2.1) | $-94.8$ (7.0) | $-72.8$ (2.8) | $-98.1$ (22.4) |
 | Hann | 0 | $-139.3$ (0.0) | $-209.1$ (0.2) | $-144.7$ (0.1) | $-206.4$ (1.0) |
@@ -11588,20 +11767,20 @@ there, and its spread is the rounding's. Averaging steadies the flicker but keep
 frames reads $-147.0$ dBFS from 10 to 12 kHz for SciPy's flat top and the 1000 Hz tone, between the frames' $-151.0$ and
 $-144.0$ dBFS.
 
-![Figure 160](figures/framework_floor_flicker_spectra.png)
+![Figure 161](figures/framework_floor_flicker_spectra.png)
 
-*Figure 160. Three successive FFT frames of a $-20$ dBFS 1000 Hz tone through SciPy's flat top, and one through HFT144D,
+*Figure 161. Three successive FFT frames of a $-20$ dBFS 1000 Hz tone through SciPy's flat top, and one through HFT144D,
 without averaging ($N$ = 8192, $f_s$ = 48 kHz, hop 4096). The flat top's skirt falls 6 dB per octave away from the tone
-and moves by 7 dB between frames (Eq. 241). HFT144D's highest sidelobe reads $-164.1$ dBFS, 144.1 dB below the tone and
+and moves by 7 dB between frames (Eq. 247). HFT144D's highest sidelobe reads $-164.1$ dBFS, 144.1 dB below the tone and
 8.3 bins from it, and its sidelobes fall 18 dB per octave. The lines at the odd harmonics of 1 kHz, from $-178.8$ to
 $-194.1$ dBFS, are the tone's own rounding to float32, periodic with its 48 samples, which the flat top's skirt hid.
 Below 50 Hz, not drawn, both windows' main lobes at 0 Hz carry the mean each frame removes. Drawn by
 `scripts_archive/fig_floor_flicker.py` from `research_records/floor_flicker`.*
 
-![Figure 161](figures/framework_floor_flicker_frames.png)
+![Figure 162](figures/framework_floor_flicker_frames.png)
 
-*Figure 161. The mean level from 10 to 12 kHz in each FFT frame of a $-20$ dBFS 997 Hz tone, without averaging. SciPy's
-flat top swings between $-149.3$ and $-171.7$ dBFS with the tone's phase at the frames' ends, and Eq. (240) gives every
+*Figure 162. The mean level from 10 to 12 kHz in each FFT frame of a $-20$ dBFS 997 Hz tone, without averaging. SciPy's
+flat top swings between $-149.3$ and $-171.7$ dBFS with the tone's phase at the frames' ends, and Eq. (246) gives every
 frame; the 4-term Blackman-Harris window's smaller step swings 21 dB lower; HFT144D stays at the tone's float32
 rounding, near $-202$ dBFS. Drawn by `scripts_archive/fig_floor_flicker.py`.*
 
@@ -11626,21 +11805,21 @@ $V = \tfrac{1}{2}A^2(2\pi f_0\sigma)^2$ is spread evenly from 0 to $f_s/2$; one 
 $2V\,\mathrm{NENBW}/N$, and the level is
 
 $$
-L_\mathrm{jitter} = 10\log_{10}\frac{4V\,\mathrm{NENBW}}{N} , \qquad V = \frac{A^2}{2}\,(2\pi f_0\sigma)^2 . \tag{242}
+L_\mathrm{jitter} = 10\log_{10}\frac{4V\,\mathrm{NENBW}}{N} , \qquad V = \frac{A^2}{2}\,(2\pi f_0\sigma)^2 . \tag{248}
 $$
 
-For $A = 0.1$, $f_0 = 997$ Hz, the 7-term window (NENBW = 2.6319 bins, Table 122) and $N = 8192$, $\sigma = 1$ ns gives
+For $A = 0.1$, $f_0 = 997$ Hz, the 7-term window (NENBW = 2.6319 bins, Table 123) and $N = 8192$, $\sigma = 1$ ns gives
 $V = 0.005 \times (6.264 \times 10^{-6})^2 = 1.962 \times 10^{-13}$ and
 $L_\mathrm{jitter} = 10\log_{10}(4 \times 1.962 \times 10^{-13} \times 2.6319/8192) = -156.0$ dBFS; the engine reads
 $-156.0$ dBFS from 10 to 12 kHz and $-156.1$ dBFS beside the tone, and $-136.0$ and $-116.0$ dBFS for 10 and 100 ns, as
-Eq. (242) gives. White jitter is flat across the band, and averaged it is steady.
+Eq. (248) gives. White jitter is flat across the band, and averaged it is steady.
 
 In a loopback the output and the input normally run from one clock. A time error $\tau_c(t)$ of that clock moves the
 output converted at $t$, and the input samples it a path delay $\tau_a$ later at $t + \tau_a$, so that the input sees
 the difference $\tau_c(t) - \tau_c(t + \tau_a)$, whose spectrum is the clock's times $4\sin^2(\pi f \tau_a)$: small at
 every offset $f$ well below $1/(\pi\tau_a)$, which for an analog path of a few microseconds is a hundred kilohertz or
 more. Section 53.5 measured such a loopback through a Topping E2x2: its phase held to 24 nrad, 3.8 ps, at 1 s. The skirt
-seen in loopbacks is therefore the window's. For a tone at $-1$ dBFS, 19 dB above Table 121's, SciPy's flat top leaves
+seen in loopbacks is therefore the window's. For a tone at $-1$ dBFS, 19 dB above Table 122's, SciPy's flat top leaves
 $-103.5$ dBFS per bin 300 to 500 Hz above a 1 kHz tone and $-130.0$ dBFS from 10 to 12 kHz, flickering, where HFT144D
 leaves $-171.2$ dBFS beside the tone and the float32 floor beyond. The test on any spectrum is to switch the window to
 HFT144D or to the 7-term window: a skirt that falls by tens of dB was the window's, and one that stays is in the signal.
@@ -11661,7 +11840,7 @@ $\mathrm{NENBW} = N\sum_n w_n^2/(\sum_n w_n)^2$: since $\sum_n \cos^2(2\pi k n/N
 terms sum to zero,
 
 $$
-\mathrm{NENBW} = \frac{a_0^2 + \tfrac{1}{2}\sum_{k=1}^{K-1} a_k^2}{a_0^2} , \tag{243}
+\mathrm{NENBW} = \frac{a_0^2 + \tfrac{1}{2}\sum_{k=1}^{K-1} a_k^2}{a_0^2} , \tag{249}
 $$
 
 the same at every length $N > 2(K - 1)$. For HFT144D,
@@ -11671,27 +11850,27 @@ bins, against the 4.5386 that [A4] prints (Eq. (179), p. 47).
 The window's response over one period, the limit of a long transform, relative to its value at 0 Hz, is
 
 $$
-W(f) = \frac{\sin \pi f}{\pi} \sum_{k=0}^{K-1} c_k \frac{f}{f^2 - k^2} , \qquad c_k = (-1)^k \frac{a_k}{a_0} , \tag{244}
+W(f) = \frac{\sin \pi f}{\pi} \sum_{k=0}^{K-1} c_k \frac{f}{f^2 - k^2} , \qquad c_k = (-1)^k \frac{a_k}{a_0} , \tag{250}
 $$
 
 with $f$ in bins, each term being the transform of one cosine over the period. It vanishes at every whole $f \ge K$,
 where $\sin \pi f = 0$ and no denominator does, and for these windows nowhere between 0 and $K$, which
 `frontend/checks/processing_checks.py` checks; so the main lobe's half width, the $h$ that the measurements exclude
 around a line, is $K$ bins for SciPy's flat top ($K = 5$) and the 7-term window ($K = 7$), and [A4] prints the others.
-Eq. (244) also gives the highest sidelobes that `flicker_reference.py` compares with [A4]'s printed values.
+Eq. (250) also gives the highest sidelobes that `flicker_reference.py` compares with [A4]'s printed values.
 
-*Table 122. The windows: their code and name, the coefficients as the code stores them ($a_k$, Eq. 243's), and the
-source of each number. Pages of [A4] are its printed page numbers. "Computed" values come from Eqs. (243) and (244) with
+*Table 123. The windows: their code and name, the coefficients as the code stores them ($a_k$, Eq. 249's), and the
+source of each number. Pages of [A4] are its printed page numbers. "Computed" values come from Eqs. (249) and (250) with
 the stored coefficients (`flicker_reference.py`; its output is in
 `research_records/floor_flicker/flicker_reference_output.txt`).*
 
-| Code, name | $a_k$ as stored | Source of the coefficients | NENBW (bins): Eq. (243); printed | First zero (bins) | Highest sidelobe | Ends, fall-off |
+| Code, name | $a_k$ as stored | Source of the coefficients | NENBW (bins): Eq. (249); printed | First zero (bins) | Highest sidelobe | Ends, fall-off |
 |---|---|---|---|---|---|---|
 | 0, `rect` | 1 | [A4], Section C.1, p. 30, Eq. (55) | 1; 1.0000 (Eq. 56) | 1.00 ([A4], p. 30) | $-13.3$ dB at 1.43 bins ([A4], p. 30) | step 1; $f^{-1}$ ([A4], p. 30) |
 | 1, `hann` | 0.5, 0.5 | [A4], Section C.4, p. 31, Eq. (70); [D8], `hann`, line 876 | 1.5; 1.5000 (Eq. 71) | 2.00 ([A4], p. 31) | $-31.5$ dB at 2.36 bins ([A4], p. 31) | continuous; $f^{-3}$ ([A4], p. 31) |
 | 2, `blackmanharris` | 0.35875, 0.48829, 0.14128, 0.01168 | [A4], Section C.6, p. 32, Eq. (80), from [A12]; [D8], `blackmanharris`, line 613 | 2.0043529; 2.0044 (Eq. 81) | 4.00 ([A4], p. 33) | $-92.0$ dB at 4.52 bins ([A4], p. 33) | step $6.0 \times 10^{-5}$; $f^{-1}$ ([A4], p. 33) |
-| 3, `flattop` ("Flat top, SciPy") | 0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368 | [D8], `flattop`, line 682, which cites [A15], p. 70 (not read) | 3.7702464; none printed | 5 (Eq. 244) | $-93.0$ dB at 18.5 bins (computed) | step $-4.21051 \times 10^{-4}$; $f^{-1}$ (Eq. 241) |
-| 4, `blackmanharris7` | 0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803, 0.01081174209837, 0.00077658482522, 0.00001388721735 | [D9], lines 45 to 51; usually credited to [A13] (not read) | 2.6319050; none printed | 7 (Eq. 244) | $-180.0$ dB at 7.29 bins (computed); [D9]: "up to 180 dB" | step $5.91 \times 10^{-8}$ |
+| 3, `flattop` ("Flat top, SciPy") | 0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368 | [D8], `flattop`, line 682, which cites [A15], p. 70 (not read) | 3.7702464; none printed | 5 (Eq. 250) | $-93.0$ dB at 18.5 bins (computed) | step $-4.21051 \times 10^{-4}$; $f^{-1}$ (Eq. 247) |
+| 4, `blackmanharris7` | 0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803, 0.01081174209837, 0.00077658482522, 0.00001388721735 | [D9], lines 45 to 51; usually credited to [A13] (not read) | 2.6319050; none printed | 7 (Eq. 250) | $-180.0$ dB at 7.29 bins (computed); [D9]: "up to 180 dB" | step $5.91 \times 10^{-8}$ |
 | 5, `hft90d` | 1, 1.942604, 1.340318, 0.440811, 0.043097 | [A4], Section D.3.3, p. 46, Eq. (170) | 3.8831672; 3.8832 (Eq. 171) | 5.00 ([A4], p. 46) | $-90.2$ dB at 5.58 bins ([A4], p. 46) | continuous (Eq. 161); $f^{-3}$ ([A4], p. 46) |
 | 6, `hft116d` | 1, 1.9575375, 1.4780705, 0.6367431, 0.1228389, 0.0066288 | [A4], Section D.3.4, p. 47, Eq. (174) | 4.2186103; 4.2186 (Eq. 175) | 6.00 ([A4], p. 47) | $-116.8$ dB at 7.52 bins ([A4], p. 47) | continuous; $f^{-3}$ ([A4], p. 47) |
 | 7, `hft144d` (the default) | 1, 1.96760033, 1.57983607, 0.81123644, 0.22583558, 0.02773848, 0.00090360 | [A4], Section D.3.5, p. 47, Eq. (178) | 4.5386048; 4.5386 (Eq. 179) | 7.00 ([A4], p. 47) | $-144.1$ dB at 7.07 bins ([A4], p. 47) | continuous; $f^{-3}$ ([A4], p. 47) |
@@ -11699,7 +11878,7 @@ the stored coefficients (`flicker_reference.py`; its output is in
 The flat tops read a tone between two bins within a few thousandths of a dB: the largest deviation within half a bin is
 0.0039, 0.0028 and 0.0021 dB for HFT90D, HFT116D and HFT144D ([A4], Eqs. (173), (177) and (181)), equiripple, $+e$ near
 0.32 bins and $-e$ at half a bin, and 0.0098 dB for SciPy's flat top (computed); the 7-term window loses 0.48 dB at half
-a bin (computed), which is why it is no flat top. Table 122's last three rows add 0.13, 0.49 and 0.81 dB to the noise
+a bin (computed), which is why it is no flat top. Table 123's last three rows add 0.13, 0.49 and 0.81 dB to the noise
 per bin against SciPy's flat top, $10\log_{10}$ of the ratio of their NENBW to 3.7702464, and widen the main lobe from 5
 bins to 5, 6 and 7.
 
@@ -11708,7 +11887,7 @@ docstring cites [A15], p. 70, which was not read. The 7-term coefficients are th
 which prints them with their signs ($a_1 = -0.43329793923448$, ...) and gives "up to 180 dB side lobe level" without
 naming a source; they are usually credited to Albrecht's 2001 paper [A13], whose table was not read (no copy at hand).
 Albrecht's later catalog [A14] lists a different 7-term set with sidelobes at 180.46 dB, window w-06-00-18046 on its
-p. 161 ($a_0 = 0.2712203605850387605610$), which is the one pyfda uses. Eq. (244) gives the engine's set $-180.05$ dB at
+p. 161 ($a_0 = 0.2712203605850387605610$), which is the one pyfda uses. Eq. (250) gives the engine's set $-180.05$ dB at
 7.288 bins, as [D9] says.
 
 Heinzel's HFT169D was not added: its printed coefficients ([A4], Eq. (182), p. 47, eight decimals) sum to
@@ -11718,11 +11897,11 @@ coefficients changes $W$ near 10.41 bins by up to $5 \times 10^{-9} \times 0.858
 printed sidelobe's $10^{-169.5/20} = 3.35 \times 10^{-9}$, from $+3.0$ to $-4.6$ dB; with $c_7 = -0.00010601$, which
 meets Eq. (161), the sidelobe is $-170.6$ dB. HFT196D, HFT223D and HFT248D ([A4], Eqs. (186), (190) and (194), p. 48)
 were not added either: with float32 samples their sidelobes lie below the samples' own rounding, about $-201$ dBFS per
-bin for a $-20$ dBFS tone at 8192 points (Table 121).
+bin for a $-20$ dBFS tone at 8192 points (Table 122).
 
 The page's table of noise bandwidths (`FftDialog.ENBW_BINS`) held 2.004352935723232, 3.770290104008657 and
 2.631905310326395 bins for the 4-term, the flat-top and the 7-term windows, values that no length of these windows
-gives, periodic or symmetric. Eq. (243) gives 2.0043529382170475, 3.7702464474434287 and 2.6319050184450474, which the
+gives, periodic or symmetric. Eq. (249) gives 2.0043529382170475, 3.7702464474434287 and 2.6319050184450474, which the
 gateway and the client already used; the page now holds those, and `processing_checks.py` recomputes every entry from
 the coefficients. What the page shows, 3.77 bins and 22.09 Hz for the flat top at 8192 points, does not change.
 
@@ -11740,7 +11919,7 @@ the coefficients. What the page shows, 3.77 bins and 22.09 Hz for the flat top a
   HFT90D", "Flat top, SciPy", then the Blackman-Harris windows, Hann and rectangular; the spectrogram's list and the
   Generator page's preview list gain the three after the 4-term and the 7-term window, their defaults (Hann, 7-term
   Blackman-Harris) unchanged; the FFT dialog's bubble says what the flat tops differ in; `FftDialog.ENBW_BINS` holds
-  Eq. (243)'s values. The Sweeps page's Window (whole periods or Hann) is the stepped sine's measuring taper, not an
+  Eq. (249)'s values. The Sweeps page's Window (whole periods or Hann) is the stepped sine's measuring taper, not an
   FFT window, and is unchanged.
 - **Reference data.** `gateway/checks/data`: `main_gateway.json` (23 states and 4 spectrum commands that take the
   default window, and 20 noise bandwidths), `main_processing.json` (the three windows' noise bandwidths, lobe half
@@ -11749,12 +11928,12 @@ the coefficients. What the page shows, 3.77 bins and 22.09 Hz for the flat top a
 
 ### 63.6 What was checked
 
-*Table 123. The checks of the windows. All passed.*
+*Table 124. The checks of the windows. All passed.*
 
 | Check | Program | What it shows | Result |
 |---|---|---|---|
-| The windows against their sources | `engine/diagnostics/dsp_checks.cpp`, "the windows against their sources" | Each window's NENBW against [A4]'s printed values to half a unit of the last digit, or Eq. (243)'s for SciPy's flat top and the 7-term window; Heinzel's ends at zero; a tone between bins leaking $-150.95$ dBFS from 10 to 12 kHz through SciPy's flat top ($-151.0$ in Table 121) and below $-190$ dBFS through HFT144D | 13 of 13 |
-| The tables agree with their sources and each other | `frontend/checks/processing_checks.py`, "window tables against their sources" | NENBW against [A4]; the HFT ends; the response of Eq. (244) positive up to the lobe half width and changing sign there for all eight windows; the page's ENBW table against Eq. (243) to $10^{-15}$; the coefficients equal in the engine, the gateway, the sweep's copy and the client; the codes, names and lobe half widths equal in the engine, the gateway, the client and the measurements | All passed |
+| The windows against their sources | `engine/diagnostics/dsp_checks.cpp`, "the windows against their sources" | Each window's NENBW against [A4]'s printed values to half a unit of the last digit, or Eq. (249)'s for SciPy's flat top and the 7-term window; Heinzel's ends at zero; a tone between bins leaking $-150.95$ dBFS from 10 to 12 kHz through SciPy's flat top ($-151.0$ in Table 122) and below $-190$ dBFS through HFT144D | 13 of 13 |
+| The tables agree with their sources and each other | `frontend/checks/processing_checks.py`, "window tables against their sources" | NENBW against [A4]; the HFT ends; the response of Eq. (250) positive up to the lobe half width and changing sign there for all eight windows; the page's ENBW table against Eq. (249) to $10^{-15}$; the coefficients equal in the engine, the gateway, the sweep's copy and the client; the codes, names and lobe half widths equal in the engine, the gateway, the client and the measurements | All passed |
 | Heinzel's windows as transcribed | `scripts_archive/floor_flicker/flicker_reference.py` | For HFT95 and HFT90D to HFT248D: NENBW, the largest deviation within half a bin, the sidelobe at the printed offset and no higher one, and Eq. (161), each against [A4]'s printed value; HFT169D within the bounds its eight decimals allow | 0 failed |
 | The engine against SciPy | the same | Every frame and band, and three frames' spectra bin by bin, $5 \times 10^{-5}$ dB above $-180$ dBFS | 0 failed |
 | The pages | `frontend/checks/page_logic_check.js` | The spectrum's and the spectrogram's lists, HFT144D selected in `index.html`, the spectrum's line with HFT144D, "bin 5.859 Hz · ENBW 26.59 Hz" | All passed |
@@ -11770,7 +11949,7 @@ The user chose HFT144D as the default, kept SciPy's flat top, and added HFT90D, 
 list. Left as they were: the main page's averaging default, None (the latest FFT frame), under which noise also scatters
 from frame to frame, as one periodogram's bins do, whatever the window; and the tone's "Lock to a spectrum bin", which
 already plays the centre of the main page's bin nearest the frequency asked for, so that $\kappa$ is whole and
-Eq. (241)'s step is zero for every window. Left open: the same comparison on a real loopback, SciPy's flat top against
+Eq. (247)'s step is zero for every window. Left open: the same comparison on a real loopback, SciPy's flat top against
 HFT144D on the Topping E2x2's analog loop and its digital loopback channels; the user held it back while another project
 uses that loopback.
 
@@ -11779,7 +11958,7 @@ uses that loopback.
 Until now the generator filter (Section 31) and the input filter (Section 27) made every filter from their own blocks,
 so a filter designed in pyfda, SciPy, MATLAB or Octave had to be rebuilt by hand from high-passes, peaks and shelves,
 which is rarely possible exactly. The user asked to generalise the engine's FIR first and then to import coefficients,
-and to consider what a general FIR costs and how that cost is kept low. Table 124 gives the user's choices. This
+and to consider what a general FIR costs and how that cost is kept low. Table 125 gives the user's choices. This
 section describes what was symmetric before and is general now (64.1), what a general FIR costs and the measures
 against that cost (64.2), the coefficients in the gateway (64.3), the pages (64.4), the checks (64.5), and what is
 left for later (64.6). The contract is interfaces.md, Section 32.
@@ -11791,7 +11970,7 @@ left for later (64.6). The contract is interfaces.md, Section 32.
 | The ways in | Pasted text, and a CSV or text file read into the same box. Not NumPy `.npz` or MATLAB `.mat` files |
 | The FIR | Generalised first: any length and shape, with the performance impact considered and mitigated |
 
-*Table 124. The user's choices for the coefficient import.*
+*Table 125. The user's choices for the coefficient import.*
 
 ### 64.1 What was symmetric, and what is general now
 
@@ -11817,11 +11996,11 @@ so the imaginary parts of $S$ cancel in pairs and $S$ is real; for an antisymmet
 parts cancel and $S$ is imaginary:
 
 $$
-H(\omega) = e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \cos\big(\omega (n-c)\big) \quad \text{(symmetric)}, \tag{245}
+H(\omega) = e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \cos\big(\omega (n-c)\big) \quad \text{(symmetric)}, \tag{251}
 $$
 
 $$
-H(\omega) = -i\, e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \sin\big(\omega (n-c)\big) \quad \text{(antisymmetric)}. \tag{246}
+H(\omega) = -i\, e^{-i\omega c} \sum_{n=0}^{L-1} h[n] \sin\big(\omega (n-c)\big) \quad \text{(antisymmetric)}. \tag{252}
 $$
 
 Both have the constant group delay of $c$ samples, $(L-1)/(2 f_s)$ seconds, and the gateway calls both linear phase.
@@ -11832,7 +12011,7 @@ $\varphi = \arg H = \mathrm{Im} \ln H$ and $dH/d\omega = -i \sum_n n\, h[n]\, e^
 
 $$
 \tau(\omega) = -\frac{d\varphi}{d\omega} = -\mathrm{Im}\,\frac{dH/d\omega}{H}
-= \mathrm{Re}\, \frac{\sum_{n} n\, h[n]\, e^{-i\omega n}}{\sum_{n} h[n]\, e^{-i\omega n}} \ \text{samples}, \tag{247}
+= \mathrm{Re}\, \frac{\sum_{n} n\, h[n]\, e^{-i\omega n}}{\sum_{n} h[n]\, e^{-i\omega n}} \ \text{samples}, \tag{253}
 $$
 
 which the gateway evaluates about the centre, so that the two sums do not grow with $n$:
@@ -11845,7 +12024,7 @@ Where $\lvert S \rvert$ falls within $10^{-9}$ of $\sum_n \lvert h[n] \rvert$ (a
 does: the level is the floor and the phase and the group delay are not defined there.
 
 The `response` block keeps its odd number of taps. It is a design of its own (Eq. 94) whose symmetric taps make
-$H(\pi) = 0$ for an even length: Eq. (245) at $\omega = \pi$ gives $\cos(\pi(n-c))$ with $n - c$ a half-integer,
+$H(\pi) = 0$ for an even length: Eq. (251) at $\omega = \pi$ gives $\cos(\pi(n-c))$ with $n - c$ a half-integer,
 whose terms cancel in pairs, so an even-length response block could not reach a level at $f_s/2$.
 
 ### 64.2 What a general FIR costs, and how the cost is kept low
@@ -11856,7 +12035,7 @@ costs nothing by itself. What does cost is the direct convolution, $L$ multiply-
 $t_\mathrm{frame}(L)$ the time of one output frame, the share of one core taken at the rate $f_s$ is
 
 $$
-\eta = t_\mathrm{frame}(L)\, f_s . \tag{248}
+\eta = t_\mathrm{frame}(L)\, f_s . \tag{254}
 $$
 
 For 1023 taps, the streaming kinds' limit, the plain loop took $t_\mathrm{frame} = 1012$ ns, so
@@ -11866,7 +12045,7 @@ $\eta = 1012 \times 10^{-9}\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}} = 0.0486
 AVX with two 256-bit accumulators, NEON on Arm, and the plain loop otherwise), now used by the generator filter's
 streaming FIR (`gf_stream_run`) and the input filter's FIR. It uses no fused multiply-add, so that its result depends
 only on the order of the sum. The same 1023 taps take 253 ns with SSE2 and 126 ns with AVX: $\eta = 0.60\ \%$ at 48 kHz
-and 2.42 % at 192 kHz with AVX, 8.0 times less than before. Table 125 and Figure 162 give the times measured by
+and 2.42 % at 192 kHz with AVX, 8.0 times less than before. Table 126 and Figure 163 give the times measured by
 `engine/diagnostics/simd_checks --time` (the median of seven runs of $64 \times 4096$ frames each, after one warm-up
 run; one channel, 64-bit floats, on an x86-64 laptop with AVX).
 
@@ -11877,21 +12056,21 @@ run; one channel, 64-bit floats, on an x86-64 laptop with AVX).
 | 1023 (streaming kinds' limit) | 1012 | 253 | 126 | 4.86 / 19.4 % | 0.60 / 2.42 % | 8.0 |
 | 4095 (generator filter's limit) | 4187 | 1095 | 826 | 20.1 / 80.4 % | 3.96 / 15.9 % | 5.1 |
 
-*Table 125. The time of one FIR output frame and the share of a core it takes by Eq. (248), per channel. At 31 taps
+*Table 126. The time of one FIR output frame and the share of a core it takes by Eq. (254), per channel. At 31 taps
 the loop's overhead dominates; at 4095 taps the 64 KiB of taps and history no longer fit the first-level cache, and
 AVX gains less.*
 
-![Figure 162](figures/framework_fir_cost.png)
+![Figure 163](figures/framework_fir_cost.png)
 
-*Figure 162. The time of one FIR output frame against the FIR's length for the plain loop and the two x86 kernels, with
-1 % of a core at 48 kHz and at 192 kHz (dashed), from Table 125.*
+*Figure 163. The time of one FIR output frame against the FIR's length for the plain loop and the two x86 kernels, with
+1 % of a core at 48 kHz and at 192 kHz (dashed), from Table 126.*
 
 The vector sum adds its terms in another order than the plain loop, so its result differs by rounding. For the sum
 $s = \sum_{k=1}^{n} a_k b_k$ in any order, the computed $\hat{s}$ obeys the standard bound
 
 $$
 \lvert \hat{s} - s \rvert \le \gamma_n \sum_{k=1}^{n} \lvert a_k b_k \rvert, \qquad
-\gamma_n = \frac{n u}{1 - n u}, \quad u = 2^{-53}, \tag{249}
+\gamma_n = \frac{n u}{1 - n u}, \quad u = 2^{-53}, \tag{255}
 $$
 
 so for $n = 4095$, $\gamma_n = 4095 \times 1.11 \times 10^{-16} = 4.5 \times 10^{-13}$ at most. `simd_checks` compares
@@ -11900,7 +12079,7 @@ $1.11 \times 10^{-15}$ of $\sum \lvert a_k b_k \rvert$, and the plain loop's own
 
 The second measure is the limits, which stay: the input filter holds at most 255 taps, the streaming kinds at most
 1023, and the tones and tables never run the FIR per frame (they apply $H$ at their bins, Section 31), so a 4095-tap
-FIR costs them one evaluation of $H$ per bin when the source is built. Table 125 shows that the AVX kernel keeps every
+FIR costs them one evaluation of $H$ per bin when the source is built. Table 126 shows that the AVX kernel keeps every
 case the limits allow under 2.5 % of a core per channel at 192 kHz.
 
 Two further measures were weighed and not built. An FFT convolution by overlap-save would cost, with an FFT of
@@ -11909,7 +12088,7 @@ operations for each of the forward and inverse real FFTs and $3N$ for the produc
 
 $$
 F_\mathrm{os} \approx \frac{5 N \log_2 N + 3N}{N - L + 1} \ \text{operations per output}, \qquad
-F_\mathrm{direct} = 2L . \tag{250}
+F_\mathrm{direct} = 2L . \tag{256}
 $$
 
 For $L = 1023$, $N = 2048$: $F_\mathrm{os} = (5 \times 2048 \times 11 + 3 \times 2048)/1026 = 116$ against 2046, about
@@ -11950,7 +12129,7 @@ parallel group), and it shares the 16 sections with them and with the calibratio
 it works out its share (`sections_left`). Its taps run with the Gaussian low-pass's when both are on, convolved:
 
 $$
-L = L_g + L_i - 1 \le 255, \qquad L_g = 2\lceil 4\sigma \rceil + 1 , \tag{251}
+L = L_g + L_i - 1 \le 255, \qquad L_g = 2\lceil 4\sigma \rceil + 1 , \tag{257}
 $$
 
 with $L_i$ the imported taps and $\sigma$ the Gaussian's width in frames; a sum above 255 is refused with both named.
@@ -11986,20 +12165,20 @@ Apply, its fields are disabled while it is off, a preset leaves it as it is, and
 
 | Check | What it shows | Result |
 |---|---|---|
-| `engine/diagnostics/simd_checks` | The dot product of every kernel against the plain loop at 54 lengths, within $\gamma_n$ of Eq. (249); the timings of Table 125 | Passed; largest difference $1.11 \times 10^{-15}$ of $\sum \lvert a_k b_k \rvert$ |
+| `engine/diagnostics/simd_checks` | The dot product of every kernel against the plain loop at 54 lengths, within $\gamma_n$ of Eq. (255); the timings of Table 126 | Passed; largest difference $1.11 \times 10^{-15}$ of $\sum \lvert a_k b_k \rvert$ |
 | `engine/diagnostics/dsp_checks` | An FIR of 256 taps that is neither symmetric nor of odd length: its response at the bins against its impulse response's DFT, and the streaming filter against a direct convolution | Passed (597 checks); $1.35 \times 10^{-15}$; streaming $1.86 \times 10^{-9}$ in 32-bit and $2.01 \times 10^{-13}$ in 64-bit |
 | `engine/diagnostics/command_checks` | An even FIR no longer refused for its length, 4097 taps refused ("taps: 0 to 4095") | Passed |
 | `engine/diagnostics/input_filter_check.py` | Six raw taps that sum to 0 and are not symmetric (a high-pass FIR), through the engine's input filter, against a convolution with the first frame held | 21 of 21 pass; $7.45 \times 10^{-9}$ against $2 \times 10^{-7}$ |
-| `gateway/checks/coeff_import_check` | Against SciPy (`coeff_reference.py`): elliptic sections with an $a_0$ of 2 and a gain; Chebyshev and odd-order elliptic zeros and poles, shuffled; a minimum-phase, an even symmetric and an antisymmetric FIR; three blocks together; ten refusals; the plots' level, phase and group delay by Eqs. (245) to (247); the input filter's design, response, settling, signal and settings; the commands 90, 98 and 91 | 184 checks, 0 failed; sections and responses within $10^{-9}$ |
+| `gateway/checks/coeff_import_check` | Against SciPy (`coeff_reference.py`): elliptic sections with an $a_0$ of 2 and a gain; Chebyshev and odd-order elliptic zeros and poles, shuffled; a minimum-phase, an even symmetric and an antisymmetric FIR; three blocks together; ten refusals; the plots' level, phase and group delay by Eqs. (251) to (253); the input filter's design, response, settling, signal and settings; the commands 90, 98 and 91 | 184 checks, 0 failed; sections and responses within $10^{-9}$ |
 | `frontend/checks/coeffparse_check.js` | The parser on the forms of Section 64.4, what it refuses, its limits, and the editor's text read back to the same numbers | All passed |
 | `genfilter_page_check.js`, `filters_page_check.js` | The coefficients block (taps, zeros and poles in MATLAB's form, a line that cannot be read, sections with scale values, a view without a delay) and the panel Imported coefficients (off, on, typed taps, gain, form, Apply, Revert) | All passed |
 | Every check program of the engine, the gateway and the pages | Nothing else changed | All passed |
 
-*Table 126. The checks of the coefficient import and the general FIR.*
+*Table 127. The checks of the coefficient import and the general FIR.*
 
 ### 64.6 What is left for later
 
-An FFT convolution for streaming FIRs longer than 1023 taps (Eq. 250) is not built, for the latency it adds; the
+An FFT convolution for streaming FIRs longer than 1023 taps (Eq. 256) is not built, for the latency it adds; the
 polynomial form $b, a$ and NumPy or MATLAB binary files are not offered, as the user decided; trimming an imported
 FIR's trailing zeros waits for the user's decision; and the import has been checked without sound, against SciPy and
 through stand-ins for the engine, not yet with a device playing an imported filter. Further ways to make the FIR
@@ -12018,7 +12197,7 @@ a test setup, not a recommendation of the device; Section 66 describes its contr
 
 Line output 1 (balanced) is split to input 1 (balanced) and input 2 (line input); output 2 is not cabled. USB
 channels 3 to 6 return in both directions without a cable: output channel $k$ comes back on input channel $k$ at
-0.0 dB (Table 127). These are the device's own loopback channels, whose sources its mixer chooses (Section 66.2).
+0.0 dB (Table 128). These are the device's own loopback channels, whose sources its mixer chooses (Section 66.2).
 
 The computer ran Linux with PipeWire. The engine opened the E2x2 in exclusive ALSA mode (`hw:CARD=E2x2`) with six
 channels each way in 32-bit containers (the capture carries 24 bits). The Rate lists offered 44.1, 48, 88.2, 96,
@@ -12037,7 +12216,7 @@ FFT and no averaging. The stepped FRA ran from output 1 to input 1 at $-10$ dBFS
 was changed in the FFT dialog; the flat-top readings used SciPy's flat top, the default when these runs were made
 (HFT144D since Section 63).
 
-*Table 127. The E2x2 test setup through the program's pages at 48 and 192 kHz. Two values are inputs 1 and 2; a
+*Table 128. The E2x2 test setup through the program's pages at 48 and 192 kHz. Two values are inputs 1 and 2; a
 range covers repeated runs.*
 
 | Quantity | 48 kHz | 192 kHz |
@@ -12076,14 +12255,14 @@ $10^{-10}$ spread evenly over 24 kHz gives, referred to a full-scale sine of pow
 $10\log_{10}[2 \times 10^{-10} \times (19\,992 - 93.75)/24\,000] = -97.8$ dBFS.
 
 **The window's own floor.** An ideal tone at $-10$ dBFS, measured as the main page measures it, reads the THD+N of
-Table 128 (`scripts_archive/e2x2_rate/window_floor.py`; eight phases of the tone, smallest to largest). SciPy's flat
-top leaves about $-81$ dB whatever the samples' precision, which is what the digital loops read with it in Table 127.
+Table 129 (`scripts_archive/e2x2_rate/window_floor.py`; eight phases of the tone, smallest to largest). SciPy's flat
+top leaves about $-81$ dB whatever the samples' precision, which is what the digital loops read with it in Table 128.
 With the 7-term Blackman-Harris window the digital loops read $-144.6$ dB at 48 kHz and $-152.6$ to $-153.8$ dB at
 192 kHz, between a tone rounded to 24 bits and one held in single precision: the path through the device, the engine,
 the gateway and the page adds nothing visible at the precision the program carries. The loopback check now requires
 at least 120 dB below the tone on such a loop.
 
-*Table 128. THD+N of an ideal 1 kHz tone at $-10$ dBFS in the main page's measurement (one 8192-point segment, the
+*Table 129. THD+N of an ideal 1 kHz tone at $-10$ dBFS in the main page's measurement (one 8192-point segment, the
 mean removed, band 20 Hz to 20 kHz), by window and by the samples' precision.*
 
 | Window | Samples | THD+N at 48 kHz | THD+N at 192 kHz |
@@ -12099,18 +12278,18 @@ In one of four stepped FRA runs at 192 kHz every point's phase carried an extra 
 the gain was unchanged. A delay of $N$ frames at the sampling rate $f_s$ turns the phase at frequency $f$ by
 
 $$
-\Delta\varphi(f) = -360^\circ \, \frac{f N}{f_s} . \tag{252}
+\Delta\varphi(f) = -360^\circ \, \frac{f N}{f_s} . \tag{258}
 $$
 
-With $N = 48$ and $f_s = 192$ kHz, Eq. (252) gives $-86.3^\circ$ at 959.4 Hz, where the run read $94.55^\circ$ against
+With $N = 48$ and $f_s = 192$ kHz, Eq. (258) gives $-86.3^\circ$ at 959.4 Hz, where the run read $94.55^\circ$ against
 $-179.11^\circ$ in the other runs, a difference of $273.66^\circ \equiv -86.34^\circ$. At 80 kHz it gives
 $-7200^\circ$, twenty whole turns, and the 80 kHz point read $127.14^\circ$ in every run. The gain-stability run of
-Section 24.6 stepped by about $-90^\circ$ at 1 kHz, which Eq. (252) also turns into $N = 48$ at 192 kHz.
+Section 24.6 stepped by about $-90^\circ$ at 1 kHz, which Eq. (258) also turns into $N = 48$ at 192 kHz.
 
 Each streaming endpoint sends one packet per 125 µs microframe, so a packet holds
 
 $$
-N_\mathrm{packet} = f_s \cdot 125\ \mu\mathrm{s} \tag{253}
+N_\mathrm{packet} = f_s \cdot 125\ \mu\mathrm{s} \tag{259}
 $$
 
 frames: $192\,000 \times 125 \times 10^{-6} = 24$ frames at 192 kHz, and 6 at 48 kHz. The 48-frame slip is two
@@ -12143,18 +12322,18 @@ instead of the computer's own card.
 The E2x2 has its own mixer between the program's channels and its sockets: an output source, a monitor mix, loopback
 sources and a direct-monitoring switch (MON) per input. A setting changed on the front panel or by the vendor's
 application changes what the program measures without the program knowing. The same channel could also let the
-program use the MON buttons, their lamps and the mix knob (Table 146) as its own controls and indicators. This section
+program use the MON buttons, their lamps and the mix knob (Table 147) as its own controls and indicators. This section
 records how the front panel and the host talk, what is published about it, and the cases for using it; nothing of it
 is built.
 
 ### 66.1 The descriptors show one vendor HID interface beside the audio interfaces
 
 The device's descriptors, read from Linux's `sysfs` and decoded with `scripts_archive/e2x2_rate/parse_desc.py`, hold
-the interfaces of Table 129. The Audio Control interface has no endpoint, so the audio class's own way for a device to
+the interfaces of Table 130. The Audio Control interface has no endpoint, so the audio class's own way for a device to
 announce a changed control, an interrupt endpoint on that interface, is absent. A front-panel change can reach the
 host only through the HID interface.
 
-*Table 129. The interfaces of the E2x2 (USB ID 152a:8752, `bcdDevice` 01.13), from its descriptors.*
+*Table 130. The interfaces of the E2x2 (USB ID 152a:8752, `bcdDevice` 01.13), from its descriptors.*
 
 | Interface | Class | What it holds |
 |---|---|---|
@@ -12189,7 +12368,7 @@ frames (`scripts_archive/e2x2_rate/hid_crc_check.py`). The host may send 00 00 a
 the real one [U1]. Levels are linear gains in the value $V$,
 
 $$
-g = \frac{V}{2^{25}} , \tag{254}
+g = \frac{V}{2^{25}} , \tag{260}
 $$
 
 so 0x02000000 is a gain of 1 (0 dB) and 0x14000000 a gain of 10 (+20 dB).
@@ -12197,12 +12376,12 @@ so 0x02000000 is a gain of 1 (0 dB) and 0x14000000 a gain of 10 (+20 dB).
 While nothing changes, the device sends an idle frame about 250 times a second, one per 4 ms report: the header, group, parameter and value 0, and the CRC 0x3D42 (read on this unit under Windows, Section 66.5). It sends a
 register's frame on its own only when that register changes and only for the registers behind buttons (MON, INST,
 48 V, the phone output's level switch), and when the mix knob turns; levels, crosspoints, sources and settings
-written by the host are applied without an answer, and the device has no published way to read its whole state [U1]. On this unit, with the vendor's application running, the meters of Table 130 also arrived about 18 times a second each (Section 66.5).
+written by the host are applied without an answer, and the device has no published way to read its whole state [U1]. On this unit, with the vendor's application running, the meters of Table 131 also arrived about 18 times a second each (Section 66.5).
 [U2] adds that its M62 stays silent until the host subscribes and stops reporting if the host does not repeat the
-subscription every 2 s; [U1] does not describe a subscription for the E2x2. Table 130 lists the registers this
+subscription every 2 s; [U1] does not describe a subscription for the E2x2. Table 131 lists the registers this
 section needs.
 
-*Table 130. Registers of the E2x2's HID channel that matter here, as published in [U1]; none was sent on this unit,
+*Table 131. Registers of the E2x2's HID channel that matter here, as published in [U1]; none was sent on this unit,
 and the meters and 11 01 were read on it under Windows (Section 66.5).*
 
 | Group, parameter | Value | Direction | Meaning |
@@ -12210,7 +12389,7 @@ and the meters and 11 01 were read on it under Windows (Section 66.5).*
 | 21 01, 22 01 | on, off | written; reported on change | MON of input 1, input 2: direct monitoring into the mix; its lamp follows it |
 | 21 02, 22 02 | on, off | written; reported on change | 48 V phantom power: never sent by the program |
 | 21 03, 22 03 | on, off | written; reported on change | INST (high impedance) |
-| 21 04, 22 04 | gain, Eq. (254), 0 to +20 dB | written only | Input gain; 0 also mutes it and a negative value inverts it |
+| 21 04, 22 04 | gain, Eq. (260), 0 to +20 dB | written only | Input gain; 0 also mutes it and a negative value inverts it |
 | 11 01 | 0 to 100, 50 in the middle | reported when the knob turns | The mix knob, printed INPUT and PLAYBACK ("Monitor Mix" in [U1]): the balance of the direct monitoring; not the MONITOR knob |
 | 11 02 | on, off | written; reported on change | Phone output level, +17 dBu or 0 dBu |
 | 31 01, 31 02 | gain, 0 dB at most | written only | Line output level, left and right |
@@ -12222,7 +12401,7 @@ and the meters and 11 01 were read on it under Windows (Section 66.5).*
 
 The headphone volume knob is analog and has no register; no report of the input gain is published [U1].
 
-**Two knobs carry "monitor" in their names, and only the mix knob has a published register.** Table 146 lists the front panel's
+**Two knobs carry "monitor" in their names, and only the mix knob has a published register.** Table 147 lists the front panel's
 controls as the manual describes them [U14]. The large knob printed MONITOR sets the level of the rear LINE OUT, the
 signal to the speakers. The smaller knob printed INPUT and PLAYBACK at its two ends, which the manual calls the
 monitor mix knob and [U1] calls Monitor Mix, sets the balance between the live inputs and the computer's playback in
@@ -12232,7 +12411,7 @@ is an analog control of the line output's level, as the user knows from the devi
 it, and the registers 31 01 and 31 02 [U1], which set a digital line output level from the host, are not tied to it.
 In this section "the mix knob" is always the INPUT and PLAYBACK knob, never MONITOR.
 
-*Table 146. The E2x2's front-panel controls, as printed and as the manual describes them (page 2, items 1 to 12)
+*Table 147. The E2x2's front-panel controls, as printed and as the manual describes them (page 2, items 1 to 12)
 [U14], with their registers on the HID channel as published in [U1].*
 
 | Control, as printed (manual's item) | What it does [U14] | On the HID channel [U1] |
@@ -12255,16 +12434,16 @@ measures the closed loop instead of the cable. With the line outputs and the loo
 directly (register 31 05 set to playback 1/2), MON and the mix knob stay out of every path the program
 measures; what they then change in the headphone output was not checked.
 
-Figure 163 shows the path. Table 131 lists the ways the program could use it; the user chooses among them.
+Figure 164 shows the path. Table 132 lists the ways the program could use it; the user chooses among them.
 
-![Figure 163](figures/framework_e2x2_hid.png)
+![Figure 164](figures/framework_e2x2_hid.png)
 
-*Figure 163. The E2x2's front panel and the program: MON presses and turns of the mix knob (printed INPUT and
+*Figure 164. The E2x2's front panel and the program: MON presses and turns of the mix knob (printed INPUT and
 PLAYBACK, not the MONITOR knob) arrive as frames on the HID interface through the operating system's own HID driver; a reader in the gateway, proposed and not built, would turn
 them into the pages' controls and write the MON register for a lamp. The device's mixer decides whether MON reaches the
 measured paths. Drawing: `scripts_archive/e2x2_rate/fig_e2x2_hid.py`.*
 
-*Table 131. Ways the program could use the E2x2's front panel; none is chosen.*
+*Table 132. Ways the program could use the E2x2's front panel; none is chosen.*
 
 | Case | What it takes | Consequence |
 |---|---|---|
@@ -12282,7 +12461,7 @@ The vendor's application and the program would both write the same registers [U1
 
 ### 66.4 Confirming the channel on this unit needs no part of the vendor's software
 
-Three steps, in this order, would confirm Table 130 on this unit. First, read the HID interface passively while
+Three steps, in this order, would confirm Table 131 on this unit. First, read the HID interface passively while
 pressing MON and turning the knobs, sending nothing: on Linux with the udev rule in place, on Windows with nothing
 installed (`hid_windows_probe.py` and `hid_windows_watch.py`, which have read the idle frame, the meters and the mix
 knob so far, Section 66.5). Second, to see what the vendor's
@@ -12313,10 +12492,10 @@ string "E2x2". Its input and output reports are 17 bytes each, the report-ID byt
 with no feature report, and the HID class driver keeps 32 input reports for the handle. Input reports arrived 250 times
 a second, one per 4 ms report period, and the CRC of every frame matched [U1]'s description, which is the first check
 of it on frames from this unit. The vendor's application (`ToppingPro.exe`) and an engine of the program were running,
-and the probe received a report every 4 ms while the vendor's application ran beside it. Table 145 counts the
+and the probe received a report every 4 ms while the vendor's application ran beside it. Table 146 counts the
 frames by register.
 
-*Table 145. The frames of the E2x2's HID interface read in 5 s under Windows, by register (Table 130), with the
+*Table 146. The frames of the E2x2's HID interface read in 5 s under Windows, by register (Table 131), with the
 vendor's application and an engine running; nothing was pressed or turned.*
 
 | Group, parameter | Frames | Value | Meaning |
@@ -12363,24 +12542,24 @@ printed output and the fit of Section 67.3 are in `research_records/lockin_stabi
 
 ### 67.2 The phase never stepped, and the alignment held to a fraction of a nanosecond
 
-Figure 164 shows both phases over the record. The step search of Section 53, applied to the phase, takes at each frame
+Figure 165 shows both phases over the record. The step search of Section 53, applied to the phase, takes at each frame
 the mean over the 2 s after it (from 0.5 s on) minus the mean over the 2 s before it (to 0.5 s before), less the drift
 over that spacing, and calls a step any local extreme beyond five robust standard deviations of that statistic. It found
 none in either phase or in their difference. The thresholds were 1.01 µrad (input 1), 1.03 µrad (input 2) and 1.71 µrad
 (the difference), and the largest values 0.68, 0.96 and 1.44 µrad.
 
-Eq. (252) inverted gives the change of the alignment, in frames, that a phase step $\Delta\theta$ (rad) at the frequency
+Eq. (258) inverted gives the change of the alignment, in frames, that a phase step $\Delta\theta$ (rad) at the frequency
 $f$ means at the sampling rate $f_s$:
 
 $$
-\Delta N = \frac{\Delta\theta \, f_s}{2\pi f} . \tag{255}
+\Delta N = \frac{\Delta\theta \, f_s}{2\pi f} . \tag{261}
 $$
 
-With the larger threshold, $\Delta\theta = 1.03$ µrad, $f_s = 192$ kHz and $f = 1$ kHz, Eq. (255) gives
+With the larger threshold, $\Delta\theta = 1.03$ µrad, $f_s = 192$ kHz and $f = 1$ kHz, Eq. (261) gives
 $\Delta N = 1.03 \times 10^{-6} \times 192\,000 / (2\pi \times 1000) = 3.1 \times 10^{-5}$ frames, or 0.16 ns: no lasting
 change of the alignment larger than that occurred in 7735 s. A slip of two packets, 48 frames, would have stepped the
 phase by $-90^\circ$, 1.5708 rad, $1.5 \times 10^{6}$ times that threshold. Over the record the phases moved smoothly,
-by 5.81 µrad on input 1 (from $+6.19$ to $+12.00$ µrad) and 6.95 µrad on input 2, which Eq. (255) turns into
+by 5.81 µrad on input 1 (from $+6.19$ to $+12.00$ µrad) and 6.95 µrad on input 2, which Eq. (261) turns into
 $5.81 \times 10^{-6} / (2\pi \times 1000) = 0.92$ ns and 1.11 ns of delay. The two phases drifted together, by $+38.2$
 and $+44.0$ nrad/min with a correlation of 0.96, and their difference by $-5.8$ nrad/min.
 
@@ -12390,20 +12569,20 @@ the page had reopened both streams at 192 kHz (Section 65.4), the lock-in run's 
 (Section 24.6). Whether slips happen only in the first minutes after an opening is open; records that start with the
 stream, repeated over several openings, would tell; Section 69.3 has five such records.
 
-![Figure 164](figures/framework_lockin_stab_phase_e2x2_192k.png)
+![Figure 165](figures/framework_lockin_stab_phase_e2x2_192k.png)
 
-*Figure 164. The phase of demodulators 1 and 2 and their difference over the 7735 s of the record, the E2x2 at
+*Figure 165. The phase of demodulators 1 and 2 and their difference over the 7735 s of the record, the E2x2 at
 192 kHz, 1 kHz, four filter sections of $\tau = 0.1$ s, 10 Sa/s. No lasting step; a slip of two USB packets would step
 the phase by $-90^\circ$. Script: `scripts_archive/lockin_gain_stability.py`.*
 
 ### 67.3 The level's floor is a gain fluctuation; the phase carries a line with a period of 114 s
 
-Figure 165 shows the levels. Input 1 falls by about 700 ppm over the record, steeply at first ($-2349$ ppm/h over the
+Figure 166 shows the levels. Input 1 falls by about 700 ppm over the record, steeply at first ($-2349$ ppm/h over the
 first 100 s, $+448$ ppm/h over the last 100 s), input 2 by about 300 ppm; neither level stepped (thresholds 10.3 and
-10.2 ppm). Figure 166 shows one minute with each trace's straight line removed, and Figure 167 the Allan deviations.
-Table 132 compares the record with the first one of Section 53.
+10.2 ppm). Figure 167 shows one minute with each trace's straight line removed, and Figure 168 the Allan deviations.
+Table 133 compares the record with the first one of Section 53.
 
-*Table 132. The two lock-in records through the E2x2 at 1 kHz with four filter sections of $\tau = 0.1$ s.*
+*Table 133. The two lock-in records through the E2x2 at 1 kHz with four filter sections of $\tau = 0.1$ s.*
 
 | Quantity | First record (Section 53) | This record |
 |---|---|---|
@@ -12423,7 +12602,7 @@ alone would give a phase deviation $\sigma_\theta = \sigma_n / R$ for a noise $\
 signal's amplitude $R$, so it would grow with $0.590 / 0.0651 = 9.1$. The records also differ in the output used, so
 the smaller growth is not attributed further.
 
-The phase deviation has a bump near 35 s on both inputs and on their difference (Figure 167, right). The phases'
+The phase deviation has a bump near 35 s on both inputs and on their difference (Figure 168, right). The phases'
 spectra (Welch, Hann, 16 384 frames) hold one line between 4 and 50 mHz that stands 124 to 195 times above the band's
 median, at 8.5 mHz, and a least-squares sinusoid with a smooth drift (`scripts_archive/e2x2_rate/phase_line_fit.py`)
 puts it at 8.78 mHz, a period of 114 s, with 90 nrad on input 1 and 121 nrad on input 2, nearly opposite in phase
@@ -12432,21 +12611,21 @@ turns both phases the same way, so this line is not one; a small signal added at
 modulate the level by the same relative amount, about 0.1 ppm, which the level's flicker (5 ppm rms about the fitted
 drift) hides. The line's cause is open.
 
-![Figure 165](figures/framework_lockin_stab_record_e2x2_192k.png)
+![Figure 166](figures/framework_lockin_stab_record_e2x2_192k.png)
 
-*Figure 165. The levels of inputs 1 and 2 relative to their means, and their ratio, over the record of Figure 164. The
-shaded minute is drawn in Figure 166. Script: `scripts_archive/lockin_gain_stability.py`.*
+*Figure 166. The levels of inputs 1 and 2 relative to their means, and their ratio, over the record of Figure 165. The
+shaded minute is drawn in Figure 167. Script: `scripts_archive/lockin_gain_stability.py`.*
 
-![Figure 166](figures/framework_lockin_stab_minute_e2x2_192k.png)
+![Figure 167](figures/framework_lockin_stab_minute_e2x2_192k.png)
 
-*Figure 166. One minute of the record, from 5027 s, each trace with its own straight-line fit over the minute removed:
+*Figure 167. One minute of the record, from 5027 s, each trace with its own straight-line fit over the minute removed:
 the levels (ppm) and the phases (µrad) on one scale. Script: `scripts_archive/lockin_gain_stability.py`.*
 
-![Figure 167](figures/framework_lockin_stab_adev_e2x2_192k.png)
+![Figure 168](figures/framework_lockin_stab_adev_e2x2_192k.png)
 
-*Figure 167. Overlapping Allan deviation (Eq. 216) of the level (left) and of the phase (right) of inputs 1 and 2, of
+*Figure 168. Overlapping Allan deviation (Eq. 222) of the level (left) and of the phase (right) of inputs 1 and 2, of
 the ratio of the two levels and of the difference of the two phases; dashed, the levels with their straight-line drift
-removed; dotted, the common drift's $|D|\,\tau/\sqrt{2}$ (Eq. 217); shaded, the averaging times the lock-in's filter
+removed; dotted, the common drift's $|D|\,\tau/\sqrt{2}$ (Eq. 223); shaded, the averaging times the lock-in's filter
 shapes. Error bars: 68 % intervals with the degrees of freedom of flicker noise [N1, Table 5, p. 40]. Script:
 `scripts_archive/lockin_gain_stability.py`.*
 
@@ -12469,9 +12648,9 @@ empty list (every channel shown) included, and stays when the count of channels 
 then being shown. The Measurements tables follow the plots: their columns are the channels the scope or the spectrum
 shows, and each row's unit and prefix come from those columns only; with no channel shown in either plot both tables
 are empty. The largest-tones line lists the channels the spectrum shows. A tick redraws the tables and the line at
-once. Table 133 lists the defaults before and after; Figure 168 shows what decides.
+once. Table 134 lists the defaults before and after; Figure 169 shows what decides.
 
-*Table 133. What starts with channels 1 and 2 on a stream with more channels.*
+*Table 134. What starts with channels 1 and 2 on a stream with more channels.*
 
 | Part | Before | Now | What overrides it |
 |---|---|---|---|
@@ -12483,9 +12662,9 @@ once. Table 133 lists the defaults before and after; Figure 168 shows what decid
 | Generator: Output in time, Output spectrum | Every output shown | Outputs 1 and 2 shown, the others' boxes unticked (Section 68.3) | A box ticked in Preview settings; the choice kept in the browser |
 | Generator: the readout table | A column per output | A column per output either preview plot shows | The preview's boxes |
 
-![Figure 168](figures/framework_channel_default.png)
+![Figure 169](figures/framework_channel_default.png)
 
-*Figure 168. What decides the channels a plot shows: with no choice made, channels 1 and 2; a box ticked, or a choice
+*Figure 169. What decides the channels a plot shows: with no choice made, channels 1 and 2; a box ticked, or a choice
 kept in the browser, instead. The tables and the largest-tones line follow the plots; the tone and the sources start on
 outputs 1 and 2. Drawing: `scripts_archive/channel_default/fig_channel_default.py`.*
 
@@ -12518,7 +12697,7 @@ until a box is ticked, a choice kept in the browser for this page and kept when 
 unticked is not drawn and leaves the time plot's Auto range; with none ticked a plot says so. The readout table shows
 the outputs either plot shows, its Peak and DC rows' prefix taken from those columns, and a tick redraws it at once.
 With one output there is nothing to choose and the two rows are hidden. The routing in the block diagram keeps a bus
-per output, since a block must be able to play on any of them; its default is the gateway's (Table 133). Both pages
+per output, since a block must be able to play on any of them; its default is the gateway's (Table 134). Both pages
 use one implementation of the tickboxes, `channelTicks` in `frontend/web/plot.js`, which each page gives its own
 store in the browser.
 
@@ -12563,11 +12742,11 @@ stream's write count and ALSA's hardware pointer of each PCM advance against the
 After the interface had been unplugged and plugged back into the computer's USB-C port, the output ring held every one
 of its 60 000 cycles at $-10.00$ dBFS, while every input came back chopped: at 192 kHz 21 % of the cycles of input 1
 fell below half amplitude and 88 % moved in phase by more than 0.05 rad, input 1 held 6389 runs of exactly 24 zero
-frames (one packet at 192 kHz, Eq. 253), and the digital loop of input 3 read $-14.6$ instead of $-10.0$ dBFS. The same
+frames (one packet at 192 kHz, Eq. 259), and the digital loop of input 3 read $-14.6$ instead of $-10.0$ dBFS. The same
 happened at 48 kHz (17 % and 95 %) and at 96 kHz (17 % and 94 %), so it was not a matter of the bus's bandwidth.
-Table 134 shows where the frames went.
+Table 135 shows where the frames went.
 
-*Table 134. How fast the E2x2's streams advanced at 192 kHz, over 10 or 15 s, in frames per second and in per cent of
+*Table 135. How fast the E2x2's streams advanced at 192 kHz, over 10 or 15 s, in frames per second and in per cent of
 192 000.*
 
 | Connection and streams | ALSA capture pointer | ALSA playback pointer | Engine's measured capture rate |
@@ -12601,7 +12780,7 @@ the user's choice, and nothing of it is built.
 In the first 30 s recording after the connection was clean, both pointers advanced at 100.00 % and the digital loop
 read exactly $-10.00$ dBFS, but at 23.33 s after the capture started input 3 returned exactly 48 zero frames, two
 packets, and from that instant every input lagged by exactly 48.00 frames: the phase of each cycle stepped by
-$-1.5708$ rad on inputs 1, 2 and 3 alike and stayed there (Figure 169). The sine resumed after the zeros at the sample
+$-1.5708$ rad on inputs 1, 2 and 3 alike and stayed there (Figure 170). The sine resumed after the zeros at the sample
 value where it had stopped, so no data was lost: two packets of silence were inserted into the playback between ALSA's
 buffer and the device's converter, and everything after them reached the converter 250 µs later. The output ring held a
 whole sine, ALSA's playback pointer did not move differently, and the engine's counters and block records flagged
@@ -12609,19 +12788,19 @@ nothing. This is the slip of Section 65.4 and of the gain-stability run of Secti
 alignment of output and input changes because silence enters the playback path below the program, not because the
 capture loses frames.
 
-![Figure 169](figures/framework_e2x2_slip.png)
+![Figure 170](figures/framework_e2x2_slip.png)
 
-*Figure 169. The two-packet slip on the E2x2 at 192 kHz. Top, the samples of input 3, the device's digital loop of
+*Figure 170. The two-packet slip on the E2x2 at 192 kHz. Top, the samples of input 3, the device's digital loop of
 output 3, around the 48 zero frames (shaded); bottom, the phase of each 1 kHz cycle of inputs 1 and 3 from 2 s before
-to 2 s after, which steps by $-\pi/2$ rad, a delay of 48 frames (Eq. 252), and stays there. Script:
+to 2 s after, which steps by $-\pi/2$ rad, a delay of 48 frames (Eq. 258), and stays there. Script:
 `scripts_archive/e2x2_rate/fig_slip.py`; data: `research_records/e2x2_link/slip_window_192k.npz`.*
 
 Five openings in a row with the clean connection, each recorded by the same probe from about 1.9 s after the capture
-started (Table 135), slipped twice: by 48 frames at 23.33 s and by 72 frames, three packets, at 3.59 s after the capture
+started (Table 136), slipped twice: by 48 frames at 23.33 s and by 72 frames, three packets, at 3.59 s after the capture
 started. Each slip was a run of exact zeros of whole packets on the digital loop followed by a lasting phase step of the
 same number of frames on every input; no opening slipped more than once, and none later than 23.3 s within its record.
 
-*Table 135. Five openings of the E2x2's streams at 192 kHz in a row with the clean connection, each with the probe of
+*Table 136. Five openings of the E2x2's streams at 192 kHz in a row with the clean connection, each with the probe of
 Section 69.1.*
 
 | Opening | Recorded, seconds after the capture started | Slip |
@@ -12648,11 +12827,11 @@ A recording of the USB traffic of bus 3, the USB-C port's controller where the E
 apart. The kernel's USB monitor was loaded (`sudo modprobe usbmon`), the user was given read access to its node
 (`sudo setfacl -m u:a:r /dev/usbmon3`), and `scripts_archive/e2x2_rate/usbmon_openings.sh` ran `tcpdump -i usbmon3`
 around each of four further openings with the probe of Section 69.1, 35 s each, keeping the recording of an opening
-only when the digital loop slipped. Two did (Table 136). `scripts_archive/e2x2_rate/pcap_slip2.py` joins the playback
+only when the digital loop slipped. Two did (Table 137). `scripts_archive/e2x2_rate/pcap_slip2.py` joins the playback
 packets the host submitted (endpoint 0x01) and the capture packets the device returned (endpoint 0x81) into two signals
 and demodulates every cycle of the tone, as the probe does.
 
-*Table 136. Four openings of the E2x2's streams at 192 kHz recorded on the USB wire; times from the first packet of
+*Table 137. Four openings of the E2x2's streams at 192 kHz recorded on the USB wire; times from the first packet of
 the streams.*
 
 | Opening | The returned digital loop (capture, channel 3) | The host's playback (channels 1 and 3) | Packets the recording dropped |
@@ -12664,7 +12843,7 @@ the streams.*
 
 In both slips the host's playback ran through the whole recording without a phase step and without a run of zeros,
 while the capture the device returned held the 48 zero frames on its digital loop and the same lasting step of
-$-48.00$ frames on its analog input (Figure 170). Every packet carried 576 bytes (24 frames) or now and then 552 bytes
+$-48.00$ frames on its analog input (Figure 171). Every packet carried 576 bytes (24 frames) or now and then 552 bytes
 (23 frames), and the only capture packets with an error status (`EXDEV`, empty) came in the last 0.1 s, when the engine
 stopped the streams. The silence therefore enters inside the E2x2, between its USB playback input and the point where
 its digital loop and its converter part: the program and the Linux driver send an unbroken signal, and nothing on the
@@ -12678,14 +12857,14 @@ choice the user's: wait about 30 s after opening the streams (Section 70.4 later
 measure the offset of Section 24.5 again after that time; keep the streams open rather than reopening them; on an
 interface with a digital loop, play a timing pilot on a loop channel, which shows every slip exactly and lets the
 program correct its alignment; and report the behaviour, with these recordings, to the interface's maker. Runs of
-exact zeros on the inputs do not reveal the slip in a measurement through the converters: in both slips of Table 135
+exact zeros on the inputs do not reveal the slip in a measurement through the converters: in both slips of Table 136
 the digital loop returned the inserted frames as exact zeros, but the analog input 1 had no run of even 8 exact zeros,
 only a dip of two or three cycles and the same lasting step (`research_records/e2x2_link/run_fixed` and `slip192_2`),
 because the silence passes the device's converters and comes back with their noise.
 
-![Figure 170](figures/framework_e2x2_wire.png)
+![Figure 171](figures/framework_e2x2_wire.png)
 
-*Figure 170. A slip on the USB wire, opening 2 of Table 136. Top, channel 3 of the playback packets the host submitted
+*Figure 171. A slip on the USB wire, opening 2 of Table 137. Top, channel 3 of the playback packets the host submitted
 to the E2x2, from the first frame submitted at the packet time of the returned zeros; bottom, channel 3 of the capture
 packets the device returned, its digital loop of output 3, from the first of the 48 zero frames (shaded). Script:
 `scripts_archive/e2x2_rate/fig_wire.py`; data: `research_records/e2x2_link/usbmon/usb_2.pcap.window.npz`.*
@@ -12710,7 +12889,7 @@ default), from about 0.5 s after the streams opened. It then searches each chann
 - every whole cycle of the tone (192 frames at 1 kHz and 192 kHz) is demodulated, and a cycle whose amplitude falls
   below half the channel's median or whose phase moves by more than 0.05 rad from the previous one belongs to an
   event; each event carries its lasting phase step, the median phase over 50 cycles after it minus that over 50
-  cycles before it, turned into frames by Eq. (255), positive for a longer delay;
+  cycles before it, turned into frames by Eq. (261), positive for a longer delay;
 - every run of two or more exact zeros with signal on both sides is listed with its length in frames and in USB packets
   of 125 µs [U4];
 - a slip is a lasting step of a whole, non-zero number of frames (within 0.05 frame), merged across inputs that step
@@ -12762,9 +12941,9 @@ The test ran on the E2x2 at 192 kHz on the Linux computer of Section 65 with its
 with the E2x2's external power connected, then 6 openings without it. Every opening was recorded for 100 s from 0.53 to
 0.59 s after the streams started. The two results files, the analysis's output and its JSON summary are in
 `research_records/e2x2_link/slip_test/`; `scripts_archive/e2x2_rate/slip_records_analysis.py` produces the numbers of
-this section from them and `scripts_archive/e2x2_rate/fig_slip_stats.py` draws Figure 171.
+this section from them and `scripts_archive/e2x2_rate/fig_slip_stats.py` draws Figure 172.
 
-Fourteen of the 17 openings with the external power slipped, and all 6 without it (Table 137). The two shares, 82 %
+Fourteen of the 17 openings with the external power slipped, and all 6 without it (Table 138). The two shares, 82 %
 and 100 %, lie inside each other's intervals, and Fisher's exact test gives $p = 0.54$. The slips counted per second
 recorded, 17 in 1700 s against 9 in 600 s, compared as Poisson counts by the binomial test of 17 of the 26 slips
 against the share 1700/2300 = 0.739 of the recorded time, give $p = 0.37$. Neither shows an effect of the supply, and
@@ -12772,7 +12951,7 @@ the two sets are pooled below. Six openings can only reveal a large effect: agai
 (33 %) would have given $p = 0.045$, one of 3 of 6 (50 %) only $p = 0.28$. The 6 openings without the external power
 all came after the 17 with it, so a change over that hour would also have added to, or hidden, an effect of the supply.
 
-*Table 137. The slip test on the E2x2 at 192 kHz, openings of 100 s, by the E2x2's external power; the intervals are
+*Table 138. The slip test on the E2x2 at 192 kHz, openings of 100 s, by the E2x2's external power; the intervals are
 Clopper and Pearson's 95 % intervals.*
 
 | External power | Openings | Slipped | Share slipped (95 % interval) | Slips | Slips per opening | Slips per second recorded |
@@ -12789,12 +12968,12 @@ are two packets of which one or both carry 23 frames, the two sizes seen on the 
 and 49 frames are not two whole packets of 23 or 24 frames. No slip of three packets (72 frames, Section 69.3) came.
 Three openings had no slip, fourteen had one and six had two.
 
-The slips come at any time, most densely just after the streams open (Figure 171, Table 138). The first slip of an
+The slips come at any time, most densely just after the streams open (Figure 172, Table 139). The first slip of an
 opening had come in 22 % of the openings by 1 s, 39 % by 2 s, 52 % by 5 s, 61 % by 10 s, 70 % by 30 s and 87 % by the
 end of the 100 s. The rate of slips in a span of time after the streams started is
 
 $$
-\lambda = \frac{n}{E} , \tag{256}
+\lambda = \frac{n}{E} , \tag{262}
 $$
 
 with $n$ the slips in the span and $E$ (s) the seconds of recording that all openings together had in it. It falls from
@@ -12802,7 +12981,7 @@ with $n$ the slips in the span and $E$ (s) the seconds of recording that all ope
 20 s on, $n = 10$ and $E = 1853$ s give $\lambda = 10/1853 = 0.0054$ per s, one slip in about 3.1 min, with Garwood's
 95 % interval for a Poisson count (from the chi-squared distribution) of 0.0026 to 0.0099 per s.
 
-*Table 138. Slips per second of recording after the streams started, the 23 openings of Table 137 pooled; the seconds
+*Table 139. Slips per second of recording after the streams started, the 23 openings of Table 138 pooled; the seconds
 of recording are those all openings together had in each span.*
 
 | Span after the streams started (s) | Slips | Seconds of recording | Slips per second |
@@ -12815,9 +12994,9 @@ of recording are those all openings together had in each span.*
 | 30 to 50 | 2 | 460 | 0.0043 |
 | 50 to the end (100.6) | 7 | 1163 | 0.0060 |
 
-![Figure 171](figures/framework_e2x2_slip_stats.png)
+![Figure 172](figures/framework_e2x2_slip_stats.png)
 
-*Figure 171. The slips of the 23 openings of Table 137. Top, one row per opening in the order run (rows 1 to 17 with
+*Figure 172. The slips of the 23 openings of Table 138. Top, one row per opening in the order run (rows 1 to 17 with
 the external power connected, rows 18 to 23 without it): the span recorded and a marker at each slip, on a logarithmic
 time axis from the start of the streams. Bottom, the share of the openings whose first slip had come by each time, for
 each condition and for both. Script: `scripts_archive/e2x2_rate/fig_slip_stats.py`; data:
@@ -12833,12 +13012,12 @@ The late rate does not fit the 2.15 h record of Section 67, which held no step i
 on. At that rate the record would have held, on average,
 
 $$
-\bar{n} = \lambda T \tag{257}
+\bar{n} = \lambda T \tag{263}
 $$
 
 slips, with $T = 7735$ s the record's length: $\bar{n} = 0.0054 \times 7735 = 42$, and $0.0026 \times 7735 = 20$ at the
 lower end of the interval, where the chance of none, $e^{-\bar{n}}$, is $2 \times 10^{-9}$. A slip of 48 frames at
-1 kHz and 192 kHz is a phase step of $\pi/2$ rad by Eq. (255), far above the record's step thresholds of about
+1 kHz and 192 kHz is a phase step of $\pi/2$ rad by Eq. (261), far above the record's step thresholds of about
 1 µrad (Section 67.2), so the record would have shown every one. Either the slips stop some minutes after the streams
 open, which openings of 100 s cannot show, or something in that run differed from these openings, such as the engine's
 settings when it is started from the program's pages, or the conditions on the USB link that day. Openings much longer
@@ -12917,7 +13096,7 @@ checks (71.5).
 `vk_fir_block` in `engine/src/vector_kernels.cpp` computes a block of outputs
 
 $$
-y_j = \sum_{k=0}^{L-1} h_k\, x_{j-k}, \qquad j = 0, \dots, n-1, \tag{258}
+y_j = \sum_{k=0}^{L-1} h_k\, x_{j-k}, \qquad j = 0, \dots, n-1, \tag{264}
 $$
 
 from a buffer that holds the $L - 1$ inputs before the block's first. A pass holds a group of consecutive outputs in
@@ -12926,7 +13105,7 @@ with AVX (eight accumulators of four doubles), 16 with SSE2 and with NEON (eight
 broadcast value and eight vectors of the signal for eight vector multiply-adds,
 
 $$
-\frac{\text{loads}}{\text{multiply-add}} = \frac{1 + 8}{8} = 1.125, \tag{259}
+\frac{\text{loads}}{\text{multiply-add}} = \frac{1 + 8}{8} = 1.125, \tag{265}
 $$
 
 where the dot product needs 2 (a tap vector and a signal vector), and its eight accumulators do not wait on each
@@ -12989,7 +13168,7 @@ run, where all kernels are timed within seconds of each other, as the median ove
 | Block, AVX, 32 outputs per pass | 2.11 (5.59) | 19.1 (1.91) | 66.7 (1.96) | 278 (3.05) |
 | Block, AVX with FMA, 32 outputs per pass (chosen) | 1.64 (6.36) | 15.9 (2.25) | 49.6 (2.70) | 217 (3.91) |
 
-*Table 139. The development laptop: the time of one FIR output frame in ns, the minimum over 7 runs, and in brackets
+*Table 140. The development laptop: the time of one FIR output frame in ns, the minimum over 7 runs, and in brackets
 the speed relative to Section 64's AVX dot product, the median of the ratios taken within each run.*
 
 | Kernel | 31 taps | 255 taps | 1023 taps | 4095 taps |
@@ -13000,11 +13179,11 @@ the speed relative to Section 64's AVX dot product, the median of the ratios tak
 | Block, AVX, 32 outputs per pass | 2.12 (5.16) | 16.6 (2.14) | 65.7 (2.04) | 263 (3.06) |
 | Block, AVX with FMA, 32 outputs per pass (chosen) | 1.64 (6.66) | 12.2 (2.91) | 48.5 (2.77) | 198 (4.07) |
 
-*Table 140. The Linux test computer, as Table 139, over 7 runs.*
+*Table 141. The Linux test computer, as Table 140, over 7 runs.*
 
-![Figure 172](figures/framework_fir_block.png)
+![Figure 173](figures/framework_fir_block.png)
 
-*Figure 172. The time of one FIR output frame against the FIR's length for the kernels of Tables 139 and 140, the
+*Figure 173. The time of one FIR output frame against the FIR's length for the kernels of Tables 140 and 141, the
 minimum over the runs: (a) the development laptop, (b) the Linux test computer.*
 
 The kernel chosen on both computers, AVX with FMA, is 6.4, 2.2, 2.7 and 3.9 times as fast as Section 64's kernel at 31,
@@ -13012,7 +13191,7 @@ The kernel chosen on both computers, AVX with FMA, is 6.4, 2.2, 2.7 and 3.9 time
 in line with the benchmark of performance_review.md (2.3 to 4.6 times on the laptop); at 31 taps the gain is larger
 here because the dot product's timing calls the kernel once for every output, which a block does once for 256. FMA's own share, the block AVX row against the block AVX with
 FMA row within each run, is 1.22, 1.20, 1.32 and 1.27 times on the laptop and 1.29, 1.36, 1.36 and 1.33 on the Linux computer. By plan
-Eq. (248), $\eta = t_\mathrm{frame}\, f_s$, a streaming source with the 1023 taps the streaming kinds allow now takes
+Eq. (254), $\eta = t_\mathrm{frame}\, f_s$, a streaming source with the 1023 taps the streaming kinds allow now takes
 $49.6\ \mathrm{ns} \times 48\,000\ \mathrm{s^{-1}} = 0.24\ \%$
 of a core at 48 kHz on the laptop (0.95 % at 192 kHz), and
 $48.5\ \mathrm{ns} \times 48\,000\ \mathrm{s^{-1}} = 0.23\ \%$ on the
@@ -13031,22 +13210,22 @@ nothing to share; it is the reference only.
 | The streaming checks of `dsp_checks` (noise, a 256-tap FIR that is not symmetric, a sweep and its free response) and the other engine checks | The render loop's blocks against the offline filter; nothing else changed | All 12 check programs pass on both computers |
 | The gateway's 30 check programs and the 24 page checks (laptop) | The engine's header change compiles into the gateway; nothing else changed | All passed |
 
-*Table 141. The checks of the FIR over blocks.*
+*Table 142. The checks of the FIR over blocks.*
 
 On the Linux test computer (Intel Core i7-7567U, GCC 13.3, Release) the engine and its diagnostics build without a
 warning, with the AVX-with-FMA functions compiled under GCC's `target("avx,fma")` attribute as the AVX ones are under
-`target("avx")`, and every check of Table 141 that runs without a sound card passes there as on the laptop: the
+`target("avx")`, and every check of Table 142 that runs without a sound card passes there as on the laptop: the
 same 3744 exact cases with AVX with FMA chosen, no differing frame in the block checks, and the largest error of
 $1.5 \times 10^{-8}$ in the uneven packets.
 
 ### 71.6 The compiler's optimisation level does not change the chosen kernel
 
 The user asked to try `-O3` on the Linux test computer. Its Release build already compiles with `-O3 -DNDEBUG`, CMake's
-default for GCC, so the timings of Table 140 are `-O3`; the engine's diagnostics were built twice more there, with
+default for GCC, so the timings of Table 141 are `-O3`; the engine's diagnostics were built twice more there, with
 `-DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"` and with `-DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -march=native"`, which lets GCC
 use AVX2 and FMA everywhere instead of only in the kernels chosen at run time. Both built without a warning and passed
 `simd_checks` (the 3744 exact cases) and `dsp_checks`, and each was timed 3 and 3 times
-(`research_records/fir_block/linux_O2`, `linux_native`; 7 runs of Table 140 for `-O3`).
+(`research_records/fir_block/linux_O2`, `linux_native`; 7 runs of Table 141 for `-O3`).
 
 | Kernel | 31 taps (ns) | 1023 taps (ns) | 4095 taps (ns) |
 |---|---|---|---|
@@ -13056,7 +13235,7 @@ use AVX2 and FMA everywhere instead of only in the kernels chosen at run time. B
 | Block, AVX | 2.14 / 2.12 / 2.12 | 65 / 65.7 / 66.1 | 259 / 263 / 264 |
 | Block, AVX with FMA (chosen) | 1.65 / 1.64 / 1.63 | 48.5 / 48.5 / 48.5 | 198 / 198 / 198 |
 
-*Table 142. The Linux test computer: the time of one FIR output frame under `-O2` / `-O3` / `-O3 -march=native`, the
+*Table 143. The Linux test computer: the time of one FIR output frame under `-O2` / `-O3` / `-O3 -march=native`, the
 minimum over the runs.*
 
 The kernel chosen, block AVX with FMA, takes the same time under all three (48.5 / 48.5 / 48.5 ns at 1023
@@ -13090,16 +13269,16 @@ and the engine and are left out. The five results files and the comparison's out
 `research_records/e2x2_link/slip_test/windows/`; `scripts_archive/e2x2_rate/slip_windows_compare.py` produces the
 numbers of this section from them and from the Linux files of Section 70.4, finding each opening's steps again with the
 test's rule (a lasting step of a whole, non-zero number of frames, merged across inputs within 0.1 s), and
-`scripts_archive/e2x2_rate/fig_slip_windows.py` draws Figure 173.
+`scripts_archive/e2x2_rate/fig_slip_windows.py` draws Figure 174.
 
-Three of the 33 openings under Windows had a step, against 20 of 23 under Linux (Table 143, Figure 173). Fisher's exact
+Three of the 33 openings under Windows had a step, against 20 of 23 under Linux (Table 144, Figure 174). Fisher's exact
 test gives $p = 3 \times 10^{-9}$ for any step and $p = 4 \times 10^{-11}$ for a step of at least one packet
 (24 frames), which one Windows opening had. None of the Windows openings stepped within the first 2 s, against 9 of
 the Linux openings ($p = 1 \times 10^{-4}$), and one within the first 20 s, against 15 ($p = 4 \times 10^{-7}$). The
 settings are not told apart from each other: 1 of 6 with both off, 2 of 8 with both on and 0 of 19 with the buffer safe
 mode alone, where the last two give Fisher's $p = 0.08$.
 
-*Table 143. The slip test on the E2x2 at 192 kHz, openings of 100 s: under Windows in shared mode on the analog loop,
+*Table 144. The slip test on the E2x2 at 192 kHz, openings of 100 s: under Windows in shared mode on the analog loop,
 by the settings of the vendor's control panel and for the openings that followed a fresh plug-in, and under Linux in
 exclusive mode (Section 70.4, both power settings); the intervals are Clopper and Pearson's 95 % intervals.*
 
@@ -13112,29 +13291,29 @@ exclusive mode (Section 70.4, both power settings); the intervals are Clopper an
 | Windows, all | 33 | 3 | 9 % (2 to 24 %) | 3 |
 | Linux, exclusive mode | 23 | 20 | 87 % (66 to 97 %) | 26, of $+45$ to $+49$ frames |
 
-![Figure 173](figures/framework_e2x2_slip_windows.png)
+![Figure 174](figures/framework_e2x2_slip_windows.png)
 
-*Figure 173. The slip test's 33 openings under Windows against the 23 under Linux. Top, one row per Windows opening in
+*Figure 174. The slip test's 33 openings under Windows against the 23 under Linux. Top, one row per Windows opening in
 the order run, grouped by the settings of the vendor's control panel (both off; automatic standby and buffer safe mode
 on; buffer safe mode on): the span recorded, a marker at each lasting step of a whole number of frames, and a mark at
 each opening that followed a fresh plug-in of the E2x2. Bottom, the share of the openings that had stepped by each time,
-Linux (Figure 171, both power settings pooled) against Windows. Script: `scripts_archive/e2x2_rate/fig_slip_windows.py`;
+Linux (Figure 172, both power settings pooled) against Windows. Script: `scripts_archive/e2x2_rate/fig_slip_windows.py`;
 data: `research_records/e2x2_link/slip_test/`.*
 
 ### 72.2 The early slips are missing even when every opening starts the device afresh
 
-Linux's rate in each span after the streams started (Eq. (256), Table 138), applied to the seconds that the Windows
+Linux's rate in each span after the streams started (Eq. (262), Table 139), applied to the seconds that the Windows
 openings recorded in the same span, gives the steps the Windows openings would have shown at Linux's rates:
 
 $$
-\bar{n}_\mathrm{W} = \sum_i \lambda_{\mathrm{L},i} \, E_{\mathrm{W},i} , \tag{260}
+\bar{n}_\mathrm{W} = \sum_i \lambda_{\mathrm{L},i} \, E_{\mathrm{W},i} , \tag{266}
 $$
 
 with $\lambda_{\mathrm{L},i}$ (per s) Linux's rate in span $i$ and $E_{\mathrm{W},i}$ (s) the seconds that all Windows
-openings together recorded in it (Table 144). Before 20 s,
+openings together recorded in it (Table 145). Before 20 s,
 $\bar{n}_\mathrm{W} = 0.2423 \times 48.70 + 0.05797 \times 99 + 0.01739 \times 165 + 0.008696 \times 330$
 $= 11.80 + 5.74 + 2.87 + 2.87 = 23.28$, and one step came; the chance of one or none at that mean,
-$e^{-23.28} (1 + 23.28)$, is $2 \times 10^{-9}$. From 20 s on, Eq. (260) gives 14.34 and two came, a chance of
+$e^{-23.28} (1 + 23.28)$, is $2 \times 10^{-9}$. From 20 s on, Eq. (266) gives 14.34 and two came, a chance of
 $7 \times 10^{-5}$ for two or fewer.
 
 These chances take Linux's rates as exact, while they are themselves estimates from 26 slips. A test that does not take
@@ -13150,8 +13329,8 @@ openings (Fisher's $p = 0.0015$), and before 20 s they had one step where Linux'
 binomial $p = 0.0003$ against the Linux openings. The early slips are therefore missing under Windows also when each
 opening starts the device's streams from a fresh enumeration, and the later steps are rarer as well.
 
-*Table 144. Linux's rate of slips in each span after the streams started (Table 138) and the steps it predicts for the
-33 Windows openings by Eq. (260), against the steps they had.*
+*Table 145. Linux's rate of slips in each span after the streams started (Table 139) and the steps it predicts for the
+33 Windows openings by Eq. (266), against the steps they had.*
 
 | Span after the streams started (s) | Linux's rate (per s) | Seconds the Windows openings recorded | Steps expected at Linux's rate | Steps under Windows |
 |---|---|---|---|---|
@@ -13223,7 +13402,7 @@ throughout, so the silence is inserted and nothing of the host's signal is lost.
 with its 4-byte length word, is
 
 $$
-B_\mathrm{max} = \left( \frac{f_s}{8000\ \mathrm{s^{-1}}} + 1 \right) N_\mathrm{ch} \, b + 4 , \tag{261}
+B_\mathrm{max} = \left( \frac{f_s}{8000\ \mathrm{s^{-1}}} + 1 \right) N_\mathrm{ch} \, b + 4 , \tag{267}
 $$
 
 with $f_s$ the sampling rate, $N_\mathrm{ch}$ the channels and $b$ the bytes per sample. For the E2x2 at 192 kHz,
@@ -13578,6 +13757,21 @@ would test it, and which to make is the user's choice:
   the system clock with NTP sources?" (the `hwtimestamp` directive; with hardware timestamping, good switches and short
   polling, sub-microsecond accuracy and stability of a few tens of nanoseconds might be possible).
   https://chrony-project.org/faq.html
+- [CK1] RME, User's Guide Fireface UCX II (PDF of 26 February 2026): Section 22.1, p. 46 (the word-clock input high
+  impedance or terminated internally with 75 Ω; 4 Vpp into 75 Ω out); Section 22.3, p. 48 (ideally a 5 V square wave
+  at the sample rate; the cable and the terminating resistor at the end of the chain of 75 Ω, against loss and
+  reflections); Section 39.1, p. 110 (the analog-to-digital converters' SNR, 112 dB rms unweighted); Section 39.3,
+  p. 111 (clock sources internal, ADAT, AES, S/PDIF and word clock; jitter suppression of external clocks over 50 dB
+  above 1 Hz); Sections 39.4 and 39.5, pp. 111 and 112 (ADAT: 8 channels of 24 bits up to 48 kHz, 4 at 96 kHz, 2 at
+  192 kHz; word clock in: BNC, a switchable 75 Ω termination, 1.0 to 5.6 Vpp, locking from 27 to 200 kHz; word clock
+  out: 4.0 Vpp into 75 Ω). https://www.rme-audio.de/downloads/fface_ucx2_e.pdf
+- [CK2] Texas Instruments, DIR9001 96-kHz, 24-Bit Digital Audio Interface Receiver, SLES198A (December 2006, revised
+  May 2015): Section 1, p. 1 (clock recovery and data decoding from a biphase input; a low-jitter recovered system
+  clock, 50 ps); Section 8.1, p. 11 (the system clock derived by recovering the source's clock from the biphase input);
+  Section 8.2, p. 11 (the clock and data recovery: a preamble detector and a PLL of charge pump and VCO).
+  https://www.ti.com/lit/ds/symlink/dir9001.pdf
+- [CK3] Cirrus Logic, CS8416 192 kHz Digital Audio Interface Receiver, DS578F3 (2007): Section 17.2, p. 51 (a
+  channel-status block of about 192 frames). https://statics.cirrus.com/pubs/proDatasheet/CS8416_F3.pdf
 - [AC1] ISO 3382-1:2009, Acoustics — Measurement of room acoustic parameters — Part 1: Performance spaces (impulse
   response start at −20 dB, EDT, $T_{20}$, $T_{30}$, $C_{50}$, $C_{80}$, $D_{50}$, $T_s$, curvature and dynamic-range
   requirements; the standard's text was not read).
@@ -13641,7 +13835,14 @@ would test it, and which to make is the user's choice:
   https://github.com/ktoulgaridis/toppingctl/blob/b526a115309b70e2e3adb1433e788beea950124b/packaging/linux/70-toppingctl.rules
 - [U4] USB Implementers Forum, Universal Serial Bus Specification, Revision 2.0 (April 2000), Section 9.6.6, Table 9-13,
   `bInterval` (for high-speed isochronous and interrupt endpoints a period of $2^{\mathrm{bInterval}-1}$ microframes of
-  125 µs). https://www.usb.org/document-library/usb-20-specification
+  125 µs); Section 5.12.4.1, Table 5-12, p. 72 (the synchronisation types: asynchronous, free running, a sink giving
+  explicit feedback; synchronous, the sample clock locked to the start of frame; adaptive, locked to the sink or to the
+  data flow); Sections 5.12.4.1.1 to 5.12.4.1.3, pp. 72 and 73 (synchronous endpoints slave their sample clock to the
+  1 ms start-of-frame tick by a programmable PLL; an adaptive source's example, a CD player with a fully adaptive
+  sample-rate converter); Section 5.12.4.2, pp. 73 and 74 (feedback $F_f$ in samples per (micro)frame, resolved to
+  1 Hz or better over $2^K$ (micro)frames, $K = 10$ at full speed and 13 at high speed; $F_m = F_s \times 2^P$; a 10.10
+  number in a 10.14 field of three bytes at full speed, a 12.13 number in a 16.16 field of four bytes at high speed).
+  https://www.usb.org/document-library/usb-20-specification
 - [U5] Topping, E2x2 product page, the image "High-resolution production experience" ("E2x2 adopts the excellent XMOS
   chip"). https://topping.pro/e2x2/ (image
   https://upload.topping.pro/contents/2024/31/d7/4iew7yUK4ZlFZQvrEyWDiEXnBDJjyFpHRT7h06Xs.jpg)
@@ -13783,7 +13984,7 @@ stripped program that plans and runs a transform (against an empty program, 14 3
 | SSE2 and AVX2 | 5.26 | 2.21 | 20.4 | 12.3 | 3.54 | 2.04 |
 | SSE2, AVX and AVX2 | 6.36 | 2.69 | 20.8 | 12.6 | 3.55 | 2.05 |
 
-*Table 147. FFTW 3.3.10's SIMD variants on the Linux computer (Intel Core i7-7567U, GCC 13.3): sizes, and the time of
+*Table 148. FFTW 3.3.10's SIMD variants on the Linux computer (Intel Core i7-7567U, GCC 13.3): sizes, and the time of
 one real transform with an estimated and with a measured plan (`research_records/fftw_build/fftwvar_runs`; these builds
 still carried FFTW's version string 3.3.9, 73.4).*
 
@@ -13837,9 +14038,9 @@ The first use of a length on a computer waits for its measurement in the thread 
 is the control loop (`live_set_spectrum`), which then publishes nothing and beats no heartbeat: the gateway reports that
 the engine is not answering and waits with the settings kept (performance_review.md, The engine's heartbeat lapsed once
 on Windows), and a measurement longer than the capture ring (10 s by default, `--ring-seconds`) leaves a gap in the live
-views, which restart their averages. The times are those of Table 148's last column: 0.10 s at 1024 points to 11.6 s at
+views, which restart their averages. The times are those of Table 149's last column: 0.10 s at 1024 points to 11.6 s at
 524288. In the gateway the spectrogram's first use of a length holds the gateway's loop the same way. Every later use,
-and every later run, plans the length from the wisdom: in the runs of Table 148 after the first, the whole `welch_init`,
+and every later run, plans the length from the wisdom: in the runs of Table 149 after the first, the whole `welch_init`,
 the window's computation included, took 0 to 45 ms, against 0 to 38 ms with pocketfft; `fft_checks` planned 2048 points
 in 0.133 s measuring and in under 0.1 ms from the wisdom.
 
@@ -13882,7 +14083,7 @@ their versions into `build-info.txt`. On Windows the libraries are built with th
 program that links one uses it too, the engine included. The package presets turn all three options on, and the package
 carries FFTW's licence (`licenses/FFTW-COPYING.txt`, the GPL version 2, and `FFTW-COPYRIGHT.txt`) and zlib-ng's
 (`zlib-ng-LICENSE.md`); `licenses/README.txt` says that the package as a whole is therefore distributed under the GPL.
-Table 149 gives what the two libraries add to the programs. The Linux package, built with the
+Table 150 gives what the two libraries add to the programs. The Linux package, built with the
 `package-linux` preset, carries both libraries and passed `packaging/package_check_linux.py`
 (`research_records/fftw_build/package_check_linux.txt`).
 
@@ -13896,7 +14097,7 @@ Table 149 gives what the two libraries add to the programs. The Linux package, b
 | `frontend/checks/page_logic_check.js`, the deflated pictures added (run with Node on the Windows laptop) | all pass |
 | `build.sh --fresh --checks` with FFTW and zlib-ng: compiler warnings | 0 |
 
-*Table 150. The checks of this section (`research_records/fftw_build/fft_checks_linux.txt` and
+*Table 151. The checks of this section (`research_records/fftw_build/fft_checks_linux.txt` and
 `zero_runs_check_linux.txt`).*
 
 The gain in the engine was measured on its own spectrum segment, `welch_feed` with two channels, the main page's window
@@ -13914,21 +14115,21 @@ measures each length; its `welch_init` times are the last column) and then three
 | 524288 | 96.875 % | off | 13847.6 | 9700.2 | 7133.9 | 1.94 | 11.61 |
 | 524288 | 96.875 % | on | 17199.5 | 12857.6 | 10257.6 | 1.68 | from the wisdom |
 
-*Table 148. One spectrum segment of two channels on the Linux computer, in microseconds, the median of three runs, and
+*Table 149. One spectrum segment of two channels on the Linux computer, in microseconds, the median of three runs, and
 the time of the first `welch_init` of each length in the run without wisdom, which is FFTW's measurement of it
 (`research_records/fftw_build/fftw_engine`, `scripts_archive/fftw_build/fftw_summary.py`).*
 
-![Figure 174](figures/framework_fftw_segment.png)
+![Figure 175](figures/framework_fftw_segment.png)
 
-*Figure 174. The time of one spectrum segment of two channels over its length against the length, without the vector
-average, from Table 148 (`scripts_archive/fftw_build/fig_fftw_engine.py`).*
+*Figure 175. The time of one spectrum segment of two channels over its length against the length, without the vector
+average, from Table 149 (`scripts_archive/fftw_build/fig_fftw_engine.py`).*
 
 A segment takes 1.80 to 1.99 times less time with the measured plans, and 1.53 to 1.68 times less with the vector
 average, whose cosine and sine per bin are not the FFT's. At the longest spectrum with the most overlap at 192 kHz,
 $h = 16\,384$ frames between segments, the spectrum of two channels takes the share of a core
 
 $$
-\eta = \frac{t_\mathrm{seg}\, f_s}{h}, \tag{262}
+\eta = \frac{t_\mathrm{seg}\, f_s}{h}, \tag{268}
 $$
 
 $\eta = 13.85\ \mathrm{ms} \times 192\,000\ \mathrm{s^{-1}} / 16\,384 = 0.162$ with pocketfft and
@@ -13943,11 +14144,11 @@ $0.0671\ \mathrm{ms} \times 48\,000\ \mathrm{s^{-1}} / 4096 = 0.079\ \%$ now.
 | gateway | 7.81 | 10.06 | 2.26 | 5.96 | 8.13 | 2.17 |
 | recorder | 0.60 | 0.60 | 0.00 | 0.65 | 0.65 | 0.00 |
 
-*Table 149. The programs' sizes, built from one commit with and without FFTW and zlib-ng, HDF5 static in both: on
+*Table 150. The programs' sizes, built from one commit with and without FFTW and zlib-ng, HDF5 static in both: on
 Linux stripped (`research_records/fftw_build/fftw_engine/sizes.txt`), on Windows the executables as MSVC links them,
 with their symbols in separate files (`windows/sizes_windows.txt`, `scripts_archive/fftw_build/nofftw_windows.cmd`).*
 
-FFTW adds 2.15 MB to the engine and, with zlib-ng, 2.26 MB to the gateway, as Table 147's SSE2 and AVX2 variant foretold
+FFTW adds 2.15 MB to the engine and, with zlib-ng, 2.26 MB to the gateway, as Table 148's SSE2 and AVX2 variant foretold
 (2.21 MB); on Windows they add 2.13 and 2.17 MB. The recorder links neither.
 
 ### 73.6 The Windows build
@@ -13960,7 +14161,7 @@ linked both into the engine and the gateway with the static runtime and built wi
 passed: the engine's diagnostics with `fft_checks` (51 of 51), the 29 gateway check programs with `zero_runs_check`
 (26 of 26), and the page checks (`research_records/fftw_build/windows/build_checks_windows.txt`). The executables hold
 no path of the dependency folder (searched for in them; the static libraries' member names do name it, but a linker does
-not copy those). Table 149 gives their sizes. The Windows package (`packaging\build_package_windows.cmd`, the
+not copy those). Table 150 gives their sizes. The Windows package (`packaging\build_package_windows.cmd`, the
 `package-windows` preset) built with both libraries and passed `packaging\package_check_windows.py`, its three new
 licence files included (`research_records/fftw_build/windows/package_check_windows.txt`); its archive's name carries
 `dirty` because the checkout held another session's uncommitted figure, not a change of the programs' code.
@@ -13976,7 +14177,7 @@ laptop the engine waits 22 s the first time a spectrum of 524288 points is asked
 
 ### 73.7 What is still open
 
-- The engine's wait at a first measurement was timed as `welch_init`'s (Table 148 and 73.6), not watched in a running
+- The engine's wait at a first measurement was timed as `welch_init`'s (Table 149 and 73.6), not watched in a running
   engine with a gateway attached.
 - How long a browser takes to inflate a picture was not measured.
 - The HDF5 snapshots keep zlib, as the user decided.
@@ -13997,10 +14198,10 @@ after the streams started to 500.6 s. The results carry no label, so the power s
 recorded with them. The 58 openings started between 01:41 and 10:01 on 14 December 2026. The results file as copied
 while the run went on, the output of Section 70.4's analysis on it and that of the lattice analysis below are in
 `research_records/e2x2_link/slip_test/linux_500s/`; `scripts_archive/e2x2_rate/slip_lattice.py` produces the numbers
-of this section and `scripts_archive/e2x2_rate/fig_slip_lattice.py` draws Figure 175.
+of this section and `scripts_archive/e2x2_rate/fig_slip_lattice.py` draws Figure 176.
 
 Fifty-four of the 58 openings slipped, 93 % (Clopper and Pearson's 95 % interval 83 to 98 %), with 85 events in all
-(Table 151). The test lists 87 steps: at 140.90 s of opening 28 and at 394.83 s of opening 52 it lists a step of
+(Table 152). The test lists 87 steps: at 140.90 s of opening 28 and at 394.83 s of opening 52 it lists a step of
 $-97$ frames on one input and one of $+95$ frames on the other two. These are one event each, of 96 frames: at 1 kHz
 and 192 kHz a step of half the tone's period, 96 frames, turns the phase by $\pi$, which reads with either sign
 (Section 70.3), and the test merges steps across inputs only when their sizes are equal. The analysis here merges
@@ -14008,7 +14209,7 @@ steps within 0.1 s whose sizes agree modulo the period of 192 frames. The events
 50 frames, 80 events), three packets (71 or 72 frames, 3 events) and four packets (96 frames, 2 events), and every one
 came with a run of exact zeros on the digital loop.
 
-*Table 151. The slip test on the E2x2 at 192 kHz under Linux: the openings of 500 s against Section 70.4's openings of
+*Table 152. The slip test on the E2x2 at 192 kHz under Linux: the openings of 500 s against Section 70.4's openings of
 100 s (both power settings pooled); intervals are Clopper and Pearson's 95 % intervals for shares and Garwood's for
 rates.*
 
@@ -14024,7 +14225,7 @@ rates.*
 | Events per second from 20 s to the end | 56 in 27 873 s, 0.0020 (0.0015 to 0.0026) | 0.0054 (0.0026 to 0.0099) |
 
 The early slips look as they did in the openings of 100 s: 29 of the 85 events came before 10 s, 18 of them before
-2 s (Table 152). Between 10 and 20 s none came in 580 opening-seconds. From 20 s on the events came at
+2 s (Table 153). Between 10 and 20 s none came in 580 opening-seconds. From 20 s on the events came at
 $56 / 27\,873\ \mathrm{s} = 0.0020$ per s, and the rate from 100 s to the end, 44 in 23 233 s, does not differ from
 that between 20 and 100 s, 12 in 4640 s (conditional binomial $p = 0.37$). The slips therefore do not stop after a few
 minutes. (Openings of 1200 s later showed them thinning out beyond about 500 s, Section 74.7, which changes the
@@ -14035,7 +14236,7 @@ $e^{-11.7} = 8 \times 10^{-6}$. That record differed from these openings in some
 Section 70.4 left as the second possibility: it was started from the program's pages, with the engine's settings and
 the conditions on the USB link of that day.
 
-*Table 152. The events of the 58 openings of 500 s per second of recording, in spans after the streams started.*
+*Table 153. The events of the 58 openings of 500 s per second of recording, in spans after the streams started.*
 
 | Span after the streams started (s) | Events | Opening-seconds recorded | Events per second |
 |---|---|---|---|
@@ -14057,7 +14258,7 @@ The times of the later slips repeat from opening to opening: 49.4 s in openings 
 in advance scans the period $T$ and measures, for the $N$ event times $t_j$ after 10 s, how well they line up:
 
 $$
-R(T) = \frac{1}{N} \left| \sum_{j=1}^{N} e^{\,2\pi i\, t_j / T} \right| , \tag{263}
+R(T) = \frac{1}{N} \left| \sum_{j=1}^{N} e^{\,2\pi i\, t_j / T} \right| , \tag{269}
 $$
 
 the Rayleigh statistic, which is 1 when every time lies on one lattice of period $T$ and about $1/\sqrt{N}$ for times
@@ -14070,26 +14271,26 @@ $R = 0.466$ (99th percentile 0.424), so the lattice is not a chance alignment of
 Each event's nearest lattice point $k$ and a least-squares fit of the times then give
 
 $$
-t_k = t_0 + k\,T , \qquad t_0 = 3.16 \pm 0.20\ \mathrm{s} , \quad T = 11.5074 \pm 0.0086\ \mathrm{s} , \tag{264}
+t_k = t_0 + k\,T , \qquad t_0 = 3.16 \pm 0.20\ \mathrm{s} , \quad T = 11.5074 \pm 0.0086\ \mathrm{s} , \tag{270}
 $$
 
 with one standard error, $k$ from 2 to 42, residuals of 0.75 s rms and at most 2.19 s, and no trend of the residuals
 with $k$. Folded on the lattice, all 56 later events lie within $\pm 0.2$ of a period of a lattice point, and 48 within
-$\pm 0.1$ (Figure 175). The slip does not come at every lattice point: an opening of 500 s passes 43 of them and had at
+$\pm 0.1$ (Figure 176). The slip does not come at every lattice point: an opening of 500 s passes 43 of them and had at
 most two later slips. The early slips, from 0.59 to 6.92 s, spread around $k = 0$ at 3.16 s rather than lying on it,
 and the point $k = 1$, at 14.67 s, had no slip in 58 openings.
 
-![Figure 175](figures/framework_e2x2_slip_lattice.png)
+![Figure 176](figures/framework_e2x2_slip_lattice.png)
 
-*Figure 175. The 58 openings of 500 s of the slip test on the E2x2 at 192 kHz under Linux (Section 74). Top, one row per
+*Figure 176. The 58 openings of 500 s of the slip test on the E2x2 at 192 kHz under Linux (Section 74). Top, one row per
 opening in the order run, a marker at each slip against the time after the streams started, with the lattice
-$t_0 + k\,T$ of Eq. (264) as thin dashed lines; every opening was recorded from about 0.55 to 500.6 s, and the first
+$t_0 + k\,T$ of Eq. (270) as thin dashed lines; every opening was recorded from about 0.55 to 500.6 s, and the first
 10 s (shaded) are not fitted. Bottom left, the 56 slips after 10 s folded on the lattice: their residual from the
 nearest lattice point in fractions of the period, against the count per bin that times at random would give. Bottom
 right, the fit. Script: `scripts_archive/e2x2_rate/fig_slip_lattice.py`; data:
 `research_records/e2x2_link/slip_test/linux_500s/`.*
 
-The lattice also holds for the openings that did not enter the fit (Table 153). Placed on Eq. (264), 11 of the 12 later
+The lattice also holds for the openings that did not enter the fit (Table 154). Placed on Eq. (270), 11 of the 12 later
 slips of Section 70.4's openings of 100 s, recorded the evening before, lie within 2.19 s of a lattice point, which a
 time at random does with the chance $2 \times 2.19 / 11.5074 = 0.38$; 11 or more of 12 so near has the chance
 $2 \times 10^{-4}$. The twelfth, at 10.10 s, is one of the early kind. Under Windows (Section 72), four steps came
@@ -14099,7 +14300,7 @@ time at random lies so near with the chance $2 \times 0.75 / 11.5074 = 0.13$, an
 chance 0.008. The fourth, $-47$ frames at 55.77 s, ends an opening whose recording stopped after 55 s, so it may mark
 the end of the stream rather than a slip; a further step, $+2$ frames at 9.62 s, lies among the early times.
 
-*Table 153. The slips of other openings placed on the lattice of Eq. (264), fitted to the openings of 500 s only.*
+*Table 154. The slips of other openings placed on the lattice of Eq. (270), fitted to the openings of 500 s only.*
 
 | Openings | Slips after 10 s | Within 0.75 s (rms) | Within 2.19 s (largest residual) | Chance of so many so near at random |
 |---|---|---|---|---|
@@ -14117,24 +14318,24 @@ playback queue 100 ms, the driver's transfers 1 ms (Section 72.5). A period that
 same under both systems points at a relation of two clocks that the stream start sets to the same phase each time.
 One candidate, which this section infers and has not measured, is the device's sample clock against the bus's
 microframes of 125 µs. If the two differ by the fraction $\delta$, their relative position moves by one whole packet of
-$N_\mathrm{packet}$ frames (Eq. 253) in
+$N_\mathrm{packet}$ frames (Eq. 259) in
 
 $$
-T = \frac{N_\mathrm{packet}}{\delta\, f_s} = \frac{125\ \mu\mathrm{s}}{\delta} , \tag{265}
+T = \frac{N_\mathrm{packet}}{\delta\, f_s} = \frac{125\ \mu\mathrm{s}}{\delta} , \tag{271}
 $$
 
-since $N_\mathrm{packet} = f_s \times 125\ \mu\mathrm{s}$. With $T = 11.5074$ s from Eq. (264),
+since $N_\mathrm{packet} = f_s \times 125\ \mu\mathrm{s}$. With $T = 11.5074$ s from Eq. (270),
 $\delta = 125 \times 10^{-6}\ \mathrm{s} / 11.5074\ \mathrm{s} = 1.09 \times 10^{-5}$, 10.9 ppm. If the device's
 clock runs slow by $\delta$, it sends one packet of 23 frames instead of 24 each time it has fallen a frame behind,
 so the capture of Section 69.5 measures $\delta$ independently:
 
 $$
-\delta = \frac{n_{23}}{24\, n_\mathrm{packets}} , \tag{266}
+\delta = \frac{n_{23}}{24\, n_\mathrm{packets}} , \tag{272}
 $$
 
 with $n_{23}$ the packets of 23 frames among the $n_\mathrm{packets}$ packets captured. That capture, of 35.13 s on
 13 December, held $n_{23} = 62$ among $n_\mathrm{packets} = 281\,056$ OUT packets, so
-$\delta = 62 / (24 \times 281\,056) = 9.19 \times 10^{-6}$, 9.2 ppm, which by Eq. (265) gives
+$\delta = 62 / (24 \times 281\,056) = 9.19 \times 10^{-6}$, 9.2 ppm, which by Eq. (271) gives
 $T = 125 \times 10^{-6} / 9.19 \times 10^{-6} = 13.6$ s. The two differ by 18 %, about 1.7 ppm of clock offset,
 which a crystal's change with temperature between two days can make but which this comparison does not settle. The
 mechanism would be a window of the device's playback FIFO (Section 72.5): once per period the host's packet arrives at
@@ -14142,10 +14343,10 @@ the same place in the device's own packet cycle, where a late arrival can leave 
 
 The candidate makes predictions that can be checked, and which to check is the user's choice:
 
-- By Eq. (265) the period does not depend on the rate: openings at 48 kHz would slip on a lattice of the same period,
+- By Eq. (271) the period does not depend on the rate: openings at 48 kHz would slip on a lattice of the same period,
   11.5 s, if the device's clock offset is unchanged, while a cause tied to frames rather than to time would scale it.
 - A USB recording during an opening of 500 s (Section 69.5's tools) gives the packets of 23 frames per second, and
-  with it $\delta$ and the period by Eqs. (265) and (266), on the same day as the slips; the moments of the slips
+  with it $\delta$ and the period by Eqs. (271) and (272), on the same day as the slips; the moments of the slips
   against the phase of the 23-frame packets show whether a slip comes at a fixed point of that cycle.
 - The lattice's origin, 3.16 s, and its sameness from opening to opening say that each stream start sets the phase;
   openings with the playback started at a delayed, random moment after the capture would move the lattice if the
@@ -14203,7 +14404,7 @@ Two observations would tell whether the opening path decides, and which to make 
 - A run like the record, started with `start.sh` and the E2x2 chosen at 192 kHz on the main page, with the lock-in on
   inputs 1 and 2 and its history saved from the start of the stream. At the rate from 20 s on of Section 74.1,
   0.0020 per s, an hour holds $0.0020 \times 3600 = 7.2$ slips on average, and none has the chance
-  $e^{-7.2} = 7 \times 10^{-4}$; each would show as a step of $-90^\circ$ in the lock-in's phase (Eq. 252).
+  $e^{-7.2} = 7 \times 10^{-4}$; each would show as a step of $-90^\circ$ in the lock-in's phase (Eq. 258).
 - The slip test with an option to open the E2x2 as the pages do, with the engine started on the capture alone and the
   playback opened through command 64, repeated over many openings, would show whether the lattice and the rate change
   with the opening path alone, without the lock-in's load.
@@ -14212,11 +14413,11 @@ Two observations would tell whether the opening path decides, and which to make 
 
 A measurement that waits a few seconds after the streams open and then needs a fixed alignment for a minute asks how
 probable a minute without a slip is. The Linux openings of 500 s (Section 74.1) and of 100 s (Section 70.4) all
-recorded from before 1 s to at least 100 s, so each says whether a slip came in a given window; Table 154 counts the
+recorded from before 1 s to at least 100 s, so each says whether a slip came in a given window; Table 155 counts the
 openings with none, with Clopper and Pearson's 95 % interval, and `scripts_archive/e2x2_rate/slip_window_free.py`
 produces it (output in `research_records/e2x2_link/slip_test/linux_500s/slip_free_windows.txt`).
 
-*Table 154. Openings of the slip test on the E2x2 at 192 kHz without a slip in a window after the streams started;
+*Table 155. Openings of the slip test on the E2x2 at 192 kHz without a slip in a window after the streams started;
 Linux in exclusive mode, Windows in shared mode on the analog loop (Section 72); slips merged across inputs as in
 Section 74.1.*
 
@@ -14233,7 +14434,7 @@ the window among $n_\mathrm{o}$ openings, the mean per opening is $\mu = n_\math
 of an opening without one is
 
 $$
-P_0 = e^{-\mu} , \tag{267}
+P_0 = e^{-\mu} , \tag{273}
 $$
 
 for both Linux sets from 3 s, $\mu = 26 / 81 = 0.321$ and $P_0 = e^{-0.321} = 0.73$, against the 72 % counted.
@@ -14244,7 +14445,7 @@ had slipped before 3 s were free from 3 to 60 s in 28 of 31 cases (90 %), those 
 difference Fisher's exact test puts at $p = 0.005$, because the second group's start-up slips came between 3 and 7 s.
 From 7 s on the two groups do not differ (37 of 43 against 30 of 38, $p = 0.56$), and from 3 s to the end of the
 recordings they slipped at the same rate, 0.00254 and 0.00259 per s ($p = 1$): an early slip does not protect the rest
-of the opening. Of the 14 slips between 7 and 60 s, 13 lay within 0.95 s of the lattice points of Eq. (264) at 14.7,
+of the opening. Of the 14 slips between 7 and 60 s, 13 lay within 0.95 s of the lattice points of Eq. (270) at 14.7,
 26.2, 37.7 and 49.2 s (one, 4, one and 7 of them), and one, at 10.10 s, lay between two points.
 
 Under Windows in shared mode, 43 of 46 openings were free from 3 to 60 s; the three exceptions were steps of $+2$ and
@@ -14259,9 +14460,9 @@ lattice fitted to all 64 has $T = 11.5022 \pm 0.0085$ s ($R = 0.914$). The resul
 `research_records/e2x2_link/slip_test/linux_500s/slip_results_all64.jsonl` and
 `research_records/e2x2_link/slip_test/linux_1200s/`, with the outputs of `slip_lattice.py`,
 `slip_records_analysis.py`, `slip_window_free.py` and `scripts_archive/e2x2_rate/slip_runs_compare.py`, which compares
-the two runs and fits the decay below; `scripts_archive/e2x2_rate/fig_slip_decay.py` draws Figure 176.
+the two runs and fits the decay below; `scripts_archive/e2x2_rate/fig_slip_decay.py` draws Figure 177.
 
-*Table 155. The slip test on the E2x2 at 192 kHz under Linux, the openings of 500 s against those of 1200 s, both with
+*Table 156. The slip test on the E2x2 at 192 kHz under Linux, the openings of 500 s against those of 1200 s, both with
 the test's defaults; intervals are Clopper and Pearson's for shares and Garwood's for rates.*
 
 | Quantity | Openings of 500 s | Openings of 1200 s |
@@ -14276,7 +14477,7 @@ the test's defaults; intervals are Clopper and Pearson's for shares and Garwood'
 | Lattice fitted to the run alone | $T = 11.5022 \pm 0.0085$ s, $t_0 = 3.25$ s | $T = 11.4844 \pm 0.0081$ s, $t_0 = 3.67$ s |
 
 The lattice holds over the longer openings. Fitted to the 22 events after 10 s of the openings of 1200 s alone, the
-scan of Eq. (263) peaks at $R = 0.879$, where 2000 sets of random times reached at most 0.790 (99th percentile 0.674),
+scan of Eq. (269) peaks at $R = 0.879$, where 2000 sets of random times reached at most 0.790 (99th percentile 0.674),
 and the least-squares lattice runs to $k = 96$, 1106 s, with residuals of 0.93 s rms. Its period differs from the
 500 s run's by $0.018 \pm 0.012$ s, 1.5 standard errors, and all 63 later events of the 500 s run lie within 2.44 s of
 its lattice points, which times at random would do with the chance $4 \times 10^{-24}$.
@@ -14284,28 +14485,28 @@ its lattice points, which times at random would do with the chance $4 \times 10^
 Where both runs recorded, they slipped at the same rate: from 20 to 500 s, 0.00202 and 0.00175 per s (conditional
 binomial $p = 0.69$). Beyond 500 s the openings of 1200 s slipped much less often, 5 times in 13 311 s against 16 in
 9120 s before ($p = 0.0013$), and the 500 s run already thinned from 0.0026 per s between 100 and 200 s to 0.0012
-between 400 and 500 s (Table 152). A rate that decays with the time after the streams started,
+between 400 and 500 s (Table 153). A rate that decays with the time after the streams started,
 
 $$
-\lambda(t) = \lambda_0 \, e^{-t/\tau} , \tag{268}
+\lambda(t) = \lambda_0 \, e^{-t/\tau} , \tag{274}
 $$
 
 fitted by maximum likelihood to the 83 events after 20 s of both runs, each opening contributing its recorded span,
 gives $\tau = 415$ s (95 % interval from the profile likelihood 283 to 713 s) and
 $\lambda_0 = 3.40 \times 10^{-3}$ per s, and describes the events far better than a constant rate (likelihood ratio
-26.1, $p = 3 \times 10^{-7}$; Figure 176).
+26.1, $p = 3 \times 10^{-7}$; Figure 177).
 
-![Figure 176](figures/framework_e2x2_slip_decay.png)
+![Figure 177](figures/framework_e2x2_slip_decay.png)
 
-*Figure 176. Slips per second of the slip test on the E2x2 at 192 kHz under Linux, in spans after the streams started,
+*Figure 177. Slips per second of the slip test on the E2x2 at 192 kHz under Linux, in spans after the streams started,
 for the 64 openings of 500 s and the 19 of 1200 s (Section 74.7), each with Garwood's 95 % interval, and the decaying
-rate of Eq. (268) fitted to both. A span is drawn for a run only where its openings recorded nearly all of it. Script:
+rate of Eq. (274) fitted to both. A span is drawn for a run only where its openings recorded nearly all of it. Script:
 `scripts_archive/e2x2_rate/fig_slip_decay.py`; data: `research_records/e2x2_link/slip_test/`.*
 
 At this rate Section 67's record, from $t_a = 237.6$ s to $t_b = 7972.1$ s of its stream, would have held
 
 $$
-\mu = \int_{t_a}^{t_b} \lambda(t)\, dt = \lambda_0 \tau \left( e^{-t_a/\tau} - e^{-t_b/\tau} \right) , \tag{269}
+\mu = \int_{t_a}^{t_b} \lambda(t)\, dt = \lambda_0 \tau \left( e^{-t_a/\tau} - e^{-t_b/\tau} \right) , \tag{275}
 $$
 
 $\mu = 3.40 \times 10^{-3} \times 415 \times (e^{-237.6/415} - e^{-7972.1/415}) = 1.411 \times (0.564 - 0) = 0.80$
@@ -14339,13 +14540,13 @@ observations of Section 75.6 test it.
 
 A high-speed USB host controller divides time into microframes of 125 µs and serves every isochronous endpoint once in
 each, without retries [U4]. The E2x2 has two such endpoints: 0x01 carries the playback from the host, 0x81 the capture
-to it. At 192 kHz a packet holds 24 frames (Eq. 253) of 6 channels in 4-byte containers, $24 \times 6 \times 4 = 576$
+to it. At 192 kHz a packet holds 24 frames (Eq. 259) of 6 channels in 4-byte containers, $24 \times 6 \times 4 = 576$
 bytes, and now and then 23 frames, 552 bytes (Section 69.5).
 
 The two ends do not share a clock. The host controller's crystal sets the microframes and the E2x2's own crystal its
 converters' sample rate, and the two differ by some parts per million. The capture of Section 69.5 held
 $n_{23} = 62$ packets of 23 frames among $n_\mathrm{packets} = 281\,056$, so the converters made on average
-$24 - n_{23}/n_\mathrm{packets} = 24 - 62/281\,056 = 23.99978$ frames per microframe, 9.2 ppm fewer than 24 (Eq. 266).
+$24 - n_{23}/n_\mathrm{packets} = 24 - 62/281\,056 = 23.99978$ frames per microframe, 9.2 ppm fewer than 24 (Eq. 272).
 How many frames each playback packet carries must follow the converters' rate, or the device runs out of samples or
 overflows, and USB audio leaves that to the endpoints' synchronization type. The E2x2 declares its playback endpoint
 asynchronous, so its own clock rules, and its capture endpoint an "implicit feedback data endpoint": the host is to
@@ -14390,7 +14591,7 @@ converters (Section 69.5). The slip therefore happens inside the device while th
 ### 75.4 The device's playback FIFO keeps about one packet of margin, and an underflow costs two packets
 
 The reference firmware keeps the playback in a FIFO of four packets of the largest size, 604 bytes with its length
-word at 192 kHz (Eq. 261; `decouple.xc`, line 46). It starts playing, and resumes after an underflow, only when the
+word at 192 kHz (Eq. 267; `decouple.xc`, line 46). It starts playing, and resumes after an underflow, only when the
 FIFO holds at least one packet of the largest size, `OUT_BUFFER_PREFILL` (line 57; lines 236 to 256). A packet of 24
 frames takes 580 bytes, so the FIFO must hold two packets before the converters get anything but silence. It declares
 an underflow when, at the end of a packet, the read pointer has reached the write pointer (line 639).
@@ -14410,13 +14611,13 @@ first seconds slipped later as often as those that did not.
 
 - Copying the sizes packet by packet keeps the FIFO's level constant: the host sends what the device measured its
   converters to use, and the level moves only by about one frame as the packets of 23 frames come. The two-hour
-  record of Section 67 confirms it for the E2x2: its phases moved by at most 6.95 µrad over 2.15 h, which Eq. (255)
+  record of Section 67 confirms it for the E2x2: its phases moved by at most 6.95 µrad over 2.15 h, which Eq. (261)
   turns into $6.95 \times 10^{-6} \times 192\,000 / (2\pi \times 1000) = 2.1 \times 10^{-4}$ frames, so the delay
   through the FIFO did not drift. A rate measured against another clock than the converters', which lib_xua offers
   as `FB_USE_REF_CLOCK` (the chip's 100 MHz reference instead of the master clock, `ep_buffer.xc` lines 553 to 557),
   would make the level drift and is therefore not at work in that record.
 - With a constant level, nothing in the reference code has the period of the lattice,
-  $T = 125\ \mu\mathrm{s} / \delta$ (Eq. 265), the time in which the converters' clock falls one whole packet behind
+  $T = 125\ \mu\mathrm{s} / \delta$ (Eq. 271), the time in which the converters' clock falls one whole packet behind
   the microframes. A step of the E2x2's firmware that runs on a fixed grid of its own clock, such as a block of 24
   frames taken at once from the FIFO, would see its margin go through one packet once per $T$ and come closest to
   zero at one phase of that cycle. Whether the E2x2's firmware has such a step is not public; this is an inference.
@@ -14441,12 +14642,12 @@ Which of these to make, and in what order, is the user's choice:
   transfer), as the Behringer workaround does; a lower rate of slips, or a moved lattice, would point at the start.
 - A USB recording under Linux (usbmon [U11]) of one opening of 1200 s, keeping each playback transfer's start frame
   and each packet's status from the completion events: it shows whether any playback packet missed its microframe at
-  a slip, measures the packets of 23 frames per second on the same day ($\delta$ and $T$ by Eqs. 265 and 266), and
+  a slip, measures the packets of 23 frames per second on the same day ($\delta$ and $T$ by Eqs. 271 and 272), and
   gives the phase of the 23-frame pattern at each slip.
 - A USB recording under Windows with USBPcap, a capture driver for Windows that the user would install, read with
   Wireshark: how Thesycon's driver sizes its playback packets against the capture packets, which stream it starts
   first, and how much playback reaches the device before the capture starts.
-- Openings at 48 kHz under Linux: by Eq. (265) the lattice keeps a period near 11.5 s if it comes from the clock
+- Openings at 48 kHz under Linux: by Eq. (271) the lattice keeps a period near 11.5 s if it comes from the clock
   offset, while a cause tied to frames would change it.
 
 ### 75.7 The playback-first test on the Linux computer: how the flag is set, checked and undone
@@ -14521,7 +14722,7 @@ printf ';' | sudo tee /sys/module/snd_usb_audio/parameters/quirk_flags; echo
 
 Without the flag, 60 of the 64 openings of 500 s slipped and all 20 openings of 1200 s, at 0.0020 slips per second from
 20 s on (Sections 74.1 and 74.7). Because the early slips differed between the night's run and the afternoon's
-(Table 155), a run without the flag at a similar time of day gives the fairer comparison. The test's results go to
+(Table 156), a run without the flag at a similar time of day gives the fairer comparison. The test's results go to
 `research_records/e2x2_link/slip_test/linux_playback_first/` when they are copied from the computer.
 
 ### 75.8 The Behringer precedent: other firmware, a periodic stutter, and what its fix means for the E2x2
@@ -14550,7 +14751,7 @@ told to ignore the feedback endpoint, follow the capture stream instead and star
 UMC404HD (comments 59, 60 and 73), and starting the playback first alone did not help (comment 29). A regular dropout
 whose period depends on the computer and on the rate is what a lasting difference between the rate the host sends and
 the rate the device plays produces. That belongs to the same family as the E2x2's lattice, a beat of the two clocks
-(Eq. 265), but the E2x2 slips only now and then at lattice times instead of dropping out in every period.
+(Eq. 271), but the E2x2 slips only now and then at lattice times instead of dropping out in every period.
 
 For the E2x2 the main part of the Behringer fix, following the capture stream, is what Linux already does, because the
 E2x2 declares it (Section 75.1). Only the playback-first half is new, and the report does not show it helping on its
@@ -14594,10 +14795,10 @@ Section 75.9 found the reports on TC-Helicon's GoXLR, Yamaha's THR5 and Steinber
 are read here from copies of the pages [U23], together with a thread on Solid State Logic's SSL 2+, whose USB
 descriptors are laid out like the E2x2's. They bear on the E2x2's slip in two ways: in each, the dropouts came at a
 regular period that changed from one computer to another, and several of the interfaces are built, like the E2x2, on
-XMOS's chips and reference code, which says how far their fixes carry. Table 159 lists the reports, with the Behringer
+XMOS's chips and reference code, which says how far their fixes carry. Table 160 lists the reports, with the Behringer
 report of Section 75.8 for comparison.
 
-*Table 159. Reports of playback dropouts under Linux on USB audio interfaces, each ended by pacing the playback by the
+*Table 160. Reports of playback dropouts under Linux on USB audio interfaces, each ended by pacing the playback by the
 capture stream or by the order in which the two start; comments and messages are those of the reports [U21, U23], and
 the last column gives where Linux 7.0 holds the fix.*
 
@@ -14619,7 +14820,7 @@ plays, both near the nominal rate $f_s$, the FIFO's level moves by $f_\mathrm{h}
 second, and a margin of $M$ frames lasts
 
 $$
-T_\mathrm{FIFO} = \frac{M}{|\delta|\, f_s} , \qquad \delta = \frac{f_\mathrm{h} - f_\mathrm{d}}{f_s} . \tag{276}
+T_\mathrm{FIFO} = \frac{M}{|\delta|\, f_s} , \qquad \delta = \frac{f_\mathrm{h} - f_\mathrm{d}}{f_s} . \tag{282}
 $$
 
 When the margin is used up, the FIFO underflows or overflows and the firmware starts it again, as lib_xua's does
@@ -14628,13 +14829,13 @@ host counts its frames by the microframes its controller times, so $\delta$ is t
 the host controller's and the device's, and another controller gives another period. The GoXLR shows it: on one
 computer its dropouts came every 3 to 4 s on the motherboard's controller and about every 30 s on a PCIe card's. At
 48 kHz, the only rate its descriptors offer (bug 215079, comment 103), a packet holds
-$N_\mathrm{packet} = 48\,000\ \mathrm{s^{-1}} \times 125\ \mu\mathrm{s} = 6$ frames (Eq. 253). With a margin of $m$
-such packets, $M = 6m$, and 3.5 s taken for "3 to 4 s", Eq. (276) gives
+$N_\mathrm{packet} = 48\,000\ \mathrm{s^{-1}} \times 125\ \mu\mathrm{s} = 6$ frames (Eq. 259). With a margin of $m$
+such packets, $M = 6m$, and 3.5 s taken for "3 to 4 s", Eq. (282) gives
 $|\delta| = 6m / (48\,000\ \mathrm{s^{-1}} \times 3.5\ \mathrm{s}) = 3.6 \times 10^{-5}\, m$ on the motherboard's
 controller and $|\delta| = 6m / (48\,000\ \mathrm{s^{-1}} \times 30\ \mathrm{s}) = 4.2 \times 10^{-6}\, m$ on the
-card's, 36 and 4.2 ppm for one packet. The E2x2's own offset from the Linux computer's bus, 9.2 to 10.9 ppm (Eqs. 265
+card's, 36 and 4.2 ppm for one packet. The E2x2's own offset from the Linux computer's bus, 9.2 to 10.9 ppm (Eqs. 271
 and 266), is of the same order. With a margin of exactly one packet,
-$M = N_\mathrm{packet} = f_s \times 125\ \mu\mathrm{s}$, Eq. (276) becomes Eq. (265): a FIFO that drifts and the
+$M = N_\mathrm{packet} = f_s \times 125\ \mu\mathrm{s}$, Eq. (282) becomes Eq. (271): a FIFO that drifts and the
 E2x2's lattice share the period $125\ \mu\mathrm{s} / \delta$, though not the mechanism.
 
 All of these reports ended with Linux pacing the playback by the capture stream, which it already does for the E2x2
@@ -14644,7 +14845,7 @@ slips at only some lattice points, at most twice after the first 10 s of an open
 often as an opening goes on (Section 74.7), and its two-hour record kept the delay through the FIFO to
 $2.1 \times 10^{-4}$ frames (Section 75.5).
 
-What the reports add is a way to test whether the host's clock takes part in the E2x2's lattice. Eq. (265) takes
+What the reports add is a way to test whether the host's clock takes part in the E2x2's lattice. Eq. (271) takes
 $\delta$ against the bus's microframes, which the host controller times, so another controller would move the
 lattice's period as it moved the GoXLR's. Section 74.2's steps under Windows, on another computer, point the other
 way: three of the four after 10 s lay within 0.75 s, the fit's rms residual, of the lattice fitted under Linux, one of
@@ -14653,16 +14854,16 @@ $\Delta$ turns $\delta$ into $\delta + \Delta$ and moves the $k$-th lattice poin
 
 $$
 \Delta t_k = k \left( \frac{125\ \mu\mathrm{s}}{\delta + \Delta} - \frac{125\ \mu\mathrm{s}}{\delta} \right)
-\approx -k\, T\, \frac{\Delta}{\delta} . \tag{277}
+\approx -k\, T\, \frac{\Delta}{\delta} . \tag{283}
 $$
 
 With $|\Delta t_6|$ at most 0.95 s, the step's 0.20 s from the point plus the rms residual of 0.75 s, $T = 11.5074$ s
-and $\delta = 1.09 \times 10^{-5}$ (Eq. 265), Eq. (277) bounds
+and $\delta = 1.09 \times 10^{-5}$ (Eq. 271), Eq. (283) bounds
 $|\Delta| \le 0.95 \times 1.09 \times 10^{-5} / (6 \times 11.5074) = 1.5 \times 10^{-7}$: the two computers'
 microframes would have had to agree within 0.15 ppm, a seventieth of the E2x2's offset from the Linux computer's bus.
 Three readings remain, and the records do not choose among them.
 
-- The three Windows steps lay near lattice points by chance, which Table 153 puts at 0.008.
+- The three Windows steps lay near lattice points by chance, which Table 154 puts at 0.008.
 - The two host controllers' clocks agree within 0.15 ppm.
 - The period does not involve the host's clock. Two clocks inside the E2x2, such as its converters' master clock and
   the clock that times its firmware, would, if they come from different oscillators, beat with a period of their own,
@@ -14672,18 +14873,18 @@ Three readings remain, and the records do not choose among them.
 
 Openings with the E2x2 on another host controller under Linux would tell them apart: a PCIe USB card with its own
 crystal, as in the GoXLR's report, or another computer. A USB recording on that controller gives its $\delta$ from the
-packets of 23 frames (Eq. 266) and with it the period that the host-clock reading predicts (Eq. 265); a lattice that
+packets of 23 frames (Eq. 272) and with it the period that the host-clock reading predicts (Eq. 271); a lattice that
 stays at 11.5 s rules the host's clock out. A second controller built into the same computer may run from the same
 reference and need not move $\delta$. For a mitigation the answer matters: a beat with the host's clock gives fewer
 lattice points per hour on a controller whose clock lies closer to the E2x2's ($T$ grows as $\delta$ shrinks,
-Eq. 265), while a beat inside the device leaves the host only the start of the streams, the lever that Section 75.7
+Eq. 271), while a beat inside the device leaves the host only the start of the streams, the lever that Section 75.7
 tests.
 
 The second question these reports raise is which of the interfaces share the E2x2's chip and firmware, since a fix
-for a sibling carries further than one for a stranger. Table 160 sets what was found on each against the defaults of
+for a sibling carries further than one for a stranger. Table 161 sets what was found on each against the defaults of
 XMOS's reference code.
 
-*Table 160. The USB chip and the USB audio descriptors of the interfaces of Table 159 and of the E2x2, against the
+*Table 161. The USB chip and the USB audio descriptors of the interfaces of Table 160 and of the E2x2, against the
 defaults of XMOS's lib_xua 3.5.1 [U17]; the unit IDs as the descriptors or Linux's debug log give them [U21, U23].*
 
 | Interface (USB ID, bcdDevice) | USB chip, and the evidence | Unit IDs | Endpoints: playback; capture; explicit feedback |
@@ -14735,33 +14936,33 @@ window is not the Lock-in page's X-Y plot, which draws the lock-in's in-phase ou
 
 The scope's settings, the number of points a trace is reduced to (`pixels`) included, are one set that the gateway keeps
 for every page (`gateway/src/main_page.cpp`; `interfaces.md`, Section 8). Where the display draws therefore decides who
-asks for its points, and whether the gateway must change. Table 156 compares the three designs, and Figures 177 to 179
+asks for its points, and whether the gateway must change. Table 157 compares the three designs, and Figures 178 to 180
 show each.
 
-*Table 156. The three designs considered for the X–Y display.*
+*Table 157. The three designs considered for the X–Y display.*
 
 | Design | Where it draws | Who supplies its traces | Room for a square plot | Gateway change | Verdict |
 |---|---|---|---|---|---|
-| A window of its own | A browser window opened from the scope's heading, which can be moved to another monitor and resized | The main page, which passes on each trace it receives and asks for every frame while the window is open | The window's own | None | Chosen (Figure 177) |
-| A dialog over the main page | A non-modal dialog inside the main page, like the FFT dialog | The main page | What the main page's window leaves | None | Limited (Figure 178) |
-| A page of its own | A page in the header's links, at a route of its own | The gateway, as for any page | The page's window | The gateway would serve the largest point count any page asks for | Limited (Figure 179) |
+| A window of its own | A browser window opened from the scope's heading, which can be moved to another monitor and resized | The main page, which passes on each trace it receives and asks for every frame while the window is open | The window's own | None | Chosen (Figure 178) |
+| A dialog over the main page | A non-modal dialog inside the main page, like the FFT dialog | The main page | What the main page's window leaves | None | Limited (Figure 179) |
+| A page of its own | A page in the header's links, at a route of its own | The gateway, as for any page | The page's window | The gateway would serve the largest point count any page asks for | Limited (Figure 180) |
 
-![Figure 177](figures/framework_xy_window.png)
+![Figure 178](figures/framework_xy_window.png)
 
-*Figure 177. The design chosen: the main page passes on each scope trace to the X–Y window, which says hello once a
+*Figure 178. The design chosen: the main page passes on each scope trace to the X–Y window, which says hello once a
 second; while the hellos come, the main page asks for every frame of the span, so that the engine sends the trace
 unreduced. Drawing: `scripts_archive/frontend_edits/fig_xy_display.py`.*
 
-![Figure 178](figures/framework_xy_dialog.png)
+![Figure 179](figures/framework_xy_dialog.png)
 
-*Figure 178. A dialog over the main page, fed by the same traces: simple, but its plot has only the room the main
-page's window leaves, which the main page's own plots share. Drawing: as Figure 177.*
+*Figure 179. A dialog over the main page, fed by the same traces: simple, but its plot has only the room the main
+page's window leaves, which the main page's own plots share. Drawing: as Figure 178.*
 
-![Figure 179](figures/framework_xy_page.png)
+![Figure 180](figures/framework_xy_page.png)
 
-*Figure 179. A page of its own with its own scope traces: the gateway keeps one set of scope settings for every page, so
+*Figure 180. A page of its own with its own scope traces: the gateway keeps one set of scope settings for every page, so
 it would have to serve the largest point count any page asks for, and the page would still follow the span and the
-trigger set on the main page. Drawing: as Figure 177.*
+trigger set on the main page. Drawing: as Figure 178.*
 
 The window keeps the display out of the main page's room, which is what equal scales need: a circle stays round in any
 plot, but it is only as large as the plot's shorter side. It needs no gateway change, because the main page, which
@@ -14778,7 +14979,7 @@ minima and maxima otherwise (`engine/src/live.cpp`, `publish_scope_values`). The
 a pair come from different frames. The longest trace that can come unreduced has
 
 $$
-N_\mathrm{max} = 2 P_\mathrm{max} , \qquad T_\mathrm{max} = \frac{N_\mathrm{max}}{f_s} , \tag{270}
+N_\mathrm{max} = 2 P_\mathrm{max} , \qquad T_\mathrm{max} = \frac{N_\mathrm{max}}{f_s} , \tag{276}
 $$
 
 where $P_\mathrm{max} = 65\,536$ is the gateway's largest `pixels` and $f_s$ the input's rate:
@@ -14810,7 +15011,7 @@ $c_y$, and the axis that needs more units per pixel sets the scale, as on the FR
 $$
 u = \max\!\left( \frac{x_b - x_a}{W}, \frac{y_b - y_a}{H} \right) , \qquad
 x \in \left[ c_x - \tfrac{uW}{2}, c_x + \tfrac{uW}{2} \right] , \quad
-y \in \left[ c_y - \tfrac{uH}{2}, c_y + \tfrac{uH}{2} \right] , \tag{271}
+y \in \left[ c_y - \tfrac{uH}{2}, c_y + \tfrac{uH}{2} \right] , \tag{277}
 $$
 
 where $[x_a, x_b]$ and $[y_a, y_b]$ are the ranges before (auto or by hand), $W$ by $H$ the plot area in pixels and $u$
@@ -14827,7 +15028,7 @@ $\Delta = v_\mathrm{hi} - v_\mathrm{lo}$, out to a grid step after 5 % of room o
 $$
 s = \mathrm{step}_{125}\!\left( \frac{1.1\,\Delta}{8} \right) , \qquad
 a = s \left\lfloor \frac{v_\mathrm{lo} - 0.05\,\Delta}{s} \right\rfloor , \quad
-b = s \left\lceil \frac{v_\mathrm{hi} + 0.05\,\Delta}{s} \right\rceil , \tag{272}
+b = s \left\lceil \frac{v_\mathrm{hi} + 0.05\,\Delta}{s} \right\rceil , \tag{278}
 $$
 
 where $\mathrm{step}_{125}$ rounds to 1, 2, 5 or 10 times a power of ten, at the thresholds 1.5, 3 and 7 (`niceStep`
@@ -14836,14 +15037,14 @@ $1.1 \times 1.6 / 8 = 0.22$, so $s = 0.2$; $a = 0.2 \times \lfloor -0.88 / 0.2 \
 $b = 1.0$, and the trace fills $1.6 / 2.0 = 80$ % of the axis. The scope's shared `niceRange` spans a fixed 8 steps,
 as its grid of 8 divisions needs: there the step 0.22 is rounded up to 0.5, the range is $\pm 2$, and the trace fills
 40 % of it. As in `niceRange`, a range is kept while the trace stays inside it and spans at least a third of it, so
-that the axes do not move with every trace. By hand, the side panel's four values set the ranges before Eq. (271),
+that the axes do not move with every trace. By hand, the side panel's four values set the ranges before Eq. (277),
 each lower value below its upper one; on equal scales the ranges typed lie inside the ones drawn, about their centres.
 
 The window draws lines between successive frames, or points. The side panel gives the trace's frames and span, the rms
 of each axis about its mean, and the correlation coefficient
 
 $$
-r = \frac{\sum_i (x_i - \bar x)(y_i - \bar y)}{\sqrt{\sum_i (x_i - \bar x)^2 \, \sum_i (y_i - \bar y)^2}} , \tag{273}
+r = \frac{\sum_i (x_i - \bar x)(y_i - \bar y)}{\sqrt{\sum_i (x_i - \bar x)^2 \, \sum_i (y_i - \bar y)^2}} , \tag{279}
 $$
 
 where $x_i$ and $y_i$ are the two inputs' values at frame $i$ and $\bar x$, $\bar y$ their means. For
@@ -14851,13 +15052,13 @@ $x = A \sin\theta$ and $y = B \sin(\theta + \varphi)$ over whole periods the mea
 $\sin\theta \sin(\theta + \varphi)$ is $\cos\varphi / 2$ and that of $\sin^2\theta$ is $1/2$, so
 $r = (AB \cos\varphi / 2) / \sqrt{(A^2/2)(B^2/2)} = \cos\varphi$, and the rms values are $A/\sqrt 2$ and $B/\sqrt 2$. The
 ellipse's $\varphi = 45°$ gives $r = \cos 45° = 0.7071$ and the rms values $0.8/\sqrt 2 = 0.5657$ and
-$0.2/\sqrt 2 = 0.1414$ FS, as Figure 180 shows. A trace held or stopped is marked as on the scope, and one without a
+$0.2/\sqrt 2 = 0.1414$ FS, as Figure 181 shows. A trace held or stopped is marked as on the scope, and one without a
 successor for 3 s is marked stale. The window's settings are kept in the browser, as every page's are
 (`interfaces.md`, Section 8.3).
 
-![Figure 180](figures/xy_window_scales.png)
+![Figure 181](figures/xy_window_scales.png)
 
-*Figure 180. The X–Y window at the size it opens, with the pages served statically and a synthetic trace posted to it,
+*Figure 181. The X–Y window at the size it opens, with the pages served statically and a synthetic trace posted to it,
 $x = 0.8 \sin\theta$ and $y = 0.2 \sin(\theta + 45°)$ FS. Left, equal scales: one unit per pixel on both axes, and the
 ellipse 4 times as wide as it is tall. Right, independent scales: each axis spans its own auto range, and the ellipse
 fills the plot. Screenshots: `scripts_archive/frontend_edits/xy_window_shots.py`; sheet: `xy_window_figure.py` in the
@@ -14875,23 +15076,23 @@ and with the window closed; a hello posts the newest trace at once; messages fro
 `scripts_archive/frontend_edits/xy_window_shots.py` renders the window in a headless browser with the pages served
 statically, so that nothing attaches to an engine. A stand-in opener counts the hellos and can be marked closed, and
 synthetic traces are posted to the page at its own origin, as the main page posts them. The check measures the axes,
-the units per pixel of each axis and the box of the pixels drawn in the Y input's colour. Table 157 gives the cases; no
+the units per pixel of each axis and the box of the pixels drawn in the Y input's colour. Table 158 gives the cases; no
 case raised a page error.
 
-*Table 157. The render check of the X–Y window (plot area 530 by 466 px unless stated; $u$ the units per pixel).*
+*Table 158. The render check of the X–Y window (plot area 530 by 466 px unless stated; $u$ the units per pixel).*
 
 | Case | Measured | Expected |
 |---|---|---|
 | A circle, $A = B = 0.5$ FS, $\varphi = 90°$, equal, auto | $u = 0.002575$ FS on both axes; drawn 389 by 389 px; $r = 0.0000$ | A circle $1.0/u = 388.3$ px across, plus the line's width |
-| The ellipse of Figure 180, equal, auto | $u = 0.003774$ FS on both axes; drawn 425 by 107 px; $y$ to $\pm 0.879$ FS | $1.6/u = 424.0$ by $0.4/u = 106.0$ px; Eq. (271) |
-| The same, independent, auto | $x$ over $[-1, 1]$, $y$ over $[-0.25, 0.25]$, 3.52 times more units per pixel along $x$; drawn 425 by 373 px | Each axis its auto range, Eq. (272) |
+| The ellipse of Figure 181, equal, auto | $u = 0.003774$ FS on both axes; drawn 425 by 107 px; $y$ to $\pm 0.879$ FS | $1.6/u = 424.0$ by $0.4/u = 106.0$ px; Eq. (277) |
+| The same, independent, auto | $x$ over $[-1, 1]$, $y$ over $[-0.25, 0.25]$, 3.52 times more units per pixel along $x$; drawn 425 by 373 px | Each axis its auto range, Eq. (278) |
 | By hand $x$ $[-1, 1]$ and $y$ $[-0.25, 0.25]$, independent | Those ranges exactly | The ranges typed |
 | The same by hand, equal | $x$ over $[-1, 1]$, $y$ over $[-0.879, 0.879]$, one $u$ | The ranges typed inside the ones drawn, about their centres |
 | By hand, "Y to" below "Y from" | Nothing drawn; the message on the plot; the frames and rms lines empty | Each lower value below its upper one |
 | V along $x$, Pa along $y$ (input 2 a calibrated microphone), equal asked | Independent ranges; $y$ in µPa; the side panel's message | Equal scales only for one unit |
 | Points, Gaussian noise with correlation $\rho = 0.6$, 20 000 frames | $r = 0.5945$; one $u$ | $0.6 \pm 0.0045$, the standard error $(1 - \rho^2)/\sqrt N$ |
 | A zoom rectangle 45 % wide and 15 % tall, equal | One $u$; the circle drawn 346 by 346 px | Equal scales through a zoom |
-| A trace of minima and maxima | Nothing drawn; "The trace has more than 131 072 frames: shorten the main page's time span" | Eq. (270) |
+| A trace of minima and maxima | Nothing drawn; "The trace has more than 131 072 frames: shorten the main page's time span" | Eq. (276) |
 | Held; no trace for 4.5 s | "held" at the top right; "no new trace for 3 s" at the top | As the scope marks them |
 | The main page closed | `window.close` called once; "The main page is closed: no new traces come." | The window closes with the main page |
 | Windows of 1200 by 480 and 760 by 600 px | One $u$, the circle drawn 273 by 273 px in both; at 760 px the header's Display button, output indicator and Stop output lie over the links Filters and Calibration | Equal scales in any shape |
@@ -14902,7 +15103,7 @@ its closing and a reload of the main page were not exercised. Each check stands 
 
 ### 76.5 What is left open
 
-- Spans longer than Eq. (270) allows come as minima and maxima. The engine could send every $k$-th frame instead, a
+- Spans longer than Eq. (276) allows come as minima and maxima. The engine could send every $k$-th frame instead, a
   small change in `publish_scope_values` (`hp_dsa_comparison.md`, Section 8); it is not built.
 - The shared header needs a window 848 px wide inside: in a narrower one its right-hand group lies over the last page
   links, on every page (measured by the render check from 760 to 964 px in steps of 4 px). The X–Y window opens at
@@ -14915,7 +15116,7 @@ its closing and a reload of the main page were not exercised. Each check stands 
 
 The user asked for the X–Y display to be colour graded, as the scope's persistence is (`interfaces.md`, Section 24),
 and whether that is easier with the engine's persistence code or in the page, as the Lock-in page keeps its X-Y trail.
-Two designs follow (Table 158; Figures 181 and 182); the choice between them is the user's.
+Two designs follow (Table 159; Figures 182 and 183); the choice between them is the user's.
 
 The Lock-in page's trail is not a grading. It keeps every frame of its history, drops those older than the persistence
 set, and draws the rest again at every display frame in 12 bands of opacity by age (`lockin.js`, `trailAlpha` and
@@ -14930,7 +15131,7 @@ time that the line spends in it. An X–Y picture would take each frame's column
 channel Y's:
 
 $$
-x_i = (v_{X,i} - x_a)\,\frac{W}{x_b - x_a} , \qquad y_i = (y_b - v_{Y,i})\,\frac{H}{y_b - y_a} , \tag{274}
+x_i = (v_{X,i} - x_a)\,\frac{W}{x_b - x_a} , \qquad y_i = (y_b - v_{Y,i})\,\frac{H}{y_b - y_a} , \tag{280}
 $$
 
 where $v_{X,i}$ and $v_{Y,i}$ are frame $i$'s values of the two channels (FS), $[x_a, x_b]$ and $[y_a, y_b]$ the
@@ -14955,48 +15156,48 @@ sends a page at most one scope trace per pass of its loop, 30 passes a second by
 Section 8), so that of a span $T$ at most the share
 
 $$
-c = \min(1,\ n_\mathrm{pass}\,T) \tag{275}
+c = \min(1,\ n_\mathrm{pass}\,T) \tag{281}
 $$
 
 of the stream is counted, $n_\mathrm{pass}$ being the passes per second: $c = 30 \times 0.002 = 0.06$ for a span of
 2 ms, $30 \times 0.01 = 0.3$ for 10 ms, and $c = 1$ from $T = 1/30$ s, 33 ms. A Lissajous figure that repeats fills in
 either way; a rare event between the traces counted is missed. The traces must also come unreduced, at most 131 072
-frames (Eq. 270).
+frames (Eq. 276).
 
 In both designs a change of a range, by an auto range that moves, a zoom, or a new size of the window on equal scales,
 starts the picture again, since its pixels would mean other values.
 
-*Table 158. The two designs of a colour grading for the X–Y display.*
+*Table 159. The two designs of a colour grading for the X–Y display.*
 
 | | In the engine | In the window |
 |---|---|---|
-| Frames counted | Every frame of the stream | At most the share $c$ of Eq. (275): 6 % at 2 ms, 30 % at 10 ms, all from 33 ms |
-| Longest span graded | Any | 131 072 frames (Eq. 270), 2.73 s at 48 kHz |
+| Frames counted | Every frame of the stream | At most the share $c$ of Eq. (281): 6 % at 2 ms, 30 % at 10 ms, all from 33 ms |
+| Longest span graded | Any | 131 072 frames (Eq. 276), 2.73 s at 48 kHz |
 | Code reused | The per-sample line walk, fading, rescaling, bytes and deflating as they are; the colour tables | The same rules copied into JavaScript; the colour tables |
 | What changes | Engine (a function, a second state, a command), the results layout (version 7), gateway, main page, window | `xy.js`, and the colour tables shared with the main page |
 | What reaches the window | One picture of $W \times H$ bytes, deflated, 10 a second by default (`--persist-rate`) | The traces it receives already |
 | A range changed | The window sends the new ranges; the engine starts the picture again | The window starts the picture again |
 
-![Figure 181](figures/framework_xy_grade_engine.png)
+![Figure 182](figures/framework_xy_grade_engine.png)
 
-*Figure 181. Colour grading in the engine: every frame of the stream added to an X–Y picture beside the scope's
+*Figure 182. Colour grading in the engine: every frame of the stream added to an X–Y picture beside the scope's
 persistence, the picture sent through the gateway and the main page to the window, and the window's ranges sent back
 the same way. Drawing: `scripts_archive/frontend_edits/fig_xy_display.py`.*
 
-![Figure 182](figures/framework_xy_grade_window.png)
+![Figure 183](figures/framework_xy_grade_window.png)
 
-*Figure 182. Colour grading in the window: each trace the main page posts added to a picture of the window's own;
-the gateway's one trace per pass limits what is counted (Eq. 275). Drawing: as Figure 181.*
+*Figure 183. Colour grading in the window: each trace the main page posts added to a picture of the window's own;
+the gateway's one trace per pass limits what is counted (Eq. 281). Drawing: as Figure 182.*
 
 ### 76.7 The colour grading in the engine, and the heading's scale controls
 
-The user chose the engine's grading (Section 76.6, Figure 181), asked for a slot of its own in the results mapping, and
+The user chose the engine's grading (Section 76.6, Figure 182), asked for a slot of its own in the results mapping, and
 asked for the independent ranges to have the scale controls of the other plots: − and + around the value in force, and
 Auto (`interfaces.md`, Section 9.2). This section records what was built; the contract is `interfaces.md`, Section 33.5.
 
 **The engine.** A persistence state of its own (`PERSIST_XY` in `engine/src/persistence.h`; `Live.xy`) takes every
 piece of input the live processor reads, after the input filter as the scope shows it, and adds it to one picture by
-Eq. (274) with the per-sample rule (`persist_add_xy`). A piece is joined to the one before, the line from the earlier
+Eq. (280) with the per-sample rule (`persist_add_xy`). A piece is joined to the one before, the line from the earlier
 piece's last frame to its first drawn as within one piece, unless a break lies between them. The weights fade in seconds
 of capture, as the scope's persistence does with a length in seconds, and the picture is published on the same
 schedule, at most `--persist-rate` pictures a second of capture while frames are added. It needs no trigger and no
@@ -15033,26 +15234,26 @@ scale does. On equal scales the two act as one, as the user chose: a value $v$ s
 longer one follows at 1:1,
 
 $$
-h_\mathrm{long} = v \, \frac{\max(W, H)}{\min(W, H)} , \tag{278}
+h_\mathrm{long} = v \, \frac{\max(W, H)}{\min(W, H)} , \tag{284}
 $$
 
 where $W$ by $H$ is the plot area in pixels and $h_\mathrm{long}$ the longer axis's half-range, which its box shows. For
-$v = 0.5$ FS on a plot area of 530 by 466 px, $h_\mathrm{long} = 0.5 \times 530 / 466 = 0.569$ FS (Figure 183). The
+$v = 0.5$ FS on a plot area of 530 by 466 px, $h_\mathrm{long} = 0.5 \times 530 / 466 = 0.569$ FS (Figure 184). The
 side panel's Range is From the heading or By hand. By hand serves ranges not centred on zero; the boxes then show each
 axis's half-width, and a press of − or + returns to the heading's scales, the pressed axis stepping from its half-width
 and the other set to the value at or above its own. Another unit on either axis sets both back to Auto.
 
-![Figure 183](figures/xy_window_scale_controls.png)
+![Figure 184](figures/xy_window_scale_controls.png)
 
-*Figure 183. The X–Y window's heading on equal scales after one step down on y: the shorter axis (y) at ±0.5 FS, the
-longer (x) at ±0.569 FS by Eq. (278), and the Persistence panel. The pages served statically, with a synthetic trace.
+*Figure 184. The X–Y window's heading on equal scales after one step down on y: the shorter axis (y) at ±0.5 FS, the
+longer (x) at ±0.569 FS by Eq. (284), and the Persistence panel. The pages served statically, with a synthetic trace.
 Screenshot: `scripts_archive/frontend_edits/xy_window_shots.py`.*
 
-The checks are in Table 161. None of them runs the window, the main page, the gateway and an engine together with a
+The checks are in Table 162. None of them runs the window, the main page, the gateway and an engine together with a
 signal. The gateway's `engine_link_check` was not run: it opens the engine's real directory, so it could meet an engine
 that another session is testing with.
 
-*Table 161. The checks of the engine's colour grading and of the scale controls.*
+*Table 162. The checks of the engine's colour grading and of the scale controls.*
 
 | Check | Case | Measured | Expected |
 |---|---|---|---|
@@ -15066,4 +15267,4 @@ that another session is testing with.
 | `layout_check.py` | `scm_client/layout.py` against the compiled headers | 252 comparisons, 0 problems; results version 7 | |
 | `main_check` (gateway) | Code 49 for settings on, infinite, off and 8 rows | Every argument as set; off for the last two | |
 | `page_logic_check.js` | The main page's relay, 13 checks | The settings sent once; the views; a zero-run coded picture of kind 9 posted with its bytes decoded and handed over; the scope's view with the tab hidden; off at a hello without settings and when the window goes | |
-| `xy_window_shots.py` | The window, served statically | The controls on independent and equal scales and from By hand as above and Eq. (278); the settings sent with the plot's size and the axes; a posted picture in the Y input's colour (227, 0, 140) exactly and in viridis's brightest entry (253, 231, 37); its colour 0.99 s later (248, 190, 226), index 65 of 255 over white, where 1.00 s gives index 64; an older picture not shown; a zoom and Clear numbering new settings; no page error | |
+| `xy_window_shots.py` | The window, served statically | The controls on independent and equal scales and from By hand as above and Eq. (284); the settings sent with the plot's size and the axes; a posted picture in the Y input's colour (227, 0, 140) exactly and in viridis's brightest entry (253, 231, 37); its colour 0.99 s later (248, 190, 226), index 65 of 255 over white, where 1.00 s gives index 64; an older picture not shown; a zoom and Clear numbering new settings; no page error | |

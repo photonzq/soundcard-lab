@@ -1103,7 +1103,7 @@ there as it does at 4095.
 
 With FMA, the 32-output kernel took 2.10, 13.3, 55.5 and 226 ns per frame, 3.81, 2.51, 2.25 and 4.55 times the engine's
 kernel at 31, 255, 1023 and 4095 taps. Each output's terms are still added in tap order, as in the plain loop. At 1023
-taps the share of a core per channel, $\eta = t_\mathrm{frame}\, f_s$ (plan, Eq. 248), falls from
+taps the share of a core per channel, $\eta = t_\mathrm{frame}\, f_s$ (plan, Eq. 254), falls from
 $122.1\ \mathrm{ns} \times 48\,000\ \mathrm{s^{-1}} = 0.59\ \%$ to $55.5\ \mathrm{ns} \times 48\,000\ \mathrm{s^{-1}} = 0.27\ \%$
 at 48 kHz, and from 2.34 % to 1.07 % at 192 kHz. It needs a block of frames: the generator's streaming sources are
 filtered frame by frame inside the render loop (`gf_stream_value`), and the input filter frame by frame and channel by
@@ -1148,7 +1148,7 @@ engine's vector kernel, or the 32-output form, would speed up the time responses
 by the second table. These responses have no latency limit, so an FFT convolution by overlap-save [Stockham,
 High-speed convolution and correlation, AFIPS Spring Joint Computer Conference, 1966, doi:10.1145/1464182.1464209]
 fits them: with an FFT of $N$ points giving $N - L + 1$ outputs, it costs about $(5 N \log_2 N + 3N)/(N - L + 1)$
-operations per output (plan, Eq. 250), for $L = 255$ and $N = 2048$
+operations per output (plan, Eq. 256), for $L = 255$ and $N = 2048$
 $(5 \times 2048 \times 11 + 3 \times 2048)/1794 = 66$ against $2L = 510$ for the direct sum, about 7.7 times fewer.
 And the responses need no cosine per tap: on the noise bandwidth's linear grid, $k f_s / 16384$, they are exactly an
 FFT of the taps padded to 16384 points, and on the logarithmic grids the recurrence the engine already uses (one

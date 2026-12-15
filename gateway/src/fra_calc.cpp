@@ -164,7 +164,7 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     std::vector<double> spec(2 * n_half, 0.0);
     std::vector<double> work(nfft, 0.0);
     const int rc = fft_reald_forward(plan, x.data(), spec.data(), work.data());
-    // the gated noise's power on every bin, as prefix sums for the averages of Eq. (157)
+    // the gated noise's power on every bin, as prefix sums for the averages of Eq. (163)
     std::vector<double> noise_sum;
     if (with_noise && rc == 0) {
         std::vector<double> nspec(2 * n_half, 0.0);
@@ -289,7 +289,7 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
         res.unwrapped_phase_deg[k] = unwrapped[idx];
     }
     if (!noise_sum.empty()) {
-        // Eq. (157): the noise power averaged over the bins within +-1/12 octave of the point, at least the bin and its
+        // Eq. (163): the noise power averaged over the bins within +-1/12 octave of the point, at least the bin and its
         // two neighbours, on the whole grid of the transform
         const double twelfth_octave = std::pow(2.0, 1.0 / 12.0);
         res.snr_db.resize(bins.size());

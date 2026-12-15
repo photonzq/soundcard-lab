@@ -1,4 +1,4 @@
-"""Figure 172 of plan Section 71: the time of one FIR output frame against the FIR's length, as the engine's own
+"""Figure 173 of plan Section 71: the time of one FIR output frame against the FIR's length, as the engine's own
 `simd_checks --time` measured it on (a) the development laptop under Windows and (b) the Linux test computer: the plain
 loop and plan Section 64's AVX kernel (one output at a time), and the block kernels of Section 71 (SSE2, AVX, AVX with
 FMA, over blocks of 256 frames); the minimum of the runs in notes/framework/research_records/fir_block and its folder

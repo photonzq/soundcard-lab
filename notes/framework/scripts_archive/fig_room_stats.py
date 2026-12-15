@@ -1,6 +1,6 @@
-"""Figure 153 of the plan (Section 47): one room's scatter of EDT, T20 and T30 against the band's bandwidth-time product
-B T, with k / sqrt(B T) (Eq. 227), and the bias of T30's mean, over ISO 3382's range on the curve itself and over the
-fixed window, with Jensen's term (sd / T)^2 (Eq. 228) and the fits c / (B T) (Eq. 229). Data: room_stats_data.py
+"""Figure 154 of the plan (Section 47): one room's scatter of EDT, T20 and T30 against the band's bandwidth-time product
+B T, with k / sqrt(B T) (Eq. 233), and the bias of T30's mean, over ISO 3382's range on the curve itself and over the
+fixed window, with Jensen's term (sd / T)^2 (Eq. 234) and the fits c / (B T) (Eq. 235). Data: room_stats_data.py
 (1000 rooms, room_acoustics_stats.cpp). Output: ../figures/framework_room_stats.png and .pdf."""
 
 from pathlib import Path

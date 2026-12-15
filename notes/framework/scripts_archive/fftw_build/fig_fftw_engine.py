@@ -1,4 +1,4 @@
-"""Figure 174 of framework_plan.md (Section 73): the time of one segment of the engine's spectrum (two channels,
+"""Figure 175 of framework_plan.md (Section 73): the time of one segment of the engine's spectrum (two channels,
 HFT144D, latest segment only, no vector average) over its length N, against N, with pocketfft and with FFTW's estimated and
 measured plans, the median of three runs of welchbench_fftw.cpp on the Linux computer
 (research_records/fftw_build/fftw_engine). Writes notes/framework/figures/framework_fftw_segment (.png and .pdf); run

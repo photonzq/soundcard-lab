@@ -1,4 +1,4 @@
-"""Figure 173 of the plan (framework_plan.md, Section 72): the slip test's openings of the E2x2 under Windows (shared
+"""Figure 174 of the plan (framework_plan.md, Section 72): the slip test's openings of the E2x2 under Windows (shared
 mode, the cabled analog loop) against those under Linux (exclusive mode, Section 70.4). Top, one row per Windows
 opening, grouped by the setting of the vendor's control panel in the order run: the span recorded, a marker at each
 lasting step of a whole number of frames, and a mark at each opening that followed a fresh plug-in of the E2x2 (the
@@ -153,7 +153,7 @@ def main():
                             "rows grouped by the settings of",
                             "the vendor's control panel.",
                             "Linux: exclusive mode, inputs",
-                            "1 to 3 (Figure 171)."]),
+                            "1 to 3 (Figure 172)."]),
                  xy=(0.0, 0.0), xycoords=leg, xytext=(0, -10), textcoords="offset points", ha="left", va="top",
                  linespacing=1.5)
     FIG.mkdir(parents=True, exist_ok=True)

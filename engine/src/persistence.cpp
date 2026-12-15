@@ -266,7 +266,7 @@ bool persist_add_xy(Persist* p, const float* frames, uint32_t stride, uint64_t f
         e = 0.0;
     }
     const double w = std::exp(e);
-    // Columns: channel X's level from the left of its range; rows: channel Y's from the top of its range (Eq. 274).
+    // Columns: channel X's level from the left of its range; rows: channel Y's from the top of its range (Eq. 280).
     const double xscale = p->cfg.width / (static_cast<double>(p->cfg.x_max) - p->cfg.x_min);
     const double yscale = p->cfg.height / (static_cast<double>(p->cfg.y_max[0]) - p->cfg.y_min[0]);
     const double left = p->cfg.x_min, top = p->cfg.y_max[0];

@@ -1,4 +1,4 @@
-"""Figure 170 of the plan (framework_plan.md, Section 69.5): a slip seen on the USB wire. Top, channel 3 of the playback
+"""Figure 171 of the plan (framework_plan.md, Section 69.5): a slip seen on the USB wire. Top, channel 3 of the playback
 packets the host submitted to the E2x2 around the slip's time; bottom, channel 3 of the capture packets the device
 returned (its digital loop of output 3), with the 48 zero frames. Each trace is drawn against its own frame count, in
 milliseconds: the playback from its first frame submitted at or after the packet time of the returned zeros, the capture

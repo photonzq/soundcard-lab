@@ -6,8 +6,8 @@ Flow diagrams with flow_style.py (the layout check must pass; no numbers in the 
   framework_clip_skip: a clipped FFT frame left out of the average and counted, in the engine (chosen).
 Plots (the plotting guide's style):
   framework_corr_example: the plain correlation and the phase transform of low-passed noise delayed by 37 frames,
-    by the engine's definitions (Eqs. 184 and 187) in numpy, with the peaks' heights and half-height widths printed.
-  framework_pulse_levels: the pulse measurements of Eqs. (193) to (196) on the trapezoid train of the gateway's check
+    by the engine's definitions (Eqs. 190 and 193) in numpy, with the peaks' heights and half-height widths printed.
+  framework_pulse_levels: the pulse measurements of Eqs. (199) to (202) on the trapezoid train of the gateway's check
     (main_check.cpp), with the levels, the crossings and the values printed.
 
 Run:  python fig_low_hanging.py
@@ -130,7 +130,7 @@ def save(fig, stem):
 
 
 def correlations(a, b, nfft, hop):
-    """Welch's averaged products with Hann windows, then Eqs. (184) and (187): plain and phase-transform correlation
+    """Welch's averaged products with Hann windows, then Eqs. (190) and (193): plain and phase-transform correlation
     against lag -nfft/4 .. nfft/4, each divided by the window's circular autocorrelation."""
     w = np.hanning(nfft + 1)[:nfft]  # the periodic Hann window
     starts = range(0, len(a) - nfft + 1, hop)
@@ -185,9 +185,9 @@ def corr_example():
     print(f"phase transform: peak {hq:.4f} at lag {lq}, half-height width {wq} frames")
     fig, ax, notes = figure_with_notes(panel=2.0)
     keep = np.abs(lags) <= 200
-    ax.plot(lags[keep], plain[keep], color=COLORS["primary"], linewidth=LW, label="Plain, Eq. (184)")
+    ax.plot(lags[keep], plain[keep], color=COLORS["primary"], linewidth=LW, label="Plain, Eq. (190)")
     ax.plot(lags[keep], phat[keep], color=COLORS["warm_accent"], linewidth=LW, linestyle=(0, (5, 2)),
-            label="Phase transform, Eq. (187)")
+            label="Phase transform, Eq. (193)")
     ax.axvline(delay, color=COLORS["annotation"], linewidth=0.8, linestyle=":")
     ax.set_xlabel(r"Lag, $\tau$ (frames)")
     ax.set_ylabel(r"Correlation, $\rho(\tau)$")
