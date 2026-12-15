@@ -1,10 +1,10 @@
-"""The protocol of lockin_gain_stability.py (framework_plan.md, Sections 53 and 67) for a lock-in record with one
-demodulator only, such as the record of 14 December at 192 kHz on the E2x2 with Linux's playback-first flag (Section
-67.4).
+"""The protocol of lockin_gain_stability.py (gain_stability.md) for a lock-in record with one demodulator only, such as
+the record of 14 December at 192 kHz on the E2x2 with Linux's playback-first flag; framework_plan.md, Section 67.4,
+draws that record's phase (its Figure 186, framework_lockin_stab_phase_e2x2_192k_pf) and quotes the step search.
 
 lockin_gain_stability.py is written for two demodulators (two inputs): their ratio, the difference of their phases and
 their correlation need both. This script imports its functions unchanged and repeats, with the same parameters, every
-step that one input allows: the record's frames and gaps, the level and the phase (Eq. 217 of the plan), the float32
+step that one input allows: the record's frames and gaps, the level and the phase (gain_stability.md, Eq. 1), the float32
 quantisation, the straight-line drift with the first and last 100 s, the search for lasting steps in the level and in
 the phase (the mean of the 2 s after each frame from 0.5 s on minus that of the 2 s before it, less the drift; a step
 is a local extreme beyond five robust standard deviations), sized against a slip of two USB packets (Eqs. 258 and 259),
@@ -163,7 +163,7 @@ def main():
         print(f"  68 % interval at tau = {m * TAU0:.1f} s (flicker edf {lg.edf_flicker(n + 1, int(m)):.1f}): "
               f"{lo:.2f} to {hi:.2f} times the value")
     D = abs(b)
-    print(f"  the drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 223 of the plan): " + ", ".join(
+    print(f"  the drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 7 of gain_stability.md): " + ", ".join(
         f"{D * tau / math.sqrt(2) * 1e6:.2f} ppm at {tau:g} s" for tau in (1, 10, 100)))
     sig = float(np.interp(math.log(2.0), np.log(ms * TAU0), level_d))
     h1 = sig ** 2 / (2 * math.log(2))

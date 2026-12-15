@@ -1,0 +1,179 @@
+Plain checks of the deviation code on synthetic data
+  ok   white noise, ADEV at m = 1 against 1e-6/sqrt(m): value 1.00061e-06, reference 1e-06, error 6.09e-04, tolerance 5e-02
+  ok   white noise, ADEV at m = 10 against 1e-6/sqrt(m): value 3.24045e-07, reference 3.16228e-07, error 2.47e-02, tolerance 1e-01
+  ok   white noise, ADEV at m = 100 against 1e-6/sqrt(m): value 8.74879e-08, reference 1e-07, error 1.25e-01, tolerance 3e-01
+  ok   linear drift D = 2e-7 per s, ADEV at tau = 1 s against D tau / sqrt(2): value 1.41421e-07, reference 1.41421e-07, error 9.73e-15, tolerance 1e-09
+  ok   linear drift, Hadamard deviation at tau = 1 s (absolute): value 2.49955e-18, reference 0, error 2.50e-18, tolerance 1e-15
+
+The record: lockin_stream-20261215-121248.csv
+  70634 frames at 10 Sa/s, t = 386.2 to 7449.5 s of the lock-in stream (7063 s); steps [0.1] s
+  demodulator 1: reference 1000.0 Hz, tau 0.1 s, 4 poles, ENBW 0.7569 Hz
+  demodulator 2: reference 1000.0 Hz, tau 0.1 s, 4 poles, ENBW 0.7569 Hz
+  the file's name says it was saved at 12:12:48; if that is just after the last frame, the lock-in stream started at 10:08:38 and the record runs from 10:15:04 to 12:12:48
+  Eq. (27) of the plan for four sections: ENBW 0.7812 Hz; the recorded one is -3.1 % (the bank's two means, Section 26)
+  impulse response: peak at 0.300 s, width at half height 0.413 s; step response 10 to 90 % in 0.494 s, 99 % at 1.004 s
+  Eq. (4) of gain_stability.md: peak of the four sections' impulse response 4.5 e^-3 / tau = 2.240 per s (numerically 2.240)
+  a pulse of 0.0 s and unit area through the sections and the two means: peak 2.180 per s, width at half height 0.422 s
+  a pulse of 0.1 s and unit area through the sections and the two means: peak 2.151 per s, width at half height 0.428 s
+  a pulse of 0.3 s and unit area through the sections and the two means: peak 1.946 per s, width at half height 0.473 s
+  a pulse of 0.5 s and unit area through the sections and the two means: peak 1.637 per s, width at half height 0.578 s
+  a pulse of 1.0 s and unit area through the sections and the two means: peak 0.989 per s, width at half height 1.005 s
+
+Levels
+  input 1: R = 0.284865 FS rms = -7.90 dBFS (sine peak 0.4029 FS); R - X at most 3.65e-12 FS; theta mean -2.210 urad
+     float32 step at X: 2.980e-08 FS = 104.6 ppb of the level; its quantisation noise step/sqrt(12) = 30.2 ppb; X bit-exact float32: False
+  input 2: R = 0.445014 FS rms = -4.02 dBFS (sine peak 0.6293 FS); R - X at most 2.66e-12 FS; theta mean -1.742 urad
+     float32 step at X: 2.980e-08 FS = 67.0 ppb of the level; its quantisation noise step/sqrt(12) = 19.3 ppb; X bit-exact float32: False
+  ratio R1/R2 = 0.640125 (-3.8747 dB)
+
+Drift (straight-line fit over the record)
+  input 1: -92.8 ppm/h (-0.0258 ppm/s); first 100 s +488, last 100 s -196 ppm/h; peak to peak 202.4 ppm
+  input 2: -277.8 ppm/h (-0.0772 ppm/s); first 100 s -541, last 100 s -99 ppm/h; peak to peak 503.6 ppm
+  common mode: -185.3 ppm/h (-0.0515 ppm/s); first 100 s -26, last 100 s -148 ppm/h; peak to peak 280.8 ppm
+  ratio: +185.0 ppm/h (+0.0514 ppm/s); first 100 s +1029, last 100 s -97 ppm/h; peak to peak 460.2 ppm
+  the ratio keeps 99.9 % of the common drift
+  in blocks of 600 s: slopes of level 1, level 2, ratio (ppm/h) and of phase 1, phase 2 (nrad/min); the block's means of level 1, level 2, ratio (ppm from the record's mean) and of phase 1, phase 2 (urad)
+        0 to   600 s of the record:   +120   -462   +582 ppm/h; -119.6 -109.6 nrad/min; means  +25.6 +216.4 -190.8 ppm; -0.80 -0.55 urad
+      600 to  1200 s of the record:   +160   -177   +337 ppm/h; -112.1  -80.6 nrad/min; means  +55.4 +174.2 -118.9 ppm; -1.90 -1.44 urad
+     1200 to  1800 s of the record:    +41   -106   +147 ppm/h;  -66.0  -51.3 nrad/min; means  +69.4 +156.5  -87.1 ppm; -2.85 -2.09 urad
+     1800 to  2400 s of the record:    +16   -130   +146 ppm/h;  -50.7  -33.4 nrad/min; means  +77.1 +139.1  -62.0 ppm; -3.48 -2.51 urad
+     2400 to  3000 s of the record:    +23   -201   +224 ppm/h;  -22.4  -10.8 nrad/min; means  +80.5 +121.5  -41.0 ppm; -3.87 -2.75 urad
+     3000 to  3600 s of the record:   -261   -254     -7 ppm/h;  +23.8   +1.5 nrad/min; means  +77.0  +87.5  -10.5 ppm; -4.13 -2.96 urad
+     3600 to  4200 s of the record:   -615   -860   +245 ppm/h; +233.1 +139.9 nrad/min; means  -28.8  -34.7   +5.9 ppm; -2.26 -1.88 urad
+     4200 to  4800 s of the record:    -21   -258   +237 ppm/h;  +43.8  +34.3 nrad/min; means  -83.9 -122.5  +38.6 ppm; -1.18 -1.21 urad
+     4800 to  5400 s of the record:    +11   -198   +209 ppm/h;  -23.1   -6.8 nrad/min; means  -97.4 -166.7  +69.3 ppm; -0.96 -1.02 urad
+     5400 to  6000 s of the record:    +29   -167   +196 ppm/h;   -1.4   -0.1 nrad/min; means  -84.5 -187.0 +102.5 ppm; -1.26 -1.23 urad
+     6000 to  6600 s of the record:   +186    -94   +280 ppm/h;  -38.7  -39.4 nrad/min; means  -60.9 -210.3 +149.4 ppm; -1.64 -1.46 urad
+     6600 to  7200 s of the record:    +35   -218   +253 ppm/h;  -84.9  -60.9 nrad/min; means  -38.4 -225.7 +187.3 ppm; -2.19 -1.85 urad
+  phase 1: +7.5 nrad/min = +1.19 ps/min at 1 kHz; std 1180.3 nrad, peak to peak 5454 nrad
+  phase 2: +1.7 nrad/min = +0.27 ps/min at 1 kHz; std 739.2 nrad, peak to peak 3886 nrad
+  correlation of the two phases: 0.93; drift of their difference +5.8 nrad/min
+  input 1: lasting steps beyond 5 robust standard deviations (9.7 ppm): none
+  input 2: lasting steps beyond 5 robust standard deviations (11.1 ppm): none
+
+Phase steps: a slip of two USB packets (48 frames at 192000 Hz) would step the phase at 1000 Hz by -90.0 degrees = -1.5708 rad
+  phase 1: lasting steps beyond 5 robust standard deviations (769 nrad): none; largest step 724 nrad = 4.61e-07 of the two-packet step; the phase spans -5.06 to +0.39 urad
+  phase 2: lasting steps beyond 5 robust standard deviations (410 nrad): none; largest step 305 nrad = 1.94e-07 of the two-packet step; the phase spans -3.46 to +0.43 urad
+  phase 1 - 2: lasting steps beyond 5 robust standard deviations (973 nrad): none; largest step 917 nrad = 5.84e-07 of the two-packet step; the phase spans -2.30 to +1.21 urad
+
+Short term: residual from a moving median of 21 frames (2 s)
+  input 1: robust sigma 625 ppb, standard deviation 788 ppb, kurtosis 4.4 (3 for Gaussian noise); points beyond 4 sigma 457, beyond 6 sigma 10; first differences: robust sigma 364 ppb
+     events beyond 6 sigma: 5 in 7063 s
+       t = 2205.9 s of the stream (1819.7 s of the record): peak +4.21 ppm, width at half height 0.5 s, area +2.27 ppm s; largest phase residual within 0.5 s 409 nrad (0.097 of the level's)
+       t = 2383.1 s of the stream (1996.9 s of the record): peak +3.97 ppm, width at half height 0.6 s, area +2.65 ppm s; largest phase residual within 0.5 s 103 nrad (0.026 of the level's)
+       t = 2523.9 s of the stream (2137.7 s of the record): peak -4.04 ppm, width at half height 0.6 s, area -2.46 ppm s; largest phase residual within 0.5 s 183 nrad (0.045 of the level's)
+       t = 3227.6 s of the stream (2841.4 s of the record): peak -4.49 ppm, width at half height 0.6 s, area -2.37 ppm s; largest phase residual within 0.5 s 162 nrad (0.036 of the level's)
+       t = 3881.9 s of the stream (3495.7 s of the record): peak +3.90 ppm, width at half height 0.5 s, area +2.10 ppm s; largest phase residual within 0.5 s 330 nrad (0.085 of the level's)
+  input 2: robust sigma 666 ppb, standard deviation 896 ppb, kurtosis 4.6 (3 for Gaussian noise); points beyond 4 sigma 803, beyond 6 sigma 29; first differences: robust sigma 400 ppb
+     events beyond 6 sigma: 14 in 7063 s
+       t = 738.0 s of the stream (351.8 s of the record): peak -4.09 ppm, width at half height 0.6 s, area -2.45 ppm s; largest phase residual within 0.5 s 94 nrad (0.023 of the level's)
+       t = 1135.1 s of the stream (748.9 s of the record): peak -4.16 ppm, width at half height 0.5 s, area -2.24 ppm s; largest phase residual within 0.5 s 100 nrad (0.024 of the level's)
+       t = 1239.8 s of the stream (853.6 s of the record): peak +4.43 ppm, width at half height 0.5 s, area +2.23 ppm s; largest phase residual within 0.5 s 171 nrad (0.039 of the level's)
+       t = 1266.3 s of the stream (880.1 s of the record): peak -4.09 ppm, width at half height 0.6 s, area -2.45 ppm s; largest phase residual within 0.5 s 123 nrad (0.030 of the level's)
+       t = 1401.5 s of the stream (1015.3 s of the record): peak -4.04 ppm, width at half height 0.6 s, area -2.18 ppm s; largest phase residual within 0.5 s 104 nrad (0.026 of the level's)
+       t = 1790.1 s of the stream (1403.9 s of the record): peak +4.63 ppm, width at half height 0.5 s, area +2.37 ppm s; largest phase residual within 0.5 s 110 nrad (0.024 of the level's)
+       t = 1854.8 s of the stream (1468.6 s of the record): peak -5.62 ppm, width at half height 0.7 s, area -3.47 ppm s; largest phase residual within 0.5 s 83 nrad (0.015 of the level's)
+       t = 2572.9 s of the stream (2186.7 s of the record): peak -5.28 ppm, width at half height 0.5 s, area -2.83 ppm s; largest phase residual within 0.5 s 95 nrad (0.018 of the level's)
+       t = 3284.9 s of the stream (2898.7 s of the record): peak +5.03 ppm, width at half height 0.5 s, area +2.62 ppm s; largest phase residual within 0.5 s 357 nrad (0.071 of the level's)
+       t = 3472.8 s of the stream (3086.6 s of the record): peak -4.43 ppm, width at half height 0.4 s, area -1.91 ppm s; largest phase residual within 0.5 s 238 nrad (0.054 of the level's)
+       t = 3710.4 s of the stream (3324.2 s of the record): peak -4.02 ppm, width at half height 0.7 s, area -2.67 ppm s; largest phase residual within 0.5 s 329 nrad (0.082 of the level's)
+       t = 3753.2 s of the stream (3367.0 s of the record): peak +5.10 ppm, width at half height 0.5 s, area +2.72 ppm s; largest phase residual within 0.5 s 145 nrad (0.028 of the level's)
+       t = 4043.7 s of the stream (3657.5 s of the record): peak +4.40 ppm, width at half height 0.6 s, area +2.54 ppm s; largest phase residual within 0.5 s 180 nrad (0.041 of the level's)
+       t = 6498.0 s of the stream (6111.8 s of the record): peak -4.04 ppm, width at half height 0.6 s, area -2.42 ppm s; largest phase residual within 0.5 s 70 nrad (0.017 of the level's)
+  events within 1 s of an event of the other input: 0; correlation of the residuals -0.046
+  phase residual over level residual at the events: median 0.030, largest 0.097
+  input 1's events lie between 1819.7 and 3495.7 s of the record; none in the first 1820 s or the last 3568 s; 3 up, 2 down; peaks 3.90 to 4.49 ppm, areas 2.10 to 2.65 ppm s, widths 0.5 to 0.6 s
+  input 1: rate 0.0007 per s, rms area 2.38 ppm s; Eq. (10) of gain_stability.md, sigma(tau) = sqrt(lambda a^2 / tau): 0.06 ppm at 1 s, 0.04 ppm at 3 s, 0.02 ppm at 10 s
+  input 1, ADEV with its events cut out against as measured: 1.03 against 1.04 ppm at 1 s, 1.18 against 1.18 ppm at 3 s, 1.40 against 1.40 ppm at 10 s
+  input 2's events lie between 351.8 and 6111.8 s of the record; none in the first 352 s or the last 952 s; 5 up, 9 down; peaks 4.02 to 5.62 ppm, areas 1.91 to 3.47 ppm s, widths 0.4 to 0.7 s
+  input 2: rate 0.0020 per s, rms area 2.53 ppm s; Eq. (10) of gain_stability.md, sigma(tau) = sqrt(lambda a^2 / tau): 0.11 ppm at 1 s, 0.07 ppm at 3 s, 0.04 ppm at 10 s
+  input 2, ADEV with its events cut out against as measured: 1.17 against 1.18 ppm at 1 s, 1.38 against 1.38 ppm at 3 s, 1.71 against 1.70 ppm at 10 s
+
+Allan deviations (overlapping, SP 1065 Eq. 11), level in ppm, phase in nrad
+  tau (s) | input 1 | input 2 | common mode | ratio | input 1, drift removed | input 2, drift removed | ratio, drift removed | HDEV input 1 | HDEV input 2 | HDEV ratio | phase 1 | phase 2 | phase 1 - 2
+      0.1 |   0.260 |   0.293 |   0.191 |   0.402 |   0.260 |   0.293 |   0.402 |   0.096 |   0.103 |   0.144 |    53.2 |    30.5 |    69.4
+      0.2 |   0.473 |   0.537 |   0.349 |   0.734 |   0.473 |   0.537 |   0.734 |   0.265 |   0.299 |   0.411 |    91.6 |    52.6 |   119.5
+      0.3 |   0.635 |   0.722 |   0.469 |   0.985 |   0.635 |   0.722 |   0.985 |   0.430 |   0.488 |   0.667 |   114.3 |    65.7 |   149.1
+      0.4 |   0.752 |   0.856 |   0.556 |   1.167 |   0.752 |   0.856 |   1.167 |   0.560 |   0.638 |   0.870 |   126.0 |    72.5 |   164.4
+      0.6 |   0.901 |   1.025 |   0.666 |   1.396 |   0.901 |   1.024 |   1.396 |   0.730 |   0.833 |   1.135 |   132.2 |    76.2 |   172.3
+      0.9 |   1.013 |   1.151 |   0.749 |   1.568 |   1.014 |   1.150 |   1.568 |   0.858 |   0.976 |   1.333 |   126.3 |    72.7 |   164.4
+      1.3 |   1.088 |   1.233 |   0.805 |   1.676 |   1.088 |   1.231 |   1.676 |   0.943 |   1.063 |   1.453 |   114.4 |    65.0 |   148.1
+      1.8 |   1.135 |   1.289 |   0.844 |   1.747 |   1.135 |   1.286 |   1.745 |   0.998 |   1.111 |   1.521 |   103.6 |    57.4 |   133.2
+      2.6 |   1.170 |   1.352 |   0.880 |   1.816 |   1.171 |   1.346 |   1.813 |   1.035 |   1.163 |   1.586 |    94.7 |    49.9 |   119.7
+      3.7 |   1.195 |   1.421 |   0.916 |   1.881 |   1.196 |   1.409 |   1.874 |   1.047 |   1.216 |   1.641 |    90.1 |    43.7 |   110.2
+      5.4 |   1.230 |   1.503 |   0.966 |   1.952 |   1.232 |   1.479 |   1.938 |   1.035 |   1.265 |   1.701 |    94.0 |    38.1 |   109.3
+      7.7 |   1.309 |   1.605 |   1.057 |   2.026 |   1.312 |   1.560 |   1.998 |   1.061 |   1.319 |   1.764 |   110.1 |    33.9 |   121.7
+     11.1 |   1.444 |   1.752 |   1.211 |   2.106 |   1.450 |   1.665 |   2.049 |   1.120 |   1.379 |   1.806 |   139.8 |    31.1 |   149.3
+     15.9 |   1.634 |   1.965 |   1.429 |   2.212 |   1.646 |   1.804 |   2.101 |   1.175 |   1.432 |   1.818 |   179.4 |    30.6 |   188.5
+     22.9 |   1.933 |   2.308 |   1.756 |   2.405 |   1.952 |   2.015 |   2.188 |   1.214 |   1.430 |   1.775 |   221.6 |    32.5 |   230.7
+     32.9 |   2.409 |   2.882 |   2.262 |   2.784 |   2.442 |   2.386 |   2.386 |   1.299 |   1.457 |   1.813 |   243.1 |    37.0 |   250.8
+     47.2 |   3.128 |   3.790 |   3.030 |   3.401 |   3.177 |   3.002 |   2.716 |   1.430 |   1.591 |   1.956 |   212.8 |    45.5 |   214.1
+     67.8 |   4.189 |   5.142 |   4.166 |   4.305 |   4.261 |   3.927 |   3.158 |   1.611 |   1.914 |   2.191 |   142.7 |    60.0 |   124.9
+     97.4 |   5.754 |   7.077 |   5.805 |   5.620 |   5.856 |   5.238 |   3.757 |   2.082 |   2.324 |   2.461 |   129.0 |    81.3 |    72.1
+    139.9 |   7.968 |   9.833 |   8.133 |   7.468 |   8.108 |   7.103 |   4.524 |   3.129 |   2.950 |   2.761 |   174.4 |   111.7 |    83.2
+    201.0 |  10.991 |  13.738 |  11.396 |   9.979 |  11.167 |   9.746 |   5.417 |   4.702 |   4.187 |   3.178 |   236.1 |   153.7 |    95.1
+    288.7 |  15.105 |  19.120 |  15.896 |  13.292 |  15.295 |  13.331 |   6.329 |   6.891 |   6.400 |   3.819 |   325.7 |   210.0 |   125.1
+    414.7 |  20.704 |  26.692 |  22.149 |  17.886 |  20.802 |  18.058 |   7.381 |  10.312 |   9.693 |   4.868 |   444.2 |   284.0 |   166.8
+    595.7 |  28.052 |  37.703 |  31.014 |  23.863 |  27.585 |  24.189 |   8.016 |  16.376 |  14.999 |   5.639 |   595.5 |   376.3 |   225.2
+    855.8 |  37.339 |  53.804 |  43.566 |  31.405 |  35.049 |  31.704 |   7.624 |  25.948 |  24.062 |   5.404 |   777.4 |   485.1 |   298.0
+   1229.3 |  49.384 |  78.159 |  61.874 |  42.212 |  42.087 |  39.039 |   7.700 |  41.908 |  38.968 |   5.295 |   975.3 |   601.8 |   378.9
+   1765.8 |  65.982 | 117.066 |  90.455 |  58.205 |  44.438 |  40.433 |   9.639 |  45.069 |  43.295 |   7.858 |  1138.8 |   692.4 |   452.4
+  input 1: smallest ADEV at tau >= 1 s: 1.09 ppm at 1.3 s
+  input 2: smallest ADEV at tau >= 1 s: 1.23 ppm at 1.3 s
+  ratio: smallest ADEV at tau >= 1 s: 1.68 ppm at 1.3 s
+  input 1, drift removed: smallest ADEV at tau >= 1 s: 1.09 ppm at 1.3 s
+  input 2, drift removed: smallest ADEV at tau >= 1 s: 1.23 ppm at 1.3 s
+  tau 1.3 s: sigma_1 1.088, sigma_2 1.233, ratio 1.676 ppm; uncorrelated would give 1.644 ppm; correlation c = -0.04
+  tau 11.1 s: sigma_1 1.444, sigma_2 1.752, ratio 2.106 ppm; uncorrelated would give 2.270 ppm; correlation c = 0.14
+  tau 97.4 s: sigma_1 5.754, sigma_2 7.077, ratio 5.620 ppm; uncorrelated would give 9.121 ppm; correlation c = 0.63
+  tau 855.8 s: sigma_1 37.339, sigma_2 53.804, ratio 31.405 ppm; uncorrelated would give 65.491 ppm; correlation c = 0.82
+  68 % interval at tau = 0.1 s (flicker edf 61420.1): 1.00 to 1.00 times the value
+  68 % interval at tau = 15.9 s (flicker edf 551.6): 0.97 to 1.03 times the value
+  68 % interval at tau = 1765.8 s (flicker edf 2.9): 0.76 to 1.94 times the value
+  common drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 7 of gain_stability.md): 0.04 ppm at 1 s, 0.36 ppm at 10 s, 3.64 ppm at 100 s
+  input 1: ADEV 1.15 ppm at 2 s read as flicker of the level, h_-1 = sigma^2 / (2 ln 2) = 9.46e-13; S_a(1 Hz) = 9.46e-13 per Hz; single-sideband AM noise 10 log10(S_a / 2) = -123.2 dBc/Hz at 1 Hz, -113.2 dBc/Hz at 0.1 Hz
+  input 2: ADEV 1.30 ppm at 2 s read as flicker of the level, h_-1 = sigma^2 / (2 ln 2) = 1.23e-12; S_a(1 Hz) = 1.23e-12 per Hz; single-sideband AM noise 10 log10(S_a / 2) = -122.1 dBc/Hz at 1 Hz, -112.1 dBc/Hz at 0.1 Hz
+  input 1: spectrum of the level from 0.02 to 0.3 Hz: slope -1.13 (flicker -1), median f S(f) 9.54e-13 (the h_-1 of the spectrum)
+  input 2: spectrum of the level from 0.02 to 0.3 Hz: slope -1.25 (flicker -1), median f S(f) 1.20e-12 (the h_-1 of the spectrum)
+  phase 1: ADEV 126.3 nrad at 1 s, 139.8 nrad at 10 s (20.1 and 22.2 ps at 1 kHz)
+  phase 2: ADEV 72.7 nrad at 1 s, 31.1 nrad at 10 s (11.6 and 5.0 ps at 1 kHz)
+  phase 1 - 2: ADEV 164.4 nrad at 1 s, 149.3 nrad at 10 s (26.2 and 23.8 ps at 1 kHz)
+  the phase's deviation against the level's (an added noise would make them equal), and the added noise it allows in FS:
+    input 1 at 0.1 s: level 0.260 ppm, phase 53.2 nrad, level / phase 4.9; an added noise at most 1.51e-08 FS, its share of the level's variance at most 4.2 %
+    input 1 at 1.3 s: level 1.088 ppm, phase 114.4 nrad, level / phase 9.5; an added noise at most 3.26e-08 FS, its share of the level's variance at most 1.1 %
+    input 1 at 11.1 s: level 1.444 ppm, phase 139.8 nrad, level / phase 10.3; an added noise at most 3.98e-08 FS, its share of the level's variance at most 0.9 %
+    input 2 at 0.1 s: level 0.293 ppm, phase 30.5 nrad, level / phase 9.6; an added noise at most 1.36e-08 FS, its share of the level's variance at most 1.1 %
+    input 2 at 1.3 s: level 1.233 ppm, phase 65.0 nrad, level / phase 19.0; an added noise at most 2.89e-08 FS, its share of the level's variance at most 0.3 %
+    input 2 at 11.1 s: level 1.752 ppm, phase 31.1 nrad, level / phase 56.3; an added noise at most 1.38e-08 FS, its share of the level's variance at most 0.0 %
+
+The slow periodic line (spectra: Welch, Hann, 16384 frames)
+  phase 1: largest lines between 4 and 50 mHz: 9.16 mHz (period 109 s), 179 times the band's median, 12.82 mHz (period 78 s), 158 times the band's median, 8.54 mHz (period 117 s), 100 times the band's median
+  phase 2: largest lines between 4 and 50 mHz: 5.49 mHz (period 182 s), 5 times the band's median, 6.10 mHz (period 164 s), 5 times the band's median, 12.21 mHz (period 82 s), 4 times the band's median
+  phase 1 - 2: largest lines between 4 and 50 mHz: 9.16 mHz (period 109 s), 138 times the band's median, 12.82 mHz (period 78 s), 127 times the band's median, 8.54 mHz (period 117 s), 79 times the band's median
+  level 1: largest lines between 4 and 50 mHz: 5.49 mHz (period 182 s), 12 times the band's median, 6.10 mHz (period 164 s), 10 times the band's median, 4.27 mHz (period 234 s), 9 times the band's median
+  level 2: largest lines between 4 and 50 mHz: 4.27 mHz (period 234 s), 16 times the band's median, 6.10 mHz (period 164 s), 10 times the band's median, 5.49 mHz (period 182 s), 9 times the band's median
+  ratio: largest lines between 4 and 50 mHz: 4.27 mHz (period 234 s), 13 times the band's median, 4.88 mHz (period 205 s), 9 times the band's median, 5.49 mHz (period 182 s), 9 times the band's median
+  blocks of 1200 s every 600 s: peaks of the phase between 5 and 20 mHz above 4 times the band's median (frequency, height over the median, least-squares amplitude); at phase 1's peaks also the amplitude of level 1's sinusoid
+        0 to  1200 s of the record: phase 1 10.38 mHz x50 228 nrad (level 1 495 ppb); 8.62 mHz x6 117 nrad (level 1 485 ppb); 6.48 mHz x5 67 nrad (level 1 1183 ppb) | phase 2 5.42 mHz x19 27 nrad; 14.88 mHz x5 12 nrad
+      600 to  1800 s of the record: phase 1 11.06 mHz x19 202 nrad (level 1 193 ppb); 9.08 mHz x16 190 nrad (level 1 722 ppb) | phase 2 none
+     1200 to  2400 s of the record: phase 1 11.60 mHz x28 247 nrad (level 1 365 ppb); 8.93 mHz x19 177 nrad (level 1 416 ppb) | phase 2 15.87 mHz x4 10 nrad
+     1800 to  3000 s of the record: phase 1 9.08 mHz x8 196 nrad (level 1 113 ppb); 12.13 mHz x7 134 nrad (level 1 348 ppb); 15.11 mHz x6 160 nrad (level 1 226 ppb) | phase 2 5.65 mHz x5 14 nrad
+     2400 to  3600 s of the record: phase 1 14.19 mHz x41 133 nrad (level 1 253 ppb); 9.00 mHz x30 175 nrad (level 1 679 ppb) | phase 2 5.57 mHz x8 17 nrad; 15.95 mHz x5 14 nrad
+     3000 to  4200 s of the record: phase 1 12.97 mHz x113 247 nrad (level 1 428 ppb); 8.93 mHz x56 180 nrad (level 1 378 ppb) | phase 2 13.05 mHz x10 16 nrad
+     3600 to  4800 s of the record: phase 1 12.59 mHz x62 247 nrad (level 1 338 ppb); 8.93 mHz x27 193 nrad (level 1 867 ppb) | phase 2 none
+     4200 to  5400 s of the record: phase 1 13.35 mHz x62 235 nrad (level 1 770 ppb); 9.00 mHz x35 179 nrad (level 1 353 ppb) | phase 2 none
+     4800 to  6000 s of the record: phase 1 12.82 mHz x65 244 nrad (level 1 782 ppb); 8.93 mHz x45 196 nrad (level 1 266 ppb) | phase 2 6.03 mHz x6 23 nrad
+     5400 to  6600 s of the record: phase 1 12.66 mHz x39 270 nrad (level 1 297 ppb); 9.00 mHz x26 234 nrad (level 1 175 ppb) | phase 2 12.44 mHz x17 20 nrad; 6.41 mHz x6 23 nrad
+  the steady line near 9 mHz: in 10 blocks, 8.62 to 9.08 mHz (periods 110 to 116 s; 8.6 to 9.1 ppm of the reference), amplitude 117 to 234 nrad, as a signal added to input 1 3.32e-08 to 6.66e-08 FS rms
+  the moving line above 9.5 mHz: in 11 blocks, 10.38 to 15.11 mHz (periods 66 to 96 s; 10.4 to 15.1 ppm of the reference), amplitude 133 to 270 nrad, as a signal added to input 1 3.80e-08 to 7.68e-08 FS rms
+  the level's flicker (h_-1 = 9.46e-13) alone gives a fitted sinusoid of rms amplitude sqrt(2 S / T) = 419 ppb at 9 mHz over 1200 s
+  the level's flicker (h_-1 = 9.46e-13) alone gives a fitted sinusoid of rms amplitude sqrt(2 S / T) = 348 ppb at 13 mHz over 1200 s
+  wrote figures/framework_lockin_stab_record_e2x2_balanced.png and .pdf
+
+The minute of Figure 2 (t = 4977 to 5037 s, record 4590.8 to 4650.8 s), each trace with its own straight line removed: level rms 2.00 and 1.85 ppm, peak to peak 10.8 and 10.8 ppm; phase rms 219 and 112 nrad, peak to peak 1187 and 642 nrad
+  wrote figures/framework_lockin_stab_minute_e2x2_balanced.png and .pdf
+  wrote figures/framework_lockin_stab_adev_e2x2_balanced.png and .pdf
+  wrote figures/framework_lockin_stab_phase_e2x2_balanced.png and .pdf
+  wrote figures/framework_lockin_stab_line_e2x2_balanced.png and .pdf
+
+All checks passed.
