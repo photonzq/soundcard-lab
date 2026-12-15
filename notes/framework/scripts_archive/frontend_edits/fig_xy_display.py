@@ -10,6 +10,13 @@ considered, drawn with flow_style.py (its layout check must pass; no numbers in 
     for every page, so it would have to serve the largest point count any page asks for (a gateway change), and the
     page would still follow the span and trigger set on the main page.
 
+And the two designs of its colour grading (Section 76.6), both open:
+  framework_xy_grade_engine: the engine adds every frame of the stream to an X-Y picture with its persistence's
+    per-sample rule, a second persistence state beside the scope's, and sends the picture through the gateway and the
+    main page to the window; the window sends the ranges back the same way.
+  framework_xy_grade_window: the window adds each trace the main page posts to a picture of its own with the same
+    rules in JavaScript; the gateway sends at most one trace per pass of its loop, so only part of the stream counts.
+
 Run:  python fig_xy_display.py
 """
 import sys
@@ -79,8 +86,41 @@ def page_flow():
     return d
 
 
+def grade_engine_flow():
+    d = Diagram(cols=4, rows=2, verdict="Open: every frame counted; the engine, its results layout and the gateway change",
+                verdict_kind="open", **GRID)
+    d.block("engine", 0, 0, "Engine", ["every frame of", "the stream into", "an X–Y picture"], role="limit")
+    d.block("gw", 1, 0, "Gateway", ["deflates and", "forwards the", "picture"], role="limit")
+    d.block("main", 2, 0, "Main page", ["posts the", "picture on"], role="main")
+    d.block("xy", 3, 0, "X–Y window", ["draws it through", "the colour", "tables"], role="xy")
+    d.block("set", 2, 1, "Picture settings", ["channels, ranges,", "size, length"], role="main")
+    d.link("engine", "gw", label="picture")
+    d.link("gw", "main", label="picture")
+    d.link("main", "xy", label="posted")
+    d.link("xy", "set", sa="b", sb="r", label="ranges", kind="control", label_side="below")
+    d.link("set", "gw", sa="l", sb="b", label="settings", kind="control", label_side="below")
+    return d
+
+
+def grade_window_flow():
+    d = Diagram(cols=4, rows=1, verdict="Open: no engine change; only the traces the window receives count",
+                verdict_kind="open", **{**GRID, "legend_ncol": 3})
+    d.block("engine", 0, 0, "Engine", ["every frame if", "the points asked", "for allow it"], role="server")
+    d.block("gw", 1, 0, "Gateway", ["at most one", "trace per pass", "of its loop"], role="limit")
+    d.block("main", 2, 0, "Main page", ["posts each", "trace on"], role="main")
+    d.block("xy", 3, 0, "X–Y window", ["adds each trace", "to a picture", "of its own"], role="xy")
+    d.link("engine", "gw", label="traces")
+    d.link("gw", "main", label="one per pass")
+    d.link("main", "xy", label="posted")
+    return d
+
+
 if __name__ == "__main__":
+    traces = flow_style.LINES["data"]
     for name, make in [("framework_xy_window", window_flow), ("framework_xy_dialog", dialog_flow),
-                       ("framework_xy_page", page_flow)]:
+                       ("framework_xy_page", page_flow), ("framework_xy_grade_engine", grade_engine_flow),
+                       ("framework_xy_grade_window", grade_window_flow)]:
+        # the engine's grading sends pictures, not traces, along its solid lines
+        flow_style.LINES["data"] = (("Pictures",) + traces[1:]) if name == "framework_xy_grade_engine" else traces
         problems = make().save(FIG / name)
         print(f"saved {name} problems:", len(problems))
