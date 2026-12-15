@@ -2150,14 +2150,19 @@ rule closes the rest for every page at once. `header.js`, which every page loads
 element: for that element and up to three around it, the first that cuts its text (its content wider or taller than
 its box where it hides the rest, `text-overflow: ellipsis`, or `-webkit-line-clamp`; for a text field, a value wider
 than the field) and has no title of its own gets its whole text as its title, kept in `data-clip-title`; once the text
-fits again on a later hover, that title is removed. A title the page sets itself, on the element or nearer the pointer,
+fits again on a later hover, that title is removed. A box that scrolls on either axis (`overflow: auto` or `scroll`,
+such as the main page's side column and the column of plots) is never taken as cutting its text: it shows its content
+by scrolling, and a box with `overflow-y: auto` also computes `overflow-x: auto`, so that a side column a few pixels
+narrower than one of its lines would otherwise take the text of the whole column as its tooltip when the pointer rests
+on a line in it. A title the page sets itself, on the element or nearer the pointer,
 is never overwritten, and the lists keep their own routine (the selected option's text, above). Nothing runs until the
 pointer moves over an element, and then only a few style reads, so the rule costs nothing while the page draws.
 
 `clip_titles_check.py` (`scripts_archive/splitter`) checks it on every page in a headless Edge with the pages served
 from disk: each element that can cut its text, with a text far too long for it, shows that text as its title on
-hover; a text field longer than it shows, its value; a text that fits again loses the title; and a title of the page's
-own is kept.
+hover; a text field longer than it shows, its value; a text that fits again loses the title; a title of the page's
+own is kept; and every box that scrolls, given content wider than itself, gets no title when the pointer rests on a
+line in it.
 
 ### 9.7 Display settings shared by the pages
 

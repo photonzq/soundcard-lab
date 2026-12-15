@@ -502,13 +502,17 @@
     // data-clip-title, so that a title the page sets itself is never overwritten; once the text fits again the title
     // is removed. The lists keep the routine above.
     const CLIP_DEPTH = 4;  // the element under the pointer and up to three around it
+    const scrolls = v => v === "auto" || v === "scroll";
     function clipped(el) {
         const cs = getComputedStyle(el);
         if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return el.scrollWidth > el.clientWidth + 1;
+        // A box that scrolls on either axis (the main page's side column, the plots' column) shows its content by
+        // scrolling and cuts nothing; a box with overflow-y: auto also computes overflow-x: auto, so without this a
+        // column a few pixels too narrow for one of its lines took the text of all it holds as its tooltip.
+        if (scrolls(cs.overflowX) || scrolls(cs.overflowY)) return false;
         const cutX = cs.overflowX !== "visible" || cs.textOverflow === "ellipsis";
         const cutY = cs.overflowY !== "visible" || (cs.webkitLineClamp && cs.webkitLineClamp !== "none");
-        return (cutX && el.scrollWidth > el.clientWidth + 1) ||
-            (cutY && el.scrollHeight > el.clientHeight + 1 && cs.overflowY !== "auto" && cs.overflowY !== "scroll");
+        return (cutX && el.scrollWidth > el.clientWidth + 1) || (cutY && el.scrollHeight > el.clientHeight + 1);
     }
     function wholeText(el) {
         const t = el.tagName === "INPUT" || el.tagName === "TEXTAREA" ? el.value : el.innerText || el.textContent || "";
