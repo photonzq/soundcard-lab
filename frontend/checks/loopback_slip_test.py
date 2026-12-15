@@ -133,13 +133,12 @@ def one_opening(a, engine_path, report=None):
     rec = {"label": a.label, "started": datetime.now().isoformat(timespec="seconds"), "rate": a.rate, "freq": a.freq,
            "dbfs": a.dbfs, "seconds": a.seconds, "outputs": a.outputs, "inputs": a.inputs, "device": a.device,
            "capture_name": a.capture_device, "render_name": a.render_device, "shared": a.shared,
-           "engine_start": "together" if a.start_together else "sequenced", "system": platform.system()}
+           "system": platform.system()}
     since = time.strftime("%Y-%m-%d %H:%M:%S")
     elog = tempfile.TemporaryFile(mode="w+")
     eng = subprocess.Popen([str(engine_path), "--capture-device", a.capture_device, "--render-device",
                             a.render_device, "--rate", str(a.rate)]
-                           + (["--capture-shared", "--render-shared"] if a.shared else [])
-                           + (["--start-together"] if a.start_together else []),
+                           + (["--capture-shared", "--render-shared"] if a.shared else []),
                            stdout=elog, stderr=subprocess.STDOUT)
     e = None
     try:
@@ -433,9 +432,6 @@ def main():
     ap.add_argument("--rate", type=int, default=192000)
     ap.add_argument("--shared", action="store_true", help="open both streams in shared mode, for drivers that "
                     "refuse exclusive mode; the streams then run at the rate the device runs at")
-    ap.add_argument("--start-together", action="store_true", help="start the engine with --start-together: both "
-                    "streams opened, then started together, instead of the engine's default sequenced start (the "
-                    "capture first, the output opened once the capture delivers frames; framework plan Section 75.13)")
     ap.add_argument("--openings", type=int, default=30)
     ap.add_argument("--seconds", type=float, default=100.0, help="recording per opening")
     ap.add_argument("--outputs", type=channel_list, default=[1, 3], help="outputs that play the tone, from 1")
@@ -466,8 +462,6 @@ def main():
     print(f"Slip test: {a.openings} openings of {a.seconds:g} s each at {a.rate} Hz on {where_dev}, {a.freq} Hz at "
           f"{a.dbfs:g} dBFS on outputs {a.outputs}, recording inputs {a.inputs}", flush=True)
     print(f"  engine:  {engine_path}", flush=True)
-    print(f"  start:   {'together (--start-together)' if a.start_together else 'sequenced (the engine default)'}",
-          flush=True)
     print(f"  label:   '{a.label}'", flush=True)
     print(f"  results: appended to {results} ({held} openings in it before this run)", flush=True)
     prog = Progress(a.openings, a.seconds)

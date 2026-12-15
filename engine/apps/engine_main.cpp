@@ -189,7 +189,6 @@ struct Options {
     double position_tolerance_ms;
     bool no_capture;
     bool no_render;
-    bool start_together;        // open both streams, then start them together (default off: the sequenced start)
     ProcessingMode processing;  // shared input: raw (default) or Windows' processing
     uint32_t rt_priority;       // Linux: SCHED_FIFO priority of the stream threads (0: normal scheduling)
     char fftw_wisdom[1024];     // --fftw-wisdom: the FFT wisdom file, "off" (every plan estimated), or empty: the default
@@ -219,9 +218,6 @@ static void usage() {
         "                       (default fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows, ~/.cache\n"
         "                       on Linux); off: every plan estimated, none measured, no file (engine/src/fft.h)\n"
         "  --no-capture | --no-render\n"
-        "  --start-sequenced | --start-together  with both streams: start the capture first and open the output once\n"
-        "                       the capture delivers frames (the default; framework plan Section 75.13), or open both\n"
-        "                       streams and then start them together\n"
         "Options in the environment variable SCM_ENGINE_ARGS, separated by spaces, follow the command line's and\n"
         "override them.\n");
 }
@@ -266,8 +262,6 @@ static bool parse(int argc, char** argv, Options* o) {
         else if (!std::strcmp(a, "--timer")) o->wait = WAIT_TIMER;
         else if (!std::strcmp(a, "--no-capture")) o->no_capture = true;
         else if (!std::strcmp(a, "--no-render")) o->no_render = true;
-        else if (!std::strcmp(a, "--start-together")) o->start_together = true;
-        else if (!std::strcmp(a, "--start-sequenced")) o->start_together = false;
         else if (!has_value) return false;
         else if (!std::strcmp(a, "--capture-device"))
             device_option(argv[++i], &o->capture_device, o->capture_name, sizeof(o->capture_name));
@@ -572,22 +566,6 @@ static void input_start(Input* in, EngineHost* host) {
     host_status(host, in->slot)->stream_state = ST_RUNNING;
 }
 
-// The sequenced start (framework plan Section 75.13): the output is opened only once the input's capture thread has
-// written its first frames, so that the capture streams before the output's device is set up. The wait ends after
-// kCaptureFlowTimeoutS at most, the user's choice of about a second, or when the capture thread has ended.
-constexpr double kCaptureFlowTimeoutS = 1.0;
-
-// Waits for the input's first frames; returns the time waited in ms, or -1 if none came (the output opens anyway).
-static double input_wait_flowing(Input* in, EngineHost* host) {
-    const uint64_t t0 = now_ms();
-    for (;;) {
-        if (host->slots[in->slot].ingest.counters.frames.load(std::memory_order_acquire) > 0)
-            return static_cast<double>(now_ms() - t0);
-        if (in->end.load() >= 0 || static_cast<double>(now_ms() - t0) > kCaptureFlowTimeoutS * 1e3) return -1.0;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-}
-
 static void input_close(Input* in, EngineHost* host) {
     in->stop.store(1);
     if (in->thread.joinable()) in->thread.join();
@@ -857,10 +835,7 @@ int main(int argc, char** argv) {
     };
     // An output whose device was lost stays open, its thread ended (plan Section 61): it plays nothing until reopened.
     auto output_running = [&]() { return rslot >= 0 && rend.load() < 0; };
-    // The sequenced start (the default; framework plan Section 75.13): with an input open, the output is opened only
-    // after the input's capture runs, as reopen_pair does on a page's rate change; --start-together opens both here.
-    const bool sequenced = !o.start_together && in.slot >= 0 && !o.no_render && have_ren_id;
-    if (!o.no_render && have_ren_id && !sequenced) {
+    if (!o.no_render && have_ren_id) {
         if (render_open(ren_id, o.render_share, err, sizeof(err)))
             print_stream("output", rs);
         else
@@ -1134,21 +1109,6 @@ int main(int argc, char** argv) {
 
     // ---- threads -------------------------------------------------------------------------------------------------
     if (in.slot >= 0) input_start(&in, &host);
-    if (sequenced) {
-        const double waited = input_wait_flowing(&in, &host);
-        if (waited >= 0.0)
-            std::printf("start: the capture delivered its first frames after %.0f ms; the output opens now\n", waited);
-        else
-            std::printf("start: the capture delivered no frames within %.1f s; the output opens anyway\n",
-                        kCaptureFlowTimeoutS);
-        if (render_open(ren_id, o.render_share, err, sizeof(err)))
-            print_stream("output", rs);
-        else
-            std::printf("render stream: %s; the engine runs without an output; plug the device in, refresh the device list and choose it on the main page\n", err);
-        devices_mark();
-    } else if (in.slot >= 0 && rslot >= 0) {
-        std::printf("start: both streams opened; they start together (--start-together)\n");
-    }
     if (rslot >= 0) render_start();
     controls_update(true, true);  // after the capture starts, so that the codec shows the converter that records
     std::printf("running; Ctrl+C or the SHUTDOWN command stops the engine\n");
@@ -1267,10 +1227,6 @@ int main(int argc, char** argv) {
         render_close();
         bool ok = reopen_input(input_id, SHARE_EXCLUSIVE, PROC_RAW, sysfx_held, err, sizeof(err), rate);
         if (ok) {
-            // the sequenced start's wait (Section 75.13), unless --start-together: the capture streams first
-            if (!o.start_together && in.slot >= 0 && input_wait_flowing(&in, &host) < 0.0)
-                std::printf("changing rate: the capture delivered no frames within %.1f s; the output opens anyway\n",
-                            kCaptureFlowTimeoutS);
             g_rate_req[1] = rate;
             ok = render_open(output_id, SHARE_EXCLUSIVE, err, sizeof(err));
             if (!ok) {

@@ -348,13 +348,6 @@ The cards and their devices are listed by `aplay -l` and `arecord -l` (package `
 whether its audio threads got real-time priority (`--rt-priority`, 80 by default, 0 for normal priority). Ctrl+C, or
 `kill -INT` or `kill -TERM` of its process, stops it.
 
-With both streams the engine starts them in sequence, on every platform: it starts the capture first and opens the
-output only once the capture has delivered its first frames, at most about 1 s later, as a page's rate change does, and
-prints `start: the capture delivered its first frames after N ms; the output opens now`. On the Topping E2x2 under Linux
-this order is under test as a way to avoid its playback slips without a kernel option (framework plan Section 75.13).
-`--start-together` opens both streams first and then starts them together, as the engine did before;
-`--start-sequenced` names the default.
-
 An engine built with FFTW (`ENGINE_FFTW`; `build.sh` and `build.ps1` link the dependency folder's, BUILDING.md) prints
 `FFT: FFTW 3.3.10 (...), reused plans measured, wisdom in <file>` at start. The first time a spectrum length is used on
 a computer, FFTW measures the fastest way to transform it: about 0.1 s at a few thousand points and about 11 s at
