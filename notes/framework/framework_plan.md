@@ -8329,7 +8329,7 @@ with an exact clock at 48 kHz it falls behind by $19.1 \times 10^{-6} \times 48\
 second, $0.92 \times 86\,400 = 79\,000$ samples or 1.65 s a day. A stream that passes from one such device to another
 fills or empties the buffer between them at that rate until it overflows or runs dry, unless the two devices share one
 clock or the stream is resampled. The inputs and outputs of one card run from one oscillator, so the delay between them
-holds still (Section 53.5).
+holds still (`gain_stability.md`, Section 5).
 
 **Four kinds of link carry a clock to another device** (Table 86).
 
@@ -10477,378 +10477,11 @@ position change, but not when only the plot's width does.
 | The vector average's cross row | The average of each frame's products, as before | From the averaged spectra, $\bar X_a^* \bar X_b$ |
 | The triggered spectrum's frames | One per scope trace published, as before | One per trigger, as the scope's average takes |
 
-## 53. The gain stability of a loopback through a Topping E2x2, measured with the lock-in
-
-How steady an interface's gain is decides how long a calibration or a reference reading stays valid, and how small a
-change in a device the program can see by comparing two readings. The lock-in measures a level to well below a part per
-million in a fraction of a second, so it can answer this for the interface itself. The user recorded such a test on a
-Topping E2x2: the interface's headphone output wired straight back to its two instrument inputs, a 1 kHz tone, ten
-minutes of the lock-in's output. This section analyses that record: the drift over the ten minutes, the short
-excursions that look like pepper noise on the Lock-in page's strip chart, and the Allan deviation of the level and of
-the phase. The record is `research_records/lockin_stability/lockin_stream-20261212-231246.csv`, the analysis
-`scripts_archive/lockin_gain_stability.py`, and its output `research_records/lockin_gain_stability_output.txt`.
-
-### 53.1 The test and what was recorded
-
-The headphone output's left channel was wired to instrument input 1 and its right channel to instrument input 2, with
-nothing in between, and the generator's 1 kHz tone reached both channels. Demodulators 1 and 2 read inputs 1 and 2
-with a reference at 1000 Hz, a low-pass filter of four first-order sections with $\tau = 0.1$ s each, and the bank's two
-means before each output (Section 26), at an output rate of 10 Sa/s. Their noise bandwidth, as the engine reported
-it, is 0.757 Hz: 3.1 % below the 0.781 Hz that Eq. (27) gives for the four sections alone, which is the reduction that
-Section 26 gives for the two means. The Lock-in page's history was saved as CSV: 6000 frames, 600 s without a gap,
-beginning 3009 s after the lock-in stream started. Not recorded with it are the sample rate, the generator's level,
-the setting of the headphone volume, the inputs' gain, the room's temperature and how long the interface had been on.
-
-From each demodulator's in-phase and quadrature outputs $X$ and $Y$ (Eq. 25, in FS rms), the level, the phase and the
-level relative to its mean are
-
-$$
-R = \sqrt{X^2 + Y^2} , \qquad \theta = \operatorname{atan2}(Y, X) , \qquad y(t) = \frac{R(t)}{\langle R \rangle} - 1 ,
-\tag{217}
-$$
-
-with $\langle R \rangle$ the mean over the record. $y$ is the fractional deviation of the gain from the output's digital
-value to the input's, and plays the part that the fractional frequency plays in the analysis of clocks [N1, Section
-5.2]. The levels were $R_1 = 0.590191$ and $R_2 = 0.593029$ FS rms, $-1.57$ and $-1.53$ dBFS with a full-scale sine at
-0 dBFS (the sine's peak at 0.835 and 0.839 of full scale), so that the left channel's path has 0.48 % ($-0.042$ dB)
-less gain than the right one's. The phases were $-1.7$ and $-4.8$ µrad from the reference, set near zero by the page's
-auto-phase; $Y$ is about $10^{-6}$ of $X$, so that $R$ and $X$ differ by less than $10^{-11}$ FS.
-
-The lock-in stream holds $X$ and $Y$ as 32-bit floating-point numbers (interfaces.md, Section 16.2). At 0.59 FS a step
-of the last bit is $q = 2^{-24} = 5.96 \times 10^{-8}$ FS, 0.10 ppm of the level, and rounding to it adds noise of
-
-$$
-\sigma_q = \frac{q}{\sqrt{12}} = \frac{5.96 \times 10^{-8}\ \text{FS}}{3.46} = 1.72 \times 10^{-8}\ \text{FS} ,
-\tag{218}
-$$
-
-0.029 ppm of the level, fifteen times below the smallest scatter found in Section 53.3. The storage does not limit this
-record; it would limit a reading steadier than about 0.03 ppm per frame.
-
-### 53.2 A drift common to both channels, slowing as the interface warms
-
-Figure 148 shows the whole record. Both levels fall by about 120 ppm over the ten minutes: a straight line fitted to
-each gives $-687$ ppm/h for input 1 and $-713$ ppm/h for input 2, and the fall slows from about $-1080$ ppm/h over the
-first 100 s to about $-460$ ppm/h over the last 100 s, a warm-up that had not ended when the record began, 50 minutes
-after the lock-in stream started.
-
-The ratio of the two channels cancels what they share. With $\rho = R_1/R_2$, its relative deviation is
-
-$$
-y_\rho = \frac{\rho}{\langle \rho \rangle} - 1 \approx y_1 - y_2
-\tag{219}
-$$
-
-to first order in $y$. Its drift is $+26$ ppm/h, 3.7 % of the common drift of $-700$ ppm/h, and its change over the
-record 38 ppm peak to peak against 116 and 126 ppm for the channels. The drift therefore belongs to what both channels
-share, the interface's converters, references, supply and temperature, and not to the parts of the left or the right
-channel alone.
-
-![Figure 148](figures/framework_lockin_stab_record.png)
-
-*Figure 148. The ten-minute record: each input's level relative to its mean, and the ratio of the two levels, from the
-lock-in's frames at 10 Sa/s. Topping E2x2, headphone output to the instrument inputs, 1 kHz, four filter sections of
-0.1 s. The shaded minute is drawn in Figure 149. Script: `scripts_archive/lockin_gain_stability.py`.*
-
-### 53.3 The short excursions that look like pepper noise are changes of one channel's gain
-
-On the Lock-in page's strip chart the level shows sharp, sparse spikes up and down. Figure 149 shows one minute of both
-levels with a straight line fitted over the minute removed from each, and the two phases on the same scale, a
-microradian of phase drawn as high as a part per million of level. Over that minute the level varies by 2.1 and
-2.2 ppm rms, the phase by 36 and 47 nrad rms.
-
-To find the excursions in the whole record, each level's residual from its running median over 21 frames (2 s) was
-compared with the residual's robust standard deviation, 1.4826 times its median absolute deviation, which is 0.45 ppm
-for both inputs. The residuals have heavier tails than Gaussian noise: their kurtosis is 4.6 for input 1 and 7.0 for
-input 2, against 3 for Gaussian noise, and 120 and 225 frames lie beyond four robust standard deviations. Beyond six
-lie 2 excursions in input 1 and 14 in input 2 (45 frames), each a single excursion of 2.7 to 4.9 ppm, 7 of the 16 up
-and 9 down. Three observations place them.
-
-- **They are shorter than the filter can show.** Their width at half height is 0.4 to 0.7 s, counted in frames of
-  0.1 s. A pulse of area $a$ much shorter than $\tau$ comes out of the filter as $a$ times the impulse response of the
-  four sections, $h(t) = t^3 e^{-t/\tau}/(6\tau^4)$, whose peak at $t = 3\tau$ is
-
-  $$
-  h(3\tau) = \frac{27\tau^3 e^{-3}}{6\tau^4} = \frac{4.5\,e^{-3}}{\tau} = \frac{0.224}{0.1\ \text{s}} = 2.24\ \text{s}^{-1} ,
-  \tag{220}
-  $$
-
-  2.18 s⁻¹ with the two means, at a width of 0.42 s at half height. A pulse of 0.3 s comes out 0.47 s wide and one of
-  0.5 s 0.58 s wide. The excursions therefore last less than about half a second, most as short as the filter can
-  resolve, and what the lock-in measures of each is its area, 1.2 to 3.2 ppm s here (the sum of its residual times
-  0.1 s): an event of 1.3 ppm s reads 2.8 ppm at its peak whether it lasted 10 ms at 130 ppm or 100 ms at 13 ppm.
-- **They change the gain; they add no signal.** If a disturbance added to the signal a phasor of relative size
-  $\varepsilon$ at an angle $\psi$ from it, the level and the phase would change by
-
-  $$
-  \frac{\delta R}{R} = \varepsilon \cos\psi , \qquad \delta\theta = \varepsilon \sin\psi ,
-  \tag{221}
-  $$
-
-  both of rms $\varepsilon/\sqrt{2}$ over random angles. At the excursions the phase moved by a median 0.016, and at most
-  0.029, of the level's relative change, which for an added signal would need $\psi$ within 1.7° of 0° or 180° at every
-  one of the sixteen. They are changes of the path's gain.
-- **They belong to one channel.** No excursion of one input lies within 1 s of an excursion of the other, and the two
-  inputs' residuals correlate by 0.06. Input 2's fourteen fall between 193 and 440 s of the record, none in its first
-  193 s or its last 160 s, and input 2 also stepped down by 14.3 ppm within half a second at 359 s and stayed there
-  (Figure 148). Input 1 shows no such step.
-
-The pepper noise is thus an intermittent process in the gain of one channel's own parts, with short excursions in both
-directions and an occasional lasting step, as a burst ("popcorn") process in a gain-setting part would produce; this
-record cannot confirm that. Whether it lies on the output side, in the headphone amplifier's right channel, or on the
-input side, in input 2, would be settled by swapping the two cables: excursions that move with the cable come from the
-output. Their true length and shape would show in a recording at the full sample rate, demodulated afterwards, or in
-the lock-in with a time constant of a few milliseconds and an output rate to match.
-
-![Figure 149](figures/framework_lockin_stab_minute.png)
-
-*Figure 149. One minute of the record, from 391 s, each trace with its own straight-line fit over the minute removed:
-the level of input 1 and of input 2, and the phase of both, on one scale (ppm for the level, µrad for the phase). The
-markers show the excursions beyond six robust standard deviations of the residual from a 2 s running median. The level
-varies by 2.1 and 2.2 ppm rms, the phase by 36 and 47 nrad rms. Script: `scripts_archive/lockin_gain_stability.py`.*
-
-### 53.4 The level is repeatable to about 1 ppm over seconds, and the drift takes over beyond 10 s
-
-The Allan deviation $\sigma_y(\tau)$ measures how much the average of a quantity over an interval $\tau$ changes from
-one interval to the next, as a function of $\tau$: two neighbouring averages differ by $\sqrt{2}\,\sigma_y(\tau)$ rms.
-With the level's samples $y_i$ at intervals $\tau_0 = 0.1$ s, their running sum $x_j = \tau_0 \sum_{i<j} y_i$ over
-$N = 6001$ values and $\tau = m\tau_0$, the overlapping estimate is
-
-$$
-\sigma_y^2(\tau) = \frac{1}{2\,(N - 2m)\,\tau^2} \sum_{j=1}^{N-2m} \left(x_{j+2m} - 2x_{j+m} + x_j\right)^2
-\tag{222}
-$$
-
-[N1, Section 5.2.4, Eq. (11), p. 16]. On logarithmic axes a slope of $\tau^{-1/2}$ is white noise of the level,
-$\tau^{0}$ flicker ($1/f$) noise, $\tau^{+1/2}$ a random walk and $\tau^{+1}$ a linear drift [N1, Figure 3(a), p. 10;
-p. 12]. The script checks its code on synthetic white noise, which gives $\sigma_0/\sqrt{m}$ within its statistical
-error, and on a linear drift, which gives Eq. (223) to $10^{-14}$. The error bars of Figure 150 are 68 % intervals from
-the chi-square distribution [N1, Eq. (12), p. 17] with the degrees of freedom of flicker noise [N1, Table 5, p. 40]:
-$\pm 1$ % at 0.1 s, $-6$ to $+7$ % at 6 s, and 0.76 to 1.94 times the value at 150 s, where the record holds only four
-intervals.
-
-A linear drift $y = a + Dt$ makes the means over neighbouring intervals differ by exactly $D\tau$, so that
-
-$$
-\sigma_y^2(\tau) = \tfrac{1}{2}\left\langle(\bar y_{k+1} - \bar y_k)^2\right\rangle = \tfrac{1}{2}D^2\tau^2 , \qquad
-\sigma_y(\tau) = \frac{|D|\,\tau}{\sqrt{2}} .
-\tag{223}
-$$
-
-With the common drift $D = -0.1945$ ppm/s ($-700$ ppm/h) this is 0.14 ppm at 1 s, 1.38 ppm at 10 s and 13.8 ppm at
-100 s, the dotted line of Figure 150.
-
-The level's deviation (Figure 150, left) reads in three parts.
-
-- **Below 1 s the curve is the filter's.** The four sections' impulse response peaks at 0.30 s and is 0.41 s wide at
-  half height, and their step response reaches 99 % at 1.0 s, so frames closer than about a second average overlapping
-  stretches of the signal. The deviation rises there because the filter smooths; the values below 1 s say nothing
-  about the interface.
-- **From 1 to 5 s it is nearly flat, a flicker floor.** $\sigma_y$ rises only from 0.97 to 1.36 ppm for input 1 and
-  from 1.32 to 2.00 ppm for input 2 between 1.1 and 4.4 s, and the Hadamard deviation, which a linear drift does not
-  affect [N1, p. 12], stays at 0.97 to 1.00 ppm for input 1 from 2.0 to 4.4 s. A longer average does not make a reading
-  more repeatable than about 1 ppm for input 1 and 1.5 ppm for input 2. For flicker noise of the level, with the
-  one-sided spectrum $S_a(f) = h_{-1}/f$, $\sigma_y^2 = 2\ln 2\,h_{-1}$ [N1, Eq. (67), p. 73]. As the single-sideband
-  phase noise is half the phase spectrum, $\mathcal{L}(f) = 10\log_{10}[\tfrac{1}{2}S_\varphi(f)]$ [N1, Section 6.2,
-  p. 69], so the AM noise in one sideband relative to the carrier is half the spectrum of the level: an amplitude
-  modulation of depth $\mu$ has the mean square $\mu^2/2$ and puts $\mu/2$ of the carrier into each sideband, a power
-  of $\mu^2/4$. Hence
-
-  $$
-  h_{-1} = \frac{\sigma_y^2}{2\ln 2} , \qquad
-  \mathcal{L}_\mathrm{AM}(f) = 10\log_{10}\frac{S_a(f)}{2} = 10\log_{10}\frac{h_{-1}}{2f} .
-  \tag{224}
-  $$
-
-  With the linear drift removed, $\sigma_y(2\ \text{s}) = 1.10$ ppm for input 1 gives
-  $h_{-1} = (1.10 \times 10^{-6})^2/1.386 = 8.8 \times 10^{-13}$ and $\mathcal{L}_\mathrm{AM} = -113.6$ dBc/Hz at
-  0.1 Hz from the carrier; input 2's 1.58 ppm gives $1.8 \times 10^{-12}$ and $-110.4$ dBc/Hz. The spectrum of the level
-  itself (Welch's method, segments of 100 s) agrees: $f\,S_a(f)$ has the medians $8.2 \times 10^{-13}$ and
-  $1.7 \times 10^{-12}$ from 0.02 to 0.3 Hz, though its slope, $-1.3$ and $-1.6$, is steeper than flicker's $-1$, a
-  share of random walk or of the drift's curvature. Above about 0.5 Hz the filter hides the spectrum.
-- **Beyond 10 s the common drift dominates.** As measured, both inputs approach Eq. (223) from about 20 s on: 4.6 and
-  5.3 ppm at 30 s against its 4.1 ppm, and 17.0 and 16.8 ppm at 114 s against its 15.7 ppm. With a straight line removed from each, input 1 has 1.5 ppm at 10 s and 7.0 ppm at 114 s, input 2
-  2.3 and 5.2 ppm; what remains there is the drift's curvature and a slower wander, from only four or five intervals.
-
-The ratio of the two inputs (green) is noisier than either input below 10 s, since their short-term fluctuations are
-largely independent, and much steadier beyond, since their drift is common. For $y_\rho \approx y_1 - y_2$ (Eq. 219),
-with a correlation $c$ between the two inputs' fluctuations at the averaging time $\tau$,
-
-$$
-\sigma_\rho^2(\tau) = \sigma_1^2 + \sigma_2^2 - 2\,c\,\sigma_1\sigma_2 ,
-\tag{225}
-$$
-
-and the measured deviations give $c = 0.15$ at 1.1 s ($\sigma_\rho = 1.52$ ppm, against 1.64 ppm for independent
-inputs), 0.48 at 10 s and 0.92 at 114 s, where the ratio has 6.9 ppm against 17 ppm for each input. A measurement that
-divides one input by the other, as the impedance page's ratio of input 2 to input 1 does, therefore gains steadiness
-over minutes and loses some over seconds.
-
-The excursions of Section 53.3 add little to these numbers. Events of area $a$ at the rate $\lambda$, far apart and
-shorter than $\tau$, raise the mean of an interval that holds one by $a/\tau$. For $\lambda\tau \ll 1$ two
-neighbouring means then differ by $\pm a/\tau$ with the probability $2\lambda\tau$, and otherwise not at all, so that
-
-$$
-\sigma_y^2(\tau) = \tfrac{1}{2} \cdot 2\lambda\tau \cdot \left(\frac{a}{\tau}\right)^2 = \frac{\lambda\,a^2}{\tau} .
-\tag{226}
-$$
-
-Input 2's fourteen in 600 s, $\lambda = 0.0233$ s⁻¹ with an rms area of 1.99 ppm s, give 0.30 ppm at 1 s and 0.10 ppm
-at 10 s. Cutting them out of the record, each replaced by a straight line from 0.5 s before it to 0.5 s after it,
-lowers input 2's deviation from 1.28 to 1.19 ppm at 1 s and from 1.81 to 1.75 ppm at 3 s, and leaves 2.71 ppm at 10 s:
-input 2 is less steady than input 1 mainly through its twice larger flicker level, not through the excursions.
-
-![Figure 150](figures/framework_lockin_stab_adev.png)
-
-*Figure 150. Overlapping Allan deviation (Eq. 222) of the level (left) and of the phase (right) of input 1 (left
-channel) and input 2 (right channel), of the ratio of the two levels and of the difference of the two phases; dashed,
-each input's level with its straight-line drift removed; dotted, the common drift as Eq. (223). Below 1 s (shaded) the
-lock-in's filter shapes the curves. Error bars: 68 % intervals with the degrees of freedom of flicker noise [N1, Table
-5]. Script: `scripts_archive/lockin_gain_stability.py`.*
-
-### 53.5 The phase holds to a few picoseconds, as one clock for output and inputs allows
-
-Over the 600 s the phase of input 1 stays within 0.32 µrad and that of input 2 within 0.58 µrad, peak to peak (Figure
-149, right); their Allan deviations are 24 and 29 nrad at 1 s, and 15 and 23 nrad at 10 s. A change of the phase at
-the frequency $f$ is a change of the path's delay by
-
-$$
-\delta t = \frac{\delta\theta}{2\pi f} = \frac{24 \times 10^{-9}\ \text{rad}}{2\pi \times 1000\ \text{Hz}} = 3.8\ \text{ps}
-\tag{227}
-$$
-
-for input 1 at 1 s, and 2.3 ps at 10 s; input 2 has 4.6 and 3.7 ps. Input 2's phase drifts by $+38.6$ nrad/min
-($+6.2$ ps/min) against $+4.8$ nrad/min ($+0.8$ ps/min) for input 1, so that the Allan deviation of the two phases'
-difference grows to 50 to 80 nrad at 90 to 150 s; the two phases correlate by 0.38. An output and an input on separate clocks would
-instead turn the phase at $2\pi f$ times their fractional frequency difference: 6.3 mrad/s for 1 ppm at 1 kHz.
-
-### 53.6 What the record says about measurements with this interface
-
-Table 106 collects the numbers.
-
-- **Over seconds,** a level read with the lock-in at $\tau = 0.1$ s is repeatable to about 1 ppm on input 1 and 1.5 ppm
-  on input 2: averages over 1 s differ from the next by $\sqrt{2}\,\sigma_y = 1.4$ and 1.9 ppm rms. Averaging longer
-  does not help, because the level's own flicker noise sets this floor.
-- **Over minutes,** the warm-up drift dominates: averages over 10 s differ from the next by 2.8 and 3.8 ppm rms, over
-  100 s by about 20 ppm. The ratio of the two channels cuts the drift by a factor of 27, to $+26$ ppm/h.
-- **The short excursions** are changes of one channel's gain lasting under half a second, of 2.7 to 4.9 ppm, at times
-  and mostly on input 2; they add about 0.3 ppm to its deviation at 1 s.
-- **The phase** holds to 15 to 30 nrad, 2 to 5 ps of delay at 1 kHz, from seconds to minutes; input 2's path delay
-  drifts by 6 ps/min.
-- **The stream's 32-bit values** (Eq. 218) are fifteen times finer than the smallest scatter.
-
-Still open: a record over hours from a cold start would show when the drift ends; the cable swap and a recording at the
-full rate would locate the excursions and show their shape.
-
-*Table 106. The loopback's numbers: each input's level relative to its mean, the ratio of the levels and the difference
-of the phases, from the record of Section 53.1.*
-
-| Quantity | Input 1 (left channel) | Input 2 (right channel) | Ratio or difference |
-|---|---|---|---|
-| Level, FS rms (dBFS, a full-scale sine at 0 dBFS) | 0.590191 ($-1.57$) | 0.593029 ($-1.53$) | 0.995216 ($-0.042$ dB) |
-| Drift over the 600 s (ppm/h) | $-687$ | $-713$ | $+26$ |
-| Drift over the first and the last 100 s (ppm/h) | $-1031$, $-444$ | $-1122$, $-468$ | $+91$, $+24$ |
-| Allan deviation at 1.1 s (ppm) | 0.97 | 1.32 | 1.52 |
-| Allan deviation at 10 s, as measured and with the drift removed (ppm) | 2.01, 1.54 | 2.71, 2.29 | 2.48, 2.48 |
-| Allan deviation at 114 s, as measured and with the drift removed (ppm) | 17.0, 7.0 | 16.8, 5.2 | 6.9, 6.9 |
-| Flicker level $h_{-1}$ from the deviation at 2 s, and from the spectrum | $8.8 \times 10^{-13}$, $8.2 \times 10^{-13}$ | $1.8 \times 10^{-12}$, $1.7 \times 10^{-12}$ | |
-| AM noise in one sideband at 0.1 Hz from the carrier (dBc/Hz) | $-113.6$ | $-110.4$ | |
-| Residual from a 2 s running median: robust standard deviation (ppm), kurtosis | 0.45, 4.6 | 0.45, 7.0 | correlation 0.06 |
-| Excursions beyond six robust standard deviations in 600 s | 2 | 14, and a step of $-14.3$ ppm | none within 1 s of each other |
-| Phase: standard deviation and peak to peak (nrad) | 44.5, 322 | 127, 580 | correlation 0.38 |
-| Phase drift (nrad/min) | $+4.8$ | $+38.6$ | $-33.9$ |
-| Allan deviation of the phase at 1 s and 10 s (nrad) | 24, 15 | 29, 23 | 33, 17 |
-
-### 53.7 A second record at a lower headphone volume: less drift, but not a steadier level
-
-The same wiring and settings were recorded again with the headphone output's volume turned down a little (the record
-is `research_records/lockin_stability/lockin_stream-20261213-013543.csv`; its output is
-`research_records/lockin_gain_stability_lowgain_output.txt`). It has 9018 frames, 902 s without a gap, beginning 1210 s
-after the lock-in stream started, and was analysed by the same script with the suffix `lowgain`
-(`python lockin_gain_stability.py <csv> lowgain`; the length of the record and the place of the minute of Figure 150c are
-taken from the data, and the figures take the suffix). The demodulators are as in Section 53.1, with the same noise
-bandwidth of 0.757 Hz. The levels are $R_1 = 0.335466$ and $R_2 = 0.334415$ FS rms, $-6.48$ and $-6.50$ dBFS (the sine's
-peak at 0.474 and 0.473 of full scale), 5 dB below the first record, and the ratio is now $1.003144$ ($+0.027$ dB): input
-1 has 0.31 % *more* gain than input 2, where it had 0.48 % less. The phases are $+0.25$ and $+0.17$ µrad. A step of the last bit
-is $q = 2^{-25} = 2.98 \times 10^{-8}$ FS at this level, 0.089 ppm of it, and Eq. (218) gives 0.026 ppm, still far below the
-smallest scatter.
-
-**What changed.** Table 106a puts the two records side by side.
-
-- **The warm-up trend is gone, and with it the shared drift.** The straight-line drift is $-134$ ppm/h on input 1 and
-  $+0.4$ ppm/h on input 2, against $-687$ and $-713$ ppm/h. Both channels fell together before; now they move
-  separately, so the ratio no longer cancels anything: its drift is $-134$ ppm/h, 201 % of the common drift of $-67$ ppm/h
-  (it was 3.7 %), and its change over the record, 71 ppm peak to peak, is larger than either channel's (53 and 56 ppm).
-  The two inputs' level deviations are uncorrelated at long times: $c = -0.25$ at 127 s from Eq. (225), where it was 0.92
-  at 114 s. A drift that two channels share is the interface's (converters, references, supply); what they do not share
-  here is at the level of each channel's own path. The first 100 s fall by $-488$ ppm/h on input 1 and the last 100 s by
-  $-1151$ ppm/h on input 2, so the trends are slow wanders over a few minutes (Figure 150a), not one steady drift.
-- **The short-term scatter did not improve; it is about 1.3 to 1.5 times larger.** The Allan deviation at 1 s is 1.43,
-  1.62 and 1.96 ppm for input 1, input 2 and the ratio (0.97, 1.32 and 1.52 before); at 10 s it is 2.0, 3.0 and 3.1 ppm (2.0,
-  2.7 and 2.5). The level's spectrum between 0.02 and 0.3 Hz slopes as $-1.32$ and $-1.57$ (flicker is $-1$), the flicker
-  level read from the deviation at 2 s is $h_{-1} = 2.0 \times 10^{-12}$ and $2.6 \times 10^{-12}$ (the spectrum gives
-  $2.1 \times 10^{-12}$ and $2.3 \times 10^{-12}$), twice and 1.4 times the first record's, and the AM noise in one
-  sideband at 0.1 Hz from the carrier is $-110.1$ and $-108.8$ dBc/Hz ($-113.6$ and $-110.4$). Noise
-  that does not scale with the signal (the converter's own) weighs more against a carrier 5 dB lower: the deviation would
-  rise by 1.8 times and the flicker level by 3.2 times. The deviation at 1 s rose by 1.5 and 1.2 times, less than that,
-  so the level noise is at most partly additive; the volume setting's own contribution cannot be told from two records.
-- **Beyond 100 s the curve flattens instead of rising.** The first record's deviation climbed to 17 ppm at 114 s with the
-  warm-up drift; here it reaches 5.1, 5.7 and 8.6 ppm at 127 s and then falls (5.6, 5.1 and 6.7 ppm at 225 s), the mark of
-  a wander with a time scale of minutes rather than a drift. With the straight line removed the values are 3.8, 5.7 and 7.4
-  ppm at 127 s. The drift as an Allan deviation, Eq. (223), would give only 1.3 ppm at 100 s: it explains little of
-  this record.
-- **The excursions are fewer and, but for the first minute, similar in size.** Beyond six robust standard deviations
-  there are 6 on input 1 and 8 on input 2 in 902 s, against 2 and 14 in 600 s (input 2's rate is 0.009 per second, from
-  0.023). Most lie within the first 50 s (1241 to 1248 s) and include the largest,
-  $-21.7$ ppm (area $-9.8$ ppm s) on input 2 at 1246 s, over 4 times the first record's largest; the rest are 4.3 to 4.9 ppm.
-  Two of them lie within 1 s of one on the other input (none did before) and the residuals' correlation is 0.20 (0.06): the
-  start-up transient is shared, the others are not. The phase residual is 2 % of the level's at the median and 6 % at
-  most (3 % and 3 %), so they are still changes of gain. Input 2's kurtosis is 48.8 (7.0), from the start-up events;
-  cutting the excursions out changes its deviation by 0.04 ppm at 1 s (1.62 to 1.58 ppm) and not at 10 s. No lasting
-  step beyond 5 robust standard deviations (14 and 15 ppm) occurred (the first had one, $-14.3$ ppm).
-- **The phase is five to ten times less steady.** Its Allan deviation at 1 s is 39 and 60 nrad (24 and 29 before; 6.1 and
-  9.5 ps at 1 kHz) and at 10 s 25 and 48 nrad (15 and 23); the peak to peak over the record is 1.37 and 1.83 µrad (0.32
-  and 0.58). The two phases correlate by 0.96 (0.38) and both wander at $+68$ and $+83$ nrad/min, so that their
-  difference drifts by only $-15$ nrad/min (35 nrad at 10 s, 60 nrad at 1 s): a common phase wander of the interface's
-  clock or of the reference of the demodulators, not of one channel's path. The phase difference's deviation is the
-  first record's order at 10 s (35 against 17 nrad) and grows beyond.
-
-![Figure 150a](figures/framework_lockin_stab_record_lowgain.png)
-
-*Figure 150a. The 902 s record at the lower volume: each input's level relative to its mean and the ratio of the two,
-as Figure 148. Script: `scripts_archive/lockin_gain_stability.py`.*
-
-![Figure 150b](figures/framework_lockin_stab_adev_lowgain.png)
-
-*Figure 150b. The Allan deviations of the level and of the phase of the second record, as Figure 150.*
-
-![Figure 150c](figures/framework_lockin_stab_minute_lowgain.png)
-
-*Figure 150c. A minute of the second record (t = 586 to 646 s of the record), each trace with its straight line
-removed, as Figure 149: the level's rms is 3.2 and 3.8 ppm, the phase's 49 and 81 nrad.*
-
-*Table 106a. The second record's numbers against the first's (Table 106), input 1 / input 2 / ratio or difference.*
-
-| Quantity | First record (600 s) | Second record (902 s) |
-|---|---|---|
-| Level, dBFS | $-1.57$ / $-1.53$ / $-0.042$ dB | $-6.48$ / $-6.50$ / $+0.027$ dB |
-| Drift (ppm/h) | $-687$ / $-713$ / $+26$ | $-134$ / $+0.4$ / $-134$ |
-| Allan deviation at 1 s (ppm) | 0.97 / 1.32 / 1.52 | 1.43 / 1.62 / 1.96 |
-| Allan deviation at 10 s (ppm) | 2.01 / 2.71 / 2.48 | 1.99 / 3.01 / 3.13 |
-| Allan deviation at 114 s and 127 s (ppm) | 17.0 / 16.8 / 6.9 | 5.1 / 5.7 / 8.6 |
-| Flicker level $h_{-1}$ from the deviation at 2 s | $8.8 \times 10^{-13}$ / $1.8 \times 10^{-12}$ | $2.0 \times 10^{-12}$ / $2.6 \times 10^{-12}$ |
-| Excursions beyond six robust standard deviations | 2 / 14 | 6 / 8 |
-| Phase Allan deviation at 1 s and 10 s (nrad) | 24, 15 / 29, 23 / 33, 17 | 39, 25 / 60, 48 / 60, 35 |
-| Phase correlation of the two inputs | 0.38 | 0.96 |
-
-**What it says.** Turning the volume down removed the warm-up drift that dominated the first record, and with it the
-use of the ratio as a drift canceller; it did not make the level steadier over seconds, which stayed at 1.4 to 2 ppm
-at 1 s, nor the phase, which got worse. The two records differ in more than the volume, though: the interface had been
-on longer, or shorter, the lock-in stream had run 20 instead of 50 minutes, and the room is not recorded. The drift
-of the first record was therefore the interface's warm-up at the first record's time, and the volume
-setting (a level in the analog stage after the converter) cannot be named as its cause or as the cause of the larger
-flicker. A test that separates them needs the same record repeated at one volume, from a cold start and after hours on,
-and again at the other volume, each with the room's temperature noted.
+## 53. The gain stability of a loopback, measured with the lock-in
+
+The method of this section moved to `gain_stability.md`, which applies it to a newer record; the section's records and
+results were removed. Its Eqs. (217) to (227) are that note's Eqs. (1) to (11); its Table 106 and Figures 148 to 150c
+have no successor.
 
 ## 54. The lock-in history behind Save CSV, kept on disk
 
@@ -11937,7 +11570,8 @@ In a loopback the output and the input normally run from one clock. A time error
 output converted at $t$, and the input samples it a path delay $\tau_a$ later at $t + \tau_a$, so that the input sees
 the difference $\tau_c(t) - \tau_c(t + \tau_a)$, whose spectrum is the clock's times $4\sin^2(\pi f \tau_a)$: small at
 every offset $f$ well below $1/(\pi\tau_a)$, which for an analog path of a few microseconds is a hundred kilohertz or
-more. Section 53.5 measured such a loopback through a Topping E2x2: its phase held to 24 nrad, 3.8 ps, at 1 s. The skirt
+more. `gain_stability.md`, Section 5, measured such a loopback through a Topping E2x2: the phase of its microphone
+input held to 73 nrad, 11.6 ps, at 0.9 s. The skirt
 seen in loopbacks is therefore the window's. For a tone at $-1$ dBFS, 19 dB above Table 122's, SciPy's flat top leaves
 $-103.5$ dBFS per bin 300 to 500 Hz above a 1 kHz tone and $-130.0$ dBFS from 10 to 12 kHz, flickering, where HFT144D
 leaves $-171.2$ dBFS beside the tone and the float32 floor beyond. The test on any spectrum is to switch the window to
@@ -12712,9 +12346,9 @@ out on the interrupt endpoint 0x02. The vendor's application would then write th
 Section 65.4 found that the output-to-input alignment of the E2x2 can slip by two USB packets, and Section 24.6 that
 the lock-in's phase can step. Every measurement that relies on a fixed alignment, a single-channel frequency response,
 a lock-in phase or the offset of Section 24.5, is only as good as the time the alignment holds. This section analyses a
-lock-in record of 2.15 h taken with the program running on the E2x2 at 192 kHz. It uses the protocol of Section 53
-(`scripts_archive/lockin_gain_stability.py`), extended by a search for steps in the phase and a figure of the phase
-over the whole record.
+lock-in record of 2.15 h taken with the program running on the E2x2 at 192 kHz. It uses the search for steps in the
+phase and the figure of the phase over the whole record of `gain_stability.md`
+(`scripts_archive/lockin_gain_stability.py`); the record's gain stability is not kept here.
 
 ### 67.1 The record is one stream of 7735 s, never reopened
 
@@ -12722,12 +12356,13 @@ The program ran on the Linux computer of Section 65 with both streams of the E2x
 started once and the streams were not reopened during the record. Demodulators 1 and 2 read inputs 1 and 2 at 1 kHz
 with four filter sections of $\tau = 0.1$ s at 10 Sa/s. The levels were $-20.72$ and $-20.97$ dBFS ($R$ = 0.065102
 and 0.063228 FS rms). The Lock-in page's history covers 237.6 to 7972.1 s of the lock-in stream, 77 346 frames over
-7735 s with no frame missing. The file does not record which outputs played the tone. The record, the protocol's
-printed output and the fit of Section 67.3 are in `research_records/lockin_stability/`.
+7735 s with no frame missing. The file does not record which outputs played the tone. The record is in
+`research_records/lockin_stability/` and the protocol's printed output is
+`research_records/lockin_gain_stability_output_e2x2_192k.txt`.
 
 ### 67.2 The phase never stepped, and the alignment held to a fraction of a nanosecond
 
-Figure 165 shows both phases over the record. The step search of Section 53, applied to the phase, takes at each frame
+Figure 165 shows both phases over the record. The step search of `gain_stability.md`, Section 5, takes at each frame
 the mean over the 2 s after it (from 0.5 s on) minus the mean over the 2 s before it (to 0.5 s before), less the drift
 over that spacing, and calls a step any local extreme beyond five robust standard deviations of that statistic. It found
 none in either phase or in their difference. The thresholds were 1.01 µrad (input 1), 1.03 µrad (input 2) and 1.71 µrad
@@ -12760,77 +12395,27 @@ stream, repeated over several openings, would tell; Section 69.3 has five such r
 192 kHz, 1 kHz, four filter sections of $\tau = 0.1$ s, 10 Sa/s. No lasting step; a slip of two USB packets would step
 the phase by $-90^\circ$. Script: `scripts_archive/lockin_gain_stability.py`.*
 
-### 67.3 The level's floor is a gain fluctuation; the phase carries a line with a period of 114 s
+### 67.3 The gain stability of this record is no longer kept here
 
-Figure 166 shows the levels. Input 1 falls by about 700 ppm over the record, steeply at first ($-2349$ ppm/h over the
-first 100 s, $+448$ ppm/h over the last 100 s), input 2 by about 300 ppm; neither level stepped (thresholds 10.3 and
-10.2 ppm). Figure 167 shows one minute with each trace's straight line removed, and Figure 168 the Allan deviations.
-Table 133 compares the record with the first one of Section 53.
+The level's and the phase's stability of this record, with Table 133 and Figures 166 to 168, were removed with the
+plan's other gain-stability results; `gain_stability.md` holds the method and a newer record.
 
-*Table 133. The lock-in records through the E2x2 at 1 kHz with four filter sections of $\tau = 0.1$ s; the third
-column is the record of Section 67.4.*
-
-| Quantity | First record (Section 53) | Two-hour record (Sections 67.1 to 67.3) | Playback started first (Section 67.4) |
-|---|---|---|---|
-| Setup | Headphone output to the instrument inputs; sample rate not recorded | 192 kHz, exclusive (Section 65) | 192 kHz, Linux's playback-first flag (Section 75.7); one demodulator |
-| Levels | $-1.57$, $-1.53$ dBFS | $-20.72$, $-20.97$ dBFS | $-6.95$ dBFS |
-| Length | 600 s | 7735 s | 1745 s |
-| Drift of the level, straight line over the record | $-700$ ppm/h, common to both | $-290$ and $-160$ ppm/h, falling as the interface warms | $+170$ ppm/h; $-207$ ppm/h over the first 100 s, $+1330$ ppm/h over the last |
-| Allan deviation of the level near 1 s | 0.97 and 1.32 ppm at 1.1 s | 1.05 and 1.08 ppm at 0.9 s, 1.14 and 1.15 ppm at 1.3 s | 1.41 ppm at 0.9 s, 1.51 ppm at 1.2 s |
-| Allan deviation of the phase near 1 s and 10 s | 24 and 15 nrad, 29 and 23 nrad | 131 and 73 nrad, 169 and 96 nrad | 128 nrad at 0.9 s, 51 nrad at 10.5 s |
-| Short excursions of the level beyond six robust standard deviations | 2 and 14 in 600 s | 13 and 3 in 7735 s | 4 in 1745 s |
-| Lasting steps | Input 2's level, $-14.3$ ppm; the phase not searched | None, in the levels or the phases | None, in the level or the phase |
-
-The level's floor near 1 s is about the same in both records although the second record's signal is 19.2 dB smaller,
-so that floor is a relative fluctuation of the gain, not a noise added to the signal. The phase deviation at 1 s grew
-5.5 times on input 1 (131 against 24 nrad) and 5.8 times on input 2 (169 against 29 nrad). A noise added to the signal
-alone would give a phase deviation $\sigma_\theta = \sigma_n / R$ for a noise $\sigma_n$ in quadrature with the
-signal's amplitude $R$, so it would grow with $0.590 / 0.0651 = 9.1$. The records also differ in the output used, so
-the smaller growth is not attributed further.
-
-The phase deviation has a bump near 35 s on both inputs and on their difference (Figure 168, right). The phases'
-spectra (Welch, Hann, 16 384 frames) hold one line between 4 and 50 mHz that stands 124 to 195 times above the band's
-median, at 8.5 mHz, and a least-squares sinusoid with a smooth drift (`scripts_archive/e2x2_rate/phase_line_fit.py`)
-puts it at 8.78 mHz, a period of 114 s, with 90 nrad on input 1 and 121 nrad on input 2, nearly opposite in phase
-($196^\circ$ apart), so that the difference carries 209 nrad. A change of a delay or a clock that both inputs share
-turns both phases the same way, so this line is not one; a small signal added at a frequency 8.78 mHz from 1 kHz would
-modulate the level by the same relative amount, about 0.1 ppm, which the level's flicker (5 ppm rms about the fitted
-drift) hides. The line's cause is open.
-
-![Figure 166](figures/framework_lockin_stab_record_e2x2_192k.png)
-
-*Figure 166. The levels of inputs 1 and 2 relative to their means, and their ratio, over the record of Figure 165. The
-shaded minute is drawn in Figure 167. Script: `scripts_archive/lockin_gain_stability.py`.*
-
-![Figure 167](figures/framework_lockin_stab_minute_e2x2_192k.png)
-
-*Figure 167. One minute of the record, from 5027 s, each trace with its own straight-line fit over the minute removed:
-the levels (ppm) and the phases (µrad) on one scale. Script: `scripts_archive/lockin_gain_stability.py`.*
-
-![Figure 168](figures/framework_lockin_stab_adev_e2x2_192k.png)
-
-*Figure 168. Overlapping Allan deviation (Eq. 222) of the level (left) and of the phase (right) of inputs 1 and 2, of
-the ratio of the two levels and of the difference of the two phases; dashed, the levels with their straight-line drift
-removed; dotted, the common drift's $|D|\,\tau/\sqrt{2}$ (Eq. 223); shaded, the averaging times the lock-in's filter
-shapes. Error bars: 68 % intervals with the degrees of freedom of flicker noise [N1, Table 5, p. 40]. Script:
-`scripts_archive/lockin_gain_stability.py`.*
-
-### 67.4 A record of 29 minutes with the playback started first: no break, and the same floor
+### 67.4 A record of 29 minutes with the playback started first: no break
 
 Section 75.11 found that Linux's playback-first flag removed the slips from the slip test. The user also took a lock-in
-record with the flag set, on the same evening and from the pages; it is analysed here with the protocol of Section 53 as
-another trace of the interface's stability (Table 133, third column).
+record with the flag set, on the same evening and from the pages; its phase is searched here for a break with the
+protocol of `gain_stability.md`.
 
 The program ran on the Linux computer with the E2x2 at 192 kHz and the flag set as Section 75.7 describes. The lock-in
 stream started at about 21:33 on 14 December: the file's name carries 22:04:24, when the stream stood at 1885.6 s, and
 the kernel's log shows a stream started at 21:33:03 with the playback's 12 transfers submitted at once, the flag at
 work. One demodulator read the tone at 1 kHz through four filter sections of $\tau = 0.1$ s at 10 Sa/s, with the noise
-bandwidth of 0.757 Hz of Section 53.1; the file does not say which input it read, and the figures call it input 1. The
+bandwidth of 0.757 Hz; the file does not say which input it read, and the figure calls it input 1. The
 Lock-in page's history covers 141.1 to 1885.6 s of the lock-in stream, 17 446 frames over 1745 s with no frame missing.
 The level was 0.317746 FS rms, $-6.95$ dBFS; the phase stood at $+122.34^\circ$, the page's auto-phase not having been
-used, so the figures show it about its mean. The record is
+used, so the figure shows it about its mean. The record is
 `research_records/lockin_stability/lockin_stream-20261214-220424.csv` and the protocol's output
-`research_records/lockin_gain_stability_output_e2x2_192k_pf.txt`. Both the output and the figures come from
+`research_records/lockin_gain_stability_output_e2x2_192k_pf.txt`. Both the output and Figure 186 come from
 `scripts_archive/lockin_gain_stability_one_input.py`, which runs every step of `lockin_gain_stability.py` that one input
 allows, with that script's functions and parameters unchanged; the ratio, the phase difference and their correlation
 need two inputs.
@@ -12848,53 +12433,14 @@ the flag came at a rate that falls as Eq. (274) with $\lambda_0 = 3.397 \times 1
 $\mu = 3.397 \times 10^{-3} \times 415 \times (e^{-141.1/415} - e^{-1885.6/415}) = 0.99$ slips, and none with the
 chance $e^{-0.99} = 0.37$. The record was also opened from the pages, which start the capture first (Section 74.5).
 
-**The stability** (Table 133, Figures 187 to 189):
-
-- The level's floor near 1 s, 1.41 ppm at 0.9 s and 1.51 ppm at 1.2 s, is of the other records' order (0.97 to
-  1.32 ppm in Section 53's first record, 1.05 to 1.15 ppm in the two-hour record) at a level 13.8 dB above the
-  two-hour record's and 5.4 dB below the first one's: a fluctuation of the gain, as Section 67.3 found.
-- From 1 to 10 s the deviation stays between 1.5 and 2.2 ppm. The flicker level read from it at 2 s is
-  $h_{-1} = 2.0 \times 10^{-12}$, and the level's spectrum between 0.02 and 0.3 Hz, sloping as $-1.28$, gives the same
-  $2.0 \times 10^{-12}$; the AM noise in one sideband at 0.1 Hz from the carrier is $-110.0$ dBc/Hz, that of Section
-  53.7's record at a similar level ($-110.1$ and $-108.8$ dBc/Hz at $-6.48$ and $-6.50$ dBFS).
-- Beyond 10 s the deviation rises to 14 ppm at 234 s with the level's slow drift, most likely a change of temperature:
-  $-207$ ppm/h over the first 100 s, $+1330$ ppm/h over the last, 152 ppm peak to peak, $+170$ ppm/h as a straight line
-  over the record (Figure 187).
-- Four excursions passed six robust standard deviations in 1745 s, of $-4.61$ to $+4.70$ ppm, 0.5 to 0.6 s wide at half
-  height, with a phase residual of 3 to 5 % of the level's: changes of the gain, as in Section 53.3. One minute with its
-  straight line removed has a level rms of 3.1 ppm and a phase rms of 197 nrad (Figure 188).
-- The phase's deviation is 128 nrad at 0.9 s and 51 nrad at 10.5 s (20.4 and 8.2 ps at 1 kHz), the two-hour record's
-  order on input 1 (131 and 73 nrad); it falls to about 40 nrad from 36 to 68 s and rises beyond, without the bump near
-  35 s that the line of 114 s gave the two-hour record (Figure 189).
-
-Starting the playback first therefore changed nothing that the lock-in sees of the interface's stability: the level's
-floor, its flicker and the phase's noise stand where the records without the flag had them, and in 1745 s the phase did
-not step.
+The record's level and phase stability, with Figures 187 to 189, was removed with the plan's other gain-stability
+results (`gain_stability.md`).
 
 ![Figure 186](figures/framework_lockin_stab_phase_e2x2_192k_pf.png)
 
 *Figure 186. The phase of the demodulator about its mean over the 1745 s of the record with the playback started first,
 the E2x2 at 192 kHz, 1 kHz, four filter sections of $\tau = 0.1$ s, 10 Sa/s. No lasting step; a slip of two USB packets
 would step the phase by $-90^\circ$. Script: `scripts_archive/lockin_gain_stability_one_input.py`.*
-
-![Figure 187](figures/framework_lockin_stab_record_e2x2_192k_pf.png)
-
-*Figure 187. The level relative to its mean over the record of Figure 186. The shaded minute is drawn in Figure 188.
-Script: `scripts_archive/lockin_gain_stability_one_input.py`.*
-
-![Figure 188](figures/framework_lockin_stab_minute_e2x2_192k_pf.png)
-
-*Figure 188. One minute of the record, from 1134 s of the record, the level (ppm) and the phase (µrad) on one scale,
-each with its own straight-line fit over the minute removed. Script:
-`scripts_archive/lockin_gain_stability_one_input.py`.*
-
-![Figure 189](figures/framework_lockin_stab_adev_e2x2_192k_pf.png)
-
-*Figure 189. Overlapping Allan deviation (Eq. 222) of the level (left) and of the phase (right) of the record with the
-playback started first; dashed, the level with its straight-line drift removed; dotted, the drift's
-$|D|\,\tau/\sqrt{2}$ (Eq. 223); shaded, the averaging times the lock-in's filter shapes. Error bars: 68 % intervals
-with the degrees of freedom of flicker noise [N1, Table 5, p. 40]. Script:
-`scripts_archive/lockin_gain_stability_one_input.py`.*
 
 ## 68. Channels 1 and 2 by default, and the acquisition summary beside the settings
 
@@ -16073,7 +15619,7 @@ Two designs follow (Table 159; Figures 182 and 183); the choice between them is 
 
 The Lock-in page's trail is not a grading. It keeps every frame of its history, drops those older than the persistence
 set, and draws the rest again at every display frame in 12 bands of opacity by age (`lockin.js`, `trailAlpha` and
-`drawPolar`). That suits its output rate, 10 frames a second in the user's run of Section 53. At 48 000 frames a second
+`drawPolar`). That suits its output rate, 10 frames a second in the user's records (`gain_stability.md`, Section 1). At 48 000 frames a second
 per channel, a trail of 10 s would be 480 000 segments drawn again at every display frame. A grading of the X–Y
 display must therefore add each run of frames into a buffer of hits once, as the engine's persistence does, wherever
 it runs.
