@@ -181,9 +181,9 @@ product page (SR2). Plan sections are those of `framework_plan.md`.*
 | Spectrum | Each input its own single-channel analyser, with its own span, centre, resolution and averaging: a wide band and a zoom at once | SR1 pp. 1, 6 | Missing | One FFT length, window and average for every input |
 | Spectrum | Vector, rms, unaveraged and peak-hold versions of every measurement acquired at once, shown without taking the data again | SR1 p. 1 | Missing | One averaging kind in force at a time |
 | Spectrum | Averaging: rms, vector, peak hold, linear, exponential, percent overlap, overload reject, preview of each record | SR1 pp. 2, 5 | Partly | Linear, exponential and peak hold, overlap up to 87.5 %, the vector average of triggered frames (Section 52), clipped frames left out (Section 51.2); no preview and accept |
-| Spectrum | Windows: Hanning, Blackman-Harris, flat top, Kaiser, force and exponential, user-defined, time-limited (±T/2, ±T/4, T/2), uniform | SR1 p. 5 | Partly | Rectangular, Hann, Blackman–Harris of 4 and 7 terms and four flat tops (Section 63); no Kaiser, force, exponential, user-defined or time-limited window |
+| Spectrum | Windows: uniform, Hanning, Blackman-Harris, flat top, Kaiser ($\beta = 12$), force and exponential, user-defined; for the correlations only, $[-T/2..T/2]$, $[0..T/2]$ and $[-T/4..T/4]$, which zero half of channel 1's record against wrap-around | SR1 p. 5; SR3 pp. 2-14, 2-38 to 2-39, 5-78 | Partly | Rectangular, Hann, Blackman–Harris of 4 and 7 terms and four flat tops (Section 63); the Kaiser window of $\beta = 12$ matches the 4-term Blackman–Harris (Section 8); no force, exponential or user-defined window; the correlation's windows are missing (Section 8) |
 | Spectrum | Linear, power and cross spectrum, power spectral density, coherence, frequency response | SR1 p. 5 | Built | Main page in dBFS per bin or as a density (Section 60), its cross-spectrum, the FRA page |
-| Spectrum | Time record, cross- and autocorrelation, orbit (one input against the other) | SR1 p. 5 | Partly | Scope; cross-correlation against lag (Section 51.1); no autocorrelation and no orbit display |
+| Spectrum | Time record, cross- and autocorrelation, orbit (channel 2's time record against channel 1's) | SR1 p. 5; SR3 pp. 2-38 to 2-39, 2-57 | Partly | Scope; cross-correlation against lag (Section 51.1); no autocorrelation and no orbit display (Section 8) |
 | Spectrum | Histogram, probability density and cumulative distribution, with sample rate, samples and bins set | SR1 pp. 3, 5 | Built | Meters page (Section 42) |
 | Spectrum | Real-time 1/1, 1/3 and 1/12 octave bands to ANSI S1.11-1986 Order 3 Type 1-D and IEC 225-1966, from 0.091 Hz to 40 kHz on one input (20 kHz on two), equal-confidence averaging | SR1 pp. 2, 7 | Partly | Bands of 1/1 to 1/24 octave with the centres and edges of IEC 61260-1, summed from the FFT's bins; not a conforming filter bank, no equal-confidence averaging |
 | Spectrum | Sound level: Impulse, Peak, Fast, Slow and $L_\mathrm{eq}$ to ANSI S1.4-1983 and IEC 651-1979 Type 0; A, B and C weighting | SR1 pp. 2, 7 | Partly | Meters page: Fast, Slow, $L_\mathrm{eq}$ and the largest Fast level with A, C and Z weighting (IEC 61672-1), and a peak hold; no Impulse time weighting, no B weighting |
@@ -227,20 +227,90 @@ Drawing: `scripts_archive/fig_sr785_gaps.py`, which reads the marks from Table 3
 **Where the SR785 goes beyond HP's analysers.** Against Table 1 it adds two inputs analysed with spans of their own, every
 averaging kind acquired at once, up to 400 tracked orders against the 35670A's tracks of 5, 1/12-octave bands with
 centile exceedance statistics and sound levels with $L_\mathrm{eq}$, THD+N and sideband power among its markers,
-statistics over a section of a trace, a frequency and damping marker, Kaiser and time-limited windows, an orbit display,
+statistics over a section of a trace, a frequency and damping marker, a force and exponential window for impact
+tests, correlation windows that keep the correlation from wrapping around, an orbit display,
 a swept sine of 145 dB with automatic level, range and resolution, and files in the formats of modal-analysis programs
 and MATLAB. It does less in places: a curve fit of 20 poles and 20 zeros against the 3562A's 40 and 40, and limit tables
 of 100 segments against the 35670A's 800.
 
 **What it adds to the gaps.** Table 3 marks as missing, beyond the items of Table 1: two inputs with spans of their own,
 every averaging kind kept at once, exceedance statistics, a statistic over a section of a trace, a frequency and damping
-marker, and the Kaiser, force, exponential, user-defined and time-limited windows (marked "Partly" in the windows' row).
+marker, the force, exponential and user-defined windows, and the correlation's windows (marked "Partly" in the windows' row).
 Some of them build on what the program computes already, as the items of Table 2 did: an autocorrelation from a
 channel's averaged power spectrum, by the inverse transform that the cross row already applies to two channels; an
-orbit display of two scope traces against each other; statistics over a section of a plotted trace; a Kaiser window
-beside the others; and a linear spacing of the stepped sine's points. The others are larger: independent spans per
+orbit display of two scope traces against each other; statistics over a section of a plotted trace; and a linear spacing
+of the stepped sine's points. Section 8 works out three of them. The others are larger: independent spans per
 input, every averaging kind kept at once, percentile levels from the Meters trend, and files in UFF or MAT form. Their
 order is the user's choice.
+
+## 8. What a Kaiser window, the correlation's windows and an orbit display would take
+
+Three of the SR785's additions looked small enough to build next. Its manual (SR3) says what each is, and the program's
+code on main at dd6ad4c2 shows what each would take. In order of the work: the orbit needs the main page alone, the
+Kaiser window a dozen small edits that pay only with $\beta$ as a setting, and the correlation's windows a change in
+the engine's cross row.
+
+**A Kaiser window at the SR785's setting adds nothing.** The SR785's Kaiser window is
+
+$$
+w_i = \frac{I_0\!\left(\beta\sqrt{1 - \left(\frac{i - N/2}{N/2}\right)^2}\right)}{I_0(\beta)} , \qquad
+\beta = \pi\alpha = 0.1\,R = 12 , \tag{1}
+$$
+
+for $i = 0, \ldots, N - 1$, with $I_0$ the modified Bessel function of the first kind of order zero, $N$ the record's
+length and $R = 120$, a fixed constant of the analyser (SR3 p. 2-14). Table 4 gives its figures beside the program's
+windows, computed from their definitions, and Figure 3 their responses. Its noise bandwidth, first zero, highest
+sidelobe and scalloping loss are those of the 4-term Blackman–Harris the program already has, within 0.3 %, 0.05 bins,
+2.1 dB and 0.01 dB; the scalloping loss of 0.82 dB is the manual's "about 0.8 dB". A Kaiser window earns its place only
+with $\beta$ as a setting, which trades the sidelobes against the main lobe's width continuously: $\beta = 9$ gives
+$-66$ dB sidelobes in a main lobe of 3.03 bins. Which values to offer is the user's choice. As one more fixed window it
+is a small change in about a dozen files that list the windows: the engine's window table (`engine/src/spectrum.cpp`,
+with a series for $I_0$, since every window there is a cosine sum), the gateway's copy for its reference path and its
+table of main-lobe widths for the measurements (`gateway/src/processing.cpp`, `measure.cpp`), the page's table of noise
+bandwidths (`frontend/web/fftdialog.js`), the windows' lists on the pages, in the files and in the Python reference
+(`frontend/scm_client`), and the checks that recompute each window's noise bandwidth. With $\beta$ as a setting, it
+must also travel with the spectrum's settings to the engine, and the noise bandwidth and the main-lobe width must be
+computed rather than looked up.
+
+*Table 4. The SR785's Kaiser window beside the program's windows, at $N = 4096$: the noise bandwidth
+$N\sum w_i^2/(\sum w_i)^2$, the first zero and the highest sidelobe of the transform zero-padded 64 times, and the
+scalloping loss half a bin from a tone (`scripts_archive/fig_window_kaiser.py`).*
+
+| Window | Noise bandwidth (bins) | First zero (bins) | Highest sidelobe (dB) | Scalloping loss (dB) |
+|---|---|---|---|---|
+| Kaiser, $\beta = 12$ (the SR785's) | 2.009 | 3.95 | $-89.9$ | $-0.82$ |
+| Kaiser, $\beta = 9$ | 1.758 | 3.03 | $-66.3$ | $-1.07$ |
+| Blackman–Harris, 4 terms | 2.004 | 4.00 | $-92.0$ | $-0.83$ |
+| Blackman–Harris, 7 terms | 2.632 | 7.00 | $-180.1$ | $-0.48$ |
+| HFT144D | 4.539 | 7.00 | $-144.0$ | $-0.00$ |
+
+![Figure 3](figures/sr785_kaiser_window.png)
+
+*Figure 3. The responses of the windows of Table 4 against the distance from a tone in bins. The SR785's Kaiser window
+lies on the 4-term Blackman–Harris through the main lobe. Drawing: `scripts_archive/fig_window_kaiser.py`.*
+
+**The time-limited windows belong to the correlation.** The SR785 offers $[-T/2..T/2]$, $[0..T/2]$ and $[-T/4..T/4]$
+only for its correlation measurements (SR3 p. 5-78). An FFT treats a record as periodic, so a correlation computed
+through it wraps around beyond half the record. The SR785 therefore applies one of these windows to channel 1's record
+and none to channel 2's, $\mathrm{invFFT}(\mathrm{FFTu}_2 \cdot \mathrm{FFT}_1^{*})$: $[0..T/2]$ zeroes the record's
+second half, $[-T/4..T/4]$ its first and last quarters, and $[-T/2..T/2]$ is uniform, for signals that last less than
+half the record (SR3 pp. 2-38 to 2-39). The program's correlation transforms back the averaged cross-spectrum of two
+segments windowed alike, a circular correlation shown from $-N/4$ to $N/4$ frames, whose window lowers the peak at
+large lags and pulls a broad peak towards lag zero (`framework_plan.md`, Section 51.1). The SR785's form removes both.
+In the program it would be a choice in the engine's cross row (`engine/src/spectrum.cpp`): channel $a$'s segment with
+half of it set to zero and channel $b$'s without a window. Its check would be a delayed noise whose correlation peak
+keeps its height out to the largest lag. That is a change to the engine's averaging, with a setting and a check, not
+one more window in the lists.
+
+**The orbit is a change to the main page.** The SR785's orbit is channel 2's time record plotted against channel 1's
+(SR3 p. 2-57), the X–Y display of an oscilloscope. The program's scope sends every frame of a trace when the trace has
+no more than twice as many frames as the plot has pixels, and pairs of minima and maxima otherwise
+(`engine/src/live.cpp`). The page sets the pixel count, and the gateway takes up to 65 536
+(`gateway/src/main_page.cpp`). An orbit plot can therefore ask for as many points as the trace has frames, and draw one
+input against another, for traces of up to 131 072 frames per channel: 2.7 s at 48 kHz, 0.68 s at 192 kHz. Longer
+traces come as minima and maxima, which an orbit cannot use; for them the engine would send every $k$-th frame
+instead, a small change in the same function. Each trace is then at most 512 KiB per channel (131 072 values of
+32 bits), sent with every new trace.
 
 ## Sources
 
@@ -268,3 +338,5 @@ order is the user's choice.
   https://www.thinksrs.com/downloads/pdfs/catalog/SR785c.pdf
 - SR2: Stanford Research Systems, SR785 product page (marked discontinued), https://www.thinksrs.com/products/sr785.html,
   read 14 December 2026
+- SR3: Stanford Research Systems, SR785 Dynamic Signal Analyzer, Operating Manual and Programming Reference, Revision 1.6
+  (September 2023), https://www.thinksrs.com/downloads/pdfs/manuals/SR785m.pdf
