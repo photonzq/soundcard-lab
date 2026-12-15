@@ -1,0 +1,26 @@
+=== the sequenced start's openings (events merged across inputs)
+  1 2026-12-15T00:38:35  start sequenced  recorded 0.60 to 500.60 s  events at 118.81, 463.89 s; steps in packets [2.0, 4.0]
+      kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
+  2 2026-12-15T00:47:21  start sequenced  recorded 0.59 to 500.59 s  events at 339.96 s; steps in packets [2.0]
+      kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
+  3 2026-12-15T00:56:06  start sequenced  recorded 0.60 to 500.60 s  events at 1.85, 301.16, 347.24 s; steps in packets [2.0, 2.0, 3.0]
+      kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
+
+SEQUENCED: 3 of 3 openings slipped (29 to 100 %); 6 events, 5 from 20 s on in 1442 opening-seconds; first event before 2 s in 1, before 10 s in 1; openings from 2026-12-15T00:38:35 to 2026-12-15T00:56:06
+FLAG: 0 of 8 openings slipped (0 to 37 %); 0 events, 0 from 20 s on in 3844 opening-seconds; first event before 2 s in 0, before 10 s in 0; openings from 2026-12-14T20:17:11 to 2026-12-14T21:18:25
+CONTROL: 8 of 8 openings slipped (63 to 100 %); 11 events, 10 from 20 s on in 3844 opening-seconds; first event before 2 s in 0, before 10 s in 0; openings from 2026-12-14T22:08:30 to 2026-12-14T23:10:57
+
+openings that slipped, SEQUENCED 3 of 3 against FLAG 0 of 8: Fisher's exact test, two-sided, p = 0.00606
+openings that slipped, SEQUENCED 3 of 3 against CONTROL 8 of 8: Fisher's exact test, two-sided, p = 1
+events from 20 s on, SEQUENCED 5 in 1442 s against FLAG 0 in 3844 s: chance of 5 or more of the 5 in SEQUENCED's share 0.2727 = 0.00151
+SEQUENCED from 20 s on at Table 166's last fit (tau = 366.4 s, lam0 = 0.003773 per s; Eq. 275 per opening: lam0 tau (exp(-20/tau) - exp(-t_end/tau)) = 0.9564, 0.9564, 0.9564): 2.869 expected, 5 seen; Poisson chance of 5 or fewer 0.929, of 5 or more 0.163
+
+The events on the lattice of Eq. (270), t0 = 3.16 s, T = 11.5074 s
+   118.81 s: k = 10, residual +0.576 s
+   463.89 s: k = 40, residual +0.439 s
+   339.96 s: k = 29, residual +3.089 s
+     1.85 s: k = 0, residual -1.310 s
+   301.16 s: k = 26, residual -1.195 s
+   347.24 s: k = 30, residual -1.146 s
+  events after 10 s within 0.75 s of a lattice point: 2 of 5; a time at random lies so near with the chance 0.1304; 2 or more of 5 at random: p = 0.13
+  events after 10 s within 2.19 s of a lattice point: 4 of 5; a time at random lies so near with the chance 0.3806; 4 or more of 5 at random: p = 0.073
