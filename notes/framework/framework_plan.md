@@ -15740,6 +15740,16 @@ in every run recorded: one in 20 800 s of openings with the flag against none in
 it, where a common rate would put the single event among the flag's with the chance
 $20\,800 / (20\,800 + 66\,300) = 0.24$, so it is not tied to the flag.
 
+**A running check for exact zeros would have reported it.** Section 69.5 found that runs of exact zeros do not
+reveal the playback slips through the converters, and the check built for them, which reported a run of more than 10
+exact zeros on an input after a non-zero sample as the engine's event 25 (commit 20de1672), was taken out again
+(be98866f). This event is the opposite case: its zeros came after the converters, 24 of them on each input right after
+the tone, so that check would have reported it on all three inputs, the analog ones included, once each run passed 10
+frames and again with its length. The engine as it is did not count it: its count of silent packets takes only the
+blocks that Windows' audio interface marks as silent (`engine/src/wasapi_stream.cpp`, line 381), so it never counts
+on Linux, and it stayed at 0. The playback slips remain beyond such a check unless a digital loop carries a signal;
+the capture-path kind, the only one left with the flag, is within its reach.
+
 With the flag, then, the E2x2 played 5.8 hours of openings without a playback slip, early or late; what remains is a
 rarer fault in its capture path, once in that time. Whether it recurs at a steady rate takes longer runs.
 
