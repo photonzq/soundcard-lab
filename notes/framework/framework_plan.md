@@ -14283,8 +14283,10 @@ would test it, and which to make is the user's choice:
   buffer sizes, the SO_RCVBUF and SO_SNDBUF options, of the listening socket).
   https://nginx.org/en/docs/http/ngx_http_core_module.html#listen
 - [NG4] nginx, module ngx_http_proxy_module, directives `proxy_buffer_size` (default one memory page, 4k or 8k
-  depending on the platform) and `proxy_read_timeout` (default 60 s; if the proxied server transmits nothing within it,
-  the connection is closed). https://nginx.org/en/docs/http/ngx_http_proxy_module.html
+  depending on the platform), `proxy_read_timeout` (default 60 s; if the proxied server transmits nothing within it,
+  the connection is closed) and `proxy_set_header` (by default the Host field is redefined as `$proxy_host`, the
+  proxied server's; `proxy_set_header Host $host` passes the client's).
+  https://nginx.org/en/docs/http/ngx_http_proxy_module.html
 - [CW1] CivetWeb, User Manual (`docs/UserManual.md`): options `listening_ports` (an SSL port is marked with the letter
   `s`, as in `80,443s`), `ssl_certificate` (a PEM file with both the private key and the certificate, required when a
   listening port is SSL), `authentication_domain` (the realm of HTTP digest authentication) and `global_auth_file` (a
@@ -16963,6 +16965,31 @@ with such a request too. So with every design below the gateway answers 403 Forb
 from a page in a browser; the checks of `frontend/checks` are such programs. The origin is not meant to keep programs
 out [WS1, Section 10.2], and the password is.
 
+**How the check lets the other devices of the LAN in.** The check compares two fields of the same request, both
+written by the browser: the `Origin`, the address of the page that opens the WebSocket, and the `Host`, the address the
+WebSocket goes to. Every page of the program opens its WebSocket at its own address (`location.host` in the pages'
+scripts), so the two name the same host and port whatever address the page was opened at: `192.168.1.5:8765` from a
+phone on the LAN, the computer's name, an IPv6 address in brackets, or `127.0.0.1:8765` at the near end of an SSH
+tunnel, which passes both fields unchanged. Only a page loaded from another address, another site's, sends an `Origin`
+that differs from the `Host`. The comparison takes the `Origin` without its scheme, `http://192.168.1.5:8765` as
+`192.168.1.5:8765`, against the `Host` as written, ignoring case. Both leave out the port when it is the scheme's
+default, 80 for `http` and `ws`, 443 for `https` and `wss`, so a page at `https://lab.example` behind a proxy that
+holds the TLS matches its WebSocket's `Host` of `lab.example`. A reverse proxy must then pass the page's `Host` on:
+nginx replaces it with the proxied server's address by default (`proxy_set_header Host $proxy_host`) and passes it
+with `proxy_set_header Host $host` [NG4]. The programs that connect without a browser send no `Origin` and pass; the
+checks of `frontend/checks` are such programs, their WebSocket opened with aiohttp's `ws_connect`, whose `origin` is
+`None` unless given.
+
+**What the check does not stop.** A site can have its own name answered with the measuring computer's address after
+its page has loaded; its page then opens the WebSocket at its own name, and `Origin` and `Host` agree. The gateway stops
+that by also refusing a `Host` that is none of its own: this computer's addresses, which it already lists for the lines
+it prints at start (`gateway/src/net_addresses.cpp`), its name, `localhost`, and names the user adds by an option, such
+as a proxy's. A password stops it as well, since the browser holds no session cookie for the other site's name. The
+same check applies to the requests that change something without a WebSocket, which a page of another site can send as
+a form: `POST /stop` and `POST /shutdown` (`gateway/src/gw_core.cpp`), the file upload of
+`/api/generator/stream_upload` and the generator's table (`gateway/src/generator.cpp`), and the snapshots
+(`gateway/src/files.cpp`). A browser sends the page's `Origin` with such a request.
+
 **Three designs** (Table 176, Figures 200 to 202).
 
 - *CivetWeb's digest authentication.* The options `authentication_domain` and `global_auth_file` name a realm and a
@@ -17022,4 +17049,4 @@ cookie of Figure 201, checked by the same handler. Whether the token is kept for
 | The design | CivetWeb's digest authentication; a sign-in page and a session cookie; a token made at start | The first is the least code and hangs on the browsers' answer to the WebSocket's challenge; the second is code of the gateway's own and works in any browser that sends cookies; the third adds the printed token to the second |
 | The computer itself | Asked for the password as any device; not asked (`127.0.0.1`, `::1`) | The first protects from other users of the measuring computer; the second leaves the launcher's browser and the checks as they are |
 | Where the password is set | An option at each start; a file the gateway keeps, set by an option once; a page of the program | An option shows in the computer's list of processes; a file outlives the run; a page needs a password to change the password |
-| The WebSocket's origin | Checked always; checked only with a password | Checked always also closes the door for sites open in a browser on a LAN without a password, and no page of the program is refused, since each opens its WebSocket at its own address |
+| The WebSocket's origin, and the origin of the requests that change something | Checked always; checked only with a password; in either case with the `Host` held to the gateway's own addresses and names, or not | Checked always also closes the door for sites open in a browser on a LAN without a password, and no page of the program is refused, on any of the computer's addresses, since each opens its WebSocket at its own address; the list of hosts also stops a site whose name is answered with the computer's address, and needs an option for a name it does not know, such as a proxy's |
