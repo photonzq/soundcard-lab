@@ -2,7 +2,8 @@
 References heading and Section 80 lies after it: each of Eqs. 295 to 299 tagged once and referred to in the section,
 each of Tables 178 to 181 captioned once and named in its text before the caption, each of Figures 203 to 209 placed
 once, named before its image and its file present (a PNG and a PDF, the screenshot of Figure 209 a PNG alone), every
-key the section cites defined once in the references, and [A18] and [WB1] to [WB3] cited. Prints each check with what it found and what was expected. Run from this folder."""
+key the section cites defined once in the references, and [A18] and [WB1] to [WB3] cited. Prints each check with
+what it found and what was expected. Run from this folder."""
 import re
 from pathlib import Path
 
@@ -39,8 +40,8 @@ def main():
             link = imgs[0].group(1)
             pdf = n != 209  # Figure 209 is a screenshot, a PNG alone
             there = (PLAN.parent / link).exists() and (not pdf or (PLAN.parent / link).with_suffix(".pdf").exists())
-            ok &= report(f"Figure {n} files {link}" + (" and its PDF" if pdf else ""), "present" if there else "missing",
-                         "present", there)
+            what = f"Figure {n} files {link}" + (" and its PDF" if pdf else "")
+            ok &= report(what, "present" if there else "missing", "present", there)
             named = [m.start() for m in re.finditer(r"(?<![\[*])Figures? (?:\d+ (?:to|and) )?" + str(n) + r"\b", sec)]
             first = start + named[0] if named else None
             ok &= report(f"Figure {n} named before its image", first, f"< {imgs[0].start()}",
