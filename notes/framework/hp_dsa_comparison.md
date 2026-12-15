@@ -273,21 +273,42 @@ must also travel with the spectrum's settings to the engine, and the noise bandw
 computed rather than looked up.
 
 *Table 4. The SR785's Kaiser window beside the program's windows, at $N = 4096$: the noise bandwidth
-$N\sum w_i^2/(\sum w_i)^2$, the first zero and the highest sidelobe of the transform zero-padded 64 times, and the
-scalloping loss half a bin from a tone (`scripts_archive/fig_window_kaiser.py`).*
+$N\sum w_i^2/(\sum w_i)^2$, the first zero, the highest sidelobe and the highest sidelobe more than 8 bins from a tone,
+of the transform zero-padded 64 times, and the scalloping loss half a bin from a tone
+(`scripts_archive/fig_window_kaiser.py`).*
 
-| Window | Noise bandwidth (bins) | First zero (bins) | Highest sidelobe (dB) | Scalloping loss (dB) |
-|---|---|---|---|---|
-| Kaiser, $\beta = 12$ (the SR785's) | 2.009 | 3.95 | $-89.9$ | $-0.82$ |
-| Kaiser, $\beta = 9$ | 1.758 | 3.03 | $-66.3$ | $-1.07$ |
-| Blackman–Harris, 4 terms | 2.004 | 4.00 | $-92.0$ | $-0.83$ |
-| Blackman–Harris, 7 terms | 2.632 | 7.00 | $-180.1$ | $-0.48$ |
-| HFT144D | 4.539 | 7.00 | $-144.0$ | $-0.00$ |
+| Window | Noise bandwidth (bins) | First zero (bins) | Highest sidelobe (dB) | Highest beyond 8 bins (dB) | Scalloping loss (dB) |
+|---|---|---|---|---|---|
+| Kaiser, $\beta = 12$ (the SR785's) | 2.009 | 3.95 | $-89.9$ | $-104.1$ | $-0.82$ |
+| Kaiser, $\beta = 9$ | 1.758 | 3.03 | $-66.3$ | $-80.5$ | $-1.07$ |
+| Blackman–Harris, 4 terms | 2.004 | 4.00 | $-92.0$ | $-94.7$ | $-0.83$ |
+| Blackman–Harris, 7 terms | 2.632 | 7.00 | $-180.1$ | $-180.4$ | $-0.48$ |
+| HFT144D | 4.539 | 7.00 | $-144.0$ | $-144.0$ | $-0.00$ |
 
 ![Figure 3](figures/sr785_kaiser_window.png)
 
 *Figure 3. The responses of the windows of Table 4 against the distance from a tone in bins. The SR785's Kaiser window
 lies on the 4-term Blackman–Harris through the main lobe. Drawing: `scripts_archive/fig_window_kaiser.py`.*
+
+**Why the Kaiser window is worse than the program's windows.** On each figure of Table 4 one of the program's windows
+is as good or better; the numbers are those printed by `scripts_archive/fig_window_kaiser.py`.
+
+- **Against the 4-term Blackman–Harris,** which has the same main lobe (2.004 against 2.009 bins of noise bandwidth,
+  first zero at 4.00 against 3.95 bins) and the same scalloping loss (0.83 against 0.82 dB), the Kaiser window's
+  highest sidelobe is 2.1 dB higher: $-89.9$ against $-92.0$ dB, 4 bins from the tone. Its sidelobes are lower only from
+  6 to 14 bins, by up to 9.7 dB ($-102.8$ against $-93.1$ dB at 7 bins); nearer the tone, and from about 16 bins on,
+  the Blackman–Harris's are as low or lower, and the two meet near $-122$ dB at 59 bins. That stretch is what the
+  manual means by the Kaiser window's "lowest side-lobes" and "best for selectivity" (SR3 p. 2-14). The SR785's own
+  Blackman-Harris, $1.0 - 1.36109\cos(2\pi i/N) + 0.39381\cos(4\pi i/N) - 0.032557\cos(6\pi i/N)$ (SR3 pp. 2-13 to
+  2-14), is the program's 4-term Blackman–Harris divided by 0.35875.
+- **Against the 7-term Blackman–Harris,** chosen where a strong tone must not hide a weak one near it, its sidelobes
+  are 90 dB higher ($-89.9$ against $-180.1$ dB) for a noise bandwidth smaller by only 0.62 bins (2.009 against
+  2.632).
+- **Against HFT144D,** chosen where a tone's level must be read wherever it falls between two bins, its scalloping
+  loss is 0.82 dB, where HFT144D's is below 0.01 dB.
+
+So the Kaiser window would be worth having only as a trade between these that the user tunes, with $\beta$ as a
+setting.
 
 **The time-limited windows belong to the correlation.** The SR785 offers $[-T/2..T/2]$, $[0..T/2]$ and $[-T/4..T/4]$
 only for its correlation measurements (SR3 p. 5-78). An FFT treats a record as periodic, so a correlation computed
