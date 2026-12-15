@@ -7201,8 +7201,10 @@ launcher and the same engine and gateway still run and the page still answers 3 
 the package with `POST /shutdown`. `page_logic_check.js` and `header_check.js` check the page's side. The Windows
 package of this change passed its check in full, the fifth case included: `/shutdown` answered 200, the launcher ended
 4.3 s after its start, the engine printed `stopped` and the gateway logged `gateway stopped`, and nothing was ended
-outright. The Linux package was not built yet: the Linux test computer was running a slip test of 50 openings of
-1200 s.
+outright. The Linux package passed its check in full as well: 3 s after the hang-up the launcher and the same engine and
+gateway still ran and the page answered, `/shutdown` answered 200, the launcher ended 6.2 s after its start, the
+engine printed `stopped` and the gateway logged `gateway stopped`, and nothing was ended outright
+(`research_records/launcher_shutdown/package_check_linux.txt` and `package_check_windows.txt`).
 
 ## 39. Radio reception below about 100 kHz, an idea for later
 

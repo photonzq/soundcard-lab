@@ -1141,3 +1141,4 @@ the repository root as their argument unless a row says otherwise.
 | Script | What it did | Status |
 |---|---|---|
 | `launcher_shutdown/notes_shutdown.py` | interfaces.md (the Engine panel's Shut down and `POST /shutdown`), plan Sections 38.2 and 38.8, the Linux and Windows READMEs (stopping, running over SSH), these rows. | Historical |
+| `launcher_shutdown/notes_shutdown_linux.py` | Plan Section 38.8: the Linux package's check of the hang-up and Shut down, and the two package checks' outputs as records. | Historical |

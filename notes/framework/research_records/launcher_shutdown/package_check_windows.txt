@@ -1,0 +1,64 @@
+1. The archive's layout
+  ok   the archive unpacks into one folder: soundcardlab-0.1.0-13fc593-dirty-windows-x64
+  ok   soundcardlab.exe is there
+  ok   bin/engine.exe is there
+  ok   bin/gateway.exe is there
+  ok   bin/recorder.exe is there
+  ok   web/index.html is there
+  ok   README.txt is there
+  ok   VERSION is there
+  ok   licenses/README.txt is there
+  ok   licenses/HDF5-COPYING.txt is there
+  ok   licenses/CivetWeb-LICENSE.md is there
+  ok   licenses/SciPy-LICENSE.txt is there
+  ok   licenses/FFTW-COPYING.txt is there
+  ok   licenses/FFTW-COPYRIGHT.txt is there
+  ok   licenses/zlib-ng-LICENSE.md is there
+  ok   licenses/turbo-colormap-LICENSE.txt is there
+  ok   the program's own licence is there (licenses/soundcardlab-LICENSE.txt)
+  ok   soundcardlab.exe --version names the package's version: soundcardlab 0.1.0+13fc593-dirty
+2. Stopping by Ctrl+C
+  ok   the page answers within 15 s (HTTP status): 200
+  ok   the page is the package's web/index.html: 116912 characters
+  ok   one engine runs from the package's bin: [27580]
+  ok   one gateway runs from the package's bin: [24220]
+  ok   the ctrl-c event was delivered (helper's exit code): 0x0
+  ok   the launcher ended within 20 s: 3.9 s after its start
+  ok   no engine or gateway of the package is left running: []
+  ok   the engine stopped as on Ctrl+C (it printed 'stopped')
+  ok   the gateway stopped as on Ctrl+C (it logged 'gateway stopped')
+  ok   nothing was ended outright by the launcher
+3. Stopping by closing the window
+  ok   the page answers within 15 s (HTTP status): 200
+  ok   the page is the package's web/index.html: 116912 characters
+  ok   one engine runs from the package's bin: [26596]
+  ok   one gateway runs from the package's bin: [28760]
+  ok   the close event was delivered (helper's exit code): 0xc000013a
+  ok   the launcher ended within 20 s: 3.3 s after its start
+  ok   no engine or gateway of the package is left running: []
+  ok   the engine stopped as on Ctrl+C (it printed 'stopped')
+  ok   the gateway stopped as on Ctrl+C (it logged 'gateway stopped')
+  ok   nothing was ended outright by the launcher
+4. The gateway ended outright
+  ok   the page answers within 15 s (HTTP status): 200
+  ok   the page is the package's web/index.html: 116912 characters
+  ok   one engine runs from the package's bin: [22564]
+  ok   one gateway runs from the package's bin: [23848]
+  ok   the launcher ended within 20 s: 2.8 s after its start
+  ok   no engine or gateway of the package is left running: []
+  ok   the engine stopped as on Ctrl+C (it printed 'stopped')
+  ok   the launcher said it stops the engine
+  ok   nothing was ended outright by the launcher
+5. Shut down on the main page
+  ok   the page answers within 15 s (HTTP status): 200
+  ok   the page is the package's web/index.html: 116912 characters
+  ok   one engine runs from the package's bin: [4688]
+  ok   one gateway runs from the package's bin: [2768]
+  ok   the main page's Shut down, POST /shutdown, is answered (HTTP status): 200
+  ok   the launcher ended within 20 s: 4.3 s after its start
+  ok   no engine or gateway of the package is left running: []
+  ok   the engine stopped as on Ctrl+C (it printed 'stopped')
+  ok   the gateway stopped as on Ctrl+C (it logged 'gateway stopped')
+  ok   nothing was ended outright by the launcher
+logs in %USERPROFILE%\AppData\Local\Temp\scm-package-logs-yq7r1khs
+all checks passed
