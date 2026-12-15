@@ -10,7 +10,8 @@
 // floor far below that of a 24-bit converter; the frames themselves are float32, which holds 24-bit samples exactly.
 // Windows (WindowKind; the coefficients and their sources are in spectrum.cpp, window_fill_d): the 4-term
 // Blackman-Harris window's sidelobes reach -92 dB, which can hide distortion products near a strong tone; the 7-term
-// Blackman-Harris window's stay below -180 dB, at the cost of a wider main lobe. SciPy's flat top steps at the
+// Blackman-Harris window's stay below -180.05 dB and Albrecht's minimum-sidelobe 7-term window's below -180.47 dB,
+// at the cost of a wider main lobe. SciPy's flat top steps at the
 // segment's ends (w(0) = -4.21051e-4), so a tone between bins leaks a skirt that falls only 6 dB per octave and
 // changes from segment to segment with the tone's phase there; Heinzel's flat tops HFT90D, HFT116D and HFT144D are
 // continuous at the ends, so their sidelobes fall 18 dB per octave from -90.2, -116.8 and -144.1 dB
@@ -51,8 +52,9 @@ enum WindowKind : uint32_t {
     WIN_HFT90D = 5,             // Heinzel's flat tops, continuous at the ends: sidelobes -90.2 dB,
     WIN_HFT116D = 6,            // -116.8 dB
     WIN_HFT144D = 7,            // and -144.1 dB (the main page's default)
+    WIN_ALBRECHT7 = 8,          // Albrecht's minimum-sidelobe window, 7 terms: sidelobes -180.468 dB
 };
-constexpr uint32_t kWindowKinds = 8;  // the window codes are 0 to kWindowKinds - 1
+constexpr uint32_t kWindowKinds = 9;  // the window codes are 0 to kWindowKinds - 1
 enum AverageMode : uint32_t { AVG_LINEAR = 0, AVG_EXPONENTIAL = 1, AVG_PEAK_HOLD = 2, AVG_NONE = 3 };
 // CROSS_CORRELATION and CROSS_CORRELATION_PHAT: the cross row holds the correlation of the pair against lag
 // (welch_correlation), not a spectrum (framework_plan.md, Section 51).

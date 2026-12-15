@@ -1,0 +1,32 @@
+1. Table 1's 7-term digits against the PTB catalog's (relative difference)
+   A0: Table 1 2.712203605850388e-001, catalog 2.712203605850387605610E-01, relative difference 1.45e-16
+   A1: Table 1 4.334446123274422e-001, catalog 4.334446123274423006561E-01, relative difference 2.32e-16
+   A2: Table 1 2.180041228929303e-001, catalog 2.180041228929302889780E-01, relative difference 5.06e-17
+   A3: Table 1 6.578534329560609e-002, catalog 6.578534329560607016345E-02, relative difference 3.02e-16
+   A4: Table 1 1.076186730534183e-002, catalog 1.076186730534182437886E-02, relative difference 5.22e-16
+   A5: Table 1 7.700127105808265e-004, catalog 7.700127105808260240841E-04, relative difference 6.18e-16
+   A6: Table 1 1.368088305992921e-005, catalog 1.368088305992919811040E-05, relative difference 8.69e-16
+  ok   largest relative difference, Table 1 against the catalog: value 8.690667077e-16, reference 0, error 8.69e-16, tolerance 1e-15
+2. Table 2's 7-term parameters derived from Table 1's coefficients
+  ok   highest sidelobe (dB): value -180.4680789, reference -180.468, error 7.89e-05, tolerance 0.0005
+  ok   coherent gain (dB): value -11.33355422, reference -11.33355, error 4.22e-06, tolerance 5e-06
+  ok   scallop loss (dB): value 0.4852271763, reference 0.48523, error 2.82e-06, tolerance 5e-06
+  ok   ENBW (bins): value 2.630251317, reference 2.63025, error 1.32e-06, tolerance 5e-06
+  ok   3.0-dB bandwidth (bins): value 2.478297223, reference 2.4783, error 2.78e-06, tolerance 5e-06
+  ok   6.0-dB bandwidth (bins): value 3.490954598, reference 3.49095, error 4.6e-06, tolerance 5e-06
+   its offset (bins): 11.4832993
+   sum of A_p: 1
+   w(0) = sum (-1)^p A_p: 6.333274175e-08
+  ok   sum of A_p = 1 (Albrecht, Section 3.2, after Eq. (19)): value 1, reference 1, error 0, tolerance 1e-15
+3. The same parameters for the engine's 7-term set (engine/src/spectrum.cpp)
+   highest sidelobe (dB): -180.0488478 (Albrecht's: -180.4680789)
+   its offset (bins): 7.2878084 (Albrecht's: 11.4832993)
+   coherent gain (dB): -11.33896688 (Albrecht's: -11.33355422)
+   scallop loss (dB): 0.4846127662 (Albrecht's: 0.4852271763)
+   ENBW (bins): 2.631905018 (Albrecht's: 2.630251317)
+   3.0-dB bandwidth (bins): 2.479861717 (Albrecht's: 2.478297223)
+   6.0-dB bandwidth (bins): 3.493151222 (Albrecht's: 3.490954598)
+   sum of A_p: 1 (Albrecht's: 1)
+   w(0) = sum (-1)^p A_p: 5.910451999e-08 (Albrecht's: 6.333274175e-08)
+
+0 failed

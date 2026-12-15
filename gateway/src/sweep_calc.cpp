@@ -45,7 +45,9 @@ double sweep_py_mod(double x, double m) {
 
 // engine/src/spectrum.cpp's 7-term Blackman-Harris coefficients, whose source is A. Kapitanov,
 // https://github.com/hukenovs/blackman_harris_win, README.md at commit c40ce8078ebe962a15b3f82b6f933950a98685b7,
-// lines 45 to 51 (usually credited to H.-H. Albrecht, ICASSP 2001, doi:10.1109/ICASSP.2001.940309).
+// lines 45 to 51. Not Albrecht's minimum-sidelobe window (ICASSP 2001, Table 1): Albrecht credits "the 7-term
+// Blackman-Harris window" to O. M. Solomon Jr., IEEE Trans. Instrum. Meas. 43(2), 194-199 (1994),
+// doi:10.1109/19.293419, which was not read (framework_plan.md, Section 63).
 static const double kBh7[7] = {0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803,
                                0.01081174209837, 0.00077658482522, 0.00001388721735};
 

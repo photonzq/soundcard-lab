@@ -12,7 +12,8 @@ import numpy as np
 # coefficients (window_fill_d, where the sources are given in full); a source's signed c_k (w = sum c_k cos(k x)) give
 # a_k = (-1)^k c_k. [H] Heinzel, Ruediger and Schilling 2002, hdl:11858/00-001M-0000-0013-557A-5, printed pages;
 # [S] SciPy 1.18.1, scipy/signal/windows/_windows.py; [K] github.com/hukenovs/blackman_harris_win, README.md at
-# commit c40ce8078ebe962a15b3f82b6f933950a98685b7, lines 45 to 51.
+# commit c40ce8078ebe962a15b3f82b6f933950a98685b7, lines 45 to 51; [A] H.-H. Albrecht, ICASSP 2001, vol. 5,
+# pp. 3081-3084, doi:10.1109/ICASSP.2001.940309.
 WINDOWS = {
     "rect": (1.0,),  # [H] Section C.1, p. 30, Eq. 55
     "hann": (0.5, 0.5),  # [H] Section C.4, p. 31, Eq. 70; [S] hann
@@ -24,12 +25,16 @@ WINDOWS = {
     "hft116d": (1.0, 1.9575375, 1.4780705, 0.6367431, 0.1228389, 0.0066288),  # [H] Section D.3.4, p. 47, Eq. 174
     "hft144d": (1.0, 1.96760033, 1.57983607, 0.81123644, 0.22583558, 0.02773848,  # [H] Section D.3.5, p. 47, Eq. 178
                 0.00090360),
+    # Albrecht's minimum-sidelobe window, 7 terms: [A], Table 1, p. 3084, "7-term window", as printed
+    "albrecht7": (2.712203605850388e-001, 4.334446123274422e-001, 2.180041228929303e-001, 6.578534329560609e-002,
+                  1.076186730534183e-002, 7.700127105808265e-004, 1.368088305992921e-005),
 }
 # Main-lobe half width in bins, the first zero of each window's response: rect, hann, blackmanharris [H] pp. 30, 31
 # and 33 (1.00, 2.00 and 4.00 bins); hft90d, hft116d, hft144d [H] pp. 46, 47 and 47 (5.00, 6.00 and 7.00 bins);
-# flattop and blackmanharris7 the number of terms, 5 and 7 (framework_plan.md, Section 63).
+# flattop and blackmanharris7 the number of terms, 5 and 7 (framework_plan.md, Section 63); albrecht7 7 bins ([A],
+# Section 2, p. 3082: zeros at every whole Q >= G + 1).
 LOBE_HALF_WIDTH = {"rect": 1, "hann": 2, "blackmanharris": 4, "flattop": 5, "blackmanharris7": 7, "hft90d": 5,
-                   "hft116d": 6, "hft144d": 7}
+                   "hft116d": 6, "hft144d": 7, "albrecht7": 7}
 
 
 def hop_from_overlap(nfft, overlap):

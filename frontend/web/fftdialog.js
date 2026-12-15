@@ -17,7 +17,7 @@ const FftDialog = (() => {
     // fs/N. frontend/checks/processing_checks.py recomputes each value from the coefficients.
     const ENBW_BINS = {rect: 1.0, hann: 1.5, blackmanharris: 2.0043529382170475, flattop: 3.7702464474434287,
                        blackmanharris7: 2.6319050184450474, hft90d: 3.8831671655349997, hft116d: 4.21861028930838,
-                       hft144d: 4.5386047886163166};
+                       hft144d: 4.5386047886163166, albrecht7: 2.6302513170971005};
     let cfg = null;  // the dialog's target while it is open (open())
 
     const enbwBins = win => ENBW_BINS[win] || 1.0;

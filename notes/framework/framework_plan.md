@@ -11870,10 +11870,11 @@ the stored coefficients (`flicker_reference.py`; its output is in
 | 1, `hann` | 0.5, 0.5 | [A4], Section C.4, p. 31, Eq. (70); [D8], `hann`, line 876 | 1.5; 1.5000 (Eq. 71) | 2.00 ([A4], p. 31) | $-31.5$ dB at 2.36 bins ([A4], p. 31) | continuous; $f^{-3}$ ([A4], p. 31) |
 | 2, `blackmanharris` | 0.35875, 0.48829, 0.14128, 0.01168 | [A4], Section C.6, p. 32, Eq. (80), from [A12]; [D8], `blackmanharris`, line 613 | 2.0043529; 2.0044 (Eq. 81) | 4.00 ([A4], p. 33) | $-92.0$ dB at 4.52 bins ([A4], p. 33) | step $6.0 \times 10^{-5}$; $f^{-1}$ ([A4], p. 33) |
 | 3, `flattop` ("Flat top, SciPy") | 0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368 | [D8], `flattop`, line 682, which cites [A15], p. 70 (not read) | 3.7702464; none printed | 5 (Eq. 250) | $-93.0$ dB at 18.5 bins (computed) | step $-4.21051 \times 10^{-4}$; $f^{-1}$ (Eq. 247) |
-| 4, `blackmanharris7` | 0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803, 0.01081174209837, 0.00077658482522, 0.00001388721735 | [D9], lines 45 to 51; usually credited to [A13] (not read) | 2.6319050; none printed | 7 (Eq. 250) | $-180.0$ dB at 7.29 bins (computed); [D9]: "up to 180 dB" | step $5.91 \times 10^{-8}$ |
+| 4, `blackmanharris7` | 0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803, 0.01081174209837, 0.00077658482522, 0.00001388721735 | [D9], lines 45 to 51; not [A13]'s window (Section 63.8), which [A13] attributes to [A16] (not read) | 2.6319050; none printed | 7 (Eq. 250) | $-180.0$ dB at 7.29 bins (computed); [D9]: "up to 180 dB" | step $5.91 \times 10^{-8}$ |
 | 5, `hft90d` | 1, 1.942604, 1.340318, 0.440811, 0.043097 | [A4], Section D.3.3, p. 46, Eq. (170) | 3.8831672; 3.8832 (Eq. 171) | 5.00 ([A4], p. 46) | $-90.2$ dB at 5.58 bins ([A4], p. 46) | continuous (Eq. 161); $f^{-3}$ ([A4], p. 46) |
 | 6, `hft116d` | 1, 1.9575375, 1.4780705, 0.6367431, 0.1228389, 0.0066288 | [A4], Section D.3.4, p. 47, Eq. (174) | 4.2186103; 4.2186 (Eq. 175) | 6.00 ([A4], p. 47) | $-116.8$ dB at 7.52 bins ([A4], p. 47) | continuous; $f^{-3}$ ([A4], p. 47) |
 | 7, `hft144d` (the default) | 1, 1.96760033, 1.57983607, 0.81123644, 0.22583558, 0.02773848, 0.00090360 | [A4], Section D.3.5, p. 47, Eq. (178) | 4.5386048; 4.5386 (Eq. 179) | 7.00 ([A4], p. 47) | $-144.1$ dB at 7.07 bins ([A4], p. 47) | continuous; $f^{-3}$ ([A4], p. 47) |
+| 8, `albrecht7` | 2.712203605850388e-001, 4.334446123274422e-001, 2.180041228929303e-001, 6.578534329560609e-002, 1.076186730534183e-002, 7.700127105808265e-004, 1.368088305992921e-005 | [A13], Table 1, p. 3084, "7-term window", as printed; [A14], p. 161, to 15 digits | 2.6302513; 2.63025 ([A13], Table 2) | 7 ([A13], Section 2, p. 3082) | $-180.468$ dB at 11.48 bins (computed; [A13], Table 2) | step $6.33 \times 10^{-8}$ |
 
 The flat tops read a tone between two bins within a few thousandths of a dB: the largest deviation within half a bin is
 0.0039, 0.0028 and 0.0021 dB for HFT90D, HFT116D and HFT144D ([A4], Eqs. (173), (177) and (181)), equiripple, $+e$ near
@@ -11882,13 +11883,13 @@ a bin (computed), which is why it is no flat top. Table 123's last three rows ad
 per bin against SciPy's flat top, $10\log_{10}$ of the ratio of their NENBW to 3.7702464, and widen the main lobe from 5
 bins to 5, 6 and 7.
 
-Three of the sources could not be checked against their primary text. SciPy is the source of its flat top's numbers; its
-docstring cites [A15], p. 70, which was not read. The 7-term coefficients are those of [D9], an FPGA project's README,
-which prints them with their signs ($a_1 = -0.43329793923448$, ...) and gives "up to 180 dB side lobe level" without
-naming a source; they are usually credited to Albrecht's 2001 paper [A13], whose table was not read (no copy at hand).
-Albrecht's later catalog [A14] lists a different 7-term set with sidelobes at 180.46 dB, window w-06-00-18046 on its
-p. 161 ($a_0 = 0.2712203605850387605610$), which is the one pyfda uses. Eq. (250) gives the engine's set $-180.05$ dB at
-7.288 bins, as [D9] says.
+Two of the sources could not be checked against their primary text. SciPy is the source of its flat top's numbers; its
+docstring cites [A15], p. 70, which was not read. The 7-term Blackman-Harris coefficients are those of [D9], an FPGA
+project's README, which prints them with their signs ($a_1 = -0.43329793923448$, ...) and gives "up to 180 dB side lobe
+level" without naming a source; Eq. (250) gives the set $-180.05$ dB at 7.288 bins, as [D9] says. They are not
+Albrecht's minimum-sidelobe window [A13], which Section 63.8 reads and adds as code 8: Albrecht cites "the 7-term
+Blackman-Harris window" separately, as his reference [3], Solomon [A16], whose paper was not read. Albrecht's catalog
+[A14] lists his window to 22 digits, as window w-06-00-18046, which pyfda also uses.
 
 Heinzel's HFT169D was not added: its printed coefficients ([A4], Eq. (182), p. 47, eight decimals) sum to
 $1 + \sum_k c_k = 2 \times 10^{-8}$ rather than 0 (Eq. (161)) and reach $-167.9$ dB at 10.42 bins rather than the
@@ -11907,9 +11908,9 @@ the coefficients. What the page shows, 3.77 bins and 22.09 Hz for the flat top a
 
 ### 63.5 What changed
 
-- **Engine.** Window codes 5, 6 and 7 (`WIN_HFT90D`, `WIN_HFT116D`, `WIN_HFT144D`, `kWindowKinds` = 8 in
-  `engine/src/spectrum.h`), their coefficients with their sources in `window_fill_d` (`engine/src/spectrum.cpp`), and
-  command 33 taking codes 0 to 7.
+- **Engine.** Window codes 5, 6 and 7 (`WIN_HFT90D`, `WIN_HFT116D`, `WIN_HFT144D` in `engine/src/spectrum.h`; with
+  Section 63.8's code 8, `kWindowKinds` = 9), their coefficients with their sources in `window_fill_d`
+  (`engine/src/spectrum.cpp`), and command 33 taking codes 0 to 8.
 - **Gateway.** The windows' names, coefficients, noise bandwidths and lobe half widths (`gateway/src/processing.cpp`),
   the spectrum CSV's window names (`files.cpp`), the spectrum's default window `hft144d` wherever a message or the
   state names none (`main_page.cpp`, `kSpectrumDefaultWindow`) and in the state at start-up (`state_defaults.inc`).
@@ -11932,9 +11933,10 @@ the coefficients. What the page shows, 3.77 bins and 22.09 Hz for the flat top a
 
 | Check | Program | What it shows | Result |
 |---|---|---|---|
-| The windows against their sources | `engine/diagnostics/dsp_checks.cpp`, "the windows against their sources" | Each window's NENBW against [A4]'s printed values to half a unit of the last digit, or Eq. (249)'s for SciPy's flat top and the 7-term window; Heinzel's ends at zero; a tone between bins leaking $-150.95$ dBFS from 10 to 12 kHz through SciPy's flat top ($-151.0$ in Table 122) and below $-190$ dBFS through HFT144D | 13 of 13 |
-| The tables agree with their sources and each other | `frontend/checks/processing_checks.py`, "window tables against their sources" | NENBW against [A4]; the HFT ends; the response of Eq. (250) positive up to the lobe half width and changing sign there for all eight windows; the page's ENBW table against Eq. (249) to $10^{-15}$; the coefficients equal in the engine, the gateway, the sweep's copy and the client; the codes, names and lobe half widths equal in the engine, the gateway, the client and the measurements | All passed |
+| The windows against their sources | `engine/diagnostics/dsp_checks.cpp`, "the windows against their sources" | Each window's NENBW against [A4]'s printed values, or [A13]'s Table 2 for Albrecht's window, to half a unit of the last digit, or Eq. (249)'s for SciPy's flat top and the 7-term Blackman-Harris window; Heinzel's ends at zero; a tone between bins leaking $-150.95$ dBFS from 10 to 12 kHz through SciPy's flat top ($-151.0$ in Table 122) and below $-190$ dBFS through HFT144D | 14 of 14 |
+| The tables agree with their sources and each other | `frontend/checks/processing_checks.py`, "window tables against their sources" | NENBW against [A4]; Albrecht's window's NENBW, coherent gain, scallop loss and highest sidelobe against [A13]'s Table 2; the HFT ends; the response of Eq. (250) positive up to the lobe half width and changing sign there for all nine windows; the page's ENBW table against Eq. (249) to $10^{-15}$; the coefficients equal in the engine, the gateway, the sweep's copy and the client; the codes, names and lobe half widths equal in the engine, the gateway, the client and the measurements | All passed |
 | Heinzel's windows as transcribed | `scripts_archive/floor_flicker/flicker_reference.py` | For HFT95 and HFT90D to HFT248D: NENBW, the largest deviation within half a bin, the sidelobe at the printed offset and no higher one, and Eq. (161), each against [A4]'s printed value; HFT169D within the bounds its eight decimals allow | 0 failed |
+| Albrecht's window as read | `scripts_archive/floor_flicker/albrecht_check.py` | [A13]'s Table 1 (7-term window) against [A14]'s digits to $8.7 \times 10^{-16}$; [A13]'s Table 2 (highest sidelobe, coherent gain, scallop loss, ENBW and 3.0-dB and 6.0-dB bandwidths) from its Table 1 through Eqs. (249) and (250), each to half a unit of its last printed digit; $\sum_p A_p = 1$ | 0 failed |
 | The engine against SciPy | the same | Every frame and band, and three frames' spectra bin by bin, $5 \times 10^{-5}$ dB above $-180$ dBFS | 0 failed |
 | The pages | `frontend/checks/page_logic_check.js` | The spectrum's and the spectrogram's lists, HFT144D selected in `index.html`, the spectrum's line with HFT144D, "bin 5.859 Hz · ENBW 26.59 Hz" | All passed |
 | Every other check | all | The engine's diagnostics, every gateway check program (`main_check` with the new reference data, 937 checks), the client's checks and the 23 page checks | All passed |
@@ -11951,7 +11953,71 @@ from frame to frame, as one periodogram's bins do, whatever the window; and the 
 already plays the centre of the main page's bin nearest the frequency asked for, so that $\kappa$ is whole and
 Eq. (247)'s step is zero for every window. Left open: the same comparison on a real loopback, SciPy's flat top against
 HFT144D on the Topping E2x2's analog loop and its digital loopback channels; the user held it back while another project
-uses that loopback.
+uses that loopback. With Albrecht's paper at hand, the user kept the 7-term Blackman-Harris set and added Albrecht's
+minimum-sidelobe 7-term window as code 8 (Section 63.8).
+
+### 63.8 Albrecht's minimum-sidelobe 7-term window, read from a scan that lost its minus signs
+
+The 7-term Blackman-Harris coefficients had been credited in the code to Albrecht's 2001 paper [A13], which was not at
+hand; the user then supplied it. Its PDF is a scan that prints no minus signs: Eq. (1) reads "( 1)^p A_p", Eq. (4) "j (1
+cos(2πQ))" and "Q² p²", the abstract gives a peak sidelobe level "between 43 dB and 289 dB", and its Table 2 prints
+sidelobe levels and gains as positive numbers. This section reads the paper's formulas with their signs derived back,
+checks its tables against those formulas and against Albrecht's later catalog [A14], and shows that the engine's 7-term
+set is a different window.
+
+Albrecht writes the window as $w(t) = \sum_{p=0}^{G} (-1)^p A_p \cos(2\pi p\,t/T_w)$ for $0 \le t \le T_w$ ([A13],
+Eq. (1), p. 3081), with $G + 1$ terms: Section 63.1's cosine sum with $a_p = A_p$ and $K = G + 1$. [A13]'s Table 1
+itself fixes the sign. Every $A_p$ there is positive, and $\sum_p A_p = 1$, Albrecht's normalisation ([A13],
+Section 3.2, after Eq. (19), p. 3083). With the alternating sign the window is $\sum_p A_p = 1$ at its centre
+$t = T_w/2$, where $\cos(\pi p) = (-1)^p$, and $w(0) = \sum_p (-1)^p A_p = 6.33 \times 10^{-8}$ at its ends (Eq. (245)):
+a window. Without the sign the same coefficients would give 1 at the ends and $6.33 \times 10^{-8}$ at the centre.
+
+With $Q = f T_w$, the frequency in bins, and $u = t/T_w$, one term transforms as
+$\int_0^1 \cos(2\pi p u)\, e^{-j2\pi Q u}\,du = \tfrac{1}{2}\sum_{\pm}\int_0^1 e^{-j2\pi(Q \mp p)u}\,du$. Each integral
+is $(1 - e^{-j2\pi(Q \mp p)})/(j2\pi(Q \mp p))$, which equals $(1 - e^{-j2\pi Q})/(j2\pi(Q \mp p))$ for a whole $p$, and
+$\tfrac{1}{2}[1/(Q - p) + 1/(Q + p)] = Q/(Q^2 - p^2)$. With $(1 - e^{-j2\pi Q})/j = \sin(2\pi Q) - j[1 - \cos(2\pi Q)]$
+the window's transform is therefore
+$W(Q) = \frac{\sin(2\pi Q) - j[1 - \cos(2\pi Q)]}{2\pi}\sum_{p=0}^{G}(-1)^p A_p\frac{Q}{Q^2 - p^2}$, which is [A13]'s
+Eq. (4), p. 3081, with its three minus signs. Since
+$\lvert\sin(2\pi Q) - j[1 - \cos(2\pi Q)]\rvert = \sqrt{2 - 2\cos(2\pi Q)} = 2\lvert\sin(\pi Q)\rvert$, its magnitude is
+$\lvert W(Q)\rvert = \lvert \frac{\sin(\pi Q)}{\pi}\sum_{p}(-1)^p A_p\frac{Q}{Q^2 - p^2}\rvert$, [A13]'s Eq. (6): $A_0$
+times Eq. (250) with $f = Q$ and $c_p = (-1)^p A_p/A_0$. As $Q \to 0$ the term $p = 0$, $A_0/Q$, gives $W(0) = A_0$,
+[A13]'s Eqs. (5) and (7). The zeros lie at every whole $Q \ge G + 1$, where $\sin(\pi Q) = 0$ and no denominator
+vanishes ([A13], Section 2, p. 3082), so the main lobe's half width is $G + 1 = 7$ bins for the 7-term window.
+
+[A13]'s Table 1 gives the 7-term window's coefficients as $A_0 = 2.712203605850388 \times 10^{-1}$,
+$A_1 = 4.334446123274422 \times 10^{-1}$, $A_2 = 2.180041228929303 \times 10^{-1}$,
+$A_3 = 6.578534329560609 \times 10^{-2}$, $A_4 = 1.076186730534183 \times 10^{-2}$,
+$A_5 = 7.700127105808265 \times 10^{-4}$ and $A_6 = 1.368088305992921 \times 10^{-5}$ (p. 3084), and its Table 2 the
+window's parameters, which these formulas give back. The coherent gain, the window's mean over the frame, is $A_0$, so
+$20\log_{10}0.2712203605850388 = -11.333554$ dB, printed as 11.33355. Eq. (249) gives the noise bandwidth
+$(A_0^2 + \tfrac{1}{2}\sum_{p \ge 1}A_p^2)/A_0^2 = 2.6302513$ bins, printed as 2.63025. The scallop loss, the fall of
+Eq. (250) half a bin from the peak, $-20\log_{10}(\lvert W(\tfrac{1}{2})\rvert/A_0)$, is 0.4852272 dB, printed as
+0.48523. The 3.0-dB and 6.0-dB bandwidths, twice the offsets at which Eq. (250) has fallen by 3.0 and 6.0 dB, are
+2.4782972 and 3.4909546 bins, printed as 2.47830 and 3.49095. The highest sidelobe of Eq. (250) beyond the first zero at
+7 bins is $-180.46808$ dB, at 11.483 bins, printed as 180.468. Every printed value is reproduced to its last digit,
+which also confirms that the scan's digits were read right.
+
+Albrecht's catalog [A14] gives the same window, w-06-00-18046 on its p. 161, to 22 digits, from
+$A_0 = 2.712203605850387605610 \times 10^{-1}$ on. [A13]'s Table 1 agrees, in its sixteen digits, with it to a relative
+$8.7 \times 10^{-16}$ at most: the sixteenth digits differ by up to 5 units, as a computation in double precision and
+one in extended precision do. The code stores the coefficients as [A13]'s Table 1 prints them.
+
+The engine's 7-term Blackman-Harris set is a different window. Through the same formulas its highest sidelobe is
+$-180.0488$ dB at 7.288 bins, its noise bandwidth 2.6319050 bins, its coherent gain $-11.338967$ dB, its scallop loss
+0.4846128 dB, its 3.0-dB and 6.0-dB bandwidths 2.4798617 and 3.4931512 bins, and $w(0) = 5.91 \times 10^{-8}$. Albrecht
+cites "the 7-term Blackman-Harris window" as his reference [3] (pp. 3081 and 3083, and Fig. 3), Solomon [A16], and sets
+his windows against it. The engine's set is presumably Solomon's, whose paper was not read, and [D9] remains its cited
+source.
+
+The user chose to keep that set as code 4 and to add Albrecht's window as code 8, `albrecht7`, listed as "Albrecht
+minimum sidelobe, 7 terms": after the 7-term Blackman-Harris window on the main page and in the Generator page's
+preview, and after the 4-term window in the spectrogram's list. Its coefficients are stored as [A13]'s Table 1 prints
+them, in the engine (`WIN_ALBRECHT7`, `kWindowKinds` = 9), the gateway, the client and `FftDialog.ENBW_BINS`
+(2.6302513170971005 bins); Table 123 gives its row. `dsp_checks.cpp` holds its noise bandwidth to [A13]'s Table 2, and
+`processing_checks.py` its noise bandwidth, coherent gain, scallop loss and highest sidelobe, each to half a unit of the
+last printed digit. `scripts_archive/floor_flicker/albrecht_check.py` repeats them with the catalog's digits; its output
+is in `research_records/floor_flicker/albrecht_check_output.txt`.
 
 ## 64. Filter coefficients from other tools, and an FIR of any shape
 
@@ -13723,13 +13789,16 @@ would test it, and which to make is the user's choice:
   66(1), 51–83 (1978). doi:10.1109/PROC.1978.10837 (the source [A4] gives for the 4-term Blackman-Harris window; the
   paper itself was not read).
 - [A13] H.-H. Albrecht, "A family of cosine-sum windows for high-resolution measurements", Proc. IEEE ICASSP 2001,
-  vol. 5, pp. 3081–3084. doi:10.1109/ICASSP.2001.940309 (not read; no copy at hand).
+  vol. 5, pp. 3081–3084. doi:10.1109/ICASSP.2001.940309 (read from a scan that prints no minus signs; Section 63.8).
 - [A14] H.-H. Albrecht, "Tailoring of Minimum Sidelobe Cosine-Sum Windows for High-Resolution Measurements", The Open
   Signal Processing Journal 3, 20–29 (2010), https://benthamopen.com/DOWNLOAD-PDF/TOSIGPJ-3-20; and H.-H. Albrecht,
   "Tailored Minimum Sidelobe and Minimum Sidelobe Cosine-Sum Windows. A Catalog", Version 1.0, Physikalisch-Technische
   Bundesanstalt, 1 November 2012, doi:10.7795/110.20121022AA (window w-06-00-18046 on p. 161).
 - [A15] G. D'Antona, A. Ferrero, Digital Signal Processing for Measurement Systems: Theory and Applications, Springer,
   2006. doi:10.1007/0-387-28666-7 (cited by [D8] for its flat top, p. 70; not read).
+- [A16] O. M. Solomon Jr., "The use of DFT windows in signal-to-noise ratio and harmonic distortion computations",
+  IEEE Trans. Instrum. Meas. 43(2), 194–199 (1994). doi:10.1109/19.293419 (cited by [A13] as its reference [3] for
+  the 7-term Blackman-Harris window; not read).
 - [D1] Audio Precision, APx515 B Series Audio Analyzer, Installation and Specifications (PDF of 1 April 2025),
   Analog I/O Specifications, pp. 49–50: bandwidth limiting filters, weighting, input equalisation. Read from the
   Internet Archive capture of 6 April 2026.

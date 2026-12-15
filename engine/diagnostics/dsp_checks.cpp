@@ -435,6 +435,8 @@ static void check_windows() {
         {WIN_HFT90D, "HFT90D (Heinzel Eq. 171)", 3.8832, 5e-5},
         {WIN_HFT116D, "HFT116D (Heinzel Eq. 175)", 4.2186, 5e-5},
         {WIN_HFT144D, "HFT144D (Heinzel Eq. 179)", 4.5386, 5e-5},
+        // Albrecht, ICASSP 2001, Table 2, p. 3084, row "7-term", printed to five decimals
+        {WIN_ALBRECHT7, "Albrecht's minimum-sidelobe window, 7 terms (Albrecht, Table 2)", 2.63025, 5e-6},
     };
     const uint32_t n = 8192;
     for (const Ref& r : refs) {

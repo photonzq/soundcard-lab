@@ -21,9 +21,10 @@ struct FftRealD;
 // ---- windows and helpers ------------------------------------------------------------------------------------------------
 
 // The windows by the engine's window code (spectrum.h, WindowKind): rect, hann, blackmanharris (4 terms), flattop
-// (SciPy's), blackmanharris7 (7 terms), hft90d, hft116d, hft144d (Heinzel's flat tops); the coefficients are
+// (SciPy's), blackmanharris7 (7 terms), hft90d, hft116d, hft144d (Heinzel's flat tops), albrecht7 (Albrecht's
+// minimum-sidelobe window, 7 terms); the coefficients are
 // engine/src/spectrum.cpp's, with their sources in processing.cpp and in full in spectrum.cpp.
-constexpr int kProcWindows = 8;
+constexpr int kProcWindows = 9;
 extern const char* const kWindowNames[kProcWindows];
 // Main-lobe half width in bins, the first zero of each window's response (sources in processing.cpp):
 // processing.py, LOBE_HALF_WIDTH.

@@ -44,7 +44,8 @@ const char* const kTraceKeys[] = {"scope",       "spectrum",  "correlation", "me
 // The engine's window codes as the spectrum's info names them (processing.cpp, kWindowNames; filesweb.py's
 // WINDOW_NAMES before it).
 const char* const kWindowCodeNames[] = {"rect",            "hann",   "blackmanharris", "flattop",
-                                        "blackmanharris7", "hft90d", "hft116d",        "hft144d"};
+                                        "blackmanharris7", "hft90d", "hft116d",        "hft144d",
+                                        "albrecht7"};
 constexpr unsigned kWindowCodeCount = sizeof(kWindowCodeNames) / sizeof(kWindowCodeNames[0]);
 
 SnapshotHistory g_history;

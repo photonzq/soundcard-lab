@@ -26,13 +26,17 @@ static const double kPi = 3.14159265358979323846;
 // [S] SciPy 1.18.1, scipy/signal/windows/_windows.py (BSD-3-Clause licence).
 // [K] A. Kapitanov, https://github.com/hukenovs/blackman_harris_win (GPL-3.0 licence), README.md at commit
 //     c40ce8078ebe962a15b3f82b6f933950a98685b7, lines 45 to 51.
+// [A] H.-H. Albrecht, "A family of cosine-sum windows for high-resolution measurements", Proc. IEEE ICASSP 2001,
+//     vol. 5, pp. 3081-3084, doi:10.1109/ICASSP.2001.940309 (a scan that prints no minus signs).
 const char* const kWindowNames[kProcWindows] = {"rect",            "hann",   "blackmanharris", "flattop",
-                                                "blackmanharris7", "hft90d", "hft116d",        "hft144d"};
+                                                "blackmanharris7", "hft90d", "hft116d",        "hft144d",
+                                                "albrecht7"};
 // The first zero of each window's response, in bins: rect [H] Section C.1, p. 30 (1.00); hann C.4, p. 31 (2.00);
 // blackmanharris C.6, p. 33 (4.00); hft90d D.3.3, p. 46 (5.00); hft116d D.3.4, p. 47 (6.00); hft144d D.3.5, p. 47
 // (7.00); flattop and blackmanharris7 the number of terms, 5 and 7: a K-term cosine sum's response vanishes at
-// every whole bin from K on, and for these windows nowhere before (framework_plan.md, Section 63).
-const int kLobeHalfWidth[kProcWindows] = {1, 2, 4, 5, 7, 5, 6, 7};
+// every whole bin from K on, and for these windows nowhere before (framework_plan.md, Section 63); albrecht7 the
+// same, 7, as [A] states (zeros at every whole Q >= G + 1, Section 2, p. 3082).
+const int kLobeHalfWidth[kProcWindows] = {1, 2, 4, 5, 7, 5, 6, 7, 7};
 
 static const double kRect[] = {1.0};  // [H] Section C.1, p. 30, Eq. 55
 static const double kHann[] = {0.5, 0.5};  // [H] Section C.4, p. 31, Eq. 70; [S] hann
@@ -47,8 +51,13 @@ static const double kBH7[] = {0.27105140069342, 0.43329793923448, 0.218122999543
 static const double kHFT90D[] = {1.0, 1.942604, 1.340318, 0.440811, 0.043097};
 static const double kHFT116D[] = {1.0, 1.9575375, 1.4780705, 0.6367431, 0.1228389, 0.0066288};
 static const double kHFT144D[] = {1.0, 1.96760033, 1.57983607, 0.81123644, 0.22583558, 0.02773848, 0.00090360};
-static const double* const kCoefs[kProcWindows] = {kRect, kHann, kBH4, kFlattop, kBH7, kHFT90D, kHFT116D, kHFT144D};
-static const int kTerms[kProcWindows] = {1, 2, 4, 5, 7, 5, 6, 7};
+// Albrecht's minimum-sidelobe window, 7 terms: [A], Table 1, p. 3084, "7-term window", as printed
+static const double kAlbrecht7[] = {2.712203605850388e-001, 4.334446123274422e-001, 2.180041228929303e-001,
+                                    6.578534329560609e-002, 1.076186730534183e-002, 7.700127105808265e-004,
+                                    1.368088305992921e-005};
+static const double* const kCoefs[kProcWindows] = {kRect,   kHann,   kBH4,     kFlattop,  kBH7,
+                                                   kHFT90D, kHFT116D, kHFT144D, kAlbrecht7};
+static const int kTerms[kProcWindows] = {1, 2, 4, 5, 7, 5, 6, 7, 7};
 
 const char* const kAverageModes[4] = {"linear", "exponential", "peak", "none"};
 const char* const kLengths[3] = {"unbounded", "count", "seconds"};

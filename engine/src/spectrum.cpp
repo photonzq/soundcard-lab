@@ -16,6 +16,7 @@ const char* window_name(WindowKind w) {
     case WIN_HFT90D: return "hft90d";
     case WIN_HFT116D: return "hft116d";
     case WIN_HFT144D: return "hft144d";
+    case WIN_ALBRECHT7: return "albrecht-7";
     default: return "unknown";
     }
 }
@@ -43,6 +44,8 @@ static void cosine_sum(const double* a, int terms, uint32_t n, double* w) {
 // [S] SciPy 1.18.1, scipy/signal/windows/_windows.py (BSD-3-Clause licence).
 // [K] A. Kapitanov, https://github.com/hukenovs/blackman_harris_win (GPL-3.0 licence), README.md at commit
 //     c40ce8078ebe962a15b3f82b6f933950a98685b7, lines 45 to 51.
+// [A] H.-H. Albrecht, "A family of cosine-sum windows for high-resolution measurements", Proc. IEEE ICASSP 2001,
+//     vol. 5, pp. 3081-3084, doi:10.1109/ICASSP.2001.940309 (a scan that prints no minus signs).
 bool window_fill_d(WindowKind kind, uint32_t n, double* w) {
     // Hann: [H] Section C.4, p. 31, Eq. 70, w_j = (1 - cos z) / 2; [S] hann, line 876, general_hamming(M, 0.5).
     static const double hann[2] = {0.5, 0.5};
@@ -55,9 +58,11 @@ bool window_fill_d(WindowKind kind, uint32_t n, double* w) {
     // the book). Its ends step: w(0) = a0 - a1 + a2 - a3 + a4 = -4.21051e-4.
     static const double ft[5] = {0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368};
     // Blackman-Harris, 7 terms: [K], "Example: 7-term Blackman-Harris window coefficients", printed with their signs
-    // (a1 = -0.43329793923448, ...) and "up to 180 dB side lobe level". Usually credited to H.-H. Albrecht, "A family
-    // of cosine-sum windows for high-resolution measurements", Proc. IEEE ICASSP 2001, vol. 5, pp. 3081-3084,
-    // doi:10.1109/ICASSP.2001.940309 (not checked against that paper).
+    // (a1 = -0.43329793923448, ...) and "up to 180 dB side lobe level"; its highest sidelobe is -180.05 dB at
+    // 7.29 bins (framework_plan.md, Section 63). It is not Albrecht's minimum-sidelobe window (albrecht7 below):
+    // [A] cites "the 7-term Blackman-Harris window" as its reference [3], O. M. Solomon Jr., "The use of DFT
+    // windows in signal-to-noise ratio and harmonic distortion computations", IEEE Trans. Instrum. Meas. 43(2),
+    // 194-199 (1994), doi:10.1109/19.293419, which was not read.
     static const double bh7[7] = {0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803,
                                   0.01081174209837, 0.00077658482522, 0.00001388721735};
     // Heinzel's flat tops, continuous at the ends (1 + sum c_k = 0, [H] Eq. 161, p. 45, so the sidelobes fall as
@@ -69,6 +74,17 @@ bool window_fill_d(WindowKind kind, uint32_t n, double* w) {
     static const double hft116d[6] = {1.0, 1.9575375, 1.4780705, 0.6367431, 0.1228389, 0.0066288};
     static const double hft144d[7] = {1.0,        1.96760033, 1.57983607, 0.81123644,
                                       0.22583558, 0.02773848, 0.00090360};
+    // Albrecht's minimum-sidelobe window, 7 terms: [A], Table 1, p. 3084, "7-term window", A_0 to A_6 as printed, for
+    // w(t) = sum_p (-1)^p A_p cos(2 pi p t / T_w), [A] Eq. (1), p. 3081, so a_k = A_k (the scan prints "( 1)^p": its
+    // minus signs are lost, and framework_plan.md, Section 63, derives them back). [A], Table 2, p. 3084, row "7-term":
+    // highest sidelobe -180.468 dB, coherent gain -11.33355 dB, scallop loss 0.48523 dB, ENBW 2.63025 bins (the dB
+    // values printed without their minus signs); its zeros lie at every whole Q >= G + 1 = 7 bins ([A], Section 2,
+    // p. 3082). The same digits to 15 places: H.-H. Albrecht, "Tailored Minimum Sidelobe and Minimum Sidelobe
+    // Cosine-Sum Windows. A Catalog", Version 1.0, PTB (2012), doi:10.7795/110.20121022AA, p. 161, window
+    // w-06-00-18046.
+    static const double albrecht7[7] = {2.712203605850388e-001, 4.334446123274422e-001, 2.180041228929303e-001,
+                                        6.578534329560609e-002, 1.076186730534183e-002, 7.700127105808265e-004,
+                                        1.368088305992921e-005};
     switch (kind) {
     case WIN_RECT:  // [H] Section C.1, p. 30, Eq. 55: w_j = 1
         for (uint32_t i = 0; i < n; ++i) w[i] = 1.0;
@@ -80,6 +96,7 @@ bool window_fill_d(WindowKind kind, uint32_t n, double* w) {
     case WIN_HFT90D: cosine_sum(hft90d, 5, n, w); return true;
     case WIN_HFT116D: cosine_sum(hft116d, 6, n, w); return true;
     case WIN_HFT144D: cosine_sum(hft144d, 7, n, w); return true;
+    case WIN_ALBRECHT7: cosine_sum(albrecht7, 7, n, w); return true;
     default: return false;
     }
 }

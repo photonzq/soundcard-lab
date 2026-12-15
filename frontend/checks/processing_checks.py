@@ -845,6 +845,23 @@ def check_window_sources():
     for kind in ("hft90d", "hft116d", "hft144d"):
         check(f"{kind}: w(0) = sum (-1)^k a_k, 0 for a continuous end (Heinzel Eq. 161)",
               sum((-1) ** k * ak for k, ak in enumerate(WINDOWS[kind])), 0.0, 1e-12)
+    # Albrecht's minimum-sidelobe window, 7 terms: Table 2 of H.-H. Albrecht, ICASSP 2001 (p. 3084, row "7-term", the
+    # dB values printed without their minus signs) against its Table 1 coefficients, through the noise bandwidth and
+    # the response of framework_plan.md, Section 63; to half a unit of the last printed digit.
+    a7 = WINDOWS["albrecht7"]
+    p7 = np.arange(len(a7))
+
+    def r7(q):
+        q = np.atleast_1d(np.asarray(q, dtype=float))
+        terms = ((-1.0) ** p7 * np.asarray(a7))[None, :] * q[:, None] / (q[:, None] ** 2 - p7[None, :] ** 2)
+        return np.abs(np.sin(np.pi * q) / np.pi * np.sum(terms, axis=1)) / a7[0]
+
+    check("albrecht7: NENBW against Albrecht's Table 2 (bins)", window_enbw_bins("albrecht7"), 2.63025, 5e-6)
+    check("albrecht7: coherent gain, 20 log10 A_0, against Table 2 (dB)", 20 * math.log10(a7[0]), -11.33355, 5e-6)
+    check("albrecht7: scallop loss at half a bin against Table 2 (dB)", float(-20 * np.log10(r7(0.5)[0])), 0.48523,
+          5e-6)
+    check("albrecht7: highest sidelobe from 7 to 60 bins against Table 2 (dB)",
+          float(20 * np.log10(r7(np.arange(7.0005, 60.0, 1e-3)).max())), -180.468, 5e-4)
     # The first zero: the window's response over one period (the limit of a long transform),
     # W(f) = sin(pi f) / pi * sum_m c_m f / (f^2 - m^2), c_m = (-1)^m a_m / a_0, is positive from 0 to the lobe half
     # width and changes sign there.
@@ -884,7 +901,7 @@ def check_window_sources():
     sw = source("gateway/src/sweep_calc.cpp")
     pairs = {"hann": ("hann", "kHann"), "blackmanharris": ("bh", "kBH4"), "flattop": ("ft", "kFlattop"),
              "blackmanharris7": ("bh7", "kBH7"), "hft90d": ("hft90d", "kHFT90D"), "hft116d": ("hft116d", "kHFT116D"),
-             "hft144d": ("hft144d", "kHFT144D")}
+             "hft144d": ("hft144d", "kHFT144D"), "albrecht7": ("albrecht7", "kAlbrecht7")}
     for kind, (e, g) in pairs.items():
         check(f"{kind}: the engine's, the gateway's and the client's coefficients are equal (1 = yes)",
               float(array(eng, e) == array(gw, g) == tuple(WINDOWS[kind])), 1.0, 0.0)

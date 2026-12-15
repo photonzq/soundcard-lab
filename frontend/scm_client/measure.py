@@ -11,8 +11,8 @@ import numpy as np
 
 # Main-lobe half width in bins of the windows, by the engine's window code, the first zero of each window's response
 # (sources in processing.py, LOBE_HALF_WIDTH): rectangular, Hann, Blackman-Harris (4 terms), SciPy's flat top
-# (5 terms), Blackman-Harris (7 terms), HFT90D, HFT116D, HFT144D.
-LOBE_BY_CODE = {0: 1, 1: 2, 2: 4, 3: 5, 4: 7, 5: 5, 6: 6, 7: 7}
+# (5 terms), Blackman-Harris (7 terms), HFT90D, HFT116D, HFT144D, Albrecht's minimum-sidelobe window (7 terms).
+LOBE_BY_CODE = {0: 1, 1: 2, 2: 4, 3: 5, 4: 7, 5: 5, 6: 6, 7: 7, 8: 7}
 
 
 def _db(x):
