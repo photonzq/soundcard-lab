@@ -19,12 +19,16 @@ For every record it also looks for lasting steps in the phase, as for the level,
 slip of the output against the input by two USB packets would make (Eqs. 258 and 259 of the plan: 48 frames at
 192 kHz, -90 degrees at 1 kHz), and writes a fourth figure:
   framework_lockin_stab_phase: the phase of each input and their difference over the whole record
-Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix [setup note]]]
+Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix [setup note]]] [--minute-figure N]
       (default: ../research_records/lockin_stability/lockin_stream-20261212-231246.csv, figures without suffix)
       The record's length is taken from the data; with a suffix the figures are written as
       framework_lockin_stab_<kind>_<suffix>, so that another record does not overwrite the first one's. The setup
       note, lines separated by "|", replaces the first record's in the figures, whose inputs are then named
-      Input 1 and Input 2 without the first record's channels.
+      Input 1 and Input 2 without the first record's channels. --minute-figure gives the plan's number of the figure
+      that draws this record's minute, which the record figure's notes name (default 149, the first record's).
+      The plan's records: the first, no arguments; the lower volume (Figures 150a to 150c), lockin_stream-20261213-
+      013543.csv lowgain --minute-figure 150c; the record at 192 kHz (Figures 165 to 168), lockin_stream-20261213-
+      175153.csv e2x2_192k "Topping E2x2 at 192 kHz, exclusive|1 kHz from the program's pages" --minute-figure 167.
 """
 import json
 import math
@@ -174,11 +178,19 @@ def load(path):
 
 def main():
     global SUFFIX
-    csv = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_CSV
-    SUFFIX = sys.argv[2] if len(sys.argv) > 2 else ""
+    args = sys.argv[1:]
+    # the plan's number of the figure that draws this record's minute, named in the record figure's notes: the first
+    # record's is Figure 149; another record's is given with --minute-figure
+    minute_figure = "149"
+    if "--minute-figure" in args:
+        k = args.index("--minute-figure")
+        minute_figure = args[k + 1]
+        del args[k:k + 2]
+    csv = Path(args[0]) if len(args) > 0 else DEFAULT_CSV
+    SUFFIX = args[1] if len(args) > 1 else ""
     # the first record's setup (Section 53), or the one given for another record
-    if len(sys.argv) > 3:
-        setup = sys.argv[3].split("|")
+    if len(args) > 2:
+        setup = args[2].split("|")
         lab1, lab2 = "Input 1", "Input 2"
     else:
         setup = ["Topping E2x2: headphone output", "to the instrument inputs, 1 kHz"]
@@ -448,7 +460,7 @@ def main():
         r"Lock-in: $\tau$ = 0.1 s, 4 sections, 10 Sa/s",
         f"Drift: {drift['input 1'] * 3600e6:+.0f} and {drift['input 2'] * 3600e6:+.0f} ppm/h,",
         f"ratio {drift['ratio'] * 3600e6:+.0f} ppm/h",
-        "Shaded: the minute of Figure 149"])
+        f"Shaded: the minute of Figure {minute_figure}"])
     export(fig, "framework_lockin_stab_record")
 
     # ---- Figure 149: one minute, baseline removed --------------------------------------------------------------------
@@ -463,7 +475,7 @@ def main():
     lim = 8.0
     l1w, l2w = line_removed(Y[1]), line_removed(Y[2])
     p1w, p2w = line_removed(TH[1]), line_removed(TH[2])
-    print(f"\nThe minute of Figure 149 (t = {w0:.0f} to {w1:.0f} s, record {w0 - t[0]:.1f} to {w1 - t[0]:.1f} s), each trace "
+    print(f"\nThe minute of Figure {minute_figure} (t = {w0:.0f} to {w1:.0f} s, record {w0 - t[0]:.1f} to {w1 - t[0]:.1f} s), each trace "
           f"with its own straight line removed: level rms {l1w.std() * 1e6:.2f} and {l2w.std() * 1e6:.2f} ppm, peak to peak "
           f"{np.ptp(l1w) * 1e6:.1f} and {np.ptp(l2w) * 1e6:.1f} ppm; phase rms {p1w.std() * 1e9:.0f} and {p2w.std() * 1e9:.0f} "
           f"nrad, peak to peak {np.ptp(p1w) * 1e9:.0f} and {np.ptp(p2w) * 1e9:.0f} nrad")
