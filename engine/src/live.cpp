@@ -79,6 +79,7 @@ void live_free(Live* L) {
     std::free(L->cross);
     if (L->welch_ready) welch_free(&L->welch);
     persist_free(&L->persist);
+    persist_free(&L->xy);
     if (L->savg_ready) scope_average_free(&L->savg);
     std::free(L->savg_rec);
     std::free(L->savg_out);
@@ -147,6 +148,39 @@ bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double 
     L->persist_last_fade = 1.0;
     L->persist_tag = tag;
     L->persist_lost = 0;
+    return true;
+}
+
+bool live_xy_persist_init(Live* L, uint32_t slot) {
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
+    if (slot >= h->slot_count || h->slots[slot].kind != RES_XY_PERSIST || h->slots[slot].max_channels < 1 ||
+        h->slots[slot].max_points < kPersistMaxWidth * kPersistMaxHeight / 4)
+        return false;
+    L->xy_slot = slot;
+    L->xy_ready = true;
+    return true;
+}
+
+bool live_set_xy_persist(Live* L, const PersistConfig* cfg, double rate_hz, double tag) {
+    if (!L->xy_ready) return false;
+    if (!(cfg->flags & PERSIST_ON)) {
+        const uint32_t generation = L->xy.generation;
+        persist_free(&L->xy);  // the buffer (up to 10 MB) goes when the picture is off
+        L->xy.generation = generation + 1;
+        L->xy_on = false;
+        L->xy_tag = tag;
+        return true;
+    }
+    if (!(rate_hz >= 0.5 && rate_hz <= 100.0) || !(cfg->flags & PERSIST_XY)) return false;
+    PersistConfig c = *cfg;
+    c.flags |= PERSIST_PER_SAMPLE | PERSIST_SECONDS;  // the X-Y picture counts each interval, its length in seconds
+    if (!persist_set(&L->xy, &c, L->channels)) return false;
+    L->xy_on = true;
+    L->xy_every = static_cast<uint64_t>(L->fs / rate_hz);
+    if (L->xy_every == 0) L->xy_every = 1;
+    L->xy_due = true;
+    L->xy_dirty = false;
+    L->xy_tag = tag;
     return true;
 }
 
@@ -706,6 +740,43 @@ static void publish_persist(Live* L, uint64_t newest) {
     L->persist_last_fade = fade;
 }
 
+// The X-Y picture: one picture of W H bytes, then the metadata at byte 152 (PersistResultInfo), as publish_persist
+// writes them; x0 and dx give X's range, the left of the first column and the width of one (FS).
+static void publish_xy_persist(Live* L, uint64_t newest) {
+    const Persist* p = &L->xy;
+    const uint32_t W = p->cfg.width, H = p->cfg.height;
+    const double fade = persist_fade(p, static_cast<double>(newest) / L->fs);
+    ResultBuffer* b = results_begin(L->res, L->xy_slot);
+    persist_encode(p, 0, 1.0, reinterpret_cast<uint8_t*>(results_values(b)));
+    b->kind = RES_XY_PERSIST;
+    b->channels = 1;
+    b->points = W * H / 4;
+    b->flags = L->filtered_active ? RESF_FILTERED : 0u;
+    b->first_index = 0;
+    b->end_index = p->last_end;
+    b->trigger_time = 0.0;
+    b->x0 = p->cfg.x_min;
+    b->dx = (static_cast<double>(p->cfg.x_max) - p->cfg.x_min) / W;
+    b->sample_rate = L->fs;
+    b->trigger_channel = 0;
+    b->trace_frames = 0;
+    PersistResultInfo info = {};
+    info.width = W;
+    info.height = H;
+    info.flags = p->cfg.flags;
+    info.generation = p->generation;
+    info.records = p->records;
+    info.length = p->cfg.length > 0.0 ? p->cfg.length : 0.0;
+    info.fade = fade;
+    info.tag = L->xy_tag;
+    persist_rows(p, &info.first_row, &info.end_row);
+    std::memcpy(reinterpret_cast<uint8_t*>(b) + 152, &info, sizeof(info));
+    results_publish(L->res, L->xy_slot, b);
+    L->xy_last = newest;
+    L->xy_due = false;
+    L->xy_dirty = false;
+}
+
 static void queue_triggered_spectrum(Live* L, const ScopeTrace& trace) {
     if (!trace.triggered || !L->spectrum_on || !L->welch_ready || !L->spectrum_triggered || L->trig_spec_pending)
         return;
@@ -756,6 +827,10 @@ uint32_t live_poll(Live* L) {
             welch_feed(&L->welch, data, pc->frames, pc->first_index);
         }
         if (L->lockin_on && !L->raw_separate) lockin_piece(L, data, pc);
+        // the X-Y picture: every frame, the piece joined to the one before unless a break lies between them
+        if (L->xy_on && persist_add_xy(&L->xy, data, ch, pc->first_index, pc->frames,
+                                       static_cast<double>(pc->first_index + pc->frames) / L->fs, !pc->after_break))
+            L->xy_dirty = true;
         if (L->meters_on && meters_feed(&L->meters, data, pc->first_index, pc->frames, pc->after_break) > 0) {
             publish_meters(L);
             ++published;
@@ -836,6 +911,14 @@ uint32_t live_poll(Live* L) {
             if (on_schedule) L->persist_last = due_at;
             ++published;
         }
+    }
+    if (L->xy_on && (L->xy_due || (L->xy_dirty && newest >= L->xy_last + L->xy_every))) {
+        // the scope persistence's schedule (above): the next picture due one interval after this one was due
+        const bool on_schedule = !L->xy_due && newest < L->xy_last + 2 * L->xy_every;
+        const uint64_t due_at = L->xy_last + L->xy_every;
+        publish_xy_persist(L, newest);
+        if (on_schedule) L->xy_last = due_at;
+        ++published;
     }
     if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && L->trig_spec_pending) {
         const uint32_t nfft = L->welch.cfg.nfft;

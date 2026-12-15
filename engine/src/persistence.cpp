@@ -131,8 +131,14 @@ bool persist_set(Persist* p, const PersistConfig* cfg, uint32_t stream_channels)
     if (cfg->width < kPersistMinSize || cfg->width > kPersistMaxWidth || cfg->width % 4 != 0 ||
         cfg->height < kPersistMinSize || cfg->height > kPersistMaxHeight || !std::isfinite(cfg->length))
         return false;
-    const uint32_t ch = stream_channels < kPersistMaxChannels ? stream_channels : kPersistMaxChannels;
+    const bool xy = (cfg->flags & PERSIST_XY) != 0;
+    // an X-Y picture is one picture of two of the stream's channels, its range along x and its range along y
+    const uint32_t ch = xy ? (stream_channels > 0 ? 1u : 0u)
+                           : (stream_channels < kPersistMaxChannels ? stream_channels : kPersistMaxChannels);
     if (ch == 0) return false;
+    if (xy && (cfg->x_channel >= stream_channels || cfg->y_channel >= stream_channels || !(cfg->x_min < cfg->x_max) ||
+               !std::isfinite(cfg->x_min) || !std::isfinite(cfg->x_max)))
+        return false;
     for (uint32_t c = 0; c < ch; ++c)
         if (!(cfg->y_min[c] < cfg->y_max[c]) || !std::isfinite(cfg->y_min[c]) || !std::isfinite(cfg->y_max[c]))
             return false;
@@ -165,6 +171,7 @@ void persist_clear(Persist* p) {
     p->u0 = p->last_u = 0.0;
     p->records = p->skipped = 0;
     p->last_end = 0;
+    p->xy_have_last = false;
     ++p->generation;
 }
 
@@ -230,6 +237,59 @@ bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t firs
     p->last_end = first_index + n;
     p->last_u = u;
     ++p->records;
+    return true;
+}
+
+bool persist_add_xy(Persist* p, const float* frames, uint32_t stride, uint64_t first_index, uint64_t n, double u,
+                    bool joined) {
+    if (!p->hits || n == 0 || !(p->cfg.flags & PERSIST_XY)) return false;
+    const bool join = joined && p->xy_have_last && first_index == p->last_end;
+    const uint64_t m = n + (join ? 1 : 0);  // with the latest frame before the run, so that the line goes on
+    if (m > p->coord_frames) {
+        if (m > SIZE_MAX / (2 * sizeof(double))) return false;
+        auto* coords = static_cast<double*>(std::realloc(p->coords, 2 * sizeof(double) * m));
+        if (!coords) return false;
+        p->coords = coords;
+        p->coord_frames = m;
+    }
+    if (!p->have_u0) {
+        p->u0 = u;
+        p->have_u0 = true;
+    }
+    double e = p->lambda * (u - p->u0);
+    if (e > kRescaleExponent) {  // as in persist_add: every hit rescaled to the new origin, the shares kept
+        const double f = std::exp(-e);
+        auto& area = p->extent[0];
+        for (uint64_t i = area.first * p->cfg.width; i < area.end * p->cfg.width; ++i) p->hits[i] *= f;
+        area.peak *= f;
+        p->u0 = u;
+        e = 0.0;
+    }
+    const double w = std::exp(e);
+    // Columns: channel X's level from the left of its range; rows: channel Y's from the top of its range (Eq. 274).
+    const double xscale = p->cfg.width / (static_cast<double>(p->cfg.x_max) - p->cfg.x_min);
+    const double yscale = p->cfg.height / (static_cast<double>(p->cfg.y_max[0]) - p->cfg.y_min[0]);
+    const double left = p->cfg.x_min, top = p->cfg.y_max[0];
+    double* xs = p->coords;
+    double* ys = xs + m;
+    uint64_t k = 0;
+    if (join) {
+        xs[0] = p->xy_last_x;
+        ys[0] = p->xy_last_y;
+        k = 1;
+    }
+    const uint32_t cx = p->cfg.x_channel, cy = p->cfg.y_channel;
+    for (uint64_t j = 0; j < n; ++j, ++k) {
+        xs[k] = (frames[j * stride + cx] - left) * xscale;
+        ys[k] = (top - frames[j * stride + cy]) * yscale;
+    }
+    add_per_sample(p, p->hits, &p->extent[0], xs, ys, m, w);
+    p->xy_last_x = xs[m - 1];
+    p->xy_last_y = ys[m - 1];
+    p->xy_have_last = true;
+    p->last_end = first_index + n;
+    p->last_u = u;
+    p->records += n;  // an X-Y picture counts frames
     return true;
 }
 

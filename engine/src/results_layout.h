@@ -24,15 +24,16 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // Version 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan
 // Section 45. Version 5 added slot 9 (the scope's triggered average at full rate) after the others, plan Section 52.
 // Version 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), so that a run
-// may have any number of points, plan Section 57.
-constexpr uint32_t kResultsLayoutVersion = 6;
-constexpr uint32_t kMaxResultSlots = 10;
+// may have any number of points, plan Section 57. Version 7 added slot 10 (the X-Y picture, kind 11) after the others,
+// plan Section 76.7.
+constexpr uint32_t kResultsLayoutVersion = 7;
+constexpr uint32_t kMaxResultSlots = 11;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
                              RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9,
-                             RES_SCOPE_AVG = 10 };
+                             RES_SCOPE_AVG = 10, RES_XY_PERSIST = 11 };
 // RES_RESPONSE (slot 3): a window of the stepped-sine table, at most kFraWindowColumns of its columns (points) from
 // FraResultInfo::first_column; the table itself has no limit (plan Section 57).
 constexpr uint32_t kFraWindowColumns = 128;
@@ -64,6 +65,11 @@ constexpr uint32_t kHarmonicsSlot = 8;
 // average runs, at most ten times a second. ScopeResultInfo sits at byte 152 of its buffer header, as of the
 // scope's results (slot 0).
 constexpr uint32_t kScopeAvgSlot = 9;
+// RES_XY_PERSIST (slot 10): the X-Y picture (persistence.h, PERSIST_XY; interfaces.md, Section 33.5), the colour
+// grading of the X-Y window: one picture of W H bytes as the persistence slot holds a channel's, points W H / 4, x0
+// the left of X's range and dx the width of one column (FS), the metadata PersistResultInfo with records the frames
+// counted, skipped and dropped 0.
+constexpr uint32_t kXyPersistSlot = 10;
 constexpr uint32_t kHarmonicsColumns = 25;
 enum HarmonicsColumn : uint32_t {
     HC_VALID = 0,      // 1 if the row holds a result of this request, else 0 (and the whole row 0)

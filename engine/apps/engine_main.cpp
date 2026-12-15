@@ -82,6 +82,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_SPECTRUM_CROSS: return "SPECTRUM_CROSS";
     case CMD_SPECTRUM_HOLD: return "SPECTRUM_HOLD";
     case CMD_PERSIST_SET: return "PERSIST_SET";
+    case CMD_XY_PERSIST_SET: return "XY_PERSIST_SET";
     case CMD_SCOPE_AVERAGE: return "SCOPE_AVERAGE";
     case CMD_SOURCE_SET: return "SOURCE_SET";
     case CMD_SOURCE_OFF: return "SOURCE_OFF";
@@ -898,6 +899,9 @@ int main(int argc, char** argv) {
         persist_keep.y_max[c] = 1.0f;
     }
     double persist_rate = 10.0, persist_tag = 0.0;
+    // The X-Y picture as the last XY_PERSIST_SET left it, set again after a reopen of the input (Section 33.5).
+    PersistConfig xy_keep = {};
+    double xy_rate = 10.0, xy_tag = 0.0;
     // The scope's triggered average as the last SCOPE_AVERAGE left it, set again after a reopen (Section 52).
     struct {
         ScopeAverageMode mode = SAVG_OFF;
@@ -1038,6 +1042,10 @@ int main(int argc, char** argv) {
             std::printf("scope persistence could not be set up\n");
         else if ((persist_keep.flags & PERSIST_ON) && !live_set_persist(&live, &persist_keep, persist_rate, persist_tag))
             std::printf("scope persistence could not be set again\n");
+        if (!live_xy_persist_init(&live, kXyPersistSlot))  // the X-Y picture (Section 33.5)
+            std::printf("X-Y picture could not be set up\n");
+        else if ((xy_keep.flags & PERSIST_ON) && !live_set_xy_persist(&live, &xy_keep, xy_rate, xy_tag))
+            std::printf("X-Y picture could not be set again (its channels may be gone)\n");
         if (!live_savg_init(&live, kScopeAvgSlot))  // the scope's triggered average (Section 52)
             std::printf("scope average could not be set up\n");
         else if (savg_keep.mode != SAVG_OFF && !live_scope_average(&live, savg_keep.mode, savg_keep.count))
@@ -1448,6 +1456,67 @@ int main(int argc, char** argv) {
                 persist_tag = r->args[4];
                 r->results[0] = static_cast<double>(live.persist.generation);
                 reply(r, 0, (c.flags & PERSIST_ON) ? "persistence set" : "persistence off");
+                break;
+            }
+            case CMD_XY_PERSIST_SET: {
+                if (!live_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                PersistConfig c = {};
+                c.width = static_cast<uint32_t>(r->iargs[0]);
+                c.height = static_cast<uint32_t>(r->iargs[1]);
+                c.flags = (static_cast<uint32_t>(r->iargs[2]) & PERSIST_ON) ? (PERSIST_ON | PERSIST_XY) : 0u;
+                c.length = r->args[0];
+                const double rate = r->args[1] > 0.0 ? r->args[1] : 10.0;
+                const int64_t pair = r->iargs[3];
+                c.x_channel = static_cast<uint32_t>(pair & 255);
+                c.y_channel = static_cast<uint32_t>((pair >> 8) & 255);
+                c.x_min = static_cast<float>(r->args[2]);
+                c.x_max = static_cast<float>(r->args[3]);
+                c.y_min[0] = static_cast<float>(r->args[5]);
+                c.y_max[0] = static_cast<float>(r->args[6]);
+                if (c.flags & PERSIST_ON) {
+                    if (c.width < kPersistMinSize || c.width > kPersistMaxWidth || c.width % 4 != 0 ||
+                        c.height < kPersistMinSize || c.height > kPersistMaxHeight) {
+                        DETAIL("requested: %u x %u pixels; allowed: width %u to %u in steps of 4, height %u to %u",
+                               c.width, c.height, kPersistMinSize, kPersistMaxWidth, kPersistMinSize,
+                               kPersistMaxHeight);
+                        fail(r, &status, 3, "X-Y picture size out of range");
+                        break;
+                    }
+                    if (!std::isfinite(c.length)) {
+                        fail(r, &status, 3, "X-Y picture length not a number");
+                        break;
+                    }
+                    if (!(rate >= 0.5 && rate <= 100.0)) {
+                        DETAIL("requested: %g pictures per second; allowed: 0.5 to 100", rate);
+                        fail(r, &status, 3, "X-Y picture rate out of range");
+                        break;
+                    }
+                    if (pair < 0 || c.x_channel >= live.channels || c.y_channel >= live.channels) {
+                        DETAIL("requested: channels %u and %u; the stream has %u", c.x_channel + 1, c.y_channel + 1,
+                               live.channels);
+                        fail(r, &status, 3, "X-Y picture channel not in the stream");
+                        break;
+                    }
+                    if (!(r->args[2] < r->args[3] && std::isfinite(r->args[2]) && std::isfinite(r->args[3]) &&
+                          r->args[5] < r->args[6] && std::isfinite(r->args[5]) && std::isfinite(r->args[6]))) {
+                        DETAIL("requested: X %g to %g, Y %g to %g FS; each lower value must be below its upper",
+                               r->args[2], r->args[3], r->args[5], r->args[6]);
+                        fail(r, &status, 3, "X-Y picture range empty");
+                        break;
+                    }
+                }
+                if (!live_set_xy_persist(&live, &c, rate, r->args[4])) {
+                    fail(r, &status, 3, "X-Y picture could not be set (memory or slot)");
+                    break;
+                }
+                xy_keep = c;
+                xy_rate = rate;
+                xy_tag = r->args[4];
+                r->results[0] = static_cast<double>(live.xy.generation);
+                reply(r, 0, (c.flags & PERSIST_ON) ? "X-Y picture set" : "X-Y picture off");
                 break;
             }
             case CMD_SCOPE_AVERAGE: {

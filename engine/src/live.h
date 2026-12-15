@@ -97,6 +97,17 @@ struct Live {
     double persist_last_fade;    // the fade of the latest snapshot
     double persist_tag;          // the client's number for its latest setting
     uint64_t persist_lost;       // traces not counted because their frames were overwritten or contain a break
+    // The X-Y picture (persistence.h, PERSIST_XY; interfaces.md, Section 33.5): every piece of input added, its own
+    // slot, its pictures on the persistence's schedule.
+    bool xy_ready;               // the slot exists (live_xy_persist_init)
+    bool xy_on;
+    Persist xy;
+    uint32_t xy_slot;
+    uint64_t xy_every;           // frames of capture between pictures
+    uint64_t xy_last;            // capture index of the latest picture
+    bool xy_due;                 // a picture goes out at the next poll, whatever the rate (after a setting)
+    bool xy_dirty;               // frames added since the latest picture
+    double xy_tag;               // the client's number for its latest setting
     // The scope's triggered average (scope_average.h; plan Section 52): the triggers wait in a queue until the frames
     // their record needs (kAvgHalf beyond the trace's end) have arrived.
     bool savg_ready;             // the slot and the buffers exist (live_savg_init)
@@ -192,12 +203,19 @@ void live_scope_average_hold(Live* L, bool held);
 void live_scope_average_restart(Live* L);
 bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double tag);
 
+// The X-Y picture (interfaces.md, Section 33.5): live_xy_persist_init checks the slot (kind RES_XY_PERSIST, room for
+// the largest picture); live_set_xy_persist takes the settings (PERSIST_ON and PERSIST_XY in cfg->flags; without
+// PERSIST_ON it is off and its buffers freed), clears the picture and publishes it at the next poll and then at most
+// rate_hz times a second of capture while frames are added; false for settings out of range or a slot not found.
+bool live_xy_persist_init(Live* L, uint32_t slot);
+bool live_set_xy_persist(Live* L, const PersistConfig* cfg, double rate_hz, double tag);
+
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
 
 // Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence and the
 // harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h).
-constexpr uint32_t kLiveSlots = 10;
+constexpr uint32_t kLiveSlots = 11;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
@@ -214,4 +232,5 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[kHarmonicsSlot] = {RES_HARMONICS, stream_slot, channels, 2 * kHarmonicsColumns, "harmonics"};
     out[kScopeAvgSlot] = {RES_SCOPE_AVG, stream_slot, channels, max_trace_frames > 0 ? max_trace_frames : max_scope_points,
                           "scope_average"};
+    out[kXyPersistSlot] = {RES_XY_PERSIST, stream_slot, 1, kPersistMaxWidth * kPersistMaxHeight / 4, "xy_persist"};
 }

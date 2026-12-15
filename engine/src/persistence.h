@@ -21,6 +21,12 @@
 //
 // Traces that overlap the trace counted before them are skipped, so that a sample is never counted twice (the
 // scope's triggered traces do not overlap; free-running and automatic ones can).
+//
+// The X-Y picture (PERSIST_XY; framework_plan.md, Section 76.7; interfaces.md, Section 33.5) is one picture of two
+// channels against each other, the colour grading of the X-Y window: every frame of the stream is added, with its
+// column from channel X's value over x_min .. x_max and its row from channel Y's over y_min[0] .. y_max[0], by the
+// per-sample rule, each run of frames joined to the run before when it follows on without a break. It needs no
+// trigger and no trace; its length is in seconds of capture (or infinite).
 #pragma once
 
 #include <cstdint>
@@ -34,6 +40,7 @@ enum PersistFlags : uint32_t {
     PERSIST_ON = 1u << 0,
     PERSIST_PER_SAMPLE = 1u << 1,  // count each sample interval along its line, not each trace once per pixel
     PERSIST_SECONDS = 1u << 2,     // `length` in seconds of capture time, not in records
+    PERSIST_XY = 1u << 3,          // one picture of channel y_channel against x_channel, every frame (persist_add_xy)
 };
 
 struct PersistConfig {
@@ -42,6 +49,10 @@ struct PersistConfig {
     double length;           // records or seconds after which one hit has faded to 1/255; 0 or less: infinite
     float y_min[kPersistMaxChannels];  // the level range of each channel's rows, full scale = 1
     float y_max[kPersistMaxChannels];
+    // PERSIST_XY: the channels along the columns and the rows, and the columns' range (FS); the rows' range is
+    // y_min[0] .. y_max[0]
+    uint32_t x_channel, y_channel;
+    float x_min, x_max;
 };
 
 // Half-open row range touched since the last clear. Decay cannot create hits in empty rows.
@@ -68,10 +79,13 @@ struct Persist {
     uint64_t skipped;     // traces not counted because they overlapped the one before
     uint64_t last_end;    // index after the latest trace counted
     uint32_t generation;  // incremented by every set and every clear
+    bool xy_have_last;    // PERSIST_XY: the latest frame's column and row, to join the next run to it
+    double xy_last_x, xy_last_y;
 };
 
 // Take new settings (the buffers are cleared); false, with nothing changed, when they are out of range: width and
-// height within kPersistMinSize .. kPersistMax*, width a multiple of 4, y_min < y_max for every channel.
+// height within kPersistMinSize .. kPersistMax*, width a multiple of 4, y_min < y_max for every channel. With
+// PERSIST_XY one picture: x_channel and y_channel among the stream's channels, x_min < x_max, y_min[0] < y_max[0].
 bool persist_set(Persist* p, const PersistConfig* cfg, uint32_t stream_channels);
 void persist_clear(Persist* p);
 void persist_free(Persist* p);
@@ -82,6 +96,13 @@ void persist_free(Persist* p);
 // the one counted before it and is skipped.
 bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t first_index, uint64_t n, double trigger_time,
                  uint64_t pre_frames, uint64_t span, double fs);
+
+// PERSIST_XY: add a run of n frames (frames[i * stride + c] for channel c), its first at input index first_index,
+// at capture time u seconds (the weight's position; the run's end). The run is joined to the latest frame added when
+// it follows it (first_index is the index after it) and `joined` holds, so that the line between two runs is drawn
+// as within one. Returns false when the picture is not an X-Y one or has no buffer.
+bool persist_add_xy(Persist* p, const float* frames, uint32_t stride, uint64_t first_index, uint64_t n, double u,
+                    bool joined);
 
 // The fade of the whole picture at capture time now_s (seconds): 1 in records, exp(-lambda * (now - u_last)) in
 // seconds.

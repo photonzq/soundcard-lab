@@ -374,7 +374,7 @@ bool results_read_slot(const ResultsMap* r, const char* slot, uint64_t newer_tha
         uint64_t n = ch * pts;
         const uint64_t limit = wide ? cap / 2 : cap;
         if (n > limit) n = limit;
-        const uint64_t bytes = kind == RES_PERSIST ? 4 * n : (wide ? 8 : 4) * n;
+        const uint64_t bytes = (kind == RES_PERSIST || kind == RES_XY_PERSIST) ? 4 * n : (wide ? 8 : 4) * n;
         out->values.resize(static_cast<size_t>(bytes));
         if (bytes) std::memcpy(out->values.data(), b + kResultBufferHeaderBytes, static_cast<size_t>(bytes));
         std::atomic_thread_fence(std::memory_order_acquire);

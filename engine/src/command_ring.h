@@ -38,6 +38,11 @@ enum CommandCode : uint32_t {
     // 3 start again), iargs[1] mode (0 off, 1 linear, 2 exponential), iargs[2] count (linear: records in a complete
     // average, 0 until stopped; exponential: the time constant in records, at least 1).
     CMD_SCOPE_AVERAGE = 48,
+    // The X-Y picture, the colour grading of the X-Y window (interfaces.md, Section 33.5): iargs[0] width, [1] height
+    // (pixels), [2] flags (bit 0 on), [3] the channels, x + 256 y; args[0] the length in seconds (0 or less:
+    // infinite), [1] pictures per second of capture, [2] and [3] X's range, [4] a tag the pictures carry back,
+    // [5] and [6] Y's range (FS).
+    CMD_XY_PERSIST_SET = 49,
     // The generator's other sources (Section 12).
     CMD_SOURCE_SET = 40,
     CMD_SOURCE_OFF = 41,

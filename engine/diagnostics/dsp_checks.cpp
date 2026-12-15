@@ -872,6 +872,103 @@ static void check_persist_publishing() {
     ::operator delete(stream_mem, std::align_val_t(4096));
 }
 
+// The X-Y picture (persistence.h, PERSIST_XY; framework_plan.md, Section 76.7): persist_add_xy on its own.
+static void check_xy_persistence() {
+    std::printf("X-Y picture: two channels against each other, every frame\n");
+    // A circle of radius 0.5 FS, x = 0.5 cos and y = 0.5 sin of a 100 Hz phase at 48 kHz (480 frames a turn, 10 turns
+    // in 4800 frames), on 64 x 64 pixels over -1 .. 1 FS on both axes, 32 pixels per FS: centre (32, 32), radius 16.
+    const uint32_t n = 4800, W = 64, H = 64;
+    std::vector<float> fr(2 * n), far_right(2 * n);
+    for (uint32_t i = 0; i < n; ++i) {
+        const double t = 2.0 * kPiD * 100.0 * i / kFs;
+        fr[2 * i] = static_cast<float>(0.5 * std::cos(t));
+        fr[2 * i + 1] = static_cast<float>(0.5 * std::sin(t));
+        far_right[2 * i] = static_cast<float>(1.5 + 0.25 * std::cos(t));  // wholly right of the picture
+        far_right[2 * i + 1] = fr[2 * i + 1];
+    }
+    PersistConfig pc;
+    std::memset(&pc, 0, sizeof(pc));
+    pc.width = W;
+    pc.height = H;
+    pc.flags = PERSIST_ON | PERSIST_PER_SAMPLE | PERSIST_SECONDS | PERSIST_XY;
+    pc.length = 0.0;  // infinite: every interval adds 1 in all
+    pc.x_channel = 0;
+    pc.y_channel = 1;
+    pc.x_min = -1.0f;
+    pc.x_max = 1.0f;
+    pc.y_min[0] = -1.0f;
+    pc.y_max[0] = 1.0f;
+    Persist p;
+    std::memset(&p, 0, sizeof(p));
+    check("X-Y picture set (1 = yes)", persist_set(&p, &pc, 2), 1, 0);
+    check("X-Y picture: one picture of two channels", p.channels, 1, 0);
+    const auto sum = [&]() {
+        double s = 0.0;
+        for (uint32_t i = 0; i < W * H; ++i) s += p.hits[i];
+        return s;
+    };
+    persist_add_xy(&p, fr.data(), 2, 0, n, n / static_cast<double>(kFs), true);
+    check("one run: the hits add up to its 4799 intervals", sum(), 4799.0, 1e-9);
+    check("one run: frames counted", static_cast<double>(p.records), 4800.0, 0);
+    // Every pixel the circle crosses has its centre within half a diagonal (0.7071 pixels) of the circle.
+    double worst = 0.0;
+    uint32_t lit = 0;
+    for (uint32_t r = 0; r < H; ++r)
+        for (uint32_t c = 0; c < W; ++c)
+            if (p.hits[r * W + c] > 0.0) {
+                ++lit;
+                const double d = std::fabs(std::hypot(c + 0.5 - 32.0, r + 0.5 - 32.0) - 16.0);
+                worst = std::max(worst, d);
+            }
+    check("one run: each lit pixel's centre from the circle (pixels, at most half a diagonal)", worst, 0.0, 0.7072);
+    check("one run: the centre pixel dark (hits)", p.hits[32 * W + 32], 0.0, 0);
+    std::printf("    (%u pixels lit)\n", lit);
+    std::vector<double> whole(p.hits, p.hits + W * H);
+    std::vector<uint8_t> bytes(W * H);
+    persist_encode(&p, 0, 1.0, bytes.data());
+    check("one run: the brightest byte", *std::max_element(bytes.begin(), bytes.end()), 255, 0);
+    // The same frames in ten pieces of 480, each joined to the one before: the same picture as the one run.
+    persist_clear(&p);
+    for (uint32_t k = 0; k < 10; ++k)
+        persist_add_xy(&p, fr.data() + 2 * 480 * k, 2, 480 * k, 480, (480.0 * (k + 1)) / kFs, true);
+    double diff = 0.0;
+    for (uint32_t i = 0; i < W * H; ++i) diff = std::max(diff, std::fabs(p.hits[i] - whole[i]));
+    check("ten joined pieces: the picture of the one run (largest difference in hits)", diff, 0.0, 0);
+    // A break before the sixth piece: the line from piece five's last frame to piece six's first is not drawn.
+    persist_clear(&p);
+    for (uint32_t k = 0; k < 10; ++k)
+        persist_add_xy(&p, fr.data() + 2 * 480 * k, 2, 480 * k, 480, (480.0 * (k + 1)) / kFs, k != 5);
+    check("a break between two pieces: one interval fewer", sum(), 4798.0, 1e-9);
+    // A piece that does not follow on (another first index) is not joined either.
+    persist_clear(&p);
+    persist_add_xy(&p, fr.data(), 2, 0, 480, 0.01, true);
+    persist_add_xy(&p, fr.data() + 2 * 480, 2, 481, 480, 0.02, true);
+    check("a piece that does not follow on: not joined (intervals)", sum(), 2.0 * 479.0, 1e-9);
+    // A run wholly outside the levels adds nothing.
+    persist_clear(&p);
+    persist_add_xy(&p, far_right.data(), 2, 0, n, 0.1, true);
+    check("a run right of the picture: no hits", sum(), 0.0, 0);
+    // In seconds, a length of 2 s: a run at 1 s, then one at 3 s, weighs 255 times as much: the hits add up to
+    // 4799 (1 + 255).
+    pc.length = 2.0;
+    check("length 2 s set (1 = yes)", persist_set(&p, &pc, 2), 1, 0);
+    persist_add_xy(&p, fr.data(), 2, 0, n, 1.0, true);
+    persist_add_xy(&p, fr.data(), 2, 10 * n, n, 3.0, true);
+    check("2 s later a run weighs 255 times as much (all hits over 4799 x 256)", sum() / (4799.0 * 256.0), 1.0, 1e-12);
+    check("the fade 2 s after the latest run, 1/255", persist_fade(&p, 5.0) * 255.0, 1.0, 1e-12);
+    // Refused: a channel the stream does not have, an empty range on either axis.
+    PersistConfig bad = pc;
+    bad.y_channel = 2;
+    check("refused: channel 3 of a stream of 2 (1 = refused)", persist_set(&p, &bad, 2) ? 0 : 1, 1, 0);
+    bad = pc;
+    bad.x_min = bad.x_max;
+    check("refused: an empty range along x (1 = refused)", persist_set(&p, &bad, 2) ? 0 : 1, 1, 0);
+    bad = pc;
+    bad.y_max[0] = -2.0f;
+    check("refused: a range along y the wrong way round (1 = refused)", persist_set(&p, &bad, 2) ? 0 : 1, 1, 0);
+    persist_free(&p);
+}
+
 static void check_persistence() {
     std::printf("scope persistence: every trace, and the picture of them\n");
     // With every trace (the persistence on), every trigger in a piece becomes a trace, however many there are: 1 s of a
@@ -4400,6 +4497,7 @@ int main() {
     check_cross_spectrum();
     check_trigger();
     check_persistence();
+    check_xy_persistence();
     check_fra();
     check_harmonics();
     check_precision();

@@ -1405,6 +1405,99 @@ static void check_sysfx_journal() {
     if (f) std::fclose(f);
 }
 
+static void check_live_xy_persist() {
+    std::printf("live processing: the X-Y picture in the results mapping\n");
+    // 1 s of the 1 kHz tone of 0.25 FS on two channels, channel 1 pi/4 ahead, as in check_live_persist: channel 1
+    // against channel 0 is the ellipse x^2 - 2 x y cos(pi/4) + y^2 = (0.25 sin(pi/4))^2. The picture: 100 x 100 pixels
+    // over -0.5 .. 0.5 FS on both axes (100 pixels per FS), infinite length; no scope, so that only it is published.
+    TestSourceConfig cfg;
+    std::memset(static_cast<void*>(&cfg), 0, sizeof(cfg));
+    cfg.sample_rate = 48000;
+    cfg.channels = 2;
+    cfg.packet_frames = 480;
+    cfg.tones[0] = {1000.0, 0.25};
+    cfg.n_tones = 1;
+    cfg.noise_rms = 1e-4;
+    cfg.seed = 3;
+    cfg.total_frames = 48000;
+    TestStream t;
+    test_stream(&t, 1 << 17, 2, 480, 1024);
+    Ingest in;
+    ingest_init(&in, &t.v.ring, &t.v.blocks, nullptr, FMT_F32, 2, 48000, 480, 48000);
+    test_source_run(&cfg, &in, nullptr);
+
+    ResultSlotRequest req[kLiveSlots];
+    live_slot_requests(0, 2, 1000, 8192, req);
+    const uint64_t bytes = results_layout_bytes(req, kLiveSlots);
+    Block mem = block_alloc(bytes);
+    results_init(mem.p, bytes, req, kLiveSlots, 1234);
+    Live L;
+    check("live processor set up", live_init(&L, &t.v, mem.p, 0, 1, 48000, 8192), 1, 0);
+    check("X-Y slot found", live_xy_persist_init(&L, kXyPersistSlot), 1, 0);
+    reader_start_at(&L.reader, 0);
+    PersistConfig pc;
+    std::memset(&pc, 0, sizeof(pc));
+    pc.width = 100;
+    pc.height = 100;
+    pc.flags = PERSIST_ON | PERSIST_XY;
+    pc.length = 0.0;
+    pc.x_channel = 0;
+    pc.y_channel = 1;
+    pc.x_min = -0.5f;
+    pc.x_max = 0.5f;
+    pc.y_min[0] = -0.5f;
+    pc.y_max[0] = 0.5f;
+    check("X-Y picture set", live_set_xy_persist(&L, &pc, 10.0, 7.0), 1, 0);
+    check("one poll publishes the X-Y picture", live_poll(&L), 1, 0);
+
+    std::vector<float> vals(100 * 100 / 4);
+    ResultBuffer hdr;
+    const uint64_t num = results_read(mem.p, kXyPersistSlot, &hdr, vals.data(), vals.size());
+    PersistResultInfo info;
+    std::memcpy(&info, reinterpret_cast<const uint8_t*>(&hdr) + 152, sizeof(info));
+    check("X-Y picture: result number", static_cast<double>(num), 1, 0);
+    check("X-Y picture: kind", hdr.kind, RES_XY_PERSIST, 0);
+    check("X-Y picture: one picture", hdr.channels, 1, 0);
+    check("X-Y picture: 32-bit units (100 x 100 / 4)", hdr.points, 2500, 0);
+    check("X-Y picture: frames counted, the whole second", static_cast<double>(info.records), 48000, 0);
+    check("X-Y picture: the client's tag", info.tag, 7.0, 0.0);
+    check("X-Y picture: flags on, per sample, seconds and X-Y",
+          info.flags, PERSIST_ON | PERSIST_PER_SAMPLE | PERSIST_SECONDS | PERSIST_XY, 0);
+    check("X-Y picture: x0, the left of X's range (FS)", hdr.x0, -0.5, 1e-7);
+    check("X-Y picture: dx, one column (FS)", hdr.dx, 0.01, 1e-9);
+    double total = 0.0;
+    for (uint32_t i = 0; i < 100 * 100; ++i) total += L.xy.hits[i];
+    check("X-Y picture: the hits add up to the second's 47 999 intervals, joined across the pieces", total, 47999.0,
+          1e-6);
+    // Every lit byte lies on the ellipse: its centre within half a diagonal of it, and a little for the noise
+    // (1e-4 FS rms, 0.01 pixels).
+    std::vector<double> ex(4096), ey(4096);
+    for (int k = 0; k < 4096; ++k) {
+        const double th = 2.0 * 3.141592653589793 * k / 4096.0;
+        ex[k] = 0.25 * std::sin(th) * 100.0;
+        ey[k] = 0.25 * std::sin(th + 3.141592653589793 / 4.0) * 100.0;
+    }
+    const uint8_t* px = reinterpret_cast<const uint8_t*>(vals.data());
+    double worst = 0.0;
+    for (uint32_t r = 0; r < 100; ++r)
+        for (uint32_t c = 0; c < 100; ++c)
+            if (px[r * 100 + c] != 0) {
+                const double x = c + 0.5 - 50.0, y = 50.0 - (r + 0.5);
+                double d = 1e9;
+                for (int k = 0; k < 4096; ++k) d = std::min(d, std::hypot(x - ex[k], y - ey[k]));
+                worst = std::max(worst, d);
+            }
+    check("X-Y picture: each lit pixel's centre from the ellipse (pixels)", worst, 0.0, 0.75);
+    check("X-Y picture: the centre dark (byte)", px[50 * 100 + 50], 0, 0);
+    pc.flags = 0;
+    check("X-Y picture off", live_set_xy_persist(&L, &pc, 10.0, 8.0), 1, 0);
+    check("X-Y picture off: buffer freed", L.xy.hits == nullptr ? 1 : 0, 1, 0);
+    live_free(&L);
+    ingest_free(&in);
+    block_free(&mem);
+    block_free(&t.mem);
+}
+
 static void check_oscillator() {
     std::printf("oscillator and table\n");
     const double fs = 192000.0, f = 1234.5678;
@@ -1456,6 +1549,7 @@ int main() {
     check_output_counter_reset();
     check_live();
     check_live_persist();
+    check_live_xy_persist();
     check_oscillator();
     check_sysfx_journal();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
