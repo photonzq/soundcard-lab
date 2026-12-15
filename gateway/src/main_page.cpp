@@ -31,7 +31,7 @@
 static const double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 // Binary messages (interfaces.md, Section 8): kinds and flags of the header.
-enum { KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7 };
+enum { KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, KIND_XY_PERSIST = 9 };
 enum { FLAG_MINMAX = 1, FLAG_CROSS = 2 };  // FLAG_CROSS, spectrum: the last row is the cross-spectrum of the pair
 // A persistence picture whose bytes are zero-run coded (zero_runs.h; interfaces.md, Section 24.5). The gateway's own
 // flags start at bit 16 (Section 8): bits 0 to 15 are left to the engine's result flags, which the picture's message
@@ -73,6 +73,11 @@ static bool g_have_scope_res = false, g_have_spec_res = false;
 // numbers the settings, so that a picture of older settings is not sent.
 static int64_t g_persist_tag = 0;
 static std::vector<PersistRange> g_persist_ranges;
+// The X-Y picture (slot 10; interfaces.md, Section 33.5): the number of the picture last read, and the tag of the
+// settings sent last.
+static uint64_t g_res_xy_n = 0;
+static int64_t g_xy_tag = 0;
+static void xy_persist_set();  // below, with the page's message; main_engine_setup sends it too
 static std::string g_scope_state = "running";  // running, armed (single: waiting), stopped
 // The spectrogram of the input stream (while there is one).
 static Spectrogram g_sgram;
@@ -236,6 +241,22 @@ std::vector<MainCmd> main_persist_commands(yyjson_mut_val* c, const std::vector<
     return out;
 }
 
+MainCmd main_xy_persist_command(yyjson_mut_val* c, double tag) {
+    MainCmd cmd;
+    cmd.code = CMD_XY_PERSIST_SET;
+    const int64_t width = jint(c, "width", 0), height = jint(c, "height", 0);
+    if (!(jbool(c, "on", false) && width >= kPersistMinSize && height >= kPersistMinSize)) {
+        cmd.args = {0.0, g_persist_rate, 0.0, 0.0, tag, 0.0, 0.0};
+        cmd.iargs = {0, 0, 0, 0};
+        return cmd;
+    }
+    const double length = jstr(c, "length_by", "seconds") == "infinite" ? 0.0 : jnum(c, "length", 2.0);
+    cmd.args = {length, g_persist_rate, jnum(c, "x_lo", -1.0), jnum(c, "x_hi", 1.0), tag, jnum(c, "y_lo", -1.0),
+                jnum(c, "y_hi", 1.0)};
+    cmd.iargs = {width, height, 1, jint(c, "x", 0) + 256 * jint(c, "y", 1)};
+    return cmd;
+}
+
 // ---- commands to the engine ---------------------------------------------------------------------------------------------
 
 // Drop the results published before a command that changed the settings, so that the page and the readout never show
@@ -351,6 +372,7 @@ void main_engine_setup() {
     scope_average_set();  // off as well: an engine may keep an average from an earlier gateway (Section 52)
     if (g_scope_state == "stopped" || !jbool(S("persist"), "on", false))
         persist_set();  // off as well: an engine may keep it on from an earlier gateway
+    xy_persist_set();  // the X-Y picture, off as well (Section 33.5)
     spectrum_set();
 }
 
@@ -412,6 +434,9 @@ void main_init() {
     store_default("measure", "measure");
     store_default("persist", "persist");
     store_default("scope_average", "scope_average");
+    store_default("xy_persist", "xy_persist");
+    g_xy_tag = 0;
+    g_res_xy_n = 0;
     g_scope_state = "running";
     g_persist_tag = 0;
     g_persist_ranges.clear();
@@ -445,6 +470,7 @@ void main_stream_closed() {
 
 void main_results_closed() {
     g_res_scope_n = g_res_spec_n = g_res_persist_n = 0;
+    g_res_xy_n = 0;
     g_have_scope_res = g_have_spec_res = false;
 }
 
@@ -468,20 +494,12 @@ void main_read() {
 // publishes a picture only when traces were counted (or after a setting or a clear), its bytes without the fade of a
 // length in seconds; the message carries that fade, its rate of decay and the rows touched, so that the page fades the
 // picture itself and redraws only those rows (interfaces.md, Sections 24.4 and 24.5).
-static void send_persist() {
+// The binary message of a picture in g_scratch (kind 7, the scope's persistence, or 9, the X-Y picture; interfaces.md,
+// Sections 24.5 and 33.5), with the page's number `seq` for its settings.
+static std::string picture_frame(uint32_t kind, const PersistResultInfo& info, double seq) {
     // The message's layout with these fields: bit 17 of the header's flags, the second of the gateway's own (Section
     // 8: bits 0 to 15 are the engine's result flags, bit 16 the zero-run coding, bit 18 deflate).
     constexpr uint32_t kFlagFadeRows = 1u << 17;
-    if (!jbool(S("persist"), "on", false) || !has_slot("persist")) return;
-    if (!results_read_slot(G->results, "persist", g_res_persist_n, &g_scratch)) return;
-    g_res_persist_n = g_scratch.number;
-    PersistResultInfo info;
-    std::memcpy(&info, g_scratch.raw_header + 152, sizeof(info));
-    if (static_cast<int64_t>(round_half_even(info.tag)) != g_persist_tag) return;  // a picture of settings since replaced
-    yyjson_mut_val* c = S("persist");
-    jset_int(SD(), c, "records", static_cast<int64_t>(info.records));
-    jset_int(SD(), c, "skipped", static_cast<int64_t>(info.skipped));
-    jset_int(SD(), c, "dropped", static_cast<int64_t>(info.dropped));
     const uint32_t w = info.width, h = info.height;
     // The bytes zero-run coded, unless the coding would be longer (a picture lit almost everywhere), then deflated
     // when this gateway has zlib-ng and that is shorter: once per picture for every page.
@@ -492,7 +510,7 @@ static void send_persist() {
     const uint8_t* body = coded ? reinterpret_cast<const uint8_t*>(g_coded.data()) : g_scratch.values.data();
     const size_t body_n = coded ? g_coded.size() : n;
     const bool deflated = picture_deflate(body, body_n, &g_deflated);
-    std::string data = bin_header(KIND_PERSIST, g_scratch.h.channels, w * h,
+    std::string data = bin_header(kind, g_scratch.h.channels, w * h,
                                   g_scratch.h.flags | (coded ? FLAG_ZERO_RUNS : 0u) | (deflated ? FLAG_DEFLATE : 0u) |
                                       kFlagFadeRows,
                                   g_scratch.h.x0, g_scratch.h.dx);
@@ -502,7 +520,7 @@ static void send_persist() {
     bin_append_u32(&data, info.generation);
     bin_append_u32(&data, info.flags);
     bin_append_f64(&data, static_cast<double>(info.records));
-    bin_append_f64(&data, jnum(c, "seq", 0.0));
+    bin_append_f64(&data, seq);
     // then (bit 17) the fade F at publication, its rate lambda = ln 255 / L per second of a length L in seconds (0 when
     // the picture does not fade with time), and the rows touched, first and end: the page shows the bytes b as
     // round(b sqrt(F exp(-lambda t))), t the time since the picture came, and clears and uploads only those rows.
@@ -515,7 +533,36 @@ static void send_persist() {
         data.append(g_deflated);
     else
         data.append(reinterpret_cast<const char*>(body), body_n);
-    gw_send_frame(V_PERSIST, data);
+    return data;
+}
+
+static void send_persist() {
+    if (!jbool(S("persist"), "on", false) || !has_slot("persist")) return;
+    if (!results_read_slot(G->results, "persist", g_res_persist_n, &g_scratch)) return;
+    g_res_persist_n = g_scratch.number;
+    PersistResultInfo info;
+    std::memcpy(&info, g_scratch.raw_header + 152, sizeof(info));
+    if (static_cast<int64_t>(round_half_even(info.tag)) != g_persist_tag) return;  // a picture of settings since replaced
+    yyjson_mut_val* c = S("persist");
+    jset_int(SD(), c, "records", static_cast<int64_t>(info.records));
+    jset_int(SD(), c, "skipped", static_cast<int64_t>(info.skipped));
+    jset_int(SD(), c, "dropped", static_cast<int64_t>(info.dropped));
+    gw_send_frame(V_PERSIST, picture_frame(KIND_PERSIST, info, jnum(c, "seq", 0.0)));
+}
+
+// The engine's newest X-Y picture of the settings in force (slot 10), to the pages that ask for the view `xy_persist`
+// (the main page, which passes it on to the X-Y window): kind 9, the layout of kind 7 with one picture, x0 the left of
+// X's range and dx one column in FS (interfaces.md, Section 33.5).
+static void send_xy_persist() {
+    if (!jbool(S("xy_persist"), "on", false) || !has_slot("xy_persist")) return;
+    if (!results_read_slot(G->results, "xy_persist", g_res_xy_n, &g_scratch)) return;
+    g_res_xy_n = g_scratch.number;
+    PersistResultInfo info;
+    std::memcpy(&info, g_scratch.raw_header + 152, sizeof(info));
+    if (static_cast<int64_t>(round_half_even(info.tag)) != g_xy_tag) return;  // a picture of settings since replaced
+    yyjson_mut_val* c = S("xy_persist");
+    jset_int(SD(), c, "records", static_cast<int64_t>(info.records));
+    gw_send_frame(V_XY_PERSIST, picture_frame(KIND_XY_PERSIST, info, jnum(c, "seq", 0.0)));
 }
 
 static void send_engine_traces() {
@@ -540,6 +587,7 @@ static void send_engine_traces() {
         gw_send_frame(V_SCOPE, data);
     }
     send_persist();
+    send_xy_persist();
     if (results_read_slot(G->results, "spectrum", g_res_spec_n, &g_scratch)) {
         result_take(&g_spec_res, &g_scratch);
         g_have_spec_res = true;
@@ -856,6 +904,53 @@ static void persist_message(const Msg* m) {
     persist_set();
 }
 
+// The X-Y picture's settings from the main page (interfaces.md, Section 33.5), which passes on the X-Y window's: on or
+// off, the length in seconds or infinite, the size (the window's plot area in CSS pixels), the two inputs and the
+// ranges along x and y in FS, the window's number for the settings.
+static void xy_persist_set() {
+    yyjson_mut_val* c = S("xy_persist");
+    if (G->results == nullptr || !has_slot("xy_persist")) {
+        say("xy_persist", jbool(c, "on", false) ? "the X-Y picture needs the engine" : "");
+        G->state_dirty = true;
+        return;
+    }
+    g_xy_tag += 1;
+    CmdResult r = send_cmd(main_xy_persist_command(c, static_cast<double>(g_xy_tag)));
+    say("xy_persist", jbool(c, "on", false) || !cmd_ok(&r) ? gw_said(r) : "");
+    jset_int(SD(), c, "records", 0);
+    G->state_dirty = true;
+}
+
+static void xy_persist_message(const Msg* m) {
+    yyjson_mut_doc* d = SD();
+    yyjson_mut_val* c = S("xy_persist");
+    if (mhas(m, "on")) jset_bool(d, c, "on", mbool(m, "on", false));
+    static const char* const kBy[] = {"seconds", "infinite"};
+    if (mstr_in(m, "length_by", kBy, 2)) jset_str(d, c, "length_by", mstr(m, "length_by", ""));
+    if (mhas(m, "length")) jset_num(d, c, "length", clampd(mnum(m, "length", jnum(c, "length", 2.0)), 0.01, 1e6));
+    if (mhas(m, "width")) {
+        int64_t w = static_cast<int64_t>(clampd(mnum(m, "width", 0), kPersistMinSize, kPersistMaxWidth));
+        jset_int(d, c, "width", w - w % 4);
+    }
+    if (mhas(m, "height"))
+        jset_int(d, c, "height", static_cast<int64_t>(clampd(mnum(m, "height", 0), kPersistMinSize, kPersistMaxHeight)));
+    if (mhas(m, "x")) jset_int(d, c, "x", static_cast<int64_t>(clampd(mnum(m, "x", 0), 0, 255)));
+    if (mhas(m, "y")) jset_int(d, c, "y", static_cast<int64_t>(clampd(mnum(m, "y", 1), 0, 255)));
+    for (const char* axis : {"x", "y"}) {  // each range [lo, hi] when both are numbers and lo < hi
+        yyjson_val* rv = mget(m, axis[0] == 'x' ? "x_range" : "y_range");
+        if (rv == nullptr || !yyjson_is_arr(rv) || yyjson_arr_size(rv) < 2) continue;
+        const double lo = vnum(yyjson_arr_get(rv, 0), kNaN), hi = vnum(yyjson_arr_get(rv, 1), kNaN);
+        if (!(std::isfinite(lo) && std::isfinite(hi) && lo < hi)) continue;
+        jset_num(d, c, axis[0] == 'x' ? "x_lo" : "y_lo", lo);
+        jset_num(d, c, axis[0] == 'x' ? "x_hi" : "y_hi", hi);
+    }
+    if (mhas(m, "seq")) {
+        const double s = mnum(m, "seq", kNaN);
+        jset_num(d, c, "seq", std::isnan(s) ? 0.0 : s);
+    }
+    xy_persist_set();
+}
+
 static void spectrogram_message(const Msg* m) {
     yyjson_mut_doc* d = SD();
     yyjson_mut_val* c = S("spectrogram");
@@ -1015,6 +1110,8 @@ bool main_handle(const char* kind, const Msg* m) {
         scope_average_message(m);
     else if (std::strcmp(kind, "persist") == 0)
         persist_message(m);
+    else if (std::strcmp(kind, "xy_persist") == 0)
+        xy_persist_message(m);
     else if (std::strcmp(kind, "spectrogram") == 0)
         spectrogram_message(m);
     else if (std::strcmp(kind, "spectrum") == 0)
@@ -1062,6 +1159,7 @@ void main_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, m, "measure", jcopy(d, S("measure")));
     jset_val(d, m, "persist", jcopy(d, S("persist")));
     jset_val(d, m, "scope_average", jcopy(d, S("scope_average")));
+    jset_val(d, m, "xy_persist", jcopy(d, S("xy_persist")));
 }
 
 // ---- hooks for other parts ----------------------------------------------------------------------------------------------

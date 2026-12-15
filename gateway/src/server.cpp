@@ -22,7 +22,7 @@
 
 const char* const kViewNames[V_COUNT] = {"scope",   "spectrum", "spectrogram", "out_scope",   "out_spectrum",
                                          "lockin",  "fra",      "meters",      "impedance",   "filter",
-                                         "calibration", "persist", "sweep", "readout", "histogram"};
+                                         "calibration", "persist", "sweep", "readout", "histogram", "xy_persist"};
 
 const char* const kSeriesNames[SERIES_COUNT] = {"spectrogram", "lockin_stream", "meters"};
 

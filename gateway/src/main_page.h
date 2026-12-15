@@ -44,6 +44,11 @@ struct PersistRange {
 std::vector<MainCmd> main_persist_commands(yyjson_mut_val* persist_cfg, const std::vector<PersistRange>& ranges,
                                            double tag);
 
+// The X-Y picture's command 49 (interfaces.md, Section 33.5) for the settings `xy_persist`: off (iargs[2] 0), or the
+// size, on, the two inputs as x + 256 y in iargs; the length in seconds (0: infinite), the picture rate, X's range,
+// the tag and Y's range in args.
+MainCmd main_xy_persist_command(yyjson_mut_val* xy_cfg, double tag);
+
 // The level ranges the page sent last (persist_cfg["ranges"]), the scope's run state (running, armed, stopped) and the
 // persistence's tag, for checks.
 const std::vector<PersistRange>& main_persist_ranges();

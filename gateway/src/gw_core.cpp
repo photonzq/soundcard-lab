@@ -217,13 +217,14 @@ const std::string* gw_cached(int view) { return g_cached[view].get(); }
 void gw_forget_cached(int view) { g_cached[view].reset(); }
 
 bool persist_aged(const std::string& msg, double held_s, std::string* out) {
-    const uint32_t kKindPersist = 7, kFlagFadeRows = 1u << 17;  // interfaces.md, Sections 8 and 24.5
+    // the scope's persistence (kind 7) and the X-Y picture (kind 9; interfaces.md, Sections 8, 24.5 and 33.5)
+    const uint32_t kKindPersist = 7, kKindXyPersist = 9, kFlagFadeRows = 1u << 17;
     if (msg.size() < 88 || !(held_s > 0.0)) return false;
     uint32_t kind, flags;
     double fade, rate;
     std::memcpy(&kind, msg.data(), 4);
     std::memcpy(&flags, msg.data() + 12, 4);
-    if (kind != kKindPersist || !(flags & kFlagFadeRows)) return false;
+    if ((kind != kKindPersist && kind != kKindXyPersist) || !(flags & kFlagFadeRows)) return false;
     std::memcpy(&fade, msg.data() + 64, 8);
     std::memcpy(&rate, msg.data() + 72, 8);
     if (!(rate > 0.0) || !std::isfinite(rate) || !std::isfinite(fade)) return false;  // no fade with time
