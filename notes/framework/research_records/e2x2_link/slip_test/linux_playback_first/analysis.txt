@@ -1,0 +1,20 @@
+=== the playback-first openings, one line each
+  1 2026-12-14T20:17:11  recorded 0.53 to 500.53 s  events 0  zero runs 0  other events 0  counter increments 0  frames lost 0  kernel lines 31  playback started first True  playback held back False  12 URBs submitted for EP 0x1
+  2 2026-12-14T20:25:56  recorded 0.55 to 500.55 s  events 0  zero runs 0  other events 0  counter increments 0  frames lost 0  kernel lines 31  playback started first True  playback held back False  12 URBs submitted for EP 0x1
+  3 2026-12-14T20:34:42  recorded 0.56 to 500.56 s  events 0  zero runs 0  other events 0  counter increments 0  frames lost 0  kernel lines 31  playback started first True  playback held back False  12 URBs submitted for EP 0x1
+  4 2026-12-14T20:43:27  recorded 0.56 to 500.56 s  events 0  zero runs 0  other events 0  counter increments 0  frames lost 0  kernel lines 31  playback started first True  playback held back False  12 URBs submitted for EP 0x1
+  5 2026-12-14T20:52:12  recorded 0.56 to 500.56 s  events 0  zero runs 0  other events 0  counter increments 0  frames lost 0  kernel lines 31  playback started first True  playback held back False  12 URBs submitted for EP 0x1
+  6 2026-12-14T21:00:56  recorded 0.56 to 500.56 s  events 0  zero runs 0  other events 0  counter increments 0  frames lost 0  kernel lines 31  playback started first True  playback held back False  12 URBs submitted for EP 0x1
+  7 2026-12-14T21:09:40  recorded 0.57 to 500.57 s  events 0  zero runs 0  other events 0  counter increments 0  frames lost 0  kernel lines 31  playback started first True  playback held back False  12 URBs submitted for EP 0x1
+  8 2026-12-14T21:18:25  recorded 0.56 to 500.56 s  events 0  zero runs 0  other events 0  counter increments 0  frames lost 0  kernel lines 31  playback started first True  playback held back False  12 URBs submitted for EP 0x1
+
+FLAG: 0 of 8 openings slipped = 0 % (95 % interval 0 to 37 %); 0 events in 4000 opening-seconds; first event before 2 s in 0, before 10 s in 0; openings from 2026-12-14T20:17:11 to 2026-12-14T21:18:25
+BASE500: 60 of 64 openings slipped = 94 % (95 % interval 85 to 98 %); 94 events in 32000 opening-seconds; first event before 2 s in 19, before 10 s in 31; openings from 2026-12-14T01:41:23 to 2026-12-14T10:53:34
+BASE1200: 20 of 20 openings slipped = 100 % (95 % interval 83 to 100 %); 29 events in 24000 opening-seconds; first event before 2 s in 2, before 10 s in 6; openings from 2026-12-14T11:43:26 to 2026-12-14T18:31:40
+
+openings that slipped, FLAG 0 of 8 against BASE500 60 of 64: Fisher's exact test, one-sided, p = 4.14e-08
+openings that slipped, FLAG 0 of 8 against BASE1200 20 of 20: Fisher's exact test, one-sided, p = 3.22e-07
+openings that slipped, FLAG 0 of 8 against both 80 of 84: Fisher's exact test, one-sided, p = 5.32e-09
+first event before 2 s: FLAG 0 of 8 against BASE500 19 of 64: Fisher's exact test, one-sided, p = 0.074
+first event before 10 s: FLAG 0 of 8 against BASE500 31 of 64: Fisher's exact test, one-sided, p = 0.008
+rate, Eq. (285): 0 events in 4000 s against 94 in 32000 s; at BASE500's rate 11.75 expected; chance of 0 or fewer = 1.55e-05

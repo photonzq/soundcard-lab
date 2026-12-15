@@ -1,0 +1,250 @@
+{
+ "runs": {
+  "FLAG": {
+   "name": "FLAG",
+   "openings": 8,
+   "slipped": 0,
+   "share": 0.0,
+   "ci95": [
+    0.0,
+    0.36941664755281917
+   ],
+   "events": 0,
+   "recorded_s": 4000.0,
+   "first_runs": "2026-12-14T20:17:11",
+   "last_runs": "2026-12-14T21:18:25",
+   "before_2_s": 0,
+   "before_10_s": 0
+  },
+  "BASE500": {
+   "name": "BASE500",
+   "openings": 64,
+   "slipped": 60,
+   "share": 0.9375,
+   "ci95": [
+    0.8476365265773032,
+    0.9827099726189448
+   ],
+   "events": 94,
+   "recorded_s": 32000.0,
+   "first_runs": "2026-12-14T01:41:23",
+   "last_runs": "2026-12-14T10:53:34",
+   "before_2_s": 19,
+   "before_10_s": 31
+  },
+  "BASE1200": {
+   "name": "BASE1200",
+   "openings": 20,
+   "slipped": 20,
+   "share": 1.0,
+   "ci95": [
+    0.8315665290169146,
+    1.0
+   ],
+   "events": 29,
+   "recorded_s": 24000.0,
+   "first_runs": "2026-12-14T11:43:26",
+   "last_runs": "2026-12-14T18:31:40",
+   "before_2_s": 2,
+   "before_10_s": 6
+  }
+ },
+ "tests": {
+  "fisher_slipped_vs_BASE500": {
+   "table": [
+    [
+     0,
+     8
+    ],
+    [
+     60,
+     4
+    ]
+   ],
+   "p_one_sided": 4.1356782022173775e-08
+  },
+  "fisher_slipped_vs_BASE1200": {
+   "table": [
+    [
+     0,
+     8
+    ],
+    [
+     20,
+     0
+    ]
+   ],
+   "p_one_sided": 3.217394521742348e-07
+  },
+  "fisher_slipped_vs_both": {
+   "table": [
+    [
+     0,
+     8
+    ],
+    [
+     80,
+     4
+    ]
+   ],
+   "p_one_sided": 5.317955328639898e-09
+  },
+  "fisher_first_event_before_2_s": {
+   "table": [
+    [
+     0,
+     8
+    ],
+    [
+     19,
+     45
+    ]
+   ],
+   "p_one_sided": 0.07405142448236836
+  },
+  "fisher_first_event_before_10_s": {
+   "table": [
+    [
+     0,
+     8
+    ],
+    [
+     31,
+     33
+    ]
+   ],
+   "p_one_sided": 0.007982965537507587
+  },
+  "rate_vs_BASE500": {
+   "n_base": 94,
+   "k_flag": 0,
+   "T_base_s": 32000.0,
+   "T_flag_s": 4000.0,
+   "share": 0.1111111111111111,
+   "p": 1.5547583214614425e-05,
+   "expected_flag": 11.75
+  }
+ },
+ "flag_openings": [
+  {
+   "started": "2026-12-14T20:17:11",
+   "events": [],
+   "zero_runs": 0,
+   "other_events": 0,
+   "counter_increments": 0,
+   "frames_lost": 0,
+   "start": {
+    "playback_urbs": [
+     "usb 3-1: 12 URBs submitted for EP 0x1"
+    ],
+    "held_back": false,
+    "playback_started_first": true
+   }
+  },
+  {
+   "started": "2026-12-14T20:25:56",
+   "events": [],
+   "zero_runs": 0,
+   "other_events": 0,
+   "counter_increments": 0,
+   "frames_lost": 0,
+   "start": {
+    "playback_urbs": [
+     "usb 3-1: 12 URBs submitted for EP 0x1"
+    ],
+    "held_back": false,
+    "playback_started_first": true
+   }
+  },
+  {
+   "started": "2026-12-14T20:34:42",
+   "events": [],
+   "zero_runs": 0,
+   "other_events": 0,
+   "counter_increments": 0,
+   "frames_lost": 0,
+   "start": {
+    "playback_urbs": [
+     "usb 3-1: 12 URBs submitted for EP 0x1"
+    ],
+    "held_back": false,
+    "playback_started_first": true
+   }
+  },
+  {
+   "started": "2026-12-14T20:43:27",
+   "events": [],
+   "zero_runs": 0,
+   "other_events": 0,
+   "counter_increments": 0,
+   "frames_lost": 0,
+   "start": {
+    "playback_urbs": [
+     "usb 3-1: 12 URBs submitted for EP 0x1"
+    ],
+    "held_back": false,
+    "playback_started_first": true
+   }
+  },
+  {
+   "started": "2026-12-14T20:52:12",
+   "events": [],
+   "zero_runs": 0,
+   "other_events": 0,
+   "counter_increments": 0,
+   "frames_lost": 0,
+   "start": {
+    "playback_urbs": [
+     "usb 3-1: 12 URBs submitted for EP 0x1"
+    ],
+    "held_back": false,
+    "playback_started_first": true
+   }
+  },
+  {
+   "started": "2026-12-14T21:00:56",
+   "events": [],
+   "zero_runs": 0,
+   "other_events": 0,
+   "counter_increments": 0,
+   "frames_lost": 0,
+   "start": {
+    "playback_urbs": [
+     "usb 3-1: 12 URBs submitted for EP 0x1"
+    ],
+    "held_back": false,
+    "playback_started_first": true
+   }
+  },
+  {
+   "started": "2026-12-14T21:09:40",
+   "events": [],
+   "zero_runs": 0,
+   "other_events": 0,
+   "counter_increments": 0,
+   "frames_lost": 0,
+   "start": {
+    "playback_urbs": [
+     "usb 3-1: 12 URBs submitted for EP 0x1"
+    ],
+    "held_back": false,
+    "playback_started_first": true
+   }
+  },
+  {
+   "started": "2026-12-14T21:18:25",
+   "events": [],
+   "zero_runs": 0,
+   "other_events": 0,
+   "counter_increments": 0,
+   "frames_lost": 0,
+   "start": {
+    "playback_urbs": [
+     "usb 3-1: 12 URBs submitted for EP 0x1"
+    ],
+    "held_back": false,
+    "playback_started_first": true
+   }
+  }
+ ]
+}
