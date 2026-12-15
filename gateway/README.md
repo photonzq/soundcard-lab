@@ -45,9 +45,10 @@ gateway [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate
 - `--local-only`: the same as `--host 127.0.0.1`, the page on this computer only. Reach such a gateway from another
   computer through an SSH tunnel (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open `http://127.0.0.1:8765/`).
   On Windows, the first start of a gateway at a new path makes the firewall ask whether to let it through.
-- `--port`: the HTTP and WebSocket port, 8765 by default.
+- `--port`: the HTTP and WebSocket port, 8765 by default. A port the server cannot take is refused by it.
 - `--fps`: the rate at which traces are sent to the pages: the gateway's passes per second, each sending the newest
-  scope trace, spectrum and persistence picture that came since the pass before.
+  scope trace, spectrum and persistence picture that came since the pass before. An infinite rate is refused (its pass
+  period of 0 would make the loop spin); 0, a negative rate or text that is not a number takes 30.
 - `--persist-rate`: the scope's persistence pictures per second at most, 0.5 to 100, 10 by default (the engine makes
   them; interfaces.md, Section 24.3). A page gets at most one picture per pass, so a rate above `--fps` sends no more
   pictures than `--fps` does.

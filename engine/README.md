@@ -410,6 +410,15 @@ they fail where they look for the tone; that is the missing loopback, not the po
 
 ## Running
 
+`engine --help` lists the engine's options. A value that would crash the engine, reach undefined behaviour or leave it
+stuck is refused at start, with a line naming the option and exit code 2: a `--buffer-ms` or `--queue-ms` that is not
+finite or lies outside 0 to 10^9 ms (their counts of 100 ns and of frames are 64-bit integers), a `--ring-seconds`
+outside 0 to 10^9 s (the ring's frames are rounded up to a power of two in 64 bits; a ring shorter than one packet,
+0 included, is refused when the stream opens), a `--ramp-ms` outside 0 to 5 x 10^6 ms (its frames are a 32-bit integer
+at up to 768 kHz), and a `--poll-ms` outside 0 to 2^31 - 1 (the timer's period is a 32-bit integer). Every other value
+is taken as before, odd or not; text that is not a number reads as 0. Only the crash cases are refused here: whether a
+value makes sense is for the application to judge. `frontend/checks/options_check.py` checks this.
+
 Build any archived tools you need before running them.
 
 ```powershell

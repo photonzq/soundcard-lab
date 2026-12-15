@@ -236,6 +236,17 @@ static void device_option(const char* v, int* index, char* name, size_t n) {
     }
 }
 
+// A number option's value as std::strtod reads it (text that is not a number reads 0, as std::atof read it); false,
+// with a line naming the option, when the value would break the engine: not finite, or outside [lo, hi], beyond which
+// its arithmetic overflows, casts a negative to an unsigned type, or loops (the user's rule: only the crash cases are
+// refused here; every other value is the application's to judge).
+static bool number_option(const char* option, const char* text, double lo, double hi, const char* why, double* v) {
+    *v = std::strtod(text, nullptr);
+    if (std::isfinite(*v) && *v >= lo && *v <= hi) return true;
+    std::printf("%s %s: the value must be a finite number from %g to %g (%s)\n", option, text, lo, hi, why);
+    return false;
+}
+
 static bool parse(int argc, char** argv, Options* o) {
     std::memset(o, 0, sizeof(*o));
     o->capture_device = -1;
@@ -274,15 +285,34 @@ static bool parse(int argc, char** argv, Options* o) {
             if (end == text || *end || !(v >= 8000 && v <= 768000) || v != std::floor(v)) return false;
             o->rate = static_cast<uint32_t>(std::llround(v));
         }
-        else if (!std::strcmp(a, "--buffer-ms")) o->buffer_ms = std::atof(argv[++i]);
-        else if (!std::strcmp(a, "--poll-ms")) o->poll_ms = static_cast<uint32_t>(std::atoi(argv[++i]));
-        else if (!std::strcmp(a, "--queue-ms")) o->queue_ms = std::atof(argv[++i]);
-        else if (!std::strcmp(a, "--ring-seconds")) o->ring_seconds = std::atof(argv[++i]);
+        else if (!std::strcmp(a, "--buffer-ms")) {
+            if (!number_option(a, argv[++i], 0.0, 1e9, "its count of 100 ns is a 64-bit integer", &o->buffer_ms))
+                return false;
+        }
+        else if (!std::strcmp(a, "--poll-ms")) {
+            double v = 0.0;
+            if (!number_option(a, argv[++i], 0.0, 2147483647.0, "the timer's period is a 32-bit integer", &v))
+                return false;
+            o->poll_ms = static_cast<uint32_t>(v);  // whole milliseconds, as std::atoi read them
+        }
+        else if (!std::strcmp(a, "--queue-ms")) {
+            if (!number_option(a, argv[++i], 0.0, 1e9, "its frame count is a 64-bit integer", &o->queue_ms))
+                return false;
+        }
+        else if (!std::strcmp(a, "--ring-seconds")) {
+            if (!number_option(a, argv[++i], 0.0, 1e9, "the ring's frames are rounded up to a power of two in 64 bits",
+                               &o->ring_seconds))
+                return false;
+        }
         else if (!std::strcmp(a, "--limit-dbfs")) o->limit_dbfs = std::atof(argv[++i]);
-        else if (!std::strcmp(a, "--ramp-ms")) o->ramp_ms = std::atof(argv[++i]);
+        else if (!std::strcmp(a, "--ramp-ms")) {
+            if (!number_option(a, argv[++i], 0.0, 5e6, "its frame count is a 32-bit integer at up to 768 kHz",
+                               &o->ramp_ms))
+                return false;
+        }
         else if (!std::strcmp(a, "--rt-priority")) {
-            const int v = std::atoi(argv[++i]);
-            if (v < 0 || v > 99) return false;
+            const double v = std::strtod(argv[++i], nullptr);  // not std::atoi: undefined on overflow
+            if (!(v >= 0 && v <= 99)) return false;
             o->rt_priority = static_cast<uint32_t>(v);
         }
         else if (!std::strcmp(a, "--fftw-wisdom") && has_value)

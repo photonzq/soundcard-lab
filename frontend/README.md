@@ -593,6 +593,15 @@ profile, the Lock-in page's knob (three quick presses sending the last value) an
 test computer).
 
 ```powershell
+python frontend\checks\options_check.py --engine <engine.exe> --gateway <gateway.exe> --launcher <soundcardlab.exe>
+```
+
+runs the engine, the gateway and the launcher with option values that would crash them, reach undefined behaviour or
+leave them stuck, and checks that each is refused at once with exit code 2 and a line naming the option, and that
+values that break nothing are taken as before (engine/README.md, "Running"). No device is opened and no engine or
+gateway starts: each run ends at its options.
+
+```powershell
 python frontend\checks\counters_reset_check.py
 ```
 

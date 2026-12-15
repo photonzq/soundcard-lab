@@ -1,5 +1,7 @@
 // The compiled gateway's program: its arguments, the server and the main loop (gateway.py, main).
 #include <cstdio>
+#include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -116,8 +118,22 @@ int main(int argc, char** argv) {
         std::string a = argv[i];
         if (a == "--host" && i + 1 < argc) host = argv[++i];
         else if (a == "--local-only") host = "127.0.0.1";
-        else if (a == "--port" && i + 1 < argc) port = std::atoi(argv[++i]);
-        else if (a == "--fps" && i + 1 < argc) fps = std::atof(argv[++i]);
+        else if (a == "--port" && i + 1 < argc) {
+            // std::strtol, not std::atoi, which is undefined on overflow; a port the server cannot take is refused by it
+            const long v = std::strtol(argv[++i], nullptr, 10);
+            if (v < INT_MIN || v > INT_MAX) {
+                std::printf("--port %s: not a port\n", argv[i]);
+                return 2;
+            }
+            port = static_cast<int>(v);
+        }
+        else if (a == "--fps" && i + 1 < argc) {
+            fps = std::atof(argv[++i]);
+            if (std::isinf(fps)) {  // a pass period of 0: the loop would spin (NaN and fps <= 0 take 30, gw_init)
+                std::printf("--fps %s: the passes per second must be finite\n", argv[i]);
+                return 2;
+            }
+        }
         else if (a == "--persist-rate" && i + 1 < argc) persist_rate = std::atof(argv[++i]);
         else if (a == "--series-age" && i + 1 < argc) series_age = std::atof(argv[++i]);
         else if (a == "--tcp-unsent" && i + 1 < argc) tcp_unsent = std::atof(argv[++i]);

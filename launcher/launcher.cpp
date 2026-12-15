@@ -92,7 +92,8 @@ static int parse(int argc, char** argv, Options* o) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--port" && i + 1 < argc) {
-            o->port = std::atoi(argv[++i]);
+            const long v = std::strtol(argv[++i], nullptr, 10);  // not std::atoi: undefined on overflow
+            o->port = v >= 0 && v <= 65535 ? static_cast<int>(v) : 0;
             if (o->port <= 0 || o->port > 65535) {
                 say("the port must be from 1 to 65535");
                 return 2;
