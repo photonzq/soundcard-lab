@@ -1521,7 +1521,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Response to a maximum-length sequence | ARTA [M2, §5, p. 86] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp` |
 | Windows, minimum phase, group delay | Partly VA, gating [M1, frequency-response]; ARTA [M2, §6, pp. 93–96]; REW [M6, analysis.html, minimumphase.html, graph_groupdelay.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`: gate, phase and group delay (Section 28); minimum phase to add |
 | Fractional-octave smoothing | ARTA [M2, §4.1, p. 66]; REW [M6, analysis.html] | Built | The frequency-response page's smoothing, `frontend/web/fra.js` |
-| Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses; Section 80 weighs how to draw them |
+| Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses; Section 80.7 built the waterfall's drawing, for the live spectrogram |
 | Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12 |
 | Loopback calibration of the interface | VA, an ESS calibration through a cable [M1, frequency-response]; partly ARTA, which cancels it in the ratio [M2, §3.1]; partly Daqarta, gain steps and delay only [M5, dw_0uoo]; REW [M6, calfiles.html] | Built | Section 29: the loopback curve given to the input and compensated by its equaliser |
 | Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | Built in part: a filter from its poles and zeros, entered or imported, with its response and its map of roots, on the Filters page and in the generator (Sections 32.6 and 64); the fit of a model to a measured response to build | `gateway/src/coeff_import.cpp`, `frontend/web/polezero.js` |
@@ -16850,7 +16850,7 @@ the work that the decay views' row of Table 29 counts; any of the designs above 
 
 ### 80.6 What the user decides
 
-Table 180 lists the choices; none of them is made.
+Table 180 lists the choices; Section 80.7 gives those the user made when design B was built.
 
 *Table 180. Decisions for the waterfall.*
 
@@ -16864,3 +16864,75 @@ Table 180 lists the choices; none of them is made.
 | How many slices, and how often | $N$ and $k$ | The cost of a new slice grows with $N$ in design A, not in B; the history spans $N k$ rows |
 | A floor | None; a level below which nothing is drawn, as the SR785's Threshold [H12, p. 4-141] | Removes the noise floor's clutter at the bottom of each slice |
 | Measure first | A benchmark of the copy and the fills in headless Edge, and of WebGL in a browser with a graphics processor; or a choice on Table 179 as it stands | The copy and the fills decide how large design B's advantage over design A is |
+
+### 80.7 Design B, built in a window of its own
+
+The user asked for design B in a window of its own, as the X–Y window, and chose four things: the work in a separate
+clone, merged into main when done; the slices from the spectrogram's rows (Section 80.5); the newest slice at the back,
+as the SR785 runs; and both the fill and the colouring as switches in the window, filled and in the channel's colour
+by default (Table 180's rows on the newest slice, on filled slices or lines, and on colour). The spectrogram's heading
+on the main page has a button 3D, which opens `/static/waterfall.html` in a window of its own (Figure 209). The main
+page posts the window every frame of spectrogram rows it receives, with the level offset, the unit and the frequency
+axis it draws its spectrogram with, and while the window is open it asks for the rows even with the spectrogram
+unticked. At the window's asking it also sends the slices the window wants from the rows it keeps, every $k$-th row
+back from the newest, so that a window just opened, or one whose count of slices or rows per slice changes, starts
+with a full stack. The contract is `interfaces.md`, Section 35.
+
+The geometry is that of Eqs. (295) and (296) with two changes. The step takes the floor of the quotient instead of
+rounding it, $\Delta y = \max(1, \lfloor (H - h_s)/(N - 1) \rfloor)$ with $h_s = \mathrm{round}(\eta H)$, so that the
+back slice keeps its full height; and $\Delta x = \mathrm{round}(\Delta y \tan\varphi)$ is held to at most
+$W/(2(N - 1))$, so that the front slice keeps half the width. In the render check's window of 1400 by 900 CSS pixels,
+the plot area is 908 by 747 device pixels; with $N = 60$ at 45°, $h_s = \mathrm{round}(0.55 \times 747) = 411$,
+$\Delta y = \lfloor 336/59 \rfloor = 5$, $\Delta x = \mathrm{round}(5 \tan 45°) = 5$, and the front slice spans
+$908 - 59 \times 5 = 613$ columns. An angle that whole pixels cannot give is drawn at the nearest they can, and the
+side panel names it: 30° on steps of 11 pixels gives
+$\Delta x = \mathrm{round}(11 \tan 30°) = \mathrm{round}(6.35) = 6$, drawn at $\arctan(6/11) = 28.6°$.
+
+A new slice costs the copy and its own line and fill, whatever $N$. Every slice is drawn again after a change of the
+settings, of the plot's size or of the main page's units or axis; after $N$ slices added by the shift, since a slice
+that has left the front still covers the stack until it has scrolled out (Section 80.3); and once when no slice has
+come for a second, as the SR785 draws its records again when paused [H12, p. 2-30].
+
+In the browser's own canvas, design B gives the picture that drawing every slice again gives.
+`frontend/checks/waterfall_render_check.py` draws 40 slices in a headless Edge, adds one by the shift, and compares the
+picture with a full repaint of the 41: of 322 566 pixels painted, none differs by more than 8 of 255 as shown, the
+colours premultiplied by their opacity, and the largest difference is 6 of 255, at the anti-aliased edges of the lines
+on the steepest peaks, where the two orders of compositing round differently. Read back without premultiplying, 113
+pixels differ by more than 8 and a few by 255: pixels of opacity 1/255 in one picture and 0 in the other, whose
+colours `getImageData` divides by their opacity (`scripts_archive/waterfall_diff_pixels.py` lists them). In Node,
+`frontend/checks/waterfall_page_check.js` (76 checks) fails when the compositing operation, the order of the stroke and
+the fill, or the direction of the copy is changed, one at a time.
+
+Table 180's last row asked whether to measure before choosing. The render check also times the drawing, in the same
+headless Edge without a graphics processor in which $c_v$ of Eq. (298) was measured (Table 181). A full repaint of 60
+slices of 613 columns took 21.8 to 27.7 ms, against the lower bound of Section 80.4 for its lines,
+$N M c_v = 60 \times 613 \times 0.425\ \mu\mathrm{s} = 15.6$ ms; the fills take the rest. A slice added by the shift
+took 2.0 to 2.3 ms. Its own line and fill take about a sixtieth of a repaint, $21.8/60 = 0.36$ ms, so that the copy
+of the picture's 678 276 pixels takes the rest, 1.7 to 1.9 ms. With a frame drawn for each slice, the window's cost at
+$r$ slices a second is
+
+$$C = r\,(t_\mathrm{slice} + t_\mathrm{frame}) \tag{299}$$
+
+with $t_\mathrm{slice}$ the time to add a slice and $t_\mathrm{frame}$ the time to draw a frame, in ms, so that $C$ is
+in ms of each second. For the render check's rows, 42.7 ms apart, $r = 1/0.0427 = 23.4$ slices a second. With the
+first run's 2.11, 1.38 and 21.92 ms (Table 181), Eq. (299) gives design B $C = 23.4 \times (2.11 + 1.38) = 82$ ms of
+each second; drawing every slice for each new one would cost $23.4 \times (21.92 + 1.38) = 545$ ms, more than half of
+a processor.
+
+*Table 181. What the 3D waterfall's drawing costs in a headless Edge without a graphics processor, a picture of 908 by
+747 device pixels, $N = 60$ slices of $M = 613$ columns: three runs of `frontend/checks/waterfall_render_check.py`,
+each time the mean over 200 slices, 50 frames or 10 repaints, each followed by `getImageData` of one pixel so that the
+browser draws what was recorded; beside it the estimate of Section 80.4 with $c_v$ of Eq. (298).*
+
+| Drawing | Measured, three runs (ms) | Estimate of Section 80.4 (ms) |
+|---|---|---|
+| A slice added by the shift (design B) | 2.11, 2.03, 2.28 | 0.26 for its line ($M c_v$); the copy not estimated |
+| A frame drawn without a repaint: the floor, the picture copied into the plot, the labels | 1.38, 1.57, 1.57 | none |
+| Every slice drawn again (design A), 60 slices | 21.92, 21.76, 27.72 | 15.6 for the lines ($N M c_v$) |
+
+![Figure 209](figures/framework_waterfall_window.png)
+
+*Figure 209. The 3D waterfall window opened by the main page's 3D button, at the 1100 by 700 pixels the button asks
+for, with 60 slices of made-up rows (three resonances that decay and start again every 80 rows over a falling floor)
+in its default look: filled, in input 1's colour, the newest slice at the back. Screenshot from
+`frontend/checks/waterfall_render_check.py` in a headless Edge, without an engine or a gateway.*

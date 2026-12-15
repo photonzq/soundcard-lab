@@ -261,14 +261,19 @@ function showNote() {
 const nfftOf = bins => 2 * (bins - 1);
 const sliceSeconds = () => (src ? every() * src.rowInterval : 0);
 
-// The side panel's lines: the slices held of N, the time between slices and the stack's span, and the angle drawn;
-// the rows' channel, FFT length and window.
+// The side panel's lines: the slices held of N, the time between slices and the stack's span, and the angle drawn
+// where whole pixels make it differ from the one chosen by more than half a degree (the whole line in its tooltip, as
+// the panel cuts it); the rows' channel, FFT length and window.
 function showInfo(g) {
     if (!src) { say("wf-info", ""); say("wf-source", ""); return; }
     const dt = sliceSeconds(), t = Engineering.time(Math.max(dt, 1e-9)), n = N();
     const total = (n - 1) * dt, tt = Engineering.time(Math.max(total, 1e-9));
-    say("wf-info", `${Math.min(slices.length, n)} of ${n} slices, one every ${(dt / t.scale).toPrecision(3)} ${t.unit}, ` +
-        `${(total / tt.scale).toPrecision(3)} ${tt.unit} in all` + (g ? `; ${g.angle.toFixed(1)}° drawn` : ""));
+    const asked = parseFloat($("wf-angle").value) || 0;
+    const text = `${Math.min(slices.length, n)} of ${n} slices ${(dt / t.scale).toPrecision(3)} ${t.unit} apart, ` +
+        `over ${(total / tt.scale).toPrecision(3)} ${tt.unit}` +
+        (g && Math.abs(g.angle - asked) > 0.5 ? `; ${g.angle.toFixed(1)}° drawn` : "");
+    say("wf-info", text);
+    if ($("wf-info").title !== text) $("wf-info").title = text;
     say("wf-source", `Input ${src.channel + 1}, ${nfftOf(src.bins)}-point FFT` +
         (context && context.fftWindow ? `, ${context.fftWindow}` : ""));
 }

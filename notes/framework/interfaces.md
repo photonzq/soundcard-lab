@@ -464,7 +464,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `spectrogram` | `nfft` (a power of two from 16 to 2^24; the page offers 16 to 1048576), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 or more; the measurement stops at the band's top and at Nyquist) |
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone`, `mls`, or `pass` and `control` with the fields of Section 23.5), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask; 0 = all; by default 3, outputs 1 and 2, for sources 0 to 5, and outputs 1 and 2 alone for sources 6 and 7), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
-| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` and `histogram` (Section 29) are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once. While its tab is hidden (`document.hidden`) the main page asks for no `scope`, `spectrum` or `persist`, whose newest frame is all it would draw, and for them again when the tab shows; the spectrogram's rows and the readout keep coming (Section 24.5). While the X–Y window is open the main page asks for `scope` with its tab hidden too, and for `xy_persist`, the window's picture, while the window's persistence is on (Section 33.5) |
+| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` and `histogram` (Section 29) are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once. While its tab is hidden (`document.hidden`) the main page asks for no `scope`, `spectrum` or `persist`, whose newest frame is all it would draw, and for them again when the tab shows; the spectrogram's rows and the readout keep coming (Section 24.5). While the X–Y window is open the main page asks for `scope` with its tab hidden too, and for `xy_persist`, the window's picture, while the window's persistence is on (Section 33.5). While the 3D waterfall window is open the main page asks for `spectrogram` with the spectrogram unticked too (Section 35.3) |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`, `file_seconds` (the seconds of that stream until its sample file reaches the folder's file-size limit, null when the file system has none) and `wav_seconds` (until it passes the WAV export's limit, after which the export writes RF64); `free_bytes` of the folder's disk; `file_limit_bytes` (the largest file the folder's file system holds, $2^{32} - 1$ on FAT, or null) and `file_system` (its name where known: `FAT32` and the other FAT names on Windows, `FAT` or `exFAT` on Linux, or null); `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
@@ -6949,6 +6949,104 @@ the input's counters reset and clears both counts; it is off while both are zero
 `engine/diagnostics/core_checks` (runs of exact zeros), `gateway/checks/gen_check` (part 7),
 `gateway/checks/main_check` (the status's detail), `frontend/checks/page_logic_check.js` (input zero runs) and
 `frontend/checks/header_check.js` (the header's Clear with the status); framework_plan.md, Section 77.3.
+
+## 35. The 3D waterfall window and the main page
+
+The 3D waterfall runs in a browser window of its own, fed by the main page (plan, Section 80.7). It needs no route and
+no message of the gateway: the gateway serves `/static/waterfall.html` as it serves every file of `frontend/web`, and
+the two pages talk with `window.postMessage`.
+
+### 35.1 Opening the window
+
+The spectrogram's heading on the main page has a button 3D (`sg-3d`), which opens `/static/waterfall.html` in the
+window named `scm-waterfall` with the features `popup,width=1100,height=700`; a second press loads the page again in
+that window and brings it forward. The window's header is every page's (Section 8.3), its links open the other pages
+in their own windows, and the width leaves the header its 848 px (Section 33.1).
+
+### 35.2 The messages
+
+Both pages post at their own origin (`location.origin`) and ignore a message from another origin or one that is not
+an object.
+
+| Message | From, to | When | Fields |
+|---|---|---|---|
+| `scm-wf-hello` | The window to the main page (`window.opener`) | Once a second from when the window has loaded, and soon after slices are wanted | `seq`, `slices`, `every` (below) |
+| `scm-wf-bye` | The window to the main page | When the window closes or loads again (`pagehide`) | None |
+| `scm-wf-rows` | The main page to the window | With every frame of spectrogram rows while the window counts as open (`history` false), and as the answer to a hello whose `slices` is above zero while rows are kept (`history` true) | Below |
+| `scm-wf-context` | The main page to the window | At each hello that wants no slices, or before any row is kept | The context (below) |
+
+A hello's `slices` is the number of slices the window wants from the rows the main page keeps for its spectrogram, 0
+when it wants none; `every` is the rows per slice and `seq` numbers the request. The window asks when it loads, when
+its count of slices is set at or above the slices it holds, and when its rows per slice change, and asks again at each
+hello until an answer with that `seq` comes. The fields of `scm-wf-rows`:
+
+| Field | Meaning |
+|---|---|
+| `history`, `seq` | False for the rows of a frame as they come; true for an answer, with the request's `seq` |
+| `bins`, `dx`, `rowInterval`, `channel` | The rows' bins, bin width (Hz), time between rows (s) and input channel (0-based), as in the frame (Section 8) |
+| `rows`, `flags`, `data` | The rows in the message; a `Uint8Array` of their flags (bit 0: the data before the row do not follow on); a `Float32Array` of `rows` × `bins` levels in dBFS, the oldest row first; both copies, handed over (transferred) |
+| The context | `rate` (the input's rate, Hz); `off` and `shift` (the offset from dBFS to the unit shown and the shift of the level scale's ends, as the spectrogram's, `sgScale`, Section 22.6); `unit`; `log`, `fLo` and `fHi` (the frequency axis, logarithmic or not, and its lowest and highest frequency, 0 for the defaults; Section 8); `fftWindow` (the spectrogram's window as its list names it); `held` (the main page's display held) |
+
+An answer holds the slices themselves: every `every`-th row the main page keeps, back from the newest, at most `slices`
+of them, the oldest first, each flagged when one of its `every` rows follows a break, the oldest row kept counting
+none, as the spectrogram marks none on it. The window takes an answer only to its request in force and rebuilds its
+stack from it; to a request made because more slices were wanted, only an answer with more slices than it holds. Rows
+of other settings (bins, bin width, row interval or channel) start its stack again. The main page counts the window as
+open as it counts the X–Y window (Section 33.2): a window of its origin that is not closed and whose last hello is
+less than 3 s old (`wfCheck`, once a second), found again across a reload of the main page; the window closes itself
+when the main page closes.
+
+### 35.3 The rows asked for
+
+While the window counts as open, the main page's `views` message (Section 8) asks for `spectrogram` with the
+spectrogram unticked too, and a change of the window's state sends `views` again. The rows are the spectrogram's: its
+channel, FFT length, window and overlap, as set on the main page.
+
+### 35.4 The window's display
+
+The settings, kept in the browser (`data-persist`, under `scm-ui:/static/waterfall.html:<id>`): Slices (`wf-slices`:
+20, 40, 60, the default, 100 or 200); One slice every (`wf-every`: 1, the default, 2, 5, 10 or 20 rows); Angle
+(`wf-angle`: 0, 20, 30, 45, the default, or 60°); Height (`wf-height`: 30, 40, 55, the default, or 70 %); Draw
+(`wf-draw`: `filled`, the default, or `lines`); Colouring (`wf-colour`: `channel`, the default, or `map`, with
+`wf-cmap`: viridis, magma, inferno, cividis, plasma or turbo); Floor (`wf-floor`: `none`, the default, or −160 to −60
+dBFS in steps of 20 dB); Top (`wf-top`: 0, the default, −20, −40 or −60 dBFS) and Bottom (`wf-bottom`: −200 to −80
+dBFS in steps of 20 dB, −140 by default). The level lists are labelled in the unit shown, each value plus `shift`, as
+the spectrogram's (Section 22.6), and the heading's Top and Bottom (`wf-top-dn`, `-val`, `-up` and the same for
+`wf-bottom`; Section 9.2) step through them. Clear (`wf-clear`) empties the stack, which starts again from the next
+row.
+
+The geometry is the plan's Eqs. (295) and (296) in device pixels of the plot area, $W$ by $H$: a slice takes
+$h_s = \mathrm{round}(\eta H)$; the steps are $\Delta y = \max(1, \lfloor (H - h_s)/(N - 1) \rfloor)$ and
+$\Delta x = \mathrm{round}(\Delta y \tan\varphi)$, at most what leaves the front slice half the width; the front
+slice's baseline is the last row, and the newest slice's lies $(N - 1)\Delta y$ above it and $(N - 1)\Delta x$ to the
+right. A slice's level in each pixel column is the largest bin in the column, or where the bins are wider than a pixel
+the two around its centre interpolated (as the spectrogram's `sgColumns`), plus `off`; it is drawn from the bottom of
+the scale (the baseline) to its top (the slice's height), and at the baseline below the floor. The drawing is design B
+of the plan's Section 80.3: the picture is a transparent canvas of $W \times H$; a new slice copies it one step toward
+the front, $(-\Delta x, \Delta y)$, into a second canvas, and is drawn at the back with `destination-over`, its stroke
+first and its fill after it. Every slice is drawn again, back to front with `source-over`, after a change of the
+settings, of the plot's size or of the context, after $N$ slices added by the shift, and once when no slice has come
+for 1 s. A slice is filled with its colour at 15 % over the plot's background (by level, the colour map at 40 %), or,
+drawn as lines, with the background; its line is its channel's colour (`--ch1` to `--ch4`), or a vertical gradient
+through the colour map from its baseline to the top of its height; a slice with a break among its rows takes
+`--marker`. Under the picture lie the floor's outline and a line from front to back at each frequency of the axis's
+grid.
+
+The labels: the frequencies under the front slice, with the axis's unit at its end; the level scale at the front
+slice's left edge, with the unit above it; the times at the slices' right ends, 0 at the newest and negative toward the
+front, in steps of 1, 2 or 5 times a power of ten (`niceStep`), each kept 16 px from the last. The plot is marked held
+as the main page's display is, and "no new row for 3 s" after $\max(3, 3\,T_\mathrm{row})$ seconds without a row, for
+rows $T_\mathrm{row}$ apart. The side panel has two value lines, the slices held of $N$ with the time between them,
+the stack's span and the angle drawn where whole pixels make it differ by more than half a degree from the one chosen
+(the whole line in its tooltip), and the rows' input, FFT length and window; and one message line, about the main page.
+
+### 35.5 Checks
+
+`frontend/checks/waterfall_page_check.js` (the window in Node: its requests, the slices it keeps, the geometry and
+design B's drawing calls), `frontend/checks/page_logic_check.js` (the main page's part: the button, the views, the
+rows posted and the answers), `frontend/checks/waterfall_render_check.py` (in a headless Edge: design B against a full
+repaint in the browser's canvas, the cost of each, the button and the rows reaching the window) and the page lists of
+`frontend/checks/header_check.js` and `replies_check.js`; plan, Section 80.7.
 
 ## References
 

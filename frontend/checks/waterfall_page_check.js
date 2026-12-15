@@ -181,8 +181,8 @@ check("the picture drawn into the plot area at its CSS size (1 = yes)",
 const texts = () => vis.filter(o => o.name === "fillText").map(o => String(o.args[0]));
 check("labels: the time of the newest slice, 0 ms, and the level unit (1 = yes)",
       yes(texts().includes("0 ms") && texts().includes("dBFS") && texts().includes("Hz")), 1, 0);
-check("side panel: 5 of 60 slices, one every 10.7 ms (1 = yes)",
-      yes(elements["wf-info"].textContent.startsWith("5 of 60 slices, one every 10.7 ms")), 1, 0);
+check(`side panel: "${elements["wf-info"].textContent}" (1 = 5 of 60 slices 10.7 ms apart, over 629 ms)`,
+      yes(elements["wf-info"].textContent === "5 of 60 slices 10.7 ms apart, over 629 ms"), 1, 0);
 check("side panel: input 1, the FFT length and the window (1 = yes)",
       yes(elements["wf-source"].textContent === "Input 1, 2048-point FFT, Hann"), 1, 0);
 
@@ -303,6 +303,15 @@ setSel("wf-angle", "60");
 const g60 = run("geometry(plot)");
 check("60 degrees: dx = round(dy tan 60) (px)", g60.dx, Math.round(g60.dy * Math.tan(Math.PI / 3)), 0);
 check("  the angle drawn, atan(dx / dy) (degrees)", g60.angle, Math.atan2(g60.dx, g60.dy) * 180 / Math.PI, 1e-12);
+run("requestDraw.now('wf')");
+check(`  within half a degree of 60: the side panel names no other ("${elements["wf-info"].textContent}"; 1 = yes)`,
+      yes(!elements["wf-info"].textContent.includes("drawn")), 1, 0);
+setSel("wf-angle", "30");
+run("requestDraw.now('wf')");
+const g30 = run("geometry(plot)"), note = `; ${g30.angle.toFixed(1)}° drawn`;
+check(`30 degrees on ${g30.dy}-pixel steps: the angle whole pixels give is named ("${note}"; 1 = yes)`,
+      yes(Math.abs(g30.angle - 30) > 0.5 && elements["wf-info"].textContent.endsWith(note) &&
+          elements["wf-info"].title === elements["wf-info"].textContent), 1, 0);
 setSel("wf-angle", "45");
 
 // ---- the rows per slice and the requests --------------------------------------------------------------------------------
