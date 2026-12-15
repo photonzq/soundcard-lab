@@ -256,6 +256,60 @@ static void check_lossy_reader() {
 
 // ---- event ring with several writers ------------------------------------------------------------------------------
 
+// Runs of exact zeros on a channel that carried signal (framework_plan.md, Section 77): reported once longer than
+// kZeroRunFlag frames (an event with arg1 0 at the run's first frame) and again with the length when the run ends;
+// a channel that never carried signal, a run of exactly kZeroRunFlag frames, single zeros at a sine's crossings and
+// the ingest's own silent packets are not reported.
+static void check_zero_runs() {
+    std::printf("ingest: runs of exact zeros\n");
+    TestStream t;
+    test_stream(&t, 4096, 2, 128, 256);
+    ControlLayout CL = control_layout(64);
+    Block cmem = block_alloc(CL.total_bytes);
+    ControlViews cv;
+    control_init(cmem.p, cmem.bytes, 64, 1, 0, 100, &cv);
+    Ingest in;
+    ingest_init(&in, &t.v.ring, &t.v.blocks, &cv.events, FMT_F32, 2, 48000, 128, 300);
+    ingest_set_policy(&in, 0, false);
+    in.stream_id = 3;
+    // Channel 1 a 1 kHz sine at 48 kHz with runs of exact zeros put in; channel 2 silent throughout. The runs: 48 frames
+    // from 190 across two packets (reported), exactly 10 from 250 (not reported), 11 from 310 (reported), 5 at the end of
+    // the fifth packet before a silent packet that the ingest fills itself (the silence clears the run), and 20 at the
+    // start of the seventh packet, which wait for signal again after that silence (not reported).
+    auto zero_at = [](uint64_t k) {
+        return (k >= 190 && k < 238) || (k >= 250 && k < 260) || (k >= 310 && k < 321) || (k >= 395 && k < 400) ||
+               (k >= 500 && k < 520);
+    };
+    uint64_t n = 0, p = 0;
+    auto packet = [&](uint32_t frames, uint32_t flags) {
+        std::vector<float> d(2 * frames, 0.0f);
+        for (uint32_t i = 0; i < frames; ++i, ++n)
+            d[2 * i] = zero_at(n) ? 0.0f : static_cast<float>(0.5 * std::sin(2.0 * 3.141592653589793 * (n + 0.5) / 48.0));
+        ingest_packet(&in, d.data(), frames, p, 0, flags);
+        p += frames;
+    };
+    const uint64_t e0 = event_count(&cv.events);
+    for (int k = 0; k < 7; ++k) packet(100, k == 5 ? BLK_SILENT : 0u);
+    std::vector<EventData> zr;
+    for (uint64_t i = e0; i < event_count(&cv.events); ++i) {
+        EventData e;
+        if (event_read(&cv.events, i, &e) && e.code == EV_ZERO_RUN) zr.push_back(e);
+    }
+    check("zero-run events (two runs, each reported twice)", static_cast<double>(zr.size()), 4, 0);
+    if (zr.size() == 4) {
+        check("first run: its first frame (index)", static_cast<double>(zr[0].index), 190, 0);
+        check("first run: channel 1 (0-based 0)", static_cast<double>(zr[0].arg0), 0, 0);
+        check("first run: reported when it passed 10 frames (arg1 0)", static_cast<double>(zr[0].arg1), 0, 0);
+        check("first run: its length when it ended (frames)", static_cast<double>(zr[1].arg1), 48, 0);
+        check("first run: the same first frame in both events", static_cast<double>(zr[1].index), 190, 0);
+        check("the stream's slot in the events", static_cast<double>(zr[0].stream), 3, 0);
+        check("second run: its first frame", static_cast<double>(zr[2].index), 310, 0);
+        check("second run: its length (frames)", static_cast<double>(zr[3].arg1), 11, 0);
+    }
+    ingest_free(&in);
+    block_free(&cmem);
+}
+
 static void check_events() {
     std::printf("event ring, four writers and one reader\n");
     ControlLayout L = control_layout(1024);
@@ -1534,6 +1588,7 @@ int main() {
     check_layout();
     check_ring_single_thread();
     check_ingest();
+    check_zero_runs();
     check_lossy_reader();
     check_events();
     check_seqlock();

@@ -44,6 +44,10 @@ enum EventCode : uint32_t {
     EV_TIME_REBASE = 24,     // capture: the time rule found its reference off (ingest.h): a packet agreed with the
                              // packet dropped before it, which became the reference; arg0: the packet's mismatch
                              // against the old reference in frames (signed), arg1: stale frames given back
+    EV_ZERO_RUN = 25,        // capture: more than kZeroRunFlag consecutive samples exactly zero on one channel after a
+                             // non-zero sample (ingest.h; framework_plan.md, Section 77), a suspicion only, the samples
+                             // left as they are; index: the run's first frame, arg0: the channel (0-based), arg1: 0 when
+                             // the run passes kZeroRunFlag frames, then a second event with its length when it ends
 };
 
 struct EventRecord {
@@ -150,6 +154,7 @@ inline const char* event_name(uint32_t code) {
     case EV_PASS_MISSING: return "pass missing";
     case EV_PASS_DRIFT: return "pass drift";
     case EV_TIME_REBASE: return "time rebase";
+    case EV_ZERO_RUN: return "zero run";
     default: return "?";
     }
 }
