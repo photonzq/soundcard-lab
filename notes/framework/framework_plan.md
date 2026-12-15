@@ -14837,7 +14837,8 @@ and then 5 of 8 in the next night, which differs from the evening ($p = 0.0013$,
 night ($p = 0.71$) or the afternoon ($p = 0.20$); within 2 s they went from 19 of 64 to 2 of 20, none of 16 and
 2 of 8. The slips of the first seconds thus came and went with the hour, or with something that changed with it,
 unless the capture-first start brought them back in the one night it ran; a run with both streams started together
-in a night would tell the two apart.
+in a night would tell the two apart. With the flag, the 14 openings of a later night had no slip within 10 s at
+all (Section 75.16).
 
 ## 75. How the E2x2's samples cross USB, and where its playback slip can come from
 
@@ -15273,7 +15274,9 @@ $T_\mathrm{b} = 32\,000$ s and $T_\mathrm{p} = 4000$ s, $P_0 = (32\,000 / 36\,00
 that rate would have given $94 \times 4000 / 32\,000 = 11.75$ events. The early slips are gone as well: 31 of the 64
 openings without the flag slipped within 10 s and none of the 8 with it ($p = 0.008$); within 2 s, 19 of 64 against
 none ($p = 0.074$). The control of Section 75.12, run the same evening without the flag, had no slip within 10 s
-either, so the flag did not remove these early slips; it removed the later ones.
+either, so the evening's runs could not show whether the flag removes these early slips. Its long run in the night
+of Section 75.16 had none in 14 openings, at hours at which half the openings without it had slipped within
+10 s a night earlier.
 
 ![Figure 185](figures/framework_e2x2_playback_first.png)
 
@@ -15599,7 +15602,8 @@ runs, but three things in it point at the start [U26]:
   zero-length capture packet would not upset Linux's playback, which replaces a zero by the nominal size.
 
 **What follows.** Whatever the flag does acts at the start: its openings never had an underflow, so the state they
-began in lasted 500 s. Without the flag the openings slip again after a refill, so neither their start nor a refill
+began in lasted 500 s, and 1200 s in each of the 14 openings of Section 75.16. Without the flag the openings slip
+again after a refill, so neither their start nor a refill
 leaves enough margin at the lattice's worst phase. In lib_xua v3.5.1 the flag's start would fill the FIFO with two
 packets of 24 frames, as a refill does, and could not differ from it. The E2x2's firmware must therefore start its
 playback differently from the reference, in a way that favours playback packets arriving with the capture's over
@@ -15670,6 +15674,74 @@ transfers of both endpoints, the offset between the streams' first packets, the 
 packet sizes over the first 50 ms and over the whole recording, and every packet with a non-zero status; its option
 `--self-check` decodes a synthetic recording of known contents, and all 5 of its checks pass. The recordings and the
 reader's output go to `research_records/e2x2_link/usbmon_start/`.
+
+### 75.16 A long run with the flag: no playback slip in 4.7 hours, and one capture packet of zeros
+
+The user ran the slip test with the playback-first flag set (Section 75.7) for 14 openings of 1200 s at 192 kHz, from
+03:10 to 08:12 on 15 December, to see whether the flag holds over hours. Every opening's kernel lines show the flag at
+work ("12 URBs submitted for EP 0x1"). The run had no slip of the kind seen so far and one event of a new kind.
+`scripts_archive/e2x2_rate/slip_event_paths.py` sorts every event of every run by the path its zeros came from
+(Table 168; output and data in `research_records/e2x2_link/slip_test/linux_playback_first_1200s/`).
+
+**Which path an event comes from.** Inputs 1 and 2 are analog, cabled from output 1, and input 3 is the device's
+digital loopback of output 3 (Section 65). Silence that the playback inserts reaches the analog inputs through the
+converters, their filters and the cable, with the inputs' noise on top, so it shows as exact zeros on the digital input
+alone. Zeros inserted after the converters, in the capture's path, show as exact zeros on every input at once. All 177
+events of the Linux runs without the flag, and the 5 of the Windows runs, had exact zeros on the digital input at most:
+they came from the playback.
+
+*Table 168. Every run of the slip test on the E2x2 at 192 kHz, with its events sorted by the path their zeros came
+from; an early opening is one whose first event came within 10 s.*
+
+| Run | Flag | Openings, length | Recorded (s) | Openings with a playback slip | Playback slips | Early openings | Capture-path events |
+|---|---|---|---|---|---|---|---|
+| Linux, 13 Dec, power on and off (Section 70.4) | Cleared | 23, 100 s | 2300 | 20 | 26 | 14 | 0 |
+| Linux, night of 13 to 14 Dec (Section 74.1) | Cleared | 64, 500 s | 32 000 | 60 | 96 | 31 | 0 |
+| Linux, 14 Dec, afternoon (Section 74.7) | Cleared | 20, 1200 s | 24 000 | 20 | 29 | 6 | 0 |
+| Linux, 14 Dec, evening (Section 75.11) | Set | 8, 500 s | 4000 | 0 | 0 | 0 | 0 |
+| Linux, 14 Dec, evening, the control (Section 75.12) | Cleared | 8, 500 s | 4000 | 8 | 11 | 0 | 0 |
+| Linux, night of 14 to 15 Dec, capture first (Section 75.13) | Cleared | 8, 500 s | 4000 | 8 | 15 | 5 | 0 |
+| Linux, 15 Dec, 03:10 to 08:12 | Set | 14, 1200 s | 16 800 | 0 | 0 | 0 | 1 |
+| Windows, 13 Dec (Section 72) | None | 47, up to 100 s | 4655 | 5 | 5 | 1 | 0 |
+
+**The flag removes the playback slips, early and late.** None of the 14 openings had a playback slip, where all 20
+openings of 1200 s without the flag had. Of the 34 openings of the two runs, the 20 that slipped all fall among those
+without the flag with the chance (Fisher's exact test, one-sided)
+
+$$
+p = \frac{\binom{20}{20}\binom{14}{0}}{\binom{34}{20}} = \frac{1}{1\,391\,975\,640} = 7.2 \times 10^{-10} .
+$$
+
+At the decaying rate of Eq. (274) as Table 166's last row fits it, $\lambda_0 = 3.772 \times 10^{-3}$ per s and
+$\tau = 374.1$ s, Eq. (275) gives for one opening from $t_a = 20$ s to its end at $t_b = 1200.6$ s
+
+$$
+\mu = 3.772 \times 10^{-3} \times 374.1 \times \left( e^{-20/374.1} - e^{-1200.6/374.1} \right)
+    = 1.4111 \times (0.9479 - 0.0404) = 1.281 ,
+$$
+
+and $14 \times 1.281 = 17.9$ for the fourteen, of which none came, a chance of $e^{-17.9} = 1.6 \times 10^{-8}$. No
+opening slipped within 10 s either. A night earlier without the flag, 18 of the 35 openings started between 03:00 and
+07:59 had (Section 74.1; `slip_event_paths.py --hours 3 7`), and 0 of 14 against 18 of 35 comes with
+$p = 3.9 \times 10^{-4}$ (Fisher's exact test, one-sided). The flag therefore removes the slips of the first seconds as
+well; the evening's runs of Sections 75.11 and 75.12 could not show it, since the control had none either.
+
+**One capture packet of zeros.** In opening 10, 1058.214 s after the streams started, at about 06:43, all three inputs
+stepped back by 24 frames, one packet, with a run of exactly 24 zero frames on each of them at the same moment. The
+exact zeros on the analog inputs place it after the converters: the device sent one packet of zeros where two packets
+of captured frames belonged, since 24 zeros in place of 48 frames give the step of $24 - 48 = -24$ frames. The host did
+not make it: Linux inserts no zeros of its own and takes a capture packet's received bytes even when its status
+reports an error (`pcm.c`, lines 1335 to 1345 [U25]), the driver logged no such packet in that opening with its debug
+messages on, and the engine's counters show no gap and no lost frame. The event lies 3.63 s from the nearest point of
+the lattice of Eq. (270), beyond its largest residual of 2.19 s. lib_xua's capture FIFO sends packets of zeros while it
+refills after an underflow and drops its oldest packets when it overflows (`decouple.xc` v3.5.1, lines 1044 to 1057
+and 572 to 610 [U26]); the two in turn would leave this mark, which is an inference. It is the only event of its kind
+in every run recorded: one in 20 800 s of openings with the flag against none in 66 300 s of Linux openings without
+it, where a common rate would put the single event among the flag's with the chance
+$20\,800 / (20\,800 + 66\,300) = 0.24$, so it is not tied to the flag.
+
+With the flag, then, the E2x2 played 5.8 hours of openings without a playback slip, early or late; what remains is a
+rarer fault in its capture path, once in that time. Whether it recurs at a steady rate takes longer runs.
 
 
 ## 76. The X–Y display: one input against another, in a window of its own

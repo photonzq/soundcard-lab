@@ -1,0 +1,50 @@
+=== night500: 64 openings, 96 events (research_records/e2x2_link/slip_test/linux_500s/slip_results_all64.jsonl)
+  night500: openings 64, recorded 32000 s, openings with a playback-path event 60, playback-path events 96, openings with a first event within 10 s 31, capture-path events 0
+=== day1200: 20 openings, 29 events (research_records/e2x2_link/slip_test/linux_1200s/slip_results_all20.jsonl)
+  day1200: openings 20, recorded 24000 s, openings with a playback-path event 20, playback-path events 29, openings with a first event within 10 s 6, capture-path events 0
+=== flag500: 8 openings, 0 events (research_records/e2x2_link/slip_test/linux_playback_first/slip_results_playback_first.jsonl)
+  flag500: openings 8, recorded 4000 s, openings with a playback-path event 0, playback-path events 0, openings with a first event within 10 s 0, capture-path events 0
+=== control: 8 openings, 11 events (research_records/e2x2_link/slip_test/linux_control/slip_results_control.jsonl)
+  control: openings 8, recorded 4000 s, openings with a playback-path event 8, playback-path events 11, openings with a first event within 10 s 0, capture-path events 0
+=== sequenced: 8 openings, 15 events (research_records/e2x2_link/slip_test/linux_sequenced/slip_results_sequenced.jsonl)
+  sequenced: openings 8, recorded 4000 s, openings with a playback-path event 8, playback-path events 15, openings with a first event within 10 s 5, capture-path events 0
+=== flag1200: 14 openings, 1 events (research_records/e2x2_link/slip_test/linux_playback_first_1200s/slip_results_fixed.jsonl)
+  opening  10 2026-12-15T06:25:21   1058.214 s  step   -24 frames  exact zeros {'input 1': 24, 'input 2': 24, 'input 3': 24}  -> capture
+  flag1200: openings 14, recorded 16800 s, openings with a playback-path event 0, playback-path events 0, openings with a first event within 10 s 0, capture-path events 1
+=== linux100_power: 17 openings, 17 events (research_records/e2x2_link/slip_test/slip_results_extpowerconnected_typeCcbl_NUC.jsonl)
+  linux100_power: openings 17, recorded 1700 s, openings with a playback-path event 14, playback-path events 17, openings with a first event within 10 s 9, capture-path events 0
+=== linux100_nopower: 6 openings, 9 events (research_records/e2x2_link/slip_test/slip_results_NOextpowerconnected_typeCcbl_NUC.jsonl)
+  linux100_nopower: openings 6, recorded 600 s, openings with a playback-path event 6, playback-path events 9, openings with a first event within 10 s 5, capture-path events 0
+=== windows_: 6 openings, 1 events (research_records/e2x2_link/slip_test/windows/slip_results.jsonl)
+  windows_: openings 6, recorded 600 s, openings with a playback-path event 1, playback-path events 1, openings with a first event within 10 s 0, capture-path events 0
+=== windows_ason_freshpluggingin: 6 openings, 1 events (research_records/e2x2_link/slip_test/windows/slip_results_ason_freshpluggingin.jsonl)
+  windows_ason_freshpluggingin: openings 6, recorded 600 s, openings with a playback-path event 1, playback-path events 1, openings with a first event within 10 s 0, capture-path events 0
+=== windows_ason_freshpluggingin_altcable: 11 openings, 2 events (research_records/e2x2_link/slip_test/windows/slip_results_ason_freshpluggingin_altcable.jsonl)
+  windows_ason_freshpluggingin_altcable: openings 11, recorded 1055 s, openings with a playback-path event 2, playback-path events 2, openings with a first event within 10 s 1, capture-path events 0
+=== windows_ason_freshpluggingin_new_altcable_: 3 openings, 0 events (research_records/e2x2_link/slip_test/windows/slip_results_ason_freshpluggingin_new_altcable_.jsonl)
+  windows_ason_freshpluggingin_new_altcable_: openings 3, recorded 300 s, openings with a playback-path event 0, playback-path events 0, openings with a first event within 10 s 0, capture-path events 0
+=== windows_bsmon: 8 openings, 0 events (research_records/e2x2_link/slip_test/windows/slip_results_bsmon.jsonl)
+  windows_bsmon: openings 8, recorded 800 s, openings with a playback-path event 0, playback-path events 0, openings with a first event within 10 s 0, capture-path events 0
+=== windows_bsmon_freshpluggingin: 11 openings, 0 events (research_records/e2x2_link/slip_test/windows/slip_results_bsmon_freshpluggingin.jsonl)
+  windows_bsmon_freshpluggingin: openings 11, recorded 1100 s, openings with a playback-path event 0, playback-path events 0, openings with a first event within 10 s 0, capture-path events 0
+=== windows_stby_bsmon: 2 openings, 1 events (research_records/e2x2_link/slip_test/windows/slip_results_stby_bsmon.jsonl)
+  windows_stby_bsmon: openings 2, recorded 200 s, openings with a playback-path event 1, playback-path events 1, openings with a first event within 10 s 0, capture-path events 0
+
+openings started from 03:00 to 07:59 whose first event came within 10 s
+  night500: 18 of 35
+  day1200: 0 of 0
+  flag500: 0 of 0
+  control: 0 of 0
+  sequenced: 0 of 0
+  flag1200: 0 of 14; against night500 18 of 35: Fisher's exact test, one-sided, p = 0.00039
+  linux100_power: 0 of 0
+  linux100_nopower: 0 of 0
+  windows_: 0 of 0
+  windows_ason_freshpluggingin: 0 of 0
+  windows_ason_freshpluggingin_altcable: 0 of 0
+  windows_ason_freshpluggingin_new_altcable_: 0 of 0
+  windows_bsmon: 0 of 0
+  windows_bsmon_freshpluggingin: 0 of 0
+  windows_stby_bsmon: 0 of 0
+
+summary: {"night500": {"playback": 96, "capture": 0, "openings": 64, "seconds": 32000, "slipped": 60, "early": 31}, "day1200": {"playback": 29, "capture": 0, "openings": 20, "seconds": 24000, "slipped": 20, "early": 6}, "flag500": {"playback": 0, "capture": 0, "openings": 8, "seconds": 4000, "slipped": 0, "early": 0}, "control": {"playback": 11, "capture": 0, "openings": 8, "seconds": 4000, "slipped": 8, "early": 0}, "sequenced": {"playback": 15, "capture": 0, "openings": 8, "seconds": 4000, "slipped": 8, "early": 5}, "flag1200": {"playback": 0, "capture": 1, "openings": 14, "seconds": 16800, "slipped": 0, "early": 0}, "linux100_power": {"playback": 17, "capture": 0, "openings": 17, "seconds": 1700, "slipped": 14, "early": 9}, "linux100_nopower": {"playback": 9, "capture": 0, "openings": 6, "seconds": 600, "slipped": 6, "early": 5}, "windows_": {"playback": 1, "capture": 0, "openings": 6, "seconds": 600, "slipped": 1, "early": 0}, "windows_ason_freshpluggingin": {"playback": 1, "capture": 0, "openings": 6, "seconds": 600, "slipped": 1, "early": 0}, "windows_ason_freshpluggingin_altcable": {"playback": 2, "capture": 0, "openings": 11, "seconds": 1055, "slipped": 2, "early": 1}, "windows_ason_freshpluggingin_new_altcable_": {"playback": 0, "capture": 0, "openings": 3, "seconds": 300, "slipped": 0, "early": 0}, "windows_bsmon": {"playback": 0, "capture": 0, "openings": 8, "seconds": 800, "slipped": 0, "early": 0}, "windows_bsmon_freshpluggingin": {"playback": 0, "capture": 0, "openings": 11, "seconds": 1100, "slipped": 0, "early": 0}, "windows_stby_bsmon": {"playback": 1, "capture": 0, "openings": 2, "seconds": 200, "slipped": 1, "early": 0}}
