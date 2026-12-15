@@ -2975,6 +2975,34 @@ instead (Section 20). Of the 4, the automation interface exists in the engine al
 it) and is offered by the most of the 16 programs (Section 20). The gain and phase margin of a loop, which the
 analysers offer and none of the 16 programs does, is built here (Section 28).
 
+**What order tracking is for.** It serves the vibration analysis and preventive maintenance of rotating machines. A
+component of the vibration is named by its order, its multiple of the shaft's speed, rather than by its frequency, so
+that a vibration at the third order found in a test at 120 RPM, at 6 Hz, can be compared with the third order of a
+later test without running the machine at 120 RPM again [H12, p. 2-55]. A tachometer gives the shaft's position with
+pulses at fixed angles of the shaft; the 35670A takes 0.5 to 2048 pulses per revolution from 5 to 491 519 RPM, to
+±100 ppm [H1, p. 7]. The measurements are of two kinds [H12, p. 2-55]: the order spectrum, an FFT whose axis is in
+orders, finds the orders that matter, and the order track records the amplitude and phase of chosen orders against
+RPM while the machine runs up from rest to its working speed or runs down. Around them the analysers draw order maps,
+spectra against RPM or time; the RPM profile against time; the composite power against RPM; run-up and run-down plots
+of an order as Bode or polar plots, with an external trigger or the tachometer as the phase reference; and orbits, one
+input's time record against another's over one turn as the speed varies, which serve the balancing of shafts
+[H13, pp. 9–10; H12, pp. 2-56 to 2-57]. The order records are computed: the inputs are sampled at a fixed rate and
+resampled at fixed angles of the shaft from the tachometer's pulses, a record of $1/\Delta o$ revolutions giving the
+order resolution $\Delta o$ [H12, p. 2-56]. That replaced the ratio synthesisers and tracking filters of analog order
+tracking [H13, p. 9]. The orders and the speed share the analyser's band: on the 35670A the highest order times the
+highest speed in revolutions per second, $o_\mathrm{max} n_\mathrm{max}/60$ with $n$ in RPM, must not exceed
+25.6 kHz on one channel and 12.8 kHz on two, with up to 200 orders, order steps of 1/128 to 1 and a speed that ramps
+by at most 1000 RPM a second in real time, typically [H1, p. 8].
+
+Here a tachometer would take one input channel. The program has some of the pieces, none of them tried on a
+tachometer's pulses: the frequency counter finds a signal's crossings by interpolation (interface note, Section 18),
+as the pulses' times would be found; the lock-in's PLL locks to a tone on an input and its demodulators take
+harmonics of the PLL's phase (Section 22), which on the pulses would be a tracking filter for whole orders, the
+technique the computed order records replaced; the X–Y window draws one input against another (Section 76), an orbit
+without the turn's synchronisation; and the frequency-response page draws Nyquist plots (Section 51.6), the polar
+form of a run-up. Missing are the record resampled at fixed angles of the shaft, the order spectrum and the order map
+on it, the track against RPM with arming by RPM steps, and a check of them on a known signal.
+
 **Noise relative to full scale needs converting before it can be compared.** The analysers state their noise as a
 density on the most sensitive range or as a floor in each FFT bin; the interface states a dynamic range over 20 Hz to
 20 kHz. The 35670A's typical floor is $L_\mathrm{bin} = -83$ dB below full scale in each bin, at the 51.2 kHz span
@@ -13421,8 +13449,11 @@ would test it, and which to make is the user's choice:
   1 December 2018), read 8 December 2026.
   https://www.keysight.com/us/en/product/35670A/fft-dynamic-signal-analyzer-dc1024-khz.html
 - [H12] Stanford Research Systems, SR785 Dynamic Signal Analyzer, Operating Manual and Programming Reference, Revision
-  1.6 (September 2023): the orbit display, channel 2's time record against channel 1's, p. 2-57.
-  https://www.thinksrs.com/downloads/pdfs/manuals/SR785m.pdf
+  1.6 (September 2023): order analysis, pp. 2-55 to 2-57, with the orbit display, channel 2's time record against
+  channel 1's, p. 2-57. https://www.thinksrs.com/downloads/pdfs/manuals/SR785m.pdf
+- [H13] Keysight Technologies, 35670A Dynamic Signal Analyzer, Technical Overview 5966-3063E, 2 December 2017,
+  Computed Order Tracking (Option 1D0), pp. 9–10 (a distributor's copy).
+  https://assets.testequity.com/te1/Documents/pdf/keysight/Keysight_5966-3063_Technical_Overview_1025.pdf
 - [S1] Focusrite, Scarlett 2i2 4th Gen User Guide, version 4.0, 13 June 2024, Specifications, p. 43.
   https://fael-downloads-prod.focusrite.com/customer/prod/downloads/scarlett_2i2_4th_gen_user_guide_v4-pdf-en.pdf
 - [S2] AV Watch (K. Fujimoto), the Scarlett 2i2 4th Gen measured with RightMark Audio Analyzer 6.4.5 Pro in an
