@@ -6,6 +6,7 @@
 
 const $ = id => document.getElementById(id);
 const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, FLAG_CROSS = 2;
+const FLAG_MINMAX = 1;  // a scope frame of (minimum, maximum) pairs (gateway/src/main_page.cpp)
 const FLAG_ZERO_RUNS = 1 << 16;  // a persistence picture's bytes are zero-run coded (interfaces.md, Sections 8, 24.5)
 const FLAG_FADE_ROWS = 1 << 17;  // a persistence picture carries its fade and its rows touched (Section 24.5)
 const FLAG_DEFLATE = 1 << 18;    // a persistence picture's bytes are deflated (zlib format) after any zero-run coding
@@ -1093,12 +1094,14 @@ function requestDraw(which) {
 // how the engine reduces a trace (usability review 4.2), not at every change of another panel's size.
 // The points asked for: the plot's width in device pixels, and while the time is zoomed that times the span over the
 // view's width, at most the trace's own samples and 32768, so that the part shown keeps a point (or a minimum-maximum
-// pair) per pixel (interfaces.md, Section 9.8; the user's choice).
+// pair) per pixel (interfaces.md, Section 9.8; the user's choice). While the X–Y window is open, at least every frame
+// of the trace (xyPixels), which it needs.
 const scopePixels = () => {
     const base = Math.max(100, Math.round(scopePlot.pw * (window.devicePixelRatio || 1))), x = scopeZoom.group.x;
-    if (!x) return base;
+    const xy = xyOpen() ? xyPixels() : 0;
+    if (!x) return Math.max(base, xy);
     const span = parseFloat($("span").value), samples = Math.ceil(span * inputRate());
-    return Math.max(base, Math.min(32768, samples, Math.round(base * span / (x[1] - x[0]))));
+    return Math.max(base, xy, Math.min(32768, samples, Math.round(base * span / (x[1] - x[0]))));
 };
 let sentScopePixels = 0;
 function onResize(which) {
@@ -1106,6 +1109,64 @@ function onResize(which) {
     const px = scopePixels();
     if (synced && px !== sentScopePixels) sendScope();
 }
+
+// ---- the X–Y window (framework_plan.md, Section 76; interfaces.md, Section 33) ------------------------------------------
+//
+// The X–Y display runs in a window of its own (xy.html), opened from the scope's heading. This page hands it every
+// scope trace with postMessage, with each channel's factor and unit as this page shows them (linFactor, linUnit), and
+// while it is open asks the engine for every frame of a trace (scopePixels): a trace of minima and maxima cannot be
+// drawn one input against another. The window says hello once a second; it counts as open while it is not closed and
+// its last hello is less than 3 s old, so that a window left open across a reload of this page is found again.
+const XY_MAX_PIXELS = 65536;  // the most points a page may ask for (gateway/src/main_page.cpp: kScopePoints / 2)
+let xyWin = null, xyHelloAt = -Infinity, xyWasOpen = false;
+const xyOpen = () => !!(xyWin && !xyWin.closed && performance.now() - xyHelloAt < 3000);
+// The points the X–Y window needs: every frame of the span, two per pixel asked for, at most XY_MAX_PIXELS.
+const xyPixels = () => Math.min(XY_MAX_PIXELS, Math.ceil(parseFloat($("span").value) * inputRate() / 2) + 1);
+function xyCheck() {  // the window opened or went: the points asked for change with it
+    const open = xyOpen();
+    if (open === xyWasOpen) return;
+    xyWasOpen = open;
+    if (synced) sendScope();
+}
+function forwardXY(f) {
+    if (!xyOpen() || !f) return;
+    const n = f.channels;
+    try {
+        xyWin.postMessage({type: "scm-xy-trace", channels: n, points: f.points, minmax: (f.flags & FLAG_MINMAX) !== 0,
+                           x0: f.x0, dx: f.dx, rate: inputRate(), data: f.data.slice(),
+                           factors: Array.from({length: n}, (_, c) => linFactor(c)),
+                           units: Array.from({length: n}, (_, c) => linUnit(c)),
+                           stopped: !!(state && state.scope && state.scope.run_state === "stopped"),
+                           held: !!(state && state.running === false)}, location.origin);
+    } catch (_) {
+        xyHelloAt = -Infinity;  // the window is gone
+    }
+}
+if (typeof window.addEventListener === "function") {
+    window.addEventListener("message", ev => {
+        if (ev.origin !== location.origin || !ev.data || typeof ev.data !== "object") return;
+        if (ev.data.type === "scm-xy-hello") {
+            const first = !xyOpen();
+            xyWin = ev.source;
+            xyHelloAt = performance.now();
+            xyCheck();
+            if (first) forwardXY(scopeFrame);  // the newest trace at once, not only with the next one
+        } else if (ev.data.type === "scm-xy-bye" && ev.source === xyWin) {
+            xyHelloAt = -Infinity;
+            xyCheck();
+        }
+    });
+}
+setInterval(xyCheck, 1000);
+$("scope-xy").addEventListener("click", () => {
+    const w = typeof window.open === "function" ? window.open("/static/xy.html", "scm-xy", "popup,width=980,height=680") : null;
+    if (w) {
+        xyWin = w;
+        xyHelloAt = performance.now();  // its first hello comes once it has loaded
+        xyCheck();
+        if (w.focus) w.focus();
+    }
+});
 
 // ---- messages ---------------------------------------------------------------------------------------------------------
 
@@ -2697,7 +2758,7 @@ function connect() {
             const f = parseFrame(ev.data);
             // While a persistence picture is shown it replaces the trace, so a new trace alone does not redraw the
             // scope; the pictures do (at most 10 a second), and they bring the newest trace's axis and cursor along.
-            if (f.kind === KIND_SCOPE) { scopeFrame = f; if (!persistShown()) requestDraw("scope"); }
+            if (f.kind === KIND_SCOPE) { scopeFrame = f; forwardXY(f); if (!persistShown()) requestDraw("scope"); }
             else if (f.kind === KIND_PERSIST) {
                 const ticket = ++persistTicket;
                 if (f.deflated) inflatePersist(f, ticket);

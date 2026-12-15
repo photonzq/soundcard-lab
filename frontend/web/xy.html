@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X–Y</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+/* Layout only (notes/framework/interfaces.md, Section 33): one plot beside a narrow side panel; the plot takes the
+   window's height, so that equal scales draw a circle round whatever the window's shape. */
+.xy-plots .plot { min-height: 240px; }
+.xy-range { grid-column: 1 / -1; }
+.xy-range .form { margin: 0; }
+</style>
+</head>
+<body>
+<header>
+    <h1>X–Y</h1>
+    <nav class="page-links" aria-label="Pages">
+        <a href="/" target="scm-main">Scope and spectrum</a>
+        <a href="/generator" target="scm-generator">Generator</a>
+        <a href="/lockin" target="scm-lockin">Lock-in</a>
+        <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/sweeps" target="scm-sweeps">Sweeps</a>
+        <a href="/impedance" target="scm-impedance">Impedance</a>
+        <a href="/meters" target="scm-meters">Meters</a>
+        <a href="/files" target="scm-files">Files</a>
+        <a href="/filters" target="scm-filters">Filters</a>
+        <a href="/calibration" target="scm-calibration">Calibration</a>
+    </nav>
+    <div class="header-end">
+        <span id="hdr-output" class="output-icon output-none" role="status" title="Connecting to the gateway" aria-label="Connecting to the gateway">&#xE74F;</span>
+        <button type="button" class="stop-engine">Stop output</button>
+    </div>
+    <div class="header-line">
+        <span id="status" title="connecting to the gateway">connecting to the gateway</span>
+        <span id="hdr-clip-in" class="small status-error clip-badge off" role="status">Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge off" role="status">Output clipping</span>
+        <span class="stop-message small" role="status"></span>
+    </div>
+</header>
+<main>
+    <section class="plots xy-plots">
+        <div class="panel plot" id="xy-panel">
+            <div class="plot-head"><h2>X–Y</h2><button type="button" class="info" id="xy-plot-about-i" data-info="xy-plot-about" aria-label="Information">&#xE946;</button><span id="xy-plot-about" class="info-pop" popover="manual">One input against another, sample by sample, from the trace the main page's scope shows (its time span, trigger and average): the X input along the horizontal axis, the Y input along the vertical one, in the units the main page shows. A sine on both inputs draws an ellipse: a line for equal phases, a circle for equal amplitudes 90° apart.</span><span id="xy-cursor" class="small cursor-readout"></span></div>
+            <canvas id="xy" aria-label="One input against another"></canvas>
+        </div>
+    </section>
+    <aside>
+        <div class="panel">
+            <h2>Display<button type="button" class="info" id="xy-about-i" data-info="xy-about" aria-label="Information">&#xE946;</button><span id="xy-about" class="info-pop" popover="manual">Equal (1:1): one unit takes the same length on both axes, so that a circle stays round; the axes widen as the window's shape needs. Independent: each axis spans its own range. Auto fits the trace, keeping a range while the trace stays inside it and fills a third of it; By hand takes the ranges set below. The window takes the main page's traces only while every sample comes: up to 131 072 frames per channel (2.7 s at 48 kHz, 0.68 s at 192 kHz).</span></h2>
+            <div class="form">
+                <label for="xy-x">X input</label>
+                <select id="xy-x" data-persist></select>
+                <label for="xy-y">Y input</label>
+                <select id="xy-y" data-persist></select>
+                <label for="xy-scale">Scales</label>
+                <select id="xy-scale" data-persist>
+                    <option value="equal" selected>Equal (1:1)</option>
+                    <option value="independent">Independent</option>
+                </select>
+                <label for="xy-range">Range</label>
+                <select id="xy-range" data-persist>
+                    <option value="auto" selected>Auto</option>
+                    <option value="hand">By hand</option>
+                </select>
+                <div class="xy-range" id="xy-hand" hidden>
+                    <div class="form">
+                        <label for="xy-xlo" id="xy-xlo-label">X from</label>
+                        <input id="xy-xlo" type="number" step="any" value="-1" data-persist>
+                        <label for="xy-xhi" id="xy-xhi-label">X to</label>
+                        <input id="xy-xhi" type="number" step="any" value="1" data-persist>
+                        <label for="xy-ylo" id="xy-ylo-label">Y from</label>
+                        <input id="xy-ylo" type="number" step="any" value="-1" data-persist>
+                        <label for="xy-yhi" id="xy-yhi-label">Y to</label>
+                        <input id="xy-yhi" type="number" step="any" value="1" data-persist>
+                    </div>
+                </div>
+                <label for="xy-draw">Draw</label>
+                <select id="xy-draw" data-persist>
+                    <option value="lines" selected>Lines</option>
+                    <option value="points">Points</option>
+                </select>
+            </div>
+            <p id="xy-trace" class="small value msg-line"></p>
+            <p id="xy-stats" class="small value msg-line"></p>
+            <p id="xy-message" class="small msg-line-2 status-warning"></p>
+        </div>
+    </aside>
+</main>
+<script src="/static/display.js"></script>
+<script src="/static/plot.js"></script>
+<script src="/static/units.js"></script>
+<script src="/static/xy.js"></script>
+<script src="/static/header.js"></script>
+</body>
+</html>

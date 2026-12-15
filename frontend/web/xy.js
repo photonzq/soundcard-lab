@@ -1,0 +1,305 @@
+"use strict";
+// The X–Y display (notes/framework/framework_plan.md, Section 76; interfaces.md, Section 33): one input against
+// another, sample by sample, from the main page's scope. The main page opens this page in a window of its own
+// (/static/xy.html) and hands it every scope trace it receives with window.postMessage, with each channel's factor and
+// unit as it shows them (app.js, the X–Y window). This page never asks the gateway for traces: the scope's settings,
+// the number of points included, are shared by every page, and the main page asks for every frame while this window is
+// open. It says hello to its opener once a second; the main page forwards traces while the hellos come. It closes
+// with the main page, and stays open across a reload of it.
+//
+// Messages, both ways at this origin only:
+//   to the opener    {type: "scm-xy-hello"} once a second, {type: "scm-xy-bye"} when the window closes
+//   from the opener  {type: "scm-xy-trace", channels, points, minmax, x0, dx, rate, data (Float32Array, channel after
+//                    channel), factors (per channel, values = data * factor), units (per channel), stopped, held}
+
+const $ = id => document.getElementById(id);
+const XY_MAX_FRAMES = 131072;  // the gateway takes at most 65 536 pixels, the engine sends 2 points a pixel unreduced
+let trace = null;           // the newest trace message
+let lastTraceAt = 0;        // performance.now() of its arrival
+let autoX = null, autoY = null, autoKey = "";  // the auto ranges kept between traces (niceRange's hysteresis)
+let drawn = null;           // the axes of the last draw: {x: [a, b], y: [c, d], xs, ys} for the cursor readout
+let hoverAt = null;         // the pointer over the plot area, CSS pixels from the canvas's left and top
+let openerNote = "";        // the side panel's message about the main page (hello), shown before unitsNote
+let unitsNote = "";         // its message about equal scales the units do not allow (draw)
+
+const plot = new Plot($("xy"), 18, () => requestDraw.now("xy"), {keepAxes: true});
+const zoom = zoomButtons("xy", new Zoom(plot, {equal: true, onChange: () => requestDraw("xy")}));
+const requestDraw = ScmDisplay.scheduler(["xy"], () => draw());
+
+// ---- the channels ---------------------------------------------------------------------------------------------------
+
+// The X and Y lists follow the trace's channel count; a choice kept in the browser (data-persist) stays while that
+// channel exists. Defaults: input 1 along X, input 2 along Y.
+function channelLists(n) {
+    for (const [id, dflt] of [["xy-x", 0], ["xy-y", Math.min(1, n - 1)]]) {
+        const sel = $(id);
+        if (sel.options.length === n) continue;
+        const keep = sel.value !== "" ? parseInt(sel.value, 10) : (sel.dataset.restored ? parseInt(sel.dataset.restored, 10) : dflt);
+        sel.replaceChildren(...Array.from({length: n}, (_, c) => new Option(`Input ${c + 1}`, String(c))));
+        sel.value = String(Number.isFinite(keep) && keep < n ? keep : dflt);
+    }
+}
+
+// ---- the ranges -----------------------------------------------------------------------------------------------------
+
+// The range of a series of values: [min, max] of the finite ones, or null.
+function bounds(v) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < v.length; i++) {
+        const a = v[i];
+        if (a < lo) lo = a;
+        if (a > hi) hi = a;
+    }
+    return lo <= hi ? [lo, hi] : null;
+}
+
+// Equal scales: one unit takes the same number of pixels on both axes. Both ranges keep their centres and the axis
+// that needs more units per pixel sets the scale; the other widens (as the FRA page's Nyquist plot does).
+function equalize(x, y, pw, ph) {
+    const cx = (x[0] + x[1]) / 2, cy = (y[0] + y[1]) / 2;
+    const u = Math.max((x[1] - x[0]) / pw, (y[1] - y[0]) / ph);
+    return {x: [cx - u * pw / 2, cx + u * pw / 2], y: [cy - u * ph / 2, cy + u * ph / 2], u};
+}
+
+// The auto range of one axis, {lo, hi}: the trace's extent with 5 % room either side, its ends rounded out to a grid
+// step of 1, 2 or 5 times a power of ten (niceStep, about 8 steps over the extent), so that the trace fills most of the
+// axis. (The shared niceRange spans a fixed 8 steps, as the scope's grid needs, which can leave a trace 40 % of the
+// axis: +-0.8 gets +-2, here +-1.0.) As niceRange does, the last range is kept while the trace stays inside it and
+// fills a third of it, so that the axes do not move with every trace, and a flat trace gets 1 % of its value either
+// side.
+function autoRange(lo, hi, prev) {
+    if (!(hi - lo > 1e-9 * Math.max(Math.abs(lo), Math.abs(hi)))) {
+        const pad = lo !== 0 ? Math.abs(lo) * 0.01 : 1e-5;
+        lo -= pad; hi += pad;
+    }
+    if (prev && prev.lo <= lo && prev.hi >= hi && hi - lo >= (prev.hi - prev.lo) / 3) return prev;
+    const room = (hi - lo) * 0.05, step = niceStep(hi - lo + 2 * room, 8);
+    return {lo: Math.floor((lo - room) / step) * step, hi: Math.ceil((hi + room) / step) * step};
+}
+
+// The ranges before any zoom: auto (autoRange over the trace) or by hand (the side panel's four values), then equal scales where
+// asked and both axes share one unit.
+function homeRanges(xv, yv, ux, uy) {
+    let x, y;
+    if ($("xy-range").value === "hand") {
+        const val = id => parseFloat($(id).value);
+        x = [val("xy-xlo"), val("xy-xhi")];
+        y = [val("xy-ylo"), val("xy-yhi")];
+        for (const r of [x, y]) {
+            if (!(Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[1] > r[0])) return {error: "By hand: each axis needs a lower value below its upper one."};
+        }
+    } else {
+        const key = `${$("xy-x").value}|${$("xy-y").value}|${ux}|${uy}|${$("xy-scale").value}`;
+        if (key !== autoKey) { autoX = autoY = null; autoKey = key; }
+        const bx = bounds(xv), by = bounds(yv);
+        if (!bx || !by) return {error: "The trace holds no finite value."};
+        autoX = autoRange(bx[0], bx[1], autoX);
+        autoY = autoRange(by[0], by[1], autoY);
+        x = [autoX.lo, autoX.hi];
+        y = [autoY.lo, autoY.hi];
+    }
+    const equal = $("xy-scale").value === "equal" && ux === uy;
+    const r = equal ? equalize(x, y, plot.pw, plot.ph) : {x, y};
+    return {x: r.x, y: r.y, equal, unitsDiffer: $("xy-scale").value === "equal" && ux !== uy};
+}
+
+// ---- drawing --------------------------------------------------------------------------------------------------------
+
+// The multiples of step from a to b, as linearTicks gives them for its own step.
+function ticksAt(a, b, step) {
+    const values = [];
+    for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + step * 1e-9; v += step) values.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+    return {step, values};
+}
+
+function say(id, text) {
+    const el = $(id);
+    if (el.textContent !== text) el.textContent = text;
+}
+
+// The side panel's one message line: the main page's state first, since without it no new trace comes.
+function showNote() {
+    say("xy-message", openerNote || unitsNote);
+}
+
+function draw() {
+    const P = plot, c = P.ctx;
+    if (!P.visible) return;
+    const nothing = text => {
+        P.m.l = 60;
+        P.begin();
+        P.frame("", "");
+        P.message(text);
+        drawn = null;
+        say("xy-cursor", "");
+        say("xy-trace", "");  // the frames and rms would describe a trace not shown
+        say("xy-stats", "");
+        unitsNote = "";
+        showNote();
+    };
+    if (!trace) {
+        nothing(window.opener ? "Waiting for a trace from the main page" :
+            "Open the X–Y display from the main page's scope (its X–Y button)");
+        return;
+    }
+    if (trace.minmax) {
+        nothing(`The trace has more than ${String(XY_MAX_FRAMES).replace(/\B(?=(\d{3})+$)/g, " ")} frames: ` +
+            "shorten the main page's time span");
+        return;
+    }
+    const n = trace.points, xi = parseInt($("xy-x").value, 10), yi = parseInt($("xy-y").value, 10);
+    if (!(xi < trace.channels && yi < trace.channels)) { nothing("No such input in the trace"); return; }
+    const kx = trace.factors[xi], ky = trace.factors[yi], ux = trace.units[xi], uy = trace.units[yi];
+    const xv = new Float64Array(n), yv = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+        xv[i] = trace.data[xi * n + i] * kx;
+        yv[i] = trace.data[yi * n + i] * ky;
+    }
+    const home = homeRanges(xv, yv, ux, uy);
+    if (home.error) { nothing(home.error); return; }
+    zoom.equal = home.equal;
+    const view = zoom.view({x: home.x, y: home.y});
+    const [x0, x1] = view.x, [y0, y1] = view.y;
+    const px = CalUnits.prefix(Math.max(Math.abs(x0), Math.abs(x1)), ux);
+    const py = CalUnits.prefix(Math.max(Math.abs(y0), Math.abs(y1)), uy);
+    // equal scales: one grid step on both axes, so that the grid's cells are square; otherwise a step of its own
+    const wx = x1 - x0, wy = y1 - y0;
+    const step = home.equal ? niceStep(Math.max(wx, wy), 8) : 0;
+    const tx = home.equal ? ticksAt(x0, x1, step) : linearTicks(x0, x1, 6),
+        ty = home.equal ? ticksAt(y0, y1, step) : linearTicks(y0, y1, 6);
+    const yLabels = ty.values.map(v => fmt(v / py.scale, ty.step / py.scale));
+    P.m.l = labelMargin(P, yLabels, 60, `${py.unit}|${$("xy-range").value}|${view.yZoomed ? "zoom" : "home"}`);
+    P.begin();
+    const X = v => (v - x0) / wx * P.pw, Y = v => (y1 - v) / wy * P.ph;
+    for (const v of tx.values) P.gridX(X(v), fmt(v / px.scale, tx.step / px.scale));
+    ty.values.forEach((v, k) => P.gridY(Y(v), yLabels[k]));
+    P.clip();
+    c.strokeStyle = cssVar("--zero");  // the zero lines, where the ranges hold them
+    c.lineWidth = 1;
+    if (x0 < 0 && x1 > 0) { const zx = Math.round(P.m.l + X(0)) + 0.5; c.beginPath(); c.moveTo(zx, P.m.t); c.lineTo(zx, P.m.t + P.ph); c.stroke(); }
+    if (y0 < 0 && y1 > 0) { const zy = Math.round(P.m.t + Y(0)) + 0.5; c.beginPath(); c.moveTo(P.m.l, zy); c.lineTo(P.m.l + P.pw, zy); c.stroke(); }
+    const colour = cssVar(TRACES[yi % TRACES.length]);
+    if ($("xy-draw").value === "points") {
+        c.fillStyle = colour;
+        for (let i = 0; i < n; i++) c.fillRect(P.m.l + X(xv[i]) - 0.75, P.m.t + Y(yv[i]) - 0.75, 1.5, 1.5);
+    } else {
+        c.strokeStyle = colour;
+        c.lineWidth = 1;
+        c.beginPath();
+        for (let i = 0; i < n; i++) {
+            const sx = P.m.l + X(xv[i]), sy = P.m.t + Y(yv[i]);
+            if (i === 0) c.moveTo(sx, sy); else c.lineTo(sx, sy);
+        }
+        c.stroke();
+    }
+    P.unclip();
+    if (trace.held) P.held();
+    else if (trace.stopped) P.held("stopped");
+    if (performance.now() - lastTraceAt > 3000 && !trace.stopped && !trace.held) P.stale("no new trace for 3 s");
+    P.frame(`X, input ${xi + 1} (${px.unit})`, `Y, input ${yi + 1} (${py.unit})`);
+    drawn = {x: [x0, x1], y: [y0, y1], px, py};
+    showStats(xv, yv, n, px, py, home);
+    cursorText();
+}
+
+// The trace's frames and span, the rms of each axis about its mean and their correlation coefficient
+// r = sum(dx dy) / sqrt(sum(dx^2) sum(dy^2)), which for two sines of one frequency is the cosine of their phase
+// difference.
+function showStats(xv, yv, n, px, py, home) {
+    let mx = 0, my = 0;
+    for (let i = 0; i < n; i++) { mx += xv[i]; my += yv[i]; }
+    mx /= n; my /= n;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (let i = 0; i < n; i++) {
+        const dx = xv[i] - mx, dy = yv[i] - my;
+        sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+    }
+    const r = sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : NaN;
+    const span = n * trace.dx, t = Engineering.time(span);
+    say("xy-trace", `${n} frames, ${(span / t.scale).toPrecision(4)} ${t.unit}`);
+    const rmsX = Math.sqrt(sxx / n), rmsY = Math.sqrt(syy / n);
+    const rx = CalUnits.prefix(rmsX, trace.units[parseInt($("xy-x").value, 10)]),
+        ry = CalUnits.prefix(rmsY, trace.units[parseInt($("xy-y").value, 10)]);
+    say("xy-stats", `rms X ${(rmsX / rx.scale).toPrecision(4)} ${rx.unit}, Y ${(rmsY / ry.scale).toPrecision(4)} ${ry.unit}` +
+        (Number.isFinite(r) ? `, r = ${r.toFixed(4).replace(/^-(0\.0+)$/, "$1")}` : ""));
+    unitsNote = home.unitsDiffer ? "Equal scales need one unit on both axes; these axes keep their own." : "";
+    showNote();
+}
+
+// The values under the pointer, in the axes' units.
+function cursorText() {
+    if (!drawn || !hoverAt) { say("xy-cursor", ""); return; }
+    const P = plot, fx = (hoverAt.x - P.m.l) / P.pw, fy = (hoverAt.y - P.m.t) / P.ph;
+    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) { say("xy-cursor", ""); return; }
+    const vx = drawn.x[0] + fx * (drawn.x[1] - drawn.x[0]), vy = drawn.y[1] - fy * (drawn.y[1] - drawn.y[0]);
+    const sx = (drawn.x[1] - drawn.x[0]) / P.pw / drawn.px.scale, sy = (drawn.y[1] - drawn.y[0]) / P.ph / drawn.py.scale;
+    say("xy-cursor", `X ${fmt(vx / drawn.px.scale, sx)} ${drawn.px.unit}, Y ${fmt(vy / drawn.py.scale, sy)} ${drawn.py.unit}`);
+}
+
+plot.canvas.addEventListener("pointermove", e => { hoverAt = {x: e.offsetX, y: e.offsetY}; cursorText(); });
+plot.canvas.addEventListener("pointerleave", () => { hoverAt = null; cursorText(); });
+
+// ---- the side panel -------------------------------------------------------------------------------------------------
+
+function showHand() {
+    $("xy-hand").hidden = $("xy-range").value !== "hand";
+    const unit = id => trace ? trace.units[parseInt($(id).value, 10)] || "" : "";
+    $("xy-xlo-label").textContent = `X from (${unit("xy-x")})`;
+    $("xy-xhi-label").textContent = `X to (${unit("xy-x")})`;
+    $("xy-ylo-label").textContent = `Y from (${unit("xy-y")})`;
+    $("xy-yhi-label").textContent = `Y to (${unit("xy-y")})`;
+}
+for (const id of ["xy-x", "xy-y", "xy-scale", "xy-range", "xy-draw", "xy-xlo", "xy-xhi", "xy-ylo", "xy-yhi"]) {
+    $(id).addEventListener("change", () => {
+        if (id === "xy-x" || id === "xy-y" || id === "xy-scale" || id === "xy-range") zoom.home();
+        showHand();
+        requestDraw("xy");
+    });
+}
+// header.js restores the channel lists before they hold their options: the value restored is kept for channelLists
+for (const id of ["xy-x", "xy-y"]) {
+    try {
+        const v = localStorage.getItem(`scm-ui:${location.pathname.replace(/\/+$/, "") || "/"}:${id}`);
+        if (v !== null) $(id).dataset.restored = v;
+    } catch (_) { /* no storage: the defaults */ }
+}
+
+// ---- the opener -----------------------------------------------------------------------------------------------------
+
+function takeTrace(m) {
+    if (!(m.data instanceof Float32Array) || m.data.length !== m.channels * m.points) return;
+    trace = m;
+    lastTraceAt = performance.now();
+    channelLists(m.channels);
+    showHand();
+    requestDraw("xy");
+}
+
+window.addEventListener("message", ev => {
+    if (ev.origin !== location.origin || !ev.data || typeof ev.data !== "object") return;
+    if (ev.data.type === "scm-xy-trace") takeTrace(ev.data);
+});
+
+function hello() {
+    if (window.opener && !window.opener.closed) {
+        openerNote = "";
+        try { window.opener.postMessage({type: "scm-xy-hello"}, location.origin); } catch (_) { /* opener gone */ }
+    } else {
+        // the main page is closed (not reloaded: a reload keeps the opener open): this window closes with it, and
+        // the message stays where the browser keeps the window open
+        if (window.opener) window.close();
+        openerNote = window.opener ? "The main page is closed: no new traces come." :
+            "This window was not opened from the main page: open it from the main page's scope (its X–Y button).";
+    }
+    showNote();
+    if (trace) requestDraw("xy");  // the stale mark after 3 s without a trace
+}
+hello();
+setInterval(hello, 1000);
+window.addEventListener("pagehide", () => {
+    if (window.opener && !window.opener.closed) {
+        try { window.opener.postMessage({type: "scm-xy-bye"}, location.origin); } catch (_) { /* opener gone */ }
+    }
+});
+showHand();
+requestDraw("xy");
