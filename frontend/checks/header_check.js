@@ -300,12 +300,17 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
         check(`${page}: the ten links in order, Sweeps after FRA (1 = yes)`,
               JSON.stringify(got) === JSON.stringify(LINKS) ? 1 : 0, 1, 0);
     }
-    check("the pages with the shared header (sweeps.html among them)", pages.filter(p =>
-        fs.readFileSync(path.join(WEB, p), "utf8").includes('class="page-links"')).length, 10, 0);
-    // Each page's heading and window title are its link's name (ui_audit.md, SHR-16).
+    // The windows a page opens (the X-Y window, from the main page's scope; interfaces.md, Section 33) carry the shared
+    // header but have no link of their own: their heading and title are their own name.
+    const POPUPS = {"xy.html": "X–Y"};
+    check("the pages with the shared header (sweeps.html among them), and the X–Y window", pages.filter(p =>
+        fs.readFileSync(path.join(WEB, p), "utf8").includes('class="page-links"')).length,
+          10 + Object.keys(POPUPS).length, 0);
+    // Each page's heading and window title are its link's name (ui_audit.md, SHR-16), a window's its own name.
     for (const page of pages) {
         const html = fs.readFileSync(path.join(WEB, page), "utf8");
-        const own = LINKS.find(l => l[0] === (page === "index.html" ? "/" : "/" + page.replace(/\.html$/, "")));
+        const own = POPUPS[page] ? [null, null, POPUPS[page]] :
+            LINKS.find(l => l[0] === (page === "index.html" ? "/" : "/" + page.replace(/\.html$/, "")));
         const h1 = (/<h1>([^<]*)<\/h1>/.exec(html) || [])[1], title = (/<title>([^<]*)<\/title>/.exec(html) || [])[1];
         check(`${page}: heading and window title are the link's name ("${h1}", "${title}") (1 = yes)`,
               own && h1 === own[2] && title === own[2] ? 1 : 0, 1, 0);

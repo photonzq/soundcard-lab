@@ -75,12 +75,21 @@ check("  and not the page's (0)", yes(R.mine(tagged("record.message", 21), "reco
 check("  the panel shows a state without replies as before (1)", yes(P.mine(untagged, "record.message")), 1, 0);
 
 // ---- the pages -----------------------------------------------------------------------------------------------------
-console.log("the ten pages");
+console.log("the ten pages and the X–Y window");
 const pages = fs.readdirSync(WEB).filter(f => f.endsWith(".html")).sort();
-check("pages in web/", pages.length, 10, 0);
+check("pages in web/ (ten and the X–Y window)", pages.length, 11, 0);
+// The X-Y window (interfaces.md, Section 33) has no connection to the gateway of its own: the main page hands it its
+// traces and pictures, and the header keeps its own connection, which never takes a page message. So it loads no
+// replies.js, and its script opens no WebSocket.
+const NO_CONNECTION = {"xy.html": "xy.js"};
+for (const [page, script] of Object.entries(NO_CONNECTION)) {
+    const html = fs.readFileSync(path.join(WEB, page), "utf8"), js = fs.readFileSync(path.join(WEB, script), "utf8");
+    check(`${page}: no connection of its own (${script} opens no WebSocket) and no replies.js (1 = yes)`,
+          yes(!/new WebSocket\(/.test(js) && !html.includes("/static/replies.js")), 1, 0);
+}
 // each page's own scripts: those after replies.js other than the shared ones
 const SHARED = new Set(["display.js", "colormaps.js", "plot.js", "units.js", "save.js", "header.js", "replies.js"]);
-for (const page of pages) {
+for (const page of pages.filter(p => !NO_CONNECTION[p])) {
     const html = fs.readFileSync(path.join(WEB, page), "utf8");
     const scripts = [...html.matchAll(/<script src="\/static\/([\w.]+)"><\/script>/g)].map(m => m[1]);
     const at = scripts.indexOf("replies.js");
