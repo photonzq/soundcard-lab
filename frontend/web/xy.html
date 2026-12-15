@@ -43,13 +43,13 @@
 <main>
     <section class="plots xy-plots">
         <div class="panel plot" id="xy-panel">
-            <div class="plot-head"><h2>X–Y</h2><button type="button" class="info" id="xy-plot-about-i" data-info="xy-plot-about" aria-label="Information">&#xE946;</button><span id="xy-plot-about" class="info-pop" popover="manual">One input against another, sample by sample, from the trace the main page's scope shows (its time span, trigger and average): the X input along the horizontal axis, the Y input along the vertical one, in the units the main page shows. A sine on both inputs draws an ellipse: a line for equal phases, a circle for equal amplitudes 90° apart.</span><span id="xy-cursor" class="small cursor-readout"></span></div>
+            <div class="plot-head"><h2>X–Y</h2><button type="button" class="info" id="xy-plot-about-i" data-info="xy-plot-about" aria-label="Information">&#xE946;</button><span id="xy-plot-about" class="info-pop" popover="manual">One input against another, sample by sample, from the trace the main page's scope shows (its time span, trigger and average): the X input along the horizontal axis, the Y input along the vertical one, in the units the main page shows. A sine on both inputs draws an ellipse: a line for equal phases, a circle for equal amplitudes 90° apart.</span><span id="xy-cursor" class="small cursor-readout"></span><span class="scales"><span class="scale small" title="The horizontal range, ± this value about zero"><span>x</span><button id="xy-x-scale-dn" title="Smaller horizontal range: the next of 1, 2, 5 times a power of ten" aria-label="Smaller horizontal range">&minus;</button><span id="xy-x-scale-val" class="fw" style="width: 9ch"></span><button id="xy-x-scale-up" title="Larger horizontal range: the next of 1, 2, 5 times a power of ten" aria-label="Larger horizontal range">+</button><button id="xy-x-scale-auto" title="The horizontal range follows the trace (Auto)">Auto</button></span><span class="scale small" title="The vertical range, ± this value about zero"><span>y</span><button id="xy-y-scale-dn" title="Smaller vertical range: the next of 1, 2, 5 times a power of ten" aria-label="Smaller vertical range">&minus;</button><span id="xy-y-scale-val" class="fw" style="width: 9ch"></span><button id="xy-y-scale-up" title="Larger vertical range: the next of 1, 2, 5 times a power of ten" aria-label="Larger vertical range">+</button><button id="xy-y-scale-auto" title="The vertical range follows the trace (Auto)">Auto</button></span></span></div>
             <canvas id="xy" aria-label="One input against another"></canvas>
         </div>
     </section>
     <aside>
         <div class="panel">
-            <h2>Display<button type="button" class="info" id="xy-about-i" data-info="xy-about" aria-label="Information">&#xE946;</button><span id="xy-about" class="info-pop" popover="manual">Equal (1:1): one unit takes the same length on both axes, so that a circle stays round; the axes widen as the window's shape needs. Independent: each axis spans its own range. Auto fits the trace, keeping a range while the trace stays inside it and fills a third of it; By hand takes the ranges set below. The window takes the main page's traces only while every sample comes: up to 131 072 frames per channel (2.7 s at 48 kHz, 0.68 s at 192 kHz).</span></h2>
+            <h2>Display<button type="button" class="info" id="xy-about-i" data-info="xy-about" aria-label="Information">&#xE946;</button><span id="xy-about" class="info-pop" popover="manual">Equal (1:1): one unit takes the same length on both axes, so that a circle stays round; the axes widen as the window's shape needs. Independent: each axis spans its own range. Range: from the heading, where each axis's x or y control is Auto, which fits the trace and keeps a range while the trace stays inside it and fills a third of it, or ± a value about zero stepped by − and + through 1, 2 and 5 times a power of ten; on equal scales the two controls act as one, setting the shorter axis, and the longer one follows. By hand takes the four values set below, for ranges not centred on zero; a press of − or + in the heading goes back to the heading's scales. The window takes the main page's traces only while every sample comes: up to 131 072 frames per channel (2.7 s at 48 kHz, 0.68 s at 192 kHz).</span></h2>
             <div class="form">
                 <label for="xy-x">X input</label>
                 <select id="xy-x" data-persist></select>
@@ -62,7 +62,7 @@
                 </select>
                 <label for="xy-range">Range</label>
                 <select id="xy-range" data-persist>
-                    <option value="auto" selected>Auto</option>
+                    <option value="auto" selected>From the heading</option>
                     <option value="hand">By hand</option>
                 </select>
                 <div class="xy-range" id="xy-hand" hidden>
@@ -87,11 +87,43 @@
             <p id="xy-stats" class="small value msg-line"></p>
             <p id="xy-message" class="small msg-line-2 status-warning"></p>
         </div>
+        <div class="panel">
+            <h2>Persistence<button type="button" class="info" id="xy-persist-about-i" data-info="xy-persist-about" aria-label="Information">&#xE946;</button><span id="xy-persist-about" class="info-pop" popover="manual">A colour-graded picture computed in the engine from every frame of the stream, not only the traces shown, and with no limit of time span: each interval between two frames adds to the pixels its line crosses, in proportion to the time the line spends in each, as on an analog oscilloscope. The picture covers the axes drawn: another range, a zoom or a new window size starts it again, as does Clear. A length fades a frame to 1/255 of a new one after that time; Infinite keeps every frame. Colouring: the Y input's colour, its opacity the square root of each pixel's share of the brightest, or a colour map, with pixels below a fifth of the brightest fading into the background.</span></h2>
+            <div class="form">
+                <label for="xy-persist">Persistence</label>
+                <select id="xy-persist" data-persist>
+                    <option value="off" selected>Off</option>
+                    <option value="0.5">0.5 s</option>
+                    <option value="2">2 s</option>
+                    <option value="10">10 s</option>
+                    <option value="inf">Infinite</option>
+                </select>
+                <label for="xy-colour">Colouring</label>
+                <select id="xy-colour" data-persist>
+                    <option value="channel" selected>Y input's colour</option>
+                    <option value="map">Colour map</option>
+                </select>
+                <div class="xy-range" id="xy-cmap-row" hidden>
+                    <div class="form">
+                        <label for="xy-cmap">Colour map</label>
+                        <select id="xy-cmap" data-persist>
+                            <option value="viridis" selected>viridis</option>
+                            <option value="magma">magma</option>
+                            <option value="inferno">inferno</option>
+                            <option value="cividis">cividis</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="buttons"><button type="button" id="xy-persist-clear">Clear</button></div>
+            <p id="xy-persist-info" class="small value msg-line"></p>
+        </div>
     </aside>
 </main>
 <script src="/static/display.js"></script>
 <script src="/static/plot.js"></script>
 <script src="/static/units.js"></script>
+<script src="/static/colormaps.js"></script>
 <script src="/static/xy.js"></script>
 <script src="/static/header.js"></script>
 </body>

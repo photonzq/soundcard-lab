@@ -1177,7 +1177,9 @@ function forwardXY(f) {
                            factors: Array.from({length: n}, (_, c) => linFactor(c)),
                            units: Array.from({length: n}, (_, c) => linUnit(c)),
                            stopped: !!(state && state.scope && state.scope.run_state === "stopped"),
-                           held: !!(state && state.running === false)}, location.origin);
+                           held: !!(state && state.running === false),
+                           gradeMessage: state && state.xy_persist && state.xy_persist.on ? state.xy_persist.message || "" : ""},
+                       location.origin);
     } catch (_) {
         xyHelloAt = -Infinity;  // the window is gone
     }
