@@ -70,7 +70,7 @@ struct PortableNormal {
 };
 
 // One room's bias and standard deviation over 1000 independent rooms of the kind the full impulse below builds
-// (notes/framework/scripts_archive/room_acoustics_stats.cpp, seeds from 20000; framework plan, Section 47, Table 109):
+// (notes/framework/scripts_archive/room_acoustics_stats.cpp, seeds from 20000; framework plan, Section 47, Table 110):
 // T30 relative to T for the broadband and the octaves from 63 Hz to 8 kHz; the broadband's C50 (dB), C80 (dB), D50 and
 // Ts (ms) against the exponential's exact values (their bias is the direct sound's: 3.6 % of the energy, 2 ms early).
 static const double kT30Bias[9] = {0.0002, 0.0254, 0.0143, 0.0043, 0.0033, 0.0026, 0.0005, 0.0005, 0.0004};

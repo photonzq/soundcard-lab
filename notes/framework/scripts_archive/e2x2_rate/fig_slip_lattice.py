@@ -1,4 +1,4 @@
-"""Figure 175 of the plan (framework_plan.md, Section 74): the slip test's openings of 500 s on the E2x2 at 192 kHz under
+"""Figure 176 of the plan (framework_plan.md, Section 74): the slip test's openings of 500 s on the E2x2 at 192 kHz under
 Linux. Top, one row per opening in the order run: the slips (events merged across inputs, as slip_lattice.py merges
 them) against the time after the streams started, with the lattice t0 + k T of slip_lattice.py's least-squares fit
 drawn as thin dashed lines. Bottom left, the events after 10 s folded on the lattice: their residual in fractions of

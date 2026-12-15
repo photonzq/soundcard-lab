@@ -1,4 +1,4 @@
-"""Figure 176 of the plan (framework_plan.md, Section 74.7): the slip test's slips per second in spans after the streams
+"""Figure 177 of the plan (framework_plan.md, Section 74.7): the slip test's slips per second in spans after the streams
 started, for the openings of 500 s and those of 1200 s on the E2x2 at 192 kHz under Linux, each with Garwood's 95 %
 interval, and the decaying rate lam0 exp(-t / tau) that slip_runs_compare.py fitted to both from 20 s on. Data: the two
 results files in research_records/e2x2_link/slip_test/ and the fit's decay_fit.json. The plot follows the plotting note

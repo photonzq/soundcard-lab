@@ -6,7 +6,7 @@ Flow diagrams with flow_style.py (the layout check must pass; no numbers in the 
   framework_mlog_page: the trend's values held in the browser tab and written there as one file (rejected, as before).
 Plot (the plotting guide's style):
   framework_mlog_storage: the bytes a log of length T takes for two traces at the default interval of 100 ms: the
-    files (24 bytes a record, Eq. 231) and the CSV (Eq. 232), its row length measured by formatting rows as the
+    files (24 bytes a record, Eq. 237) and the CSV (Eq. 238), its row length measured by formatting rows as the
     gateway does (the time in UTC, the seconds, the trace's title, the value as JavaScript writes it, the unit).
 
 Run:  python fig_meters_log.py
@@ -112,8 +112,8 @@ def storage():
     print(f"CSV row: {row:.1f} bytes on average")
     hours = np.logspace(-2, 3, 200)
     values = hours * 3600 / 0.1 * 2       # two traces, a value each per 100 ms interval
-    disk_b = values * 24.0                 # Eq. (231)
-    csv_b = values * row                   # Eq. (232)
+    disk_b = values * 24.0                 # Eq. (237)
+    csv_b = values * row                   # Eq. (238)
     for h in (1.0, 10.0, 1000.0):
         v = h * 3600 / 0.1 * 2
         print(f"T = {h:g} h: {v:.3g} values, files {v * 24 / 1e9:.4f} GB, CSV {v * row / 1e9:.3f} GB")

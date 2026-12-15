@@ -1,4 +1,4 @@
-"""Figure 169 of the plan (framework_plan.md, Section 69): the two-packet slip caught on the E2x2 at 192 kHz. Top, the
+"""Figure 170 of the plan (framework_plan.md, Section 69): the two-packet slip caught on the E2x2 at 192 kHz. Top, the
 samples of input 3 (the device's digital loop of output 3) around the run of 48 exact zeros; bottom, the phase of each
 whole cycle of the 1 kHz tone on inputs 1, 2 and 3 from 2 s before to 2 s after it, which steps by -pi/2 rad (48
 frames) and stays there. Data: slip_window.npz written by slip_extract.py from the probe recording. The plot follows the

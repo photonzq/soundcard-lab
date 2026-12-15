@@ -5,7 +5,9 @@
   framework_time_pps: the time channel, planned: a GPS receiver's PPS on a spare input beside the signal, through the
       same converter and clock; its edges fitted in the recording, named by the computer's clock (chosen).
   framework_time_wordclock: the card's sample clock locked to a GPS-disciplined word clock (limited: needs an
-      interface with a word-clock input, and still a PPS or a time code for the epoch).
+      interface with a word-clock input, and still a PPS or a time code for the epoch): the GPS reference's frequency,
+      a master clock that makes the sample rate from it, and the interface's PLL that locks the card's own oscillator
+      to that word clock (Section 44.4).
 Diagrams with flow_style.py (the layout check must pass); no numbers in the diagrams.
 Run:  python fig_time_channel.py
 """
@@ -68,14 +70,16 @@ def pps():
 def wordclock():
     d = Diagram(cols=5, rows=2, verdict="Limited: needs a word-clock input, and a pulse or time code for the epoch",
                 verdict_kind="limited", **GRID)
-    d.block("gps", 0, 1, "GPS reference", ["disciplined", "oscillator"], role="ref")
-    d.block("wc", 1, 1, "Word clock", ["the sample", "rate made", "from it"], role="ref")
+    d.block("gps", 0, 1, "GPS reference", ["disciplined", "oscillator's", "frequency"], role="ref")
+    d.block("wc", 1, 1, "Master clock", ["the sample", "rate made", "from it"], role="ref")
+    d.block("pll", 2, 1, "Interface PLL", ["locks the", "card's own", "oscillator"], role="dev")
     d.block("sig", 1, 0, "Signal", ["on the inputs"], role="dev")
     d.block("adc", 2, 0, "Converter", ["samples at", "the reference's", "rate"], role="dev")
     d.block("rec", 3, 0, "Recorder", ["rate exact,", "start still", "unknown"], role="pc")
     d.block("side", 4, 0, "Sidecar", ["sample time,", "epoch from", "elsewhere"], role="pc")
     d.link("gps", "wc", kind="control")
-    d.link("wc", "adc", sa="r", sb="b", kind="control")
+    d.link("wc", "pll", kind="control")
+    d.link("pll", "adc", sa="t", sb="b", kind="control")
     d.link("sig", "adc")
     d.link("adc", "rec")
     d.link("rec", "side")

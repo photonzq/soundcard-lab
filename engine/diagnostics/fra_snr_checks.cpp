@@ -3,14 +3,14 @@
 // level. Each check prints its value, the reference, the error and the tolerance, as in core_checks.cpp. No audio
 // device is needed; the random numbers have fixed seeds, so every run gives the same numbers.
 //
-//  1. The stepped sine with one input (fra_stepped_snr, Eqs. 150 and 151): the mean of the estimate over 4000 trials
+//  1. The stepped sine with one input (fra_stepped_snr, Eqs. 156 and 157): the mean of the estimate over 4000 trials
 //     against |H|^2 / E|dH|^2 of the whole window's fit (fra_stepped_point), for M = 16, 6 and 4 segments; and that
 //     error against the Hann window's 6 sigma^2 / (W A^2).
 //  2. The stepped sine with two inputs: the same against the error of H1 (fra_stepped_pair), noise on both inputs.
-//  3. The periodic excitation (fra_periodic_noise, Eqs. 153 and 154): the power of the noise impulse's spectrum against
+//  3. The periodic excitation (fra_periodic_noise, Eqs. 159 and 160): the power of the noise impulse's spectrum against
 //     that of the response's error, over the bins of 200 Hz to 8 kHz, for 4 and 5 periods, and with a noisy recorded
 //     reference.
-//  4. The synchronised sweep (Eqs. 155 and 156): the noise impulse cut after the impulse from the longer record against
+//  4. The synchronised sweep (Eqs. 161 and 162): the noise impulse cut after the impulse from the longer record against
 //     the impulse's error, in three bands; and the rejected design, the same frames without the longer record, which
 //     lacks the noise of the sweep's last frequencies.
 #include <algorithm>
@@ -206,7 +206,7 @@ static SweepBands sweep_bands(bool longer_record) {
     gen_render(&g, 0, static_cast<uint32_t>(Ts), sweep.data());
     gen_free(&g);
     const uint64_t R = b + s + Ts + tail, u0 = b + latency, a = s + tail, L = a + b;
-    const uint64_t extra = a + u0;  // Eq. (156)
+    const uint64_t extra = a + u0;  // Eq. (162)
     const uint64_t record = longer_record ? R + extra : R;
     uint32_t fft_length = 4;
     while (fft_length < 2 * record) fft_length *= 2;
@@ -266,7 +266,7 @@ static void check_sweep() {
     const char* names[3] = {"150 to 500 Hz", "500 Hz to 2 kHz", "2 to 9 kHz"};
     const SweepBands longer = sweep_bands(true);
     for (int band = 0; band < 3; ++band)
-        check(std::string("synchronised sweep, longer record (Eq. 156): noise impulse's power against the impulse's "
+        check(std::string("synchronised sweep, longer record (Eq. 162): noise impulse's power against the impulse's "
                           "error, ") + names[band] + " (ratio)", longer.ratio[band], 1.0, 0.15);
     const SweepBands plain = sweep_bands(false);
     std::printf("  (rejected design, the same frames without the longer record: ratios %.3f, %.3f, %.3f)\n",

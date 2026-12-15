@@ -457,7 +457,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `type` | Fields |
 |---|---|
 | `scope` | `span` (s, 0.0001 to 10; framework_plan.md, Section 57), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `slope` (`rising` or `falling`), `position` (fraction of the span before the trigger, 0 to 1), `holdoff` (s, 0 or more: after an accepted trigger, crossings within this time are ignored; triggers are accepted in time order over all the data), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs), `action` (`run`; `stop`, which keeps the last trace; `single`, which arms the scope, shows the first trigger after the arming and stops; in free-running mode `single` takes the first full span after the arming) |
-| `spectrum` | `nfft` (a power of two from 256 to 524288), `window` (`hft144d`, the default, `hft116d` or `hft90d` (Heinzel's flat tops), `flattop` (SciPy's flat top), `blackmanharris7` (7 terms), `blackmanharris`, `hann` or `rect`; framework_plan.md, Section 63, Table 122), `overlap` (from 0 up to below 1 of a segment; the page offers 0, 0.5, 0.75, 0.875, 0.9375 and 0.96875), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 2^32 − 1, the engine's 32 bits), `seconds` (above 0), `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
+| `spectrum` | `nfft` (a power of two from 256 to 524288), `window` (`hft144d`, the default, `hft116d` or `hft90d` (Heinzel's flat tops), `flattop` (SciPy's flat top), `blackmanharris7` (7 terms), `blackmanharris`, `hann` or `rect`; framework_plan.md, Section 63, Table 123), `overlap` (from 0 up to below 1 of a segment; the page offers 0, 0.5, 0.75, 0.875, 0.9375 and 0.96875), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 2^32 − 1, the engine's 32 bits), `seconds` (above 0), `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
 | `tone` | `index` (absent or 0: the tone generator, tone 1; 1 to 3: tones 2 to 4, Section 8.5, without `lock_fft_bin`), `phase_deg` (the phase at output frame 0, Section 8.6; absent: kept), `on` (true or false), `freq_hz` (the frequency asked for), `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all; 3, outputs 1 and 2, by default for the tone and tones 2 to 4, framework_plan.md, Section 68), `lock_fft_bin` (true: the gateway plays the bin centre nearest to `freq_hz` in the live spectrum, $f = k f_s / N_\mathrm{fft}$ with $k = \mathrm{round}(f_\mathrm{asked} N_\mathrm{fft} / f_s)$ held to $1 \le k \le N_\mathrm{fft}/2 - 1$, so that a rectangular window shows the tone without leakage; when the spectrum's `nfft` changes the gateway snaps again from the frequency asked for and, if the tone plays, sets it again) |
 | `fra_outputs` | `mask`: the outputs the frequency-response excitation plays on (bit $c$ = output $c+1$; 0 is ignored). Section 8.5 |
 | `scope`, further fields | `trigger` (`edge`, `window`, `pulse` or `generator`), `slope` may also be `either`, `hysteresis` (FS), `low` and `high` (the window, FS), `window_when` (`exit` or `enter`), `pulse_negative` (true or false), `pulse_condition` (`shorter`, `longer`, `inside` or `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3), `gen_phase_deg` (the trigger phase in degrees), `delta` (the offset $\Delta$ in frames, code 35; it sets the gateway's one offset, the `delta` record of the state, as set by hand). With the engine's results, `action` `single` in free-running mode takes the first trace and then stops the scope |
@@ -1268,7 +1268,7 @@ The window's noise bandwidth in bins is computed from the engine's coefficients 
 $E = N \sum_k w_k^2 / \left(\sum_k w_k\right)^2$, and is the same for every length to the digits shown: Rectangular
 1.000, Hann 1.500, Blackman-Harris, 4 terms 2.004, Blackman-Harris, 7 terms 2.632, Flat top, SciPy 3.770, Flat top,
 HFT90D 3.883, Flat top, HFT116D 4.219, Flat top, HFT144D 4.539 (`FftDialog.ENBW_BINS`, which keeps them to 16 digits,
-from framework_plan.md, Eq. (243)). The example's ENBW is $4.5386 \times 48000/8192 = 4.5386 \times 5.8594 = 26.59$ Hz.
+from framework_plan.md, Eq. (249)). The example's ENBW is $4.5386 \times 48000/8192 = 4.5386 \times 5.8594 = 26.59$ Hz.
 The hop $\mathrm{round}(N(1 - o))$ is the engine's own (at least 1 sample); the preview's overlap is fixed at 0.5 in the
 gateway (`gateway/src/preview.cpp`, `monitor_configure`), so its dialog says "(fixed)" and offers no overlap.
 Frequencies are shown with four significant digits in Hz or kHz and times with three, using the time prefix for the
@@ -2664,7 +2664,7 @@ disk; any client may make one.
 | 47 | `STREAM_OPEN` | target the source slot 0 to 7, `iargs[0]` the client's number for the ring ($> 0$), `text` the name of a mapping the client made | The engine opens the mapping, checks its header and stages it for the slot; results: the number, the capacity in frames, the channels. Refusals: "stream mapping not found", "not a playback mapping", "playback channels out of range", "playback capacity out of range", "playback mapping too small", "playback ring has no hold" |
 | 40 | `SOURCE_SET`, kind 14 | `iargs[2]` the staged ring's number (0: whichever is staged), `args[1]` an overall gain (any finite gain, 0 or more), `args[5]` the ramp (s; below 0 none), `iargs[1]` the outputs the client means to use | Starts a stream on the staged ring; refused with "no stream opened", "stream open mismatch" or "gain not a finite number". A ring plays in one source only |
 
-**The mapping.** A header of Table 96 of the plan (`PlaybackHeader`: magic `"SCMPLY01"`, version 1, `channels` 1 to
+**The mapping.** A header of Table 97 of the plan (`PlaybackHeader`: magic `"SCMPLY01"`, version 1, `channels` 1 to
 8, `capacity` a power of two from $2^{12}$ to $2^{22}$ frames, `sample_rate`, `data_offset`; the client's `command`,
 `eof`, `flush_request`, `gain_bits[8]` and `out_mask[8]`; the render thread's `state`, `flush_done`, `underruns`,
 `starved_frames` and `start_index`; and the ring's counts with its hold set), then `capacity` interleaved `float32`
@@ -2799,7 +2799,7 @@ run has a noise estimate, a second row of the same length on the same frames, th
 (framework_plan.md, Sections 45.3 to 45.5: the alternating sum of the periods for the periodic excitations, the
 frames after the impulse from a record longer by $E$ frames for the sweeps, the frames before the trigger for the
 external trigger); `channels` is 2 then, 1 otherwise. The gateway gates the noise impulse with the impulse's gate
-and sends the SNR of Eq. (157) of the plan in `fra_gate` as `snr_db`. `ImpulseResultInfo` at buffer byte 152 (96 bytes)
+and sends the SNR of Eq. (163) of the plan in `fra_gate` as `snr_db`. `ImpulseResultInfo` at buffer byte 152 (96 bytes)
 holds the ID, the level (the peak as played, dBFS), the band, the length played and the tail, the signed first frame
 and signed peak frame, the channel settings and the excitation, then `rms_dbfs` (the rms as played, dB re a full-scale
 sine's; NaN for the external trigger), `periods` (the periods averaged; 0 for the sweeps) and `level_rms` (1 when the
@@ -2983,7 +2983,7 @@ period that ends within the same read as the next one comes with it: here the fi
 ### 13.3 Harmonics from the synchronised sweep
 
 The levels of the 2nd to the 5th harmonic against frequency from one synchronized sweep (excitation 0), as
-framework_plan.md, Section 46, derives them (Eqs. 158 to 165). The deconvolution places the response of the $k$-th
+framework_plan.md, Section 46, derives them (Eqs. 164 to 171). The deconvolution places the response of the $k$-th
 harmonic $L \ln k$ ahead of the linear response, with $L$ the sweep's rate constant (Section 13).
 
 **What the engine keeps.** For the synchronized sweep the impulse result starts
@@ -3007,7 +3007,7 @@ the filter's response ratio of the response input to the reference (Section 20.4
 $\mathrm{round}(f_1 T / \ln(f_2/f_1))/f_1$ from the length played $T$ (`sweep_s`), as the engine chose it. A harmonic
 whose window starts before the impulse's first frame is cut. The noise floor of each level is the same reading of a
 window of the same length that ends where the decay tail ends, `tail_s` after the origin,
-$N_k(f) = \sqrt{P_n(kf)/P_1(f)}$, with the same filter correction (plan, Eq. 166); none when that window would reach
+$N_k(f) = \sqrt{P_n(kf)/P_1(f)}$, with the same filter correction (plan, Eq. 172); none when that window would reach
 back into the linear response's.
 
 **The message.** `fra_harmonics` goes to the sockets subscribed to the `fra` view after the run's `fra_impulse`, and to
@@ -4174,7 +4174,7 @@ This excludes the main lobe around DC left by segment mean removal and windowing
 choose an FFT long enough that bin $h+1$ is at or below it. In the band from `f_lo` to `f_hi` (limited to $f_s/2$), with $B$ the window's equivalent noise
 bandwidth in bins and $h$ the half width of its main lobe in bins (1 rectangular, 2 Hann, 4 and 7 for the 4- and
 7-term Blackman-Harris windows, 5 SciPy's flat top, 5, 6 and 7 HFT90D, HFT116D and HFT144D: the first zero of
-each window's response, framework_plan.md, Section 63, Table 122):
+each window's response, framework_plan.md, Section 63, Table 123):
 
 - the fundamental is the largest line; its power is $P_1 = \sum_{|k - k_1| \le h} P_k / B$, its level
   $10 \log_{10}(2 P_1)$ dBFS, and its frequency the power-weighted centre of the lobe;
@@ -6484,7 +6484,7 @@ with its frequency.
 
 ## 31. The scope's triggered average and the spectrum's vector average
 
-framework_plan.md, Section 52, defines both (Eqs. 202 to 210). This section gives the contract between the engine, the
+framework_plan.md, Section 52, defines both (Eqs. 208 to 216). This section gives the contract between the engine, the
 gateway and the page.
 
 ### 31.1 The engine
@@ -6524,7 +6524,7 @@ holds the traces as before. Both carry `ScopeResultInfo` at byte 152 (each kind'
 | 184 | `held` | 32-bit unsigned | 1 while stopped |
 | 188 | `complete` | 32-bit unsigned | 1 when a linear average of `count` records is complete |
 
-Bit 18 of code 33's `iargs[2]` asks for the spectrum's vector average (Eq. 209 of the plan), with the linear, exponential
+Bit 18 of code 33's `iargs[2]` asks for the spectrum's vector average (Eq. 215 of the plan), with the linear, exponential
 or latest-frame average code and only with the triggered spectrum (bit 16); peak hold or untriggered frames are refused
 ("vector average needs triggered frames").
 
@@ -6590,7 +6590,7 @@ The refusals, after the part's name:
 | "the coefficients are not finite" | A value that overflowed in the division or the product |
 
 An FIR is linear phase when its taps are symmetric or antisymmetric within $10^{-9}$ of the largest tap's size; it then
-has the constant delay $(L-1)/(2 f_s)$ (plan, Eqs. 245 and 246).
+has the constant delay $(L-1)/(2 f_s)$ (plan, Eqs. 251 and 252).
 
 ### 32.2 The generator filter's block
 
@@ -6599,7 +6599,7 @@ cascade in the blocks' order and its taps the FIR (convolved with the other FIR 
 25.1. Its summary reads, for example, "coefficients, 6 second-order sections (ellip.csv)", "coefficients, 5 zeros and
 5 poles" or "coefficients, FIR, 64 taps, not linear phase", and a refusal names it ("block 1 (coefficients): …"). When
 the filter's FIR is not linear phase, `delay_ms` is null in the view and in `generator.filters`, `phase_deg` keeps the
-FIR's own delay, and `gd_ms` is the group delay of plan Eq. (247); a point where the FIR's sum $S$ is within $10^{-9}$ of
+FIR's own delay, and `gd_ms` is the group delay of plan Eq. (253); a point where the FIR's sum $S$ is within $10^{-9}$ of
 $\sum \lvert h[n] \rvert$ counts as a null, as a section's zero does. The Generator page's block list offers
 "Coefficients (imported)"; its design line and filter box read "64 taps, not linear phase" for such an FIR.
 
@@ -6697,7 +6697,7 @@ is closed if the browser keeps it open; without an opener it asks to be opened f
 While the window counts as open, the scope's `pixels` (Section 8) is the larger of the plot's own and
 $\lceil \mathrm{round}(T f_s)/2 \rceil + 1$ for the span $T$ at the input's rate $f_s$ (`xyPixels`), so that the engine
 sends every frame. The second applies only while it is at most 65 536, the gateway's largest, since a longer span comes
-as minima and maxima whatever is asked for (plan, Eq. 270). While x is zoomed, the zoom's own rule applies as well
+as minima and maxima whatever is asked for (plan, Eq. 276). While x is zoomed, the zoom's own rule applies as well
 (Section 9.8). A change of the window's state sends the scope's settings again. The settings are every page's, so
 every page's scope traces carry every frame while the window is open.
 
@@ -6706,9 +6706,9 @@ every page's scope traces carry every frame while the window is open.
 The settings, kept in the browser (`data-persist`, under `scm-ui:/static/xy.html:<id>`): X input and Y input (`xy-x`,
 `xy-y`; inputs 1 and 2 by default, a choice kept while that input exists); Scales (`xy-scale`: `equal`, the default,
 or `independent`); Range (`xy-range`: `auto` or `hand`, with `xy-xlo`, `xy-xhi`, `xy-ylo` and `xy-yhi`); Draw
-(`xy-draw`: `lines` or `points`). Equal scales apply only when both inputs have one unit (plan, Eq. 271), and the auto
-range is the plan's Eq. (272). The zoom is the shared one, with equal scales (Section 9.8). The side panel has the
-trace's frames and span; the rms of each axis and the correlation coefficient $r$ (plan, Eq. 273); and one message
+(`xy-draw`: `lines` or `points`). Equal scales apply only when both inputs have one unit (plan, Eq. 277), and the auto
+range is the plan's Eq. (278). The zoom is the shared one, with equal scales (Section 9.8). The side panel has the
+trace's frames and span; the rms of each axis and the correlation coefficient $r$ (plan, Eq. 279); and one message
 line, the main page's state first, then the note on units. The plot is marked held or stopped as the scope is, and
 "no new trace for 3 s" from the hello after 3 s without a trace.
 
