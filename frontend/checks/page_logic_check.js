@@ -127,7 +127,8 @@ FakeSocket.OPEN = 1;
 // posts to it, the page's message listeners are kept to be called by the checks, and performance.now() reads a clock
 // the checks move.
 const xyPosted = [], xyOpened = [], winListeners = {}, clock = {t: 10000};
-const xyWindow = {closed: false, focus() {}, postMessage: (m, origin) => xyPosted.push({m, origin})};
+const xyWindow = {closed: false, focus() {},
+                  postMessage: (m, origin, transfer) => xyPosted.push({m, origin, transfer})};
 const sandbox = {
     console, Math, JSON, Object, Array, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Int32Array, Uint32Array,
     DataView, ArrayBuffer, Infinity, parseFloat, parseInt, String, Number, Proxy,
@@ -3013,6 +3014,68 @@ console.log("the X–Y window");
     check("X–Y: a closed window: the points fall back (pixels)", lastPixels(), before, 0);
     xyWindow.closed = false;
     xyMessage({type: "scm-xy-bye"});
+
+    // The window's colour grading, computed in the engine (interfaces.md, Section 33.5).
+    const grade = {on: true, length_by: "seconds", length: 2, width: 400, height: 300, x: 0, y: 1,
+                   x_range: [-0.5, 0.5], y_range: [-0.25, 0.25], seq: 3};
+    const count = type => sent.filter(q => q.type === type).length;
+    const lastSent = type => sent.filter(q => q.type === type).at(-1);
+    const nXY = count("xy_persist");
+    xyMessage({type: "scm-xy-hello", grade});
+    let g = lastSent("xy_persist");
+    check("X–Y grading: a hello with settings sends them to the gateway (messages)", count("xy_persist") - nXY, 1, 0);
+    check("X–Y grading: as the message xy_persist with every field (1 = yes)",
+          g && g.on === true && g.width === 400 && g.height === 300 && g.x === 0 && g.y === 1 &&
+          JSON.stringify(g.x_range) === "[-0.5,0.5]" && JSON.stringify(g.y_range) === "[-0.25,0.25]" &&
+          g.seq === 3 && g.length_by === "seconds" && g.length === 2 ? 1 : 0, 1, 0);
+    check("X–Y grading: the view xy_persist asked for (1 = yes)", lastSent("views").xy_persist === true ? 1 : 0, 1, 0);
+    xyMessage({type: "scm-xy-hello", grade});
+    check("X–Y grading: the same settings at the next hello send nothing more (messages)", count("xy_persist") - nXY, 1, 0);
+    sandbox.document.hidden = true;
+    docEvent("visibilitychange");
+    check("X–Y: the tab hidden, the scope's view still asked for while the window is open (1 = yes)",
+          lastSent("views").scope === true ? 1 : 0, 1, 0);
+    sandbox.document.hidden = false;
+    docEvent("visibilitychange");
+    // A picture of kind 9, 8 x 4 bytes, zero-run coded: two zeros, three lit bytes (17, 255, 3), the rest zero; its
+    // fade 0.9 and rate ln 255 / 2 per second, rows touched 0 and 1 (end), the page's seq 3.
+    const lit = new Uint8Array(32);
+    lit.set([17, 255, 3], 2);
+    const coded = [2, 3, 17, 255, 3, 27, 0];
+    const picBuf = new ArrayBuffer(88 + coded.length), pv = new DataView(picBuf);
+    pv.setUint32(0, 9, true); pv.setUint32(4, 1, true); pv.setUint32(8, 32, true);
+    pv.setUint32(12, (1 << 16) | (1 << 17), true); pv.setFloat64(16, -0.5, true); pv.setFloat64(24, 0.125, true);
+    pv.setUint32(32, 8, true); pv.setUint32(36, 4, true); pv.setUint32(40, 5, true); pv.setUint32(44, 15, true);
+    pv.setFloat64(48, 4800, true); pv.setFloat64(56, 3, true);
+    pv.setFloat64(64, 0.9, true); pv.setFloat64(72, Math.log(255) / 2, true);
+    pv.setUint32(80, 0, true); pv.setUint32(84, 1, true);
+    new Uint8Array(picBuf, 88).set(coded);
+    const nP = xyPosted.length;
+    deliver(picBuf);
+    const pm = xyPosted.at(-1);
+    check("X–Y grading: a picture of kind 9 is posted to the window (1 = yes)",
+          xyPosted.length - nP === 1 && pm.m.type === "scm-xy-picture" ? 1 : 0, 1, 0);
+    check("X–Y grading: its 32 bytes decoded from the zero-run coding (bytes that differ)",
+          pm.m.bytes && pm.m.bytes.length === 32 ? pm.m.bytes.reduce((k, v, i) => k + (v !== lit[i] ? 1 : 0), 0) : -1, 0, 0);
+    check("X–Y grading: its size, seq, fade, rate, rows and X's range (1 = as sent)",
+          pm.m.w === 8 && pm.m.h === 4 && pm.m.seq === 3 && Math.abs(pm.m.fade - 0.9) < 1e-12 &&
+          Math.abs(pm.m.rate - Math.log(255) / 2) < 1e-12 && pm.m.rowFirst === 0 && pm.m.rowEnd === 1 &&
+          pm.m.x0 === -0.5 && pm.m.dx === 0.125 ? 1 : 0, 1, 0);
+    check("X–Y grading: posted to this page's origin, its bytes handed over (1 = yes)",
+          pm.origin === "http://127.0.0.1:8765" && pm.transfer && pm.transfer[0] === pm.m.bytes.buffer ? 1 : 0, 1, 0);
+    xyMessage({type: "scm-xy-hello", grade: null});
+    g = lastSent("xy_persist");
+    check("X–Y grading: a hello without settings turns it off at the gateway (1 = off sent)",
+          count("xy_persist") - nXY === 2 && g.on === false ? 1 : 0, 1, 0);
+    check("X–Y grading: off, the view xy_persist no longer asked for (1 = yes)",
+          lastSent("views").xy_persist === false ? 1 : 0, 1, 0);
+    const nP2 = xyPosted.length;
+    deliver(picBuf);
+    check("X–Y grading: off, a picture is not posted (pictures)", xyPosted.length - nP2, 0, 0);
+    xyMessage({type: "scm-xy-hello", grade});
+    xyMessage({type: "scm-xy-bye"});
+    check("X–Y grading: the window going turns it off at the gateway (1 = off sent)",
+          lastSent("xy_persist").on === false && count("xy_persist") - nXY === 4 ? 1 : 0, 1, 0);
     run("xyWin = null");  // the later blocks run without the window, and without the clock, as before this block
     delete sandbox.performance;
 }

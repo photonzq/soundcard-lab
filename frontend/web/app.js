@@ -6,6 +6,7 @@
 
 const $ = id => document.getElementById(id);
 const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, FLAG_CROSS = 2;
+const KIND_XY_PERSIST = 9;  // the X-Y window's picture, the layout of kind 7 (interfaces.md, Section 33.5)
 const FLAG_MINMAX = 1;  // a scope frame of (minimum, maximum) pairs (gateway/src/main_page.cpp)
 const FLAG_ZERO_RUNS = 1 << 16;  // a persistence picture's bytes are zero-run coded (interfaces.md, Sections 8, 24.5)
 const FLAG_FADE_ROWS = 1 << 17;  // a persistence picture carries its fade and its rows touched (Section 24.5)
@@ -1128,11 +1129,44 @@ const xyPixels = () => {
     const px = Math.ceil(Math.round(parseFloat($("span").value) * inputRate()) / 2) + 1;
     return px <= XY_MAX_PIXELS ? px : 0;
 };
-function xyCheck() {  // the window opened or went: the points asked for change with it
+function xyCheck() {  // the window opened or went: the points asked for and the views change with it
     const open = xyOpen();
     if (open === xyWasOpen) return;
     xyWasOpen = open;
-    if (synced) sendScope();
+    if (!open) xyGradeTake(null);  // its grading goes with it
+    if (synced) { sendScope(); sendViews(); }
+}
+// The window's colour grading, computed in the engine (interfaces.md, Section 33.5): its settings come with each hello
+// ({grade}, null while off); a change goes to the gateway as the message xy_persist, off when the window goes or
+// stops it, and while they are on the page asks for the view xy_persist and posts each picture on to the window.
+let xyGrade = null;        // the settings the gateway was sent last, as JSON text; null: none on
+let xyPictureTicket = 0;   // the number of the newest X-Y picture that arrived
+function xyGradeTake(grade) {
+    const g = grade && typeof grade === "object" && grade.on ? grade : null;
+    const text = g ? JSON.stringify(g) : null;
+    if (text === xyGrade) return;
+    const wasOn = xyGrade !== null;
+    xyGrade = text;
+    if (g) send(Object.assign({}, g, {type: "xy_persist", on: true}));
+    else if (wasOn) send({type: "xy_persist", on: false});
+    if ((g !== null) !== wasOn && synced) sendViews();
+}
+function postXYPicture(f) {
+    if (!xyOpen() || xyGrade === null) return;
+    let bytes;
+    try {
+        bytes = f.bytes.slice();  // decoded here (zero-run coding), a copy the message hands over
+    } catch (err) {
+        console.warn("X-Y picture: damaged coding", err);
+        return;
+    }
+    try {
+        xyWin.postMessage({type: "scm-xy-picture", w: f.w, h: f.h, bytes, fade: f.fade, rate: f.rate,
+                           rowFirst: f.rowFirst, rowEnd: f.rowEnd, generation: f.generation, records: f.records,
+                           seq: f.seq, x0: f.x0, dx: f.dx}, location.origin, [bytes.buffer]);
+    } catch (_) {
+        xyHelloAt = -Infinity;  // the window is gone
+    }
 }
 function forwardXY(f) {
     if (!xyOpen() || !f) return;
@@ -1156,6 +1190,7 @@ if (typeof window.addEventListener === "function") {
             xyWin = ev.source;
             xyHelloAt = performance.now();
             xyCheck();
+            xyGradeTake(ev.data.grade);
             if (first) forwardXY(scopeFrame);  // the newest trace at once, not only with the next one
         } else if (ev.data.type === "scm-xy-bye" && ev.source === xyWin) {
             xyHelloAt = -Infinity;
@@ -1497,10 +1532,13 @@ function sendSpectrogram() {
 // for: the scope, its persistence and the spectrum. The spectrogram keeps coming, since its rows build its picture, and
 // so does the readout. When the tab shows again the gateway sends each view's newest frame at once (Section 8); the
 // engine counts every trace into the persistence meanwhile.
+// While the X-Y window is open the scope's traces are asked for with the tab hidden too, since the window draws
+// them, and its picture (xy_persist) while its grading is on (Section 33).
 function sendViews() {
     const shown = !document.hidden;
-    send({type: "views", scope: shown && $("show-scope").checked, spectrum: shown && $("show-spectrum").checked,
-          spectrogram: $("show-spectrogram").checked, persist: shown && $("show-scope").checked, readout: true});
+    send({type: "views", scope: (shown && $("show-scope").checked) || xyOpen(), spectrum: shown && $("show-spectrum").checked,
+          spectrogram: $("show-spectrogram").checked, persist: shown && $("show-scope").checked, readout: true,
+          xy_persist: xyGrade !== null});
 }
 document.addEventListener("visibilitychange", () => { if (synced) sendViews(); });
 
@@ -1692,7 +1730,8 @@ function parseFrame(buf) {
     const f = {kind: dv.getUint32(0, true), channels: dv.getUint32(4, true), points: dv.getUint32(8, true),
                flags: dv.getUint32(12, true), x0: dv.getFloat64(16, true), dx: dv.getFloat64(24, true)};
     if (f.kind === KIND_SCOPE || f.kind === KIND_SPECTRUM) f.data = new Float32Array(buf, 32, f.channels * f.points);
-    if (f.kind === KIND_PERSIST) {  // then width, height, generation, flags, traces counted, the page's number
+    // then width, height, generation, flags, traces (or frames) counted, the page's number
+    if (f.kind === KIND_PERSIST || f.kind === KIND_XY_PERSIST) {
         f.w = dv.getUint32(32, true);
         f.h = dv.getUint32(36, true);
         f.generation = dv.getUint32(40, true);
@@ -1734,14 +1773,18 @@ function persistBody(f, body) {
 // works asynchronously. Of pictures that arrive while one is inflated the newest wins: a picture that finishes after a
 // newer one has come is dropped. The returned promise settles when the picture is taken or dropped.
 let persistTicket = 0;  // the number of the newest picture that arrived
-function inflatePersist(f, ticket) {
+// A picture of either kind: current() says whether it is still the newest when it is inflated, take(f) takes it then.
+function inflatePicture(f, current, take) {
     const stream = new Blob([f.deflated]).stream().pipeThrough(new DecompressionStream("deflate"));
     return new Response(stream).arrayBuffer().then(buf => {
-        if (ticket !== persistTicket) return;
+        if (!current()) return;
         delete f.deflated;
         persistBody(f, new Uint8Array(buf));
-        takePersist(f);
+        take(f);
     }, err => console.warn("persistence picture: inflating failed", err));
+}
+function inflatePersist(f, ticket) {
+    return inflatePicture(f, () => ticket === persistTicket, takePersist);
 }
 
 function takePersist(f) {
@@ -2753,7 +2796,7 @@ function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
     (globalThis.scmSockets ||= []).push(ws);  // the header listens for the state on this connection (header.js)
     ws.binaryType = "arraybuffer";
-    ws.onopen = () => { synced = false; notSentShown = false; };
+    ws.onopen = () => { synced = false; notSentShown = false; xyGrade = null; };  // the grading is sent again at a hello
     ws.onmessage = ev => {
         if (typeof ev.data === "string") {
             const m = JSON.parse(ev.data);
@@ -2769,6 +2812,11 @@ function connect() {
                 const ticket = ++persistTicket;
                 if (f.deflated) inflatePersist(f, ticket);
                 else takePersist(f);
+            }
+            else if (f.kind === KIND_XY_PERSIST) {  // the X-Y window's picture, posted on (Section 33.5)
+                const ticket = ++xyPictureTicket;
+                if (f.deflated) inflatePicture(f, () => ticket === xyPictureTicket, postXYPicture);
+                else postXYPicture(f);
             }
             else if (f.kind === KIND_SPECTRUM) {
                 if (specSingleSkip > 0) { specSingleSkip--; return; }
