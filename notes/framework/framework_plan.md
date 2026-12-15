@@ -763,6 +763,7 @@ its cases and the step before which it is needed.
 | Names | Python package, engine executable, prefix of mapping and connection names | Step 3 |
 | The input filter | The decisions of Table 52 (Section 27.10) | Before the filter is built |
 | The pass-through from the input to an output | Decided in Table 60 (Section 30.5) and built (Section 30.7) | Done |
+| Runs of exact zeros on a 16-bit converter (Section 77.4) | Leave the rule as it is; ask for a run of 48 zeros or more when the step is $2^{-15}$; leave such converters out of the check, found by the stream's format or by the step read off the samples; or a level condition, which the user left out for every converter | Before the check is used with a 16-bit interface; none is at hand yet |
 
 ## 15. Parameters set in software
 
@@ -13830,6 +13831,10 @@ would test it, and which to make is the user's choice:
 - [A16] O. M. Solomon Jr., "The use of DFT windows in signal-to-noise ratio and harmonic distortion computations",
   IEEE Trans. Instrum. Meas. 43(2), 194–199 (1994). doi:10.1109/19.293419 (cited by [A13] as its reference [3] for
   the 7-term Blackman-Harris window; not read).
+- [A17] Z. Šidák, "Rectangular confidence regions for the means of multivariate normal distributions", Journal of the
+  American Statistical Association 62 (318), 626–633 (1967): Theorem 1, Eq. (1), pp. 626–627, and Corollary 1,
+  Eq. (4), p. 628, for a zero-mean normal vector with any correlation matrix. doi:10.1080/01621459.1967.10482935. Read
+  from the copy at https://www.math.utoronto.ca/mccann/assignments/477/Sidak67.pdf
 - [D1] Audio Precision, APx515 B Series Audio Analyzer, Installation and Specifications (PDF of 1 April 2025),
   Analog I/O Specifications, pp. 49–50: bandwidth limiting filters, weighting, input equalisation. Read from the
   Internet Archive capture of 6 April 2026.
@@ -15748,7 +15753,8 @@ the tone, so that check would have reported it on all three inputs, the analog o
 frames and again with its length. The engine as it is did not count it: its count of silent packets takes only the
 blocks that Windows' audio interface marks as silent (`engine/src/wasapi_stream.cpp`, line 381), so it never counts
 on Linux, and it stayed at 0. The playback slips remain beyond such a check unless a digital loop carries a signal;
-the capture-path kind, the only one left with the flag, is within its reach.
+the capture-path kind, the only one left with the flag, is within its reach. At the user's request the check
+is back as it was (Section 77).
 
 With the flag, then, the E2x2 played 5.8 hours of openings without a playback slip, early or late; what remains is a
 rarer fault in its capture path, once in that time. Whether it recurs at a steady rate takes longer runs.
@@ -16173,3 +16179,279 @@ viridis, on equal scales held at ±0.02 FS on the shorter axis, in a window 774 
 The check does not cover an electrical loopback with a known figure: two tones 90° apart cabled from the E2x2's
 outputs to its inputs would draw a circle to check the picture against. Nor does it hide the main page's tab, which
 headless Edge does not do; that case is checked in `frontend/checks/page_logic_check.js`.
+
+## 77. Runs of exact zeros on a live input are flagged as a suspicion
+
+Section 69 found two ways in which an interface changes the samples where the program cannot see it: a bad connection
+that lost packets, and an interface (the E2x2) that inserted silence into its own playback. Where inserted silence
+comes back on a path that is digital from end to end (a digital loop, a digital input, or an interface that inserts
+silence into its capture), it arrives as exact zeros. A live analog input of 24 bits almost never gives exact zeros,
+since its noise fills every sample (Section 77.4), so a run of them in a channel that carried signal is a cheap, general
+sign of such a fault on any interface, with no pilot signal and no particular routing. The engine looks for these runs
+on every input channel and reports them; it flags them only, and leaves the samples and the measurement as they are.
+
+The check was first built on 13 December and taken out the same evening (commit be98866f), when it proved blind to the
+E2x2's playback slips through the converters (Section 69.5): their silence comes back on the analog inputs with the
+converters' noise. It is back as it was, with runs of more than 10 frames and every part it had (the user's choices),
+since the long run with the playback-first flag found a fault of the other kind, one capture packet of zeros that put
+exact zeros on every input at once (Section 75.16). The slip test of Section 70 counts slips over openings made for
+that purpose; this check watches every measurement.
+
+### 77.1 The rule is more than 10 exact zeros after a non-zero sample
+
+A channel's samples are counted from its first non-zero sample on; a run of exact zeros (a sample equal to 0.0) that
+grows longer than 10 frames is reported (Figure 192). The rule has no level threshold: whether the channel carries
+"real signal" is decided by its having given a non-zero sample before the run. Zeros that the engine writes itself
+(the zeros of a gap it fills, a packet the driver marks as silent) and a new session send every channel back to
+waiting for signal, since those are reported as gaps and silent packets already. The minimum length was the user's
+choice among the cases of Table 169; its last column is the case in which the rule can fire without a fault, an idle
+input whose noise is small against the converter's step, as on a 16-bit converter, worked out in Section 77.4.
+
+*Table 169. The shortest run of exact zeros reported, its cases and their consequences; more than 10 was chosen. A USB
+packet holds 5 or 6 frames at 44.1 kHz, 6 at 48 kHz, 11 or 12 at 88.2 kHz, 12 at 96 kHz and 24 at 192 kHz (Eq. 259).
+The last column is Eq. (287) with $L$ the shortest run reported, for analog noise of one and of two steps
+ahead of the rounding (Section 77.4).*
+
+| Shortest run reported | What it catches | What it lets pass | Chance runs on an idle 16-bit input at 48 kHz, analog noise of 1 and of 2 steps |
+|---|---|---|---|
+| 2 frames | Every insertion longer than one sample | Single zeros | 4300 and 1500 a second |
+| 4 frames | One packet at every rate | Insertions shorter than one packet | 640 and 59 a second |
+| 8 frames | One packet at 88.2 kHz and above, two at every rate | One packet at 44.1 and 48 kHz | 14 a second and 320 an hour |
+| More than 10 (chosen) | One packet at 88.2 kHz and above, two at every rate (11 or 12 frames at 44.1 and 48 kHz) | One packet at 44.1 and 48 kHz | 0.77 a second and 2.5 an hour |
+
+A channel that only ever carries digital silence, such as a digital loop whose output plays nothing or a digital input
+with nothing connected, never gives a non-zero sample and so is never counted. A channel that stops carrying signal (a
+generator switched off on a digital loop, or an input that its interface mutes digitally) is reported once when its
+silence passes 10 frames; the rule takes that as part of the suspicion.
+
+![Figure 192](figures/framework_zero_runs.png)
+
+*Figure 192. The states of the check on one input channel: waiting for a non-zero sample, armed, a run of exact zeros
+counted, reported when it passes 10 frames (an event with arg1 0) and again with its length when it ends; a non-zero
+sample before the 11th zero ends a run unreported, and the zeros the ingest writes itself, or a new session, send the
+channel back to waiting. Drawing: `scripts_archive/e2x2_rate/fig_zero_runs.py`.*
+
+### 77.2 The engine reports each run twice; the gateway counts them for the input
+
+The capture thread checks the samples of every packet it writes, per channel and after the channel mapping, in
+`engine/src/ingest.cpp` (`zero_runs_scan`), at the cost of one comparison per sample. A run gives the event 25,
+`EV_ZERO_RUN` (`interfaces.md`, Section 33), twice: when it passes 10 frames, with `arg1` 0, and when it ends, with its
+length in `arg1`; both carry the run's first frame in `index` and the channel in `arg0`. The gateway counts the first
+of the two for the input stream now open and keeps the channel and length of the last run that ended; it sends them as
+the input's `counters.zero_runs` and `zero_run_last`, starts again with another input stream, and clears them with the
+input's counters. The main page's Input panel shows "Clipped samples N · Zero runs N" on one line, the count in the
+caution colour above zero, the last run's input, length, duration and length in USB packets of 125 µs in the count's
+tooltip, and the reason behind an information icon; the existing × clears both counts. The count stays off the
+header's acquisition summary, where the gaps and underruns are (the user's choice: the Input panel alone). Every
+page's status line says "running, runs of exact zeros in the input" in the caution colour while the count is above zero
+and the input has no break, with the count and the last run in its tooltip: worded as a suspicion and not as a break
+(the user's choice), and said after the breaks and after an input that gives only zeros. The header's Clear, which
+resets both streams' counters, shows with this status as it does with the breaks, and clears the count as well.
+
+### 77.3 Checks, a live test on the E2x2, and the rule's limits
+
+`engine/diagnostics/core_checks` feeds the ingest a sine on one channel and silence on the other, with runs of exact
+zeros put in, and checks that a run of 48 frames across two packets and one of 11 frames are reported twice each, with
+their first frame, channel and length, and that a run of exactly 10 frames, the silent channel, and zeros next to a
+silent packet are not. `gateway/checks/gen_check` (part 7) checks the gateway's count: the events of the input slot
+alone, a new count with another generation, the state's `counters.zero_runs` and `zero_run_last`, and the counters'
+reset, and `gateway/checks/main_check` the status's detail; `frontend/checks/page_logic_check.js` checks the Input
+panel's line, its colour, its tooltip and its ×, and `frontend/checks/header_check.js` that the header's Clear shows
+with the status, leaves the summary's colour alone and resets both streams' counters.
+
+The engine was then opened five times on the E2x2 at 192 kHz on the Linux machine with `e2x2_chop_probe.py`
+(Section 69.1): a 1 kHz tone at $-10$ dBFS on output 1, cabled back to inputs 1 and 2, and on output 3, which the device
+loops back digitally to input 3, recorded for 33 s from about 1.85 s after the streams opened and analysed with
+`e2x2_chop_analyse.py` (Table 170). The E2x2 slipped in openings 1 and 5. The engine reported both slips on input 3, at
+the frame where the probe found the run of exact zeros in its own copy of the samples and with the same length: 48
+frames (two packets of 24) and 47 frames (packets of 23 and 24). The phase on all three inputs stepped lastingly by as
+many frames, while the streams' other counters (gaps, discontinuities, position corrections, timestamp errors, silent,
+repeated and refused packets, time mismatches) stayed at 0. The engine reported nothing else: nothing in the three
+openings without a slip; nothing on inputs 1 and 2, where both slips came back through the converters as two cycles
+with the amplitude down to 0.76 and 0.90 of its median and no exact zeros; and nothing on inputs 4 to 6, whose digital
+loops carried silence from the start and so were never counted. The slips came 26.29 s and 3.67 s after the streams
+opened; Section 69.5 found four of five at 23 to 27 s and one at 3.6 s, and the slip test's first trial one at
+1.54 s (Section 70.1). The probe's report files of these openings were
+removed from the measuring machine before they were copied; `research_records/e2x2_link/zero_runs/live_openings.txt`
+keeps the console output of the five openings, the five analyses and the engine's events and counters as read from
+the reports.
+
+*Table 170. The five openings of the live test: the engine's events 25 (the input, the event's frame counted from the
+stream's first, and `arg1`), what the probe found in its recording, which began at the stream frame given, and the
+streams' other counters.*
+
+| Opening | Engine's events 25 | Probe: exact zeros on input 3 | Probe: lasting phase step on inputs 1 to 3 | Other counters |
+|---|---|---|---|---|
+| 1 | Input 3, frame 5 048 175 (26.29 s): `arg1` 0, then 48 | 48 frames at 24.4096 s of the recording, which began at frame 361 532 | $-48.00$ frames on all three | 0 |
+| 2 | None | None | None | 0 |
+| 3 | None | None | None | 0 |
+| 4 | None | None | None | 0 |
+| 5 | Input 3, frame 703 999 (3.67 s): `arg1` 0, then 47 | 47 frames at 1.8207 s of the recording, which began at frame 354 429 | $-47.00$ frames on all three | 0 |
+
+In opening 1, $361\,532 + 24.4096\ \mathrm{s} \times 192\,000\ \mathrm{s^{-1}} = 361\,532 + 4\,686\,643 = 5\,048\,175$,
+and in opening 5, $354\,429 + 1.8207\ \mathrm{s} \times 192\,000\ \mathrm{s^{-1}} = 354\,429 + 349\,570 = 703\,999$: the
+engine's first frame of each run is the probe's, to the probe's printed 0.1 ms.
+
+Analog loops are a limit of the rule: the E2x2's inserted silence passed its converters and came back on inputs 1 and
+2 as a 250 µs dropout with noise, not as exact zeros (Section 69.3, and Table 170 again), so a slip in a purely analog
+loop is not seen by this check. A pilot on a digital loop channel would see every slip but works only on interfaces
+that have one, and was left out (the user's choice); a lock-in phase step and a closing pilot of the stepped FRA remain
+possible ways to see a slip in an analog loop during a measurement, and are not built; the slip test of Section 70
+sees such slips in its own openings as lasting phase steps.
+
+An idle input whose noise is small against the converter's step is the other limit: there the rule can raise a
+suspicion without a fault. Section 77.4 works out how often, for 16-bit and 24-bit converters, and leaves the choice for
+16 bits open until a 16-bit interface is at hand.
+
+### 77.4 How often an idle input gives a run by chance, for 16-bit and 24-bit converters
+
+The check is useful only while it stays silent without a fault, and whether it does depends on how the converter's
+noise compares with its step. An input that carries a signal is safe: a tone passes through zero within one sample, and
+a 1 kHz tone at $-10$ dBFS sampled at 48 kHz changes by $2\pi \times 1000 \times 0.316 / 48\,000 = 0.0414$ of full
+scale per sample at its zero crossings, about 1360 steps of 16 bits. The risk is an idle input, whose noise arms the
+check with its first non-zero sample and then alone decides how long its runs of zeros are. This subsection estimates
+how often such a run comes on converters of 16 and 24 bits. No 16-bit interface is at hand, so the choice it leads to
+stays open until one is (Table 17).
+
+**The model.** Take white, zero-mean Gaussian noise of standard deviation $\sigma_a$ ahead of a converter of $B$ bits,
+whose step $q$ is $2^{1-B}$ of full scale (Eq. 20's $q = 2V_\mathrm{FS}/2^{B}$ with $V_\mathrm{FS} = 1$): $2^{-15}$ for
+16 bits and $2^{-23}$ for 24 bits. A rounding converter codes a sample as zero when the noise lies within half a step of
+zero, which happens with the probability
+
+$$
+p_0 = \mathrm{erf}\left(\frac{q}{2\sqrt{2}\,\sigma_a}\right) \tag{286}
+$$
+
+and a run of $L$ or more zeros begins after a non-zero sample at the rate
+
+$$
+r = f_s\,(1 - p_0)\,p_0^{L} \tag{287}
+$$
+
+where $f_s$ is the sample rate; the check reports the runs with $L = 11$, more than 10 zeros. The rate is largest,
+$f_s \times \tfrac{1}{12} \times \left(\tfrac{11}{12}\right)^{11} = 0.032 f_s$ or 1536 a second at 48 kHz, at
+$p_0 = 11/12$; with still less noise the runs merge into long silences and their count falls again.
+
+**From a measured noise level to steps.** A noise reading of the input gives its level $N$ in dB below a full-scale sine,
+as Eq. (20)'s SNR, unweighted over the stream's whole band from 0 to $f_s/2$ and with the rounding's own noise in it.
+A full-scale sine has the rms value $1/\sqrt{2}$, so the noise in steps is
+
+$$
+\frac{\sigma}{q} = \frac{2^{B}}{2\sqrt{2}}\,10^{-N/20} \tag{288}
+$$
+
+and the rounding adds the power $q^2/12$ of Eq. (20) to the analog noise, which leaves
+
+$$
+\frac{\sigma_a}{q} = \sqrt{\left(\frac{\sigma}{q}\right)^2 - \frac{1}{12}} . \tag{289}
+$$
+
+Rounding alone, $N = 98.09$ dB for 16 bits by Eq. (20), gives
+$\sigma/q = 23\,170 \times 10^{-98.09/20} = 0.2887 = 1/\sqrt{12}$ and so $\sigma_a = 0$, as it should. Eq. (289)
+holds while the analog noise is at least about half a step, so that the rounding error spreads evenly over a step;
+Table 171 and Figure 193 stay within that range.
+
+**16 bits.** At 48 kHz, a 16-bit converter whose noise lies $N = 90$ dB below a full-scale sine has by Eq. (288)
+$\sigma/q = 23\,170 \times 10^{-4.5} = 0.733$, by Eq. (289) $\sigma_a/q = \sqrt{0.537 - 0.083} = 0.673$, by Eq. (286)
+$p_0 = \mathrm{erf}(0.525) = 0.542$, and by Eq. (287) with $L = 11$
+
+$$
+r = 48\,000\ \mathrm{s^{-1}} \times 0.458 \times 0.542^{11} = 26\ \mathrm{s^{-1}},
+$$
+
+about $9.4 \times 10^{4}$ an hour. At 84 dB the analog noise is 1.43 steps and the rate 78 an hour, and only at about
+73 dB, with 5.1 steps of analog noise, does it fall to one a year (Table 171). A 16-bit converter whose analog noise lies
+between half a step and two steps, levels of 92 to 81 dB, would therefore give an idle input between about 2 and
+800 000 reported runs an hour.
+
+**24 bits.** The step is $2^{8} = 256$ times smaller, 48.2 dB, so the same rates come at levels 48.2 dB further below
+full scale. The Scarlett 2i2 4th Gen's noise, measured in a loopback at 192 kHz as 110.4 dB below full scale from 20 Hz
+to 20 kHz [S2] (Section 25, Table 46 and Eq. 48), gives by Eq. (288)
+$\sigma/q = 5\,931\,642 \times 10^{-110.4/20} = 17.9$ steps, by Eq. (286) $p_0 = \mathrm{erf}(0.0197) = 0.0223$, and
+by Eq. (287)
+
+$$
+r = 192\,000\ \mathrm{s^{-1}} \times 0.978 \times 0.0223^{11} = 1.3 \times 10^{-13}\ \mathrm{s^{-1}},
+$$
+
+about $4.5 \times 10^{-10}$ an hour. Its noise over the whole band up to 96 kHz is larger than over 20 Hz to 20 kHz,
+which lowers the rate further. A 24-bit converter reaches one chance run a year only when its noise over the whole band
+lies about 120 dB below a full-scale sine (5.7 steps of analog noise at 192 kHz, 121 dB and 5.1 steps at 48 kHz), and
+at 130 dB it would give 22 an hour. The premise of the rule, that an interface does not give runs of exact zeros, thus
+holds for 24-bit converters whose noise over the stream's band lies less than about 120 dB below a full-scale sine, and
+fails for 16-bit converters unless their analog noise exceeds about 5 steps, 73 dB below a full-scale sine.
+
+*Table 171. Chance runs of exact zeros on an idle input, from its noise level $N$ by Eqs. (288), (289), (286) and
+(287): 16-bit converters at 48 kHz, and 24-bit converters at 192 kHz, which gives four times as many runs an hour as
+48 kHz for the same noise in steps. The 110.4 dB row is the level measured from 20 Hz to 20 kHz; over the whole band
+the noise is larger and the rate lower. The last column is one of the open cases below. Script:
+`scripts_archive/e2x2_rate/fig_chance_runs.py`.*
+
+| Converter and rate | Noise below a full-scale sine, $N$ | $\sigma/q$ (Eq. 288) | $\sigma_a/q$ (Eq. 289) | $p_0$ (Eq. 286) | Runs of more than 10 zeros an hour (Eq. 287) | Runs of 48 zeros or more an hour |
+|---|---|---|---|---|---|---|
+| 16-bit, 48 kHz | 81 dB | 2.07 | 2.04 | 0.193 | 1.9 | $7.4 \times 10^{-27}$ |
+| 16-bit, 48 kHz | 84 dB | 1.46 | 1.43 | 0.273 | 78 | $1.0 \times 10^{-19}$ |
+| 16-bit, 48 kHz | 87 dB | 1.03 | 0.994 | 0.385 | 2934 | $1.4 \times 10^{-12}$ |
+| 16-bit, 48 kHz | 90 dB | 0.733 | 0.673 | 0.542 | $9.4 \times 10^{4}$ | $1.4 \times 10^{-5}$ |
+| 16-bit, 48 kHz | 92 dB | 0.582 | 0.505 | 0.678 | $7.7 \times 10^{5}$ | 0.43 |
+| 24-bit, 192 kHz | 110.4 dB (the Scarlett 2i2 4th Gen, measured [S2]) | 17.9 | 17.9 | 0.0223 | $4.5 \times 10^{-10}$ | $3.3 \times 10^{-71}$ |
+| 24-bit, 192 kHz | 120 dB | 5.93 | 5.92 | 0.0673 | $8.2 \times 10^{-5}$ | $3.5 \times 10^{-48}$ |
+| 24-bit, 192 kHz | 125 dB | 3.34 | 3.32 | 0.120 | $4.4 \times 10^{-2}$ | $3.3 \times 10^{-36}$ |
+| 24-bit, 192 kHz | 130 dB | 1.88 | 1.85 | 0.213 | 22 | $2.9 \times 10^{-24}$ |
+
+![Figure 193](figures/framework_chance_runs.png)
+
+*Figure 193. Chance runs of exact zeros on an idle input against its analog noise in steps of the converter (Eqs. 286
+and 287): the check's runs of more than 10 zeros at 48 and 192 kHz, and runs of 48 zeros or more at 48 kHz, one of the
+open cases; the dotted line is one run a year. The markers place converters on the curves through Eqs. (288) and (289):
+16-bit ones at 48 kHz (circle and square), 24-bit ones at 192 kHz (triangle, and the diamond for the Scarlett 2i2 4th
+Gen's measured 110.4 dB [S2]). Script: `scripts_archive/e2x2_rate/fig_chance_runs.py`.*
+
+**What the estimate leaves out.** Four things move the rates by factors that Table 171 does not show.
+
+*Correlated noise.* Eq. (287) takes the samples as independent. For any zero-mean Gaussian noise, whatever the
+correlation between its samples, the probability that eleven given samples all lie within half a step of zero is at
+least the product of their single probabilities, $p_0^{11}$ (Šidák's inequality [A17, Corollary 1, Eq. (4), p. 628]).
+The factor $p_0^{11}$ of Eq. (287) is thus the least that the probability of eleven zeros in a row can be for a given
+$\sigma_a$, and noise whose neighbouring samples are alike, as when most of it lies at low frequencies, gives runs more
+often.
+
+*An offset.* Eq. (286) takes the noise as centred on zero. An offset $d$ moves the window of the zero code against the
+noise:
+
+$$
+p_0 = \frac{1}{2}\left[\mathrm{erf}\left(\frac{q/2 - d}{\sqrt{2}\,\sigma_a}\right)
++ \mathrm{erf}\left(\frac{q/2 + d}{\sqrt{2}\,\sigma_a}\right)\right] \tag{290}
+$$
+
+At $\sigma_a = q$, an offset of two steps gives
+
+$$
+p_0 = \tfrac{1}{2}\left[\mathrm{erf}(-1.061) + \mathrm{erf}(1.768)\right] = \tfrac{1}{2}(-0.866 + 0.988) = 0.061
+$$
+
+instead of 0.383, and a rate $2.4 \times 10^{-9}$ times as large. An offset of a few steps would thus remove the chance
+runs, but a converter that removes its offset with a high-pass filter keeps the noise centred, and Eq. (286) then holds
+as written.
+
+*The zero code's place.* Eq. (286) takes the zero code as centred on zero. A converter whose zero code spans 0 to $q$
+gives $p_0 = \tfrac{1}{2}\,\mathrm{erf}\left(q/(\sqrt{2}\,\sigma_a)\right) = 0.341$ at $\sigma_a = q$ instead of 0.383,
+and a rate 0.30 times as large; the estimates are good to such factors and no better.
+
+*The sample format.* The step that counts is the converter's, not the format's. A 16-bit converter whose samples arrive
+in a wider format, 24 or 32 bits or floating point (a shared-mode stream on Windows carries the mix format, normally
+32-bit float, Section 4, Table 3), keeps its step of $2^{-15}$, and a gain applied on the way keeps zero at zero. A
+choice keyed to the stream's format (`FMT_I16`) would therefore not reach every 16-bit converter; the step can instead
+be read off the samples, for example as the smallest non-zero magnitude over a second of an idle input.
+
+**Open until a 16-bit interface is at hand.** When one is, its idle noise over the whole band, unweighted, at the gain it
+will be used with, turned into steps by Eqs. (288) and (289), places it in Table 171 and Figure 193; or, more directly,
+its inputs left idle for an hour with the program running give the count of zero runs on the Input panel, which is the
+measurement itself. The cases, none chosen (Table 17):
+
+- leave the rule as it is, and take the warnings that an idle 16-bit input gives as known;
+- ask for a longer run when the step is $2^{-15}$: runs of 48 zeros or more fall to one a year at 0.64 steps of analog
+  noise, 90.4 dB at 48 kHz (Figure 193), but let insertions shorter than 48 frames pass, up to seven packets at 48 kHz;
+- leave converters with a step of $2^{-15}$ out of the check, found by the stream's format or by the step read off the
+  samples;
+- a level condition, which the user left out for every converter (Section 77.1), taken up again for 16 bits.
