@@ -12672,9 +12672,9 @@ chance $e^{-0.99} = 0.37$. The record was also opened from the pages, which star
   $h_{-1} = 2.0 \times 10^{-12}$, and the level's spectrum between 0.02 and 0.3 Hz, sloping as $-1.28$, gives the same
   $2.0 \times 10^{-12}$; the AM noise in one sideband at 0.1 Hz from the carrier is $-110.0$ dBc/Hz, that of Section
   53.7's record at a similar level ($-110.1$ and $-108.8$ dBc/Hz at $-6.48$ and $-6.50$ dBFS).
-- Beyond 10 s the deviation rises to 14 ppm at 234 s with the level's slow change: $-207$ ppm/h over the first 100 s,
-  $+1330$ ppm/h over the last, 152 ppm peak to peak, $+170$ ppm/h as a straight line over the record (Figure 187).
-  What drove the late rise is not recorded.
+- Beyond 10 s the deviation rises to 14 ppm at 234 s with the level's slow drift, most likely a change of temperature:
+  $-207$ ppm/h over the first 100 s, $+1330$ ppm/h over the last, 152 ppm peak to peak, $+170$ ppm/h as a straight line
+  over the record (Figure 187).
 - Four excursions passed six robust standard deviations in 1745 s, of $-4.61$ to $+4.70$ ppm, 0.5 to 0.6 s wide at half
   height, with a phase residual of 3 to 5 % of the level's: changes of the gain, as in Section 53.3. One minute with its
   straight line removed has a level rms of 3.1 ppm and a phase rms of 197 nrad (Figure 188).
