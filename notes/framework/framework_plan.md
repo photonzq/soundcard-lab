@@ -13713,6 +13713,14 @@ would test it, and which to make is the user's choice:
   the option `quirk_flags` (line 2299 onwards: the string form, flag names, bit 4 `playback_first`).
   https://github.com/torvalds/linux/blob/v7.0/sound/usb/card.c ;
   https://github.com/torvalds/linux/blob/v7.0/Documentation/sound/alsa-configuration.rst
+- [U21] Linux kernel Bugzilla, bug 215934, "Behringer UMC 404 HD : clock source 41 is not valid and audio stuttering
+  (confirmed for bcdDevice = 1.35)", reported 2022-05-02, last modified 2023-03-03, comments 1 to 82: the firmware
+  versions (comments 3 and 19), the kernel's debug log with the feedback endpoint 0x84 and the endpoints 0x08 and 0x88
+  (comment 31), the stutter's period and its dependence on rate and computer (comments 33 and 36), the flags tried
+  (comment 29), the fix `quirk_flags=0x20010` and its tests (comments 61 to 71), the UMC202HD (comments 73 to 77).
+  https://bugzilla.kernel.org/show_bug.cgi?id=215934 (the tracker refuses automated reads; read from a copy of the
+  page). The Windows driver for 1397:0509 as Thesycon's TUSBAudio:
+  https://drivermax.com/BEHRINGER-UMC-404HD-192k-BEHRINGER-TUSBAUDIO-ENUM-VID-1397-PID-0509-KS-5_57_0_27269-2023-05-11-4578684-driver.htm
 
 ## 73. FFTW for the double-precision transforms, and the persistence pictures deflated with zlib-ng
 
@@ -14480,3 +14488,34 @@ Without the flag, 60 of the 64 openings of 500 s slipped and all 20 openings of 
 20 s on (Sections 74.1 and 74.7). Because the early slips differed between the night's run and the afternoon's
 (Table 155), a run without the flag at a similar time of day gives the fairer comparison. The test's results go to
 `research_records/e2x2_link/slip_test/linux_playback_first/` when they are copied from the computer.
+
+### 75.8 The Behringer precedent: other firmware, a periodic stutter, and what its fix means for the E2x2
+
+Sections 75.2, 75.6 and 75.7 cite Linux's workaround for Behringer's UMC202HD, UMC204HD and UMC404HD as a precedent for
+starting the playback first. The bug report behind that workaround [U21] shows how far the precedent carries.
+
+Which USB controller the Behringer interfaces use is stated neither in the report nor in Behringer's product pages
+nor in the other sources found. Their Windows driver is Thesycon's, as the E2x2's is: driver databases list it as
+TUSBAudio for 1397:0509 [U21]. Their USB descriptors, though, are laid out unlike the E2x2's. The UMC404HD with
+firmware 1.35 plays to endpoint 0x08, captures from endpoint 0x88 and declares an explicit feedback endpoint, 0x84, for
+its playback, which Linux used ("found sync_ep=0x84", with implicit feedback off, comment 31 of the report). The E2x2
+plays to 0x01 and captures from 0x81, marked as an implicit feedback data endpoint. That is how lib_xua numbers and
+marks its endpoints when it is built without a feedback endpoint: endpoint 0 for control, then the audio endpoint of
+each direction, then any further ones in order (`xua_conf_default.h`, lines 1186 to 1219; `xua_ep0_descriptors.h`,
+line 1487 [U17]). The Behringer's numbers 4 and 8 do not follow that scheme, so the two run different firmware;
+whether on the same kind of chip is not known.
+
+Their fault was of another kind. With firmware 1.35, but not with 1.12 (comments 3 and 19), the playback stuttered at
+regular intervals while Linux fed it by the explicit feedback: every 8 to 9 s at 48 kHz on a computer with an Intel i7,
+almost every second on a Raspberry Pi 4, and more often at higher rates (comments 33 and 36). It stopped when Linux was
+told to ignore the feedback endpoint, follow the capture stream instead and start the playback first, the option
+`quirk_flags=0x20010`, `playback_first` and `generic_implicit_fb` together, on kernels 5.18 and 5.19 (comments 61 to
+71). Following the capture stream alone (`implicit_fb=1`) fixed the UMC204HD and the UMC202HD but silenced the
+UMC404HD (comments 59, 60 and 73), and starting the playback first alone did not help (comment 29). A regular dropout
+whose period depends on the computer and on the rate is what a lasting difference between the rate the host sends and
+the rate the device plays produces. That belongs to the same family as the E2x2's lattice, a beat of the two clocks
+(Eq. 265), but the E2x2 slips only now and then at lattice times instead of dropping out in every period.
+
+For the E2x2 the main part of the Behringer fix, following the capture stream, is what Linux already does, because the
+E2x2 declares it (Section 75.1). Only the playback-first half is new, and the report does not show it helping on its
+own. The test of Section 75.7 is cheap and worth running, but the precedent does not promise a change.
