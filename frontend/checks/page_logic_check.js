@@ -2985,9 +2985,12 @@ console.log("the X–Y window");
     elements["span"].value = "1";
     run("sendScope()");
     check("X–Y: a 1 s span asks for 48 000 frames: 24 001 points (pixels)", lastPixels(), 24001, 0);
+    elements["span"].value = "2.7";
+    run("sendScope()");
+    check("X–Y: a 2.7 s span asks for 129 600 frames: 64 801 points (pixels)", lastPixels(), 64801, 0);
     elements["span"].value = "10";
     run("sendScope()");
-    check("X–Y: a 10 s span is held at the gateway's 65 536 points (pixels)", lastPixels(), 65536, 0);
+    check("X–Y: a 10 s span cannot come unreduced: no more than the plot's own points (pixels)", lastPixels(), before, 0);
     elements["span"].value = "0.01";
     run("sendScope()");
     clock.t += 4000;  // no hello for 4 s: the window counts as gone

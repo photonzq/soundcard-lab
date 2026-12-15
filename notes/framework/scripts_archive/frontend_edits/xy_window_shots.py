@@ -209,6 +209,15 @@ async def run(port, cdp_port):
         await asyncio.sleep(2.0)
         await case("narrow_circle", "a narrow window (760 px): ratio 1; the shared header's right-hand group over the "
                    "last links", circle)
+        clear = None  # the narrowest window, in steps of 4 px, whose header has no link under its right-hand group
+        for w in range(760, 968, 4):
+            await cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=600, deviceScaleFactor=1, mobile=False)
+            await asyncio.sleep(0.15)
+            if not await cdp.js("overlaps().length") and clear is None:
+                clear = w
+            elif await cdp.js("overlaps().length"):
+                clear = None
+        print(f"header: no link under the right-hand group from {clear} px wide (760 to 964 px in steps of 4)")
         await cdp.call("Page.removeScriptToEvaluateOnNewDocument", identifier=stub)
         await size(964, 620)
         await cdp.call("Page.navigate", url=base)

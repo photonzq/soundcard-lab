@@ -1095,7 +1095,7 @@ function requestDraw(which) {
 // The points asked for: the plot's width in device pixels, and while the time is zoomed that times the span over the
 // view's width, at most the trace's own samples and 32768, so that the part shown keeps a point (or a minimum-maximum
 // pair) per pixel (interfaces.md, Section 9.8; the user's choice). While the X–Y window is open, at least every frame
-// of the trace (xyPixels), which it needs.
+// of the trace (xyPixels), which it needs, when the gateway allows that many.
 const scopePixels = () => {
     const base = Math.max(100, Math.round(scopePlot.pw * (window.devicePixelRatio || 1))), x = scopeZoom.group.x;
     const xy = xyOpen() ? xyPixels() : 0;
@@ -1120,8 +1120,14 @@ function onResize(which) {
 const XY_MAX_PIXELS = 65536;  // the most points a page may ask for (gateway/src/main_page.cpp: kScopePoints / 2)
 let xyWin = null, xyHelloAt = -Infinity, xyWasOpen = false;
 const xyOpen = () => !!(xyWin && !xyWin.closed && performance.now() - xyHelloAt < 3000);
-// The points the X–Y window needs: every frame of the span, two per pixel asked for, at most XY_MAX_PIXELS.
-const xyPixels = () => Math.min(XY_MAX_PIXELS, Math.ceil(parseFloat($("span").value) * inputRate() / 2) + 1);
+// The points the X–Y window needs: every frame of the span, two per pixel asked for. A span of more frames than
+// 2 * XY_MAX_PIXELS comes as minima and maxima whatever is asked for, which the window cannot draw: then nothing more
+// is asked for, so that no page's scope gets larger traces for nothing.
+const xyPixels = () => {
+    // the span's frames, rounded (2.7 s at 48 kHz is 129 600.00000000001 in doubles); the + 1 covers a frame either way
+    const px = Math.ceil(Math.round(parseFloat($("span").value) * inputRate()) / 2) + 1;
+    return px <= XY_MAX_PIXELS ? px : 0;
+};
 function xyCheck() {  // the window opened or went: the points asked for change with it
     const open = xyOpen();
     if (open === xyWasOpen) return;

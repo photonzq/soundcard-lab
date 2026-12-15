@@ -183,7 +183,7 @@ product page (SR2). Plan sections are those of `framework_plan.md`.*
 | Spectrum | Averaging: rms, vector, peak hold, linear, exponential, percent overlap, overload reject, preview of each record | SR1 pp. 2, 5 | Partly | Linear, exponential and peak hold, overlap up to 87.5 %, the vector average of triggered frames (Section 52), clipped frames left out (Section 51.2); no preview and accept |
 | Spectrum | Windows: uniform, Hanning, Blackman-Harris, flat top, Kaiser ($\beta = 12$), force and exponential, user-defined; for the correlations only, $[-T/2..T/2]$, $[0..T/2]$ and $[-T/4..T/4]$, which zero half of channel 1's record against wrap-around | SR1 p. 5; SR3 pp. 2-14, 2-38 to 2-39, 5-78 | Partly | Rectangular, Hann, Blackman–Harris of 4 and 7 terms and four flat tops (Section 63); the Kaiser window of $\beta = 12$ matches the 4-term Blackman–Harris (Section 8); no force, exponential or user-defined window; the correlation's windows are missing (Section 8) |
 | Spectrum | Linear, power and cross spectrum, power spectral density, coherence, frequency response | SR1 p. 5 | Built | Main page in dBFS per bin or as a density (Section 60), its cross-spectrum, the FRA page |
-| Spectrum | Time record, cross- and autocorrelation, orbit (channel 2's time record against channel 1's) | SR1 p. 5; SR3 pp. 2-38 to 2-39, 2-57 | Partly | Scope; cross-correlation against lag (Section 51.1); no autocorrelation and no orbit display (Section 8) |
+| Spectrum | Time record, cross- and autocorrelation, orbit (channel 2's time record against channel 1's) | SR1 p. 5; SR3 pp. 2-38 to 2-39, 2-57 | Partly | Scope; cross-correlation against lag (Section 51.1); no autocorrelation; the orbit is the X–Y window (Section 8) |
 | Spectrum | Histogram, probability density and cumulative distribution, with sample rate, samples and bins set | SR1 pp. 3, 5 | Built | Meters page (Section 42) |
 | Spectrum | Real-time 1/1, 1/3 and 1/12 octave bands to ANSI S1.11-1986 Order 3 Type 1-D and IEC 225-1966, from 0.091 Hz to 40 kHz on one input (20 kHz on two), equal-confidence averaging | SR1 pp. 2, 7 | Partly | Bands of 1/1 to 1/24 octave with the centres and edges of IEC 61260-1, summed from the FFT's bins; not a conforming filter bank, no equal-confidence averaging |
 | Spectrum | Sound level: Impulse, Peak, Fast, Slow and $L_\mathrm{eq}$ to ANSI S1.4-1983 and IEC 651-1979 Type 0; A, B and C weighting | SR1 pp. 2, 7 | Partly | Meters page: Fast, Slow, $L_\mathrm{eq}$ and the largest Fast level with A, C and Z weighting (IEC 61672-1), and a peak hold; no Impulse time weighting, no B weighting |
@@ -238,7 +238,7 @@ every averaging kind kept at once, exceedance statistics, a statistic over a sec
 marker, the force, exponential and user-defined windows, and the correlation's windows (marked "Partly" in the windows' row).
 Some of them build on what the program computes already, as the items of Table 2 did: an autocorrelation from a
 channel's averaged power spectrum, by the inverse transform that the cross row already applies to two channels; an
-orbit display of two scope traces against each other; statistics over a section of a plotted trace; and a linear spacing
+orbit display of two scope traces against each other, since built (Section 8); statistics over a section of a plotted trace; and a linear spacing
 of the stepped sine's points. Section 8 works out three of them. The others are larger: independent spans per
 input, every averaging kind kept at once, percentile levels from the Meters trend, and files in UFF or MAT form. Their
 order is the user's choice.
@@ -332,6 +332,12 @@ input against another, for traces of up to 131 072 frames per channel: 2.7 s at 
 traces come as minima and maxima, which an orbit cannot use; for them the engine would send every $k$-th frame
 instead, a small change in the same function. Each trace is then at most 512 KiB per channel (131 072 values of
 32 bits), sent with every new trace.
+
+**The orbit is built.** It is the program's X–Y window (`framework_plan.md`, Section 76): a browser window of its
+own, opened from the main page's scope, which draws one input against another on equal (1:1) or independent scales.
+While it is open the main page asks for every frame of the span, so that traces of up to 131 072 frames per channel
+come whole, as worked out above; longer ones still come as minima and maxima, and the window then asks for a shorter
+span. The engine's every-$k$-th-frame reduction is not built.
 
 ## Sources
 

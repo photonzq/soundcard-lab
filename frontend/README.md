@@ -280,6 +280,11 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
 - **Save CSV and Snapshot**: each plot's Save CSV link downloads its current result with its settings (the scope as
   the input's samples of the trace shown, at full rate); Snapshot, in the Display panel, keeps every result with all
   settings, listed on the Files page.
+- **X–Y**: the scope's X–Y button opens a window of its own that draws one input against another, sample by sample,
+  from the scope's traces: equal scales (1:1) or independent ones, auto or by-hand ranges, lines or points, with the rms
+  of each axis and their correlation. While it is open the main page asks for every frame of the span, which comes
+  whole up to 131 072 frames (2.7 s at 48 kHz). It closes with the main page (`notes/framework/interfaces.md`,
+  Section 33).
 - **Engine and events**: the devices and formats, the counters of the input stream (gaps, discontinuities, repeated
   packets and the others), and the newest engine events.
 

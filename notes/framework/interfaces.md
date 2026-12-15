@@ -2189,6 +2189,7 @@ alone:
 | Main page | correlation; spectrogram's row and bin slices | lag; frequency; time | no |
 | Meters | trend (streams); histogram | time; value | no |
 | Lock-in | strip chart (streams); X-Y; phasor | time; equal scales; equal scales | no |
+| X–Y window | one input against another | equal scales, or each axis apart | no |
 
 **The buttons.** At the right of the plot's heading, before its scale controls and window buttons, three buttons of
 the browser's own kind showing glyphs of the icon font (Section 9): Zoom, the magnifier U+E71E; Undo, U+E7A7; Home,
@@ -2291,7 +2292,8 @@ home is its frequency axis (logarithmic or linear) and its Top and Bottom.
   per pixel as minimum-maximum pairs), which a stretched view would show as coarse steps. As the user chose, while x is
   zoomed the page asks for the plot's width in device pixels times the span over the view's width, at most the trace's
   own samples and 32768, so that the part shown keeps a point or a pair per pixel; Home asks for the width again. The
-  frames sent grow with the zoom, which a slow link feels.
+  frames sent grow with the zoom, which a slow link feels. While the X–Y window is open, the page asks for at least
+  every frame of the span when the gateway allows that many (Section 33.3).
 - *The scope's persistence.* As the user chose, a y view is sent to the engine as the picture's level range, so that the
   picture stays sharp in level, and an x view crops the picture to the time shown and stretches it, coarser in time; the
   picture's width stays the plot's. A picture of the earlier range is not drawn once the range changes (its settings'
@@ -6646,6 +6648,69 @@ the commands the input filter sends; `frontend/checks/coeffparse_check.js` check
 `genfilter_page_check.js` and `filters_page_check.js` check the fields on the pages; `engine/diagnostics/simd_checks`,
 `dsp_checks`, `command_checks` and `input_filter_check.py` check the engine's general FIR and code 98 (plan, Table
 123).
+
+## 33. The X–Y window and the main page
+
+The X–Y display runs in a browser window of its own, fed by the main page (plan, Section 76). It needs no route and no
+message of the gateway: the gateway serves `/static/xy.html` as it serves every file of `frontend/web`, and the two
+pages talk with `window.postMessage`.
+
+### 33.1 Opening the window
+
+The scope's heading on the main page has a button X–Y (`scope-xy`), which opens `/static/xy.html` in the window named
+`scm-xy` with the features `popup,width=980,height=680`; a second press loads the page again in that window and brings
+it forward. The window's header is every page's (Section 8.3), and its links open the other pages in their own
+windows. The width leaves the header clear, which needs 848 px inside the window (plan, Section 76.5), and room for the
+plot beside the side panel.
+
+### 33.2 The messages
+
+Both pages post at their own origin (`location.origin`) and ignore a message from another origin or one that is not an
+object.
+
+| Message | From, to | When | Fields |
+|---|---|---|---|
+| `scm-xy-hello` | The window to the main page (`window.opener`) | Once a second, from when the window has loaded | None |
+| `scm-xy-bye` | The window to the main page | When the window closes or loads again (`pagehide`) | None |
+| `scm-xy-trace` | The main page to the window | With every scope trace while the window counts as open, and at once at the first hello | Below |
+
+The fields of `scm-xy-trace`:
+
+| Field | Meaning |
+|---|---|
+| `channels`, `points` | The trace's channels, and its points per channel |
+| `minmax` | The trace holds pairs of minima and maxima (the frame's flag `FLAG_MINMAX`); the window then draws nothing |
+| `x0`, `dx` | The time of the first point from the trigger, and the time between points (s), as in the frame |
+| `rate` | The input's rate (Hz) |
+| `data` | A `Float32Array` of `channels` × `points` values, channel after channel, in full scale, copied from the frame |
+| `factors`, `units` | Per channel, the factor from full scale to the unit the main page shows, and that unit (`FS`, `V` or `Pa`) |
+| `stopped`, `held` | The scope is stopped; the display is held (Hold), as the main page marks its plots |
+
+The main page counts the window as open while the window it knows is not closed and its last hello is less than 3 s
+old, and checks that once a second (`xyCheck`). It takes a hello from any window of its origin as the window
+(`ev.source`), so that a window left open while the main page reloads is found again, and a bye only from that window.
+At each hello the window checks its opener: when `window.opener.closed`, it closes itself, and says that the main page
+is closed if the browser keeps it open; without an opener it asks to be opened from the main page's scope.
+
+### 33.3 The points asked for
+
+While the window counts as open, the scope's `pixels` (Section 8) is the larger of the plot's own and
+$\lceil \mathrm{round}(T f_s)/2 \rceil + 1$ for the span $T$ at the input's rate $f_s$ (`xyPixels`), so that the engine
+sends every frame. The second applies only while it is at most 65 536, the gateway's largest, since a longer span comes
+as minima and maxima whatever is asked for (plan, Eq. 270). While x is zoomed, the zoom's own rule applies as well
+(Section 9.8). A change of the window's state sends the scope's settings again. The settings are every page's, so
+every page's scope traces carry every frame while the window is open.
+
+### 33.4 The window's display
+
+The settings, kept in the browser (`data-persist`, under `scm-ui:/static/xy.html:<id>`): X input and Y input (`xy-x`,
+`xy-y`; inputs 1 and 2 by default, a choice kept while that input exists); Scales (`xy-scale`: `equal`, the default,
+or `independent`); Range (`xy-range`: `auto` or `hand`, with `xy-xlo`, `xy-xhi`, `xy-ylo` and `xy-yhi`); Draw
+(`xy-draw`: `lines` or `points`). Equal scales apply only when both inputs have one unit (plan, Eq. 271), and the auto
+range is the plan's Eq. (272). The zoom is the shared one, with equal scales (Section 9.8). The side panel has the
+trace's frames and span; the rms of each axis and the correlation coefficient $r$ (plan, Eq. 273); and one message
+line, the main page's state first, then the note on units. The plot is marked held or stopped as the scope is, and
+"no new trace for 3 s" from the hello after 3 s without a trace.
 
 ## References
 
