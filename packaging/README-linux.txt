@@ -71,8 +71,19 @@ Opening the page from another device
   performance.
 
 Stopping
-  Press Ctrl+C in the terminal, or close it. The engine ramps its output down and the gateway closes its pages. If
-  either program stops by itself, the other is stopped too.
+  Press Ctrl+C in the terminal, or click Shut down in the main page's Engine panel, which asks first. The engine ramps
+  its output down and the gateway closes its pages. If either program stops by itself, the other is stopped too.
+  Closing the terminal does not stop them: they keep running, as they do when an SSH session ends.
+
+Running over SSH
+  Start the launcher with its output in a file, so that the programs' messages are kept after you log out:
+
+    cd soundcardlab-<version>-linux-x86_64
+    ./soundcardlab --no-browser > ~/soundcardlab.log 2>&1 &
+
+  Then end the SSH session: the instrument keeps running. Open the page from another computer at
+  http://<this computer's address>:8765/ (the gateway prints the addresses at start, in the log), and stop it with
+  Shut down on the main page, or with `pkill -INT -x soundcardlab` on this computer.
 
 Your data
   Recordings, snapshots and calibration files are saved in ~/soundcard-recordings. The recorder keeps small status

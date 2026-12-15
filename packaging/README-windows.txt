@@ -37,8 +37,9 @@ Opening the page from another device
   Advanced tab. The device that opens the page may save power too.
 
 Stopping
-  Press Ctrl+C in the window, or close it. The engine ramps its output down and puts back any audio setting it changed,
-  and the gateway closes its pages. If either program stops by itself, the other is stopped too.
+  Press Ctrl+C in the window, close it, or click Shut down in the main page's Engine panel, which asks first. The
+  engine ramps its output down and puts back any audio setting it changed, and the gateway closes its pages. If either
+  program stops by itself, the other is stopped too.
 
 Your data
   Recordings, snapshots and calibration files are saved in the folder soundcard-recordings in your user folder

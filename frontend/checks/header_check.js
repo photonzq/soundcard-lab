@@ -607,6 +607,26 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
               1, 0);
     }
 
+    {
+        // Shut down from the main page (app.js; interfaces.md, Section 8): the line says so from then on, also when the
+        // connection's loss that follows would say retrying, and when a late state arrives. A header of its own, on
+        // the first one's elements, after every other check.
+        const sandbox6 = Object.assign({}, sandbox, {scmSockets: undefined});
+        vm.createContext(sandbox6);
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "header.js"), "utf8"), sandbox6,
+                        {filename: "header.js"});
+        const H6 = vm.runInContext("ScmHeader", sandbox6);
+        const said = "the engine and the gateway were shut down from this page; start them again on their computer";
+        H6.shutDown();
+        check(`shut down: "${line.textContent}" (1 = that wording, in the caution colour)`,
+              shows(said, "status-warning") ? 1 : 0, 1, 0);
+        H6.retrying();
+        H6.connection({readyState: 3}, null, "");
+        H6.gateway({status: "running", level: "ok"});
+        check("  and it stays through retrying, a closed socket and a late state (1 = yes)",
+              shows(said, "status-warning") ? 1 : 0, 1, 0);
+    }
+
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exit(failed.length ? 1 : 0);
 })();

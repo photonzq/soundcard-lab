@@ -18,6 +18,7 @@ let ws = null;
 let synced = false;  // controls set from the gateway's first state message
 let sourcesFollowed = false;  // the source fields filled from the state at least once (followSource)
 let state = null;
+let shutDown = false;  // the instrument was shut down from this page (Shut down): no reconnecting
 let scopeFrame = null, specFrame = null;
 let persistFrame = null;  // the newest persistence picture (interfaces.md, Section 24.4)
 let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (cursor readouts)
@@ -2836,6 +2837,7 @@ function connect() {
     };
     ws.onclose = () => {
         showInputLevels(null);
+        if (shutDown) return;  // the instrument was shut down from this page: nothing to connect to (Shut down, below)
         if (!notSentShown) globalThis.ScmHeader?.retrying();  // "…; the last change was not sent" stays (MAIN-11)
         setTimeout(connect, 1000);
     };
@@ -2846,6 +2848,30 @@ function connect() {
 $("counters-reset").addEventListener("click", () => {
     passedReplies.delete("counters-msg");  // the reply to this click shows, also when it repeats the last
     send({type: "counters", action: "reset", streams: "input"});
+});
+// Shut down: the engine and the gateway stop, each as on its own Ctrl+C (the gateway's POST /shutdown; interfaces.md,
+// Section 8), after a question, which names a recording that would end. The reply goes on the line under the button;
+// once the gateway has answered, the header says the instrument was shut down and the page no longer connects.
+$("shutdown").addEventListener("click", async () => {
+    const recording = (state?.record?.running || []).some(r => r.alive);
+    if (!confirm("Shut down the instrument? The engine and the gateway stop, every page loses its connection, and " +
+                 "the program has to be started again on its computer." +
+                 (recording ? " The recording that is running ends." : ""))) return;
+    const line = $("shutdown-msg");
+    putText(line, "Shutting down…", "");
+    setCls(line, "small msg-line");
+    try {
+        const r = await fetch("/shutdown", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+        const reply = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(reply.message || `the gateway answered ${r.status}`);
+        shutDown = true;
+        putText(line, reply.message || "Shut down.", reply.message || "");
+        globalThis.ScmHeader?.shutDown?.();
+    } catch (e) {
+        const text = `Not shut down: ${e.message}`;
+        putText(line, text, text);
+        setCls(line, "small msg-line status-error");
+    }
 });
 // the × beside the input's clipped samples: the same reset, its reply on the Engine panel's line
 $("input-clips-clear").addEventListener("click", () => {

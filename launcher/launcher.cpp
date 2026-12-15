@@ -5,15 +5,19 @@
 // handles), so their lines show as they do when each is started by hand, and a redirection of the launcher's output
 // takes theirs too.
 //
-// Stopping: Ctrl+C, closing the console window, logging off, or either program ending stops both, each as on its own
+// Stopping: Ctrl+C, the main page's Shut down (the gateway's POST /shutdown, which stops the engine and the gateway),
+// closing the console window and logging off on Windows, or either program ending stops both, each as on its own
 // Ctrl+C (the engine ramps its output down and puts back the endpoints' settings; the gateway closes its pages). One
-// that has not ended 10 s later is ended outright.
+// that has not ended 10 s later is ended outright. On Linux a hang-up does not stop them (below).
 // - Windows: the three programs share one console, so Ctrl+C and the closing of the window reach each of them; the
 //   launcher only waits. When one program ends by itself, the launcher sends Ctrl+C to the console's programs. A job
 //   object ends both outright if the launcher itself is ended without stopping (Task Manager), so none is left behind.
 // - Linux: the engine and the gateway run in a process group of their own, so that the terminal's signals (Ctrl+C's
-//   SIGINT, SIGHUP when the terminal closes, SIGQUIT) reach the launcher alone, which sends each program SIGINT, the
-//   signal both stop on. Each is also sent SIGTERM by the kernel if the launcher ends without stopping them.
+//   SIGINT, SIGQUIT) reach the launcher alone, which sends each program SIGINT, the signal both stop on. Each is also
+//   sent SIGTERM by the kernel if the launcher ends without stopping them. SIGHUP, which a closing terminal or an
+//   ending SSH session sends, is ignored by the launcher and, as they inherit that, by both programs: the instrument
+//   keeps running, and the page's Shut down (or Ctrl+C, SIGINT or SIGTERM to the launcher) stops it
+//   (framework_plan.md, Section 38.7).
 //
 // An engine that already runs (started elsewhere) is found through its directory mapping, used as it is and left
 // running, as start.ps1 does.
@@ -75,7 +79,8 @@ static void say(const char* fmt, const char* a = "", const char* b = "") {
 static void usage() {
     std::printf(
         "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
-        "in the default browser. Ctrl+C, or closing this window, stops both.\n\n"
+        "in the default browser. Ctrl+C, or Shut down on the main page, stops both; so does closing this window on\n"
+        "Windows, while on Linux closing the terminal or ending the SSH session leaves both running.\n\n"
         "usage: soundcardlab [--port 8765] [--local-only | --host 0.0.0.0] [--shared] [--no-browser]\n"
         "                    [--engine-arg ARG ...]\n\n"
         "  --port N          the gateway's port; the page is http://127.0.0.1:N/ on this computer\n"
@@ -322,7 +327,8 @@ int main(int argc, char** argv) {
             if (!up) Sleep(100);
         }
         if (up && o.browser) ShellExecuteW(nullptr, L"open", wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        if (up) say("Page: %s  (Ctrl+C or closing this window stops the gateway and the engine.)", url.c_str());
+        if (up) say("Page: %s  (Ctrl+C, closing this window or Shut down on the main page stops the gateway and the "
+                    "engine.)", url.c_str());
     }
 
     // Wait for a stop, or for one program to end by itself.
@@ -424,7 +430,6 @@ static const char* signal_name(int sig) {
     switch (sig) {
         case SIGINT: return "Ctrl+C";
         case SIGTERM: return "SIGTERM";
-        case SIGHUP: return "the terminal closing";
         case SIGQUIT: return "SIGQUIT";
         default: return "a signal";
     }
@@ -435,6 +440,10 @@ int main(int argc, char** argv) {
     const int parsed = parse(argc, argv, &o);
     if (parsed >= 0) return parsed;
     std::signal(SIGPIPE, SIG_IGN);  // a closed terminal must not end the launcher while it stops its programs
+    // A hang-up (the terminal closed, the SSH session ended) leaves the instrument running: ignored here and, as the
+    // engine and the gateway inherit it, in both programs. Their lines then go to a terminal that is gone, which only
+    // loses them; start the launcher with its output in a file to keep them (packaging/README-linux.txt).
+    std::signal(SIGHUP, SIG_IGN);
 
     const std::string root = exe_folder();
     std::string bin = root + "/bin";
@@ -450,7 +459,7 @@ int main(int argc, char** argv) {
     // The signals are taken by sigtimedwait in the loop below, not by handlers.
     sigset_t set, old_mask;
     sigemptyset(&set);
-    for (int s : {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGCHLD}) sigaddset(&set, s);
+    for (int s : {SIGINT, SIGTERM, SIGQUIT, SIGCHLD}) sigaddset(&set, s);
     sigprocmask(SIG_BLOCK, &set, &old_mask);
 
     pid_t engine = -1, gateway = -1;
@@ -519,7 +528,8 @@ int main(int argc, char** argv) {
             if (page_answers(page_host(o), o.port)) {
                 page_done = true;
                 if (o.browser) open_browser(url);
-                say("Page: %s  (Ctrl+C stops the gateway and the engine.)", url.c_str());
+                say("Page: %s  (Ctrl+C, or Shut down on the main page, stops the gateway and the engine; closing "
+                    "the terminal does not.)", url.c_str());
             } else if (time(nullptr) >= page_deadline) {
                 page_done = true;
             }

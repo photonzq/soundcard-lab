@@ -4,7 +4,8 @@ with the pages beside them, and the three ways of stopping, each of which must s
 Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end the launcher:
 
   1. Ctrl+C: SIGINT to the launcher's process group, as a terminal sends it to its foreground group;
-  2. the terminal closed: SIGHUP to the launcher's process group;
+  2. the terminal closed (SIGHUP to the launcher's process group, as when an SSH session ends): the launcher and both
+     programs keep running and the page answers; then the main page's Shut down (POST /shutdown) stops them;
   3. the gateway ended outright (SIGKILL): the launcher stops the engine.
 
 The launcher runs in a session of its own, its output (and its programs', which share its descriptors) in a file. It
@@ -56,6 +57,17 @@ def page_answers(port):
         return None, ""
 
 
+def shutdown(port):
+    """The main page's Shut down: POST /shutdown with an empty JSON body; the HTTP status, or None."""
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown", data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status
+    except OSError:
+        return None
+
+
 def run_case(title, exe, root, port, log_path, how):
     print(title)
     log = open(log_path, "wb")
@@ -81,6 +93,14 @@ def run_case(title, exe, root, port, log_path, how):
         os.killpg(os.getpgid(p.pid), signal.SIGINT)
     elif how == "hangup":
         os.killpg(os.getpgid(p.pid), signal.SIGHUP)
+        time.sleep(3.0)
+        check("after the hang-up the launcher still runs", p.poll() is None)
+        check("  and so do the engine and the gateway, the same processes",
+              processes_named("engine", root) == engines and processes_named("gateway", root) == gateways)
+        later, _ = page_answers(port)
+        check("  and the page still answers (HTTP status)", later == 200, str(later))
+        code = shutdown(port)
+        check("the main page's Shut down, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
     else:
         for g in gateways:
             os.kill(g, signal.SIGKILL)
@@ -140,7 +160,8 @@ def main():
 
     log_dir = Path(tempfile.mkdtemp(prefix="scm-package-logs-"))
     run_case("2. Stopping by Ctrl+C", root / "soundcardlab", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")
-    run_case("3. Stopping by closing the terminal", root / "soundcardlab", root, a.port, log_dir / "hangup.txt", "hangup")
+    run_case("3. The terminal closed, then Shut down on the main page", root / "soundcardlab", root, a.port,
+             log_dir / "hangup.txt", "hangup")
     run_case("4. The gateway ended outright", root / "soundcardlab", root, a.port, log_dir / "kill.txt", "kill-gateway")
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)

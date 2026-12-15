@@ -7052,8 +7052,10 @@ default browser. Its options are those of `start.ps1`: `--port`, `--local-only`,
      object ends both programs outright if the launcher itself is ended without stopping them (from Task Manager), so
      that none is left behind.
    - Linux: the engine and the gateway run in process groups of their own, so that the terminal's signals (Ctrl+C's
-     SIGINT, SIGHUP when the terminal closes, SIGQUIT) reach the launcher alone, which sends each program SIGINT,
-     the signal both stop on. The kernel sends each SIGTERM if the launcher ends without stopping them.
+     SIGINT, SIGQUIT) reach the launcher alone, which sends each program SIGINT, the signal both stop on. The kernel
+     sends each SIGTERM if the launcher ends without stopping them. A hang-up (SIGHUP, from a closing terminal or an
+     ending SSH session) stopped both at first; it now leaves them running, and the main page's Shut down stops them
+     (Section 38.8).
 
 **Closing a console window on Windows.** Windows ends a process as soon as its console handler returns from the close
 event, so until now closing the window of `start.ps1`, or of the engine, ended the engine before it had ramped its
@@ -7171,6 +7173,31 @@ engine left by another program.
 5. **The name.** The user named the program soundcardlab: the launcher, the archives and the licence file carry it.
    The folders the programs keep their data and status in (`soundcard-recordings`, `soundcard-recorder`,
    `soundcard-engine`) keep their names, so that users' data stays where it is.
+
+### 38.8 The launcher keeps running after a hang-up, and the main page shuts it down
+
+On Linux the instrument is often started over SSH on a computer without a screen. The launcher stopped both programs
+on SIGHUP, which an ending SSH session sends, and it took SIGHUP with `sigtimedwait` from a blocked set, so that even
+`nohup`, which sets SIGHUP to be ignored, did not keep it running: Linux still delivers a blocked signal whose action
+is to ignore it. The user decided that a hang-up should not stop the instrument, and asked for a button on the main
+page, behind a question, that shuts it down peacefully.
+
+- **The launcher** (`launcher/launcher.cpp`) ignores SIGHUP on Linux and no longer waits for it; the engine and the
+  gateway inherit that. Closing the terminal or ending the SSH session therefore leaves the launcher and both programs
+  running, their lines lost with the terminal unless the launcher's output goes to a file
+  (`packaging/README-linux.txt`, "Running over SSH"). Ctrl+C, SIGINT or SIGTERM to the launcher, and the page's Shut
+  down, stop both as before. On Windows nothing changed: closing the console window stops both.
+- **The gateway** answers `POST /shutdown` (interfaces.md, Section 8, the Engine panel): tones, sources and the
+  meters' bank off as at its own stop, the engine's `SHUTDOWN` (code 99, which existed already), the link to the engine
+  closed, the reply, and then its own stop as on Ctrl+C. The launcher sees both programs end and ends.
+- **The main page** has Shut down beside Reset counters in its Engine panel. It asks first, naming a recording that
+  would end, shows the gateway's reply on a line of its own, and from then on neither connects again nor lets the
+  header say "retrying": the header reads that the engine and the gateway were shut down from this page.
+
+The package checks changed with it: on Linux the case of the closed terminal now sends SIGHUP and checks that the
+launcher and the same engine and gateway still run and the page still answers 3 s later, and then stops them with
+`POST /shutdown`, expecting the engine's `stopped` and the gateway's `gateway stopped`; on Windows a fifth case stops
+the package with `POST /shutdown`. `page_logic_check.js` and `header_check.js` check the page's side.
 
 ## 39. Radio reception below about 100 kHz, an idea for later
 

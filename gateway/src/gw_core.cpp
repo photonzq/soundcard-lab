@@ -1000,6 +1000,48 @@ static int r_stop(mg_connection* c, void*) {
     return 200;
 }
 
+// POST /shutdown (interfaces.md, Section 8): the engine and the gateway stop, each as on its own Ctrl+C, so that a
+// program started on a computer reached over the network can be ended from the page (the main page's Shut down, behind
+// a question). Tones, sources and the meters' bank go off as at the gateway's own stop, the engine gets SHUTDOWN (code
+// 99), its link is closed so that nothing more is sent to it, and the gateway answers and then ends its loop. A launcher
+// that started both sees them end and ends too. The body carries no parameters, as for /stop.
+static int r_shutdown(mg_connection* c, void*) {
+    const mg_request_info* ri = mg_get_request_info(c);
+    if (std::strcmp(ri->request_method, "POST") != 0) {
+        http_not_found(c);
+        return 404;
+    }
+    const char* ct = mg_get_header(c, "Content-Type");
+    if (ct == nullptr || std::strncmp(ct, "application/json", 16) != 0) {
+        http_send(c, 415, "text/plain", "415: Unsupported Media Type");
+        return 415;
+    }
+    gw_lock();
+    const std::shared_ptr<EngineLink> e = G->engine;
+    if (e) {
+        gen_shutdown();
+        meters_shutdown();
+    }
+    gw_unlock();
+    CmdResult r{};
+    r.status = -1;
+    if (e) engine_command(e.get(), CMD_SHUTDOWN, 0, nullptr, 0, nullptr, 0, nullptr, 2.0, &r);
+    const bool engine_stops = e && cmd_ok(&r);
+    gw_lock();
+    if (e && G->engine == e) disconnect_engine("shut down from a page", "warning");
+    G->quit = true;
+    gw_log("shutdown from a page (%s): %s", ri->remote_addr,
+           !e ? "no engine was attached; the gateway stops"
+              : engine_stops ? "the engine stops, then the gateway" : "the engine did not answer; the gateway stops");
+    gw_unlock();
+    const char* body = !e ? "{\"engine\": false, \"message\": \"No engine was attached; the gateway stops.\"}"
+                       : engine_stops ? "{\"engine\": true, \"message\": \"The engine and the gateway stop.\"}"
+                                      : "{\"engine\": false, \"message\": \"The engine did not answer; the gateway "
+                                        "stops.\"}";
+    http_send(c, 200, "application/json", body);
+    return 200;
+}
+
 void gw_wire_parts();  // wiring.cpp
 
 // ---- running ------------------------------------------------------------------------------------------------------------
@@ -1059,6 +1101,7 @@ void gw_init(double fps) {
     server_route("/theme.css$", r_theme);
     server_route("/favicon.ico$", r_favicon);
     server_route("/stop$", r_stop);
+    server_route("/shutdown$", r_shutdown);
     gen_route_init();
     fra_route_init();
     gw_wire_parts();

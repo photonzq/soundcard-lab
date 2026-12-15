@@ -859,6 +859,22 @@ On the scope and spectrum page:
   summaries read "unknown" in the plain colour. The Input and Output panels stay without a stream, saying "No input
   stream." / "No output stream."; the input's line gives the rate, channels and format; the Engine panel's information
   icon holds the accent colour's source.
+- The Engine panel's Shut down, beside Reset counters, stops the engine and the gateway, each as on its own Ctrl+C, so
+  that a program started on a computer reached over the network can be ended from the page (plan Section 38.8). It asks
+  first ("Shut down the instrument? The engine and the gateway stop, every page loses its connection, and the program
+  has to be started again on its computer.", with "The recording that is running ends." while one runs), then posts an
+  empty JSON body (`Content-Type: application/json`) to `/shutdown`. The gateway turns tones, sources and the meters'
+  bank off as at its own stop, sends the engine `SHUTDOWN` (code 99) and waits up to 2 s for its reply, closes its link
+  to the engine, answers 200 with `engine` (true when the engine accepted) and `message` ("The engine and the gateway
+  stop.", "The engine did not answer; the gateway stops." or, without an engine, "No engine was attached; the gateway
+  stops."), and ends its loop; a launcher that started both ends with them. Another method than POST is answered 404,
+  another content type 415. The reply stands on the panel's own line under the buttons (`#shutdown-msg`, one line), a
+  failure as "Not shut down: …" in the error colour. Once the gateway has answered, the page no longer connects, and
+  the header's status line reads "the engine and the gateway were shut down from this page; start them again on their
+  computer" whatever comes after. Like every control of the pages it needs no password: anyone who can open the page
+  can shut the instrument down (Section 8.9). Checks: `frontend/checks/page_logic_check.js` (the question, its
+  recording sentence, the request, a refusal and the reply, no reconnection), `header_check.js` (the status line) and
+  the package checks (`packaging/package_check_*.py`, the route end to end).
 
 On the frequency-response page, the impulse gate's edges are drawn on the impulse plot and can be dragged; the
 view holds still while an edge moves, the Start or End field follows, and releasing the edge applies the gate.

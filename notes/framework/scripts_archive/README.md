@@ -1126,3 +1126,9 @@ the repository root as their argument unless a row says otherwise.
 | `fftw_build/notes_fftw_winpackage.py` | Plan Section 73.6: the Windows package built and checked; its item removed from 73.7. | Historical |
 | `options/options_crash_cases.py` | Command-line options: values that would crash a program, reach undefined behaviour or leave it stuck refused with a line naming the option (the user's rule: only the crash cases; logical values are the application's): the engine's `--buffer-ms`, `--queue-ms`, `--ring-seconds`, `--ramp-ms`, `--poll-ms` bounded by their integer types, `--rt-priority` and the gateway's and launcher's `--port` read without `atoi`, the gateway's infinite `--fps` refused. Checked by `frontend/checks/options_check.py` (written by hand). Argument: the repository root. | Historical |
 | `options/docs_options_crash_cases.py` | The options' crash cases in `engine/README.md` (Running), `gateway/README.md` (`--port`, `--fps`) and `frontend/README.md` (the check). Argument: the repository root. | Historical |
+
+## The launcher's hang-up and the main page's Shut down (`launcher_shutdown/`, plan Section 38.8)
+
+| Script | What it did | Status |
+|---|---|---|
+| `launcher_shutdown/notes_shutdown.py` | interfaces.md (the Engine panel's Shut down and `POST /shutdown`), plan Sections 38.2 and 38.8, the Linux and Windows READMEs (stopping, running over SSH), these rows. | Historical |

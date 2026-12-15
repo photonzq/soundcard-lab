@@ -26,7 +26,12 @@
     // warning, until `until` (a few seconds after the last report), so that a status written by every state message
     // does not hide it (interfaces.md, Section 8, the queue's report).
     let linkNote = {text: "", until: 0};
+    // Once the page has shut the instrument down (the main page's Shut down), the line says so whatever comes after:
+    // the connection's loss that follows is the shutdown, not trouble to retry.
+    const SHUT_DOWN = "the engine and the gateway were shut down from this page; start them again on their computer";
+    let shutDown = false;
     function status(text, level, pageState, detail, fromState) {
+        if (shutDown) [text, level, pageState, detail, fromState] = [SHUT_DOWN, "warning", "", "", false];
         const s = lastStatus = {text: text || "", level: level || "ok", pageState: pageState || "", detail: detail || "",
                                 fromState: Boolean(fromState)};
         const line = $("status");
@@ -49,6 +54,8 @@
         // the page's own connection to the gateway is lost; a change made meanwhile was not sent
         retrying: () => status(UNREACHABLE + "; retrying", "error"),
         notSent: () => status(UNREACHABLE + "; the last change was not sent", "error"),
+        // the page shut the instrument down: the line says so from now on
+        shutDown: () => { shutDown = true; status(SHUT_DOWN, "warning"); },
         // from the page's socket and the last state it received: closing or closed, retrying; open with a state, the
         // gateway's status; still connecting, or open before the first state, the line is left as it is
         connection: (socket, m, pageState) => {

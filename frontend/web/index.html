@@ -758,8 +758,10 @@
             <details class="panel-fold" id="fold-engine">
             <summary><h2>Engine</h2><button type="button" class="info" id="engine-about-i" data-info="engine-about" aria-label="Information" hidden>&#xE946;</button><span id="engine-about" class="info-pop" popover="manual"></span> <span id="sum-engine" class="small"></span></summary>
             <div id="engine" class="small value"></div>
-            <div class="buttons"><button id="counters-reset" title="Sets the input stream's counts (packets, gaps, discontinuities, time-stamp errors, repeats, corrections) back to zero; the engine zeroes them at the next packet. The frames the gateway missed start again from zero too">Reset counters</button></div>
+            <div class="buttons"><button id="counters-reset" title="Sets the input stream's counts (packets, gaps, discontinuities, time-stamp errors, repeats, corrections) back to zero; the engine zeroes them at the next packet. The frames the gateway missed start again from zero too">Reset counters</button>
+                <button id="shutdown" type="button" title="Stops the engine and the gateway, each as on its own Ctrl+C (the output ramps down and the audio settings are put back), after a question. Every page then loses its connection; the program is started again on its computer">Shut down</button></div>
             <p id="counters-msg" class="small"></p>
+            <p id="shutdown-msg" class="small msg-line"></p>
             </details>
         </div>
         <div class="panel">

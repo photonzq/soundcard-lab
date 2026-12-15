@@ -5,7 +5,8 @@ Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end
 
   1. Ctrl+C in the launcher's console;
   2. the console window closed;
-  3. the gateway ended outright (Task Manager): the launcher stops the engine.
+  3. the gateway ended outright (Task Manager): the launcher stops the engine;
+  4. the main page's Shut down (POST /shutdown): the engine and the gateway stop, and the launcher ends.
 
 The launcher runs in a hidden console of its own, its output (and its programs', which share its handles) in a file.
 It plays nothing; the engine opens the default devices in shared mode. No other engine may run. Each check prints its
@@ -78,6 +79,17 @@ def page_answers(port):
         return None, ""
 
 
+def shutdown(port):
+    """The main page's Shut down: POST /shutdown with an empty JSON body; the HTTP status, or None."""
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown", data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status
+    except OSError:
+        return None
+
+
 def start_launcher(exe, port, log_path):
     si = subprocess.STARTUPINFO()
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -110,6 +122,9 @@ def run_case(title, exe, root, port, log_path, how):
     if how == "kill-gateway":
         for g in gateways:
             subprocess.run(["taskkill", "/PID", str(g), "/F"], capture_output=True)
+    elif how == "shutdown":
+        code = shutdown(port)
+        check("the main page's Shut down, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
     else:
         r = subprocess.run([sys.executable, "-c", HELPER, str(p.pid), how], capture_output=True,
                            creationflags=subprocess.CREATE_NO_WINDOW)
@@ -170,6 +185,8 @@ def main():
     run_case("3. Stopping by closing the window", root / "soundcardlab.exe", root, a.port, log_dir / "close.txt", "close")
     run_case("4. The gateway ended outright", root / "soundcardlab.exe", root, a.port, log_dir / "kill.txt",
              "kill-gateway")
+    run_case("5. Shut down on the main page", root / "soundcardlab.exe", root, a.port, log_dir / "shutdown.txt",
+             "shutdown")
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)
     print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")

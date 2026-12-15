@@ -116,6 +116,8 @@ const intervals = [];
 const docListeners = {};
 const queryAll = {};
 const confirms = [];
+const fetches = [];
+let fetchReply = () => ({ok: true, status: 200, json: async () => ({message: "The engine and the gateway stop."})});
 const selected = {};  // document.querySelector results, one stand-in per selector
 class FakeSocket {
     constructor() { this.readyState = 1; }
@@ -156,6 +158,8 @@ const sandbox = {
     setInterval: fn => { intervals.push(fn); return intervals.length; },  // run by the checks when they need it
     WebSocket: FakeSocket,
     Blob, Response, DecompressionStream,  // Node's own, as a browser has them: the persistence pictures' inflation
+    // the requests the page sends with fetch (Shut down), each answered from fetchReply
+    fetch: (url, options) => { fetches.push({url, options}); return Promise.resolve(fetchReply()); },
     Option: function (text, value) { this.text = text; this.value = value; },
     confirm: text => { confirms.push(text); return true; },
 };
@@ -3141,6 +3145,53 @@ console.log("the X–Y window");
     check("a damaged deflated picture: left out (the last good one's traces counted)", run("persistFrame").records,
           779, 0);
     check("  and the page warned once on its console (warnings)", warned, 1, 0);
+
+    // ---- Shut down (the gateway's POST /shutdown; interfaces.md, Section 8) -------------------------------------
+    // Asked first; declined, nothing is sent. A refusal shows on the line under the button as an error. Accepted, the
+    // page posts an empty JSON body to /shutdown, shows the gateway's reply, and no longer connects when its socket
+    // closes. A running recording is named in the question.
+    console.log("Shut down");
+    const line = elements["shutdown-msg"];
+    const confirmSaved = sandbox.confirm;
+    let asked = [];
+    sandbox.confirm = text => { asked.push(text); return false; };
+    fire("shutdown");
+    await settle();
+    check("declined: nothing sent (requests)", fetches.length, 0, 0);
+    check("  the question names what stops (1 = it names the engine and the gateway)",
+          asked.length === 1 && /engine and the gateway stop/.test(asked[0]) ? 1 : 0, 1, 0);
+    run("state").record = {running: [{alive: true, name: "rec", streams: []}]};
+    asked = [];
+    fire("shutdown");
+    await settle();
+    check("with a recording running, the question says it ends (1 = yes)",
+          asked.length === 1 && /recording that is running ends/.test(asked[0]) ? 1 : 0, 1, 0);
+    run("state").record = {running: []};
+    sandbox.confirm = text => { asked.push(text); return true; };
+    fetchReply = () => ({ok: false, status: 503, json: async () => ({message: "Engine disconnected."})});
+    fire("shutdown");
+    await settle();
+    check("accepted: one POST to /shutdown with a JSON body (1 = yes)",
+          fetches.length === 1 && fetches[0].url === "/shutdown" && fetches[0].options.method === "POST" &&
+          fetches[0].options.headers["Content-Type"] === "application/json" ? 1 : 0, 1, 0);
+    check(`a refusal shows under the button as an error ("${line.textContent}"; 1 = yes)`,
+          line.textContent === "Not shut down: Engine disconnected." && /status-error/.test(line.className) ? 1 : 0,
+          1, 0);
+    check("  and the page still reconnects after a refusal (1 = not shut down)", run("shutDown") ? 0 : 1, 1, 0);
+    fetchReply = () => ({ok: true, status: 200, json: async () => ({engine: true,
+                                                                    message: "The engine and the gateway stop."})});
+    fire("shutdown");
+    await settle();
+    check(`the gateway's reply shows under the button ("${line.textContent}"; 1 = yes)`,
+          line.textContent === "The engine and the gateway stop." && !/status-error/.test(line.className) ? 1 : 0, 1, 0);
+    const timers = [];
+    const setTimeoutSaved = sandbox.setTimeout;
+    sandbox.setTimeout = (fn, ms) => { timers.push(ms); return 1; };
+    run("ws").onclose();
+    sandbox.setTimeout = setTimeoutSaved;
+    check("once shut down, the closed socket is not opened again (reconnections scheduled)", timers.length, 0, 0);
+    sandbox.confirm = confirmSaved;
+
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exit(failed.length ? 1 : 0);
 })();
