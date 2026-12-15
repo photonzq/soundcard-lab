@@ -30,9 +30,10 @@ ISO 3382 room-acoustic parameters on the FRA page (Section 47), short arbitrary 
 the J-test on the Generator page (Section 48), loudspeaker Thiele-Small parameters on the Impedance page (Section
 49), and the eight additions of Section 51 (two-input correlation, clipped-frame rejection, band power, spectrogram
 slices, pulse measurements, Nyquist and Nichols plots, a stored FRA response with difference and ratio, and FRA limit
-lines). A
-feature built in part
-counts as built, with what is left named in Table 29 of the plan, as for demodulation and minimum phase.
+lines), the lock-in's history and the Meters trend logged on disk (Sections 54 to 56), and filters from their poles
+and zeros, entered or imported, with their response and their map of roots (Sections 32.6 and 64). A feature built
+in part counts as built, with what is left named in Table 29 of the plan, as for demodulation, minimum phase, the
+logs' alarms and the fit of a model to a measured response.
 """
 
 PROGRAM_GROUPS = [
@@ -97,7 +98,7 @@ AREAS = [
         ("Decay views (waterfall, burst)",       "P Y N Y  N Y Y P N  N N P  N N N Y  P", "T"),
         ("Clock-drift correction",               "N N P Y  N N N N N  Y N N  N N N N  N", "T"),
         ("Loopback calibration of the card",     "Y P P Y  N P P P Y  P N N  P N N Y  P", "B"),
-        ("Curve fit, pole-zero synthesis",       "P N Y Y  N N N N N  N N N  P N N N  Y", "T"),
+        ("Curve fit, pole-zero synthesis",       "P N Y Y  N N N N N  N N N  P N N N  Y", "B"),
         ("Gain and phase margin",                "N N N N  N N N N N  N N N  N N N N  Y", "B"),
     ]),
     ("Impedance", [
@@ -126,7 +127,7 @@ AREAS = [
         ("Digital filters on the signal",        "Y N N N  Y P N N N  Y Y P  P N N N  P", "B"),
         ("Math on traces, user functions",       "Y Y Y Y  Y Y Y P P  Y Y Y  Y P N Y  Y", "B"),
         ("Delay finder between signals",         "P Y P Y  Y Y P Y N  N N Y  Y Y P P  Y", "B"),
-        ("Long-term logging with alarms",        "Y P Y P  Y Y Y Y N  Y P N  P P N N  P", "T"),
+        ("Long-term logging with alarms",        "Y P Y P  Y Y Y Y N  Y P N  P P N N  P", "B"),
         ("Limit lines, pass/fail",               "P N Y P  P Y P P N  P N Y  P N N P  Y", "B"),
         ("Automated test runs and reports",      "N N P P  P P Y N Y  P N Y  N N N P  Y", "T"),
     ]),
