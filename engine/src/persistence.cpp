@@ -172,6 +172,7 @@ void persist_clear(Persist* p) {
     p->records = p->skipped = 0;
     p->last_end = 0;
     p->xy_have_last = false;
+    p->xy_span_at = p->xy_spans = 0;
     ++p->generation;
 }
 
@@ -240,6 +241,42 @@ bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t firs
     return true;
 }
 
+// PERSIST_XY: the frames of the last `length` seconds, round(length * rate), or 0 when the length is infinite or the
+// rate unknown.
+static uint64_t xy_window(const Persist* p) {
+    if (!(p->cfg.length > 0.0) || !(p->cfg.rate > 0.0)) return 0;
+    return static_cast<uint64_t>(std::llround(p->cfg.length * p->cfg.rate));
+}
+
+static uint32_t xy_newest(const Persist* p) { return (p->xy_span_at + p->xy_spans - 1) % kPersistXySpans; }
+
+// PERSIST_XY: the frame numbers first .. first + n - 1 counted. They grow the newest span when they follow it, or open
+// a span of their own after a break; numbers lower than the newest span's end (a stream counted afresh) start the
+// spans again. The spans that end before the last `length` seconds, reckoned from this run's end, are dropped; with
+// the ring full the two oldest are taken as one.
+static void xy_span_add(Persist* p, uint64_t first, uint64_t n) {
+    const uint64_t end = first + n, w = xy_window(p);
+    if (p->xy_spans > 0 && first < p->xy_span_end[xy_newest(p)]) p->xy_spans = 0;
+    while (w > 0 && end > w && p->xy_spans > 0 && p->xy_span_end[p->xy_span_at] <= end - w) {
+        p->xy_span_at = (p->xy_span_at + 1) % kPersistXySpans;
+        --p->xy_spans;
+    }
+    if (p->xy_spans > 0 && first == p->xy_span_end[xy_newest(p)]) {
+        p->xy_span_end[xy_newest(p)] = end;
+        return;
+    }
+    if (p->xy_spans == kPersistXySpans) {  // full: the two oldest as one, the frames lost between them counted
+        const uint32_t second = (p->xy_span_at + 1) % kPersistXySpans;
+        p->xy_span_first[second] = p->xy_span_first[p->xy_span_at];
+        p->xy_span_at = second;
+        --p->xy_spans;
+    }
+    const uint32_t k = (p->xy_span_at + p->xy_spans) % kPersistXySpans;
+    p->xy_span_first[k] = first;
+    p->xy_span_end[k] = end;
+    ++p->xy_spans;
+}
+
 bool persist_add_xy(Persist* p, const float* frames, uint32_t stride, uint64_t first_index, uint64_t n, double u,
                     bool joined) {
     if (!p->hits || n == 0 || !(p->cfg.flags & PERSIST_XY)) return false;
@@ -290,12 +327,28 @@ bool persist_add_xy(Persist* p, const float* frames, uint32_t stride, uint64_t f
     p->last_end = first_index + n;
     p->last_u = u;
     p->records += n;  // an X-Y picture counts frames
+    xy_span_add(p, first_index, n);
     return true;
 }
 
 double persist_fade(const Persist* p, double now_s) {
     if (!(p->cfg.flags & PERSIST_SECONDS) || p->records == 0 || now_s <= p->last_u) return 1.0;
     return std::exp(-p->lambda * (now_s - p->last_u));
+}
+
+uint64_t persist_xy_held(const Persist* p) {
+    if (!(p->cfg.flags & PERSIST_XY)) return 0;
+    const uint64_t w = xy_window(p);
+    if (w == 0) return p->records;  // an infinite length: every frame since the last clear
+    if (p->xy_spans == 0) return 0;
+    const uint64_t end = p->xy_span_end[xy_newest(p)], lo = end > w ? end - w : 0;
+    uint64_t held = 0;
+    for (uint32_t k = 0; k < p->xy_spans; ++k) {
+        const uint32_t i = (p->xy_span_at + k) % kPersistXySpans;
+        const uint64_t a = std::max(p->xy_span_first[i], lo);
+        if (p->xy_span_end[i] > a) held += p->xy_span_end[i] - a;
+    }
+    return std::min(held, p->records);
 }
 
 void persist_encode(const Persist* p, uint32_t channel, double fade, uint8_t* out) {

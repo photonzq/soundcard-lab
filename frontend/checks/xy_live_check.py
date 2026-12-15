@@ -6,11 +6,11 @@ input records it), the gateway and Edge, opens the main page, sets the scope to 
 window from the scope's X-Y button. Silent, it checks that the window gets every frame of each trace and draws it on
 equal scales. Then it plays a 1 kHz tone at -20 dBFS, for at most 30 s (a timer stops it then, whatever the check is
 doing), turns the window's persistence on, and checks the engine's picture: its number against the window's settings,
-the frames counted per second against the input's rate, every sample of the newest trace on a lit pixel of the
-picture, the colour map, a zoom's new settings and picture, Clear. Silent again, it turns the persistence off, reloads
-the main page (the window stays and its traces come again) and closes it (the window closes itself). Each step prints
-what it measured and screenshots go to the output folder; at the end it stops Edge, the gateway and the engine with
-the SHUTDOWN command.
+the frames counted per second against the input's rate, the frames it holds against the rate times its length, every
+sample of the newest trace on a lit pixel of the picture, the colour map, a zoom's new settings and picture, Clear.
+Silent again, it turns the persistence off, reloads the main page (the window stays and its traces come again) and
+closes it (the window closes itself). Each step prints what it measured and screenshots go to the output folder; at the
+end it stops Edge, the gateway and the engine with the SHUTDOWN command.
 
     python frontend/checks/xy_live_check.py [--out DIR]
 
@@ -44,7 +44,8 @@ TONE_MAX_S = 30.0  # the user's limit for the tone through the speakers
 # The X-Y window's newest trace and picture, as its script holds them (xy.js).
 XY_STATE = """JSON.stringify({trace: trace && {channels: trace.channels, points: trace.points, minmax: trace.minmax,
   units: trace.units}, grade: grade, picture: picture && {seq: picture.seq, w: picture.w, h: picture.h,
-  records: picture.records, x0: picture.x0, dx: picture.dx, fade: picture.fade, rate: picture.rate,
+  records: picture.records, framesHeld: picture.framesHeld, x0: picture.x0, dx: picture.dx,
+  fade: picture.fade, rate: picture.rate,
   lit: picture.bytes.reduce((k, b) => k + (b > 0 ? 1 : 0), 0), top: picture.bytes.reduce((m, b) => Math.max(m, b), 0)},
   now: performance.now(), lastTraceAt, drawn: drawn && {x: drawn.x, y: drawn.y}, pw: plot.pw, ph: plot.ph,
   note: document.getElementById('xy-message').textContent, info: document.getElementById('xy-persist-info').textContent,
@@ -223,6 +224,13 @@ async def run(args, out):
             PR.check("frames counted per second: every frame of the input, its rate (within 5 %)",
                      abs(per_s / fs - 1) < 0.05,
                      f"{per_s:.0f} a second at {fs} Hz, from {len(pics)} pictures in 3 s")
+            # The frames the picture holds (plan Section 76.9): with a length in seconds those of the last length, the
+            # rate times the length once the picture is older than that; with an infinite one every frame counted.
+            fh, gl = b["picture"].get("framesHeld"), b["grade"]
+            want = fs * gl["length"] if gl.get("length_by") == "seconds" else b["picture"]["records"]
+            PR.check("frames held: the rate times the length, or every frame counted when infinite (within 1 %)",
+                     fh is not None and want > 0 and abs(fh / want - 1) < 0.01,
+                     f"{fh} held, {want:.0f} expected ({gl.get('length_by')}, {gl.get('length')} s, {fs} Hz)")
             # The newest trace may be newer than the newest picture (pictures 10 a second, traces up to 30), so with a
             # noisy signal a sample or two can lie where the picture has no hit yet: at least 99 % on lit pixels.
             on = json.loads(await xy.js(ON_PICTURE))

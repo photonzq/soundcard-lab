@@ -16182,6 +16182,57 @@ The check does not cover an electrical loopback with a known figure: two tones 9
 outputs to its inputs would draw a circle to check the picture against. Nor does it hide the main page's tab, which
 headless Edge does not do; that case is checked in `frontend/checks/page_logic_check.js`.
 
+### 76.9 The persistence line counts the frames the picture holds
+
+The line under the persistence panel's settings counted every frame since On, Clear or a change of the settings (the
+slot's `records`) also with a length of 0.5, 2 or 10 s, while the picture fades each frame to 1/255 of a fresh one
+over that length (Section 76.7): after a minute at 48 kHz with the default 2 s it read 2 880 000 frames for a picture
+drawn almost wholly from the last 2 s. The user decided that the line gives the frames the picture actually holds and,
+of two counts that suit a picture that fades, chose the frames of the last length, counted in the engine by frame
+number:
+
+$$N_\mathrm{held} = \sum_k \max\left(0,\; b_k - \max\left(a_k,\; m - \mathrm{round}(L f_s)\right)\right) \tag{291}$$
+
+where the frames of span $k$, counted without a break, are numbered $a_k$ to $b_k - 1$, $m$ is the number after the
+latest frame counted, $L$ the length (s) and $f_s$ the stream's rate (frames per second). Frames lost at a break lie
+in no span and are left out. With no break and a picture older than $L$, the sum is the last
+$\mathrm{round}(L f_s)$ frames: at 48 kHz and the default 2 s, $\mathrm{round}(2 \times 48\,000) = 96\,000$ frames;
+a picture younger than $L$ holds every frame counted. With an infinite length the line gives every frame counted
+since the last clear, the slot's `records`.
+
+The other count weighs each frame by its share of the picture, $e^{-\lambda a}$ for a frame of age $a$ with
+$\lambda = \ln 255 / L$ (Section 76.7). Over a steady input it settles at
+$f_s \int_0^\infty e^{-\lambda a}\,da = f_s / \lambda = L f_s / \ln 255$, at 48 kHz and 2 s
+$2 \times 48\,000 / 5.5413 = 17\,325$ frames: the picture's content in fresh frames, which does not read as a span of
+input. It was not taken.
+
+The engine keeps the spans of frame numbers it counts (`persist_xy_held`, `engine/src/persistence.cpp`): a run of
+frames that follows the newest span grows it, a run after a break opens a span of its own, numbers lower than the
+newest span's end (a stream counted afresh) start the spans again, and the spans that end before the last $L$ seconds
+are dropped as frames come. The ring holds 128 spans; with more breaks than that within one length the two oldest
+are taken as one, counting the frames lost between them. The live processor gives the stream's rate with the settings
+(`PersistConfig.rate`) and publishes the count as `PersistResultInfo.frames_held` at byte 224 of the buffer header,
+results layout version 8. The gateway sends it on every X-Y picture, with bit 19 of the message's flags, as a 64-bit
+float after the rows touched, and the window's line reads "96 000 frames in the last 2 s" with a length in seconds
+and "1 234 567 frames since Clear" with an infinite one; from a gateway without the count it reads "N frames counted"
+as before (interfaces.md, Sections 24.4, 24.5 and 33.5). Table 172 lists the checks.
+
+*Table 172. The checks of the frames held, Eq. (291), at 48 kHz with a length of 2 s unless the row says otherwise.*
+
+| Check | Case | Result |
+|---|---|---|
+| `dsp_checks`, `check_xy_persistence` | 3 s in pieces of 480 frames | 96 000 held of 144 000 counted |
+| | A piece lost 0.49 s before the end, within the 2 s | 95 520 |
+| | A piece lost 2.49 s before the end, before the 2 s | 96 000 |
+| | 1 s, shorter than the length | 48 000 |
+| | Every other piece lost: 100 spans within the 2 s | 48 000 |
+| | Frame numbers that start again after 3 s | 480, the new run |
+| | An infinite length; then a clear | 144 000; 0 |
+| `core_checks`, `check_live_xy_persist` | The live processor's picture of 1 s, infinite length | 48 000 held; the rate 48 000 taken |
+| `frontend/checks/page_logic_check.js` | A picture of kind 9 with bit 19 | The count posted to the window, the bytes read from offset 96 |
+| `scripts_archive/frontend_edits/xy_frames_held_line_check.js` | The window's line for 2 s, 0.5 s, an infinite length, a gateway without the count, older settings | "96 000 frames in the last 2 s", "24 000 frames in the last 0.5 s", "1 234 567 frames since Clear", "2 880 000 frames counted", waiting |
+| `frontend/checks/xy_live_check.py` (live; not run) | The tone through the default devices | Held within 1 % of the rate times the length |
+
 ## 77. Runs of exact zeros on a live input are flagged as a suspicion
 
 Section 69 found two ways in which an interface changes the samples where the program cannot see it: a bad connection

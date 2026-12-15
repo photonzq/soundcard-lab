@@ -19,11 +19,12 @@ MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 2
-RESULTS_VERSION = 7  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
+RESULTS_VERSION = 8  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
 # 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
 # 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 57
 # 7 added slot 10, the X-Y picture (kind 11), after the others, plan Section 76.7
+# 8 added PersistResultInfo's frames_held, the frames an X-Y picture holds, plan Section 76.9
 MAX_RESULT_SLOTS = 11
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256
@@ -147,7 +148,7 @@ PERSIST_INFO_OFFSET = 152
 PERSIST_INFO = _struct([
     ("width", "<u4", 0), ("height", "<u4", 4), ("flags", "<u4", 8), ("generation", "<u4", 12), ("records", "<u8", 16),
     ("skipped", "<u8", 24), ("length", "<f8", 32), ("fade", "<f8", 40), ("tag", "<f8", 48), ("dropped", "<u8", 56),
-    ("first_row", "<u4", 64), ("end_row", "<u4", 68)], 72)
+    ("first_row", "<u4", 64), ("end_row", "<u4", 68), ("frames_held", "<u8", 72)], 80)
 CMD_SOURCE_SET, CMD_SOURCE_OFF, CMD_SOURCE_BURST, CMD_SOURCE_STATUS = 40, 41, 42, 43
 
 # The results mapping (engine/src/results_layout.h; interfaces.md, Section 10).

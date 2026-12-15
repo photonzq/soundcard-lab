@@ -11,6 +11,7 @@ const FLAG_MINMAX = 1;  // a scope frame of (minimum, maximum) pairs (gateway/sr
 const FLAG_ZERO_RUNS = 1 << 16;  // a persistence picture's bytes are zero-run coded (interfaces.md, Sections 8, 24.5)
 const FLAG_FADE_ROWS = 1 << 17;  // a persistence picture carries its fade and its rows touched (Section 24.5)
 const FLAG_DEFLATE = 1 << 18;    // a persistence picture's bytes are deflated (zlib format) after any zero-run coding
+const FLAG_FRAMES_HELD = 1 << 19;  // an X-Y picture carries the frames it holds (interfaces.md, Section 33.5)
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
 
@@ -1164,7 +1165,7 @@ function postXYPicture(f) {
     try {
         xyWin.postMessage({type: "scm-xy-picture", w: f.w, h: f.h, bytes, fade: f.fade, rate: f.rate,
                            rowFirst: f.rowFirst, rowEnd: f.rowEnd, generation: f.generation, records: f.records,
-                           seq: f.seq, x0: f.x0, dx: f.dx}, location.origin, [bytes.buffer]);
+                           framesHeld: f.framesHeld, seq: f.seq, x0: f.x0, dx: f.dx}, location.origin, [bytes.buffer]);
     } catch (_) {
         xyHelloAt = -Infinity;  // the window is gone
     }
@@ -1752,6 +1753,12 @@ function parseFrame(buf) {
             f.rowEnd = Math.min(dv.getUint32(84, true), f.h);
             f.rowFirst = Math.min(dv.getUint32(80, true), f.rowEnd);
             at = 88;
+        }
+        // With bit 19 (an X-Y picture), then the frames the picture holds, a 64-bit float (Section 33.5).
+        f.framesHeld = null;
+        if (f.flags & FLAG_FRAMES_HELD) {
+            f.framesHeld = dv.getFloat64(at, true);
+            at += 8;
         }
         f.arrived = persistClock();
         // The bytes are decoded when the picture is first drawn or read: of several pictures that arrive between two

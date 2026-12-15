@@ -498,8 +498,10 @@ void main_read() {
 // Sections 24.5 and 33.5), with the page's number `seq` for its settings.
 static std::string picture_frame(uint32_t kind, const PersistResultInfo& info, double seq) {
     // The message's layout with these fields: bit 17 of the header's flags, the second of the gateway's own (Section
-    // 8: bits 0 to 15 are the engine's result flags, bit 16 the zero-run coding, bit 18 deflate).
-    constexpr uint32_t kFlagFadeRows = 1u << 17;
+    // 8: bits 0 to 15 are the engine's result flags, bit 16 the zero-run coding, bit 18 deflate); bit 19 on an X-Y
+    // picture, which also carries the frames it holds.
+    constexpr uint32_t kFlagFadeRows = 1u << 17, kFlagFramesHeld = 1u << 19;
+    const uint32_t held_flag = kind == static_cast<uint32_t>(KIND_XY_PERSIST) ? kFlagFramesHeld : 0u;
     const uint32_t w = info.width, h = info.height;
     // The bytes zero-run coded, unless the coding would be longer (a picture lit almost everywhere), then deflated
     // when this gateway has zlib-ng and that is shorter: once per picture for every page.
@@ -512,7 +514,7 @@ static std::string picture_frame(uint32_t kind, const PersistResultInfo& info, d
     const bool deflated = picture_deflate(body, body_n, &g_deflated);
     std::string data = bin_header(kind, g_scratch.h.channels, w * h,
                                   g_scratch.h.flags | (coded ? FLAG_ZERO_RUNS : 0u) | (deflated ? FLAG_DEFLATE : 0u) |
-                                      kFlagFadeRows,
+                                      kFlagFadeRows | held_flag,
                                   g_scratch.h.x0, g_scratch.h.dx);
     // after the header: width, height, generation, flags, traces counted, the page's number for the settings
     bin_append_u32(&data, w);
@@ -529,6 +531,9 @@ static std::string picture_frame(uint32_t kind, const PersistResultInfo& info, d
     bin_append_f64(&data, seconds ? std::log(255.0) / info.length : 0.0);
     bin_append_u32(&data, std::min(info.first_row, h));
     bin_append_u32(&data, std::min(info.end_row, h));
+    // then (bit 19) the frames the X-Y picture holds: those of the last length seconds, or every frame since the last
+    // clear with an infinite length (PersistResultInfo's frames_held; interfaces.md, Section 33.5)
+    if (held_flag) bin_append_f64(&data, static_cast<double>(info.frames_held));
     if (deflated)
         data.append(g_deflated);
     else

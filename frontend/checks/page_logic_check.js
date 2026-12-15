@@ -3092,6 +3092,20 @@ console.log("the X–Y window");
           pm.m.x0 === -0.5 && pm.m.dx === 0.125 ? 1 : 0, 1, 0);
     check("X–Y grading: posted to this page's origin, its bytes handed over (1 = yes)",
           pm.origin === "http://127.0.0.1:8765" && pm.transfer && pm.transfer[0] === pm.m.bytes.buffer ? 1 : 0, 1, 0);
+    check("X–Y grading: without bit 19, no frames held (1 = null)", pm.m.framesHeld === null ? 1 : 0, 1, 0);
+    // With bit 19 the picture carries the frames it holds after the rows touched, a 64-bit float, and its bytes start
+    // at 96 (interfaces.md, Section 33.5).
+    const heldBuf = new ArrayBuffer(96 + coded.length), hv = new DataView(heldBuf);
+    new Uint8Array(heldBuf).set(new Uint8Array(picBuf, 0, 88));
+    hv.setUint32(12, (1 << 16) | (1 << 17) | (1 << 19), true);
+    hv.setFloat64(48, 9600, true);
+    hv.setFloat64(88, 96000, true);
+    new Uint8Array(heldBuf, 96).set(coded);
+    deliver(heldBuf);
+    const ph = xyPosted.at(-1);
+    check("X–Y grading: with bit 19 the frames held posted to the window, the bytes read after them (1 = yes)",
+          ph !== pm && ph.m.framesHeld === 96000 && ph.m.records === 9600 && ph.m.bytes && ph.m.bytes.length === 32 &&
+          ph.m.bytes.every((v, i) => v === lit[i]) ? 1 : 0, 1, 0);
     xyMessage({type: "scm-xy-hello", grade: null});
     g = lastSent("xy_persist");
     check("X–Y grading: a hello without settings turns it off at the gateway (1 = off sent)",

@@ -137,7 +137,7 @@ int main() {
     F(PersistResultInfo, width); F(PersistResultInfo, height); F(PersistResultInfo, flags);
     F(PersistResultInfo, generation); F(PersistResultInfo, records); F(PersistResultInfo, skipped);
     F(PersistResultInfo, length); F(PersistResultInfo, fade); F(PersistResultInfo, tag); F(PersistResultInfo, dropped);
-    F(PersistResultInfo, first_row); F(PersistResultInfo, end_row);
+    F(PersistResultInfo, first_row); F(PersistResultInfo, end_row); F(PersistResultInfo, frames_held);
     end();
     begin("ScopeResultInfo", sizeof(ScopeResultInfo));
     F(ScopeResultInfo, records); F(ScopeResultInfo, skipped); F(ScopeResultInfo, generation); F(ScopeResultInfo, mode);

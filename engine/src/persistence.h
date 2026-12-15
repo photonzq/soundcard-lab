@@ -26,7 +26,9 @@
 // channels against each other, the colour grading of the X-Y window: every frame of the stream is added, with its
 // column from channel X's value over x_min .. x_max and its row from channel Y's over y_min[0] .. y_max[0], by the
 // per-sample rule, each run of frames joined to the run before when it follows on without a break. It needs no
-// trigger and no trace; its length is in seconds of capture (or infinite).
+// trigger and no trace; its length is in seconds of capture (or infinite). The frames it holds (persist_xy_held)
+// are those of the last `length` seconds, counted by frame number so that frames lost at a break are left out
+// (framework_plan.md, Section 76.9).
 #pragma once
 
 #include <cstdint>
@@ -35,6 +37,7 @@ constexpr uint32_t kPersistMaxWidth = 1600;  // columns at most
 constexpr uint32_t kPersistMaxHeight = 800;  // rows at most
 constexpr uint32_t kPersistMinSize = 16;     // columns and rows at least
 constexpr uint32_t kPersistMaxChannels = 8;  // the first channels of the stream at most
+constexpr uint32_t kPersistXySpans = 128;    // PERSIST_XY: spans of frame numbers without a break, for persist_xy_held
 
 enum PersistFlags : uint32_t {
     PERSIST_ON = 1u << 0,
@@ -53,6 +56,7 @@ struct PersistConfig {
     // y_min[0] .. y_max[0]
     uint32_t x_channel, y_channel;
     float x_min, x_max;
+    double rate;  // PERSIST_XY: the stream's frames per second, for the frames of the last length seconds (0: unknown)
 };
 
 // Half-open row range touched since the last clear. Decay cannot create hits in empty rows.
@@ -81,6 +85,11 @@ struct Persist {
     uint32_t generation;  // incremented by every set and every clear
     bool xy_have_last;    // PERSIST_XY: the latest frame's column and row, to join the next run to it
     double xy_last_x, xy_last_y;
+    // PERSIST_XY: the spans of frame numbers counted without a break, xy_span_first[k] .. xy_span_end[k] - 1, a ring
+    // of xy_spans from the oldest at xy_span_at; the spans that end before the last `length` seconds are dropped
+    uint64_t xy_span_first[kPersistXySpans];
+    uint64_t xy_span_end[kPersistXySpans];
+    uint32_t xy_span_at, xy_spans;
 };
 
 // Take new settings (the buffers are cleared); false, with nothing changed, when they are out of range: width and
@@ -103,6 +112,13 @@ bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t firs
 // as within one. Returns false when the picture is not an X-Y one or has no buffer.
 bool persist_add_xy(Persist* p, const float* frames, uint32_t stride, uint64_t first_index, uint64_t n, double u,
                     bool joined);
+
+// PERSIST_XY: the frames the picture holds. With a length in seconds and the stream's rate, the frames counted whose
+// numbers lie within the last round(length * rate) before the latest frame counted, so that the frames lost at a
+// break are left out (framework_plan.md, Eq. 291); with an infinite length or no rate, every frame counted since the
+// last clear (records). Up to kPersistXySpans breaks within one length are told apart; beyond that the two oldest
+// spans are taken as one, counting the frames lost between them.
+uint64_t persist_xy_held(const Persist* p);
 
 // The fade of the whole picture at capture time now_s (seconds): 1 in records, exp(-lambda * (now - u_last)) in
 // seconds.

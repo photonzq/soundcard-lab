@@ -958,6 +958,42 @@ static void check_xy_persistence() {
     persist_add_xy(&p, fr.data(), 2, 10 * n, n, 3.0, true);
     check("2 s later a run weighs 255 times as much (all hits over 4799 x 256)", sum() / (4799.0 * 256.0), 1.0, 1e-12);
     check("the fade 2 s after the latest run, 1/255", persist_fade(&p, 5.0) * 255.0, 1.0, 1e-12);
+    // The frames the picture holds (persist_xy_held, plan Eq. 291): with a length of 2 s at the stream's 48 000 frames
+    // a second, those numbered within the last 96 000 before the latest frame counted, the frames lost at a break left
+    // out; pieces of 480 frames, 3 s of them unless the case says otherwise.
+    pc.rate = kFs;
+    check("frames held: length 2 s at 48 kHz set (1 = yes)", persist_set(&p, &pc, 2), 1, 0);
+    const auto feed = [&](uint32_t pieces, uint32_t lost) {  // pieces 0 .. pieces - 1, all but the piece `lost`
+        for (uint32_t k = 0; k < pieces; ++k)
+            if (k != lost) persist_add_xy(&p, fr.data(), 2, 480ull * k, 480, 480.0 * (k + 1) / kFs, true);
+    };
+    const auto held = [&]() { return static_cast<double>(persist_xy_held(&p)); };
+    feed(300, 300);
+    check("frames held: 3 s of input, those of the last 2 s (frames)", held(), 96000, 0);
+    check("  and the frames counted, all 3 s (frames)", static_cast<double>(p.records), 144000, 0);
+    persist_clear(&p);
+    feed(300, 250);
+    check("frames held: a piece lost 0.49 s before the end, within the 2 s: left out (frames)", held(), 95520, 0);
+    persist_clear(&p);
+    feed(300, 50);
+    check("frames held: a piece lost 2.49 s before the end, before the 2 s: all 96 000 (frames)", held(), 96000, 0);
+    persist_clear(&p);
+    feed(100, 100);
+    check("frames held: 1 s of input, shorter than the length: all of it (frames)", held(), 48000, 0);
+    persist_clear(&p);
+    for (uint32_t k = 0; k < 300; k += 2)  // every other piece lost: 100 spans of 480 within the last 2 s
+        persist_add_xy(&p, fr.data(), 2, 480ull * k, 480, 480.0 * (k + 1) / kFs, true);
+    check("frames held: every other piece lost, 100 spans within the 2 s (frames)", held(), 48000, 0);
+    persist_clear(&p);
+    feed(300, 300);
+    persist_add_xy(&p, fr.data(), 2, 0, 480, 3.01, true);  // the frame numbers start again
+    check("frames held: frame numbers that start again are counted from there (frames)", held(), 480, 0);
+    pc.length = 0.0;
+    check("frames held: infinite length set (1 = yes)", persist_set(&p, &pc, 2), 1, 0);
+    feed(300, 300);
+    check("frames held: an infinite length holds every frame since the clear (frames)", held(), 144000, 0);
+    persist_clear(&p);
+    check("frames held: none after a clear (frames)", held(), 0, 0);
     // Refused: a channel the stream does not have, an empty range on either axis.
     PersistConfig bad = pc;
     bad.y_channel = 2;

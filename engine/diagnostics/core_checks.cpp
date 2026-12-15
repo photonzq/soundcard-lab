@@ -1514,6 +1514,10 @@ static void check_live_xy_persist() {
     check("X-Y picture: one picture", hdr.channels, 1, 0);
     check("X-Y picture: 32-bit units (100 x 100 / 4)", hdr.points, 2500, 0);
     check("X-Y picture: frames counted, the whole second", static_cast<double>(info.records), 48000, 0);
+    check("X-Y picture: frames held, with an infinite length every frame counted",
+          static_cast<double>(info.frames_held), 48000, 0);
+    check("X-Y picture: the stream's rate taken for the frames of the last length (frames a second)", L.xy.cfg.rate,
+          48000, 0);
     check("X-Y picture: the client's tag", info.tag, 7.0, 0.0);
     check("X-Y picture: flags on, per sample, seconds and X-Y",
           info.flags, PERSIST_ON | PERSIST_PER_SAMPLE | PERSIST_SECONDS | PERSIST_XY, 0);

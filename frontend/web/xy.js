@@ -17,7 +17,7 @@
 //   from the opener  {type: "scm-xy-trace", channels, points, minmax, x0, dx, rate, data (Float32Array, channel after
 //                    channel), factors (per channel, values = data * factor), units (per channel), stopped, held,
 //                    gradeMessage}, and {type: "scm-xy-picture", w, h, bytes (Uint8Array, row by row from the top),
-//                    fade, rate, rowFirst, rowEnd, generation, records, seq, x0, dx}
+//                    fade, rate, rowFirst, rowEnd, generation, records, framesHeld, seq, x0, dx}
 
 const $ = id => document.getElementById(id);
 const XY_MAX_FRAMES = 131072;  // the gateway takes at most 65 536 pixels, the engine sends 2 points a pixel unreduced
@@ -472,13 +472,20 @@ function showStats(xv, yv, n, px, py, hr) {
     showNote();
 }
 
-// The persistence's line: the frames the engine has counted into the picture of the settings in force; until that
-// picture comes, the gateway's or the engine's reply to the settings (the main page passes it on with the traces),
-// which says why when they were not taken.
+// The persistence's line: the frames the picture of the settings in force holds, as the engine counts them (its
+// frames_held; interfaces.md, Section 33.5): with a length in seconds those of the last length, with an infinite one
+// every frame since Clear or the last change of the settings; from a gateway without that count, the frames counted.
+// Until that picture comes, the gateway's or the engine's reply to the settings (the main page passes it on with the
+// traces), which says why when they were not taken.
 function showGrade() {
     const msg = trace && trace.gradeMessage ? trace.gradeMessage : "";
     let text = "";
-    if (grade && picture && picture.seq === grade.seq) text = `${Math.round(picture.records).toLocaleString("en-US").replace(/,/g, " ")} frames counted`;
+    if (grade && picture && picture.seq === grade.seq) {
+        const held = Number.isFinite(picture.framesHeld);
+        const frames = `${Math.round(held ? picture.framesHeld : picture.records).toLocaleString("en-US").replace(/,/g, " ")} frames`;
+        text = !held ? `${frames} counted` : grade.length_by === "seconds" ? `${frames} in the last ${grade.length} s`
+            : `${frames} since Clear`;
+    }
     else if (grade && msg) text = msg;
     else if (grade) text = "waiting for the engine's picture";
     say("xy-persist-info", text);

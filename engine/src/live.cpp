@@ -174,6 +174,7 @@ bool live_set_xy_persist(Live* L, const PersistConfig* cfg, double rate_hz, doub
     if (!(rate_hz >= 0.5 && rate_hz <= 100.0) || !(cfg->flags & PERSIST_XY)) return false;
     PersistConfig c = *cfg;
     c.flags |= PERSIST_PER_SAMPLE | PERSIST_SECONDS;  // the X-Y picture counts each interval, its length in seconds
+    c.rate = L->fs;  // the stream's rate, for the frames of the last length seconds (persist_xy_held)
     if (!persist_set(&L->xy, &c, L->channels)) return false;
     L->xy_on = true;
     L->xy_every = static_cast<uint64_t>(L->fs / rate_hz);
@@ -769,6 +770,7 @@ static void publish_xy_persist(Live* L, uint64_t newest) {
     info.length = p->cfg.length > 0.0 ? p->cfg.length : 0.0;
     info.fade = fade;
     info.tag = L->xy_tag;
+    info.frames_held = persist_xy_held(p);
     persist_rows(p, &info.first_row, &info.end_row);
     std::memcpy(reinterpret_cast<uint8_t*>(b) + 152, &info, sizeof(info));
     results_publish(L->res, L->xy_slot, b);

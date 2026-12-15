@@ -521,7 +521,7 @@ header, little-endian:
 | 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1), 7 the scope's persistence picture (Section 24.5), 8 the histogram of the samples (Section 29), 9 the X–Y window's picture (Section 33.5) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
-| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5); bit 18, persistence picture: its bytes (zero-run coded when bit 16 is set) are deflated in the zlib format, to be inflated first (Section 24.5) |
+| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5); bit 18, persistence picture: its bytes (zero-run coded when bit 16 is set) are deflated in the zlib format, to be inflated first (Section 24.5); bit 19, X-Y picture: the frames it holds follow the rows touched as a 64-bit float, and its bytes start at 96 (Sections 24.5 and 33.5) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
@@ -2450,7 +2450,7 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 4 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5). The current version is 7 |
+| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5). The current version is 8 |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
@@ -5167,7 +5167,7 @@ $W H / 4$ per channel, and `max_points` is $1600 \times 800 / 4 = 320\,000$; `ma
 the time of the first column's left edge from the trigger, $-p/f_s$ (s), `dx` the time of one column, $S/(W f_s)$,
 `trace_frames` the span $S$, `end_index` the index after the latest trace counted and `trigger_channel` the scope's.
 `flags` has bit 7 (`RESF_FILTERED`) as the scope's results have it, and bit 4 (`RESF_STOPPED`) once single mode has
-taken its trace. Bytes 152 to 223 of the buffer header hold `PersistResultInfo` (`results_layout.h`):
+taken its trace. Bytes 152 to 231 of the buffer header hold `PersistResultInfo` (`results_layout.h`):
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
@@ -5183,6 +5183,7 @@ taken its trace. Bytes 152 to 223 of the buffer header hold `PersistResultInfo` 
 | 208 | `dropped` | 64-bit unsigned | Triggers accepted but lost because the scope's queue was full |
 | 216 | `first_row` | 32-bit unsigned | The first of the rows any channel touched since the last clear |
 | 220 | `end_row` | 32-bit unsigned | The row after the last of them: every byte outside `first_row` to `end_row` − 1 is 0 in every channel's picture; 0 and 0 when no row was touched (after a clear, or with every trace outside the levels) |
+| 224 | `frames_held` | 64-bit unsigned | The X-Y picture's frames held (Section 33.5): those of the last $L$ seconds by frame number, the frames lost at a break left out, or every frame since the last clear with an infinite length; 0 in the scope's pictures |
 
 The rows are the union over the channels of the row range each channel keeps as it adds hits (`persist_rows`); they
 only grow until the next clear, so they may include rows whose bytes have faded to 0, never the reverse.
@@ -5247,6 +5248,11 @@ every page, in one pass (0.11 ms for a picture of $1168 \times 219$ pixels and t
 everywhere). In the live measurements a picture of 511 584 bytes coded to 32 to 84 kB with a tone and 32 traces
 (6 to 16 times smaller), 53 to 180 kB with infinite persistence and 9 to 25 kB with the input's noise alone
 (performance_review.md, The persistence after its fixes).
+
+When the header's `flags` has bit 19 (524288) set, which the gateway does on the X-Y pictures of kind 9 alone
+(Section 33.5), 8 bytes more follow those of bit 17: the frames the picture holds (the slot's `frames_held`) as a
+64-bit float at offset 88, and the bytes then start at offset 96. The count is a field, never coded or deflated
+with the bytes.
 
 When the header's `flags` has bit 18 (262144) set, the bytes after the header and its fields, as bits 16 and 17
 describe them, are deflated in the zlib format (RFC 1950): the page inflates them first, with the browser's
@@ -6784,13 +6790,21 @@ the gateway finds, off as well:
 **The slot.** Slot 10, `xy_persist`, of kind 11 (`RES_XY_PERSIST`), layout version 7: one picture of $W H$ bytes, row
 by row from the top, each byte $b = \mathrm{round}(255\sqrt{h/h_\mathrm{max}})$ of the pixel's weighted hits $h$
 (Section 24.2); `points` $W H / 4$, `x0` the lower end of X's range and `dx` one column's width (FS); and
-`PersistResultInfo` at byte 152 as in Section 24.4, with `records` the frames counted and `skipped` and `dropped` 0.
+`PersistResultInfo` at byte 152 as in Section 24.4, with `records` the frames counted since the last clear,
+`frames_held` (layout version 8) the frames the picture holds, and `skipped` and `dropped` 0.
 Every piece of input the live processor reads, after the input filter, is added, its column from X's value and its row
 from Y's (plan, Eq. 280), by the per-sample rule, joined to the piece before unless a break lies between them; the
 weights are in seconds of capture. The slot is published as the persistence slot is (Section 24.4).
 
+The frames held (`persist_xy_held`, plan Eq. 291) are those of the last $L$ seconds by frame number: of the frames
+numbered $m - \mathrm{round}(L f_s)$ to $m - 1$, $m$ the number after the latest frame counted and $f_s$ the
+stream's rate, those counted, so that the frames lost at a break are left out. Without a break and once the picture
+is older than $L$ they are $\mathrm{round}(L f_s)$, 96 000 at 48 kHz and 2 s. With an infinite length they are every
+frame counted since the last clear, `records`.
+
 **Gateway to page.** Binary messages of kind 9 to the pages that ask for the view `xy_persist`, laid out as those of
-kind 7 (Section 24.5) with `channels` 1 and the window's `seq`, sent only when they carry the latest tag. A picture sent
+kind 7 (Section 24.5) with `channels` 1, the window's `seq` and bit 19 set: the frames held follow the rows touched as
+a 64-bit float, and the bytes start at offset 96. They are sent only when they carry the latest tag. A picture sent
 again from the gateway's cache is aged as one of kind 7 is. The state message has `xy_persist`: the settings, `message`
 (the engine's reply) and the latest picture's `records`.
 
@@ -6802,7 +6816,7 @@ again from the gateway's cache is aged as one of kind 7 is. The state message ha
 | `bytes` | A `Uint8Array` of `w` × `h` bytes, row by row from the top, handed over (transferred) |
 | `fade`, `rate` | $F$ at the picture's publication and $\lambda$ per second (Section 24.5) |
 | `rowFirst`, `rowEnd` | The rows touched; every byte outside them is 0 |
-| `generation`, `records` | As the slot has them |
+| `generation`, `records`, `framesHeld` | As the slot has them (`framesHeld` its `frames_held`; null from a gateway without bit 19) |
 | `seq` | The window's number for the settings |
 | `x0`, `dx` | The lower end of X's range and one column's width (FS) |
 
@@ -6811,7 +6825,9 @@ The trace messages carry `gradeMessage`, the gateway's `xy_persist.message` whil
 **The window.** It shows a picture only while the picture carries its latest `seq`, stretched to the plot area in place
 of the trace, through the colour tables and the fade of Section 24.5, in the Y input's colour or the colour map chosen;
 the fade stops while the plots are held. With the persistence on, a trace of minima and maxima sets only the auto
-ranges.
+ranges. The persistence panel's line gives the frames that picture holds: "96 000 frames in the last 2 s" with a
+length in seconds, "1 234 567 frames since Clear" with an infinite one (Clear and every change of the settings
+start a new picture), and "N frames counted", the `records`, from a gateway that sends no frames held.
 
 
 ## 34. Runs of exact zeros in the input

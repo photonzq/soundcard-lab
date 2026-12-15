@@ -25,8 +25,9 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // Section 45. Version 5 added slot 9 (the scope's triggered average at full rate) after the others, plan Section 52.
 // Version 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), so that a run
 // may have any number of points, plan Section 57. Version 7 added slot 10 (the X-Y picture, kind 11) after the others,
-// plan Section 76.7.
-constexpr uint32_t kResultsLayoutVersion = 7;
+// plan Section 76.7. Version 8 added PersistResultInfo's frames_held, the frames an X-Y picture holds, plan Section
+// 76.9.
+constexpr uint32_t kResultsLayoutVersion = 8;
 constexpr uint32_t kMaxResultSlots = 11;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
@@ -122,8 +123,12 @@ struct PersistResultInfo {
     uint64_t dropped;        // triggers the scope accepted but lost because its queue was full
     uint32_t first_row;      // the rows any channel touched since the last clear, first_row .. end_row - 1: every
     uint32_t end_row;        // byte outside them is 0 (persistence.h, persist_rows); 0 and 0 when none
+    // The X-Y picture (PERSIST_XY): the frames it holds, those of the last `length` seconds by frame number, the frames
+    // lost at a break left out, or every frame since the last clear with an infinite length (persist_xy_held); 0 in
+    // the scope's pictures.
+    uint64_t frames_held;
 };
-static_assert(sizeof(PersistResultInfo) == 72);  // within the 104 bytes from byte 152 of the buffer header
+static_assert(sizeof(PersistResultInfo) == 80);  // within the 104 bytes from byte 152 of the buffer header
 
 // RES_HARMONICS metadata at byte 152 of ResultBuffer: what the request asked for.
 struct HarmonicsResultInfo {
