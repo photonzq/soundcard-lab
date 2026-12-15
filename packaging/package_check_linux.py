@@ -125,7 +125,7 @@ def main():
     for rel in ("soundcardlab", "bin/engine", "bin/gateway", "bin/recorder", "web/index.html", "README.txt", "VERSION",
                 "licenses/README.txt", "licenses/HDF5-COPYING.txt", "licenses/CivetWeb-LICENSE.md",
                 "licenses/SciPy-LICENSE.txt", "licenses/FFTW-COPYING.txt", "licenses/FFTW-COPYRIGHT.txt",
-                "licenses/zlib-ng-LICENSE.md"):
+                "licenses/zlib-ng-LICENSE.md", "licenses/turbo-colormap-LICENSE.txt"):
         check(f"{rel} is there", (root / rel).is_file())
     for rel in ("soundcardlab", "bin/engine", "bin/gateway", "bin/recorder"):
         check(f"{rel} is executable", os.access(root / rel, os.X_OK))

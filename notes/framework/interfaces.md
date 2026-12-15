@@ -1733,7 +1733,7 @@ colour has a source:
 | Generator page: wires and buses that carry nothing | `#29000000`, 1 px | WinUI light theme, `ControlStrokeColorSecondary` [U1], as the plot frame |
 | Generator page: wires and buses of what plays | the user's accent, dark shade 1 (`--accent-dark1`), 2 px | The accent fill colour above [U1], [U2] |
 | Window controls of the plot panels | The browser's own buttons showing the caption glyphs ChromeMinimize U+E921, ChromeMaximize U+E922, ChromeRestore U+E923 and ChromeClose U+E8BB of the Windows icon font, `"Segoe Fluent Icons", "Segoe MDL2 Assets", "SCM Icons"` (`--icons`), at 10 px; no colour of their own | Microsoft, Segoe Fluent Icons font [U9]; Fluent UI System Icons [U12] |
-| Spectrogram colour maps | `viridis` (default), `magma`, `inferno`, `cividis`: 256 RGB entries each | Copied unchanged from matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` [U8], into `frontend/web/colormaps.js` by `frontend/tools/make_colormaps.py`; each value v (0 to 1) is shown as round(255 v). viridis, magma and inferno by N. J. Smith and S. van der Walt (viridis also E. Firing), released under CC0 [U6]; cividis by J. R. Nuñez, C. R. Anderton and R. S. Renslow, derived from viridis, released under CC0 [U7] |
+| Spectrogram colour maps | `viridis` (default), `magma`, `inferno`, `cividis`, `plasma`, `turbo`: 256 RGB entries each; the scope's persistence and the X–Y window's use them too | Copied unchanged from matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` [U8], into `frontend/web/colormaps.js` by `frontend/tools/make_colormaps.py`; each value v (0 to 1) is shown as round(255 v). viridis, magma and inferno by N. J. Smith and S. van der Walt (viridis also E. Firing), released under CC0 [U6]; cividis by J. R. Nuñez, C. R. Anderton and R. S. Renslow, derived from viridis, released under CC0 [U7]; plasma by N. J. Smith and S. van der Walt, CC0 [U6]; turbo by A. Mikhailov, Copyright 2019 Google LLC, Apache License 2.0 [U13], whose notice and text ship as `licenses/turbo-colormap-LICENSE.txt` (matplotlib's table equals the original's at the eight entries compared, 0, 1, 64, 127, 128, 192, 254 and 255). The five others grow lighter from bottom to top; turbo, a rainbow, is lightest at its middle and dark at both ends |
 
 On this computer the accent read at start-up is `#0078D4`, with dark shades `#0067C0` and `#003E92`. Colours with
 eight hex digits carry an alpha channel first (`#AARRGGBB`, as in the WinUI source); CSS writes the same four bytes
@@ -6693,8 +6693,10 @@ The fields of `scm-xy-trace`:
 The main page counts the window as open while the window it knows is not closed and its last hello is less than 3 s
 old, and checks that once a second (`xyCheck`). It takes a hello from any window of its origin as the window
 (`ev.source`), so that a window left open while the main page reloads is found again, and a bye only from that window.
-At each hello the window checks its opener: when `window.opener.closed`, it closes itself, and says that the main page
-is closed if the browser keeps it open; without an opener it asks to be opened from the main page's scope.
+At each hello the window checks its opener: when `window.opener.closed`, or when `window.opener` is null after the
+window had an opener when it loaded (as Edge gives it once the opener is closed), it closes itself, and says that the
+main page is closed if the browser keeps it open; without an opener from the start it asks to be opened from the main
+page's scope.
 
 ### 33.3 The points asked for
 
@@ -6721,9 +6723,14 @@ Auto, or ± a value $v$ about zero in the axis's unit, $v$ from $10^{-9}$ to 10 
 ten, not kept in the browser; on equal scales one value for the shorter axis, the longer one at 1:1 (plan, Eq. 284),
 its box showing its own half-range. Range `auto` is labelled From the heading; while Range is `hand`, the boxes show the
 four values' half-widths, and a press of − or + sets Range to `auto`, the pressed axis stepping from its half-width and
-the other at the value at or above its own. The Persistence panel (Section 33.5): `xy-persist` (`off`, `0.5`, `2`, `10`
-or `inf`), `xy-colour` (`channel` or `map`) and `xy-cmap` (viridis, magma, inferno or cividis), kept in the browser,
-and Clear, which numbers the same settings anew so that the engine starts the picture again.
+the other at the value at or above its own. The Persistence panel (Section 33.5): `xy-persist-length` (`0.5`, `2`, `10`
+or `inf`), `xy-colour` (`channel` or `map`) and `xy-cmap` (viridis, magma, inferno, cividis, plasma or turbo), kept in
+the browser, and the buttons On (`xy-persist-on`), Off (`xy-persist-off`) and Clear (`xy-persist-clear`), whose state is not kept.
+On holds the axes: each axis on Auto takes the 1-2-5 value at or above its extent from zero, on equal scales the one
+shared value that holds both, so that the picture starts again only on a deliberate change (plan, Section 76.8). Clear
+sets the heading's axes back to Auto, fits them afresh, holds them and numbers the settings anew, so that the engine
+starts the picture again; with By hand it only numbers them anew. The heading wraps onto a second line in a narrow
+window.
 
 ### 33.5 The persistence, computed in the engine
 
@@ -6801,7 +6808,7 @@ ranges.
   to enable accurate interpretation of scientific data", PLOS ONE 13(7): e0199239 (2018), CC0.
   https://doi.org/10.1371/journal.pone.0199239
 - [U8] matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` (the installed copy; the tables `_viridis_data`,
-  `_magma_data`, `_inferno_data`, `_cividis_data`). https://github.com/matplotlib/matplotlib
+  `_magma_data`, `_inferno_data`, `_cividis_data`, `_plasma_data`, `_turbo_data`). https://github.com/matplotlib/matplotlib
 - [U9] Microsoft, "Segoe Fluent Icons font" (the icon table with ChromeMinimize, ChromeMaximize, ChromeRestore
   and ChromeClose; the font comes with Windows 11, and Segoe MDL2 Assets is still available).
   https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font
@@ -6826,6 +6833,10 @@ ranges.
   `Settings`, and `LICENSE` (MIT, copyright 2020 Microsoft Corporation), at commit
   `e4d15eae757a9b04c9b22186c0b1806f7a7134cc` (the repository has no releases).
   https://github.com/microsoft/fluentui-system-icons/tree/e4d15eae757a9b04c9b22186c0b1806f7a7134cc/assets
+- [U13] A. Mikhailov, "Turbo Colormap Look-up Table", `turbo_colormap.c` (gist created 15 August 2019; "Copyright 2019
+  Google LLC.", "SPDX-License-Identifier: Apache-2.0"; `turbo_srgb_floats`, 256 sRGB entries), and "Turbo, An Improved
+  Rainbow Colormap for Visualization", Google Research blog, 20 August 2019.
+  https://gist.github.com/mikhailov-work/6a308c20e494d9e0ccc29036b28faa7a
 - [X1] E. Rubiola, F. Vernotte, "The cross-spectrum experimental method", arXiv:1003.0113v1 (2010): Section 3
   (Eqs. (10) and (11)), Section 3.1 (5 dB per tenfold averaging), Section 3.2 (the hardware limit set by correlated
   noise), Section 6.2.1 (the magnitude estimator for uncorrelated noise), Section 6.6 (the real part with negative

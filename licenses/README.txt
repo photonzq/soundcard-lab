@@ -19,6 +19,9 @@ HDF5-COPYING.txt        HDF5 (BSD-style licence, The HDF Group): the HDF5 export
 HDF5-COPYING_LBNL.txt   recorder; the second file covers the parts Lawrence Berkeley National Laboratory contributed.
 zlib-LICENSE.txt        zlib (zlib licence): HDF5's deflate compression.
 zlib-ng-LICENSE.md      zlib-ng 2.2.4 (zlib licence): the deflate compression of the scope's persistence pictures.
+turbo-colormap-LICENSE.txt
+                        The colour map turbo (Apache License 2.0, Google LLC; Anton Mikhailov): one of the colour
+                        maps of the spectrogram and of the persistence pictures.
 
 Because the engine and the gateway are linked with FFTW, which is under the GNU General Public License (version 2 or
 later), the package as a whole is distributed under that licence: anyone who passes it on must do so under the GPL and
@@ -27,8 +30,8 @@ licence (soundcardlab-LICENSE.txt), which permits this combination.
 
 These need no notice and are named for the record: CivetWeb compiles in L. Peter Deutsch's MD5 (zlib-style licence,
 Aladdin Enterprises) and Steve Reid's SHA-1 (public domain) for the WebSocket handshake; the spectrogram's colour maps
-viridis, magma and inferno (N. J. Smith, S. van der Walt, E. Firing) and cividis (J. R. Nunez, C. R. Anderton,
-R. S. Renslow) are copied from matplotlib, and their authors released them under CC0.
+viridis, magma, inferno and plasma (N. J. Smith, S. van der Walt, E. Firing) and cividis (J. R. Nunez,
+C. R. Anderton, R. S. Renslow) are copied from matplotlib, and their authors released them under CC0.
 
 The Windows programs are linked with Microsoft's static C and C++ runtime; the Linux programs with GCC's static C++
 runtime under the GCC Runtime Library Exception. Neither asks for a notice in the package.

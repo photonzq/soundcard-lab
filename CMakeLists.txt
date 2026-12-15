@@ -63,6 +63,7 @@ install(FILES
     "${SCM_LICENSES}/README.txt"
     "${SCM_LICENSES}/SciPy-LICENSE.txt"
     "${SCM_LICENSES}/NumPy-LICENSE.txt"
+    "${SCM_LICENSES}/turbo-colormap-LICENSE.txt"
     DESTINATION licenses)
 install(FILES gateway/third_party/civetweb/LICENSE.md DESTINATION licenses RENAME CivetWeb-LICENSE.md)
 install(FILES gateway/third_party/yyjson/LICENSE DESTINATION licenses RENAME yyjson-LICENSE.txt)

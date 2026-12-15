@@ -559,12 +559,14 @@
                     <option value="30">30 s</option>
                     <option value="60">60 s</option>
                 </select>
-                <label for="sg-cmap">Colour map</label>
+                <label for="sg-cmap">Colour map<button type="button" class="info" id="sg-cmap-about-i" data-info="sg-cmap-about" aria-label="Information">&#xE946;</button><span id="sg-cmap-about" class="info-pop" popover="manual">viridis, magma, inferno, cividis and plasma grow steadily lighter from the bottom of the colour scale to its top, so that lightness reads as level; cividis also stays readable with red-green colour blindness. turbo is a rainbow, higher in contrast, whose lightness rises to the middle of the scale and falls again: its two ends look alike in lightness, and its bright middle can look like a band or an edge that the data do not have. The scope's persistence uses this colour map too.</span></label>
                 <select id="sg-cmap" data-persist>
                     <option value="viridis" selected>viridis</option>
                     <option value="magma">magma</option>
                     <option value="inferno">inferno</option>
                     <option value="cividis">cividis</option>
+                    <option value="plasma">plasma</option>
+                    <option value="turbo">turbo</option>
                 </select>
                 <label for="sg-top">Top of the colour scale</label>
                 <select id="sg-top" data-persist>

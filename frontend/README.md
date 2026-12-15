@@ -251,7 +251,8 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   engine are in `notes/framework/interfaces.md`, Section 14.
 - **Spectrogram**: input channel, FFT length (256 to 16384), window, overlap (none, 50, 75 or 87.5 %), orientation
   (waterfall: frequency across on the same axis as the spectrum, newest row at the top; classic: time across with the
-  newest row at the right, frequency up), history (5 to 60 s), colour map (viridis, magma, inferno, cividis) and the
+  newest row at the right, frequency up), history (5 to 60 s), colour map (viridis, magma, inferno, cividis, plasma,
+  turbo) and the
   colour scale in dBFS, with a labelled colour bar. A row is one windowed FFT segment in dBFS; above 100 rows per
   second consecutive segments are averaged into one row. A break in the input is marked by a short tick on the time
   axis. The page keeps the rows as they come, so a change of orientation, colour map or scale repaints the whole

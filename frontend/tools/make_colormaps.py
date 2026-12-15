@@ -6,6 +6,10 @@ to 8 bits as round(255 v). Sources of the maps (notes/framework/interfaces.md, S
   (github.com/BIDS/colormap, LICENSE.txt and colormaps.py).
 - cividis: J. R. Nunez, C. R. Anderton, R. S. Renslow, PLOS ONE 13(7): e0199239 (2018),
   doi:10.1371/journal.pone.0199239, released under CC0; derived from viridis.
+- plasma: N. J. Smith and S. van der Walt, with viridis, magma and inferno, released under CC0 (as above).
+- turbo: Anton Mikhailov, Copyright 2019 Google LLC, Apache License 2.0
+  (gist.github.com/mikhailov-work/6a308c20e494d9e0ccc29036b28faa7a, turbo_colormap.c, 256 sRGB entries;
+  matplotlib's table equals its turbo_srgb_floats); the licence's text is licenses/turbo-colormap-LICENSE.txt.
 
     python frontend/tools/make_colormaps.py"""
 from pathlib import Path
@@ -13,7 +17,7 @@ from pathlib import Path
 import matplotlib
 from matplotlib import _cm_listed
 
-MAPS = ("viridis", "magma", "inferno", "cividis")
+MAPS = ("viridis", "magma", "inferno", "cividis", "plasma", "turbo")
 OUT = Path(__file__).resolve().parents[1] / "web" / "colormaps.js"
 
 
@@ -23,7 +27,9 @@ def main():
         f"// matplotlib {matplotlib.__version__}, lib/matplotlib/_cm_listed.py, by frontend/tools/make_colormaps.py.",
         "// viridis, magma, inferno: N. J. Smith and S. van der Walt (viridis also E. Firing), CC0",
         "// (github.com/BIDS/colormap). cividis: J. R. Nunez, C. R. Anderton, R. S. Renslow, PLOS ONE 13(7):",
-        "// e0199239 (2018), doi:10.1371/journal.pone.0199239, CC0. Sources: notes/framework/interfaces.md, Section 9.",
+        "// e0199239 (2018), doi:10.1371/journal.pone.0199239, CC0. plasma: N. J. Smith and S. van der Walt, CC0.",
+        "// turbo: Copyright 2019 Google LLC. SPDX-License-Identifier: Apache-2.0. Author: Anton Mikhailov.",
+        "// (licenses/turbo-colormap-LICENSE.txt). Sources: notes/framework/interfaces.md, Section 9.",
         '"use strict";',
         "const COLORMAPS = {",
     ]

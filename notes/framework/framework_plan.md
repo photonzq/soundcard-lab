@@ -15537,8 +15537,8 @@ own persistence code and posts their bytes on to the window. While the window is
 for the scope's traces with its tab hidden, so that the window keeps its traces when the main page is minimised; before,
 a hidden main page stopped them.
 
-**The window.** The Persistence panel offers Off, 0.5 s, 2 s, 10 s and Infinite, the Y input's colour or a colour map,
-and Clear. The picture covers the axes drawn. Its size is the plot area's in CSS pixels, the width rounded down to a
+**The window.** The Persistence panel has a Length list (0.5 s, 2 s, 10 s or Infinite), the Y input's colour or a colour map,
+and the buttons On, Off and Clear (Section 76.8). The picture covers the axes drawn. Its size is the plot area's in CSS pixels, the width rounded down to a
 multiple of 4 and both held within 16 to 1600 by 16 to 800: 528 by 466 for a plot area of 530 by 466 px. Its ranges are
 the axes divided by each channel's factor, so that a zoom, a new range or a new window size starts the picture again at
 the view, sharp. Each change of the settings is numbered, and a picture of older settings is not shown. The picture
@@ -15586,3 +15586,77 @@ that another session is testing with.
 | `main_check` (gateway) | Code 49 for settings on, infinite, off and 8 rows | Every argument as set; off for the last two | |
 | `page_logic_check.js` | The main page's relay, 13 checks | The settings sent once; the views; a zero-run coded picture of kind 9 posted with its bytes decoded and handed over; the scope's view with the tab hidden; off at a hello without settings and when the window goes | |
 | `xy_window_shots.py` | The window, served statically | The controls on independent and equal scales and from By hand as above and Eq. (284); the settings sent with the plot's size and the axes; a posted picture in the Y input's colour (227, 0, 140) exactly and in viridis's brightest entry (253, 231, 37); its colour 0.99 s later (248, 190, 226), index 65 of 255 over white, where 1.00 s gives index 64; an older picture not shown; a zoom and Clear numbering new settings; no page error | |
+
+
+### 76.8 The end-to-end check on this computer, and what it changed
+
+The user asked for an end-to-end check of the X–Y window on this computer, whose only audio devices are the Surface's
+own speakers and stereo microphones, and chose a tone through the speakers, of at most 30 s. The check,
+`frontend/checks/xy_live_check.py`, starts the engine (shared input and output) and the gateway, built from main in
+folders apart from the shared builds (`scripts_archive/frontend_edits/xy_e2e_build.cmd`). It opens the main page in a
+headless Edge, sets a span of 10 ms and opens the X–Y window from the scope's button. It checks the window silently
+first; then it plays a 1 kHz tone at −20 dBFS through the speakers into the microphones, an acoustic loopback, turns
+the persistence on and checks the engine's picture; then, silent again, it turns the persistence off, reloads the main
+page and closes it.
+
+**What the first runs found.**
+
+- Auto ranges restarted the picture. The microphones' signal changes from trace to trace with the room's noise and
+  reverberation, each new fit of an axis numbers new settings, and the engine starts the picture again for each. Clear
+  found 12 000 frames counted 1 s after the start before it, a quarter of a second of input, and the picture of a 2 s
+  length rarely showed; with the axes held by a zoom it drew as designed. The user chose to hold the axes. On fixes each
+  axis on Auto at the 1-2-5 value at or above its extent from zero, $\max(|a|, |b|)$ of the range $[a, b]$ Auto drew
+  last, so that the range held contains the trace even off centre. On equal scales the one value $v$ for the shorter
+  axis is the 1-2-5 value at or above $\max(e_s, e_l \min(W, H)/\max(W, H))$, $e_s$ and $e_l$ being the shorter and the
+  longer axis's extents, which holds both axes by Eq. (284). The picture then starts again only on a deliberate change:
+  a step, Auto pressed again, a zoom, By hand, another input or a new window size. As the user asked, the persistence
+  has three buttons, On, Off and Clear, beside a Length list. Clear also sets the heading's axes back to Auto, fits
+  them afresh without the last fit's hysteresis, and holds that fit; with By hand it only starts the picture again.
+- The window did not close when the main page closed. Edge gives `window.opener` as null once the opener is closed, so
+  the window took itself for one not opened from the main page: it closed once it relied instead on whether it had an
+  opener when it loaded, which it now keeps.
+- The panel's line showed the engine's reply "X-Y picture set" in place of the frames counted. It now counts the
+  frames once a picture of the settings in force has come, and shows the reply only until then.
+- Headless Edge opened the window 774 px wide rather than 980 px, and the heading's zoom buttons and two scale controls
+  overflowed the plot's panel, which then scrolled sideways. The X–Y window's heading now wraps onto a second line when
+  the window is narrow. The longer axis's box, "±0.0214 FS", did not fit its 9 characters; both boxes are 11 wide.
+- Two of the check's own measures were wrong. The newest trace can be newer than the newest picture (pictures come 10 a
+  second, traces up to 30), so a noisy sample may lie on a pixel that has no hit yet: the check now asks for 99 % of
+  the samples on lit pixels. The frames counted per second, read at the moments the check asked the window, were skewed
+  by pictures read some time after they came: they are now the slope of a straight line, by least squares, through the
+  pictures' arrivals.
+
+The last run passed every check (Table 165); the tone played 12.5 s. Figure 190 shows its picture. On held the
+axes at ±0.02 FS on the shorter axis, the 1-2-5 value just above the tone's fit, so the noise's peaks reach the edges;
+one press of + would give ±0.05 FS.
+
+*Table 165. The end-to-end check of the X–Y window on this computer (`xy_live_check.py`; the Surface's speakers and
+microphones at 48 kHz, a 1 kHz tone at −20 dBFS).*
+
+| Check | Measured | Expected |
+|---|---|---|
+| Each trace of a span of 10 ms | 480 points of 480 frames, not minima and maxima | Every frame (Eq. 276) |
+| Equal scales, silent | $8.18 \times 10^{-5}$ FS per pixel on both axes | One unit per pixel |
+| The heading in a window 774 px wide | The plots' section 432 px of content in 432 px | No sideways scroll |
+| The picture's size and X range | 340 by 318 for the settings' 340 by 318; $x_0 = -0.0213836$ FS, 340 columns of 0.000125786 FS | The settings' |
+| The brightest byte and the fade rate | 255; 2.7706 per second | 255; $\ln 255 / 2$ s $= 2.7706$ per second |
+| The axes held with the tone | One settings number over 3 s | No new start |
+| Frames counted per second | 48 049 at 48 000 Hz, from 31 pictures in 3 s | The input's rate, within 5 % |
+| The newest trace on lit pixels | 479 of 480 samples | At least 99 % |
+| A zoom | The new picture's $x_0 = -0.0106918$ FS, the view's left | The view |
+| Clear | 48 000 frames counted, then 4800; the axes fitted afresh and held at ±0.02 FS | Counted afresh; held |
+| Off | `state.xy_persist.on` false at the gateway | Off |
+| A reload of the main page | The window's traces came again, its message line empty | The window kept |
+| Page errors | None in either page | None |
+| The main page closed | The window closed itself within 5 s | Closed with it |
+
+![Figure 190](figures/xy_window_live_persistence.png)
+
+*Figure 190. The X–Y window in the end-to-end check: the Surface's two microphones recording a 1 kHz tone from its
+speakers, colour-graded by the engine from every frame of the last 2 s (297 600 frames counted since On) through
+viridis, on equal scales held at ±0.02 FS on the shorter axis, in a window 774 px wide. Screenshot:
+`frontend/checks/xy_live_check.py`.*
+
+The check does not cover an electrical loopback with a known figure: two tones 90° apart cabled from the E2x2's
+outputs to its inputs would draw a circle to check the picture against. Nor does it hide the main page's tab, which
+headless Edge does not do; that case is checked in `frontend/checks/page_logic_check.js`.

@@ -92,7 +92,7 @@
             <p id="xy-message" class="small msg-line-2 status-warning"></p>
         </div>
         <div class="panel">
-            <h2>Persistence<button type="button" class="info" id="xy-persist-about-i" data-info="xy-persist-about" aria-label="Information">&#xE946;</button><span id="xy-persist-about" class="info-pop" popover="manual">A colour-graded picture computed in the engine from every frame of the stream, not only the traces shown, and with no limit of time span: each interval between two frames adds to the pixels its line crosses, in proportion to the time the line spends in each, as on an analog oscilloscope. The picture covers the axes drawn. On holds the axes where they are (an axis on Auto takes the 1-2-5 value that holds its range), so that the picture builds up; a step, Auto pressed again, a zoom, another input or a new window size starts it again. Clear sets the heading's axes back to Auto, fits them to the trace, holds them there and starts the picture again; with By hand it starts the picture again over the ranges typed. Off ends it. A length fades a frame to 1/255 of a new one after that time; Infinite keeps every frame. Colouring: the Y input's colour, its opacity the square root of each pixel's share of the brightest, or a colour map, with pixels below a fifth of the brightest fading into the background.</span></h2>
+            <h2>Persistence<button type="button" class="info" id="xy-persist-about-i" data-info="xy-persist-about" aria-label="Information">&#xE946;</button><span id="xy-persist-about" class="info-pop" popover="manual">A colour-graded picture computed in the engine from every frame of the stream, not only the traces shown, and with no limit of time span: each interval between two frames adds to the pixels its line crosses, in proportion to the time the line spends in each, as on an analog oscilloscope. The picture covers the axes drawn. On holds the axes where they are (an axis on Auto takes the 1-2-5 value that holds its range), so that the picture builds up; a step, Auto pressed again, a zoom, another input or a new window size starts it again. Clear sets the heading's axes back to Auto, fits them to the trace, holds them there and starts the picture again; with By hand it starts the picture again over the ranges typed. Off ends it. A length fades a frame to 1/255 of a new one after that time; Infinite keeps every frame. Colouring: the Y input's colour, its opacity the square root of each pixel's share of the brightest, or a colour map, with pixels below a fifth of the brightest fading into the background. turbo, a rainbow, is lightest in the middle of its scale and dark at both ends, so that its most visited pixels do not look the brightest; the other maps grow steadily lighter.</span></h2>
             <div class="form">
                 <label for="xy-persist-length">Length</label>
                 <select id="xy-persist-length" data-persist>
@@ -114,6 +114,8 @@
                             <option value="magma">magma</option>
                             <option value="inferno">inferno</option>
                             <option value="cividis">cividis</option>
+                            <option value="plasma">plasma</option>
+                            <option value="turbo">turbo</option>
                         </select>
                     </div>
                 </div>
