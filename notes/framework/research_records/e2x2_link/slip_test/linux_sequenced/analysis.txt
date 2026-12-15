@@ -5,15 +5,37 @@
       kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
   3 2026-12-15T00:56:06  start sequenced  recorded 0.60 to 500.60 s  events at 1.85, 301.16, 347.24 s; steps in packets [2.0, 2.0, 3.0]
       kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
+  4 2026-12-15T01:04:52  start sequenced  recorded 0.60 to 500.60 s  events at 256.74 s; steps in packets [1.958]
+      kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
+  5 2026-12-15T01:13:37  start sequenced  recorded 0.58 to 500.58 s  events at 7.91, 16.71 s; steps in packets [2.0, 2.0]
+      kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
+  6 2026-12-15T01:22:23  start sequenced  recorded 0.59 to 500.59 s  events at 0.96, 72.30 s; steps in packets [2.042, 1.958]
+      kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
+  7 2026-12-15T01:31:08  start sequenced  recorded 0.61 to 500.61 s  events at 2.85, 117.97 s; steps in packets [1.958, 2.0]
+      kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
+  8 2026-12-15T01:39:54  start sequenced  recorded 0.57 to 500.57 s  events at 3.93, 118.50 s; steps in packets [2.125, 1.917]
+      kernel: capture's PCM started (line 8) before the playback's interface was set (line 14): True; playback's first transfers held for the capture: True; submitted at once: False
 
-SEQUENCED: 3 of 3 openings slipped (29 to 100 %); 6 events, 5 from 20 s on in 1442 opening-seconds; first event before 2 s in 1, before 10 s in 1; openings from 2026-12-15T00:38:35 to 2026-12-15T00:56:06
+SEQUENCED: 8 of 8 openings slipped (63 to 100 %); 15 events, 9 from 20 s on in 3845 opening-seconds; first event before 2 s in 2, before 10 s in 5; openings from 2026-12-15T00:38:35 to 2026-12-15T01:39:54
 FLAG: 0 of 8 openings slipped (0 to 37 %); 0 events, 0 from 20 s on in 3844 opening-seconds; first event before 2 s in 0, before 10 s in 0; openings from 2026-12-14T20:17:11 to 2026-12-14T21:18:25
 CONTROL: 8 of 8 openings slipped (63 to 100 %); 11 events, 10 from 20 s on in 3844 opening-seconds; first event before 2 s in 0, before 10 s in 0; openings from 2026-12-14T22:08:30 to 2026-12-14T23:10:57
+BASE500: 60 of 64 openings slipped (85 to 98 %); 94 events, 62 from 20 s on in 30756 opening-seconds; first event before 2 s in 19, before 10 s in 31; openings from 2026-12-14T01:41:23 to 2026-12-14T10:53:34
+BASE1200: 20 of 20 openings slipped (83 to 100 %); 29 events, 22 from 20 s on in 23611 opening-seconds; first event before 2 s in 2, before 10 s in 6; openings from 2026-12-14T11:43:26 to 2026-12-14T18:31:40
 
-openings that slipped, SEQUENCED 3 of 3 against FLAG 0 of 8: Fisher's exact test, two-sided, p = 0.00606
-openings that slipped, SEQUENCED 3 of 3 against CONTROL 8 of 8: Fisher's exact test, two-sided, p = 1
-events from 20 s on, SEQUENCED 5 in 1442 s against FLAG 0 in 3844 s: chance of 5 or more of the 5 in SEQUENCED's share 0.2727 = 0.00151
-SEQUENCED from 20 s on at Table 166's last fit (tau = 366.4 s, lam0 = 0.003773 per s; Eq. 275 per opening: lam0 tau (exp(-20/tau) - exp(-t_end/tau)) = 0.9564, 0.9564, 0.9564): 2.869 expected, 5 seen; Poisson chance of 5 or fewer 0.929, of 5 or more 0.163
+openings that slipped, SEQUENCED 8 of 8 against FLAG 0 of 8: Fisher's exact test, two-sided p = 0.000155, one-sided p = 7.77e-05
+openings that slipped, SEQUENCED 8 of 8 against CONTROL 8 of 8: Fisher's exact test, two-sided p = 1
+events from 20 s on, SEQUENCED 9 in 3845 s against FLAG 0 in 3844 s: chance of 9 or more of the 9 in SEQUENCED's share 0.5000 = 0.00195
+SEQUENCED from 20 s on at Table 166's last fit (tau = 366.4 s, lam0 = 0.003773 per s; Eq. 275 per opening: lam0 tau (exp(-20/tau) - exp(-t_end/tau)) = 0.9564, 0.9564, 0.9564, 0.9564, 0.9564, 0.9564, 0.9564, 0.9564): 7.651 expected, 9 seen; Poisson chance of 9 or fewer 0.759, of 9 or more 0.359
+  SEQUENCED from 20 to 100 s: 2.05 expected, 1 seen; Poisson chance of 1 or more 0.872, of 1 or fewer 0.392
+  SEQUENCED from 100 to the end: 5.60 expected, 8 seen; Poisson chance of 8 or more 0.203, of 8 or fewer 0.886
+
+The openings whose first event came early (Fisher's exact test, two-sided)
+  first event before 2 s: SEQUENCED 2 of 8 against the evening's flag and control runs pooled 0 of 16: p = 0.101
+  first event before 2 s: SEQUENCED 2 of 8 against BASE500, the night's 19 of 64: p = 1
+  first event before 2 s: SEQUENCED 2 of 8 against BASE1200, the day's 2 of 20: p = 0.555
+  first event before 10 s: SEQUENCED 5 of 8 against the evening's flag and control runs pooled 0 of 16: p = 0.00132
+  first event before 10 s: SEQUENCED 5 of 8 against BASE500, the night's 31 of 64: p = 0.71
+  first event before 10 s: SEQUENCED 5 of 8 against BASE1200, the day's 6 of 20: p = 0.2
 
 The events on the lattice of Eq. (270), t0 = 3.16 s, T = 11.5074 s
    118.81 s: k = 10, residual +0.576 s
@@ -22,5 +44,22 @@ The events on the lattice of Eq. (270), t0 = 3.16 s, T = 11.5074 s
      1.85 s: k = 0, residual -1.310 s
    301.16 s: k = 26, residual -1.195 s
    347.24 s: k = 30, residual -1.146 s
-  events after 10 s within 0.75 s of a lattice point: 2 of 5; a time at random lies so near with the chance 0.1304; 2 or more of 5 at random: p = 0.13
-  events after 10 s within 2.19 s of a lattice point: 4 of 5; a time at random lies so near with the chance 0.3806; 4 or more of 5 at random: p = 0.073
+   256.74 s: k = 22, residual +0.412 s
+     7.91 s: k = 0, residual +4.747 s
+    16.71 s: k = 1, residual +2.040 s
+     0.96 s: k = 0, residual -2.199 s
+    72.30 s: k = 6, residual +0.091 s
+     2.85 s: k = 0, residual -0.308 s
+   117.97 s: k = 10, residual -0.261 s
+     3.93 s: k = 0, residual +0.768 s
+   118.50 s: k = 10, residual +0.270 s
+  events after 10 s within 0.75 s of a lattice point: 6 of 10; a time at random lies so near with the chance 0.1304; 6 or more of 10 at random: p = 0.000643
+  events after 10 s within 2.19 s of a lattice point: 9 of 10; a time at random lies so near with the chance 0.3806; 9 or more of 10 at random: p = 0.0011
+
+The decaying rate lam0 exp(-t/tau) from 20 s on, fitted by slip_runs_compare.decay
+-- all without the flag: 500 s (64), 1200 s (20), control (8)
+both runs pooled from 20 s: 94 events in 58212 s; a decaying rate lam0 exp(-t/tau) fits best at tau = 366 s (95 % interval 260 to 581 s), lam0 = 0.00377 per s; against a constant rate the likelihood ratio is 34.6, p = 4e-09
+  Section 67's record (237.6 to 7972.1 s) at the fitted rate: lam0 tau (exp(-237.6/tau) - exp(-7972.1/tau)) = 0.72 slips expected, chance of none 0.485; over tau's interval 0.51 to 1.12 slips, chance of none 0.328 to 0.603
+-- the same and the sequenced start (8)
+both runs pooled from 20 s: 103 events in 62056 s; a decaying rate lam0 exp(-t/tau) fits best at tau = 374 s (95 % interval 267 to 589 s), lam0 = 0.00377 per s; against a constant rate the likelihood ratio is 35.3, p = 2.8e-09
+  Section 67's record (237.6 to 7972.1 s) at the fitted rate: lam0 tau (exp(-237.6/tau) - exp(-7972.1/tau)) = 0.75 slips expected, chance of none 0.473; over tau's interval 0.53 to 1.15 slips, chance of none 0.317 to 0.591

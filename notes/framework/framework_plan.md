@@ -14470,6 +14470,7 @@ the end of the stream rather than a slip; a further step, $+2$ frames at 9.62 s,
 | Linux, openings of 100 s (Section 70.4) | 12 | 6 | 11 | $2 \times 10^{-3}$ (0.75 s); $2 \times 10^{-4}$ (2.19 s) |
 | Windows (Section 72), including one step that ends a recording cut short | 4 | 3 | 3 | 0.008 (0.75 s); 0.16 (2.19 s) |
 | Linux, the control's 8 openings of 500 s, evening of 14 December (Section 74.8) | 11 | 8 | 11 | $1 \times 10^{-5}$ (0.75 s); $2 \times 10^{-5}$ (2.19 s) |
+| Linux, the sequenced start's 8 openings of 500 s, night of 14 to 15 December (Section 74.9) | 10 | 6 | 9 | $6 \times 10^{-4}$ (0.75 s); $1 \times 10^{-3}$ (2.19 s) |
 
 The lattice's origin is therefore the start of the streams, the same within about a second in every opening, in the
 runs of the evening of 13 December and of the night after, and under both systems, while the Windows steps are smaller
@@ -14720,6 +14721,7 @@ applies Eq. (275) to Section 67's record, 237.6 to 7972.1 s of its stream.*
 | 500 s (64) and the first 19 of 1200 s, Section 74.7 | 83 | 53 187 | 415, 283 to 713 | $3.40 \times 10^{-3}$ | Likelihood ratio 26.1, $p = 3.3 \times 10^{-7}$ | 0.80, 0.45 |
 | The same and the control (8) | 93 | 57 031 | 373, 262 to 600 | $3.74 \times 10^{-3}$ | Likelihood ratio 32.7, $p = 1.1 \times 10^{-8}$ | 0.74, 0.48 |
 | All without the flag: 500 s (64), 1200 s (20), control (8) | 94 | 58 212 | 366, 260 to 581 | $3.77 \times 10^{-3}$ | Likelihood ratio 34.6, $p = 4 \times 10^{-9}$ | 0.72, 0.49 |
+| The same and the sequenced start (8), night of 14 to 15 December (Section 74.9) | 103 | 62 056 | 374, 267 to 589 | $3.77 \times 10^{-3}$ | Likelihood ratio 35.3, $p = 3 \times 10^{-9}$ | 0.75, 0.47 |
 
 **The lattice holds.** Placed on the lattice of Eq. (270), fitted about 20 h earlier, 8 of the control's 11 events lie
 within its rms residual of 0.75 s and all 11 within its largest residual of 2.19 s (Table 154), which times at random
@@ -14737,7 +14739,46 @@ $p = 0.008$) and 6 of the afternoon's 20, and the flag's run of the same evening
 seconds therefore thinned over the day: within 2 s, 19 of 64 openings slipped in the night, 2 of 20 in the afternoon
 and none of the evening's 16, with the flag or without it. In the control the first slips came later instead, from 16
 to 118 s. What changed through the day is not recorded; the evening's runs followed a fresh detection of the device
-and ran with the driver's debug messages on (Section 75.12).
+and ran with the driver's debug messages on (Section 75.12). In the next night, with the engine's sequenced start,
+the slips of the first seconds came back (Section 74.9).
+
+### 74.9 The sequenced start's openings added: the decay and the lattice hold, and the first seconds slipped again
+
+The sequenced start's run of Section 75.13, 8 openings of 500 s in the night of 14 to 15 December from 00:38, with the
+playback-first flag cleared and the engine starting the capture first, gives the decay of Section 74.7 and the lattice
+of Section 74.2 eight more openings they were not fitted to; Section 75.13 shows that they slipped as the control's did.
+`scripts_archive/e2x2_rate/slip_sequenced_compare.py` and `slip_lattice.py` read them (outputs and data in
+`research_records/e2x2_link/slip_test/linux_sequenced/`).
+
+**The decay holds.** From 20 s on the run had 9 events in 3845 opening-seconds, where Eq. (275) at Table 166's fit
+with every opening without the flag gives 7.65, and 9 or more come with the chance 0.36 (Section 75.13). Fitted again by
+maximum likelihood with these openings added (`slip_runs_compare.py`, `decay`, unchanged), the rate gives
+$\tau = 374$ s (95 % interval 267 to 589 s) and $\lambda_0 = 3.77 \times 10^{-3}$ per s, against 366 s before, and the
+case against a constant rate grows slightly, to $p = 3 \times 10^{-9}$ (Table 166, last row). Section 67's record would
+then have held 0.75 slips, with the chance 0.47 of none, nearly as before.
+
+**The lattice holds.** Placed on the lattice of Eq. (270), fitted to the openings of 500 s a day earlier, the run's 10
+events after 10 s lie, in the order of the openings, $+0.58$, $+0.44$, $+3.09$, $-1.20$, $-1.15$, $+0.41$, $+2.04$,
+$+0.09$, $-0.26$ and $+0.27$ s from their nearest lattice points: 6 within the fit's rms residual of 0.75 s and 9
+within its largest residual of 2.19 s (Table 154). A time at random lies so near with the chances
+$2 \times 0.75 / 11.5074 = 0.130$ and $2 \times 2.19 / 11.5074 = 0.381$, and 6 or more of 10, or 9 or more of 10, come
+with the binomial chances $6 \times 10^{-4}$ and $1 \times 10^{-3}$. Three events, at 117.97, 118.50 and 118.81 s in
+three openings, fall on the same lattice point $k = 10$, where the control's second opening slipped at 118.29 s. Fitted
+alone, the run's events are too few for the scan over periods of Section 74.2: the Rayleigh statistic (Eq. 269) peaks
+at 7.670 s with $R = 0.803$ and at 11.490 s with $R = 0.801$, and 287 of 2000 sets of random times reached 0.803, so
+the run alone picks out no period ($p = 0.14$). The peak at 7.670 s is two thirds of the lattice's period,
+$2 \times 11.5074 / 3 = 7.672$ s: 8 of the 10 events lie at even indices $k$ of Eq. (270), and at even $k$ the times
+$t_0 + kT = t_0 + (3k/2)(2T/3)$ lie whole multiples of $2T/3$ from $t_0$.
+
+**The first seconds slipped again.** Five of the run's 8 openings slipped within 10 s and two within 2 s, at 0.96 to
+7.91 s, within the range of the start-up slips of Sections 74.2 and 74.6, 0.59 to 6.92 s, but for the last. Through
+the two days without the flag, the openings whose first event came within 10 s went from 31 of 64 in the night of 13
+to 14 December (01:41 to 10:53) and 6 of 20 in the afternoon (11:43 to 18:31, Table 163) to none of the evening's 16
+and then 5 of 8 in the next night, which differs from the evening ($p = 0.0013$, Section 75.13) but not from the first
+night ($p = 0.71$) or the afternoon ($p = 0.20$); within 2 s they went from 19 of 64 to 2 of 20, none of 16 and
+2 of 8. The slips of the first seconds thus came and went with the hour, or with something that changed with it,
+unless the capture-first start brought them back in the one night it ran; a run with both streams started together
+in a night would tell the two apart.
 
 ## 75. How the E2x2's samples cross USB, and where its playback slip can come from
 
@@ -15178,7 +15219,9 @@ either, so the flag did not remove these early slips; it removed the later ones.
 
 *Figure 185. The share of the slip test's openings on the E2x2 at 192 kHz under Linux that had slipped by each time
 after the streams started, from each opening's first event, for the openings of 500 s and of 1200 s without the
-playback-first flag (the latter over their first 500 s) and for the 8 openings with it (Table 163). Script:
+playback-first flag (the latter over their first 500 s), for the 8 openings with it (Table 163), for the control of
+Section 75.12, the same evening without the flag, and for the 8 openings of Section 75.13, the night after without the
+flag, with the engine starting the capture first (Table 167). Script:
 `scripts_archive/e2x2_rate/fig_slip_playback_first.py`; data: `research_records/e2x2_link/slip_test/`.*
 
 The flag was not the only change. The E2x2 was detected afresh just before the run, and the records of the runs
@@ -15340,60 +15383,68 @@ each printed "the capture delivered its first frames after 3 ms; the output open
 output's, and a start with `--start-together` printed both streams' lines and then "both streams opened; they start
 together". Each ran for 5 s and stopped cleanly, leaving no engine and no shared memory behind.
 
-The user ran the slip test with the sequenced start and the kernel's flag cleared, openings of 500 s at 192 kHz as in
-the control, starting at 00:38, 79 minutes after the control ended, and decided on its first two openings. Table 167
-gives the first three, copied while the run went on, beside the evening's two runs, as
+The user ran the slip test with the sequenced start and the kernel's flag cleared, 8 openings of 500 s at 192 kHz as in
+the control, from 00:38 to 01:48, starting 79 minutes after the control ended. The user decided to revert the change
+after the first two openings; the run went on to its end, and Table 167 gives all 8 beside the evening's two runs, as
 `scripts_archive/e2x2_rate/slip_sequenced_compare.py` reads them (outputs and data in
-`research_records/e2x2_link/slip_test/linux_sequenced/`).
+`research_records/e2x2_link/slip_test/linux_sequenced/`). Figure 185 shows them beside the other runs, and Section 74.9
+adds them to the decay and the lattice.
 
 *Table 167. The slip test on the E2x2 at 192 kHz under Linux, openings of 500 s on the evening of 14 December and in the
 night that followed, with the kernel's playback-first flag set or cleared and the engine starting both streams together
 or the capture first. Events are merged across inputs; those from 20 s on are counted with the opening-seconds they
-came in. The times are the openings' starts.*
+came in. The times are those at which the first and the last opening started.*
 
-| Run | Kernel's flag | Engine's start | Openings that slipped | Events | Events from 20 s on, in opening-seconds |
-|---|---|---|---|---|---|
-| The flag's (Section 75.11), 20:17 to 21:18 | Set | Together | 0 of 8 | 0 | 0 in 3844 |
-| The control (Section 75.12), 22:08 to 23:11 | Cleared | Together | 8 of 8 | 11 | 10 in 3844 |
-| The sequenced start, 00:38 to 00:56 | Cleared | Capture first | 3 of 3 | 6 | 5 in 1442 |
+| Run | Kernel's flag | Engine's start | Openings that slipped | Events | Events from 20 s on, in opening-seconds | First event before 2 s | First event before 10 s |
+|---|---|---|---|---|---|---|---|
+| The flag's (Section 75.11), 20:17 to 21:18 | Set | Together | 0 of 8 | 0 | 0 in 3844 | 0 | 0 |
+| The control (Section 75.12), 22:08 to 23:11 | Cleared | Together | 8 of 8 | 11 | 10 in 3844 | 0 | 0 |
+| The sequenced start, 00:38 to 01:40 | Cleared | Capture first | 8 of 8 | 15 | 9 in 3845 | 2 | 5 |
 
-**The sequenced start slipped as the control did.** All three openings slipped: the first at 118.81 s by 2 packets and
-at 463.89 s by 4, the second at 339.96 s by 2, and the third at 1.85 s and 301.16 s by 2 and at 347.24 s by 3, each
-step with a run of zeros as long as the step on all three inputs, and none with an event of the engine's own, as in
-the control. Against the flag's run the difference is clear in both counts. Of the 11 openings of the two runs, the 3
-that slipped all fall among the sequenced start's 3 with the hypergeometric chance (Fisher's exact test; every other
-table with these margins is more likely, so the two-sided value is the same)
+**The sequenced start slipped as the control did.** All 8 openings slipped, with 15 events: 13 steps of about two
+packets (46 to 51 frames), one of three and one of four, each with a run of zeros as long as the step on all three
+inputs, and none with an event of the engine's own, as in the control. Against the flag's run, 8 of 8 openings against
+0 of 8 would come from equal shares with the chance (Fisher's exact test, one-sided as for the control in Section 75.12)
 
 $$
-p = \frac{\binom{3}{3}\binom{8}{0}}{\binom{11}{3}} = \frac{1}{165} = 0.0061 .
+p = \frac{\binom{8}{8}\binom{8}{0}}{\binom{16}{8}} = \frac{1}{12\,870} = 7.8 \times 10^{-5} ,
 $$
 
-Counted by events from 20 s on, with one rate for both runs each event falls in the sequenced start's share of the
-opening-seconds, $1442 / (1442 + 3844) = 0.273$, so that all 5 fall there with the chance $0.273^5 = 0.0015$. Against
-the control the sequenced start does not differ, 3 of 3 openings against 8 of 8 ($p = 1$). At the decaying rate of
-Eq. (274) as Table 166's last row fits it, $\lambda_0 = 3.773 \times 10^{-3}$ per s and $\tau = 366.4$ s, Eq. (275)
-gives for one opening from $t_a = 20$ s to its end at $t_b = 500.6$ s
+and from 20 s on the two runs recorded the same opening-seconds, 3845 and 3844, with 9 events against none, which equal
+rates would give with the chance $0.5^9 = 0.0020$. Against the control the sequenced start does not differ, 8 of 8
+openings against 8 of 8 ($p = 1$). At the decaying rate of Eq. (274) as Table 166's last row fits it,
+$\lambda_0 = 3.773 \times 10^{-3}$ per s and $\tau = 366.4$ s, Eq. (275) gives for one opening from $t_a = 20$ s to its
+end at $t_b = 500.6$ s
 
 $$
 \mu = 3.773 \times 10^{-3} \times 366.4 \times \left( e^{-20/366.4} - e^{-500.6/366.4} \right)
     = 1.3824 \times (0.9469 - 0.2551) = 0.956 ,
 $$
 
-and $3 \times 0.956 = 2.87$ for the three. Five events or more come with the Poisson chance 0.16, so the sequenced
-start slipped at the rate of the openings without the flag. Its third opening slipped at 1.85 s, which none of the
-evening's 16 openings had done within 10 s (Section 74.8). If one of the 19 openings slips so early, it is one of the
-sequenced start's 3 with the chance $3/19 = 0.16$, too likely to say that the start brought the slips of the first
-seconds back.
+and $8 \times 0.956 = 7.65$ for the eight. Nine events or more come with the Poisson chance 0.36; from 20 to 100 s the
+run had 1 event against 2.05, and from 100 s on 8 against 5.60. The sequenced start slipped at the rate of the openings
+without the flag.
 
-On the lattice of Eq. (270), $t_0 = 3.16$ s and $T = 11.5074$ s, the five events after 10 s lie $+0.58$, $+0.44$,
-$+3.09$, $-1.20$ and $-1.15$ s from their nearest lattice points: 2 within the fit's rms residual of 0.75 s and 4 within
-its largest residual of 2.19 s. Times at random lie within these with the chances $2 \times 0.75 / 11.5074 = 0.130$
-and $2 \times 2.19 / 11.5074 = 0.381$ each, and 2 or more of 5, or 4 or more of 5, come with the binomial chances 0.13
-and 0.073. The control's 11 events lay 8 within 0.75 s and all within 2.19 s (Section 74.8); five events are too few to
-tell whether the sequenced start moved the lattice or loosened it.
+**Its first seconds slipped as in the night before.** Five of the 8 openings slipped within 10 s, at 0.96, 1.85, 2.85,
+3.93 and 7.91 s, two of them within 2 s, where none of the evening's 16 openings had, with the flag or without it. That
+the 5 openings of the 24 whose first event came so early all lie among the sequenced start's 8 has the chance
 
-**What the kernel's lines show.** In each of the three openings the capture's endpoint 0x81 was opened, its interface
-2:1 set, its 12 transfers submitted and its PCM started ("2:1 Start Capture PCM") before the playback's endpoint 0x1 was
+$$
+p = \frac{\binom{8}{5}\binom{16}{0}}{\binom{24}{5}} = \frac{56}{42\,504} = 0.0013 ,
+$$
+
+the two-sided value too, since every other table with these margins is more likely; within 2 s, 2 of 8 against none of
+16 give $p = 0.10$. Against the night of 13 to 14 December, when 31 of 64 openings slipped within 10 s and 19 within
+2 s (Table 163), the sequenced start does not differ ($p = 0.71$ and $p = 1$). The run came at night like that one, and
+no run with both streams started together was made in the same night, so these openings cannot tell whether the
+capture-first start or the hour brought the slips of the first seconds back (Section 74.9).
+
+The later events lie on the lattice of Section 74.2: placed on Eq. (270), fitted a day earlier, 6 of the 10 after 10 s
+lie within its rms residual of 0.75 s and 9 within its largest residual of 2.19 s, which times at random would do with
+the chances $6 \times 10^{-4}$ and $1 \times 10^{-3}$ (Table 154, Section 74.9).
+
+**What the kernel's lines show.** In each of the 8 openings the capture's endpoint 0x81 was opened, its interface 2:1
+set, its 12 transfers submitted and its PCM started ("2:1 Start Capture PCM") before the playback's endpoint 0x1 was
 opened and its interface 1:1 set, so the start went as designed. The playback's start then submitted no transfer ("No
 URB submission due to implicit fb sync"), as in the control, where with the flag "12 URBs submitted for EP 0x1" follows
 (Section 75.11). Starting the capture first therefore changed when the playback's interface was set, but not that the

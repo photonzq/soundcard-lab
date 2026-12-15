@@ -1,0 +1,34 @@
+research_records/e2x2_link/slip_test/linux_sequenced/slip_results_sequenced.jsonl: 8 openings recorded from 0.57 to 500.6 s; 8 slipped; 15 events (15 steps as the test lists them); first opening 2026-12-15T00:38:35, last 2026-12-15T01:39:54
+event sizes (frames: count): {'+-96': 1, 46: 1, 47: 3, 48: 7, 49: 1, 51: 1, 72: 1}
+events per opening (count: openings): {0: 0, 1: 2, 2: 5, 3: 1, 4: 0, 5: 0}
+events per second in spans after the streams started:
+    0.5 to     2 s:   2 in     11.3 s = 0.17749 per s
+    2.0 to     5 s:   2 in     24.0 s = 0.08333 per s
+    5.0 to    10 s:   1 in     40.0 s = 0.02500 per s
+   10.0 to    20 s:   1 in     80.0 s = 0.01250 per s
+   20.0 to    50 s:   0 in    240.0 s = 0.00000 per s
+   50.0 to   100 s:   1 in    400.0 s = 0.00250 per s
+  100.0 to   200 s:   3 in    800.0 s = 0.00375 per s
+  200.0 to   300 s:   1 in    800.0 s = 0.00125 per s
+  300.0 to   400 s:   3 in    800.0 s = 0.00375 per s
+  400.0 to   500 s:   1 in    800.0 s = 0.00125 per s
+  500.0 to   501 s:   0 in      4.7 s = 0.00000 per s
+  from 20 s on: 9 in 3845 s = 0.00234 per s
+lattice: 10 events after 10 s; R(T) peaks at T = 7.670 s with R = 0.803; times at random give about 1/sqrt(N) = 0.316
+  the highest separate peaks: 7.670 s: 0.803, 11.490 s: 0.801, 9.155 s: 0.765, 20.390 s: 0.722, 45.130 s: 0.715
+  Monte Carlo, 2000 sets of 10 uniform times over the openings' spans, the same scan: its maximum reached 0.803 in 287 sets; median of the maxima 0.727, 99th percentile 0.909, largest 0.966
+  least-squares lattice: t0 = 2.757 +- 0.511 s, T = 7.6740 +- 0.0155 s (one standard error); residuals rms 0.789 s, median |r| 0.716 s, largest |r| 1.398 s; k from 2 to 60
+  residual against k: slope -0.0 ms per k; mean residual +0.000 s
+  events up to 10 s: 5, from 0.96 to 7.91 s (lattice point k = 0 at 2.76 s)
+  lattice phase of the events, ten bins from -0.5 to +0.5 of a period: [0, 0, 0, 3, 1, 5, 1, 0, 0, 0]
+  every event after T_MIN:
+    opening   1:  118.810 s,  +48 frames on 3 inputs, k =  15, residual +0.943 s
+    opening   1:  463.895 s,  +96 frames on 3 inputs, k =  60, residual +0.696 s
+    opening   2:  339.964 s,  +48 frames on 3 inputs, k =  44, residual -0.450 s
+    opening   3:  301.157 s,  +48 frames on 3 inputs, k =  39, residual -0.887 s
+    opening   3:  347.236 s,  +72 frames on 3 inputs, k =  45, residual -0.852 s
+    opening   4:  256.735 s,  +47 frames on 3 inputs, k =  33, residual +0.735 s
+    opening   5:   16.707 s,  +48 frames on 3 inputs, k =   2, residual -1.398 s
+    opening   6:   72.295 s,  +47 frames on 3 inputs, k =   9, residual +0.472 s
+    opening   7:  117.973 s,  +48 frames on 3 inputs, k =  15, residual +0.106 s
+    opening   8:  118.504 s,  +46 frames on 3 inputs, k =  15, residual +0.637 s
