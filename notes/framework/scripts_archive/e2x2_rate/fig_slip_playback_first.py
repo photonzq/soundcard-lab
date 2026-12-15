@@ -2,10 +2,13 @@
 192 kHz under Linux that had slipped by each time after the streams started (each opening's first event; steps on
 different inputs within 0.1 s whose sizes agree modulo the tone's period are one event, as in slip_lattice.py), for the
 openings of 500 s and of 1200 s without the playback-first flag (the latter over their first 500 s) and for the
-openings with it. The numbers in the side panel come from slip_playback_first.py's analysis.json. The plot follows the
-plotting note (Arial, the palette, legend and notes outside the axes, 600 dpi PNG and PDF).
+openings with it; with --control, also the control run of Section 75.12 (the same evening, the flag cleared). The
+numbers in the side panel come from slip_playback_first.py's analysis.json and, with --control-json, from
+slip_control_compare.py's. The plot follows the plotting note (Arial, the palette, legend and notes outside the axes,
+600 dpi PNG and PDF).
 
-    python fig_slip_playback_first.py FLAG_RESULTS BASE500_RESULTS BASE1200_RESULTS ANALYSIS_JSON"""
+    python fig_slip_playback_first.py FLAG_RESULTS BASE500_RESULTS BASE1200_RESULTS ANALYSIS_JSON
+        [--control CONTROL_RESULTS --control-json CONTROL_ANALYSIS_JSON]"""
 import json
 import sys
 from pathlib import Path
@@ -68,15 +71,21 @@ def main():
     configure_plot_style()
     flag, b500, b1200 = (first_events(p) for p in sys.argv[1:4])
     res = json.loads(Path(sys.argv[4]).read_text(encoding="utf-8"))
+    control = first_events(sys.argv[sys.argv.index("--control") + 1]) if "--control" in sys.argv else None
+    cres = (json.loads(Path(sys.argv[sys.argv.index("--control-json") + 1]).read_text(encoding="utf-8"))
+            if "--control-json" in sys.argv else None)
     fig = plt.figure(figsize=(4.2 + 2.3, 3.24), constrained_layout=True)
     ax, notes = fig.subplots(1, 2, width_ratios=[4.2, 2.3])
     notes.axis("off")
     t = np.geomspace(0.5, T_END, 2000)
-    for firsts, color, style, label in (
-            (b500, COLORS["primary"], "-", f"Without the flag, openings of 500 s ({len(b500)})"),
-            (b1200, COLORS["neutral"], (0, (5, 2)), f"Without the flag, openings of 1200 s ({len(b1200)}),\n"
-                                                     "their first 500 s"),
-            (flag, COLORS["cool_accent"], "-", f"Playback first ({len(flag)})")):
+    curves = [(b500, COLORS["primary"], "-", f"Without the flag, openings of 500 s ({len(b500)})"),
+              (b1200, COLORS["neutral"], (0, (5, 2)), f"Without the flag, openings of 1200 s ({len(b1200)}),\n"
+                                                      "their first 500 s")]
+    if control is not None:  # the control of Section 75.12: the same evening, the flag cleared
+        curves.append((control, COLORS["warm_accent"], "-", f"Control, the same evening without\nthe flag "
+                                                            f"({len(control)})"))
+    curves.append((flag, COLORS["cool_accent"], "-", f"Playback first ({len(flag)})"))
+    for firsts, color, style, label in curves:
         f = np.array([x for x in firsts if x is not None and x <= T_END])
         share = np.array([(f <= x).sum() for x in t]) / len(firsts) * 100
         ax.step(t, share, where="post", color=color, linestyle=style, linewidth=1.5, label=label)
@@ -100,7 +109,10 @@ def main():
         f"{sum(tests['fisher_slipped_vs_both']['table'][1])} without the flag:",
         "Fisher's exact test, $p$ = " + fmt_sci(tests["fisher_slipped_vs_both"]["p_one_sided"]),
         f"Events in {fl['recorded_s']:.0f} s: {fl['events']}, against {rate['expected_flag']:.2f}",
-        "at the 500 s run's rate, $p$ = " + fmt_sci(rate["p"]) + " (Eq. 285)"])
+        "at the 500 s run's rate, $p$ = " + fmt_sci(rate["p"]) + " (Eq. 285)"] + ([
+        f"Control: {cres['runs']['CONTROL']['slipped']} of {cres['runs']['CONTROL']['openings']} slipped; "
+        "against the flag,",
+        "Fisher's exact test, $p$ = " + fmt_sci(cres["tests"]["flag_vs_control_openings"])] if cres else []))
     notes.annotate(text, xy=(0.0, 0.0), xycoords=leg, xytext=(0, -10), textcoords="offset points", ha="left",
                    va="top", linespacing=1.5)
     FIG.mkdir(exist_ok=True)

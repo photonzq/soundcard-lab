@@ -14469,6 +14469,7 @@ the end of the stream rather than a slip; a further step, $+2$ frames at 9.62 s,
 |---|---|---|---|---|
 | Linux, openings of 100 s (Section 70.4) | 12 | 6 | 11 | $2 \times 10^{-3}$ (0.75 s); $2 \times 10^{-4}$ (2.19 s) |
 | Windows (Section 72), including one step that ends a recording cut short | 4 | 3 | 3 | 0.008 (0.75 s); 0.16 (2.19 s) |
+| Linux, the control's 8 openings of 500 s, evening of 14 December (Section 74.8) | 11 | 8 | 11 | $1 \times 10^{-5}$ (0.75 s); $2 \times 10^{-5}$ (2.19 s) |
 
 The lattice's origin is therefore the start of the streams, the same within about a second in every opening, in the
 runs of the evening of 13 December and of the night after, and under both systems, while the Windows steps are smaller
@@ -14662,9 +14663,12 @@ $\lambda_0 = 3.40 \times 10^{-3}$ per s, and describes the events far better tha
 ![Figure 177](figures/framework_e2x2_slip_decay.png)
 
 *Figure 177. Slips per second of the slip test on the E2x2 at 192 kHz under Linux, in spans after the streams started,
-for the 64 openings of 500 s and the 19 of 1200 s (Section 74.7), each with Garwood's 95 % interval, and the decaying
-rate of Eq. (274) fitted to both. A span is drawn for a run only where its openings recorded nearly all of it. Script:
-`scripts_archive/e2x2_rate/fig_slip_decay.py`; data: `research_records/e2x2_link/slip_test/`.*
+for the 64 openings of 500 s and the 19 of 1200 s (Section 74.7) and the control's 8 openings of 500 s (Section 74.8),
+each with Garwood's 95 % interval; dashed, the decaying rate of Eq. (274) fitted to the first two runs; solid, the same
+rate fitted to every opening without the playback-first flag, the control's included (Table 166). A span is drawn for a
+run only where its openings recorded nearly all of it; two of the control's bars reach beyond the axis, to the values
+the side panel gives. Script: `scripts_archive/e2x2_rate/fig_slip_decay.py`; data:
+`research_records/e2x2_link/slip_test/`.*
 
 At this rate Section 67's record, from $t_a = 237.6$ s to $t_b = 7972.1$ s of its stream, would have held
 
@@ -14689,6 +14693,51 @@ fixed alignment for longer than a few minutes, soon after the streams open, ther
 that starts 15 minutes after the streams opened meets about $\lambda(900\ \mathrm{s}) \times 3600\ \mathrm{s} =
 3.40 \times 10^{-3} \times e^{-900/415} \times 3600 = 1.4$ slips in the following hour, and fewer later if the decay
 continues.
+
+### 74.8 The control's openings added: the decay and the lattice hold, and the first seconds changed
+
+The control run of Section 75.12, 8 openings of 500 s on the evening of 14 December with the playback-first flag
+cleared, gives the decay of Section 74.7 and the lattice of Section 74.2 openings they were not fitted to.
+`scripts_archive/e2x2_rate/slip_control_compare.py` and `slip_lattice.py` read them (outputs and data in
+`research_records/e2x2_link/slip_test/linux_control/`).
+
+**The decay holds.** From 20 s on the control had 10 events in 3844 opening-seconds. Eq. (275), applied to each opening
+from 20 s to its end with Section 74.7's $\lambda_0 = 3.40 \times 10^{-3}$ per s and $\tau = 415$ s, gives 7.37 events,
+and 10 or more come with the chance 0.21. Fitted again by maximum likelihood as in Section 74.7 (`slip_runs_compare.py`,
+`decay`, unchanged), the openings without the flag give Table 166: with the control added, $\tau = 373$ s, and with the
+20th opening of 1200 s as well, $\tau = 366$ s (95 % interval 260 to 581 s), inside Section 74.7's interval, while the
+case against a constant rate grows from $p = 3.3 \times 10^{-7}$ to $p = 4 \times 10^{-9}$. Figure 177 shows the
+control's rates and the new fit beside the old one. The shorter time constant comes from the start of the control's
+openings: from 20 to 100 s it had 6 events where Section 74.7's rate gives 1.88 (a chance of 0.013 for 6 or more), and
+from 100 s on 4 against 5.49.
+
+*Table 166. The decaying rate $\lambda_0 e^{-t/\tau}$ of Eq. (274) fitted from 20 s on to the openings without the
+playback-first flag by maximum likelihood, with $\tau$'s 95 % interval from the profile likelihood; the last column
+applies Eq. (275) to Section 67's record, 237.6 to 7972.1 s of its stream.*
+
+| Openings | Events from 20 s | Opening-seconds from 20 s | $\tau$ (s), 95 % interval | $\lambda_0$ (per s) | Against a constant rate | Section 67's record: expected, chance of none |
+|---|---|---|---|---|---|---|
+| 500 s (64) and the first 19 of 1200 s, Section 74.7 | 83 | 53 187 | 415, 283 to 713 | $3.40 \times 10^{-3}$ | Likelihood ratio 26.1, $p = 3.3 \times 10^{-7}$ | 0.80, 0.45 |
+| The same and the control (8) | 93 | 57 031 | 373, 262 to 600 | $3.74 \times 10^{-3}$ | Likelihood ratio 32.7, $p = 1.1 \times 10^{-8}$ | 0.74, 0.48 |
+| All without the flag: 500 s (64), 1200 s (20), control (8) | 94 | 58 212 | 366, 260 to 581 | $3.77 \times 10^{-3}$ | Likelihood ratio 34.6, $p = 4 \times 10^{-9}$ | 0.72, 0.49 |
+
+**The lattice holds.** Placed on the lattice of Eq. (270), fitted about 20 h earlier, 8 of the control's 11 events lie
+within its rms residual of 0.75 s and all 11 within its largest residual of 2.19 s (Table 154), which times at random
+would do with the chances $1 \times 10^{-5}$ and $2 \times 10^{-5}$. Fitted alone, the control's events put the
+Rayleigh statistic's peak (Eq. 269) at 11.530 s with $R = 0.956$, which none of 2000 sets of random times reached, and
+give the least-squares lattice $t_0 = 3.52 \pm 0.27$ s and $T = 11.5298 \pm 0.0191$ s, one standard error, with
+residuals of 0.55 s rms. Its period lies 1.3 standard errors from the night's 64 openings, $11.5022 \pm 0.0085$ s, and
+2.2 from the afternoon's 19, $11.4844 \pm 0.0081$ s (Table 156), so over the day the period stayed within 0.045 s,
+0.4 %. By Eq. (271), $\delta = 125\ \mu\mathrm{s} / T$ then ranged from
+$125 \times 10^{-6} / 11.5298 = 1.0841 \times 10^{-5}$ to $125 \times 10^{-6} / 11.4844 = 1.0884 \times 10^{-5}$, within
+0.04 ppm.
+
+**The first seconds changed.** No control opening slipped within 10 s, against 31 of the night's 64 (one-sided
+$p = 0.008$) and 6 of the afternoon's 20, and the flag's run of the same evening had none either. The slips of the first
+seconds therefore thinned over the day: within 2 s, 19 of 64 openings slipped in the night, 2 of 20 in the afternoon
+and none of the evening's 16, with the flag or without it. In the control the first slips came later instead, from 16
+to 118 s. What changed through the day is not recorded; the evening's runs followed a fresh detection of the device
+and ran with the driver's debug messages on (Section 75.12).
 
 ## 75. How the E2x2's samples cross USB, and where its playback slip can come from
 
@@ -15122,7 +15171,8 @@ with $T_\mathrm{b}$ and $T_\mathrm{p}$ the opening-seconds recorded without and 
 $T_\mathrm{b} = 32\,000$ s and $T_\mathrm{p} = 4000$ s, $P_0 = (32\,000 / 36\,000)^{94} = 1.6 \times 10^{-5}$, where
 that rate would have given $94 \times 4000 / 32\,000 = 11.75$ events. The early slips are gone as well: 31 of the 64
 openings without the flag slipped within 10 s and none of the 8 with it ($p = 0.008$); within 2 s, 19 of 64 against
-none ($p = 0.074$).
+none ($p = 0.074$). The control of Section 75.12, run the same evening without the flag, had no slip within 10 s
+either, so the flag did not remove these early slips; it removed the later ones.
 
 ![Figure 185](figures/framework_e2x2_playback_first.png)
 
@@ -15204,14 +15254,15 @@ underflows of the input stream at its start at the highest rate (3.3.0); a zero-
 underflow (4.0.0); and the input buffer's size and its exit from underflow (4.1.0). Which of these fixes the E2x2's
 firmware V1.13 carries is not public.
 
-For the E2x2 this is the first lever that works, pending the control. Which to use is the user's choice:
+For the E2x2 this is the first lever that works, and the control of Section 75.12 confirms it for the slips after the
+first seconds. Which to use is the user's choice:
 
 - The flag kept on the Linux computer, as an option of `snd-usb-audio` in a file under `/etc/modprobe.d`; it acts on
   152a:8752 only, and stays set there until it is removed.
 - The program's own start in the order of the pages, the capture first and the playback later. It needs no change to
   the system, but a test of its own: the two-hour record suggests it without showing it.
-- A quirk entry for 152a:8752 proposed for Linux, like the Behringer's (Section 75.8), once the control confirms the
-  flag.
+- A quirk entry for 152a:8752 proposed for Linux, like the Behringer's (Section 75.8), now that the control has
+  confirmed the flag (Section 75.12).
 
 ### 75.12 The control: the same openings with the flag removed and the E2x2 detected afresh
 
@@ -15237,8 +15288,22 @@ line 1598 [U20]). Five more such starts came at 22:07:44, within the second in w
 
 If the slips come back at the share of the run of 500 s, 60 of 64 openings, the 8 openings hold on average
 $8 \times 60 / 64 = 7.5$ that slip, and the flag is what removed them. If they stay away, the fresh detection or another
-change of the evening explains Section 75.11's run, and the flag does not. The results go to
-`research_records/e2x2_link/slip_test/linux_control/` when they are copied from the computer.
+change of the evening explains Section 75.11's run, and the flag does not. The results are in
+`research_records/e2x2_link/slip_test/linux_control/`, with the output of
+`scripts_archive/e2x2_rate/slip_control_compare.py`.
+
+The slips came back. All 8 openings slipped, with 11 events from 16.06 s on, where the flag's run, on the same evening
+after the same detection, had none: 0 of 8 against 8 of 8 has the chance $p = 7.8 \times 10^{-5}$ (Fisher's exact
+test, one-sided), and from 20 s on the two runs recorded the same 3844 opening-seconds, with 0 events against 10, which
+equal rates would give with the chance $0.5^{10} = 0.001$. The flag, not the fresh detection, removed these slips. They
+are of the kind seen before: 8 of the 11 are steps of about two packets, the others of three, four and minus three
+packets, each with a run of zeros on the inputs; they lie on the lattice of Section 74.2, and from 100 s on they come at
+the rate of Section 74.7 (Section 74.8). Figure 185 shows the control beside the other runs.
+
+Neither evening run slipped within the first 10 s, however, where 31 of the night's 64 openings had. The slips of the
+first seconds had already thinned in the afternoon's run (Table 156), so their absence in the flag's run is not the
+flag's doing (Section 75.11). The control's first slips came instead between 16 and 118 s, 6 of its events from 20 to
+100 s where the rate of Section 74.7 gives 1.88 (Section 74.8).
 
 
 ## 76. The X–Y display: one input against another, in a window of its own

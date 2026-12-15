@@ -170,8 +170,11 @@ def main():
     print(f"  residual against k: slope {np.polyfit(k, res, 1)[0] * 1e3:+.1f} ms per k; mean residual "
           f"{res.mean():+.3f} s")
     early = sorted(e[0] for e in ev if e[0] <= t_min)
-    print(f"  events up to {t_min:g} s: {len(early)}, from {early[0]:.2f} to {early[-1]:.2f} s (lattice point k = 0 "
-          f"at {t0:.2f} s)")
+    if early:
+        print(f"  events up to {t_min:g} s: {len(early)}, from {early[0]:.2f} to {early[-1]:.2f} s (lattice point k = 0 "
+              f"at {t0:.2f} s)")
+    else:  # the control run of Section 74.8 had none
+        print(f"  events up to {t_min:g} s: none (lattice point k = 0 at {t0:.2f} s)")
     rep["lattice"] = {"events": int(len(late)), "R": round(float(R[i]), 4), "T_scan": round(float(PERIODS[i]), 3),
                       "mc_trials": trials, "mc_reached": reach, "mc_p99": round(float(np.percentile(best, 99)), 4),
                       "t0": round(float(t0), 4), "T": round(float(T), 5), "se_t0": round(math.sqrt(cov[0, 0]), 4),

@@ -1,0 +1,97 @@
+{
+ "file": "slip_results_control.jsonl",
+ "openings": 8,
+ "slipped": 8,
+ "events": 11,
+ "steps_listed": 11,
+ "sizes": {
+  "+-96": 1,
+  "49": 1,
+  "47": 2,
+  "48": 5,
+  "72": 1,
+  "-71": 1
+ },
+ "spans": [
+  {
+   "from": 0.5,
+   "to": 2,
+   "events": 0,
+   "seconds": 11.8
+  },
+  {
+   "from": 2,
+   "to": 5,
+   "events": 0,
+   "seconds": 24
+  },
+  {
+   "from": 5,
+   "to": 10,
+   "events": 0,
+   "seconds": 40
+  },
+  {
+   "from": 10,
+   "to": 20,
+   "events": 1,
+   "seconds": 80
+  },
+  {
+   "from": 20,
+   "to": 50,
+   "events": 3,
+   "seconds": 240
+  },
+  {
+   "from": 50,
+   "to": 100.0,
+   "events": 3,
+   "seconds": 400.0
+  },
+  {
+   "from": 100.0,
+   "to": 200.0,
+   "events": 2,
+   "seconds": 800.0
+  },
+  {
+   "from": 200.0,
+   "to": 300.0,
+   "events": 0,
+   "seconds": 800.0
+  },
+  {
+   "from": 300.0,
+   "to": 400.0,
+   "events": 2,
+   "seconds": 800.0
+  },
+  {
+   "from": 400.0,
+   "to": 500.0,
+   "events": 0,
+   "seconds": 800.0
+  },
+  {
+   "from": 500.0,
+   "to": 501,
+   "events": 0,
+   "seconds": 4.2
+  }
+ ],
+ "lattice": {
+  "events": 11,
+  "R": 0.9557,
+  "T_scan": 11.53,
+  "mc_trials": 2000,
+  "mc_reached": 0,
+  "mc_p99": 0.8681,
+  "t0": 3.5177,
+  "T": 11.52984,
+  "se_t0": 0.2661,
+  "se_T": 0.01908,
+  "rms": 0.551
+ },
+ "other": {}
+}
