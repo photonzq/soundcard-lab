@@ -8,6 +8,7 @@
 //
 //     welchbench          prints: N  overlap  vector  ns/segment  ns of the transforms  transforms' share
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -42,7 +43,7 @@ int main() {
             return 1;
         }
         // segments per run: enough for about 0.5 s at 6 ns per value and transform, at least 8
-        const double est_ns = 6.0 * k.nfft * channels * (31 - __builtin_clz(k.nfft));
+        const double est_ns = 6.0 * k.nfft * channels * (std::bit_width(k.nfft) - 1);
         const uint64_t segs = std::max<uint64_t>(8, static_cast<uint64_t>(0.5e9 / est_ns));
         const uint64_t frames = k.nfft + segs * cfg.hop;
         std::vector<float> x(frames * channels);

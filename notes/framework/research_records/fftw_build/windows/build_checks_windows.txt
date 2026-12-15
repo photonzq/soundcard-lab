@@ -1,0 +1,77 @@
+== engine (msvc-release): configure
+-- Engine FFT: FFTW 3.3.10 from %USERPROFILE%/soundcard-deps/install/fftw/lib/cmake/fftw3
+== engine (msvc-release): build all
+== engine (msvc-release): build diagnostics
+== gateway (msvc-release): configure
+-- Gateway FFT: FFTW 3.3.10 from %USERPROFILE%/soundcard-deps/install/fftw/lib/cmake/fftw3
+-- Gateway persistence pictures: zero-run coding and zlib-ng 2.2.4 from %USERPROFILE%/soundcard-deps/install/zlib-ng/lib/cmake/zlib-ng
+== gateway (msvc-release): build all
+== gateway (msvc-release): build gateway_checks
+== the programs start
+== engine diagnostics
+   core_checks                  ok  all checks passed
+   command_checks               ok  all checks passed
+   dsp_checks                   ok  all checks passed
+   fft_checks                   ok  0 of 51 checks failed
+   meters_checks                ok  all checks passed
+   pass_checks                  ok  all checks passed
+   platform_checks              ok  all checks passed
+   input_controls_checks        ok  all checks passed
+== gateway check programs
+   arb_stream_check             ok  0 of 94 checks failed
+   arb_table_check              ok  all checks passed
+   calibration_check            ok  445 checks, 0 failed
+   coeff_import_check           ok  184 checks, 0 failed
+   engine_link_check            ok  0 of 16 checks failed
+   eqfit_check                  ok  0 of 122 checks failed
+   files_check                  ok  421 checks, 0 failed
+   filter_check                 ok  2730 checks, 0 failed
+   fra_check                    ok  123 checks, 0 failed
+   gen_check                    ok  0 of 1789 checks failed
+   histogram_check              ok  0 of 67 checks failed
+   impedance_check              ok  0 of 2104 checks failed
+   input_controls_check         ok  157 checks, 0 failed
+   lockin_check                 ok  0 of 670 checks failed
+   lockin_disk_check            ok  58 checks, 0 failed
+   main_check                   ok  937 checks, 0 failed
+   meters_check                 ok  117 checks, 0 failed
+   meters_log_check             ok  72 checks, 0 failed
+   net_addresses_check          ok  0 of 14 checks failed
+   preview_check                ok  720 checks, 0 failed
+   queue_check                  ok  127 checks, 0 failed
+   recorder_check               ok  0 failed
+   replies_check                ok  260 checks, 0 failed
+   room_acoustics_check         ok  0 of 71 checks failed
+   stop_check                   ok
+   sweep_check                  ok  181 checks, 0 failed
+   sweep_harmonics_check        ok  0 of 81 checks failed
+   text_check                   ok  0 of 27 checks failed
+   ts_params_check              ok  78 checks, 0 failed
+   zero_runs_check              ok  0 of 26 checks failed
+== page checks
+   calibration_page_check       ok
+   coeffparse_check             ok
+   display_check                ok
+   files_page_check             ok
+   files_replies_check          ok
+   filters_page_check           ok
+   fra_math_check               ok
+   fra_page_check               ok
+   generator_page_check         ok
+   genfilter_page_check         ok
+   header_check                 ok
+   impedance_page_check         ok
+   info_icons_check             ok
+   input_controls_page_check    ok
+   lockin_history_check         ok
+   lockin_units_check           ok
+   meters_page_check            ok
+   page_logic_check             ok
+   record_page_check            ok
+   replies_check                ok
+   save_snapshot_check          ok
+   scale_controls_check         ok
+   sweeps_page_check            ok
+   zoom_logic_check             ok
+all checks passed
+compiler warnings in this run: 0

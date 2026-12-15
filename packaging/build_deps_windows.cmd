@@ -52,9 +52,12 @@ rem HDF5 compiles its build settings (folders, flags, host) into the library: th
 cmake -DFILE="%DEPS%\build\hdf5\src\H5build_settings.c" -DPREFIXES="%DEPS%" -P "%~dp0scrub_build_settings.cmake" || exit /b 1
 cmake --build "%DEPS%\build\hdf5" --target install || exit /b 1
 
-rem FFTW's CMakeLists.txt calls 3.3.10 3.3.9, the version its fftw_version string and its wisdom carry: corrected first
+rem FFTW's CMakeLists.txt calls 3.3.10 3.3.9, the version its fftw_version string and its wisdom carry: corrected first.
+rem It also asks for CMake 3.0, which CMake 4 refuses unless told the policies of 3.5 will do (CMAKE_POLICY_VERSION_MINIMUM;
+rem older CMake ignores it).
 cmake -DFILE="%SRC%\fftw-3.3.10\CMakeLists.txt" -P "%~dp0fftw_version.cmake" || exit /b 1
 cmake -S fftw-3.3.10 -B "%DEPS%\build\fftw" -G Ninja %RT% -DCMAKE_INSTALL_PREFIX="%OUT%\fftw" ^
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
   -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DENABLE_FLOAT=OFF -DENABLE_THREADS=OFF -DENABLE_OPENMP=OFF ^
   -DENABLE_SSE2=ON -DENABLE_AVX2=ON || exit /b 1
 cmake --build "%DEPS%\build\fftw" --target install || exit /b 1

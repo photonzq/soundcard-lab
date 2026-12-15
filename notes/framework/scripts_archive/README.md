@@ -1045,3 +1045,6 @@ the repository root as their argument unless a row says otherwise.
 | `fftw_build/fig_fftw_engine.py` | Figure 174 of plan Section 73: the spectrum segment's time over its length against the length, pocketfft and FFTW. | Figure 174, `framework_fftw_segment` |
 | `fftw_build/notes_fftw_build.py` | Inserts plan Section 73 with its tables, marks the performance review's choices as decided and built, and adds these rows. | Historical |
 | `fftw_build/section73.md` | The text of plan Section 73, as inserted (its tables as placeholders filled from `summary.txt`). | Plan |
+| `fftw_build/nofftw_windows.cmd` | The Windows engine and gateway without FFTW and zlib-ng (static runtime and static HDF5 as `build.ps1` builds them), into `nofftw\` beside the script, for Table 149's Windows columns. | `../research_records/fftw_build/windows/sizes_windows.txt` |
+| `fftw_build/welch_windows.cmd` | `welchbench_fftw.cpp` built with MSVC and run on Windows: pocketfft, FFTW without wisdom, FFTW from the wisdom (one run each), into `welchwin\` beside the script. | `../research_records/fftw_build/windows/welch_*_win.txt` |
+| `fftw_build/notes_fftw_windows.py` | Plan Section 73.6 (the Windows build), Table 149's Windows columns, the CMake 4 setting and the Linux package check in 73.4, the open items in 73.7, and these rows. | Historical |

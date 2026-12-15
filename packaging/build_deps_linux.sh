@@ -64,7 +64,9 @@ case "$(uname -m)" in
     x86_64|amd64) FFTW_SIMD="-DENABLE_SSE2=ON -DENABLE_AVX2=ON" ;;
     *) FFTW_SIMD="" ;;
 esac
-cmake -S fftw-3.3.10 -B "$BUILD/fftw" $COMMON -DCMAKE_INSTALL_PREFIX="$OUT/fftw" \
+# It also asks for CMake 3.0, which CMake 4 refuses unless told the policies of 3.5 will do (CMAKE_POLICY_VERSION_MINIMUM;
+# older CMake ignores it).
+cmake -S fftw-3.3.10 -B "$BUILD/fftw" $COMMON -DCMAKE_INSTALL_PREFIX="$OUT/fftw" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DENABLE_FLOAT=OFF -DENABLE_THREADS=OFF -DENABLE_OPENMP=OFF $FFTW_SIMD
 cmake --build "$BUILD/fftw" --target install
 
