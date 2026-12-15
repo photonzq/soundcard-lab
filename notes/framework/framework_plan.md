@@ -2978,7 +2978,13 @@ analysers offer and none of the 16 programs does, is built here (Section 28).
 **What order tracking is for.** It serves the vibration analysis and preventive maintenance of rotating machines. A
 component of the vibration is named by its order, its multiple of the shaft's speed, rather than by its frequency, so
 that a vibration at the third order found in a test at 120 RPM, at 6 Hz, can be compared with the third order of a
-later test without running the machine at 120 RPM again [H12, p. 2-55]. A tachometer gives the shaft's position with
+later test without running the machine at 120 RPM again [H12, p. 2-55]. Whole orders are the shaft's harmonics, and an
+order map also shows suborders, fractions of the shaft's speed [H13, pp. 9–10], resolved in steps down to 1/128
+[H1, p. 8]. Resampling at fixed angles keeps an order in its place while the speed changes: a component of order $o$
+is $A\cos(2\pi o \theta + \varphi_0)$, $\theta$ the shaft's angle in revolutions, so its frequency in time,
+$o\,n/60$ with $n$ in RPM, moves with the speed and smears across an FFT's bins during a run-up, while against
+$\theta$ it stays at $o$ cycles per revolution. A resonance of the structure keeps its frequency instead, and so
+moves across the orders as the speed changes. A tachometer gives the shaft's position with
 pulses at fixed angles of the shaft; the 35670A takes 0.5 to 2048 pulses per revolution from 5 to 491 519 RPM, to
 ±100 ppm [H1, p. 7]. The measurements are of two kinds [H12, p. 2-55]: the order spectrum, an FFT whose axis is in
 orders, finds the orders that matter, and the order track records the amplitude and phase of chosen orders against
