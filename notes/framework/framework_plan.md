@@ -16650,9 +16650,17 @@ $$
 = 0.785\ \mathrm{rad} ,
 $$
 
-45°, for the rest of the stream. A hold only moves the moment at which that step shows. The run's length does not give
-$\Delta n$ (here 24 zeros against a step of $-24$ frames), so only a new measurement of the delay between output and
-input after the run (the bank's $\Delta$, `lockin_set_delta`) could undo the step. A demodulator on a PLL reference
+45°, for the rest of the stream. A hold only moves the moment at which that step shows. The zeros do not tell
+$\Delta n$, because they need not stand one for one in the place of the frames lost. With $Z$ zeros in the record and
+$M$ frames of the signal missing, the signal after the zeros comes $Z - M$ frames late, which is the step that the slip
+test measures from the tone's phase, and $\Delta n = M - Z$. Zeros written over frames leave the timing as it was
+($M = Z$, no step). Zeros added while no frame is lost, as in the playback slips, delay the signal by their own length
+($M = 0$: 48 zeros and a step of $+48$ frames in the sixth opening of the control, Section 75.12). In the event of
+Section 75.16, 24 zeros stood in for 48 frames: $Z = 24$ and a step of $-24$ frames give $M = 24 - (-24) = 48$ and
+$\Delta n = 48 - 24 = 24$. The phase gives the step only modulo the tone's period, 192 frames at 1 kHz and 192 kHz;
+$-24$ is the reading nearest zero, and $+168$ would need 144 frames more delay than the zeros give. The check counts
+$Z$ only, so only a new measurement of the delay between output and input after the run (the bank's $\Delta$,
+`lockin_set_delta`) could undo the step. A demodulator on a PLL reference
 finds its phase again when a restart breaks the lock, and a ratio of two demodulators on inputs of the same capture
 stream does not see the step, since both inputs lose the same frames. Playback slips that come back through the
 converters give no exact zeros (Section 69.5) and so set off no hold; with the playback-first flag the E2x2 had none
