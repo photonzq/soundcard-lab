@@ -38,7 +38,7 @@ from zoom_render_check import check, check_close
 # decade, with +-1 dB of noise; row 30 follows a break.
 SYNTH = """(() => {
   const bins = 2049, dx = 48000 / 4096, ri = 2048 / 48000;
-  const ctx = {rate: 48000, off: 0, shift: 0, unit: "dBFS", log: true, fLo: 0, fHi: 0, fftWindow: "Hann", held: false};
+  const ctx = {rate: 48000, off: 0, shift: 0, unit: "dBFS", fLo: 0, fHi: 0, fftWindow: "Hann", held: false};
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const rowAt = t => {
@@ -168,6 +168,18 @@ async def window_alone(cdp, base, out):
     await cdp.shot(out / "waterfall_window.png")
     await cdp.js("document.getElementById('wf-colour').value = 'channel';"
                  " document.getElementById('wf-colour').dispatchEvent(new Event('change')); true")
+    # both axes linear: frequencies from 0 Hz, levels as amplitudes from 0 to Top's (1 FS)
+    set_axes = ("for (const [id, v] of [['wf-faxis', '{f}'], ['wf-laxis', '{l}']]) {{"
+                " const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('change')); }} true")
+    await cdp.js(set_axes.format(f="lin", l="lin"))
+    await settle(cdp)
+    axes = await cdp.js("({log: columns(geometry(plot)).ax.log, lin: scale().lin, bottom: "
+                        "document.getElementById('wf-bottom').disabled})")
+    check("both axes linear: a linear frequency axis, amplitudes, Bottom off", axes == {"log": False, "lin": True,
+                                                                                         "bottom": True}, str(axes))
+    await cdp.shot(out / "waterfall_linear.png", "#wf-panel")
+    await cdp.js(set_axes.format(f="log", l="db"))
+    await settle(cdp)
 
 
 async def with_main_page(cdp, base, out, session, cdp_port):

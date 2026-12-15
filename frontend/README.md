@@ -297,8 +297,9 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   each older one a step of whole pixels toward the front, at the bottom left. Its Slices panel sets the slices (20
   to 200), one slice every 1 to 20 rows, the angle (0° to 60°) and the share of the height a slice takes; its Look
   panel draws the slices filled or as lines with the hidden parts removed, in the channel's colour or by level
-  through a colour map, with a floor below which levels lie at the baseline, and the level scale's Top and Bottom,
-  which its heading steps too. While it is open the main page asks for the spectrogram's rows even with the
+  through a colour map, on a logarithmic or linear frequency axis over the main page's range, with levels in dB or as
+  linear amplitudes (FS, V or Pa), a floor below which levels lie at the baseline, and the level scale's Top and
+  Bottom, which its heading steps too. While it is open the main page asks for the spectrogram's rows even with the
   spectrogram unticked, and fills the stack from the rows it keeps. A new slice moves the picture one step and is
   drawn behind what is there, so that it costs one copy and one line whatever the count. It closes with the main
   page (`notes/framework/interfaces.md`, Section 35).
@@ -746,8 +747,9 @@ node frontend\checks\waterfall_page_check.js
 runs the 3D waterfall window's `waterfall.js`, with `display.js`, `plot.js`, `units.js` and `colormaps.js`, in Node
 against stand-ins for the browser's document, its canvases and the main page, posts it the main page's messages, and
 checks what it asks for, the slices it keeps (the answer to its request, one slice every so many rows, the breaks,
-rows of other settings), the geometry of plan Eqs. (295) and (296), and the drawing calls of design B: the picture
-copied one step toward the front, the new slice's stroke and then its fill drawn behind what is there with
+rows of other settings), the axes, each logarithmic or linear (linear levels by plan Eq. 300, their units and
+labels), the geometry of plan Eqs. (295) and (296), and the drawing calls of design B: the picture copied one step
+toward the front, the new slice's stroke and then its fill drawn behind what is there with
 `destination-over`, and every slice drawn again after a change, after N slices and when the slices stop. No browser
 is used.
 
@@ -758,7 +760,8 @@ is used.
 serves the pages from `frontend/web`, without an engine or a gateway, and opens the 3D waterfall in a headless Edge:
 made-up rows posted as the main page posts them; in the browser's own canvas, a slice added by the shift must give
 the picture a full repaint gives, pixel for pixel as shown but for the edges' rounding; it prints the time a slice,
-a frame and a full repaint take. Then the main page's 3D button, clicked as a person would, opens the window, and
+a frame and a full repaint take, and draws both axes linear. Then the main page's 3D button, clicked as a person
+would, opens the window, and
 rows handed to the main page's spectrogram code reach it. Screenshots go to `--out DIR`.
 
 ```powershell

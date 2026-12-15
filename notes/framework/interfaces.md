@@ -6985,7 +6985,7 @@ hello until an answer with that `seq` comes. The fields of `scm-wf-rows`:
 | `history`, `seq` | False for the rows of a frame as they come; true for an answer, with the request's `seq` |
 | `bins`, `dx`, `rowInterval`, `channel` | The rows' bins, bin width (Hz), time between rows (s) and input channel (0-based), as in the frame (Section 8) |
 | `rows`, `flags`, `data` | The rows in the message; a `Uint8Array` of their flags (bit 0: the data before the row do not follow on); a `Float32Array` of `rows` × `bins` levels in dBFS, the oldest row first; both copies, handed over (transferred) |
-| The context | `rate` (the input's rate, Hz); `off` and `shift` (the offset from dBFS to the unit shown and the shift of the level scale's ends, as the spectrogram's, `sgScale`, Section 22.6); `unit`; `log`, `fLo` and `fHi` (the frequency axis, logarithmic or not, and its lowest and highest frequency, 0 for the defaults; Section 8); `fftWindow` (the spectrogram's window as its list names it); `held` (the main page's display held) |
+| The context | `rate` (the input's rate, Hz); `off` and `shift` (the offset from dBFS to the unit shown and the shift of the level scale's ends, as the spectrogram's, `sgScale`, Section 22.6); `unit`; `fLo` and `fHi` (the Display panel's lowest and highest frequency, 0 for the defaults; Section 8; the window chooses its axis's kind); `fftWindow` (the spectrogram's window as its list names it); `held` (the main page's display held) |
 
 An answer holds the slices themselves: every `every`-th row the main page keeps, back from the newest, at most `slices`
 of them, the oldest first, each flagged when one of its `every` rows follows a break, the oldest row kept counting
@@ -7008,37 +7008,44 @@ The settings, kept in the browser (`data-persist`, under `scm-ui:/static/waterfa
 20, 40, 60, the default, 100 or 200); One slice every (`wf-every`: 1, the default, 2, 5, 10 or 20 rows); Angle
 (`wf-angle`: 0, 20, 30, 45, the default, or 60°); Height (`wf-height`: 30, 40, 55, the default, or 70 %); Draw
 (`wf-draw`: `filled`, the default, or `lines`); Colouring (`wf-colour`: `channel`, the default, or `map`, with
-`wf-cmap`: viridis, magma, inferno, cividis, plasma or turbo); Floor (`wf-floor`: `none`, the default, or −160 to −60
+`wf-cmap`: viridis, magma, inferno, cividis, plasma or turbo); Frequency axis (`wf-faxis`: `log`, the default, or
+`lin`); Level axis (`wf-laxis`: `db`, the default, or `lin`); Floor (`wf-floor`: `none`, the default, or −160 to −60
 dBFS in steps of 20 dB); Top (`wf-top`: 0, the default, −20, −40 or −60 dBFS) and Bottom (`wf-bottom`: −200 to −80
 dBFS in steps of 20 dB, −140 by default). The level lists are labelled in the unit shown, each value plus `shift`, as
 the spectrogram's (Section 22.6), and the heading's Top and Bottom (`wf-top-dn`, `-val`, `-up` and the same for
-`wf-bottom`; Section 9.2) step through them. Clear (`wf-clear`) empties the stack, which starts again from the next
-row.
+`wf-bottom`; Section 9.2) step through them; on a linear Level axis Bottom's list and heading control are off, its box
+a dash. Clear (`wf-clear`) empties the stack, which starts again from the next row.
 
 The geometry is the plan's Eqs. (295) and (296) in device pixels of the plot area, $W$ by $H$: a slice takes
 $h_s = \mathrm{round}(\eta H)$; the steps are $\Delta y = \max(1, \lfloor (H - h_s)/(N - 1) \rfloor)$ and
-$\Delta x = \mathrm{round}(\Delta y \tan\varphi)$, at most what leaves the front slice half the width; the front
-slice's baseline is the last row, and the newest slice's lies $(N - 1)\Delta y$ above it and $(N - 1)\Delta x$ to the
-right. A slice's level in each pixel column is the largest bin in the column, or where the bins are wider than a pixel
-the two around its centre interpolated (as the spectrogram's `sgColumns`), plus `off`; it is drawn from the bottom of
-the scale (the baseline) to its top (the slice's height), and at the baseline below the floor. The drawing is design B
-of the plan's Section 80.3: the picture is a transparent canvas of $W \times H$; a new slice copies it one step toward
-the front, $(-\Delta x, \Delta y)$, into a second canvas, and is drawn at the back with `destination-over`, its stroke
-first and its fill after it. Every slice is drawn again, back to front with `source-over`, after a change of the
-settings, of the plot's size or of the context, after $N$ slices added by the shift, and once when no slice has come
-for 1 s. A slice is filled with its colour at 15 % over the plot's background (by level, the colour map at 40 %), or,
-drawn as lines, with the background; its line is its channel's colour (`--ch1` to `--ch4`), or a vertical gradient
-through the colour map from its baseline to the top of its height; a slice with a break among its rows takes
-`--marker`. Under the picture lie the floor's outline and a line from front to back at each frequency of the axis's
-grid.
+$\Delta x = \mathrm{round}(\Delta y \tan\varphi)$, at most what leaves the front slice half the width; the front slice's
+baseline is the last row, and the newest slice's lies $(N - 1)\Delta y$ above it and $(N - 1)\Delta x$ to the right. The
+frequency axis lies along the front slice, logarithmic or linear as `wf-faxis` says, over the Display panel's lowest and
+highest frequency (`fLo`, `fHi`; from 20 Hz on a logarithmic axis and 0 Hz on a linear one where the lowest is Auto). A
+slice's level in each pixel column is the largest bin in the column, or where the bins are wider than a pixel the two
+around its centre interpolated (as the spectrogram's `sgColumns`), plus `off`; in dB it is drawn from Bottom (the
+baseline) to Top (the slice's full height), and on a linear Level axis at its amplitude over Top's,
+$10^{(L - L_\mathrm{top})/20}$ (plan, Eq. 300); above Top at the full height, and at the baseline below the floor. The
+drawing is design B of the plan's Section 80.3: the picture is a transparent canvas of $W \times H$; a new slice copies
+it one step toward the front, $(-\Delta x, \Delta y)$, into a second canvas, and is drawn at the back with
+`destination-over`, its stroke first and its fill after it. Every slice is drawn again, back to front with
+`source-over`, after a change of the settings, of the plot's size or of the context, after $N$ slices added by the
+shift, and once when no slice has come for 1 s. A slice is filled with its colour at 15 % over the plot's background (by
+level, the colour map at 40 %), or, drawn as lines, with the background; its line is its channel's colour (`--ch1` to
+`--ch4`), or a vertical gradient through the colour map from its baseline to the top of its height; a slice with a break
+among its rows takes `--marker`. Under the picture lie the floor's outline and a line from front to back at each
+frequency of the axis's grid.
 
 The labels: the frequencies under the front slice, with the axis's unit at its end; the level scale at the front
-slice's left edge, with the unit above it; the times at the slices' right ends, 0 at the newest and negative toward the
-front, in steps of 1, 2 or 5 times a power of ten (`niceStep`), each kept 16 px from the last. The plot is marked held
-as the main page's display is, and "no new row for 3 s" after $\max(3, 3\,T_\mathrm{row})$ seconds without a row, for
-rows $T_\mathrm{row}$ apart. The side panel has two value lines, the slices held of $N$ with the time between them,
-the stack's span and the angle drawn where whole pixels make it differ by more than half a degree from the one chosen
-(the whole line in its tooltip), and the rows' input, FFT length and window; and one message line, about the main page.
+slice's left edge, with the unit above it, in dB or, on a linear Level axis, as amplitudes from 0 to Top's in steps of
+1, 2 or 5 times a power of ten, in FS for dBFS (a sine's peak), V for dBV and dBu and Pa for dB SPL (rms), per √Hz in
+the density view, with the unit's prefix (mV, µPa; FS takes none); the times at the slices' right ends, 0 at the
+newest and negative toward the front, in steps of 1, 2 or 5 times a power of ten (`niceStep`), each kept 16 px from
+the last. The plot is marked held as the main page's display is, and "no new row for 3 s" after
+$\max(3, 3\,T_\mathrm{row})$ seconds without a row, for rows $T_\mathrm{row}$ apart. The side panel has two value
+lines, the slices held of $N$ with the time between them, the stack's span and the angle drawn where whole pixels make
+it differ by more than half a degree from the one chosen (the whole line in its tooltip), and the rows' input, FFT
+length and window; and one message line, about the main page.
 
 ### 35.5 Checks
 

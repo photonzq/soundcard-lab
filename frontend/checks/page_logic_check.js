@@ -3197,9 +3197,8 @@ console.log("the 3D waterfall window");
     const sc = run("sgScale()");
     check("3D waterfall: with the spectrogram's level offset, shift and unit (1 = yes)",
           rp.m.off === sc.off && rp.m.shift === sc.shift && rp.m.unit === sc.unit ? 1 : 0, 1, 0);
-    check("3D waterfall: with the frequency axis's kind, its ends (0: the default) and the rate (1 = yes)",
-          rp.m.log === (elements.xaxis.value === "log") && rp.m.fLo >= 0 && rp.m.fHi >= 0 &&
-          rp.m.rate === run("inputRate()") ? 1 : 0, 1, 0);
+    check("3D waterfall: with the lowest and highest frequency (0: the default) and the rate, not the axis's kind (1 = yes)",
+          rp.m.fLo >= 0 && rp.m.fHi >= 0 && rp.m.rate === run("inputRate()") && !("log" in rp.m) ? 1 : 0, 1, 0);
     // Seven rows of known levels, a break before the third; the window asks for 3 slices of 2 rows each: the newest row
     // and every 2nd back from it, rows 7, 5 and 3 of the frame, the oldest first, the slice of rows 2 and 3 flagged.
     deliver(rowsFrame(7, [0, 0, 1, 0, 0, 0, 0], r => -50 - r));

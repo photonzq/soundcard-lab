@@ -45,7 +45,7 @@
 <main>
     <section class="plots wf-plots">
         <div class="panel plot" id="wf-panel">
-            <div class="plot-head"><h2>3D waterfall</h2><button type="button" class="info" id="wf-plot-about-i" data-info="wf-plot-about" aria-label="Information">&#xE946;</button><span id="wf-plot-about" class="info-pop" popover="manual">The main page's spectrogram rows drawn one behind another in an oblique view, as the SR785's waterfall: the newest slice at the back, at the top right, and each older one a step further toward the front, at the bottom left, so that a component at a constant frequency forms a ridge across the slices. Each slice is the spectrum of one row of the spectrogram's channel, with its FFT length, window and overlap, taken every so many rows. The frequency axis is the main page's, along the front slice; the level scale stands at the front slice's left edge, and the times at the slices' right ends count back from the newest. A new slice moves the picture one step toward the front and is drawn behind what is there; every slice is drawn again after a change of the settings, once the stack has moved on by all its slices, and when no new slice has come for a second.</span>
+            <div class="plot-head"><h2>3D waterfall</h2><button type="button" class="info" id="wf-plot-about-i" data-info="wf-plot-about" aria-label="Information">&#xE946;</button><span id="wf-plot-about" class="info-pop" popover="manual">The main page's spectrogram rows drawn one behind another in an oblique view, as the SR785's waterfall: the newest slice at the back, at the top right, and each older one a step further toward the front, at the bottom left, so that a component at a constant frequency forms a ridge across the slices. Each slice is the spectrum of one row of the spectrogram's channel, with its FFT length, window and overlap, taken every so many rows. The frequency axis lies along the front slice, over the main page's range of frequencies; the level scale stands at the front slice's left edge, and the times at the slices' right ends count back from the newest. A new slice moves the picture one step toward the front and is drawn behind what is there; every slice is drawn again after a change of the settings, once the stack has moved on by all its slices, and when no new slice has come for a second.</span>
                 <span class="scales">
                     <span class="scale small"><span>Top</span>
                         <button type="button" id="wf-top-dn" title="Lower top of the level scale" aria-label="Lower top of the level scale">&minus;</button>
@@ -103,7 +103,7 @@
             <p id="wf-message" class="small msg-line-2 status-warning"></p>
         </div>
         <div class="panel">
-            <h2>Look<button type="button" class="info" id="wf-look-about-i" data-info="wf-look-about" aria-label="Information">&#xE946;</button><span id="wf-look-about" class="info-pop" popover="manual">Draw: each slice filled down to its baseline, or as a line whose hidden parts are removed, the slice then filled with the plot's background beneath its line; both hide what lies behind them. Colouring: the channel's colour, or the level through a colour map, from the bottom of the level scale to its top. Floor: levels below it are drawn at the baseline, so that the noise floor does not clutter the slices, as the SR785's threshold does; the scale itself stays. Top and Bottom: the level scale, as the spectrogram's colour scale, in the units the main page shows. A slice whose rows include a break in the data is drawn in the marker colour.</span></h2>
+            <h2>Look<button type="button" class="info" id="wf-look-about-i" data-info="wf-look-about" aria-label="Information">&#xE946;</button><span id="wf-look-about" class="info-pop" popover="manual">Draw: each slice filled down to its baseline, or as a line whose hidden parts are removed, the slice then filled with the plot's background beneath its line; both hide what lies behind them. Colouring: the channel's colour, or the height through a colour map, from a slice's baseline to its full height. Frequency axis: logarithmic or linear, over the main page's lowest and highest frequency. Level axis: dB, from Bottom at the baseline to Top at a slice's full height; or linear, the level as an amplitude, from zero at the baseline to Top's amplitude at the full height, so that a level 6 dB below Top stands at half the height: in FS (a sine's peak) for dBFS, in V rms for dBV and dBu, in Pa rms for dB SPL, per √Hz in the density view; Bottom is then not used. Floor: levels below it are drawn at the baseline, so that the noise floor does not clutter the slices, as the SR785's threshold does; the scale itself stays. Top and Bottom: levels in the units the main page shows, as the spectrogram's colour scale. A slice whose rows include a break in the data is drawn in the marker colour.</span></h2>
             <div class="form">
                 <label for="wf-draw">Draw</label>
                 <select id="wf-draw" data-persist>
@@ -128,6 +128,16 @@
                         </select>
                     </div>
                 </div>
+                <label for="wf-faxis">Frequency axis</label>
+                <select id="wf-faxis" data-persist>
+                    <option value="log" selected>Logarithmic</option>
+                    <option value="lin">Linear</option>
+                </select>
+                <label for="wf-laxis">Level axis</label>
+                <select id="wf-laxis" data-persist>
+                    <option value="db" selected>dB</option>
+                    <option value="lin">Linear</option>
+                </select>
                 <label for="wf-floor">Floor</label>
                 <select id="wf-floor" data-persist>
                     <option value="none" selected>None</option>

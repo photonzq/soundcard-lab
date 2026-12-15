@@ -1228,12 +1228,13 @@ function wfCheck() {  // the window opened or went: the views asked for change w
     wfWasOpen = open;
     if (synced) sendViews();
 }
-// What the window needs to draw the rows as this page draws its spectrogram: the level offset from dBFS, the shift of
-// the scale's ends and the unit (sgScale), the frequency axis (freqAxis), the window's name and the hold.
+// What the window needs to draw the rows in this page's units: the level offset from dBFS, the shift of the scale's
+// ends and the unit (sgScale), the lowest and highest frequency of the Display panel (freqLimits; the window chooses
+// its own logarithmic or linear axis), the spectrogram window's name and the hold.
 function wfContext() {
     const s = sgScale(), [lo, hi] = freqLimits($("f-lo"), $("f-hi")), win = $("sg-window");
     const opt = win.options ? Array.from(win.options).find(o => o.value === win.value) : null;
-    return {rate: inputRate(), off: s.off, shift: s.shift, unit: s.unit, log: $("xaxis").value === "log",
+    return {rate: inputRate(), off: s.off, shift: s.shift, unit: s.unit,
             fLo: lo || 0, fHi: hi || 0, fftWindow: opt && opt.text ? opt.text : win.value,
             held: !!(state && state.running === false)};
 }

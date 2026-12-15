@@ -122,7 +122,7 @@ const hellos = () => posted.filter(p => p.m.type === "scm-wf-hello");
 
 // The main page's context (interfaces.md, Section 35.2) and its rows: 1025 bins of 23.4375 Hz (a 2048-point FFT at
 // 48 kHz), 10.67 ms between rows, input 1. Row r is flat at its level plus a peak of +40 dB at bin 100 (2.34 kHz).
-const CONTEXT = {rate: 48000, off: 0, shift: 0, unit: "dBFS", log: true, fLo: 0, fHi: 0, fftWindow: "Hann", held: false};
+const CONTEXT = {rate: 48000, off: 0, shift: 0, unit: "dBFS", fLo: 0, fHi: 0, fftWindow: "Hann", held: false};
 const BINS = 1025, DX = 48000 / 2048, RI = 512 / 48000;
 function rowsMsg(levels, flags, extra) {
     const data = new Float32Array(levels.length * BINS);
@@ -313,6 +313,62 @@ check(`30 degrees on ${g30.dy}-pixel steps: the angle whole pixels give is named
       yes(Math.abs(g30.angle - 30) > 0.5 && elements["wf-info"].textContent.endsWith(note) &&
           elements["wf-info"].title === elements["wf-info"].textContent), 1, 0);
 setSel("wf-angle", "45");
+
+// ---- the axes, each logarithmic or linear ---------------------------------------------------------------------------
+console.log("the axes");
+// The texts of one draw of the plot alone.
+const drawTexts = () => { elements.wf.ctx.ops.length = 0; run("requestDraw.now('wf')"); return texts(); };
+let Cx = run("columns(geometry(plot))");
+check("frequency axis: logarithmic by default, from 20 Hz or one bin, 23.44 Hz here (1 = yes)",
+      yes(Cx.ax.log === true && Cx.ax.fmin === Math.max(20, DX)), 1, 0);
+const fillsLog = run("pic").cx.ops.filter(o => o.name === "fill").length;
+setSel("wf-faxis", "lin");
+let tx = drawTexts();
+Cx = run("columns(geometry(plot))");
+const gLin = run("geometry(plot)"), mid = Math.floor(gLin.Mw / 2);
+check("linear: from 0 Hz to half the rate, the window's own choice (1 = yes)",
+      yes(Cx.ax.log === false && Cx.ax.fmin === 0 && Cx.ax.fmax === 24000), 1, 0);
+check("  the middle column's first bin at its frequency on the linear axis (bin)",
+      Cx.lo[mid], Math.ceil(Cx.ax.at(mid / gLin.Mw) / DX), 0);
+check("  every slice drawn again for it (fills added)", run("pic").cx.ops.filter(o => o.name === "fill").length - fillsLog,
+      run("Math.min(slices.length, N())"), 0);
+check("  the frequencies labelled in kHz (1 = yes)", yes(tx.includes("kHz") && tx.includes("10")), 1, 0);
+setSel("wf-faxis", "log");
+const hAt = level => run(`heights({data: new Float32Array(${BINS}).fill(${level})}, columns(geometry(plot)), scale(), ` +
+                         "new Float32Array(4))[0]");
+setSel("wf-laxis", "lin");
+check("level axis linear: 20 dB below Top at a tenth of the height (Eq. 300)", hAt(-20), 0.1, 1e-6);
+check("  20 log10(2) = 6.02 dB below Top at half the height", hAt(-20 * Math.log10(2)), 0.5, 1e-6);
+check("  Top and above at the full height", hAt(3), 1, 0);
+check("  -160 dBFS next to the baseline", hAt(-160), 0, 1e-7);
+setSel("wf-floor", "-120");
+check("  floor -120 dBFS: -130 dBFS at the baseline", hAt(-130), 0, 0);
+check("    -110 dBFS still its amplitude, 10^(-110/20) of Top's", hAt(-110), Math.pow(10, -5.5), 1e-12);
+setSel("wf-floor", "none");
+tx = drawTexts();
+check("  Bottom not used: its list and the heading's buttons off, its box a dash (1 = yes)",
+      yes(elements["wf-bottom"].disabled === true && elements["wf-bottom-dn"].disabled === true &&
+          elements["wf-bottom-up"].disabled === true && elements["wf-bottom-val"].textContent === "–"), 1, 0);
+check(`  0 dBFS at Top: amplitudes 0 to 1 FS in steps of 0.2 (1 = FS, 0.2, 1.0)`,
+      yes(tx.includes("FS") && tx.includes("0.2") && tx.includes("1.0") && !tx.includes("-40")), 1, 0);
+const units = run("['dBFS', 'dBV', 'dBu', 'dB SPL', 'dBV/√Hz'].map(u => linearOf(u))");
+check("  the linear units and references: FS 1, V 1, V sqrt(0.6), Pa 20e-6, V/√Hz 1 (1 = yes)",
+      yes(JSON.stringify(units) === JSON.stringify([{unit: "FS", ref: 1}, {unit: "V", ref: 1},
+          {unit: "V", ref: Math.sqrt(0.6)}, {unit: "Pa", ref: 20e-6}, {unit: "V/√Hz", ref: 1}])), 1, 0);
+deliver(Object.assign({type: "scm-wf-context"}, CONTEXT, {unit: "dBu"}));
+tx = drawTexts();
+check("  0 dBu at Top: 774.6 mV, the scale in mV by 200 (1 = mV, 200, 600)",
+      yes(tx.includes("mV") && tx.includes("200") && tx.includes("600") && !tx.includes("800")), 1, 0);
+deliver(Object.assign({type: "scm-wf-context"}, CONTEXT, {unit: "dBV", shift: 20}));
+tx = drawTexts();
+check("  20 dBV at Top: 10 V, the scale in V by 2 (1 = V, 2, 10)", yes(tx.includes("V") && tx.includes("2") &&
+      tx.includes("10")), 1, 0);
+deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
+setSel("wf-laxis", "db");
+tx = drawTexts();
+check("back to dB: Bottom in use again and the scale in dBFS (1 = yes)",
+      yes(elements["wf-bottom"].disabled === false && elements["wf-bottom-val"].textContent !== "–" &&
+          tx.includes("dBFS") && tx.includes("-40")), 1, 0);
 
 // ---- the rows per slice and the requests --------------------------------------------------------------------------------
 console.log("the rows per slice");

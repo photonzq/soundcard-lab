@@ -3,9 +3,10 @@
 // spectrogram rows drawn one behind another in an oblique view, the newest slice at the back (top right) and each older
 // one a step (-dx, dy) of whole device pixels toward the front (bottom left), the plan's Eqs. (295) and (296). The main
 // page opens this page in a window of its own (/static/waterfall.html) and hands it every spectrogram row it receives
-// with window.postMessage (app.js, the 3D waterfall window), with the level offset, the unit and the frequency axis it
-// shows them with; this page never asks the gateway for anything. While the window is open the main page asks for the
-// spectrogram's rows even with its spectrogram unticked.
+// with window.postMessage (app.js, the 3D waterfall window), with the level offset, the unit and the range of
+// frequencies it shows them with; this page never asks the gateway for anything. While the window is open the main
+// page asks for the spectrogram's rows even with its spectrogram unticked. The window's own Frequency axis and Level
+// axis are each logarithmic or linear: frequencies on a logarithmic or a linear scale, levels in dB or as amplitudes.
 //
 // Drawing (plan Section 80.3, design B): the slices are kept as a picture of the plot area's device pixels with a
 // transparent background. A new slice copies the picture one step toward the front into a second canvas and is drawn
@@ -25,8 +26,8 @@
 //                    themselves, every `every`-th kept row back from the newest, each flagged when one of its `every`
 //                    rows follows a break; and {type: "scm-wf-context", and the context} at each hello that wants no
 //                    slices. The context: rate, off and shift (the level offset from dBFS and the shift of the scale's
-//                    ends, as the main page's spectrogram has them, sgScale), unit, log, fLo and fHi (its frequency
-//                    axis; 0 for the default ends), fftWindow (the window's name) and held (the display held).
+//                    ends, as the main page's spectrogram has them, sgScale), unit, fLo and fHi (its lowest and highest
+//                    frequency; 0 for the default ends), fftWindow (the window's name) and held (the display held).
 
 const $ = id => document.getElementById(id);
 const plot = new Plot($("wf"), 72, () => { repaintDue = true; requestDraw.now("wf"); });
@@ -71,9 +72,11 @@ function geometry(P) {
             angle: Math.atan2(dx, dy) * 180 / Math.PI};
 }
 
-// The frequency axis, the main page's (plot.js, freqAxisOf), over the front slice's Mw columns.
+// The frequency axis over the front slice's Mw columns (plot.js, freqAxisOf): logarithmic or linear as the window's
+// Frequency axis says, over the main page's lowest and highest frequency (from 20 Hz on a logarithmic axis and from
+// 0 Hz on a linear one where the main page's lowest is Auto).
 function axis() {
-    return freqAxisOf(!!context.log, context.rate, src.dx, context.fLo, context.fHi);
+    return freqAxisOf($("wf-faxis").value !== "lin", context.rate, src.dx, context.fLo, context.fHi);
 }
 
 // For each pixel column of a slice, as the main page's spectrogram (app.js, sgColumns): the bins whose centres fall in
@@ -99,14 +102,28 @@ function columns(g) {
 
 // The level scale and the floor in the units the main page shows: a list's value plus the shift, as the main page's
 // spectrogram moves its colour scale with the channel's full-scale level; a row's level v (dBFS) shows as v + off.
+// lin: the Level axis is linear (amplitudes) rather than in dB.
 function scale() {
     const shift = context ? context.shift : 0, off = context ? context.off : 0, f = $("wf-floor").value;
     return {top: parseFloat($("wf-top").value) + shift, bottom: parseFloat($("wf-bottom").value) + shift,
-            floor: f === "none" ? null : parseFloat(f) + shift, off};
+            floor: f === "none" ? null : parseFloat(f) + shift, off, lin: $("wf-laxis").value === "lin"};
 }
 
-// The heights of a slice per pixel column, 0 at its baseline and 1 at the top of the scale: the column's level
-// (columns) in the units shown, the bottom of the scale at 0, and a level below the floor at 0 as well.
+// The amplitude that a level in the units shown stands for, for the linear Level axis: A = A_ref 10^(L/20), with the
+// unit's reference as units.js (CalUnits) defines the levels: 1 FS for dBFS (0 dBFS is a full-scale sine, of peak
+// 1 FS), 1 V for dBV and sqrt(0.6) V = 0.7746 V for dBu (both rms), 20 µPa for dB SPL (rms); a density keeps its
+// "/√Hz" (app.js, perHz).
+const LINEAR = {"dBFS": ["FS", 1], "dBV": ["V", 1], "dBu": ["V", Math.sqrt(0.6)], "dB SPL": ["Pa", 20e-6]};
+function linearOf(unit) {
+    const i = unit.indexOf("/"), base = i < 0 ? unit : unit.slice(0, i), rest = i < 0 ? "" : unit.slice(i);
+    const e = LINEAR[base] || LINEAR.dBFS;
+    return {unit: e[0] + rest, ref: e[1]};
+}
+
+// The heights of a slice per pixel column, 0 at its baseline and 1 at its full height, from the column's level
+// (columns) in the units shown: in dB, (L - Bottom) / (Top - Bottom); linear, the level's amplitude over Top's,
+// 10^((L - Top) / 20) (plan Eq. 300), so that zero amplitude lies at the baseline and a level 6.02 dB below Top at half
+// the height. Above Top at the full height; below the floor at the baseline.
 function heights(slice, C, sc, out) {
     const r = slice.data, k = 1 / (sc.top - sc.bottom);
     for (let c = 0; c < out.length; c++) {
@@ -119,7 +136,8 @@ function heights(slice, C, sc, out) {
             v = (1 - w) * r[i] + w * r[i + 1];
         }
         v += sc.off;
-        const s = sc.floor !== null && v < sc.floor ? 0 : Math.min(1, Math.max(0, (v - sc.bottom) * k));
+        const s = sc.floor !== null && v < sc.floor ? 0 :
+            Math.min(1, Math.max(0, sc.lin ? Math.pow(10, (v - sc.top) / 20) : (v - sc.bottom) * k));
         out[c] = s >= 0 ? s : 0;  // no level (NaN) at the baseline
     }
     return out;
@@ -151,7 +169,7 @@ function look() {
 
 // The stroke and the fill of a slice whose baseline lies at yb: one colour, the channel's for the line and that colour
 // at 15 % over the plot's background for the fill; or by level, a vertical gradient through the colour map from the
-// baseline (the bottom of the scale) to the top of the scale, the fill the same at 40 % over the background. Lines with
+// baseline to the slice's full height, the fill the same at 40 % over the background. Lines with
 // their hidden parts removed are filled with the background itself, so that they hide what lies behind them as a
 // filled slice does. A slice with a break among its rows takes the marker colour.
 function styles(cx, L, yb, hs, brk) {
@@ -207,7 +225,7 @@ function canvasOf(w, h, old) {
 }
 
 const pictureKey = (g, C, sc, L) => [g.W, g.H, g.n, g.hs, g.dy, g.dx, C.key, sc.top, sc.bottom, sc.floor, sc.off,
-                                     L.draw, L.colour, L.cmap, L.line, L.marker, L.bg.join(",")].join("|");
+                                     sc.lin, L.draw, L.colour, L.cmap, L.line, L.marker, L.bg.join(",")].join("|");
 
 // Every slice drawn again, back to front with source-over (plan Section 80.3, design A).
 function repaint(g, C, sc, L, key) {
@@ -298,8 +316,10 @@ function drawFloor(c, P, g, ax) {
 }
 
 // The axes' labels: the frequencies under the front slice, as the main page's (frequencyGrid), with their unit at the
-// axis's end; the level scale at the front slice's left edge, a line from its baseline to the top of the scale, with
-// the unit above it; and the times at the slices' right ends, 0 at the newest back, each kept 16 px from the last.
+// axis's end; the level scale at the front slice's left edge, a line from its baseline to its full height, with the
+// unit above it: levels in dB from Bottom to Top, or amplitudes from 0 to Top's in steps of 1, 2 or 5 times a power of
+// ten (linearTicks), with the unit's prefix (CalUnits.prefix: mV, µPa; FS takes none); and the times at the slices'
+// right ends, 0 at the newest back, each kept 16 px from the last.
 function drawLabels(c, P, g, ax, sc, unit) {
     const X = x => P.m.l + x / g.dpr, Y = y => P.m.t + y / g.dpr;
     c.font = FONT;
@@ -312,18 +332,29 @@ function drawLabels(c, P, g, ax, sc, unit) {
     }
     c.textAlign = "right";
     c.fillText(ax.unit, X(g.Mw), P.m.t + P.ph + 18);
-    const span = sc.top - sc.bottom, st = span > 100 ? 40 : 20, yb = Y(g.yFront), ht = g.hs / g.dpr;
+    const yb = Y(g.yFront), ht = g.hs / g.dpr;
     c.strokeStyle = cssVar("--frame");
     c.lineWidth = 1;
     c.beginPath(); c.moveTo(P.m.l + 0.5, yb); c.lineTo(P.m.l + 0.5, yb - ht); c.stroke();
     c.textAlign = "right"; c.textBaseline = "middle";
-    for (let v = Math.ceil(sc.bottom / st) * st; v <= sc.top + 1e-9; v += st) {
-        const y = yb - (v - sc.bottom) / span * ht;
+    const tick = (frac, text) => {  // frac: 0 at the baseline, 1 at the full height
+        const y = yb - frac * ht;
         c.beginPath(); c.moveTo(P.m.l - 4, Math.round(y) + 0.5); c.lineTo(P.m.l, Math.round(y) + 0.5); c.stroke();
-        if (P.roomY(y)) c.fillText(fmt(v, st), P.m.l - 6, y);
+        if (P.roomY(y)) c.fillText(text, P.m.l - 6, y);
+    };
+    let shownUnit = unit;
+    if (sc.lin) {
+        const lin = linearOf(unit), top = lin.ref * Math.pow(10, sc.top / 20), p = CalUnits.prefix(top, lin.unit);
+        const t = linearTicks(0, top, 5);
+        for (const a of t.values) tick(a / top, fmt(a / p.scale, t.step / p.scale));
+        shownUnit = p.unit;
+    } else {
+        const span = sc.top - sc.bottom, st = span > 100 ? 40 : 20;
+        for (let v = Math.ceil(sc.bottom / st) * st; v <= sc.top + 1e-9; v += st)
+            tick((v - sc.bottom) / span, fmt(v, st));
     }
     c.textBaseline = "bottom";
-    c.fillText(unit, P.m.l - 6, yb - ht - 10);
+    c.fillText(shownUnit, P.m.l - 6, yb - ht - 10);
     const dt = sliceSeconds();
     if (dt > 0) {
         const total = (g.n - 1) * dt, step = niceStep(Math.max(total, dt), 4), tu = Engineering.time(Math.max(total, step));
@@ -384,8 +415,9 @@ function relabel() {
 }
 
 // The heading's Top and Bottom (interfaces.md, Section 9.2) step through the side panel's lists, as the main page's
-// spectrogram's do (app.js, spectralScale).
-function listScale(id) {
+// spectrogram's do (app.js, spectralScale). fixed: while it holds, the control shows a dash and its buttons are off,
+// as Bottom on a linear Level axis, where the baseline is zero amplitude.
+function listScale(id, fixed) {
     const select = $(id), options = Array.from(select.options).sort((a, b) => Number(a.value) - Number(b.value));
     return scaleControl(id, {
         values: () => options.map((_, i) => i + 1),
@@ -395,9 +427,12 @@ function listScale(id) {
             const o = options[pos - 1];
             return o ? (o.text || o.value).split(" ")[0] : "-";
         },
+        fixed: fixed || (() => false),
+        fixedText: "–",
     });
 }
-const refreshTop = listScale("wf-top"), refreshBottom = listScale("wf-bottom");
+const linearLevels = () => $("wf-laxis").value === "lin";
+const refreshTop = listScale("wf-top"), refreshBottom = listScale("wf-bottom", linearLevels);
 
 // Slices wanted from the rows the main page keeps: N slices of `every` rows. why "every": the slices' spacing changed,
 // so the answer is taken whatever it holds; "more": more slices are wanted, so it is taken only if it fills more. The
@@ -414,8 +449,8 @@ function helloSoon() {
     setTimeout(() => { helloQueued = false; hello(); }, 0);
 }
 
-for (const id of ["wf-slices", "wf-every", "wf-angle", "wf-height", "wf-draw", "wf-colour", "wf-cmap", "wf-floor",
-                  "wf-top", "wf-bottom"]) {
+for (const id of ["wf-slices", "wf-every", "wf-angle", "wf-height", "wf-draw", "wf-colour", "wf-cmap", "wf-faxis",
+                  "wf-laxis", "wf-floor", "wf-top", "wf-bottom"]) {
     $(id).addEventListener("change", () => {
         if (id === "wf-every") wantHistory("every");
         else if (id === "wf-slices") {
@@ -423,6 +458,7 @@ for (const id of ["wf-slices", "wf-every", "wf-angle", "wf-height", "wf-draw", "
             else wantHistory("more");
         }
         $("wf-cmap-row").hidden = $("wf-colour").value !== "map";
+        $("wf-bottom").disabled = linearLevels();
         repaintDue = true;
         refreshTop();
         refreshBottom();
@@ -440,7 +476,7 @@ $("wf-clear").addEventListener("click", () => {  // the stack starts again from 
 
 // ---- the opener -------------------------------------------------------------------------------------------------------
 
-const CONTEXT_KEYS = ["rate", "off", "shift", "unit", "log", "fLo", "fHi", "fftWindow", "held"];
+const CONTEXT_KEYS = ["rate", "off", "shift", "unit", "fLo", "fHi", "fftWindow", "held"];
 function takeContext(m) {
     const next = {};
     for (const k of CONTEXT_KEYS) next[k] = m[k];
@@ -532,5 +568,6 @@ window.addEventListener("pagehide", () => {
     }
 });
 $("wf-cmap-row").hidden = $("wf-colour").value !== "map";
+$("wf-bottom").disabled = linearLevels();
 relabel();
 requestDraw("wf");

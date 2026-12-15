@@ -16872,9 +16872,9 @@ clone, merged into main when done; the slices from the spectrogram's rows (Secti
 as the SR785 runs; and both the fill and the colouring as switches in the window, filled and in the channel's colour
 by default (Table 180's rows on the newest slice, on filled slices or lines, and on colour). The spectrogram's heading
 on the main page has a button 3D, which opens `/static/waterfall.html` in a window of its own (Figure 209). The main
-page posts the window every frame of spectrogram rows it receives, with the level offset, the unit and the frequency
-axis it draws its spectrogram with, and while the window is open it asks for the rows even with the spectrogram
-unticked. At the window's asking it also sends the slices the window wants from the rows it keeps, every $k$-th row
+page posts the window every frame of spectrogram rows it receives, with the level offset, the unit and the range of
+frequencies it draws its spectrogram with, and while the window is open it asks for the rows even with the
+spectrogram unticked. At the window's asking it also sends the slices the window wants from the rows it keeps, every $k$-th row
 back from the newest, so that a window just opened, or one whose count of slices or rows per slice changes, starts
 with a full stack. The contract is `interfaces.md`, Section 35.
 
@@ -16905,11 +16905,11 @@ the fill, or the direction of the copy is changed, one at a time.
 
 Table 180's last row asked whether to measure before choosing. The render check also times the drawing, in the same
 headless Edge without a graphics processor in which $c_v$ of Eq. (298) was measured (Table 181). A full repaint of 60
-slices of 613 columns took 21.8 to 27.7 ms, against the lower bound of Section 80.4 for its lines,
+slices of 613 columns took 17.4 to 27.7 ms in four runs, against the lower bound of Section 80.4 for its lines,
 $N M c_v = 60 \times 613 \times 0.425\ \mu\mathrm{s} = 15.6$ ms; the fills take the rest. A slice added by the shift
-took 2.0 to 2.3 ms. Its own line and fill take about a sixtieth of a repaint, $21.8/60 = 0.36$ ms, so that the copy
-of the picture's 678 276 pixels takes the rest, 1.7 to 1.9 ms. With a frame drawn for each slice, the window's cost at
-$r$ slices a second is
+took 1.0 to 2.3 ms, the runs differing by up to a factor of two with the computer's load. Its own line and fill take
+about a sixtieth of the same run's repaint, 0.29 to 0.46 ms, so that the copy of the picture's 678 276 pixels takes
+the rest, 0.7 to 1.8 ms. With a frame drawn for each slice, the window's cost at $r$ slices a second is
 
 $$C = r\,(t_\mathrm{slice} + t_\mathrm{frame}) \tag{299}$$
 
@@ -16920,15 +16920,16 @@ each second; drawing every slice for each new one would cost $23.4 \times (21.92
 a processor.
 
 *Table 181. What the 3D waterfall's drawing costs in a headless Edge without a graphics processor, a picture of 908 by
-747 device pixels, $N = 60$ slices of $M = 613$ columns: three runs of `frontend/checks/waterfall_render_check.py`,
-each time the mean over 200 slices, 50 frames or 10 repaints, each followed by `getImageData` of one pixel so that the
-browser draws what was recorded; beside it the estimate of Section 80.4 with $c_v$ of Eq. (298).*
+747 device pixels, $N = 60$ slices of $M = 613$ columns: four runs of `frontend/checks/waterfall_render_check.py`,
+the fourth after the axes' switches were added, the drawing it times being the same, each time the mean over 200
+slices, 50 frames or 10 repaints, each followed by `getImageData` of one pixel so that the browser draws what was
+recorded; beside it the estimate of Section 80.4 with $c_v$ of Eq. (298).*
 
-| Drawing | Measured, three runs (ms) | Estimate of Section 80.4 (ms) |
+| Drawing | Measured, four runs (ms) | Estimate of Section 80.4 (ms) |
 |---|---|---|
-| A slice added by the shift (design B) | 2.11, 2.03, 2.28 | 0.26 for its line ($M c_v$); the copy not estimated |
-| A frame drawn without a repaint: the floor, the picture copied into the plot, the labels | 1.38, 1.57, 1.57 | none |
-| Every slice drawn again (design A), 60 slices | 21.92, 21.76, 27.72 | 15.6 for the lines ($N M c_v$) |
+| A slice added by the shift (design B) | 2.11, 2.03, 2.28, 0.97 | 0.26 for its line ($M c_v$); the copy not estimated |
+| A frame drawn without a repaint: the floor, the picture copied into the plot, the labels | 1.38, 1.57, 1.57, 1.34 | none |
+| Every slice drawn again (design A), 60 slices | 21.92, 21.76, 27.72, 17.36 | 15.6 for the lines ($N M c_v$) |
 
 ![Figure 209](figures/framework_waterfall_window.png)
 
@@ -16936,3 +16937,26 @@ browser draws what was recorded; beside it the estimate of Section 80.4 with $c_
 for, with 60 slices of made-up rows (three resonances that decay and start again every 80 rows over a falling floor)
 in its default look: filled, in input 1's colour, the newest slice at the back. Screenshot from
 `frontend/checks/waterfall_render_check.py` in a headless Edge, without an engine or a gateway.*
+
+The user then asked for each axis to be logarithmic or linear at will. The window's Look panel has a Frequency axis,
+logarithmic or linear, over the main page's lowest and highest frequency, and a Level axis, dB or linear; the main
+page no longer sends its own axis's kind. On a linear Level axis a slice's height is the level's amplitude over
+Top's,
+
+$$s = \min\!\left(1,\ 10^{(L - L_\mathrm{top})/20}\right) \tag{300}$$
+
+with $L$ the level and $L_\mathrm{top}$ Top, both in the units shown, so that zero amplitude lies at the baseline and a
+level $20 \log_{10} 2 = 6.02$ dB below Top at half the height. Bottom then has no use, and its list and heading control
+are off; the floor still sets the levels below it at the baseline. The scale is labelled with the amplitude
+$A = A_\mathrm{ref}\,10^{L/20}$ in the level unit's linear counterpart, with the references by which units.js defines
+the levels: $A_\mathrm{ref}$ = 1 FS for dBFS (0 dBFS is a full-scale sine, of peak 1 FS), 1 V for dBV and
+$\sqrt{0.6}$ V = 0.7746 V for dBu (both rms), and 20 µPa for dB SPL (rms), per √Hz in the density view. With Top at
+0 dBu, for instance, the full height stands for 0.7746 V, and the scale runs from 0 to 600 mV in steps of 200 mV.
+Figure 210 shows both axes linear in dBFS, the heights by Eq. (300).
+
+![Figure 210](figures/framework_waterfall_linear.png)
+
+*Figure 210. The 3D waterfall with both axes linear: the frequencies from 0 Hz to half the rate, and the levels as
+amplitudes from zero to Top's, 1 FS at 0 dBFS, so that the resonances at −10 to −25 dBFS stand at 0.32 to 0.06 of a
+slice's height and the floor near −110 dBFS lies on the baseline. The made-up rows of Figure 209; screenshot from
+`frontend/checks/waterfall_render_check.py`.*
