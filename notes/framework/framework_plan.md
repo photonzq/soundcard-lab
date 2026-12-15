@@ -7197,7 +7197,11 @@ page, behind a question, that shuts it down peacefully.
 The package checks changed with it: on Linux the case of the closed terminal now sends SIGHUP and checks that the
 launcher and the same engine and gateway still run and the page still answers 3 s later, and then stops them with
 `POST /shutdown`, expecting the engine's `stopped` and the gateway's `gateway stopped`; on Windows a fifth case stops
-the package with `POST /shutdown`. `page_logic_check.js` and `header_check.js` check the page's side.
+the package with `POST /shutdown`. `page_logic_check.js` and `header_check.js` check the page's side. The Windows
+package of this change passed its check in full, the fifth case included: `/shutdown` answered 200, the launcher ended
+4.3 s after its start, the engine printed `stopped` and the gateway logged `gateway stopped`, and nothing was ended
+outright. The Linux package was not built yet: the Linux test computer was running a slip test of 50 openings of
+1200 s.
 
 ## 39. Radio reception below about 100 kHz, an idea for later
 
