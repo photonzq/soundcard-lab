@@ -199,7 +199,27 @@ let gradeKey = "";        // the settings last numbered, as JSON text without th
 let grade = null;         // the settings in force with their number, or null while off
 let picture = null;       // the newest picture of the settings in force (scm-xy-picture), with `arrived`
 let heldFade = null;      // the fade at which a held trace stopped the picture's fade
-const gradeOn = () => $("xy-persist").value !== "off";
+let gradeWanted = false;  // the panel's On and Off (the user's choice: three buttons, On, Off and Clear); not kept
+const gradeOn = () => gradeWanted;
+// Turning the persistence on holds the axes (the user's choice, framework_plan.md, Section 76.8): an axis on Auto
+// would restart the picture at each new fit, which a fluctuating signal makes several times a second, so each axis on
+// Auto takes the 1-2-5 value at or above the extent from zero of the range Auto drew last, which holds that range. On
+// equal scales the shared value is the one that holds both axes. The picture then restarts only on a deliberate change:
+// a step, Auto pressed again, a zoom, By hand, another input or a new window size. Clear holds them again from a
+// fresh fit.
+let holdPending = false;  // the axes are to be held at the next draw that has ranges (On, Clear)
+function holdAxes() {
+    if (!home || byHand()) return;
+    const far = r => Math.max(Math.abs(r[0]), Math.abs(r[1]));
+    if (home.equal) {
+        if (scaleEq !== "auto") return;
+        const s = shorterAxis(), rs = s === "x" ? home.x : home.y, rl = s === "x" ? home.y : home.x;
+        scaleEq = atOrAbove(Math.max(far(rs), far(rl) / longRatio()));
+    } else {
+        if (scaleX === "auto") scaleX = atOrAbove(far(home.x));
+        if (scaleY === "auto") scaleY = atOrAbove(far(home.y));
+    }
+}
 
 function gradeUpdate(view, kx, ky) {
     if (!gradeOn() || !view || !trace) {
@@ -207,7 +227,7 @@ function gradeUpdate(view, kx, ky) {
         return;
     }
     const fs = (r, k) => { const a = r[0] / k, b = r[1] / k; return a < b ? [a, b] : [b, a]; };
-    const P = plot, v = $("xy-persist").value;
+    const P = plot, v = $("xy-persist-length").value;
     const s = {on: true, length_by: v === "inf" ? "infinite" : "seconds", length: v === "inf" ? 2 : parseFloat(v),
                width: Math.min(1600, Math.max(16, Math.floor(P.pw / 4) * 4)), height: Math.min(800, Math.max(16, Math.round(P.ph))),
                x: inputOf("x"), y: inputOf("y"), x_range: fs(view.x, kx), y_range: fs(view.y, ky)};
@@ -360,9 +380,15 @@ function draw() {
         xv[i] = trace.data[xi * n + i] * kx;
         yv[i] = trace.data[yi * n + i] * ky;
     }
+    if (holdPending && gradeOn() && home) {  // the persistence turned on: hold the ranges of the last draw
+        holdAxes();
+        holdPending = false;
+    }
     const hr = homeRanges(xv, yv, ux, uy);
     if (hr.error) { nothing(hr.error); return; }
+    const first = home === null;
     home = hr;
+    if (first && holdPending) { requestDraw("xy"); }  // the first ranges: held at the next draw, before any setting
     zoom.equal = hr.equal;
     const view = zoom.view({x: hr.x, y: hr.y});
     const [x0, x1] = view.x, [y0, y1] = view.y;
@@ -379,7 +405,7 @@ function draw() {
     const X = v => (v - x0) / wx * P.pw, Y = v => (y1 - v) / wy * P.ph;
     for (const v of tx.values) P.gridX(X(v), fmt(v / px.scale, tx.step / px.scale));
     ty.values.forEach((v, k) => P.gridY(Y(v), yLabels[k]));
-    gradeUpdate(view, kx, ky);
+    if (!(holdPending && gradeOn())) gradeUpdate(view, kx, ky);  // not with ranges that are about to be held
     P.clip();
     c.strokeStyle = cssVar("--zero");  // the zero lines, where the ranges hold them
     c.lineWidth = 1;
@@ -446,13 +472,14 @@ function showStats(xv, yv, n, px, py, hr) {
     showNote();
 }
 
-// The persistence's line: the frames the engine has counted into the picture, or the gateway's or the engine's
-// reply when the settings were not taken (the main page passes it on with the traces).
+// The persistence's line: the frames the engine has counted into the picture of the settings in force; until that
+// picture comes, the gateway's or the engine's reply to the settings (the main page passes it on with the traces),
+// which says why when they were not taken.
 function showGrade() {
     const msg = trace && trace.gradeMessage ? trace.gradeMessage : "";
     let text = "";
-    if (grade && msg) text = msg;
-    else if (grade && picture && picture.seq === grade.seq) text = `${Math.round(picture.records).toLocaleString("en-US").replace(/,/g, " ")} frames counted`;
+    if (grade && picture && picture.seq === grade.seq) text = `${Math.round(picture.records).toLocaleString("en-US").replace(/,/g, " ")} frames counted`;
+    else if (grade && msg) text = msg;
     else if (grade) text = "waiting for the engine's picture";
     say("xy-persist-info", text);
 }
@@ -481,18 +508,46 @@ function showHand() {
     $("xy-cmap-row").hidden = $("xy-colour").value !== "map";
 }
 for (const id of ["xy-x", "xy-y", "xy-scale", "xy-range", "xy-draw", "xy-xlo", "xy-xhi", "xy-ylo", "xy-yhi",
-                  "xy-persist", "xy-colour", "xy-cmap"]) {
+                  "xy-persist-length", "xy-colour", "xy-cmap"]) {
     $(id).addEventListener("change", () => {
         if (id === "xy-x" || id === "xy-y" || id === "xy-scale" || id === "xy-range") zoom.home();
         showHand();
         requestDraw("xy");
     });
 }
-// Clear: the same settings with a new number, which the engine takes as new settings and so starts the picture again
+// The persistence's three buttons: On (the axes held at the next draw), Off, and Clear, which sets the heading's axes
+// back to Auto, fits them afresh to the trace (no hysteresis from the last fit), holds them there and numbers the
+// settings anew, so that the engine starts the picture again; with By hand it starts the picture again over the ranges
+// typed.
+function showGradeButtons() {
+    $("xy-persist-on").disabled = gradeWanted;
+    $("xy-persist-off").disabled = !gradeWanted;
+    $("xy-persist-clear").disabled = !gradeWanted;
+}
+$("xy-persist-on").addEventListener("click", () => {
+    gradeWanted = true;
+    holdPending = true;
+    showGradeButtons();
+    requestDraw.now("xy");
+});
+$("xy-persist-off").addEventListener("click", () => {
+    gradeWanted = false;
+    holdPending = false;
+    showGradeButtons();
+    requestDraw.now("xy");
+});
 $("xy-persist-clear").addEventListener("click", () => {
+    if (!byHand()) {
+        scaleX = scaleY = scaleEq = "auto";
+        autoX = autoY = null;
+        home = null;  // the next draw fits afresh, and the one after holds that fit (draw)
+        holdPending = true;
+    }
+    zoom.home();
     gradeKey = "";
     requestDraw.now("xy");
 });
+showGradeButtons();
 // header.js restores the channel lists before they hold their options: the value restored is kept for channelLists
 for (const id of ["xy-x", "xy-y"]) {
     try {
@@ -524,6 +579,9 @@ window.addEventListener("message", ev => {
     else if (ev.data.type === "scm-xy-picture") takePicture(ev.data);
 });
 
+// Whether the window was opened by a page, kept from the start: a browser may give `window.opener` as null once that
+// page is closed, and a closed main page is then told apart from no main page by this.
+const hadOpener = !!window.opener;
 function hello() {
     if (window.opener && !window.opener.closed) {
         openerNote = "";
@@ -531,8 +589,8 @@ function hello() {
     } else {
         // the main page is closed (not reloaded: a reload keeps the opener open): this window closes with it, and
         // the message stays where the browser keeps the window open
-        if (window.opener) window.close();
-        openerNote = window.opener ? "The main page is closed: no new traces come." :
+        if (hadOpener) window.close();
+        openerNote = hadOpener ? "The main page is closed: no new traces come." :
             "This window was not opened from the main page: open it from the main page's scope (its X–Y button).";
     }
     showNote();

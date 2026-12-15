@@ -184,7 +184,8 @@ async def scale_and_grade_cases(cdp, case, setv, circle, ell):
     # the persistence: on, its settings with the hello; then pictures of their number
     await setv("xy-scale", "equal")
     await case("circle_for_grade", "the circle, equal, auto", circle)
-    await setv("xy-persist", "2")
+    await setv("xy-persist-length", "2")
+    await cdp.js("document.getElementById('xy-persist-on').click(), true")  # On: the axes held at the next draw
     await asyncio.sleep(0.5)
     g = json.loads(await cdp.js("JSON.stringify(window.opener.grade)"))
     m = json.loads(await cdp.js(SCALES))
@@ -233,7 +234,7 @@ async def scale_and_grade_cases(cdp, case, setv, circle, ell):
     await click("xy-persist-clear")
     s2 = json.loads(await cdp.js("JSON.stringify(window.opener.grade.seq)"))
     print(f"grade_clear\n   Clear: seq {s1} to {s2}\n   expected: one more")
-    await setv("xy-persist", "off")
+    await cdp.js("document.getElementById('xy-persist-off').click(), true")
     await asyncio.sleep(0.4)
     print(f"grade_off\n   off: the hello's settings {await cdp.js('JSON.stringify(window.opener.grade)')}"
           "\n   expected: null")

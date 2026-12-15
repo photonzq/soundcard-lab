@@ -285,8 +285,9 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   of each axis and their correlation, with x and y scale controls in its heading (Auto, or ± a 1-2-5 value; on equal
   scales the two act as one). While it is open the main page asks for every frame of the span, which comes whole up to
   131 072 frames (2.7 s at 48 kHz). Its Persistence panel shows the engine's colour-graded picture of every frame of
-  the stream at any span, faded over 0.5 s, 2 s or 10 s or kept, in the Y input's colour or a colour map. It closes
-  with the main page (`notes/framework/interfaces.md`, Section 33).
+  the stream at any span, faded over 0.5 s, 2 s or 10 s or kept, in the Y input's colour or a colour map: On holds the
+  axes where they are, so that the picture builds up, Clear fits them afresh and starts the picture again, and Off
+  ends it. It closes with the main page (`notes/framework/interfaces.md`, Section 33).
 - **Engine and events**: the devices and formats, the counters of the input stream (gaps, discontinuities, repeated
   packets and the others), and the newest engine events.
 
@@ -699,6 +700,21 @@ per trace, per sample with the colour map, 0.5 s with the scope stopped so that 
 that the pictures have the plot's size and carry the page's settings, that 500 traces are counted a second (every
 other trigger, since traces do not overlap), that the picture fades below one step two seconds after the scope
 stopped, and that no JavaScript error occurs, and saves a screenshot after each step (`--out DIR`).
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\xy_live_check.py
+```
+
+starts the engine (shared input and output) and the gateway, opens the main page in a headless Edge with a fresh
+profile and its popup blocker off, sets a span of 10 ms and opens the X–Y window from the scope's X–Y button. Silent, it
+checks that each trace holds every frame of the span, equal scales, and that the heading fits the window. Then it
+plays a 1 kHz tone at -20 dBFS for at most 30 s (a timer stops it), turns the persistence on and checks the engine's
+picture: its size and X range against the window's settings, its fade rate, the axes held (one settings number over
+3 s), the frames counted per second against the input's rate (within 5 %, a straight line through the pictures'
+arrivals), the newest trace's samples on lit pixels (at least 99 %), a zoom's new picture over the view, and Clear
+fitting the axes afresh. Silent again: off at the gateway, the window kept across a reload of the main page, no
+JavaScript error, and the window closing itself when the main page closes. Screenshots go to `--out DIR`;
+`SCM_ENGINE_BIN` and `SCM_GATEWAY_BIN` choose the builds.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\fra_live_check.py
