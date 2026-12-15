@@ -14987,3 +14987,83 @@ the same way. Drawing: `scripts_archive/frontend_edits/fig_xy_display.py`.*
 
 *Figure 182. Colour grading in the window: each trace the main page posts added to a picture of the window's own;
 the gateway's one trace per pass limits what is counted (Eq. 275). Drawing: as Figure 181.*
+
+### 76.7 The colour grading in the engine, and the heading's scale controls
+
+The user chose the engine's grading (Section 76.6, Figure 181), asked for a slot of its own in the results mapping, and
+asked for the independent ranges to have the scale controls of the other plots: − and + around the value in force, and
+Auto (`interfaces.md`, Section 9.2). This section records what was built; the contract is `interfaces.md`, Section 33.5.
+
+**The engine.** A persistence state of its own (`PERSIST_XY` in `engine/src/persistence.h`; `Live.xy`) takes every
+piece of input the live processor reads, after the input filter as the scope shows it, and adds it to one picture by
+Eq. (274) with the per-sample rule (`persist_add_xy`). A piece is joined to the one before, the line from the earlier
+piece's last frame to its first drawn as within one piece, unless a break lies between them. The weights fade in seconds
+of capture, as the scope's persistence does with a length in seconds, and the picture is published on the same
+schedule, at most `--persist-rate` pictures a second of capture while frames are added. It needs no trigger and no
+scope trace, so it counts every frame of the stream at any span. Code 49 (`CMD_XY_PERSIST_SET`) carries the picture's
+size, the two channels, both ranges in FS, the length, the rate and a tag; the engine keeps the setting and sets it
+again after a reopen of the input. The results mapping is of layout version 7, with an eleventh slot after the others,
+slot 10 (`xy_persist`, kind 11), of one picture of up to 1600 by 800 bytes: two buffers of
+$256 + 4 \times 320\,000 = 1\,280\,256$ bytes and a control block of 64, 2 560 576 bytes more in the mapping. Adding a
+piece costs one line walk per frame and one step per pixel crossed; a picture costs one pass over its rows touched, as
+the scope's persistence does (`interfaces.md`, Section 24.4).
+
+**The gateway and the main page.** The X–Y window's settings go with its hellos to the main page, which sends a change
+to the gateway as the message `xy_persist`, and sends it off when the window goes. The gateway keeps them, sends code
+49 with a tag of its own, sends it again to every engine it finds (off as well), and forwards each picture of the
+latest tag to the pages that ask for the view `xy_persist` as a binary message of kind 9. Kind 9 is laid out as the
+scope's persistence pictures (kind 7) with one picture, zero-run coded and deflated by the same builder
+(`picture_frame`). The main page asks for that view while the window's persistence is on, decodes the pictures with its
+own persistence code and posts their bytes on to the window. While the window is open, the main page now also asks
+for the scope's traces with its tab hidden, so that the window keeps its traces when the main page is minimised; before,
+a hidden main page stopped them.
+
+**The window.** The Persistence panel offers Off, 0.5 s, 2 s, 10 s and Infinite, the Y input's colour or a colour map,
+and Clear. The picture covers the axes drawn. Its size is the plot area's in CSS pixels, the width rounded down to a
+multiple of 4 and both held within 16 to 1600 by 16 to 800: 528 by 466 for a plot area of 530 by 466 px. Its ranges are
+the axes divided by each channel's factor, so that a zoom, a new range or a new window size starts the picture again at
+the view, sharp. Each change of the settings is numbered, and a picture of older settings is not shown. The picture
+replaces the trace, coloured and faded with time by the main page's rules (`interfaces.md`, Section 24.5). With the
+persistence on, a trace of minima and maxima, which cannot be drawn, still sets the auto ranges, so the persistence
+works at any span.
+
+**The scale controls.** The heading has an x and a y control, as the other plots have: Auto, or ± a value about zero
+stepping through 1, 2 and 5 times a power of ten in the axis's unit, from $10^{-9}$ to 10, as the Lock-in page's y
+scale does. On equal scales the two act as one, as the user chose: a value $v$ sets the plot's shorter axis, and the
+longer one follows at 1:1,
+
+$$
+h_\mathrm{long} = v \, \frac{\max(W, H)}{\min(W, H)} , \tag{278}
+$$
+
+where $W$ by $H$ is the plot area in pixels and $h_\mathrm{long}$ the longer axis's half-range, which its box shows. For
+$v = 0.5$ FS on a plot area of 530 by 466 px, $h_\mathrm{long} = 0.5 \times 530 / 466 = 0.569$ FS (Figure 183). The
+side panel's Range is From the heading or By hand. By hand serves ranges not centred on zero; the boxes then show each
+axis's half-width, and a press of − or + returns to the heading's scales, the pressed axis stepping from its half-width
+and the other set to the value at or above its own. Another unit on either axis sets both back to Auto.
+
+![Figure 183](figures/xy_window_scale_controls.png)
+
+*Figure 183. The X–Y window's heading on equal scales after one step down on y: the shorter axis (y) at ±0.5 FS, the
+longer (x) at ±0.569 FS by Eq. (278), and the Persistence panel. The pages served statically, with a synthetic trace.
+Screenshot: `scripts_archive/frontend_edits/xy_window_shots.py`.*
+
+The checks are in Table 161. None of them runs the window, the main page, the gateway and an engine together with a
+signal. The gateway's `engine_link_check` was not run: it opens the engine's real directory, so it could meet an engine
+that another session is testing with.
+
+*Table 161. The checks of the engine's colour grading and of the scale controls.*
+
+| Check | Case | Measured | Expected |
+|---|---|---|---|
+| `dsp_checks`, `check_xy_persistence` | A circle of 0.5 FS, 4800 frames, on 64 by 64 pixels over ±1 FS | The hits add up to 4799 (error $3 \times 10^{-12}$); 124 pixels lit, each centre at most 0.557 px from the circle; the centre dark; the brightest byte 255 | 4799 intervals; at most half a diagonal, 0.707 px |
+| | The same in ten joined pieces; a break before the sixth; a piece that does not follow on | The same picture (largest difference 0); 4798; 958 | One run's; one interval fewer; two pieces of 479 |
+| | A run wholly right of the picture | No hits | None |
+| | Length 2 s: a run at 1 s and one at 3 s | All hits over $4799 \times 256$: 1 (error $2 \times 10^{-16}$); the fade 2 s after the latest run 1/255 | The later run weighs 255 times as much |
+| | Channel 3 of 2; an empty range along x; a range along y the wrong way round | All three refused | Refused |
+| `core_checks`, `check_live_xy_persist` | 1 s of the test tone on two channels π/4 apart, through the live processor and the mapping | One picture, kind 11; 48 000 frames counted; the hits add up to 47 999 (error $2 \times 10^{-11}$); each lit centre at most 0.722 px from the ellipse; $x_0 = -0.5$, $dx = 0.01$ FS | Every interval, joined across the pieces; at most half a diagonal and the noise |
+| `command_checks` | The mapping's slots | 11; slot 10 of kind 11, one picture, 320 000 units, starting where slot 9 ends | Slot 10 after the others |
+| `layout_check.py` | `scm_client/layout.py` against the compiled headers | 252 comparisons, 0 problems; results version 7 | |
+| `main_check` (gateway) | Code 49 for settings on, infinite, off and 8 rows | Every argument as set; off for the last two | |
+| `page_logic_check.js` | The main page's relay, 13 checks | The settings sent once; the views; a zero-run coded picture of kind 9 posted with its bytes decoded and handed over; the scope's view with the tab hidden; off at a hello without settings and when the window goes | |
+| `xy_window_shots.py` | The window, served statically | The controls on independent and equal scales and from By hand as above and Eq. (278); the settings sent with the plot's size and the axes; a posted picture in the Y input's colour (227, 0, 140) exactly and in viridis's brightest entry (253, 231, 37); its colour 0.99 s later (248, 190, 226), index 65 of 255 over white, where 1.00 s gives index 64; an older picture not shown; a zoom and Clear numbering new settings; no page error | |

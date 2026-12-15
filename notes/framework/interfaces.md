@@ -464,7 +464,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `spectrogram` | `nfft` (a power of two from 16 to 2^24; the page offers 16 to 1048576), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 or more; the measurement stops at the band's top and at Nyquist) |
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone`, `mls`, or `pass` and `control` with the fields of Section 23.5), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask; 0 = all; by default 3, outputs 1 and 2, for sources 0 to 5, and outputs 1 and 2 alone for sources 6 and 7), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
-| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` and `histogram` (Section 29) are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once. While its tab is hidden (`document.hidden`) the main page asks for no `scope`, `spectrum` or `persist`, whose newest frame is all it would draw, and for them again when the tab shows; the spectrogram's rows and the readout keep coming (Section 24.5) |
+| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance`, `readout` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three and `readout`, and a `views` message without `readout` leaves it on, so that a connection that never says otherwise keeps the readout; the main page and the Meters page ask for it, every other page, the header's connection and the recorder's say `readout: false` (performance_review.md); `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` and `histogram` (Section 29) are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once. While its tab is hidden (`document.hidden`) the main page asks for no `scope`, `spectrum` or `persist`, whose newest frame is all it would draw, and for them again when the tab shows; the spectrogram's rows and the readout keep coming (Section 24.5). While the X–Y window is open the main page asks for `scope` with its tab hidden too, and for `xy_persist`, the window's picture, while the window's persistence is on (Section 33.5) |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`, `file_seconds` (the seconds of that stream until its sample file reaches the folder's file-size limit, null when the file system has none) and `wav_seconds` (until it passes the WAV export's limit, after which the export writes RF64); `free_bytes` of the folder's disk; `file_limit_bytes` (the largest file the folder's file system holds, $2^{32} - 1$ on FAT, or null) and `file_system` (its name where known: `FAT32` and the other FAT names on Windows, `FAT` or `exFAT` on Linux, or null); `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
@@ -518,7 +518,7 @@ header, little-endian:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1), 7 the scope's persistence picture (Section 24.5), 8 the histogram of the samples (Section 29) |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1), 7 the scope's persistence picture (Section 24.5), 8 the histogram of the samples (Section 29), 9 the X–Y window's picture (Section 33.5) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
 | 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5); bit 18, persistence picture: its bytes (zero-run coded when bit 16 is set) are deflated in the zlib format, to be inflated first (Section 24.5) |
@@ -2423,17 +2423,17 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 4 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13) |
+| 8 | `layout_version` | 32-bit unsigned | 4 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5). The current version is 7 |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
-| 64 | `slots` | 9 × 64 bytes | The slot directory below |
+| 64 | `slots` | 11 × 64 bytes (`kMaxResultSlots`) | The slot directory below |
 
 **Slot directory entry**, 64 bytes:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters, 7 input filter (Section 20.3), 8 the scope's persistence (Section 24.4), 9 harmonics (Section 26.2) |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters, 7 input filter (Section 20.3), 8 the scope's persistence (Section 24.4), 9 harmonics (Section 26.2), 10 the scope's triggered average (Section 31), 11 the X–Y picture (Section 33.5) |
 | 4 | `stream_slot` | 32-bit unsigned | The capture stream slot the results come from |
 | 8 | `offset` | 64-bit unsigned | Offset of the slot's control block from the start of the mapping |
 | 16 | `buffer_bytes` | 64-bit unsigned | Bytes of one buffer: 256 plus 4 × `max_channels` × `max_points`, rounded up to 64 |
@@ -6670,9 +6670,10 @@ object.
 
 | Message | From, to | When | Fields |
 |---|---|---|---|
-| `scm-xy-hello` | The window to the main page (`window.opener`) | Once a second, from when the window has loaded | None |
+| `scm-xy-hello` | The window to the main page (`window.opener`) | Once a second, from when the window has loaded, and at once when its persistence's settings change | `grade` (Section 33.5) |
 | `scm-xy-bye` | The window to the main page | When the window closes or loads again (`pagehide`) | None |
 | `scm-xy-trace` | The main page to the window | With every scope trace while the window counts as open, and at once at the first hello | Below |
+| `scm-xy-picture` | The main page to the window | With every X–Y picture while the window's persistence is on | Section 33.5 |
 
 The fields of `scm-xy-trace`:
 
@@ -6685,6 +6686,7 @@ The fields of `scm-xy-trace`:
 | `data` | A `Float32Array` of `channels` × `points` values, channel after channel, in full scale, copied from the frame |
 | `factors`, `units` | Per channel, the factor from full scale to the unit the main page shows, and that unit (`FS`, `V` or `Pa`) |
 | `stopped`, `held` | The scope is stopped; the display is held (Hold), as the main page marks its plots |
+| `gradeMessage` | The gateway's reply about the window's persistence while it is on (Section 33.5), or empty |
 
 The main page counts the window as open while the window it knows is not closed and its last hello is less than 3 s
 old, and checks that once a second (`xyCheck`). It takes a hello from any window of its origin as the window
@@ -6711,6 +6713,70 @@ range is the plan's Eq. (272). The zoom is the shared one, with equal scales (Se
 trace's frames and span; the rms of each axis and the correlation coefficient $r$ (plan, Eq. 273); and one message
 line, the main page's state first, then the note on units. The plot is marked held or stopped as the scope is, and
 "no new trace for 3 s" from the hello after 3 s without a trace.
+
+The heading's scale controls (Section 9.2), x and y (`xy-x-scale-dn`, `-val`, `-up`, `-auto`, and the same for y):
+Auto, or ± a value $v$ about zero in the axis's unit, $v$ from $10^{-9}$ to 10 in steps of 1, 2 and 5 times a power of
+ten, not kept in the browser; on equal scales one value for the shorter axis, the longer one at 1:1 (plan, Eq. 278),
+its box showing its own half-range. Range `auto` is labelled From the heading; while Range is `hand`, the boxes show the
+four values' half-widths, and a press of − or + sets Range to `auto`, the pressed axis stepping from its half-width and
+the other at the value at or above its own. The Persistence panel (Section 33.5): `xy-persist` (`off`, `0.5`, `2`, `10`
+or `inf`), `xy-colour` (`channel` or `map`) and `xy-cmap` (viridis, magma, inferno or cividis), kept in the browser,
+and Clear, which numbers the same settings anew so that the engine starts the picture again.
+
+### 33.5 The persistence, computed in the engine
+
+The window's colour-graded picture of every frame (plan, Section 76.7) is computed in the engine and travels through
+the gateway and the main page.
+
+**Window to main page.** The hello carries `grade`: null while the persistence is off, or `{on: true, length_by:
+"seconds" | "infinite", length, width, height, x, y, x_range: [lo, hi], y_range: [lo, hi], seq}`. The size is the
+plot area's in CSS pixels, the width rounded down to a multiple of 4, both within 16 to 1600 by 16 to 800; `x` and `y`
+are the inputs from 0, the ranges are the axes drawn divided by each input's factor (FS), and `seq` is the window's
+number for these settings. The window says hello at once when they change.
+
+**Main page to gateway.** At a hello whose `grade` differs from the one sent last, `{"type": "xy_persist", ...}` with its
+fields; `{"type": "xy_persist", "on": false}` when the window's persistence goes off or the window goes. The views
+message has `xy_persist` true while it is on. A page that connects again sends the settings again at the next hello.
+
+**Gateway to engine.** Code 49, with a new tag at each setting, at the gateway's `--persist-rate`, and to every engine
+the gateway finds, off as well:
+
+| Code | Name | Arguments | Results | Effect |
+|---|---|---|---|---|
+| 49 | `XY_PERSIST_SET` | `iargs[0]` width $W$ (16 to 1600, a multiple of 4), `iargs[1]` height $H$ (16 to 800), `iargs[2]` bit 0 on, `iargs[3]` the channels $x + 256 y$; `args[0]` the length in seconds (0 or less: infinite), `args[1]` pictures per second of capture (0.5 to 100; 0 gives 10), `args[2]` and `args[3]` X's range, `args[4]` a tag that the pictures carry back, `args[5]` and `args[6]` Y's range (FS) | `results[0]`: the generation | Takes the settings and clears the picture; without bit 0 the picture is off and its buffer freed. Refused (`result_code` 3, the reason in `reply`) for a size or a rate out of range, a length that is not a number, a channel the stream does not have, or an empty range. The engine keeps the last settings and sets them again after a reopen of the input |
+
+**The slot.** Slot 10, `xy_persist`, of kind 11 (`RES_XY_PERSIST`), layout version 7: one picture of $W H$ bytes, row
+by row from the top, each byte $b = \mathrm{round}(255\sqrt{h/h_\mathrm{max}})$ of the pixel's weighted hits $h$
+(Section 24.2); `points` $W H / 4$, `x0` the lower end of X's range and `dx` one column's width (FS); and
+`PersistResultInfo` at byte 152 as in Section 24.4, with `records` the frames counted and `skipped` and `dropped` 0.
+Every piece of input the live processor reads, after the input filter, is added, its column from X's value and its row
+from Y's (plan, Eq. 274), by the per-sample rule, joined to the piece before unless a break lies between them; the
+weights are in seconds of capture. The slot is published as the persistence slot is (Section 24.4).
+
+**Gateway to page.** Binary messages of kind 9 to the pages that ask for the view `xy_persist`, laid out as those of
+kind 7 (Section 24.5) with `channels` 1 and the window's `seq`, sent only when they carry the latest tag. A picture sent
+again from the gateway's cache is aged as one of kind 7 is. The state message has `xy_persist`: the settings, `message`
+(the engine's reply) and the latest picture's `records`.
+
+**Main page to window.** `scm-xy-picture`, with the picture decoded and inflated:
+
+| Field | Meaning |
+|---|---|
+| `w`, `h` | The picture's size in pixels |
+| `bytes` | A `Uint8Array` of `w` × `h` bytes, row by row from the top, handed over (transferred) |
+| `fade`, `rate` | $F$ at the picture's publication and $\lambda$ per second (Section 24.5) |
+| `rowFirst`, `rowEnd` | The rows touched; every byte outside them is 0 |
+| `generation`, `records` | As the slot has them |
+| `seq` | The window's number for the settings |
+| `x0`, `dx` | The lower end of X's range and one column's width (FS) |
+
+The trace messages carry `gradeMessage`, the gateway's `xy_persist.message` while the persistence is on.
+
+**The window.** It shows a picture only while the picture carries its latest `seq`, stretched to the plot area in place
+of the trace, through the colour tables and the fade of Section 24.5, in the Y input's colour or the colour map chosen;
+the fade stops while the plots are held. With the persistence on, a trace of minima and maxima sets only the auto
+ranges.
+
 
 ## References
 
