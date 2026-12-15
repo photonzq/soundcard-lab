@@ -1048,3 +1048,4 @@ the repository root as their argument unless a row says otherwise.
 | `fftw_build/nofftw_windows.cmd` | The Windows engine and gateway without FFTW and zlib-ng (static runtime and static HDF5 as `build.ps1` builds them), into `nofftw\` beside the script, for Table 149's Windows columns. | `../research_records/fftw_build/windows/sizes_windows.txt` |
 | `fftw_build/welch_windows.cmd` | `welchbench_fftw.cpp` built with MSVC and run on Windows: pocketfft, FFTW without wisdom, FFTW from the wisdom (one run each), into `welchwin\` beside the script. | `../research_records/fftw_build/windows/welch_*_win.txt` |
 | `fftw_build/notes_fftw_windows.py` | Plan Section 73.6 (the Windows build), Table 149's Windows columns, the CMake 4 setting and the Linux package check in 73.4, the open items in 73.7, and these rows. | Historical |
+| `fftw_build/notes_fftw_winpackage.py` | Plan Section 73.6: the Windows package built and checked; its item removed from 73.7. | Historical |

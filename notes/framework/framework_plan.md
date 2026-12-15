@@ -13909,7 +13909,10 @@ linked both into the engine and the gateway with the static runtime and built wi
 passed: the engine's diagnostics with `fft_checks` (51 of 51), the 29 gateway check programs with `zero_runs_check`
 (26 of 26), and the page checks (`research_records/fftw_build/windows/build_checks_windows.txt`). The executables hold
 no path of the dependency folder (searched for in them; the static libraries' member names do name it, but a linker does
-not copy those). Table 149 gives their sizes.
+not copy those). Table 149 gives their sizes. The Windows package (`packaging\build_package_windows.cmd`, the
+`package-windows` preset) built with both libraries and passed `packaging\package_check_windows.py`, its three new
+licence files included (`research_records/fftw_build/windows/package_check_windows.txt`); its archive's name carries
+`dirty` because the checkout held another session's uncommitted figure, not a change of the programs' code.
 
 The spectrum segment was timed on the laptop (Intel Core i7-1185G7, Windows 11, MSVC with the static runtime) by
 `welch_windows.cmd`, one run of each kind while the laptop was in use, so its absolute times are rougher than Table
@@ -13924,7 +13927,6 @@ laptop the engine waits 22 s the first time a spectrum of 524288 points is asked
 
 - The engine's wait at a first measurement was timed as `welch_init`'s (Table 148 and 73.6), not watched in a running
   engine with a gateway attached.
-- The Windows package (`packaging\build_package_windows.cmd`, the `package-windows` preset) was not built.
 - How long a browser takes to inflate a picture was not measured.
 - The HDF5 snapshots keep zlib, as the user decided.
 
