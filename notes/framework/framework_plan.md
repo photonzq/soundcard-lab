@@ -17454,6 +17454,20 @@ The program reads harmonics in three places:
   summed over its main lobe, so that no level is lost between bins, averaged as powers unless the triggered vector
   average is on (interfaces.md, Section 31).
 
+Nothing keeps the lock-in as built from measuring the harmonics over time. Demodulator 1 on the response input at
+Harmonic 1 and demodulators 2 to 8 at Harmonics 2 to 8, all against the same Generator tone, with poles rather than
+the synchronous mean, and Ratio to 1 on demodulators 2 to 8, read each harmonic against the fundamental at every
+output, as a ratio or in dB. The statistics' means of X and Y of a ratio's row over the strip chart's span are its
+vector mean, the counterpart of Phonalyser's average (Section 82.3); their magnitude $\sqrt{\bar X^2 + \bar Y^2}$ is
+the harmonic's level against the fundamental, and THD is the root of the sum of their squares over harmonics 2 to 8.
+Saved, the history holds every demodulator's X and Y at every output (interfaces.md, Section 8.2), from which THD over
+time and vector means over any span follow. The limits are of convenience: eight demodulators give harmonics 2 to 8,
+one fewer than Phonalyser's 2 to 9; the page writes no THD, and the statistics table no magnitude of the means; a
+ratio's phase is $\theta_h - \theta_1$, not the harmonic's phase against $h\theta_1$, which THD does not need; with
+playback and capture on two clocks the reference wants a PLL on the response input, whose phase each demodulator takes
+$h$ times; and a line not locked to the tone within the filter's bandwidth of $h f$, such as a harmonic of 50 Hz mains
+with a 1 kHz tone, passes as it does into an FFT bin, so that a tone such as 997 Hz keeps the two apart.
+
 The comparison leaves these choices to the user; none is made here.
 
 - **A. The meters' coherent readings over time.** THD and harmonics 2 to 5 of the meters' fit as readings of the
