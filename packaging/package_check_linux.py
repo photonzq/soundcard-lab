@@ -148,6 +148,10 @@ def taken_port_case(title, exe, root, port, log_path):
     """The port held by another program, a plain listener on 127.0.0.1:PORT (Section 38.10)."""
     print(title)
     other = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # The run before this one closed its page connections on this port only seconds ago, and Linux keeps them in
+    # TIME_WAIT for a minute, which refuses a plain bind (Errno 98). SO_REUSEADDR binds past TIME_WAIT, as the gateway
+    # itself does, and is still refused while another program listens on the port, so the port is held all the same.
+    other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     other.bind(("127.0.0.1", port))
     other.listen(8)
     try:
