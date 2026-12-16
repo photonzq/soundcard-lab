@@ -1,0 +1,13 @@
+FFT: FFTW 3.3.10 (sse2-avx2-avx2_128), reused plans measured, wisdom in %LOCALAPPDATA%\soundcard-engine\fftw-wisdom.txt
+input: Surface Stereo Microphones (Surface High Definition Audio)
+  shared mode, timer-driven, float32, 48000 Hz, 2 channels; buffer 9600 frames = 200.000 ms
+output: Surface Omnisonic Speakers (Surface High Definition Audio)
+  shared mode, timer-driven, float32, 48000 Hz, 2 channels; buffer 9600 frames = 200.000 ms
+directory: Local\scm-engine
+control: Local\scm-ctl-24768-134418631507468700
+commands: Local\scm-cmd-24768-134418631507468700
+results: Local\scm-res-24768-134418631507468700
+running; Ctrl+C or the SHUTDOWN command stops the engine
+[21:52:31] [gateway] the server could not listen on 127.0.0.1:8899: cannot bind to 127.0.0.1:8899: 10048 (Only one usage of each socket address (protocol/network address/port) is normally permitted)
+[launcher] The gateway has stopped (exit code 1); stopping the other program too.
+stopped

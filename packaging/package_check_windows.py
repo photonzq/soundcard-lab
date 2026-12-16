@@ -10,6 +10,11 @@ Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end
   5. with --ipv6 (IPv6 is opt-in): the page answers at http://[::1]:PORT/ as well as at 127.0.0.1 and the gateway
      names both addresses; then Shut down stops both programs.
 
+A last run starts the launcher with its port held by another program (a plain listener on 127.0.0.1:PORT, which
+completes a client's connection from its backlog): the gateway cannot listen and ends with exit code 1, the launcher
+stops the engine as on Ctrl+C and ends with that code, and it names no page, since the socket on the port is not its
+gateway's (framework_plan.md, Section 38.10). In the other runs it names the page once its gateway holds the port.
+
 The launcher runs in a hidden console of its own, its output (and its programs', which share its handles) in a file.
 It plays nothing; the engine opens the default devices in shared mode. No other engine may run. Each check prints its
 value and reference.
@@ -20,6 +25,7 @@ import argparse
 import ctypes
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -160,8 +166,41 @@ def run_case(title, exe, root, port, log_path, how, extra=()):
     if "--ipv6" in extra:
         line = f"open http://127.0.0.1:{port}/ or http://[::1]:{port}/ (this computer only)"
         check("the gateway names both addresses of the page", line in text, line)
+    check("the launcher named the page once its gateway held the port (a Page: line)", "[launcher] Page:" in text)
     check("nothing was ended outright by the launcher", "it is ended" not in text)
     return text
+
+
+def taken_port_case(title, exe, root, port, log_path):
+    """The port held by another program, a plain listener on 127.0.0.1:PORT (Section 38.10)."""
+    print(title)
+    other = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    other.bind(("127.0.0.1", port))
+    other.listen(8)
+    try:
+        p, log = start_launcher(exe, port, log_path)
+        t0 = time.monotonic()
+        try:
+            p.wait(timeout=30)
+            ended = True
+        except subprocess.TimeoutExpired:
+            ended = False
+            p.kill()
+        log.close()
+        took = time.monotonic() - t0
+    finally:
+        other.close()
+    text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    check("the launcher ended by itself within 30 s", ended, f"{took:.1f} s after its start")
+    check("  with the gateway's exit code, 1", p.returncode == 1, str(p.returncode))
+    check("  the gateway said it could not listen on the port", f"could not listen on 127.0.0.1:{port}" in text)
+    check("  the launcher named no page, the socket on the port not being its gateway's (Page: lines)",
+          "Page:" not in text, str(text.count("Page:")))
+    check("  the engine stopped as on Ctrl+C (it printed 'stopped')",
+          any(line.strip().endswith("stopped") and "gateway" not in line for line in text.splitlines()))
+    check("  nothing was ended outright by the launcher", "it is ended" not in text)
+    left = processes_named("engine", root) + processes_named("gateway", root)
+    check("  no engine or gateway of the package is left running", not left, str(left))
 
 
 def main():
@@ -200,6 +239,8 @@ def main():
              "shutdown")
     run_case("6. IPv6 as well (--ipv6), then Shut down in Settings", root / "soundcardlab.exe", root, a.port,
              log_dir / "ipv6.txt", "shutdown", ("--ipv6",))
+    taken_port_case("7. The port held by another program", root / "soundcardlab.exe", root, a.port,
+                    log_dir / "taken.txt")
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)
     print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")

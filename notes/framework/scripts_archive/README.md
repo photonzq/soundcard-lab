@@ -1181,6 +1181,8 @@ the repository root as their argument unless a row says otherwise.
 | `settings_dialog/rewrap_interfaces.py` | After `notes_settings.py`: interfaces.md's Shut down bullet and Reopen paragraph rewrapped where the replacements joined onto the old line ends. Argument: interfaces.md. | Historical |
 | `port_taken/port_taken_check.py` | What a taken port does (Windows): the package unpacked, a plain listener on 127.0.0.1:PORT, then the gateway alone (message, exit code) and the launcher with the engine on the default input in shared mode in a hidden console of its own (lines, exit code, time, a Page line, the engine's Ctrl+C stop, nothing left running). Arguments: the package's zip, `--port`. Gave plan Section 38.10. | Check |
 | `port_taken/notes_port_taken.py` | Plan Section 38.10 from that run and the code, and these rows. | Historical |
+| `port_taken/port_owner_linux_check.cpp` | Check of `launcher/port_owner.h` on Linux against listeners it opens itself: its own process's over IPv4 and IPv6, a child's under the child's id and not the parent's, none once closed or ended. Compile with `-I launcher`. | Check |
+| `port_taken/notes_hold_page.py` | Plan Section 38.10's last paragraph: the page and the browser held off until the launcher's gateway holds the port, how the launcher tells, the checks; these rows. | Historical |
 
 ## The gain-stability note (`gain_stability_note/`, `../gain_stability.md`)
 

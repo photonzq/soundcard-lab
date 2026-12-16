@@ -7371,6 +7371,24 @@ to choose: the launcher could try the port itself before it starts anything and,
 the `--port` way out and start nothing; and it could take the page as answering only when the answer comes from this
 gateway, by a request only the gateway answers (its `/theme.css`, for instance), not from a connection alone.
 
+The user chose to hold the page and the browser off until the launcher's own gateway has bound the port, with the
+start order kept (the engine, then the gateway), so that a taken port still starts the engine for a moment and stops
+it as on Ctrl+C. The launcher now names the page and opens the browser only when the socket listening on the port
+belongs to its gateway's process and a connection there succeeds (`launcher/port_owner.h`). On Windows the owner comes
+from the system's table of listeners (`GetExtendedTcpTable`); on Linux the listener's inode, from `/proc/net/tcp` or
+`/proc/net/tcp6`, must be one of the gateway's open files in `/proc/PID/fd`. The owner is a stricter test than a
+request only the gateway answers, which another copy of this program would answer too. Each package check gained a
+run with the port held by a plain listener, and its other runs check that the Page line still comes.
+
+On Windows the package 0.1.0+b91f0f8 passed its check in full, 81 checks. With the port taken the launcher ended
+after 0.5 s with exit code 1 and named no page; the engine printed `stopped`, and nothing was ended outright or left
+running (`research_records/port_taken/package_check_windows_hold_page.txt` and
+`launcher_port_taken_windows.txt`). On Linux the launcher compiled without a warning (g++ 13, syntax only), and
+`port_owner.h` passed 8 checks against real listeners: its own process's over IPv4 and IPv6, a child's under the
+child's id and not under the parent's, and none once closed or ended (`scripts_archive/port_taken/
+port_owner_linux_check.cpp`). The Linux package was not built and its check's new run not run, since the instrument
+was running on the Linux test computer.
+
 ## 39. Radio reception below about 100 kHz, an idea for later
 
 The user has set this idea aside for later: nothing in this section is planned for building now. It records what an

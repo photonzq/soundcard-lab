@@ -55,12 +55,14 @@
 #include <unistd.h>
 #endif
 
+#include "port_owner.h"  // after the system's headers: whether the gateway holds the port (plan Section 38.10)
+
 #ifndef SCM_VERSION
 #define SCM_VERSION "unknown"
 #endif
 
 static const int kStopSeconds = 10;     // how long the programs get to stop before they are ended outright
-static const int kBrowserSeconds = 10;  // how long the page may take to answer before the browser is opened anyway
+static const int kBrowserSeconds = 10;  // how long the launcher waits for the page; past it no page is named
 
 struct Options {
     int port = 8765;
@@ -331,12 +333,14 @@ int main(int argc, char** argv) {
 
     const std::string url = "http://" + page_host(o) + ":" + std::to_string(o.port) + "/";
     if (gateway != nullptr) {
-        // The page opens once the gateway answers (at most kBrowserSeconds), unless asked not to.
+        // The page is named, and opened unless asked not to, once this gateway holds the port and answers there (at
+        // most kBrowserSeconds): another program on a taken port answers a connection too (Section 38.10).
         bool up = false;
+        const DWORD gateway_pid = GetProcessId(gateway);
         for (int i = 0; i < kBrowserSeconds * 10 && !up; ++i) {
             if (WaitForSingleObject(gateway, 0) == WAIT_OBJECT_0) break;
             if (WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0) break;
-            up = page_answers(page_host(o), o.port);
+            up = port_listener_owned_by(gateway_pid, o.port) && page_answers(page_host(o), o.port);
             if (!up) Sleep(100);
         }
         if (up && o.browser) ShellExecuteW(nullptr, L"open", wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -539,8 +543,11 @@ int main(int argc, char** argv) {
             }
             stop_deadline = time(nullptr) + 3600;  // reaped above on the next turns
         }
+        // The page is named, and opened unless asked not to, once this gateway holds the port and answers there (at
+        // most kBrowserSeconds): another program on a taken port answers a connection too (Section 38.10).
         if (!page_done && !stopping) {
-            if (page_answers(page_host(o), o.port)) {
+            if (gateway > 0 && port_listener_owned_by(static_cast<uint32_t>(gateway), o.port) &&
+                page_answers(page_host(o), o.port)) {
                 page_done = true;
                 if (o.browser) open_browser(url);
                 say("Page: %s  (Ctrl+C, or Shut down in the page's Settings, stops the gateway and the engine; "
