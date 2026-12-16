@@ -1877,9 +1877,10 @@ The layout keeps its parts usable in a 1280 × 720 window (usability review, Sec
 sliver; three plots still fit a 720 px window. The plot helpers thin their grid labels: a y label is drawn only 16 px or
 more from the last one, an x label only where it clears the last by 6 px; the grid lines stay. A plot's heading stays on
 one line, a cursor readout that does not fit being cut with an ellipsis rather than pushing a second line, and the main
-page sends the scope's settings on a resize only when the scope's width changes. The header keeps two rows (Section
-8.3): row 1 wraps whole items only when the window is too narrow for it, and no status, badge or reply in row 2 changes
-the header's height or moves anything else. The Files page never breaks a recording's or snapshot's name. The device
+page sends the scope's settings on a resize only when the scope's width changes. The header is one row (Section 8.3):
+it wraps whole items only when the window is too narrow for it, and no status, badge or reply changes the header's
+height or moves the links, the acquisition summary's text, Settings, the output indicator or Stop output. The Files
+page never breaks a recording's or snapshot's name. The device
 lists and the Input and Output summaries carry the endpoint's full name as a tooltip. A lock-in plot with nothing to
 show draws no scale, and the statistics table appears only when a demodulator is on.
 
