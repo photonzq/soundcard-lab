@@ -156,7 +156,8 @@ const sandbox = {
     console,
     window: {devicePixelRatio: 1},
     location: {host: "127.0.0.1:8765", pathname: "/fra", protocol: "http:"},
-    localStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }},
+    localStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); },
+                   removeItem: k => { delete store[k]; }},
     document: {
         addEventListener() {},
         getElementById: id => elements[id] || element(id),
@@ -178,7 +179,7 @@ const sandbox = {
     fetch: async () => ({ok: false}),
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "replies.js", "units.js", "fra_math.js", "fra.js"])
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "fra_math.js", "fra_history.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
@@ -188,6 +189,10 @@ vm.runInContext("(() => { const $ = id => document.getElementById(id);\n" + head
     sandbox, {filename: "header.js, the status line"});
 const $ = name => elements["fra-" + name];
 const deliver = m => sockets[sockets.length - 1].fire("message", {data: JSON.stringify(m)});
+// Every new measurement is shown and kept shown (the history, interfaces.md, Section 30.6): where a check reads one
+// measurement's values, every other one is hidden first.
+const onlyNewest = () => vm.runInContext("(() => { const l = FraHistory.last(); " +
+    "for (const e of FraHistory.shown()) if (!l || e.id !== l.id) FraHistory.toggle(e.id); })()", sandbox);
 sockets[sockets.length - 1].fire("open");
 
 const stream = dir => ({direction: dir, device: "test device", state: "running", rate: 48000, channels: 2,
@@ -307,6 +312,7 @@ check("SNR: a stepped result with the SNR row shows the SNR panel (1 = shown)", 
     // to spare, and read at the cursor with two decimals; back on dB the axis and the readout are in dB again.
     const ctx = elements["fra-magnitude"].getContext();
     deliver({...steppedRes, run: 3, filtered: false, rows: [steppedRes.rows[0], [0, -6.020599913], ...steppedRes.rows.slice(2)]});
+    onlyNewest();
     const drawnNow = () => {
         ctx.texts = [];
         elements["fra-magnitude"].dispatch("pointerleave");
@@ -365,9 +371,9 @@ $("method").dispatch("change");
 check("FRA-9: switching to empty impulse tab hides filtered-note, its room kept (1 = hidden)",
       !shown("filtered-note") && !$("filtered-note").hidden ? 1 : 0, 1, 0);
 // A gated impulse result carries filter_corrected: true (gateway fra_calc.cpp).
-vm.runInContext(`gatedResult = {run: 2, method: "impulse", excitation: 0, sweep_s: 2, at_peak: false, output: 0,
-    response: 0, reference: -1, level_dbfs: -20.1234, sample_rate: 48000, filter_corrected: true,
-    rows: [[100, 1000], [0, 0], [0, 0], [null, null], [null, null], [null, null]]}; displayResult()`, sandbox);
+vm.runInContext(`showResult({type: "fra_result", run: 2, method: "impulse", excitation: 0, sweep_s: 2, at_peak: false,
+    output: 0, response: 0, reference: -1, level_dbfs: -20.1234, sample_rate: 48000, filter_corrected: true, low_hz: 100,
+    high_hz: 1000, rows: [[100, 1000], [0, 0], [0, 0], [null, null], [null, null], [null, null]]})`, sandbox);
 check("FRA-9: impulse result with filter_corrected shows filtered-note (0 = not hidden)", shown("filtered-note") ? 0 : 1, 0, 0);
 check("FRA-6: impulse stimulus level formatted to 2 decimals (1 = yes)",
       $("result-info").textContent.includes("-20.12 dBFS") ? 1 : 0, 1, 0);
@@ -394,8 +400,9 @@ check("reconnect to new engine PID: stepped result cleared (1 = null)",
       vm.runInContext("steppedResult === null ? 1 : 0", sandbox), 1, 0);
 check("reconnect to new engine PID: gated result cleared (1 = null)",
       vm.runInContext("gatedResult === null ? 1 : 0", sandbox), 1, 0);
-checkText("reconnect to new engine PID: result-info reset", $("result-info").textContent,
-          "Run a measurement to display its response.");
+// the measurement history keeps what was measured (Section 30.6): the one picked last stays shown, its run named
+check("reconnect to new engine PID: the history keeps the measurement picked last (1 = its run named)",
+      /^Run \d+ · /.test($("result-info").textContent) ? 1 : 0, 1, 0);
 
 // ---- the header's status line (interfaces.md, Section 8.3; ui_audit.md, FRA-1) --------------------------------------
 // The gateway's warnings and errors only, after "measuring" while this page's run aligns, measures or analyzes; the
@@ -571,6 +578,7 @@ process.exitCode = failed.length ? 1 : 0;
     deliver({type: "fra_result", run: 6, method: "stepped", output: 0, response: 0, reference: 1, normalized: false,
              level_dbfs: -20, settle_ms: 70, dwell_ms: 240, sample_rate: 48000,
              rows: [[100, 1000], [-3, -3], [0, 0], [-3.1, -3.1], [0, 0], [1, 1]]});
+    onlyNewest();
     elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
     checkText("FRA-18: H1 and H2 at the cursor, the unit once at the end", $("magnitude-cursor").textContent,
               "1000.0 Hz, H1 -3.00, H2 -3.10 dB");
@@ -741,13 +749,11 @@ process.exitCode = failed.length ? 1 : 0;
         await tick();
         check("another run's impulse, its harmonics not here yet: the Distortion plot hidden (1 = hidden)",
               $("distortion-panel").hidden ? 1 : 0, 1, 0);
-        // the stepped method keeps its own Distortion plot, without the sweep's controls
-        $("method").value = "stepped";
-        $("method").dispatch("change");
-        check("the stepped method: the sweep's Save CSV, line and key \"noise\" hidden (1 = hidden)",
+        // a stepped measurement picked last keeps its own Distortion plot, without the sweep's controls
+        deliver({...steppedRes, run: 23});
+        check("a stepped measurement picked last: the sweep's Save CSV, line and key \"noise\" hidden (1 = hidden)",
               $("dist-csv").hidden && $("dist-note").hidden && $("dist-noise-key").hidden ? 1 : 0, 1, 0);
-        $("method").value = "impulse";
-        $("method").dispatch("change");
+        vm.runInContext("FraHistory.toggle(FraHistory.last().id)", sandbox);  // hidden again: run 21's sweep picked last
     }
 
     // ---- room acoustics from the impulse response (interfaces.md, Section 13.4) ----------------------------------------
@@ -772,6 +778,7 @@ process.exitCode = failed.length ? 1 : 0;
         ];
         const ctx = elements["fra-room-decay"].getContext("2d");
         ctx.texts.length = 0;
+        deliver(gated(22, lastGate().revision));  // run 22's measurement, picked last: the room results follow it
         deliver(roomMsg(22, sampleBands));
         check("fra_room for run 22: Room acoustics panel shown (1 = shown)", $("room-panel").hidden ? 0 : 1, 1, 0);
         check("  3 band rows rendered", $("room-rows").children.length, 3, 0);
@@ -992,10 +999,44 @@ process.exitCode = failed.length ? 1 : 0;
         $("limits-clear").dispatch("click");
         checkText("limits: Clear forgets them", $("limits-info").textContent, "");
 
-        // Store, then the next run 1 dB higher and 5° later: difference, ratio, overlay at the cursor
-        $("store").dispatch("click");
-        checkText("Store keeps the result shown", $("stored-info").textContent, "Stored: run 21, stepped, 5 points");
+        // ---- the measurement history (interfaces.md, Section 30.6) ----
+        // run 21 is in the list, shown and picked last; run 22, 1 dB higher and 5 degrees later, comes after it
+        const rowsNow = () => $("history-list").children;
+        const rowText = id => (rowsNow().find(b => b.dataset && b.dataset.id === String(id)) || {textContent: ""}).textContent;
+        const lastRun = () => run("FraHistory.last() ? FraHistory.last().result.run : 0");
+        const idOf = runNo => run(`FraHistory.list().find(e => e.result.run === ${runNo} && !e.result.stored_only).id`);
+        onlyNewest();
+        check("history: run 21 picked last (its run)", lastRun(), 21, 0);
         deliver(res(22, [1, 1, 1, 1, 1], [-15, -25, -35, -45, -55]));
+        check("history: a new measurement is picked last (run 22)", lastRun(), 22, 0);
+        check("history: and shown with the one before (count shown)", run("FraHistory.shown().length"), 2, 0);
+        check("history: the list newest first (1 = run 22's row first)",
+              rowsNow()[0].textContent.includes("#22 stepped") ? 1 : 0, 1, 0);
+        check("history: a shown row is ticked and its square coloured (1 = yes)",
+              rowsNow()[0].textContent.includes("✓") && rowsNow()[0].innerHTML.includes("var(--ch") ? 1 : 0, 1, 0);
+        check("history: the row picked last is outlined (1 = yes)", rowsNow()[0].className.includes("picked") ? 1 : 0, 1, 0);
+        check("history: the two shown have two colours (1 = differ)",
+              run(`FraHistory.colour(${idOf(21)}) !== FraHistory.colour(${idOf(22)})`) ? 1 : 0, 1, 0);
+        check("history: Save norm. off without a reference (1 = disabled)", $("hist-save-rel").disabled ? 1 : 0, 1, 0);
+        check("history: Relative to Ref off without a reference (1 = disabled)", $("compare").disabled ? 1 : 0, 1, 0);
+        // a click on run 21 hides it, another shows it and picks it last; Ref marks it
+        const click21 = () => rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");
+        click21();
+        check("history: a click hides a shown measurement (count shown)", run("FraHistory.shown().length"), 1, 0);
+        check("history: its row loses its tick (1 = no tick)", rowText(idOf(21)).includes("✓") ? 0 : 1, 1, 0);
+        click21();
+        check("history: another click shows it and picks it last (run 21)", lastRun(), 21, 0);
+        $("hist-ref").dispatch("click");
+        check("history: Ref marks the measurement picked last (1 = run 21's row says Ref)",
+              rowText(idOf(21)).endsWith("Ref") ? 1 : 0, 1, 0);
+        check("history: Relative to Ref on with a reference (1 = enabled)", $("compare").disabled ? 0 : 1, 1, 0);
+        check("history: Save norm. off while the reference is picked last (1 = disabled)",
+              $("hist-save-rel").disabled ? 1 : 0, 1, 0);
+        // run 22 picked last again: Difference and Ratio at the cursor, both shown, named by their runs
+        const row22 = () => rowsNow().find(b => b.dataset.id === String(idOf(22)));
+        row22().dispatch("click");
+        row22().dispatch("click");
+        check("history: run 22 picked last again", lastRun(), 22, 0);
         const at = (mode, id) => {
             $("compare").value = mode;
             $("compare").dispatch("change");
@@ -1003,18 +1044,62 @@ process.exitCode = failed.length ? 1 : 0;
             return $(id + "-cursor").textContent;
         };
         const md = at("difference", "magnitude"), pd = at("difference", "phase");
-        check(`Difference: the magnitude reads 1 dB re stored ("${md}"; 1 = yes)`,
-              md.includes("1.00") && md.endsWith("dB re stored") ? 1 : 0, 1, 0);
-        check(`Difference: the phase reads -5° re stored ("${pd}"; 1 = yes)`,
-              pd.includes("-5.00") && pd.endsWith("° re stored") ? 1 : 0, 1, 0);
+        checkText("Difference: each shown measurement's magnitude re the reference", md, "1000.0 Hz, #21 0.00, #22 1.00 dB re Ref");
+        checkText("Difference: the phase re the reference", pd, "1000.0 Hz, #21 0.00, #22 -5.00 ° re Ref");
         const mr = at("ratio", "magnitude");
-        check(`Ratio: the magnitude reads 10^(1/20) = 1.12 times the stored ("${mr}"; 1 = yes)`,
-              mr.includes("1.12") && mr.endsWith("× stored") ? 1 : 0, 1, 0);
-        const mo = at("overlay", "magnitude");
-        check(`Overlay: the readout gives the response and the stored value ("${mo}"; 1 = yes)`,
-              mo.includes("1.00") && mo.includes("stored") && mo.includes("0.00") && mo.endsWith(" dB") ? 1 : 0, 1, 0);
-        $("store-clear").dispatch("click");
-        checkText("Clear forgets the stored response", $("stored-info").textContent, "Nothing stored");
+        checkText("Ratio: 10^(1/20) = 1.12 times the reference", mr, "1000.0 Hz, #21 1.00, #22 1.12 × Ref");
+        const mo = at("off", "magnitude");
+        checkText("Off: each measurement as measured", mo, "1000.0 Hz, #21 0.00, #22 1.00 dB");
+        // Save and Save norm.: the files' names and contents
+        let blob = null;
+        const made = [];
+        const createElement = sandbox.document.createElement;
+        sandbox.document.createElement = tag => { const e = createElement(tag); if (tag === "a") made.push(e); return e; };
+        sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
+        sandbox.URL = {createObjectURL: b => { blob = b; return "blob:fra"; }, revokeObjectURL() {}};
+        $("hist-save").dispatch("click");
+        checkText("Save: run 22's CSV, its name", made.at(-1)?.download || "", "fra-run-22.csv");
+        checkText("Save: its header", blob ? blob.text.split("\r\n")[0] : "", "frequency_hz,gain_db,phase_deg");
+        check("Save norm. on: a reference, and another measurement picked last (1 = enabled)",
+              $("hist-save-rel").disabled ? 0 : 1, 1, 0);
+        $("hist-save-rel").dispatch("click");
+        const lines = blob ? blob.text.split("\r\n") : [];
+        checkText("Save norm.: its name names both runs", made.at(-1)?.download || "", "fra-run-22-re-run-21.csv");
+        checkText("Save norm.: its header", lines[0] || "", "frequency_hz,gain_db_re_ref,gain_ratio_re_ref,phase_deg_re_ref");
+        checkText("Save norm.: the 1 kHz line (1 dB, 10^(1/20), -5 degrees)", lines[3] || "", `1000,1,${10 ** (1 / 20)},-5`);
+        sandbox.document.createElement = createElement;
+        // the note line, and the state kept in localStorage
+        checkText("history: the note line counts the list", $("history-note").textContent,
+                  `${run("FraHistory.list().length")} measurements, 2 shown · kept for this page only`);
+        check("history: the list's state kept in localStorage (1 = yes)",
+              JSON.parse(store["scm-ui:/fra:history"] || "{}").ref === idOf(21) ? 1 : 0, 1, 0);
+        // a measurement normalized at 1 kHz is marked 1k Norm
+        deliver({...res(24, [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]), normalized: true});
+        check("history: a measurement normalized at 1 kHz is marked 1k Norm (1 = yes)",
+              rowsNow()[0].textContent.includes("1k Norm") ? 1 : 0, 1, 0);
+        // Delete removes the one picked last for good: sent again, it is not added
+        $("hist-del").dispatch("click");
+        check("Delete: run 24 gone from the list (1 = gone)", rowsNow().some(b => b.textContent.includes("#24 ")) ? 0 : 1, 1, 0);
+        deliver({...res(24, [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]), normalized: true});
+        check("Delete: the same result sent again stays deleted (1 = not added)",
+              rowsNow().some(b => b.textContent.includes("#24 ")) ? 0 : 1, 1, 0);
+        // the reference deleted: Off again, Relative to Ref disabled
+        rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");
+        rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");
+        $("hist-del").dispatch("click");
+        check("Delete of the reference: no reference left (1 = none)", run("FraHistory.ref() === null") ? 1 : 0, 1, 0);
+        check("  Relative to Ref disabled again (1 = disabled)", $("compare").disabled ? 1 : 0, 1, 0);
+        $("compare").value = "off";
+        $("compare").dispatch("change");
+        // the response the old Store kept moves into the history once, as a measurement marked Ref
+        run(`memory.set(STORED_KEY, {run: 7, method: "stepped", f: [100, 1000], db: [0, -1], deg: [0, -10]}); migrateStored(FraHistory)`);
+        check("the old Store's response in the history, marked Ref (1 = yes)",
+              rowsNow()[0].textContent.includes("#7 stored") && rowsNow()[0].textContent.endsWith("Ref") ? 1 : 0, 1, 0);
+        check("  and taken from where Store kept it (1 = gone)", store["scm-ui:/fra:stored"] === undefined ? 1 : 0, 1, 0);
+        checkText("  its result line", $("result-info").textContent,
+                  "Run 7 · kept by Store before the history: gain and phase of H1 only");
+        run("FraHistory.remove(FraHistory.ref().id)");
+        onlyNewest();
 
         // Nyquist: -0.5 at 1 kHz is the nearest approach to -1, at 0.5, a sensitivity peak of 6.02 dB
         const half = 20 * Math.log10(0.5);

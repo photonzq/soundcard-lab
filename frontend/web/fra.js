@@ -517,7 +517,9 @@ function showResult(data) {
     if (data.origin === "impedance") return;
     if (data.method === "impulse") gatedResult = data;
     else steppedResult = data;
-    displayResult();
+    // into the measurement history (Section 30.6), whose change shows it; a deleted one, or one that came before the
+    // stored history was read, is drawn as the history stands
+    if (!FraHistory.add(data, lastEnginePid)) displayResult();
     if (status.run === data.run && status.phase === "complete") showStatus(status);
 }
 
@@ -528,6 +530,7 @@ function showResult(data) {
 function harmonicsShown() {
     const h = sweepHarmonics;
     if (!h || !impulse || h.run !== impulse.run) return null;
+    if (!result || result.method !== "impulse" || result.run !== h.run) return null;  // the measurement picked last's
     const rows = [h.freq_hz.map(Number)];
     const nan = () => rows[0].map(() => NaN);
     const num = v => (v === null || v === undefined ? NaN : v);
@@ -593,14 +596,18 @@ function freqSpan(r, swept) {
 // gated impulse response that had a noise impulse (framework_plan.md, Section 45).
 const snrValues = data => (data ? (data.method === "impulse" ? data.snr_db : data.rows[10]) ?? null : null);
 
-// The result of the method chosen becomes the one shown; the panels, the result bar and the plots follow, written only
-// where they change, and not while the tab is hidden (hiddenNow): the result is still taken then.
+// The measurement picked last becomes the one shown; the history's list, the panels, the result bar and the plots
+// follow, written only where they change, and not while the tab is hidden (hiddenNow): the result is still taken then.
 function displayResult() {
-    const swept = impulseMode();
-    const data = swept ? gatedResult : steppedResult;
+    // The result shown is the measurement picked last in the history (Section 30.6), whatever the method chosen for
+    // the next run; the impulse and its gate stay with the method and the newest impulse.
+    const picked = FraHistory.last();
+    const data = picked ? picked.result : null;
+    const swept = data ? data.method === "impulse" : impulseMode();
     if (result !== data) cursor = null;
     result = data;
     if (hiddenNow()) return;
+    renderHistory();
     // the note keeps its room when it does not apply (visibility), so that the buttons below never move
     put(el("filtered-note").style, "visibility", data && (data.filtered || data.filter_corrected) ? "" : "hidden");
     const dual = !!data && data.reference >= 0 && !swept;
@@ -613,16 +620,17 @@ function displayResult() {
     for (const id of ["dist-csv", "dist-noise-key", "dist-note"]) put(el(id), "hidden", !swept);
     put(el("dist-note"), "textContent", harmonics?.message || "");
     put(el("dist-note"), "title", el("dist-note").textContent);
-    put(el("gate-panel"), "hidden", !swept || !impulseSamples);
-    put(el("impulse-panel"), "hidden", !swept || !impulseSamples);
+    put(el("gate-panel"), "hidden", !impulseMode() || !impulseSamples);
+    put(el("impulse-panel"), "hidden", !impulseMode() || !impulseSamples);
     put(el("delay-panel"), "hidden", !el("show-delay").checked || !data);
     put(el("polar-panel"), "hidden", el("loop").value === "off" || !data);
-    put(el("store"), "disabled", !data);
     showLimits();  // the verdict of the result shown
     put(el("margins-info"), "hidden", el("margins").value === "off" || !data);
     put(el("export"), "disabled", !data);
     let info;
-    if (data) {
+    if (data && data.stored_only) {
+        info = "Run " + data.run + " · kept by Store before the history: gain and phase of H1 only";
+    } else if (data) {
         // a result so far (interfaces.md, Section 13.2): while its run measures, or after it ended early
         const ended = data.partial && !(status.run === data.run && measuring());
         const partialNote = !data.partial ? "" :
@@ -664,6 +672,7 @@ function displayResult() {
 // ---- room acoustics (interfaces.md, Section 13.4) -------------------------------------------------------------------
 function roomShown() {
     if (!roomResult || !impulse || roomResult.run !== impulse.run) return null;
+    if (!result || result.method !== "impulse" || result.run !== roomResult.run) return null;  // the one picked last's
     return roomResult;
 }
 
@@ -1178,17 +1187,17 @@ function drawMargins(p, item, margins, xpos, ypos, domain, unityDb) {
     c.restore();
 }
 
-// ---- loop plots, a stored response and limit lines (framework_plan.md, Section 51) ----------------------------------
+// ---- loop plots, the measurement history and limit lines (framework_plan.md, Section 51) ----------------------------
 
-// The page's own memory in this browser: the stored response and the limits, as JSON; nothing where storage is denied.
+// The page's own memory in this browser: the limits, as JSON; nothing where storage is denied.
 const memory = {
     get(key) { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (_) { return null; } },
     set(key, v) {
         try { if (v === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(v)); } catch (_) {}
     },
 };
+// STORED_KEY: the response Store kept before the measurement history, moved into the history once (migrateStored)
 const STORED_KEY = "scm-ui:/fra:stored", LIMITS_KEY = "scm-ui:/fra:limits";
-let stored = memory.get(STORED_KEY);  // {run, method, f, db, deg}: H1's gain in dB of the raw ratio, unwrapped phase
 let limits = memory.get(LIMITS_KEY);  // {name, f, upper, lower}: dB of the magnitude as shown, null for none
 let limitsProblem = "";               // why the last file was refused
 let polarMap = null;                  // the loop plot's points as last drawn (plot-area pixels), for the pointer
@@ -1213,49 +1222,143 @@ function interpLog(fs, vs, f) {
     return vs[lo] + t * (vs[hi] - vs[lo]);
 }
 
-// ---- Store and Compare ----
+// ---- the measurement history (fra_history.js; interfaces.md, Section 30.6) ----
 
-function storeResult() {
-    if (!result) return;
-    const rows = result.rows, anchor = result.normalized ? rows[0].indexOf(1000) : -1;
-    const deg = result.unwrapped_phase_deg ?? unwrapPhase(rows[2], anchor);
-    const order = rows[0].map((_, n) => n).filter(n => rows[0][n] > 0).sort((a, b) => rows[0][a] - rows[0][b]);
-    stored = {run: result.run, method: result.method, f: order.map(n => rows[0][n]),
-              db: order.map(n => (Number.isFinite(rows[1][n]) ? rows[1][n] : null)),
-              deg: order.map(n => (Number.isFinite(deg[n]) ? deg[n] : null))};
-    memory.set(STORED_KEY, stored);
-    showStored();
-    redraw();
+// The colours of the measurements shown, the legend of their traces in the list's squares (fra_history.js COLOURS).
+const HISTORY_COLOURS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
+const historyColourVar = id => HISTORY_COLOURS[FraHistory.colour(id) % HISTORY_COLOURS.length];
+
+// The response Store kept before the history ({run, method, f, db, deg}), moved into it once as an entry marked Ref.
+function migrateStored(history) {
+    const old = memory.get(STORED_KEY);
+    memory.set(STORED_KEY, null);
+    if (!old || !Array.isArray(old.f) || !old.f.length) return;
+    const swept = old.method === "impulse";
+    history.addOwn("stored:" + old.method + ":" + old.run, Date.now(), {
+        type: "fra_result", run: old.run, method: old.method, output: 0, response: 0, reference: -1, normalized: false,
+        stored_only: true, rows: [old.f, old.db, old.deg], unwrapped_phase_deg: old.deg,
+        ...(swept ? {low_hz: old.f[0], high_hz: old.f.at(-1)} : {}),
+    }, true);
 }
 
-function showStored() {
-    put(el("store-clear"), "disabled", !stored);
-    const text = stored ? `Stored: run ${stored.run}, ${stored.method === "impulse" ? "swept" : "stepped"}, ` +
-        `${stored.f.length} points` : "Nothing stored";
-    put(el("stored-info"), "textContent", text);
-    put(el("stored-info"), "title", text);
+// The reference's H1 sorted by frequency: gain in dB of the raw ratio and unwrapped phase, kept while it is the same.
+let refCurveKept = {result: null, curve: null};
+function refCurve() {
+    const r = FraHistory.ref()?.result;
+    if (!r) return null;
+    if (refCurveKept.result === r) return refCurveKept.curve;
+    const f = r.rows[0], anchor = r.normalized ? f.indexOf(1000) : -1;
+    const deg = r.unwrapped_phase_deg ?? unwrapPhase(r.rows[2], anchor);
+    const order = f.map((_, n) => n).filter(n => f[n] > 0).sort((a, b) => f[a] - f[b]);
+    const num = v => (Number.isFinite(v) ? v : null);
+    const curve = {f: order.map(n => f[n]), db: order.map(n => num(r.rows[1][n])), deg: order.map(n => num(deg[n]))};
+    refCurveKept = {result: r, curve};
+    return curve;
 }
 
-// The magnitude or phase plot's comparison with the stored response: {ref} to draw under the response (Overlay), or
-// {trace} to draw in place of it (Difference, Ratio); null without a stored response or on another plot.
-function compared(item, frequencies, rows, anchor, scaleDb, wrapped, smooth) {
-    const phase = item.id === "phase";
-    if (!stored || !(phase || item.id === "magnitude")) return null;
-    const mode = el("compare").value;
-    const s = frequencies.map(f => interpLog(stored.f, phase ? stored.deg : stored.db, f));
-    const cur = phase ? (result.unwrapped_phase_deg ?? unwrapPhase(rows[2], anchor)) : rows[1];
-    if (mode === "overlay") {
-        if (!phase) return {mode, ref: s.map(v => (v === null ? null : v + scaleDb))};
-        if (wrapped) return {mode, ref: s.map(wrapOrNull)};
-        // the stored phase on the branch of the response's, so that the two unwrapped curves lie together
-        const gaps = cur.map((v, n) => (Number.isFinite(v) && s[n] !== null ? v - s[n] : null)).filter(v => v !== null);
-        const turn = gaps.length ? 360 * Math.round(gaps.reduce((a, v) => a + v, 0) / gaps.length / 360) : 0;
-        return {mode, ref: s.map(v => (v === null ? null : v + turn))};
+// "off", "difference" or "ratio": the Relative to Ref list, Off while no measurement is the reference.
+const compareMode = () => (FraHistory.ref() ? el("compare").value || "off" : "off");
+
+// A measurement's H1 against the reference at the measurement's own frequencies: the gain difference in dB and the
+// phase difference in degrees within +-180, null where either has no value or beyond the reference's frequencies.
+function relativeTo(r, curve) {
+    const f = r.rows[0], anchor = r.normalized ? f.indexOf(1000) : -1;
+    const deg = r.unwrapped_phase_deg ?? unwrapPhase(r.rows[2], anchor);
+    const db = f.map((fr, n) => {
+        const s = interpLog(curve.f, curve.db, fr);
+        return Number.isFinite(r.rows[1][n]) && s !== null ? r.rows[1][n] - s : null;
+    });
+    const dDeg = f.map((fr, n) => {
+        const s = interpLog(curve.f, curve.deg, fr);
+        return Number.isFinite(deg[n]) && s !== null ? wrap180(deg[n] - s) : null;
+    });
+    return {db, deg: dDeg};
+}
+
+// A list row's text: the run, the method, the inputs, when it arrived (with the date when not today), and whether it
+// is still measuring or ended early.
+const two = n => String(n).padStart(2, "0");
+function historyText(entry) {
+    const r = entry.result, d = new Date(entry.saved_at), now = new Date();
+    const today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    const time = (today ? "" : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} `) +
+        `${two(d.getHours())}:${two(d.getMinutes())}`;
+    const how = r.stored_only ? "stored" : r.method === "impulse" ? "impulse" : "stepped";
+    const inputs = r.reference >= 0 ? `In ${r.response + 1}/${r.reference + 1}` : `In ${r.response + 1}`;
+    const partial = !r.partial ? "" : status.run === r.run && measuring() ? " · measuring" : " · incomplete";
+    return `#${r.run} ${how} · ${inputs} · ${time}${partial}`;
+}
+
+const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let historyDrawn = "";  // the list as last built, so that it is built again only when it changes
+
+// The list, newest first: per measurement a toggle button with its colour square (kept in its room while hidden),
+// a tick while shown, its text and its marks (1k Norm, Ref); the one picked last outlined. Then the buttons, the
+// Relative to Ref list and the note line.
+function renderHistory() {
+    const list = FraHistory.list(), last = FraHistory.last(), ref = FraHistory.ref();
+    const rows = list.map(e => {
+        const shown = FraHistory.isShown(e.id);
+        return {id: e.id, shown, picked: !!last && last.id === e.id, colour: shown ? historyColourVar(e.id) : "",
+                text: historyText(e), norm: !!e.result.normalized, ref: !!ref && ref.id === e.id};
+    });
+    const drawn = JSON.stringify(rows);
+    if (drawn !== historyDrawn) {
+        historyDrawn = drawn;
+        const box = el("history-list");
+        const buttons = rows.map(row => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "fra-hist-row" + (row.picked ? " picked" : "");
+            b.setAttribute("aria-pressed", row.shown ? "true" : "false");
+            b.dataset.id = String(row.id);
+            const tags = [row.norm ? "1k Norm" : "", row.ref ? '<span class="fra-hist-ref">Ref</span>' : ""].filter(Boolean);
+            b.innerHTML = `<span class="fra-hist-swatch" style="background: ${row.colour ? `var(${row.colour})` : "none"}"></span>` +
+                `<span class="fra-hist-tick">${row.shown ? "✓" : ""}</span>` +
+                `<span class="fra-hist-text">${escapeHtml(row.text)}</span>` +
+                `<span class="fra-hist-tags">${tags.join(" ")}</span>`;
+            b.title = row.text + (row.norm ? ", normalized at 1 kHz" : "") + (row.ref ? ", the reference" : "");
+            b.addEventListener("click", () => FraHistory.toggle(row.id));
+            return b;
+        });
+        if (buttons.length) box.replaceChildren(...buttons);
+        else {
+            const empty = document.createElement("div");
+            empty.className = "fra-hist-empty small";
+            empty.textContent = "No measurement yet";
+            box.replaceChildren(empty);
+        }
     }
-    let d = cur.map((v, n) => (Number.isFinite(v) && s[n] !== null ? v - s[n] : null));
-    if (phase) return {mode, trace: d.map(wrapOrNull)};
-    if (smooth > 0) d = smoothFractionalOctave(frequencies, d, smooth);
-    return {mode, trace: mode === "ratio" ? d.map(v => (Number.isFinite(v) ? 10 ** (v / 20) : null)) : d};
+    put(el("hist-del"), "disabled", !last);
+    put(el("hist-ref"), "disabled", !last);
+    put(el("hist-save"), "disabled", !last);
+    put(el("hist-save-rel"), "disabled", !last || !ref || last.id === ref.id);
+    put(el("compare"), "disabled", !ref);
+    const shown = rows.filter(r => r.shown).length;
+    const kept = FraHistory.problem() || (FraHistory.persistent() ? "" : "kept for this page only");
+    const note = list.length ? `${list.length} measurement${list.length === 1 ? "" : "s"}, ${shown} shown` +
+        (kept ? " · " + kept : "") : kept;
+    put(el("history-note"), "textContent", note);
+    put(el("history-note"), "title", note);
+}
+
+// The history changed: the list, the result shown and the plots follow.
+function onHistoryChange() {
+    displayResult();
+}
+
+// The measurement picked last relative to the reference, as CSV (Save norm.): H1's gain difference in dB and as a
+// ratio, and the phase difference within +-180 degrees, at the measurement's frequencies.
+function saveRelativeCsv() {
+    const e = FraHistory.last(), ref = FraHistory.ref();
+    if (!e || !ref || e.id === ref.id) return;
+    const r = e.result, rel = relativeTo(r, refCurve());
+    const lines = r.rows[0].map((f, n) => [f, rel.db[n], Number.isFinite(rel.db[n]) ? 10 ** (rel.db[n] / 20) : null,
+        rel.deg[n]].join(","));
+    const text = ["frequency_hz,gain_db_re_ref,gain_ratio_re_ref,phase_deg_re_ref", ...lines, ""].join("\r\n");
+    const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
+    downloadFile(url, "fra-run-" + r.run + "-re-run-" + ref.result.run + ".csv");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // ---- limit lines ----
@@ -1570,7 +1673,7 @@ function drawResponse(due) {
         p.begin();
         if (!result) {
             p.frame("Hz", item.unit);
-            p.message("No measurement yet");
+            p.message(FraHistory.list().length ? "No measurement shown: pick one in the list" : "No measurement yet");
             putText(item.readout, "");
             put(item.readout, "title", "");
             continue;
@@ -1594,56 +1697,94 @@ function drawResponse(due) {
         const delay = item.id === "delay";
         const smooth = item.id === "magnitude" || delay ? Number(el("smooth")?.value || 0) : 0;
         const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
-        const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
-        let traces = rowIndices.map(row => {
-            if (item.id === "snr") return snrValues(result) ?? [];
-            if (delay) {  // seconds, from the phase (fra_math.js); smoothed as the magnitude is
-                const tau = groupDelay(frequencies, rows[row]);
-                return smooth > 0 ? smoothFractionalOctaveLinear(frequencies, tau, smooth) : tau;
-            }
-            if (phase && !wrapped) return result.unwrapped_phase_deg ?? unwrapPhase(rows[row], anchor);
-            // a constant in dB commutes with the smoothing, a weighted mean of powers, so it may come first
-            const values = item.id === "magnitude" && scale.db !== 0 ?
-                rows[row].map(v => (Number.isFinite(v) ? v + scale.db : v)) : rows[row];
-            return smooth > 0 ? smoothFractionalOctave(frequencies, values, smooth) : values;
-        });
-        // the stored response (Section 51): drawn under the response, or the response relative to it in its place
-        const cmp = compared(item, frequencies, rows, anchor, scale.db, wrapped, smooth);
-        const relative = !!cmp && cmp.mode !== "overlay";
-        let ref = cmp && cmp.ref ? cmp.ref : null;
-        if (relative) traces = [cmp.trace];
-        // the linear scale converts the response and the stored one drawn under it after the smoothing, which works in
-        // dB; Difference and Ratio keep their own units
-        const linearMag = linear && item.id === "magnitude" && !relative;
-        if (linearMag) {
-            traces = traces.map(t => t.map(shownMag));
-            if (ref) ref = ref.map(shownMag);
+        // The series to draw, each {f, v, colour, dash, hollow, label, swept}. The magnitude, the phase and the group
+        // delay draw every measurement shown in the history (Section 30.6), in its colour, H2 dashed beside H1, the one
+        // picked last on top; with a reference and Relative to Ref on Difference or Ratio, each measurement's H1
+        // relative to the reference instead (the group delay of the phase difference). The other plots draw the
+        // measurement picked last, in their own colours.
+        const multi = item.id === "magnitude" || phase || delay;
+        const mode = compareMode();
+        const relative = multi && mode !== "off";
+        const curve = relative ? refCurve() : null;
+        const last = FraHistory.last();
+        const entries = multi ? FraHistory.shown().filter(e => e !== last).concat(last ? [last] : []) : [];
+        const several = entries.length > 1;
+        let series;
+        if (multi) {
+            series = entries.flatMap(entry => {
+                const r = entry.result, f = r.rows[0], rSwept = r.method === "impulse";
+                const colour = cssVar(historyColourVar(entry.id)), tag = several ? "#" + r.run + " " : "";
+                if (relative) {
+                    const rel = relativeTo(r, curve);
+                    let v;
+                    if (phase) v = rel.deg;
+                    else if (delay) {
+                        v = groupDelay(f, rel.deg);
+                        if (smooth > 0) v = smoothFractionalOctaveLinear(f, v, smooth);
+                    } else {
+                        v = smooth > 0 ? smoothFractionalOctave(f, rel.db, smooth) : rel.db;
+                        if (mode === "ratio") v = v.map(x => (Number.isFinite(x) ? 10 ** (x / 20) : null));
+                    }
+                    return [{f, v, colour, dash: false, hollow: false, label: tag, swept: rSwept}];
+                }
+                const rDual = r.reference >= 0 && !rSwept, sc = gainScale(r);
+                const anchorR = r.normalized ? f.indexOf(1000) : -1;
+                return item.rows.slice(0, rDual ? 2 : 1).map((row, i) => {
+                    let v;
+                    if (delay) {  // seconds, from the phase (fra_math.js); smoothed as the magnitude is
+                        v = groupDelay(f, r.rows[row]);
+                        if (smooth > 0) v = smoothFractionalOctaveLinear(f, v, smooth);
+                    } else if (phase && !wrapped) {
+                        v = i === 0 && r.unwrapped_phase_deg ? r.unwrapped_phase_deg : unwrapPhase(r.rows[row], anchorR);
+                    } else if (phase) {
+                        v = r.rows[row];
+                    } else {
+                        // a constant in dB commutes with the smoothing, a weighted mean of powers, so it may come first;
+                        // the linear scale converts after the smoothing, which works in dB
+                        const values = sc.db !== 0 ? r.rows[row].map(x => (Number.isFinite(x) ? x + sc.db : x)) : r.rows[row];
+                        v = smooth > 0 ? smoothFractionalOctave(f, values, smooth) : values;
+                        if (linear) v = v.map(shownMag);
+                    }
+                    return {f, v, colour, dash: i === 1, hollow: i === 1,
+                            label: tag + (rDual ? "H" + (i + 1) + " " : ""), swept: rSwept};
+                });
+            });
+        } else {
+            const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
+            series = rowIndices.map((row, i) => ({
+                f: frequencies, v: (item.id === "snr" ? snrValues(result) : rows[row]) ?? [],  // a row it lacks: none
+                colour: cssVar(TRACES[i]), dash: !distortion && i === 1, hollow: i === 1, swept,
+                label: item.labels ? item.labels[i] : (dual && rowIndices.length > 1 ? "H" + (i + 1) + " " : ""),
+            }));
         }
-        if (phase) item.unit = relative ? "° re stored" : "°";
-        else if (item.id === "magnitude" && relative) item.unit = cmp.mode === "ratio" ? "× stored" : "dB re stored";
+        if (phase) item.unit = relative ? "° re Ref" : "°";
+        else if (item.id === "magnitude" && relative) item.unit = mode === "ratio" ? "× Ref" : "dB re Ref";
+        const linearMag = linear && item.id === "magnitude" && !relative;
         const limited = item.id === "magnitude" && !relative && !!limits;  // limit lines on the magnitude
         let yScale = 1;  // the y axis's unit in its base unit: the group delay's ms or µs in seconds
         if (delay) {
-            const largest = traces.flat().reduce((a, v) => (Number.isFinite(v) ? Math.max(a, Math.abs(v)) : a), 0);
+            const largest = series.reduce((a, s) => s.v.reduce((b, v) => (Number.isFinite(v) ? Math.max(b, Math.abs(v)) : b), a), 0);
             const timeAxis = Engineering.time(largest || 1e-6);
             item.unit = timeAxis.unit;
             yScale = timeAxis.scale;
-            traces = traces.map(t => t.map(v => (Number.isFinite(v) ? v / timeAxis.scale : null)));
+            for (const s of series) s.v = s.v.map(v => (Number.isFinite(v) ? v / timeAxis.scale : null));
         }
         // a sweep's 2nd harmonic's noise floor (Eq. 172), drawn dashed with the harmonics and inside the plot's range
         const noise = distortion && swept ? src.rows[11] : null;
-        const [spanLo, spanHi] = freqSpan(result, swept);
+        // the frequencies of every measurement shown, so that the stacked plots share them (Section 9.8)
+        const spans = FraHistory.shown().map(e => e.result).concat([result]).map(r => freqSpan(r, r.method === "impulse"));
+        const spanLo = Math.min(...spans.map(s => s[0])), spanHi = Math.max(...spans.map(s => s[1]));
         const limitValues = limited ? limits.f.flatMap((fr, k) => (fr >= spanLo && fr <= spanHi ?
             [limits.upper[k], limits.lower[k]] : [])).map(v => (v === null ? v : shownMag(v))) : [];
-        const values = traces.flat().concat(noise || []).concat(ref || []).concat(limitValues).filter(Number.isFinite);
-        if (distortion && swept && !traces.flat().some(Number.isFinite)) {
+        const values = series.flatMap(s => s.v).concat(noise || []).concat(limitValues).filter(Number.isFinite);
+        if (distortion && swept && !series.some(s => s.v.some(Number.isFinite))) {
             p.frame("Hz", item.unit);
             p.message(src.message || "No harmonics read in this band");
             putText(item.readout, "");
             put(item.readout, "title", "");
             continue;
         }
-        const [homeMin, homeMax] = freqSpan(result, swept);
+        const [homeMin, homeMax] = [spanLo, spanHi];
         let domain = wrapped ? [-180, 180] : item.limits;
         let dy = wrapped ? 90 : 0.25;
         if (item.id === "snr") {
@@ -1715,37 +1856,20 @@ function drawResponse(due) {
         }
         p.clip();
         const c = p.ctx;
-        if (ref) {  // the stored response, dotted under the response
-            c.strokeStyle = cssVar("--text2");
-            c.lineWidth = 1.5;
-            c.setLineDash([2, 3]);
-            c.beginPath();
-            let open = false, last = null;
-            for (const [n, value] of ref.entries()) {
-                if (!Number.isFinite(value)) { open = false; continue; }
-                const x = p.m.l + xpos(frequencies[n]), y = p.m.t + ypos(value);
-                if (open && !(wrapped && Math.abs(value - last) > 180)) c.lineTo(x, y); else c.moveTo(x, y);
-                open = true;
-                last = value;
-            }
-            c.stroke();
-            c.setLineDash([]);
-        }
         if (limited) drawLimits(p, xpos, ypos, fMin, fMax, shownMag);
-        for (const [series, trace] of traces.entries()) {
-            const color = cssVar(TRACES[series]);
-            c.strokeStyle = c.fillStyle = color;
+        for (const s of series) {
+            c.strokeStyle = c.fillStyle = s.colour;
             c.lineWidth = 1.5;
-            c.setLineDash(!distortion && series === 1 ? [5, 4] : []);
+            c.setLineDash(s.dash ? [5, 4] : []);
             c.beginPath();
             let previous = null;
             let previousX = 0;
-            for (const [n, value] of trace.entries()) {
+            for (const [n, value] of s.v.entries()) {
                 if (!Number.isFinite(value)) {
                     previous = null;
                     continue;
                 }
-                const x = p.m.l + xpos(frequencies[n]), y = p.m.t + ypos(value);
+                const x = p.m.l + xpos(s.f[n]), y = p.m.t + ypos(value);
                 const jump = value - previous;
                 if (previous === null) {
                     c.moveTo(x, y);
@@ -1765,13 +1889,13 @@ function drawResponse(due) {
             }
             c.stroke();
             c.setLineDash([]);
-            if (swept) continue;
-            for (const [n, value] of trace.entries()) {
+            if (s.swept) continue;
+            for (const [n, value] of s.v.entries()) {
                 if (!Number.isFinite(value)) continue;
                 c.beginPath();
-                c.arc(p.m.l + xpos(frequencies[n]), p.m.t + ypos(value), series === 0 ? 2.7 : 3.5, 0, 2 * Math.PI);
-                if (series === 0) c.fill();
-                else c.stroke();
+                c.arc(p.m.l + xpos(s.f[n]), p.m.t + ypos(value), s.hollow ? 3.5 : 2.7, 0, 2 * Math.PI);
+                if (s.hollow) c.stroke();
+                else c.fill();
             }
         }
         if (noise) {
@@ -1801,13 +1925,13 @@ function drawResponse(due) {
             c.stroke();
             // a linear magnitude with three significant digits at the axis's top, at least two decimals
             const dec = linearMag ? Math.min(8, Math.max(2, 2 - Math.floor(Math.log10(domain[1])))) : 2;
-            const val = traces.map((trace, i) => {
-                const value = trace[at];
-                const label = item.labels ? item.labels[i] : (dual && traces.length > 1 ? "H" + (i + 1) + " " : "");
-                return label + fnum(Number.isFinite(value) ? value : null, 4, dec, true);
+            // each series at the frequency nearest the cursor's, on its own frequencies
+            const val = series.map(s => {
+                const k = s.f === frequencies ? at : nearestIndex(s.f, frequencies[at]);
+                const value = s.v[k];
+                return s.label + fnum(Number.isFinite(value) ? value : null, 4, dec, true);
             });
             if (noise) val.push("noise " + fnum(Number.isFinite(noise[at]) ? noise[at] : null, 4, 2, true));
-            if (ref) val.push("stored " + fnum(Number.isFinite(ref[at]) ? ref[at] : null, 4, dec, true));
             // fixed-width fields (interfaces.md, Section 9): hertz with at least one decimal, values with two, "-" where a
             // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
             putHtml(item.readout, cursorHz(frequencies[at], Engineering.spacingAt(frequencies, at)) +
@@ -1984,13 +2108,11 @@ el("mag-scale")?.addEventListener("change", redraw);
 el("loop").addEventListener("change", displayResult);
 el("polar-range").addEventListener("change", () => { polarZoom.reset(); requestDraw("polar"); });
 el("compare").addEventListener("change", redraw);
-el("store").addEventListener("click", storeResult);
-el("store-clear").addEventListener("click", () => {
-    stored = null;
-    memory.set(STORED_KEY, null);
-    showStored();
-    redraw();
-});
+// the measurement history's buttons (Section 30.6): each acts on the measurement picked last
+el("hist-del").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.remove(e.id); });
+el("hist-ref").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.toggleRef(e.id); });
+el("hist-save").addEventListener("click", () => { if (FraHistory.last()) saveResultCsv(FraHistory.last().result); });
+el("hist-save-rel").addEventListener("click", saveRelativeCsv);
 el("limits-load").addEventListener("click", () => el("limits-file").click());
 el("limits-file").addEventListener("change", async () => {
     const file = el("limits-file").files && el("limits-file").files[0];
@@ -2020,8 +2142,9 @@ polarPlot.canvas.addEventListener("pointermove", event => {
     redraw();
 });
 polarPlot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
-showStored();
 showLimits();
+// the stored history read (IndexedDB), the old Store's response moved into it, then the list and the plots
+FraHistory.init(onHistoryChange, migrateStored);
 el("excitation").addEventListener("change", showState);
 // The length of a periodic run as set, in the tooltip of Periods averaged (up to 65535 periods: a run can take hours)
 for (const name of ["repeats", "order", "excitation"]) el(name).addEventListener("input", showRunLength);
@@ -2125,7 +2248,8 @@ el("room-csv").addEventListener("click", () => {
 el("wav").addEventListener("click", () => {
     if (impulseSamples) downloadFile("/fra/impulse/" + impulse.run + "?wav=1", "fra-run-" + impulse.run + "-impulse.wav");
 });
-el("export").addEventListener("click", () => {
+// A measurement as CSV: Save CSV (the measurement picked last) and the history's Save (Section 30.6).
+function saveResultCsv(result) {
     const swept = result.method === "impulse";
     const dual = result.reference >= 0 && !swept;
     const hasDist = !swept && result.rows.length >= 10 && result.rows[6].some(Number.isFinite);
@@ -2156,7 +2280,8 @@ el("export").addEventListener("click", () => {
     const url = URL.createObjectURL(new Blob([[headers, ...columns, ""].join("\r\n")], {type: "text/csv"}));
     downloadFile(url, "fra-run-" + result.run + (result.partial ? "-partial" : "") + (swept ? "-gated.csv" : ".csv"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
+el("export").addEventListener("click", () => { if (result) saveResultCsv(result); });
 
 // The Units list (interfaces.md, Section 22.6): input and output channels both, since the gain is a ratio of the two.
 // A new choice, or a new calibration from the gateway, re-expresses the level fields and redraws every plot and the

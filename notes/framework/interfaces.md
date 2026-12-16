@@ -829,7 +829,7 @@ recordings, the link shows a count and Files offers individual stops.
    `scope`, `spectrum`, `spectrogram` and `readout` false; a page that registers later replaces it.
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
    `details` element with an id, and the value of every control marked `data-persist` (restored with a `change`
-   event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the lowest and highest frequency, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis, lowest and highest frequency and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the magnitude's scale, the smoothing and the phase wrap. The main page's channel tickboxes beside Scope and beside Spectrum, made for the input's channels, are kept by the page itself under `scm-ui:/:plot-scope-hidden` and `scm-ui:/:plot-spec-hidden` (the channels unticked, from 0), as the plots' layout is; with one input channel there is no tickbox and the channel is shown. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
+   event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the lowest and highest frequency, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis, lowest and highest frequency and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the magnitude's scale, the smoothing, the phase wrap and the history's Relative to Ref. The main page's channel tickboxes beside Scope and beside Spectrum, made for the input's channels, are kept by the page itself under `scm-ui:/:plot-scope-hidden` and `scm-ui:/:plot-spec-hidden` (the channels unticked, from 0), as the plots' layout is; with one input channel there is no tickbox and the channel is shown. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
 7. **The lists' titles.** Every list (`<select>`) whose title the page does not set itself shows its selected option's
    text as its title, so that a text cut by a narrow list can be read: `header.js` writes it when the user picks an
    option (a `change` event on the document, in the capture phase) and once a second for a value a script set, and marks
@@ -6631,11 +6631,9 @@ mark 0° as unstable); Nichols draws gain (dB) vs unwrapped phase with critical 
 modulo 360°. Above the plot, the page reports the nearest approach $d_\mathrm{min}$ and implied sensitivity peak
 $-20\log_{10} d_\mathrm{min}$ dB; moving the pointer synchronizes the page's frequency cursor to the nearest point.
 
-**Store and Compare.** `#fra-store`, `#fra-store-clear` and `#fra-compare` (`overlay`, `difference`, `ratio`) keep a
-copy of the shown response's gain, unwrapped phase and frequencies in the browser for the FRA page. The stored curve is
-interpolated linearly in $\log_{10} f$ onto each new result's frequencies (omitted outside its span): `overlay` draws it
-dotted under the live response (phase shifted by multiples of 360° to sit nearest), `difference` plots $G - G_s$ (dB)
-and $\Delta\varphi \in [-180^\circ, 180^\circ]$, and `ratio` plots $10^{(G-G_s)/20}$ with the same $\Delta\varphi$.
+**A reference to compare with.** The measurement history (Section 30.6) took the place of Store, Clear and the
+Compare list's Overlay: any measurement in it can be the reference, and the measurements shown are drawn as measured
+or relative to it.
 
 **Limit lines.** `#fra-limits-load` reads a CSV/TXT file (`frequency,upper,lower`, commas/semicolons/tabs, optional
 header row, blank or `"-"` for an omitted bound, strictly rising frequencies) and linearly interpolates each bound in
@@ -6655,6 +6653,67 @@ points, is drawn as that curve on the linear scale, and the verdict is found in 
 linear magnitude with three significant digits at the axis's top and at least two decimals. The CSV, the stored
 response and the limits' file stay in dB. `frontend/checks/fra_page_check.js` checks the linear axis, its unit, the
 readout, the return to dB, and a limit's curve on the linear scale.
+
+### 30.6 FRA page: the measurement history
+
+The FRA page keeps every measurement it receives in a list, so that measurements can be drawn together, one of them
+taken as the reference and any of them saved, without the engine or the gateway: `web/fra_history.js` keeps the list,
+`web/fra.js` draws it. The user asked for it in this form: a list with Delete, Ref, Save and Save norm.; a click to show
+or hide; the buttons acting on the measurement picked last; marks for the shown ones, the reference and the
+measurements normalized at 1 kHz; the Relative to Ref list beside it in place of Store and Overlay; the list's colours
+as the traces' legend; kept in the browser.
+
+**Where it is kept.** Each measurement is an entry `{id, key, saved_at, result}` in the browser's IndexedDB, database
+`scm-fra-history`, object store `entries`, key path `id`: `id` a number of the page's own, `saved_at` when it first
+arrived (ms since 1970), `result` the gateway's `fra_result` message as received, and `key` the engine's process id,
+the method and the run, `"<pid>:<method>:<run>"`. A message with the key of an entry updates that entry, so a run's
+partial results, a new gate on its impulse, a calibration that recomputes it and the gateway sending it again make one
+entry; a partial result is written at most once a second, a complete one at once. The keys of the last 200 deleted
+entries are remembered, and a result with one of them is not added again. Which entries are shown, the order they
+were picked in, the reference, their colours, the deleted keys and the next id are kept in `localStorage` under
+`scm-ui:/fra:history`. Where IndexedDB is missing or refused the list lives in memory for the page's life, and the
+note line says so. An engine restart clears the page's live results (its impulse, harmonics and room results) but not
+the history. Store's stored response, `scm-ui:/fra:stored`, is moved into the history once, as an entry marked Ref
+whose result line says it holds H1's gain and phase only, and the old key is removed.
+
+**The panel.** `#fra-history-panel` in the side column, after the run's settings, holds `#fra-history-list`, newest
+first, a toggle button per measurement: a colour square, kept in its room while the measurement is hidden; a tick while
+it is shown; `#run method · inputs · time` (the date before the time when not today; "· measuring" or "· incomplete"
+for a partial result), cut with an ellipsis, the whole text as the title; and the marks 1k Norm and Ref. The row picked
+last is outlined. A click on a hidden measurement shows it and picks it last; a click on a shown one hides it. A new
+measurement is shown and picked last; the others keep their state. The measurement picked last is the latest picked
+that is still shown; with none shown there is none, and the buttons are disabled. The buttons act on it:
+`#fra-hist-del` (Delete) removes it for good; `#fra-hist-ref` (Ref) marks it as the reference, or unmarks it;
+`#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.), enabled while a reference is marked and
+another measurement is picked last, saves it relative to the reference. `#fra-compare` (Relative to Ref: `off`,
+`difference`, `ratio`), kept, is disabled while no measurement is the reference, and Off then applies. `#fra-history-note`
+counts the measurements and the shown ones.
+
+**What is drawn.** The magnitude, phase and group-delay plots draw every measurement shown, the one picked last on
+top, in its colour: `--ch1` to `--ch4`, `--cross` and `--marker` in turn, the first colour no other shown measurement
+has; past six shown, colours repeat. With a reference input H2 is drawn dashed beside H1 in the same colour. With
+Relative to Ref on Difference, each measurement shown is drawn as $20\log_{10}|H/H_\mathrm{ref}|$ in dB re Ref and the
+phase difference within $\pm 180^\circ$ in ° re Ref, from H1; on Ratio as $|H|/|H_\mathrm{ref}|$, × Ref, with the same
+phase difference. The reference is read at each measurement's frequencies by linear interpolation of its dB and
+unwrapped degrees against $\log_{10} f$ and is left out beyond its first and last frequency; the smoothing applies to
+the gain difference as to the magnitude; the group delay is that of the phase difference. The magnitude's linear scale
+(Section 30.5) applies with Off. The stacked plots span the frequencies of every measurement shown. The coherence, SNR
+and distortion plots, the loop margins and plots, the limit lines' verdict, the result line, Save CSV and the room and
+harmonic results belong to the measurement picked last; the room and harmonic results show only while it is the run
+they came with, and the impulse and its gate stay with the newest impulse. The cursor's readout gives each series at
+the frequency nearest the cursor's on its own frequencies, named by its run (`#21`) when several are shown, then H1 or
+H2, the unit once at the end.
+
+**The files.** Save writes the measurement picked last as Save CSV does, `fra-run-<run>.csv` (Section 22.6 for its
+columns). Save norm. writes `fra-run-<run>-re-run-<ref run>.csv` with the columns `frequency_hz`, `gain_db_re_ref`,
+`gain_ratio_re_ref` and `phase_deg_re_ref`, H1 at the measurement's frequencies, empty where the reference has no value.
+
+`frontend/checks/fra_page_check.js` checks the list's order, the new measurement shown and picked last, the click that
+hides and shows, the ticks, squares and outline, two shown in two colours, Ref and its mark, the buttons' states,
+Difference, Ratio and Off at the cursor, Save's and Save norm.'s names and lines, the note line, the state in
+`localStorage`, 1k Norm, Delete and a result sent again staying deleted, the reference deleted, and Store's response
+moved into the history. `scripts_archive/frontend_edits/fra_history_shots.py` draws the panel and the plots in a headless
+Edge and reloads the page to see the history come back from IndexedDB.
 
 ## 31. The scope's triggered average and the spectrum's vector average
 

@@ -51,3 +51,41 @@
 .fra-room-table tbody tr.selected { background: color-mix(in srgb, var(--accent-dark1, #385C9E) 12%, transparent); }
 .fra-room-table td:last-child, .fra-room-table th:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #fra-room-decay { flex: none; height: 170px; width: 100%; }
+
+/* The measurement history (fra_history.js; interfaces.md, Section 30.6): a list a few rows tall that scrolls, each row
+   a toggle button: a colour square, the legend of the measurement's traces, kept in its room while the measurement is
+   hidden; a tick while it is shown; its text, cut with an ellipsis; and its marks. The row picked last is outlined. */
+.fra-history-list {
+    height: 168px;
+    overflow-y: auto;
+    border: 1px solid var(--frame);
+    border-radius: 4px;
+    background: var(--plot);
+    margin: 4px 0 8px;
+}
+.fra-history-list > .fra-hist-empty { padding: 4px 6px; color: var(--text2); }
+.fra-hist-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    height: 24px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    text-align: left;
+    font-size: 12px;
+}
+.fra-hist-row:enabled:hover { background: color-mix(in srgb, var(--accent-dark1, #385C9E) 8%, transparent); }
+.fra-hist-row[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-dark1, #385C9E) 12%, transparent); }
+.fra-hist-row.picked { outline: 1px solid var(--accent-dark1, #385C9E); outline-offset: -2px; }
+.fra-hist-swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; }
+.fra-hist-tick { flex: none; width: 12px; text-align: center; }
+.fra-hist-text { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fra-hist-tags { flex: none; white-space: nowrap; color: var(--text2); }
+.fra-hist-tags .fra-hist-ref { color: var(--text); font-weight: 600; }
+.fra-history-buttons { flex-wrap: wrap; }
+.fra-history-form { margin-top: 6px; }
