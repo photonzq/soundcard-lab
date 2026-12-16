@@ -2073,9 +2073,12 @@ function stripInfo(points, tNewest) {
 }
 
 // The square plot area of a plot: the largest square inside its margins, centred; background and frame in it only.
+// The square of the X-Y plot and of the phasors, on whole pixels and an odd number of them a side, so that its middle
+// row and column have centres: the X-Y plot's axes at home and the phasors' centre fall on them (drawPolar,
+// drawPhasor), and the frame runs through the centres of the outer rows and columns (squareFrame).
 function square(P) {
-    const side = Math.max(1, Math.min(P.pw, P.ph));
-    const sq = {side, ox: P.m.l + (P.pw - side) / 2, oy: P.m.t + (P.ph - side) / 2};
+    const most = Math.max(1, Math.floor(Math.min(P.pw, P.ph))), side = most % 2 ? most : most - 1;
+    const sq = {side, ox: Math.floor(P.m.l + (P.pw - side) / 2), oy: Math.floor(P.m.t + (P.ph - side) / 2)};
     const c = P.ctx;
     c.fillStyle = P.backdrop;  // the canvas is opaque: the colour behind it instead of clearing (Plot)
     c.fillRect(0, 0, P.w, P.h);
@@ -2198,18 +2201,31 @@ function drawPolar() {
     P.m.l = labelMargin(c, gridY.map(([, lab]) => lab), 60,
         `${unitKey}|${div}|${chart.gen}|${view.zoomed ? "zoom" : "home"}`);
     const sq = square(P);
-    polarSquare.m.l = sq.ox; polarSquare.m.t = sq.oy; polarSquare.pw = polarSquare.ph = sq.side;
-    const X = x => sq.ox + (x - x0) / (x1 - x0) * sq.side, Y = y => sq.oy + (y1 - y) / (y1 - y0) * sq.side;
+    // A value goes to the square's pixel centres, the view's ends to those of its outer rows and columns, where the
+    // frame runs, and a grid line through the centre of the pixel its value falls in (centreOf). The trace and the
+    // newest point are drawn where their values go, not moved to a pixel, so an axis is drawn where 0 goes: at home
+    // X = 0 and Y = 0 go to the centres of the middle column and row (the side is odd), and a zoomed view with an axis
+    // in it is moved by less than a pixel to put that axis on a pixel centre. Rounding each line to the nearest whole
+    // pixel and adding a half, as before, drew a line half a pixel below or right of its value on average and up to a
+    // whole pixel, so that a trace at Y = 0 (a phase of 0) showed above the X axis.
+    const centreOf = v => Math.floor(v) + 0.5;
+    const X0 = x => sq.ox + 0.5 + (x - x0) / (x1 - x0) * (sq.side - 1);
+    const Y0 = y => sq.oy + 0.5 + (y1 - y) / (y1 - y0) * (sq.side - 1);
+    const dx = x0 < 0 && x1 > 0 ? centreOf(X0(0)) - X0(0) : 0, dy = y0 < 0 && y1 > 0 ? centreOf(Y0(0)) - Y0(0) : 0;
+    const X = x => X0(x) + dx, Y = y => Y0(y) + dy;
+    // the zoom reads the same mapping back (Section 9.8)
+    polarSquare.m.l = sq.ox + 0.5 + dx; polarSquare.m.t = sq.oy + 0.5 + dy;
+    polarSquare.pw = polarSquare.ph = Math.max(1, sq.side - 1);
     c.lineWidth = 1;
     gridY.forEach(([q, lab]) => {  // across, labelled at the left
-        const py = Math.round(Y(q)) + 0.5;
+        const py = centreOf(Y(q));
         c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
         c.beginPath(); c.moveTo(sq.ox, py); c.lineTo(sq.ox + sq.side, py); c.stroke();
         c.fillStyle = cssVar("--text2");
         c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(lab, sq.ox - 6, py);
     });
     grid.forEach(([q, lab], i) => {  // up, labelled below
-        const px = Math.round(X(q)) + 0.5;
+        const px = centreOf(X(q));
         c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
         c.beginPath(); c.moveTo(px, sq.oy); c.lineTo(px, sq.oy + sq.side); c.stroke();
         c.fillStyle = cssVar("--text2");

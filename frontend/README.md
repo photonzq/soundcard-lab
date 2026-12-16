@@ -701,7 +701,17 @@ node frontend\checks\lockin_units_check.js
 check the calibration without the engine and without sound: the conversions, the CSV readers and the equaliser of the
 check library (within the tolerance at 48 and 192 kHz, the boost limit and the range rules kept, 0 dB at the
 calibration frequency, every pole inside the unit circle); the Calibration page's panels and messages; and the lock-in
-page's conversions (the gateway's procedures are checked by `gateway/checks/calibration_check`).
+page's conversions and its X-Y plot's drawing, a trace at Y = 0 on the X axis (the gateway's procedures are checked by
+`gateway/checks/calibration_check`).
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\lockin_xy_axis_render_check.py
+```
+
+serves the lock-in page from `frontend/web` without an engine or a gateway, holds demodulator 1 at X = 0.1 FS, Y = 0
+and demodulator 2 at X = 0, Y = 0.05 FS, and measures in the X-Y canvas's own pixels, at display scales of 1, 1.5 and
+2 and two window sizes, that each point's centroid and that of its axis line agree within a fifth of a device pixel
+(interfaces note, Section 9.8). Magnified screenshots of the plot's middle go to `--out DIR`.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\volume_live_check.py

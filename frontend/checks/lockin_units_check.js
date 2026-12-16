@@ -1107,11 +1107,57 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
           page("strip.m.l"), 60, 0);
     texts = drawOn("polar", 220, "drawPolar");
     ml = page("polar.m.l");
-    const sqx = page("polar.m.l + (polar.pw - Math.min(polar.pw, polar.ph)) / 2");
+    // the square as square() places it: on whole pixels, an odd number of them a side, centred in the plot area
+    const squareOf = plot => page(`(() => { const P = ${plot}, most = Math.max(1, Math.floor(Math.min(P.pw, P.ph)));
+        const side = most % 2 ? most : most - 1;
+        return {side, ox: Math.floor(P.m.l + (P.pw - side) / 2), oy: Math.floor(P.m.t + (P.ph - side) / 2)}; })()`);
+    const sqx = squareOf("polar").ox;
     labs = yLabels(texts, sqx - 6);
     widest = Math.max(0, ...labs.map(s => s.length));
     check(`LCK-21: the X-Y plot's labels ("${labs.join(", ")}") inside the 220 px canvas (px from the edge, at least 4)`,
           Math.min(4, sqx - 6 - 7 * widest), 4, 0);
+    // The same history has Y = 0 exactly, as at a phase of 0: its trace and newest point must lie on the X axis. The
+    // axis went through the nearest whole pixel plus a half, up to a pixel below the value, so that the points showed
+    // above it; now a value goes to the square's pixel centres and at home 0 to the centre of the middle row and column.
+    {
+        const ops = [];
+        const rec = new Proxy({texts: []}, {
+            get(t, k) {
+                if (k in t) return t[k];
+                if (k === "measureText") return s => ({width: 7 * String(s).length});
+                if (k === "moveTo" || k === "lineTo" || k === "arc") return (...a) => { ops.push([k, ...a]); };
+                return () => {};
+            },
+            set(t, k, v) { t[k] = v; return true; },
+        });
+        pageSandbox.__ctx = rec;
+        page("polar.ctx = __ctx; polar.w = 220; polar.h = 220; drawPolar()");
+        const sq = squareOf("polar"), midX = sq.ox + sq.side / 2, midY = sq.oy + sq.side / 2;
+        check(`the X-Y plot's square on whole pixels with an odd side (${sq.ox}, ${sq.oy}, side ${sq.side}; 1 = yes)`,
+              Number.isInteger(sq.ox) && Number.isInteger(sq.oy) && sq.side % 2 === 1 ? 1 : 0, 1, 0);
+        // the grid lines as drawn, a moveTo and a lineTo across the square or up it; the ticks run from -r to r, an odd
+        // number of them, so the middle line of each set is the axis; the rest of the path is the trace
+        const grid = new Set(), across = [], up = [];
+        for (let i = 0; i + 1 < ops.length; i++) {
+            const a = ops[i], b = ops[i + 1];
+            if (a[0] !== "moveTo" || b[0] !== "lineTo") continue;
+            if (a[2] === b[2] && b[1] - a[1] > 50) { across.push(a[2]); grid.add(i).add(i + 1); }
+            if (a[1] === b[1] && b[2] - a[2] > 50) { up.push(a[1]); grid.add(i).add(i + 1); }
+        }
+        across.sort((p, q) => p - q); up.sort((p, q) => p - q);
+        const axisY = across[(across.length - 1) / 2], axisX = up[(up.length - 1) / 2];
+        check(`the X axis through the centre of the middle row (y ${axisY} against ${midY})`, axisY, midY, 0);
+        check(`the Y axis through the centre of the middle column (x ${axisX} against ${midX})`, axisX, midX, 0);
+        const trace = ops.filter((o, i) => o[0] !== "arc" && !grid.has(i));
+        check(`the trace at Y = 0: its ${trace.length} points on the X axis as drawn (largest distance, px)`,
+              trace.length && axisY !== undefined ? Math.max(...trace.map(o => Math.abs(o[2] - axisY))) : 99, 0, 0);
+        const dot = ops.filter(o => o[0] === "arc").at(-1);
+        check("the newest point at Y = 0 on the X axis as drawn (distance of its centre, px)",
+              dot && axisY !== undefined ? dot[2] - axisY : 99, 0, 0);
+        const z = page("({l: polarSquare.m.l, t: polarSquare.m.t, pw: polarSquare.pw})");
+        check("the zoom reads the same mapping back: its square from the outer pixels' centres (1 = yes)",
+              z.l === sq.ox + 0.5 && z.t === sq.oy + 0.5 && z.pw === sq.side - 1 ? 1 : 0, 1, 0);
+    }
     // the stale line: a shorter text on the 220 px canvases, the whole one on the strip chart
     page("staleSince = Date.now(); staleWhy = 'the gateway is not reachable'");
     texts = drawOn("polar", 220, "drawPolar");

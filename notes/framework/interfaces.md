@@ -2458,7 +2458,16 @@ frequency axes stay after the marker, in `plot.js` only. Its own `Plot` draws "z
 at the top right of the plot area, left of "held" while held, since the strip chart's names of its lines take the top
 left; the phasor diagram puts it at the bottom right of its square, whose top corners hold the names and the unit.
 The X-Y plot and the phasor diagram draw in a centred square, so their zooms are given a stand-in for the square's
-place (`polarSquare`, `phasorSquare`) that each drawing updates. Two checks: `frontend/checks/zoom_logic_check.js`, in
+place (`polarSquare`, `phasorSquare`) that each drawing updates. The square lies on whole pixels with an odd number of
+them a side (`square` in `lockin.js`). The X-Y plot takes a value to the square's pixel centres, the view's ends to
+those of its outer rows and columns, where the frame runs, and draws a grid line through the centre of the pixel its
+value falls in. At home X = 0 and Y = 0 go to the centres of the middle column and row; a zoomed view with an axis in
+it is moved by less than a pixel to put that axis on a pixel centre. A point with Y = 0, as at a phase of 0, thus lies
+on the X axis, and one with X = 0 on the Y axis; the X-Y plot's stand-in is the square's outer pixels' centres. Lines
+rounded to the nearest pixel and moved by a half had drawn the axes up to a pixel below and right of their values, and
+such points showed above the X axis and left of the Y axis. `frontend/checks/lockin_units_check.js` checks the drawing
+calls, and `frontend/checks/lockin_xy_axis_render_check.py` the pixels at display scales of 1, 1.5 and 2. Two checks:
+`frontend/checks/zoom_logic_check.js`, in
 Node against stand-ins, first compares the two copies' text and then runs on each: the pixel-to-value conversions on
 both kinds of axis, the four rules of the rectangle, Zoom turning off after a rectangle, the equal scales, the shared
 x, Undo, Home, the dropping of a view, Escape, the buttons alone and shared, the click after a rectangle, a second y
