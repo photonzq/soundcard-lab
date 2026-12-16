@@ -17195,20 +17195,20 @@ for harmonics over time and the choices this leaves the user. The numbers come f
 
 ### 82.1 Phonalyser averages FFT frames as vectors turned to the fundamental's measured phase
 
-Phonalyser cuts the capture into frames of $N$ samples, a power of two up to $2^{21}$ (`FftAnalyzer.java`, line
-2101), at a hop $H$ set by the overlap, windows each frame and takes its FFT. The fundamental's frequency in bins,
-$\kappa$, is in general not a whole number: it comes from the fundamental's phase advance between two frames, then
-from the slope of its phase over 24 clean frames (`FftAnalyzerWorker.java`, lines 484 and 816 to 862;
-`ALGORITHMS.md`, Section 3.5). Each frame's spectrum is turned back to a common time origin, every bin by the constant
-phase of its nearest harmonic's lobe, $h$ times the fundamental's advance (Section 3.6), and summed: within a tick over
-the tick's frames, and across ticks in an accumulator that is a cumulative mean in the "forever" mode and otherwise an
-exponential window of $N_\mathrm{avg}$ frames, each tick weighted by its frames over $N_\mathrm{avg}$
-(`FftAnalyzerWorker.java`, lines 724 and 793 to 808). Every tick a tracking loop compares the fundamental's phase with
-the accumulated one and folds 0.1 of the difference into the time origin (lines 490 and 865 to 895), so that a
-residual error of $\kappa$ or a drift between two converters' clocks does not turn the average; the harmonics follow at
-$h$ times the correction. Three gates on each block's spectrum keep a glitch, a raised floor or a dropout out of the
-average (Section 3.13). A frequency-lock loop can steer the generator onto the bin grid, but deep averaging runs with
-it off (Section 3.14).
+Phonalyser cuts the capture into frames of $N$ samples, a power of two up to $2^{22}$, or $2^{21}$ on a small Java heap
+(`FftTabControl.java`, lines 105 and 119), at a hop $H$ set by the overlap, windows each frame and takes its FFT.
+The fundamental's frequency in bins, $\kappa$, is in general not a whole number: it comes from the fundamental's phase
+advance between two frames, then from the slope of its phase over 24 clean frames (`FftAnalyzerWorker.java`, lines
+484 and 816 to 862; `ALGORITHMS.md`, Section 3.5). Each frame's spectrum is turned back to a common time origin, every
+bin by the constant phase of its nearest harmonic's lobe, $h$ times the fundamental's advance (Section 3.6), and
+summed: within a tick over the tick's frames, and across ticks in an accumulator that is a cumulative mean in the
+"forever" mode and otherwise an exponential window of $N_\mathrm{avg}$ frames, each tick weighted by its frames over
+$N_\mathrm{avg}$ (`FftAnalyzerWorker.java`, lines 724 and 793 to 808). Every tick a tracking loop compares the
+fundamental's phase with the accumulated one and folds 0.1 of the difference into the time origin (lines 490 and 865
+to 895), so that a residual error of $\kappa$ or a drift between two converters' clocks does not turn the average; the
+harmonics follow at $h$ times the correction. Three gates on each block's spectrum keep a glitch, a raised floor or a
+dropout out of the average (Section 3.13). A frequency-lock loop can steer the generator onto the bin grid, but deep
+averaging runs with it off (Section 3.14).
 
 The readouts are computed from the accumulated spectrum (`FftAnalyzer.recomputeStats`, line 1606), the THD from the
 harmonics 2 to 9 inside the distortion band (lines 1419 to 1438),
@@ -17310,7 +17310,7 @@ The same estimate, read with another reference, another filter and another outpu
 | Level between bins | The two-bin estimate is low by up to the window's scalloping loss, the fundamental's peak bin likewise (Table 185) | None: the reference sits on $h f$ |
 | The fundamental inside a harmonic's estimate | The window's sidelobes thousands of bins away, below the window's highest sidelobe | The filter's rejection at $(h \mp 1) f$ (Eq. 312, Table 186) |
 | Glitches and dropouts | Gates keep them out; a jump of the time origin is realigned by the loop | A transient as long as the filter settles, after which the output recovers by itself |
-| Cost | $N \log N$ per frame for every bin, $N$ up to $2^{21}$ | A few operations per sample per harmonic; the meters' fit 231 multiply-adds per frame shared and 21 per channel |
+| Cost | $N \log N$ per frame for every bin, $N$ up to $2^{22}$ | A few operations per sample per harmonic; the meters' fit 231 multiply-adds per frame shared and 21 per channel |
 
 ### 82.5 The differences in numbers
 
