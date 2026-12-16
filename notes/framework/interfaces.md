@@ -829,7 +829,7 @@ recordings, the link shows a count and Files offers individual stops.
    `scope`, `spectrum`, `spectrogram` and `readout` false; a page that registers later replaces it.
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
    `details` element with an id, and the value of every control marked `data-persist` (restored with a `change`
-   event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the lowest and highest frequency, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis, lowest and highest frequency and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the smoothing and the phase wrap. The main page's channel tickboxes beside Scope and beside Spectrum, made for the input's channels, are kept by the page itself under `scm-ui:/:plot-scope-hidden` and `scm-ui:/:plot-spec-hidden` (the channels unticked, from 0), as the plots' layout is; with one input channel there is no tickbox and the channel is shown. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
+   event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the lowest and highest frequency, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis, lowest and highest frequency and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the magnitude's scale, the smoothing and the phase wrap. The main page's channel tickboxes beside Scope and beside Spectrum, made for the input's channels, are kept by the page itself under `scm-ui:/:plot-scope-hidden` and `scm-ui:/:plot-spec-hidden` (the channels unticked, from 0), as the plots' layout is; with one input channel there is no tickbox and the channel is shown. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
 7. **The lists' titles.** Every list (`<select>`) whose title the page does not set itself shows its selected option's
    text as its title, so that a text cut by a narrow list can be read: `header.js` writes it when the user picks an
    option (a `change` event on the document, in the capture phase) and once a second for a value a script set, and marks
@@ -6642,6 +6642,19 @@ header row, blank or `"-"` for an omitted bound, strictly rising frequencies) an
 $\log_{10} f$ against the unsmoothed H1 magnitude in the shown unit. Bounds draw in the error colour, failing points are
 circled, and `#fra-limits-info` shows the filename, Pass/Fail verdict, points checked, failing count and worst excess
 with its frequency.
+
+**The magnitude's scale.** `#fra-mag-scale` (`db`, `lin`) in the Magnitude plot's head, a view-only control kept with
+`data-persist`, chooses how the magnitude is drawn: in dB, as before, or linear, as the ratio $|H| = 10^{G/20}$ of the
+gain $G$ in dB, in the gain's own unit. That unit is V/V or Pa/V with the inputs calibrated (Section 22.6), FS/FS under
+full scale or with a factor missing, and FS, V or Pa for the waveform an external trigger caught on one input. The
+linear axis runs from 0 to the grid step above the highest point with 2 % to spare; a zoom on y shows the detail. The
+smoothing works in dB before the conversion. The stored response drawn under the live one (`overlay`), the limit lines
+and the loop margins' unity line convert with it. A limit, straight in dB against $\log_{10} f$ between two of its
+points, is drawn as that curve on the linear scale, and the verdict is found in dB on either scale. `difference` and
+`ratio` keep their own units (dB re stored, × stored), and the gain margin is written in dB. The cursor reads the
+linear magnitude with three significant digits at the axis's top and at least two decimals. The CSV, the stored
+response and the limits' file stay in dB. `frontend/checks/fra_page_check.js` checks the linear axis, its unit, the
+readout, the return to dB, and a limit's curve on the linear scale.
 
 ## 31. The scope's triggered average and the spectrum's vector average
 

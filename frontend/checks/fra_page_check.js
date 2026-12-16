@@ -301,6 +301,39 @@ check("SNR: a stepped result with the SNR row shows the SNR panel (1 = shown)", 
           ["-40", "10"].filter(l => drawn.includes(l)).length, 2, 0);
     deliver(steppedRes);
 }
+{
+    // The magnitude's Scale list (interfaces.md, Section 13): on Linear, 0 dB and -6.0206 dB are drawn as 1 and 0.5 in
+    // FS/FS (full scale, no unit of its own) on an axis from 0.0 to 1.2 every 0.2, the next grid step above 1 with 2 %
+    // to spare, and read at the cursor with two decimals; back on dB the axis and the readout are in dB again.
+    const ctx = elements["fra-magnitude"].getContext();
+    deliver({...steppedRes, run: 3, filtered: false, rows: [steppedRes.rows[0], [0, -6.020599913], ...steppedRes.rows.slice(2)]});
+    const drawnNow = () => {
+        ctx.texts = [];
+        elements["fra-magnitude"].dispatch("pointerleave");
+        return ctx.texts;
+    };
+    const numbers = texts => texts.filter(t => /^-?\d+(\.\d+)?$/.test(t)).map(Number);
+    $("mag-scale").value = "lin";
+    $("mag-scale").dispatch("change");
+    let drawn = drawnNow(), labels = numbers(drawn);
+    check(`linear: the labels 0 to 1.2 every 0.2 drawn (labels ${drawn.filter(s => /^-?\d+(\.\d+)?$/.test(s)).join(" ")}; count of the seven found)`,
+          ["0.0", "0.2", "0.4", "0.6", "0.8", "1.0", "1.2"].filter(l => drawn.includes(l)).length, 7, 0);
+    check("linear: no label below 0 or past 1.2 (count of -0.2 and 1.4 found)",
+          ["-0.2", "1.4"].filter(l => drawn.includes(l)).length, 0, 0);
+    check("linear: the axis says FS/FS (1 = yes)", drawn.includes("FS/FS") ? 1 : 0, 1, 0);
+    elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
+    checkText("linear: the readout at 1 kHz is 10^(-6.0206/20) = 0.50 FS/FS", $("magnitude-cursor").textContent,
+              "1000.0 Hz, 0.50 FS/FS");
+    $("mag-scale").value = "db";
+    $("mag-scale").dispatch("change");
+    drawn = drawnNow();
+    labels = numbers(drawn);
+    check(`dB again: a label below 0 (labels ${labels.join(" ")}; 1 = yes)`, labels.some(v => v < 0) ? 1 : 0, 1, 0);
+    elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
+    checkText("dB again: the readout at 1 kHz in dB", $("magnitude-cursor").textContent, "1000.0 Hz, -6.02 dB");
+    elements["fra-magnitude"].dispatch("pointerleave");
+    deliver(steppedRes);
+}
 // The minimize buttons of the secondary plots: a click folds the panel to its heading and is remembered; another
 // unfolds it
 check("fold: the SNR panel starts unfolded (1 = yes)", $("snr-panel").classList.contains("minimized") ? 0 : 1, 1, 0);
@@ -940,6 +973,22 @@ process.exitCode = failed.length ? 1 : 0;
         run(`applyLimits(parseLimits("x"), "empty.csv")`);
         checkText("limits: a file without limits is named and the old limits stay", $("limits-info").textContent,
                   "Limits not read from empty.csv: no limits in the file");
+        // the limit lines on the linear scale: a segment from 0 dB to 6.0206 dB, straight in dB against log f as the
+        // verdict reads it, is drawn in pieces mapped to the linear scale, so its point halfway in log f lies at
+        // 10^(3.0103/20) = 1.4142, not at 1.5 where a straight line on the linear plot would put it
+        const limitHalf = run(`(() => {
+            const pts = [];
+            const ctx = new Proxy({}, {get: (t, k) => (k === "lineTo" ? (x, y) => pts.push([x, y]) : k in t ? t[k] : () => {}),
+                                       set: (t, k, v) => { t[k] = v; return true; }});
+            const saved = limits;
+            limits = {f: [100, 1000], upper: [0, 6.020599913], lower: [null, null]};
+            drawLimits({m: {l: 0, t: 0}, ctx}, f => Math.log10(f) - 2, v => v, 1, 1e9, v => 10 ** (v / 20));
+            limits = saved;
+            const p = pts.find(([x]) => Math.abs(x - 0.5) < 1e-9);
+            return p ? p[1] : NaN;
+        })()`);
+        check("limits on the linear scale: halfway in log f between 0 and 6.02 dB the line lies at 1.4142", limitHalf,
+              Math.SQRT2, 1e-6);
         $("limits-clear").dispatch("click");
         checkText("limits: Clear forgets them", $("limits-info").textContent, "");
 

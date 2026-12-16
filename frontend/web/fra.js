@@ -1343,22 +1343,32 @@ function showLimits() {
 }
 
 // The limits on the magnitude plot, at their own frequencies (a straight line against log f between them), and the
-// points outside circled.
-function drawLimits(p, xpos, ypos, fMin, fMax) {
+// points outside circled. The limits are in dB, a straight line in dB against log f between two of them, as
+// limitVerdict reads them; shown maps a value in dB to the plot's scale. On the linear scale that line is a curve, so
+// each segment is drawn in LIMIT_STEPS pieces of equal log f, each point interpolated in dB and then mapped; in dB the
+// pieces lie on one straight line. Which points lie outside is decided in dB.
+const LIMIT_STEPS = 16;
+function drawLimits(p, xpos, ypos, fMin, fMax, shown = v => v) {
     if (!limits) return;
     const c = p.ctx;
     c.save();
     c.strokeStyle = cssVar("--error");
     c.lineWidth = 1;
+    const point = (f, db) => [p.m.l + xpos(f), p.m.t + ypos(shown(db))];
     for (const key of ["upper", "lower"]) {
-        const vs = limits[key];
+        const vs = limits[key], fs = limits.f;
         c.beginPath();
-        let open = false;
-        for (let k = 0; k < limits.f.length; k++) {
-            if (vs[k] === null) { open = false; continue; }
-            const x = p.m.l + xpos(limits.f[k]), y = p.m.t + ypos(vs[k]);
-            if (open) c.lineTo(x, y); else c.moveTo(x, y);
-            open = true;
+        for (let k = 0; k < fs.length; k++) {
+            if (vs[k] === null) continue;
+            if (k === 0 || vs[k - 1] === null) {
+                c.moveTo(...point(fs[k], vs[k]));
+                continue;
+            }
+            const a = Math.log10(fs[k - 1]), b = Math.log10(fs[k]);
+            for (let j = 1; j <= LIMIT_STEPS; j++) {
+                const t = j / LIMIT_STEPS;
+                c.lineTo(...point(10 ** (a + t * (b - a)), vs[k - 1] + t * (vs[k] - vs[k - 1])));
+            }
         }
         c.stroke();
     }
@@ -1366,7 +1376,7 @@ function drawLimits(p, xpos, ypos, fMin, fMax) {
     for (const i of v ? v.outside : []) {
         if (f[i] < fMin || f[i] > fMax) continue;
         c.beginPath();
-        c.arc(p.m.l + xpos(f[i]), p.m.t + ypos(result.rows[1][i] + db), 5, 0, 2 * Math.PI);
+        c.arc(p.m.l + xpos(f[i]), p.m.t + ypos(shown(result.rows[1][i] + db)), 5, 0, 2 * Math.PI);
         c.stroke();
     }
     c.restore();
@@ -1545,7 +1555,13 @@ function drawResponse(due) {
     // The gain in the units chosen (Section 22.6; Eq. 82): 20 log10(ratio) added to the gain rows, H1 and H2 alike,
     // the phase unchanged. Its unit names what it is in, "dB re FS/FS" where a factor is missing.
     const scale = gainScale(result);
-    plots.find(item => item.id === "magnitude").unit = scale.dbUnit;
+    // The magnitude's scale (the Scale list; interfaces.md, Section 13): in dB, or linear as the ratio |H| = 10^(dB/20)
+    // in the gain's own unit, FS/FS under full scale (FS for the waveform an external trigger caught on one input)
+    const linear = el("mag-scale")?.value === "lin";
+    const waveform = !!result && result.excitation === 6 && (result.reference ?? -1) < 0;
+    const linearUnit = scale.unit || (waveform ? "FS" : "FS/FS");
+    const shownMag = linear ? v => (Number.isFinite(v) ? 10 ** (v / 20) : v) : v => v;
+    plots.find(item => item.id === "magnitude").unit = linear ? linearUnit : scale.dbUnit;
     showMarginsInfo(margins);
     for (const item of plots) {
         if (!due.has(item.id)) continue;
@@ -1593,8 +1609,16 @@ function drawResponse(due) {
         });
         // the stored response (Section 51): drawn under the response, or the response relative to it in its place
         const cmp = compared(item, frequencies, rows, anchor, scale.db, wrapped, smooth);
-        const relative = !!cmp && cmp.mode !== "overlay", ref = cmp && cmp.ref ? cmp.ref : null;
+        const relative = !!cmp && cmp.mode !== "overlay";
+        let ref = cmp && cmp.ref ? cmp.ref : null;
         if (relative) traces = [cmp.trace];
+        // the linear scale converts the response and the stored one drawn under it after the smoothing, which works in
+        // dB; Difference and Ratio keep their own units
+        const linearMag = linear && item.id === "magnitude" && !relative;
+        if (linearMag) {
+            traces = traces.map(t => t.map(shownMag));
+            if (ref) ref = ref.map(shownMag);
+        }
         if (phase) item.unit = relative ? "° re stored" : "°";
         else if (item.id === "magnitude" && relative) item.unit = cmp.mode === "ratio" ? "× stored" : "dB re stored";
         const limited = item.id === "magnitude" && !relative && !!limits;  // limit lines on the magnitude
@@ -1610,7 +1634,7 @@ function drawResponse(due) {
         const noise = distortion && swept ? src.rows[11] : null;
         const [spanLo, spanHi] = freqSpan(result, swept);
         const limitValues = limited ? limits.f.flatMap((fr, k) => (fr >= spanLo && fr <= spanHi ?
-            [limits.upper[k], limits.lower[k]] : [])) : [];
+            [limits.upper[k], limits.lower[k]] : [])).map(v => (v === null ? v : shownMag(v))) : [];
         const values = traces.flat().concat(noise || []).concat(ref || []).concat(limitValues).filter(Number.isFinite);
         if (distortion && swept && !traces.flat().some(Number.isFinite)) {
             p.frame("Hz", item.unit);
@@ -1632,6 +1656,13 @@ function drawResponse(due) {
             const top = Math.max(40, 10 * Math.floor(high / 10) + 10);
             domain = [bottom, top];
             dy = top - bottom > 100 ? 20 : 10;
+        }
+        if (linearMag) {
+            // The linear magnitude from 0, so that heights compare as ratios, to the grid step above the highest point
+            // with 2 % to spare; a zoom on y shows the detail
+            const top = values.length ? Math.max(...values) : 1;
+            dy = niceStep(top > 0 ? 1.02 * top : 1, 5);
+            domain = [0, Math.max(dy, Math.ceil(1.02 * top / dy - 1e-9) * dy)];
         }
         if (!domain) {
             const bottom = values.length ? Math.min(...values) : -10;
@@ -1700,7 +1731,7 @@ function drawResponse(due) {
             c.stroke();
             c.setLineDash([]);
         }
-        if (limited) drawLimits(p, xpos, ypos, fMin, fMax);
+        if (limited) drawLimits(p, xpos, ypos, fMin, fMax, shownMag);
         for (const [series, trace] of traces.entries()) {
             const color = cssVar(TRACES[series]);
             c.strokeStyle = c.fillStyle = color;
@@ -1759,7 +1790,7 @@ function drawResponse(due) {
             c.setLineDash([]);
         }
         if (margins && !relative && (item.id === "magnitude" || phase))
-            drawMargins(p, item, margins, xpos, ypos, domain, marginsUnity());
+            drawMargins(p, item, margins, xpos, ypos, domain, linearMag ? shownMag(marginsUnity()) : marginsUnity());
         if (at !== null && at < frequencies.length) {
             const x = p.m.l + xpos(frequencies[at]);
             c.strokeStyle = cssVar("--frame");
@@ -1768,13 +1799,15 @@ function drawResponse(due) {
             c.moveTo(x, p.m.t);
             c.lineTo(x, p.m.t + p.ph);
             c.stroke();
+            // a linear magnitude with three significant digits at the axis's top, at least two decimals
+            const dec = linearMag ? Math.min(8, Math.max(2, 2 - Math.floor(Math.log10(domain[1])))) : 2;
             const val = traces.map((trace, i) => {
                 const value = trace[at];
                 const label = item.labels ? item.labels[i] : (dual && traces.length > 1 ? "H" + (i + 1) + " " : "");
-                return label + fnum(Number.isFinite(value) ? value : null, 4, 2, true);
+                return label + fnum(Number.isFinite(value) ? value : null, 4, dec, true);
             });
             if (noise) val.push("noise " + fnum(Number.isFinite(noise[at]) ? noise[at] : null, 4, 2, true));
-            if (ref) val.push("stored " + fnum(Number.isFinite(ref[at]) ? ref[at] : null, 4, 2, true));
+            if (ref) val.push("stored " + fnum(Number.isFinite(ref[at]) ? ref[at] : null, 4, dec, true));
             // fixed-width fields (interfaces.md, Section 9): hertz with at least one decimal, values with two, "-" where a
             // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
             putHtml(item.readout, cursorHz(frequencies[at], Engineering.spacingAt(frequencies, at)) +
@@ -1947,6 +1980,7 @@ el("wrap-phase").addEventListener("change", redraw);
 el("margins").addEventListener("change", redraw);
 el("show-delay").addEventListener("change", displayResult);
 el("smooth")?.addEventListener("change", redraw);
+el("mag-scale")?.addEventListener("change", redraw);
 el("loop").addEventListener("change", displayResult);
 el("polar-range").addEventListener("change", () => { polarZoom.reset(); requestDraw("polar"); });
 el("compare").addEventListener("change", redraw);
