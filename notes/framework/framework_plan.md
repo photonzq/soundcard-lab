@@ -11669,7 +11669,7 @@ output converted at $t$, and the input samples it a path delay $\tau_a$ later at
 the difference $\tau_c(t) - \tau_c(t + \tau_a)$, whose spectrum is the clock's times $4\sin^2(\pi f \tau_a)$: small at
 every offset $f$ well below $1/(\pi\tau_a)$, which for an analog path of a few microseconds is a hundred kilohertz or
 more. `gain_stability.md`, Section 5, measured such a loopback through a Topping E2x2: the phase of its microphone
-input held to 74 nrad, 11.7 ps, at 0.8 s. The skirt
+input held to 74 nrad, 11.8 ps, at 0.8 s. The skirt
 seen in loopbacks is therefore the window's. For a tone at $-1$ dBFS, 19 dB above Table 122's, SciPy's flat top leaves
 $-103.5$ dBFS per bin 300 to 500 Hz above a 1 kHz tone and $-130.0$ dBFS from 10 to 12 kHz, flickering, where HFT144D
 leaves $-171.2$ dBFS beside the tone and the float32 floor beyond. The test on any spectrum is to switch the window to

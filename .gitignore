@@ -6,6 +6,9 @@ notes/framework/sources/
 # Local outputs from the FRA development checks.
 notes/framework/scripts_archive/fra/records/
 
+# Long lock-in records analysed in notes/framework/gain_stability.md, kept locally: too large for the repository.
+notes/framework/research_records/lockin_stability/local/
+
 # The Steinberg ASIO SDK, unpacked locally for builds with ENGINE_WITH_ASIO (see engine/README.md)
 engine/third_party/asiosdk/
 

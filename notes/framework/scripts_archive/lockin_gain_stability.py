@@ -22,9 +22,11 @@ The lasting steps of the phase are sized against the step a slip of the output a
 would make (framework_plan.md, Eqs. 258 and 259: 48 frames at 192 kHz, -90 degrees at 1 kHz).
 Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix [setup note]]] [--labels "A|B"]
           [--minute-figure N]
-      With no arguments it analyses the record of gain_stability.md, ../research_records/lockin_stability/
-      lockin_stream-20261215-194446.csv (one balanced line output of a Topping E2x2, one leg to the line input 1, the
-      other to the microphone input 2), with the suffix e2x2_balanced. The record's length is taken from the data;
+      With no arguments it analyses the record of gain_stability.md, ../research_records/lockin_stability/local/
+      lockin_stream-20261215-214810.csv (one balanced line output of a Topping E2x2, one leg to the line input 1, the
+      other to the microphone input 2), with the suffix e2x2_balanced. That record (23.6 MB) is kept outside the
+      repository: the local/ folder is in .gitignore, and the file has to be placed there, or its path given, to run
+      the script again. The record's length is taken from the data;
       the suffix keeps another record's figures from overwriting these. The setup note, lines separated by "|", is
       printed in the figures; --labels names the two inputs (default "Input 1|Input 2"); --minute-figure gives the
       number of the figure that draws this record's minute, which the record figure's notes name (default 2).
@@ -43,7 +45,7 @@ from scipy.stats import chi2
 
 HERE = Path(__file__).resolve().parent
 FIG = HERE.parent / "figures"
-DEFAULT_CSV = HERE.parent / "research_records" / "lockin_stability" / "lockin_stream-20261215-194446.csv"
+DEFAULT_CSV = HERE.parent / "research_records" / "lockin_stability" / "local" / "lockin_stream-20261215-214810.csv"
 DEFAULT_SUFFIX = "e2x2_balanced"
 DEFAULT_SETUP = ["Topping E2x2, 192 kHz,", "one balanced line output:", "one leg to input 1 (line, INST off),",
                  "the other to input 2 (microphone, XLR)"]
@@ -248,6 +250,10 @@ def main():
     print(f"  random walk: HDEV / ADEV = sqrt((16/6) (pi/8) / (2 pi/3)) = "
           f"{math.sqrt((16 / 6) * (math.pi / 8) / (2 * math.pi / 3)):.4f}")
 
+    if not csv.exists():
+        print(f"\nThe record {csv} is not here. The note's record is kept outside the repository: place "
+              f"{DEFAULT_CSV.name} in {DEFAULT_CSV.parent}, or give the path of a lock-in CSV as the first argument.")
+        return 2
     info, a = load(csv)
     t, x1, y1, x2, y2 = a.T
     n = len(t)
@@ -344,6 +350,16 @@ def main():
             r = np.corrcoef(bm[:, iy], bm[:, ith])[0, 1]
             print(f"  input {c}: phase against level over the block means: {kap:+.1f} nrad per ppm (correlation "
                   f"{r:+.3f}), {kap / (2 * math.pi * 1000.0) * 1e3:+.2f} ps of delay per ppm at 1 kHz")
+    # phase 2 against phase 1 over the block means: a delay common to both paths turns both phases by the same angle
+    # (slope 1); a signal in quadrature of the same size in FS on both inputs changes Y = theta R by the same amount,
+    # so that the phases change in the ratio R1 / R2 (Eq. 14 of gain_stability.md)
+    if len(bm) >= 3:
+        sl12 = np.polyfit(bm[:, 3], bm[:, 4], 1)[0]
+        r12 = np.corrcoef(bm[:, 3], bm[:, 4])[0, 1]
+        dy1 = (bm[:, 3].max() - bm[:, 3].min()) * R[1].mean()
+        print(f"  phase 2 against phase 1 over the block means: slope {sl12:.3f} (correlation {r12:+.4f}); a common "
+              f"delay gives 1, an equal quadrature signal in FS gives R1 / R2 = {R[1].mean() / R[2].mean():.3f}; "
+              f"the block means of Y1 = theta1 R1 span {dy1:.2e} FS")
     for c in (1, 2):
         b = np.polyfit(t, TH[c], 1)[0]
         print(f"  phase {c}: {b * 60e9:+.1f} nrad/min = {b * 60e9 / (2 * math.pi * 1000.0) * 1e3:+.2f} ps/min at 1 kHz; "
