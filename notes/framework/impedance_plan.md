@@ -891,7 +891,7 @@ steps, sets, routes), ported from the Python gateway's `frontend/scm_client/impe
 their library, and `impedanceweb.py`, retired with that gateway. The page is `frontend/web/impedance.html`,
 `impedance.js` and `impedance.css`, with the equations written by `frontend/tools/make_impedance_equations.js`;
 `interfaces.md`, Section 13.1, gives the messages, the routes and the file of a calibration set. The build differs from
-the sections above in five points.
+the sections above in six points.
 
 - **A skipped step's stand-in, with the other steps measured.** Table 3 gives the stand-in; the steps that are used
   then solve for their own parameters with it in place. Every combination has a closed form except one: in the series
@@ -910,6 +910,13 @@ the sections above in five points.
 - **The FRA page's code is not shared yet.** The impedance page has a script of its own and shares the plots
   (`plot.js`) and the header with the other pages; moving the FRA page's run control into a module both pages load is
   left for later.
+- **The measured steps are kept in the gateway's memory, not in the data folder.** Section 8 had the gateway keep the
+  thru and the standards in the data folder. The build holds them in the gateway's memory (`g_steps` in
+  `impedance.cpp`), one calibration that every page and browser connected to the gateway shares, and writes them to a
+  file only when a set is saved (`impedance_sets/NAME.json` in the data folder, Section 8.2). The gateway's start
+  (`impedance_init`) clears them, so a restart loses the steps measured since the last save. The page keeps no
+  calibration: its browser storage holds only whether the Thiele–Small panel is open (`scm:imp-ts-open`). The sets'
+  folder follows the data folder, so the sets saved in one folder are not listed after the Record panel names another.
 
 **What is checked.** `frontend/checks/impedance_check.py` checks the formulas of `impedance.py`: it recovers simulated
 devices from 0.1 Ω to 1 MΩ to below $10^{-9}$ in both modes, with every element of Figure 6, for all 32 combinations of
@@ -952,6 +959,19 @@ warning for each (Section 8.1); the ratio window is LIMP's, $|Z|/R$ from 0.01 to
    within 2 dB, the open's input resistance within a factor 3 of the stated one (series mode), $|Z_L|$ below 1 Ω, $R'$
    within 5 % of $R$ (series mode) or within 30 % of $R \parallel R_\mathrm{in2}$ (shunt mode).
 5. **Thiele–Small parameters** (step I6), and the options of item 1 (step I7).
+6. **Where the working calibration is kept, and the set's file as the exchange format.** As built (Section 9.1), the
+   measured steps live in the gateway's memory until they are saved as a set. The suggestion is that the gateway also
+   writes them, in the set's format, to a file of its own in the data folder after each step measured, cleared or
+   loaded, and reads that file back at its start, so that a restart keeps the steps with their ages. A copy in the
+   browser's storage is not suggested, for three reasons. The correction is computed in the gateway, which every page
+   and browser shares, so a copy in one browser would have to be sent back to the gateway, as Import does now. A
+   browser keeps its storage per origin, so `localhost`, `127.0.0.1`, another port or another computer on the network
+   (`framework_plan.md`, Section 79) would each hold a different calibration. And clearing a browser's site data would
+   remove a calibration without a word. The set's JSON (`format` `soundcard-impedance-calibration`, `version` 1;
+   `interfaces.md`, Section 13.1) is already the export and import format, and the gateway already refuses a file of a
+   newer version. What it lacks is a written specification: the units and types of each field (frequencies in Hz, the
+   measured ratio $H$ as real and imaginary parts, times in seconds since 1970), which fields are required, and how a
+   later version may extend it. Whether the sets should stay in one place when the data folder changes is open as well.
 
 ## References
 
