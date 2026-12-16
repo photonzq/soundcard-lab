@@ -1436,7 +1436,7 @@ function limitVerdict() {
 function showLimits() {
     put(el("limits-clear"), "disabled", !limits);
     const info = el("limits-info");
-    let text = "", cls = "small value";
+    let text = "", cls = "small";
     if (limitsProblem) { text = limitsProblem; cls += " status-error"; }
     else if (limits) {
         const v = limitVerdict();
@@ -1452,6 +1452,7 @@ function showLimits() {
     put(info, "textContent", text);
     put(info, "title", text);
     put(info, "className", cls);
+    put(info, "hidden", !text);  // its whole text under the buttons, no room while there is nothing to say
 }
 
 // The limits on the magnitude plot, at their own frequencies (a straight line against log f between them), and the

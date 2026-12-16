@@ -803,8 +803,6 @@ canvas.side-plot { flex: none; height: 150px; }
 
 /* The FRA page's Store, Compare and Limits row (framework_plan.md, Section 51): its lines cut with an ellipsis, so
    that a longer verdict never moves the buttons. */
-.fra-tools { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.fra-tools .value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* the loop plot taller than the others: a Nyquist plot keeps equal scales on both axes */
 #fra-polar-panel { min-height: 420px; }
 

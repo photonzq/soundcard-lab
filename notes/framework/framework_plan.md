@@ -10343,11 +10343,11 @@ and Ratio draws $\lvert H \rvert / \lvert H_s \rvert = 10^{\Delta G / 20}$ with 
 stores a flat response, takes the next one 1 dB higher and 5° later, and reads 1.00 dB, $-5.00°$ and
 $10^{1/20} = 1.12$.
 
-**Limit lines.** "Limits…" reads a CSV file of the frequency in Hz, an upper and a lower limit in dB of the
-magnitude's unit as shown; an empty field or a dash is no limit there, a first line of names is skipped, and the
-frequencies must rise. Between two lines a limit runs straight against $\log_{10} f$ as in Eq. (205). The magnitude
-checked is the result's own, H1 unsmoothed, in the units chosen, at each measured frequency $f_k$; with $U(f)$ and
-$D(f)$ the upper and lower limits where defined,
+**Limit lines.** "Load…" in the Limits panel of the side column reads a CSV file of the frequency in Hz, an upper and
+a lower limit in dB of the magnitude's unit as shown; an empty field or a dash is no limit there, a first line of names
+is skipped, and the frequencies must rise. Between two lines a limit runs straight against $\log_{10} f$
+as in Eq. (205). The magnitude checked is the result's own, H1 unsmoothed, in the units chosen, at each measured
+frequency $f_k$; with $U(f)$ and $D(f)$ the upper and lower limits where defined,
 
 $$
 \text{point } k \text{ fails} \iff G_k > U(f_k)\ \text{or}\ G_k < D(f_k) , \qquad

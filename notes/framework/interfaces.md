@@ -6650,11 +6650,13 @@ $-20\log_{10} d_\mathrm{min}$ dB; moving the pointer synchronizes the page's fre
 Compare list's Overlay: any measurement in it can be the reference, and the measurements shown are drawn as measured
 or relative to it.
 
-**Limit lines.** `#fra-limits-load` reads a CSV/TXT file (`frequency,upper,lower`, commas/semicolons/tabs, optional
-header row, blank or `"-"` for an omitted bound, strictly rising frequencies) and linearly interpolates each bound in
-$\log_{10} f$ against the unsmoothed H1 magnitude in the shown unit. Bounds draw in the error colour, failing points are
-circled, and `#fra-limits-info` shows the filename, Pass/Fail verdict, points checked, failing count and worst excess
-with its frequency.
+**Limit lines.** The side column's Limits panel (`#fra-limits-panel`, below the measurement history) holds
+`#fra-limits-load` ("Load…") and `#fra-limits-clear`. Load reads a CSV/TXT file (`frequency,upper,lower`,
+commas/semicolons/tabs, optional header row, blank or `"-"` for an omitted bound, strictly rising frequencies) and
+linearly interpolates each bound in $\log_{10} f$ against the unsmoothed H1 magnitude in the shown unit. Bounds draw in
+the error colour, failing points are circled, and `#fra-limits-info` in the panel shows the filename, Pass/Fail
+verdict, points checked, failing count and worst excess with its frequency. That line is hidden while no limits are
+loaded and keeps no room then; shown, it wraps to give the whole verdict.
 
 **The magnitude's scale.** `#fra-mag-scale` (`db`, `lin`) in the Magnitude plot's head, a view-only control kept with
 `data-persist`, chooses how the magnitude is drawn: in dB, as before, or linear, as the ratio $|H| = 10^{G/20}$ of the

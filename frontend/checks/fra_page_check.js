@@ -1015,6 +1015,7 @@ process.exitCode = failed.length ? 1 : 0;
         check("  in the error colour (1 = yes)", $("limits-info").className.includes("status-error") ? 1 : 0, 1, 0);
         deliver(res(21, [0, 0, 0, 0, 0], [-10, -20, -30, -40, -50]));
         checkText("limits: the next run passes", $("limits-info").textContent, "Limits mask.csv: pass, 5 points");
+        check("limits: the verdict line shown in the Limits panel (1 = shown)", $("limits-info").hidden ? 0 : 1, 1, 0);
         check("  in the success colour (1 = yes)", $("limits-info").className.includes("status-ok") ? 1 : 0, 1, 0);
         run(`applyLimits(parseLimits("x"), "empty.csv")`);
         checkText("limits: a file without limits is named and the old limits stay", $("limits-info").textContent,
@@ -1037,6 +1038,7 @@ process.exitCode = failed.length ? 1 : 0;
               Math.SQRT2, 1e-6);
         $("limits-clear").dispatch("click");
         checkText("limits: Clear forgets them", $("limits-info").textContent, "");
+        check("limits: the verdict line hidden again, no room kept (1 = hidden)", $("limits-info").hidden ? 1 : 0, 1, 0);
 
         // ---- the measurement history (interfaces.md, Section 30.6) ----
         // run 21 is in the list, shown and picked last; run 22, 1 dB higher and 5 degrees later, comes after it
