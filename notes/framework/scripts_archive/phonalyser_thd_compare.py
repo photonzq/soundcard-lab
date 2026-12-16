@@ -229,6 +229,26 @@ for f in (1000.0, 997.0):
             cells.append(f"{label} {leak:7.1f} (D {d_frames})")
         print(f"   f = {f:6.1f} Hz, h = {h}: " + "; ".join(cells))
 
+print("\n4c. The synchronous mean over m = 1 period of h f at h = 2, f = 997 Hz, step by step, and what the statistics' mean")
+print("    of X and Y over the page's default 30 s leaves of the fundamental at worst")
+fs_c, f_c, h_c, m_c = 48000.0, 997.0, 2, 1
+length = int(round(m_c * fs_c / (h_c * f_c)))
+d_frames = choose_d(fs_c, max(100.0, 2.0 * fs_c / length))
+rate = fs_c / d_frames
+for df in ((h_c - 1) * f_c, (h_c + 1) * f_c):
+    mean_part = abs(np.sin(np.pi * df * length / fs_c) / (length * np.sin(np.pi * df / fs_c)))
+    means_part = abs(np.sin(np.pi * df * d_frames / fs_c) / (d_frames * np.sin(np.pi * df / fs_c))) ** 2
+    print(f"   at {df:6.0f} Hz: the mean over L = {length} frames (zeros every {fs_c / length:.0f} Hz) "
+          f"{20 * np.log10(mean_part):6.1f} dB, the two means over D = {d_frames} frames "
+          f"{20 * np.log10(means_part):6.1f} dB, together {20 * np.log10(mean_part * means_part):6.1f} dB")
+ripple = abs(np.sin(np.pi * f_c * length / fs_c) / (length * np.sin(np.pi * f_c / fs_c))) * \
+    abs(np.sin(np.pi * f_c * d_frames / fs_c) / (d_frames * np.sin(np.pi * f_c / fs_c))) ** 2
+alias = abs(((f_c + rate / 2.0) % rate) - rate / 2.0)  # the ripple's frequency among the outputs
+n_out = int(round(30.0 * rate))
+bound = 1.0 / (n_out * np.sin(np.pi * alias / rate))  # the largest a mean of n_out outputs leaves of a sinusoid
+print(f"   output rate {rate:.0f} Sa/s; the ripple at {alias:.0f} Hz among the outputs; a mean over {n_out} outputs leaves "
+      f"at most {20 * np.log10(bound):.1f} dB of it, {20 * np.log10(bound * ripple):.1f} dB re the fundamental")
+
 # ---- 5. a vector average of a moving phase -------------------------------------------------------------------------
 
 print("\n5. Loss of a vector average whose phase moves (dB)")

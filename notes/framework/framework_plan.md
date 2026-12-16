@@ -17411,9 +17411,20 @@ fundamental; $D$ in brackets.*
 At $f$ = 1 kHz, where $f_s/f = 48$ is whole, the means' zeros fall on the fundamental and every filter of Table 186
 reads below −300 dB except one section of 100 ms (−112.3, −119.7 and −131.5 dB), the mean over one period of $h f$
 (−5.7, −10.9 and −19.4 dB) and the mean over 99 periods at $h = 5$ (−136.9 dB). The default four sections leave
-nothing of the fundamental; one section limits a harmonic to about −113 dBc at $h = 2$; the mean over one period of
-$h f$, the page's default count, cannot measure harmonics; a mean for harmonics wants many whole periods of the
+nothing of the fundamental, and one section limits a harmonic to about −113 dBc at $h = 2$. With the mean over one
+period of $h f$, the page's default count, the mean at $h = 2$ spans 24 frames and has its zeros every 2000 Hz, while
+the fundamental lands at 997 Hz, which passes at −3.9 dB; the two means over the 12 frames of the 4000 Sa/s output
+take only 1.8 dB more. Every output then carries the fundamental at about half its amplitude, and R and the strip
+chart show it; only the statistics' mean of X and Y averages it down, to at most −104.2 dB re the fundamental over the
+page's default 30 s, which bounds the harmonics it can read. A mean for harmonics wants many whole periods of the
 fundamental.
+
+Nothing in the program picks the synchronous mean by itself. It is one of the filters of the Lock-in page's Filter
+list, added for low reference frequencies, where sections leave the $2 f_r$ term (Section 22, Eq. 29, Table 37). The
+gateway sends four sections unless the page asks for another filter (`gateway/src/lockin.cpp`, line 109), the
+Impedance page's spot mode sets four sections (`gateway/src/impedance.cpp`, line 1207), and the meters and the stepped
+sine read harmonics with the joint fit of Section 35, not with the lock-in. The leak needs the synchronous mean on a
+demodulator set to harmonic 2 or more.
 
 **Two checks of Phonalyser's windows.** Its Dolph-Chebyshev window is built from DFT samples
 $T_{N-1}(x_0\cos(\pi k/N))$ filled symmetrically and shifted by $N/2$ (`buildChebyshevWindow`, line 1934), the
