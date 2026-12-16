@@ -16869,14 +16869,14 @@ Table 180 lists the choices; Section 80.7 gives those the user made when design 
 
 The user asked for design B in a window of its own, as the X–Y window, and chose four things: the work in a separate
 clone, merged into main when done; the slices from the spectrogram's rows (Section 80.5); the newest slice at the back,
-as the SR785 runs; and both the fill and the colouring as switches in the window, filled and in the channel's colour
-by default (Table 180's rows on the newest slice, on filled slices or lines, and on colour). The spectrogram's heading
-on the main page has a button 3D, which opens `/static/waterfall.html` in a window of its own (Figure 209). The main
-page posts the window every frame of spectrogram rows it receives, with the level offset, the unit and the range of
-frequencies it draws its spectrogram with, and while the window is open it asks for the rows even with the
-spectrogram unticked. At the window's asking it also sends the slices the window wants from the rows it keeps, every $k$-th row
-back from the newest, so that a window just opened, or one whose count of slices or rows per slice changes, starts
-with a full stack. The contract is `interfaces.md`, Section 35.
+as the SR785 runs; and both the fill and the colouring as switches in the window, filled and in the channel's colour by
+default (Table 180's rows on the newest slice, on filled slices or lines, and on colour). The spectrogram's heading on
+the main page has a button 3D, which opens `/static/waterfall.html` in a window of its own (Figure 209). The main page
+posts the window every frame of spectrogram rows it receives, with the level offset, the unit and the range of
+frequencies it draws its spectrogram with, and while the window is open it asks for the rows even with the spectrogram
+unticked. At the window's asking it also sends the slices the window wants from the rows it keeps, every $k$-th row back
+from the newest, so that a window just opened, or one whose count of slices or rows per slice changes, starts with a
+full stack. The contract is `interfaces.md`, Section 35.
 
 The geometry is that of Eqs. (295) and (296) with two changes. The step takes the floor of the quotient instead of
 rounding it, $\Delta y = \max(1, \lfloor (H - h_s)/(N - 1) \rfloor)$ with $h_s = \mathrm{round}(\eta H)$, so that the
@@ -16959,4 +16959,35 @@ Figure 210 shows both axes linear in dBFS, the heights by Eq. (300).
 *Figure 210. The 3D waterfall with both axes linear: the frequencies from 0 Hz to half the rate, and the levels as
 amplitudes from zero to Top's, 1 FS at 0 dBFS, so that the resonances at −10 to −25 dBFS stand at 0.32 to 0.06 of a
 slice's height and the floor near −110 dBFS lies on the baseline. The made-up rows of Figure 209; screenshot from
+`frontend/checks/waterfall_render_check.py`.*
+
+The user then asked for a from and a to on each axis in place of a zoom, which an oblique stack does not lend itself
+to, all in a panel of the side panel together with the two scale controls that stood in the plot's heading, and with
+the Top and Bottom lists kept beside them. The Ranges panel (Figure 211) has for each axis a from, a to and an Auto. X
+takes frequencies in Hz, the main page's lowest and highest frequency while both are empty. Y takes the levels in the
+units shown: in dB the same two values as Bottom and Top, whose lists and − and + still step through 20 dB, a value
+typed between the steps becoming an option of its own in its list; on a linear Level axis Y takes amplitudes, its from
+an amplitude below Top's at the baseline, so that Eq. (300) becomes
+
+$$s = \frac{10^{(L - L_\mathrm{top})/20} - a}{1 - a}, \quad a = \frac{A_\mathrm{from}}{A_\mathrm{top}} \tag{301}$$
+
+With from at 0.2 FS and Top at 0 dBFS, by Eq. (301) a level of −6.02 dBFS (0.5 FS) stands at
+$(0.5 - 0.2)/(1 - 0.2) = 0.375$ of the height, and one of −20 dBFS (0.1 FS), below from, at the baseline. Z takes the
+slices' ages in seconds back from the newest and draws part of the stack: with $\Delta t_s$ the time between slices,
+the slices
+
+$$i_0 = \left\lceil \frac{z_\mathrm{from}}{\Delta t_s} \right\rceil, \quad i_1 = \left\lfloor \frac{z_\mathrm{to}}{\Delta t_s} \right\rfloor, \quad n = i_1 - i_0 + 1 \tag{302}$$
+
+fill the stack's depth, slice $i_0$ at the back, with $n$ in place of $N$ in Eq. (296). For rows 42.7 ms apart, one
+slice a row, Z from 0.5 to 1.5 s draws by Eq. (302) slices $\lceil 0.5/0.0427 \rceil = \lceil 11.72 \rceil = 12$ to
+$\lfloor 1.5/0.0427 \rfloor = \lfloor 35.16 \rfloor = 35$, $n = 24$ of the 60. A new slice still costs one copy and
+one line: every slice becomes one slice older, the picture moves one step toward the front, and the slice that now
+comes to the back, slice $i_0$, is drawn behind what is there. A from at or above its to is not taken, and the panel
+says so.
+
+![Figure 211](figures/framework_waterfall_ranges.png)
+
+*Figure 211. The 3D waterfall window with its Ranges panel: X from 200 Hz to 10 kHz, Y from −100 to −10 dBFS (−10
+typed between Top's steps, and so in Top's list), and Z from 0.5 to 1.5 s back, 24 of the 60 slices. The made-up rows
+of Figure 209, the window opened alone, so that its message line asks for the main page. Screenshot from
 `frontend/checks/waterfall_render_check.py`.*

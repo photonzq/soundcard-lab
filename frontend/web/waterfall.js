@@ -50,33 +50,65 @@ let pic = null, spare = null;  // {cv, cx}: the picture and the canvas it is cop
 let picKey = "";        // what the picture was drawn with: the geometry, the columns, the scale and the look
 let cols = null;        // the bins of each pixel column of the frequency axis (columns)
 let openerNote = "";    // the side panel's message about the main page (hello)
+let linFrom = 0;        // Y's from on a linear Level axis: the amplitude at the baseline, in the linear unit; not kept
+let yNote = "";         // why the last value typed in Y was not taken, until a value is taken
 
 const N = () => parseInt($("wf-slices").value, 10) || 60;
 const every = () => parseInt($("wf-every").value, 10) || 1;
+const num = id => { const v = String($(id).value).trim(); return v === "" ? NaN : parseFloat(v); };  // NaN: empty
+
+// ---- the ranges (the Ranges panel) ------------------------------------------------------------------------------------
+
+// The frequencies drawn: X's from and to where typed, otherwise the main page's lowest and highest frequency (0: the
+// axis's default end); a from at or above its to is not taken (bad), and the main page's range is drawn.
+function xRange() {
+    const lo = num("wf-xlo"), hi = num("wf-xhi");
+    const bad = Number.isFinite(lo) && Number.isFinite(hi) && lo >= hi;
+    return {lo: !bad && Number.isFinite(lo) ? lo : context.fLo, hi: !bad && Number.isFinite(hi) ? hi : context.fHi,
+            bad, typed: Number.isFinite(lo) || Number.isFinite(hi)};
+}
+
+// The slices drawn (plan Eq. 302): those whose age, i times the time between slices for the i-th newest, lies from Z's
+// from to its to, i from i0 = ceil(from / dt) to i1 = floor(to / dt) within the stack's N; while both are empty, the
+// whole stack. n = i1 - i0 + 1 slices fill the stack's depth, slice i0 at the back. A from at or above its to is not
+// taken (bad), and the whole stack is drawn.
+function zRange() {
+    const n = N(), dt = sliceSeconds(), span = (n - 1) * dt;
+    const lo = num("wf-zlo"), hi = num("wf-zhi"), typed = Number.isFinite(lo) || Number.isFinite(hi);
+    const from = Number.isFinite(lo) && lo > 0 ? lo : 0, to = Number.isFinite(hi) ? Math.min(hi, span) : span;
+    const bad = typed && Number.isFinite(lo) && Number.isFinite(hi) && lo >= hi;
+    if (bad || !typed || !(dt > 0)) return {i0: 0, i1: n - 1, n, from: 0, to: span, bad, typed};
+    const i0 = Math.min(n - 1, Math.ceil(from / dt - 1e-9));
+    const i1 = Math.max(i0, Math.min(n - 1, Math.floor(to / dt + 1e-9)));
+    return {i0, i1, n: i1 - i0 + 1, from: i0 * dt, to: i1 * dt, bad, typed};
+}
 
 // ---- the geometry -----------------------------------------------------------------------------------------------------
 
-// The plan's Eqs. (295) and (296) in device pixels of the plot area, W by H: a slice takes hs = round(eta H); the steps
-// share the rest, dy = max(1, floor((H - hs) / (N - 1))), the floor keeping the back slice's full height in the picture;
-// dx = round(dy tan(angle)), at most what leaves the frequency axis half the width, Mw = W - (N - 1) dx. The front
-// slice's baseline is the picture's last row, the newest slice's (N - 1) dy above it.
+// The plan's Eqs. (295) and (296) in device pixels of the plot area, W by H, for the n slices the Z range draws (zRange;
+// the stack's N while Z is Auto): a slice takes hs = round(eta H); the steps share the rest,
+// dy = max(1, floor((H - hs) / (n - 1))), the floor keeping the back slice's full height in the picture;
+// dx = round(dy tan(angle)), at most what leaves the frequency axis half the width, Mw = W - (n - 1) dx. The front
+// slice's baseline is the picture's last row, the back slice's (n - 1) dy above it; i0 is the index of the slice drawn
+// at the back.
 function geometry(P) {
     const W = Math.max(2, Math.round(P.pw * P.dpr)), H = Math.max(2, Math.round(P.ph * P.dpr));
-    const n = N(), steps = Math.max(1, n - 1), eta = (parseFloat($("wf-height").value) || 55) / 100;
+    const z = zRange(), n = z.n, steps = Math.max(1, n - 1), eta = (parseFloat($("wf-height").value) || 55) / 100;
     const hs = Math.max(1, Math.round(eta * H));
     const dy = Math.max(1, Math.floor((H - hs) / steps));
     const want = Math.round(dy * Math.tan((parseFloat($("wf-angle").value) || 0) * Math.PI / 180));
     const dx = Math.max(0, Math.min(want, Math.floor(W / 2 / steps)));
     const yFront = H - 1;
-    return {W, H, n, hs, dy, dx, Mw: W - steps * dx, yFront, y0: yFront - steps * dy, dpr: P.dpr,
+    return {W, H, n, i0: z.i0, hs, dy, dx, Mw: W - (n - 1) * dx, yFront, y0: yFront - (n - 1) * dy, dpr: P.dpr,
             angle: Math.atan2(dx, dy) * 180 / Math.PI};
 }
 
 // The frequency axis over the front slice's Mw columns (plot.js, freqAxisOf): logarithmic or linear as the window's
-// Frequency axis says, over the main page's lowest and highest frequency (from 20 Hz on a logarithmic axis and from
-// 0 Hz on a linear one where the main page's lowest is Auto).
+// Frequency axis says, over X's range (xRange: the main page's lowest and highest frequency while X is Auto; from 20 Hz
+// on a logarithmic axis and from 0 Hz on a linear one where the lowest is Auto or 0).
 function axis() {
-    return freqAxisOf($("wf-faxis").value !== "lin", context.rate, src.dx, context.fLo, context.fHi);
+    const r = xRange();
+    return freqAxisOf($("wf-faxis").value !== "lin", context.rate, src.dx, r.lo, r.hi);
 }
 
 // For each pixel column of a slice, as the main page's spectrogram (app.js, sgColumns): the bins whose centres fall in
@@ -102,11 +134,20 @@ function columns(g) {
 
 // The level scale and the floor in the units the main page shows: a list's value plus the shift, as the main page's
 // spectrogram moves its colour scale with the channel's full-scale level; a row's level v (dBFS) shows as v + off.
-// lin: the Level axis is linear (amplitudes) rather than in dB.
+// lin: the Level axis is linear (amplitudes) rather than in dB; then aTop is Top's amplitude, aFrom Y's from (linFrom,
+// taken while it lies from 0 to below aTop) and rel their ratio, all in the unit linear (linearOf).
 function scale() {
     const shift = context ? context.shift : 0, off = context ? context.off : 0, f = $("wf-floor").value;
-    return {top: parseFloat($("wf-top").value) + shift, bottom: parseFloat($("wf-bottom").value) + shift,
-            floor: f === "none" ? null : parseFloat(f) + shift, off, lin: $("wf-laxis").value === "lin"};
+    const sc = {top: parseFloat($("wf-top").value) + shift, bottom: parseFloat($("wf-bottom").value) + shift,
+                floor: f === "none" ? null : parseFloat(f) + shift, off, lin: $("wf-laxis").value === "lin", rel: 0};
+    if (sc.lin) {
+        const L = linearOf(context ? context.unit : "dBFS");
+        sc.unit = L.unit;
+        sc.aTop = L.ref * Math.pow(10, sc.top / 20);
+        sc.aFrom = linFrom > 0 && linFrom < sc.aTop ? linFrom : 0;
+        sc.rel = sc.aFrom / sc.aTop;
+    }
+    return sc;
 }
 
 // The amplitude that a level in the units shown stands for, for the linear Level axis: A = A_ref 10^(L/20), with the
@@ -121,9 +162,10 @@ function linearOf(unit) {
 }
 
 // The heights of a slice per pixel column, 0 at its baseline and 1 at its full height, from the column's level
-// (columns) in the units shown: in dB, (L - Bottom) / (Top - Bottom); linear, the level's amplitude over Top's,
-// 10^((L - Top) / 20) (plan Eq. 300), so that zero amplitude lies at the baseline and a level 6.02 dB below Top at half
-// the height. Above Top at the full height; below the floor at the baseline.
+// (columns) in the units shown: in dB, (L - Bottom) / (Top - Bottom); linear, the level's amplitude between Y's from
+// and Top's, (A - A_from) / (A_top - A_from) = (10^((L - Top) / 20) - rel) / (1 - rel) (plan Eq. 301), which from zero
+// is Eq. (300): zero amplitude at the baseline, a level 6.02 dB below Top at half the height. Above Top at the full
+// height; below the floor, or below Y's from, at the baseline.
 function heights(slice, C, sc, out) {
     const r = slice.data, k = 1 / (sc.top - sc.bottom);
     for (let c = 0; c < out.length; c++) {
@@ -137,7 +179,7 @@ function heights(slice, C, sc, out) {
         }
         v += sc.off;
         const s = sc.floor !== null && v < sc.floor ? 0 :
-            Math.min(1, Math.max(0, sc.lin ? Math.pow(10, (v - sc.top) / 20) : (v - sc.bottom) * k));
+            Math.min(1, Math.max(0, sc.lin ? (Math.pow(10, (v - sc.top) / 20) - sc.rel) / (1 - sc.rel) : (v - sc.bottom) * k));
         out[c] = s >= 0 ? s : 0;  // no level (NaN) at the baseline
     }
     return out;
@@ -224,44 +266,50 @@ function canvasOf(w, h, old) {
     return {cv, cx: old ? old.cx : cv.getContext("2d")};
 }
 
-const pictureKey = (g, C, sc, L) => [g.W, g.H, g.n, g.hs, g.dy, g.dx, C.key, sc.top, sc.bottom, sc.floor, sc.off,
-                                     sc.lin, L.draw, L.colour, L.cmap, L.line, L.marker, L.bg.join(",")].join("|");
+const pictureKey = (g, C, sc, L) => [g.W, g.H, g.n, g.i0, g.hs, g.dy, g.dx, C.key, sc.top, sc.bottom, sc.floor, sc.off,
+                                     sc.lin, sc.rel, L.draw, L.colour, L.cmap, L.line, L.marker, L.bg.join(",")].join("|");
 
-// Every slice drawn again, back to front with source-over (plan Section 80.3, design A).
+// Every slice drawn again, back to front with source-over (plan Section 80.3, design A): slice i0 + k at place k.
 function repaint(g, C, sc, L, key) {
     pic = canvasOf(g.W, g.H, pic);
     spare = canvasOf(g.W, g.H, spare);
     const cx = pic.cx;
     cx.globalCompositeOperation = "source-over";
     cx.clearRect(0, 0, g.W, g.H);
-    const h = new Float32Array(g.Mw), n = Math.min(slices.length, g.n);
-    for (let k = 0; k < n; k++)
-        drawSlice(cx, g, k, heights(slices[k], C, sc, h), styles(cx, L, g.y0 + k * g.dy, g.hs, slices[k].brk), false);
+    const h = new Float32Array(g.Mw), n = Math.min(slices.length - g.i0, g.n);
+    for (let k = 0; k < n; k++) {
+        const s = slices[g.i0 + k];
+        drawSlice(cx, g, k, heights(s, C, sc, h), styles(cx, L, g.y0 + k * g.dy, g.hs, s.brk), false);
+    }
     picKey = key;
     sinceRepaint = 0;
     repaintDue = false;
 }
 
-// A new slice (design B): the picture moved one step toward the front, and the slice drawn at the back behind what is
-// there. Where the picture cannot take it so (none yet, or drawn with other settings), or once N slices have been
+// A new slice (design B): every slice one slice older, so the picture moves one step toward the front, and the slice
+// that now comes to the back, slice i0 (the new one itself while Z starts at the newest), is drawn there behind what
+// is there. Where the picture cannot take it so (none yet, or drawn with other settings), or once n slices have been
 // added so since every slice was drawn, every slice is drawn again at the next draw.
 function addSlice(slice) {
-    const n = N();
+    const N0 = N();
     slices.unshift(slice);
-    if (slices.length > n) slices.length = n;
+    if (slices.length > N0) slices.length = N0;
     lastSliceAt = performance.now();
     stoppedDrawn = false;
     if (repaintDue || !pic || !src || !context) { repaintDue = true; return; }
-    if (++sinceRepaint >= n) { repaintDue = true; return; }
-    const g = geometry(plot), C = columns(g), sc = scale(), L = look();
+    const g = geometry(plot);
+    if (++sinceRepaint >= g.n) { repaintDue = true; return; }
+    const C = columns(g), sc = scale(), L = look();
     if (pictureKey(g, C, sc, L) !== picKey) { repaintDue = true; return; }
     const s = spare.cx;
     s.globalCompositeOperation = "source-over";
     s.clearRect(0, 0, g.W, g.H);
     s.drawImage(pic.cv, -g.dx, g.dy);
     [pic, spare] = [spare, pic];
+    const back = slices[g.i0];
+    if (!back) return;
     pic.cx.globalCompositeOperation = "destination-over";
-    drawSlice(pic.cx, g, 0, heights(slice, C, sc, new Float32Array(g.Mw)), styles(pic.cx, L, g.y0, g.hs, slice.brk), true);
+    drawSlice(pic.cx, g, 0, heights(back, C, sc, new Float32Array(g.Mw)), styles(pic.cx, L, g.y0, g.hs, back.brk), true);
     pic.cx.globalCompositeOperation = "source-over";
 }
 
@@ -279,16 +327,17 @@ function showNote() {
 const nfftOf = bins => 2 * (bins - 1);
 const sliceSeconds = () => (src ? every() * src.rowInterval : 0);
 
-// The side panel's lines: the slices held of N, the time between slices and the stack's span, and the angle drawn
-// where whole pixels make it differ from the one chosen by more than half a degree (the whole line in its tooltip, as
-// the panel cuts it); the rows' channel, FFT length and window.
+// The side panel's lines: the slices held of N, the time between slices and the stack's span, the slices drawn where Z
+// draws part of the stack, and the angle drawn where whole pixels make it differ from the one chosen by more than half
+// a degree (the whole line in its tooltip, as the panel cuts it); the rows' channel, FFT length and window.
 function showInfo(g) {
     if (!src) { say("wf-info", ""); say("wf-source", ""); return; }
     const dt = sliceSeconds(), t = Engineering.time(Math.max(dt, 1e-9)), n = N();
     const total = (n - 1) * dt, tt = Engineering.time(Math.max(total, 1e-9));
     const asked = parseFloat($("wf-angle").value) || 0;
+    const part = g && g.n < n ? `; ${g.n} drawn` : "";
     const text = `${Math.min(slices.length, n)} of ${n} slices ${(dt / t.scale).toPrecision(3)} ${t.unit} apart, ` +
-        `over ${(total / tt.scale).toPrecision(3)} ${tt.unit}` +
+        `over ${(total / tt.scale).toPrecision(3)} ${tt.unit}` + part +
         (g && Math.abs(g.angle - asked) > 0.5 ? `; ${g.angle.toFixed(1)}° drawn` : "");
     say("wf-info", text);
     if ($("wf-info").title !== text) $("wf-info").title = text;
@@ -317,9 +366,9 @@ function drawFloor(c, P, g, ax) {
 
 // The axes' labels: the frequencies under the front slice, as the main page's (frequencyGrid), with their unit at the
 // axis's end; the level scale at the front slice's left edge, a line from its baseline to its full height, with the
-// unit above it: levels in dB from Bottom to Top, or amplitudes from 0 to Top's in steps of 1, 2 or 5 times a power of
-// ten (linearTicks), with the unit's prefix (CalUnits.prefix: mV, µPa; FS takes none); and the times at the slices'
-// right ends, 0 at the newest back, each kept 16 px from the last.
+// unit above it: levels in dB from Bottom to Top, or amplitudes from Y's from to Top's in steps of 1, 2 or 5 times a
+// power of ten (linearTicks), with the unit's prefix (CalUnits.prefix: mV, µPa; FS takes none); and the times at the
+// slices' right ends, from the back slice's age (0 at the newest) toward the front, each kept 16 px from the last.
 function drawLabels(c, P, g, ax, sc, unit) {
     const X = x => P.m.l + x / g.dpr, Y = y => P.m.t + y / g.dpr;
     c.font = FONT;
@@ -344,9 +393,8 @@ function drawLabels(c, P, g, ax, sc, unit) {
     };
     let shownUnit = unit;
     if (sc.lin) {
-        const lin = linearOf(unit), top = lin.ref * Math.pow(10, sc.top / 20), p = CalUnits.prefix(top, lin.unit);
-        const t = linearTicks(0, top, 5);
-        for (const a of t.values) tick(a / top, fmt(a / p.scale, t.step / p.scale));
+        const p = CalUnits.prefix(sc.aTop, sc.unit), t = linearTicks(sc.aFrom, sc.aTop, 5);
+        for (const a of t.values) tick((a - sc.aFrom) / (sc.aTop - sc.aFrom), fmt(a / p.scale, t.step / p.scale));
         shownUnit = p.unit;
     } else {
         const span = sc.top - sc.bottom, st = span > 100 ? 40 : 20;
@@ -357,15 +405,18 @@ function drawLabels(c, P, g, ax, sc, unit) {
     c.fillText(shownUnit, P.m.l - 6, yb - ht - 10);
     const dt = sliceSeconds();
     if (dt > 0) {
-        const total = (g.n - 1) * dt, step = niceStep(Math.max(total, dt), 4), tu = Engineering.time(Math.max(total, step));
+        // ages from the back slice's, t0 = i0 dt, over the n slices drawn; place q = (t - t0) / dt from the back
+        const t0 = g.i0 * dt, total = (g.n - 1) * dt, step = niceStep(Math.max(total, dt), 4);
+        const tu = Engineering.time(Math.max(t0 + total, step));
         c.textAlign = "left"; c.textBaseline = "middle";
-        let lastY = null;
-        for (let t = 0; t <= total * (1 + 1e-9); t += step) {
-            const q = t / dt, x = X(g.Mw + (g.n - 1 - q) * g.dx), y = Y(g.y0 + q * g.dy);
+        let lastY = null, first = true;
+        for (let t = Math.ceil(t0 / step - 1e-9) * step; t <= (t0 + total) * (1 + 1e-9) + 1e-12; t += step) {
+            const q = (t - t0) / dt, x = X(g.Mw + (g.n - 1 - q) * g.dx), y = Y(g.y0 + q * g.dy);
             if (lastY !== null && Math.abs(y - lastY) < 16) continue;
             lastY = y;
             c.beginPath(); c.moveTo(x + 1, Math.round(y) + 0.5); c.lineTo(x + 5, Math.round(y) + 0.5); c.stroke();
-            c.fillText(fmt(-t / tu.scale, step / tu.scale) + (t === 0 ? ` ${tu.unit}` : ""), x + 7, y);
+            c.fillText(fmt(-t / tu.scale, step / tu.scale) + (first ? ` ${tu.unit}` : ""), x + 7, y);
+            first = false;
         }
     }
 }
@@ -381,6 +432,7 @@ function draw() {
         P.frame("", "");
         showInfo(null);
         showNote();
+        showRanges(null, null);
         return;
     }
     const g = geometry(P), C = columns(g), sc = scale(), L = look(), key = pictureKey(g, C, sc, L);
@@ -396,6 +448,7 @@ function draw() {
     P.frame("", "");
     showInfo(g);
     showNote();
+    showRanges(C.ax, sc);
 }
 
 // ---- the side panel ---------------------------------------------------------------------------------------------------
@@ -414,17 +467,17 @@ function relabel() {
     refreshBottom();
 }
 
-// The heading's Top and Bottom (interfaces.md, Section 9.2) step through the side panel's lists, as the main page's
-// spectrogram's do (app.js, spectralScale). fixed: while it holds, the control shows a dash and its buttons are off,
-// as Bottom on a linear Level axis, where the baseline is zero amplitude.
+// The Ranges panel's Top and Bottom steps (interfaces.md, Section 9.2) go through their lists, as the main page's
+// spectrogram's do (app.js, spectralScale), a typed value among them (typedOption). fixed: while it holds, the control
+// shows a dash and its buttons are off, as Bottom on a linear Level axis.
 function listScale(id, fixed) {
-    const select = $(id), options = Array.from(select.options).sort((a, b) => Number(a.value) - Number(b.value));
+    const select = $(id), sorted = () => Array.from(select.options).sort((a, b) => Number(a.value) - Number(b.value));
     return scaleControl(id, {
-        values: () => options.map((_, i) => i + 1),
-        get: () => options.findIndex(o => o.value === select.value) + 1,
-        set: pos => setField(select, options[pos - 1].value),
+        values: () => sorted().map((_, i) => i + 1),
+        get: () => sorted().findIndex(o => o.value === select.value) + 1,
+        set: pos => setField(select, sorted()[pos - 1].value),
         text: pos => {
-            const o = options[pos - 1];
+            const o = sorted()[pos - 1];
             return o ? (o.text || o.value).split(" ")[0] : "-";
         },
         fixed: fixed || (() => false),
@@ -433,6 +486,106 @@ function listScale(id, fixed) {
 }
 const linearLevels = () => $("wf-laxis").value === "lin";
 const refreshTop = listScale("wf-top"), refreshBottom = listScale("wf-bottom", linearLevels);
+
+// A level typed in Y's from or to that is not one of Top's or Bottom's 20 dB steps: the list takes it as an option of
+// its own (marked typed, labelled by relabel), chosen at once, so that the list, its steps and the browser's keeping of
+// it (data-persist) hold it as they hold the others; it goes once another value is chosen. value: the list's value, in
+// dB from the shifted full scale, rounded to 0.01 dB.
+function typedOption(sel, value) {
+    const v = String(Math.round(value * 100) / 100);
+    let opt = Array.from(sel.options).find(o => parseFloat(o.value) === parseFloat(v));
+    if (!opt) {
+        opt = typeof Option === "function" ? new Option(v, v) : Object.assign(document.createElement("option"),
+                                                                                {text: v, value: v});
+        opt.dataset.typed = "1";
+        const after = Array.from(sel.options).find(o => parseFloat(o.value) > parseFloat(v));
+        sel.add(opt, after || null);
+    }
+    return opt.value;
+}
+function dropTyped(sel) {
+    for (const o of Array.from(sel.options)) if (o.dataset && o.dataset.typed && o.value !== sel.value) o.remove();
+}
+
+// The Ranges panel: X's and Z's fields show their range in force, greyed (as placeholders), while they are empty; Y's
+// fields always show the level scale in the units shown: in dB, Bottom and Top (each list's value plus the shift); on a
+// linear Level axis, Y's from (linFrom) and Top's amplitude, in the linear unit. A field being typed in is left alone.
+// The message line names a range that is not taken.
+const fieldNum = v => (Number.isFinite(v) ? String(Number(v.toPrecision(6))) : "");
+function showField(id, value, placeholder) {
+    const el = $(id);
+    if (document.activeElement === el) return;
+    if (placeholder) { if (el.placeholder !== value) el.placeholder = value; }
+    else if (el.value !== value) el.value = value;
+}
+function showRanges(ax, sc) {
+    if (ax) { showField("wf-xlo", fieldNum(ax.fmin), true); showField("wf-xhi", fieldNum(ax.fmax), true); }
+    const z = zRange();
+    showField("wf-zlo", fieldNum(z.from), true);
+    showField("wf-zhi", fieldNum(z.to), true);
+    const s = sc || scale(), unit = s.lin ? s.unit : (context ? context.unit : "dBFS");
+    showField("wf-ylo", fieldNum(s.lin ? s.aFrom : s.bottom), false);
+    showField("wf-yhi", fieldNum(s.lin ? s.aTop : s.top), false);
+    say("wf-y-label", `Y (${unit})`);
+    const notes = yNote ? [yNote] : [];
+    if (context && xRange().bad) notes.push("X: from lies at or above to; the main page's range is drawn.");
+    if (z.bad) notes.push("Z: from lies at or above to; the whole stack is drawn.");
+    if (s.lin && linFrom > 0 && !(linFrom < s.aTop)) notes.push("Y: from lies at or above Top's amplitude; zero is drawn.");
+    say("wf-range-msg", notes.join(" "));
+}
+
+// Y typed: in dB, from sets Bottom and to sets Top, each a value of its list or a typed one, which must keep from below
+// to; on a linear Level axis, from sets linFrom (from zero to below Top's amplitude) and to sets Top to the level of that
+// amplitude, 20 log10(A / A_ref), above zero only. A value not taken is put back.
+function takeY(which) {
+    const v = num(which === "lo" ? "wf-ylo" : "wf-yhi"), s = scale(), shift = context ? context.shift : 0;
+    let ok = Number.isFinite(v);
+    if (ok && s.lin) {
+        if (which === "lo") { ok = v >= 0 && v < s.aTop; if (ok) linFrom = v; }
+        else {
+            const L = linearOf(context ? context.unit : "dBFS");
+            ok = v > 0 && v > s.aFrom;
+            if (ok) setField($("wf-top"), typedOption($("wf-top"), 20 * Math.log10(v / L.ref) - shift));
+        }
+    } else if (ok) {
+        ok = which === "lo" ? v < s.top : v > s.bottom;
+        const id = which === "lo" ? "wf-bottom" : "wf-top";
+        if (ok) setField($(id), typedOption($(id), v - shift));
+    }
+    yNote = ok ? "" : which === "lo" ? "Y: from must lie below to; not taken." : "Y: to must lie above from; not taken.";
+    repaintDue = true;
+    $(which === "lo" ? "wf-ylo" : "wf-yhi").blur?.();
+    requestDraw.now("wf");
+}
+for (const [id, which] of [["wf-ylo", "lo"], ["wf-yhi", "hi"]]) $(id).addEventListener("change", () => takeY(which));
+
+// Auto: X and Z back to empty (the main page's range, the whole stack), Y back to the lists' defaults (Top 0 and Bottom
+// -140, from the shifted full scale) and to zero on a linear Level axis.
+function autoRange(ids) {
+    for (const id of ids) { $(id).value = ""; $(id).dispatchEvent(new Event("change")); }
+}
+$("wf-x-auto").addEventListener("click", () => autoRange(["wf-xlo", "wf-xhi"]));
+$("wf-z-auto").addEventListener("click", () => autoRange(["wf-zlo", "wf-zhi"]));
+$("wf-y-auto").addEventListener("click", () => {
+    linFrom = 0;
+    for (const id of ["wf-top", "wf-bottom"]) {
+        const sel = $(id), dflt = Array.from(sel.options).find(o => o.defaultSelected);
+        if (dflt) setField(sel, dflt.value);
+    }
+    repaintDue = true;
+    requestDraw.now("wf");
+});
+// A level kept in the browser that is not one of the list's steps (a typed one): the list takes it as an option before
+// header.js, which loads after this script, sets the kept values.
+function restoreTyped() {
+    for (const id of ["wf-top", "wf-bottom"]) {
+        try {
+            const v = localStorage.getItem(`scm-ui:${location.pathname.replace(/\/+$/, "") || "/"}:${id}`);
+            if (v !== null && Number.isFinite(parseFloat(v))) typedOption($(id), parseFloat(v));
+        } catch (_) { /* no storage: the defaults */ }
+    }
+}
+restoreTyped();
 
 // Slices wanted from the rows the main page keeps: N slices of `every` rows. why "every": the slices' spacing changed,
 // so the answer is taken whatever it holds; "more": more slices are wanted, so it is taken only if it fills more. The
@@ -450,13 +603,14 @@ function helloSoon() {
 }
 
 for (const id of ["wf-slices", "wf-every", "wf-angle", "wf-height", "wf-draw", "wf-colour", "wf-cmap", "wf-faxis",
-                  "wf-laxis", "wf-floor", "wf-top", "wf-bottom"]) {
+                  "wf-laxis", "wf-floor", "wf-top", "wf-bottom", "wf-xlo", "wf-xhi", "wf-zlo", "wf-zhi"]) {
     $(id).addEventListener("change", () => {
         if (id === "wf-every") wantHistory("every");
         else if (id === "wf-slices") {
             if (slices.length > N()) slices.length = N();
             else wantHistory("more");
         }
+        if (id === "wf-top" || id === "wf-bottom") { dropTyped($(id)); relabel(); }
         $("wf-cmap-row").hidden = $("wf-colour").value !== "map";
         $("wf-bottom").disabled = linearLevels();
         repaintDue = true;
@@ -482,6 +636,7 @@ function takeContext(m) {
     for (const k of CONTEXT_KEYS) next[k] = m[k];
     if (!(next.rate > 0)) return;
     const changed = !context || CONTEXT_KEYS.some(k => context[k] !== next[k]);
+    if (context && (next.unit !== context.unit || next.shift !== context.shift)) linFrom = 0;  // another linear unit
     context = next;
     if (changed) { relabel(); requestDraw("wf"); }
 }

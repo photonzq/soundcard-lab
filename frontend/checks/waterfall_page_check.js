@@ -79,7 +79,15 @@ for (const m of html.matchAll(/<(\w+)\b[^>]*\bid="([\w-]+)"[^>]*>/g)) {
     if (tag === "select") {
         const body = html.slice(m.index, html.indexOf("</select>", m.index));
         el.options = [...body.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)]
-            .map(o => ({value: o[1], text: o[3], selected: !!o[2]}));
+            .map(o => ({value: o[1], text: o[3], selected: !!o[2], defaultSelected: !!o[2], dataset: {}}));
+        // a list's add and an option's remove, as the browser's (waterfall.js, typedOption and dropTyped)
+        const removable = o => { o.remove = () => { const j = el.options.indexOf(o); if (j >= 0) el.options.splice(j, 1); }; };
+        el.options.forEach(removable);
+        el.add = (opt, before) => {
+            const i = before ? el.options.indexOf(before) : -1;
+            if (i < 0) el.options.push(opt); else el.options.splice(i, 0, opt);
+            removable(opt);
+        };
         el.value = (el.options.find(o => o.selected) || el.options[0]).value;
     }
     elements[id] = el;
@@ -369,6 +377,108 @@ tx = drawTexts();
 check("back to dB: Bottom in use again and the scale in dBFS (1 = yes)",
       yes(elements["wf-bottom"].disabled === false && elements["wf-bottom-val"].textContent !== "–" &&
           tx.includes("dBFS") && tx.includes("-40")), 1, 0);
+
+// ---- the ranges: x, y and z from and to (the Ranges panel) ------------------------------------------------------------
+console.log("the ranges");
+const typeIn = (id, v) => { elements[id].value = String(v); elements[id].dispatchEvent({type: "change"}); flush(); };
+// twenty rows of known levels: slice i (0 the newest) flat at -81 - i dBFS
+deliver(rowsMsg(Array.from({length: 20}, (_, i) => -100 + i)));
+check("twenty rows: slice i at -81 - i dBFS (slices 0 and 19)", sliceLevel(0) * 1000 + sliceLevel(19), -81000 - 100, 0);
+// X
+typeIn("wf-xlo", 100); typeIn("wf-xhi", 10000);
+let ax = run("columns(geometry(plot)).ax");
+check("X from 100 to 10 000 Hz: the axis drawn over them (1 = yes)", yes(ax.fmin === 100 && ax.fmax === 10000), 1, 0);
+typeIn("wf-xlo", 5000); typeIn("wf-xhi", 1000);
+ax = run("columns(geometry(plot)).ax");
+run("requestDraw.now('wf')");
+check("X from at or above to: not taken, the main page's range drawn and said (1 = yes)",
+      yes(ax.fmin === Math.max(20, DX) && ax.fmax === 24000 &&
+          elements["wf-range-msg"].textContent.startsWith("X: from lies at or above to")), 1, 0);
+elements["wf-x-auto"].click(); flush();
+run("requestDraw.now('wf')");
+check("X Auto: both fields empty, the range in force shown greyed (1 = yes)",
+      yes(elements["wf-xlo"].value === "" && elements["wf-xhi"].value === "" &&
+          elements["wf-xlo"].placeholder === String(Math.max(20, DX)) && elements["wf-xhi"].placeholder === "24000" &&
+          elements["wf-range-msg"].textContent === ""), 1, 0);
+// Z: ages from 50 to 120 ms at 10.67 ms a slice: slices ceil(4.69) = 5 to floor(11.25) = 11, seven of them
+typeIn("wf-zlo", 0.05); typeIn("wf-zhi", 0.12);
+const gz = run("geometry(plot)");
+check("Z from 50 to 120 ms: slices 5 to 11 drawn, seven filling the depth (Eq. 302; 1 = yes)",
+      yes(gz.i0 === 5 && gz.n === 7), 1, 0);
+let zops = run("pic").cx.ops, zrep = zops.slice(zops.map(o => o.name).lastIndexOf("clearRect"));
+const scz = run("scale()"), hOfLevel = L => (L - scz.bottom) / (scz.top - scz.bottom);
+const firstPoint = ops => ops.find(o => o.name === "lineTo");
+check("  every one of the seven drawn again, back to front (fills)", zrep.filter(o => o.name === "fill").length, 7, 0);
+check("  slice 5 (-86 dBFS) at the back: its first point at y0 - h hs, h kept in 32-bit floats (px)",
+      firstPoint(zrep).args[1], gz.y0 - hOfLevel(-86) * gz.hs, 1e-4);
+tx = drawTexts();
+check(`  the times from the back slice's age: the first label -60 ms (1 = yes)`, yes(tx.includes("-60 ms")), 1, 0);
+run("pic").cx.ops.length = 0;  // the two canvases' calls so far, from earlier copies, set aside
+run("spare").cx.ops.length = 0;
+deliver(rowsMsg([-70]));
+zops = run("pic").cx.ops;
+const zcopy = zops.filter(o => o.name === "drawImage"), zlate = zops.slice(zops.indexOf(zcopy.at(-1)) + 1);
+// drawn behind, the stroke comes first: its curve starts with a moveTo at the first column's point
+const curveStart = zlate.find(o => o.name === "moveTo");
+check("a new row: the picture shifted once and the slice now 5th newest (-85 dBFS) drawn behind at the back (1 = yes)",
+      yes(zcopy.length === 1 && zlate.filter(o => o.name === "stroke" || o.name === "fill").every(o => o.op === "destination-over") &&
+          Math.abs(curveStart.args[1] - (gz.y0 - hOfLevel(-85) * gz.hs)) < 1e-4 && run("slices[5].data[0]") === -85), 1, 0);
+typeIn("wf-zlo", 0.2); typeIn("wf-zhi", 0.1);
+run("requestDraw.now('wf')");
+check("Z from at or above to: not taken, the whole stack drawn and said (1 = yes)",
+      yes(run("geometry(plot).n") === 20 && elements["wf-range-msg"].textContent.includes("Z: from lies at or above to")), 1, 0);
+elements["wf-z-auto"].click(); flush();
+run("requestDraw.now('wf')");
+check("Z Auto: the whole stack, 0 to 19 slices back shown greyed (1 = yes)",
+      yes(elements["wf-zlo"].value === "" && run("geometry(plot).n") === 20 && elements["wf-zlo"].placeholder === "0" &&
+          Math.abs(parseFloat(elements["wf-zhi"].placeholder) - 19 * RI) < 1e-6), 1, 0);
+// Y in dB
+check("Y's fields show Bottom and Top in the units shown (1 = -140, 0)",
+      yes(elements["wf-ylo"].value === "-140" && elements["wf-yhi"].value === "0"), 1, 0);
+typeIn("wf-yhi", -30);
+check("Y to -30 dBFS, between Top's steps: the list takes it and Top is -30 (1 = yes)",
+      yes(elements["wf-top"].value === "-30" && run("scale().top") === -30 &&
+          elements["wf-top"].options.some(o => o.value === "-30" && o.dataset.typed)), 1, 0);
+check("  Top's step box shows it (1 = -30)", yes(elements["wf-top-val"].textContent === "-30"), 1, 0);
+elements["wf-top-dn"].click(); flush();
+check("  - steps on to the list's next value below, -40, and the typed value goes (1 = yes)",
+      yes(elements["wf-top"].value === "-40" && !elements["wf-top"].options.some(o => o.value === "-30")), 1, 0);
+typeIn("wf-ylo", 10);
+check("Y from above to: not taken, Bottom kept, said (1 = yes)",
+      yes(elements["wf-bottom"].value === "-140" && elements["wf-range-msg"].textContent.startsWith("Y: from must lie below to")),
+      1, 0);
+typeIn("wf-ylo", -100);
+check("Y from -100 dBFS, one of Bottom's steps: Bottom -100, no typed option (1 = yes)",
+      yes(elements["wf-bottom"].value === "-100" && !elements["wf-bottom"].options.some(o => o.dataset.typed) &&
+          elements["wf-range-msg"].textContent === ""), 1, 0);
+// Y linear: from 0.2 FS
+setSel("wf-laxis", "lin");
+elements["wf-y-auto"].click(); flush();
+typeIn("wf-ylo", 0.2);
+check("linear Y from 0.2 FS: 0 dBFS (1 FS) at the full height (Eq. 301)", hAt(0), 1, 1e-6);
+check("  -6.02 dBFS (0.5 FS) at (0.5 - 0.2) / (1 - 0.2) = 0.375", hAt(-20 * Math.log10(2)), 0.375, 1e-6);
+check("  -20 dBFS (0.1 FS), below from, at the baseline", hAt(-20), 0, 0);
+typeIn("wf-yhi", 0.5);
+check("linear Y to 0.5 FS: Top set to 20 log10(0.5) = -6.02 dBFS, a typed value (dB)", run("scale().top"), -6.02, 0);
+tx = drawTexts();
+check("  the scale labelled from 0.2 to 0.5 FS in steps of 0.05 (1 = 0.20, 0.25, 0.50)",
+      yes(tx.includes("0.20") && tx.includes("0.25") && tx.includes("0.50") && !tx.includes("0.10")), 1, 0);
+check("  the fields: from 0.2, to 0.5 FS within 0.001 (1 = yes)",
+      yes(elements["wf-ylo"].value === "0.2" && Math.abs(parseFloat(elements["wf-yhi"].value) - 0.5) < 1e-3 &&
+          elements["wf-y-label"].textContent === "Y (FS)"), 1, 0);
+elements["wf-y-auto"].click(); flush();
+check("Y Auto: from zero, Top 0 and Bottom -140 dBFS again, the typed value gone (1 = yes)",
+      yes(run("linFrom") === 0 && elements["wf-top"].value === "0" && elements["wf-bottom"].value === "-140" &&
+          !elements["wf-top"].options.some(o => o.dataset.typed)), 1, 0);
+setSel("wf-laxis", "db");
+// a typed level kept in the browser comes back as an option before header.js sets it
+sandbox.localStorage = {getItem: k => (k === "scm-ui:/static/waterfall.html:wf-top" ? "-37" : null)};
+run("restoreTyped()");
+check("a typed Top kept in the browser: the list holds -37 again for header.js to set (1 = yes)",
+      yes(elements["wf-top"].options.some(o => o.value === "-37" && o.dataset.typed)), 1, 0);
+delete sandbox.localStorage;
+setSel("wf-top", "0");
+check("  and it goes once another value is chosen (1 = yes)", yes(!elements["wf-top"].options.some(o => o.value === "-37")), 1, 0);
 
 // ---- the rows per slice and the requests --------------------------------------------------------------------------------
 console.log("the rows per slice");

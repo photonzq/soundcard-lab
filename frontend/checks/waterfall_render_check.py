@@ -180,6 +180,20 @@ async def window_alone(cdp, base, out):
     await cdp.shot(out / "waterfall_linear.png", "#wf-panel")
     await cdp.js(set_axes.format(f="log", l="db"))
     await settle(cdp)
+    # the Ranges panel: X from 200 Hz to 10 kHz, Y from -100 to -10 dBFS (-10 typed, between Top's steps), Z from 0.5
+    # to 1.5 s back, at 42.7 ms a slice slices ceil(11.7) = 12 to floor(35.2) = 35, 24 of them
+    await cdp.js("(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = String(v);"
+                 " e.dispatchEvent(new Event('change')); };"
+                 " for (const [id, v] of [['wf-xlo', 200], ['wf-xhi', 10000], ['wf-zlo', 0.5], ['wf-zhi', 1.5],"
+                 " ['wf-ylo', -100], ['wf-yhi', -10]]) set(id, v); return true; })()")
+    await settle(cdp)
+    got = await cdp.js("(() => { const g = geometry(plot), ax = columns(g).ax, s = scale();"
+                       " return {x: [ax.fmin, ax.fmax], z: [g.i0, g.n], y: [s.bottom, s.top]}; })()")
+    check("the ranges taken: X 200 Hz to 10 kHz, Z slices 12 to 35, Y -100 to -10 dBFS",
+          got == {"x": [200, 10000], "z": [12, 24], "y": [-100, -10]}, str(got))
+    await cdp.shot(out / "waterfall_ranges.png")
+    await cdp.js("for (const id of ['wf-x-auto', 'wf-y-auto', 'wf-z-auto']) document.getElementById(id).click(); true")
+    await settle(cdp)
 
 
 async def with_main_page(cdp, base, out, session, cdp_port):

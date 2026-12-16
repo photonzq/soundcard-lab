@@ -7004,56 +7004,66 @@ channel, FFT length, window and overlap, as set on the main page.
 
 ### 35.4 The window's display
 
-The settings, kept in the browser (`data-persist`, under `scm-ui:/static/waterfall.html:<id>`): Slices (`wf-slices`:
-20, 40, 60, the default, 100 or 200); One slice every (`wf-every`: 1, the default, 2, 5, 10 or 20 rows); Angle
-(`wf-angle`: 0, 20, 30, 45, the default, or 60°); Height (`wf-height`: 30, 40, 55, the default, or 70 %); Draw
-(`wf-draw`: `filled`, the default, or `lines`); Colouring (`wf-colour`: `channel`, the default, or `map`, with
-`wf-cmap`: viridis, magma, inferno, cividis, plasma or turbo); Frequency axis (`wf-faxis`: `log`, the default, or
-`lin`); Level axis (`wf-laxis`: `db`, the default, or `lin`); Floor (`wf-floor`: `none`, the default, or −160 to −60
-dBFS in steps of 20 dB); Top (`wf-top`: 0, the default, −20, −40 or −60 dBFS) and Bottom (`wf-bottom`: −200 to −80
-dBFS in steps of 20 dB, −140 by default). The level lists are labelled in the unit shown, each value plus `shift`, as
-the spectrogram's (Section 22.6), and the heading's Top and Bottom (`wf-top-dn`, `-val`, `-up` and the same for
-`wf-bottom`; Section 9.2) step through them; on a linear Level axis Bottom's list and heading control are off, its box
-a dash. Clear (`wf-clear`) empties the stack, which starts again from the next row.
+The settings, kept in the browser (`data-persist`, under `scm-ui:/static/waterfall.html:<id>`): Slices (`wf-slices`: 20,
+40, 60, the default, 100 or 200); One slice every (`wf-every`: 1, the default, 2, 5, 10 or 20 rows); Angle (`wf-angle`:
+0, 20, 30, 45, the default, or 60°); Height (`wf-height`: 30, 40, 55, the default, or 70 %); Draw (`wf-draw`: `filled`,
+the default, or `lines`); Colouring (`wf-colour`: `channel`, the default, or `map`, with `wf-cmap`: viridis, magma,
+inferno, cividis, plasma or turbo); Frequency axis (`wf-faxis`: `log`, the default, or `lin`); Level axis (`wf-laxis`:
+`db`, the default, or `lin`); Floor (`wf-floor`: `none`, the default, or −160 to −60 dBFS in steps of 20 dB); in the
+Ranges panel, X from and to (`wf-xlo`, `wf-xhi`, Hz, empty by default), Z from and to (`wf-zlo`, `wf-zhi`, s, empty by
+default), Top (`wf-top`: 0, the default, −20, −40 or −60 dBFS) and Bottom (`wf-bottom`: −200 to −80 dBFS in steps of 20
+dB, −140 by default). The level lists are labelled in the unit shown, each value plus `shift`, as the spectrogram's
+(Section 22.6), and the Ranges panel's Top and Bottom steps (`wf-top-dn`, `-val`, `-up` and the same for `wf-bottom`;
+Section 9.2), which stood in the plot's heading, step through them; on a linear Level axis Bottom's list and steps are
+off, its box a dash. Y from and to (`wf-ylo`, `wf-yhi`) are not kept: they show the level scale in the unit shown, in dB
+Bottom and Top, a value typed between the lists' steps becoming an option of its own in its list (marked typed, kept in
+the browser as the others, and gone once another value is chosen); on a linear Level axis, from is an amplitude at the
+baseline, zero by default, not kept, and to sets Top to the level of the amplitude typed. While X or Z is empty, its
+fields show the range in force greyed (placeholders). Auto (`wf-x-auto`, `wf-y-auto`, `wf-z-auto`) empties X and Z, and
+sets Top and Bottom back to their defaults and Y's linear from to zero. A from at or above its to is not taken, and the
+panel's message line (`wf-range-msg`) says so. Clear (`wf-clear`) empties the stack, which starts again from the next
+row.
 
-The geometry is the plan's Eqs. (295) and (296) in device pixels of the plot area, $W$ by $H$: a slice takes
-$h_s = \mathrm{round}(\eta H)$; the steps are $\Delta y = \max(1, \lfloor (H - h_s)/(N - 1) \rfloor)$ and
+The geometry is the plan's Eqs. (295) and (296) in device pixels of the plot area, $W$ by $H$, for the $n$ slices the Z
+range draws (plan, Eq. 302: slices $i_0$ to $i_1$ by their ages, the stack's $N$ while Z is empty): a slice takes
+$h_s = \mathrm{round}(\eta H)$; the steps are $\Delta y = \max(1, \lfloor (H - h_s)/(n - 1) \rfloor)$ and
 $\Delta x = \mathrm{round}(\Delta y \tan\varphi)$, at most what leaves the front slice half the width; the front slice's
-baseline is the last row, and the newest slice's lies $(N - 1)\Delta y$ above it and $(N - 1)\Delta x$ to the right. The
-frequency axis lies along the front slice, logarithmic or linear as `wf-faxis` says, over the Display panel's lowest and
-highest frequency (`fLo`, `fHi`; from 20 Hz on a logarithmic axis and 0 Hz on a linear one where the lowest is Auto). A
-slice's level in each pixel column is the largest bin in the column, or where the bins are wider than a pixel the two
-around its centre interpolated (as the spectrogram's `sgColumns`), plus `off`; in dB it is drawn from Bottom (the
-baseline) to Top (the slice's full height), and on a linear Level axis at its amplitude over Top's,
-$10^{(L - L_\mathrm{top})/20}$ (plan, Eq. 300); above Top at the full height, and at the baseline below the floor. The
-drawing is design B of the plan's Section 80.3: the picture is a transparent canvas of $W \times H$; a new slice copies
-it one step toward the front, $(-\Delta x, \Delta y)$, into a second canvas, and is drawn at the back with
-`destination-over`, its stroke first and its fill after it. Every slice is drawn again, back to front with
-`source-over`, after a change of the settings, of the plot's size or of the context, after $N$ slices added by the
-shift, and once when no slice has come for 1 s. A slice is filled with its colour at 15 % over the plot's background (by
-level, the colour map at 40 %), or, drawn as lines, with the background; its line is its channel's colour (`--ch1` to
-`--ch4`), or a vertical gradient through the colour map from its baseline to the top of its height; a slice with a break
-among its rows takes `--marker`. Under the picture lie the floor's outline and a line from front to back at each
-frequency of the axis's grid.
+baseline is the last row, and the back slice's, slice $i_0$, lies $(n - 1)\Delta y$ above it and $(n - 1)\Delta x$ to
+the right. The frequency axis lies along the front slice, logarithmic or linear as `wf-faxis` says, over X's from and
+to, or over the Display panel's lowest and highest frequency (`fLo`, `fHi`) while they are empty; from 20 Hz on a
+logarithmic axis and 0 Hz on a linear one where the lowest is Auto. A slice's level in each pixel column is the largest
+bin in the column, or where the bins are wider than a pixel the two around its centre interpolated (as the spectrogram's
+`sgColumns`), plus `off`; in dB it is drawn from Bottom (the baseline) to Top (the slice's full height), and on a linear
+Level axis at its amplitude between Y's from and Top's, $(10^{(L - L_\mathrm{top})/20} - a)/(1 - a)$ with $a$ their
+ratio (plan, Eqs. 300 and 301); above Top at the full height, and at the baseline below the floor or below Y's from. The
+drawing is design B of the plan's Section 80.3: the picture is a transparent canvas of $W \times H$; a new slice makes
+every slice one slice older, copies the picture one step toward the front, $(-\Delta x, \Delta y)$, into a second
+canvas, and draws the slice that now comes to the back, slice $i_0$, there with `destination-over`, its stroke first and
+its fill after it. Every slice is drawn again, back to front with `source-over`, after a change of the settings, of the
+plot's size or of the context, after $n$ slices added by the shift, and once when no slice has come for 1 s. A slice is
+filled with its colour at 15 % over the plot's background (by level, the colour map at 40 %), or, drawn as lines, with
+the background; its line is its channel's colour (`--ch1` to `--ch4`), or a vertical gradient through the colour map
+from its baseline to the top of its height; a slice with a break among its rows takes `--marker`. Under the picture lie
+the floor's outline and a line from front to back at each frequency of the axis's grid.
 
-The labels: the frequencies under the front slice, with the axis's unit at its end; the level scale at the front
-slice's left edge, with the unit above it, in dB or, on a linear Level axis, as amplitudes from 0 to Top's in steps of
-1, 2 or 5 times a power of ten, in FS for dBFS (a sine's peak), V for dBV and dBu and Pa for dB SPL (rms), per √Hz in
-the density view, with the unit's prefix (mV, µPa; FS takes none); the times at the slices' right ends, 0 at the
-newest and negative toward the front, in steps of 1, 2 or 5 times a power of ten (`niceStep`), each kept 16 px from
-the last. The plot is marked held as the main page's display is, and "no new row for 3 s" after
-$\max(3, 3\,T_\mathrm{row})$ seconds without a row, for rows $T_\mathrm{row}$ apart. The side panel has two value
-lines, the slices held of $N$ with the time between them, the stack's span and the angle drawn where whole pixels make
-it differ by more than half a degree from the one chosen (the whole line in its tooltip), and the rows' input, FFT
-length and window; and one message line, about the main page.
+The labels: the frequencies under the front slice, with the axis's unit at its end; the level scale at the front slice's
+left edge, with the unit above it, in dB or, on a linear Level axis, as amplitudes from Y's from to Top's in steps of 1,
+2 or 5 times a power of ten, in FS for dBFS (a sine's peak), V for dBV and dBu and Pa for dB SPL (rms), per √Hz in the
+density view, with the unit's prefix (mV, µPa; FS takes none); the times at the slices' right ends, from the back
+slice's age, 0 while Z starts at the newest, and negative toward the front, in steps of 1, 2 or 5 times a power of ten
+(`niceStep`), each kept 16 px from the last. The plot is marked held as the main page's display is, and "no new row for
+3 s" after $\max(3, 3\,T_\mathrm{row})$ seconds without a row, for rows $T_\mathrm{row}$ apart. The side panel has two
+value lines, the slices held of $N$ with the time between them, the stack's span, the slices drawn where Z draws part of
+the stack and the angle drawn where whole pixels make it differ by more than half a degree from the one chosen (the
+whole line in its tooltip), and the rows' input, FFT length and window; and one message line, about the main page.
 
 ### 35.5 Checks
 
-`frontend/checks/waterfall_page_check.js` (the window in Node: its requests, the slices it keeps, the geometry and
-design B's drawing calls), `frontend/checks/page_logic_check.js` (the main page's part: the button, the views, the
-rows posted and the answers), `frontend/checks/waterfall_render_check.py` (in a headless Edge: design B against a full
-repaint in the browser's canvas, the cost of each, the button and the rows reaching the window) and the page lists of
-`frontend/checks/header_check.js` and `replies_check.js`; plan, Section 80.7.
+`frontend/checks/waterfall_page_check.js` (the window in Node: its requests, the slices it keeps, the axes, the ranges,
+the geometry and design B's drawing calls), `frontend/checks/page_logic_check.js` (the main page's part: the button, the
+views, the rows posted and the answers), `frontend/checks/waterfall_render_check.py` (in a headless Edge: design B
+against a full repaint in the browser's canvas, the cost of each, the button and the rows reaching the window) and the
+page lists of `frontend/checks/header_check.js` and `replies_check.js`; plan, Section 80.7.
 
 ## References
 
