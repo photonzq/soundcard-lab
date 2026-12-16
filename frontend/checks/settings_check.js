@@ -87,7 +87,7 @@ function makePage(opts) {
         }
         for (const m of text.matchAll(/<h3>([^<]*)/g)) headings.push(m[1]);
     }
-    const headerEnd = node("header-end"), headerLine = node("header-line");
+    const headerEnd = node("header-end"), headerMsgs = node("header-msgs");
     const stopMessage = node("stop-message"), stopButton = node("stop-engine");
     for (const id of ["status", "hdr-output", "hdr-clip-in", "hdr-clip-out"]) elements[id] = node(id);
     class FakeSocket {
@@ -117,7 +117,7 @@ function makePage(opts) {
         requestAnimationFrame: () => 0,
         document: {
             getElementById: id => elements[id] || null,
-            querySelector: sel => ({".header-end": headerEnd, ".header-line": headerLine, ".stop-message": stopMessage,
+            querySelector: sel => ({".header-end": headerEnd, ".header-msgs": headerMsgs, ".stop-message": stopMessage,
                                     ".stop-engine": stopButton})[sel] || null,
             querySelectorAll: sel => (sel === "select" ? Object.values(elements).filter(e => e.tagName === "SELECT")
                                       : sel === "dialog.floating" ? [elements["hdr-settings"]].filter(Boolean) : []),
@@ -150,7 +150,7 @@ function makePage(opts) {
         clock = end;
     };
     const docEvent = (t, ev) => (docListeners[t] || []).forEach(fn => fn(Object.assign({defaultPrevented: false}, ev)));
-    return {sandbox, elements, sockets, timers, fetches, confirms, headings, headerEnd, advance, docEvent,
+    return {sandbox, elements, sockets, timers, fetches, confirms, headings, headerEnd, headerMsgs, stopMessage, advance, docEvent,
             run: code => vm.runInContext(code, sandbox), pending: () => timers.filter(t => t.fn && !t.every).length};
 }
 const settle = async () => { for (let i = 0; i < 50; i++) await new Promise(r => setImmediate(r)); };
@@ -171,9 +171,13 @@ const state = extra => Object.assign({type: "state", status: "running", level: "
     const P = makePage({scripts: ALL, fetchReply: okReply,
                         pageSocket: FakeSocket => { pageWs = new FakeSocket("ws://page"); pageWs.readyState = 1; return pageWs; }});
     const E = P.elements;
-    check("the gear goes first into the header's end, before the acquisition summary that header.js puts there (1 = yes)",
-          yes(E["hdr-settings-open"] && P.headerEnd.inserted.length === 2 && P.headerEnd.inserted.every(w => w === "afterbegin")),
-          1, 0);
+    // the header in one row (interfaces.md, Section 8.3): the gear before the output indicator, the acquisition summary
+    // and its Clear after the messages (next to the status line), the recording's indicator after Stop output's reply
+    check("the gear before the output indicator, the summary after the messages, the recording's indicator after the " +
+          "reply (1 = yes)",
+          yes(E["hdr-settings-open"] && JSON.stringify(E["hdr-output"].inserted) === '["beforebegin"]' &&
+              JSON.stringify(P.headerMsgs.inserted) === '["afterend"]' &&
+              JSON.stringify(P.stopMessage.inserted) === '["afterend"]' && !P.headerEnd.inserted), 1, 0);
     const ids = ["hdr-settings", "in-device", "in-mode", "in-rate", "out-device", "out-mode", "out-rate", "dev-refresh",
                  "in-reopen", "out-reopen", "dev-reply", "dev-refresh-note", "hdr-redraw", "hdr-lowpower", "shutdown",
                  "shutdown-msg", "hdr-settings-close", "set-audio-about", "hdr-display-about", "set-engine-about"];

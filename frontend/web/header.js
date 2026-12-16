@@ -1,8 +1,10 @@
-// The header shared by every page (notes/framework/interfaces.md, Section 8.3), in two rows that keep their height
-// whatever they show: row 1 the links to the other pages with the current one marked, the acquisition summary (rate,
-// mode, gaps, underruns) with its Clear, the Settings button, the output indicator and Stop output; row 2 the
-// recording's indicator, the status line, the clipping badges for the input and the output, and Stop output's reply,
-// each in room of its own. It also keeps the page's layout across reloads, and gives every list (<select>) the selected
+// The header shared by every page (notes/framework/interfaces.md, Section 8.3), in one row that keeps its height
+// whatever it shows: the links to the other pages with the current one marked; then, at the right end, the messages,
+// that is Stop output's reply, the recording's indicator, the clipping badges for the input and the output and the
+// status line, each only while it has something to say, the status line next to the acquisition summary (rate, mode,
+// gaps, underruns); the summary with its Clear, the Settings button, the output indicator and Stop output. No line is
+// kept for the messages; they take the room between the links and the summary, and none of them moves the summary or
+// what follows it. It also keeps the page's layout across reloads, and gives every list (<select>) the selected
 // option's text as its title, so that a text cut in a narrow list can still be read. It keeps its own WebSocket to the
 // gateway that asks for no traces, so that it works the same on every page without the page's script. The status line
 // is the one part the page's script writes, through ScmHeader below, since the page knows its own connection and its
@@ -169,14 +171,14 @@
     // A page request the gateway could not understand (the state's request_message) is not said here: the page that
     // sent it shows it under the panel that sent it (interfaces.md, Section 8.3; ui_audit.md, SHR-6).
     let lastState = null;
-    // The acquisition summary and its Clear open row 1, left of the Settings button (framework_plan.md,
-    // Section 68): the summary in a slot of fixed width, the Clear's room kept while it is hidden (slot-hidden), so
-    // that neither moves the header. The recording's indicator and Stop recording open row 2.
-    document.querySelector(".header-end")?.insertAdjacentHTML("afterbegin",
+    // The acquisition summary and its Clear right after the messages, next to the status line and left of the Settings
+    // button (framework_plan.md, Section 68): the summary in a slot of fixed width, the Clear's room kept while it is
+    // hidden (slot-hidden), so that neither moves the header. The recording's indicator and Stop recording go among the
+    // messages after Stop output's reply, before the clipping badges (interfaces.md, Section 8.3).
+    document.querySelector(".header-msgs")?.insertAdjacentHTML("afterend",
         '<span id="hdr-health" class="small"></span>' +
         '<button id="hdr-health-clear" class="slot-hidden" type="button" title="Clear stream counters (gaps, underruns, clipped samples)" aria-label="Clear stream counters">&times;</button>');
-    const line = document.querySelector(".header-line");
-    line?.insertAdjacentHTML("afterbegin",
+    document.querySelector(".stop-message")?.insertAdjacentHTML("afterend",
         '<a id="hdr-rec" href="/files" target="scm-files" hidden></a>' +
         '<button id="hdr-rec-stop" type="button" hidden>Stop recording</button>');
     const health = $("hdr-health"), healthClear = $("hdr-health-clear"), recLink = $("hdr-rec"), recStop = $("hdr-rec-stop");

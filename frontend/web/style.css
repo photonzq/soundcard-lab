@@ -194,7 +194,7 @@ h2 {
     color: var(--text2);
 }
 
-/* Navigation and output controls above a single line of acquisition and page status. */
+/* Navigation, messages, the acquisition summary and the output controls in one row (interfaces.md, Section 8.3). */
 header {
     display: flex;
     align-items: baseline;
@@ -631,8 +631,8 @@ a {
     color: var(--accent-dark2);
 }
 
-/* The header shared by the pages (header.js). Row 1: the links, the current page as plain text; the
-   output indicator and Stop output at the right end. */
+/* The header shared by the pages (header.js), one row: the links, the current page as plain text; at the right end
+   the messages, the acquisition summary, Settings, the output indicator and Stop output. */
 header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .page-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
 /* Row 1, left of the Settings button (Section 68): the acquisition summary in a slot of fixed width, its
@@ -643,8 +643,6 @@ header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-
 #hdr-rec { color: var(--error); font-weight: 600; font-variant-numeric: tabular-nums; }
 #hdr-rec, #hdr-rec-stop { white-space: nowrap; flex: none; }
 #hdr-rec-stop { padding: 0 5px; height: 20px; font-size: 12px; }
-.header-line > .stop-message:empty, .header-line .clip-badge.off { display: none; }
-header .header-line > #status:not(:empty) { flex-basis: auto; }
 .meter-clipped .meter-title::after { content: " CLIP"; color: var(--error); font-weight: 600; }
 
 .buttons:has(> :is(#fra-start, #sw-start, #f-apply, #imp-measure, #li-set, #rec-start, #tone-toggle, #src-start, #imp-spot-start)) {
@@ -660,15 +658,20 @@ header .header-line > #status:not(:empty) { flex-basis: auto; }
 /* Row 1's right end takes the room the links leave (flex 1 1 0) and keeps its items at the right, so that the
    acquisition summary shrinks with an ellipsis in a narrow window instead of pushing the group under the links. */
 .header-end { flex: 1 1 0; min-width: 0; justify-content: flex-end; display: flex; align-items: baseline; gap: 12px; }
-.header-end > :not(#hdr-health) { flex: none; white-space: nowrap; }  /* only the summary shrinks */
-/* Row 2, a line of fixed height. The status takes the room the others leave, on one line cut with an ellipsis (its
-   title holds the full text); the clipping badges keep their room while off (visibility, never display); the Stop
-   reply has a slot of fixed width at the right end, under Stop output, also cut with an ellipsis. */
-.header-line { flex: 1 0 100%; display: flex; align-items: center; gap: 12px; height: 20px; min-width: 0; }
-.header-line > #status { flex: 1 1 0; min-width: 0; height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-end > :not(#hdr-health, .header-msgs) { flex: none; white-space: nowrap; }  /* these two shrink */
+/* The messages (interfaces.md, Section 8.3), no line kept for them: packed at the right end before the acquisition
+   summary, from the least to the most needed: Stop output's reply, the recording's indicator and Stop recording, the
+   clipping badges, and the status line next to the summary, each only while it shows, so that none of them moves the
+   summary's text or what follows it. Where the row is short the messages and the summary's slot shrink together, the
+   slot first giving up the room its text leaves (the text sits at its right end), the messages from the left: those
+   that do not fit are cut off at the messages' left edge, never over the links, and the status line, longer than its
+   room, is cut with an ellipsis (its title holds the whole text). */
+.header-msgs { flex: 0 1 auto; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; overflow: hidden; }
+.header-msgs > * { flex: none; white-space: nowrap; }
+.header-msgs > #status, .header-msgs > .stop-message { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.header-msgs > .stop-message:empty, .header-msgs > .clip-badge.off { display: none; }
 .clip-badge { flex: none; font-weight: 600; white-space: nowrap; }
 .clip-badge.off { visibility: hidden; }
-.header-line > .stop-message { flex: 0 1 auto; min-width: 0; max-width: 45%; height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 /* The output indicator beside Stop output (interfaces.md, Section 8.3): a speaker glyph of the Windows icon font, in
    the success colour while anything sends output (status-ok), the text colour while the output is open and silent,
    and the disabled text colour without an output stream or a gateway. */

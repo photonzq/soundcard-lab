@@ -347,14 +347,15 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
               own && h1 === own[2] && title === own[2] ? 1 : 0, 1, 0);
     }
 
-    // The same two rows on every page, each slot in the same place (interfaces.md, Section 8.3): row 1 the title, the
-    // links, the output icon and Stop output; row 2 the status, both badges (off by their class) and the Stop reply.
-    // The outline lists each element's tag, id and classes by depth; the links inside the nav are checked above.
-    console.log("the header's two rows on every page");
-    const OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span#hdr-output.output-icon.output-none",
-                     "    button.stop-engine", "  div.header-line", "    span#status",
-                     "    span#hdr-clip-in.small.status-error.clip-badge.off",
-                     "    span#hdr-clip-out.small.status-error.clip-badge.off", "    span.stop-message.small"];
+    // The same one row on every page, each part in the same place (interfaces.md, Section 8.3): the title, the links,
+    // and the row's right end: the messages (Stop output's reply, both badges off by their class, the status line last,
+    // next to where header.js puts the acquisition summary), the output icon and Stop output; no second row. The
+    // outline lists each element's tag, id and classes by depth; the links inside the nav are checked above.
+    console.log("the header's one row on every page");
+    const OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span.header-msgs",
+                     "      span.stop-message.small", "      span#hdr-clip-in.small.status-error.clip-badge.off",
+                     "      span#hdr-clip-out.small.status-error.clip-badge.off", "      span#status",
+                     "    span#hdr-output.output-icon.output-none", "    button.stop-engine"];
     for (const page of pages) {
         const html = fs.readFileSync(path.join(WEB, page), "utf8");
         const hd = /<header\b[^>]*>[\s\S]*?<\/header>/.exec(html);
@@ -377,21 +378,26 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
         check(`${page}: elements of the header hidden by the attribute (count; ${hiddenTags.join(", ") || "none"})`,
               hiddenTags.length, 0, 0);
     }
-    // The stylesheet keeps each slot's room: the badges off by visibility, row 2 of fixed height, the status cut with
-    // an ellipsis, the Stop reply in a slot of fixed width; no rule of the FRA's old wrapping header.
+    // The stylesheet: no second row; the messages packed at the right end before the summary, shrinking with it and cut
+    // at their left edge, never over the links; the status line and the reply cut with an ellipsis; a badge that is
+    // off and an empty reply take no room there (the generic .clip-badge.off keeps its room by visibility elsewhere);
+    // no rule of the FRA's old wrapping header.
     const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
     const rule = sel => { const m = new RegExp("(?:^|\\n)" + sel.replace(/[.#>]/g, c => "\\" + c) + "\\s*\\{([^}]*)\\}")
         .exec(css); return m ? m[1] : ""; };
     check("style.css: .clip-badge.off hides by visibility, keeping its room (1 = yes)",
           /visibility:\s*hidden/.test(rule(".clip-badge.off")) && !/display/.test(rule(".clip-badge.off")) ? 1 : 0, 1, 0);
-    check("style.css: .header-line is a row of its own, 20 px high (1 = yes)",
-          /flex:\s*1 0 100%/.test(rule(".header-line")) && /height:\s*20px/.test(rule(".header-line")) ? 1 : 0, 1, 0);
-    check("style.css: the status takes the room left, one line with an ellipsis (1 = yes)",
-          ["flex: 1 1 0", "min-width: 0", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis"]
-              .every(d => rule(".header-line > #status").includes(d)) ? 1 : 0, 1, 0);
-    check("style.css: the Stop reply uses up to 45% of the row, one line tall, with an ellipsis (1 = yes)",
-          ["max-width: 45%", "min-width: 0", "height: 16px", "text-overflow: ellipsis"]
-              .every(d => rule(".header-line > .stop-message").includes(d)) ? 1 : 0, 1, 0);
+    check("style.css: no rule of a second header row (.header-line) left (count)", (css.match(/\.header-line\b/g) || [])
+        .length, 0, 0);
+    check("style.css: the messages packed at the right, shrinking, cut at their edge (1 = yes)",
+          ["flex: 0 1 auto", "min-width: 0", "display: flex", "justify-content: flex-end", "overflow: hidden"]
+              .every(d => rule(".header-msgs").includes(d)) ? 1 : 0, 1, 0);
+    check("style.css: the status line and the reply at most the messages' width, with an ellipsis (1 = yes)",
+          ["max-width: 100%", "overflow: hidden", "text-overflow: ellipsis"]
+              .every(d => rule(".header-msgs > #status, .header-msgs > .stop-message").includes(d)) ? 1 : 0, 1, 0);
+    check("style.css: in the header a badge that is off and an empty reply take no room (1 = yes)",
+          /display:\s*none/.test(rule(".header-msgs > .stop-message:empty, .header-msgs > .clip-badge.off")) ? 1 : 0,
+          1, 0);
     const fraCss = fs.readFileSync(path.join(WEB, "fra.css"), "utf8");
     check("style.css and fra.css: no .fra-header rule left (count)", ((css + fraCss).match(/\.fra-header\b/g) || [])
         .length, 0, 0);

@@ -192,10 +192,11 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
 
 ## The page
 
-- **Every page** has the same header: links to the pages with the current one marked, Stop output at the right,
-  an "Output: …" indicator while something plays, and "Input clipping" or "Output clipping" for 5 s after an
-  overload. Folded panels, minimized plots and similar choices are kept across reloads
-  (`notes/framework/interfaces.md`, Section 8.3).
+- **Every page** has the same header, in one row: links to the pages with the current one marked, Stop output at the
+  right, an "Output: …" indicator while something plays, and the acquisition summary with the messages next to it
+  (the status line, "Input clipping" or "Output clipping" for 5 s after an overload, the recording, Stop output's
+  reply), each only while it has something to say. Folded panels, minimized plots and similar choices are kept across
+  reloads (`notes/framework/interfaces.md`, Section 8.3).
 - **Cursor readouts**: the pointer over the scope, the spectrum or the spectrogram shows the coordinates and each
   trace's value beside the plot's title.
 - **Input** and **Output**, first in the sidebar: a device dropdown each, from the engine's list of endpoints, and a
@@ -703,6 +704,17 @@ check library (within the tolerance at 48 and 192 kHz, the boost limit and the r
 calibration frequency, every pole inside the unit circle); the Calibration page's panels and messages; and the lock-in
 page's conversions and its X-Y plot's drawing, a trace at Y = 0 on the X axis (the gateway's procedures are checked by
 `gateway/checks/calibration_check`).
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\header_row_render_check.py
+```
+
+serves the twelve pages with the shared header from `frontend/web` without an engine or a gateway and checks the
+header at 1600, 1440 and 1280 px (interfaces note, Section 8.3): one row; a status message alone, then every message at
+once, leave the header's height, the links, the summary's right end, Clear, Settings, the output indicator and Stop
+output where they were; with a status message alone the summary's text is whole and the status sits next to it; with
+every message none lies over the links. It prints the room the status line gets. Screenshots of the main page's
+header go to `--out DIR`.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\lockin_xy_axis_render_check.py

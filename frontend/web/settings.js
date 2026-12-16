@@ -69,8 +69,9 @@
     const built = !!(document.body && typeof document.body.insertAdjacentHTML === "function" &&
                      document.querySelector && document.querySelector(".header-end"));
     if (built) {
-        // the gear first in the header's end, where header.js then puts the acquisition summary before it
-        document.querySelector(".header-end").insertAdjacentHTML("afterbegin",
+        // the gear before the output indicator; header.js puts the acquisition summary and its Clear before the gear,
+        // right after the status line (interfaces.md, Section 8.3)
+        document.getElementById("hdr-output").insertAdjacentHTML("beforebegin",
             '<button type="button" id="hdr-settings-open" class="hdr-icon" title="Settings" ' +
             'aria-label="Settings">&#xE713;</button>');
         document.body.insertAdjacentHTML("beforeend",

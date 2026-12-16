@@ -2,16 +2,19 @@
 /sweeps, /impedance, /meters, /files, /filters and /calibration in a headless Microsoft Edge against the engine and the
 gateway (page_render_check.py's start-up, with its run() replaced), and checks on each page that the ten links are
 there with the page's own marked, that Stop output sits to their right, that the header's indicators exist, that the
-header has the same outline on every page (row 1 the title, the links, the Settings button, the output icon and Stop
-output; row 2 the acquisition line, Stop recording, the status, both clipping badges and the Stop reply), and that no
-JavaScript error occurs; saves a screenshot of each page.
+header has the same outline on every page (one row: the title, the links, then the messages, that is Stop output's
+reply, Stop recording, both clipping badges and the status line, then the acquisition summary and its Clear, the
+Settings button, the output icon and Stop output), and that no JavaScript error occurs; saves a screenshot of each
+page.
 
-It also checks that no message moves anything (ui_audit.md, the user's decision on the header): on each page it
-records the header's height, the top of `main`, the rectangles of Stop output, the output icon, the links and the
-row-2 slots, then writes the longest status through ScmHeader (a page state and an error text far wider than the
-slot), shows both clipping badges and a long Stop reply, measures again in the same script, and requires every value
-unchanged within 0.5 px, the status and the reply cut by their slots, and their full texts in their titles; then it
-puts the header back as it was. A second screenshot of each page, taken right after, shows the header filled.
+It also checks that no message moves anything else (ui_audit.md, the user's decisions on the header): on each page it
+records the header's height, the top of `main`, the rectangles of Stop output, the output icon, the links, the
+Settings button, the summary's Clear and the summary's right end, then writes the longest status through ScmHeader (a
+page state and an error text far wider than the row's room), shows both clipping badges and a long Stop reply,
+measures again in the same script, and requires every value unchanged within 0.5 px, the status and the reply cut
+with their full texts in their titles, and the status in row 1; then it puts the header back as it was. The messages
+themselves move among one another as they come and go. A second screenshot of each page, taken right after, shows
+the header filled.
 With --silent the engine opens no output and nothing is played (the FRA page then waits for the audio streams).
 
     python frontend/checks/pages_header_check.py --silent [--port 8767] [--cdp-port 9333] [--out DIR] [--width 1280]"""
@@ -31,10 +34,10 @@ PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "
 
 # The header's outline: each element's tag and id (or, without an id, its first class) by depth, the links inside the
 # nav left out (checked by their texts). Classes that follow the state (the status colours, "off") are not part of it.
-OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span#hdr-health", "    button#hdr-health-clear",
-           "    button#hdr-settings-open", "    span#hdr-output", "    button.stop-engine", "  div.header-line",
-           "    button#hdr-rec-stop", "    span#status", "    span#hdr-clip-in", "    span#hdr-clip-out",
-           "    span.stop-message"]
+OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span.header-msgs", "      span.stop-message",
+           "      button#hdr-rec-stop", "      span#hdr-clip-in", "      span#hdr-clip-out", "      span#status",
+           "    span#hdr-health", "    button#hdr-health-clear", "    button#hdr-settings-open", "    span#hdr-output",
+           "    button.stop-engine"]
 OUTLINE_JS = """(() => {
   const out = [];
   const walk = (el, depth) => {
@@ -47,8 +50,9 @@ OUTLINE_JS = """(() => {
   return JSON.stringify(out);
 })()"""
 
-# The layout before and after every slot of row 2 is filled, measured in one script so that no state message comes
-# between; what the header showed is returned, for RESTORE_JS.
+# The layout before and after every message is shown, measured in one script so that no state message comes between;
+# what the header showed is returned, for RESTORE_JS. The messages' own boxes are not measured: they move among one
+# another as they come and go; the summary is measured by its right end, its slot giving up the room its text leaves.
 LAYOUT_JS = """(() => {
   const rect = el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
   const header = document.querySelector('header'), main = document.querySelector('main');
@@ -56,9 +60,11 @@ LAYOUT_JS = """(() => {
   const nav = document.querySelector('.page-links'), line = document.getElementById('status');
   const cin = document.getElementById('hdr-clip-in'), cout = document.getElementById('hdr-clip-out');
   const reply = document.querySelector('.stop-message');
+  const gear = document.getElementById('hdr-settings-open'), clear = document.getElementById('hdr-health-clear');
+  const health = document.getElementById('hdr-health');
   const measure = () => ({header: header.getBoundingClientRect().height, main: main.getBoundingClientRect().top,
-                          stop: rect(stop), icon: rect(icon), nav: rect(nav), status: rect(line), clipIn: rect(cin),
-                          clipOut: rect(cout), reply: rect(reply)});
+                          stop: rect(stop), icon: rect(icon), nav: rect(nav), gear: rect(gear), clear: rect(clear),
+                          summaryRight: health.getBoundingClientRect().right});
   const before = measure();
   const kept = {last: window.ScmHeader.last, text: line.textContent, cls: line.className, title: line.title,
                 reply: reply.textContent, replyTitle: reply.title, cin: cin.className, cout: cout.className};
@@ -75,7 +81,8 @@ LAYOUT_JS = """(() => {
   const filled = {statusText: line.textContent, statusTitle: line.title, statusCut: line.scrollWidth > line.clientWidth,
                   replyCut: reply.scrollWidth > reply.clientWidth, replyTitle: reply.title === REPLY,
                   badges: getComputedStyle(cin).visibility + ' ' + getComputedStyle(cout).visibility,
-                  row2BelowRow1: rect(line)[1] >= rect(stop)[1] + rect(stop)[3] - 0.5};
+                  inRow1: rect(line)[1] < rect(stop)[1] + rect(stop)[3] &&
+                          rect(line)[1] + rect(line)[3] > rect(stop)[1]};
   return JSON.stringify({before, after, filled, kept});
 })()"""
 
@@ -175,10 +182,10 @@ async def run(args, out):
                       len(h["links"]) == 10 and h["current"] == name and h["stopRight"] and h["badges"], json.dumps(h))
             outline = json.loads(await cdp.js(OUTLINE_JS))
             outlines[path] = outline
-            prc.check(f"{path}: the header's outline (two rows, the slots in order)", outline == OUTLINE,
+            prc.check(f"{path}: the header's outline (one row, the parts in order)", outline == OUTLINE,
                       " | ".join(outline))
             await cdp.shot(out / shot_name(path))
-            # Every slot of row 2 filled at once: nothing else may move (ui_audit.md, the header's decision).
+            # Every message shown at once: nothing else may move (ui_audit.md, the header's decisions).
             lay = json.loads(await cdp.js(LAYOUT_JS))
             worst, what = largest_change(lay["before"], lay["after"])
             prc.check(f"{path}: the longest status, both badges and a Stop reply move nothing (largest change "
@@ -186,10 +193,10 @@ async def run(args, out):
                       f"header {lay['before']['header']:.1f} px high, main at {lay['before']['main']:.1f} px, "
                       f"Stop output at {lay['before']['stop']}")
             f = lay["filled"]
-            prc.check(f"{path}: the status cut by its slot, its full text in the title, row 2 below row 1",
-                      f["statusCut"] and f["statusTitle"].startswith(f["statusText"]) and f["row2BelowRow1"],
-                      f"cut {f['statusCut']}, row 2 below row 1 {f['row2BelowRow1']}")
-            prc.check(f"{path}: the Stop reply cut by its slot, its full text in the title",
+            prc.check(f"{path}: the status cut with an ellipsis, its full text in the title, in row 1",
+                      f["statusCut"] and f["statusTitle"].startswith(f["statusText"]) and f["inRow1"],
+                      f"cut {f['statusCut']}, in row 1 {f['inRow1']}")
+            prc.check(f"{path}: the Stop reply cut, its full text in the title",
                       f["replyCut"] and f["replyTitle"], f"cut {f['replyCut']}, title {f['replyTitle']}")
             prc.check(f"{path}: both badges shown while filled (visibility)", f["badges"] == "visible visible",
                       f["badges"])

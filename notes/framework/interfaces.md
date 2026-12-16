@@ -761,13 +761,23 @@ WAV downloads, a recording's stream and an impulse response alike, are sent as `
 ### 8.3 What every page shares
 
 Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`, `sweeps.html`, `impedance.html`, `meters.html`,
-`files.html`, `filters.html`, `calibration.html`) has the same header and loads `web/header.js` last. The header has two
-rows. The current link identifies the page visually and the heading remains available to screen readers.
-The first row shows, left of the Settings button, the acquisition summary: the input rate and mode, input gaps and output
-underruns, with a Clear that resets the streams' counters, in a slot of fixed width that shrinks with an ellipsis in a narrow
-window (framework_plan.md, Section 68.2). The second row shows the recording, the status and the clipping badges.
-During recording the Files link shows the longest reported stream duration. Stop recording targets the single
-active recorder by PID. With several recordings, the link shows a count and Files offers individual stops.
+`files.html`, `filters.html`, `calibration.html`, and the X-Y and 3D waterfall windows, `xy.html` and `waterfall.html`)
+has the same header and loads `web/header.js` last. The header is one row, as the user asked: no line is kept for
+messages. The current link identifies the page visually and the heading remains available to screen readers. After the
+links, at the row's right end, come the messages, then the acquisition summary: the input rate and mode, input gaps and
+output underruns, with a Clear that resets the streams' counters, in a slot of fixed width, its text at the slot's right
+end (framework_plan.md, Section 68.2); then the Settings button, the output indicator and Stop output. The messages,
+each shown only while it has something to say, are packed against the summary, from the least to the most needed:
+Stop output's reply, the recording's indicator with Stop recording, the clipping badges, and the status line next to
+the summary (`span.header-msgs`, header.js and style.css). None of them moves the links, the summary's text, Clear,
+Settings, the output indicator or Stop output, or changes the header's height; they move only among one another as
+they come and go. Where the row is short, the messages and the summary's slot shrink together, the slot first giving up
+the room its text leaves: with the side panel and a status message alone the status gets 232 px of its 232 at a window
+1440 px wide and 173 at 1280 px, the summary whole. With every message at once, those that do not fit are cut off at the
+messages' left edge, never over the links, and the status line, longer than its room, is cut with an ellipsis; the
+summary may then be cut as well. Each cut text has its whole text as its title. During recording the Files link shows
+the longest reported stream duration. Stop recording targets the single active recorder by PID. With several
+recordings, the link shows a count and Files offers individual stops.
 
 1. **Links to the pages.** Scope and spectrum, Generator, Lock-in, FRA, Sweeps, Impedance, Meters, Files, Filters and
    Calibration, in that order, each opening in a window of its own (`target` `scm-main`, `scm-generator`, `scm-lockin`,
@@ -775,8 +785,8 @@ active recorder by PID. With several recordings, the link shows a count and File
    copies this header and loads `header.js` last. The page's own link is marked `aria-current="page"` and drawn as plain
    text. Each page's heading and window title are its link's name ("Scope and spectrum", "Generator", "Lock-in", "FRA",
    "Sweeps", "Impedance", "Meters", "Files", "Filters", "Calibration").
-2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows for 5 s at the
-   right end of row 2, under the button, using at most 45% of the row. Its title gives the full reply.
+2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows for 5 s as the
+   first of the messages, cut with an ellipsis where the messages are short of room. Its title gives the full reply.
 
 3. **Indicators** before it. Right beside it, always shown, an icon of whether anything sends output, which the user
    asked for: the speaker glyph of the Windows icon font (U+E767) in the success colour while a tone, a source or a
@@ -785,17 +795,18 @@ active recorder by PID. With several recordings, the link shows a count and File
    and nothing plays; the mute glyph in the disabled text colour without an output stream or a connection to the
    gateway. Its tooltip, also its accessible name, says which: "Sending output: tone 1, 2 sources, FRA" (the tones by
    their numbers on the generator page), "Output open; nothing is sending", "No output stream" or "The gateway is not
-   reachable", and "Connecting to the gateway" before the header's connection opens. In row 2, before the Stop reply,
-   "Input clipping" and "Output clipping" in the error colour while the stream's `clipped_samples` count has risen
-   within the last 5 s, so that a short overload is still seen, with the count since the stream opened or its counters
-   were reset in the tooltip. A falling count is not a rise and ends the hold at once: the stream's counters were reset
-   (the × beside the input's clipped samples in the main page's Input panel, Reset counters in its Engine panel or on
-   the Generator page, the header's Clear on any page) or the stream reopened, so the badge goes off on every page with
-   the next state and shows again at the next rise. Off, each keeps its room (the class `off` hides it by visibility),
-   so that nothing beside it moves.
-4. **The status line**, at the left of row 2, taking the room the badges and the reply leave, on one line cut with an
-   ellipsis, its full text as its title. It shows trouble only: the gateway's `status` while its `level` is `warning` or
-   `error`, in that level's colour, with `status_detail` in brackets in the title; and the page's own words about its
+   reachable", and "Connecting to the gateway" before the header's connection opens. Among the messages, before the
+   status line, "Input clipping" and "Output clipping" in the error colour while the stream's `clipped_samples` count
+   has risen within the last 5 s, so that a short overload is still seen, with the count since the stream opened or
+   its counters were reset in the tooltip. A falling count is not a rise and ends the hold at once: the stream's
+   counters were reset (the × beside the input's clipped samples in the main page's Input panel, Reset counters in
+   its Engine panel or on the Generator page, the header's Clear on any page) or the stream reopened, so the badge
+   goes off on every page with the next state and shows again at the next rise. Off, each takes no room in the header
+   (the class `off`), and the status line beside it does not move.
+4. **The status line**, the last of the messages, next to the acquisition summary, on one line cut with an ellipsis
+   where the messages are short of room, its full text as its title. It shows trouble only: the gateway's `status`
+   while its `level` is `warning` or `error`, in that level's colour, with `status_detail` in brackets in the title;
+   and the page's own words about its
    connection: "connecting to the gateway", in the plain colour, until the first state, "the gateway is not reachable;
    retrying" while its WebSocket is closed, "the gateway is not reachable; the last change was not sent" when a change
    could not be sent. No other line of a page repeats that the gateway is not reachable, except a panel's line that
@@ -1059,10 +1070,16 @@ cannot touch it.
 Checks: `frontend/checks/header_check.js` (header.js in Node with stand-ins: the marked link, the indicators, the
 clipping hold with the badges switched by their class, the Stop reply and its title cleared, a folding box kept, the
 status line's rule for ok, warning and error with the page states and the lost connection; the lists' titles (the
-selected text, a page's own title kept); from the markup of the ten pages the same two-row outline with no element
-hidden by the attribute, and the stylesheet's reserved slots), `pages_header_check.py` (in a browser: the outline on
-every page, and with the longest status, both badges and a Stop reply written at once the header's height, `main`'s top,
-Stop output and every slot unchanged within 0.5 px; the fonts drawn, Section 9), `page_logic_check.js` (the summaries
+selected text, a page's own title kept); from the markup of the twelve pages the same one-row outline with no element
+hidden by the attribute, and the stylesheet's rules for the messages), `settings_check.js` (where the gear, the summary
+and the recording's indicator go), `header_row_render_check.py` (in a headless Edge without an engine or a gateway, the
+twelve pages at 1600, 1440 and 1280 px: one row, 36 px tall; a status message alone and then every message at once
+leave the header's height, the links, the summary's right end, Clear, Settings, the output indicator and Stop output
+unchanged within 0.5 px; with a status message alone the summary's text is whole and the status ends 12 px left of the
+summary; with every message none lies over the links and the status keeps its room), `pages_header_check.py` (in a
+browser against the engine and the gateway: the outline on every page, and with the longest status, both badges and a
+Stop reply written at once the header's height, `main`'s top, Stop output, the output icon, the links, Settings, Clear
+and the summary's right end unchanged within 0.5 px; the fonts drawn, Section 9), `page_logic_check.js` (the summaries
 and the three readouts against known frames), `page_render_check.py` (the header, the readouts and a reload in a
 browser) and `usability_interactions_check.py` (the interactions of usability review Sections 5 to 9 in a browser, with
 the input only: Hold, a kept selection, the trigger level's step, the confirmation before an input reopening, Close and
