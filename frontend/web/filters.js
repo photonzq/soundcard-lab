@@ -382,11 +382,11 @@ function drawFreqPlot(Pl, key, yUnit, range, transform, yTicks) {
     c.strokeStyle = cssVar("--marker");
     c.lineWidth = 1;
     for (const k of corners()) {
-        const x = Math.round(Pl.m.l + X(k.f)) + 0.5;
+        const x = lineAt(Pl.m.l + X(k.f), Pl.dpr);
         c.beginPath(); c.moveTo(x, Pl.m.t); c.lineTo(x, Pl.m.t + Pl.ph); c.stroke();
     }
     if (hoverF !== null) {
-        const x = Math.round(Pl.m.l + X(hoverF)) + 0.5;
+        const x = lineAt(Pl.m.l + X(hoverF), Pl.dpr);
         c.setLineDash([2, 3]);
         c.beginPath(); c.moveTo(x, Pl.m.t); c.lineTo(x, Pl.m.t + Pl.ph); c.stroke();
         c.setLineDash([]);
@@ -511,7 +511,7 @@ function samplesAxis(Pl, X, t0, t1, log, yUnit) {
     c.strokeStyle = cssVar("--frame");
     c.textBaseline = "bottom";
     const tick = (n, label) => {
-        const x = Math.round(Pl.m.l + X(n / fs)) + 0.5;
+        const x = lineAt(Pl.m.l + X(n / fs), Pl.dpr);
         c.beginPath(); c.moveTo(x, Pl.m.t); c.lineTo(x, Pl.m.t - 4); c.stroke();
         c.textAlign = "center";
         c.fillText(label, x, Pl.m.t - 5);

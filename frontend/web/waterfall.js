@@ -388,7 +388,8 @@ function drawLabels(c, P, g, ax, sc, unit) {
     c.textAlign = "right"; c.textBaseline = "middle";
     const tick = (frac, text) => {  // frac: 0 at the baseline, 1 at the full height
         const y = yb - frac * ht;
-        c.beginPath(); c.moveTo(P.m.l - 4, Math.round(y) + 0.5); c.lineTo(P.m.l, Math.round(y) + 0.5); c.stroke();
+        const ly = lineAt(y, P.dpr);
+        c.beginPath(); c.moveTo(P.m.l - 4, ly); c.lineTo(P.m.l, ly); c.stroke();
         if (P.roomY(y)) c.fillText(text, P.m.l - 6, y);
     };
     let shownUnit = unit;
@@ -414,7 +415,8 @@ function drawLabels(c, P, g, ax, sc, unit) {
             const q = (t - t0) / dt, x = X(g.Mw + (g.n - 1 - q) * g.dx), y = Y(g.y0 + q * g.dy);
             if (lastY !== null && Math.abs(y - lastY) < 16) continue;
             lastY = y;
-            c.beginPath(); c.moveTo(x + 1, Math.round(y) + 0.5); c.lineTo(x + 5, Math.round(y) + 0.5); c.stroke();
+            const ly = lineAt(y, P.dpr);
+            c.beginPath(); c.moveTo(x + 1, ly); c.lineTo(x + 5, ly); c.stroke();
             c.fillText(fmt(-t / tu.scale, step / tu.scale) + (first ? ` ${tu.unit}` : ""), x + 7, y);
             first = false;
         }

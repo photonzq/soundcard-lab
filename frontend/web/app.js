@@ -398,19 +398,19 @@ function drawScope() {
     // whenever the vertical range holds it, and t = 0, the trigger time, when the scope triggers.
     c.strokeStyle = cssVar("--zero");
     c.lineWidth = 1;
-    const zy = ymin < 0 && ymax > 0 ? Math.round(P.m.t + Y(0)) + 0.5 : null;
+    const zy = ymin < 0 && ymax > 0 ? lineAt(P.m.t + Y(0), P.dpr) : null;
     if (zy !== null) {
         c.beginPath(); c.moveTo(P.m.l, zy); c.lineTo(P.m.l + P.pw, zy); c.stroke();
     }
     if ($("tmode").value !== "free") {  // trigger time, and the trigger's level or window
-        const tx = Math.round(P.m.l + X(0)) + 0.5;
+        const tx = lineAt(P.m.l + X(0), P.dpr);
         c.beginPath(); c.moveTo(tx, P.m.t); c.lineTo(tx, P.m.t + P.ph); c.stroke();
         // The trigger's level lines in the same grey (the default level 0 lies on y = 0), in the marker colour only
         // while dragged; their drag handles keep the marker colour, so that the level shows as something to grab.
         c.fillStyle = cssVar("--marker");
         for (const mk of scopeLevelMarks()) {
             if (mk.off) continue;  // drawn at the plot's edge below, outside the clip
-            const id = mk.id, ty = Math.round(mk.y) + 0.5;
+            const id = mk.id, ty = lineAt(mk.y, P.dpr);
             c.strokeStyle = cssVar(dragTrig === id ? "--marker" : "--zero");
             c.lineWidth = dragTrig === id ? 2 : 1;
             if (dragTrig === id || ty !== zy) {  // on the zero line's row it would only darken that line
@@ -1072,8 +1072,8 @@ function drawSpectrogram() {
         if (!sg.flags[slot] || j === 0) continue;
         const age = (sg.count - j) / sg.cap;  // fraction of the span before the newest row
         c.beginPath();
-        if (waterfall) { const y = Math.round(P.m.t + age * P.ph) + 0.5; c.moveTo(P.m.l, y); c.lineTo(P.m.l + 8, y); }
-        else { const x = Math.round(P.m.l + (1 - age) * P.pw) + 0.5; c.moveTo(x, P.m.t + P.ph); c.lineTo(x, P.m.t + P.ph - 8); }
+        if (waterfall) { const y = lineAt(P.m.t + age * P.ph, P.dpr); c.moveTo(P.m.l, y); c.lineTo(P.m.l + 8, y); }
+        else { const x = lineAt(P.m.l + (1 - age) * P.pw, P.dpr); c.moveTo(x, P.m.t + P.ph); c.lineTo(x, P.m.t + P.ph - 8); }
         c.stroke();
     }
     sgCursor();
@@ -3277,7 +3277,7 @@ function crosshair(P) {
     c.strokeStyle = cssVar("--text2");
     c.lineWidth = 1;
     c.setLineDash([3, 3]);
-    const x = Math.round(hover.x) + 0.5, y = Math.round(hover.y) + 0.5;
+    const x = lineAt(hover.x, P.dpr), y = lineAt(hover.y, P.dpr);
     c.beginPath();
     c.moveTo(x, P.m.t); c.lineTo(x, P.m.t + P.ph);
     c.moveTo(P.m.l, y); c.lineTo(P.m.l + P.pw, y);
@@ -3540,7 +3540,7 @@ function drawCorrelation() {
         c.stroke();
         const k = lastReadout && lastReadout.correlation;
         if (k && Number.isFinite(k.delay_s) && k.delay_s >= x0 && k.delay_s <= x1) {  // the peak the readout gives
-            const x = Math.round(P.m.l + X(k.delay_s)) + 0.5;
+            const x = lineAt(P.m.l + X(k.delay_s), P.dpr);
             c.strokeStyle = cssVar("--marker");
             c.setLineDash([3, 3]);
             c.beginPath(); c.moveTo(x, P.m.t); c.lineTo(x, P.m.t + P.ph); c.stroke();
@@ -3628,7 +3628,7 @@ function drawBand(P, ax, X) {
     c.strokeStyle = cssVar("--marker");
     c.setLineDash([3, 3]);
     c.beginPath();
-    for (const x of [x0, x1]) { const xr = Math.round(x) + 0.5; c.moveTo(xr, P.m.t); c.lineTo(xr, P.m.t + P.ph); }
+    for (const x of [x0, x1]) { const xr = lineAt(x, P.dpr); c.moveTo(xr, P.m.t); c.lineTo(xr, P.m.t + P.ph); }
     c.stroke();
     c.restore();
 }

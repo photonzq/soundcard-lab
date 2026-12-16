@@ -29,6 +29,16 @@ if (typeof matchMedia === "function")
         if (typeof requestDraw === "function") requestDraw();
     });
 const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot text in a fixed-width font (style.css)
+
+// The centre of a crisp line one CSS pixel wide at v (CSS pixels of a canvas drawn at dpr device pixels to one): a line
+// an odd number of device pixels wide on a device pixel's centre, an even number on a pixel's edge, so at most half a
+// device pixel from v and no further to one side than to the other (interfaces.md, Section 9.2). Rounding to whole CSS
+// pixels and adding a half put a line up to a whole pixel below or right of its value, so that a trace at a grid
+// line's value showed beside it.
+function lineAt(v, dpr = 1) {
+    const r = dpr > 0 ? dpr : 1, w = Math.max(1, Math.round(r)), d = v * r;
+    return (w % 2 ? Math.floor(d) + 0.5 : Math.round(d)) / r;
+}
 const KIND_LOCKIN = 4;
 const LI_DEMODS = 8, LI_PLLS = 2, LI_MAX_FRAMES = 100000;
 const LI_TONES = 4;  // generator tones a demodulator can follow, 1 to 4 (the engine's kMaxTones, gen_commands.h)
@@ -172,7 +182,7 @@ class Plot {
     }
 
     gridX(x, label) {
-        const c = this.ctx, X = Math.round(this.m.l + x) + 0.5;
+        const c = this.ctx, X = lineAt(this.m.l + x, this.dpr);
         c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
         c.beginPath(); c.moveTo(X, this.m.t); c.lineTo(X, this.m.t + this.ph); c.stroke();
         if (!this.roomX(X, label)) return;
@@ -182,7 +192,7 @@ class Plot {
     }
 
     gridY(y, label) {
-        const c = this.ctx, Y = Math.round(this.m.t + y) + 0.5;
+        const c = this.ctx, Y = lineAt(this.m.t + y, this.dpr);
         c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
         c.beginPath(); c.moveTo(this.m.l, Y); c.lineTo(this.m.l + this.pw, Y); c.stroke();
         if (!this.roomY(Y)) return;

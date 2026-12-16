@@ -2165,8 +2165,8 @@ function drawTime() {
     if (tk !== "free") {  // the trigger's time and level, the level in the plot's units
         c.strokeStyle = cssVar("--marker");
         c.lineWidth = 1;
-        const tx = Math.round(P.m.l + X(0)) + 0.5;
-        const ty = Math.round(P.m.t + Y(readField("pv-level", 0) * pu.k(trigChannel()))) + 0.5;
+        const tx = lineAt(P.m.l + X(0), P.dpr);
+        const ty = lineAt(P.m.t + Y(readField("pv-level", 0) * pu.k(trigChannel())), P.dpr);
         c.beginPath(); c.moveTo(tx, P.m.t); c.lineTo(tx, P.m.t + P.ph); c.stroke();
         // a phase trigger has no level; its fallback's level is drawn while the fallback is in use
         const used = state && state.preview ? state.preview.trigger_used : "";

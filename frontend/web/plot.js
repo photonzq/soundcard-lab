@@ -79,6 +79,16 @@ function channelTicks(name, word, changed, store, noun = "channel") {
 }
 const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot text in a fixed-width font (style.css)
 
+// The centre of a crisp line one CSS pixel wide at v (CSS pixels of a canvas drawn at dpr device pixels to one): a line
+// an odd number of device pixels wide on a device pixel's centre, an even number on a pixel's edge, so at most half a
+// device pixel from v and no further to one side than to the other (interfaces.md, Section 9.2). Rounding to whole CSS
+// pixels and adding a half put a line up to a whole pixel below or right of its value, so that a trace at a grid
+// line's value showed beside it.
+function lineAt(v, dpr = 1) {
+    const r = dpr > 0 ? dpr : 1, w = Math.max(1, Math.round(r)), d = v * r;
+    return (w % 2 ? Math.floor(d) + 0.5 : Math.round(d)) / r;
+}
+
 class Plot {
     // onResize: called after the canvas changes size (the page redraws), and after the display settings change
     // (display.js: the pixel ratio of low-power drawing).
@@ -145,7 +155,7 @@ class Plot {
     }
 
     gridX(x, label) {
-        const c = this.ctx, X = Math.round(this.m.l + x) + 0.5;
+        const c = this.ctx, X = lineAt(this.m.l + x, this.dpr);
         const top = this.m.t, bottom = top + this.ph;
         c.strokeStyle = cssVar("--grid");
         c.lineWidth = 1;
@@ -167,7 +177,7 @@ class Plot {
     }
 
     gridY(y, label) {
-        const c = this.ctx, Y = Math.round(this.m.t + y) + 0.5;
+        const c = this.ctx, Y = lineAt(this.m.t + y, this.dpr);
         const left = this.m.l, right = left + this.pw;
         c.strokeStyle = cssVar("--grid");
         c.lineWidth = 1;

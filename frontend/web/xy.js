@@ -409,8 +409,8 @@ function draw() {
     P.clip();
     c.strokeStyle = cssVar("--zero");  // the zero lines, where the ranges hold them
     c.lineWidth = 1;
-    if (x0 < 0 && x1 > 0) { const zx = Math.round(P.m.l + X(0)) + 0.5; c.beginPath(); c.moveTo(zx, P.m.t); c.lineTo(zx, P.m.t + P.ph); c.stroke(); }
-    if (y0 < 0 && y1 > 0) { const zy = Math.round(P.m.t + Y(0)) + 0.5; c.beginPath(); c.moveTo(P.m.l, zy); c.lineTo(P.m.l + P.pw, zy); c.stroke(); }
+    if (x0 < 0 && x1 > 0) { const zx = lineAt(P.m.l + X(0), P.dpr); c.beginPath(); c.moveTo(zx, P.m.t); c.lineTo(zx, P.m.t + P.ph); c.stroke(); }
+    if (y0 < 0 && y1 > 0) { const zy = lineAt(P.m.t + Y(0), P.dpr); c.beginPath(); c.moveTo(P.m.l, zy); c.lineTo(P.m.l + P.pw, zy); c.stroke(); }
     let fading = false;
     if (grade && picture && picture.seq === grade.seq) {
         fading = drawPicture(P, yi);  // the engine's picture of every frame, in place of the trace

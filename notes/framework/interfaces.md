@@ -2039,6 +2039,19 @@ the highest available bottom. On narrow plots the controls sit below the title a
    right edge, the strip's height less the 5 px above the plot area, their text level with the unit's, one line cut
    with an ellipsis, letting the pointer through; a minimized panel hides them. The scope's heading keeps Save CSV and
    X-Y at its right with an empty part that takes the free room (`.grow`), which the readout used to fill.
+7. **Lines at values.** Every line a page draws at a value goes through `lineAt(v, dpr)` (`plot.js`, and a copy of
+   the same text in `lockin.js`, which does not load `plot.js`): the grid lines, the zero lines of the scope and of
+   the X-Y window, the trigger's time and level, the crosshair, the markers of the FRA, Filters and main pages, and
+   the 3D waterfall's ticks. It gives the centre of a crisp line one CSS pixel wide on the canvas's device pixels: an
+   odd number of device pixels wide on a device pixel's centre, an even number on a pixel's edge, so that the line
+   lies at most half a device pixel from its value, as often on one side as on the other, while the traces are drawn
+   at their exact values. The pages used to round to whole CSS pixels and add a half, which put every line up to a
+   whole CSS pixel below or right of its value, half a pixel on average, so that a trace at a line's value showed
+   beside it: measured in the canvas's pixels, 0.42 to 1.80 device pixels above the line on the scope, the spectrum
+   and the X-Y window at display scales of 1, 1.5 and 2, against 0 to 0.42 with `lineAt`. The lock-in page's X-Y
+   plot goes further: its values fall on pixel centres, so that its axes lie exactly on them (Section 9.8).
+   `frontend/checks/line_snap_check.js` checks `lineAt` itself, `frontend/checks/grid_lines_render_check.py` the
+   pixels.
 
 ### 9.3 Descriptions behind information icons
 

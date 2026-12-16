@@ -783,7 +783,7 @@ function drawRoomDecay() {
     p.clip();
     const c = p.ctx;
     if (typeof b.crossing_ms === "number" && Number.isFinite(b.crossing_ms) && b.crossing_ms > 0 && b.crossing_ms <= tMax) {
-        const cx = Math.round(p.m.l + xpos(b.crossing_ms)) + 0.5;
+        const cx = lineAt(p.m.l + xpos(b.crossing_ms), p.dpr);
         c.save();
         c.strokeStyle = cssVar("--marker");
         c.fillStyle = cssVar("--marker");
@@ -814,7 +814,7 @@ function drawRoomDecay() {
     c.stroke();
     if (roomCursor !== null && roomCursor >= 0 && roomCursor < curve.length) {
         const t = roomCursor * stepMs, v = curve[roomCursor];
-        const x = Math.round(p.m.l + xpos(t)) + 0.5;
+        const x = lineAt(p.m.l + xpos(t), p.dpr);
         c.strokeStyle = cssVar("--frame");
         c.lineWidth = 1;
         c.beginPath(); c.moveTo(x, p.m.t); c.lineTo(x, p.m.t + p.ph); c.stroke();
@@ -974,7 +974,7 @@ function drawImpulse() {
     c.globalAlpha = 1;
     c.strokeStyle = cssVar("--accent-dark1");
     for (const [edge, ms] of [["start", gateStart], ["end", gateEnd]]) {
-        const gx = Math.round(p.m.l + x(ms / scale)) + 0.5;
+        const gx = lineAt(p.m.l + x(ms / scale), p.dpr);
         c.lineWidth = gateDrag === edge ? 2 : 1;
         c.beginPath(); c.moveTo(gx, p.m.t); c.lineTo(gx, p.m.t + p.ph); c.stroke();
     }
@@ -1016,7 +1016,7 @@ function drawImpulse() {
     for (const hk of harmonics) {
         const frame = impulse.peak_frame + hk.offset_ms * impulse.sample_rate / 1000;
         if (frame < from || frame >= to) continue;
-        const gx = Math.round(p.m.l + x(frame)) + 0.5;
+        const gx = lineAt(p.m.l + x(frame), p.dpr);
         c.beginPath();
         c.moveTo(gx, p.m.t + 16);
         c.lineTo(gx, p.m.t + p.ph);
@@ -1151,14 +1151,14 @@ function drawMargins(p, item, margins, xpos, ypos, domain, unityDb) {
     c.setLineDash([6, 4]);
     const hline = v => {
         if (v < domain[0] || v > domain[1]) return;
-        const y = Math.round(p.m.t + ypos(v)) + 0.5;
+        const y = lineAt(p.m.t + ypos(v), p.dpr);
         c.beginPath(); c.moveTo(p.m.l, y); c.lineTo(p.m.l + p.pw, y); c.stroke();
     };
     if (item.id === "magnitude") hline(unityDb);
     else for (let v = critical + 360 * Math.ceil((domain[0] - critical) / 360); v <= domain[1]; v += 360) hline(v);
     const placed = [];  // labels written so far, [left, right, row]: a label that would overlap one goes a row lower
     const vline = (f, label, withLabel) => {
-        const x = Math.round(p.m.l + xpos(f)) + 0.5;
+        const x = lineAt(p.m.l + xpos(f), p.dpr);
         if (x < p.m.l || x > p.m.l + p.pw) return;
         c.setLineDash([2, 3]);
         c.beginPath(); c.moveTo(x, p.m.t); c.lineTo(x, p.m.t + p.ph); c.stroke();

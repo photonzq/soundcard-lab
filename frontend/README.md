@@ -726,6 +726,19 @@ and demodulator 2 at X = 0, Y = 0.05 FS, and measures in the X-Y canvas's own pi
 (interfaces note, Section 9.8). Magnified screenshots of the plot's middle go to `--out DIR`.
 
 ```powershell
+node frontend\checks\line_snap_check.js
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\grid_lines_render_check.py
+```
+
+check the lines the pages draw at values (interfaces note, Section 9.2, item 7). The first runs `lineAt` from
+`plot.js` in Node, and checks that `lockin.js` holds the same text. At display scales of 1, 1.25, 1.5, 2 and 3 each
+line must lie within half a device pixel of its value, on average on it, and be crisp at a whole scale; the old rule,
+for comparison, put lines half a CSS pixel below or right on average. The second serves the main page and the X-Y
+window without an engine or a gateway. It measures in the canvases' pixels, at display scales of 1, 1.5 and 2, that a
+scope trace at 0 FS lies on the zero line, a spectrum level of -60 dBFS on its grid line and an X-Y trace along
+Y = 0 on the X axis, within 0.6 device pixels. Magnified screenshots go to `--out DIR`.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\volume_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_end_to_end_check.py --page
 ```
