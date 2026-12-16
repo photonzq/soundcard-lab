@@ -495,6 +495,47 @@ static void check_windows() {
     }
 }
 
+// HFT144D as the engine's spectrum gives it, against G. Heinzel, A. Ruediger, R. Schilling (2002), Figure 44, p. 80
+// (framework_plan.md, Section 84): a float32 tone of 0.5 FS from the generator at 1000 + d bins of an 8192-point
+// transform, one segment, no average; the level at bin k is 10 log10 (2 P_k), so that 20 log10 0.5 is the tone's.
+// The expected values are the window's response from its coefficients (hft144d_verify.py): Heinzel's e_max,
+// +0.0021 dB (Eq. 181), at 0.3203 bins and -0.0021 dB at half a bin; half the 3 dB width of 4.4697 bins (Eq. 180),
+// 2.234906 bins, at -3.000 dB; the near-in sidelobe, -144.1 dB at 7.073 bins (p. 47), -144.065 dB at 7.07328 bins.
+static void check_hft144d_response() {
+    std::printf("HFT144D in the engine's spectrum, against Heinzel et al. 2002, Figure 44\n");
+    const uint32_t n = 8192;
+    const double amp = 0.5, ref = 20.0 * std::log10(amp);
+    // the level at bin `bin` of a tone at `bins` bins, in dB relative to the tone
+    const auto level_at = [&](double bins, uint32_t bin) {
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_tone(&g, 1, bins * kFs / n, amp, 0.0, 0, UINT64_MAX, 0);
+        const std::vector<float> x = render(&g, n);
+        gen_free(&g);
+        WelchConfig c = {n, n, 1, WIN_HFT144D, static_cast<double>(kFs), true};
+        c.average = AVG_NONE;
+        Welch w;
+        welch_init(&w, &c);
+        welch_feed(&w, x.data(), n, 0);
+        std::vector<double> p(welch_bins(&w));
+        welch_power(&w, 0, p.data());
+        welch_free(&w);
+        return 10.0 * std::log10(2.0 * p[bin]) - ref;
+    };
+    check("on a bin's centre: 0 dB (dB)", level_at(1000.0, 1000), 0.0, 1e-5);
+    check("0.3203 bins off: e_max, +0.002130 dB (Heinzel Eq. 181: +0.0021) (dB)", level_at(1000.3203, 1000), 0.002130,
+          1e-5);
+    check("half a bin off: -0.002130 dB (dB)", level_at(1000.5, 1000), -0.002130, 1e-5);
+    double worst = 0.0;
+    for (int i = 0; i <= 50; ++i) worst = std::max(worst, std::fabs(level_at(1000.0 + 0.01 * i, 1000)));
+    check("the largest error from 0 to 0.5 bins in steps of 0.01: 0.00213 dB (Heinzel Eq. 181: 0.0021) (dB)", worst,
+          0.00213, 2e-5);
+    check("2.234906 bins off: -3.000 dB, half the 3 dB width of Heinzel Eq. 180 (dB)", level_at(1000.765094, 1003),
+          -3.0, 1e-3);
+    check("7.07328 bins off: the near-in sidelobe, -144.065 dB (Heinzel p. 47: -144.1 at 7.073) (dB)",
+          level_at(1000.92672, 1008), -144.065, 0.2);
+}
+
 static void check_cross_spectrum() {
     std::printf("cross-spectral frequency response (H1, H2, coherence)\n");
     // y = h * x + noise, with h = 0.5 delta[n - 3] + 0.25 delta[n - 7] and white noise on y at 1/10 of the signal rms.
@@ -4590,6 +4631,7 @@ int main() {
     check_mls_sweep_table_burst();
     check_averaging();
     check_windows();
+    check_hft144d_response();
     check_cross_spectrum();
     check_trigger();
     check_persistence();
