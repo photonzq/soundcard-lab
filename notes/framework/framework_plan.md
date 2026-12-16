@@ -17190,8 +17190,9 @@ program does with its lock-in (Section 22; interfaces.md, Section 16) and with t
 lock-in at $h$ times the measured fundamental, with the frames' windows as the filter (Section 82.2), so the two reach
 the same noise in the same time (Section 82.3); they differ in what they give, in how they behave when the harmonics or
 the frequency move, and in three errors of level (Sections 82.4 and 82.5). Section 82.6 lists what this program has
-for harmonics over time and the choices this leaves the user. The numbers come from
-`scripts_archive/phonalyser_thd_compare.py`; Phonalyser itself was read, not run.
+for harmonics over time and the choices this leaves the user, and Section 82.8 sets the meters' harmonic fit against
+the FFT. The numbers come from `scripts_archive/phonalyser_thd_compare.py` and `harmonic_fit_vs_fft.py`; Phonalyser
+itself was read, not run.
 
 ### 82.1 Phonalyser averages FFT frames as vectors turned to the fundamental's measured phase
 
@@ -17505,3 +17506,89 @@ The comparison leaves these choices to the user; none is made here.
 
 The tolerance of 20 % is four standard deviations of a variance estimated from 400 independent complex values
 ($1/\sqrt{400}$ = 5 %).
+
+### 82.8 The meters' harmonic fit against the FFT
+
+The user asked whether the meters' harmonic fit (Section 35; `engine/src/harmonics.h`), which Section 82.6 offers for
+harmonics over time, is better than an FFT. Over a block of frames it fits a constant and every harmonic of the tone at
+once to the samples, the tone's phase $\varphi(n)$ coming exactly from the generator,
+
+$$
+\begin{aligned}
+x(n) &\approx d + \sum_{k=1}^{K} \bigl(C_k\cos k\varphi(n) + S_k\sin k\varphi(n)\bigr) , \\
+\min_{d,\,C_k,\,S_k}\ &\sum_n w(n)\Bigl[x(n) - d \\
+&\qquad - \sum_{k=1}^{K}\bigl(C_k\cos k\varphi(n) + S_k\sin k\varphi(n)\bigr)\Bigr]^2 ,
+\end{aligned}
+\tag{313}
+$$
+
+with $K$ up to 10, the weights $w(n)$ 1 over the largest whole number of periods or a Hann window over the block, and
+harmonic $k$'s rms amplitude and phase $Z_k = (S_k + iC_k)/\sqrt2$. For white noise the least-squares estimate of
+Eq. (313) is the maximum-likelihood one. It, the FFT readings and Phonalyser's coherent average are all linear in the
+samples, $Z_h = \sum_t q[t]\,x[t]$, so that with $\sigma^2 = S_e f_s/2$ the variance per sample their noise is
+
+$$
+\mathrm{Var}\,Z_h = \sigma^2 \sum_t |q[t]|^2 = S_e\,\frac{f_s}{N}\,b , \qquad b = \frac{N}{2}\sum_t |q[t]|^2 ,
+\tag{314}
+$$
+
+$b$ being the noise bandwidth in bins of the block of $N$ frames (Eq. 307 with $g$ written as $q$). The comparison was
+computed for a tone at 997 Hz sampled at 48 kHz, which neither block below holds a whole number of times: a block of
+4800 frames, the meters' default interval of 0.1 s, and one of $2^{16}$ frames, a usual FFT length (Table 188,
+Figure 213).
+
+*Table 188. The fit and FFT readings of harmonic 2 from one block of 4800 frames, 997 Hz at 48 kHz: the noise bandwidth
+(Eq. 314), the level errors of harmonics 1 to 5 and of THD for harmonics at −80 to −100 dBc, the leakage of a line the
+fit does not model, 1.5, 5.5 and 20.5 bins above $2 f$ (rms over its phase), and the fundamental's own leakage.*
+
+| Reading | $b$ (bins) | Level errors, harmonics 1 to 5 (dB) | THD error (dB) | Line at 1.5 / 5.5 / 20.5 bins (dB) | Fundamental (dB) |
+|---|---|---|---|---|---|
+| Fit, whole periods (the meters' default) | 1.007 | 0.000 | 0.000 | −13.4 / −24.8 / −37.0 | below −330 |
+| Fit, Hann | 1.500 | 0.000 | 0.000 | −15.4 / −54.1 / −88.6 | below −330 |
+| One FFT, BH4, the nearest bin | 2.005 | −0.75 to +0.04 | −0.21 | −12.6 / −105.5 / −145.1 | −127.2 |
+| One FFT, BH4, two bins (Phonalyser, Eq. 310) | | −0.82 to −0.18 | −0.08 | | |
+| One FFT, HFT248D, the nearest bin | 5.651 | within 0.001 | 0.000 | −0.8 / −29.5 / −281.5 | −266.5 |
+| Coherent average, BH4, frames of 1/8 of the block, 75 % overlap | 1.079 | −0.70 to +0.03 | +0.69 | −13.5 / −50.9 / −51.4 | −125.4 |
+
+On one block the fit with whole periods has the least noise any reading of that block can have, one bin; with Hann it
+has 1.5 bins; one windowed FFT of the block has 2.0 bins with BH4 and 5.65 with HFT248D, 3.0 and 7.5 dB more noise
+than the fit. Phonalyser's coherent average comes back to 1.08 bins (1.01 on $2^{16}$ frames), since its frames'
+windows, laid along the record with 75 % overlap, add to a nearly flat weight (Eq. 305): over a long record the two are
+equally quiet. The fit reads every harmonic exactly whatever the frequency and the block's length; the FFT readings
+are exact only when the lines sit on bins, as they do for 997 Hz over exactly 1 s, or with a flat top, whose
+0.001 dB costs its 5.65 bins of noise. With BH4 the errors reach −0.75 dB on one frame, −0.82 dB with the two bins and
+−0.70 dB in the coherent average, whose short frames have offsets of their own, and the THD read is off by −0.21, −0.08
+and +0.69 dB on the 0.1 s block (−0.50, −0.26 and −0.27 dB on $2^{16}$ frames). The fit also removes the fundamental
+from each harmonic exactly, to the rounding of the arithmetic, where the FFT readings keep what their window leaks:
+−127 dB with BH4 on the 0.1 s block and −151 dB on $2^{16}$ frames, −267 dB with HFT248D. The fit needs no window of
+200 dB to read harmonics far below the fundamental.
+
+Where the fit is weaker is a line it does not model: a harmonic of the mains, an intermodulation product, a second tone
+or a spur near a harmonic leaks into that harmonic's reading through the fit's weights. With whole periods, a
+rectangle, it leaks at −13 dB 1.5 bins away, −25 dB at 5.5 and −37 dB at 20.5 bins, falling 6 dB an octave; with Hann
+at −15, −54 and −89 dB. One FFT with BH4 leaks more than either fit inside its main lobe of 4 bins and far less beyond
+it, −106 and −145 dB; Phonalyser's coherent average behaves like a rectangle over the whole record next to the line and
+like its frame window beyond that window's main lobe, 32 bins of the block here (Figure 213). Next to the harmonic, the
+rectangle's main lobe is the narrowest of all, so that the fit with whole periods tells close lines apart best; no
+reading of a 0.1 s block separates a line less than about a bin, 10 Hz, from the harmonic.
+
+![Figure 213](figures/framework_fit_vs_fft.png)
+
+*Figure 213. The leakage into the reading of harmonic 2 of a line that the fit does not model, against its offset from
+$2 f$ in bins of a block of 4800 frames, 997 Hz at 48 kHz: the meters' fit with whole periods and with Hann weights,
+one FFT of the block with BH4, and Phonalyser's coherent average of BH4 frames of 600 frames at 75 % overlap. From
+`scripts_archive/harmonic_fit_vs_fft.py`.*
+
+So the fit is the better reading of a known tone's harmonics from a block: the least noise, exact levels, the
+fundamental removed whatever the window, any length of two periods or more, and a few operations per frame. The FFT is
+better at keeping lines that the fit does not model out of a harmonic's reading once they lie a few bins away, and it
+shows what the fit cannot: the noise floor, THD+N, spurs and intermodulation. The fit also needs the tone's frequency
+and phase, which the generator gives exactly and a PLL otherwise. The meters' Hann option trades 1.76 dB of noise for
+30 to 50 dB less leakage of lines more than a few bins away, and Phonalyser's long coherent averages reach the fit's
+noise but keep the FFT's level errors unless the lines sit on bins. One more choice follows for the user, not made
+here: THD+N from the fit's residual, the interval's power less that of the constant and of the harmonics fitted, which
+the meters compute neither, though they have the interval's true rms.
+
+The noise bandwidths of Table 188 come from the readings' weights; 300 blocks of white noise reproduce those of the fit
+with whole periods and of one BH4 FFT within 1.3 % on the 0.1 s block, and 60 blocks within 11 % on $2^{16}$ frames,
+inside the scatter of so few blocks.
