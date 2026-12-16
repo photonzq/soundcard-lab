@@ -163,7 +163,7 @@ def main():
         print(f"  68 % interval at tau = {m * TAU0:.1f} s (flicker edf {lg.edf_flicker(n + 1, int(m)):.1f}): "
               f"{lo:.2f} to {hi:.2f} times the value")
     D = abs(b)
-    print(f"  the drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 7 of gain_stability.md): " + ", ".join(
+    print(f"  the drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 8 of gain_stability.md): " + ", ".join(
         f"{D * tau / math.sqrt(2) * 1e6:.2f} ppm at {tau:g} s" for tau in (1, 10, 100)))
     sig = float(np.interp(math.log(2.0), np.log(ms * TAU0), level_d))
     h1 = sig ** 2 / (2 * math.log(2))

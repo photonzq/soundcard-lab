@@ -11,17 +11,19 @@ synthetic data, and writes five figures, framework_lockin_stab_<kind>_<suffix>:
       removed) and of the phase (Figure 3)
   phase: the phase of each input and their difference over the whole record, with the search for lasting steps
       (Figure 4)
-  line: the slow periodic line of the phase, its frequency and amplitude in blocks of 1200 s (Figure 5)
-The Allan deviation follows NIST SP 1065 (Riley 2008), Eq. (11) with the level samples in the place of fractional
-frequency; the error bars use the flicker-noise degrees of freedom of its Table 5 at 68 % confidence. The plots follow
-the plotting note (Arial, the palette, notes outside the axes, 600 dpi PNG and PDF).
+  line: the slow periodic lines of the phase: the spectra, and the two lines' frequencies in blocks of 1200 s, the
+      lower line taken from 7.5 to 10 mHz and the upper one from 10 to 20 mHz (Figure 5)
+The Allan deviation follows NIST SP 1065 (Riley 2008), Eq. (11), and the Hadamard deviation its Eq. (20), with the
+level samples in the place of fractional frequency; the error bars use the flicker-noise degrees of freedom of its
+Table 5 at 68 % confidence. The plots follow the plotting note (Arial, the palette, notes outside the axes, 600 dpi PNG
+and PDF).
 
 The lasting steps of the phase are sized against the step a slip of the output against the input by two USB packets
 would make (framework_plan.md, Eqs. 258 and 259: 48 frames at 192 kHz, -90 degrees at 1 kHz).
 Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix [setup note]]] [--labels "A|B"]
           [--minute-figure N]
       With no arguments it analyses the record of gain_stability.md, ../research_records/lockin_stability/
-      lockin_stream-20261215-121248.csv (one balanced line output of a Topping E2x2, one leg to the line input 1, the
+      lockin_stream-20261215-194446.csv (one balanced line output of a Topping E2x2, one leg to the line input 1, the
       other to the microphone input 2), with the suffix e2x2_balanced. The record's length is taken from the data;
       the suffix keeps another record's figures from overwriting these. The setup note, lines separated by "|", is
       printed in the figures; --labels names the two inputs (default "Input 1|Input 2"); --minute-figure gives the
@@ -41,7 +43,7 @@ from scipy.stats import chi2
 
 HERE = Path(__file__).resolve().parent
 FIG = HERE.parent / "figures"
-DEFAULT_CSV = HERE.parent / "research_records" / "lockin_stability" / "lockin_stream-20261215-121248.csv"
+DEFAULT_CSV = HERE.parent / "research_records" / "lockin_stability" / "lockin_stream-20261215-194446.csv"
 DEFAULT_SUFFIX = "e2x2_balanced"
 DEFAULT_SETUP = ["Topping E2x2, 192 kHz,", "one balanced line output:", "one leg to input 1 (line, INST off),",
                  "the other to input 2 (microphone, XLR)"]
@@ -135,8 +137,8 @@ def oadev(y, m):
 
 
 def ohdev(y, m):
-    """Overlapping Hadamard deviation at tau = m tau0 (third differences of the phase; SP 1065, Section 5.2.6):
-    insensitive to a linear drift of y."""
+    """Overlapping Hadamard deviation at tau = m tau0 (third differences of the phase; SP 1065, Section 5.2.9,
+    Eq. (20), p. 21): insensitive to a linear drift of y."""
     x = integrate(y)
     n = len(x)
     d = x[3 * m:] - 3 * x[2 * m:n - m] + 3 * x[m:n - 2 * m] - x[:n - 3 * m]
@@ -213,6 +215,38 @@ def main():
     check("linear drift D = 2e-7 per s, ADEV at tau = 1 s against D tau / sqrt(2)", oadev(lin, 10),
           2e-7 * 1.0 / math.sqrt(2.0), 1e-9)
     check("linear drift, Hadamard deviation at tau = 1 s (absolute)", ohdev(lin, 10), 0.0, 1e-15)
+    # Eq. (7) of gain_stability.md: for white noise the Hadamard deviation equals the Allan deviation, sigma0/sqrt(m)
+    for m in (1, 10, 100):
+        check(f"white noise, HDEV at m = {m} against 1e-6/sqrt(m)", ohdev(w, m), 1e-6 / math.sqrt(m),
+              3.0 * math.sqrt(1.0 / (2 * (6000 / m - 1))) + 0.02)
+    # a quadratic drift y = C t^2: the second difference of neighbouring means is 2 C tau^2, so HDEV = 2 |C| tau^2 / sqrt(6)
+    quad_c = 1e-9
+    qd = quad_c * (np.arange(6000) * TAU0) ** 2
+    check("quadratic drift C = 1e-9 per s^2, HDEV at tau = 1 s against 2 C tau^2 / sqrt(6)", ohdev(qd, 10),
+          2 * quad_c * 1.0 / math.sqrt(6.0), 1e-6)
+    # Eq. (9): flicker S_a = h/f gives the Allan variance 2 h int sin^4 x / x^3 dx = 2 ln 2 h and the Hadamard variance
+    # (16/6) h int sin^6 x / x^3 dx = (8 ln 2 - 3 ln 3) h / 2; the integrals numerically, in pieces of pi to 2000 pi,
+    # with the tail mean(sin^n) / (2 X^2)
+    from scipy.integrate import quad
+
+    def int_sin_n_xq(p, q):
+        tot = sum(quad(lambda x: math.sin(x) ** p / x ** q if x > 0 else 0.0, k * math.pi, (k + 1) * math.pi)[0]
+                  for k in range(2000))
+        mean_p = {4: 3.0 / 8.0, 6: 5.0 / 16.0}[p]
+        return tot + mean_p / ((q - 1) * (2000 * math.pi) ** (q - 1))
+    i4, i6 = int_sin_n_xq(4, 3), int_sin_n_xq(6, 3)
+    check("int sin^4 x / x^3 dx against ln 2", i4, math.log(2.0), 1e-6)
+    check("int sin^6 x / x^3 dx against (24 ln 2 - 9 ln 3) / 16", i6, (24 * math.log(2.0) - 9 * math.log(3.0)) / 16,
+          1e-6)
+    print(f"  flicker: HDEV / ADEV = sqrt((8 ln 2 - 3 ln 3) / (4 ln 2)) = "
+          f"{math.sqrt((8 * math.log(2.0) - 3 * math.log(3.0)) / (4 * math.log(2.0))):.4f}")
+    # a random walk of the level, S_a = h_-2 / f^2: Allan 2 pi tau h int sin^4 x / x^4 dx, Hadamard (16/6) pi tau h
+    # int sin^6 x / x^4 dx, with the integrals pi / 3 and pi / 8, so HDEV / ADEV = 1 / sqrt(2)
+    r4, r6 = int_sin_n_xq(4, 4), int_sin_n_xq(6, 4)
+    check("int sin^4 x / x^4 dx against pi / 3", r4, math.pi / 3, 1e-6)
+    check("int sin^6 x / x^4 dx against pi / 8", r6, math.pi / 8, 1e-6)
+    print(f"  random walk: HDEV / ADEV = sqrt((16/6) (pi/8) / (2 pi/3)) = "
+          f"{math.sqrt((16 / 6) * (math.pi / 8) / (2 * math.pi / 3)):.4f}")
 
     info, a = load(csv)
     t, x1, y1, x2, y2 = a.T
@@ -290,15 +324,26 @@ def main():
     tr0 = t - t[0]
     print("  in blocks of 600 s: slopes of level 1, level 2, ratio (ppm/h) and of phase 1, phase 2 (nrad/min); the "
           "block's means of level 1, level 2, ratio (ppm from the record's mean) and of phase 1, phase 2 (urad)")
+    block_means = []
     for k in range(int(tr0[-1] // 600) + 1):
         s = (tr0 >= 600 * k) & (tr0 < 600 * (k + 1))
         if s.sum() < 1000:
             continue
         b = [np.polyfit(tr0[s], v[s], 1)[0] for v in (Y[1], Y[2], Yr, TH[1], TH[2])]
         mn = [float(v[s].mean()) for v in (Y[1], Y[2], Yr, TH[1], TH[2])]
+        block_means.append(mn)
         print(f"    {600 * k:5d} to {600 * (k + 1):5d} s of the record: {b[0] * 3600e6:+6.0f} {b[1] * 3600e6:+6.0f} "
               f"{b[2] * 3600e6:+6.0f} ppm/h; {b[3] * 60e9:+6.1f} {b[4] * 60e9:+6.1f} nrad/min; means "
               f"{mn[0] * 1e6:+6.1f} {mn[1] * 1e6:+6.1f} {mn[2] * 1e6:+6.1f} ppm; {mn[3] * 1e6:+5.2f} {mn[4] * 1e6:+5.2f} urad")
+    # how the phase follows the level over the record: a straight line through the 600 s block means, phase against
+    # level (nrad per ppm), its correlation, and the delay per ppm at the reference (Eq. 13 of gain_stability.md)
+    bm = np.array(block_means)
+    for c, (iy, ith) in ((1, (0, 3)), (2, (1, 4))):
+        if len(bm) >= 3:
+            kap = np.polyfit(bm[:, iy] * 1e6, bm[:, ith] * 1e9, 1)[0]
+            r = np.corrcoef(bm[:, iy], bm[:, ith])[0, 1]
+            print(f"  input {c}: phase against level over the block means: {kap:+.1f} nrad per ppm (correlation "
+                  f"{r:+.3f}), {kap / (2 * math.pi * 1000.0) * 1e3:+.2f} ps of delay per ppm at 1 kHz")
     for c in (1, 2):
         b = np.polyfit(t, TH[c], 1)[0]
         print(f"  phase {c}: {b * 60e9:+.1f} nrad/min = {b * 60e9 / (2 * math.pi * 1000.0) * 1e3:+.2f} ps/min at 1 kHz; "
@@ -409,9 +454,23 @@ def main():
               f"widths {min(e['fwhm'] for e in evc):.1f} to {max(e['fwhm'] for e in evc):.1f} s")
         lam = len(evc) / (t[-1] - t[0] + TAU0)
         a2 = float(np.mean([e["area"] ** 2 for e in evc]))
-        print(f"  input {c}: rate {lam:.4f} per s, rms area {math.sqrt(a2) * 1e6:.2f} ppm s; Eq. (10) of "
+        print(f"  input {c}: rate {lam:.4f} per s, rms area {math.sqrt(a2) * 1e6:.2f} ppm s; Eq. (11) of "
               f"gain_stability.md, sigma(tau) = sqrt(lambda a^2 / tau): " + ", ".join(
                   f"{math.sqrt(lam * a2 / tau) * 1e6:.2f} ppm at {tau:g} s" for tau in (1, 3, 10)))
+        # bursts: the most events in any 1200 s window, against a Poisson count of mean lambda * 1200 s; the chance of
+        # so many somewhere in the record is about (record / 1200 s) times the chance in one window
+        tt_ev = np.sort(np.array(span_t)) - t[0]
+        best_k, best_t0 = 0, 0.0
+        for j in range(len(tt_ev)):
+            kk = int(np.searchsorted(tt_ev, tt_ev[j] + 1200.0) - j)
+            if kk > best_k:
+                best_k, best_t0 = kk, float(tt_ev[j])
+        mu = lam * 1200.0
+        from scipy.stats import poisson
+        p_one = float(poisson.sf(best_k - 1, mu))
+        print(f"  input {c}: most events in a 1200 s window: {best_k}, from {best_t0:.1f} s of the record; a Poisson "
+              f"count of mean {mu:.2f} reaches that with {p_one:.1e} per window, about "
+              f"{min(1.0, p_one * (t[-1] - t[0]) / 1200.0):.1e} somewhere in the record")
         # the input with its events cut out: each event's span, widened by 0.5 s, replaced by a straight line
         ycut = Y[c].copy()
         for e in evc:
@@ -421,7 +480,8 @@ def main():
         print(f"  input {c}, ADEV with its events cut out against as measured: " + ", ".join(
             f"{oadev(ycut, m) * 1e6:.2f} against {oadev(Y[c], m) * 1e6:.2f} ppm at {m * TAU0:g} s" for m in (10, 30, 100)))
 
-    print("\nAllan deviations (overlapping, SP 1065 Eq. 11), level in ppm, phase in nrad")
+    print("\nAllan deviations (overlapping, SP 1065 Eq. 11) and Hadamard deviations (HDEV, overlapping, SP 1065 Eq. 20), "
+          "level in ppm, phase in nrad")
     ms = np.unique(np.round(np.logspace(0, math.log10(n // 4), 28)).astype(int))
     curves = {}
     series = {"input 1": Y[1], "input 2": Y[2], "common mode": Yc, "ratio": Yr,
@@ -442,7 +502,14 @@ def main():
         sel = (ms * TAU0 >= 1.0)
         k = int(np.argmin(np.where(sel, curves[name], np.inf)))
         print(f"  {name}: smallest ADEV at tau >= 1 s: {curves[name][k] * 1e6:.2f} ppm at {ms[k] * TAU0:.1f} s")
-    # the two inputs' correlation at each tau from the ratio's deviation: sigma_r^2 = s1^2 + s2^2 - 2 c s1 s2 (Eq. 9 of
+    # the Hadamard deviation over the Allan deviation on the flicker floor (1.5 to 7 s): 1 for white noise of the level,
+    # sqrt((8 ln 2 - 3 ln 3) / (4 ln 2)) = 0.901 for flicker (Eq. 9 of gain_stability.md)
+    fl_sel = (ms * TAU0 >= 1.5) & (ms * TAU0 <= 7.0)
+    for name in ("input 1", "input 2", "ratio"):
+        q = hd[name][fl_sel] / curves[name][fl_sel]
+        print(f"  {name}: HDEV / ADEV from 1.5 to 7 s: {q.min():.3f} to {q.max():.3f} (median {np.median(q):.3f}); "
+              f"flicker gives 0.901, white noise 1")
+    # the two inputs' correlation at each tau from the ratio's deviation: sigma_r^2 = s1^2 + s2^2 - 2 c s1 s2 (Eq. 10 of
     # gain_stability.md)
     for tau_q in [q for q in (1.1, 10.0, 100.0, 1000.0) if q <= ms[-1] * TAU0 * 1.05]:
         k = int(np.argmin(np.abs(ms * TAU0 - tau_q)))
@@ -455,7 +522,7 @@ def main():
         print(f"  68 % interval at tau = {m * TAU0:.1f} s (flicker edf {edf_flicker(n + 1, int(m)):.1f}): "
               f"{lo:.2f} to {hi:.2f} times the value")
     D = abs(drift["common mode"])
-    print(f"  common drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 7 of gain_stability.md): " + ", ".join(
+    print(f"  common drift as an Allan deviation, |D| tau / sqrt(2) (Eq. 8 of gain_stability.md): " + ", ".join(
         f"{D * tau / math.sqrt(2) * 1e6:.2f} ppm at {tau:g} s" for tau in (1, 10, 100)))
     for c, name in ((1, "input 1, drift removed"), (2, "input 2, drift removed")):
         sig = float(np.interp(math.log(2.0), np.log(ms * TAU0), curves[name]))
@@ -532,32 +599,65 @@ def main():
         return [(float(fb[i]), float(sb[i] / med)) for i in sorted(pk, key=lambda i: -sb[i])[:4]]
 
     h1_1 = float(np.interp(math.log(2.0), np.log(ms * TAU0), curves["input 1, drift removed"])) ** 2 / (2 * math.log(2))
-    track = []  # (block centre in s of the record, frequency, amplitude in rad) of phase 1's peaks
+    # The two lines of phase 1: in each block the strongest peak from 7.5 to 10 mHz is the lower line and the strongest
+    # from 10 to 20 mHz the upper one (in the records so far neither crosses 10 mHz); other peaks are listed only. At
+    # each line's frequency the sinusoid of phase 2 is fitted as well, against the rms amplitude sqrt(2 S / T) that
+    # phase 2's own noise gives (S: the median of its Welch spectrum from 5 to 20 mHz, T = 1200 s).
+    BANDS = ((0.0075, 0.010, "lower"), (0.010, 0.020, "upper"))
+    f2w, p2w = welch(TH[2], fs=1 / TAU0, nperseg=min(16384, n), window="hann", detrend="linear")
+    s2_med = float(np.median(p2w[(f2w >= 0.005) & (f2w <= 0.020)]))
+    noise2 = math.sqrt(2 * s2_med / BLOCK)
+    track = []  # (block centre in s of the record, frequency, amplitude of phase 1, band 0 lower / 1 upper / 2 other)
+    lines_tab = {name: [] for _, _, name in BANDS}  # (centre, frequency, phase 1 amp, phase 2 amp, level 1 amp)
     print(f"  blocks of {BLOCK:.0f} s every {STEP:.0f} s: peaks of the phase between 5 and 20 mHz above 4 times the "
           f"band's median (frequency, height over the median, least-squares amplitude); at phase 1's peaks also the "
-          f"amplitude of level 1's sinusoid")
+          f"amplitude of level 1's and of phase 2's sinusoid at that frequency")
     for s0 in np.arange(0.0, tr0[-1] - BLOCK + TAU0, STEP):
         sel = (tr0 >= s0) & (tr0 < s0 + BLOCK)
         tt = tr0[sel]
         p1 = block_peaks(tt, TH[1][sel])
         p2 = block_peaks(tt, TH[2][sel])
+        taken = set()
+        for bi, (lo_, hi_, name) in enumerate(BANDS):
+            inb = [(fq, h) for fq, h in p1 if lo_ <= fq < hi_]
+            if inb:
+                fq = max(inb, key=lambda q: q[1])[0]
+                taken.add(fq)
+                a1_ = sine_amp(tt, TH[1][sel], fq)
+                lines_tab[name].append((s0 + BLOCK / 2, fq, a1_, sine_amp(tt, TH[2][sel], fq),
+                                        sine_amp(tt, Y[1][sel], fq)))
+                track.append((s0 + BLOCK / 2, fq, a1_, bi))
         for fq, _ in p1:
-            track.append((s0 + BLOCK / 2, fq, sine_amp(tt, TH[1][sel], fq)))
+            if fq not in taken:
+                track.append((s0 + BLOCK / 2, fq, sine_amp(tt, TH[1][sel], fq), 2))
         print(f"    {s0:5.0f} to {s0 + BLOCK:5.0f} s of the record: phase 1 " + ("; ".join(
             f"{fq * 1e3:.2f} mHz x{h:.0f} {sine_amp(tt, TH[1][sel], fq) * 1e9:.0f} nrad (level 1 "
-            f"{sine_amp(tt, Y[1][sel], fq) * 1e9:.0f} ppb)" for fq, h in p1) or "none") + " | phase 2 " + ("; ".join(
+            f"{sine_amp(tt, Y[1][sel], fq) * 1e9:.0f} ppb, phase 2 {sine_amp(tt, TH[2][sel], fq) * 1e9:.0f} nrad)"
+            for fq, h in p1) or "none") + " | phase 2 " + ("; ".join(
             f"{fq * 1e3:.2f} mHz x{h:.0f} {sine_amp(tt, TH[2][sel], fq) * 1e9:.0f} nrad" for fq, h in p2) or "none"))
-    track = np.array(track)
-    for lo_, hi_, name in ((0.0085, 0.0095, "the steady line near 9 mHz"),
-                           (0.0095, 0.020, "the moving line above 9.5 mHz")):
-        sel = (track[:, 1] >= lo_) & (track[:, 1] < hi_)
-        if sel.any():
-            print(f"  {name}: in {int(sel.sum())} blocks, {track[sel, 1].min() * 1e3:.2f} to "
-                  f"{track[sel, 1].max() * 1e3:.2f} mHz (periods {1 / track[sel, 1].max():.0f} to "
-                  f"{1 / track[sel, 1].min():.0f} s; {track[sel, 1].min() / f_ref * 1e6:.1f} to "
-                  f"{track[sel, 1].max() / f_ref * 1e6:.1f} ppm of the reference), amplitude "
-                  f"{track[sel, 2].min() * 1e9:.0f} to {track[sel, 2].max() * 1e9:.0f} nrad, as a signal added to "
-                  f"input 1 {track[sel, 2].min() * R[1].mean():.2e} to {track[sel, 2].max() * R[1].mean():.2e} FS rms")
+    track = np.array(track) if track else np.zeros((0, 4))
+    print(f"  phase 2's noise alone gives a fitted sinusoid of rms amplitude sqrt(2 S / T) = {noise2 * 1e9:.1f} nrad "
+          f"over {BLOCK:.0f} s (S = {s2_med:.2e} rad^2/Hz, the median of its spectrum from 5 to 20 mHz)")
+    for lo_, hi_, name in BANDS:
+        tab = np.array(lines_tab[name])
+        if len(tab) == 0:
+            print(f"  the {name} line ({lo_ * 1e3:.1f} to {hi_ * 1e3:.1f} mHz): not found")
+            continue
+        slope = np.polyfit(tab[:, 0] / 3600.0, tab[:, 1] * 1e3, 1)[0] if len(tab) > 2 else float("nan")
+        fs_ratio = np.median(tab[:, 3] * R[2].mean() / (tab[:, 2] * R[1].mean()))
+        print(f"  the {name} line ({lo_ * 1e3:.1f} to {hi_ * 1e3:.1f} mHz): in {len(tab)} blocks; first "
+              f"{tab[0, 1] * 1e3:.2f} mHz, last {tab[-1, 1] * 1e3:.2f} mHz, {tab[:, 1].min() * 1e3:.2f} to "
+              f"{tab[:, 1].max() * 1e3:.2f} mHz (periods {1 / tab[:, 1].max():.0f} to {1 / tab[:, 1].min():.0f} s; "
+              f"{tab[:, 1].min() / f_ref * 1e6:.1f} to {tab[:, 1].max() / f_ref * 1e6:.1f} ppm of the reference); "
+              f"straight line through the frequencies {slope:+.3f} mHz/h")
+        print(f"     phase 1 amplitude {tab[:, 2].min() * 1e9:.0f} to {tab[:, 2].max() * 1e9:.0f} nrad (median "
+              f"{np.median(tab[:, 2]) * 1e9:.0f}), as a signal added to input 1 {tab[:, 2].min() * R[1].mean():.2e} to "
+              f"{tab[:, 2].max() * R[1].mean():.2e} FS rms; phase 2 at the same frequency {tab[:, 3].min() * 1e9:.0f} "
+              f"to {tab[:, 3].max() * 1e9:.0f} nrad (median {np.median(tab[:, 3]) * 1e9:.0f}, "
+              f"{np.mean(tab[:, 3] > 2 * noise2) * 100:.0f} % of blocks above twice its noise), as a signal added to "
+              f"input 2 {np.median(tab[:, 3]) * R[2].mean():.2e} FS rms at the median, {fs_ratio:.2f} of input 1's "
+              f"in FS (median of the blocks); level 1 at the same frequency {np.median(tab[:, 4]) * 1e9:.0f} ppb "
+              f"(median)")
     # what a sinusoid fitted to the level finds from its flicker alone: over a block of length T, each of the cosine
     # and sine coefficients scatters by sqrt(S / T) with the one-sided spectrum S = h_-1 / f, so the amplitude has the
     # rms sqrt(2 S / T)
@@ -717,17 +817,23 @@ def main():
         axk.yaxis.set_major_formatter(LogFormatterMathtext())
         axk.yaxis.set_minor_formatter(NullFormatter())
     a1.set_title("(a)", loc="left")
-    hm, = a2.plot(track[:, 0], track[:, 1] * 1e3, ls="none", marker="o", ms=3.5, color=C1,
-                  label="Peaks of input 1's phase")
+    a2.axhline(10.0, color=COLORS["annotation"], lw=0.8, ls=":", zorder=0)
+    lo_sel, up_sel, ot_sel = (track[:, 3] == 0), (track[:, 3] == 1), (track[:, 3] == 2)
+    hlo, = a2.plot(track[lo_sel, 0], track[lo_sel, 1] * 1e3, ls="none", marker="o", ms=3.5, color=C1,
+                   label="Lower line, input 1")
+    hup, = a2.plot(track[up_sel, 0], track[up_sel, 1] * 1e3, ls="none", marker="o", ms=3.5, mfc="white",
+                   mec=C1, mew=1.0, label="Upper line, input 1")
+    hot, = a2.plot(track[ot_sel, 0], track[ot_sel, 1] * 1e3, ls="none", marker=".", ms=3.0,
+                   color=COLORS["grey_accent"], label="Other peaks, input 1")
     a2.set_xlim(0, span_s)
     a2.set_ylim(5, 20)
     a2.set_xlabel(r"Centre of the 1200 s block, $t$ (s)")
     a2.set_ylabel("Frequency of the line (mHz)")
     a2.set_title("(b)", loc="left")
-    add_notes(nax, hs + [hm], [lab1, lab2, hm.get_label()], [
+    add_notes(nax, hs + [hlo, hup, hot], [lab1, lab2, hlo.get_label(), hup.get_label(), hot.get_label()], [
         "(a) Welch, Hann window,", f"16384 frames ({16384 * TAU0 / 60:.0f} min)",
         "(b) periodogram peaks from", "5 to 20 mHz above 4 times", "the band's median, blocks of",
-        "1200 s every 600 s"])
+        "1200 s every 600 s; the", "strongest from 7.5 to 10 mHz", "and from 10 to 20 mHz", "(dotted: 10 mHz)"])
     export(fig, "framework_lockin_stab_line")
 
     print("\nFAILED: " + ", ".join(FAILED) if FAILED else "\nAll checks passed.")

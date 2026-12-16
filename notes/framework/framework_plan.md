@@ -10531,8 +10531,8 @@ position change, but not when only the plot's width does.
 ## 53. The gain stability of a loopback, measured with the lock-in
 
 The method of this section moved to `gain_stability.md`, which applies it to a newer record; the section's records and
-results were removed. Its Eqs. (217) to (227) are that note's Eqs. (1) to (11); its Table 106 and Figures 148 to 150c
-have no successor.
+results were removed. Its Eqs. (217) to (222) are that note's Eqs. (1) to (6), and its Eqs. (223) to (227) the note's
+Eqs. (8) to (12); its Table 106 and Figures 148 to 150c have no successor.
 
 ## 54. The lock-in history behind Save CSV, kept on disk
 
@@ -11622,7 +11622,7 @@ output converted at $t$, and the input samples it a path delay $\tau_a$ later at
 the difference $\tau_c(t) - \tau_c(t + \tau_a)$, whose spectrum is the clock's times $4\sin^2(\pi f \tau_a)$: small at
 every offset $f$ well below $1/(\pi\tau_a)$, which for an analog path of a few microseconds is a hundred kilohertz or
 more. `gain_stability.md`, Section 5, measured such a loopback through a Topping E2x2: the phase of its microphone
-input held to 73 nrad, 11.6 ps, at 0.9 s. The skirt
+input held to 74 nrad, 11.7 ps, at 0.8 s. The skirt
 seen in loopbacks is therefore the window's. For a tone at $-1$ dBFS, 19 dB above Table 122's, SciPy's flat top leaves
 $-103.5$ dBFS per bin 300 to 500 Hz above a 1 kHz tone and $-130.0$ dBFS from 10 to 12 kHz, flickering, where HFT144D
 leaves $-171.2$ dBFS beside the tone and the float32 floor beyond. The test on any spectrum is to switch the window to
