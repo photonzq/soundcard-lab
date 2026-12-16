@@ -47,7 +47,8 @@ main.meters-main { flex-direction: column; overflow: hidden; }
 .trend { flex: none; }
 .trend-body { display: flex; flex-direction: column; gap: 8px; height: 36vh; min-height: 220px; margin-top: 8px; }
 .trend-tools { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
-#mt-tr-info { flex: 1 0 100%; min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The trend's replies (mt-tr-info, such as "Nothing to save yet.") sit in its plot's heading, left of the zoom
+   buttons, cut with an ellipsis, so that they take no line of their own under the tools (plan Section 55.5). */
 /* Room for the six traces' chips on two rows, kept while fewer are listed, so that the plot below does not move as
    traces come and go (ui_audit.md, MTR-11). */
 .trend-list { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; align-content: flex-start;
@@ -88,12 +89,15 @@ main.meters-main { flex-direction: column; overflow: hidden; }
    row's others; the group fills the rest of its line. The status has room of its own, two lines of 16 px (what is
    kept; the gateway's reason when it cannot write), at least 24 characters wide and sized without its text (contain),
    cut with an ellipsis and whole on hover, so that no message moves a control; in a window too narrow for the group
-   the status goes under the controls (plan Section 55.5). */
+   the status goes under the controls. Its 32 px overhang the 26 px buttons by 3 px above and below (margin -3 px), so
+   that the row is no taller than its buttons and the trace list follows it at the usual gap (plan Section 55.5). */
 .mt-log-group { gap: 4px 12px; flex: 1 1 auto; flex-wrap: wrap; }
 #mt-log-rec { min-width: 6.6em; }  /* as wide as Start saving, the longer label, so Stop saving moves nothing (Section 56) */
 #mt-log-h { width: 9ch; }
-#mt-log-status { flex: 1 1 24ch; min-width: 24ch; contain: inline-size; display: flex; flex-direction: column; }
-#mt-log-info, #mt-log-err { min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mt-log-status { flex: 1 1 24ch; min-width: 24ch; contain: inline-size; display: flex; flex-direction: column;
+    margin: -3px 0; }
+#mt-log-info, #mt-log-err { height: 16px; line-height: 16px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -188,10 +192,9 @@ main.meters-main { flex-direction: column; overflow: hidden; }
                             <input id="mt-log-h" type="number" min="0.01" max="1000" step="any" value="10" title="How long the gateway keeps its log behind Save CSV, in hours, from 0.01 to 1000; 10 when the gateway starts"></span>
                         <span id="mt-log-status"><span id="mt-log-info" class="small value"></span>
                             <span id="mt-log-err" class="small status-warning"></span></span></span>
-                    <span id="mt-tr-info" class="small value" role="status"></span>
                 </div>
                 <div id="mt-tr-list" class="trend-list small"></div>
-                <div class="plot-head"></div>
+                <div class="plot-head"><span id="mt-tr-info" class="small value shrink" role="status"></span></div>
                 <canvas id="mt-tr-plot"></canvas>
             </div>
         </details>

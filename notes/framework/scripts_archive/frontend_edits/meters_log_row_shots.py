@@ -124,6 +124,35 @@ async def run(port, cdp_port, widths):
                 path = OUT / f"meters_log_row_{w}_{name}.png"
                 path.write_bytes(base64.b64decode(r["data"]))
                 print(f"   screenshot {path}")
+                if name == "not_saving":  # the whole trend panel once per width, its plot's heading included
+                    gap = await cdp.js("(() => { const t = document.querySelector('.trend .trend-tools')"
+                                       ".getBoundingClientRect(), l = document.getElementById('mt-tr-list')"
+                                       ".getBoundingClientRect(), b = [...document.querySelectorAll('.trend .trend-tools "
+                                       "button')].map(e => e.getBoundingClientRect().bottom); return JSON.stringify("
+                                       "{buttonsBottom: Math.max(...b), toolsBottom: t.bottom, listTop: l.top}); })()")
+                    print(f"   the row's buttons, the tools' bottom and the trace list's top (px): {gap}")
+                    sec = json.loads(await cdp.js("JSON.stringify((r => [r.left, r.top, r.width, r.height])("
+                                                  "document.querySelector('section.trend').getBoundingClientRect()))"))
+                    r = await cdp.call("Page.captureScreenshot", format="png",
+                                       clip={"x": 0, "y": sec[1], "width": w, "height": sec[3], "scale": 1})
+                    path = OUT / f"meters_trend_panel_{w}.png"
+                    path.write_bytes(base64.b64decode(r["data"]))
+                    print(f"   screenshot {path}")
+                    # a reply of the trend in its plot's heading: the plot and the zoom buttons must not move
+                    where = ("JSON.stringify({plot: document.getElementById('mt-tr-plot').getBoundingClientRect().top, "
+                             "zoom: document.getElementById('mt-tr-plot-zoom').getBoundingClientRect().left, "
+                             "info: (r => [r.left, r.top, r.width, r.height])(document.getElementById('mt-tr-info')"
+                             ".getBoundingClientRect())})")
+                    before = await cdp.js(where)
+                    await cdp.js("trendSay('The plot has two axes, in dBFS and V; remove the traces of one first.'), true")
+                    after = await cdp.js(where)
+                    print(f"   a reply in the plot's heading: without {before}, with {after}")
+                    r = await cdp.call("Page.captureScreenshot", format="png",
+                                       clip={"x": 0, "y": sec[1], "width": w, "height": sec[3], "scale": 1})
+                    path = OUT / f"meters_trend_panel_{w}_reply.png"
+                    path.write_bytes(base64.b64decode(r["data"]))
+                    print(f"   screenshot {path}")
+                    await cdp.js("trendSay(''), true")
         print("page errors:", [e for e in cdp.errors if "WebSocket" not in e and "ERR_CONNECTION" not in e] or "none")
         task.cancel()
         await ws.close()

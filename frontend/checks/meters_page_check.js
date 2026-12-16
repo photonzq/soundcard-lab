@@ -1399,8 +1399,12 @@ const toolAt = id => toolsHtml.indexOf(`id="${id}"`);
 check("the log's length and its two status lines follow Clear CSV in the trend's tools, no folding box (1 = yes)",
       toolAt("mt-log-clear") > 0 && toolAt("mt-log-clear") < toolAt("mt-log-h") &&
       toolAt("mt-log-h") < toolAt("mt-log-info") && toolAt("mt-log-info") < toolAt("mt-log-err") &&
-      toolAt("mt-log-err") < toolAt("mt-tr-info") && !toolsHtml.includes("<details") &&
-      !pageHtml.includes("mt-log-box") && !pageHtml.includes("mt-log-sum") ? 1 : 0, 1, 0);
+      !toolsHtml.includes("<details") && !pageHtml.includes("mt-log-box") && !pageHtml.includes("mt-log-sum") ? 1 : 0,
+      1, 0);
+check("  the trend's replies in its plot's heading, not on a line of their own under the tools (1 = yes)",
+      toolAt("mt-tr-info") === -1 &&
+      /<div class="plot-head"><span id="mt-tr-info"[^>]*><\/span><\/div>\s*<canvas id="mt-tr-plot">/.test(pageHtml) ? 1 : 0,
+      1, 0);
 const logState = over => ({type: "state", status: "engine running", level: "ok",
                            meters_log: Object.assign({seconds: 36000, kept: 1234, bytes: 5.2e6, traces: 1, error: ""},
                                                      over || {})});

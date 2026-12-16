@@ -10877,7 +10877,10 @@ with a line of its own under it for the gateway's reason when it cannot write. T
 for Save CSV", under the tools; the user asked for them beside Clear CSV. Start saving, Save CSV, Clear CSV and the
 entry wrap to a new line together, so that the entry and the status stay right of Clear CSV in any window wide enough
 for the group (in a narrower one the status goes under the controls), and the status keeps two lines of 16 px of its
-own, cut with an ellipsis and whole on hover, so that no message moves a control. Start saving is as wide as its longer
+own, cut with an ellipsis and whole on hover, so that no message moves a control. The row is no taller than its buttons,
+so that when it fits on one line the trace list follows it at the panel's usual gap of 8 px: the status's two lines
+overhang the buttons by 3 px above and below, and the trend's replies (such as "Nothing to save yet.") moved from a line
+of their own under the row to the trend plot's heading, left of its zoom buttons. Start saving is as wide as its longer
 label, no wider. Save CSV stays a button and does not become a link like the Lock-in page's: when the log holds nothing
 or cannot be written it writes the hour the page holds, and under physical units its address carries the page's
 conversions, both made by the page's script. Next to Save CSV, Clear CSV asks "Delete the gateway's log behind the

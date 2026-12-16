@@ -4540,14 +4540,15 @@ panel's "Add to trend" button, and removed with the "×" beside its name, titled
 with the "×" in its head and set with the Settings glyph (U+E713, titled "Settings") beside it. The plot takes at most
 six traces, in the six colours of Section 9 (`--ch1` to `--ch4`, `--cross` and `--marker`), on at most two vertical
 axes, one per unit, the first unit's on the left; it refuses a trace that would need a third unit, a seventh trace, or
-one already plotted, and says why. Each trace keeps the values of the last hour, stamped with the browser's clock when
-their message arrived: the engine's readings once per meters message, those from `readout` five times a second, whether
-or not the main page's traces have moved on. The plot shows the last 30 s, 1 min, 5 min, 15 min or 1 h; where several
-values fall in one pixel column it draws their lowest and highest, and a missing value leaves a gap. Clear empties the
-plot's values, after asking; Save CSV downloads the gateway's log of the trend's traces (Section 19.5), one row per
-value in time order (`time_utc`, `seconds` from the first value, the trace in words, `value`, `unit`), or, from a
-gateway without the log, writes the hour the page holds as a file from the browser. The traces and the span are kept with the panels in local
-storage, the values are not. With nothing stored, the plot shows the rms value and $L_\mathrm{AF}$ of channel 1.
+one already plotted, and says why in the plot's heading, left of its zoom buttons. Each trace keeps the values of the
+last hour, stamped with the browser's clock when their message arrived: the engine's readings once per meters message,
+those from `readout` five times a second, whether or not the main page's traces have moved on. The plot shows the last
+30 s, 1 min, 5 min, 15 min or 1 h; where several values fall in one pixel column it draws their lowest and highest, and
+a missing value leaves a gap. Clear empties the plot's values, after asking; Save CSV downloads the gateway's log of the
+trend's traces (Section 19.5), one row per value in time order (`time_utc`, `seconds` from the first value, the trace in
+words, `value`, `unit`), or, from a gateway without the log, writes the hour the page holds as a file from the browser.
+The traces and the span are kept with the panels in local storage, the values are not. With nothing stored, the plot
+shows the rms value and $L_\mathrm{AF}$ of channel 1.
 
 A reading from `readout` without a value shows "-" with the reason as its number's title (connecting, the gateway not
 reachable, no measurement yet or none since a time, no spectrum or trace or channel in the main page's measurements, a
