@@ -3285,10 +3285,25 @@ function crosshair(P) {
     c.restore();
 }
 
+// The cursor readouts in the strip above each plot area (interfaces.md, Section 9.2), which holds only the y unit at
+// its left (Plot.frame records where it ends): from READOUT_GAP right of the unit to the plot area's right edge, so
+// that nothing runs into them; the marks over the plot ("zoomed", "held", no data) lie below the strip, and the right
+// margin's colour bar and Save CSV beyond its end. The line is the strip's height less the 5 px above the plot area,
+// so that its text stands level with the unit's.
+const READOUT_GAP = 12;  // px between the y unit and the readout
+function placeReadout(P, out) {
+    const c = P.canvas, left = (P.yUnitRight ?? P.m.l) + READOUT_GAP, s = out.style;
+    s.left = ((c.offsetLeft || 0) + left) + "px";
+    s.top = (c.offsetTop || 0) + "px";
+    s.width = Math.max(0, P.m.l + P.pw - left) + "px";
+    s.height = s.lineHeight = Math.max(0, P.m.t - 5) + "px";
+}
+
 function scopeCursor() {
     const out = $("scope-cursor");
     if (!hover || hover.plot !== "scope" || !scopeMap) { out.innerHTML = ""; return; }
     const P = scopePlot, {x0, span, ymin, ymax, xs, xUnit, yp} = scopeMap;
+    placeReadout(P, out);
     crosshair(P);
     const t = x0 + (hover.x - P.m.l) / P.pw * span, v = ymax - (hover.y - P.m.t) / P.ph * (ymax - ymin);
     // The time takes its decimals from the span (fixed for one span), the values four decimals of full scale, or as
@@ -3324,6 +3339,7 @@ function specCursor() {
     const out = $("spec-cursor");
     if (!hover || hover.plot !== "spectrum" || !specMap) { out.innerHTML = ""; return; }
     const P = specPlot, {ax, top, bottom, rows} = specMap;
+    placeReadout(P, out);
     crosshair(P);
     const fr = ax.at((hover.x - P.m.l) / P.pw), db = top - (hover.y - P.m.t) / P.ph * (top - bottom);
     const axisUnit = commonUnit(rows);
@@ -3347,6 +3363,7 @@ function sgCursor() {
     const out = $("sgram-cursor");
     if (!hover || hover.plot !== "spectrogram" || !sgMap) { out.innerHTML = ""; return; }
     const P = sgramPlot, {waterfall, ax, span} = sgMap;
+    placeReadout(P, out);
     crosshair(P);
     const u = waterfall ? (hover.x - P.m.l) / P.pw : 1 - (hover.y - P.m.t) / P.ph;
     const age = (waterfall ? (hover.y - P.m.t) / P.ph : 1 - (hover.x - P.m.l) / P.pw) * span;

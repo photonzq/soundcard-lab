@@ -325,6 +325,9 @@ body.splitter-dragging { cursor: col-resize; user-select: none; }
    is cut with an ellipsis instead of pushing a second line, which would shrink the plot as the pointer enters it. */
 .plot-head > * { white-space: nowrap; }
 .plot-head > .cursor-readout, .plot-head > .shrink { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* an empty part of a heading that takes its free room, so that what follows sits at the right (the main page's scope,
+   whose cursor readout is above its plot area) */
+.plot-head > .grow { flex: 1 1 0; }
 
 /* Scale controls in a plot's heading (interfaces.md, Section 9.2): the axis's letter, the browser's own buttons "-" and
    "+" around the value in force in its fixed-width box, and Auto for a y axis. They sit at the right, before the window

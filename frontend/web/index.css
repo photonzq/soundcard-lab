@@ -115,25 +115,25 @@ dialog.ic-dialog {
 .plot-head > #sgram-info { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The spectrum's right margin, as wide as the spectrogram's colour bar so that the two frequency axes line up, holds
    Save CSV and the FFT's lines, one word or value a line (interfaces.md, Section 9.2); app.js places the column over
-   the canvas (placeSpecSide). A minimized panel shows its heading alone. */
-#spectrum-panel { position: relative; }
+   the canvas (placeSpecSide). A minimized panel shows its heading alone. The three plots' panels hold their cursor
+   readouts in the same way (below). */
+#scope-panel, #spectrum-panel, #spectrogram-panel { position: relative; }
 .plot-side { position: absolute; display: flex; flex-direction: column; gap: 6px; white-space: nowrap; }
 /* each word over its value, the pairs (points and the length, ENBW and the noise bandwidth) 6 px apart, as the link */
 .plot-side .value { display: flex; flex-direction: column; gap: 6px; }
 /* a line wider than the column (a wider system font, as on Linux) is cut with an ellipsis; the column's title has it */
 .plot-side > a, .plot-side .value > div > div { overflow: hidden; text-overflow: ellipsis; }
 .panel.minimized .plot-side { display: none; }
-/* The spectrum's cursor readout in smaller figures than the heading's other small text, so that two inputs fit; while
-   it shows, the empty slot of the "filtered" mark gives it its room too (a shown mark stays). */
-#spec-cursor { font-size: 11px; }
-#spectrum-panel .plot-head:has(.cursor-readout:not(:empty)) > .filtered-mark.slot-hidden { display: none; }
+/* The cursor readouts in the strip above each plot area, right of its y unit (interfaces.md, Section 9.2), placed over
+   the canvas by app.js (placeReadout): one line in 11 px figures, cut with an ellipsis at the plot area's right edge;
+   nothing else is drawn in that strip, and the readout stays out of the pointer's way. A minimized panel shows its
+   heading alone. */
+.plot > .cursor-readout { position: absolute; font-size: 11px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; pointer-events: none; }
+.panel.minimized > .cursor-readout { display: none; }
 /* The vertical range's box keeps its 9 characters; a longer text ("±0.002 V or FS") is cut there, its text in its
    title, rather than run over the + button (MAIN-20). */
 #scope-y-val { overflow: hidden; text-overflow: ellipsis; }
-
-/* Give cursor readings the summary's space while the pointer is over a trace. */
-.plot-head:has(.spectral-scales) > .cursor-readout:empty { display: none; }
-.plot-head:has(.cursor-readout:not(:empty)) > #sgram-info { display: none; }
 
 /* On narrow panels the scales form a second row below the title and window buttons. */
 .plots > .plot { container-type: inline-size; }
@@ -141,7 +141,6 @@ dialog.ic-dialog {
     .plot-head { flex-wrap: wrap; }
     .plot-head > .scales { order: 1; flex: 0 0 100%; flex-wrap: wrap; }
     .plot-head > :is(#sgram-info, #scope-info, #scope-persist) { flex: 1 1 0; }
-    .plot-head > .cursor-readout:empty { display: none; }
 }
 /* The averaging's and the cross-spectrum's summaries: one line of fixed width, cut with an ellipsis, their text in
    their titles, so that their information icon stays where it is as the numbers change (MAIN-5). */

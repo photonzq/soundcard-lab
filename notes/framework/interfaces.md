@@ -842,14 +842,14 @@ On the scope and spectrum page:
   (the scope's span and trigger mode, the spectrum's FFT length and window, the tone's state, the sources
   playing, the engine's status). Display, Scope and Spectrum start open, the others folded; the Input panel still
   opens by itself when Windows applies an effect (Section 17.3).
-- A pointer over a plot draws a crosshair and puts a readout beside the plot's title, read through the same axis
-  mapping the plot was drawn with: on the scope the time, the value under the pointer and each channel's sample at
-  that time (or the minimum and maximum of the pixel column); on the spectrum the frequency, the level under the
-  pointer and each row's level in the nearest bin; on the spectrogram the frequency, the time before the newest
-  row and the level of that bin in that row. The spectrum's readout is set in 11 px figures, a pixel smaller than
-  the heading's other small text, and while it shows, the empty slot of the "filtered" mark gives it room (a mark
-  that is shown stays). With the side panel at its 320 px, its two inputs fit from a window about 1440 px wide (427 px
-  of room for 380 px of text); at 1280 px it has 267 px and is cut.
+- A pointer over a plot draws a crosshair and puts a readout in the strip above the plot area, right of the y unit
+  (Section 9.2), read through the same axis mapping the plot was drawn with: on the scope the time, the value under
+  the pointer and each channel's sample at that time (or the minimum and maximum of the pixel column); on the
+  spectrum the frequency, the level under the pointer and each row's level in the nearest bin; on the spectrogram the
+  frequency, the time before the newest row and the level of that bin in that row. The readouts are set in 11 px
+  figures. Above the plot area they have the plot's width less the unit: with the side panel at its 320 px, 754 px on
+  the spectrum at a window 1280 px wide, where in the heading they had 168 px and two inputs (380 px of text) were
+  cut; the headings keep their own lines, the spectrogram's while the pointer is over it too.
 - Minimized and maximized plots, and plots closed with the Show boxes, are kept across reloads.
 - The scope's heading holds its run state in a slot 13 em wide whatever it says, cut only where the heading is out of
   room, its text as title; while persistence is on, its count stands in a box of its own ("persistence of 1234 traces",
@@ -1876,7 +1876,8 @@ The layout keeps its parts usable in a 1280 × 720 window (usability review, Sec
 180 px tall with its padding, and the column of plots scrolls when they do not fit, so that a plot never shrinks to a
 sliver; three plots still fit a 720 px window. The plot helpers thin their grid labels: a y label is drawn only 16 px or
 more from the last one, an x label only where it clears the last by 6 px; the grid lines stay. A plot's heading stays on
-one line, a cursor readout that does not fit being cut with an ellipsis rather than pushing a second line, and the main
+one line, a cursor readout in a heading that does not fit being cut with an ellipsis rather than pushing a second line
+(the main page's readouts sit above their plot areas, Section 9.2), and the main
 page sends the scope's settings on a resize only when the scope's width changes. The header is one row (Section 8.3):
 it wraps whole items only when the window is too narrow for it, and no status, badge or reply changes the header's
 height or moves the links, the acquisition summary's text, Settings, the output indicator or Stop output. The Files
@@ -2031,7 +2032,13 @@ the highest available bottom. On narrow plots the controls sit below the title a
    noise bandwidth, or with the RTA on "bands" over their width and "points" over the length, and "triggered" last.
    The column's title is the whole line with the bin width; a line too wide for the column, as a wider system font
    may make one, is cut with an ellipsis. `placeSpecSide` in `app.js` places the column at each resize of the canvas,
-   and a minimized panel hides it.
+   and a minimized panel hides it. The strip above each plot area holds only the y unit at its left (`Plot.frame`
+   records where it ends, `yUnitRight`): the "zoomed", "held" and no-data marks lie inside the plot area, and the
+   spectrogram's colour bar and the spectrum's Save CSV in the right margin. On the main page the cursor readouts go
+   there (`placeReadout` in `app.js`, each time a readout is written): from 12 px right of the unit to the plot area's
+   right edge, the strip's height less the 5 px above the plot area, their text level with the unit's, one line cut
+   with an ellipsis, letting the pointer through; a minimized panel hides them. The scope's heading keeps Save CSV and
+   X-Y at its right with an empty part that takes the free room (`.grow`), which the readout used to fill.
 
 ### 9.3 Descriptions behind information icons
 

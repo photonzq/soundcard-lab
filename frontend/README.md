@@ -198,7 +198,7 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   reply), each only while it has something to say. Folded panels, minimized plots and similar choices are kept across
   reloads (`notes/framework/interfaces.md`, Section 8.3).
 - **Cursor readouts**: the pointer over the scope, the spectrum or the spectrogram shows the coordinates and each
-  trace's value beside the plot's title.
+  trace's value in the strip above the plot area, right of the y unit.
 - **Input** and **Output**, first in the sidebar: a device dropdown each, from the engine's list of endpoints, and a
   mode (input: shared and raw, shared with Windows' processing, or exclusive; output: shared or exclusive), so the
   engine reopens its input or output on another device or in another mode while it runs. Changing the output stops
@@ -795,9 +795,18 @@ serves the main page from `frontend/web` the same way, gives it a made-up state 
 HFT144D, two inputs), and checks the spectrum's right margin (interfaces note, Section 9.2) at 1600, 1440 and 1280 px:
 the column right of the plot area and inside the canvas; each line no wider than the column; Save CSV where a click
 lands on it; "points" over 16384 and "ENBW" over 53.19 Hz, the pairs 6 px apart; and the bin in the column's title.
-With the pointer over the plot, it checks that the cursor readout starts right after the information icon and is not
-cut from 1440 px, and prints its room at 1280 px. It also checks the octave bands (1/3 and 1/24), the triggered
-spectrum, a minimized panel and a maximized one. Screenshots go to `--out DIR`.
+It also checks the octave bands (1/3 and 1/24), the triggered spectrum, a minimized panel and a maximized one.
+Screenshots go to `--out DIR`.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\plot_readouts_render_check.py
+```
+
+serves the main page the same way with made-up traces on the scope, the spectrum and the spectrogram, moves the
+pointer over each at 1600, 1440 and 1280 px, and checks each cursor readout (interfaces note, Section 9.2): in the
+strip above the plot area from 12 px right of the y unit to the plot area's right edge, its text level with the
+unit's, not cut, every canvas pixel under it the backdrop, no element of the page over it, in 11 px figures; and none
+in a minimized panel. Screenshots of each plot's top go to `--out DIR`.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\fra_live_check.py

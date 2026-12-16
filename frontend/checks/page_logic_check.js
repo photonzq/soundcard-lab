@@ -1116,6 +1116,25 @@ check(`spectrogram readout: frequency, time and level ("${sgc}") (1 = yes)`,
       /Hz/.test(sgc) && / s/.test(sgc) && /dBFS/.test(sgc) ? 1 : 0, 1, 0);
 elements.spectrogram.dispatch("pointermove", {clientX: 5, clientY: 5});
 check("outside the plot area: no readout (1 = yes)", elements["sgram-cursor"].textContent === "" ? 1 : 0, 1, 0);
+// The readouts sit after their canvases, not in the headings, and in the strip above each plot area (interfaces.md,
+// Section 9.2): from 12 px right of where Plot.frame says the y unit ends to the plot area's right edge, as tall as the
+// strip less the 5 px above the plot area, at the canvas's top (the stand-in canvas lies at 0, 0).
+for (const [canvas, id] of [["scope", "scope-cursor"], ["spectrum", "spec-cursor"], ["spectrogram", "sgram-cursor"]])
+    check(`${id} after its canvas and in no heading (1 = yes)`,
+          new RegExp(`<canvas id="${canvas}"><\\/canvas>\\s*<span id="${id}" class="small cursor-readout"><\\/span>`)
+              .test(html) && !new RegExp(`<div class="plot-head">[^\\n]*id="${id}"`).test(html) ? 1 : 0, 1, 0);
+for (const [plot, canvas, id, at] of [["scopePlot", "scope", "scope-cursor", {clientX: 400, clientY: 100}],
+                                      ["specPlot", "spectrum", "spec-cursor", {clientX: 400, clientY: 100}],
+                                      ["sgramPlot", "spectrogram", "sgram-cursor", newest]]) {
+    elements[canvas].dispatch("pointermove", at);
+    const g = run(`({u: ${plot}.yUnitRight, l: ${plot}.m.l, pw: ${plot}.pw, t: ${plot}.m.t})`), s = elements[id].style;
+    const want = {left: `${g.u + 12}px`, top: "0px", width: `${Math.max(0, g.l + g.pw - (g.u + 12))}px`,
+                  height: `${g.t - 5}px`};
+    check(`${id} in the strip above the plot area, right of the y unit (left ${s.left}, top ${s.top}, width ${s.width}, ` +
+          `height ${s.height}; the unit ends at ${g.u}; 1 = as computed)`,
+          g.u > g.l && Object.keys(want).every(k => s[k] === want[k]) && s.lineHeight === want.height ? 1 : 0, 1, 0);
+    elements[canvas].dispatch("pointerleave", {});
+}
 
 // ---- the measurements tables in a fixed layout (interfaces.md, Section 9.4) ----------------------------------------
 // A value keeps to MT_NUM (10) characters: its row's decimals, fewer while too long, then scientific notation.
@@ -1874,12 +1893,16 @@ fire("persist");
     check("MAIN-17 (c): the spectrogram's heading line shrinks, cut with an ellipsis (1 = yes)",
           /min-width:\s*0/.test(rule(".plot-head > #sgram-info")) &&
           /text-overflow:\s*ellipsis/.test(rule(".plot-head > #sgram-info")) ? 1 : 0, 1, 0);
-    check("the spectrum's margin column over its panel, its pairs 6 px apart, a line too wide cut with an ellipsis; " +
-          "the spectrum's readout in 11 px figures (1 = yes)",
-          /position:\s*relative/.test(rule("#spectrum-panel")) && /position:\s*absolute/.test(rule(".plot-side")) &&
-          /gap:\s*6px/.test(rule(".plot-side .value")) &&
-          /text-overflow:\s*ellipsis/.test(rule(".plot-side > a, .plot-side .value > div > div")) &&
-          /font-size:\s*11px/.test(rule("#spec-cursor")) ? 1 : 0, 1, 0);
+    check("the spectrum's margin column over its panel, its pairs 6 px apart, a line too wide cut with an ellipsis " +
+          "(1 = yes)",
+          /position:\s*relative/.test(rule("#scope-panel, #spectrum-panel, #spectrogram-panel")) &&
+          /position:\s*absolute/.test(rule(".plot-side")) && /gap:\s*6px/.test(rule(".plot-side .value")) &&
+          /text-overflow:\s*ellipsis/.test(rule(".plot-side > a, .plot-side .value > div > div")) ? 1 : 0, 1, 0);
+    check("the cursor readouts over their panels, one line of 11 px figures cut with an ellipsis, out of the pointer's " +
+          "way, none in a minimized panel (1 = yes)",
+          ["position: absolute", "font-size: 11px", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis",
+           "pointer-events: none"].every(d => rule(".plot > .cursor-readout").includes(d)) &&
+          /display:\s*none/.test(rule(".panel.minimized > .cursor-readout")) ? 1 : 0, 1, 0);
 }
 // MAIN-4: the markup's reserved lines
 {
@@ -2069,7 +2092,7 @@ for (const [name, word] of [["scopePlot", "scope"], ["specPlot", "spectrum"]]) {
 // the spectrum's margin column (interfaces.md, Section 9.2): Save CSV and the FFT's lines out of the heading, after the
 // canvas; the column 64 px wide from 6 px right of the plot area (the 800 px stand-in canvas, its right margin 70 px)
 check("the spectrum's heading holds neither the FFT's line nor Save CSV; both in the margin column after the canvas " +
-      "(1 = yes)", /<canvas id="spectrum"><\/canvas>\s*<div id="spec-side" class="plot-side small"><a id="spec-csv" [^>]*>Save CSV<\/a><div id="spec-info" class="value"><\/div><\/div>/.test(html) &&
+      "(1 = yes)", /<canvas id="spectrum"><\/canvas>\s*<span id="spec-cursor" class="small cursor-readout"><\/span>\s*<div id="spec-side" class="plot-side small"><a id="spec-csv" [^>]*>Save CSV<\/a><div id="spec-info" class="value"><\/div><\/div>/.test(html) &&
       !/<div class="plot-head"><h2>Spectrum<\/h2>[^\n]*id="spec-(info|csv)"/.test(html) ? 1 : 0, 1, 0);
 check(`the margin column placed: left ${elements["spec-side"].style.left}, width ${elements["spec-side"].style.width} ` +
       "(1 = 736px and 64px)", elements["spec-side"].style.left === "736px" && elements["spec-side"].style.width === "64px"

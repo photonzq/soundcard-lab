@@ -216,6 +216,11 @@ class Plot {
                        ["t", xUnit, this.m.l + this.pw, this.m.t + this.ph + 18, "right", "top"]];
         if (this.keepAxes) this.paintMargins(units);
         else for (const op of units) this.marginDraw(op);
+        // where the y unit ends in the strip above the plot area, for what a page puts right of it there (the main
+        // page's cursor readouts; interfaces.md, Section 9.2)
+        c.font = FONT;
+        const tm = yUnit ? c.measureText(yUnit) : null;
+        this.yUnitRight = this.m.l + (tm && tm.width > 0 ? tm.width : 7.2 * String(yUnit || "").length);
         if (this.zoom && this.zoom.zoomed) this.zoomedMark();
     }
 

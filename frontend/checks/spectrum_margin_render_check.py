@@ -1,16 +1,16 @@
-"""The spectrum's right margin and its cursor readout on the main page, in a headless Microsoft Edge (interfaces.md,
+"""The spectrum's right margin on the main page, in a headless Microsoft Edge (interfaces.md,
 Section 9.2), without an engine or a gateway: the page files are served from frontend/web by the static server of
 zoom_render_check.py, whose DevTools client this check also uses.
 
 The spectrum keeps a right margin as wide as the spectrogram's colour bar, so that the two frequency axes line up in
 the waterfall orientation. That margin holds the Save CSV link and the FFT's points and noise bandwidth (ENBW), one
-word or value a line, with the bin width in the column's title; the heading keeps the title and the cursor readout,
-whose text is smaller than the heading's other small text. The page is given a made-up state and spectrum (a
-16384-point FFT at 192 kHz with HFT144D's 4.5386 bins of ENBW, two inputs) through the browser's debugging port.
+word or value a line, with the bin width in the column's title (the cursor readout, in the strip above the plot area,
+has a check of its own, plot_readouts_render_check.py). The page is given a made-up state and spectrum (a 16384-point
+FFT at 192 kHz with HFT144D's 4.5386 bins of ENBW, two inputs) through the browser's debugging port.
 
 At each of three window widths the check finds: the column inside the margin and right of the plot area; each of its
 lines no wider than the column; the link where a click lands on it; the lines points, 16384, ENBW and 53.19 Hz; the
-title with the bin; and, with the pointer over the plot, the readout's two inputs in full, not cut. Then the octave
+title with the bin, all with the pointer over the plot and its readout showing. Then the octave
 bands (1/3 and the narrowest, 1/24), the triggered spectrum, a minimized panel (no column) and a maximized one (the
 column follows the canvas). Each check prints what it found; screenshots of the spectrum's panel go to --out.
 
@@ -54,7 +54,7 @@ SETUP = """(() => {
 })()"""
 
 # What the margin's column and the heading hold, and where: the canvas, the plot area's right edge, the column's box,
-# each line's width against the column's, the element under the link's centre, and the readout's widths and font.
+# each line's width against the column's, the element under the link's centre, and the readout's text.
 LAYOUT = """(() => {
   const P = specPlot, c = P.canvas.getBoundingClientRect();
   const side = document.getElementById('spec-side'), info = document.getElementById('spec-info');
@@ -74,13 +74,7 @@ LAYOUT = """(() => {
           lines, title: info ? info.title : null, link: link ? {box: box(link), href: link.getAttribute('href'),
           text: link.textContent, under} : null,
           inHead: {info: !!(head && head.querySelector('#spec-info')), csv: !!(head && head.querySelector('#spec-csv'))},
-          readout: {text: out.textContent, cw: out.clientWidth, sw: out.scrollWidth,
-                    gap: out.getBoundingClientRect().left - document.getElementById('spec-scale-help-i')
-                                                                       .getBoundingClientRect().right,
-                    font: getComputedStyle(out).fontSize, family: getComputedStyle(out).fontFamily},
-          filtered: (() => { const f = head.querySelector('.filtered-mark');
-                             return {display: getComputedStyle(f).display, hidden: f.classList.contains('slot-hidden')};
-                           })()};
+          readout: out.textContent};
 })()"""
 
 
@@ -145,23 +139,12 @@ async def at_width(cdp, out, width, height):
     column_checks(tag, L, ["points", "16384", "ENBW", "53.19 Hz"])
     check(f"{tag}: the column's title has the bin", bool(L["title"]) and "bin 11.72 Hz" in L["title"],
           json.dumps(L["title"]))
-    r = L["readout"]
-    check(f"{tag}: the readout has both inputs", "Ch 1" in r["text"] and "Ch 2" in r["text"], json.dumps(r["text"]))
-    check_close(f"{tag}: the readout starts right after the information icon (the empty 'filtered' slot gives way), "
-                "px from the icon: its 3 px margin and the heading's 6 px gap", r["gap"], 9, 0.5)
-    if width >= 1440:
-        check(f"{tag}: the readout not cut, px (text width - room, at most 0)", r["sw"] <= r["cw"],
-              f"text {r['sw']} px in {r['cw']} px: {r['text']!r}")
-    else:  # the heading's controls leave too little for two inputs in one line: measured, not judged
-        print(f"  {tag}: the readout {'fits' if r['sw'] <= r['cw'] else 'is cut'}: text {r['sw']} px in "
-              f"{r['cw']} px")
-    print(f"  {tag}: the readout's room {r['cw']} px for its {len(r['text'])} characters at {r['font']}")
     await cdp.shot(out / f"spectrum_{width}.png", "#spectrum-panel")
     return L
 
 
 async def main_page(cdp, base, out, width, height):
-    print("Main page: the spectrum's margin and readout")
+    print("Main page: the spectrum's margin")
     await zr.open_page(cdp, base, "/", "typeof specPlot === 'object' && typeof updateSpecInfo === 'function'")
     await cdp.js(SETUP)
     await settle(cdp, 6)
@@ -169,18 +152,8 @@ async def main_page(cdp, base, out, width, height):
     for w, h in ((width, height), (1440, 900), (1280, 800)):
         L = await at_width(cdp, out, w, h)
         first = first or L
-    check("the readout's font smaller than the heading's other small text (11 px against 12 px)",
-          first["readout"]["font"] == "11px", first["readout"]["font"])
-    check("the readout in the monospaced font as before", "Mono" in first["readout"]["family"] or
-          "Consolas" in first["readout"]["family"], first["readout"]["family"])
     check("Save CSV keeps its address", first["link"] is not None and first["link"]["href"] == "/api/trace/spectrum.csv",
           json.dumps(first["link"])[:120])
-    # an input filter in force: the "filtered" mark shown stays in the heading while the readout shows
-    await cdp.js("document.querySelector('#spectrum-panel .filtered-mark').classList.remove('slot-hidden')")
-    await hover_spectrum(cdp, 0.32)
-    shown = (await layout(cdp))["filtered"]
-    check("a filter in force: the 'filtered' mark stays beside the readout", shown["display"] != "none", json.dumps(shown))
-    await cdp.js("document.querySelector('#spectrum-panel .filtered-mark').classList.add('slot-hidden')")
     await cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
     await settle(cdp, 6)
     # the octave bands: 1/3 and the narrowest, 1/24; no ENBW, as before
