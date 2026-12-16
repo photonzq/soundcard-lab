@@ -1760,9 +1760,12 @@ function drawResponse(due) {
             });
         } else {
             const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
+            // a plot of one trace (the SNR, the coherence) in the colour of the measurement picked last, its square in
+            // the list (the user's choice); the distortion plot's traces keep their own colours, one per harmonic
+            const own = (item.id === "snr" || item.id === "coherence") && last ? cssVar(historyColourVar(last.id)) : null;
             series = rowIndices.map((row, i) => ({
                 f: frequencies, v: (item.id === "snr" ? snrValues(result) : rows[row]) ?? [],  // a row it lacks: none
-                colour: cssVar(TRACES[i]), dash: !distortion && i === 1, hollow: i === 1, swept,
+                colour: own ?? cssVar(TRACES[i]), dash: !distortion && i === 1, hollow: i === 1, swept,
                 label: item.labels ? item.labels[i] : (dual && rowIndices.length > 1 ? "H" + (i + 1) + " " : ""),
             }));
         }

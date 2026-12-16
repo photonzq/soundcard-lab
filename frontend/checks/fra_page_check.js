@@ -45,7 +45,8 @@ function mockContext() {
             if (k === "fillText") return text => { (t.texts = t.texts || []).push(String(text)); };
             return () => {};
         },
-        set(t, k, v) { t[k] = v; return true; },
+        // the stroke colours set, on whatever array the canvas holds now (a check may reset it by assignment)
+        set(t, k, v) { if (k === "strokeStyle") (t.strokes = t.strokes || []).push(String(v)); t[k] = v; return true; },
     });
 }
 
@@ -602,6 +603,28 @@ process.exitCode = failed.length ? 1 : 0;
     elements["fra-snr"].dispatch("pointermove", {offsetX: 1000});
     checkText("SNR: the value at the cursor, one trace with two inputs", $("snr-cursor").textContent,
               "1000.0 Hz, 58.25 dB");
+    // a plot of one trace in the colour of the measurement picked last, its square in the list (the user's choice):
+    // run 6 shown after another measurement, so that it takes the second colour, not the fixed colours' first
+    {
+        const other = vm.runInContext(`(() => {
+            const six = FraHistory.last().id;
+            FraHistory.toggle(six);
+            const other = FraHistory.list().find(e => e.id !== six).id;
+            if (!FraHistory.isShown(other)) FraHistory.toggle(other);
+            FraHistory.toggle(six);
+            return other;
+        })()`, sandbox);
+        const want = vm.runInContext("historyColourVar(FraHistory.last().id)", sandbox);
+        check(`the measurement's colour is not the fixed colours' first (${want}; 1 = not --ch1)`, want !== "--ch1" ? 1 : 0, 1, 0);
+        for (const id of ["snr", "coherence"]) {
+            const ctx = elements["fra-" + id].getContext();
+            ctx.strokes = [];
+            vm.runInContext(`requestDraw.now("${id}")`, sandbox);
+            check(`${id}: its trace in the measurement's colour (${want}; 1 = stroked with it)`,
+                  ctx.strokes.includes(want) ? 1 : 0, 1, 0);
+        }
+        vm.runInContext(`FraHistory.toggle(${other})`, sandbox);  // run 6 shown alone again, picked last
+    }
 
     console.log("the impulse response kept until the new one is here (FRA-12), its numbers in boxes (FRA-16)");
     // the fetch of an impulse's samples answers when the check lets it

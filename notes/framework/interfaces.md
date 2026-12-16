@@ -6718,10 +6718,11 @@ difference as to the magnitude; the group delay is that of the phase difference.
 30.5) applies with Off. The stacked plots span the frequencies of every measurement shown. The coherence, SNR and
 distortion plots, the loop margins and plots, the limit lines' verdict, the result line and the room and harmonic
 results belong to the measurement picked last; the room and harmonic results show only while it is the run they came
-with, and the impulse and its gate stay with the newest impulse. The cursor's readout gives each series at the frequency
-nearest the cursor's on its own frequencies, named by its number (`#3`) when several are shown, then H1 or H2, the unit
-once at the end. The result line names the measurement picked last by its number, "Measurement 3 · …", not by the
-engine's run, which the page no longer shows.
+with, and the impulse and its gate stay with the newest impulse. The SNR and the coherence, one trace each, are drawn in
+that measurement's colour, its square in the list (the user's choice); the distortion plot keeps a colour per harmonic.
+The cursor's readout gives each series at the frequency nearest the cursor's on its own frequencies, named by its number
+(`#3`) when several are shown, then H1 or H2, the unit once at the end. The result line names the measurement picked
+last by its number, "Measurement 3 · …", not by the engine's run, which the page no longer shows.
 
 **The files.** Every file the page saves of a measurement is named by its number N. Save writes the measurement picked
 last as `fra-N.csv` (`fra-N-partial.csv` for a partial result, `fra-N-gated.csv` for an impulse measurement; Section
