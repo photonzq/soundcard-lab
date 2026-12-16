@@ -962,7 +962,9 @@ warning for each (Section 8.1); the ratio window is LIMP's, $|Z|/R$ from 0.01 to
 6. **Where the working calibration is kept, and the set's file as the exchange format.** As built (Section 9.1), the
    measured steps live in the gateway's memory until they are saved as a set. The suggestion is that the gateway also
    writes them, in the set's format, to a file of its own in the data folder after each step measured, cleared or
-   loaded, and reads that file back at its start, so that a restart keeps the steps with their ages. A copy in the
+   loaded, and reads that file back at its start, so that a restart keeps the steps with their ages; the Calibration
+   page's calibration already comes back that way, from `calibration/current.txt` in the data folder
+   (`gateway/src/calibration.cpp`; `framework_plan.md`, Section 86.3, Table 194). A copy in the
    browser's storage is not suggested, for three reasons. The correction is computed in the gateway, which every page
    and browser shares, so a copy in one browser would have to be sent back to the gateway, as Import does now. A
    browser keeps its storage per origin, so `localhost`, `127.0.0.1`, another port or another computer on the network
