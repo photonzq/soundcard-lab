@@ -821,7 +821,9 @@ check("RTA resolution hidden while octave bands are unticked (1 = hidden)", elem
 elements["rta-on"].checked = true;
 fire("rta-on");
 check("ticking octave bands shows the resolution selector (1 = shown)", elements["rta-bands"].hidden ? 0 : 1, 1, 0);
-check("spec-info states 1/3 octave bands (1 = yes)", elements["spec-info"].textContent.includes("1/3 octave bands") ? 1 : 0, 1, 0);
+check("the spectrum's margin states 1/3 octave bands, a pair 'bands' over '1/3 octave', the same in its title (1 = yes)",
+      elements["spec-info"].innerHTML.startsWith("<div><div>bands</div><div>1/3 octave</div></div>") &&
+      elements["spec-info"].title.includes("1/3 octave bands") ? 1 : 0, 1, 0);
 // Deliver a spectrum frame with a 0 dBFS bin at 1 kHz (rect window, enbw = 1) and check the 1 kHz 1/3-octave band.
 const nfftRta = 4096, dfRta = 48000 / nfftRta, k1k = Math.round(1000 / dfRta);
 const specVals = new Float32Array(nfftRta / 2 + 1).fill(-180);
@@ -831,8 +833,9 @@ const b1k = bands.reduce((best, b) => Math.abs(b.fc - 1000) < Math.abs(best.fc -
 check("JS octaveBands: 1 kHz 0 dBFS bin reads 0 dBFS in 1/3-oct band", b1k.db, 0, 0.01);
 elements["rta-bands"].value = "12";
 fire("rta-bands");
-check("changing RTA resolution updates spec-info to 1/12 octave bands (1 = yes)",
-      elements["spec-info"].textContent.includes("1/12 octave bands") ? 1 : 0, 1, 0);
+check("changing RTA resolution updates the spectrum's margin to 1/12 octave bands (1 = yes)",
+      elements["spec-info"].innerHTML.startsWith("<div><div>bands</div><div>1/12 octave</div></div>") &&
+      elements["spec-info"].title.includes("1/12 octave bands") ? 1 : 0, 1, 0);
 elements["rta-on"].checked = false;
 fire("rta-on");
 check("unticking octave bands hides the resolution selector again (1 = hidden)", elements["rta-bands"].hidden ? 1 : 0, 1, 0);
@@ -1004,7 +1007,9 @@ fire("spec-triggered");
 const trigSpecMsg = sent.filter(m => m.type === "spectrum").pop();
 check("ticking trigger with scope sends triggered: true (1 = yes)",
       trigSpecMsg && trigSpecMsg.triggered === true ? 1 : 0, 1, 0);
-check("spec-info notes triggered (1 = yes)", elements["spec-info"].textContent.includes("triggered") ? 1 : 0, 1, 0);
+check("the spectrum's margin notes triggered on a last line of its own, and its title (1 = yes)",
+      elements["spec-info"].innerHTML.endsWith("<div><div>triggered</div></div>") &&
+      elements["spec-info"].title.endsWith("triggered") ? 1 : 0, 1, 0);
 
 // ---- scope auto-scale: 8 grid steps of 1, 2 or 5 times a power of ten, kept while the data fit (niceRange) ----------
 // Data -0.2 to 0.4: 1.1 x 0.6 / 8 = 0.0825 rounds up to a step of 0.1, centred on 0.1: -0.3 to 0.5.
@@ -1866,9 +1871,15 @@ fire("persist");
           /width:\s*calc\(100% - \d+px\)/.test(rule("#avg-sum, #cross-sum")) ? 1 : 0, 1, 0);
     check("MAIN-20: the vertical range's box cut with an ellipsis, not run over its + button (1 = yes)",
           /overflow:\s*hidden/.test(rule("#scope-y-val")) && /text-overflow:\s*ellipsis/.test(rule("#scope-y-val")) ? 1 : 0, 1, 0);
-    check("MAIN-17 (c): the spectrum's and the spectrogram's heading lines shrink, cut with an ellipsis (1 = yes)",
-          /min-width:\s*0/.test(rule(".plot-head > #spec-info, .plot-head > #sgram-info")) &&
-          /text-overflow:\s*ellipsis/.test(rule(".plot-head > #spec-info, .plot-head > #sgram-info")) ? 1 : 0, 1, 0);
+    check("MAIN-17 (c): the spectrogram's heading line shrinks, cut with an ellipsis (1 = yes)",
+          /min-width:\s*0/.test(rule(".plot-head > #sgram-info")) &&
+          /text-overflow:\s*ellipsis/.test(rule(".plot-head > #sgram-info")) ? 1 : 0, 1, 0);
+    check("the spectrum's margin column over its panel, its pairs 6 px apart, a line too wide cut with an ellipsis; " +
+          "the spectrum's readout in 11 px figures (1 = yes)",
+          /position:\s*relative/.test(rule("#spectrum-panel")) && /position:\s*absolute/.test(rule(".plot-side")) &&
+          /gap:\s*6px/.test(rule(".plot-side .value")) &&
+          /text-overflow:\s*ellipsis/.test(rule(".plot-side > a, .plot-side .value > div > div")) &&
+          /font-size:\s*11px/.test(rule("#spec-cursor")) ? 1 : 0, 1, 0);
 }
 // MAIN-4: the markup's reserved lines
 {
@@ -2055,8 +2066,14 @@ for (const [name, word] of [["scopePlot", "scope"], ["specPlot", "spectrum"]]) {
     check(`Section 9.9: after its margins' record is reset the ${word} draws them all again (count)`,
           texts(name).filter(t => /^[-\u2212]?\d/.test(t)).length, all.length, 0);
 }
-check("MAIN-17 (c): the spectrum heading's line carries its text as title (1 = yes)",
-      elements["spec-info"].title === elements["spec-info"].textContent ? 1 : 0, 1, 0);
+// the spectrum's margin column (interfaces.md, Section 9.2): Save CSV and the FFT's lines out of the heading, after the
+// canvas; the column 64 px wide from 6 px right of the plot area (the 800 px stand-in canvas, its right margin 70 px)
+check("the spectrum's heading holds neither the FFT's line nor Save CSV; both in the margin column after the canvas " +
+      "(1 = yes)", /<canvas id="spectrum"><\/canvas>\s*<div id="spec-side" class="plot-side small"><a id="spec-csv" [^>]*>Save CSV<\/a><div id="spec-info" class="value"><\/div><\/div>/.test(html) &&
+      !/<div class="plot-head"><h2>Spectrum<\/h2>[^\n]*id="spec-(info|csv)"/.test(html) ? 1 : 0, 1, 0);
+check(`the margin column placed: left ${elements["spec-side"].style.left}, width ${elements["spec-side"].style.width} ` +
+      "(1 = 736px and 64px)", elements["spec-side"].style.left === "736px" && elements["spec-side"].style.width === "64px"
+      ? 1 : 0, 1, 0);
 
 // ---- the FFT length and window in their dialog (fftdialog.js; interfaces.md, Section 8.7) -----------------------------
 console.log("FFT length and window");
@@ -2073,8 +2090,11 @@ console.log("FFT length and window");
           elements["spec-res"].textContent === "bin 5.859 Hz · ENBW 22.09 Hz" ? 1 : 0, 1, 0);
     check(`the spectrogram's line: bin 23.44 Hz, ENBW 35.16 Hz (Hann, 1.5 bins) ("${elements["sg-res"].textContent}")`,
           elements["sg-res"].textContent === "bin 23.44 Hz · ENBW 35.16 Hz" ? 1 : 0, 1, 0);
-    check(`the spectrum's heading: points, bin and ENBW ("${elements["spec-info"].textContent}")`,
-          elements["spec-info"].textContent.startsWith("8192 points · bin 5.859 Hz · ENBW 22.09 Hz") ? 1 : 0, 1, 0);
+    check(`the spectrum's margin: points over 8192, then ENBW over 22.09 Hz ("${elements["spec-info"].innerHTML}")`,
+          elements["spec-info"].innerHTML.startsWith(
+              "<div><div>points</div><div>8192</div></div><div><div>ENBW</div><div>22.09 Hz</div></div>") ? 1 : 0, 1, 0);
+    check(`the margin's title: points, bin and ENBW ("${elements["spec-info"].title}")`,
+          elements["spec-info"].title.startsWith("8192 points · bin 5.859 Hz · ENBW 22.09 Hz") ? 1 : 0, 1, 0);
     check(`the folded spectrum box's summary gives the ENBW ("${elements["sum-spectrum"].textContent}")`,
           elements["sum-spectrum"].textContent.endsWith("· ENBW 22.09 Hz") ? 1 : 0, 1, 0);
 

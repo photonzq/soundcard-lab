@@ -766,6 +766,18 @@ person would, opens the window, and rows handed to the main page's spectrogram c
 `--out DIR`.
 
 ```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\spectrum_margin_render_check.py
+```
+
+serves the main page from `frontend/web` the same way, gives it a made-up state and spectrum (16384 points at 192 kHz,
+HFT144D, two inputs), and checks the spectrum's right margin (interfaces note, Section 9.2) at 1600, 1440 and 1280 px:
+the column right of the plot area and inside the canvas; each line no wider than the column; Save CSV where a click
+lands on it; "points" over 16384 and "ENBW" over 53.19 Hz, the pairs 6 px apart; and the bin in the column's title.
+With the pointer over the plot, it checks that the cursor readout starts right after the information icon and is not
+cut from 1440 px, and prints its room at 1280 px. It also checks the octave bands (1/3 and 1/24), the triggered
+spectrum, a minimized panel and a maximized one. Screenshots go to `--out DIR`.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\fra_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\files_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\meters_live_check.py

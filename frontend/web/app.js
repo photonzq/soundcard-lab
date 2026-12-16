@@ -732,23 +732,45 @@ function showFftPicks() {
     if (densityView()) unitLabels(); else refreshSpectralScales();
 }
 
+// The spectrum's FFT in the plot's right margin under Save CSV (interfaces.md, Section 9.2), each word over its value,
+// the pairs a little apart (index.css): points and the length, ENBW and the noise bandwidth; with the octave bands,
+// bands and their width, then points; and "triggered" last, alone. The line the heading carried before, with the bin
+// width, is the column's title.
 function updateSpecInfo() {
     const bin = state && state.spectrum && state.spectrum.bin_hz;
-    const trig = $("spec-triggered").checked ? ", triggered" : "";
+    const trig = $("spec-triggered").checked;
     const n = state && state.spectrum ? state.spectrum.nfft : 0;
-    let info = "";
+    let groups = [], title = "";
     if ($("rta-on").checked) {
         const b = parseInt($("rta-bands").value, 10) || 3;
-        info = (bin ? `1/${b} octave bands \u00b7 ${n} points, bin ${FftDialog.fmtHz(bin)}`
-                    : `1/${b} octave bands`) + trig;
+        groups = [["bands", `1/${b} octave`]].concat(bin ? [["points", String(n)]] : []);
+        title = bin ? `1/${b} octave bands \u00b7 ${n} points, bin ${FftDialog.fmtHz(bin)}` : `1/${b} octave bands`;
     } else if (bin) {
-        info = `${n} points \u00b7 bin ${FftDialog.fmtHz(bin)} \u00b7 ` +
-            `ENBW ${FftDialog.fmtHz(spectrumEnbw() * bin)}` + trig;
-    } else if (trig) {
-        info = "triggered";
+        const enbw = FftDialog.fmtHz(spectrumEnbw() * bin);
+        groups = [["points", String(n)], ["ENBW", enbw]];
+        title = `${n} points \u00b7 bin ${FftDialog.fmtHz(bin)} \u00b7 ENBW ${enbw}`;
     }
-    putText($("spec-info"), info, info);  // cut with an ellipsis where the heading is short (MAIN-17)
+    if (trig) {
+        groups.push(["triggered"]);
+        title = title ? title + ", triggered" : "triggered";
+    }
+    const box = $("spec-info");
+    const html = groups.map(g => "<div>" + g.map(t => `<div>${esc(t)}</div>`).join("") + "</div>").join("");
+    if (box.innerHTML !== html) box.innerHTML = html;  // the state comes twice a second: the same lines stay
+    box.title = title;
 }
+
+// The spectrum's right margin is as wide as the spectrogram's colour bar (the 70 px of specPlot), so that the two
+// frequency axes line up in the waterfall orientation. Its column (index.html, spec-side) is placed over the canvas
+// from the canvas's top, SPEC_SIDE_GAP clear of the plot area, at each resize of the canvas (onResize).
+const SPEC_SIDE_GAP = 6;  // px between the plot area's right edge and the column: 64 px for "1/24 octave" (62 px)
+function placeSpecSide() {
+    const box = $("spec-side"), c = specPlot.canvas;
+    box.style.left = ((c.offsetLeft || 0) + specPlot.w - specPlot.m.r + SPEC_SIDE_GAP) + "px";
+    box.style.top = (c.offsetTop || 0) + "px";
+    box.style.width = Math.max(0, specPlot.m.r - SPEC_SIDE_GAP) + "px";
+}
+placeSpecSide();
 
 function rtaFields() {
     showFields("rta", $("rta-on").checked ? "on" : "");
@@ -1107,6 +1129,7 @@ const scopePixels = () => {
 };
 let sentScopePixels = 0;
 function onResize(which) {
+    if (which === "spectrum") placeSpecSide();  // the margin's column follows the canvas
     drawMarked.now(which);  // at once: the resize emptied the canvas (display.js, now)
     const px = scopePixels();
     if (synced && px !== sentScopePixels) sendScope();

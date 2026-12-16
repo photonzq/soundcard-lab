@@ -835,7 +835,10 @@ On the scope and spectrum page:
   mapping the plot was drawn with: on the scope the time, the value under the pointer and each channel's sample at
   that time (or the minimum and maximum of the pixel column); on the spectrum the frequency, the level under the
   pointer and each row's level in the nearest bin; on the spectrogram the frequency, the time before the newest
-  row and the level of that bin in that row.
+  row and the level of that bin in that row. The spectrum's readout is set in 11 px figures, a pixel smaller than
+  the heading's other small text, and while it shows, the empty slot of the "filtered" mark gives it room (a mark
+  that is shown stays). With the side panel at its 320 px, its two inputs fit from a window about 1440 px wide (427 px
+  of room for 380 px of text); at 1280 px it has 267 px and is cut.
 - Minimized and maximized plots, and plots closed with the Show boxes, are kept across reloads.
 - The scope's heading holds its run state in a slot 13 em wide whatever it says, cut only where the heading is out of
   room, its text as title; while persistence is on, its count stands in a box of its own ("persistence of 1234 traces",
@@ -1310,10 +1313,11 @@ that the panel's own settings stay in view: for the main page's side panel, to t
 (the target's `place` is "left"), its top 40 px above the button; for the Generator page's preview, whose settings span
 the panel's width, above the whole panel, over the plot (`place` "above"), its right edge at the button's.
 
-**The headings and summaries carry the same figures.** The spectrum's heading (`spec-info`) reads "8192 points · bin
-5.859 Hz · ENBW 22.09 Hz", and with the RTA on "1/3 octave bands · 8192 points, bin 5.859 Hz"; the spectrogram's
-(`sgram-info`), at its defaults of 2048 points, Hann and 75 % overlap, "channel 1, 2048 points · bin 23.44 Hz · ENBW
-35.16 Hz, a row every 10.7 ms, 10.0 s shown"; the preview's
+**The headings and summaries carry the same figures.** The spectrum's right margin (`spec-info`, Section 9.2) gives
+"points" over 8192 and "ENBW" over 22.09 Hz, with "8192 points · bin 5.859 Hz · ENBW 22.09 Hz" as its title, and with
+the RTA on "bands" over "1/3 octave" and "points" over 8192, titled "1/3 octave bands · 8192 points, bin 5.859 Hz";
+the spectrogram's heading (`sgram-info`), at its defaults of 2048 points, Hann and 75 % overlap, "channel 1, 2048
+points · bin 23.44 Hz · ENBW 35.16 Hz, a row every 10.7 ms, 10.0 s shown"; the preview's
 spectrum heading (`pf-info`), with its default window of 7 Blackman-Harris terms, "8192 points · bin 5.859 Hz · ENBW
 15.42 Hz, 12 FFT frames averaged". The main page's
 collapsed-panel summaries add the ENBW ("8192 points · Flat top, HFT144D · ENBW 26.59 Hz"), and so does the Generator page's
@@ -1321,9 +1325,10 @@ preview summary ("FFT 8192 points, Blackman-Harris, 7 terms, ENBW 15.42 Hz", at 
 engine's state, so that they describe the spectrum on the plot; the buttons and the dialog describe the settings.
 
 **Checks.** `frontend/checks/page_logic_check.js`, part "FFT length and window", at 48000 Hz: the buttons read the
-length and the window, and the lines under them, the spectrum's heading and the folded box's summary give the bin and
-the ENBW (5.859 Hz and 22.09 Hz for 8192 points with SciPy's flat top, 26.59 Hz with HFT144D; 23.44 Hz and 35.16 Hz for the spectrogram's 2048
-points with Hann); a length button opens the dialog, not as a modal one; the spectrum's table has ten rows, 1024 to
+length and the window, and the lines under them, the spectrum's margin (the bin in its title) and the folded box's
+summary give the bin and the ENBW (5.859 Hz and 22.09 Hz for 8192 points with SciPy's flat top, 26.59 Hz with
+HFT144D; 23.44 Hz and 35.16 Hz for the spectrogram's 2048 points with Hann); a length button opens the dialog, not
+as a modal one; the spectrum's table has ten rows, 1024 to
 524288 points, and its 262144 row reads bin 0.1831 Hz, ENBW 0.6904 Hz, segment 5.46 s and a new frame every 2.73 s;
 the basis line names the input's rate and the overlap; a clicked row sends the spectrum's settings with its length and
 the button follows; the dialog's window list sends the window (65536 points with Hann: bin 0.7324 Hz, ENBW 1.099 Hz);
@@ -2002,7 +2007,13 @@ the highest available bottom. On narrow plots the controls sit below the title a
    labels and grows to the widest label as measured plus 10 px where that needs more (the FRA page's impulse plot, the
    Lock-in page's strip chart and X-Y plot, the main page's scope and the Meters page's trend, whose right axis likewise
    holds its labels from 64 px; `labelMargin` in plot.js); the bottom margin (30 px) holds the x labels and unit and
-   stays.
+   stays. The spectrum's right margin is 70 px, as wide as the spectrogram's colour bar, so that the two frequency axes
+   line up in the waterfall orientation. Its column, 6 px clear of the plot area and 64 px wide, holds Save CSV level
+   with the y unit, then each word over its value, the pairs 6 px apart: "points" over the length and "ENBW" over the
+   noise bandwidth, or with the RTA on "bands" over their width and "points" over the length, and "triggered" last.
+   The column's title is the whole line with the bin width; a line too wide for the column, as a wider system font
+   may make one, is cut with an ellipsis. `placeSpecSide` in `app.js` places the column at each resize of the canvas,
+   and a minimized panel hides it.
 
 ### 9.3 Descriptions behind information icons
 
