@@ -282,9 +282,9 @@ function showShared() {
     const fo = deviceState?.fra_out;
     const entries = Object.entries(fo?.shared ?? {});
     const note = el("shared"), text = el("shared-text");
-    // the line keeps its room while there is nothing to say (visibility), so that the gate panel below never moves
+    // the line takes no room while there is nothing to say (the user's exception to reserved lines: a rare message)
     const none = externalMode() || entries.length === 0;
-    put(note.style, "visibility", none ? "hidden" : "");
+    put(note, "hidden", none);
     if (none) {
         setText(text, "");
         put(note, "title", "");
@@ -422,6 +422,7 @@ function showState() {
     const warnText = reasons.filter(Boolean).join(" ");
     put(warn, "textContent", warnText);
     put(warn, "title", warnText);
+    put(warn, "hidden", !warnText);  // no room while Run has no reason to be disabled (a rare message)
     put(warn, "className", "small " + (insufficient ? "status-error" : "status-warning"));
     // what the reference is: in the setup title's information bubble, written only when its text changes, so that a
     // pinned bubble keeps a selection in it (FRA-19); a missing channel stays in view
@@ -484,12 +485,14 @@ function showStatus(next) {
     // The message line is written whether or not the tab shows: it holds the run's last words, which nothing else keeps,
     // and costs one write when they change.
     const said = next.phase === "complete" ? "" : next.message || "";
-    if (next.phase === "measuring" && !impulseMode())
-        // the 1 kHz reference of a normalized run is a step more than the points asked for: said (ui_audit.md, ACT-3)
-        putHtml(message, "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps" +
-            (el("normalize").checked && next.total === Number(el("points").value) + 1 ?
-                ": the points asked for and the 1 kHz reference." : "."));
-    else if (next.phase === "measuring" && periodicMode() && next.total > 1) {  // the periods averaged, then the analysis
+    let tip = "";  // the line's title where it says more than the line (else the line's own text)
+    if (next.phase === "measuring" && !impulseMode()) {
+        putHtml(message, "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps.");
+        // the 1 kHz reference of a normalized run is a step more than the points asked for: said on hover, in the
+        // line's title (ui_audit.md, ACT-3; the user's choice), so that the line stays short
+        if (el("normalize").checked && next.total === Number(el("points").value) + 1)
+            tip = `Measured ${next.done} of ${next.total} steps: the points asked for and the 1 kHz reference.`;
+    } else if (next.phase === "measuring" && periodicMode() && next.total > 1) {  // the periods averaged, then the analysis
         const left = periodicRunSeconds(next.total - 1 - next.done, 0);  // the periods still to play
         putHtml(message, "Averaged " + fnum(next.done, 5, 0, false) + " of " + fnum(next.total - 1, 5, 0, false) +
             " periods" + (left > 0 ? ", about " + durationText(left) + " left." : "."));
@@ -506,7 +509,7 @@ function showStatus(next) {
     }
     put(message, "className", "small" + (next.phase === "failed" ? " status-error" :
         missing && !said ? " status-warning" : ""));
-    put(message, "title", message.textContent);
+    put(message, "title", tip || message.textContent);
     showState();
     // the result bar says "measuring" or "incomplete" for a partial result of this run
     if (phaseChanged && result?.partial && result.run === next.run) displayResult();
@@ -608,8 +611,8 @@ function displayResult() {
     result = data;
     if (hiddenNow()) return;
     renderHistory();
-    // the note keeps its room when it does not apply (visibility), so that the buttons below never move
-    put(el("filtered-note").style, "visibility", data && (data.filtered || data.filter_corrected) ? "" : "hidden");
+    // the note takes no room when it does not apply (the user's exception to reserved lines: a rare message)
+    put(el("filtered-note"), "hidden", !(data && (data.filtered || data.filter_corrected)));
     const dual = !!data && data.reference >= 0 && !swept;
     const harmonics = swept ? harmonicsShown() : null;
     const hasDistortion = !!data && (swept ? !!harmonics : data.rows.length >= 10 && data.rows[6].some(Number.isFinite));
@@ -626,7 +629,6 @@ function displayResult() {
     put(el("polar-panel"), "hidden", el("loop").value === "off" || !data);
     showLimits();  // the verdict of the result shown
     put(el("margins-info"), "hidden", el("margins").value === "off" || !data);
-    put(el("export"), "disabled", !data);
     let info;
     if (data && data.stored_only) {
         info = "Run " + data.run + " · kept by Store before the history: gain and phase of H1 only";
@@ -2248,7 +2250,7 @@ el("room-csv").addEventListener("click", () => {
 el("wav").addEventListener("click", () => {
     if (impulseSamples) downloadFile("/fra/impulse/" + impulse.run + "?wav=1", "fra-run-" + impulse.run + "-impulse.wav");
 });
-// A measurement as CSV: Save CSV (the measurement picked last) and the history's Save (Section 30.6).
+// A measurement as CSV: the history's Save, for the measurement picked last (Section 30.6).
 function saveResultCsv(result) {
     const swept = result.method === "impulse";
     const dual = result.reference >= 0 && !swept;
@@ -2281,7 +2283,6 @@ function saveResultCsv(result) {
     downloadFile(url, "fra-run-" + result.run + (result.partial ? "-partial" : "") + (swept ? "-gated.csv" : ".csv"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-el("export").addEventListener("click", () => { if (result) saveResultCsv(result); });
 
 // The Units list (interfaces.md, Section 22.6): input and output channels both, since the gain is a ratio of the two.
 // A new choice, or a new calibration from the gateway, re-expresses the level fields and redraws every plot and the

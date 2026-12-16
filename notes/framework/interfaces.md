@@ -963,6 +963,14 @@ really out of room). A status, reply or warning line is always in the layout, on
 nothing to say is left empty, or hidden by its visibility when its text is fixed, and never taken out of the layout with
 `hidden`.
 
+The FRA page's settings panel is the user's exception: its messages are rare, so they take no room until they have
+something to say and then show their whole text, wrapping, and the page may move. The filtered-input note under
+"Measure on the filtered input", the warning above Run with the reasons it is disabled, and the shared-output warning
+with its link to the Generator page are `hidden` while empty. The run's message line under the progress bar shows its
+whole text and, while it has nothing to say, "Idle" (`#fra-message:empty::before` in `fra.css`). The step counter of a
+normalized stepped run reads "Measured 5 of 13 steps." and says in its title that the steps are the points asked for and
+the 1 kHz reference.
+
 On the generator page the source and tone dialogs' state lines say "Playing" or "Off" with what the row does not show (a
 multitone's crest factor, a sweep's length, the bin of a locked tone), and the engine's reply only when it is a refusal
 or a warning, in their colours; two lines are reserved for each, the rest cut, the full text as title. A dialog that
@@ -1192,7 +1200,8 @@ a tick box per output ("Stimulus outputs", at least one ticked) and the shared o
 `fra_out.playing` ("Output 1 also plays the tone generator: the response contains it." while playing, "…: a run's
 response would contain it." before; the signals named by the generator page's names for its rows: the gateway's "tone 1"
 as "the tone generator", "tone 2" to "tone 4" as "Tone 2" to "Tone 4", "source n" as "Source n"), with a link to the
-generator page beside it; the note has two lines of room, kept while there is nothing to say, and names the inputs'
+generator page beside it; the note takes no room while there is nothing to say (Section 9's exception for the FRA
+panel), shows its whole text when there is, and names the inputs'
 pass-through rows "input 1" and "input 2" (the slots of `generator.inputs`), as the generator page does, rather than by
 their source numbers.
 
@@ -3115,7 +3124,8 @@ while the run measures and "incomplete: what was measured before the run ended" 
 single-channel curve not yet normalized says "normalized at 1 kHz once that point is measured", or after an early end
 "not normalized: its 1 kHz point was not measured". After a cancel or a failure the status line says what was kept:
 "Measurement cancelled. The 3 points measured are kept." (one point: "The point measured is kept."; a periodic run:
-"The average of the 5 periods measured is kept."). Save CSV names a partial result's file `fra-run-N-partial.csv`.
+"The average of the 5 periods measured is kept."). The history's Save (Section 30.6) names a partial result's file
+`fra-run-N-partial.csv`.
 
 **Checks.** `frontend/checks/fra_page_check.js`, part "results so far": two points of a stepped run shown as measuring
 and not yet normalized, then normalized once the 1 kHz point is measured; after the cancel the status line and the
@@ -6702,14 +6712,15 @@ phase difference. The reference is read at each measurement's frequencies by lin
 unwrapped degrees against $\log_{10} f$ and is left out beyond its first and last frequency; the smoothing applies to
 the gain difference as to the magnitude; the group delay is that of the phase difference. The magnitude's linear scale
 (Section 30.5) applies with Off. The stacked plots span the frequencies of every measurement shown. The coherence, SNR
-and distortion plots, the loop margins and plots, the limit lines' verdict, the result line, Save CSV and the room and
+and distortion plots, the loop margins and plots, the limit lines' verdict, the result line and the room and
 harmonic results belong to the measurement picked last; the room and harmonic results show only while it is the run
 they came with, and the impulse and its gate stay with the newest impulse. The cursor's readout gives each series at
 the frequency nearest the cursor's on its own frequencies, named by its run (`#21`) when several are shown, then H1 or
 H2, the unit once at the end.
 
-**The files.** Save writes the measurement picked last as Save CSV does, `fra-run-<run>.csv` (Section 22.6 for its
-columns). Save norm. writes `fra-run-<run>-re-run-<ref run>.csv` with the columns `frequency_hz`, `gain_db_re_ref`,
+**The files.** Save writes the measurement picked last as `fra-run-<run>.csv` (`-partial` before `.csv` for a
+partial result, `-gated.csv` for an impulse measurement; Section 22.6 for the columns); the Save CSV button beside
+Run, which wrote the same file, is gone. Save norm. writes `fra-run-<run>-re-run-<ref run>.csv` with the columns `frequency_hz`, `gain_db_re_ref`,
 `gain_ratio_re_ref` and `phase_deg_re_ref`, H1 at the measurement's frequencies, empty where the reference has no value.
 
 `frontend/checks/fra_page_check.js` checks the list's order, the new measurement shown and picked last, the click that

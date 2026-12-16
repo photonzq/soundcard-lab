@@ -228,13 +228,13 @@ checkText("the gateway's tone 3 is the Generator page's Tone 3 (GEN-23)", shared
 $("method").value = "impulse";
 $("excitation").value = "6";
 deliver(stateMsg({playing: false, shared: {"1": ["tone 1"]}}));
-check("external trigger mode: shared-output note hidden, its room kept (1 = hidden)",
-      !shown("shared") && !$("shared").hidden ? 1 : 0, 1, 0);
+check("external trigger mode: shared-output note hidden, no room kept (1 = hidden)",
+      $("shared").hidden ? 1 : 0, 1, 0);
 $("method").value = "stepped";
 $("excitation").value = "0";
 deliver(stateMsg({playing: false, shared: {}}));
-check("no shared signals: note hidden, its room kept and its text empty (1 = hidden)",
-      !shown("shared") && !$("shared").hidden && $("shared-text").textContent === "" ? 1 : 0, 1, 0);
+check("no shared signals: note hidden, no room kept, its text empty (1 = hidden)",
+      $("shared").hidden && $("shared-text").textContent === "" ? 1 : 0, 1, 0);
 // The pass-through rows by the generator's names (Input 1 and Input 2 are the slots generator.inputs names).
 deliver(stateMsg({playing: true, phase: "measuring", shared: {"1": ["source 7", "source 3"]},
                   inputs: ["source6", "source7"]}));
@@ -254,6 +254,18 @@ checkText("fra_reply start: message does not append duplicate shared warning", $
 deliver({type: "fra_status", run: 1, phase: "measuring", done: 7, total: 20, message: "Arbitrary text."});
 checkText("stepped measuring: step counter keyed on phase, not exact text", $("message").textContent,
           "Measured 7 of 20 steps.");
+// a normalized run of 12 points takes 13 steps: the line stays short, its title says why (ACT-3; the user's choice)
+{
+    const [norm, points] = [$("normalize").checked, $("points").value];
+    $("normalize").checked = true;
+    $("points").value = "12";
+    deliver({type: "fra_status", run: 1, phase: "measuring", done: 5, total: 13, message: "Arbitrary text."});
+    checkText("normalized run: the line counts the steps only", $("message").textContent, "Measured 5 of 13 steps.");
+    checkText("normalized run: the 1 kHz reference said on hover, in the title", $("message").title,
+              "Measured 5 of 13 steps: the points asked for and the 1 kHz reference.");
+    $("normalize").checked = norm;
+    $("points").value = points;
+}
 deliver({type: "fra_status", run: 1, phase: "complete", done: 20, total: 20, message: "Measurement complete."});
 
 // ---- FRA-6 & FRA-9: level formatting and filtered-input note ---------------------------------------------------------
@@ -368,8 +380,8 @@ check("FRA-17: a single-input result is relative to the stimulus, the word gener
 // Switch to impulse tab (no impulse result yet): filtered-note must hide instead of describing the stepped result.
 $("method").value = "impulse";
 $("method").dispatch("change");
-check("FRA-9: switching to empty impulse tab hides filtered-note, its room kept (1 = hidden)",
-      !shown("filtered-note") && !$("filtered-note").hidden ? 1 : 0, 1, 0);
+check("FRA-9: switching to empty impulse tab hides filtered-note, no room kept (1 = hidden)",
+      $("filtered-note").hidden ? 1 : 0, 1, 0);
 // A gated impulse result carries filter_corrected: true (gateway fra_calc.cpp).
 vm.runInContext(`showResult({type: "fra_result", run: 2, method: "impulse", excitation: 0, sweep_s: 2, at_peak: false,
     output: 0, response: 0, reference: -1, level_dbfs: -20.1234, sample_rate: 48000, filter_corrected: true, low_hz: 100,
@@ -496,6 +508,7 @@ console.log("the rates' mismatch on the warning line (FRA-8), field problems and
     $("mode").value = "single";
     deliver(rated(48000));
     checkText("FRA-8: the rates agree again: the warning line empty", $("reference-warn").textContent, "");
+    check("  and hidden, no room kept (1 = hidden)", $("reference-warn").hidden ? 1 : 0, 1, 0);
     checkText("FRA-8: the device line with the rate again", $("devices").textContent,
               "test device → test device (shared raw), 48000 Hz");
 

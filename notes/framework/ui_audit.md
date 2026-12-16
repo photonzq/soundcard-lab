@@ -993,12 +993,14 @@ dialogs.
   the note here with the link (kept). Fix: one reserved line with ellipsis, static markup for the link, the short
   wording of the section above, no second copy in the start message.
   **Fixed** in 043a92b, e0003d9. Two reserved lines with the link beside the text in the markup; the pass-through rows
-  are named "input 1" and "input 2".
+  are named "input 1" and "input 2". **Changed** at the user's request: no room while there is nothing to say, the
+  whole text when there is (interfaces.md, Section 9, the FRA panel's exception).
 - **FRA-3.** `#fra-message` has no reserved room (0 to 4 lines) and appends kinds: " N points had insufficient signal." in
   grey (and "1 points"), the output warning; "Cancellation requested." is a plain confirmation; "Measurement complete."
   repeats the result bar. Fix: two clamped lines with title; the points warning in the result bar in the caution colour.
   **Fixed** in f6aa968, d2eaf2d. "Cancellation requested." and "Measurement complete." hidden; the points warning in
-  the caution colour.
+  the caution colour. **Changed** at the user's request: the line shows its whole text, wrapping, and "Idle" while it
+  has nothing to say.
 - **FRA-4.** The engine's FRA texts are cut at 31 characters (`char reply[32]`, `command_ring.h:138`), so the page shows
   "Waiting for the alignment signa", "Processing the impulse response", "Could not find the alignment si", "The input
   clipped. Reduce the s", "The 1 kHz normalization point w", "FRA needs matching input and ou", "Choose 2 to 127
@@ -1025,10 +1027,11 @@ dialogs.
   one shown, and never shows for the impulse methods (their messages carry `filter_corrected`, not `filtered`). Fix:
   " · filtered input" in the result text from the result shown.
   **Fixed** in 043a92b, e0003d9. The note keeps its room (visibility) instead of the result bar's " · filtered input"
-  the audit proposed.
+  the audit proposed. **Changed** at the user's request: hidden while it does not apply, its whole text when it does.
 - **FRA-10.** "Two capture channels are required." inserts a line above Run (interfaces Section 9.3 item 3 keeps it in
   view). Fix: one reserved warning line for the reasons Run is disabled (this, the rate mismatch).
-  **Fixed** in f6aa968. The rate mismatch is not on this line.
+  **Fixed** in f6aa968. The rate mismatch is not on this line. **Changed** at the user's request: the line is hidden
+  while Run has no reason to be disabled and shows its whole text when it has.
 - **FRA-11.** The units warning is inserted into the form grid (shared `units.js`).
   **Fixed** in 0432049.
 - **FRA-12.** The impulse plot and the gate panel vanish and come back at every new impulse (the old samples are dropped
@@ -1624,7 +1627,8 @@ fixed on the same branch and the run repeated to see it fixed.
   after five steps) and rescaled with every step. **Fixed** in e90f335: while the run measures, the axis spans the band
   it was started with.
 - **ACT-3.** "Measured 5 of 13 steps." for 12 points asked: the 13th is the 1 kHz reference of a normalized run.
-  **Fixed** in e90f335: "… steps: the points asked for and the 1 kHz reference."
+  **Fixed** in e90f335: "… steps: the points asked for and the 1 kHz reference." **Changed** at the user's request:
+  the line reads "Measured 5 of 13 steps." and that explanation is in its title.
 - **ACT-4.** The sweep's gated phase held the path's delay (16 ms through the air) and ran to -70 000°. **Fixed** in
   e90f335: a new gate's phase is relative to the impulse's peak by default (the box stays for the user to clear); the
   phase then stays within about -2000° over the band, what is left being the peak's position to a whole frame.

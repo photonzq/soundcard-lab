@@ -496,14 +496,14 @@ details > .form {
 .fra-outputs label { white-space: nowrap; margin-right: 6px; }  /* the stimulus outputs' tick boxes */
 .fra-settings { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .fra-settings .form { grid-template-columns: 1fr 145px; }
-#fra-devices, #fra-message, #sw-devices, #sw-message {
+#fra-devices, #sw-devices, #sw-message {
     min-height: 32px;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
 }
-#fra-reference-warn, #fra-gate-message, #sw-steps {
+#fra-gate-message, #sw-steps {
     min-height: 16px;
     white-space: nowrap;
     overflow: hidden;

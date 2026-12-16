@@ -2,20 +2,16 @@
    style.css, which the page loads first; the FRA page's rules that the Sweeps or the Impedance page also takes
    (.fra-settings, .fra-main, .fra-result-bar and others) are there too (ui_audit.md, SHR-21). */
 
-/* A reserved warning line with a link the ellipsis never cuts (fra.js, showShared): two lines of room, the text cut
-   there, the link beside it. */
-.msg-line-link { display: flex; align-items: baseline; gap: 6px; min-height: 32px; }
-.msg-line-link > span {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-}
+/* A warning with a link beside it (fra.js, showShared): its whole text, wrapping, the link at its right; no room while
+   there is nothing to say (the hidden attribute). */
+.msg-line-link { display: flex; align-items: baseline; gap: 6px; }
+.msg-line-link > span { flex: 1 1 auto; min-width: 0; }
+/* The run's message line under the progress bar: its whole text, wrapping; "Idle" while it has nothing to say. */
+#fra-message:empty::before { content: "Idle"; color: var(--text2); }
 .msg-line-link > a { flex: none; }
 
-.fra-main #fra-devices, .fra-main #fra-reference-warn { margin-bottom: 8px; }
+.fra-main #fra-devices { margin-bottom: 8px; }
+.fra-main #fra-reference-warn { margin-bottom: 4px; }
 .fra-result-main { display: flex; align-items: baseline; gap: 4px; flex: 1 1 0; min-width: 0; }
 #fra-margins-info { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fra-result-bar #fra-legend { flex: none; white-space: nowrap; }
