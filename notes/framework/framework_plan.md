@@ -17462,7 +17462,15 @@ The comparison leaves these choices to the user; none is made here.
 - **B. The lock-in's mean for a demodulator at $h > 1$.** As built, the mean spans $m$ periods of $h f$, so a count
   that is not a multiple of $h$ leaves the fundamental in the channel (Table 186). The cases: keep it and say so in the
   filter's information text; round the span up to whole periods of $f$; or count $m$ in periods of $f$ for every
-  harmonic. The last two change the filter figures the page shows.
+  harmonic. The last two change the filter figures the page shows. The user chose the first, since the mean is a
+  filter one picks and not the default: the Filter's information text on the Lock-in page (`#li-filter-help`) now
+  says that at a Harmonic $h \geq 2$ the fundamental falls on the mean's zeros, the multiples of $h f_r/m$, only when
+  Periods averaged is a multiple of $h$, that otherwise it leaks through, about half of it for $h = 2$ and $m = 1$, and
+  that harmonics want the poles or a mean over many whole periods of the reference. At the user's request the text
+  was written again so that each of its symbols names the control that sets it: $n$ the poles chosen in Filter,
+  $\tau$ the Time constant, $m$ Periods averaged, $h$ the Harmonic, $f_r$ the reference's frequency (the Fixed
+  oscillator's Frequency, or the generator tone's or the PLL's), $K$ Means before each output and $D$ the frames per
+  output from the output rate; the sample index became $i$, so that $n$ is only the number of poles.
 - **C. A vector mean of the lock-in over the whole run.** The statistics' span follows the strip chart, up to $2^{20}$
   outputs; a mean of X and Y since a reset, as Phonalyser's forever mode, would carry the noise's fall on without end
   for harmonics that keep their phase. The CSV history already allows it afterwards.
