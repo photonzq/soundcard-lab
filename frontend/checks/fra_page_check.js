@@ -753,7 +753,9 @@ process.exitCode = failed.length ? 1 : 0;
         deliver({...steppedRes, run: 23});
         check("a stepped measurement picked last: the sweep's Save CSV, line and key \"noise\" hidden (1 = hidden)",
               $("dist-csv").hidden && $("dist-note").hidden && $("dist-noise-key").hidden ? 1 : 0, 1, 0);
-        vm.runInContext("FraHistory.toggle(FraHistory.last().id)", sandbox);  // hidden again: run 21's sweep picked last
+        // run 23 hidden again and run 21's sweep, which run 23 hid, shown and picked last
+        vm.runInContext("FraHistory.toggle(FraHistory.last().id); FraHistory.toggle(FraHistory.list().find(e => " +
+                        "e.result.method === 'impulse' && e.result.run === 21).id)", sandbox);
     }
 
     // ---- room acoustics from the impulse response (interfaces.md, Section 13.4) ----------------------------------------
@@ -1009,18 +1011,20 @@ process.exitCode = failed.length ? 1 : 0;
         check("history: run 21 picked last (its run)", lastRun(), 21, 0);
         deliver(res(22, [1, 1, 1, 1, 1], [-15, -25, -35, -45, -55]));
         check("history: a new measurement is picked last (run 22)", lastRun(), 22, 0);
-        check("history: and shown with the one before (count shown)", run("FraHistory.shown().length"), 2, 0);
+        check("history: and shown alone, the one before hidden (count shown)", run("FraHistory.shown().length"), 1, 0);
         check("history: the list newest first (1 = run 22's row first)",
               rowsNow()[0].textContent.includes("#22 stepped") ? 1 : 0, 1, 0);
         check("history: a shown row is ticked and its square coloured (1 = yes)",
               rowsNow()[0].textContent.includes("✓") && rowsNow()[0].innerHTML.includes("var(--ch") ? 1 : 0, 1, 0);
         check("history: the row picked last is outlined (1 = yes)", rowsNow()[0].className.includes("picked") ? 1 : 0, 1, 0);
-        check("history: the two shown have two colours (1 = differ)",
-              run(`FraHistory.colour(${idOf(21)}) !== FraHistory.colour(${idOf(22)})`) ? 1 : 0, 1, 0);
         check("history: Save norm. off without a reference (1 = disabled)", $("hist-save-rel").disabled ? 1 : 0, 1, 0);
         check("history: Relative to Ref off without a reference (1 = disabled)", $("compare").disabled ? 1 : 0, 1, 0);
         // a click on run 21 hides it, another shows it and picks it last; Ref marks it
         const click21 = () => rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");
+        click21();
+        check("history: a click shows a hidden measurement and picks it last (run 21)", lastRun(), 21, 0);
+        check("history: the two shown have two colours (1 = differ)",
+              run(`FraHistory.colour(${idOf(21)}) !== FraHistory.colour(${idOf(22)})`) ? 1 : 0, 1, 0);
         click21();
         check("history: a click hides a shown measurement (count shown)", run("FraHistory.shown().length"), 1, 0);
         check("history: its row loses its tick (1 = no tick)", rowText(idOf(21)).includes("✓") ? 0 : 1, 1, 0);
@@ -1084,8 +1088,7 @@ process.exitCode = failed.length ? 1 : 0;
         check("Delete: the same result sent again stays deleted (1 = not added)",
               rowsNow().some(b => b.textContent.includes("#24 ")) ? 0 : 1, 1, 0);
         // the reference deleted: Off again, Relative to Ref disabled
-        rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");
-        rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");
+        rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");  // hidden by run 24: shown, picked
         $("hist-del").dispatch("click");
         check("Delete of the reference: no reference left (1 = none)", run("FraHistory.ref() === null") ? 1 : 0, 1, 0);
         check("  Relative to Ref disabled again (1 = disabled)", $("compare").disabled ? 1 : 0, 1, 0);

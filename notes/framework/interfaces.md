@@ -6681,7 +6681,7 @@ first, a toggle button per measurement: a colour square, kept in its room while 
 it is shown; `#run method · inputs · time` (the date before the time when not today; "· measuring" or "· incomplete"
 for a partial result), cut with an ellipsis, the whole text as the title; and the marks 1k Norm and Ref. The row picked
 last is outlined. A click on a hidden measurement shows it and picks it last; a click on a shown one hides it. A new
-measurement is shown and picked last; the others keep their state. The measurement picked last is the latest picked
+measurement is shown and picked last, and the others are hidden (the user's choice); a click shows them again. The measurement picked last is the latest picked
 that is still shown; with none shown there is none, and the buttons are disabled. The buttons act on it:
 `#fra-hist-del` (Delete) removes it for good; `#fra-hist-ref` (Ref) marks it as the reference, or unmarks it;
 `#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.), enabled while a reference is marked and

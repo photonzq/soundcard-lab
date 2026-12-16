@@ -77,9 +77,11 @@ const FraHistory = (() => {
         }
         entry = {id: state.next++, key, saved_at: Date.now(), result};
         entries.push(entry);
-        // a new measurement is shown, and picked last
-        state.shown.push(entry.id);
-        state.picks.push(entry.id);
+        // a new measurement is shown alone and picked last: the others are hidden (the user's choice), a click shows
+        // them again; the reference stays marked
+        state.shown = [entry.id];
+        state.picks = [entry.id];
+        state.colours = {};
         assignColour(entry.id);
         saveState();
         write(entry);
