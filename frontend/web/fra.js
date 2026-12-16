@@ -1277,6 +1277,30 @@ function relativeTo(r, curve) {
     return {db, deg: dDeg};
 }
 
+// A frequency in few digits for a message line: 10 Hz, 5.86 Hz, 20 kHz.
+const shortHz = f => (f >= 1000 ? +(f / 1000).toPrecision(3) + " kHz" : +f.toPrecision(3) + " Hz");
+
+// With Relative to Ref on, the measurements shown that reach beyond the frequencies where the reference has a gain:
+// their points there have no value relative to it (relativeTo), which the note line says (the user's choice). Returns
+// {ref, lo, hi, below, above}, the reference's first and last frequency with a gain and the numbers of the measurements
+// reaching below and above them, or null while every measurement shown lies within.
+function refShortfall() {
+    const ref = FraHistory.ref(), curve = ref && compareMode() !== "off" ? refCurve() : null;
+    if (!curve) return null;
+    const known = curve.f.filter((_, n) => curve.db[n] !== null);
+    if (!known.length) return null;
+    const lo = known[0], hi = known.at(-1), below = [], above = [];
+    for (const e of FraHistory.shown()) {
+        if (e.id === ref.id) continue;
+        let a = Infinity, b = -Infinity;
+        for (const f of e.result.rows[0]) if (f > 0) { a = Math.min(a, f); b = Math.max(b, f); }
+        // strict, as interpLog leaves out exactly the frequencies outside [lo, hi]
+        if (a < lo) below.push(e.no);
+        if (b > hi) above.push(e.no);
+    }
+    return below.length || above.length ? {ref, lo, hi, below, above} : null;
+}
+
 // A list row's text: the run, the method, the inputs, when it arrived (with the date when not today), and whether it
 // is still measuring or ended early.
 const two = n => String(n).padStart(2, "0");
@@ -1345,10 +1369,21 @@ function renderHistory() {
     put(el("compare"), "disabled", !ref);
     const shown = rows.filter(r => r.shown).length;
     const kept = FraHistory.problem() || (FraHistory.persistent() ? "" : "kept for this page only");
-    const note = list.length ? `${list.length} measurement${list.length === 1 ? "" : "s"}, ${shown} shown` +
+    const count = list.length ? `${list.length} measurement${list.length === 1 ? "" : "s"}, ${shown} shown` +
         (kept ? " · " + kept : "") : kept;
+    // With Relative to Ref on and a measurement shown reaching beyond the reference, the line says the reference's
+    // range instead, in the caution colour, and its title which measurements lose points where (the user's choice)
+    const short = refShortfall();
+    const nums = a => a.map(n => "#" + n).join(", ");
+    const note = short ? `Ref #${short.ref.no} covers only ${shortHz(short.lo)} to ${shortHz(short.hi)}` : count;
+    const tip = !short ? count : `The reference #${short.ref.no} has values from ${shortHz(short.lo)} to ` +
+        `${shortHz(short.hi)} only, and Relative to Ref draws nothing where it has none: ` +
+        [short.below.length ? `below ${shortHz(short.lo)} for ${nums(short.below)}` : "",
+         short.above.length ? `above ${shortHz(short.hi)} for ${nums(short.above)}` : ""].filter(Boolean).join(", and ") +
+        ". " + count;
     put(el("history-note"), "textContent", note);
-    put(el("history-note"), "title", note);
+    put(el("history-note"), "title", tip);
+    put(el("history-note"), "className", "small msg-line" + (short ? " status-warning" : ""));
 }
 
 // The history changed: the list, the result shown and the plots follow.
@@ -2120,7 +2155,7 @@ el("smooth")?.addEventListener("change", redraw);
 el("mag-scale")?.addEventListener("change", redraw);
 el("loop").addEventListener("change", displayResult);
 el("polar-range").addEventListener("change", () => { polarZoom.reset(); requestDraw("polar"); });
-el("compare").addEventListener("change", redraw);
+el("compare").addEventListener("change", () => { renderHistory(); redraw(); });  // the note line says the Ref's range
 // the measurement history's buttons (Section 30.6): each acts on the measurement picked last
 el("hist-del").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.remove(e.id); });
 el("hist-ref").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.toggleRef(e.id); });

@@ -1091,6 +1091,8 @@ process.exitCode = failed.length ? 1 : 0;
             return $(id + "-cursor").textContent;
         };
         const md = at("difference", "magnitude"), pd = at("difference", "phase");
+        check("Difference: the reference covers both, no warning on the note line (1 = none)",
+              $("history-note").className.includes("status-warning") ? 0 : 1, 1, 0);
         const [n21, n22] = [noOf(21), noOf(22)];
         checkText("Difference: each shown measurement's magnitude re the reference", md, `1000.0 Hz, #${n21} 0.00, #${n22} 1.00 dB re Ref`);
         checkText("Difference: the phase re the reference", pd, `1000.0 Hz, #${n21} 0.00, #${n22} -5.00 ° re Ref`);
@@ -1152,6 +1154,24 @@ process.exitCode = failed.length ? 1 : 0;
         check("  and taken from where Store kept it (1 = gone)", store["scm-ui:/fra:stored"] === undefined ? 1 : 0, 1, 0);
         checkText("  its result line", $("result-info").textContent,
                   `Measurement ${run("FraHistory.ref().no")} · kept by Store before the history: gain and phase of H1 only`);
+        // a reference covering less than a measurement shown (the user's choice): with Relative to Ref on, the note
+        // line says the reference's range in the caution colour; the measurement spans 100 Hz to 10 kHz, the reference
+        // 100 Hz to 1 kHz
+        deliver(res(926, [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]));
+        const [refNo, no926] = [run("FraHistory.ref().no"), run("FraHistory.last().no")];
+        $("compare").value = "difference";
+        $("compare").dispatch("change");
+        checkText("Ref's range: the note line says it", $("history-note").textContent,
+                  `Ref #${refNo} covers only 100 Hz to 1 kHz`);
+        check("  in the caution colour (1 = yes)", $("history-note").className.includes("status-warning") ? 1 : 0, 1, 0);
+        check("  its title names the measurement and where it has no value (1 = yes)",
+              $("history-note").title.includes(`above 1 kHz for #${no926}.`) ? 1 : 0, 1, 0);
+        $("compare").value = "off";
+        $("compare").dispatch("change");
+        check("  Off: the note line counts the list again (1 = yes)",
+              /^\d+ measurements?, \d+ shown/.test($("history-note").textContent) ? 1 : 0, 1, 0);
+        check("  in the plain colour (1 = yes)", $("history-note").className.includes("status-warning") ? 0 : 1, 1, 0);
+        $("hist-del").dispatch("click");  // run 926 gone
         run("FraHistory.remove(FraHistory.ref().id)");
         onlyNewest();
 

@@ -6707,7 +6707,11 @@ disabled. The buttons act on it: `#fra-hist-del` (Delete) removes it for good; `
 reference, or unmarks it; `#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.), enabled while a
 reference is marked and another measurement is picked last, saves it relative to the reference. `#fra-compare` (Relative
 to Ref: `off`, `difference`, `ratio`), kept, is disabled while no measurement is the reference, and Off then applies.
-`#fra-history-note` counts the measurements and the shown ones.
+`#fra-history-note` counts the measurements and the shown ones. While Relative to Ref is on and a measurement shown
+reaches below the reference's first or above its last frequency with a gain, where it has no value relative to the
+reference, the line gives the reference's range instead, "Ref #N covers only 10 Hz to 20 kHz" with three significant
+digits, in the caution colour (the user's choice); its title names those measurements and the side where they have
+none, then the count.
 
 **What is drawn.** The magnitude, phase and group-delay plots draw every measurement shown, the one picked last on top,
 in its colour: `--ch1` to `--ch4`, `--cross` and `--marker` in turn, the first colour no other shown measurement has;
