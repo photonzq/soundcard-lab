@@ -4544,6 +4544,7 @@ it.
 | Sound level: A, C or Z with Fast, Slow, Leq or Max (Fast) | The engine's meters | dBFS (dB re a full-scale sine) |
 | Peak frequency, THD, THD+N, SNR | The gateway's spectrum measurements in `readout` (Section 18) | Hz, %, %, dB |
 | Frequency from crossings | The gateway's waveform measurements in `readout` (Section 18) | Hz |
+| THD (fit), 2nd to 5th harmonic (fit), Fundamental (fit), Fundamental phase (fit) | The engine's harmonic fit in the meters message's `harmonics` (Section 26.6), with the Harmonics setting's tone and window | THD %, dB; harmonics dBc; the fundamental dBFS (dB re a full-scale sine); its phase ° |
 
 The readings from `readout` follow the main page's spectrum and scope: the measurement band, the averaging and the
 trace span set there, and they stop when the main page stops its traces. A panel title uses the standard's symbols
@@ -4569,7 +4570,9 @@ shows the rms value and $L_\mathrm{AF}$ of channel 1.
 
 A reading from `readout` without a value shows "-" with the reason as its number's title (connecting, the gateway not
 reachable, no measurement yet or none since a time, no spectrum or trace or channel in the main page's measurements, a
-band with too few bins or no signal, or the reading missing). The stale note counts from the page's first connection.
+band with too few bins or no signal, or the reading missing). A fit reading without a value says why as well: an
+engine without harmonic readings, the fit off in the engine, no reading while the tone is off or changing, or the
+harmonic not read (at or above $0.49 f_s$, or no signal). The stale note counts from the page's first connection.
 The Units choice has its information icon.
 
 Reset Leq and holds and its icon form one group; the Units list is 11 em wide, its longest option, "Pascals (dB SPL,
@@ -4590,7 +4593,10 @@ The gateway program logs the Meters trend's traces to disk for Save CSV (framewo
 when it connects and whenever its traces change; the gateway logs the union of the traces of the pages open, and a
 closed page's traces leave it. Each meters message and each readout the gateway builds gives every trace it feeds a
 value, by the page's rules (an rms in dBFS as $20\log_{10}(\sqrt 2\, x)$, a peak as $20\log_{10} x$, the crest
-factor in dB as $20\log_{10} x$, none where the message has none), stamped with the gateway's clock in UTC. While
+factor in dB as $20\log_{10} x$, a fit reading as the meters message's `harmonics` gives it, `thd_db` or `thd_pct` for
+THD (fit) by its unit and `hd_dbc` for the harmonics, none where the message has none or the fit has no reading),
+stamped with the gateway's clock in UTC. While saving a trace that takes a fit reading, the gateway keeps the engine's
+harmonic fit on (Section 26.6). While
 saving (`recording`), the last page with trend traces that closes leaves its traces in the log, held until a page sends
 `log_traces` again or saving stops, and the gateway keeps the bank on (Section 19.3) and builds the readout for them
 with or without a page; with saving off the bank follows the pages and a closed page's traces leave the log
@@ -6204,6 +6210,17 @@ none is; it sends it again after a new engine or a new input stream. The page sh
 level (in the calibration's units, Section 22.6), its phase, THD (dB and %) and harmonics 2 to 5, and "no reading"
 while the tone is off or changing; the explanations sit behind an information icon. The CSV of the newest interval
 holds the new rows.
+
+**The fit's readings as meters and trend traces** (framework_plan.md, Sections 82.6 and 82.8; the user's choice). The
+readings THD (fit), 2nd to 5th harmonic (fit), Fundamental (fit) and Fundamental phase (fit) can be meters and trend
+traces like the others (Section 19.4), and the trend's log keeps them (Section 19.5). While a panel or trace takes one
+of them, the page sends the setting on, with its tone and window, whether or not the Harmonics box is ticked: the box
+then only shows the table, and the page keeps the box as the user left it in local storage. The tone and window lists
+are enabled while the box is ticked or a fit reading is in use. The gateway also keeps code 82 on while the trend's log
+is being saved with a trace that takes a fit reading, with or without a page (`mlog_wants_harmonics`), as it keeps the
+bank on for saving (Section 19.5). The information text of Harmonics describes the fit as a measurement of its own,
+not the main page's spectrum from which THD, THD+N and SNR come, and the general text of the readings names the
+readings marked (fit).
 
 **As built (gateway and page).** The Meters page sends `{type: "meters", harmonics: {on, tone, window}}`
 (`tone` 0 to 3, `window` `periods` or `hann`) when it connects and at every change, from the setting it keeps with its

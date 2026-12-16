@@ -1490,5 +1490,85 @@ check("dBV: the level's conversion adds 20 log10(K / sqrt 2) and says dBV (dB)",
       20 * Math.log10(K1 / Math.SQRT2), 1e-9);
 check("dBV: and the calibration in force (1 = yes)", (q.get("cal") || "").length > 0 ? 1 : 0, 1, 0);
 
+// ---- the harmonic fit's readings as meters and trend traces (framework_plan.md, Sections 82.6 and 82.8) -------------
+// Both lists offer them; a panel or trace that takes one has the engine compute the fit, also with the Harmonics box
+// unticked, which the page keeps as the user left it; the values come from the meters message's harmonics, the dash
+// and its reason while the tone is off or changing; a trace is named to the gateway's log and takes values as the
+// meters come; with no panel or trace left the fit goes off again.
+console.log("the harmonic fit's readings as meters and trend traces");
+{
+    const fstore = {};
+    const F = openPage(fstore);
+    F.socket.onopen();
+    const FIT = ["thd_fit", "h2_fit", "h3_fit", "h4_fit", "h5_fit", "fund_fit", "phase_fit"];
+    const listOf = id => F.byId(id).options.map(o => o.value);
+    check("the fit's seven readings in the lists of meters and of trend traces (1 = yes)",
+          FIT.every(k => listOf("mt-add-reading").includes(k) && listOf("mt-tr-reading").includes(k)) ? 1 : 0, 1, 0);
+    const labelOf = k => F.byId("mt-add-reading").options.find(o => o.value === k).textContent;
+    check(`  named as the fit's, apart from the spectrum's THD ("${labelOf("thd_fit")}", "${labelOf("thd")}") ` +
+          "(1 = yes)", labelOf("thd_fit") === "THD (fit)" && labelOf("thd") === "THD" ? 1 : 0, 1, 0);
+    const fHarm = () => F.sent.filter(m => m.type === "meters" && m.harmonics);
+    check("no fit reading and the box unticked: the fit sent off (1 = yes)",
+          fHarm().length === 1 && fHarm()[0].harmonics.on === false ? 1 : 0, 1, 0);
+    const addFit = reading => {
+        F.byId("mt-add-ch").value = "0";
+        F.byId("mt-add-reading").value = reading;
+        F.byId("mt-add").fire("click");
+        return F.panels()[F.panels().length - 1];
+    };
+    const tf = addFit("thd_fit");
+    check("a THD (fit) meter: the fit sent on, the box still unticked (1 = yes)",
+          fHarm().at(-1).harmonics.on === true && !F.byId("mt-harm-on").checked ? 1 : 0, 1, 0);
+    check("  the page keeps the box unticked (1 = yes)",
+          JSON.parse(fstore["scm.meters.v1"]).harmonics.on === false ? 1 : 0, 1, 0);
+    check("  the tone and window lists usable, the table still hidden (1 = yes)",
+          !F.byId("mt-harm-tone").disabled && !F.byId("mt-harm-window").disabled && F.byId("mt-harm").hidden ? 1 : 0,
+          1, 0);
+    check(`  its title ("${titleOf(tf)}") (1 = yes)`, titleOf(tf) === "Ch 1 · THD (fit)" ? 1 : 0, 1, 0);
+    F.deliver(metersMsg({harmonics: HARM}, {harmonics: NOREAD}));
+    check("THD (fit) from the meters message's harmonics, in % (%)", shown(tf), 0.1, 1e-9);
+    setting(tf, "unit", "dB");
+    check("  in dB (dB)", shown(tf), -60.0, 1e-9);
+    setting(tf, "ch", "1");
+    check(`channel 2 without a reading: the dash and why ("${whyOf(tf)}") (1 = yes)`,
+          Number.isNaN(shown(tf)) && whyOf(tf) === "No reading of the harmonic fit: tone 1 off or changing" ? 1 : 0,
+          1, 0);
+    setting(tf, "ch", "0");
+    const h3 = addFit("h3_fit");
+    check("3rd harmonic (fit), one decimal (dBc)", shown(h3), -61.0, 1e-9);
+    check(`  its unit ("${unitOf(h3)}") (1 = dBc)`, unitOf(h3) === "dBc" ? 1 : 0, 1, 0);
+    const h4 = addFit("h4_fit");
+    check(`4th harmonic not read: the dash and why ("${whyOf(h4)}") (1 = yes)`,
+          Number.isNaN(shown(h4)) &&
+          whyOf(h4).startsWith("The harmonic fit gives no 4th harmonic for channel 1") ? 1 : 0, 1, 0);
+    const fu = addFit("fund_fit");
+    check("fundamental (fit) in dBFS, as the message gives it (dBFS)", shown(fu), -20.5, 1e-9);
+    const ph = addFit("phase_fit");
+    check("fundamental phase (fit) in degrees", shown(ph), 12.5, 1e-9);
+    F.byId("mt-tr-ch").value = "0";
+    F.byId("mt-tr-reading").value = "h2_fit";
+    F.byId("mt-tr-reading").fire("change");
+    F.byId("mt-tr-add").fire("click");
+    const logged = F.sent.filter(m => m.type === "meters" && m.log_traces).at(-1);
+    check("a 2nd harmonic (fit) trace named to the gateway's log, in dBc (1 = yes)",
+          logged && logged.log_traces.some(t => t.reading === "h2_fit" && t.unit === "dBc") ? 1 : 0, 1, 0);
+    clock += 0.1;
+    F.deliver(metersMsg({harmonics: HARM}, {harmonics: NOREAD}));
+    check("  the trend takes its value from the meters message (dBc)",
+          F.ev("(s => s.length ? s.v[s.b - 1] : NaN)(trend.traces.find(t => t.reading === 'h2_fit').data)"),
+          -70.0, 1e-9);
+    for (const p of [tf, h3, h4, fu, ph]) p.querySelector(".meter-close").fire("click");
+    check("the fit's panels removed, its trace left: the fit still on (1 = yes)",
+          fHarm().at(-1).harmonics.on === true ? 1 : 0, 1, 0);
+    F.ev("removeTrace(trend.traces.find(t => t.reading === 'h2_fit').id)");
+    check("no panel or trace takes the fit: the fit sent off (1 = yes)",
+          fHarm().at(-1).harmonics.on === false ? 1 : 0, 1, 0);
+    check("  the tone and window lists disabled again (1 = yes)",
+          F.byId("mt-harm-tone").disabled && F.byId("mt-harm-window").disabled ? 1 : 0, 1, 0);
+    check("the information texts: the fit as a measurement of its own, the readings marked (fit) (1 = yes)",
+          F.byId("mt-harm-help").textContent.includes("is a measurement of its own") &&
+          F.byId("mt-help").textContent.includes("The readings marked (fit)") ? 1 : 0, 1, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

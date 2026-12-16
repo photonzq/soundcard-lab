@@ -167,7 +167,8 @@ static void (*g_send_hook)(const std::string&) = nullptr;
 void meters_set_wanted_hook(bool (*wanted)()) { g_wanted_hook = wanted; }
 void meters_reset_sent() { g_have_sent = false; }
 
-static bool log_keeps_meters();  // with the log, below
+static bool log_keeps_meters();     // with the log, below
+static bool log_keeps_harmonics();  // likewise: saving a trace that takes the harmonic fit's readings
 // The meters are wanted while a page shows them, or while the trend's log is being saved with a trace they feed, with
 // or without a page (framework_plan.md, Section 56.4).
 static bool meters_wanted() {
@@ -266,13 +267,14 @@ static void wait_idle() {
     for (int k = 0; k < 400 && g_busy; ++k) gw_sleep(0.005);
 }
 
-// _meters_harm_want: the harmonic readings as they should be in the engine now. On while the setting is on, the
-// meters run and at least one page shows the meters view; with the bank following the pages, once the engine has taken
-// the bank on, since it refuses code 82 while the bank is off.
+// _meters_harm_want: the harmonic readings as they should be in the engine now. On while the setting is on (a page
+// shows the table or a panel or trace takes the fit's readings, meters.js) or the trend's log is being saved with a
+// trace that takes them, the meters run and at least one page shows the meters view or the log keeps them; with the
+// bank following the pages, once the engine has taken the bank on, since it refuses code 82 while the bank is off.
 static HarmWant harm_want() {
     HarmWant w;
-    w.on = g_harm.on && G->engine && G->results != nullptr && results_slot(G->results, "meters") != nullptr &&
-           g_interval > 0 && meters_wanted() && bank_running();
+    w.on = (g_harm.on || log_keeps_harmonics()) && G->engine && G->results != nullptr &&
+           results_slot(G->results, "meters") != nullptr && g_interval > 0 && meters_wanted() && bank_running();
     w.tone = g_harm.tone;
     w.window = g_harm.window;
     w.results_name = G->results_name;
@@ -344,6 +346,7 @@ static double unix_now() {
 
 void meters_log_enable(bool on) { g_mlog.enabled = on; }
 static bool log_keeps_meters() { return mlog_wants(&g_mlog, "meters"); }
+static bool log_keeps_harmonics() { return mlog_wants_harmonics(&g_mlog); }
 bool meters_log_wants(const char* source) { return mlog_wants(&g_mlog, source); }
 MetersLog* meters_log() { return &g_mlog; }
 void meters_log_readout(const std::string& readout) { mlog_sample(&g_mlog, record_folder(), "readout", readout, unix_now()); }

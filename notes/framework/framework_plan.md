@@ -17473,7 +17473,14 @@ The comparison leaves these choices to the user; none is made here.
 
 - **A. The meters' coherent readings over time.** THD and harmonics 2 to 5 of the meters' fit as readings of the
   trend and columns of its log. They are computed every interval already; the cost is the page's list and the log's
-  columns. Without it, one harmonic over time takes one lock-in demodulator.
+  columns. Without it, one harmonic over time takes one lock-in demodulator. The user chose it, after Section 82.8: the
+  readings THD (fit), 2nd to 5th harmonic (fit), Fundamental (fit) and Fundamental phase (fit) are in the Meters page's
+  lists of meters and of trend traces, and the gateway's log of the trend keeps them. While a panel or trace takes one,
+  the page asks for the fit with the Harmonics setting's tone and window, the box ticked or not, and the gateway keeps
+  it on while saving such a trace. The fit stays off by default, and the engine computes it only while the reference
+  tone plays, spending nothing while the tone is off, when the readings show "-" with the reason and the log gets no
+  value. The information texts describe the fit as a measurement of its own, not the main page's spectrum that THD,
+  THD+N and SNR come from (interfaces.md, Sections 19.4, 19.5 and 26.6).
 - **B. The lock-in's mean for a demodulator at $h > 1$.** As built, the mean spans $m$ periods of $h f$, so a count
   that is not a multiple of $h$ leaves the fundamental in the channel (Table 186). The cases: keep it and say so in the
   filter's information text; round the span up to whole periods of $f$; or count $m$ in periods of $f$ for every

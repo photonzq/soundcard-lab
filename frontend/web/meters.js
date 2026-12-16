@@ -31,7 +31,20 @@ const READINGS = {
     thd: {label: "THD", src: "spectrum", key: "thd_pct", units: ["%"]},
     thdn: {label: "THD+N", src: "spectrum", key: "thdn_pct", units: ["%"]},
     snr: {label: "SNR", src: "spectrum", key: "snr_db", units: ["dB"]},
+    // The engine's harmonic fit (interfaces.md, Section 26.6), from the meters message's harmonics, with the tone and
+    // window of the Harmonics setting: a measurement of its own, not the main page's spectrum that THD above comes
+    // from. THD in dB or %; key "hd_dbc.i" is harmonic i + 2 in dBc; the fundamental's level in dBFS, a level as the
+    // others.
+    thd_fit: {label: "THD (fit)", src: "harmonics", key: "thd", units: ["%", "dB"]},
+    h2_fit: {label: "2nd harmonic (fit)", src: "harmonics", key: "hd_dbc.0", units: ["dBc"]},
+    h3_fit: {label: "3rd harmonic (fit)", src: "harmonics", key: "hd_dbc.1", units: ["dBc"]},
+    h4_fit: {label: "4th harmonic (fit)", src: "harmonics", key: "hd_dbc.2", units: ["dBc"]},
+    h5_fit: {label: "5th harmonic (fit)", src: "harmonics", key: "hd_dbc.3", units: ["dBc"]},
+    fund_fit: {label: "Fundamental (fit)", src: "harmonics", key: "level_dbfs", units: ["dBFS"]},
+    phase_fit: {label: "Fundamental phase (fit)", src: "harmonics", key: "phase_deg", units: ["°"]},
 };
+// Whether a reading comes from the engine's harmonic fit, which the engine computes only while it is asked for.
+const isFit = reading => READINGS[reading]?.src === "harmonics";
 const WEIGHTINGS = {z: "Z", a: "A", c: "C"};
 const TIMES = {f: "Fast", s: "Slow", eq: "Leq", fmax: "Max (Fast)"};
 // The symbols of IEC 61672-1 that sound level meters show: L, the frequency weighting, then the time weighting.
@@ -67,7 +80,8 @@ const sameTrace = (a, b) => a.reading === b.reading && a.ch === b.ch && a.unit =
 // Whether a message from `source` ("meters" or "readout") carries a reading.
 const feeds = (reading, source) => {
     const src = READINGS[reading].src;
-    return source === "meters" ? (src === "meters" || src === "level") : (src === "spectrum" || src === "waveform");
+    return source === "meters" ? (src === "meters" || src === "level" || src === "harmonics")
+        : (src === "spectrum" || src === "waveform");
 };
 
 // ---- drawing on weak computers (interfaces.md, Section 9.7) ---------------------------------------------------------
@@ -123,7 +137,7 @@ function staleText() {
 
 function sourceState(src) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return "stale";
-    if (src === "meters" || src === "level") {
+    if (src === "meters" || src === "level" || src === "harmonics") {
         const interval = parseFloat($("mt-interval").value) || 0.1;
         return lastMetersAt && Date.now() - lastMetersAt > Math.max(2000, 4000 * interval) ? "stale" : "live";
     }
@@ -205,7 +219,7 @@ function save() {
     // what was written in the panel (render), which belong to the view
     const keep = panels.map(({id, el, hist, lastPrefix, chars, view, ...p}) => p);  // eslint-disable-line no-unused-vars
     localStorage.setItem(STORE, JSON.stringify({interval: $("mt-interval").value, panels: keep,
-                                                harmonics: harmSetting(),
+                                                harmonics: harmStored(),
                                                 trend: {span: trend.span, traces: trend.traces.map(traceSpec)}}));
 }
 
@@ -250,6 +264,12 @@ function valueFs(p) {
         const c = lastMeters && lastMeters.channels[p.ch];
         if (!c) return null;
         v = r.src === "level" ? c.levels[(p.weighting || "a") + (p.time || "f")] : c[r.key];
+    } else if (r.src === "harmonics") {
+        // the harmonic fit's reading of the interval; none while the tone is off or changing (h.reading false)
+        const h = lastMeters && lastMeters.channels[p.ch] && lastMeters.channels[p.ch].harmonics;
+        if (!h || !h.reading) return null;
+        v = r.key === "thd" ? (p.unit === "dB" ? h.thd_db : h.thd_pct)
+            : r.key.startsWith("hd_dbc.") ? (h.hd_dbc || [])[parseInt(r.key.slice(7), 10)] : h[r.key];
     } else {
         const m = lastReadout && lastReadout.measurements;
         const list = m ? (r.src === "spectrum" ? m.spectrum : m.waveform) : null;
@@ -364,7 +384,8 @@ function format(v, digits) {
 // pascals is written with its SI prefix (panelPrefix), its number in [1, 1000), so three integer digits hold it
 // whatever the prefix and the box keeps its width when the prefix changes; `unit` is the unit without the prefix.
 const UNIT_WIDTH = {dBFS: [3, true], dB: [3, true], FS: [1, true], ratio: [3, false], Hz: [5, false], "%": [3, false],
-                    dBV: [3, true], dBu: [3, true], "dB SPL": [3, true], V: [3, true], Pa: [3, true]};
+                    dBV: [3, true], dBu: [3, true], "dB SPL": [3, true], V: [3, true], Pa: [3, true],
+                    dBc: [3, true], "°": [3, true]};
 function valueBox(v, unit, digits) {
     const [int, signed] = UNIT_WIDTH[unit] || [4, true];
     return boxParts(v, int, digits, signed);  // fnum's box as its parts, written in place by render
@@ -657,6 +678,17 @@ ScmDisplay.onChange(() => {
 // readings, whose loss the status strip states.
 function missingWhy(p) {
     const r = READINGS[p.reading];
+    if (r.src === "harmonics") {  // why the harmonic fit gives this panel nothing (Section 26.6)
+        const c = lastMeters && lastMeters.channels[p.ch];
+        if (!c || sourceState("harmonics") === "stale") return "";
+        if (c.harmonics === null || c.harmonics === undefined) return "This engine gives no harmonic readings";
+        if (lastState && lastState.meters_harmonics && lastState.meters_harmonics.on === false)
+            return "The harmonic fit is off in the engine";
+        const tone = parseInt($("mt-harm-tone").value, 10) + 1;
+        if (!c.harmonics.reading) return `No reading of the harmonic fit: tone ${tone} off or changing`;
+        return `The harmonic fit gives no ${r.label.replace(/ \(fit\)$/, "").toLowerCase()} for channel ${p.ch + 1}` +
+            " (a harmonic at or above 0.49 fs, or no signal)";
+    }
     if (r.src !== "spectrum" && r.src !== "waveform") return "";
     if (!ws || ws.readyState === 0) return "Connecting to the gateway";  // 0: the socket is still connecting
     if (ws.readyState !== WebSocket.OPEN) return "The gateway is not reachable";
@@ -803,14 +835,29 @@ function showMeters(m) {
 // The table: per channel the tone's frequency, the fundamental's level in the units chosen (its offset, Eq. 76 or
 // 79; dBFS where the channel cannot be converted), its phase against the tone, THD in dB and % and harmonics 2 to
 // 5 in dBc, or "no reading" for an interval in which the tone was off or changing.
-function harmSetting() {
+// The fit's readings can also be meters and trend traces (READINGS, src "harmonics"): the engine computes the fit while
+// the Harmonics box is ticked or a panel or trace takes one of them, with the tone and window of the Harmonics setting;
+// the box itself shows the table, and this browser keeps the box as the user left it (save, harmStored).
+const fitInUse = () => panels.some(p => isFit(p.reading)) || trend.traces.some(t => isFit(t.reading));
+function harmSetting() {  // as the gateway gets it: on while the table or a panel or trace needs the fit
+    return {on: $("mt-harm-on").checked || fitInUse(), tone: parseInt($("mt-harm-tone").value, 10),
+            window: $("mt-harm-window").value};
+}
+function harmStored() {  // as this browser keeps it: the box as ticked
     return {on: $("mt-harm-on").checked, tone: parseInt($("mt-harm-tone").value, 10), window: $("mt-harm-window").value};
 }
 
+let harmSent = null;  // the setting last sent on this connection, so that a change of the panels sends only a change
 function sendHarmonics() {
+    harmSent = JSON.stringify(harmSetting());
     send({type: "meters", harmonics: harmSetting()});
     save();
     showHarmonics();
+}
+// The panels or the traces changed: the setting again if whether the fit is needed changed.
+function harmonicsChanged() {
+    if (!ws || ws.readyState !== WebSocket.OPEN || JSON.stringify(harmSetting()) === harmSent) return;
+    sendHarmonics();
 }
 
 // The table keeps its header and a row per channel whatever it has to say (ui_audit.md, MTR-16): a message for every
@@ -819,7 +866,9 @@ function sendHarmonics() {
 // Each harmonic's column names its unit.
 function showHarmonics() {
     const on = $("mt-harm-on").checked;
-    for (const el of [$("mt-harm-tone"), $("mt-harm-window")]) if (el.disabled !== !on) el.disabled = !on;
+    // the tone and the window set the fit for the table and for the panels and traces that take its readings
+    const used = on || fitInUse();
+    for (const el of [$("mt-harm-tone"), $("mt-harm-window")]) if (el.disabled !== !used) el.disabled = !used;
     if ($("mt-harm").hidden !== !on) $("mt-harm").hidden = !on;
     if (!on) return;
     const chans = lastMeters ? lastMeters.channels : [];
@@ -913,6 +962,7 @@ function viewsChanged() {
     const v = wantedViews();
     if (!viewsSent || Object.keys(v).some(k => v[k] !== viewsSent[k])) sendViews();
     sendLogTraces();
+    harmonicsChanged();  // a panel or trace that takes the harmonic fit's readings needs the fit in the engine
 }
 
 // ---- the gateway's log of the trend's traces (plan Section 55; interfaces.md, Section 19.5) ------------------------
@@ -1017,7 +1067,8 @@ function connect() {
         viewsSent = null;  // a new connection knows none of this page's views
         sendViews();
         send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
-        send({type: "meters", harmonics: harmSetting()});  // the setting kept in this browser (Section 26.6)
+        harmSent = JSON.stringify(harmSetting());  // the setting kept in this browser, on while a panel needs the fit
+        send({type: "meters", harmonics: harmSetting()});  // (Section 26.6)
         logSent = null;  // a new connection knows none of this page's trend traces (plan Section 55)
         sendLogTraces();
         globalThis.ScmHistogram?.connected();  // the histogram's settings, last (histogram.js)
@@ -1434,10 +1485,13 @@ function fillTrendUnits() {
 
 Object.entries(READINGS).forEach(([k, r]) => $("mt-add-reading").add(new Option(r.label, k)));
 refillChannels();
+// A new panel's decimals: 2 for frequencies, the fit's levels and phase, 4 for its THD in % (a few thousandths of a
+// per cent are common), 1 for its harmonics in dBc as the Harmonics table writes them, 3 otherwise.
+const NEW_DIGITS = {peak_freq: 2, freq: 2, thd_fit: 4, h2_fit: 1, h3_fit: 1, h4_fit: 1, h5_fit: 1, fund_fit: 2,
+                    phase_fit: 2};
 $("mt-add").addEventListener("click", () => {
     const reading = $("mt-add-reading").value;
-    addPanel({reading, ch: parseInt($("mt-add-ch").value || "0", 10),
-              digits: reading === "peak_freq" || reading === "freq" ? 2 : 3});
+    addPanel({reading, ch: parseInt($("mt-add-ch").value || "0", 10), digits: NEW_DIGITS[reading] ?? 3});
 });
 $("mt-interval").addEventListener("change", () => {
     send({type: "meters", interval_s: parseFloat($("mt-interval").value)});

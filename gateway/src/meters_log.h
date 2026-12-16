@@ -6,11 +6,12 @@
 // Each page that shows the trend sends its traces ({type: "meters", log_traces}); the gateway logs the union of the
 // traces of the pages open. Each new meters interval and each new readout that the gateway sends to the pages gives
 // every trace it feeds one value, taken from the same message by the page's rules (meters.js, valueFs): a reading of
-// the meters slot, a sound level, or a measurement of the readout, an rms or peak in dBFS as 20 log10 of it (times
-// sqrt 2 for an rms), the crest factor in dB as 20 log10 of it, NaN where there is none. The bank runs while a page
-// shows the meters (interfaces.md, Section 19.3), and while saving needs it: the traces of the last page that closes
-// while saving stay, held under kMlogHeldPage, until a page sends its traces again or saving stops, and the gateway
-// keeps the bank and the readout going for them (framework_plan.md, Section 56.4).
+// the meters slot, a sound level, a reading of the harmonic fit (interfaces.md, Section 26.6) or a measurement of the
+// readout, an rms or peak in dBFS as 20 log10 of it (times sqrt 2 for an rms), the crest factor in dB as 20 log10 of
+// it, NaN where there is none. The bank runs while a page shows the meters (interfaces.md, Section 19.3), and while
+// saving needs it: the traces of the last page that closes while saving stay, held under kMlogHeldPage, until a page
+// sends its traces again or saving stops, and the gateway keeps the bank and the readout going for them
+// (framework_plan.md, Section 56.4), and the harmonic fit when one of them takes its readings.
 //
 // The values are gathered in memory and written every 10 s (or a tenth of the length kept) as records of 24 bytes:
 // the time (seconds since 1970, UTC, as a double), the value in full-scale terms (a double) and the trace's number (a
@@ -34,7 +35,8 @@
 struct MlogTrace {
     std::string key;      // the page's identity of the trace: reading, channel, unit, weighting and time
     std::string reading;  // rms, ac_rms, mean, peak, pkpk, max, min, crest, level, peak_hold, peak_freq, freq, thd,
-                          // thdn, snr
+                          // thdn, snr; the harmonic fit's thd_fit, h2_fit to h5_fit, fund_fit, phase_fit
+    // (a fit reading's unit: thd_fit % or dB, h2_fit to h5_fit dBc, fund_fit dBFS, phase_fit °)
     int ch = 0;
     std::string unit;     // the unit the value is kept in: dBFS, FS, ratio, dB, Hz, %
     std::string weighting = "a", time = "f";  // a sound level's
@@ -100,6 +102,9 @@ constexpr int kMlogHeldPage = -1;  // the page number of the traces held for a c
 // Whether saving needs the messages of `source` ("meters": the meters messages; "readout": the readouts): saving is on
 // and a trace logged now (a page's, or held) takes its values from them (Section 56.4).
 bool mlog_wants(const MetersLog* h, const char* source);
+// Whether saving needs the engine's harmonic fit: saving is on and a trace logged now takes one of its readings
+// (thd_fit, h2_fit to h5_fit, fund_fit, phase_fit; interfaces.md, Section 26.6), so that the gateway keeps the fit on.
+bool mlog_wants_harmonics(const MetersLog* h);
 // The number of traces logged now (the union of the pages').
 size_t mlog_traces_now(const MetersLog* h);
 void mlog_set_seconds(MetersLog* h, double seconds);

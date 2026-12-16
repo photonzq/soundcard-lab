@@ -122,6 +122,43 @@ int main() {
     mlog_value(trace("rms", 0, "FS"), "readout", ro, &fed);
     check("a readout does not feed a meters reading (1 = fed)", fed ? 1 : 0, 0, 0);
 
+    std::printf("the harmonic fit's readings from a meters message (interfaces.md, Section 26.6)\n");
+    const std::string hm =
+        "{\"type\":\"meters\",\"channels\":[{\"rms\":0.5,\"harmonics\":{\"reading\":true,\"on\":true,"
+        "\"freq_hz\":997.0,\"level_dbfs\":-6.02,\"phase_deg\":12.5,\"thd_db\":-80.0,\"thd_pct\":0.01,"
+        "\"hd_dbc\":[-81.0,-90.0,-100.5,null],\"periods\":99}},{\"rms\":0.25,\"harmonics\":{\"reading\":false,"
+        "\"on\":true,\"freq_hz\":null,\"level_dbfs\":null,\"phase_deg\":null,\"thd_db\":null,\"thd_pct\":null,"
+        "\"hd_dbc\":[null,null,null,null],\"periods\":null}}]}";
+    check("THD (fit) in %", mlog_value(trace("thd_fit", 0, "%"), "meters", hm, &fed), 0.01, 0);
+    check("  fed by a meters message (1 = yes)", fed ? 1 : 0, 1, 0);
+    check("THD (fit) in dB", mlog_value(trace("thd_fit", 0, "dB"), "meters", hm, &fed), -80.0, 0);
+    check("2nd harmonic (fit) in dBc", mlog_value(trace("h2_fit", 0, "dBc"), "meters", hm, &fed), -81.0, 0);
+    check("4th harmonic (fit) in dBc", mlog_value(trace("h4_fit", 0, "dBc"), "meters", hm, &fed), -100.5, 0);
+    check("5th harmonic not read (null): no value", mlog_value(trace("h5_fit", 0, "dBc"), "meters", hm, &fed), NAN, 0);
+    check("fundamental (fit) in dBFS, as the message gives it",
+          mlog_value(trace("fund_fit", 0, "dBFS"), "meters", hm, &fed), -6.02, 0);
+    check("fundamental phase (fit) in degrees", mlog_value(trace("phase_fit", 0, "\xc2\xb0"), "meters", hm, &fed),
+          12.5, 0);
+    check("channel 2 without a reading in the interval: no value",
+          mlog_value(trace("thd_fit", 1, "%"), "meters", hm, &fed), NAN, 0);
+    check("a meters message without the fit (layout version 2): no value",
+          mlog_value(trace("thd_fit", 0, "%"), "meters", mm, &fed), NAN, 0);
+    mlog_value(trace("thd_fit", 0, "%"), "readout", ro, &fed);
+    check("a readout does not feed a fit reading (1 = fed)", fed ? 1 : 0, 0, 0);
+    MetersLog fit;
+    fit.enabled = true;
+    mlog_set_page_traces(&fit, 1, {trace("rms", 0, "dBFS"), trace("h2_fit", 0, "dBc")});
+    check("not saving: the fit not needed by the log (1 = needed)", mlog_wants_harmonics(&fit) ? 1 : 0, 0, 0);
+    mlog_set_recording(&fit, true);
+    check("saving a trace that takes the fit: the fit needed (1 = needed)", mlog_wants_harmonics(&fit) ? 1 : 0, 1, 0);
+    check("  and the meters messages (1 = yes)", mlog_wants(&fit, "meters") ? 1 : 0, 1, 0);
+    mlog_page_closed(&fit, 1);
+    check("  still needed for the traces held after the page closed (1 = needed)", mlog_wants_harmonics(&fit) ? 1 : 0,
+          1, 0);
+    mlog_set_page_traces(&fit, 2, {trace("rms", 0, "dBFS")});
+    check("saving traces without a fit reading: not needed (1 = needed)", mlog_wants_harmonics(&fit) ? 1 : 0, 0, 0);
+    mlog_set_recording(&fit, false);
+
     std::printf("off: nothing written\n");
     MetersLog h;
     mlog_set_page_traces(&h, 1, {trace("rms", 0, "dBFS")});

@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -23,9 +24,11 @@ constexpr size_t kPendRecords = (4u << 20) / sizeof(MlogRecord);  // written onc
 // The readings of the Meters page (meters.js, READINGS): the source of each and its key in that source's message.
 struct Reading {
     const char* name;
-    const char* src;  // meters, level, spectrum, waveform
+    const char* src;  // meters, level, harmonics, spectrum, waveform
     const char* key;
 };
+// "harmonics": the engine's harmonic fit in a meters message's channel (interfaces.md, Section 26.6), key "thd" (thd_db
+// for a trace kept in dB, thd_pct in %), "hd_dbc.i" (harmonic i + 2 in dBc), level_dbfs or phase_deg.
 const Reading kReadings[] = {{"rms", "meters", "rms"},           {"ac_rms", "meters", "ac_rms"},
                              {"mean", "meters", "mean"},         {"peak", "meters", "peak"},
                              {"pkpk", "meters", "pkpk"},         {"max", "meters", "max"},
@@ -33,7 +36,10 @@ const Reading kReadings[] = {{"rms", "meters", "rms"},           {"ac_rms", "met
                              {"level", "level", ""},             {"peak_hold", "meters", "peak_hold"},
                              {"peak_freq", "spectrum", "f1_hz"}, {"freq", "waveform", "freq_hz"},
                              {"thd", "spectrum", "thd_pct"},     {"thdn", "spectrum", "thdn_pct"},
-                             {"snr", "spectrum", "snr_db"}};
+                             {"snr", "spectrum", "snr_db"},      {"thd_fit", "harmonics", "thd"},
+                             {"h2_fit", "harmonics", "hd_dbc.0"}, {"h3_fit", "harmonics", "hd_dbc.1"},
+                             {"h4_fit", "harmonics", "hd_dbc.2"}, {"h5_fit", "harmonics", "hd_dbc.3"},
+                             {"fund_fit", "harmonics", "level_dbfs"}, {"phase_fit", "harmonics", "phase_deg"}};
 
 const Reading* reading_of(const std::string& name) {
     for (const Reading& r : kReadings)
@@ -41,9 +47,11 @@ const Reading* reading_of(const std::string& name) {
     return nullptr;
 }
 
-// meters.js, feeds: a meters message feeds the meters and the levels, a readout the spectrum's and the waveform's.
+// meters.js, feeds: a meters message feeds the meters, the levels and the harmonic fit, a readout the spectrum's and
+// the waveform's.
 bool feeds(const Reading* r, const char* source) {
-    const bool meters = std::strcmp(r->src, "meters") == 0 || std::strcmp(r->src, "level") == 0;
+    const bool meters = std::strcmp(r->src, "meters") == 0 || std::strcmp(r->src, "level") == 0 ||
+                        std::strcmp(r->src, "harmonics") == 0;
     return std::strcmp(source, "meters") == 0 ? meters : (std::strcmp(source, "readout") == 0 && !meters);
 }
 
@@ -233,6 +241,18 @@ double mlog_value(const MlogTrace& tr, const char* source, const std::string& me
             v = std::strcmp(r->src, "level") == 0
                     ? yyjson_obj_get(yyjson_obj_get(c, "levels"), (tr.weighting + tr.time).c_str())
                     : yyjson_obj_get(c, r->key);
+    } else if (std::strcmp(r->src, "harmonics") == 0) {
+        // the harmonic fit's reading of the interval (meters.js, valueFs); none while the tone is off or changing
+        yyjson_val* c = at_index(yyjson_obj_get(root, "channels"), tr.ch);
+        yyjson_val* h = c != nullptr ? yyjson_obj_get(c, "harmonics") : nullptr;
+        if (h != nullptr && yyjson_is_obj(h) && yyjson_is_true(yyjson_obj_get(h, "reading"))) {
+            if (std::strcmp(r->key, "thd") == 0)
+                v = yyjson_obj_get(h, tr.unit == "dB" ? "thd_db" : "thd_pct");
+            else if (std::strncmp(r->key, "hd_dbc.", 7) == 0)
+                v = at_index(yyjson_obj_get(h, "hd_dbc"), std::atoi(r->key + 7));
+            else
+                v = yyjson_obj_get(h, r->key);
+        }
     } else {
         yyjson_val* m = yyjson_obj_get(root, "measurements");
         yyjson_val* c = at_index(m != nullptr ? yyjson_obj_get(m, r->src) : nullptr, tr.ch);
@@ -281,6 +301,19 @@ bool mlog_wants(const MetersLog* h, const char* source) {
                 if (tr.key != key) continue;
                 const Reading* r = reading_of(tr.reading);
                 if (r != nullptr && feeds(r, source)) return true;
+                break;
+            }
+    return false;
+}
+
+bool mlog_wants_harmonics(const MetersLog* h) {
+    if (!h->enabled || !h->recording) return false;
+    for (const auto& [page, keys] : h->page_keys)
+        for (const std::string& key : keys)
+            for (const MlogTrace& tr : h->traces) {
+                if (tr.key != key) continue;
+                const Reading* r = reading_of(tr.reading);
+                if (r != nullptr && std::strcmp(r->src, "harmonics") == 0) return true;
                 break;
             }
     return false;
