@@ -1183,11 +1183,27 @@ static void check_live() {
     check("spectrum with the cross row: flagged", (hdr.flags & RESF_CROSS) != 0, 1, 0);
     check("cross row, real part at 1 kHz (dB)", vals[2 * 2401 + 100],
           20.0 * std::log10(0.25) + 10.0 * std::log10(std::cos(3.14159265358979323846 / 4.0)), 1e-3);
+    check("spectrum with the cross row: channel b as it is (0 = not flagged inverted)",
+          (hdr.flags & RESF_CROSS_INVERTED) != 0, 0, 0);
+    // Channel b taken with the opposite sign (plan Section 85.6): G_01 = -|X|^2 e^(i pi/4), so the real part is
+    // negative and written as -300 dB, the magnitude stays, and the result says so.
+    check("cross row set, channel b taken with the opposite sign", live_spectrum_cross(&L, CROSS_REAL, 0, 1, true), 1, 0);
+    reader_start_at(&L.reader, 0);
+    live_poll(&L);
+    results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("channel b inverted: flagged", (hdr.flags & RESF_CROSS_INVERTED) != 0, 1, 0);
+    check("channel b inverted: real part at 1 kHz, not positive (dB)", vals[2 * 2401 + 100], -300.0, 0);
+    live_spectrum_cross(&L, CROSS_MAGNITUDE, 0, 1, true);
+    reader_start_at(&L.reader, 0);
+    live_poll(&L);
+    results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("channel b inverted: magnitude at 1 kHz unchanged (dB)", vals[2 * 2401 + 100], 20.0 * std::log10(0.25), 1e-3);
     live_spectrum_cross(&L, CROSS_MAGNITUDE, 0, 1);
     reader_start_at(&L.reader, 0);
     live_poll(&L);
     results_read(mem.p, 1, &hdr, vals.data(), vals.size());
     check("cross row, magnitude at 1 kHz (dB)", vals[2 * 2401 + 100], 20.0 * std::log10(0.25), 1e-3);
+    check("cross row, channel b as it is again (0 = not flagged inverted)", (hdr.flags & RESF_CROSS_INVERTED) != 0, 0, 0);
     check("spectrum: equivalent segments of the linear average", hdr.equivalent_segments, 19, 0);
     const uint64_t before = hdr.number;
     live_spectrum_hold(&L, true);

@@ -605,18 +605,22 @@ std::vector<MeasWaveform> meas_waveform(const float* x, uint64_t frames, uint32_
 MeasCorrelation meas_correlation_peak(const float* r, uint32_t n, uint32_t center, double fs) {
     MeasCorrelation m = {false, kNaN, kNaN, kNaN};
     if (r == nullptr || n < 3 || !(fs > 0)) return m;
+    // the value of largest magnitude: an input that inverts the other gives a negative peak at the true lag (plan
+    // Section 85.3); the parabola is fitted to s r, s the peak's sign, and the height keeps the sign
     uint32_t i = 0;
     for (uint32_t k = 1; k < n; ++k)
-        if (r[k] > r[i]) i = k;
-    if (!(r[i] > 0.0f)) return m;
-    double delta = 0.0, peak = r[i];
+        if (std::fabs(r[k]) > std::fabs(r[i])) i = k;
+    if (!(std::fabs(r[i]) > 0.0f)) return m;
+    const double s = r[i] < 0.0f ? -1.0 : 1.0;
+    double delta = 0.0, peak = s * r[i];
     if (i > 0 && i + 1 < n) {
-        const double a = r[i - 1], b = r[i], c = r[i + 1], den = a - 2.0 * b + c;
+        const double a = s * r[i - 1], b = s * r[i], c = s * r[i + 1], den = a - 2.0 * b + c;
         if (den < 0.0) {
             delta = 0.5 * (a - c) / den;
             peak = b - 0.25 * (a - c) * delta;
         }
     }
+    peak *= s;
     m.valid = true;
     m.lag_frames = static_cast<double>(i) - static_cast<double>(center) + delta;
     m.delay_s = m.lag_frames / fs;

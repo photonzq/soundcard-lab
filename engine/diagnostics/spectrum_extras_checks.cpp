@@ -9,6 +9,8 @@
 //  3. Pink-ish (low-passed) noise delayed by 37 frames: the phase transform's peak is narrower than the plain one's.
 //  4. Rejection: of 20 segments, the 5 holding a sample at 0.9995 FS are counted and left out; with rejection off, all
 //     20 are averaged.
+//  5. Channel b inverted (plan Section 85.6): both correlations read -1 at the true lag; with channel b taken with the
+//     opposite sign the peak is at the lag with height 1; the cross-spectrum is exactly the negative; Off drops it.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -141,6 +143,44 @@ int main() {
         welch_clear(&w);
         check(what + ": the count starts again with the average", static_cast<double>(w.rejected), 0.0, 0.0);
         welch_free(&w);
+    }
+    std::printf("5. channel b inverted, and taken with the opposite sign\n");
+    {
+        auto x = pair(nfft * 40, 37, 0.0, false, 7);
+        for (size_t i = 0; i < x.size() / 2; ++i) x[2 * i + 1] = -x[2 * i + 1];
+        for (bool phat : {false, true}) {
+            const CrossForm form = phat ? CROSS_CORRELATION_PHAT : CROSS_CORRELATION;
+            const std::string what = std::string(phat ? "phase transform" : "plain") + ", b inverted";
+            Welch w = make(nfft, false, form);
+            welch_feed(&w, x.data(), x.size() / 2, 0);
+            std::vector<double> r(welch_bins(&w));
+            welch_correlation(&w, phat, r.data());
+            check(what + ": the value at lag 37", r[nfft / 4 + 37], -1.0, 0.03);
+            check("... taken with the opposite sign: set", welch_set_cross(&w, form, 0, 1, true) ? 1.0 : 0.0, 1.0, 0.0);
+            welch_feed(&w, x.data(), x.size() / 2, 0);
+            const Peak p = peak_of(w, phat);
+            check(what + ", taken with the opposite sign: lag of the peak (frames)", p.lag, 37, 0.0);
+            check(what + ", taken with the opposite sign: height of the peak", p.height, 1.0, 0.03);
+            welch_free(&w);
+        }
+        Welch a = make(1024, false, CROSS_REAL), b = make(1024, false, CROSS_REAL);
+        welch_set_cross(&b, CROSS_REAL, 0, 1, true);
+        welch_feed(&a, x.data(), x.size() / 2, 0);
+        welch_feed(&b, x.data(), x.size() / 2, 0);
+        std::vector<double> ga(2 * welch_bins(&a)), gb(2 * welch_bins(&b));
+        welch_cross(&a, false, ga.data());
+        welch_cross(&b, false, gb.data());
+        double worst = 0.0, big = 0.0;
+        for (size_t k = 0; k < ga.size(); ++k) {
+            worst = std::fmax(worst, std::fabs(ga[k] + gb[k]));
+            big = std::fmax(big, std::fabs(ga[k]));
+        }
+        check("cross-spectrum taken with b's sign reversed: largest |G + G'| (exactly the negative)", worst, 0.0, 0.0);
+        check("... of a cross-spectrum that is not zero (1 = largest |G| above 0)", big > 0.0 ? 1.0 : 0.0, 1.0, 0.0);
+        welch_set_cross(&b, CROSS_OFF, 0, 1, true);
+        check("Off drops the opposite sign (1 = still set)", b.cross_invert ? 1.0 : 0.0, 0.0, 0.0);
+        welch_free(&a);
+        welch_free(&b);
     }
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -184,6 +184,7 @@ RES_XY_PERSIST, XY_PERSIST_SLOT = 11, 10
 CMD_XY_PERSIST_SET = 49
 PERSIST_XY = 1 << 3
 RESF_AVERAGED = 1 << 9
+RESF_CROSS_INVERTED = 1 << 10  # spectrum: channel b of the cross pair taken with the opposite sign (plan Section 85.6)
 CMD_SCOPE_AVERAGE = 48
 SPECTRUM_VECTOR_BIT = 1 << 18
 RESULT_SEQ = 0

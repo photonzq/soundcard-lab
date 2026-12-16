@@ -267,6 +267,7 @@ struct Spectrum {
     double seconds;
     int cross;  // SpecCross
     int pair[2];
+    bool invert;  // channel b with the opposite sign: G_ab = conj(X_a) (-X_b) (plan Section 85.6)
     bool hold;
     uint64_t version;
     std::vector<double> w;
@@ -293,6 +294,8 @@ void spectrum_free(Spectrum* s);
 // NaN leaves a number as it is, -1 a code; pair is used when has_pair (a and b as numbers).
 void spectrum_configure(Spectrum* s, double nfft, int window_kind, int mode, int length_by, double count,
                         double seconds, int cross, bool has_pair, double pair_a, double pair_b, double overlap);
+// Channel b of the pair with the opposite sign (plan Section 85.6); a change starts the average again.
+void spectrum_set_invert(Spectrum* s, bool invert);
 void spectrum_clear(Spectrum* s);  // drop the average (the partial segment is kept, as the data still follow on)
 int64_t spectrum_target(const Spectrum* s);  // N, the engine's average_count: 0 for an unbounded linear average
 bool spectrum_complete(const Spectrum* s);

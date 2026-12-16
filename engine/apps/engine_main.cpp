@@ -1688,8 +1688,9 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "cross pair: the same channel");
                     break;
                 }
+                // iargs[3] not 0: channel b with the opposite sign (plan Section 85.6)
                 if (!live_spectrum_cross(&live, static_cast<CrossForm>(r->iargs[0]), static_cast<uint32_t>(r->iargs[1]),
-                                         static_cast<uint32_t>(r->iargs[2]))) {
+                                         static_cast<uint32_t>(r->iargs[2]), r->iargs[3] != 0)) {
                     fail(r, &status, 3, "no spectrum, or no room");
                     break;
                 }

@@ -153,8 +153,10 @@ bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling,
 void live_spectrum_clear(Live* L);
 void live_spectrum_off(Live* L);
 // The cross-spectrum of channels a and b as one more row of the spectrum (form CROSS_MAGNITUDE or CROSS_REAL), or
+// their correlation (CROSS_CORRELATION, CROSS_CORRELATION_PHAT), channel b with the opposite sign when invert is set
+// (RESF_CROSS_INVERTED; plan Section 85.6), or
 // none (CROSS_OFF); the average starts again. The spectrum slot needs max_channels of the stream's channels plus 1.
-bool live_spectrum_cross(Live* L, CrossForm form, uint32_t a, uint32_t b);
+bool live_spectrum_cross(Live* L, CrossForm form, uint32_t a, uint32_t b, bool invert = false);
 // Hold (true) or continue (false) the average; holding publishes the current average once with RESF_HELD.
 void live_spectrum_hold(Live* L, bool held);
 

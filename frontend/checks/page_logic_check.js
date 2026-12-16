@@ -376,6 +376,19 @@ check("cross-spectrum switched on: message carries real part and pair 0, 1 (1 = 
 check("cross-spectrum on: noise line shown, summary names form and pair (1 = yes)",
       !elements["cross-info"].hidden && elements["cross-sum"].textContent.includes("real part, channels 1 and 2") ? 1 : 0,
       1, 0);
+// Invert second (plan Section 85.6): the second channel with the opposite sign
+elements["cross-inv"].checked = true;
+fire("cross-inv");
+sm = sent.filter(m => m.type === "spectrum").pop();
+check("Invert second ticked: the message carries invert true (1 = yes)", sm.invert === true ? 1 : 0, 1, 0);
+check(`Invert second ticked: the summary says so ("${elements["cross-sum"].textContent}"; 1 = yes)`,
+      elements["cross-sum"].textContent.includes("real part, channels 1 and 2, second inverted") ? 1 : 0, 1, 0);
+elements["cross-inv"].checked = false;
+fire("cross-inv");
+sm = sent.filter(m => m.type === "spectrum").pop();
+check("Invert second unticked: the message carries invert false (1 = yes)", sm.invert === false ? 1 : 0, 1, 0);
+check("Invert second unticked: the summary no longer says so (1 = yes)",
+      elements["cross-sum"].textContent.includes("inverted") ? 0 : 1, 1, 0);
 fire("avg-restart");
 fire("avg-hold");  // no readout has said held: Stop
 deliver(JSON.stringify({type: "readout", peaks: [], triggered: false, missed_frames: 0, segments: 7, target: 100,
@@ -2747,9 +2760,23 @@ console.log("correlation, band power, clipped frames, slices and pulse rows");
           /Ch 2 against Ch 1:/.test(ci) && ci.includes((lag / 48).toFixed(4)) && ci.includes(lag.toFixed(2)) &&
           ci.includes("0.998") ? 1 : 0, 1, 0);
     check("no noise line under a correlation form (cross-info empty)", elements["cross-info"].textContent.length, 0, 0);
+    // a negative peak (plan Section 85.6): the second input inverts the signal the two share
+    deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 8, target: 0,
+        run_state: "running", rejected: 0,
+        correlation: {form: "correlation", lag_frames: lag, delay_s: lag / 48000, peak: -0.997, a: 0, b: 1,
+                      inverted: false}}));
+    const cn = elements["corr-info"].textContent;
+    check(`a negative peak: the line gives it and marks it inverted ("${cn}"; 1 = yes)`,
+          cn.includes("0.997") && cn.includes("(inverted)") && cn.includes(lag.toFixed(2)) ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(specState({cross: "correlation", invert: true})));
+    check("a state with invert from another page: the tick follows (1 = ticked)", elements["cross-inv"].checked ? 1 : 0, 1, 0);
+    check(`  and the summary says so ("${elements["cross-sum"].textContent}"; 1 = yes)`,
+          elements["cross-sum"].textContent.includes("second inverted") ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(specState({cross: "correlation", invert: false})));
+    check("a state without invert: the tick follows (1 = unticked)", elements["cross-inv"].checked ? 0 : 1, 1, 0);
     deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 8, target: 0,
         run_state: "running", correlation: {form: "correlation", lag_frames: null, delay_s: null, peak: null, a: 0, b: 1}}));
-    check(`no positive value: the line says so ("${elements["corr-info"].textContent}")`,
+    check(`a row of zeros: the line says no peak ("${elements["corr-info"].textContent}")`,
           /No peak/.test(elements["corr-info"].textContent) ? 1 : 0, 1, 0);
     // the lag range: ±1 ms of the 42.7 ms either side; the x labels of the plot in ms
     elements["corr-span"].value = "0.001";

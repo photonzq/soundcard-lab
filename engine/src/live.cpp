@@ -274,11 +274,11 @@ void live_spectrum_clear(Live* L) {
 
 void live_spectrum_off(Live* L) { L->spectrum_on = false; }
 
-bool live_spectrum_cross(Live* L, CrossForm form, uint32_t a, uint32_t b) {
+bool live_spectrum_cross(Live* L, CrossForm form, uint32_t a, uint32_t b, bool invert) {
     if (!L->welch_ready) return false;
     const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
     if (form != CROSS_OFF && h->slots[L->spectrum_slot].max_channels < L->channels + 1) return false;
-    if (!welch_set_cross(&L->welch, form, a, b)) return false;
+    if (!welch_set_cross(&L->welch, form, a, b, invert)) return false;
     L->published_segments = 0;
     L->last_spectrum_end = 0;
     return true;
@@ -446,6 +446,7 @@ static void publish_spectrum(Live* L) {
         rows = ch + 1;
         flags |= RESF_CROSS;
     }
+    if ((flags & RESF_CROSS) && w->cross_invert) flags |= RESF_CROSS_INVERTED;  // plan Section 85.6
     b->kind = RES_SPECTRUM;
     b->channels = rows;
     b->points = bins;

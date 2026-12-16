@@ -158,7 +158,8 @@ yyjson_mut_val* scope_settings(yyjson_mut_doc* d) {
 
 yyjson_mut_val* spectrum_settings(yyjson_mut_doc* d) {
     return settings_copy(d, "spectrum", {"nfft", "window", "overlap", "average", "length_by", "count", "seconds",
-                                         "cross", "pair", "hold", "triggered", "reject_overload", "vector"},
+                                         "cross", "pair", "invert", "hold", "triggered", "reject_overload",
+                                         "vector"},
                        "");
 }
 
@@ -259,6 +260,8 @@ bool trace_spectrum(Trace* t, bool density) {
     const uint32_t plain = rows > (cross ? 1u : 0u) ? rows - (cross ? 1u : 0u) : 0u;
     t->columns = chan_names(plain, "ch");
     if (cross) t->columns.push_back("cross");
+    // the cross row taken with the second input's sign reversed (plan Section 85.6); absent otherwise
+    if (cross && (h.flags & RESF_CROSS_INVERTED)) put_str(t, "second_input", "inverted");
     put_str(t, "source", "engine");
     put_int(t, "nfft", h.nfft);
     put_str(t, "window", h.window < kWindowCodeCount ? kWindowCodeNames[h.window] : std::to_string(h.window));
@@ -298,6 +301,7 @@ bool trace_correlation(Trace* t) {
     t->columns = {"correlation"};
     put_str(t, "source", "engine");
     put_str(t, "form", h.cross_form == 4 ? "correlation_phat" : "correlation");
+    if (h.flags & RESF_CROSS_INVERTED) put_str(t, "second_input", "inverted");  // plan Section 85.6
     put_int(t, "nfft", h.nfft);
     put_uint(t, "segments", h.segments);
     put_real(t, "sample_rate", h.sample_rate);

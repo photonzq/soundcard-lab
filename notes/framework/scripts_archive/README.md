@@ -1260,6 +1260,12 @@ the repository root as their argument unless a row says otherwise.
 | `cross_spectrum/section85.md` | The text of plan Section 85, as inserted. | Plan |
 | `cross_spectrum/display_blocks_s85.py` | Rewrote `section85.md`'s display equations as blocks with `$$` on their own lines, the wide ones split with `aligned` or `gathered`; run before the insertion. | Historical |
 | `cross_spectrum/notes_cross_gain.py` | Inserts plan Section 85 from `section85.md`, the reference [X1] and these rows. Argument: the repository root. | Historical |
+| `cross_spectrum/edit_cross_invert.py` | The user's case 3 of plan Section 85.5 in the engine and the gateway: `welch_set_cross`'s `invert` (channel b with the opposite sign in the average), code 37's `iargs[3]`, the flag `RESF_CROSS_INVERTED` (bit 10) and its Python mirror, the gateway's `invert` setting, its own spectrum's `spectrum_set_invert`, the readout's `inverted`, the traces' `second_input`, and `meas_correlation_peak` taking the value of largest magnitude with its sign (plan Section 85.6). Run from the repository root. | Historical |
+| `cross_spectrum/edit_cross_invert_checks.py` | The checks of plan Section 85.6: part 5 of `spectrum_extras_checks`, the inverted cross row in `core_checks`, the negative parabola, the zero row and the gateway's own spectrum in `main_check`, and `main_gateway.json`'s code 37 commands with `iargs[3]` plus an inverted case (reference data maintained with the change). Run from the repository root. | Historical |
+| `cross_spectrum/page_cross_invert.py` | The main page's Invert second tick in the Cross-spectrum box: the tick and its tip's element (`index.html`), the message, state, summary and correlation line (`app.js`), the Cross-spectrum tip and the new tip in `frontend_edits/info_tips_texts_main.py`, then written by `info_tips_apply.py --only cross-help,cross-inv-help`. Run from the repository root. | Historical |
+| `cross_spectrum/page_check_cross_invert.py` | `page_logic_check.js`: the tick's message and summary, a state from another page, a negative peak marked inverted. Run from the repository root. | Historical |
+| `cross_spectrum/section85_6.md` | The text of plan Section 85.6, as inserted. | Plan |
+| `cross_spectrum/notes_cross_invert.py` | Inserts plan Section 85.6, the interfaces rows of the change and these rows. Run from the repository root. | Historical |
 
 ## Presets: the settings saved to a file and loaded back (`presets/`, plan Section 86)
 

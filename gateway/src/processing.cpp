@@ -664,6 +664,7 @@ void spectrum_init(Spectrum* s, double rate, uint32_t channels) {
     s->cross = XS_OFF;
     s->pair[0] = 0;
     s->pair[1] = channels > 1 ? 1 : static_cast<int>(channels) - 1;
+    s->invert = false;
     s->hold = false;
     s->version = 0;
     spec_setup(s);
@@ -725,6 +726,12 @@ void spectrum_configure(Spectrum* s, double nfft, int window_kind, int mode, int
         spec_setup(s);
     else if (clear)
         spectrum_clear(s);
+}
+
+void spectrum_set_invert(Spectrum* s, bool invert) {
+    if (invert == s->invert) return;
+    s->invert = invert;
+    spectrum_clear(s);
 }
 
 void spectrum_clear(Spectrum* s) {
@@ -797,7 +804,8 @@ static void spec_segment_done(Spectrum* s) {
             if (replace || !s->has_accx) s->accx.assign(2 * B, 0.0);
             for (uint32_t k = 0; k < B; ++k) {
                 const double ar = Xa[2 * k], ai = Xa[2 * k + 1], br = Xb[2 * k], bi = Xb[2 * k + 1];
-                const double cr = ar * br + ai * bi, ci = ar * bi - ai * br;  // conj(X_a) X_b
+                const double sign = s->invert ? -1.0 : 1.0;  // channel b inverted: conj(X_a) (-X_b) (Section 85.6)
+                const double cr = sign * (ar * br + ai * bi), ci = sign * (ar * bi - ai * br);  // conj(X_a) X_b
                 if (replace || !s->has_accx) {
                     s->accx[2 * k] = cr;
                     s->accx[2 * k + 1] = ci;

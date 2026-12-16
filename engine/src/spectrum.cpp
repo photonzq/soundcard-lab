@@ -219,10 +219,11 @@ static void process_segment(Welch* s) {
             if (c == s->cross_b) std::memcpy(s->spec_b, s->spec, (n + 2) * sizeof(double));
         }
     }
-    if (s->cross_form != CROSS_OFF) {  // conj(X_a) X_b, averaged linearly under peak hold
+    if (s->cross_form != CROSS_OFF) {  // conj(X_a) X_b, averaged linearly under peak hold; with b inverted, its negative
+        const double sign = s->cross_invert ? -1.0 : 1.0;
         for (uint32_t k = 0; k < bins; ++k) {
             const double ar = s->spec_a[2 * k], ai = s->spec_a[2 * k + 1], br = s->spec_b[2 * k], bi = s->spec_b[2 * k + 1];
-            const double gr = ar * br + ai * bi, gi = ar * bi - ai * br;
+            const double gr = sign * (ar * br + ai * bi), gi = sign * (ar * bi - ai * br);
             if (replace) {
                 s->xacc[2 * k] = gr;
                 s->xacc[2 * k + 1] = gi;
@@ -321,12 +322,13 @@ double welch_equivalent_segments(const Welch* s) {
 
 void welch_hold(Welch* s, bool held) { s->held = held; }
 
-bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b) {
+bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b, bool invert) {
     if (form != CROSS_OFF && (a >= s->cfg.channels || b >= s->cfg.channels || a == b || form > CROSS_CORRELATION_PHAT))
         return false;
     s->cross_form = form;
     s->cross_a = a;
     s->cross_b = b;
+    s->cross_invert = form != CROSS_OFF && invert;
     welch_clear(s);
     return true;
 }

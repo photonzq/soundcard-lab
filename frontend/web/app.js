@@ -1593,6 +1593,7 @@ function sendSpectrum(extra) {
                         overlap: parseFloat($("overlap").value), average, length_by: lengthBy, count: parseInt($("avg-count").value, 10) || 1,
                         seconds: parseFloat($("avg-seconds").value) || 1, cross: $("cross").value,
                         pair: [listChannel("cross-a", kept[0], 0), listChannel("cross-b", kept[1], 1)],
+                        invert: $("cross-inv").checked,  // the second channel with the opposite sign (Section 85.6)
                         triggered: $("spec-triggered").checked, reject_overload: $("avg-reject").checked, vector},
                        extra || {}));
 }
@@ -1633,7 +1634,8 @@ function crossFields(extra) {
         }
     const a = parseInt($("cross-a").value || "0", 10) + 1, b = parseInt($("cross-b").value || "1", 10) + 1;
     $("cross-sum").textContent = on ?
-        `Cross-spectrum: ${CROSS_TEXT[form] || form}, channels ${a} and ${b}${extra || ""}` :
+        `Cross-spectrum: ${CROSS_TEXT[form] || form}, channels ${a} and ${b}` +
+        `${$("cross-inv").checked ? ", second inverted" : ""}${extra || ""}` :
         "Cross-spectrum: off";
     $("cross-sum").title = $("cross-sum").textContent;  // one line, cut with an ellipsis (MAIN-5)
     requestDraw("corr");
@@ -2257,6 +2259,7 @@ function showState(m) {
         $("avg-count").value = m.spectrum.count;
         $("avg-seconds").value = m.spectrum.seconds;
         $("cross").value = m.spectrum.cross;
+        $("cross-inv").checked = !!m.spectrum.invert;
         $("avg-reject").checked = !!m.spectrum.reject_overload;
         $("spec-triggered").checked = !!m.spectrum.triggered;
         vectorOptions();
@@ -2379,6 +2382,10 @@ function showState(m) {
     if ($("avg-reject").checked !== !!m.spectrum.reject_overload) {  // another page changed it
         $("avg-reject").checked = !!m.spectrum.reject_overload;
         averagingInputs();
+    }
+    if ($("cross-inv").checked !== !!m.spectrum.invert) {  // another page changed it
+        $("cross-inv").checked = !!m.spectrum.invert;
+        crossFields();
     }
     updateSpecInfo();
     unitLabels();  // the input's channels set which of them convert
@@ -2909,7 +2916,7 @@ $("sg-nfft-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spe
 $("sg-window-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrogram, $("sg-window-pick")));
 ["overlap", "sg-overlap"].forEach(id => $(id).addEventListener("change", showFftPicks));
 showFftPicks();  // the buttons' text before the first state
-["nfft", "window", "overlap", "avg-count", "avg-seconds", "cross", "cross-a", "cross-b"].forEach(id =>
+["nfft", "window", "overlap", "avg-count", "avg-seconds", "cross", "cross-a", "cross-b", "cross-inv"].forEach(id =>
     $(id).addEventListener("change", () => sendSpectrum()));
 $("avg").addEventListener("change", () => { averagingInputs(); sendSpectrum(); });
 $("avg-restart").addEventListener("click", () => {
@@ -2947,7 +2954,7 @@ $("spec-single").addEventListener("click", () => {
     specSingleFreeze = false;
     if ($("spec-triggered").checked && state && state.scope && state.scope.run_state === "stopped") sendScope("single");
 });
-["cross", "cross-a", "cross-b"].forEach(id => $(id).addEventListener("change", () => crossFields()));
+["cross", "cross-a", "cross-b", "cross-inv"].forEach(id => $(id).addEventListener("change", () => crossFields()));
 $("rta-on").addEventListener("change", () => { rtaFields(); requestDraw(); });
 $("rta-bands").addEventListener("change", () => { updateSpecInfo(); requestDraw(); });
 // The spectrum's Units (framework_plan.md, Section 60): the plots, the scale lists' texts, the cursors and the peaks
@@ -3582,9 +3589,11 @@ function showCorrelation(m) {
     if (corrShown()) {
         const k = m.correlation;
         if (!k) t = "Waiting for the first correlation";
-        else if (!Number.isFinite(k.delay_s)) t = "No peak: the correlation has no positive value";
+        else if (!Number.isFinite(k.delay_s)) t = "No peak: the correlation is zero";
+        // a negative peak: the second input inverts the signal the two share (Section 85.6)
         else t = `Ch ${k.b + 1} against Ch ${k.a + 1}: ${fnum(k.delay_s * 1e3, 3, 4, true)} ms, ` +
-                 `${fnum(k.lag_frames, 5, 2, true)} frames; peak ${fnum(k.peak, 1, 3, true)}`;
+                 `${fnum(k.lag_frames, 5, 2, true)} frames; peak ${fnum(k.peak, 1, 3, true)}` +
+                 (k.peak < 0 ? " (inverted)" : "");
     }
     showIn($("corr-info"), t);
     requestDraw("corr");

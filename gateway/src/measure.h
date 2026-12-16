@@ -91,8 +91,9 @@ struct MeasWaveform {
 };
 
 // The peak of a correlation against lag (values r[0 .. n-1], value i at lag i - center frames): its lag to a fraction
-// of a frame by a parabola through the largest value and its neighbours, the delay lag / fs, and the parabola's height
-// (Section 51).
+// of a frame by a parabola through the value of largest magnitude and its neighbours, the delay lag / fs, and the
+// parabola's height with the peak's sign, negative when one input inverts the other (Section 51; plan Section 85.6).
+// Not valid for a row that is zero throughout.
 struct MeasCorrelation {
     bool valid;
     double lag_frames, delay_s, peak;

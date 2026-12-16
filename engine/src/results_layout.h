@@ -181,6 +181,9 @@ enum ResultFlags : uint32_t {
     RESF_PARTIAL = 1u << 8,     // FRA, impulse: a run's result while it measures (and after it was cancelled or failed):
                                 // the stepped points measured so far, or the impulse of the periods averaged so far
     RESF_AVERAGED = 1u << 9,    // scope: the values are the triggered average (ScopeResultInfo at byte 152)
+    RESF_CROSS_INVERTED = 1u << 10,  // spectrum, with RESF_CROSS: channel b taken with the opposite sign,
+                                     // G_ab = -conj(X_a) X_b, in the cross row and the correlations (plan
+                                     // Section 85.6)
 };
 
 enum SpectrumScaling : uint32_t {

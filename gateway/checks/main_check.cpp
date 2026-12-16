@@ -764,13 +764,58 @@ static void check_measure() {
             check_num(nm + ": delay (s)", m.delay_s, lag / fs, 1e-5 / fs);
             check_num(nm + ": peak", m.peak, 0.8, 1e-6);
         }
-        std::vector<float> neg(nr, -0.1f);
-        check_num("correlation peak of a row without a positive value: valid (0 = no)",
-                  meas_correlation_peak(neg.data(), nr, centre, fs).valid ? 1.0 : 0.0, 0.0, 0);
+        // An inverted pair (plan Section 85.6): the value of largest magnitude is the negative parabola's vertex, and
+        // the height keeps its sign.
+        for (double lag : {37.3, -12.75}) {
+            std::vector<float> r(nr);
+            for (uint32_t k = 0; k < nr; ++k) {
+                const double dk = static_cast<double>(k) - centre - lag;
+                r[k] = static_cast<float>(-std::max(0.8 - 0.01 * dk * dk, -0.2));
+            }
+            const MeasCorrelation m = meas_correlation_peak(r.data(), nr, centre, fs);
+            const std::string nm = "correlation peak of a negative parabola at lag " + num_text(lag);
+            check_num(nm + ": valid", m.valid ? 1.0 : 0.0, 1.0, 0);
+            check_num(nm + ": lag (frames)", m.lag_frames, lag, 1e-5);
+            check_num(nm + ": peak, negative", m.peak, -0.8, 1e-6);
+        }
+        std::vector<float> zero(nr, 0.0f);
+        check_num("correlation peak of a row of zeros: valid (0 = no)",
+                  meas_correlation_peak(zero.data(), nr, centre, fs).valid ? 1.0 : 0.0, 0.0, 0);
         std::vector<float> edge(nr, 0.0f);
         edge[0] = 1.0f;
         const MeasCorrelation e = meas_correlation_peak(edge.data(), nr, centre, fs);
         check_num("correlation peak at the first lag: lag (frames, no interpolation)", e.lag_frames, -100.0, 0);
+    }
+    // The gateway's own spectrum with channel b taken with the opposite sign (plan Section 85.6): the setting starts
+    // the average again, and the cross-spectrum of the same frames is exactly the negative.
+    {
+        const uint32_t nb = 1024;
+        std::vector<float> x(2 * nb);
+        for (uint32_t k = 0; k < nb; ++k) {
+            const double t = static_cast<double>(k);
+            x[2 * k] = static_cast<float>(0.5 * std::sin(2.0 * 3.14159265358979 * 37.0 * t / nb));
+            x[2 * k + 1] = static_cast<float>(0.25 * std::sin(2.0 * 3.14159265358979 * 37.0 * t / nb + 0.7) +
+                                              0.01 * std::cos(0.37 * t));
+        }
+        Spectrum sp;
+        spectrum_init(&sp, 48000.0, 2);
+        spectrum_configure(&sp, nb, window_code("hann"), SPEC_LINEAR, LEN_UNBOUNDED, 1, 1.0, XS_REAL, true, 0, 1, 0.5);
+        std::vector<double> g0, g1;
+        spectrum_feed_triggered(&sp, x.data(), nb);
+        check_int("own spectrum: a cross-spectrum (1 = yes)", spectrum_cross_power(&sp, &g0) ? 1 : 0, 1);
+        spectrum_set_invert(&sp, true);
+        check_int("own spectrum, b taken with the opposite sign: the average starts again (segments)", sp.segments, 0);
+        spectrum_feed_triggered(&sp, x.data(), nb);
+        check_int("own spectrum, b taken with the opposite sign: a cross-spectrum (1 = yes)",
+                  spectrum_cross_power(&sp, &g1) ? 1 : 0, 1);
+        double worst = 0.0, big = 0.0;
+        for (size_t k = 0; k < g0.size() && k < g1.size(); ++k) {
+            worst = std::max(worst, std::fabs(g0[k] + g1[k]));
+            big = std::max(big, std::fabs(g0[k]));
+        }
+        check_num("own spectrum, b taken with the opposite sign: largest |G + G'| (exactly the negative)", worst, 0.0, 0.0);
+        check_int("... of a cross-spectrum that is not zero (1 = largest |G| above 0)", big > 0.0 ? 1 : 0, 1);
+        spectrum_free(&sp);
     }
     yyjson_arr_foreach(J(R, "a_weighting"), i, n, v) {
         const double f = yyjson_get_num(yyjson_arr_get(v, 0));

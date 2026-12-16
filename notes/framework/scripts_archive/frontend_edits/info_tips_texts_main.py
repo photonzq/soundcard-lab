@@ -174,7 +174,8 @@ below one channel's own floor, which the line under the lists gives with $m_\mat
 $m_\mathrm{eq}=1/\sum_m v_m^2$ is the number of frames the average is worth, $v_m$ being frame $m$'s weight in it: $m$
 for a linear average of $m$ frames or for Peak hold, tending to $2N_a-1$ for an exponential one of $N_a$ FFT frames,
 and 1 for None (latest FFT frame); overlapping frames are counted as independent. The real part has no bias from that
-noise but needs the common signal in phase on both channels; where it is not positive the row has a gap. The magnitude
+noise but needs the common signal in phase on both channels; where it is not positive the row has a gap, and an input
+that inverts the common signal needs Invert second. The magnitude
 is never negative but keeps a residue of the noise. Noise the channels share, from a common source or ground, stays.
 Correlation (delay) and Correlation, phase transform put in place of the cross row the correlation of channel $b$
 against channel $a$ at the lag $\tau$ in frames (a frame being one sample of each channel, $1/f_s$). It is drawn in the
@@ -191,12 +192,24 @@ $$\rho_\mathrm{PHAT}(\tau)=\frac{\frac{1}{N}\sum_k\frac{G_k}{\left|G_k\right|}e^
 so that every frequency counts alike and a broadband signal gives a sharp peak whatever its colour; bins whose
 $\left|G_k\right|$ lies below $10^{-12}$ of the largest are left out. Its height depends on the band the channels
 share. The line under the plot gives the delay of $b$ against $a$ in ms and in frames and the peak's height: the
-largest value $\rho_0$, at lag $\tau_0$, refined by a parabola through it and its neighbours $\rho_{-1}$ and
+value of largest magnitude $\rho_0$, at lag $\tau_0$, refined by a parabola through it and its neighbours $\rho_{-1}$ and
 $\rho_{+1}$,
 $$\delta=\frac{\rho_{-1}-\rho_{+1}}{2\left(\rho_{-1}-2\rho_0+\rho_{+1}\right)},\qquad \tau=\tau_0+\delta,\qquad \rho_\mathrm{peak}=\rho_0-\frac{\left(\rho_{-1}-\rho_{+1}\right)\delta}{4},$$
-or no peak when no value is positive. The averaging is that of the spectrum, so the correlation's noise falls as its
+or no peak when every value is zero. A negative height, marked inverted, means that the second input inverts the
+signal the two channels share; Invert second makes it positive. The averaging is that of the spectrum, so the correlation's noise falls as its
 frames add up. A delay must stay well inside a quarter of the FFT length: at a lag $\tau$ only $N-|\tau|$ samples of a
 frame overlap, and the division restores the height but not the noise of the overlap lost."""
+
+TIPS["index.html", "cross-inv-help"] = r"""Takes channel $b$, the one chosen in the second list of Channels, with the opposite sign, so that
+the averaged products become $\langle X_{a,k}^{*}\left(-X_{b,k}\right)\rangle$, the negative of the cross-spectrum without it,
+$X_{a,k}$ and $X_{b,k}$ being the transforms of channels $a$ and $b$ at bin $k$ and $\langle\cdot\rangle$ their average
+over the FFT frames. Tick it when the second input inverts the signal the two channels share, as when the two legs
+of a balanced output go to the two inputs or one path has an inverting stage. The common signal's real part is
+then negative in every bin, so Real part (preferred) leaves a gap where the common signal lies, and the
+correlation's peak is negative. With the tick, Real part (preferred) draws the common signal and the correlation's
+peak is positive at the same lag; Magnitude is the same either way. Without the tick, a negative peak, marked
+inverted in the line under the correlation plot, says that the second input inverts. Changing it starts the
+average again."""
 
 TIPS["index.html", "band-help"] = r"""Each bin's level $L_k$ (dBFS per bin, as the spectrum plots it before any dBFS/√Hz shift) is the power of a sine
 at that bin, a full-scale sine reading 0 dBFS. The window spreads a sine's power, and that of noise, over the bins so

@@ -95,6 +95,7 @@ struct Welch {
     double shift;     // vector average: frames from the trigger to the next segment's start, 0 to 1
     CrossForm cross_form;
     uint32_t cross_a, cross_b;
+    bool cross_invert;  // channel b with the opposite sign: G_ab = conj(X_a) (-X_b) (plan Section 85.6)
     bool held;
     uint64_t segments;    // segments in the average (linear: at most average_count)
     uint64_t rejected;    // segments left out since the average started, for a clipped sample (reject_overload)
@@ -147,8 +148,10 @@ void welch_hold(Welch* s, bool held);
 inline void welch_set_shift(Welch* s, double frames) { s->shift = frames; }
 
 // Average the cross-spectrum of channels a and b (form CROSS_MAGNITUDE or CROSS_REAL), or stop (CROSS_OFF); the
-// average starts again. Returns false for a channel out of range or a = b.
-bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b);
+// average starts again. With invert, channel b is taken with the opposite sign, G_ab = conj(X_a) (-X_b), for an
+// input that inverts the common signal: the real part and the correlations then see it in phase (plan Section
+// 85.6). Returns false for a channel out of range or a = b.
+bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b, bool invert = false);
 // The averaged cross-spectrum, one-sided, in the power scaling (density = false: FS^2, so that a sine common to both
 // channels of amplitude A reads A^2 / 2) or the density scaling (FS^2/Hz), as welch_bins (re, im) pairs.
 void welch_cross(const Welch* s, bool density, double* out);
