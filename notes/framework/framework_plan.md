@@ -13495,6 +13495,8 @@ would test it, and which to make is the user's choice:
 - [M18] T. Lecomte, Friture 0.54, source code. https://github.com/tlecomte/friture
 - [M19] E. de Wit, HiFiScan 1.5.2, source code. https://github.com/erdewit/HiFiScan
 - [M20] M. S. Brennwald, MATAA, source code at commit e3450217 and manual. https://github.com/mbrennwa/mataa
+- [M21] D. Goldstein, Phonalyser, source code at commit 2a3b4c91 (16 August 2026) and its catalogue of algorithms,
+  `doc/ALGORITHMS.md`; GNU AGPL 3.0. https://github.com/dgo42/Phonalyser
 - [H1] Keysight Technologies, 35670A Dynamic Signal Analyzer, data sheet 5966-3064E, 21 May 2015.
   http://web.archive.org/web/20150824114127id_/http://literature.cdn.keysight.com:80/litweb/pdf/5966-3064E.pdf
 - [H2] Agilent Technologies, Agilent 35670A Service Guide, 35670-90066, March 2010, chapter 1, Specifications, and
@@ -17177,3 +17179,296 @@ length in traces or Infinite collects them.
 
 Single traces were not taken on a live run: that needs the engine and the gateway on the sound card, which was not
 asked for.
+
+## 82. Phonalyser's coherent THD is lock-in demodulation at each harmonic, read on the FFT's grid
+
+The user asked how the THD measurement of Phonalyser [M21], an open-source analyser built around coherent FFT
+averaging, compares with lock-in demodulation at the 2nd, 3rd, 4th and higher harmonics followed over time, which this
+program does with its lock-in (Section 22; interfaces.md, Section 16) and with the meters' harmonic readings (Section
+35; interfaces.md, Section 26.6). Phonalyser was read at commit 2a3b4c91: its catalogue of algorithms,
+`doc/ALGORITHMS.md`, Sections 3.5 to 3.14, and the code those sections cite. Its estimate of each harmonic is a
+lock-in at $h$ times the measured fundamental, with the frames' windows as the filter (Section 82.2), so the two reach
+the same noise in the same time (Section 82.3); they differ in what they give, in how they behave when the harmonics or
+the frequency move, and in three errors of level (Sections 82.4 and 82.5). Section 82.6 lists what this program has
+for harmonics over time and the choices this leaves the user. The numbers come from
+`scripts_archive/phonalyser_thd_compare.py`; Phonalyser itself was read, not run.
+
+### 82.1 Phonalyser averages FFT frames as vectors turned to the fundamental's measured phase
+
+Phonalyser cuts the capture into frames of $N$ samples, a power of two up to $2^{21}$ (`FftAnalyzer.java`, line
+2101), at a hop $H$ set by the overlap, windows each frame and takes its FFT. The fundamental's frequency in bins,
+$\kappa$, is in general not a whole number: it comes from the fundamental's phase advance between two frames, then
+from the slope of its phase over 24 clean frames (`FftAnalyzerWorker.java`, lines 484 and 816 to 862;
+`ALGORITHMS.md`, Section 3.5). Each frame's spectrum is turned back to a common time origin, every bin by the constant
+phase of its nearest harmonic's lobe, $h$ times the fundamental's advance (Section 3.6), and summed: within a tick over
+the tick's frames, and across ticks in an accumulator that is a cumulative mean in the "forever" mode and otherwise an
+exponential window of $N_\mathrm{avg}$ frames, each tick weighted by its frames over $N_\mathrm{avg}$
+(`FftAnalyzerWorker.java`, lines 724 and 793 to 808). Every tick a tracking loop compares the fundamental's phase with
+the accumulated one and folds 0.1 of the difference into the time origin (lines 490 and 865 to 895), so that a
+residual error of $\kappa$ or a drift between two converters' clocks does not turn the average; the harmonics follow at
+$h$ times the correction. Three gates on each block's spectrum keep a glitch, a raised floor or a dropout out of the
+average (Section 3.13). A frequency-lock loop can steer the generator onto the bin grid, but deep averaging runs with
+it off (Section 3.14).
+
+The readouts are computed from the accumulated spectrum (`FftAnalyzer.recomputeStats`, line 1606), the THD from the
+harmonics 2 to 9 inside the distortion band (lines 1419 to 1438),
+
+$$
+\mathrm{THD} = \frac{\sqrt{\sum_{h=2}^{9} \hat A_h^2}}{\hat A_1} ,
+\tag{304}
+$$
+
+with $\hat A_1$ the fundamental's peak bin (lines 1311 and 1326 to 1333; a level the user enters takes its place) and
+$\hat A_h$ the powers of the two bins around $h\kappa$ weighted by the offset (`detectHarmonics`, line 2056; Eq. 310).
+No history of a harmonic's level is kept; only the command-line predistortion loop lists the THD of its successive
+runs (`IterativeCompensateMode.java`, line 253).
+
+### 82.2 Each harmonic's coherent average is a lock-in at $h$ times the measured fundamental
+
+Let the fundamental's phase be $\varphi(t) = 2\pi\kappa t/N$ at sample $t$, $k_h = \mathrm{round}(h\kappa)$ the bin
+nearest harmonic $h$ and $\delta_h = h\kappa - k_h$ its offset. Frame $m$ starts at $t = mH$; turning its bin $k_h$
+back by the harmonic's advance $2\pi h\kappa mH/N$ and averaging $M$ frames gives the harmonic's rms amplitude and
+phase. The two phase factors combine as
+$e^{-i2\pi h\kappa mH/N}\, e^{-i2\pi k_h n/N} = e^{-ih\varphi(mH+n)}\, e^{i2\pi\delta_h n/N}$, so
+
+$$
+\hat Z_h = \frac{\sqrt2}{M\sum_n w[n]} \sum_{m=0}^{M-1} \sum_{n=0}^{N-1}
+w[n]\, e^{i2\pi\delta_h n/N}\, x[mH+n]\, e^{-ih\varphi(mH+n)} .
+\tag{305}
+$$
+
+With the harmonic on a bin, $\delta_h = 0$, Eq. (305) is a lock-in: the input times the phasor of $h\varphi$, filtered
+by weights that are the frames' windows laid along the record (added where frames overlap), read once at the end. The
+de-rotation is what puts the lock-in's reference at $h\kappa$ rather than at the bin $k_h$, and the tracking loop is
+the reference's phase-locked loop on the fundamental. Off the bin, the window inside each frame is modulated at the
+offset, and a harmonic of rms amplitude $A_h$ reads $A_h$ times
+
+$$
+R(\delta_h) = \frac{\left|\sum_n w[n]\, e^{i2\pi\delta_h n/N}\right|}{\sum_n w[n]} ,
+\tag{306}
+$$
+
+the window's response at $\delta_h$ bins, which at half a bin is its scalloping loss (Table 185). A lock-in that
+demodulates at $h\kappa$ itself reads $A_h$.
+
+### 82.3 Both reach the same noise in the same time
+
+For white noise of one-sided density $S_e$ (FS²/Hz), that is of variance $\sigma^2 = S_e f_s/2$ per sample, an
+estimate $\hat Z = \sqrt2 \sum_t g[t]\, x[t]\, e^{-ih\varphi(t)} / \sum_t g[t]$ with any weights $g$ has the variance
+
+$$
+\mathrm{Var}\,\hat Z = \frac{2\sigma^2 \sum_t g[t]^2}{\left(\sum_t g[t]\right)^2} = S_e B , \qquad
+B = \frac{f_s \sum_t g[t]^2}{\left(\sum_t g[t]\right)^2} ,
+\tag{307}
+$$
+
+$B$ being the noise bandwidth of the whole filter around the line. For $M$ frames without overlap,
+$B = \mathrm{ENBW}_w f_s/(NM) = \mathrm{ENBW}_w/T$, with $T = NM/f_s$ the record and
+$\mathrm{ENBW}_w = N\sum w^2/(\sum w)^2$ the window's noise bandwidth in bins (Table 185). For a lock-in of $n$
+first-order sections of time constant $\tau$, unit gain at 0 Hz, $B = f_s \sum_t h[t]^2$ is twice the noise bandwidth
+the engine reports (`lockin.cpp`, lines 18 to 30): $1/(2\tau)$, $1/(4\tau)$, $3/(16\tau)$ and $5/(32\tau)$ for one to
+four sections. Equal bandwidths give equal noise; four sections match $T$ of coherent averaging when
+
+$$
+\frac{5}{32\,\tau} = \frac{\mathrm{ENBW}_w}{T} \quad\Longrightarrow\quad \tau = \frac{5\,T}{32\,\mathrm{ENBW}_w} ,
+\tag{308}
+$$
+
+so that 10 s of coherent averaging with BH4 ($\mathrm{ENBW}_w = 2.005$ bins) has the noise of four sections of
+$\tau = 5 \times 10/(32 \times 2.005) = 0.78$ s. On white noise the coherent average of 8 frames with BH4 and the
+four-section lock-in of the same $B$ both gave $S_e B$ within 2.2 % (Table 187).
+
+Over time the two differ in the filter alone. Phonalyser's forever mode lets $T$ grow with the run, so that $B$ falls
+as $1/T$ and the noise in each harmonic's estimate as $T^{-1/2}$ for as long as the phase holds; a lock-in of fixed
+$\tau$ stays at $S_e B$. The lock-in's statistics, the means of X and Y over the strip chart's span (interfaces.md,
+Section 16; at most $2^{20}$ outputs, 2.9 h at 100 Sa/s), carry the fall on with the span. It must be the vector that
+is averaged: a squared magnitude keeps the noise in the band as a bias,
+
+$$
+\mathrm{E}\,|\hat Z_h|^2 = |Z_h|^2 + S_e B ,
+\tag{309}
+$$
+
+so that by Eq. (309) a THD from averaged powers or magnitudes, Phonalyser's incoherent mode or the lock-in's R
+averaged, keeps a floor of $\sqrt{(K-1) S_e B}/A_1$ for $K - 1$ harmonics at the frame's or the filter's own $B$, while
+in a vector average that floor falls with $B$.
+
+### 82.4 Where the two differ
+
+The same estimate, read with another reference, another filter and another output, behaves differently in use; Table
+184 sets the two side by side, and Section 82.5 gives the numbers behind its rows.
+
+*Table 184. Phonalyser's coherent THD and lock-in demodulation at the harmonics, point by point.*
+
+| Point | Phonalyser's coherent FFT average [M21] | Lock-in at $h f$ (this program, Section 22) |
+|---|---|---|
+| Reference | $\kappa$ estimated from the data: the phase advance between frames, its slope over 24 frames, a tracking loop of gain 0.1 per tick | The generator tone's 64-bit phase (exact when playback and capture share one clock), a fixed oscillator, or a PLL on an input, times $h$ |
+| What it measures | Every bin at once: harmonics 2 to 9, THD+N, SNR, the noise floor, spurs, intermodulation | Only the harmonics set: 8 demodulators; the meters' fit takes 10 harmonics at once |
+| Filter | The frames' windows, then a cumulative mean (forever) or an exponential window of $N_\mathrm{avg}$ frames | 1 to 4 first-order sections or a mean over whole periods, then the bank's means; statistics over a span |
+| Over time | One value from the average; no history of the harmonics | X and Y of each harmonic at the output rate, the strip chart, the CSV history up to 1000 h |
+| A harmonic whose phase moves against $h$ times the fundamental's | The vector average shrinks (Eq. 311); the tracking loop follows only the fundamental | Each output's level holds while the phase moves slower than the filter; a vector mean over a span shrinks alike |
+| Level between bins | The two-bin estimate is low by up to the window's scalloping loss, the fundamental's peak bin likewise (Table 185) | None: the reference sits on $h f$ |
+| The fundamental inside a harmonic's estimate | The window's sidelobes thousands of bins away, below the window's highest sidelobe | The filter's rejection at $(h \mp 1) f$ (Eq. 312, Table 186) |
+| Glitches and dropouts | Gates keep them out; a jump of the time origin is realigned by the loop | A transient as long as the filter settles, after which the output recovers by itself |
+| Cost | $N \log N$ per frame for every bin, $N$ up to $2^{21}$ | A few operations per sample per harmonic; the meters' fit 231 multiply-adds per frame shared and 21 per channel |
+
+### 82.5 The differences in numbers
+
+**Level between bins.** Phonalyser takes harmonic $h$ from the bin $k_h$ and its neighbour on the side of $h\kappa$,
+their powers weighted by the offset $|\delta_h| \le 0.5$ (`detectHarmonics`), which with the window's response $R$ of
+Eq. (306) gives
+
+$$
+\begin{aligned}
+\hat A_h^2 &= (1 - |\delta_h|)\,|X[k_h]|^2 + |\delta_h|\,|X[k_h \pm 1]|^2 \\
+&= A_h^2 \left[(1 - |\delta_h|)\,R(\delta_h)^2 + |\delta_h|\,R(1 - |\delta_h|)^2\right] .
+\end{aligned}
+\tag{310}
+$$
+
+As a weighted mean of the two bins' powers, Eq. (310) never exceeds the larger bin, $A_h^2 R(\delta_h)^2$, so it does
+not recover the level the window loses between bins: at half a bin it reads $A_h R(0.5)$, low by the window's
+scalloping loss (Figure 212, Table 185). The fundamental's peak bin loses $20 \log_{10} R(\delta_1)$ at its own
+offset, so the THD of Eq. (304) is off by the harmonics' loss less the fundamental's, anywhere between minus and plus
+the scalloping loss: $\pm 0.83$ dB (about $\pm 10$ %) with BH4, $\pm 0.49$ dB with the 7-term window, $\pm 0.02$ dB or
+less with the flat tops. The error vanishes when every line sits on a bin, which needs the generator on the bin grid
+and playback and capture on one clock, or the frequency-lock loop running, which deep averaging turns off (Section
+82.1). With two clocks a relative offset $\epsilon$ moves harmonic $h$ by $h\kappa\epsilon$ bins: 0.44 bin at $h = 2$
+for 1 kHz at 48 kHz with $N = 2^{20}$ ($\kappa = 21\,845.3$) and $\epsilon = 10^{-5}$.
+
+![Figure 212](figures/framework_phonalyser_thd.png)
+
+*Figure 212. The error of Phonalyser's level of a harmonic (Eq. 310) against the harmonic's offset from its nearest
+bin, for seven of its windows built as `FftAnalyzer.buildWindow` builds them ($N = 4096$, the response in steps of
+1/64 bin); the dashed line at 0 dB, a lock-in at $h f$, lies over HFT248D. From
+`scripts_archive/phonalyser_thd_compare.py`.*
+
+*Table 185. Phonalyser's windows: their noise bandwidth, the loss of the peak bin at half a bin, and the worst error of
+the two-bin estimate (Eq. 310), computed at $N = 4096$.*
+
+| Window (Phonalyser's name) | $\mathrm{ENBW}_w$ (bins) | Peak bin at half a bin (dB) | Two-bin estimate, worst (dB, at offset in bins) |
+|---|---|---|---|
+| Hann (`HANN`) | 1.500 | −1.423 | −1.423 at 0.5 |
+| 4-term Blackman-Harris (`BH4`) | 2.005 | −0.825 | −0.825 at 0.5 |
+| 7-term (`BH7`) | 2.631 | −0.485 | −0.485 at 0.5 |
+| Kaiser, $\beta = 24$ (`KB24`) | 2.802 | −0.428 | −0.428 at 0.5 |
+| Dolph-Chebyshev, 200 dB (`DC200`) | 2.727 | −0.452 | −0.452 at 0.5 |
+| SR785 flat top (`FT`) | 3.770 | −0.010 | −0.022 at 0.17 |
+| HFT248D (`HFT248D`) | 5.651 | −0.001 | −0.004 at 0.16 |
+| Lock-in at $h f$ | Eq. (307) | 0 | 0 |
+
+**A harmonic whose phase moves.** A vector average of a phasor whose phase $\theta$ moves keeps
+$|\langle e^{i\theta}\rangle|$ of its length,
+
+$$
+\begin{aligned}
+|\langle e^{i\theta}\rangle| &= e^{-\sigma_\theta^2/2} &&\text{for a Gaussian wander of rms } \sigma_\theta , \\
+|\langle e^{i\theta}\rangle| &= \left|\frac{\sin(\Delta\theta/2)}{\Delta\theta/2}\right|
+&&\text{for a steady drift of } \Delta\theta \text{ over the average} .
+\end{aligned}
+\tag{311}
+$$
+
+A wander of 10° rms costs 0.13 dB and one of 30° 1.19 dB; a drift of 90° over the average costs 0.91 dB, 180° 3.92 dB
+and 270° 10.45 dB. Phonalyser's loop follows the fundamental's phase, so the harmonics stay aligned as long as each
+keeps its phase against $h$ times the fundamental's, as a fixed nonlinearity does; a harmonic whose phase drifts
+against it, through a thermal time constant in the device or a bias that wanders, reads low in the forever average,
+and nothing in the readout says so. The lock-in shows each harmonic's level and phase at every output, and its R keeps
+the level for a phase that moves slower than its filter.
+
+**The fundamental inside a harmonic's estimate.** In the FFT the fundamental reaches harmonic $h$'s bin through the
+window's sidelobes $(h - 1)\kappa$ bins away, thousands of bins for audio tones, where every window of Table 185 lies
+far below its highest sidelobe. In the lock-in the fundamental lands at $(h - 1) f$ and $(h + 1) f$ after the
+demodulation and must be removed by the filter: $n$ first-order sections pass $[1 + (2\pi\Delta f\tau)^2]^{-n/2}$ of
+it at $\Delta f$, and the mean over $L = \mathrm{round}(m f_s/(h f))$ frames, $m$ periods of $h f$ (`lockin.cpp`, line
+380), passes
+
+$$
+|H_L(\Delta f)| = \left|\frac{\sin(\pi\,\Delta f\,L/f_s)}{L \sin(\pi\,\Delta f/f_s)}\right| ;
+\tag{312}
+$$
+
+the bank's $K$ means over $D$ frames multiply by $|H_D|^K$, $D$ being the largest divisor of $f_s$ that gives the rate
+asked for and the filter's own least rate (`lockin.cpp`, `choose_D`). With $L$ a whole number of the fundamental's
+periods, that is $m$ a multiple of $h$, Eq. (312) is zero at $(h \mp 1) f$ when $f_s/f$ is whole; otherwise the
+rounding of $L$ leaves a leak.
+
+*Table 186. The fundamental's level in the lock-in channel at $h f$ through the whole chain, the worse of
+$(h \mp 1) f$: $f$ = 997 Hz, $f_s$ = 48 kHz, 100 Sa/s asked for and $K = 2$ (the page's defaults). dB re the
+fundamental; $D$ in brackets.*
+
+| Filter | $h = 2$ | $h = 3$ | $h = 5$ |
+|---|---|---|---|
+| 4 sections of 100 ms (the page's default) | below −300 (480) | below −300 (480) | below −300 (480) |
+| 1 section of 100 ms | −113.5 (150) | −120.7 (150) | −131.5 (150) |
+| 4 sections of 10 ms | −244.6 (480) | −268.7 (480) | −292.6 (480) |
+| Mean over $m$ = 1 period of $h f$ (the page's default count) | −5.7 (12) | −10.8 (8) | −19.2 (5) |
+| Mean over $m = h$, one period of $f$ | −58.2 (24) | −151.0 (24) | −150.6 (24) |
+| Mean over $m = 10h$, ten periods of $f$ | −161.5 (240) | −161.4 (240) | −161.2 (240) |
+| Mean over $m$ = 99 | −144.7 (480) | −177.5 (480) | −140.8 (400) |
+| Mean over $m$ = 100 | −181.6 (480) | −148.7 (480) | −179.7 (480) |
+
+At $f$ = 1 kHz, where $f_s/f = 48$ is whole, the means' zeros fall on the fundamental and every filter of Table 186
+reads below −300 dB except one section of 100 ms (−112.3, −119.7 and −131.5 dB), the mean over one period of $h f$
+(−5.7, −10.9 and −19.4 dB) and the mean over 99 periods at $h = 5$ (−136.9 dB). The default four sections leave
+nothing of the fundamental; one section limits a harmonic to about −113 dBc at $h = 2$; the mean over one period of
+$h f$, the page's default count, cannot measure harmonics; a mean for harmonics wants many whole periods of the
+fundamental.
+
+**Two checks of Phonalyser's windows.** Its Dolph-Chebyshev window is built from DFT samples
+$T_{N-1}(x_0\cos(\pi k/N))$ filled symmetrically and shifted by $N/2$ (`buildChebyshevWindow`, line 1934), the
+textbook window moved by half a sample; at 200 dB it holds its level 500 to 1500 bins out both at whole bins and halfway
+between them (Table 187), so the shift does not matter for THD. Its 7-term window (`BH7`, line 1792) carries the
+coefficients of Albrecht's 7-term window ([A13], Table 1; Table 123, row 8), which the code attributes to Nuttall
+1981, with two of them different in the last digits printed: 0.2180041184 against 0.2180041229 and 0.0000136547
+against 0.0000136809. Built alike at $N = 4096$, it has its highest sidelobe at −157.9 dB, 7.39 bins out, against
+−180.0 dB for the printed coefficients: 22 dB higher next to the main lobe, which raises the skirt that hides close
+sidebands but not the harmonics, thousands of bins away.
+
+### 82.6 Harmonics over time in this program, and the choices left
+
+The program reads harmonics in three places:
+
+- the lock-in (Section 22; interfaces.md, Section 16): up to 8 demodulators, each at harmonic $h$ of a generator
+  tone, a fixed oscillator or a PLL on an input, with 1 to 4 first-order sections or a mean over whole periods, a
+  demodulator divided by another giving the amplitude ratio and the phase difference (a harmonic in dBc against the
+  demodulator at $h = 1$), outputs at the bank's rate, the strip chart, the means and standard deviations of X and Y
+  over the span, and the CSV history on disk up to 1000 h (Section 56);
+- the meters' harmonic readings (Section 35; interfaces.md, Section 26.6): every update interval one least-squares fit
+  of a constant and $k f$, $k = 1$ to 10 below $0.49 f_s$, against the generator tone's phase, over whole periods of
+  $f$ or a Hann window, giving the fundamental's level and phase, THD from harmonics 2 to 10 and harmonics 2 to 5 in
+  dBc; the page shows the newest interval in a table, and the meters' trend and its log offer THD only from the main
+  page's spectrum (`frontend/web/meters.js`, the list of readings), not these readings;
+- the main page's spectrum (interfaces.md, Section 18): THD from the averaged spectrum with each harmonic's power
+  summed over its main lobe, so that no level is lost between bins, averaged as powers unless the triggered vector
+  average is on (interfaces.md, Section 31).
+
+The comparison leaves these choices to the user; none is made here.
+
+- **A. The meters' coherent readings over time.** THD and harmonics 2 to 5 of the meters' fit as readings of the
+  trend and columns of its log. They are computed every interval already; the cost is the page's list and the log's
+  columns. Without it, one harmonic over time takes one lock-in demodulator.
+- **B. The lock-in's mean for a demodulator at $h > 1$.** As built, the mean spans $m$ periods of $h f$, so a count
+  that is not a multiple of $h$ leaves the fundamental in the channel (Table 186). The cases: keep it and say so in the
+  filter's information text; round the span up to whole periods of $f$; or count $m$ in periods of $f$ for every
+  harmonic. The last two change the filter figures the page shows.
+- **C. A vector mean of the lock-in over the whole run.** The statistics' span follows the strip chart, up to $2^{20}$
+  outputs; a mean of X and Y since a reset, as Phonalyser's forever mode, would carry the noise's fall on without end
+  for harmonics that keep their phase. The CSV history already allows it afterwards.
+
+### 82.7 Checks
+
+*Table 187. The checks of Section 82, from `scripts_archive/phonalyser_thd_compare.py`. All passed.*
+
+| Check | Case | Result |
+|---|---|---|
+| Noise of the coherent average, Eq. (307) | White noise, BH4, $N$ = 1024, 8 frames, bin 85, 400 trials | Variance $4.969 \times 10^{-4}$ FS² against $S_e B = 4.898 \times 10^{-4}$ FS²: +1.4 %, tolerance 20 % |
+| Noise of the lock-in, Eqs. (307) and (308) | Four sections of 13.29 ms, the same $B$, 400 outputs $25\tau$ apart | $4.793 \times 10^{-4}$ FS²: −2.2 %, tolerance 20 % |
+| The four sections' bandwidth | $f_s \sum_t h[t]^2$ of the engine's sections against $5/(32\tau)$ | 11.7557 Hz, both |
+| Dolph-Chebyshev, 200 dB, 500 to 1500 bins out | As `buildChebyshevWindow` builds it, $N$ = 4096 and 65 536 | −201.4 and −200.1 dB at whole bins, −202.0 and −203.9 dB halfway; the textbook window −201.4 and −200.1 dB, −200.7 and −222.0 dB |
+| The 7-term window | Phonalyser's coefficients and Albrecht's printed ones, both symmetric, $N$ = 4096 | Highest sidelobe −157.9 dB at 7.39 bins; −180.0 dB at 7.06 bins |
+| Figure 212 and Table 185 | The windows of `FftAnalyzer.buildWindow`, responses in steps of 1/64 bin | As shown |
+| The chain of Table 186 | The engine's rules: the mean's length (`lockin.cpp`, line 380), `choose_D`, $K = 2$ | As listed |
+
+The tolerance of 20 % is four standard deviations of a variance estimated from 400 independent complex values
+($1/\sqrt{400}$ = 5 %).
