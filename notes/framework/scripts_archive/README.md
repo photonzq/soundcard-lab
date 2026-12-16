@@ -1260,3 +1260,12 @@ the repository root as their argument unless a row says otherwise.
 | `cross_spectrum/section85.md` | The text of plan Section 85, as inserted. | Plan |
 | `cross_spectrum/display_blocks_s85.py` | Rewrote `section85.md`'s display equations as blocks with `$$` on their own lines, the wide ones split with `aligned` or `gathered`; run before the insertion. | Historical |
 | `cross_spectrum/notes_cross_gain.py` | Inserts plan Section 85 from `section85.md`, the reference [X1] and these rows. Argument: the repository root. | Historical |
+
+## Presets: the settings saved to a file and loaded back (`presets/`, plan Section 86)
+
+| Script | What it did | Status |
+|---|---|---|
+| `fig_presets.py` | Figures 216 to 224 of plan Section 86: where each tool keeps its settings (a chart from Table 194), what each tool's settings refer to in other tools, and one flow diagram for each way weighed: the gateway replaying the saved settings as page messages (good), each page loading its own tool (limited), the gateway writing its store (bad), the pages' part written into the browser's storage (good) or kept by the gateway (limited), presets exported and imported (good) or kept in the data folder (good). The diagrams pass `flow_style`'s layout check. Argument: figure names, all without one. | Plan |
+| `presets/section86.md` | The text of plan Section 86, as inserted. | Plan |
+| `presets/notes_presets.py` | Inserts plan Section 86 from `section86.md` and these rows. Argument: the repository root. | Historical |
+| `presets/fix_citations_s86.py` | Cited each figure of Section 86.5 in its way's verdict cell, in place of a range that did not cite the figures between its ends, and named Table 199 before its caption, in the plan and in `section86.md` alike; run after the insertion. Argument: the repository root. | Historical |
