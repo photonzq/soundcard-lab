@@ -1,0 +1,27 @@
+package soundcardlab-0.1.0-f2e5416-dirty-windows-x64
+A. the gateway alone, 127.0.0.1:8933 taken
+  ok   the gateway ends by itself, exit code 1: 1 after 0.3 s
+  ok   it says where it could not listen and why: [gateway] the server could not listen on 127.0.0.1:8933: cannot bind to 127.0.0.1:8933: 10048 (Only one usage of each socket address (protocol/network address/port) is normally permitted)
+  ok     nothing of the package left running: []
+B. the launcher, 127.0.0.1:8933 taken, the engine on the default input in shared mode
+  the launcher's console:
+    [launcher] Page: http://127.0.0.1:8933/  (Ctrl+C, closing this window or Shut down on the main page stops the gateway and the engine.)
+    [20:44:59] [gateway] the server could not listen on 127.0.0.1:8933: cannot bind to 127.0.0.1:8933: 10048 (Only one usage of each socket address (protocol/network address/port) is normally permitted)
+    [launcher] The gateway has stopped (exit code 1); stopping the other program too.
+    FFT: FFTW 3.3.10 (sse2-avx2-avx2_128), reused plans measured, wisdom in %USERPROFILE%\AppData\Local\soundcard-engine\fftw-wisdom.txt
+    input: Surface Stereo Microphones (Surface High Definition Audio)
+      shared mode, timer-driven, float32, 48000 Hz, 2 channels; buffer 9600 frames = 200.000 ms
+    directory: Local\scm-engine
+    control: Local\scm-ctl-27268-134418590987091996
+    commands: Local\scm-cmd-27268-134418590987091996
+    results: Local\scm-res-27268-134418590987091996
+    running; Ctrl+C or the SHUTDOWN command stops the engine
+    stopped
+  ok   the launcher ends by itself: after 0.5 s, exit code 1
+  ok     with the gateway's exit code, 1: 1
+  ok     it names the gateway's stop and stops the engine: said
+  ok     the engine stopped as on Ctrl+C (it printed 'stopped'): 
+  ok     nothing was ended outright: 
+  ok     nothing of the package left running: []
+  (the launcher said Page: yes: [launcher] Page: http://127.0.0.1:8933/  (Ctrl+C, closing this window or Shut down on the main page stops the gateway and the engine.))
+all checks passed

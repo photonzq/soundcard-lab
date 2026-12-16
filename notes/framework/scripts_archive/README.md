@@ -1177,6 +1177,8 @@ the repository root as their argument unless a row says otherwise.
 | `settings_dialog/notes_settings.py` | interfaces.md (the header's Settings button, Shut down and Reopen in the dialog, Section 9.7 as the Settings dialog, Section 17.6, the Linux Mode lists, the status detail without an input), plan Section 78 with Figure 194 and Table 173, plan Section 38.2's line on Shut down, these rows. | Historical |
 | `settings_dialog/rewrap_texts.py` | After `texts_settings.py`: the lines it left longer than 120 characters rewrapped (the gateway's and the launcher's comments, the launcher's usage, the header's comment, perf_profile.py's description, the frontend README's paragraph). | Historical |
 | `settings_dialog/rewrap_interfaces.py` | After `notes_settings.py`: interfaces.md's Shut down bullet and Reopen paragraph rewrapped where the replacements joined onto the old line ends. Argument: interfaces.md. | Historical |
+| `port_taken/port_taken_check.py` | What a taken port does (Windows): the package unpacked, a plain listener on 127.0.0.1:PORT, then the gateway alone (message, exit code) and the launcher with the engine on the default input in shared mode in a hidden console of its own (lines, exit code, time, a Page line, the engine's Ctrl+C stop, nothing left running). Arguments: the package's zip, `--port`. Gave plan Section 38.10. | Check |
+| `port_taken/notes_port_taken.py` | Plan Section 38.10 from that run and the code, and these rows. | Historical |
 
 ## The gain-stability note (`gain_stability_note/`, `../gain_stability.md`)
 
