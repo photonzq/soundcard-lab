@@ -123,6 +123,8 @@ dialog.ic-dialog {
 .plot-side .value { display: flex; flex-direction: column; gap: 6px; }
 /* a line wider than the column (a wider system font, as on Linux) is cut with an ellipsis; the column's title has it */
 .plot-side > a, .plot-side .value > div > div { overflow: hidden; text-overflow: ellipsis; }
+/* Room inside the link for its underline, 3 px below the text (style.css), which overflow: hidden would clip. */
+.plot-side > a { padding-bottom: 4px; }
 .panel.minimized .plot-side { display: none; }
 /* The cursor readouts in the strip above each plot area, right of its y unit (interfaces.md, Section 9.2), placed over
    the canvas by app.js (placeReadout): one line in 11 px figures, cut with an ellipsis at the plot area's right edge;

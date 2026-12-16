@@ -3319,6 +3319,7 @@ function scopeCursor() {
     const f = scopeFrame;
     if (f) {
         for (let ch = 0; ch < f.channels; ch++) {
+            if (!scopeShows(ch)) continue;  // a channel unticked beside Scope, not drawn: not read
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
             const p = axisUnit ? yp : CalUnits.prefix(mag, linUnit(ch)), k = linFactor(ch) / p.scale;
             const dec = prefixDecimals(unitDecimals(linFactor(ch)), p.scale), w = ints(p.scale);
@@ -3350,6 +3351,7 @@ function specCursor() {
         const i = Math.max(0, Math.min(f.points - 1, Math.round((fr - f.x0) / f.dx)));
         for (let ch = 0; ch < f.channels; ch++) {
             if (ch === crossRow && corrShown()) continue;  // a correlation, not levels
+            if (ch !== crossRow && !specShows(ch)) continue;  // a channel unticked beside Spectrum, not drawn: not read
             const cross = ch === crossRow, co = cross ? crossOffset() : null;
             const o = (cross ? (co ?? 0) : lvlOffset(ch)) + specShift(f);
             const u = perHz(cross ? (co === null ? "dBFS" : CalUnits.SYSTEMS[CalUnits.system()].level) : lvlUnit(ch));

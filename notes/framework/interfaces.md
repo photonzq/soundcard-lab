@@ -2037,8 +2037,12 @@ the highest available bottom. On narrow plots the controls sit below the title a
    spectrogram's colour bar and the spectrum's Save CSV in the right margin. On the main page the cursor readouts go
    there (`placeReadout` in `app.js`, each time a readout is written): from 12 px right of the unit to the plot area's
    right edge, the strip's height less the 5 px above the plot area, their text level with the unit's, one line cut
-   with an ellipsis, letting the pointer through; a minimized panel hides them. The scope's heading keeps Save CSV and
-   X-Y at its right with an empty part that takes the free room (`.grow`), which the readout used to fill.
+   with an ellipsis, letting the pointer through; a minimized panel hides them. A readout gives the channels its plot
+   draws and no others: the scope's those ticked beside Scope, the spectrum's those ticked beside Spectrum and the cross
+   row while it is drawn. The spectrum's Save CSV, written by the gateway, holds every channel. The Save CSV link in
+   the column keeps 4 px below its text, so that its underline, 3 px below the text, is not cut by the column's
+   ellipsis. The scope's heading keeps Save CSV and X-Y at its right with an empty part that takes the free room
+   (`.grow`), which the readout used to fill.
 7. **Lines at values.** Every line a page draws at a value goes through `lineAt(v, dpr)` (`plot.js`, and a copy of
    the same text in `lockin.js`, which does not load `plot.js`): the grid lines, the zero lines of the scope and of
    the X-Y window, the trigger's time and level, the crosshair, the markers of the FRA, Filters and main pages, and

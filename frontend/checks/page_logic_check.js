@@ -933,6 +933,11 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
     check(`channel 2 unticked: the legend names channel 1 only (${d.texts.filter(t => /^Ch /.test(t))})`,
           d.texts.includes("Ch 1") && !d.texts.includes("Ch 2") ? 1 : 0, 1, 0);
     check("channel 2 unticked: Auto holds channel 1 alone (top below 0.5 FS)", autoTop() < 0.5 ? 1 : 0, 1, 0);
+    elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
+    const scRead = elements["scope-cursor"].textContent;
+    check(`channel 2 unticked: the cursor reads channel 1 only ("${scRead}"; 1 = yes)`,
+          /Ch 1 /.test(scRead) && !/Ch 2 /.test(scRead) ? 1 : 0, 1, 0);
+    elements.scope.dispatch("pointerleave", {});
     tick(0, false);
     d = drawn();
     check("no channel ticked: no trace, and the plot says why (1 = yes)",
@@ -974,6 +979,11 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
     check("channel 2 unticked: its trace is not drawn, the cross row stays (1 = yes)",
           d.strokes.includes("--ch1") && !d.strokes.includes("--ch2") && d.strokes.includes("--cross") ? 1 : 0, 1, 0);
     check(`channel 2 unticked: the legend leaves it out (${names(d)}; 1 = "Ch 1, Cross")`, names(d) === "Ch 1, Cross" ? 1 : 0, 1, 0);
+    elements.spectrum.dispatch("pointermove", {clientX: 400, clientY: 100});
+    const spRead = elements["spec-cursor"].textContent;
+    check(`channel 2 unticked: the cursor reads channel 1 and the cross row, not channel 2 ("${spRead}"; 1 = yes)`,
+          /Ch 1 /.test(spRead) && !/Ch 2 /.test(spRead) && /Cross /.test(spRead) ? 1 : 0, 1, 0);
+    elements.spectrum.dispatch("pointerleave", {});
     elements["rta-on"].checked = true;
     d = drawn();
     check(`octave bands, channel 2 unticked: the legend names channel 1 alone (no cross row in the bands) (${names(d)}; 1 = "Ch 1")`, names(d) === "Ch 1" ? 1 : 0, 1, 0);
