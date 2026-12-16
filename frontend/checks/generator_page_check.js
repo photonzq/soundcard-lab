@@ -1992,6 +1992,20 @@ console.log("the preview's phase trigger");
           sumCyc[0] === "Arb (half_sine), 500 Hz" ? 1 : 0, 1, 0);
     const trigCyc = elements["pv-trig"].options.map(o => o.value);
     check("phase trigger offered for cycle table (1 = yes)", trigCyc.includes("gen:source:0") ? 1 : 0, 1, 0);
+    // An arbitrary waveform's peak and rms in volts take the prepared table's peak and rms (plan Section 83.6): with
+    // Normalise peak unticked, a table of raw peak 0.5 FS and rms 0.2 FS at a = 0.5 FS and K = 2 V/FS plays a peak of
+    // 2 x 0.5 x 0.5 = 0.5 V and an rms of 2 x 0.5 x 0.2 = 0.2 V; a normalised table is as before.
+    const rawTable = JSON.stringify({table_peak: 0.5, table_rms: 0.2, sub: 0});
+    check("an unnormalised table: its rms per unit of level, the table's rms 0.2 (value)",
+          run(`peakRms("table", 0, 0.5, ${rawTable})`), 0.2, 1e-12);
+    check("  its peak per unit of level, the table's peak 0.5 (value)", run(`tablePeak("table", ${rawTable})`), 0.5, 1e-12);
+    check("  Peak (V) at 0 dBFS, K x 0.5 = 1 V (V)", run(`voltsConv({k: 2}, "table", "0", 0.5).show(0)`), 1, 1e-12);
+    const rawLine = run(`levelText(20 * Math.log10(0.5), "table", {volts: true, k: 2, off: 20 * Math.log10(2 / Math.SQRT2),
+                                    unit: "dBV"}, ${rawTable})`);
+    check(`  its level line gives 500 mV peak and 200 mV rms ("${rawLine}"; 1 = yes)`,
+          /500 mV peak, 200 mV rms/.test(rawLine) ? 1 : 0, 1, 0);
+    check("a normalised table: its rms per unit of level as before, 0.707 (value)",
+          run(`peakRms("table", 0, 0.5, {table_peak: 1, table_rms: 0.707})`), 0.707, 1e-12);
 
     // Open Source 1 dialog and check fields visibility in cycle vs native mode
     run("openDialog(1)");

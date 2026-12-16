@@ -33,6 +33,9 @@ const TRACE_PAGES = [
     ["Lock-in", [
         ["lockin", "Demodulators", "The lock-in's newest snapshot: a row per demodulator"],
         ["lockin_stream", "History", "The lock-in's history: X and Y of each demodulator with a value in it, against time"]]],
+    ["Impedance", [
+        ["impedance", "Result", "The Impedance page's corrected sweep with every representation and the flags, naming " +
+            "the calibration set and the steps skipped"]]],
     ["Meters", [["meters", "Meters", "The newest interval of the meters: a row per quantity, a column per input channel"],
         ["meters_log", "Trend log", "The gateway's log of the Meters trend's traces, in full-scale units: a row per value"]]],
 ];

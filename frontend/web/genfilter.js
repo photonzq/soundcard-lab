@@ -357,7 +357,8 @@ const GenFilter = (() => {
         // the FRA streams its swept and periodic excitations through the filter (Section 25.3)
         const probs = (m.problems || []).concat(m.ok && !m.streaming_ok ? [m.slot === "fra" ?
             "More than 1023 taps: the FRA's swept and periodic runs refuse it." :
-            "More than 1023 taps: noise and sweeps refuse it."] : []);
+            "More than 1023 taps: white and pink noise, sweeps, the inputs' pass-through, control outputs and file " +
+            "playback refuse it."] : []);
         lineText(problemsEl, probs.join(" "));
         problemsEl.className = "small msg-line-2 " + (m.ok ? "status-warning" : "status-error");
         draw();

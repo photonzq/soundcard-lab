@@ -8745,7 +8745,7 @@ noise impulse is the impulse response's frames $[a, a + L)$, stored on the frame
 the longer record. With $u_0 = b + \ell$, $\ell$ the path's latency, Eq. (162) gives $E = L + \ell$: at the page's
 default settings, a 2 s sweep with a 1 s tail and a search of about 0.53 s at 48 kHz, $L = 0.1 + 0.53 + 1 = 1.63$ s and
 the run takes about 1.7 s longer, 3.6 s becoming 5.3 s. A record that would then pass the engine's limit for a sweep
-(`kMaxSweepRecord`, $2^{20}$ frames) gives no SNR rather than a refusal. Two designs were rejected. The noise in the
+(`kMaxSweepRecord`, $2^{20}$ frames, a limit removed later, Table 118) gives no SNR rather than a refusal. Two designs were rejected. The noise in the
 impulse response's own tail, past the frames kept, without a longer record, lacks the noise of the sweep's last
 frequencies there (Eq. 161), so it would make the end of the band look cleaner than it is (Figure 124; Section 45.8
 measures it at 0.14 of the true noise from 2 to 9 kHz). The input of the moments before the run, which the ring still
@@ -17669,9 +17669,10 @@ are no longer limited to 4096 or 262 144 samples; and its gain limit takes any v
 the main page held MathML edited by hand with the wrong number of children in a superscript or subscript; written
 again from LaTeX, they are well formed.
 
-### 83.4 What the check found in the code, left for the user
+### 83.4 What the check found in the code
 
-These are faults of the code, not of the tips; the tips describe the code as it is.
+These were faults of the code, not of the tips. The user asked for them to be fixed at once; Section 83.6 gives the
+fixes.
 
 1. The main page's live THD+N, SINAD, ENOB and dynamic range take the fundamental's main lobe from a table of five
    windows (`meas_lobe_by_code`, `gateway/src/measure.cpp`), so that every other window, the default Flat top,
@@ -17679,8 +17680,7 @@ These are faults of the code, not of the tips; the tips describe the code as it 
    `gateway/src/processing.cpp`) gives 5, 6, 7 and 7. Part of the fundamental's lobe is then counted as noise: with
    HFT144D and $N=8192$, a tone half a bin off a bin's centre reads a floor of THD+N near −56.6 dB, against −136 dB
    with the correct width, computed in the review from the windows' coefficients in `engine/src/spectrum.cpp`, not
-   measured. The SNR is not affected. The Scope and spectrum page's
-   Measurements tip keeps, beside its entry in `info_tips_texts_main.py`, the clause to put in after a fix.
+   measured. The SNR is not affected.
 2. For an arbitrary waveform with Normalise peak unticked, the Generator page shows an RMS and a Peak (V) that leave
    out the table's raw peak (`generator.js`, the RMS of a table).
 3. The gateway's refusal of a filter on a source slot says "sources 1 to 8" (`gateway/src/genfilter.cpp`), and the
@@ -17690,9 +17690,9 @@ These are faults of the code, not of the tips; the tips describe the code as it 
    (`fra.js`).
 5. The Files page lists the Impedance page's result under Other by its key, since its list of pages has no Impedance
    group (`files.js`).
-6. The plan's table of the FRA's limits still gives a record of at most $2^{20}$ frames for the sweep's SNR, which the
-   code no longer has; the limit is the input's ring. Comments in `gateway/src/sweep_calc.h` still speak
-   of 2000 steps.
+6. Comments in `gateway/src/sweep_calc.h` still spoke of 2000 steps and of a refusal below −140 dBFS that the code
+   does not have. The review also read the plan's early design of the sweep's SNR, which gives a record of at most
+   $2^{20}$ frames; Table 118 records that this limit was removed later, so only a pointer to it was missing.
 
 ### 83.5 What was checked
 
@@ -17704,3 +17704,31 @@ tip as plain text and were changed to test the same requirement in the new text 
 was converted without error. Ten tips were rendered in a headless Edge from the pages served without a gateway
 (`info_tips_shots.py`); the long ones scroll inside the bubble, at most 400 px high, as Section 9.3 of interfaces.md
 sets. The tips were not read against a running engine.
+
+### 83.6 The faults fixed
+
+Each fault of Section 83.4 is fixed, in the same order (`scripts_archive/engine_edits/fix_code_faults_83.py`).
+
+1. `meas_lobe_by_code` now reads the spectrum's own table, `kLobeHalfWidth`, for every window code, the engine's codes
+   being the gateway's window kinds in the same order; the Python reference, `measure.py`'s `LOBE_BY_CODE`, already
+   held all nine. `gateway/checks/main_check.cpp` checks the nine half widths and a sine of 0.5 FS half a bin off bin
+   1000 at $N=8192$ under HFT144D, from a direct DFT: its THD+N with the window's half width lies below −120 dB, its
+   level reads $20\log_{10}0.5$ dBFS, and with 5 bins its THD+N lies above −70 dB, which is the fault the fix removes.
+   The Scope and spectrum page's Measurements tip gives every window's half width.
+2. The Generator page's Peak (V) and the peak in the block's level line take $K a$ times the prepared table's peak,
+   and RMS $K a$ times the prepared table's rms, the engine playing the prepared samples times $a$: with Normalise peak
+   ticked the peak is 1 and nothing changes; without it the peak and the rms are those of the samples as loaded. The
+   tips beside RMS and Normalise peak and the units' tip say so.
+3. The refusal names sources 1 to 6 (7 and 8 are the inputs' rows), and the filter editor's line names white and pink
+   noise, sweeps, the inputs' pass-through, control outputs and file playback as refusing more than 1023 taps.
+4. The tooltip of Periods averaged gives the run's length for every Sequence order the field takes, 4 to 20; the tip
+   no longer limits it to orders 10 to 17.
+5. The Files page lists the Impedance page's result in a group of its own, Impedance, as Result.
+6. The comments of `sweep_calc.h` say what the lists refuse, and the early design text points to Table 118.
+
+The gateway was built and all its checks pass, the engine being unchanged: `main_check` 975 checks, among them the
+sine under HFT144D, whose THD+N reads −136.4 dB with the window's half width of 7 bins against −56.6 dB with the 5 bins
+of before, as the review had computed. Three page checks were added (`fix_code_faults_83_checks.py`): the Files page's
+Impedance group (FIL-14), the run length for Sequence orders 20 and 4 (43.7 s for one period of order 20 at 48 kHz),
+and a table of raw peak 0.5 FS and rms 0.2 FS played at $a=0.5$ FS through $K=2$ V/FS, whose line reads 500 mV peak
+and 200 mV rms. All 27 page checks and `frontend/checks/processing_checks.py` pass.

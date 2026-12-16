@@ -152,7 +152,7 @@ $K$ the output's factor in V/FS and $a=10^{L/20}$ FS its level, $L$ in dBFS (the
 $20\log_{10}(K/\sqrt{2})$; in dBu 2.2185 dB less again). For a square or pulse of duty $d$, the Duty or symmetry over
 100, which runs from $-2ad$ to $2a(1-d)$, so that Peak to peak (V) gives $2Ka$, it is $2a\sqrt{d(1-d)}$; for a triangle
 of any symmetry and for a sawtooth $a/\sqrt{3}$; for a maximum-length sequence $a$; for an arbitrary waveform $a$ times
-the loaded table's rms over its peak. The engine band-limits the square, triangle and sawtooth (flat to $0.40f_s$,
+the prepared table's rms, its rms over its peak with Normalise peak ticked and its own rms as loaded without. The engine band-limits the square, triangle and sawtooth (flat to $0.40f_s$,
 $-6$ dB at $0.45f_s$, $f_s$ being the output stream's sample rate), so their rms as played is lower by the harmonics it
 leaves out: at 48 kHz, for a square 1 % at 1 kHz and 10 % at 10 kHz, for a pulse of duty 10 % 2.8 % and 36 %, for a
 sawtooth 1.4 % and 13 %, for a triangle under 0.01 % and 0.7 %. The sequence is not filtered; an arbitrary waveform
@@ -169,7 +169,8 @@ TIPS["generator.html", "d-tbl-norm-help"] = r"""Ticked, the loaded table is divi
 peak is 1 and the level $a=10^{L/20}$ FS, $L$ being the Peak level (dBFS), is the peak played at Native rate; in Cycle
 (alias-free harmonic) the table's mean and its harmonics from $0.45f_s$ ($f_s$ the output's sample rate) are left out,
 so that the peak played can differ. Unticked, the samples are kept as loaded, in FS (1 a full-scale sample of the file),
-and multiplied by $a$; the line under the waveform gives their raw peak. A change prepares the loaded table again."""
+and multiplied by $a$, so that Peak (V) and RMS give $a$ times their peak and their rms; the line under the waveform
+gives their raw peak. A change prepares the loaded table again."""
 
 TIPS["generator.html", "d-str-file-help"] = r"""A WAV or RF64 file (PCM of 8, 16, 24 or 32 bits, or float of 32 or 64
 bits) or a recording in the gateway's data folder, read from disk while it plays, so that its length is not limited. A

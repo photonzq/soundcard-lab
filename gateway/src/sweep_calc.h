@@ -55,11 +55,12 @@ int sweep_stimulus_code(const std::string& name);  // -1 for an unknown one
 // The generator's levels from start to stop (dBFS, peak), rising by step_db; the last may fall short of the stop by
 // less than a step; one level when start equals stop. NaN stands for a level that is not a number (or None). False,
 // with the reason in *err (Python's ValueError), for levels that are not numbers, a start above the stop, a step that
-// is not positive, a level above 0 dBFS or below -140 dBFS, more than 2000 levels.
+// is not positive, a level above 0 dBFS, more than kSweepMaxSteps levels (a memory guard).
 bool sweep_level_list(double start_dbfs, double stop_dbfs, double step_db, std::vector<double>* out, std::string* err);
 // The frequencies: start_hz alone (has_stop false, or a stop equal to the start), or from start_hz to stop_hz evenly
 // spaced on a logarithmic axis, both ends included, with at least per_decade points per decade. False with the reason
-// for a frequency that is not positive, a stop not above the start, fewer than 1 point per decade, more than 2000.
+// for a frequency that is not positive, a stop not above the start, fewer than 1 point per decade, more than
+// kSweepMaxSteps.
 bool sweep_freq_list(double start_hz, bool has_stop, double stop_hz, double per_decade, std::vector<double>* out,
                      std::string* err);
 // The order the runner uses: one frequency gives a plain sweep of level, one level a plain sweep of frequency
@@ -71,7 +72,7 @@ struct SweepStep {
     double level_dbfs, freq_hz;
 };
 // The steps: the levels inside the frequencies (one inner sweep of level per frequency) or the frequencies inside the
-// levels. False with the reason beyond 2000 steps.
+// levels. False with the reason beyond kSweepMaxSteps steps.
 bool sweep_step_list(const std::vector<double>& levels, const std::vector<double>& freqs, const std::string& order,
                      std::vector<SweepStep>* out, std::string* err);
 

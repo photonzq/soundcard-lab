@@ -333,7 +333,7 @@ document.addEventListener("visibilitychange", () => {
 // the rate or the order is not known.
 function periodicRunSeconds(periods = Number(el("repeats").value), lead = 1) {
     const rate = deviceState?.input?.rate, order = Number(el("order").value);
-    if (!(rate > 0) || !(order >= 10 && order <= 17) || !(periods >= 0)) return null;
+    if (!(rate > 0) || !(order >= 4 && order <= 20) || !(periods >= 0)) return null;  // the field's range
     const n = 2 ** order - (Number(el("excitation").value) === 4 ? 1 : 0);
     return (periods + lead) * n / rate;
 }

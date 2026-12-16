@@ -915,6 +915,11 @@ process.exitCode = failed.length ? 1 : 0;
         checkText("run length: 65535 periods of order 17, 65536 x 131072 / 48000 = 178957 s", runLength(65535, 17, 2),
                   "The run as set lasts about 49.7 h (one lead-in period and the periods averaged)");
         checkText("run length: none for the logarithmic sweep", runLength(16, 15, 0), "");
+        // every Sequence order the field takes, 4 to 20 (plan Section 83.6)
+        checkText("run length: 1 period of order 20, 2 x 1048576 / 48000 = 43.69 s", runLength(1, 20, 2),
+                  "The run as set lasts about 43.7 s (one lead-in period and the periods averaged)");
+        checkText("run length: given for order 4 too, 1001 x 16 / 48000 = 0.334 s", /^The run as set lasts about /.test(
+            runLength(1000, 4, 2)) ? "given" : "none", "given");
         runLength(16, 15, 2);
         $("start").click();
         const m = lastStart();

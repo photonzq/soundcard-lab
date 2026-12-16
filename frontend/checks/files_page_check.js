@@ -210,6 +210,13 @@ check(`FIL-14: the CSV links by page, in the pages' names (${linksText}) (1 = ye
 check("FIL-14: the details in the links' titles (1 = yes)",
       /href="\/api\/trace\/lockin_stream.csv" download title="The lock-in's history: X and Y/.test($("trace-links").innerHTML)
           ? 1 : 0, 1, 0);
+// the Impedance page's result in a group of its own, named as that page names it, not under Other (plan Section 83.6)
+socket.onmessage({data: JSON.stringify({type: "state", files: Object.assign({}, FILES, {available: ["scope", "impedance"]})})});
+check("FIL-14: the Impedance page's result under Impedance, as Result, not under Other (1 = yes)",
+      /<div>Impedance: <a [^>]*>Result<\/a>/.test($("trace-links").innerHTML) &&
+      !/Other/.test($("trace-links").innerHTML) ? 1 : 0, 1, 0);
+socket.onmessage({data: JSON.stringify({type: "state", files: Object.assign({}, FILES, {available: ["scope", "spectrum",
+    "measurements", "out_scope", "fra", "fra_gated", "lockin_stream", "meters"]})})});
 const EXPORTS = {dir: "D:\\rec", hdf5: true, snapshots: [], recordings: [
     {name: "rec-x", running: false, bytes: 8000, streams: [
         {stream: "input", phase: "ended", seconds: 1, sample_rate: 1000, channels: 2, ended: "complete", frames_missed: 0,

@@ -252,19 +252,14 @@ at least half of its samples lie within $0.1A$ of one of the two levels (a squar
 or noise); otherwise every pulse row shows "-". The edges are those of the trace shown: at least a few samples per edge
 are needed, so a rise time near one sample period is the trace's resolution, not the signal's."""
 
-# After the lobe-table fix (main_page.cpp:698 taking kLobeHalfWidth of processing.cpp:39, as the Python reference's
-# LOBE_HALF_WIDTH does), replace in the text below the clause (it sits on one line)
-#     5 Flat top, SciPy; 7 Blackman-Harris, 7 terms; 5 the other four windows)
-# by
-#     5 Flat top, SciPy and Flat top, HFT90D; 6 Flat top, HFT116D; 7 Blackman-Harris, 7 terms, Albrecht minimum
-#     sidelobe, 7 terms and Flat top, HFT144D)
+# The half widths below are those of every window since the lobe-table fix (fix_code_faults_83.py; plan Section 83.6).
 TIPS["index.html", "m-spec-help"] = r"""The band runs from Band from (Hz) to Band to (Hz), and Harmonics sets $H$. The figures come from each channel's
 averaged spectrum, with $P_k$ the power of bin $k$ in FS² (a full-scale sine centred on a bin gives $P_k=1/2$, its
 plotted level $10\log_{10}2P_k=0$ dBFS), the bins being $\Delta f=f_s/N$ apart for the input's sample rate $f_s$ and
 the FFT length $N$. $B=N\sum_n w[n]^2/\left(\sum_n w[n]\right)^2$ is the Window's noise bandwidth in bins (1.00
 Rectangular; 1.50 Hann; 2.00 Blackman-Harris, 4 terms; 2.63 the two 7-term windows; 3.77 to 4.54 the flat tops), and
 $h$ its main lobe's half width in bins (1 Rectangular; 2 Hann; 4 Blackman-Harris, 4 terms;
-5 Flat top, SciPy; 7 Blackman-Harris, 7 terms; 5 the other four windows). The band's bins run from $k_\mathrm{lo}$,
+5 Flat top, SciPy and Flat top, HFT90D; 6 Flat top, HFT116D; 7 Blackman-Harris, 7 terms, Albrecht minimum sidelobe, 7 terms and Flat top, HFT144D). The band's bins run from $k_\mathrm{lo}$,
 the first at or above Band from but at least $h+1$ so that the lobe at 0 Hz stays out, to $k_\mathrm{hi}$, the last at or below Band to and $f_s/2$; $n_\mathrm{band}=k_\mathrm{hi}-k_\mathrm{lo}+1$.
 The Fundamental is the largest bin $k_1$ in the band:
 $$P_1=\frac{1}{B}\sum_{|k-k_1|\le h}P_k,\qquad \mathrm{Level}=10\log_{10}\left(2P_1\right)\ \mathrm{dBFS},$$

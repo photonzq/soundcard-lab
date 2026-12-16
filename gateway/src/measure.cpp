@@ -18,8 +18,8 @@ static double db10(double x) { return x > 0 ? 10.0 * std::log10(x) : kNaN; }
 static bool truthy(double x) { return !std::isnan(x) && x != 0.0; }
 
 int meas_lobe_by_code(int code, int def) {
-    static const int kLobe[5] = {1, 2, 4, 5, 7};
-    return code >= 0 && code < 5 ? kLobe[code] : def;
+    // the engine's window codes are the gateway's window kinds in the same order (spectrum.h, WindowKind; kWindowNames)
+    return code >= 0 && code < kProcWindows ? kLobeHalfWidth[code] : def;
 }
 
 // A-weighting: the analytic expression of IEC 61672-1, Annex E, normalised to 0 dB at 1 kHz.

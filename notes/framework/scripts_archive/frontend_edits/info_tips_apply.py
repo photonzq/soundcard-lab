@@ -47,13 +47,24 @@ def element(html, pid):
     raise SystemExit(f"id {pid!r}: no closing tag")
 
 
+args = sys.argv[2:]
+only = None  # --only id,id: write just those tips again, and none of the scripts' edits
+if "--only" in args:
+    i = args.index("--only")
+    only = set(args[i + 1].split(","))
+    args = args[:i] + args[i + 2:]
 tips, js = {}, []
-for path in sys.argv[2:]:
+for path in args:
     spec = importlib.util.spec_from_file_location(Path(path).stem, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     tips.update(mod.TIPS)
     js += getattr(mod, "JS", [])  # (script, old, new): tips a page's script writes at run time
+if only is not None:
+    tips = {k: v for k, v in tips.items() if k[1] in only}
+    js = []
+    if {k[1] for k in tips} != only:
+        raise SystemExit(f"--only: not found {sorted(only - {k[1] for k in tips})}")
 
 # The scripts' run-time tips first, each old string found exactly once, before any file is written.
 js_out = {}

@@ -599,6 +599,48 @@ static void check_processing() {
 // ---- measure ------------------------------------------------------------------------------------------------------------
 
 static void check_measure() {
+    // The fundamental's main lobe by the engine's window code, as the readout's THD+N takes it (meas_lobe_by_code): every
+    // window's half width, as kLobeHalfWidth gives it, 7 bins for the default Flat top, HFT144D (plan Section 83.4).
+    for (int k = 0; k < kProcWindows; ++k)
+        check_int(std::string("meas_lobe_by_code(") + kWindowNames[k] + ")", meas_lobe_by_code(k, -1), kLobeHalfWidth[k]);
+    check_int("meas_lobe_by_code: a code beyond the windows takes the default", meas_lobe_by_code(kProcWindows, 5), 5);
+    {
+        // A sine of 0.5 FS half a bin off bin 1000 at N = 8192 and 48 kHz under HFT144D, its one-sided power per bin
+        // c_k |X_k|^2 / S_1^2 as the engine gives it, from a direct DFT: with the window's own half width its THD+N lies
+        // at the window's floor; with 5 bins part of its own lobe counts as noise.
+        const uint32_t N = 8192, B = N / 2 + 1;
+        const double fs = 48000.0, kf = 1000.5, pi = std::acos(-1.0);
+        const int win = window_code("hft144d");
+        std::vector<double> w, cs(N), sn(N), x(N), p(B);
+        window_values(win, N, &w);
+        double s1 = 0.0;
+        for (uint32_t n = 0; n < N; ++n) {
+            s1 += w[n];
+            x[n] = 0.5 * std::sin(2.0 * pi * kf * n / N) * w[n];
+            cs[n] = std::cos(2.0 * pi * n / N);
+            sn[n] = std::sin(2.0 * pi * n / N);
+        }
+        for (uint32_t k = 0; k < B; ++k) {
+            double re = 0.0, im = 0.0;
+            uint32_t m = 0;  // k n mod N
+            for (uint32_t n = 0; n < N; ++n) {
+                re += x[n] * cs[m];
+                im -= x[n] * sn[m];
+                m += k;
+                if (m >= N) m -= N;
+            }
+            p[k] = (k == 0 || k == N / 2 ? 1.0 : 2.0) * (re * re + im * im) / (s1 * s1);
+        }
+        const MeasSpectrum ok = meas_spectrum(p.data(), B, fs, N, window_enbw_bins(win), meas_lobe_by_code(win, 5));
+        const MeasSpectrum narrow = meas_spectrum(p.data(), B, fs, N, window_enbw_bins(win), 5);
+        std::printf("    HFT144D, a sine half a bin off: THD+N %.1f dB with the window's half width, %.1f dB with 5 bins\n",
+                    ok.thdn_db, narrow.thdn_db);
+        check_num("HFT144D, a sine half a bin off: THD+N with the window's half width below -120 dB (1 = yes)",
+                  ok.thdn_db < -120.0 ? 1 : 0, 1, 0);
+        check_num("  its level, 20 log10 0.5 (dBFS)", ok.level_dbfs, 20.0 * std::log10(0.5), 0.01);
+        check_num("  with 5 bins, part of its own lobe counted as noise: THD+N above -70 dB (1 = yes)",
+                  narrow.thdn_db > -70.0 ? 1 : 0, 1, 0);
+    }
     yyjson_doc* doc = read_ref("main_measure.json");
     if (doc == nullptr) {
         ++g_failed;

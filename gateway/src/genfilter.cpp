@@ -722,7 +722,7 @@ static bool gen_convert(yyjson_mut_doc* d, yyjson_val* sv, yyjson_val* kv, const
     }
     std::string nw = gen_free(to_tone);
     if (nw.empty()) {
-        std::string what = to_tone ? "tone slot (tones 2 to 4)" : "source slot (sources 1 to 8)";
+        std::string what = to_tone ? "tone slot (tones 2 to 4)" : "source slot (sources 1 to 6)";  // 7, 8: the inputs'
         *out = RowReply{false, true, from, value_or_null(d, sv),
                         gen_say(slot, "refused: no free " + what + "; remove a row first")};
         return true;
