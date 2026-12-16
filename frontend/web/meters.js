@@ -929,18 +929,19 @@ function sendLogTraces() {
     send({type: "meters", log_traces: list});
 }
 
-// The box under the trend's tools: the length, what is kept, and why the gateway cannot write, from the state's
-// meters_log; a gateway without it leaves Save CSV to this page's hour. Written only when it changes (LCK-34).
+// The CSV log's length and status in the trend's tools, right of Clear CSV (plan Section 55.5): the length, what is
+// kept, and why the gateway cannot write, from the state's meters_log; a gateway without it leaves Save CSV to this
+// page's hour. Written only when it changes (LCK-34).
 let logShown = null, logRecShown = null;
 function showLog(lg) {
     const h = lg ? lg.seconds : undefined;
     const input = $("mt-log-h");
     if (h === undefined || h === null) {
-        setText($("mt-log-sum"), "Log for Save CSV: this page's last hour (the gateway keeps none)");
         if (!input.disabled) input.disabled = true;
         if (!$("mt-log-rec").disabled) $("mt-log-rec").disabled = true;
-        setText($("mt-log-info"), "");
+        showLogInfo("Save CSV writes this page's last hour (the gateway keeps no log)");
         setText($("mt-log-err"), "");
+        $("mt-log-err").title = "";
         return;
     }
     if (input.disabled) input.disabled = false;
@@ -956,20 +957,28 @@ function showLog(lg) {
         const v = String(+(h / 3600).toPrecision(6));
         if (input.value !== v) input.value = v;
     }
-    setText($("mt-log-sum"), `Log for Save CSV: ${+(h / 3600).toPrecision(4)} h, ${rec ? "saving" : "not saving"}`);
-    const parts = !rec && !lg.kept ? ["not saving: Save CSV writes the last hour this page holds"] :
-        [`${fnum(lg.kept || 0, 10, 0, false)} values kept`, `${lg.traces || 0} trace${lg.traces === 1 ? "" : "s"} logged now`];
-    if (lg.bytes && (rec || lg.kept)) parts.push(`${fnum(lg.bytes / 1e6, 6, 1, false)} MB on disk`);
-    const info = parts.join(", ");
-    if (info !== logShown) {
-        logShown = info;
-        setText($("mt-log-info"), info);
-        $("mt-log-info").title = info;
+    // the numbers in boxes of fixed width (fnum's markup), so that the line holds still as they grow; the hover the
+    // same words in plain text
+    const kept = lg.kept || 0, traces = `${lg.traces || 0} trace${lg.traces === 1 ? "" : "s"} logged now`;
+    if (!rec && !kept) {
+        showLogInfo("not saving: Save CSV writes the last hour this page holds");
+    } else {
+        const mb = (lg.bytes || 0) / 1e6;
+        showLogInfo(`${kept} values kept, ${traces}` + (lg.bytes ? `, ${fixedText(mb, 1)} MB on disk` : ""),
+                    `${fnum(kept, 10, 0, false)} values kept, ${traces}` +
+                    (lg.bytes ? `, ${fnum(mb, 6, 1, false)} MB on disk` : ""));
     }
     const err = lg.error ? lg.error.replace(/^./, ch => ch.toUpperCase()) +
         ". Save CSV writes the last hour this page holds." : "";
     setText($("mt-log-err"), err);
     $("mt-log-err").title = err;
+}
+function showLogInfo(text, html) {  // the log's status line: plain text, or markup with the same words as its hover
+    const el = $("mt-log-info"), key = html === undefined ? "t:" + text : "h:" + html;
+    if (key === logShown) return;
+    logShown = key;
+    if (html === undefined) el.textContent = text; else el.innerHTML = html;
+    el.title = text;
 }
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 

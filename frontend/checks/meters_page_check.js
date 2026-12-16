@@ -1390,18 +1390,27 @@ check("a trace removed: the list again, one shorter (traces)", logMsgs().length 
 L.ev("viewsChanged()");
 check("  and not again while it stays the same (messages)", logMsgs().length, 2, 0);
 L.deliver({type: "state", status: "engine running", level: "ok"});
-check("a gateway without the log: the box says Save CSV writes this page's hour (1 = yes)",
-      L.byId("mt-log-sum").textContent === "Log for Save CSV: this page's last hour (the gateway keeps none)" &&
+check("a gateway without the log: the line says Save CSV writes this page's hour, the length is off (1 = yes)",
+      L.byId("mt-log-info").textContent === "Save CSV writes this page's last hour (the gateway keeps no log)" &&
       L.byId("mt-log-h").disabled === true ? 1 : 0, 1, 0);
+// the log's length and status sit in the trend's tools right of Clear CSV, in no folding box (plan Section 55.5)
+const toolsHtml = pageHtml.slice(pageHtml.indexOf('id="mt-tr-ch"'), pageHtml.indexOf('id="mt-tr-list"'));
+const toolAt = id => toolsHtml.indexOf(`id="${id}"`);
+check("the log's length and its two status lines follow Clear CSV in the trend's tools, no folding box (1 = yes)",
+      toolAt("mt-log-clear") > 0 && toolAt("mt-log-clear") < toolAt("mt-log-h") &&
+      toolAt("mt-log-h") < toolAt("mt-log-info") && toolAt("mt-log-info") < toolAt("mt-log-err") &&
+      toolAt("mt-log-err") < toolAt("mt-tr-info") && !toolsHtml.includes("<details") &&
+      !pageHtml.includes("mt-log-box") && !pageHtml.includes("mt-log-sum") ? 1 : 0, 1, 0);
 const logState = over => ({type: "state", status: "engine running", level: "ok",
                            meters_log: Object.assign({seconds: 36000, kept: 1234, bytes: 5.2e6, traces: 1, error: ""},
                                                      over || {})});
 L.deliver(logState());
-check("the gateway's log: 10 h in the box and its summary (1 = yes)",
-      L.byId("mt-log-h").value === "10" && L.byId("mt-log-sum").textContent === "Log for Save CSV: 10 h, not saving" &&
-      L.byId("mt-log-h").disabled === false ? 1 : 0, 1, 0);
-check("  the values kept, the traces and the megabytes on disk (1 = yes)",
-      /values kept, 1 trace logged now, .*MB on disk$/.test(L.byId("mt-log-info").textContent) ? 1 : 0, 1, 0);
+check("the gateway's log: 10 h in the length's box, which is on (1 = yes)",
+      L.byId("mt-log-h").value === "10" && L.byId("mt-log-h").disabled === false ? 1 : 0, 1, 0);
+check("  the values kept, the traces and the megabytes on disk, as text and not as markup (1 = yes)",
+      L.byId("mt-log-info").textContent === "1234 values kept, 1 trace logged now, 5.2 MB on disk" &&
+      L.byId("mt-log-info").title === "1234 values kept, 1 trace logged now, 5.2 MB on disk" &&
+      (L.byId("mt-log-info").innerHTML.match(/class="fw"/g) || []).length === 2 ? 1 : 0, 1, 0);
 const nBlobs = L.blobs.length, nCreated = (L.created || []).length;
 L.byId("mt-tr-csv").fire("click");
 const link = (L.created || [])[nCreated];
@@ -1455,9 +1464,8 @@ const nRec = L.sent.length;
 L.byId("mt-log-rec").fire("click");
 check("Start saving sends log_record true (1 = yes)", L.sent.length === nRec + 1 && L.sent[nRec].log_record === true ? 1 : 0, 1, 0);
 L.deliver(logState({recording: true}));
-check("saving: the button reads Stop saving, the summary says saving (1 = yes)",
-      L.byId("mt-log-rec").textContent === "Stop saving" &&
-      L.byId("mt-log-sum").textContent === "Log for Save CSV: 10 h, saving" ? 1 : 0, 1, 0);
+check("saving: the button reads Stop saving (1 = yes)", L.byId("mt-log-rec").textContent === "Stop saving" ? 1 : 0,
+      1, 0);
 L.byId("mt-log-rec").fire("click");
 check("Stop saving sends log_record false (1 = yes)", L.sent[L.sent.length - 1].log_record === false ? 1 : 0, 1, 0);
 check("the button's hover text: off at the start, kept on stop, continued with a gap (1 = yes)",

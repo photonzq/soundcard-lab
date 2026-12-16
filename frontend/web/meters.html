@@ -83,9 +83,17 @@ main.meters-main { flex-direction: column; overflow: hidden; }
 #mt-harm-table th { overflow: hidden; }  /* a heading's word too long for its column clips, shown whole on hover */
 #mt-harm-table td.num { white-space: nowrap; overflow: hidden; }
 #mt-harm-table .mt-harm-unit { padding-left: 1ch; }
-#mt-log-rec { min-width: 8em; }  /* one width for Start saving and Stop saving (plan Section 56) */
-#mt-log-info, #mt-log-err { min-height: 16px; margin: 2px 0; white-space: nowrap; overflow: hidden;
-    text-overflow: ellipsis; }
+/* The CSV log's controls (Start saving, Save CSV, Clear CSV, the length) and its status in one group that wraps to a
+   new line as a whole, so that the length and the status stay right of Clear CSV, the buttons 12 px apart as the
+   row's others; the group fills the rest of its line. The status has room of its own, two lines of 16 px (what is
+   kept; the gateway's reason when it cannot write), at least 24 characters wide and sized without its text (contain),
+   cut with an ellipsis and whole on hover, so that no message moves a control; in a window too narrow for the group
+   the status goes under the controls (plan Section 55.5). */
+.mt-log-group { gap: 4px 12px; flex: 1 1 auto; flex-wrap: wrap; }
+#mt-log-rec { min-width: 6.6em; }  /* as wide as Start saving, the longer label, so Stop saving moves nothing (Section 56) */
+#mt-log-h { width: 9ch; }
+#mt-log-status { flex: 1 1 24ch; min-width: 24ch; contain: inline-size; display: flex; flex-direction: column; }
+#mt-log-info, #mt-log-err { min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -173,20 +181,15 @@ main.meters-main { flex-direction: column; overflow: hidden; }
                             <option value="3600">1 h</option>
                         </select></span>
                     <button type="button" id="mt-tr-clear" title="Clears the trend plot's values on this page, after asking; the traces stay and collect again. The trend plot on this page and the gateway's log behind the trend's Save CSV are separate buffers: each keeps its own values, and clearing one leaves the other.">Clear</button>
-                    <button type="button" id="mt-log-rec" aria-pressed="false" title="Starts or stops the gateway's log of the trend's traces behind Save CSV, written to the data folder for as long as Log for Save CSV says; saving is off when the gateway starts. Stop saving keeps what was written for Save CSV, and Start saving again continues it, with a gap. Saving goes on with every page closed: the gateway keeps the meters running for it. While nothing is recorded, Save CSV writes the last hour this page holds.">Start saving</button>
-                    <button type="button" id="mt-tr-csv" title="The gateway's log of the trend's traces, kept on disk for as long as Log for Save CSV says, in the units shown. The trend plot on this page and the gateway's log behind the trend's Save CSV are separate buffers: each keeps its own values, and clearing one leaves the other.">Save CSV</button>
-                    <button type="button" id="mt-log-clear" title="Deletes the gateway's log behind Save CSV, after asking. The trend plot on this page and the gateway's log behind the trend's Save CSV are separate buffers: each keeps its own values, and clearing one leaves the other. The trend plot is not cleared.">Clear CSV</button>
+                    <span class="meter-group mt-log-group"><button type="button" id="mt-log-rec" aria-pressed="false" title="Starts or stops the gateway's log of the trend's traces behind Save CSV, written to the data folder for as long as Kept by the gateway (h) says; saving is off when the gateway starts. Stop saving keeps what was written for Save CSV, and Start saving again continues it, with a gap. Saving goes on with every page closed: the gateway keeps the meters running for it. While nothing is recorded, Save CSV writes the last hour this page holds.">Start saving</button>
+                        <button type="button" id="mt-tr-csv" title="The gateway's log of the trend's traces, kept on disk for as long as Kept by the gateway (h) says, in the units shown. The trend plot on this page and the gateway's log behind the trend's Save CSV are separate buffers: each keeps its own values, and clearing one leaves the other.">Save CSV</button>
+                        <button type="button" id="mt-log-clear" title="Deletes the gateway's log behind Save CSV, after asking. The trend plot on this page and the gateway's log behind the trend's Save CSV are separate buffers: each keeps its own values, and clearing one leaves the other. The trend plot is not cleared.">Clear CSV</button>
+                        <span class="meter-group"><label for="mt-log-h">Kept by the gateway (h)</label>
+                            <input id="mt-log-h" type="number" min="0.01" max="1000" step="any" value="10" title="How long the gateway keeps its log behind Save CSV, in hours, from 0.01 to 1000; 10 when the gateway starts"></span>
+                        <span id="mt-log-status"><span id="mt-log-info" class="small value"></span>
+                            <span id="mt-log-err" class="small status-warning"></span></span></span>
                     <span id="mt-tr-info" class="small value" role="status"></span>
                 </div>
-                <details id="mt-log-box">
-                    <summary id="mt-log-sum">Log for Save CSV</summary>
-                    <div class="form">
-                        <label for="mt-log-h">Kept by the gateway (h)</label>
-                        <input id="mt-log-h" type="number" min="0.01" max="1000" step="any" value="10">
-                    </div>
-                    <p id="mt-log-info" class="small value"></p>
-                    <p id="mt-log-err" class="small status-warning"></p>
-                </details>
                 <div id="mt-tr-list" class="trend-list small"></div>
                 <div class="plot-head"></div>
                 <canvas id="mt-tr-plot"></canvas>

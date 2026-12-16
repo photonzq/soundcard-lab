@@ -4594,7 +4594,8 @@ physical units gets the converted value and unit and three more columns, `value_
 answers 404 while the log holds nothing or cannot be written. The Files page lists the log as "Trend log" (no
 conversions). The page's trend plot keeps its own hour: Save CSV and Clear CSV act on the gateway's log, the trend's
 Clear on the plot, and the hover texts of all three say that the two are separate buffers. Clear CSV asks first and
-sends `log_clear`; the box "Log for Save CSV" sends `log_s` in seconds from hours, 0.01 to 1000.
+sends `log_clear`; the entry "Kept by the gateway (h)", right of Clear CSV, sends `log_s` in seconds from hours, 0.01
+to 1000.
 
 ## 20. The input filter
 

@@ -10867,17 +10867,24 @@ peak kept in dBFS shown as $10^{v/20}$ times the factor, with the unit shown) an
 gateway then writes the converted value and unit and three more columns, `value_fs`, `unit_fs` and `calibration`,
 as the page's own file had them. The Files page's link to the log has no conversions, so its values stay in full-scale
 terms. A trace that left the union keeps its rows, in full-scale terms if the page no longer names its conversion. A
-gateway without the log, or one that cannot write it, leaves Save CSV to the hour the page holds, and the box says so.
+gateway without the log, or one that cannot write it, leaves Save CSV to the hour the page holds, and the page says so.
 
 ### 55.5 The Meters page
 
-Under the trend's tools a folding box, "Log for Save CSV", sets the length as "Kept by the gateway (h)", from 0.01 h to
-1000 h, 10 h at the start, and gives the values kept, the traces logged now and the megabytes on disk, with a line of
-its own for the gateway's reason when it cannot write. Next to Save CSV, Clear CSV asks "Delete the gateway's log behind
-the trend's Save CSV (N values)? This cannot be undone." and adds that the trend plot is a separate buffer and keeps
-its values; only Yes sends `log_clear`. The trend's Clear asks whether to clear the values of the trend plot and adds
-that the gateway's log behind the trend's Save CSV is a separate buffer. The hover texts of Save CSV, Clear and Clear
-CSV all say that the trend plot and the gateway's log are separate buffers, each keeping its own values.
+In the trend's tools, right of Clear CSV, the entry "Kept by the gateway (h)" sets the length, from 0.01 h to 1000 h, 10
+h at the start, and a status line right of it gives the values kept, the traces logged now and the megabytes on disk,
+with a line of its own under it for the gateway's reason when it cannot write. These first sat in a folding box, "Log
+for Save CSV", under the tools; the user asked for them beside Clear CSV. Start saving, Save CSV, Clear CSV and the
+entry wrap to a new line together, so that the entry and the status stay right of Clear CSV in any window wide enough
+for the group (in a narrower one the status goes under the controls), and the status keeps two lines of 16 px of its
+own, cut with an ellipsis and whole on hover, so that no message moves a control. Start saving is as wide as its longer
+label, no wider. Save CSV stays a button and does not become a link like the Lock-in page's: when the log holds nothing
+or cannot be written it writes the hour the page holds, and under physical units its address carries the page's
+conversions, both made by the page's script. Next to Save CSV, Clear CSV asks "Delete the gateway's log behind the
+trend's Save CSV (N values)? This cannot be undone." and adds that the trend plot is a separate buffer and keeps its
+values; only Yes sends `log_clear`. The trend's Clear asks whether to clear the values of the trend plot and adds that
+the gateway's log behind the trend's Save CSV is a separate buffer. The hover texts of Save CSV, Clear and Clear CSV all
+say that the trend plot and the gateway's log are separate buffers, each keeping its own values.
 
 ### 55.6 What was checked
 
