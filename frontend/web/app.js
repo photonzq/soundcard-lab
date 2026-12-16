@@ -1532,13 +1532,22 @@ function followScopeFields(m) {
     follow("m-flo", m.measure.f_lo); follow("m-fhi", m.measure.f_hi); follow("m-harm", m.measure.harmonics);
 }
 
+// A channel list's choice, or, while the list is empty, the channel the gateway has (kept; dflt without one): a page
+// sends the scope's settings at its first state before it fills its lists, and with no input open they stay empty, so
+// an empty list must not send channel 1 over the gateway's choice (framework_plan.md, Section 86.3).
+function listChannel(id, kept, dflt) {
+    const v = $(id).value;
+    if (v !== "" && v !== undefined && v !== null) return parseInt(v, 10);
+    return Number.isInteger(kept) && kept >= 0 ? kept : dflt;
+}
+
 function sendScope(action) {
     // a field that holds no number (an entry refused here and kept until the next action, MAIN-11) sends the value the
     // gateway has, not a default
     const sc = state && state.scope ? state.scope : {};
     const had = (k, d, k2 = 1) => (Number.isFinite(sc[k]) ? sc[k] * k2 : d);
     const m = {type: "scope", span: parseFloat($("span").value), mode: $("tmode").value, trigger: $("ttype").value,
-               level: num("tlevel", had("level", 0)), channel: parseInt($("tchan").value || "0", 10),
+               level: num("tlevel", had("level", 0)), channel: listChannel("tchan", sc.channel, 0),
                slope: $("tslope").value, position: parseFloat($("tpos").value),
                holdoff: num("tholdoff", had("holdoff", 0, 1000)) / 1000, hysteresis: num("thyst", had("hysteresis", 0)),
                low: num("twlow", had("low", -0.5)), high: num("twhigh", had("high", 0.5)), window_when: $("twwhen").value,
@@ -1579,10 +1588,11 @@ function sendSpectrum(extra) {
     if (!extra || extra.action !== "stop") { specSingleArmed = false; specSingleSkip = 0; specSingleFreeze = false; }
     const [kind, lengthBy] = $("avg").value.split(":");
     const vector = kind[0] === "v", average = vector ? kind.slice(1) : kind;  // the vector averages (Section 52)
+    const kept = state && state.spectrum && Array.isArray(state.spectrum.pair) ? state.spectrum.pair : [];
     send(Object.assign({type: "spectrum", nfft: parseInt($("nfft").value, 10), window: $("window").value,
                         overlap: parseFloat($("overlap").value), average, length_by: lengthBy, count: parseInt($("avg-count").value, 10) || 1,
                         seconds: parseFloat($("avg-seconds").value) || 1, cross: $("cross").value,
-                        pair: [parseInt($("cross-a").value || "0", 10), parseInt($("cross-b").value || "1", 10)],
+                        pair: [listChannel("cross-a", kept[0], 0), listChannel("cross-b", kept[1], 1)],
                         triggered: $("spec-triggered").checked, reject_overload: $("avg-reject").checked, vector},
                        extra || {}));
 }
@@ -1631,7 +1641,8 @@ function crossFields(extra) {
 
 function sendSpectrogram() {
     send({type: "spectrogram", nfft: parseInt($("sg-nfft").value, 10), window: $("sg-window").value,
-          overlap: parseFloat($("sg-overlap").value), channel: parseInt($("sg-chan").value || "0", 10)});
+          overlap: parseFloat($("sg-overlap").value),
+          channel: listChannel("sg-chan", state && state.spectrogram ? state.spectrogram.channel : undefined, 0)});
 }
 
 // While the tab is hidden nothing is drawn, so the views of which a page shows only the newest frame are not asked

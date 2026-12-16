@@ -3317,6 +3317,44 @@ console.log("the 3D waterfall window");
     delete sandbox.performance;
 }
 
+// A page loaded afresh sends the scope's settings at its first state, before it has filled its channel lists: an empty
+// list must send the gateway's channel, not channel 1 (framework_plan.md, Section 86.3). With no input open the lists
+// stay empty, and a change of the spectrum or the spectrogram must keep the gateway's pair and channel as well.
+{
+    console.log("a page loaded afresh keeps the gateway's channels");
+    const lastSent = type => sent.filter(q => q.type === type).at(-1);
+    const fresh = JSON.parse(JSON.stringify(state0));
+    fresh.scope.channel = 1;
+    fresh.spectrogram.channel = 1;
+    fresh.spectrum.pair = [1, 0];
+    const emptyLists = () => {  // as a browser has them before the first state: no options, an empty value
+        for (const id of ["tchan", "sg-chan", "cross-a", "cross-b"]) { elements[id].options = []; elements[id].value = ""; }
+    };
+    emptyLists();
+    run("synced = false");
+    const n0 = sent.length;
+    deliver(JSON.stringify(fresh));
+    const first = sent.slice(n0).find(m => m.type === "scope");
+    check("the first state's scope message keeps the gateway's trigger channel (channel index; 1 = channel 2)",
+          first ? first.channel : -1, 1, 0);
+    check("  and the trigger channel list then shows it (channel index)", Number(elements.tchan.value), 1, 0);
+    deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(fresh)), {input: null})));
+    emptyLists();
+    run("sendScope()");
+    check("no input open: a scope change keeps the gateway's trigger channel (channel index)",
+          lastSent("scope").channel, 1, 0);
+    run("sendSpectrogram()");
+    check("no input open: a spectrogram change keeps the gateway's channel (channel index)",
+          lastSent("spectrogram").channel, 1, 0);
+    run("sendSpectrum()");
+    check("no input open: a spectrum change keeps the gateway's cross pair (1 = [1, 0])",
+          lastSent("spectrum").pair.join() === "1,0" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(state0));  // the later blocks run on the first state's channels again
+    check("  the first state's channels back for the later blocks (1 = trigger 0, pair [0, 1])",
+          elements.tchan.value === "0" && lastSent("scope") && elements["cross-a"].value === "0" &&
+          elements["cross-b"].value === "1" ? 1 : 0, 1, 0);
+}
+
 (async () => {
     console.log("deflated persistence pictures");
     const settle = async () => { for (let i = 0; i < 100; i++) await new Promise(r => setImmediate(r)); };

@@ -18172,10 +18172,14 @@ Table 194 goes through the tools. Four findings shape the design more than the r
   computer and the folder of the snapshots, the recordings, the meters' log, the calibrations and the impedance's sets
   alike. A preset taken on one computer may name none of them on another.
 
-The inventory also found a fault of its own. A main page opened afresh sends the scope's settings before it has
-filled its trigger channel list, so the empty list sends channel 1 and the gateway's trigger channel falls back to it
-whenever a main page is loaded (`app.js`: the first state's branch calls `sendScope` before `setOptions($("tchan"),
-…)`). It is listed here because a preset that sets another trigger channel would be undone by it.
+The inventory also found a fault of its own, since fixed. A main page opened afresh sent the scope's settings before
+it had filled its trigger channel list, so the empty list sent channel 1 and the gateway's trigger channel fell back
+to it whenever a main page was loaded: the first state's branch of `frontend/web/app.js` calls `sendScope` before it
+fills the list. The spectrum's cross pair and the spectrogram's channel had the same default while no input was open
+and their lists stayed empty. A preset that set other channels would have been undone by it. The page now sends the
+gateway's channel while a list is empty (`listChannel` in `app.js`), as it already sent the gateway's value for a
+number field it could not read, and `frontend/checks/page_logic_check.js` checks the three on a page loaded afresh
+and with no input open.
 
 *Table 194. Each tool's settings: where they are kept, the messages that would set them back from a saved state, what a
 load must skip or convert, and what it needs first. "State" is the gateway's state message, as a snapshot keeps it.*
@@ -18329,8 +18333,6 @@ Whichever way is chosen, the inventory names the pieces that a preset worth load
   `gateway/src/impedance.cpp`) and the calibrations (`scm-calibration-1`). A preset would add the program's commit, the
   time, a name and a note, the tools it holds, the gateway's part and the pages' part, with fields a load does not know
   skipped and named in its report.
-- **The trigger channel's fault fixed** (Section 86.3), or a preset's trigger channel is undone whenever a main page
-  is loaded.
 
 ### 86.7 Choices left to the user
 
