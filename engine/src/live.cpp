@@ -92,9 +92,10 @@ bool live_set_scope(Live* L, const LiveScopeSettings* s) {
         s->max_points > h->slots[L->scope_slot].max_points || s->scope.trigger.channel >= L->channels)
         return false;
     // The persistence picture's columns are the span from the trace's start: another span or trigger position makes
-    // its traces incomparable with the counted ones, so the picture starts again (other settings keep it).
+    // its traces incomparable with the counted ones, so the picture starts again (other settings keep it, also after
+    // the scope was switched off, so that the single traces taken after a Stop build up; plan Section 81.4).
     const uint64_t pre = s->scope.pre_frames < s->scope.span ? s->scope.pre_frames : s->scope.span;
-    const bool same_axis = L->scope_on && L->scope.cfg.span == s->scope.span && L->scope.cfg.pre_frames == pre;
+    const bool same_axis = L->scope.cfg.span == s->scope.span && L->scope.cfg.pre_frames == pre;
     // the average starts again when what decides its records changes: the trigger, the mode, the span or the
     // position (a new pixel count leaves it, plan Section 52)
     const bool same_records = L->scope_on && std::memcmp(&L->scope_set.scope, &s->scope, sizeof(s->scope)) == 0;

@@ -1422,6 +1422,13 @@ static void check_live_persist() {
     ss.scope.trigger.level = 0.01;
     live_set_scope(&L, &ss);
     check("same span and position: the picture is kept (traces)", static_cast<double>(L.persist.records), 333, 0);
+    live_scope_off(&L);  // Stop, then Single or Run with the same settings (plan Section 81.4)
+    ss.scope.mode = TRIG_SINGLE;
+    live_set_scope(&L, &ss);
+    check("the scope off, then set again in single mode, same span and position: the picture is kept (traces)",
+          static_cast<double>(L.persist.records), 333, 0);
+    ss.scope.mode = TRIG_NORMAL;
+    live_set_scope(&L, &ss);
     ss.scope.span = 240;
     live_set_scope(&L, &ss);
     live_poll(&L);

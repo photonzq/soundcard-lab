@@ -1048,6 +1048,31 @@ static void check_gateway() {
             check_int(nm + ": iargs[1], the mode", c.iargs.size() > 1 ? c.iargs[1] : -1, k.want_mode);
             check_int(nm + ": iargs[2], the count (0: until stopped)", c.iargs.size() > 2 ? c.iargs[2] : -1, k.want_count);
         }
+        // The scope settings the persistence picture is started under (plan Section 81.4): the points asked for and
+        // Single's arming (the state, not the settings) leave them; a new trigger level, mode or position changes them.
+        {
+            yyjson_mut_val* sc = yyjson_mut_obj(d);
+            jset_str(d, sc, "mode", "normal");
+            jset_num(d, sc, "level", 0.1);
+            jset_num(d, sc, "span", 0.01);
+            jset_num(d, sc, "position", 0.1);
+            jset_int(d, sc, "pixels", 800);
+            const std::string k0 = main_scope_settings_key(sc);
+            jset_int(d, sc, "pixels", 1200);
+            check_int("persistence's scope settings: other points asked for, the same (1 = same)",
+                      main_scope_settings_key(sc) == k0 ? 1 : 0, 1);
+            check_int("persistence's scope settings: Single's arming is the state, not the settings (1 = same)",
+                      main_scope_mode(sc, "armed") == "single" && main_scope_settings_key(sc) == k0 ? 1 : 0, 1);
+            jset_num(d, sc, "level", 0.2);
+            const std::string k1 = main_scope_settings_key(sc);
+            check_int("persistence's scope settings: another trigger level, others (1 = other)", k1 != k0 ? 1 : 0, 1);
+            jset_str(d, sc, "mode", "auto");
+            const std::string k2 = main_scope_settings_key(sc);
+            check_int("persistence's scope settings: another trigger mode, others (1 = other)", k2 != k1 ? 1 : 0, 1);
+            jset_num(d, sc, "position", 0.5);
+            check_int("persistence's scope settings: another trigger position, others (1 = other)",
+                      main_scope_settings_key(sc) != k2 ? 1 : 0, 1);
+        }
         // The X-Y picture's command 49 (interfaces.md, Section 33.5): input 2 along x and input 1 along y, 400 x 300
         // pixels, x over -0.5 .. 0.5 FS and y over -0.25 .. 0.25 FS, a length of 2 s, tag 5.
         {

@@ -28,6 +28,10 @@ MainCmd main_scope_command(yyjson_mut_val* scope_cfg, const char* mode);
 // The trigger mode _scope_set asks for: Single is the engine's single mode, or free running stopped after the first
 // trace when the scope is free running.
 std::string main_scope_mode(yyjson_mut_val* scope_cfg, const std::string& scope_state);
+// The scope settings the persistence picture is started under (plan Section 81.4): command 30's arguments for the
+// trigger mode chosen (auto, normal or free, not Single's arming), without the points asked for, as text. The gateway
+// starts the picture again when they change, not on Single trace, Run or Stop alone.
+std::string main_scope_settings_key(yyjson_mut_val* scope_cfg);
 // The spectrum's average_count for a stream of rate fs (gateway.py, _spectrum_count).
 int64_t main_spectrum_count(yyjson_mut_val* spec_cfg, double fs);
 // The spectrum's command 33 (gateway.py, _spectrum_set): args (overlap, the shortest publishing interval) and iargs

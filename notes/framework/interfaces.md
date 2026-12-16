@@ -5298,7 +5298,7 @@ frames were overwritten in the ring before they could be copied, or when it cont
 | 39 | `PERSIST_SET` | `iargs[0]` width $W$ (16 to 1600, a multiple of 4), `iargs[1]` height $H$ (16 to 800), `iargs[2]` flags (bit 0 on, bit 1 per sample, bit 2 length in seconds), `iargs[3]` the channels (bit $c$ for channel $c$) whose level range becomes `args[2]` to `args[3]` (FS); `args[0]` the length $L$ in traces or seconds (0 or less: infinite), `args[1]` pictures per second of capture (0.5 to 100; 0 gives 10), `args[4]` a tag that the pictures carry back | `results[0]`: the generation | Takes the settings and clears the picture; without bit 0 the persistence is off and its buffers are freed. Channels not named keep their range ($\pm 1$ FS at start). Refused (`result_code` 3, the reason in `reply`) for a size or a rate out of range, a length that is not a number, or an empty range. The engine keeps the last settings and sets them again after a reopen of the input |
 
 A scope setting (code 30) with another span or trigger position clears the picture, since its columns would mean other
-times; other scope settings keep it. A client that wants different level ranges on different channels sends one
+times; other scope settings keep it, also when the scope was switched off (code 32) before them (plan Section 81.4). A client that wants different level ranges on different channels sends one
 command per range, all but the last with tag 0.
 
 ### 24.4 The persistence slot
@@ -5361,9 +5361,11 @@ The page sends the message when any of these change, and Clear persistence sends
 
 **Gateway to engine.** One code 39 per distinct level range among the channels (usually one), the last with a new tag,
 at the gateway's `--persist-rate` (10 pictures a second by default).
-The gateway sends the settings again after every scope setting it sends, so that a new trigger, span or mode starts
-the picture again as on an oscilloscope, and to every engine it finds, off as well, since an engine keeps its last
-setting from an earlier gateway.
+The gateway sends the settings again after a scope setting that differs from the one the picture was started under
+(the trigger, span, position or trigger mode chosen; not Single's arming, nor the points asked for), so that a new
+trigger, span or mode starts the picture again as on an oscilloscope, while Single trace, Run and Stop alone leave it
+and single traces build up one by one (plan Section 81.4); and to every engine it finds, off as well, since an engine
+keeps its last setting from an earlier gateway.
 
 **Gateway to page.** Binary messages of kind 7 to the pages that ask for the view `persist` (the main page asks for it
 with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points` $= W H$, `flags`, `x0`, `dx`), then
