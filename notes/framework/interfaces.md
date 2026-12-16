@@ -3125,7 +3125,7 @@ single-channel curve not yet normalized says "normalized at 1 kHz once that poin
 "not normalized: its 1 kHz point was not measured". After a cancel or a failure the status line says what was kept:
 "Measurement cancelled. The 3 points measured are kept." (one point: "The point measured is kept."; a periodic run:
 "The average of the 5 periods measured is kept."). The history's Save (Section 30.6) names a partial result's file
-`fra-run-N-partial.csv`.
+`fra-N-partial.csv`, N the measurement's number.
 
 **Checks.** `frontend/checks/fra_page_check.js`, part "results so far": two points of a stepped run shown as measuring
 and not yet normalized, then normalized once the 1 kHz point is measured; after the cancel the status line and the
@@ -3251,7 +3251,8 @@ when present), and is replayed in the same order to a new subscriber:
 **The page.** With the impulse method, the FRA page's foldable **Room acoustics** panel (`#fra-room-panel`) shows the
 per-band ISO 3382 parameter table (clicking a row or changing the band list selects its band), a plot of the selected
 band's Schroeder decay curve against time with a dashed marker at Lundeby's crossing and a cursor readout, the panel's
-message/window line, and its own **Save CSV** (`fra-run-<run>-room.csv`, one row per band). In stepped mode the panel is
+message/window line, and its own **Save CSV** (`fra-N-room.csv`, N the measurement's number in the history, Section
+30.6; one row per band). In stepped mode the panel is
 hidden. The parameters are ratios of energies and do not change with physical units.
 
 **Checks.** `gateway/checks/room_acoustics_check.cpp`: exponential decay without noise, over a $-60$ dB noise floor
@@ -6673,62 +6674,69 @@ readout, the return to dB, and a limit's curve on the linear scale.
 The FRA page keeps every measurement it receives in a list, so that measurements can be drawn together, one of them
 taken as the reference and any of them saved, without the engine or the gateway: `web/fra_history.js` keeps the list,
 `web/fra.js` draws it. The user asked for it in this form: a list with Delete, Ref, Save and Save norm.; a click to show
-or hide; the buttons acting on the measurement picked last; marks for the shown ones, the reference and the
-measurements normalized at 1 kHz; the Relative to Ref list beside it in place of Store and Overlay; the list's colours
-as the traces' legend; kept in the browser.
+or hide; the buttons acting on the measurement picked last; marks for the shown ones, the reference and the measurements
+normalized at 1 kHz; the Relative to Ref list beside it in place of Store and Overlay; the list's colours as the traces'
+legend; kept in the browser.
 
-**Where it is kept.** Each measurement is an entry `{id, key, saved_at, result}` in the browser's IndexedDB, database
-`scm-fra-history`, object store `entries`, key path `id`: `id` a number of the page's own, `saved_at` when it first
-arrived (ms since 1970), `result` the gateway's `fra_result` message as received, and `key` the engine's process id,
-the method and the run, `"<pid>:<method>:<run>"`. A message with the key of an entry updates that entry, so a run's
-partial results, a new gate on its impulse, a calibration that recomputes it and the gateway sending it again make one
-entry; a partial result is written at most once a second, a complete one at once. The keys of the last 200 deleted
-entries are remembered, and a result with one of them is not added again. Which entries are shown, the order they
-were picked in, the reference, their colours, the deleted keys and the next id are kept in `localStorage` under
-`scm-ui:/fra:history`. Where IndexedDB is missing or refused the list lives in memory for the page's life, and the
-note line says so. An engine restart clears the page's live results (its impulse, harmonics and room results) but not
-the history. Store's stored response, `scm-ui:/fra:stored`, is moved into the history once, as an entry marked Ref
-whose result line says it holds H1's gain and phase only, and the old key is removed.
+**Where it is kept.** Each measurement is an entry `{id, no, key, saved_at, result}` in the browser's IndexedDB,
+database `scm-fra-history`, object store `entries`, key path `id`: `id` a number of the page's own; `no` the
+measurement's number, which names it on the page, one above the largest number in the list when it arrives, so that the
+number of a deleted measurement can come again and the numbers have no gaps from deleted ones (the user's choice), the
+entries stored before numbers existed taking theirs once in the order they arrived; `saved_at` when it first arrived (ms
+since 1970), `result` the gateway's `fra_result` message as received, and `key` the engine's process id, the method and
+the run, `"<pid>:<method>:<run>"`. A message with the key of an entry updates that entry, so a run's partial results, a
+new gate on its impulse, a calibration that recomputes it and the gateway sending it again make one entry; a partial
+result is written at most once a second, a complete one at once. The keys of the last 200 deleted entries are
+remembered, and a result with one of them is not added again. Which entries are shown, the order they were picked in,
+the reference, their colours, the deleted keys and the next id are kept in `localStorage` under `scm-ui:/fra:history`.
+Where IndexedDB is missing or refused the list lives in memory for the page's life, and the note line says so. An engine
+restart clears the page's live results (its impulse, harmonics and room results) but not the history. Store's stored
+response, `scm-ui:/fra:stored`, is moved into the history once, as an entry marked Ref whose result line says it holds
+H1's gain and phase only, and the old key is removed.
 
 **The panel.** `#fra-history-panel` in the side column, after the run's settings, holds `#fra-history-list`, newest
 first, a toggle button per measurement: a colour square, kept in its room while the measurement is hidden; a tick while
-it is shown; `#run method · inputs · time` (the date before the time when not today; "· measuring" or "· incomplete"
-for a partial result), cut with an ellipsis, the whole text as the title; and the marks 1k Norm and Ref. The row picked
-last is outlined. A click on a hidden measurement shows it and picks it last; a click on a shown one hides it. A new
-measurement is shown and picked last, and the others are hidden (the user's choice); a click shows them again. The measurement picked last is the latest picked
-that is still shown; with none shown there is none, and the buttons are disabled. The buttons act on it:
-`#fra-hist-del` (Delete) removes it for good; `#fra-hist-ref` (Ref) marks it as the reference, or unmarks it;
-`#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.), enabled while a reference is marked and
-another measurement is picked last, saves it relative to the reference. `#fra-compare` (Relative to Ref: `off`,
-`difference`, `ratio`), kept, is disabled while no measurement is the reference, and Off then applies. `#fra-history-note`
-counts the measurements and the shown ones.
+it is shown; `#N method · inputs · time`, N its number (the date before the time when not today; "· measuring" or "·
+incomplete" for a partial result), cut with an ellipsis, the whole text as the title; and the marks 1k Norm and Ref. The
+row picked last is outlined. A click on a hidden measurement shows it and picks it last; a click on a shown one hides
+it. A new measurement is shown and picked last, and the others are hidden (the user's choice); a click shows them again.
+The measurement picked last is the latest picked that is still shown; with none shown there is none, and the buttons are
+disabled. The buttons act on it: `#fra-hist-del` (Delete) removes it for good; `#fra-hist-ref` (Ref) marks it as the
+reference, or unmarks it; `#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.), enabled while a
+reference is marked and another measurement is picked last, saves it relative to the reference. `#fra-compare` (Relative
+to Ref: `off`, `difference`, `ratio`), kept, is disabled while no measurement is the reference, and Off then applies.
+`#fra-history-note` counts the measurements and the shown ones.
 
-**What is drawn.** The magnitude, phase and group-delay plots draw every measurement shown, the one picked last on
-top, in its colour: `--ch1` to `--ch4`, `--cross` and `--marker` in turn, the first colour no other shown measurement
-has; past six shown, colours repeat. With a reference input H2 is drawn dashed beside H1 in the same colour. With
-Relative to Ref on Difference, each measurement shown is drawn as $20\log_{10}|H/H_\mathrm{ref}|$ in dB re Ref and the
-phase difference within $\pm 180^\circ$ in ° re Ref, from H1; on Ratio as $|H|/|H_\mathrm{ref}|$, × Ref, with the same
-phase difference. The reference is read at each measurement's frequencies by linear interpolation of its dB and
-unwrapped degrees against $\log_{10} f$ and is left out beyond its first and last frequency; the smoothing applies to
-the gain difference as to the magnitude; the group delay is that of the phase difference. The magnitude's linear scale
-(Section 30.5) applies with Off. The stacked plots span the frequencies of every measurement shown. The coherence, SNR
-and distortion plots, the loop margins and plots, the limit lines' verdict, the result line and the room and
-harmonic results belong to the measurement picked last; the room and harmonic results show only while it is the run
-they came with, and the impulse and its gate stay with the newest impulse. The cursor's readout gives each series at
-the frequency nearest the cursor's on its own frequencies, named by its run (`#21`) when several are shown, then H1 or
-H2, the unit once at the end.
+**What is drawn.** The magnitude, phase and group-delay plots draw every measurement shown, the one picked last on top,
+in its colour: `--ch1` to `--ch4`, `--cross` and `--marker` in turn, the first colour no other shown measurement has;
+past six shown, colours repeat. With a reference input H2 is drawn dashed beside H1 in the same colour. With Relative to
+Ref on Difference, each measurement shown is drawn as $20\log_{10}|H/H_\mathrm{ref}|$ in dB re Ref and the phase
+difference within $\pm 180^\circ$ in ° re Ref, from H1; on Ratio as $|H|/|H_\mathrm{ref}|$, × Ref, with the same phase
+difference. The reference is read at each measurement's frequencies by linear interpolation of its dB and unwrapped
+degrees against $\log_{10} f$ and is left out beyond its first and last frequency; the smoothing applies to the gain
+difference as to the magnitude; the group delay is that of the phase difference. The magnitude's linear scale (Section
+30.5) applies with Off. The stacked plots span the frequencies of every measurement shown. The coherence, SNR and
+distortion plots, the loop margins and plots, the limit lines' verdict, the result line and the room and harmonic
+results belong to the measurement picked last; the room and harmonic results show only while it is the run they came
+with, and the impulse and its gate stay with the newest impulse. The cursor's readout gives each series at the frequency
+nearest the cursor's on its own frequencies, named by its number (`#3`) when several are shown, then H1 or H2, the unit
+once at the end. The result line names the measurement picked last by its number, "Measurement 3 · …", not by the
+engine's run, which the page no longer shows.
 
-**The files.** Save writes the measurement picked last as `fra-run-<run>.csv` (`-partial` before `.csv` for a
-partial result, `-gated.csv` for an impulse measurement; Section 22.6 for the columns); the Save CSV button beside
-Run, which wrote the same file, is gone. Save norm. writes `fra-run-<run>-re-run-<ref run>.csv` with the columns `frequency_hz`, `gain_db_re_ref`,
-`gain_ratio_re_ref` and `phase_deg_re_ref`, H1 at the measurement's frequencies, empty where the reference has no value.
+**The files.** Every file the page saves of a measurement is named by its number N. Save writes the measurement picked
+last as `fra-N.csv` (`fra-N-partial.csv` for a partial result, `fra-N-gated.csv` for an impulse measurement; Section
+22.6 for the columns); the Save CSV button beside Run, which wrote the same file, is gone. Save norm. writes
+`fra-N-re-M.csv`, M the reference's number, with the columns `frequency_hz`, `gain_db_re_ref`, `gain_ratio_re_ref` and
+`phase_deg_re_ref`, H1 at the measurement's frequencies, empty where the reference has no value. The distortion plot's,
+the room results' and the impulse's files are `fra-N-harmonics.csv`, `fra-N-room.csv` and `fra-N-impulse.wav`; a run the
+history holds no entry for keeps `fra-run-` and the engine's run.
 
 `frontend/checks/fra_page_check.js` checks the list's order, the new measurement shown and picked last, the click that
 hides and shows, the ticks, squares and outline, two shown in two colours, Ref and its mark, the buttons' states,
 Difference, Ratio and Off at the cursor, Save's and Save norm.'s names and lines, the note line, the state in
 `localStorage`, 1k Norm, Delete and a result sent again staying deleted, the reference deleted, and Store's response
-moved into the history. `scripts_archive/frontend_edits/fra_history_shots.py` draws the panel and the plots in a headless
-Edge and reloads the page to see the history come back from IndexedDB.
+moved into the history. `scripts_archive/frontend_edits/fra_history_shots.py` draws the panel and the plots in a
+headless Edge and reloads the page to see the history come back from IndexedDB.
 
 ## 31. The scope's triggered average and the spectrum's vector average
 

@@ -631,7 +631,7 @@ function displayResult() {
     put(el("margins-info"), "hidden", el("margins").value === "off" || !data);
     let info;
     if (data && data.stored_only) {
-        info = "Run " + data.run + " · kept by Store before the history: gain and phase of H1 only";
+        info = "Measurement " + picked.no + " · kept by Store before the history: gain and phase of H1 only";
     } else if (data) {
         // a result so far (interfaces.md, Section 13.2): while its run measures, or after it ended early
         const ended = data.partial && !(status.run === data.run && measuring());
@@ -660,7 +660,7 @@ function displayResult() {
             : levelStr + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "");
         const averaged = periodic && data.periods > 0 ? " · " + data.periods + (data.periods === 1 ? " period" :
             " periods") + " averaged" : "";
-        info = "Run " + data.run + " · " + (external && data.reference < 0 ?
+        info = "Measurement " + picked.no + " · " + (external && data.reference < 0 ?
             "Input " + (data.response + 1) : input) + (external ? " · " : " · Output " + (data.output + 1) +
             " at " + level + " · ") + duration + averaged + partialNote + gainNote(gainScale(data));
     } else info = "Run a measurement to display its response.";
@@ -1288,7 +1288,14 @@ function historyText(entry) {
     const how = r.stored_only ? "stored" : r.method === "impulse" ? "impulse" : "stepped";
     const inputs = r.reference >= 0 ? `In ${r.response + 1}/${r.reference + 1}` : `In ${r.response + 1}`;
     const partial = !r.partial ? "" : status.run === r.run && measuring() ? " · measuring" : " · incomplete";
-    return `#${r.run} ${how} · ${inputs} · ${time}${partial}`;
+    return `#${entry.no} ${how} · ${inputs} · ${time}${partial}`;
+}
+
+// The stem of a run's files: "fra-" and its measurement's number in the history (Section 30.6; the user's choice), or
+// "fra-run-" and the engine's run where the history holds no entry for it.
+function fileStem(method, run) {
+    const e = FraHistory.byRun(lastEnginePid, method, run);
+    return e ? "fra-" + e.no : "fra-run-" + run;
 }
 
 const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -1359,7 +1366,7 @@ function saveRelativeCsv() {
         rel.deg[n]].join(","));
     const text = ["frequency_hz,gain_db_re_ref,gain_ratio_re_ref,phase_deg_re_ref", ...lines, ""].join("\r\n");
     const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
-    downloadFile(url, "fra-run-" + r.run + "-re-run-" + ref.result.run + ".csv");
+    downloadFile(url, "fra-" + e.no + "-re-" + ref.no + ".csv");
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
@@ -1715,7 +1722,7 @@ function drawResponse(due) {
         if (multi) {
             series = entries.flatMap(entry => {
                 const r = entry.result, f = r.rows[0], rSwept = r.method === "impulse";
-                const colour = cssVar(historyColourVar(entry.id)), tag = several ? "#" + r.run + " " : "";
+                const colour = cssVar(historyColourVar(entry.id)), tag = several ? "#" + entry.no + " " : "";
                 if (relative) {
                     const rel = relativeTo(r, curve);
                     let v;
@@ -2113,7 +2120,7 @@ el("compare").addEventListener("change", redraw);
 // the measurement history's buttons (Section 30.6): each acts on the measurement picked last
 el("hist-del").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.remove(e.id); });
 el("hist-ref").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.toggleRef(e.id); });
-el("hist-save").addEventListener("click", () => { if (FraHistory.last()) saveResultCsv(FraHistory.last().result); });
+el("hist-save").addEventListener("click", () => { const e = FraHistory.last(); if (e) saveResultCsv(e.result, e.no); });
 el("hist-save-rel").addEventListener("click", saveRelativeCsv);
 el("limits-load").addEventListener("click", () => el("limits-file").click());
 el("limits-file").addEventListener("change", async () => {
@@ -2212,7 +2219,7 @@ el("dist-csv").addEventListener("click", () => {
     const text = ["frequency_hz,thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc,hd5_dbc,thd_noise_dbc,hd2_noise_dbc,hd3_noise_dbc," +
                   "hd4_noise_dbc,hd5_noise_dbc", ...lines, ""].join("\r\n");
     const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
-    downloadFile(url, "fra-run-" + h.run + "-harmonics.csv");
+    downloadFile(url, fileStem("impulse", h.run) + "-harmonics.csv");
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
@@ -2243,15 +2250,15 @@ el("room-csv").addEventListener("click", () => {
         num(b.d50), num(b.ts_ms), num(b.inr_db), num(b.crossing_ms), textCell(b.note || ""),
     ].join(","));
     const url = URL.createObjectURL(new Blob([[cols.join(","), ...lines, ""].join("\r\n")], {type: "text/csv"}));
-    downloadFile(url, "fra-run-" + r.run + "-room.csv");
+    downloadFile(url, fileStem("impulse", r.run) + "-room.csv");
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
 el("wav").addEventListener("click", () => {
-    if (impulseSamples) downloadFile("/fra/impulse/" + impulse.run + "?wav=1", "fra-run-" + impulse.run + "-impulse.wav");
+    if (impulseSamples) downloadFile("/fra/impulse/" + impulse.run + "?wav=1", fileStem("impulse", impulse.run) + "-impulse.wav");
 });
-// A measurement as CSV: the history's Save, for the measurement picked last (Section 30.6).
-function saveResultCsv(result) {
+// A measurement as CSV: the history's Save, for the measurement picked last (Section 30.6), named by its number.
+function saveResultCsv(result, no) {
     const swept = result.method === "impulse";
     const dual = result.reference >= 0 && !swept;
     const hasDist = !swept && result.rows.length >= 10 && result.rows[6].some(Number.isFinite);
@@ -2280,7 +2287,7 @@ function saveResultCsv(result) {
     }
     const columns = rows[0].map((_, i) => rows.map(row => row[i]).join(","));
     const url = URL.createObjectURL(new Blob([[headers, ...columns, ""].join("\r\n")], {type: "text/csv"}));
-    downloadFile(url, "fra-run-" + result.run + (result.partial ? "-partial" : "") + (swept ? "-gated.csv" : ".csv"));
+    downloadFile(url, "fra-" + no + (result.partial ? "-partial" : "") + (swept ? "-gated.csv" : ".csv"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 

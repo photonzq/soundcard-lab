@@ -3,7 +3,9 @@
 // browser's IndexedDB so that it outlives a reload and a restart of the program; which measurements are shown, the
 // order they were picked in, the reference and the colours, kept in localStorage. No DOM here: fra.js draws the list.
 //
-// An entry is {id, key, saved_at, result}: id a number of the page's own, key "<engine pid>:<method>:<run>" (a run's
+// An entry is {id, no, key, saved_at, result}: id a number of the page's own; no the measurement's number on the page,
+// one above the largest number in the list when it arrives, so that a deleted measurement's number can come again (the
+// user's choice); key "<engine pid>:<method>:<run>" (a run's
 // partial results, a new gate on its impulse and the gateway sending it again all update the same entry), saved_at the
 // time it first arrived (ms since 1970), result the gateway's fra_result message as received. Where IndexedDB is
 // missing or refused, the history lives in memory for the page's life.
@@ -66,6 +68,9 @@ const FraHistory = (() => {
         try { db.transaction(STORE, "readwrite").objectStore(STORE).delete(id); } catch (_) {}
     }
 
+    // the number a new entry takes: one above the largest in the list, 1 for an empty list
+    const nextNo = () => entries.reduce((m, e) => Math.max(m, e.no || 0), 0) + 1;
+
     function upsert(result, pid) {
         const key = `${pid ?? "?"}:${result.method}:${result.run}`;
         if (state.deleted.includes(key)) return null;
@@ -75,7 +80,7 @@ const FraHistory = (() => {
             if (db) { if (result.partial) writeSoon(entry); else write(entry); }
             return entry;
         }
-        entry = {id: state.next++, key, saved_at: Date.now(), result};
+        entry = {id: state.next++, no: nextNo(), key, saved_at: Date.now(), result};
         entries.push(entry);
         // a new measurement is shown alone and picked last: the others are hidden (the user's choice), a click shows
         // them again; the reference stays marked
@@ -95,6 +100,8 @@ const FraHistory = (() => {
             readState();
             const finish = () => {
                 loaded = true;
+                // entries stored before they had numbers take them once, in the order they arrived
+                for (const e of entries) if (!e.no) { e.no = nextNo(); write(e); }
                 tidy();
                 if (migrate) migrate(api);
                 for (const [result, pid] of pending.splice(0)) upsert(result, pid);
@@ -130,7 +137,7 @@ const FraHistory = (() => {
         // An entry made from something other than a gateway result (the old stored response), shown and the reference.
         addOwn(key, savedAt, result, asRef) {
             if (entries.some(e => e.key === key)) return null;
-            const entry = {id: state.next++, key, saved_at: savedAt, result};
+            const entry = {id: state.next++, no: nextNo(), key, saved_at: savedAt, result};
             entries.push(entry);
             state.shown.push(entry.id);
             state.picks.push(entry.id);
@@ -143,6 +150,8 @@ const FraHistory = (() => {
         },
         list() { return entries.slice().reverse(); },  // newest first
         get(id) { return entries.find(e => e.id === id) || null; },
+        // the entry of a gateway result (its engine's pid, method and run), or null
+        byRun(pid, method, run) { return entries.find(e => e.key === `${pid ?? "?"}:${method}:${run}`) || null; },
         isShown(id) { return state.shown.includes(id); },
         shown() { return entries.filter(e => state.shown.includes(e.id)); },  // oldest first
         colour(id) { return state.colours[id] ?? 0; },

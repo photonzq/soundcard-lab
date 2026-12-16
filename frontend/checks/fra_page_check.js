@@ -412,9 +412,9 @@ check("reconnect to new engine PID: stepped result cleared (1 = null)",
       vm.runInContext("steppedResult === null ? 1 : 0", sandbox), 1, 0);
 check("reconnect to new engine PID: gated result cleared (1 = null)",
       vm.runInContext("gatedResult === null ? 1 : 0", sandbox), 1, 0);
-// the measurement history keeps what was measured (Section 30.6): the one picked last stays shown, its run named
-check("reconnect to new engine PID: the history keeps the measurement picked last (1 = its run named)",
-      /^Run \d+ · /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+// the measurement history keeps what was measured (Section 30.6): the one picked last stays shown, its number named
+check("reconnect to new engine PID: the history keeps the measurement picked last (1 = its number named)",
+      /^Measurement \d+ · /.test($("result-info").textContent) ? 1 : 0, 1, 0);
 
 // ---- the header's status line (interfaces.md, Section 8.3; ui_audit.md, FRA-1) --------------------------------------
 // The gateway's warnings and errors only, after "measuring" while this page's run aligns, measures or analyzes; the
@@ -636,7 +636,7 @@ process.exitCode = failed.length ? 1 : 0;
           2, 0);
     checkText("FRA-16: the impulse's peak", $("impulse-info").textContent, "Peak 1.00 ms");
     check("FRA-16: the peak in a fixed-width box (1 = yes)", /class="fw"/.test($("impulse-info").innerHTML) ? 1 : 0, 1, 0);
-    check("the gated result of run 7 on show (1 = yes)", /^Run 7 /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+    check("the gated result of run 7 on show (1 = yes)", vm.runInContext("FraHistory.last() ? FraHistory.last().result.run : 0", sandbox) === 7 && /^Measurement \d+ /.test($("result-info").textContent) ? 1 : 0, 1, 0);
     check("SNR: a gated result without snr_db hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
     deliver({...gated(7, lastGate().revision), snr_db: [31.5, 44.75]});
     check("SNR: a gated result with snr_db shows the SNR panel (1 = shown)", $("snr-panel").hidden ? 0 : 1, 1, 0);
@@ -645,15 +645,16 @@ process.exitCode = failed.length ? 1 : 0;
     await tick();
     check("FRA-12: a new impulse being fetched: the impulse and gate panels stay (1 = yes)",
           !$("impulse-panel").hidden && !$("gate-panel").hidden ? 1 : 0, 1, 0);
-    check("FRA-12: and the result of run 7 stays on show (1 = yes)", /^Run 7 /.test($("result-info").textContent) ? 1 : 0,
+    check("FRA-12: and the result of run 7 stays on show (1 = yes)", vm.runInContext("FraHistory.last() ? FraHistory.last().result.run : 0", sandbox) === 7 && /^Measurement \d+ /.test($("result-info").textContent) ? 1 : 0,
           1, 0);
     answers.shift()(4800);
     await tick();
     check("FRA-12: the new samples here: the new impulse's gate asked for (run)", lastGate().run, 8, 0);
     check("FRA-12: until its reply, the result of run 7 stays (1 = yes)",
-          /^Run 7 /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+          vm.runInContext("FraHistory.last() ? FraHistory.last().result.run : 0", sandbox) === 7 &&
+          /^Measurement \d+ /.test($("result-info").textContent) ? 1 : 0, 1, 0);
     deliver(gated(8, lastGate().revision));
-    check("FRA-12: the reply: the result of run 8 (1 = yes)", /^Run 8 /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+    check("FRA-12: the reply: the result of run 8 (1 = yes)", vm.runInContext("FraHistory.last() ? FraHistory.last().result.run : 0", sandbox) === 8 && /^Measurement \d+ /.test($("result-info").textContent) ? 1 : 0, 1, 0);
     checkText("FRA-12: the panels were never hidden on the way (hidden set true; none)",
               hiddenLog.filter(e => e.endsWith("true")).join(", ") || "none", "none");
     deliver(impulseMsg(9));
@@ -1020,13 +1021,17 @@ process.exitCode = failed.length ? 1 : 0;
         const rowText = id => (rowsNow().find(b => b.dataset && b.dataset.id === String(id)) || {textContent: ""}).textContent;
         const lastRun = () => run("FraHistory.last() ? FraHistory.last().result.run : 0");
         const idOf = runNo => run(`FraHistory.list().find(e => e.result.run === ${runNo} && !e.result.stored_only).id`);
+        // a measurement's number in the history, which names it on the page (the user's choice)
+        const noOf = runNo => run(`FraHistory.list().find(e => e.result.run === ${runNo} && !e.result.stored_only).no`);
         onlyNewest();
         check("history: run 21 picked last (its run)", lastRun(), 21, 0);
         deliver(res(22, [1, 1, 1, 1, 1], [-15, -25, -35, -45, -55]));
         check("history: a new measurement is picked last (run 22)", lastRun(), 22, 0);
         check("history: and shown alone, the one before hidden (count shown)", run("FraHistory.shown().length"), 1, 0);
         check("history: the list newest first (1 = run 22's row first)",
-              rowsNow()[0].textContent.includes("#22 stepped") ? 1 : 0, 1, 0);
+              rowsNow()[0].textContent.includes(`#${noOf(22)} stepped`) ? 1 : 0, 1, 0);
+        check("history: run 22 numbered one above the largest number before it",
+              noOf(22), run("Math.max(...FraHistory.list().filter(e => e.result.run !== 22).map(e => e.no))") + 1, 0);
         check("history: a shown row is ticked and its square coloured (1 = yes)",
               rowsNow()[0].textContent.includes("✓") && rowsNow()[0].innerHTML.includes("var(--ch") ? 1 : 0, 1, 0);
         check("history: the row picked last is outlined (1 = yes)", rowsNow()[0].className.includes("picked") ? 1 : 0, 1, 0);
@@ -1061,12 +1066,13 @@ process.exitCode = failed.length ? 1 : 0;
             return $(id + "-cursor").textContent;
         };
         const md = at("difference", "magnitude"), pd = at("difference", "phase");
-        checkText("Difference: each shown measurement's magnitude re the reference", md, "1000.0 Hz, #21 0.00, #22 1.00 dB re Ref");
-        checkText("Difference: the phase re the reference", pd, "1000.0 Hz, #21 0.00, #22 -5.00 ° re Ref");
+        const [n21, n22] = [noOf(21), noOf(22)];
+        checkText("Difference: each shown measurement's magnitude re the reference", md, `1000.0 Hz, #${n21} 0.00, #${n22} 1.00 dB re Ref`);
+        checkText("Difference: the phase re the reference", pd, `1000.0 Hz, #${n21} 0.00, #${n22} -5.00 ° re Ref`);
         const mr = at("ratio", "magnitude");
-        checkText("Ratio: 10^(1/20) = 1.12 times the reference", mr, "1000.0 Hz, #21 1.00, #22 1.12 × Ref");
+        checkText("Ratio: 10^(1/20) = 1.12 times the reference", mr, `1000.0 Hz, #${n21} 1.00, #${n22} 1.12 × Ref`);
         const mo = at("off", "magnitude");
-        checkText("Off: each measurement as measured", mo, "1000.0 Hz, #21 0.00, #22 1.00 dB");
+        checkText("Off: each measurement as measured", mo, `1000.0 Hz, #${n21} 0.00, #${n22} 1.00 dB`);
         // Save and Save norm.: the files' names and contents
         let blob = null;
         const made = [];
@@ -1075,13 +1081,13 @@ process.exitCode = failed.length ? 1 : 0;
         sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
         sandbox.URL = {createObjectURL: b => { blob = b; return "blob:fra"; }, revokeObjectURL() {}};
         $("hist-save").dispatch("click");
-        checkText("Save: run 22's CSV, its name", made.at(-1)?.download || "", "fra-run-22.csv");
+        checkText("Save: run 22's CSV, named by its number", made.at(-1)?.download || "", `fra-${n22}.csv`);
         checkText("Save: its header", blob ? blob.text.split("\r\n")[0] : "", "frequency_hz,gain_db,phase_deg");
         check("Save norm. on: a reference, and another measurement picked last (1 = enabled)",
               $("hist-save-rel").disabled ? 0 : 1, 1, 0);
         $("hist-save-rel").dispatch("click");
         const lines = blob ? blob.text.split("\r\n") : [];
-        checkText("Save norm.: its name names both runs", made.at(-1)?.download || "", "fra-run-22-re-run-21.csv");
+        checkText("Save norm.: its name names both measurements", made.at(-1)?.download || "", `fra-${n22}-re-${n21}.csv`);
         checkText("Save norm.: its header", lines[0] || "", "frequency_hz,gain_db_re_ref,gain_ratio_re_ref,phase_deg_re_ref");
         checkText("Save norm.: the 1 kHz line (1 dB, 10^(1/20), -5 degrees)", lines[3] || "", `1000,1,${10 ** (1 / 20)},-5`);
         sandbox.document.createElement = createElement;
@@ -1095,11 +1101,17 @@ process.exitCode = failed.length ? 1 : 0;
         check("history: a measurement normalized at 1 kHz is marked 1k Norm (1 = yes)",
               rowsNow()[0].textContent.includes("1k Norm") ? 1 : 0, 1, 0);
         // Delete removes the one picked last for good: sent again, it is not added
+        const no24 = run("FraHistory.last().no");
         $("hist-del").dispatch("click");
-        check("Delete: run 24 gone from the list (1 = gone)", rowsNow().some(b => b.textContent.includes("#24 ")) ? 0 : 1, 1, 0);
+        check("Delete: run 24 gone from the list (1 = gone)", run("FraHistory.list().some(e => e.result.run === 24)") ? 0 : 1, 1, 0);
         deliver({...res(24, [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]), normalized: true});
         check("Delete: the same result sent again stays deleted (1 = not added)",
-              rowsNow().some(b => b.textContent.includes("#24 ")) ? 0 : 1, 1, 0);
+              run("FraHistory.list().some(e => e.result.run === 24)") ? 0 : 1, 1, 0);
+        // the newest deleted, its number comes again: the next measurement is numbered from those left in the list
+        deliver(res(25, [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]));
+        check("numbering: after the newest was deleted, the next measurement takes its number again",
+              run("FraHistory.last().no"), no24, 0);
+        $("hist-del").dispatch("click");
         // the reference deleted: Off again, Relative to Ref disabled
         rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");  // hidden by run 24: shown, picked
         $("hist-del").dispatch("click");
@@ -1110,10 +1122,11 @@ process.exitCode = failed.length ? 1 : 0;
         // the response the old Store kept moves into the history once, as a measurement marked Ref
         run(`memory.set(STORED_KEY, {run: 7, method: "stepped", f: [100, 1000], db: [0, -1], deg: [0, -10]}); migrateStored(FraHistory)`);
         check("the old Store's response in the history, marked Ref (1 = yes)",
-              rowsNow()[0].textContent.includes("#7 stored") && rowsNow()[0].textContent.endsWith("Ref") ? 1 : 0, 1, 0);
+              rowsNow()[0].textContent.includes(`#${run("FraHistory.ref().no")} stored`) &&
+              rowsNow()[0].textContent.endsWith("Ref") ? 1 : 0, 1, 0);
         check("  and taken from where Store kept it (1 = gone)", store["scm-ui:/fra:stored"] === undefined ? 1 : 0, 1, 0);
         checkText("  its result line", $("result-info").textContent,
-                  "Run 7 · kept by Store before the history: gain and phase of H1 only");
+                  `Measurement ${run("FraHistory.ref().no")} · kept by Store before the history: gain and phase of H1 only`);
         run("FraHistory.remove(FraHistory.ref().id)");
         onlyNewest();
 
