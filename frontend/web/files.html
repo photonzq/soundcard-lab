@@ -38,7 +38,7 @@
     <aside>
         <div class="panel" id="rec-panel" data-finished="off"></div>
         <div class="panel">
-            <h2>Snapshots<button type="button" class="info" id="snap-about-i" data-info="snap-about" aria-label="Information">&#xE946;</button><span id="snap-about" class="info-pop" popover="manual">A snapshot keeps every result the gateway has now (the scope's samples, the spectrum, the measurements, the generator's preview, the frequency responses (stepped sine; the impulse and its gated response), the lock-in, the meters) with all settings. The newest 20 stay in this list.</span></h2>
+            <h2>Snapshots<button type="button" class="info" id="snap-about-i" data-info="snap-about" aria-label="Information">&#xE946;</button><span id="snap-about" class="info-pop" popover="manual">A snapshot (Take a snapshot) keeps the results the gateway has now, with all its settings (its state message): the scope's samples, the spectrum and the correlation, the measurements, the generator's preview, the frequency responses (stepped sine; the impulse and its gated response), the lock-in's demodulators and history, the meters' newest interval and the Impedance page's result. The Sweeps page's result and the Meters trend log are not taken. A snapshot is named snap-YYYYMMDD-HHMMSS by the local time. The newest 20 stay in this list; an older one leaves it and is lost unless it was saved. Saved, it is the folder snapshots/NAME of the data folder, with settings.json and, as Saving says, one CSV file per result and snapshot.h5. Save each snapshot to the data folder at once saves it as it is taken.</span></h2>
             <div class="buttons"><button id="snap-take">Take a snapshot</button></div>
             <details id="snap-opts">
                 <summary id="snap-opts-sum" class="summary-line">Saving: -</summary>
@@ -56,7 +56,7 @@
             <div class="buttons" style="margin-top: 8px"><button id="snap-save-all" hidden>Save all unsaved</button></div>
         </div>
         <div class="panel">
-            <h2>Current results as CSV<button type="button" class="info" id="csv-about-i" data-info="csv-about" aria-label="Information">&#xE946;</button><span id="csv-about" class="info-pop" popover="manual">Each link downloads that result as it is now, with its settings in the first lines. The links are grouped by the page that shows each result, named as that page names it; a link's tooltip says what it holds.</span></h2>
+            <h2>Current results as CSV<button type="button" class="info" id="csv-about-i" data-info="csv-about" aria-label="Information">&#xE946;</button><span id="csv-about" class="info-pop" popover="manual">Each link downloads that result as it is now as a CSV file. Three lines starting with # give its title, its unit and its settings as JSON with the calibration in force; then come the column names and one row per point or per table row. The values are in full scale (FS, dBFS). Where the calibration in force has a channel's Factor (or an input's Full-scale sine in dB SPL), columns with the same values in volts or pascals are added, their names ending in the unit. The links are grouped by the page that shows each result and named as that page names it, and a link's tooltip says what it holds; a result this page does not name is listed under Other by its key. A result that has not arrived yet has no link.</span></h2>
             <div id="trace-links" class="small"></div>
         </div>
     </aside>

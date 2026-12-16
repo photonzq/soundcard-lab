@@ -79,12 +79,14 @@
             '<h2><span id="hdr-settings-title">Settings</span></h2>' +
             '<h3>Audio interface' + info("set-audio-about",
                 "A device, mode or rate chosen here reopens that stream: the engine closes the device and opens it " +
-                "again as chosen. Shared mode goes through the system's mixer (on Linux, PipeWire) and runs at its " +
-                "rate; exclusive mode opens the device alone and offers the rates the device accepts. On Windows, " +
-                "Shared, raw bypasses Windows' processing of the input; on Linux a card opens only in exclusive " +
-                "mode. Open opens a stream while none is open; Reopen opens it again after its device was unplugged " +
-                "or failed, with the device and mode shown. Refresh the device list asks the engine for its devices " +
-                "again, for one plugged in after it started.") + '</h3>' +
+                "again as chosen. Input and Output each have a device list, a mode list and a rate list. Shared " +
+                "goes through the system's mixer (on Linux, PipeWire) and runs at its rate, so the rate list holds " +
+                "that rate alone and is off; Exclusive opens the device alone, and the rate list offers the rates " +
+                "the device accepts. On Windows the input's Shared, raw bypasses Windows' processing of the input, " +
+                "which Shared keeps; on Linux a card opens only in exclusive mode. Open input and Open output open " +
+                "a stream while none is open; Reopen input and Reopen output open it again after its device was " +
+                "unplugged or failed, with the device and mode shown. Refresh the device list asks the engine for " +
+                "its devices again, for one plugged in after it started.") + '</h3>' +
             '<div class="form settings-form">' +
             '<label for="in-device">Input</label><select id="in-device"></select>' +
             '<span></span><span class="settings-pair"><select id="in-mode" aria-label="Input mode">' +
@@ -106,10 +108,12 @@
             '<p id="dev-reply" class="small msg-line"></p>' +
             '<p id="dev-refresh-note" class="small msg-line"></p>' +
             (D ? '<h3>Display' + info("hdr-display-about",
-                "Limit plot redraws to reduce CPU use. Measurements and saved data keep their original rates. " +
-                "Low-power drawing limits each canvas to one pixel per CSS pixel. On a high-density screen this " +
-                "makes plot lines and text less sharp. These settings apply to all pages of this gateway in this " +
-                "browser.") + '</h3>' +
+                "Plot redraws limits how often each page draws its plots, to lower the processor's load: Automatic " +
+                "draws at most once per screen refresh, and 30, 20, 15 or 10 frames/s at most that often. The " +
+                "measurements and the saved data keep their own rates, and a plot shows the newest data at its " +
+                "next drawing. Low-power drawing draws each canvas at one pixel per CSS pixel; on a high-density " +
+                "screen this makes plot lines and text less sharp. Both settings hold for every page of this " +
+                "gateway in this browser.") + '</h3>' +
                 '<div class="form"><label for="hdr-redraw">Plot redraws</label><select id="hdr-redraw">' +
                 D.REDRAW_CHOICES.map(redrawChoice).join("") + '</select>' +
                 '<label for="hdr-lowpower">Low-power drawing</label><input type="checkbox" id="hdr-lowpower"></div>'

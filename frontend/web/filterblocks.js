@@ -165,7 +165,8 @@ const FilterBlocks = (() => {
                 numField(form, b, "taps", "Taps", {min: "15", max: "4095", step: "2"});
             } else if (b.kind === "coefficients") {
                 CoeffParse.editor(form, b, {prefix: `${o.prefix}${uid++}`, changed: o.changed,
-                    limits: "A filter holds at most 48 sections and 4095 taps; noise and sweeps take at most 1023 taps."});
+                    limits: "A filter holds at most 48 sections and 4095 taps; white and pink noise, sweeps, the " +
+                        "inputs' pass-through, control outputs and file playback take at most 1023 taps."});
             } else {
                 numField(form, b, "freq_hz", "Frequency (Hz)", {min: "0.1"});
                 numField(form, b, "q", "Q", {min: "0.1", max: "100"});

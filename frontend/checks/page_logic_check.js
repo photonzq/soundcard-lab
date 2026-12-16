@@ -1950,8 +1950,9 @@ check(`MAIN-14: the cross-spectrum's line: its figures only ("${elements["cross-
 run("state").spectrum.cross = "off";
 // MAIN-14: the accent colour behind the Engine panel's information icon; the input's line without the mode
 check("MAIN-14: the accent colour's source behind the Engine panel's icon, not in the panel (1 = yes)",
-      elements["engine-about"].textContent === "Accent colour from Windows settings" && !elements["engine-about-i"].hidden &&
-      !/Accent colour/.test(elements.engine.textContent) ? 1 : 0, 1, 0);
+      elements["engine-about"].textContent === "The pages' accent colour is the Windows accent colour of the gateway's " +
+      "computer, read when the gateway started." && !elements["engine-about-i"].hidden &&
+      !/accent colour/i.test(elements.engine.textContent) ? 1 : 0, 1, 0);
 check(`MAIN-14: the input's line without the mode ("${elements["in-line"].textContent}"; 1 = yes)`,
       elements["in-line"].textContent === "48000 Hz, 2 channels, float32." ? 1 : 0, 1, 0);
 // MAIN-6: every counter listed, also at zero

@@ -77,7 +77,8 @@ function icShowDialog(ic) {
         const unknown = stages.some(c => c.kind === "unknown");
         const off = known.some(c => Number.isFinite(c.value_db) && Math.abs(c.value_db) >= 0.05);
         const verified = known.length && known.every(c => c.set_by_engine && Number.isFinite(c.value_db));
-        digital.textContent = (off ? "Digital gain differs from 0 dB." :
+        // a space first: the sentence follows the bubble's last sentence on the same line (index.html, ic-kinds)
+        digital.textContent = " " + (off ? "Digital gain differs from 0 dB." :
             verified ? "Known digital stages verified at 0 dB." : "Digital gain unverified.") +
             (unknown ? " Some active stages are unclassified." : "");
         digital.className = off ? "status-warning" : "";

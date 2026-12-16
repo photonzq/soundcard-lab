@@ -561,7 +561,9 @@ console.log("the rates' mismatch on the warning line (FRA-8), field problems and
     $("normalize").dispatch("change");
     check("FRA-19: a setting that changes its text: written (1 = yes)", help.children.includes(marker) ? 0 : 1, 1, 0);
     checkText("FRA-17: not normalized, the gain is relative to the stimulus", help.textContent,
-              "Gain is relative to the stimulus. Phase is relative to the measured alignment delay.");
+              "Gain is the response over the stimulus as played, in the ratio Units sets (FS/FS under Full scale: " +
+              "0 dB when the input reads the level played). Phase is relative to the stimulus, with the path's delay, " +
+              "found from a 0.35 s noise burst before the steps, removed.");
     $("normalize").checked = !$("normalize").checked;
     $("normalize").dispatch("change");
 

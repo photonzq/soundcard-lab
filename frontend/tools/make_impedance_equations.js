@@ -48,26 +48,35 @@ function shuntTex(skip) {
 // What a skipped step leaves in the result, and what stands in for its term (impedance_plan.md, Table 3).
 const WARN = {
     series: {
-        thru: String.raw`Thru not used: the channels' gain ratio is taken as 1. With the load used it is absorbed into ` +
-              String.raw`the standards, whose parameters are then not physical; without the load the mismatch ` +
-              String.raw`(0.1 dB typical) is a scale error amplified by $(R + Z)/R$.`,
-        open: String.raw`Open not used: $Y_\mathrm{sh}$ is taken as the input type's stated resistance alone. Input ` +
-              String.raw`2's capacitance and the stray across the clips stay in the result, an error of about ` +
-              String.raw`$Z\,Y_\mathrm{sh}$, which grows with $|Z|$.`,
-        short: String.raw`Short not used: $Z_L$ is taken as 0. The return lead's resistance and inductance add to ` +
-               String.raw`every result in full; at a few ohms that is the largest error left.`,
-        load: String.raw`Load not used: $R'$ is $R$ as entered. The resistor's tolerance and the lead to the high ` +
-              String.raw`clip scale every result.`,
+        thru: String.raw`Thru not used: $H_\mathrm{thru}$, the channels' gain and phase ratio, is taken as 1. With the ` +
+              String.raw`Load used it is absorbed into the parameters the Open, the Short and the Load find, which ` +
+              String.raw`are then not physical; without the Load the mismatch (0.1 dB typical) is a scale error on ` +
+              String.raw`$Z$, the device's impedance, amplified by $(R + Z)/R$, $R$ the Reference resistor.`,
+        open: String.raw`Open not used: $Y_\mathrm{sh}$, the admittance from U2's node to ground beside the device, is ` +
+              String.raw`taken as $1/R_\mathrm{in2}$ alone, $R_\mathrm{in2}$ the resistance Input U2's type states. ` +
+              String.raw`U2's input capacitance and the stray across the clips stay in the result, a relative error ` +
+              String.raw`of about $Z\,Y_\mathrm{sh}$, which grows with $|Z|$.`,
+        short: String.raw`Short not used: $Z_L$, the impedance in series with the device, is taken as 0. The return ` +
+               String.raw`lead's resistance and inductance add to every result in full; at a few ohms that is the ` +
+               String.raw`largest error left.`,
+        load: String.raw`Load not used: the effective reference $R'$ is $R$ as entered, the Reference resistor with ` +
+              String.raw`its C or L. The resistor's tolerance and the lead to the device's clip at U2's node scale ` +
+              String.raw`every result.`,
     },
     shunt: {
-        thru: String.raw`Thru not used: the channels' gain ratio is taken as 1. With the load used it is absorbed into ` +
-              String.raw`the standards, whose parameters are then not physical; without the load the mismatch is a ` +
-              String.raw`scale error amplified by $(R + Z)/Z$.`,
-        open: String.raw`Open not used: $Y_p$ is taken as 0. The stray across the clips stays in parallel with the ` +
-              String.raw`device, an error of about $Z\,Y_p$, which grows with $|Z|$ and frequency.`,
-        short: String.raw`Short not used: $Z_L$ is taken as 0. Usually negligible against a large $Z$.`,
-        load: String.raw`Load not used: $R'$ is $R$ as entered in parallel with the input type's stated resistance. ` +
-              String.raw`The cable capacitance of U2's input $C$ stays, a phase error of about $\omega R C$.`,
+        thru: String.raw`Thru not used: $H_\mathrm{thru}$, the channels' gain and phase ratio, is taken as 1. With the ` +
+              String.raw`Load used it is absorbed into the parameters the Open, the Short and the Load find, which ` +
+              String.raw`are then not physical; without the Load the mismatch is a scale error on $Z$, the device's ` +
+              String.raw`impedance, amplified by $(R + Z)/Z$, $R$ the Reference resistor.`,
+        open: String.raw`Open not used: $Y_p$, the stray admittance across the clips, is taken as 0. The stray stays ` +
+              String.raw`in parallel with the device, a relative error of about $Z\,Y_p$, which grows with $|Z|$ and ` +
+              String.raw`frequency.`,
+        short: String.raw`Short not used: $Z_L$, the impedance between the device's clip at U2's node and U2's ` +
+               String.raw`probe, is taken as 0. Usually negligible against a large $Z$.`,
+        load: String.raw`Load not used: the effective reference $R'$ is $R$ as entered, the Reference resistor, in ` +
+              String.raw`parallel with $R_\mathrm{in2}$, the resistance Input U2's type states. The capacitance $C$ ` +
+              String.raw`of U2's input and its cable stays, a phase error of about $\omega R C$, $\omega = 2\pi f$ ` +
+              String.raw`at the test frequency $f$.`,
     },
 };
 
@@ -82,30 +91,39 @@ const HOW = {
 // (null: measured in every case), what stands in when that step is skipped, and the key of the value the page shows.
 const DEFS = {
     series: [
-        ["Z", "the device's impedance, corrected", null, "", "z"],
-        ["H_m", "the measured ratio of U2 to U1 at this frequency", null, "", "h_m"],
-        [String.raw`H_\mathrm{thru}`, "the same ratio with both probes on one node: the channels' gain and phase ratio",
-         "thru", String.raw`taken as $1$`, "h_thru"],
-        ["R'", String.raw`the effective reference: the impedance the fixture really presents where $R$ sits, that is ` +
-         String.raw`$R$ with its own reactance and the lead to the high clip; solved by the load step from ` +
-         String.raw`$Z_\mathrm{std}$, never entered`, "load", String.raw`taken as $R$ as entered`, "r_eff"],
-        [String.raw`Y_\mathrm{sh}`, "the admittance from the high clip to ground beside the device: U2's input with its " +
-         "cable, and the stray across the clips", "open",
-         String.raw`taken as $1/R_\mathrm{in2}$, the stated resistance of U2's input type`, "y"],
-        ["Z_L", "the impedance in series with the device: the return lead and the shared ground", "short",
-         String.raw`taken as $0$`, "z_l"],
+        ["Z", "the device's impedance, corrected: shown as $|Z|$ in Ω and its phase in degrees", null, "", "z"],
+        ["H_m", "the measured ratio of U2 to U1 at this frequency: the stepped sine's ratio of the tone's complex " +
+         "amplitudes on U2 input and U1 input, shown as magnitude and phase", null, "", "h_m"],
+        [String.raw`H_\mathrm{thru}`, "the same ratio with both probes on one node: the channels' gain and phase ratio, " +
+         "measured by the Thru, shown in dB and degrees", "thru", String.raw`taken as $1$`, "h_thru"],
+        ["R'", String.raw`the effective reference: the impedance the fixture really presents where $R$, the Reference ` +
+         String.raw`resistor, sits, that is $R$ with its own reactance and the lead to the device's clip at U2's node; ` +
+         String.raw`solved by the Load from $Z_\mathrm{std}$, the Load standard as entered, never entered itself; ` +
+         String.raw`shown as magnitude in Ω and phase`, "load", String.raw`taken as $R$ as entered, with its C or L`,
+         "r_eff"],
+        [String.raw`Y_\mathrm{sh}`, "the admittance from U2's node to ground beside the device: U2's input with its " +
+         "cable, and the stray across the clips; measured by the Open, shown as a resistance in parallel with a " +
+         "capacitance", "open",
+         String.raw`taken as $1/R_\mathrm{in2}$, $R_\mathrm{in2}$ the resistance of Input U2's type`, "y"],
+        ["Z_L", "the impedance in series with the device: the return lead and the shared ground; measured by the " +
+         "Short, shown as a resistance in series with an inductance", "short", String.raw`taken as $0$`, "z_l"],
     ],
     shunt: [
-        ["Z", "the device's impedance, corrected", null, "", "z"],
-        ["H_m", "the measured ratio of U2 to U1 at this frequency", null, "", "h_m"],
-        [String.raw`H_\mathrm{thru}`, "the same ratio with both probes on one node: the channels' gain and phase ratio",
-         "thru", String.raw`taken as $1$`, "h_thru"],
-        ["R'", String.raw`the effective reference: the impedance the fixture really presents where $R$ sits, that is ` +
-         String.raw`$R$ in parallel with U2's input and its cable; solved by the load step from $Z_\mathrm{std}$, never ` +
-         String.raw`entered`, "load",
-         String.raw`taken as $R \parallel R_\mathrm{in2}$, with the stated resistance of U2's input type`, "r_eff"],
-        ["Z_L", "the impedance between the low clip and U2's sense point", "short", String.raw`taken as $0$`, "z_l"],
-        ["Y_p", "the stray admittance across the clips", "open", String.raw`taken as $0$`, "y"],
+        ["Z", "the device's impedance, corrected: shown as $|Z|$ in Ω and its phase in degrees", null, "", "z"],
+        ["H_m", "the measured ratio of U2 to U1 at this frequency: the stepped sine's ratio of the tone's complex " +
+         "amplitudes on U2 input and U1 input, shown as magnitude and phase", null, "", "h_m"],
+        [String.raw`H_\mathrm{thru}`, "the same ratio with both probes on one node: the channels' gain and phase ratio, " +
+         "measured by the Thru, shown in dB and degrees", "thru", String.raw`taken as $1$`, "h_thru"],
+        ["R'", String.raw`the effective reference: the impedance the fixture really presents where $R$, the Reference ` +
+         String.raw`resistor, sits, that is $R$ in parallel with U2's input and its cable; solved by the Load from ` +
+         String.raw`$Z_\mathrm{std}$, the Load standard as entered, never entered itself; shown as magnitude in Ω ` +
+         String.raw`and phase`, "load",
+         String.raw`taken as $R \parallel R_\mathrm{in2}$, $R$ as entered and $R_\mathrm{in2}$ the resistance of ` +
+         String.raw`Input U2's type`, "r_eff"],
+        ["Z_L", "the impedance between the device's clip at U2's node and the point U2's probe senses: measured by " +
+         "the Short, shown as a resistance in series with an inductance", "short", String.raw`taken as $0$`, "z_l"],
+        ["Y_p", "the stray admittance across the clips: measured by the Open, shown as a resistance in parallel " +
+         "with a capacitance", "open", String.raw`taken as $0$`, "y"],
     ],
 };
 

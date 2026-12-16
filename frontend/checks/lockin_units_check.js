@@ -773,7 +773,7 @@ check("LCK-23: the output rate takes the heading's free room, so the Save CSV li
       /id="li-info" class="[^"]*\bshrink\b/.test(pageHtml) ? 1 : 0, 1, 0);
 checkText("LCK-15: the statistics' heading cell, the unit and the window", text("li-stats-head"), "Unit (30 s)");
 check("LCK-15: the rest in the cell's bubble (1 = yes)",
-      /over the last 30 s, the strip chart's time span, or since Clear or Set demodulator/.test(text("li-stats-unit-help")) ? 1 : 0,
+      /over the last 30 s, the strip chart's Time span \(s\)\. They cover a shorter time when they started again since then: at Clear, at Set demodulator or Restart/.test(text("li-stats-unit-help")) ? 1 : 0,
       1, 0);
 const pllLine = () => pageEls["li-pll-read"].childNodes.map(p => p.textContent).join("|");
 const pllNumbers = () => pageEls["li-pll-read"].childNodes[0].childNodes[1].innerHTML;
@@ -1036,7 +1036,7 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
     checkText("LCK-16: the offset's loop line", text("li-d-loop"), "Loop about 12.3 ms, crossover about 14 Hz.");
     checkText("LCK-16: the Feedback box's loop line, the same wording", text("li-fb-loop"), text("li-d-loop"));
     check("LCK-16: the offset's bubble gives the loop's parts and what the crossover is (1 = yes)",
-          /^The loop is the output queue \(8\.1 ms\).*The crossover is the highest frequency/.test(text("li-d-loop-about")) ?
+          /^The loop is the time from a change of the output to its arrival at the input, the sum of the output queue \(8\.1 ms\).*The crossover is 1\/\(8 T\), T being the loop: the highest frequency/.test(text("li-d-loop-about")) ?
           1 : 0, 1, 0);
 
     // LCK-17: the offset's failures in the error colour; "measured …" not kept as current once the streams reopen

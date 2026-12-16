@@ -13,25 +13,31 @@ const SIDES = ["highpass", "lowpass"];
 // The types' descriptions, per side (ui_audit.md, FLT-19): a high-pass step undershoots where a low-pass step
 // overshoots (the numbers in scripts_archive/ui_fixes/filter_side_texts.py).
 const DESCRIPTIONS = {highpass: {
-    butterworth: "The flattest passband for its order, with a monotonic response. After a step, such as an offset that " +
-        "appears, the output falls through zero and undershoots by 35 % of the step at order 4 (21 % at order 2), and " +
-        "stays within 1 % of zero after about 1.9 periods of the corner (93 ms at 20 Hz). The usual band limit of an " +
-        "audio analyser.",
-    bessel: "The analog Bessel imitated by the bilinear transform: its response falls more gradually around the corner " +
-        "than the Butterworth's, so the passband just above the corner is lower. After a step the output still falls " +
-        "through zero and undershoots by 29 % at order 4 (16 % at order 2), and stays within 1 % of zero after about " +
-        "2.1 periods of the corner (106 ms at 20 Hz).",
+    butterworth: "The flattest passband for its Order, with a monotonic response, 3 dB down at the Corner, -3 dB (Hz). " +
+        "After a step, such as an offset that appears, the output falls through zero and undershoots by 35 % of the " +
+        "step at order 4 (21 % at order 2), and stays within 1 % of zero after about 1.9 periods of the corner " +
+        "frequency at order 4 (0.8 at order 2), 93 ms for a 20 Hz corner. The usual band limit of an audio analyser.",
+    bessel: "The analog Bessel imitated by the bilinear transform, 3 dB down at the Corner, -3 dB (Hz): its response " +
+        "falls more gradually around the corner than the Butterworth's, so the passband just above the corner is " +
+        "lower. After a step the output still falls through zero and undershoots by 29 % at order 4 (16 % at order " +
+        "2), and stays within 1 % of zero after about 2.1 periods of the corner frequency at order 4 (1.2 at order " +
+        "2), 106 ms for a 20 Hz corner.",
 }, lowpass: {
-    butterworth: "The flattest passband for its order, with a monotonic response; a step overshoots (16 % at order 8, " +
-        "more near half the sample rate). The usual band limit of an audio analyser.",
-    bessel: "The analog Bessel imitated by the bilinear transform: a nearly constant delay well below the sample rate, " +
-        "but with its corner near a quarter of the sample rate a step overshoots far more than the analog Bessel's " +
-        "(12 % at 20 kHz and 96 kHz, against 0.3 %). Its stopband is deep.",
+    butterworth: "The flattest passband for its Order, with a monotonic response, 3 dB down at the Corner, -3 dB (Hz); " +
+        "a step overshoots by 16 % at order 8 with the corner well below half the sample rate, more near it (20 % " +
+        "for a 20 kHz corner at 96 kHz). The usual band limit of an audio analyser.",
+    bessel: "The analog Bessel imitated by the bilinear transform, 3 dB down at the Corner, -3 dB (Hz): a nearly " +
+        "constant delay well below the sample rate, but with its corner near a quarter of the sample rate a step " +
+        "overshoots far more than the analog Bessel's (12 % at order 8 for a 20 kHz corner at a 96 kHz sample rate, " +
+        "against 0.3 %). Its stopband is deep.",
     bessel_step: "Low-pass only: the analog Bessel made step-invariant, so that its step response equals the analog " +
-        "Bessel's at every sample (0.34 % overshoot at order 8) at any corner. Its stopband is as gentle as the analog " +
-        "filter's, about 14 dB down at twice the corner for order 8.",
-    gaussian: "Low-pass only: a linear-phase FIR of Gaussian shape, with no overshoot and a constant delay. Its " +
-        "stopband is gentle; at most 255 taps, so its corner must be at least about the sample rate over 240.",
+        "Bessel's at every sample (0.34 % overshoot at order 8) at any corner, the sampled filter being 3 dB down at " +
+        "the Corner, -3 dB (Hz). Its stopband is as gentle as the analog filter's, about 14 dB down at twice the " +
+        "corner for order 8.",
+    gaussian: "Low-pass only: a linear-phase FIR of Gaussian shape, taps exp(−k²/(2σ²)) for |k| up to 4σ, with " +
+        "σ = √(ln 2)·fs/(2π·fc) samples for 3 dB down at the Corner, -3 dB (Hz), fc, fs being the sample rate; it " +
+        "has no Order. No overshoot, and a constant delay of about 4σ samples, 0.53/fc seconds. Its stopband is " +
+        "gentle; at most 255 taps, so its corner must be at least about the sample rate over 240.",
 }};
 // Why each preset is there, behind the information icon on the Preset list (ui_audit.md, FLT-13): the gateway names
 // the presets and gives their settings (filter.presets, filter.preset_settings), the page says why, as it describes
@@ -211,9 +217,10 @@ function setup(m) {
 // The Preset list's bubble: what each preset sets, from the gateway's settings, and why it is there (FLT-13).
 function presetBubble(f) {
     const hz = v => Engineering.frequency(Number(v));
-    const side = (name, c) => (c && c.on ? `${name} ${f.types[c.type] || c.type}, order ${c.order}, at ${hz(c.corner_hz)}` :
-        `${name} off`);
-    const parts = ["A preset fills in the settings; Apply loads them."];
+    const side = (name, c) => (c && c.on ?
+        `${name} ${f.types[c.type] || c.type}, order ${c.order}, corner (-3 dB) at ${hz(c.corner_hz)}` : `${name} off`);
+    const parts = ["A preset fills in the High-pass and Low-pass panels, leaving the Imported coefficients and the " +
+                   "channels as they are; Apply loads them."];
     for (const [k, label] of Object.entries(f.presets || {})) {
         const ps = (f.preset_settings || {})[k] || {};
         parts.push(`${label}: ${side("high-pass", ps.highpass)}; ${side("low-pass", ps.lowpass)}.` +

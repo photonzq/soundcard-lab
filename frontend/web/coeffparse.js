@@ -124,17 +124,19 @@ const CoeffParse = (() => {
         return pl((c.fir || []).length, "tap", "taps");
     }
 
-    const ABOUT = "Coefficients designed with another tool (pyfda, SciPy, MATLAB, Octave) at the sample rate under " +
-        "Designed at; at any other rate they are refused, since the same numbers would move every frequency. " +
-        "Second-order sections: a section per line, b0 b1 b2 a0 a1 a2, as SciPy's sos and MATLAB's SOS matrix give " +
-        "them; each row is divided by its a0. Zeros, poles and gain: the roots in the z-plane, complex ones as " +
-        "0.5+0.2j or 0.5 - 0.2i and in conjugate pairs, paired into sections as SciPy's zpk2sos pairs them. FIR taps: " +
-        "the numerator alone, of any length, symmetric or not. Gain multiplies the whole filter: SciPy's k, or " +
-        "MATLAB's scale values (several numbers are multiplied; in a file they may follow a line Scale Values:). " +
-        "Numbers are separated by spaces, commas, tabs or new lines; a semicolon starts a row as in MATLAB; " +
-        "brackets, NumPy's array( ), headings and comments after %, # or // are skipped. Load file reads a .csv or " +
-        ".txt file into the box. Text that cannot be read is named on the line below the boxes, and the " +
-        "coefficients read last stay in use.";
+    const ABOUT = "Coefficients designed with another tool (pyfda, SciPy, MATLAB, Octave) at the sample rate typed " +
+        "under Designed at (Hz); at any other stream rate they are refused, since the same numbers would move every " +
+        "frequency. Form chooses how they are given. Second-order sections: a section per line, b0 b1 b2 a0 a1 a2, " +
+        "the section being (b0 + b1 z⁻¹ + b2 z⁻²)/(a0 + a1 z⁻¹ + a2 z⁻²), as SciPy's sos and MATLAB's SOS matrix " +
+        "give them; each row is divided by its a0. Zeros, poles and gain: the roots of the numerator (Zeros) and of " +
+        "the denominator (Poles) in the z-plane, complex ones as 0.5+0.2j or 0.5 - 0.2i and in conjugate pairs, " +
+        "paired into sections as SciPy's zpk2sos pairs them. FIR taps: the numerator alone, h[0] h[1] …, of any " +
+        "length, symmetric or not. Gain multiplies the whole filter: SciPy's k, or MATLAB's scale values (several " +
+        "numbers are multiplied; in a file they may follow a line Scale Values:). A pole on or outside the unit " +
+        "circle is refused. Numbers are separated by spaces, commas, tabs or new lines; a semicolon starts a row as " +
+        "in MATLAB; brackets, NumPy's array( ), headings and comments after %, # or // are skipped. Load file… " +
+        "reads a .csv, .txt, .tsv, .dat or .fcf file into its box. Text that cannot be read is named on the line " +
+        "below the boxes, and the coefficients read last stay in use.";
 
     function node(tag, props, parent) {
         const e = document.createElement(tag);

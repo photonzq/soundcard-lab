@@ -328,8 +328,9 @@ check("FLT-17: its title says it acts at once, without Apply (1 = yes)",
 // written from the gateway's settings; no commercial instrument is named
 const presetText = elements["f-preset-about"].textContent;
 check(`FLT-13: the Preset list's bubble ("${presetText}") (1 = yes)`,
-      presetText === "A preset fills in the settings; Apply loads them. Audio band, 20 Hz to 20 kHz: high-pass " +
-      "Butterworth, order 4, at 20 Hz; low-pass Butterworth, order 8, at 20 kHz. The audio band." ? 1 : 0, 1, 0);
+      presetText === "A preset fills in the High-pass and Low-pass panels, leaving the Imported coefficients and the " +
+      "channels as they are; Apply loads them. Audio band, 20 Hz to 20 kHz: high-pass Butterworth, order 4, corner " +
+      "(-3 dB) at 20 Hz; low-pass Butterworth, order 8, corner (-3 dB) at 20 kHz. The audio band." ? 1 : 0, 1, 0);
 check("FLT-13: its icon shown once the bubble is written (1 = yes)", elements["f-preset-about-i"].hidden ? 0 : 1, 1, 0);
 const filtersJs = fs.readFileSync(path.join(WEB, "filters.js"), "utf8");
 check("FLT-13: no commercial instrument named on the page (1 = yes)",
@@ -354,7 +355,7 @@ for (const [id, title, bubble] of [["f-imp-panel", "Impulse response", "f-imp-ab
           h.startsWith(`<h2>${title}<button type="button" class="info" id="${bubble}-i" data-info="${bubble}"`) &&
           !/<span class="small">/.test(h) ? 1 : 0, 1, 0);
     check(`FLT-11: ${title}: its bubble says what the plot shows, samples along the top (1 = yes)`,
-          new RegExp(`id="${bubble}" class="info-pop" popover="manual">[^]*?samples along the top`).test(h) ? 1 : 0, 1, 0);
+          new RegExp(`id="${bubble}" class="info-pop[^"]*" popover="manual">[^]*?samples along the top`).test(h) ? 1 : 0, 1, 0);
 }
 
 // FLT-2: the engine's line is one reserved line: empty while the filter runs as applied, "Settling …" while it settles,

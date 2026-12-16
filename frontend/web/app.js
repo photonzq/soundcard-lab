@@ -2341,7 +2341,11 @@ function showState(m) {
     if (m.last_error) e += `<div class="status-error">${esc(m.last_error)}</div>`;
     showIn($("engine"), e);
     // where the pages' accent colour comes from, behind the information icon by the panel's title (MAIN-14)
-    const accent = `Accent colour from ${m.accent_source === "UISettings" ? "Windows settings" : "the fallback value"}`;
+    const accent = m.accent_source === "UISettings" ?
+        "The pages' accent colour is the Windows accent colour of the gateway's computer, read when the gateway " +
+        "started." :
+        "The pages' accent colour is the fallback #0F6CBD, since the gateway could not read a Windows accent colour " +
+        "when it started, or does not run on Windows.";
     if ($("engine-about").textContent !== accent) $("engine-about").textContent = accent;
     $("engine-about-i").hidden = false;
     // the reply to Reset counters, a refusal only; once the user has moved on it stays away until the next Reset

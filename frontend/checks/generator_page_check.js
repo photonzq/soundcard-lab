@@ -1919,11 +1919,12 @@ console.log("the preview's phase trigger");
     check(`restored with Source 3 (pink noise): Output 2, rising edge instead ("${sel.value}")`,
           sel.value === "auto:1" ? 1 : 0, 1, 0);
     // the information icon says what the phase trigger needs and when it falls back
-    const bubble = (/<span id="pv-trig-help" class="info-pop" popover="manual">([^<]*)<\/span>/.exec(html) || [])[1] || "";
+    const bubble = ((/<span id="pv-trig-help" class="info-pop[^"]*" popover="manual">([\s\S]*?)<\/span>/.exec(html) || [])[1] ||
+        "").replace(/<[^>]+>/g, "");  // its text, any equations' markup left out
     check("the Trigger label's information icon: no signal needed, 0 degrees, the fallback to the last output chosen " +
           "at the level set (1 = yes)",
-          /needs no signal at the outputs/.test(bubble) && /0 degrees is a sine's rising zero crossing and a waveform's start of cycle/.test(bubble) &&
-          /falls back to the rising edge of the output last chosen/.test(bubble) && /trigger level set/.test(bubble) ? 1 : 0, 1, 0);
+          /needs no signal at the outputs/.test(bubble) && /0 degrees is a sine's rising zero crossing, a square's rising edge/.test(bubble) &&
+          /falls back to the rising edge of the output last chosen/.test(bubble) && /at the Trigger level/.test(bubble) ? 1 : 0, 1, 0);
     choose("free");
 }
 

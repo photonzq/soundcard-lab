@@ -2128,9 +2128,17 @@ panels show settings, values and messages and a description is read only when wa
    | Meters | Beside Reset Leq and holds | The weightings, the time weightings, $L_\mathrm{eq}$, Max, the interval readings and their dBFS |
    | Generator | Kind, Frequency (tone) | What each kind's level means, the noises, multitone phases, periodic noise, MLS, sweeps; the tone, its phase from frame 0, the bin lock |
 
-   The bubbles are written in LaTeX in `scripts_archive/frontend_edits/definition_bubbles.py` and converted to MathML
-   there, so that the pages carry plain MathML. A bubble must follow the code: a change of what a quantity means
-   changes its bubble in the same commit. A bubble is not placed inside an element whose text a script rewrites
+   The user also asked that every symbol and parameter in a bubble be defined in that bubble, as close to the page's
+   settings as possible (framework_plan.md, Section 83): a symbol set by a control is named by that control, with its
+   label and option names as the page shows them ("$N$, the FFT length chosen in FFT length and window"); a symbol
+   the program fixes gives its value or its source; a measured one says what it is measured from; no bubble defines
+   a symbol by pointing at another bubble; and units and reference levels are stated. The Lock-in page's Filter
+   bubble was the first written to this rule. The bubbles are written in LaTeX and converted to MathML with
+   latex2mathml, so that the pages carry plain MathML: since that sweep, in the modules `info_tips_texts_*.py` of
+   `scripts_archive/frontend_edits` (one per page group, applied by `info_tips_apply.py`), which also hold the texts that
+   the pages' scripts write at run time, in plain text; the first bubbles are in `definition_bubbles.py`. A bubble
+   with equations has the classes `info-pop info-math`. A bubble must follow the code: a change of what a quantity
+   means changes its bubble in the same commit. A bubble is not placed inside an element whose text a script rewrites
    (`textContent` would remove the icon), such as the generator's level label.
 6. **Terse pages.** The user asked that text too verbose for the page be folded into the bubbles: visible text keeps
    labels, values, short states and warnings, and explanations move behind an icon. So the Impedance page's notes under

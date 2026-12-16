@@ -47,10 +47,10 @@ check("ic-dialog is a dialog of class floating (1 yes)",
 check("ic-dialog is labelled by an element of the page (1 yes)", yes(!!dlgTag["aria-labelledby"] && !!tagOf(dlgTag["aria-labelledby"])), 1, 0);
 check("the dialog's information icon names its bubble, popover manual (1 yes)",
       yes((tagOf("ic-kinds-i") || {})["data-info"] === "ic-kinds" && (tagOf("ic-kinds") || {}).popover === "manual"), 1, 0);
-const bubble = /id="ic-kinds"[^>]*>([^<]*)</.exec(html);
+const bubble = /id="ic-kinds"[^>]*>([\s\S]*?)<\/span>/.exec(html);  // the kinds in the words of the Kind column
 check("the bubble explains analog, digital, unknown and PipeWire's part in plain text (1 yes)",
-      yes(!!bubble && /Analog/.test(bubble[1]) && /Digital/.test(bubble[1]) && /0 dB/.test(bubble[1]) && /Unknown/.test(bubble[1]) &&
-          /PipeWire/.test(bubble[1])), 1, 0);
+      yes(!!bubble && /analog/i.test(bubble[1]) && /digital/i.test(bubble[1]) && /0 dB/.test(bubble[1]) &&
+          /unknown/i.test(bubble[1]) && /PipeWire/.test(bubble[1]) && !/<math/.test(bubble[1])), 1, 0);
 check("the source lines and the reply carry no hidden attribute (count)",
       ["ic-src-pipewire", "ic-src-codec", "ic-src-mixer", "ic-reply"].filter(id => (tagOf(id) || {}).hidden).length, 0, 0);
 check("the stylesheets never put them out of the layout (display: none on .ic-sources, #ic-src-*, .ic-reply; count)",

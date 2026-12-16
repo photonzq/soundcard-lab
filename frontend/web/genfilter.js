@@ -17,38 +17,51 @@ const GenFilter = (() => {
     const {KINDS, KIND_NAMES} = FilterBlocks;
     const RUNNING = ["aligning", "measuring", "analyzing"];
     const ABOUT = "A filter you set in software on this generator slot. The gateway designs it from the blocks, in " +
-        "their order, at the output's sample rate, and the engine filters what plays in the slot: tones, waves, DC " +
-        "and periodic tables exactly, so that they start in the filter's steady state, and noise and sweeps through " +
-        "a streaming filter. Measurement runs in the slot play through it, and nothing divides it out. A level set " +
-        "for a source is its level before the filter. Apply loads the blocks into the engine, Revert takes back the " +
-        "applied ones, Off removes the filter; a bypassed block is kept but left out. The plots show the blocks " +
-        "being edited.";
-    const KINDS_ABOUT = "High-pass and low-pass: the Filters page's families, corner at -3 dB; the step-invariant " +
-        "Bessel and the Gaussian FIR are low-pass only, and a filter holds one step-invariant Bessel. Peaking, " +
-        "notch and the shelves: second-order sections of the Audio EQ Cookbook, with Q as there and the gain in dB " +
-        "(the shelves' frequency is where they reach half their gain in dB). Graphic equaliser: a peaking section " +
-        "per band at the base-10 centres of IEC 61260-1, 10 octave bands from 31.5 Hz or 31 third-octave bands from " +
-        "20 Hz, Q = √r/(r - 1) for the ratio r between neighbouring centres, so that neighbours cross where each is " +
-        "at half its gain in dB; gains within ±18 dB, a band at 0 dB adds nothing, and a band at or above 0.45 fs " +
-        "is left out. FIR from a response: a linear-phase FIR (as SciPy's firwin2, Hann window) through the points " +
-        "given as frequency in Hz and level in dB, separated by commas, the level linear in dB against log " +
-        "frequency and held beyond the first and last point; an odd number of taps L from 15 to 4095 delays " +
-        "everything by (L - 1)/(2 fs), and features narrower than about 2 fs/L are lost. Coefficients (imported): " +
-        "second-order sections, zeros and poles with a gain, or FIR taps of any length and shape, designed with " +
-        "another tool at the output's sample rate, pasted or loaded from a .csv or .txt file. A filter holds at " +
-        "most 48 sections and 4095 taps; noise and sweeps take at most 1023 taps.";
-    const PHASE_ABOUT = "A linear-phase FIR's constant delay, (L - 1)/(2 fs), is taken out of the phase, which would " +
-        "otherwise turn by 360° every 1/delay hertz; the group delay includes it. An FIR that is neither symmetric nor " +
-        "antisymmetric has no constant delay, and its phase keeps its own delay.";
+        "their order, at the output's sample rate fs: second-order sections in cascade (those of a step-invariant " +
+        "Bessel in a parallel group) and one FIR, whose response H(f) the plots show. The engine filters what plays " +
+        "in the slot. Exactly, so that they start in the filter's steady state: a tone of peak A and frequency f " +
+        "plays A|H(f)| sin(θ + arg H(f)), its phase θ, the reference of the lock-in and of the preview's trigger, " +
+        "unchanged; DC plays its value times H(0); a square, triangle, sawtooth, or an arbitrary waveform in Cycle, " +
+        "has each harmonic at k·f multiplied by H(k·f); periodic noise, a multitone, a maximum-length sequence and a " +
+        "table at its native rate are filtered over their period. Through a streaming filter that starts from rest: " +
+        "white and pink noise, sweeps, the inputs' pass-through, control outputs and a file played on one row; these " +
+        "take at most 1023 taps, and after the source ends the filter's free response plays on and then fades over " +
+        "the engine's ramp. Rows of one file that play together are not filtered. Measurement runs in the slot, the " +
+        "FRA stimulus's among them, play through it, and nothing divides it out. A level set for a source is its " +
+        "level before the filter. Apply loads the blocks into the engine, Revert takes back the applied ones, Off " +
+        "removes the filter; a bypassed block is kept but left out. The plots show the blocks being edited.";
+    const KINDS_ABOUT = "High-pass and Low-pass take the Filters page's families in Type, Butterworth and Bessel " +
+        "(bilinear), and for Low-pass also Bessel (step-invariant) and Gaussian FIR, of Order 1 to 8 (not for the " +
+        "Gaussian FIR), 3 dB down at the Corner, -3 dB (Hz); a filter holds one step-invariant Bessel. Peaking, " +
+        "Notch, Low shelf and High shelf are second-order sections of the Audio EQ Cookbook at the Frequency (Hz), " +
+        "with Q (0.1 to 100) as there and the Gain (dB) (the shelves' frequency is where they reach half their gain " +
+        "in dB). Graphic equaliser puts a peaking section per band at the base-10 centres of IEC 61260-1, 10 octave " +
+        "bands from 31.5 Hz or 31 third-octave bands from 20 Hz (Bands: Octave or Third-octave), with " +
+        "Q = √r/(r − 1) for the ratio r between neighbouring centres (10^0.3 or 10^0.1), so that neighbours cross " +
+        "where each is at half its gain in dB; gains are within ±18 dB, a band at 0 dB adds nothing, and a band at " +
+        "or above 0.45 fs is left out, fs being the output's sample rate. FIR from a response is a linear-phase FIR " +
+        "(as SciPy's firwin2, Hann window) through the Points (Hz dB, …), each a frequency in Hz and a level in dB, " +
+        "separated by commas, the level linear in dB against log frequency and held beyond the first and last " +
+        "point; an odd number of Taps L from 15 to 4095 delays everything by (L − 1)/(2 fs), and features narrower " +
+        "than about 2 fs/L are lost. Coefficients (imported) are second-order sections, zeros and poles with a " +
+        "gain, or FIR taps of any length and shape, designed with another tool at the output's sample rate, pasted " +
+        "or loaded from a .csv or .txt file. A filter holds at most 48 sections and 4095 taps; white and pink " +
+        "noise, sweeps, the inputs' pass-through, control outputs and file playback take at most 1023 taps.";
+    const PHASE_ABOUT = "The FIR part (the Gaussian low-pass, FIR from a response and imported taps, convolved " +
+        "into one FIR of L taps, as the design line gives them) is linear-phase when its taps are symmetric or " +
+        "antisymmetric; its constant delay, (L − 1)/(2 fs) with fs the output's sample rate, is then taken out of " +
+        "the phase, which would otherwise turn by 360° every 1/delay hertz; the group delay includes it. An FIR " +
+        "that is neither symmetric nor antisymmetric has no constant delay, and its phase keeps its own delay.";
     const PZ_ABOUT = "The poles (crosses) and zeros (circles) of the blocks being edited, exact from their sections. " +
-        "In the s-plane each root z of the digital filter is shown at s = fs ln z divided by 2π, in hertz: across, " +
-        "the rate at which its mode decays, up, the frequency at which it rings, so that a 20 Hz high-pass's poles " +
-        "lie on a circle of 20 Hz. The log radius runs from 0.1 Hz at the centre to half the sample rate at the edge, " +
-        "keeping each root's angle, which sets its Q; the other radii are linear. The z-plane shows the roots as the " +
-        "digital filter has them, with the unit circle; there the roots of the audio band crowd at z = 1. Below the " +
-        "map, each block's roots as a natural frequency and a Q (a pole pair rings at that frequency and decays in " +
-        "about Q/(π f) seconds per factor e). A FIR's zeros are left out, and the step-invariant Bessel's zeros are " +
-        "not computed.";
+        "In the s-plane maps each root z of the digital filter is shown at s/2π = fs ln z/2π in hertz, fs being the " +
+        "output's sample rate: across, the rate at which its mode decays, up, the frequency at which it rings, so " +
+        "that a 20 Hz high-pass's poles lie on a circle of 20 Hz. s-plane, log radius runs the radius " +
+        "logarithmically from 0.1 Hz at the centre to fs/2 at the edge, keeping each root's angle, which sets its " +
+        "Q; s-plane to 100 Hz, to 1 kHz and to 10 kHz run it linearly to that frequency. z-plane shows the roots " +
+        "as the digital filter has them, with the unit circle; there the roots of the audio band crowd at z = 1. " +
+        "Below the map, each block's roots appear as a natural frequency f = |s|/2π and a Q = |s|/(2|Re s|), a " +
+        "real root marked (real) at its corner |Re s|/2π; a pole pair rings at f and decays in about Q/(π f) " +
+        "seconds per factor e. An FIR's zeros are left out, and the step-invariant Bessel's zeros are not computed.";
 
     let sendFn = () => {}, state = null, slot = null, view_ = null, timer = 0, lastSent = 0, plots = null;
     let previews = 0, pzMode = "log", pzDrawn = null;

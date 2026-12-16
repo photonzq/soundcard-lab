@@ -1134,7 +1134,7 @@ check("MTR-18: an information icon in the Units label, naming its bubble (1 = ye
       unitsIcon && unitsIcon.id === "mt-units-about-i" && unitsIcon.dataset.info === "mt-units-about" ? 1 : 0, 1, 0);
 check("MTR-18: the bubble says how the readings convert and where the factors are set (1 = yes)",
       unitsPop && /info-pop/.test(unitsPop.className) && /Calibration page/.test(unitsPop.textContent) &&
-      /dBV, dBu or dB SPL/.test(unitsPop.textContent) ? 1 : 0, 1, 0);
+      /Volts \(dBV, V\), Volts \(dBu, V\) and Pascals \(dB SPL, Pa\)/.test(unitsPop.textContent) ? 1 : 0, 1, 0);
 
 // MTR-21: a page to which no meters message comes says so a few intervals after it connected.
 const S = openPage({});

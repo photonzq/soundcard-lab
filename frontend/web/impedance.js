@@ -320,7 +320,10 @@ function shortWhat(html) {
 }
 
 function showDefinitions(mode, used) {
-    const full = IMPEDANCE_MATH.defs[mode].map(d => `<div>${d.sym} ${d.what}</div>`).join("");
+    // the symbols' full definitions, each with the stand-in of its step's term (interfaces.md, Section 9.3)
+    const full = "<div>The symbols of the equation above, at each test frequency; the table gives their values at " +
+        "the cursor's frequency.</div>" + IMPEDANCE_MATH.defs[mode].map(d => `<div>${d.sym} ${d.what}` +
+        (d.standin ? `; ${d.standin}, when the ${STEP_NAMES[d.step]} is not used` : "") + ".</div>").join("");
     if ($("defs-help").innerHTML !== full) $("defs-help").innerHTML = full;
     $("defs-help-i").hidden = false;
     const rows = IMPEDANCE_MATH.defs[mode].map(d => {

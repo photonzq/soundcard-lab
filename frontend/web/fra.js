@@ -141,13 +141,17 @@ function unitsNote(scale, data) {
     if (CalUnits.system() === "fs" || !data) return "";
     if (!scale.physical && !scale.missing.length)
         return "Normalized at 1 kHz: the factors cancel and the gain stays relative.";
-    if (scale.missing.length) return "In full scale: " + scale.missing.join(", ") + ".";
+    if (scale.missing.length) return "In full scale: " + scale.missing.join(", ") + ". K is a channel's " +
+        "calibration factor in V/FS" + (CalUnits.system() === "spl" ? ", L_FS an input's level in dB SPL for a " +
+        "full-scale sine" : "") + ", set on the Calibration page.";
     const per = scale.unit.split("/")[0] + "/FS";
     const reference = data.reference ?? -1;
     const parts = scale.output === null && reference < 0 ? "" : " over " + (reference >= 0 ?
-        "input " + (reference + 1) : "output " + (scale.output + 1)) + ", " + scale.den.toPrecision(4) + " V/FS";
-    let note = "Input " + (data.response + 1) + ", " + scale.num.toPrecision(4) + " " + per + parts + ": " +
-        (scale.db >= 0 ? "+" : "") + scale.db.toFixed(2) + " dB on the gain in FS. Calibration " +
+        "input " + (reference + 1) : "output " + (scale.output + 1)) + ", " + scale.den.toPrecision(4) +
+        " V/FS (its K)";
+    let note = "Input " + (data.response + 1) + ", " + scale.num.toPrecision(4) + " " + per +
+        (per.startsWith("Pa") ? " (from its L_FS)" : " (its K)") + parts + ": " + (scale.db >= 0 ? "+" : "") +
+        scale.db.toFixed(2) + " dB on the " + (parts ? "gain in FS/FS" : "waveform in FS") + ". Calibration " +
         (CalUnits.calibration()?.name || "(unsaved)") + ".";
     if (scale.differing.length) {
         const names = scale.differing.map(c => c + 1);
@@ -428,12 +432,19 @@ function showState() {
     // pinned bubble keeps a selection in it (FRA-19); a missing channel stays in view
     put(el("reference-help-i"), "hidden", insufficient);
     const helpText = insufficient ? "" :
-        external ? "Trigger on the " + (paired ? "recorded reference" : "response input") +
-            ". Positive levels trigger on a rising crossing, negative levels on a falling crossing." :
-        paired ? "Route the stimulus to the reference input and the DUT output to the response input." :
-            swept ? "The generated waveform provides the reference. Time zero follows the stream clocks." :
-            el("normalize").checked ? "The measured 1 kHz point is set to 0 dB and 0°." :
-                "Gain is relative to the stimulus. Phase is relative to the measured alignment delay.";
+        external ? "The run waits up to the Trigger timeout (s) for the " +
+            (paired ? "Reference input" : "Response input") + " to reach the Trigger level (FS): a positive level " +
+            "triggers on a rising crossing, a negative level on a falling one. It records from 0.1 s before that " +
+            "sample, time zero, to the Decay tail (s) after it." :
+        paired ? "Route the stimulus to the Reference input and the device's output to the Response input: gain and " +
+            "phase are the Response input's relative to the Reference input's." :
+            swept ? "The stimulus's samples as rendered for the output are the reference, placed on the input's time " +
+                "line by the streams' time stamps, which sets time zero." :
+            el("normalize").checked ? "Normalize at 1 kHz divides every point by the measured 1 kHz point, which so " +
+                "reads 0 dB and 0°." :
+                "Gain is the response over the stimulus as played, in the ratio Units sets (FS/FS under Full scale: " +
+                "0 dB when the input reads the level played). Phase is relative to the stimulus, with the path's " +
+                "delay, found from a 0.35 s noise burst before the steps, removed.";
     if (el("reference-help").textContent !== helpText) el("reference-help").textContent = helpText;
     syncLevelFields();  // after the outputs and the method: the fields' unit depends on both
     fieldCheck();  // a new list of inputs can settle a field problem said before

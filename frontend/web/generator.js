@@ -406,11 +406,12 @@ function voltsFromLevel(lId, vId) {
 function unitInfo(p, u, what, extra) {
     let t = "";
     if (u.volts) {
-        t = `Levels at the connector of output ${u.ch + 1}, the first this ${what} plays on, with its factor ` +
-            `K = ${Number(u.k.toPrecision(5))} V/FS. ${extra} What is sent to the gateway stays in dBFS and FS.`;
+        t = `Levels at the connector of output ${u.ch + 1}, the first this ${what} plays on (the lowest ticked at ` +
+            `its crossings), with its factor K = ${Number(u.k.toPrecision(5))} V/FS from the calibration in force, ` +
+            `the volts there for a sample of 1 FS. ${extra} What is sent to the gateway stays in dBFS and FS.`;
     } else if (u.sys !== "fs") {
-        t = `Output ${u.ch + 1}, the first this ${what} plays on, has no calibration factor: its levels stay in dBFS ` +
-            "and its values in FS.";
+        t = `Output ${u.ch + 1}, the first this ${what} plays on, has no calibration factor, no K in V/FS in the ` +
+            "calibration in force: its levels stay in dBFS and its values in FS.";
     }
     setText($(`${p}-units`), t);
     put($(`${p}-units-i`), "hidden", !t);
@@ -1592,11 +1593,14 @@ function voltsLabel(kind, shape) {
     return PEAK_KINDS.includes(kind) ? "Peak (V)" : "Level (V rms)";
 }
 
-const SOURCE_UNITS = "A level in dBV or dBu is an rms: that of the sweep, of each tone of a multitone and of the " +
-    "noises; for the square, triangle, sawtooth and sequence, whose level is a peak, that of a sine of the same " +
-    "peak, and their field in V gives the peak itself, for a square or pulse its peak to peak, since a pulse of " +
-    "duty d runs from -2ad to 2a(1 - d). A DC value shows as K times it, which an output coupled " +
-    "through a capacitor does not hold.";
+const SOURCE_UNITS = "A level L in dBFS shows as L + 20 log10(K/√2) in dBV, 2.2185 dB more in dBu " +
+    "(0 dBu = √0.6 V). For the sweep, each tone of a multitone (Level of each tone) and the noises (RMS level) " +
+    "it is their rms at the connector, given in V by Level (V rms), Each tone (V rms) and RMS level (V). For the " +
+    "square, triangle, sawtooth, maximum-length sequence and arbitrary waveform, whose level is a peak " +
+    "a = 10^(L/20) FS, it is the rms of a sine of that peak; Peak (V) gives K·a and, for a square or pulse, Peak " +
+    "to peak (V) gives 2K·a, since a pulse of duty d (Duty or symmetry over 100) runs from −2ad to 2a(1 − d); RMS " +
+    "gives their own rms in V. Value (V) of DC is K times the value in FS, which an output coupled through a " +
+    "capacitor does not hold.";
 
 // The source dialog's labels and the field in volts in the dialog's units; the bubble by the title names the output.
 function sourceUnitLabels() {
@@ -1804,8 +1808,9 @@ function toneUnitLabels() {
     put($("t-level-lab"), "title", u.volts ? "" : T_LEVEL_TITLE);
     put($("t-volts-lab"), "textContent", "Level (V rms)");
     for (const id of ["t-volts", "t-volts-lab"]) put($(id), "hidden", !u.volts);
-    unitInfo("t", u, "tone", `The level is the sine's rms: its peak level in dBFS plus 20 log10(K/√2)` +
-        `${u.sys === "dbu" ? ", plus 2.2185 dB in dBu" : " in dBV"}.`);
+    unitInfo("t", u, "tone", `Level (${u.unit}) is the sine's rms at the connector: its peak level L in dBFS plus ` +
+        `20 log10(K/√2)${u.sys === "dbu" ? ", plus 2.2185 dB in dBu (0 dBu = √0.6 V)" : " in dBV"}; Level (V rms) ` +
+        "is K·10^(L/20)/√2.");
 }
 
 // The tone dialog's message: tone 1 with its lock to an FFT bin, tones 2 to 4 by their number; its level in dBFS.
@@ -1948,8 +1953,20 @@ function previewUnitTexts() {
     }
     for (const o of $("pv-bottom").options) o.text = `${parseFloat(o.value) + top} ${pu.unit}`;
     $("pv-level-lab").textContent = `Trigger level (${pu.lin})`;
-    $("pv-meas-about").textContent = "The largest tone is the strongest line of the spectrum above 10 Hz, " +
-        (pu.volts ? `in ${pu.unit}: the rms at the connector of a sine of that peak.` : "in dBFS of a sine's peak.");
+    $("pv-meas-about").textContent = "Each column is one output, over the newest frames x of that output, as many " +
+        "seconds as the line gives. " +
+        (pu.volts ? `RMS (${pu.unit}) is the rms at the connector, 20 log10(K·x_rms) in dBV and 2.2185 dB more in ` +
+                    "dBu, K being the output's factor in V/FS; Peak and DC read in V, K times the largest |x| " +
+                    "and the mean; "
+                  : "RMS (dBFS) is 20 log10(√2·x_rms), so that a full-scale sine reads 0 dBFS; Peak (FS) is the " +
+                    "largest |x|; DC (FS) is the mean; ") +
+        "Crest factor is the largest |x| over the rms; Frequency (Hz) comes from the crossings, after a mean over " +
+        "one period of the strongest line has taken out what is slower. The largest tone comes from the Output " +
+        "spectrum instead, with the FFT length, Window and Averaging of Preview settings: the strongest bin above " +
+        "10 Hz, Largest tone (Hz) the power-weighted centre of the window's main lobe around it, and " +
+        `Largest tone (${pu.unit}) from the lobe's power divided by the window's ENBW in bins, read as a sine's ` +
+        (pu.volts ? "peak and shown as the rms at the connector of a sine of that peak."
+                  : "peak in dBFS, so that a sine of peak A FS reads 20 log10 A.");
     previewFields();
 }
 

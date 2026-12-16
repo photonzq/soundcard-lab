@@ -1448,9 +1448,12 @@ function showStats(m) {
     const w = +(cfg && cfg.stats_window ? cfg.stats_window : num("li-span", 30)).toFixed(3);
     const head = `Unit (${w} s)`;
     if ($("li-stats-head").textContent !== head) $("li-stats-head").textContent = head;
-    const about = `The unit of each row. The statistics are the engine's over the last ${w} s, the strip chart's ` +
-        "time span, or since Clear or Set demodulator if that is shorter." +
-        (rotated ? " The deviations in V or Pa take X and Y as varying independently." : "");
+    const about = "The unit of each row: FS rms, or V rms or Pa rms with an SI prefix as Units chooses, or ratio " +
+        `for a demodulator with Ratio to. The statistics are the engine's over the last ${w} s, the strip chart's ` +
+        "Time span (s). They cover a shorter time when they started again since then: at Clear, at Set demodulator " +
+        "or Restart of that demodulator, at a change of Means before each output, or when the output rate changed." +
+        (rotated ? " The deviations in V or Pa take X and Y as varying independently, since the input's equaliser " +
+                   "turns their phase." : "");
     if ($("li-stats-unit-help").textContent !== about) $("li-stats-unit-help").textContent = about;
 }
 
@@ -1624,9 +1627,7 @@ function showDelta() {
     // crossover is in the information bubble
     const loop = !delta.stale && delta.loop_ms != null;
     setText($("li-d-loop"), loop ? loopText() : "");
-    setText($("li-d-loop-about"), loop ? `The loop is the output queue (${delta.queue_ms.toFixed(1)} ms), the ` +
-        `time beyond the time stamps (${delta.outside_ms.toFixed(1)} ms) and the gateway's polls (4 ms). The ` +
-        "crossover is the highest frequency a feedback loop with this delay can follow at a 45° phase margin." : "");
+    setText($("li-d-loop-about"), loop ? loopAbout() : "");
     setProp($("li-d-loop-about-i"), "hidden", !loop);
     if (!noteHeld("li-d-msg")) {  // the page's own note about Measure or Set stays a while (fieldNote, send)
         // the reply to this page's own Measure or Set, a refusal or a failure only (ui_audit.md, LCK-2): the plain
@@ -2696,14 +2697,24 @@ function showFeedbackState() {
     feedbackSummary();
     const loop = delta && !delta.stale && delta.loop_ms != null;  // the values in view, where the crossover comes from in the bubble
     $("li-fb-loop").textContent = loop ? loopText() : "Loop: measure the offset first.";
-    $("li-fb-loop-about").textContent = loop ? "From the last measurement of the output-to-input offset: the loop " +
-        "through the interface, and the crossover, the highest frequency a loop with this delay can follow at a 45° " +
-        "phase margin (Eq. 42 of the plan)." : "";
+    $("li-fb-loop-about").textContent = loop ? "From the last measurement of the Output-to-input offset. " +
+        loopAbout() : "";
     $("li-fb-loop-about-i").hidden = !loop;
 }
 
 // The loop through the interface and the crossover it allows, in one wording on the offset's line and in the Feedback
 // box (ui_audit.md, LCK-16): from the last measurement of the offset (delta.loop_ms, delta.crossover_hz).
+// The loop's parts and where the crossover comes from, for the bubbles of the offset's and the feedback's loop lines
+// (gateway/src/delta_est.cpp: the crossover of an integrator with a pure delay at a 45° phase margin).
+function loopAbout() {
+    return `The loop is the time from a change of the output to its arrival at the input, the sum of the output queue ` +
+        `(${delta.queue_ms.toFixed(1)} ms), the median of the frames written ahead of the device's position; the time ` +
+        `beyond the time stamps (${delta.outside_ms.toFixed(1)} ms), the measured offset less the one from the time ` +
+        "stamps; and the gateway's polls (4 ms). The crossover is 1/(8 T), T being the loop: the highest frequency a " +
+        "feedback loop with an integrator and this delay can follow at a 45° phase margin, the integrator taking 90° of " +
+        "phase and the delay 360° times the frequency times T.";
+}
+
 const loopText = () => `Loop about ${delta.loop_ms.toFixed(1)} ms, crossover about ${g(delta.crossover_hz, 2)} Hz.`;
 
 // The fast demodulators and the controller that the gateway's settings have on but the engine does not run (after an
