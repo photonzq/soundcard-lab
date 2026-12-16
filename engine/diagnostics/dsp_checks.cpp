@@ -1007,6 +1007,64 @@ static void check_xy_persistence() {
     persist_free(&p);
 }
 
+// The traces the scope's picture holds (persist_held, plan Section 81): one channel, traces of 48 frames whose
+// trigger times are 0.15 s apart unless the case says otherwise, so that no trigger time falls on the edge of the
+// length.
+static void check_persist_held() {
+    std::printf("scope persistence: the traces the picture holds\n");
+    Persist p;
+    std::memset(&p, 0, sizeof(p));
+    PersistConfig pc;
+    std::memset(&pc, 0, sizeof(pc));
+    pc.width = 64;
+    pc.height = 32;
+    pc.flags = PERSIST_ON;
+    pc.length = 8.0;
+    for (uint32_t c = 0; c < kPersistMaxChannels; ++c) {
+        pc.y_min[c] = -1.0f;
+        pc.y_max[c] = 1.0f;
+    }
+    std::vector<float> fr(48, 0.0f);
+    const auto add = [&](uint64_t k, uint64_t step) {  // trace k, triggered at frame k * step + 24
+        return persist_add(&p, fr.data(), 1, k * step, 48, static_cast<double>(k * step + 24), 24, 48, kFs);
+    };
+    const auto held = [&](double now) { return static_cast<double>(persist_held(&p, now)); };
+    const uint64_t step = 7200;  // 0.15 s at 48 kHz
+    check("held: length 8 traces set (1 = yes)", persist_set(&p, &pc, 1), 1, 0);
+    check("held: none before the first trace (traces)", held(0.0), 0, 0);
+    for (uint64_t k = 0; k < 5; ++k) add(k, step);
+    check("held: 5 traces of a length of 8, all of them (traces)", held(1.0), 5, 0);
+    for (uint64_t k = 5; k < 20; ++k) add(k, step);
+    check("held: 20 traces of a length of 8, the last 8 (traces)", held(3.0), 8, 0);
+    check("  while the traces counted are all 20 (traces)", static_cast<double>(p.records), 20, 0);
+    persist_clear(&p);
+    check("held: none after a clear (traces)", held(3.0), 0, 0);
+    pc.flags = PERSIST_ON | PERSIST_SECONDS;
+    pc.length = 2.0;
+    check("held: length 2 s set (1 = yes)", persist_set(&p, &pc, 1), 1, 0);
+    for (uint64_t k = 0; k < 7; ++k) add(k, step);
+    check("held: 7 traces in 0.9 s, shorter than 2 s: all of them (traces)", held(0.9005), 7, 0);
+    for (uint64_t k = 7; k < 20; ++k) add(k, step);
+    // the latest trigger at 19 x 0.15 + 0.0005 = 2.8505 s: those after 0.8505 s are k = 6 .. 19
+    check("held: 20 traces in 2.85 s, those of the last 2 s, 14 (traces)", held(2.8505), 14, 0);
+    check("held: 1.5 s after the latest trace, those of the last 2 s, 4 (traces)", held(4.3505), 4, 0);
+    check("held: 3 s after the latest trace, none (traces)", held(5.8505), 0, 0);
+    check("held: a time before the latest trace counts from the latest trace (traces)", held(1.0), 14, 0);
+    // More traces within the length than the ring holds: traces of 2 frames every 4 frames (12 000 a second) for 3 s,
+    // 36 000 traces; those triggered after the latest minus 2 s are the last 24 000, estimated within one.
+    persist_clear(&p);
+    std::vector<float> two(2, 0.0f);
+    for (uint64_t k = 0; k < 36000; ++k)
+        persist_add(&p, two.data(), 1, 4 * k, 2, static_cast<double>(4 * k + 1), 1, 2, kFs);
+    check("held: 36 000 traces in 3 s, more within 2 s than the ring's 16 384: 24 000 (traces)",
+          held(static_cast<double>(4 * 35999 + 1) / kFs), 24000, 1);
+    pc.length = 0.0;
+    check("held: infinite length set (1 = yes)", persist_set(&p, &pc, 1), 1, 0);
+    for (uint64_t k = 0; k < 20; ++k) add(k, step);
+    check("held: an infinite length holds every trace since the clear (traces)", held(3.0), 20, 0);
+    persist_free(&p);
+}
+
 static void check_persistence() {
     std::printf("scope persistence: every trace, and the picture of them\n");
     // With every trace (the persistence on), every trigger in a piece becomes a trace, however many there are: 1 s of a
@@ -4535,6 +4593,7 @@ int main() {
     check_cross_spectrum();
     check_trigger();
     check_persistence();
+    check_persist_held();
     check_xy_persistence();
     check_fra();
     check_harmonics();

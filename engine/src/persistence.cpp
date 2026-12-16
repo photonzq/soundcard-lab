@@ -154,6 +154,11 @@ bool persist_set(Persist* p, const PersistConfig* cfg, uint32_t stream_channels)
         p->hi = static_cast<int32_t*>(std::malloc(sizeof(int32_t) * kPersistMaxWidth));
         if (!p->lo || !p->hi) return false;
     }
+    // the trigger times for persist_held, with a length in seconds on the scope
+    if ((cfg->flags & PERSIST_SECONDS) && !xy && !p->times) {
+        p->times = static_cast<double*>(std::malloc(sizeof(double) * kPersistHeldTimes));
+        if (!p->times) return false;
+    }
     p->cfg = *cfg;
     p->channels = ch;
     p->lambda = lambda_of(cfg);
@@ -173,6 +178,9 @@ void persist_clear(Persist* p) {
     p->last_end = 0;
     p->xy_have_last = false;
     p->xy_span_at = p->xy_spans = 0;
+    p->times_at = p->times_n = 0;
+    p->times_lost = false;
+    p->times_lost_u = 0.0;
     ++p->generation;
 }
 
@@ -181,7 +189,33 @@ void persist_free(Persist* p) {
     std::free(p->coords);
     std::free(p->lo);
     std::free(p->hi);
+    std::free(p->times);
     std::memset(p, 0, sizeof(*p));
+}
+
+// PERSIST_SECONDS on the scope: the trigger time u (s) of a trace just counted, for persist_held. The times at or
+// before u - length are dropped; a time below the newest (a stream counted afresh) starts the ring again; with the ring
+// full the oldest is overwritten and remembered as lost.
+static void held_time_add(Persist* p, double u) {
+    constexpr uint32_t cap = kPersistHeldTimes;
+    if (p->times_n > 0 && u < p->times[(p->times_at + p->times_n - 1) % cap]) {
+        p->times_n = 0;
+        p->times_lost = false;
+    }
+    const double lo = u - p->cfg.length;
+    while (p->times_n > 0 && p->times[p->times_at] <= lo) {
+        p->times_at = (p->times_at + 1) % cap;
+        --p->times_n;
+    }
+    if (p->times_lost && p->times_lost_u <= lo) p->times_lost = false;
+    if (p->times_n == cap) {
+        p->times_lost = true;
+        p->times_lost_u = p->times[p->times_at];
+        p->times_at = (p->times_at + 1) % cap;
+        --p->times_n;
+    }
+    p->times[(p->times_at + p->times_n) % cap] = u;
+    ++p->times_n;
 }
 
 bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t first_index, uint64_t n, double trigger_time,
@@ -238,6 +272,7 @@ bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t firs
     p->last_end = first_index + n;
     p->last_u = u;
     ++p->records;
+    if ((p->cfg.flags & PERSIST_SECONDS) && p->times) held_time_add(p, u);
     return true;
 }
 
@@ -348,6 +383,32 @@ uint64_t persist_xy_held(const Persist* p) {
         const uint64_t a = std::max(p->xy_span_first[i], lo);
         if (p->xy_span_end[i] > a) held += p->xy_span_end[i] - a;
     }
+    return std::min(held, p->records);
+}
+
+uint64_t persist_held(const Persist* p, double now_s) {
+    if (p->cfg.flags & PERSIST_XY) return persist_xy_held(p);
+    if (!(p->cfg.length > 0.0)) return p->records;  // an infinite length: every trace since the last clear
+    if (!(p->cfg.flags & PERSIST_SECONDS)) {        // the last round(length) traces
+        const uint64_t n = static_cast<uint64_t>(std::max(1LL, std::llround(p->cfg.length)));
+        return std::min(n, p->records);
+    }
+    if (!p->times || p->times_n == 0) return 0;
+    constexpr uint32_t cap = kPersistHeldTimes;
+    const double oldest = p->times[p->times_at], newest = p->times[(p->times_at + p->times_n - 1) % cap];
+    const double lo = std::max(now_s, newest) - p->cfg.length;
+    uint32_t a = 0, b = p->times_n;  // the first time after lo, by bisection: the times increase
+    while (a < b) {
+        const uint32_t m = a + (b - a) / 2;
+        if (p->times[(p->times_at + m) % cap] <= lo)
+            a = m + 1;
+        else
+            b = m;
+    }
+    uint64_t held = p->times_n - a;
+    // More traces within the length than the ring holds: those before its oldest time at the rate of those it holds.
+    if (a == 0 && p->times_lost && p->times_lost_u > lo && held > 1 && newest > oldest)
+        held += static_cast<uint64_t>(std::llround((oldest - lo) * static_cast<double>(held - 1) / (newest - oldest)));
     return std::min(held, p->records);
 }
 

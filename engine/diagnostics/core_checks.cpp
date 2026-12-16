@@ -1399,6 +1399,8 @@ static void check_live_persist() {
     check("picture: channels", hdr.channels, 2, 0);
     check("picture: 32-bit units per channel (240 x 100 / 4)", hdr.points, 6000, 0);
     check("picture: traces counted (every third crossing)", static_cast<double>(info.records), 333, 0);
+    check("picture: traces held, with an infinite length every trace counted (plan Section 81)",
+          static_cast<double>(info.frames_held), 333, 0);
     check("picture: traces skipped", static_cast<double>(info.skipped), 0, 0);
     check("picture: triggers lost from a full queue", static_cast<double>(info.dropped), 0, 0);
     check("picture: the client's tag", info.tag, 42.0, 0.0);

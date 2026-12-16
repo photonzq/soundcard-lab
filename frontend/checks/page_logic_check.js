@@ -2280,6 +2280,28 @@ console.log("persistence pictures");
     const diff = Array.from(f.bytes).reduce((a, v, i) => a + (v !== bytes[i]), 0);
     check("a coded picture: bytes differing from the picture's after decoding", diff, 0, 0);
     check("a coded picture of the settings in force is drawn (1 = shown)", run("persistShown() !== null") ? 1 : 0, 1, 0);
+    // The heading's count (plan Section 81): from a gateway without bit 19 the traces counted; with bit 19 the traces
+    // the picture holds, a 64-bit float after the rows touched, the bytes from offset 96.
+    run("persistCount()");
+    check(`the scope's count without bit 19: the traces counted, 321 ("${elements["scope-persist"].textContent}"; 1 = yes)`,
+          elements["scope-persist"].textContent === "persistence of 321 traces" ? 1 : 0, 1, 0);
+    {
+        const body = code(bytes), buf = new ArrayBuffer(96 + body.length), dv = new DataView(buf);
+        new Uint8Array(buf).set(new Uint8Array(picture(W, H, 2, bytes, true, seq), 0, 64));
+        dv.setUint32(12, 65536 | (1 << 17) | (1 << 19), true);
+        dv.setFloat64(48, 400, true);
+        dv.setFloat64(64, 1, true); dv.setFloat64(72, 0, true); dv.setUint32(80, 0, true); dv.setUint32(84, H, true);
+        dv.setFloat64(88, 32, true);
+        new Uint8Array(buf, 96).set(body);
+        deliver(buf);
+    }
+    run("persistCount()");
+    const fh = run("persistFrame");
+    check(`the scope's count with bit 19: the traces held, 32 of 400 counted ("${elements["scope-persist"].textContent}"; 1 = yes)`,
+          elements["scope-persist"].textContent === "persistence of 32 traces" && fh.records === 400 &&
+          fh.framesHeld === 32 && /persistence of 32 traces/.test(elements["scope-persist"].title) ? 1 : 0, 1, 0);
+    check("  its bytes read after the count (bytes that differ)",
+          Array.from(fh.bytes).reduce((a, v, i) => a + (v !== bytes[i]), 0), 0, 0);
     // The expected pixels, composited here on their own: each channel's colour (r, g, b, a bytes), a later channel's
     // over an earlier one's, source-over without premultiplying, every component rounded.
     const over = (t, b) => {

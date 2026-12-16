@@ -11,7 +11,7 @@ const FLAG_MINMAX = 1;  // a scope frame of (minimum, maximum) pairs (gateway/sr
 const FLAG_ZERO_RUNS = 1 << 16;  // a persistence picture's bytes are zero-run coded (interfaces.md, Sections 8, 24.5)
 const FLAG_FADE_ROWS = 1 << 17;  // a persistence picture carries its fade and its rows touched (Section 24.5)
 const FLAG_DEFLATE = 1 << 18;    // a persistence picture's bytes are deflated (zlib format) after any zero-run coding
-const FLAG_FRAMES_HELD = 1 << 19;  // an X-Y picture carries the frames it holds (interfaces.md, Section 33.5)
+const FLAG_FRAMES_HELD = 1 << 19;  // a picture carries what it holds: frames (X-Y), traces (scope); Sections 24.5, 33.5
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
 
@@ -676,11 +676,15 @@ function persistFields() {
 
 // The persistence's count of traces in a box of its own in the scope's heading (interfaces.md, Section 24.5;
 // ui_audit.md, MAIN-3), while the persistence is on: "-" until its first picture comes, the number in a fixed-width box.
+// The count is the traces the picture holds (bit 19; plan Section 81), which rises as traces come and stays level once
+// new traces replace old ones; from a gateway without it, the traces counted since the last clear.
 function persistCount() {
     const on = !!persistChoice(), el = $("scope-persist");
     if (el.hidden !== !on) el.hidden = !on;
     if (!on) return;
-    const pic = persistShown(), n = pic && !staleSince ? pic.records : null;
+    const pic = persistShown();
+    const n = pic && !staleSince ? (pic.framesHeld !== null && pic.framesHeld !== undefined ? pic.framesHeld : pic.records)
+                                 : null;
     showIn(el, `persistence of ${fnum(n, 7, 0, false)} traces`);
     el.title = `persistence of ${n === null ? "-" : n} traces`;
 }
@@ -1853,7 +1857,8 @@ function parseFrame(buf) {
             f.rowFirst = Math.min(dv.getUint32(80, true), f.rowEnd);
             at = 88;
         }
-        // With bit 19 (an X-Y picture), then the frames the picture holds, a 64-bit float (Section 33.5).
+        // With bit 19, then what the picture holds, a 64-bit float: the X-Y picture's frames (Section 33.5), the
+        // scope's traces (Section 24.5).
         f.framesHeld = null;
         if (f.flags & FLAG_FRAMES_HELD) {
             f.framesHeld = dv.getFloat64(at, true);

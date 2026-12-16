@@ -732,6 +732,7 @@ static void publish_persist(Live* L, uint64_t newest) {
     info.fade = fade;
     info.tag = L->persist_tag;
     info.dropped = L->scope.dropped;
+    info.frames_held = persist_held(p, static_cast<double>(newest) / L->fs);  // the traces it holds (plan Section 81)
     persist_rows(p, &info.first_row, &info.end_row);
     std::memcpy(reinterpret_cast<uint8_t*>(b) + 152, &info, sizeof(info));
     results_publish(L->res, L->persist_slot, b);

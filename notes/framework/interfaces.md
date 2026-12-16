@@ -853,7 +853,9 @@ On the scope and spectrum page:
 - Minimized and maximized plots, and plots closed with the Show boxes, are kept across reloads.
 - The scope's heading holds its run state in a slot 13 em wide whatever it says, cut only where the heading is out of
   room, its text as title; while persistence is on, its count stands in a box of its own ("persistence of 1234 traces",
-  "-" before the first picture). The input frames the gateway missed stand on a line of their own under the Scope
+  "-" before the first picture): the traces the picture holds (Section 24.5), which rises as traces come and stays
+  level once new traces replace old ones, or, from a gateway without that count, the traces counted since the last
+  clear. The input frames the gateway missed stand on a line of their own under the Scope
   panel's buttons in the caution colour, empty while there are none; Reset counters starts that count again (Section
   8.4). The spectrum's and spectrogram's heading lines give way with an ellipsis; a "filtered" mark keeps its room and
   is shown by its visibility. The scope's left margin holds its widest tick label, at least 60 px.
@@ -2584,7 +2586,7 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5). The current version is 8 |
+| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5; version 9 fills it in the scope's pictures too, the traces the picture holds, Section 24.4 and plan Section 81). The current version is 9 |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
@@ -5323,7 +5325,7 @@ taken its trace. Bytes 152 to 231 of the buffer header hold `PersistResultInfo` 
 | 208 | `dropped` | 64-bit unsigned | Triggers accepted but lost because the scope's queue was full |
 | 216 | `first_row` | 32-bit unsigned | The first of the rows any channel touched since the last clear |
 | 220 | `end_row` | 32-bit unsigned | The row after the last of them: every byte outside `first_row` to `end_row` − 1 is 0 in every channel's picture; 0 and 0 when no row was touched (after a clear, or with every trace outside the levels) |
-| 224 | `frames_held` | 64-bit unsigned | The X-Y picture's frames held (Section 33.5): those of the last $L$ seconds by frame number, the frames lost at a break left out, or every frame since the last clear with an infinite length; 0 in the scope's pictures |
+| 224 | `frames_held` | 64-bit unsigned | What the picture holds (`persist_held`). The scope's traces (layout version 9, plan Section 81): the last $L$ of them with a length in traces, those triggered within the last $L$ seconds of capture with a length in seconds, every trace since the last clear with an infinite length. The X-Y picture's frames (Section 33.5): those of the last $L$ seconds by frame number, the frames lost at a break left out, or every frame since the last clear with an infinite length |
 
 The rows are the union over the channels of the row range each channel keeps as it adds hits (`persist_rows`); they
 only grow until the next clear, so they may include rows whose bytes have faded to 0, never the reverse.
@@ -5389,9 +5391,10 @@ everywhere). In the live measurements a picture of 511 584 bytes coded to 32 to 
 (6 to 16 times smaller), 53 to 180 kB with infinite persistence and 9 to 25 kB with the input's noise alone
 (performance_review.md, The persistence after its fixes).
 
-When the header's `flags` has bit 19 (524288) set, which the gateway does on the X-Y pictures of kind 9 alone
-(Section 33.5), 8 bytes more follow those of bit 17: the frames the picture holds (the slot's `frames_held`) as a
-64-bit float at offset 88, and the bytes then start at offset 96. The count is a field, never coded or deflated
+When the header's `flags` has bit 19 (524288) set, which the gateway does on every persistence picture, the scope's
+of kind 7 and the X-Y pictures of kind 9 (Section 33.5), 8 bytes more follow those of bit 17: what the picture holds
+(the slot's `frames_held`: the scope's traces, plan Section 81; the X-Y picture's frames) as a 64-bit float at offset
+88, and the bytes then start at offset 96. The count is a field, never coded or deflated
 with the bytes.
 
 When the header's `flags` has bit 18 (262144) set, the bytes after the header and its fields, as bits 16 and 17
@@ -7019,7 +7022,7 @@ the gateway finds, off as well:
 by row from the top, each byte $b = \mathrm{round}(255\sqrt{h/h_\mathrm{max}})$ of the pixel's weighted hits $h$
 (Section 24.2); `points` $W H / 4$, `x0` the lower end of X's range and `dx` one column's width (FS); and
 `PersistResultInfo` at byte 152 as in Section 24.4, with `records` the frames counted since the last clear,
-`frames_held` (layout version 8) the frames the picture holds, and `skipped` and `dropped` 0.
+`frames_held` (layout version 8 and later) the frames the picture holds, and `skipped` and `dropped` 0.
 Every piece of input the live processor reads, after the input filter, is added, its column from X's value and its row
 from Y's (plan, Eq. 280), by the per-sample rule, joined to the piece before unless a break lies between them; the
 weights are in seconds of capture. The slot is published as the persistence slot is (Section 24.4).

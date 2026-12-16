@@ -26,8 +26,9 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // Version 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), so that a run
 // may have any number of points, plan Section 57. Version 7 added slot 10 (the X-Y picture, kind 11) after the others,
 // plan Section 76.7. Version 8 added PersistResultInfo's frames_held, the frames an X-Y picture holds, plan Section
-// 76.9.
-constexpr uint32_t kResultsLayoutVersion = 8;
+// 76.9. Version 9 fills frames_held in the scope's pictures too, the traces the picture holds, plan Section 81: a
+// gateway that reads it there must not run with an engine that leaves it 0.
+constexpr uint32_t kResultsLayoutVersion = 9;
 constexpr uint32_t kMaxResultSlots = 11;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
@@ -123,9 +124,10 @@ struct PersistResultInfo {
     uint64_t dropped;        // triggers the scope accepted but lost because its queue was full
     uint32_t first_row;      // the rows any channel touched since the last clear, first_row .. end_row - 1: every
     uint32_t end_row;        // byte outside them is 0 (persistence.h, persist_rows); 0 and 0 when none
-    // The X-Y picture (PERSIST_XY): the frames it holds, those of the last `length` seconds by frame number, the frames
-    // lost at a break left out, or every frame since the last clear with an infinite length (persist_xy_held); 0 in
-    // the scope's pictures.
+    // What the picture holds (persist_held): the X-Y picture's frames, those of the last `length` seconds by frame
+    // number, the frames lost at a break left out (persist_xy_held); the scope's traces, the last `length` of them, or
+    // those triggered within the last `length` seconds (plan Section 81); every frame or trace since the last clear with
+    // an infinite length.
     uint64_t frames_held;
 };
 static_assert(sizeof(PersistResultInfo) == 80);  // within the 104 bytes from byte 152 of the buffer header

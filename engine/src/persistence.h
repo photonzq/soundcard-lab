@@ -29,6 +29,12 @@
 // trigger and no trace; its length is in seconds of capture (or infinite). The frames it holds (persist_xy_held)
 // are those of the last `length` seconds, counted by frame number so that frames lost at a break are left out
 // (framework_plan.md, Section 76.9).
+//
+// The traces the scope's picture holds (persist_held; framework_plan.md, Section 81), the count the main page shows:
+// with a length in records the last `length` traces, so the smaller of the traces counted and the length; with a
+// length in seconds those triggered within the last `length` seconds of capture, counted from a ring of the recent
+// trigger times; with an infinite length every trace since the last clear. A trace older than the length has faded
+// below 1/255 of a fresh one, so the count rises as traces come and stays level once new traces replace old ones.
 #pragma once
 
 #include <cstdint>
@@ -38,6 +44,9 @@ constexpr uint32_t kPersistMaxHeight = 800;  // rows at most
 constexpr uint32_t kPersistMinSize = 16;     // columns and rows at least
 constexpr uint32_t kPersistMaxChannels = 8;  // the first channels of the stream at most
 constexpr uint32_t kPersistXySpans = 128;    // PERSIST_XY: spans of frame numbers without a break, for persist_xy_held
+// PERSIST_SECONDS on the scope: trigger times kept for persist_held. The page's shortest span (1 ms) and longest length
+// (10 s) give at most 10 000 traces within one length (traces do not overlap); more are estimated from the rate.
+constexpr uint32_t kPersistHeldTimes = 16384;
 
 enum PersistFlags : uint32_t {
     PERSIST_ON = 1u << 0,
@@ -90,6 +99,14 @@ struct Persist {
     uint64_t xy_span_first[kPersistXySpans];
     uint64_t xy_span_end[kPersistXySpans];
     uint32_t xy_span_at, xy_spans;
+    // PERSIST_SECONDS on the scope: the trigger times (s of capture) of the traces counted within the last `length`
+    // seconds, a ring of times_n from the oldest at times_at (kPersistHeldTimes, allocated by persist_set), in
+    // increasing order; with the ring full the oldest is overwritten, times_lost set and its time kept in
+    // times_lost_u, until that time falls out of the length
+    double* times;
+    uint32_t times_at, times_n;
+    bool times_lost;
+    double times_lost_u;
 };
 
 // Take new settings (the buffers are cleared); false, with nothing changed, when they are out of range: width and
@@ -119,6 +136,13 @@ bool persist_add_xy(Persist* p, const float* frames, uint32_t stride, uint64_t f
 // last clear (records). Up to kPersistXySpans breaks within one length are told apart; beyond that the two oldest
 // spans are taken as one, counting the frames lost between them.
 uint64_t persist_xy_held(const Persist* p);
+
+// What the picture holds at capture time now_s (seconds), the count the pages show (framework_plan.md, Section 81):
+// the X-Y picture's frames (persist_xy_held); the scope's traces, with a length in records the smaller of the traces
+// counted and round(length), with a length in seconds those triggered after max(now_s, the latest trace) - length,
+// counted from the ring of trigger times (estimated from the rate of those it holds when more than kPersistHeldTimes
+// fall within the length), with an infinite length every trace since the last clear (records); 0 after a clear.
+uint64_t persist_held(const Persist* p, double now_s);
 
 // The fade of the whole picture at capture time now_s (seconds): 1 in records, exp(-lambda * (now - u_last)) in
 // seconds.
