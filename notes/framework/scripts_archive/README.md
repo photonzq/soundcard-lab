@@ -1445,6 +1445,9 @@ stay in `e2x2_rate/`. Run these from this folder unless a row says otherwise.
 | `frame_drops_note/readme_explore_row.py` | The row above and this one. | Historical |
 | `frame_drops_note/readme_linux_flag_step.py` | Step 7 of `engine/README.md`'s Linux machine set-up, the USB audio driver's `playback_first` flag for the Topping E2x2: the option's two forms by kernel (a number per card slot with `vid` and `pid` from 5.15 to 6.17, replacing the device's own flags; `VID:PID:flags` text from 6.18, writable while the system runs, adding to them), the file in `/etc/modprobe.d/`, the run-time setting and re-detection, the check in the driver's debug messages, and how to undo it; also the set-up's introduction and `BUILDING.md`'s list of optional steps. The kernel facts were read in the driver's source at v5.14, v5.15, v6.8, v6.12, v6.14 to v6.19 and v7.0. | Historical |
 | `frame_drops_note/readme_flag_row.py` | The row above and this one. | Historical |
+| `frame_drops_note/section10_6.md` | The text of the note's Section 10.6, as inserted: the playback-first start is decided inside the kernel's driver under Linux and under Windows, so a program's order of starting its streams cannot give it, and the Windows records give no reason to try. | Note |
+| `frame_drops_note/insert_section10_6.py` | Inserts Section 10.6 before the note's references, names it in Section 10's opening paragraph, and appends it to `windows.md`. | Historical |
+| `frame_drops_note/readme_section10_6_rows.py` | The two rows above and this one. | Historical |
 | `frame_drops_note/readme_frame_drops.py` | These rows and the three figure rows' new wording. | Historical |
 
 The sources of Section 10 and what each says are listed in
