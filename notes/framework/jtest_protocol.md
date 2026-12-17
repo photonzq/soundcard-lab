@@ -125,7 +125,7 @@ overlap are nearly independent; the readout's equivalent frame count is the $K$ 
 
 ## 3. How the converter is connected decides which jitter the test shows
 
-Figure 1 shows the chain. The pattern can reach the converter under test in two ways:
+Figure 1 shows the chain for the first two of the three ways the pattern can reach the converter under test:
 
 - **(a) As the output's own device.** The converter is the output stream's device: an interface's own output, looped
   to its input, or a USB converter. No digital link lies between the program and the converter, so the test shows
@@ -134,6 +134,8 @@ Figure 1 shows the chain. The pattern can reach the converter under test in two 
   into the converter under test, which recovers its clock from the link. This is the case the J-test was made for
   [J1]: the jitter the receiver takes from the link's transitions. The cable belongs to the test; its type and length
   are part of the result.
+- **(c) From another source.** A disc or file player plays the same pattern into the converter, and the program only
+  measures. The reading runs as before; its message asks for the pattern, since it cannot see where it comes from.
 
 ![Figure 1](figures/framework_jtest_protocol.png)
 
@@ -170,15 +172,35 @@ test sees both the converter's jitter and the input's.
 converter's does, and the reading cannot tell the two apart. A reference run with a converter known to be clean, or
 the same converter measured with another input, shows the input's share.
 
+**The test needs no loopback on one interface.** The engine opens its input and its output on separate devices (the
+Settings dialog's Input and Output lists), and the reading places the lines from the tone it measures: the line $k$
+at $k f_t/48$, with $f_t$ the centre of the tone's lobe, so the lines follow the clock the converter runs on, not the
+input's. A converter whose clock differs from the input's by a fraction $\varepsilon$ moves the tone and every line by
+$\varepsilon f$, and the reading moves with them. Its drift during an average blurs a line by the change of
+$\varepsilon f$ over the average: a change of $10^{-6}$ at 12 kHz is $10^{-6} \times 12\,000 = 0.012$ Hz, against a
+bin of $48\,000/65\,536 = 0.73$ Hz. The loopback on one interface is the arrangement that shows the least, since its
+shared clock suppresses the clock's own jitter (Eq. 7). Table 3 sets the three arrangements side by side.
+
+*Table 3. What the J-test shows in each arrangement of the converter's and the input's clocks.*
+
+| Arrangement | The clocks | What the J-test shows |
+|---|---|---|
+| One interface, its own output looped to its own input (case a) | One clock for both | The jitter the converter adds on its own path; the shared clock's jitter is suppressed at the J-test's offsets (Eq. 7) |
+| An external converter fed from the interface's digital output, measured by the same interface (case b) | The converter follows the interface through the link | The jitter the converter's receiver adds, which the J-test was made to provoke; the slow wander it follows is suppressed (Eq. 7) |
+| A converter on a clock of its own: a USB converter as the output device (case a), or the pattern from another source (case c), measured by any input | Independent | The converter's jitter and the input's together; nothing is suppressed |
+
 ## 4. The steps
 
-1. **Connect the converter** as in Figure 1, case (a) or (b), with its analog output to an input of the interface the
-   program measures with. For case (b), note the link (coaxial, optical or AES3) and the cable's length.
+1. **Connect the converter** in case (a), (b) or (c) (Section 3, Table 3), with its analog output to an input the
+   program measures with, on the same interface or another one. For case (b), note the link (coaxial, optical or AES3)
+   and the cable's length.
 2. **Set the converter.** Set its digital volume to 0 dB or bypass it: a volume below 0 dB scales and requantises the
    words, which changes the least significant bit's square wave. Note its filter and any upsampling as it will be
    used; a converter that resamples or requantises keeps the tone but changes the small lines, which can then read
    below their level for that reason rather than for jitter.
-3. **Open the output.** In the header's Settings dialog (the gear), set Output mode to Exclusive and Output rate to
+3. **Open the output.** In the header's Settings dialog (the gear), choose as Output the converter in case (a) or the
+   interface whose digital output feeds it in case (b); in case (c) the output is not used, so go on to step 5. Set
+   the Input to the device the converter's analog output reaches. Set Output mode to Exclusive and Output rate to
    44 100 or 48 000 Hz, the rates the published J-tests use [J4], and Reopen. The output's stream line must show a
    format of the pattern's word length or longer: int24, int24-in-32 or int32 for the 24-bit pattern; int16 is enough
    for the 16-bit one. A shared output passes the words through the system's mixer, which changes them.
@@ -253,10 +275,12 @@ and frame count, the floor beside the tone (the lines' tooltips give each floor)
 ## References
 
 [J1] J. Dunn and I. Dennis, "The Diagnosis and Solution of Jitter-Related Problems in Digital Audio Systems", AES 96th
-Convention, Amsterdam, February 1994, preprint 3868.
+Convention, Amsterdam, February 1994, preprint 3868, [AES E-Library](https://www.aes.org/e-lib/browse.cfm?elib=6364).
 
-[J2] Audio Precision, *System Two User's Manual for APWIN version 2*, 1999, Chapter 9, "Special J-Test", p. 9-14.
+[J2] Audio Precision, *System Two User's Manual for APWIN version 2*, August 1999, Chapter 9, "Special J-Test",
+p. 9-14, [PDF](https://www.ap.com/fileadmin-ap/technical-library/APWINforSystemTwoUserManual20.pdf).
 
-[J3] J. Atkinson, "A Case of the Jitters", *Stereophile*, 1 January 2009, Figures 1 and 2.
+[J3] J. Atkinson, "A Case of the Jitters", *Stereophile*, 1 January 2009, Figures 1 and 2, [web page](https://www.stereophile.com/content/case-jitters-0).
 
-[J4] J. Atkinson, "Jitterbuggin' 2020 Measurements", *Stereophile*, 2020, Figures 1 to 6.
+[J4] J. Atkinson, "Jitterbuggin' 2020 Measurements", *Stereophile*, posted 5 January 2020, Figures 1 to 6,
+[web page](https://www.stereophile.com/content/jitterbuggin-2020-measurements).

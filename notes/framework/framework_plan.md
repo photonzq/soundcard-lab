@@ -9753,10 +9753,11 @@ and Normalise box. `frontend/checks/arb_live_check.py` (part 6) loads `jtest24` 
 over one second of the engine's output ring, every frame equal to Dunn's 24-bit word in order (Windows, 48 kHz).
 
 *References.* [J1] J. Dunn and I. Dennis, "The Diagnosis and Solution of Jitter-Related Problems in Digital Audio
-Systems", AES 96th Convention, Amsterdam, February 1994, preprint 3868. [J2] Audio Precision, *System Two User's
-Manual for APWIN version 2*, 1999, Chapter 9, "Special J-Test", p. 9-14 (the 2700 Series manual, 2004, pp. 114-115,
-reads the same). [J3] J. Atkinson, "A Case of the Jitters", *Stereophile*, 1 January 2009, and its Figures 1 and 2.
-[J4] J. Atkinson, "Jitterbuggin' 2020 Measurements", *Stereophile*, 2020, Figures 1 to 6.
+Systems", AES 96th Convention, Amsterdam, February 1994, preprint 3868, [AES E-Library](https://www.aes.org/e-lib/browse.cfm?elib=6364).
+[J2] Audio Precision, *System Two User's Manual for APWIN version 2*, August 1999, Chapter 9, "Special
+J-Test", p. 9-14, [PDF](https://www.ap.com/fileadmin-ap/technical-library/APWINforSystemTwoUserManual20.pdf) (the 2700 Series manual, 2004, pp. 114-115, reads the same). [J3] J. Atkinson, "A
+Case of the Jitters", *Stereophile*, 1 January 2009, and its Figures 1 and 2, [web page](https://www.stereophile.com/content/case-jitters-0). [J4] J. Atkinson,
+"Jitterbuggin' 2020 Measurements", *Stereophile*, posted 5 January 2020, Figures 1 to 6, [web page](https://www.stereophile.com/content/jitterbuggin-2020-measurements).
 
 ## 49. Loudspeaker Thiele–Small parameters
 
