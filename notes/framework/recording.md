@@ -477,7 +477,11 @@ compiled port of Section 6's process, `gateway/recorder` (`recorder.exe`), with 
 ### 7.1 The user's requirements
 
 1. A recording starts on a trigger, of the kinds the scope offers (edge, window, pulse width and the generator's
-   phase; `engine/src/trigger.h`).
+   phase; `engine/src/trigger.h`). The scope meant is the main page's: its trigger runs in the engine, where
+   `engine/src/live.cpp` feeds each new piece of the input to `scope_feed`, and the gateway only sends its settings and
+   reads its traces. The Generator page's preview has a scope of its own in the gateway (`gateway/src/processing.cpp`,
+   ported from the retired Python gateway), on the output ring, whose trigger is a rising edge through a level on one
+   output channel or the phase of a tone or source; it is not the one meant here.
 2. It keeps a set time $T_\mathrm{pre}$ before the trigger, up to what the ring holds, and records the newer frames for
    a set time $T_\mathrm{post}$ after it. A new trigger during the recording starts the time $T_\mathrm{post}$ again,
    so that the recording ends $T_\mathrm{post}$ after its last trigger.
