@@ -10361,6 +10361,16 @@ the page's check, limits of 1, 2 and 3 dB up and $-1$, none and $-3$ dB down at 
 0, 0, 2.5, 0 and $-4$ dB at five frequencies from 100 Hz to 10 kHz: 2.5 dB at 1 kHz is 0.5 dB above, $-4$ dB at 10 kHz
 1.00 dB below the $-3$ dB limit, the worst, so the run fails at 2 of 5 points.
 
+**The Relative to Ref list, later removed.** The list offered Off, Difference and Ratio. On the magnitude, Difference
+and Ratio drew one quantity, $\lvert H \rvert / \lvert H_s \rvert$, in dB by Eq. (206) and linear as
+$10^{\Delta G/20}$, while the Magnitude plot's Scale (dB or Linear) already chose between dB and linear for the
+response itself. With the list on Ratio, Scale on dB did nothing. The user asked that the list go. The measurements are
+now drawn relative to the reference whenever one is marked Ref, and Ref again on the reference unmarks it. The magnitude
+relative to it follows Scale, dB re Ref with Scale on dB and × Ref with Scale on Linear, and the phase is drawn as
+$\Delta\varphi$ either way. The page's check keeps its values: the next response, 1 dB higher and 5° later than the
+reference, reads 1.00 dB re Ref and $-5.00°$ re Ref, and $1.12$ × Ref with Scale on Linear, while with Ref unmarked it
+reads 1.00 dB as measured (`scripts_archive/fra_relative_scale/edit_fra_relative_scale.py`).
+
 ### 51.8 What was checked
 
 *Table 101. The checks of the eight additions. All passed on the merged code; the time checks of `core_checks` failed

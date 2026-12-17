@@ -6782,11 +6782,12 @@ full scale or with a factor missing, and FS, V or Pa for the waveform an externa
 linear axis runs from 0 to the grid step above the highest point with 2 % to spare; a zoom on y shows the detail. The
 smoothing works in dB before the conversion. The stored response drawn under the live one (`overlay`), the limit lines
 and the loop margins' unity line convert with it. A limit, straight in dB against $\log_{10} f$ between two of its
-points, is drawn as that curve on the linear scale, and the verdict is found in dB on either scale. `difference` and
-`ratio` keep their own units (dB re stored, × stored), and the gain margin is written in dB. The cursor reads the
-linear magnitude with three significant digits at the axis's top and at least two decimals. The CSV, the stored
-response and the limits' file stay in dB. `frontend/checks/fra_page_check.js` checks the linear axis, its unit, the
-readout, the return to dB, and a limit's curve on the linear scale.
+points, is drawn as that curve on the linear scale, and the verdict is found in dB on either scale. Relative to a marked
+reference the magnitude follows the scale as well, dB re Ref or × Ref on the linear scale (the Relative to Ref list that
+chose between them is gone; framework_plan.md, Section 51.7), and the gain margin is written in dB. The cursor reads the
+linear magnitude with three significant digits at the axis's top and at least two decimals. The CSV, the stored response
+and the limits' file stay in dB. `frontend/checks/fra_page_check.js` checks the linear axis, its unit, the readout, the
+return to dB, and a limit's curve on the linear scale.
 
 ### 30.6 FRA page: the measurement history
 
@@ -6794,8 +6795,9 @@ The FRA page keeps every measurement it receives in a list, so that measurements
 taken as the reference and any of them saved, without the engine or the gateway: `web/fra_history.js` keeps the list,
 `web/fra.js` draws it. The user asked for it in this form: a list with Delete, Ref, Save and Save norm.; a click to show
 or hide; the buttons acting on the measurement picked last; marks for the shown ones, the reference and the measurements
-normalized at 1 kHz; the Relative to Ref list beside it in place of Store and Overlay; the list's colours as the traces'
-legend; kept in the browser.
+normalized at 1 kHz; the Relative to Ref list beside it in place of Store and Overlay (later removed: a marked reference
+turns the relative view on; framework_plan.md, Section 51.7); the list's colours as the traces' legend; kept in the
+browser.
 
 **Where it is kept.** Each measurement is an entry `{id, no, key, saved_at, result}` in the browser's IndexedDB,
 database `scm-fra-history`, object store `entries`, key path `id`: `id` a number of the page's own; `no` the
@@ -6824,9 +6826,10 @@ The measurement picked last is the latest picked that is still shown; with none 
 disabled. The buttons act on it: `#fra-hist-del` (Delete) removes it for good; `#fra-hist-ref` (Ref) marks it as the
 reference, or unmarks it; `#fra-hist-norm` (1k Norm) switches it between normalized at 1 kHz and as measured (below),
 pressed while it is shown normalized; `#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.),
-enabled while a reference is marked and another measurement is picked last, saves it relative to the reference.
-`#fra-compare` (Relative to Ref: `off`, `difference`, `ratio`), kept, is disabled while no measurement is the reference,
-and Off then applies. `#fra-history-note` counts the measurements and the shown ones. While Relative to Ref is on and a
+enabled while a reference is marked and another measurement is picked last, saves it relative to the reference. While a
+measurement is marked Ref, the magnitude, the phase and the group delay are drawn relative to it, the magnitude in dB re
+Ref or, with `#fra-mag-scale` on `lin`, as × Ref; `#fra-hist-ref` again on the reference unmarks it (framework_plan.md,
+Section 51.7). `#fra-history-note` counts the measurements and the shown ones. While a reference is marked and a
 measurement shown reaches below the reference's first or above its last frequency with a gain, where it has no value
 relative to the reference, the line gives the reference's range instead, "Ref #N covers only 10 Hz to 20 kHz" with three
 significant digits, in the caution colour (the user's choice); its title names those measurements and the side where
@@ -6843,10 +6846,11 @@ kHz value not kept" (the user's choice), while that measurement is picked last a
 and the measurement stays as it was. The list's 1k Norm mark follows the switch, and the row's and the button's titles
 say how the measurement is normalized: at its 1 kHz point, interpolated between which two points, or when measured.
 Everything that reads a measurement reads it as shown: the plots and their readouts, the units (a normalized gain stays
-relative), the result line ("normalized at 1 kHz (interpolated)"), Relative to Ref, the loop plots and margins, the
-limit lines' verdict, Save and Save norm. Save's CSV names its columns as shown and, when the switch differs from how
-the run was measured, adds a comment line after the time lines: "# normalized at 1 kHz, interpolated between 909 Hz and
-1.1 kHz by the 1k Norm switch" or "# as measured: the run's normalization at 1 kHz undone by the 1k Norm switch".
+relative), the result line ("normalized at 1 kHz (interpolated)"), the plots relative to the reference, the loop plots
+and margins, the limit lines' verdict, Save and Save norm. Save's CSV names its columns as shown and, when the switch
+differs from how the run was measured, adds a comment line after the time lines: "# normalized at 1 kHz, interpolated
+between 909 Hz and 1.1 kHz by the 1k Norm switch" or "# as measured: the run's normalization at 1 kHz undone by the 1k
+Norm switch".
 
 **What is drawn.** The magnitude, phase and group-delay plots draw every measurement shown, the one picked last on top,
 in its colour: `--ch1` to `--ch4`, `--cross` and `--marker` in turn, the first colour no other shown measurement has;

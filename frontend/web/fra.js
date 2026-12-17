@@ -1342,8 +1342,9 @@ function refCurve() {
     return curve;
 }
 
-// "off", "difference" or "ratio": the Relative to Ref list, Off while no measurement is the reference.
-const compareMode = () => (FraHistory.ref() ? el("compare").value || "off" : "off");
+// Whether the measurements are drawn relative to the reference: whenever one is marked Ref. The magnitude's Scale
+// chooses dB re Ref or x Ref; the Relative to Ref list that chose Difference or Ratio is gone (plan Section 51.7).
+const relativeOn = () => !!FraHistory.ref();
 
 // A measurement's H1 against the reference at the measurement's own frequencies: the gain difference in dB and the
 // phase difference in degrees within +-180, null where either has no value or beyond the reference's frequencies.
@@ -1364,12 +1365,12 @@ function relativeTo(r, curve) {
 // A frequency in few digits for a message line: 10 Hz, 5.86 Hz, 20 kHz.
 const shortHz = f => (f >= 1000 ? +(f / 1000).toPrecision(3) + " kHz" : +f.toPrecision(3) + " Hz");
 
-// With Relative to Ref on, the measurements shown that reach beyond the frequencies where the reference has a gain:
+// With a reference marked, the measurements shown that reach beyond the frequencies where the reference has a gain:
 // their points there have no value relative to it (relativeTo), which the note line says (the user's choice). Returns
 // {ref, lo, hi, below, above}, the reference's first and last frequency with a gain and the numbers of the measurements
 // reaching below and above them, or null while every measurement shown lies within.
 function refShortfall() {
-    const ref = FraHistory.ref(), curve = ref && compareMode() !== "off" ? refCurve() : null;
+    const ref = FraHistory.ref(), curve = ref ? refCurve() : null;
     if (!curve) return null;
     const known = curve.f.filter((_, n) => curve.db[n] !== null);
     if (!known.length) return null;
@@ -1410,8 +1411,8 @@ const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "
 let historyDrawn = "";  // the list as last built, so that it is built again only when it changes
 
 // The list, newest first: per measurement a toggle button with its colour square (kept in its room while hidden),
-// a tick while shown, its text and its marks (1k Norm, Ref); the one picked last outlined. Then the buttons, the
-// Relative to Ref list and the note line.
+// a tick while shown, its text and its marks (1k Norm, Ref); the one picked last outlined. Then the buttons and the
+// note line.
 function renderHistory() {
     const list = FraHistory.list(), last = FraHistory.last(), ref = FraHistory.ref();
     const rows = list.map(e => {
@@ -1459,18 +1460,17 @@ function renderHistory() {
         lastShown.normalized ? `Shown ${normWords(lastShown)}: a click shows it without the normalization` :
             "Shown as measured: a click normalizes it at 1 kHz, by its 1 kHz point or between the points either side");
     put(el("hist-save-rel"), "disabled", !last || !ref || last.id === ref.id);
-    put(el("compare"), "disabled", !ref);
     const shown = rows.filter(r => r.shown).length;
     const kept = FraHistory.problem() || (FraHistory.persistent() ? "" : "kept for this page only");
     const count = list.length ? `${list.length} measurement${list.length === 1 ? "" : "s"}, ${shown} shown` +
         (kept ? " · " + kept : "") : kept;
-    // With Relative to Ref on and a measurement shown reaching beyond the reference, the line says the reference's
+    // With a reference marked and a measurement shown reaching beyond it, the line says the reference's
     // range instead, in the caution colour, and its title which measurements lose points where (the user's choice)
     const short = refShortfall();
     const nums = a => a.map(n => "#" + n).join(", ");
     const note = short ? `Ref #${short.ref.no} covers only ${shortHz(short.lo)} to ${shortHz(short.hi)}` : count;
     const tip = !short ? count : `The reference #${short.ref.no} has values from ${shortHz(short.lo)} to ` +
-        `${shortHz(short.hi)} only, and Relative to Ref draws nothing where it has none: ` +
+        `${shortHz(short.hi)} only, and the curves relative to it have no value where it has none: ` +
         [short.below.length ? `below ${shortHz(short.lo)} for ${nums(short.below)}` : "",
          short.above.length ? `above ${shortHz(short.hi)} for ${nums(short.above)}` : ""].filter(Boolean).join(", and ") +
         ". " + count;
@@ -1840,12 +1840,11 @@ function drawResponse(due) {
         const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
         // The series to draw, each {f, v, colour, dash, hollow, label, swept}. The magnitude, the phase and the group
         // delay draw every measurement shown in the history (Section 30.6), in its colour, H2 dashed beside H1, the one
-        // picked last on top; with a reference and Relative to Ref on Difference or Ratio, each measurement's H1
-        // relative to the reference instead (the group delay of the phase difference). The other plots draw the
-        // measurement picked last, in their own colours.
+        // picked last on top; with a measurement marked Ref, each measurement's H1 relative to it instead, the
+        // magnitude in dB re Ref or, with Scale on Linear, as x Ref (the group delay of the phase difference). The
+        // other plots draw the measurement picked last, in their own colours.
         const multi = item.id === "magnitude" || phase || delay;
-        const mode = compareMode();
-        const relative = multi && mode !== "off";
+        const relative = multi && relativeOn();
         const curve = relative ? refCurve() : null;
         const last = FraHistory.last();
         const entries = multi ? FraHistory.shown().filter(e => e !== last).concat(last ? [last] : []) : [];
@@ -1864,7 +1863,8 @@ function drawResponse(due) {
                         if (smooth > 0) v = smoothFractionalOctaveLinear(f, v, smooth);
                     } else {
                         v = smooth > 0 ? smoothFractionalOctave(f, rel.db, smooth) : rel.db;
-                        if (mode === "ratio") v = v.map(x => (Number.isFinite(x) ? 10 ** (x / 20) : null));
+                        // Scale on Linear: the ratio |H| / |H_ref| = 10^(dB / 20), after the smoothing in dB
+                        if (linear) v = v.map(x => (Number.isFinite(x) ? 10 ** (x / 20) : null));
                     }
                     return [{f, v, colour, dash: false, hollow: false, label: tag, swept: rSwept}];
                 }
@@ -1902,7 +1902,7 @@ function drawResponse(due) {
             }));
         }
         if (phase) item.unit = relative ? "° re Ref" : "°";
-        else if (item.id === "magnitude" && relative) item.unit = mode === "ratio" ? "× Ref" : "dB re Ref";
+        else if (item.id === "magnitude" && relative) item.unit = linear ? "× Ref" : "dB re Ref";
         const linearMag = linear && item.id === "magnitude" && !relative;
         const limited = item.id === "magnitude" && !relative && !!limits;  // limit lines on the magnitude
         let yScale = 1;  // the y axis's unit in its base unit: the group delay's ms or µs in seconds
@@ -2252,7 +2252,6 @@ el("smooth")?.addEventListener("change", redraw);
 el("mag-scale")?.addEventListener("change", redraw);
 el("loop").addEventListener("change", displayResult);
 el("polar-range").addEventListener("change", () => { polarZoom.reset(); requestDraw("polar"); });
-el("compare").addEventListener("change", () => { renderHistory(); redraw(); });  // the note line says the Ref's range
 // the measurement history's buttons (Section 30.6): each acts on the measurement picked last
 el("hist-del").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.remove(e.id); });
 el("hist-ref").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.toggleRef(e.id); });

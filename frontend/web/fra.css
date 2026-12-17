@@ -84,4 +84,3 @@
 .fra-hist-tags { flex: none; white-space: nowrap; color: var(--text2); }
 .fra-hist-tags .fra-hist-ref { color: var(--text); font-weight: 600; }
 .fra-history-buttons { flex-wrap: wrap; }
-.fra-history-form { margin-top: 6px; }

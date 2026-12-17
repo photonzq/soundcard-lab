@@ -1091,7 +1091,8 @@ process.exitCode = failed.length ? 1 : 0;
               rowsNow()[0].textContent.includes("✓") && rowsNow()[0].innerHTML.includes("var(--ch") ? 1 : 0, 1, 0);
         check("history: the row picked last is outlined (1 = yes)", rowsNow()[0].className.includes("picked") ? 1 : 0, 1, 0);
         check("history: Save norm. off without a reference (1 = disabled)", $("hist-save-rel").disabled ? 1 : 0, 1, 0);
-        check("history: Relative to Ref off without a reference (1 = disabled)", $("compare").disabled ? 1 : 0, 1, 0);
+        check("the list Relative to Ref is gone: Ref and Scale take its place (1 = not in the page)",
+              html.includes('id="fra-compare"') ? 0 : 1, 1, 0);
         // a click on run 21 hides it, another shows it and picks it last; Ref marks it
         const click21 = () => rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");
         click21();
@@ -1106,7 +1107,6 @@ process.exitCode = failed.length ? 1 : 0;
         $("hist-ref").dispatch("click");
         check("history: Ref marks the measurement picked last (1 = run 21's row says Ref)",
               rowText(idOf(21)).endsWith("Ref") ? 1 : 0, 1, 0);
-        check("history: Relative to Ref on with a reference (1 = enabled)", $("compare").disabled ? 0 : 1, 1, 0);
         check("history: Save norm. off while the reference is picked last (1 = disabled)",
               $("hist-save-rel").disabled ? 1 : 0, 1, 0);
         // run 22 picked last again: Difference and Ratio at the cursor, both shown, named by their runs
@@ -1114,22 +1114,30 @@ process.exitCode = failed.length ? 1 : 0;
         row22().dispatch("click");
         row22().dispatch("click");
         check("history: run 22 picked last again", lastRun(), 22, 0);
-        const at = (mode, id) => {
-            $("compare").value = mode;
-            $("compare").dispatch("change");
+        // with a measurement marked Ref the plots are relative to it, the magnitude's Scale choosing dB re Ref or
+        // x Ref (plan Section 51.7)
+        const at = (scale, id) => {
+            $("mag-scale").value = scale;
+            $("mag-scale").dispatch("change");
             run("cursor = 2; redraw()");
             return $(id + "-cursor").textContent;
         };
-        const md = at("difference", "magnitude"), pd = at("difference", "phase");
-        check("Difference: the reference covers both, no warning on the note line (1 = none)",
+        const md = at("db", "magnitude"), pd = at("db", "phase");
+        check("Ref marked: the reference covers both, no warning on the note line (1 = none)",
               $("history-note").className.includes("status-warning") ? 0 : 1, 1, 0);
         const [n21, n22] = [noOf(21), noOf(22)];
-        checkText("Difference: each shown measurement's magnitude re the reference", md, `1000.0 Hz, #${n21} 0.00, #${n22} 1.00 dB re Ref`);
-        checkText("Difference: the phase re the reference", pd, `1000.0 Hz, #${n21} 0.00, #${n22} -5.00 ° re Ref`);
-        const mr = at("ratio", "magnitude");
-        checkText("Ratio: 10^(1/20) = 1.12 times the reference", mr, `1000.0 Hz, #${n21} 1.00, #${n22} 1.12 × Ref`);
-        const mo = at("off", "magnitude");
-        checkText("Off: each measurement as measured", mo, `1000.0 Hz, #${n21} 0.00, #${n22} 1.00 dB`);
+        checkText("Ref marked, Scale dB: each shown measurement's magnitude in dB re the reference", md,
+                  `1000.0 Hz, #${n21} 0.00, #${n22} 1.00 dB re Ref`);
+        checkText("Ref marked: the phase re the reference", pd, `1000.0 Hz, #${n21} 0.00, #${n22} -5.00 ° re Ref`);
+        const mr = at("lin", "magnitude");
+        checkText("Ref marked, Scale Linear: 10^(1/20) = 1.12 times the reference", mr,
+                  `1000.0 Hz, #${n21} 1.00, #${n22} 1.12 × Ref`);
+        $("mag-scale").value = "db";
+        $("mag-scale").dispatch("change");
+        run(`FraHistory.toggleRef(${idOf(21)})`);  // Ref unmarked, as Ref again on run 21 does
+        const mo = at("db", "magnitude");
+        checkText("Ref unmarked: each measurement as measured", mo, `1000.0 Hz, #${n21} 0.00, #${n22} 1.00 dB`);
+        run(`FraHistory.toggleRef(${idOf(21)})`);  // marked again for the checks that follow
         // Save and Save norm.: the files' names and contents
         let blob = null;
         const made = [];
@@ -1169,13 +1177,10 @@ process.exitCode = failed.length ? 1 : 0;
         check("numbering: after the newest was deleted, the next measurement takes its number again",
               run("FraHistory.last().no"), no24, 0);
         $("hist-del").dispatch("click");
-        // the reference deleted: Off again, Relative to Ref disabled
+        // the reference deleted: the plots as measured again
         rowsNow().find(b => b.dataset.id === String(idOf(21))).dispatch("click");  // hidden by run 24: shown, picked
         $("hist-del").dispatch("click");
         check("Delete of the reference: no reference left (1 = none)", run("FraHistory.ref() === null") ? 1 : 0, 1, 0);
-        check("  Relative to Ref disabled again (1 = disabled)", $("compare").disabled ? 1 : 0, 1, 0);
-        $("compare").value = "off";
-        $("compare").dispatch("change");
         // the response the old Store kept moves into the history once, as a measurement marked Ref
         run(`memory.set(STORED_KEY, {run: 7, method: "stepped", f: [100, 1000], db: [0, -1], deg: [0, -10]}); migrateStored(FraHistory)`);
         check("the old Store's response in the history, marked Ref (1 = yes)",
@@ -1184,25 +1189,22 @@ process.exitCode = failed.length ? 1 : 0;
         check("  and taken from where Store kept it (1 = gone)", store["scm-ui:/fra:stored"] === undefined ? 1 : 0, 1, 0);
         checkText("  its result line", $("result-info").textContent,
                   `Measurement ${run("FraHistory.ref().no")} · kept by Store before the history: gain and phase of H1 only`);
-        // a reference covering less than a measurement shown (the user's choice): with Relative to Ref on, the note
+        // a reference covering less than a measurement shown (the user's choice): with a reference marked, the note
         // line says the reference's range in the caution colour; the measurement spans 100 Hz to 10 kHz, the reference
         // 100 Hz to 1 kHz
         deliver(res(926, [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]));
-        const [refNo, no926] = [run("FraHistory.ref().no"), run("FraHistory.last().no")];
-        $("compare").value = "difference";
-        $("compare").dispatch("change");
+        const [refNo, no926, refId] = [run("FraHistory.ref().no"), run("FraHistory.last().no"), run("FraHistory.ref().id")];
         checkText("Ref's range: the note line says it", $("history-note").textContent,
                   `Ref #${refNo} covers only 100 Hz to 1 kHz`);
         check("  in the caution colour (1 = yes)", $("history-note").className.includes("status-warning") ? 1 : 0, 1, 0);
         check("  its title names the measurement and where it has no value (1 = yes)",
               $("history-note").title.includes(`above 1 kHz for #${no926}.`) ? 1 : 0, 1, 0);
-        $("compare").value = "off";
-        $("compare").dispatch("change");
-        check("  Off: the note line counts the list again (1 = yes)",
+        run(`FraHistory.toggleRef(${refId})`);  // Ref unmarked
+        check("  Ref unmarked: the note line counts the list again (1 = yes)",
               /^\d+ measurements?, \d+ shown/.test($("history-note").textContent) ? 1 : 0, 1, 0);
         check("  in the plain colour (1 = yes)", $("history-note").className.includes("status-warning") ? 0 : 1, 1, 0);
         $("hist-del").dispatch("click");  // run 926 gone
-        run("FraHistory.remove(FraHistory.ref().id)");
+        run(`FraHistory.remove(${refId})`);
         onlyNewest();
 
         // Nyquist: -0.5 at 1 kHz is the nearest approach to -1, at 0.5, a sensitivity peak of 6.02 dB

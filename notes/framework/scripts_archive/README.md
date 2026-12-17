@@ -1382,3 +1382,11 @@ the repository root as their argument unless a row says otherwise.
 | `impedance_custom_type/edit_live_sweep.py` | The device's sweep drawn as it measures: the FRA part passes partial results of the Impedance page's runs on (`fra.cpp`), one function builds `impedance_result` for a complete sweep and for the points so far (`impedance.cpp`, `impedance_on_fra_partial`), the page draws a partial sweep on the band set with Save, ZMA, Clear and T/S waiting, and the checks (`impedance_check.cpp` part 7, `impedance_page_check.js`); `impedance_plan.md` Section 9.6. Run from the repository root. | Historical |
 | `impedance_custom_type/section9_6.md` | The text of `impedance_plan.md` Section 9.6, as inserted. | Plan |
 | `impedance_custom_type/notes_live_sweep.py` | Inserts Section 9.6, the row of `interfaces.md` and these rows. Run from the repository root. | Historical |
+
+## The FRA page's Relative to Ref list removed (`fra_relative_scale/`, plan Section 51.7)
+
+| Script | What it did | Status |
+|---|---|---|
+| `fra_relative_scale/edit_fra_relative_scale.py` | The list Relative to Ref removed from the FRA page (`fra.html`, `fra.css`, `fra.js`): a marked Ref turns the relative view on, the magnitude's Scale chooses dB re Ref or × Ref; the Measurements, Limits and Group delay tips in `frontend_edits/info_tips_texts_fra.py`, then written by `info_tips_apply.py --only`; the checks in `fra_page_check.js` rewritten for the mark and Scale with their values kept. Run from the repository root. | Historical |
+| `fra_relative_scale/notes_fra_relative_scale.py` | The paragraph closing plan Section 51.7, the FRA page's paragraphs of `interfaces.md` Section 30, and these rows. Run from the repository root. | Historical |
+| `fra_relative_scale/rewrap_iface_30.py` | Rewrapped at 120 columns the paragraphs of `interfaces.md` Section 30 that the notes' replacements left with longer lines, inline mathematics kept on one line. Run from the repository root. | Historical |
