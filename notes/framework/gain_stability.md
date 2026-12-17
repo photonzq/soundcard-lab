@@ -626,10 +626,23 @@ which `.gitignore` keeps out of the repository. The scripts that explored the re
 **The lock-in record.** `lockin_stream-20261216-211428.csv` holds 348 130 frames, 34 813 s (9.67 h) without a gap,
 from 109.0 to 34 921.9 s of the lock-in stream. The capture ran at 192 kHz. Demodulators 1 and 2 read inputs 1 and 2
 at 1000 Hz with the same filter as the first record: four sections, $\tau = 0.1$ s, a noise bandwidth of 0.757 Hz.
-The Calibration page's compensation was off. The levels are $R_1 = 0.272262$ FS rms ($-11.30$ dBFS) and
-$R_2 = 0.465052$ FS rms ($-6.65$ dBFS), so $\rho = R_1/R_2 = 0.585444$. In the 11.6 h record $\rho$ was 0.640219, so at
-least one input's gain or the output's level differs between the two records. The file records neither, nor the
-wiring.
+The Calibration page's compensation was off.
+
+**The wiring and the levels.** The wiring was the first record's, as far as it was described: line output 1 to input
+1's line input, and input 2 through its XLR connector, unbalanced, into the microphone preamplifier. The levels are
+$R_1 = 0.272262$ FS rms ($-8.29$ dBFS) and $R_2 = 0.465052$ FS rms ($-3.64$ dBFS), with a full-scale sine at 0 dBFS,
+so $\rho = R_1/R_2 = 0.585444$ against 0.640219 in the 11.6 h record. Input 1's level is
+$20\log_{10}(0.272262/0.284737) = -0.389$ dB below the first record's and input 2's
+$20\log_{10}(0.465052/0.444749) = +0.388$ dB above it. The ratio therefore changed by $-0.777$ dB, while the product
+$R_1 R_2$ changed by only $-162$ ppm, 0.126616 against 0.126636
+(`scripts_archive/lockin_temperature/compare_record_levels.py`).
+
+A change of the output's level moves both levels the same way, and a turn of one gain knob moves one of them. Equal
+and opposite changes are what an exchange of the output's two legs between the inputs gives. With leg amplitudes $A$
+and $B$ and input gains $g_1$ and $g_2$, the levels go from $g_1 A$ and $g_2 B$ to $g_1 B$ and $g_2 A$: each changes
+by $B/A$ or $A/B$, and the product not at all. Here that would mean legs differing by 0.39 dB, 4.6 % in amplitude.
+Two separate changes that happen to cancel in the product would look the same. The file records neither the knobs'
+positions nor which leg fed which input.
 
 **The clock.** The lock-in's file carries only the stream's time. Its name carries 21:14:28, the time the page saved
 it, which is taken as the time of the last frame. The record then runs from 11:34:15 to 21:14:28.
@@ -822,6 +835,9 @@ levels did not. What happened at 20:20 is not recorded.
   whether the steady fall is the interface warming up.
 - **The step at 20:20.** A note of what happened in the room, or a repeat, would tell whether a draught, a touch or a
   change of the output caused the shared step.
+- **The change of the levels between the records.** Noting the gain knobs' positions and which leg of the output
+  feeds which input, or reading each leg alone on the same input, would show whether the ratio's change of
+  $-0.777$ dB is a turn of a knob or an exchange of unequal legs.
 - **The humidity**, which the logger also recorded (37.8 to 52.1 % over its log), is not analysed here.
 
 ## References

@@ -266,7 +266,8 @@ def main():
         x, y = demods[n]
         r, th = np.hypot(x, y), np.arctan2(y, x)
         levels[n] = float(np.nanmean(r))
-        say(f"  demodulator {n} ({names[i]}): level {levels[n]:.6f} FS rms ({20 * math.log10(levels[n]):.2f} dBFS "
+        dbfs = 20 * math.log10(levels[n] * math.sqrt(2))  # a full-scale sine at 0 dBFS (gain_stability.md, Section 1)
+        say(f"  demodulator {n} ({names[i]}): level {levels[n]:.6f} FS rms ({dbfs:.2f} dBFS "
             f"for a full-scale sine at 0 dBFS), phase mean {np.nanmean(th) * 1e6:+.2f} urad")
         q[f"{names[i]} level"] = ((interval_means(t, r, ts, step_s) / levels[n] - 1) * 1e6, "ppm",
                                   INPUT_COLORS[i % 5], "level", n)
