@@ -4406,6 +4406,60 @@ guard of $h$ bins to come within 0.02 dB. Noise, SNR and THD+N next to a strong 
 window whose ends do not step, HFT144D (the default) or the 7-term window, and the levels of the lines, where a flat
 top's flatness matters, with a flat top (`frontend/checks/processing_checks.py`).
 
+### 18.1 The J-test reading
+
+The Measurements panel reads Dunn's J-test (framework_plan.md, Sections 48.3 and 87) in each channel's averaged
+spectrum while the user has it on. It is off by default, and it does not check that the J-test plays: the pattern may
+come from the Generator page or from another source, so the page asks for it and warns, and the gateway reads what the
+spectrum holds.
+
+**Settings.** The main page's `measure` settings carry two more fields, sent with the others in
+`{type: "measure", ...}` and kept in the state:
+
+| Field | Values | Default | Meaning |
+|---|---|---|---|
+| `jtest` | 0, 16, 24 | 0 | Off, or the word length of the pattern, which sets the lines' expected levels; any other value leaves the setting as it was |
+| `jtest_margin_db` | any finite number | 10 | How far, in dB, a line must stand above the floor beside it to count |
+
+**The readout.** While `jtest` is 16 or 24, each channel's spectrum measurements carry `jtest` (`null` when the
+spectrum holds no tone):
+
+| Field | Meaning |
+|---|---|
+| `bits`, `margin_db` | The settings it was read with |
+| `tone_hz`, `tone_dbfs` | The tone $f_t$: the largest line above DC's lobe, the power-weighted centre of its main lobe, and its level |
+| `rate_hz` | $4 f_t$, the rate the pattern was played at, which the lines follow whatever the input's rate |
+| `lines` | 16 objects for $k = 1, 3, 35, 37, \ldots, 61$: `k`; `freq_hz`, $k f_t/48$; `dbc`, the main lobe's power over the tone's, `null` where the lobe leaves the spectrum or lies within $2h$ bins of the tone's or another odd line's centre; `expected_dbc`, Eq. (187) less the tone's level; `floor_dbc`; `above`; `jitter_lo_s` and `jitter_hi_s`, the bounds of Eq. (326) of the plan in seconds peak to peak, `jitter_lo_s` `null` for a line within the floor |
+| `jitter_s` | The largest `jitter_lo_s` over the lines above the floor, `null` when none is: the least jitter the lines prove |
+| `bound_s` | The largest `jitter_hi_s` over the lines read: the most jitter the lines allow |
+
+A line's power $M$ is read as the products of the intermodulation are (Section 18): the sum of $P_k$ over its main
+lobe of $2h + 1$ bins divided by the window's noise bandwidth $B$ in bins. Its floor $F$ is the median $P_k$ of the
+bins from the odd line $k - 2$ to $k + 2$ outside every odd line's and the tone's lobe and a guard of $h$ bins
+($2h$ bins from each centre), times $(2h + 1)/B$: the power the floor puts in a line's lobe. The median reads up to
+1.6 dB below the mean bin for a single FFT frame ($\ln 2$ for an exponential distribution) and approaches it as frames
+are averaged. A line counts (`above`) when $M > 10^{\mathrm{margin}/10} F$. The band from `f_lo` to `f_hi` does not
+limit the reading: the lines lie where the pattern puts them, up to the input's $f_s/2$.
+
+**The page.** The settings box has the list J-test (Off, 16-bit pattern, 24-bit pattern) and, while it is on, Floor
+margin (dB) and the button Set for the J-test, which sets the spectrum to 65 536 points or more, the 7-term
+Blackman-Harris window and a linear average until stopped, as the spectrum's own lists would. The box's summary adds
+", J-test 24 bit". A line under the source line, in a room of four lines whatever it says (index.css), asks in the
+caution colour for the pattern until a source plays the preset ("Load the J-test pattern to use this reading:
+Generator page, arbitrary waveform, preset J-test, 24 bit; or play it from another source."); then it names the source
+and, in the caution colour, what keeps the words from the converter unchanged: a reading set for the other word
+length, a shared output, an output with shorter words. The spectrum table adds the rows J-test tone (Hz), J-test
+jitter, at least (ps) (`jitter_s`, or "<" and `bound_s` when no line counts), J-test lines above the floor, and one row
+per line, J-test line k = 1 (dBc) to k = 61, each with its frequency, expected level and floor in its tooltip. The
+Measurements CSV (Save CSV) has the same rows, the jitter in seconds, and the two settings in its `band` line.
+
+**Checks.** `gateway/checks/main_check.cpp` (`check_jtest`) runs the presets `jtest16` and `jtest24` at 48 kHz through
+the gateway's own spectrum (65 536 points, the 7-term Blackman-Harris window): every line within $10^{-6}$ dB of
+Eq. (187) and the lower bounds 0 without noise; white noise at 120 dB below a full-scale sine puts line 47's floor
+within 0.05 dB of $(2h + 1)\,\sigma^2/(N/2)$ and leaves lines 35 to 61 within it, with no jitter claimed; a timing
+jitter of 168 ps peak to peak at 750 Hz is held between the bounds of lines 45 and 51, and the summary reads 167.9 ps.
+`frontend/checks/page_logic_check.js` checks the messages sent, the four messages and the rows.
+
 ## 19. The meters
 
 A meter tells how large a signal is over time rather than over the span of one trace: the true rms value of every

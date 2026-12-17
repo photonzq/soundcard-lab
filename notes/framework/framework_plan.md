@@ -18748,8 +18748,8 @@ a jitter with Eq. (188) by hand. A reading would mark the lines the J-test must 
 Eq. (187) gives it, say which lines stand above or below the input's floor, and turn what stands above the expected
 level into a jitter. This section sets out what such a reading needs to know (Section 87.1), what the spectrum can
 resolve, which turns out to be set by the input's noise rather than by the window (Section 87.2), how each line becomes
-a jitter (Section 87.3), where the reading belongs (Section 87.4), and the choices left to the user (Section 87.5).
-Nothing is built. The numbers come from `scripts_archive/jtest_reading/jtest_numbers.py` and the figures from
+a jitter (Section 87.3), where the reading belongs (Section 87.4), and the choices left to the user (Section 87.5);
+Section 87.6 records the user's choices and what was built from them. The numbers come from `scripts_archive/jtest_reading/jtest_numbers.py` and the figures from
 `scripts_archive/fig_jtest_reading.py`.
 
 ### 87.1 What the reading has to know about the stimulus
@@ -18929,3 +18929,66 @@ it into sound.*
 | 5. The spectrum's setup | A "set for the J-test" action (65 536 points or more, the 7-term window, a linear average); advice in the reading only | One click, which changes the spectrum the user had; nothing changed behind the user's back |
 | 6. Sidebands unrelated to the J-test | Also the largest sideband within the band at any other offset, as a jitter by Eq. (188); the J-test's lines only | Shows a converter's other jitter (mains, its PLL); keeps the reading to what the J-test provokes |
 | 7. A stimulus that is not exact | Read and warn (shared output, short word length, level not 0 dB, a filter, another source, a limit below 0 dBFS); refuse to read | The lines of what did arrive, labelled; no reading until the conditions hold |
+
+### 87.6 What was built: the reading among the main page's measurements, turned on by the user
+
+The user chose design A, the reading among the main page's measurements (Table 207), with the choices of Table 209,
+and asked that it be turned on by the user, since it is useful only with the pattern loaded, and that the page say
+clearly that the pattern must be loaded without enforcing it. The contract is `interfaces.md`, Section 18.1.
+
+*Table 209. The choices of Table 208 as the user made them.*
+
+| Decision | Choice | As built |
+|---|---|---|
+| 1. Where | Among the main page's measurements | The gateway's `meas_jtest` beside `meas_intermod`; the rows in the Measurements panel's spectrum table |
+| 2. Which lines | Stereophile's band and $k = 1, 3$ | 16 lines, $k = 1, 3, 35, 37, \ldots, 61$ |
+| 3. When it runs | When the user chooses it | The list J-test: Off, 16-bit pattern, 24-bit pattern (the word length sets $E_j$) |
+| 4. The jitter shown | A single figure, the largest lower end | J-test jitter, at least; "<" and the largest upper end when no line counts |
+| 5. The spectrum's setup | A "set for the J-test" action | The button Set for the J-test |
+| 6. Sidebands unrelated to the J-test | The J-test's lines only | Nothing else is read |
+| 7. A stimulus that is not exact | Read and warn | A message asks for the pattern until a source plays it, then warns of a shared output or short words |
+| The floor's margin (not in Table 208) | A field the user sets | Floor margin (dB), 10 dB at first |
+
+**The noise in a line's lobe widens Eq. (325).** Eq. (325) treats $M_j$ as the J-test's line and the sideband alone,
+but the floor's noise falls into the same lobe. The noise adds to the line as one more vector of unknown phase, and a
+line that counts may still hold noise up to the floor and the margin, as an amplitude relative to the tone,
+$f_{a,j} = \sqrt{10^{\mathrm{margin}/10} F_j}$ with $F_j$ the floor's power in a lobe over the tone's. The bounds taken
+are therefore
+
+$$
+\max\!\left(0,\ \lvert M_j - E_j \rvert - f_{a,j}\right) \le S_j \le M_j + E_j + f_{a,j},
+\qquad J = \frac{4 S_j}{\omega_i}.
+\tag{326}
+$$
+
+The check that called for it is the 24-bit J-test at 48 kHz under white noise 120 dB below a full-scale sine
+(`check_jtest` in `gateway/checks/main_check.cpp`, 65 536 points, the 7-term window, 32 frames), which holds no
+jitter. Its line $k = 1$ read $M_1 = -138.992$ dBc against $E_1 = -139.386$ dBc and a floor $F_1 = -150.341$ dBc, so
+it stands $-138.992 + 150.341 = 11.35$ dB above the floor and counts at the margin of 10 dB. As amplitudes,
+$M_1 = 10^{-138.992/20} = 1.1231 \times 10^{-7}$ and $E_1 = 10^{-139.386/20} = 1.0732 \times 10^{-7}$, so
+$\lvert M_1 - E_1 \rvert = 4.98 \times 10^{-9}$. Eq. (325) alone gives the lower bound
+$J = 4 \times 4.98 \times 10^{-9} / (2\pi \times 12\,000) = 0.264$ ps, a jitter the signal does not hold. With the
+noise term, $f_{a,1} = \sqrt{10^{10/10} \times 10^{-150.341/10}} = 9.615 \times 10^{-8}$, and
+$\max(0,\ 4.98 \times 10^{-9} - 9.615 \times 10^{-8}) = 0$: no jitter is claimed, and the upper bound is
+$J = 4 \times (1.1231 + 1.0732 + 0.9615) \times 10^{-7} / (2\pi \times 12\,000) = 16.75$ ps. The line $k = 3$
+($M_3 = -145.938$ dBc, 4.46 dB above its floor of $-150.397$ dBc) does not count, and lines 35 to 61 lie within the
+floor, as Section 87.2 predicts for a 24-bit J-test on a converter of 120 dB.
+
+**What the checks found.** Without noise, every line of both presets read within $1.0 \times 10^{-10}$ dB (16 bit)
+and $2.3 \times 10^{-8}$ dB (24 bit) of Eq. (187), the tone at $-3.0103$ dBFS and the rate at 48 000 Hz within
+$1.5 \times 10^{-11}$ Hz, and the summary 0 ps. Under the noise, line 47's floor read $-150.43$ dBc against
+$10\log_{10}\!\left((2h + 1)\,\sigma^2/(N/2)/0.25\right) = -150.38$ dBc for $h = 7$, $\sigma = 10^{-120/20}/\sqrt{2}$
+and $N = 65\,536$. A timing jitter of $J = 4 \times 10^{-110/20}/(2\pi \times 12\,000) = 167.8$ ps peak to peak at
+750 Hz ($3 f_s/192$), whose sidebands stand at $-110$ dBc on the 16-bit lines 45 and 51 ($-123.49$ and $-124.34$ dBc),
+lay between the bounds of both lines within 0.2 %, and the summary read 167.9 ps: the sidebands are in phase with the
+lines here, so $\lvert M_j - E_j \rvert$ equals $S_j$, and the lobe sum's accuracy of about 0.01 dB (0.12 % in
+amplitude) sets the difference.
+
+**The page.** The settings box holds the list, Floor margin and Set for the J-test; the request for the pattern, and
+once a source plays it the source and the warnings, stand under the source line in a room of four lines, which the
+panel's width at 1600 pixels holds without cutting (looked at in a headless Edge,
+`scripts_archive/jtest_reading/render_jtest_panel.py`).
+
+**Not built.** The markers on the spectrum at the J-test's lines (Figure 227's design) and a run with a converter
+under test. The reading does not check the pattern's level, a filter on the source or another source on the same
+outputs (Section 87.1); it warns only of the word length and the output's mode and format.
