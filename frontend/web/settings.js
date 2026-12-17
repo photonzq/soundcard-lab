@@ -1,7 +1,8 @@
 // The Settings dialog behind the header's gear (notes/framework/interfaces.md, Section 9.7), the same on every page, in
-// three sections: the audio interface (the input's and the output's device, mode and rate, Refresh the device list, and
-// Open or Reopen for a stream that is not open or whose device was lost), the display settings (display.js), and Shut
-// down. The interface's controls live here alone: the main page's Input and Output panels and the Generator page's
+// four sections: the audio interface (the input's and the output's device, mode and rate, Refresh the device list, and
+// Open or Reopen for a stream that is not open or whose device was lost), the presets (save, list, load and delete,
+// with the load window and the report window; framework_plan.md, Sections 86.8 to 86.16), the display settings
+// (display.js), and Shut down. The interface's controls live here alone: the main page's Input and Output panels and the Generator page's
 // Output panel show the streams but no longer choose them (framework_plan.md, Section 78).
 //
 // Loaded on every page after display.js and before the page's own script, which may register what reopening the input
@@ -107,6 +108,31 @@
             '<button type="button" id="out-reopen" disabled>Open output</button></div>' +
             '<p id="dev-reply" class="small msg-line"></p>' +
             '<p id="dev-refresh-note" class="small msg-line"></p>' +
+            '<h3>Presets' + info("set-presets-about",
+                "A preset is a file of the settings that decide what is measured: the audio interface by its name " +
+                "and mode, the input's controls and filter, the Generator, the scope, the spectrum with its views, " +
+                "the spectrogram, the measurements, the lock-in, the meters, the FRA, the sweeps and the impedance. " +
+                "It leaves out paths, the plots' layout, the calibration and the recording options. Save preset " +
+                "writes one into the data folder's presets folder, under the name given; Download the current " +
+                "settings gives the same file through the browser without saving it. Every snapshot saves one in its " +
+                "folder too, and the list holds both. Load opens the one chosen, From a file one from this computer: " +
+                "a window then lists its sections, each ticked, and loads those left ticked. What the interface in " +
+                "use cannot take (a device not present, a frequency at or above half the rate, an input or output " +
+                "it lacks) is skipped and listed in a report, also written in the gateway's and the browser's " +
+                "console. A file written by hand may hold only some sections, and a paths section that names the " +
+                "data folder, a calibration, an impedance set or the files of the Generator's tables.") + '</h3>' +
+            '<div class="form settings-form">' +
+            '<label for="pre-name">Name</label><input id="pre-name" type="text" placeholder="preset-date-time">' +
+            '<label for="pre-note">Note</label><input id="pre-note" type="text">' +
+            '</div>' +
+            '<div class="buttons"><button type="button" id="pre-save">Save preset</button>' +
+            '<a id="pre-download" href="/api/preset/current.json" download>Download the current settings</a></div>' +
+            '<div class="form settings-form"><label for="pre-list">Saved</label><select id="pre-list"></select></div>' +
+            '<div class="buttons"><button type="button" id="pre-load" disabled>Load&hellip;</button>' +
+            '<button type="button" id="pre-file-open">From a file&hellip;</button>' +
+            '<input type="file" id="pre-file" accept=".json,application/json" hidden>' +
+            '<button type="button" id="pre-delete" disabled>Delete&hellip;</button></div>' +
+            '<p id="pre-reply" class="small msg-line"></p>' +
             (D ? '<h3>Display' + info("hdr-display-about",
                 "Plot redraws limits how often each page draws its plots, to lower the processor's load: Automatic " +
                 "draws at most once per screen refresh, and 30, 20, 15 or 10 frames/s at most that often. The " +
@@ -125,6 +151,20 @@
             '<div class="buttons"><button type="button" id="shutdown">Shut down&hellip;</button></div>' +
             '<p id="shutdown-msg" class="small msg-line"></p>' +
             '<div class="buttons dialog-buttons"><button id="hdr-settings-close" type="button">Close</button></div>' +
+            '</dialog>' +
+            // the load window and the report window (framework_plan.md, Section 86.13): not modal, Close or Escape
+            '<dialog id="pre-load-dialog" class="floating settings-dialog" aria-labelledby="pre-load-title">' +
+            '<h2><span id="pre-load-title">Load preset</span></h2>' +
+            '<p id="pre-load-about" class="small"></p>' +
+            '<div id="pre-sections" class="form settings-form"></div>' +
+            '<p id="pre-load-line" class="small msg-line"></p>' +
+            '<div class="buttons dialog-buttons"><button type="button" id="pre-go" class="button-primary">Load</button>' +
+            '<button type="button" id="pre-load-close">Close</button></div>' +
+            '</dialog>' +
+            '<dialog id="pre-report" class="floating settings-dialog" aria-labelledby="pre-report-title">' +
+            '<h2><span id="pre-report-title">Preset loaded</span></h2>' +
+            '<div id="pre-report-list" class="small"></div>' +
+            '<div class="buttons dialog-buttons"><button type="button" id="pre-report-close">Close</button></div>' +
             '</dialog>');
     }
 
@@ -444,6 +484,201 @@
         }
     });
 
+    // ---- presets (framework_plan.md, Sections 86.8 to 86.16; interfaces.md, Section 36) ----------------------------
+    // Save writes the current settings into the data folder's presets folder ({type: "preset", action: "save"}); the
+    // list holds those and every snapshot's preset (GET /api/presets); Load and From a file open the load window, whose
+    // ticked sections go to the gateway ({type: "preset", action: "load"}), which loads them and answers this page
+    // with preset_report (header.js passes it here). The report is written in the browser's console too.
+    const SECTION_LABELS = {paths: "Paths", audio_interface: "Audio interface", input_controls: "Input controls",
+        input_filter: "Input filter", generator: "Generator", scope: "Scope", spectrum: "Spectrum",
+        spectrogram: "Spectrogram", measurements: "Measurements", lockin: "Lock-in", meters: "Meters", fra: "FRA",
+        sweeps: "Sweeps", impedance: "Impedance"};
+    const SECTION_ORDER = Object.keys(SECTION_LABELS);
+    let presetItems = [];
+    let presetSaving = null;     // the name of the last Save, so that a second Save of it replaces the file
+    let presetShown = "";        // the reply last shown, so that a new one refreshes the list
+    let loadSource = null;       // what the load window loads: {file} from the list, or {preset} from a file
+    let loadKeys = [];           // the sections the load window lists
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+    const presetLine = (text, level) => {
+        const line = $("pre-reply");
+        if (!line) return;
+        put(line, "textContent", text);
+        put(line, "title", text);
+        put(line, "className", "small msg-line" + (level === "error" ? " status-error" : level === "warning" ?
+            " status-warning" : ""));
+    };
+
+    async function refreshPresets() {
+        const list = $("pre-list");
+        if (!list || typeof fetch !== "function") return;
+        try {
+            const r = await fetch("/api/presets", {cache: "no-store"});
+            presetItems = r.ok ? ((await r.json()).items || []) : [];
+        } catch (_) {
+            presetItems = [];
+        }
+        const keep = list.value;
+        list.innerHTML = "";
+        for (const it of presetItems) {
+            const when = (it.saved_utc || "").replace("T", " ").replace("Z", " UTC");
+            const o = new Option((it.source === "snapshot" ? "Snapshot: " : "") + (it.name || it.file) +
+                                 (when ? "  ·  " + when : ""), it.file);
+            o.title = [it.file, it.note].filter(Boolean).join(" · ");
+            list.add(o);
+        }
+        if (keep && presetItems.some(it => it.file === keep)) list.value = keep;
+        presetButtons();
+    }
+    function presetButtons() {
+        const list = $("pre-list");
+        const item = presetItems.find(it => it.file === (list ? list.value : ""));
+        put($("pre-load"), "disabled", !item);
+        put($("pre-delete"), "disabled", !item || item.source !== "preset");  // a snapshot's preset goes with it
+    }
+
+    // The gateway's reply to this page's Save, Delete or Load: on the line under the buttons; a new one refreshes the
+    // list, which a Save or a Delete changed.
+    function showPresets(m) {
+        const p = m && m.presets;
+        if (!p) return;
+        const text = mine(m, "presets.message") ? (p.message || "") : "";
+        if (text !== presetShown) {
+            presetShown = text;
+            presetLine(text, p.level);
+            if (/^(Saved|Deleted)/.test(text)) refreshPresets();
+            // a load refused before it started sends no report: its reason shows in the load window, whose Load is on
+            // again
+            if (/^(Not loaded|A preset is loading)/.test(text) && $("pre-load-dialog")?.open) {
+                put($("pre-load-line"), "textContent", text);
+                put($("pre-go"), "disabled", false);
+            }
+            // the step under way while the load runs ("Loading NAME: Audio interface…")
+            if (p.loading && /^Loading /.test(text) && $("pre-load-dialog")?.open)
+                put($("pre-load-line"), "textContent", text);
+        }
+    }
+
+    const sectionSummary = (key, s) => {
+        if (key === "lockin" && Array.isArray(s.demods)) {
+            const on = s.demods.filter(d => d && d.on).length;
+            return `${on} demodulator${on === 1 ? "" : "s"} on`;
+        }
+        if (key === "generator" && s.signals && typeof s.signals === "object") {
+            const all = Object.values(s.signals), on = all.filter(x => x && x.on).length;
+            return `${all.length} row${all.length === 1 ? "" : "s"}, ${on} on`;
+        }
+        if (key === "audio_interface") return [s.input && s.input.name, s.output && s.output.name].filter(Boolean)
+            .join(", ");
+        if (key === "meters" && Array.isArray(s.panels)) return `${s.panels.length} panels`;
+        return "";
+    };
+
+    // The load window for a preset: its name, note, time and program, then one ticked box per section it holds, and
+    // under the Generator's "Start the outputs as saved", ticked.
+    function openLoad(p, source) {
+        const box = $("pre-sections"), w = $("pre-load-dialog");
+        if (!box || !w) return;
+        loadSource = source;
+        const about = [p.name, p.note, p.saved_utc && "saved " + p.saved_utc, p.program && "by " + p.program]
+            .filter(Boolean).join(" · ");
+        put($("pre-load-about"), "textContent", about);
+        // a key this program does not know is listed too, by its own name, and the gateway reports it skipped; a key no
+        // element id can take is left out of the window
+        const keys = Object.keys(p.sections && typeof p.sections === "object" ? p.sections : {})
+            .filter(k => /^\w+$/.test(k)).sort((a, b) =>
+                (SECTION_ORDER.indexOf(a) + 1 || 99) - (SECTION_ORDER.indexOf(b) + 1 || 99));
+        loadKeys = keys;
+        box.innerHTML = "";
+        for (const k of keys) {
+            const id = "pre-sec-" + k;
+            const sum = sectionSummary(k, p.sections[k] || {});
+            box.insertAdjacentHTML("beforeend", `<label for="${id}">${SECTION_LABELS[k] || k}</label>` +
+                `<span><input type="checkbox" id="${id}" checked>` +
+                (sum ? ` <span class="small">${esc(sum)}</span>` : "") + "</span>");
+            if (k === "generator")
+                box.insertAdjacentHTML("beforeend", '<span></span><span><label><input type="checkbox" ' +
+                    'id="pre-start" checked> Start the outputs as saved</label></span>');
+        }
+        $("pre-sec-generator")?.addEventListener("change", () => {
+            put($("pre-start"), "disabled", !$("pre-sec-generator").checked);
+        });
+        put($("pre-load-line"), "textContent", keys.length ? "" : "This preset holds no section.");
+        put($("pre-go"), "disabled", !keys.length);
+        if (!w.open) w.show();
+    }
+
+    $("pre-list")?.addEventListener("change", presetButtons);
+    $("pre-save")?.addEventListener("click", () => {
+        const name = $("pre-name").value.trim();
+        const replace = presetSaving === name && /exists/.test(presetShown);
+        presetSaving = name;
+        send({type: "preset", action: "save", name, note: $("pre-note").value, replace});
+    });
+    $("pre-load")?.addEventListener("click", async () => {
+        const file = $("pre-list").value;
+        try {
+            const r = await fetch("/api/preset/file/" + file.split("/").map(encodeURIComponent).join("/"),
+                                  {cache: "no-store"});
+            if (!r.ok) throw new Error(await r.text());
+            openLoad(await r.json(), {file});
+        } catch (e) {
+            presetLine(`Not opened: ${e.message}`, "error");
+        }
+    });
+    $("pre-file-open")?.addEventListener("click", () => $("pre-file").click());
+    $("pre-file")?.addEventListener("change", () => {
+        const f = $("pre-file").files && $("pre-file").files[0];
+        if (!f) return;
+        f.text().then(text => {
+            const p = JSON.parse(text);
+            if (!p || p.format !== "soundcard-preset") throw new Error("the file is not a preset");
+            openLoad(p, {preset: p});
+        }).catch(e => presetLine(`Not opened: ${e.message}`, "error")).finally(() => { $("pre-file").value = ""; });
+    });
+    $("pre-delete")?.addEventListener("click", () => {
+        const file = $("pre-list").value;
+        if (!file || !confirm(`Delete ${file} from the data folder? It cannot be undone.`)) return;
+        send({type: "preset", action: "delete", file});
+    });
+    $("pre-go")?.addEventListener("click", () => {
+        if (!loadSource) return;
+        const sections = loadKeys.filter(k => $("pre-sec-" + k)?.checked);
+        if (!sections.length) {
+            put($("pre-load-line"), "textContent", "Tick at least one section.");
+            return;
+        }
+        const start = $("pre-start") ? $("pre-start").checked : true;
+        if (send(Object.assign({type: "preset", action: "load", sections, start_outputs: start}, loadSource))) {
+            put($("pre-load-line"), "textContent", "Loading…");
+            put($("pre-go"), "disabled", true);
+        }
+    });
+    $("pre-load-close")?.addEventListener("click", () => $("pre-load-dialog").close());
+    $("pre-report-close")?.addEventListener("click", () => $("pre-report").close());
+    document.addEventListener?.("keydown", e => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        for (const id of ["pre-load-dialog", "pre-report"]) if ($(id)?.open) $(id).close();
+    });
+    $("hdr-settings-open")?.addEventListener("click", () => { if ($("hdr-settings")?.open) refreshPresets(); });
+
+    // The gateway's report of a load this page asked for: in the browser's console, and in the report window, each
+    // section's lines together, the skipped ones in the caution colour.
+    function presetReport(m) {
+        const lines = Array.isArray(m.lines) ? m.lines : [];
+        for (const l of lines) console.log(`preset "${m.name}": ${l.kind}: ${l.text}`);
+        put($("pre-load-line"), "textContent", "");
+        put($("pre-go"), "disabled", false);
+        $("pre-load-dialog")?.open && $("pre-load-dialog").close();
+        const list = $("pre-report-list"), w = $("pre-report");
+        if (!list || !w) return;
+        put($("pre-report-title"), "textContent", `Loaded ${m.name}` + (m.skipped ? `: ${m.skipped} skipped` : ""));
+        list.innerHTML = lines.map(l => `<p class="${l.kind === "skipped" ? "status-warning" : ""}">` +
+            `${l.kind === "skipped" ? "Skipped: " : l.kind === "note" ? "Note: " : ""}${esc(l.text)}</p>`).join("") ||
+            "<p>Nothing was loaded.</p>";
+        if (!w.open) w.show();
+    }
+
     globalThis.ScmSettings = {
         // header.js: the page's connection, as {send(message): bool, mine(state, path): bool}
         link(l) { link = l; },
@@ -451,7 +686,10 @@
         state(m) {
             state = m;
             if (!shutDown) showState(m);
+            showPresets(m);
         },
+        // header.js: a preset's load report to this page (Section 86.13)
+        presetReport,
         // header.js: the connection closed
         lost,
         // a page: fn() lists what reopening the input restarts there ("the average of 12 FFT frames")

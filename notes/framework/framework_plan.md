@@ -18458,7 +18458,8 @@ together with Table 199, they are these:
 - **A device's name may be a pattern.** In the input's or the output's name, `?` stands for any one character and `*`
   for any run of characters, none included, compared without regard to case, so that `Analog 1/2 (* E2x2)` finds
   the E2x2's first input pair however Windows numbered it. A name is taken as a pattern only when it holds `?` or
-  `*`; a pattern that finds no device, or more than one, is skipped, and the report names the devices it found.
+  `*`; a pattern that finds no device is skipped, and one that finds more than one takes the first in the device
+  list, the report naming the others (the user's choice while it was built; Section 86.17).
 - **The band power box and the spectrum's density view and octave bands are carried.** The user counts them as
   analysis, not display, so they move into the gateway with the rest (Section 86.14).
 
@@ -18634,7 +18635,7 @@ the browser's console, and the page shows it in a report window that stays until
 
 | Check | Against | Items |
 |---|---|---|
-| The device's name | `state.devices`: exactly, then without Windows' instance number; a name holding `?` or `*` as a pattern, which must find exactly one device | `audio_interface` (the whole section) |
+| The device's name | `state.devices`: exactly, then without Windows' instance number; a name holding `?` or `*` as a pattern, the first device it finds taken and the others named | `audio_interface` (the whole section) |
 | The mode and the rate | What the device offers (`rates` in exclusive mode) | `audio_interface` |
 | Input numbers | The input's channel count | The scope's and the spectrogram's channel, the spectrum's pair, the lock-in's `a`, `b`, PLL `channel` and fast `input`, the Meters page's panels, trend and fit, the FRA's and the Sweeps' `response` and `reference`, the impedance's `u1` and `u2`, `input_filter` and `channel_map` |
 | Output numbers | The output's channel count | The Generator's tones and sources, `fra_outputs`, the FRA's, the Sweeps' and the impedance's `outputs` |
@@ -18671,22 +18672,24 @@ the report of every skipped item in both consoles and a window to dismiss.*
 - **The Files page** lists the presets of `presets/` beside the saved snapshots, with Download and Delete, and each
   snapshot's row gains a link to its `preset.json`.
 - **The gateway's side** is a part of its own, `gateway/src/preset.cpp` and `preset.h`: the builder, the parser with
-  its conversions, the checks, the loader task and the listing. Its routes are `GET /api/preset/current.json`,
-  `GET /api/preset/file/NAME.json` and `POST /api/preset/load` (the preset itself or the name of a listed one, the
-  sections, `start_outputs`); `save` and `delete` go as a `preset` message; the state's `presets` field holds the list,
-  the reply and whether a load runs; the report goes to the asking page as a `preset_report` message.
+  its conversions, the checks, the loader task and the listing. As built (Section 86.17), its routes are
+  `GET /api/presets` (the list), `GET /api/preset/current.json` and `GET /api/preset/file/FILE` (a file of the list);
+  `save`, `delete` and `load` (the preset itself or a listed file, the sections, `start_outputs`) go as a `preset`
+  message; the state's `presets` field holds the reply and whether a load runs; the report goes to the asking page as
+  a `preset_report` message.
 
 ### 86.14 What has to change first
 
 The presets rest on seven changes that are worth making in their own right:
 
 1. **The FRA's settings in the gateway.** A `{type: "fra", action: "settings", …}` message with the fields of
-   Table 200's `fra` row, the gate included; the gateway keeps them, reports them as `state.fra.settings`, and Start
-   uses them. The FRA page fills its form from the state, follows it, and sends each change, so that a reload no
-   longer shows the defaults.
+   Table 200's `fra` row, the gate included; the gateway keeps them, reports them as `state.fra.settings` (built as
+   the top-level `state.fra_settings`), and Start uses them (as built, the page's Run still sends its form, which
+   follows the kept settings). The FRA page fills its form from the state, follows it, and sends each change, so that
+   a reload no longer shows the defaults.
 2. **The Sweeps' settings in the gateway.** A `{type: "sweep", action: "settings", …}` message with Table 200's
-   `sweeps` fields, kept as `state.sweep.settings`, Response and Reference included; the page follows the state, and
-   its browser storage keeps only the display choices.
+   `sweeps` fields, kept as `state.sweep.settings` (built as the top-level `state.sweep_settings`), Response and
+   Reference included; the page follows the state, and its browser storage keeps only the display choices.
 3. **The Meters page's layout in the gateway.** Its panels and trend traces, now in the browser's `scm.meters.v1`,
    become `state.meters_layout`, set by a new `meters` layout message; the page follows the state, and no longer sends
    its own interval, harmonic fit and histogram at each connection. The panels are then the same in every browser that
@@ -18694,8 +18697,9 @@ The presets rest on seven changes that are worth making in their own right:
 4. **Pages that follow the gateway.** The main page follows the spectrum's averaging, cross form, triggering and
    overload rejection and the spectrogram's settings at every state, not only the first, and the Filters page follows
    the filter applied, so that an open page does not send older values back after a load.
-5. **A message that sets the Generator's rows**: `{type: "generator", action: "rows", rows: ["tone0", "source2"]}`,
-   the rows becoming exactly those named, where Add takes the first free slot.
+5. **A message that sets the Generator's rows**: `{type: "generator", action: "rows", rows: ["tone0", "source2"]}`
+   (built as the action `set` of the existing `generator_rows` message), the rows becoming exactly those named, where
+   Add takes the first free slot.
 6. **The program's version in the gateway**: the build's `SCM_VERSION` (the top-level `CMakeLists.txt`) passed to the
    gateway, for the file's `program` field.
 7. **The main page's spectrum views in the gateway.** The Band power box's switch and band, the spectrum's power or
@@ -18734,11 +18738,56 @@ while building. Table 199's fifteenth row, presets that come with the program, i
 | Sound during a load | Every tone and source off while loading, those saved on started last when "Start the outputs as saved" is ticked | Each started as it is loaded |
 | What starts at a load | Only the Generator's outputs, when ticked: no FRA, sweep, recording, saving or spot mode | The scope's Run and the saving of the histories restored too |
 | The FRA's gate, the histogram's bins, span and window, the spectrogram's analysis | Carried, as analysis parameters | Left out as display |
-| A device-name pattern that finds more than one device | Skipped, the report naming the devices found | The first found used |
+| A device-name pattern that finds more than one device | The first in the device list used, the report naming the others (the user's choice while it was built) | Skipped, the report naming the devices found |
 | The Meters page's trend span | Left out, as display | Carried with the trend traces |
 | A file of another format, or of a newer version | Another format refused whole; a newer version loaded for what is known, the rest named | A newer version refused |
 | The report | Printed in the gateway's and the browser's console, and shown in a window that stays until closed | One console only |
 | Presets that come with the program | None for now | A few, such as Section 86.9's example, listed beside the data folder's |
+
+### 86.17 As built
+
+The presets were built in the order of Section 86.15, steps 1 to 3, in the commits db0747a9 (the seven changes of
+Section 86.14), 0de6ca87 (the gateway's preset part and the snapshot's preset) and the one that adds this section
+(the gear's section, the load and report windows and the Files page's table). The interfaces are in interfaces.md,
+Section 36. The live check of step 4 has not been run yet: it needs the engine and waits for the user. Table 199's
+fifteenth row stays open, and no preset comes with the program.
+
+**A fault found on the way.** The FRA page's level field had lost its least value (`min="-75"`) in 47d10baa. The
+page then read the field's minimum as 0 and raised every level below it to 0, so that every FRA run started from the
+page played its stimulus at 0 dBFS or above, whatever level the field showed. Commit eb467001 reads a missing minimum
+or maximum as no bound, and `fra_page_check.js` now checks that Run sends the level shown (−24 dBFS).
+
+**Where the build differs from Sections 86.8 to 86.16.**
+
+- A device-name pattern that finds more than one device takes the first in the device list and names the others in
+  a note, by the user's correction while it was built; Section 86.8, Table 202 and Table 203 now say so.
+- The kept settings are top-level fields of the state: `fra_settings`, `sweep_settings`, `meters_layout` and
+  `spectrum_view`, not members of `state.fra` and `state.sweep`. The FRA's Run still sends the page's form, which
+  follows `fra_settings`; nothing starts from the kept settings alone.
+- The rows message is the action `set` of the existing `generator_rows` message, not a `generator` message.
+- The list of presets is a route, `GET /api/presets`, not a field of the state, so that the state stays small; the
+  gear fetches it each time the dialog opens and after each save or delete, and the Files page with its listing.
+  A load goes as the `preset` message `load`, not as `POST /api/preset/load`, so that it carries the asking page's
+  number as every other request does.
+- The reply line names the section the load has reached ("Loading NAME: Audio interface…"), which the load window
+  shows; it changes on the page only while the load waits (on the interface reopening, on a table being read), since
+  the loader holds the gateway otherwise. The end reads "Loaded NAME." or "Loaded NAME: N items skipped, see the
+  report", without a count of sections.
+- The report's lines are in the loader's order, which is the sections' order; each section that loaded adds a line
+  "SECTION: loaded (N parts)", and the window marks the skipped lines "Skipped:" in the caution colour and the notes
+  "Note:".
+- The Files page's table links each preset as JSON (a download) beside Delete, in the columns of the other two
+  tables, with each file's size, which `GET /api/presets` gives as `bytes`. A snapshot's `preset.json` was already
+  among its files' links, so its row needed no change.
+- The program's version is `SCM_VERSION` when the gateway is built as part of the package and otherwise `dev+` with
+  `git describe --always --dirty`, so that a gateway built alone still names its commit.
+
+**Checks.** The 27 page checks of `frontend/checks` and the 31 check programs of `gateway/checks` pass on the
+built tree. Among them, `preset_check.cpp` holds 60 checks (the kept settings, the rows set, the version, a round
+trip, a partial file, the skips of Table 202, the names and patterns, and Section 86.9's example giving Table 193's
+messages), `settings_check.js` 31 checks of the gear's section and its windows, `files_page_check.js` 9 of the
+Presets table, and the FRA, Sweeps, Meters, Filters and main page checks those of the pages following the kept
+settings.
 
 ## 87. Reading the J-test: its lines and the jitter they show, among the main page's measurements
 

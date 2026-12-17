@@ -655,6 +655,8 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   patterns (letters, digits, dots, hyphens and underscores) and resolved inside the folder.
 - **Record** is the panel of Section 15.5, moved here from the main page; on this page it leaves the folder's list to
   the page.
+- **Presets** lie in the folder's `presets/`, and each saved snapshot holds its own `preset.json`; the page lists the
+  former in a table Presets below the saved snapshots, with a JSON download and Delete (Section 36.6).
 - **Snapshots.** A snapshot keeps every result the gateway has at that moment, as traces: the scope's samples (the input
   frames of the trace shown, at full rate, with the time from the trigger), the spectrum (dBFS, with a cross row if on),
   the measurements, the generator page's preview (the output's trace and spectrum) while it is open, the frequency
@@ -2265,8 +2267,9 @@ line in it.
 
 ### 9.7 The Settings dialog shared by the pages
 
-The gear beside the output indicator, on every page, opens a non-modal **Settings** dialog under it, in three sections:
-Audio interface, Display and Engine (`web/settings.js`; plan Section 78, Figure 194 there). Close, Escape or the gear
+The gear beside the output indicator, on every page, opens a non-modal **Settings** dialog under it, in four sections:
+Audio interface, Presets, Display and Engine (`web/settings.js`; plan Section 78, Figure 194 there; the Presets
+section, its load window and its report window are in Section 36.6). Close, Escape or the gear
 again closes it, and a change applies at once. `settings.js`, which every page loads second, after `display.js`,
 builds the dialog at load, before `header.js`, so that the header wires its information icons with the page's.
 `header.js` hands it the connection to send on, the page's own or the header's own where the page registers none, and
@@ -7328,6 +7331,146 @@ the geometry and design B's drawing calls), `frontend/checks/page_logic_check.js
 views, the rows posted and the answers), `frontend/checks/waterfall_render_check.py` (in a headless Edge: design B
 against a full repaint in the browser's canvas, the cost of each, the button and the rows reaching the window) and the
 page lists of `frontend/checks/header_check.js` and `replies_check.js`; plan, Section 80.7.
+
+## 36. Presets: the settings in a file, saved and loaded back
+
+A preset is a JSON file of the settings that decide what is measured, written and read by the gateway
+(`gateway/src/preset.cpp`, `preset.h`; plan, Sections 86.8 to 86.17). It is saved from the gear's Settings dialog
+and with every snapshot, and loaded, whole or by section, from the same dialog. This section gives the file, the
+settings the gateway keeps so that a preset can hold them, the routes, the messages and the windows.
+
+### 36.1 Settings the gateway keeps for a preset
+
+Five settings that pages used to keep in the browser alone are kept by the gateway, so that a preset saved from any
+page holds them and a load reaches every open page. Each is a top-level field of the state. Four of them are `null`
+until the first page connects: that page then sends the copy in its browser, and from then on every page follows the
+state and writes it back into its own storage, so that an older copy in a browser never overrides the gateway's.
+
+| State field | Holds | Set by | Pages |
+|---|---|---|---|
+| `fra_settings` | The FRA page's form: `method`, `excitation`, `mode`, `response`, `reference`, `normalize`, `low_hz`, `high_hz`, `points`, `level_dbfs`, `level`, `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `timeout_s`, `trigger_level`, `tail_s`, `filtered`, and `gate`: `{start_ms, end_ms, taper_ms, at_peak}` (`taper_ms` `null` for the page's automatic taper). It has defaults (`state_defaults.inc`), never `null` | `{type: "fra", action: "settings", settings: {...}}`, from any page; each field merged only as the kind the kept one has; nothing is answered and nothing starts | `fra.js` sends each change of its form and follows the state, a field with the focus left alone |
+| `sweep_settings` | The Sweeps page's form as the start message's fields (`stimulus`, `outputs`, `response`, `reference`, `input`, `levels`, `freqs`, `order`, `settle_ms`, `dwell_ms`, `window`, `harmonics`, `thdn_target_pct`), and `stops` with each rule as `{on, value}` plus `load_ohm` | `{type: "sweep", action: "settings", settings: {...}}`; the fields named replace the kept ones whole | `sweeps.js` sends each change after the first state and follows the state |
+| `meters_layout` | The Meters page's `panels`, `trend: {span, traces}` and the harmonic box `harmonics: {on, tone, window}` | `{type: "meters", layout: {...}}`; the fields named replace the kept ones whole | `meters.js` adopts it at the first state or seeds it, then sends the interval, the harmonic fit and the log's traces; it no longer sends them at each connection |
+| `spectrum_view` | The main page's `units` ("power" or "density"), `octave_bands: {on, bands}` and `band_power: {on, lo_hz, hi_hz}`; the page computes all three as before | `{type: "spectrum_view", units, octave_bands, band_power}`; the fields given replace the kept ones whole | `app.js` sends each change of the six controls and follows the state |
+| `histogram` | Its settings as before (Section 30), with `seq` 0 until a page has set them | `histogram` as before | `histogram.js` seeds them at the first state when `seq` is 0 and otherwise follows them |
+
+Two more pages follow the gateway at every state, not only at the first: the main page follows the spectrum's
+averaging, its cross form and pair, the triggered spectrum, the overload rejection and the spectrogram's FFT length,
+window and overlap (`followScopeFields`), and the Filters page fills its form from the filter applied when the form
+still shows the filter that was applied before.
+
+The Generator's rows message has an action `set`: `{type: "generator_rows", action: "set", rows: ["tone1", "source2",
+...]}` makes the tone and source slots named exactly the rows shown, in that order; every other row that Remove could
+take is stopped and its filter switched off, as Remove does. The tone generator's first tone, the inputs' rows and
+the FRA stimulus are not rows of this list. The answer is the usual `generator_rows_reply`, its `slot` the list of
+rows added, `ok` false with the names it could not set.
+
+The gateway is built with the program's version as `SCM_PROGRAM_VERSION` (`gateway/CMakeLists.txt`): the package's
+`SCM_VERSION` when built as part of it, else `dev+` and `git describe --always --dirty` of the checkout.
+
+### 36.2 The file
+
+A preset is one JSON object, written with two spaces of indentation:
+
+| Field | Value |
+|---|---|
+| `format` | `"soundcard-preset"`; a file with another format is refused whole |
+| `version` | `1`; a newer version is loaded for what this program knows, and the report says so |
+| `program` | The gateway's `SCM_PROGRAM_VERSION` |
+| `saved_utc` | `YYYY-MM-DDTHH:MM:SSZ` |
+| `name`, `note` | As given at Save; a snapshot's preset is named `snapshot NAME` |
+| `sections` | One member per section, keys and fields as plan Table 200 lists them |
+
+The sections are `audio_interface`, `input_controls`, `input_filter`, `generator`, `scope`, `spectrum`,
+`spectrogram`, `measurements`, `lockin`, `meters`, `fra`, `sweeps` and `impedance`, in that order in a saved file,
+and `paths`, which the gateway reads but never writes. Inputs, outputs, tones, demodulators, PLLs and the fast
+demodulators count from 1; outputs are lists such as `[1, 2]` or `"all"`; a reference to nothing is `null`; the
+Generator's rows are named "Tone 1" to "Tone 4", "Source 1" to "Source 6", "Input 1", "Input 2", and a filter row
+also "FRA stimulus"; a source's variant is named, not numbered. A table pasted, uploaded or read from the data
+folder is left out of a saved file as `table: {left_out: "..."}`, a playback file as `file_left_out`; the load
+reports either and suggests a file named in `paths`.
+
+A file written by hand may hold any sections and any fields: what it does not hold is left as it is; in a numbered
+list, a member `null` or a list shorter than the tool's leaves those items alone; a section or a field the program
+does not know is skipped and named.
+
+An interface's `name` is matched against the device list exactly, then with Windows' instance number taken out
+("(3- E2x2)" read as "(E2x2)"), and, when it holds `?` or `*`, as a pattern without regard to case (`?` one
+character, `*` any run, none included). A pattern that finds more than one device takes the first in the device
+list, and the report names the others in a note.
+
+### 36.3 Routes
+
+| Route | Answer |
+|---|---|
+| `GET /api/presets` | `{items: [{file, name, note, saved_utc, program, source, bytes, sections}], folder}`, newest first: the files of the data folder's `presets/` (`source` "preset", `file` `presets/NAME.json`) and each saved snapshot's `preset.json` (`source` "snapshot", `file` `snapshots/NAME/preset.json`) |
+| `GET /api/preset/current.json` | A preset of the settings now, named `preset-YYYYMMDD-HHMMSS` (UTC), as a download; nothing is written |
+| `GET /api/preset/file/FILE` | The file `FILE` of the list, as a download; 404 for any other path. `presets/NAME.json` takes letters, digits, spaces, `.`, `-` and `_` in `NAME`; `snapshots/NAME/preset.json` the same without spaces |
+
+### 36.4 Messages
+
+**Page to gateway**: `{type: "preset", action, ...}` with `action`:
+
+- `save`, with `name` (by default `preset-YYYYMMDD-HHMMSS`), `note` and `replace`: writes `presets/NAME.json`, the
+  name kept to letters, digits, spaces, `.`, `-` and `_` (80 characters at most). A file of that name is replaced only
+  with `replace` true; otherwise the reply says that it exists.
+- `delete`, with `file`, a file of `presets/` only; a snapshot's preset goes with its snapshot.
+- `load`, with either `file` (a file of the list) or `preset` (the file's object, for one opened from the browser's
+  computer), `sections` (the keys ticked; absent for every section) and `start_outputs` (by default true). The load
+  runs as a task of its own; a second load is refused while one runs.
+
+**Gateway to page**: the state's `presets`: `{message, level, loading}`, `message` a reply tagged for the asking page
+(`replies` key `presets.message`, Section 8.3): "Saved presets/NAME.json.", "A preset named NAME exists; save again
+to replace it, or choose another name.", "Deleted FILE.", "Loading NAME: SECTION…" while a load runs (the section it
+has reached), "Loaded NAME." or "Loaded NAME: N items skipped, see the report", and the refusals beginning "Not
+saved", "Not deleted", "Not loaded" or "A preset is loading". When the load ends, the asking page alone gets
+`{type: "preset_report", name, lines: [{section, kind, text}], skipped, notes}` with `kind` "set", "skipped" or
+"note"; the gateway prints the same lines in its console.
+
+### 36.5 The load's order
+
+The loader sets, in order: the data folder (`paths.data_folder`); the audio interface, reopening a direction whose
+device, mode or rate differs and waiting up to 15 s for it to run, the whole section skipped if a device is not found;
+the input's controls, the calibration (`paths.calibration`) and the input filter; the scope, the spectrum with its
+views, the spectrogram and the measurements; the Generator (the rows when `rows` is given, every tone and source off,
+the tables and playback files, the filters, the pass-through and the FRA's outputs, then the ones saved on started
+last when `start_outputs` is true); the lock-in; the meters; the FRA; the sweeps; the impedance, after
+`paths.impedance_set`. Each setting goes as the page message plan Table 200 names, through the gateway's handler
+with the asking page's number, after the checks of plan Table 202 against the streams then running: input and output
+numbers, frequencies below half the rate, filter corners up to $0.45 f_s$, imported coefficients at the stream's
+rate. An item that fails is skipped alone (one demodulator, one tone, one source) and the load goes on.
+
+### 36.6 The pages
+
+**The gear's Settings dialog** (`settings.js`, Section 9.7) has a section Presets between Audio interface and
+Display: Name and Note fields, Save preset, a link "Download the current settings", the list Saved (the dialog fetches
+`/api/presets` each time it opens and after a reply "Saved" or "Deleted"), Load…, From a file… and Delete… (asks
+first; off for a snapshot's preset), and the reply line `pre-reply`, which keeps its room. Save sends `replace` true
+only for a second Save of the same name right after the reply that it exists.
+
+**The load window** (`pre-load-dialog`) is a dialog of its own, not modal, shut by Close or Escape. It shows the
+preset's name, note, time and program, then a ticked box per section the file holds, in the order of Section 36.2,
+labelled as plan Table 200 labels them (a key the program does not know by its own name), each with a short summary
+(the devices; "N rows, M on"; "N demodulators on"; "N panels"). Under Generator sits "Start the outputs as saved",
+ticked, off while Generator is unticked. Load sends the ticked keys; its reserved line shows "Loading…", then the
+step the gateway names, or a refusal, which turns Load on again.
+
+**The report window** (`pre-report`) opens when `preset_report` comes (header.js passes it to settings.js), titled
+"Loaded NAME" with the count skipped, a line per report line, the skipped ones in the caution colour, and stays
+until Close or Escape; each line is also written in the browser's console.
+
+**The Files page** lists the presets of `presets/` in a table Presets below the saved snapshots, with the same columns
+(name, note and time, size, actions): JSON downloads the file and Delete sends `preset` `delete` after asking. A
+refused Delete shows on the data folder's line. A snapshot's `preset.json` is among its files, as every file is.
+
+### 36.7 Checks
+
+`gateway/checks/preset_check.cpp` (the kept settings, the rows set, the version, a preset built and parsed back, a
+partial file, the skips of plan Table 202, the names and patterns, and plan Section 86.9's example giving Table 193's
+messages), `gateway/checks/files_check.cpp` (a snapshot's `preset.json`), `frontend/checks/settings_check.js` (the
+gear's section, the load and report windows), `files_page_check.js` (the Presets table), `fra_page_check.js`,
+`sweeps_page_check.js`, `meters_page_check.js`, `filters_page_check.js` and `page_logic_check.js` (the pages following
+the kept settings); plan, Section 86.17.
 
 ## References
 

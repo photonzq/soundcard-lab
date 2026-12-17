@@ -295,6 +295,8 @@
     function onText(data) {
         if (typeof data !== "string") return;
         if (data.startsWith('{"type":"queue"')) { onQueue(JSON.parse(data)); return; }
+        // a preset's load report, to the page that asked (settings.js; framework_plan.md, Section 86.13)
+        if (data.startsWith('{"type":"preset_report"')) { S?.presetReport?.(JSON.parse(data)); return; }
         if (!data.startsWith('{"type":"state"')) return;
         const m = JSON.parse(data);
         show(m);

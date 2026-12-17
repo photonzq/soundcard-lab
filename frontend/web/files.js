@@ -1,9 +1,10 @@
 // The Files page (notes/framework/interfaces.md, Section 8.2), after LabOne's File Manager and history lists: the
 // Record panel (record.js), the snapshots of the results with their history, links that download each current result
-// as CSV, and the data folder's recordings and snapshots with their downloads and Delete.
+// as CSV, and the data folder's recordings, snapshots and presets with their downloads and Delete.
 //
 // The snapshots' history and options travel in the gateway's state (field `files`) and change with `files` messages;
-// the folder's contents come from GET /api/files, read every three seconds and after each change. Downloads are plain
+// the folder's contents come from GET /api/files and its presets from GET /api/presets, read every three seconds and
+// after each change (a preset's Delete is a `preset` message; framework_plan.md, Section 86.13). Downloads are plain
 // links to the gateway (/api/trace, /api/download, /api/zip, /api/wav), so the browser saves them in its download
 // folder as it saves any file.
 //
@@ -41,6 +42,7 @@ const TRACE_PAGES = [
 ];
 // fmsg: the state message that brought fstate, for the replies' tags (replies.js)
 let ws = null, fstate = null, fmsg = null, optsSynced = false, listing = null;
+let pmsg = null;  // the state message that brought the presets' reply (a Delete of the Presets table refused)
 
 // The lost connection in the words of every page (header.js): a change the page could not send, and the age of data
 // that stopped coming (interfaces.md, Section 8.3).
@@ -264,7 +266,12 @@ let folderDismissed = null;  // a refusal shown when the user next acted in the 
 function folderReply() {
     const f = fstate;
     const t = f && f.folder_message && ScmReplies.mine(fmsg, "files.folder_message") ? f.folder_message : "";
-    return t && f.folder_level === "error" && t !== folderDismissed ? t : "";
+    // a preset's Delete refused (preset.cpp: "Not deleted: no preset FILE in the data folder's presets.")
+    const p = pmsg && pmsg.presets;
+    const pt = p && p.level === "error" && /^Not deleted/.test(p.message || "") &&
+        ScmReplies.mine(pmsg, "presets.message") ? p.message : "";
+    if (t && f.folder_level === "error" && t !== folderDismissed) return t;
+    return pt && pt !== folderDismissed ? pt : "";
 }
 
 function showFolderLine() {
@@ -311,13 +318,34 @@ function showListing(d) {
     });
     rebuild($("snap-files"), snaps.length ? "<colgroup><col><col class=\"f-what\"><col class=\"f-size\"><col class=\"f-act\"></colgroup><tr><th>Snapshot</th><th>Files</th><th class=\"num\">Size</th><th></th></tr>" +
         snaps.join("") : "<tr><td class=\"small\">No saved snapshots in this folder.</td></tr>");
+    showPresetFiles();
+}
+
+// The presets of the data folder's presets folder (framework_plan.md, Section 86.13; GET /api/presets), newest first,
+// with Download and Delete; a snapshot's own preset is its preset.json, among its files above.
+let presetList = null;
+function showPresetFiles() {
+    if (!presetList) return;
+    const rows = presetList.filter(p => p.source === "preset").map(p => {
+        const when = (p.saved_utc || "").replace("T", " ").replace(/:\d\dZ$/, " UTC");
+        const what = [p.note, when && "saved " + when].filter(Boolean).join(", ");
+        return `<tr><td>${esc(p.name || p.file)}</td><td class="small">${esc(what)}</td>` +
+               `<td class="num">${size(p.bytes || 0)}</td>` +
+               `<td class="act">${link("/api/preset/file/" + p.file.split("/").map(encodeURIComponent).join("/"),
+                                       "JSON", "Download " + p.file)} ` +
+               `<button data-act="delete_preset" data-name="${esc(p.file)}">Delete</button></td></tr>`;
+    });
+    rebuild($("pre-files"), rows.length ? "<colgroup><col><col class=\"f-what\"><col class=\"f-size\"><col class=\"f-act\"></colgroup><tr><th>Preset</th><th>Note</th><th class=\"num\">Size</th><th></th></tr>" +
+        rows.join("") : "<tr><td class=\"small\">No presets in this folder.</td></tr>");
 }
 
 // The listing; when it cannot be fetched, the folder's line says since when the tables are old (interfaces.md,
 // Section 8.3: no page shows old data as if it were live).
 async function refresh() {
     try {
-        const r = await fetch("/api/files", {cache: "no-store"});
+        const [r, rp] = await Promise.all([fetch("/api/files", {cache: "no-store"}),
+                                           fetch("/api/presets", {cache: "no-store"})]);
+        if (rp.ok) presetList = (await rp.json()).items || [];
         if (r.ok) {
             showListing(await r.json());
             listingAt = Date.now();
@@ -357,6 +385,12 @@ function onFolderClick(ev) {
         notSent("folder");
         return;
     }
+    if (b.dataset.act === "delete_preset") {
+        if (!confirm(`Delete the preset ${b.dataset.name} from the disk? This cannot be undone.`)) return;
+        folderDismissed = null;
+        if (send({type: "preset", action: "delete", file: b.dataset.name}, "folder")) setTimeout(refresh, 300);
+        return;
+    }
     const what = b.dataset.act === "delete_recording" ? "recording" : "snapshot";
     if (!confirm(`Delete the ${what} ${b.dataset.name} and all its files from the disk? This cannot be undone.`)) return;
     folderDismissed = null;
@@ -391,6 +425,10 @@ function connect() {
         if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
         if (m.type !== "state") return;
         globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only
+        if (m.presets) {  // a preset's Delete refused shows on the folder's line
+            pmsg = m;
+            showFolderLine();
+        }
         if (m.files) showFiles(m.files, m);
     };
     ws.onclose = () => {
@@ -410,6 +448,7 @@ $("snap-save-all").addEventListener("click", () => {
 $("snap-list").addEventListener("click", onSnapClick);
 $("rec-files").addEventListener("click", onFolderClick);
 $("snap-files").addEventListener("click", onFolderClick);
+$("pre-files").addEventListener("click", onFolderClick);
 $("refresh").addEventListener("click", refresh);
 if (typeof sessionStorage !== "undefined") {
     const d = $("snap-opts"), k = "open:snap-opts";

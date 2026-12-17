@@ -557,6 +557,8 @@ Streams streams_now() {
     return s;
 }
 
+void say(const std::string& text, const std::string& level);  // the reply line (below)
+
 class Loader {
 public:
     explicit Loader(const PresetLoad& how) : how_(how) {}
@@ -603,9 +605,13 @@ private:
         if (how_.sections.empty()) return true;
         return std::find(how_.sections.begin(), how_.sections.end(), key) != how_.sections.end();
     }
+    // A section to load, ticked and an object, or null; the reply line names it as the step under way, which the load
+    // window shows while the load waits (on the audio interface reopening, on a table being read)
     yyjson_val* section(const char* key) const {
         yyjson_val* v = get(sections_, key);
-        return v && yyjson_is_obj(v) && wanted(key) ? v : nullptr;
+        if (!v || !yyjson_is_obj(v) || !wanted(key)) return nullptr;
+        say("Loading " + how_.name + ": " + label_of(key) + "…", "ok");
+        return v;
     }
 
     void add(const std::string& sec, const char* kind, const std::string& text) {
@@ -1701,6 +1707,7 @@ std::string list_json() {
     yyjson_mut_val* items = yyjson_mut_arr(d);
     struct Item {
         std::string rel, name, note, saved, program, source;
+        size_t bytes = 0;
         std::vector<std::string> sections;
     };
     std::vector<Item> found;
@@ -1711,7 +1718,7 @@ std::string list_json() {
         yyjson_val* r = fd ? yyjson_doc_get_root(fd) : nullptr;
         if (r && str(get(r, "format")) == kFormat) {
             Item it{rel, str(get(r, "name")), str(get(r, "note")), str(get(r, "saved_utc")), str(get(r, "program")), source,
-                    {}};
+                    text.size(), {}};
             size_t idx, mx;
             yyjson_val *k, *v;
             yyjson_obj_foreach(get(r, "sections"), idx, mx, k, v) { it.sections.push_back(str(k)); }
@@ -1740,6 +1747,7 @@ std::string list_json() {
         jset_str(d, e, "saved_utc", it.saved);
         jset_str(d, e, "program", it.program);
         jset_str(d, e, "source", it.source);
+        jset_int(d, e, "bytes", static_cast<int64_t>(it.bytes));
         yyjson_mut_val* s = yyjson_mut_arr(d);
         for (const std::string& k : it.sections) yyjson_mut_arr_append(s, yyjson_mut_strncpy(d, k.data(), k.size()));
         jset_val(d, e, "sections", s);
