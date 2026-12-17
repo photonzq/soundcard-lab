@@ -3382,6 +3382,54 @@ console.log("the 3D waterfall window");
           elements["cross-b"].value === "1" ? 1 : 0, 1, 0);
 }
 
+// The spectrum's views kept by the gateway, and the spectrum's and the spectrogram's settings followed at every state
+// (framework_plan.md, Section 86.14).
+{
+    console.log("the spectrum's views and settings kept by the gateway");
+    const lastSent = type => sent.filter(q => q.type === type).at(-1);
+    const views = () => sent.filter(q => q.type === "spectrum_view");
+    // a fresh page and a gateway holding no views: the page's own go out
+    run("synced = false");
+    const n0 = views().length;
+    deliver(JSON.stringify(Object.assign({}, state0, {spectrum_view: null})));
+    const seed = views().slice(n0)[0];
+    check("a gateway holding no views gets the page's own (1 = power, octave bands off, band power off)",
+          seed && seed.units === "power" && seed.octave_bands.on === false && seed.band_power.on === false ? 1 : 0, 1, 0);
+    // views the gateway holds come into the controls
+    const held = {units: "density", octave_bands: {on: true, bands: 6}, band_power: {on: true, lo_hz: 100, hi_hz: 2000}};
+    const n1 = views().length;
+    deliver(JSON.stringify(Object.assign({}, state0, {spectrum_view: held})));
+    check("views from the gateway: density, octave bands on, band power 100 Hz to 2 kHz (1 = yes)",
+          elements["spec-units"].value === "density" && elements["rta-on"].checked === true &&
+          elements["band-on"].checked === true && Number(elements["band-lo"].value) === 100 &&
+          Number(elements["band-hi"].value) === 2000 ? 1 : 0, 1, 0);
+    check("  and not sent back (messages)", views().length - n1, 0, 0);
+    elements["band-hi"].value = "3000";
+    (listeners["band-hi"] || []).forEach(fn => fn());
+    const after = views().at(-1);
+    check("a change of the band sends the views (1 = band power to 3 kHz, density kept)",
+          after && after.band_power.hi_hz === 3000 && after.units === "density" ? 1 : 0, 1, 0);
+    // the spectrum's averaging, cross form and the spectrogram set elsewhere come in at a later state
+    const st = JSON.parse(JSON.stringify(state0));
+    st.spectrum.average = "exponential";
+    st.spectrum.length_by = "count";
+    st.spectrum.count = 16;
+    st.spectrum.cross = "magnitude";
+    st.spectrogram.nfft = 4096;
+    st.spectrum_view = held;
+    deliver(JSON.stringify(st));
+    check("a later state's averaging is followed (1 = exponential, 16)",
+          elements.avg.value === "exponential:count" && Number(elements["avg-count"].value) === 16 ? 1 : 0, 1, 0);
+    check("  its cross form and the spectrogram's FFT length too (1 = magnitude, 4096)",
+          elements.cross.value === "magnitude" && elements["sg-nfft"].value === "4096" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(Object.assign({}, state0, {spectrum_view: {units: "power", octave_bands:
+        {on: false, bands: 3}, band_power: {on: false, lo_hz: 20, hi_hz: 20000}}})));  // back for the later blocks
+    check("  the first state's settings back for the later blocks (1 = linear, off, power)",
+          elements.avg.value.startsWith("linear") && elements.cross.value === "off" &&
+          elements["spec-units"].value === "power" ? 1 : 0, 1, 0);
+    void lastSent;
+}
+
 (async () => {
     console.log("deflated persistence pictures");
     const settle = async () => { for (let i = 0; i < 100; i++) await new Promise(r => setImmediate(r)); };

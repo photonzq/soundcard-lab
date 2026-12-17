@@ -508,6 +508,23 @@ m = last("preview");
 check("Revert to an applied filter with an imported part: ticked, its taps in the box and sent (1 = yes)",
       elements["f-co-on"].checked && elements["f-co-fir"].value === "1\n-2" && elements["f-co-gain"].value === "3" &&
           m.imported.fir.join() === "1,-2" && m.imported.label === "lp.csv" ? 1 : 0, 1, 0);
+// A filter applied elsewhere (another page, a preset; plan Section 86.14) comes into a form that shows the filter applied
+// before, and leaves an edit pending as it is.
+{
+    const applied = cfg => { const s = stateMsg(); s.filter.channels = {0: {summary: "x", cfg}}; return s; };
+    const hp = (corner, on = true) => ({highpass: {on, type: "butterworth", order: 2, corner_hz: corner},
+                                        lowpass: {on: false}});
+    deliver(applied(hp(30)));
+    fire("f-revert", "click");
+    deliver({type: "filter_view", fs: 48000, applied: {cfg: hp(30)}, preview: {cfg: hp(30)}});  // the form as applied
+    deliver(applied(hp(80)));
+    check("a filter applied elsewhere comes into a form that showed the applied one (corner, Hz)",
+          Number(elements["f-highpass-corner"].value), 80, 0);
+    deliver({type: "filter_view", fs: 48000, applied: {cfg: hp(80)}, preview: {cfg: hp(55)}});  // an edit pending
+    elements["f-highpass-corner"].value = "55";
+    deliver(applied(hp(120)));
+    check("  an edit pending stays as typed (corner, Hz)", Number(elements["f-highpass-corner"].value), 55, 0);
+}
 const html2 = fs.readFileSync(path.join(WEB, "filters.html"), "utf8");
 check("filters.html loads coeffparse.js before filters.js (1 = yes)",
       html2.indexOf("/static/coeffparse.js") > 0 && html2.indexOf("/static/coeffparse.js") < html2.indexOf("/static/filters.js")

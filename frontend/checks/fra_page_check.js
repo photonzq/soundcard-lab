@@ -1235,6 +1235,49 @@ process.exitCode = failed.length ? 1 : 0;
               1, 0);
     }
 
+    // ---- the setup kept by the gateway (framework_plan.md, Section 86.14) ------------------------------------------
+    console.log("the setup kept by the gateway (Section 86.14)");
+    {
+        const sock = sockets[sockets.length - 1];
+        const kept = {method: "impulse", excitation: 2, mode: "pair", response: 1, reference: 0, normalize: false,
+                      low_hz: 50, high_hz: 15000, points: 33, level_dbfs: -30, level: "rms", settle_ms: 90,
+                      dwell_ms: 300, sweep_s: 3, order: 16, repeats: 8, timeout_s: 12, trigger_level: 0.1, tail_s: 2,
+                      filtered: false, gate: {start_ms: -2, end_ms: 40, taper_ms: 0.5, at_peak: false}};
+        const withKept = over => Object.assign(stateMsg(), {fra_settings: Object.assign({}, kept, over || {})});
+        deliver(withKept());
+        check("the form follows the gateway: method, excitation, mode, response and reference (1 = yes)",
+              $("method").value === "impulse" && $("excitation").value === "2" && $("mode").value === "pair" &&
+              $("response").value === "1" && $("reference").value === "0" ? 1 : 0, 1, 0);
+        check("  low, high, points, order, periods averaged and the level's kind (1 = yes)",
+              $("low").value === "50" && $("high").value === "15000" && $("points").value === "33" &&
+              $("order").value === "16" && $("repeats").value === "8" && $("level-kind").value === "rms" ? 1 : 0, 1, 0);
+        check("  the level, shown in dBFS (dBFS)", Number($("level").value), -30, 1e-9);
+        check("  the normalize box unticked (1 = unticked)", $("normalize").checked ? 0 : 1, 1, 0);
+        const gate = vm.runInContext("lastGate", sandbox);
+        check("  the gate kept for the next impulse response (1 = -2 to 40 ms, taper 0.5 ms, not at the peak)",
+              gate && gate.start === -2 && gate.end === 40 && gate.taper === 0.5 && gate.atPeak === false ? 1 : 0, 1, 0);
+        const n0 = sock.sent.length;
+        deliver(withKept());
+        check("an unchanged state sends nothing back (messages)", sock.sent.length - n0, 0, 0);
+        $("low").value = "60";
+        $("form").dispatch("change", {target: $("low")});
+        const last = sock.sent[sock.sent.length - 1];
+        check("a changed field sends the whole setup with the new value (1 = yes)",
+              last && last.type === "fra" && last.action === "settings" && last.settings.low_hz === 60 &&
+              last.settings.method === "impulse" && last.settings.level_dbfs === -30 &&
+              last.settings.gate.end_ms === 40 ? 1 : 0, 1, 0);
+        const n1 = sock.sent.length;
+        $("form").dispatch("change", {target: $("low")});
+        check("  the same setup is not sent twice (messages)", sock.sent.length - n1, 0, 0);
+        sandbox.document.activeElement = $("high");
+        $("high").value = "17000";
+        deliver(withKept({low_hz: 60}));
+        check("a field with the focus keeps what is typed (1 = yes)", $("high").value === "17000" ? 1 : 0, 1, 0);
+        sandbox.document.activeElement = null;
+        deliver(withKept({low_hz: 60, level_dbfs: -12.5}));
+        check("a level set elsewhere comes into the field (dBFS)", Number($("level").value), -12.5, 1e-9);
+    }
+
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;
 })();

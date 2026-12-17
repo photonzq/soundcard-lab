@@ -118,6 +118,7 @@ function outputBoxes(count) {
             cb.addEventListener("change", () => {
                 if (outputMask() === 0) { cb.checked = true; return; }  // at least one output
                 try { localStorage.setItem(OUT_KEY, String(outputMask())); } catch (e) { /* not kept */ }
+                sendSetup();
                 showState();
             });
             lab.append(cb, " " + (j + 1) + " ");
@@ -985,6 +986,7 @@ function connect() {
             CalUnits.update(m);  // the calibration in force; a change of what it allows redraws at once
             if (followSweep(m.sweep)) redraw();
             else showState();
+            syncSetup(m.sweep_settings);  // after showState, which builds the input lists and the output boxes
         } else if (m.type === "sweep_status") onStatus(m);
         else if (m.type === "sweep_result") onResult(m);
         else if (m.type === "sweep_reply") onReply(m);
@@ -1041,6 +1043,96 @@ for (const id of ["sw-lstart", "sw-lstop", "sw-lstep", "sw-fmode", "sw-fstart", 
     $(id).addEventListener("change", showFields);
     $(id).addEventListener("input", showFields);
 }
+// ---- the setup kept by the gateway (framework_plan.md, Section 86.14; interfaces.md, Section 26.3) -----------------
+// The form goes to the gateway at every change as {type: "sweep", action: "settings", settings}, so that every page, a
+// reload and a preset find it, Response and Reference included. While the gateway holds none (state.sweep_settings
+// null, after it starts), the page sends the form it kept in the browser; once it holds one, the fields follow it,
+// except the one with the focus, and the browser's copy follows too, so that a gateway started again gets it back.
+const SETUP_FIELDS = ["sw-stimulus", "sw-response", "sw-reference", "sw-input", "sw-lstart", "sw-lstop", "sw-lstep",
+    "sw-fmode", "sw-fstart", "sw-fstop", "sw-fppd", "sw-order", "sw-settle", "sw-dwell", "sw-window", "sw-harmonics",
+    "sw-target", "sw-stop-thdn-on", "sw-stop-thdn", "sw-stop-comp-on", "sw-stop-comp", "sw-stop-vrms-on",
+    "sw-stop-vrms", "sw-stop-w-on", "sw-stop-w", "sw-stop-load"];
+const STOP_RULES = {thdn_db: "sw-stop-thdn", compression_db: "sw-stop-comp", max_vrms: "sw-stop-vrms",
+                    max_w: "sw-stop-w"};
+
+function formSetup() {
+    const n = id => { const v = Number($(id).value); return $(id).value !== "" && Number.isFinite(v) ? v : null; };
+    const ref = $("sw-reference").value;
+    const stops = {load_ohm: n("sw-stop-load")};
+    for (const [key, id] of Object.entries(STOP_RULES)) stops[key] = {on: $(id + "-on").checked, value: n(id)};
+    return {stimulus: $("sw-stimulus").value, outputs: outputMask(), response: n("sw-response"),
+            reference: ref === "" ? null : Number(ref), input: $("sw-input").value,
+            levels: {start_dbfs: n("sw-lstart"), stop_dbfs: n("sw-lstop"), step_db: n("sw-lstep")},
+            freqs: {mode: $("sw-fmode").value, start_hz: n("sw-fstart"), stop_hz: n("sw-fstop"), per_decade: n("sw-fppd")},
+            order: $("sw-order").value, settle_ms: n("sw-settle"), dwell_ms: n("sw-dwell"), window: $("sw-window").value,
+            harmonics: n("sw-harmonics"), thdn_target_pct: n("sw-target"), stops};
+}
+
+let setupSent = null;  // the setup last sent or followed, so that an unchanged form is not sent again
+function sendSetup() {
+    if (!deviceState) return;  // before the first state the input lists and the output boxes are not built
+    const s = formSetup();
+    const text = JSON.stringify(s);
+    if (text === setupSent || !socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({type: "sweep", action: "settings", settings: s}));
+    setupSent = text;
+}
+
+// A field's value as header.js keeps it for this page (data-persist), so that the browser's copy follows the gateway.
+function remember(id) {
+    const f = $(id);
+    if (!f.hasAttribute || !f.hasAttribute("data-persist")) return;
+    try { localStorage.setItem("scm-ui:/sweeps:" + id, f.type === "checkbox" ? String(f.checked) : f.value); }
+    catch (e) { /* not kept */ }
+}
+
+function followSetup(s) {
+    const field = (id, v) => {
+        const f = $(id);
+        if (v === undefined || document.activeElement === f) return;
+        if (f.type === "checkbox") put(f, "checked", v === true);
+        else {
+            const text = v === null ? "" : String(v);
+            if (f.tagName === "SELECT" && f.options && ![...f.options].some(o => o.value === text)) return;
+            put(f, "value", text);
+        }
+        remember(id);
+    };
+    field("sw-stimulus", s.stimulus);
+    field("sw-response", s.response);
+    field("sw-reference", s.reference === undefined ? undefined : s.reference);
+    field("sw-input", s.input);
+    if (s.levels) { field("sw-lstart", s.levels.start_dbfs); field("sw-lstop", s.levels.stop_dbfs); field("sw-lstep", s.levels.step_db); }
+    if (s.freqs) {
+        field("sw-fmode", s.freqs.mode);
+        field("sw-fstart", s.freqs.start_hz);
+        field("sw-fstop", s.freqs.stop_hz);
+        field("sw-fppd", s.freqs.per_decade);
+    }
+    for (const [key, id] of [["order", "sw-order"], ["settle_ms", "sw-settle"], ["dwell_ms", "sw-dwell"],
+                             ["window", "sw-window"], ["harmonics", "sw-harmonics"], ["thdn_target_pct", "sw-target"]])
+        field(id, s[key]);
+    if (s.stops) {
+        for (const [key, id] of Object.entries(STOP_RULES)) {
+            const r = s.stops[key];
+            if (r && typeof r === "object") { field(id + "-on", r.on); field(id, r.value); }
+        }
+        field("sw-stop-load", s.stops.load_ohm);
+    }
+    if (Number.isFinite(s.outputs) && s.outputs > 0) {
+        for (const cb of $("sw-outputs").querySelectorAll("input"))
+            if (document.activeElement !== cb) put(cb, "checked", (s.outputs >>> Number(cb.value) & 1) === 1);
+        try { localStorage.setItem(OUT_KEY, String(s.outputs >>> 0)); } catch (e) { /* not kept */ }
+    }
+    showFields();
+    setupSent = JSON.stringify(formSetup());
+}
+
+function syncSetup(s) {
+    if (s === null || s === undefined) sendSetup();  // the gateway holds none yet: this page's own
+    else if (typeof s === "object") followSetup(s);
+}
+for (const id of SETUP_FIELDS) $(id).addEventListener("change", sendSetup);
 $("sw-axis").addEventListener("change", () => { cursor = null; showFields(); markPlots(); });
 $("sw-load").addEventListener("change", () => markPlots());
 for (const id of ["sw-response", "sw-reference"]) $(id).addEventListener("change", fieldCheck);  // SWP-17

@@ -867,6 +867,7 @@ function requestGate() {
                 atPeak: el("at-peak").checked};
     socket.send(JSON.stringify({type: "fra", action: "gate", run: impulse.run, revision: ++gateRevision,
         start_ms: startMs, end_ms: endMs, taper_ms: Number(el("gate-taper").value), at_peak: el("at-peak").checked}));
+    sendSettings();  // the gate, relative to the peak, kept with the form (Section 86.14)
     el("apply-gate").disabled = true;
     return true;
 }
@@ -2051,6 +2052,7 @@ function connect() {
             deviceState = m;
             // the calibration in force (Section 22.4); when it or the units it allows change, the page redraws at once
             CalUnits.update(m);
+            followSettings(m.fra_settings);  // before the rows are laid out, which read the method and the mode
             showState();
         } else if (m.type === "fra_status") showStatus(m);
         else if (m.type === "fra_result") showResult(m);
@@ -2249,6 +2251,77 @@ cancel.addEventListener("click", () => {
     showState();
     socket.send(JSON.stringify({type: "fra", action: "cancel"}));
 });
+
+// ---- the setup kept by the gateway (framework_plan.md, Section 86.14; interfaces.md, Section 13) -------------------
+// Every change of the setup's fields goes to the gateway as {type: "fra", action: "settings", settings}, which keeps
+// the form for every page, a reload and a preset; the fields follow the gateway's fra_settings at each state, except
+// the one that has the focus. The gate applied last goes with them, relative to the impulse's peak. The outputs are
+// the shared setting fra_outputs, as before; the level travels in dBFS whatever units the field shows.
+const SETTING_FIELDS = {method: "method", excitation: "excitation", mode: "mode", response: "response",
+    reference: "reference", normalize: "normalize", low_hz: "low", high_hz: "high", points: "points", level: "level-kind",
+    settle_ms: "settle", dwell_ms: "dwell", sweep_s: "sweep", order: "order", repeats: "repeats",
+    timeout_s: "timeout", trigger_level: "trigger", tail_s: "tail", filtered: "filtered"};
+const NUMERIC_SETTINGS = new Set(["excitation", "response", "reference", "low_hz", "high_hz", "points", "settle_ms",
+    "dwell_ms", "sweep_s", "order", "repeats", "timeout_s", "trigger_level", "tail_s"]);
+
+function formSettings() {
+    const s = {};
+    for (const [key, id] of Object.entries(SETTING_FIELDS)) {
+        const f = el(id);
+        if (f.type === "checkbox") s[key] = f.checked;
+        else if (NUMERIC_SETTINGS.has(key)) {
+            const v = Number(f.value);
+            if (f.value !== "" && Number.isFinite(v)) s[key] = v;  // an empty or unreadable field keeps the gateway's
+        } else s[key] = f.value;
+    }
+    const dbfs = levelDbfs("level");
+    if (Number.isFinite(dbfs)) s.level_dbfs = dbfs;
+    if (lastGate) s.gate = {start_ms: lastGate.start, end_ms: lastGate.end, taper_ms: lastGate.taper,
+                            at_peak: lastGate.atPeak};
+    return s;
+}
+
+let settingsSent = null;  // the settings last sent or followed, so that an unchanged form is not sent again
+function sendSettings() {
+    const s = formSettings();
+    const text = JSON.stringify(s);
+    if (text === settingsSent || socket?.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({type: "fra", action: "settings", settings: s}));
+    settingsSent = text;
+}
+// the output boxes send the shared fra_outputs themselves (outputBoxes); the settings hold no outputs, so a box's
+// change finds them unchanged and sends nothing more
+form.addEventListener("change", () => sendSettings());
+
+// The gateway's settings into the form: each field that differs and has not the focus; the level re-expressed in the
+// field's units; the gate kept for the next impulse response.
+function followSettings(s) {
+    if (!s || typeof s !== "object") return;
+    const ins = deviceState?.input;
+    for (const [key, id] of Object.entries(SETTING_FIELDS)) {
+        if (!(key in s)) continue;
+        const f = el(id);
+        if (document.activeElement === f) continue;
+        if (key === "response" || key === "reference") channelOptions(f, ins?.channels ?? 0, Number(s[key]) || 0);
+        if (f.type === "checkbox") {
+            // the filtered box stays off without a filter; a box hidden by the method still takes its setting
+            if (key !== "filtered" || !f.disabled) put(f, "checked", s[key] === true);
+        } else if (String(s[key]) !== f.value &&
+                   (f.tagName !== "SELECT" || [...f.options].some(o => o.value === String(s[key])))) {
+            f.value = String(s[key]);
+        }
+    }
+    const lf = levelFields[0];
+    if (Number.isFinite(s.level_dbfs) && document.activeElement !== lf.input && s.level_dbfs !== lf.dbfs) {
+        lf.dbfs = s.level_dbfs;
+        lf.input.value = String(Math.round(100 * (lf.dbfs + lf.offset)) / 100);
+    }
+    const g = s.gate;
+    if (g && typeof g === "object" && Number.isFinite(g.start_ms) && Number.isFinite(g.end_ms))
+        lastGate = {start: g.start_ms, end: g.end_ms, taper: Number.isFinite(g.taper_ms) ? g.taper_ms : null,
+                    atPeak: g.at_peak !== false};
+    settingsSent = JSON.stringify(formSettings());
+}
 
 function downloadFile(url, name) {
     const link = document.createElement("a");

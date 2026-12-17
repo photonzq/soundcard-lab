@@ -443,11 +443,13 @@ P.click("sw-start");
 yes("its start names the stimulus ccif and the frequency", P.last("sweep").stimulus === "ccif" &&
     P.last("sweep").freqs.start_hz === 19000);
 P.deliver({type: "sweep_reply", action: "start", ok: false, message: "x", run: null, total: null, warning: ""});
-const nSent = P.sent.length;
+// no sweep started: a changed field still sends the setup to the gateway (plan Section 86.14), but no start goes out
+const starts = () => P.sent.filter(m => m.type === "sweep" && m.action === "start").length;
+const nSent = starts();
 P.set("sw-lstart", "-10");
 P.set("sw-lstop", "-20");
 P.click("sw-start");
-yes("a stop level below the start: said, nothing sent", P.sent.length === nSent &&
+yes("a stop level below the start: said, nothing sent", starts() === nSent &&
     /status-error/.test(P.byId("sw-message").className));
 P.set("sw-lstop", "0");
 yes(`SWP-17: the stop level corrected: the field error goes ("${P.byId("sw-message").textContent}")`,
@@ -457,7 +459,7 @@ P.set("sw-lstop", "0");
 P.set("sw-lstep", "0.000005");
 P.click("sw-start");
 yes(`over 10^7 steps (the memory guard): said ("${P.byId("sw-message").textContent}"), nothing sent`,
-    P.sent.length === nSent && /at most 10000000/.test(P.byId("sw-message").textContent));
+    starts() === nSent && /at most 10000000/.test(P.byId("sw-message").textContent));
 P.set("sw-lstep", "0.000009");
 yes(`SWP-17: still over 10^7 steps: the error follows the fields ("${P.byId("sw-message").textContent}")`,
     P.byId("sw-message").textContent === "11111112 levels by 1 frequency make 11111112 steps; at most 10000000." &&
@@ -467,7 +469,7 @@ yes("SWP-17: within 10^7 steps again: the error goes", P.byId("sw-message").text
 P.set("sw-reference", "1");
 P.click("sw-start");
 yes(`SWP-17: the same response and reference input: said ("${P.byId("sw-message").textContent}"), nothing sent`,
-    P.sent.length === nSent && P.byId("sw-message").textContent === "Choose different response and reference inputs.");
+    starts() === nSent && P.byId("sw-message").textContent === "Choose different response and reference inputs.");
 P.set("sw-reference", "0");
 yes("SWP-17: another reference input chosen: the error goes", P.byId("sw-message").textContent === "");
 P.set("sw-lstop", "-20");
@@ -848,6 +850,44 @@ console.log("the page message and the sweep's ends");
     yes("a refused Cancel: in the error colour", T.byId("sw-message").textContent === "No sweep is running." &&
         /status-error/.test(T.byId("sw-message").className));
     yes("sweeps.js no longer says 'Starting the sweep…' on Run (SWP-7)", !/say\("Starting the sweep/.test(sweepsJs));
+}
+
+console.log("the setup kept by the gateway (plan Section 86.14)");
+{
+    // a fresh page whose gateway holds no setup yet sends its own, kept in the browser
+    const store2 = {"scm-ui:/sweeps:sw-lstart": "-40", "scm-ui:/sweeps:outputs": "3"};
+    const T = openPage(store2);
+    T.set("sw-lstart", "-40");  // as header.js restores it from the browser's storage
+    T.socket.onopen();
+    T.deliver(state({sweep_settings: null}));
+    const seed = T.sent.filter(m => m.type === "sweep" && m.action === "settings").at(-1);
+    yes("a gateway with no setup: the page sends its own (start level -40, outputs 1 and 2)",
+        seed && seed.settings.levels.start_dbfs === -40 && seed.settings.outputs === 3 &&
+        seed.settings.response === 0 && seed.settings.reference === null);
+    // a setup the gateway holds comes into the fields, Response and Reference included, and into the browser's copy
+    const kept = {stimulus: "tone", outputs: 2, response: 1, reference: 0, input: "raw",
+                  levels: {start_dbfs: -30, stop_dbfs: -6, step_db: 3}, freqs: {mode: "range", start_hz: 50,
+                  stop_hz: 5000, per_decade: 5}, order: "freqs_inner", settle_ms: 200, dwell_ms: 400, window: "hann",
+                  harmonics: 7, thdn_target_pct: 0.5, stops: {thdn_db: {on: true, value: -30}, compression_db:
+                  {on: false, value: 2}, max_vrms: {on: false, value: 1}, max_w: {on: false, value: 0.1}, load_ohm: 16}};
+    const n0 = T.sent.length;
+    T.deliver(state({sweep_settings: kept}));
+    yes("the fields follow the gateway's setup: levels, frequencies, order, window, harmonics",
+        T.byId("sw-lstart").value === "-30" && T.byId("sw-lstop").value === "-6" && T.byId("sw-fmode").value === "range" &&
+        T.byId("sw-fstop").value === "5000" && T.byId("sw-order").value === "freqs_inner" &&
+        T.byId("sw-window").value === "hann" && T.byId("sw-harmonics").value === "7");
+    yes("  Response 2 and Reference 1, kept by the gateway", T.byId("sw-response").value === "1" &&
+        T.byId("sw-reference").value === "0");
+    yes("  the THD+N rule on at -30 dB, the load 16 ohm", T.byId("sw-stop-thdn-on").checked === true &&
+        T.byId("sw-stop-thdn").value === "-30" && T.byId("sw-stop-load").value === "16");
+    yes("  the outputs: output 2 only, and the browser's copy follows (start level -30, outputs 2)",
+        store2["scm-ui:/sweeps:outputs"] === "2" && store2["scm-ui:/sweeps:sw-lstart"] === "-30");
+    yes("  following sends nothing back", T.sent.length === n0);
+    T.set("sw-dwell", "650");
+    const after = T.last("sweep");
+    yes("a changed field sends the whole setup with it (dwell 650 ms, response 2)",
+        after && after.action === "settings" && after.settings.dwell_ms === 650 && after.settings.response === 1 &&
+        after.settings.stops.thdn_db.on === true);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : `${passed} of ${passed} checks pass`);

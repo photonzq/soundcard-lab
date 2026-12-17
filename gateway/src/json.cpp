@@ -93,6 +93,70 @@ yyjson_mut_val* jcopy(yyjson_mut_doc* d, yyjson_mut_val* v) { return v ? yyjson_
 
 yyjson_mut_val* jcopy_imm(yyjson_mut_doc* d, yyjson_val* v) { return v ? yyjson_val_mut_copy(d, v) : yyjson_mut_null(d); }
 
+int jmerge_typed(yyjson_mut_doc* d, yyjson_mut_val* rec, yyjson_val* src, std::vector<std::string>* refused,
+                 const std::string& prefix) {
+    if (rec == nullptr || !yyjson_mut_is_obj(rec) || src == nullptr || !yyjson_is_obj(src)) return 0;
+    int set = 0;
+    size_t idx, max;
+    yyjson_val *key, *val;
+    yyjson_obj_foreach(src, idx, max, key, val) {
+        const std::string k(yyjson_get_str(key), yyjson_get_len(key));
+        yyjson_mut_val* cur = yyjson_mut_obj_getn(rec, k.data(), k.size());
+        yyjson_mut_val* nv = nullptr;
+        if (cur == nullptr) {
+            nv = nullptr;
+        } else if (yyjson_mut_is_obj(cur)) {
+            if (yyjson_is_obj(val)) {
+                set += jmerge_typed(d, cur, val, refused, prefix + k + ".");
+                continue;
+            }
+        } else if (yyjson_mut_is_str(cur)) {
+            if (yyjson_is_str(val)) nv = yyjson_val_mut_copy(d, val);
+        } else if (yyjson_mut_is_bool(cur)) {
+            if (yyjson_is_bool(val)) nv = yyjson_mut_bool(d, yyjson_get_bool(val));
+        } else if (yyjson_mut_is_int(cur)) {
+            const double x = yyjson_is_num(val) ? yyjson_get_num(val) : NAN;
+            if (std::isfinite(x) && x == std::floor(x) && std::fabs(x) < 9.0e15)
+                nv = yyjson_mut_sint(d, static_cast<int64_t>(x));
+        } else if (yyjson_mut_is_real(cur)) {
+            const double x = yyjson_is_num(val) ? yyjson_get_num(val) : NAN;
+            if (std::isfinite(x)) nv = yyjson_mut_real(d, x);
+        } else if (yyjson_mut_is_null(cur)) {
+            if (yyjson_is_null(val)) nv = yyjson_mut_null(d);
+            else if (yyjson_is_num(val) && std::isfinite(yyjson_get_num(val))) nv = yyjson_mut_real(d, yyjson_get_num(val));
+        } else if (yyjson_mut_is_arr(cur)) {
+            if (yyjson_is_arr(val)) nv = yyjson_val_mut_copy(d, val);
+        }
+        if (nv == nullptr) {
+            if (refused) refused->push_back(prefix + k);
+            continue;
+        }
+        yyjson_mut_obj_put(rec, yyjson_mut_strncpy(d, k.data(), k.size()), nv);
+        ++set;
+    }
+    return set;
+}
+
+int jmerge_keys(yyjson_mut_doc* d, yyjson_mut_val* rec, yyjson_val* src, const char* const* keys, int n,
+                std::vector<std::string>* refused) {
+    if (rec == nullptr || !yyjson_mut_is_obj(rec) || src == nullptr || !yyjson_is_obj(src)) return 0;
+    int set = 0;
+    size_t idx, max;
+    yyjson_val *key, *val;
+    yyjson_obj_foreach(src, idx, max, key, val) {
+        const std::string k(yyjson_get_str(key), yyjson_get_len(key));
+        bool known = false;
+        for (int i = 0; i < n && !known; ++i) known = k == keys[i];
+        if (!known) {
+            if (refused) refused->push_back(k);
+            continue;
+        }
+        yyjson_mut_obj_put(rec, yyjson_mut_strncpy(d, k.data(), k.size()), yyjson_val_mut_copy(d, val));
+        ++set;
+    }
+    return set;
+}
+
 std::string json_text(yyjson_mut_doc* d, yyjson_mut_val* v) {
     size_t len = 0;
     yyjson_write_err err;

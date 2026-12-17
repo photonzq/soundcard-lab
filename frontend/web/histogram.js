@@ -53,20 +53,38 @@
         $("mt-hist-hold").checked = !!hold;
     }
 
-    // A new connection (a gateway started again knows no number): the numbers start afresh, with this page's settings.
+    // A new connection: the connection's first state decides (fromState). A gateway that holds settings a page sent
+    // (seq above 0) keeps them and the lists follow; one started again knows no number (seq 0), and this page's
+    // settings go out, so that a page opened later, or a preset's, no longer overrides it (plan Section 86.14).
+    let awaitingState = false;
     function connected() {
         seq = 0;
         frame = null;
-        sendSettings();
+        awaitingState = true;
+    }
+
+    // The lists' values as header.js keeps them for the page (data-persist), so that the browser's copy follows.
+    function remember() {
+        for (const id of ["mt-hist-span", "mt-hist-bins", "mt-hist-window"]) {
+            try { localStorage.setItem("scm-ui:/meters:" + id, $(id).value); } catch (e) { /* not kept */ }
+        }
     }
 
     // The gateway's settings, from the state (another page may have set them): the lists follow them, and the
     // messages of that number are the ones drawn.
     function fromState(h) {
         if (!h) return;
+        if (awaitingState) {
+            awaitingState = false;
+            if (!(typeof h.seq === "number" && h.seq > 0)) {
+                sendSettings();
+                return;
+            }
+        }
         if (typeof h.seq === "number" && h.seq > seq) {
             seq = h.seq;
             follow(h.lo, h.hi, h.bins, h.window_s, h.hold);
+            remember();
         }
         const msg = h.message || "", el = $("mt-hist-msg");
         if (el.textContent !== msg) el.textContent = msg;

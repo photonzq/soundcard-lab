@@ -427,6 +427,32 @@ void fra_init() {
     g_test_mode = false;
     g_test_fra = nullptr;
     g_test_imp = nullptr;
+    store_default("fra_settings", "fra_settings");
+}
+
+// The FRA page's form, kept by the gateway so that every page and a preset find it (framework_plan.md, Section
+// 86.14; interfaces.md, Section 13): the store's object "fra_settings", the defaults the page starts with.
+static yyjson_mut_val* fra_settings() {
+    yyjson_mut_val* c = jget(G->store.root, "fra_settings");
+    if (c == nullptr || !yyjson_mut_is_obj(c)) c = store_default("fra_settings", "fra_settings");
+    return c;
+}
+
+// {type: "fra", action: "settings", settings: {...}}: the form's fields merged into the kept settings, each only as
+// the kind it has (jmerge_typed); the gate's taper may be null (the page's automatic taper). From any page, since a
+// preset is loaded from whichever page's gear; nothing is sent to the engine and nothing is answered.
+static void fra_settings_message(const Msg* m) {
+    yyjson_val* st = mget(m, "settings");
+    if (st == nullptr || !yyjson_is_obj(st)) return;
+    yyjson_mut_val* c = fra_settings();
+    std::vector<std::string> refused;
+    jmerge_typed(G->store.doc, c, st, &refused);
+    yyjson_val* gate = yyjson_obj_get(st, "gate");
+    yyjson_val* taper = gate != nullptr && yyjson_is_obj(gate) ? yyjson_obj_get(gate, "taper_ms") : nullptr;
+    yyjson_mut_val* cg = jget(c, "gate");
+    if (taper != nullptr && yyjson_is_null(taper) && cg != nullptr && yyjson_mut_is_obj(cg))
+        jset_null(G->store.doc, cg, "taper_ms");
+    G->state_dirty = true;
 }
 
 bool fra_route_init() {
@@ -437,6 +463,7 @@ bool fra_route_init() {
 void fra_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_bool(d, m, "fra_available", fra_slot_available());
     jset_str(d, m, "fra_phase", g_phase);
+    jset_val(d, m, "fra_settings", jcopy(d, fra_settings()));
 }
 
 void fra_results_closed() {
@@ -490,6 +517,10 @@ void fra_stop_output() {
 
 bool fra_handle(const char* kind, const Msg* m) {
     if (std::strcmp(kind, "fra") != 0) return false;
+    if (mstr_is(m, "action", "settings")) {  // from any page (Section 86.14), before the view check below
+        fra_settings_message(m);
+        return true;
+    }
     // Python checks `ws not in self._wanted("fra")`: ignore when the sender page does not show V_FRA (unless page == 0
     // in a unit check without a live WebSocket).
     if (m->page > 0 && !(page_views(m->page) & (1u << V_FRA))) return true;

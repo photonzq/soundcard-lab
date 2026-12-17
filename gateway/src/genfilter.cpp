@@ -783,7 +783,38 @@ static bool gen_convert(yyjson_mut_doc* d, yyjson_val* sv, yyjson_val* kv, const
     return true;
 }
 
-// Page message {type: "generator_rows", action: "add" | "remove" | "convert", slot, kind}; the answer
+// The rows set exactly, for a preset (framework_plan.md, Section 86.14): the tone and source slots of `rows` become the
+// rows added, in that order, and every other row that Remove could take is stopped, its filter switched off and
+// dropped, as Remove does. The tone generator, the inputs' rows and the FRA stimulus stay whatever the list says. The
+// reply's slot is the list of rows added; a name that is no slot, and a row that would not stop or keep its filter
+// off, are named in its message, and ok is then false.
+static RowReply gen_set_rows(yyjson_mut_doc* d, yyjson_val* rv) {
+    if (rv == nullptr || !yyjson_is_arr(rv)) return RowReply{false, false, nullptr, yyjson_mut_null(d), "no list of rows"};
+    const std::vector<std::string> inputs = input_slots();
+    std::vector<std::string> want, problems;
+    size_t i, n;
+    yyjson_val* v;
+    yyjson_arr_foreach(rv, i, n, v) {
+        std::string s;
+        if (!is_slot_value(v, &s)) {
+            problems.push_back("no slot " + gen_py_repr(v));
+            continue;
+        }
+        if (s == "tone0" || s == "fra" || contains(inputs, s) || contains(want, s)) continue;
+        want.push_back(s);
+    }
+    for (const std::string& s : gen_rows()) {
+        if (s == "tone0" || s == "fra" || contains(inputs, s) || contains(want, s)) continue;
+        const bool stopped = gen_stop(s);
+        if (genfilter_slot_filtered(s)) gf_off(s);
+        if (!stopped) problems.push_back(s + " still plays");
+        else if (genfilter_slot_filtered(s)) problems.push_back(s + "'s filter is still on");
+    }
+    g_added = want;
+    return RowReply{problems.empty(), false, nullptr, str_list(d, want), join(problems, "; ")};
+}
+
+// Page message {type: "generator_rows", action: "add" | "remove" | "convert" | "set", slot, kind, rows}; the answer
 // {type: "generator_rows_reply", action, ok, slot (the row's slot after the action), from, message} goes to that page
 // alone, which then opens the new row's settings, and every page sees the rows in the state.
 static void gen_rows_message(const Msg* m) {
@@ -806,6 +837,8 @@ static void gen_rows_message(const Msg* m) {
             yyjson_mut_doc_free(d);
             return;
         }
+    } else if (is_str && action == "set") {
+        reply = gen_set_rows(d, mget(m, "rows"));
     } else {
         gen_not_understood(mstr(m, "type", "page").c_str(), "ValueError", "no generator_rows action " + gen_py_repr(av));
         yyjson_mut_doc_free(d);

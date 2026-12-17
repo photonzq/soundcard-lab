@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "yyjson.h"
 
@@ -44,6 +45,18 @@ void jset_num_or_null(yyjson_mut_doc* d, yyjson_mut_val* obj, const char* key, d
 // A copy of a value of another document into d.
 yyjson_mut_val* jcopy(yyjson_mut_doc* d, yyjson_mut_val* v);
 yyjson_mut_val* jcopy_imm(yyjson_mut_doc* d, yyjson_val* v);
+
+// The fields of src (a page's object) merged into rec (an object of d), each only where rec has the key and src's
+// value is of rec's kind: a string for a string, true or false for a boolean, a finite number for a number (a whole
+// number for an integer), a number or null where rec holds null, an object merged the same way, a list for a list
+// (replaced whole). Keys rec lacks and values of another kind are left out and named in *refused ("key", or
+// "outer.key" within an object). Returns the fields set (framework_plan.md, Section 86.14).
+int jmerge_typed(yyjson_mut_doc* d, yyjson_mut_val* rec, yyjson_val* src, std::vector<std::string>* refused,
+                 const std::string& prefix = "");
+// The fields of src whose keys are among keys[0..n) put into rec as they are, a value replacing the old one whole;
+// others are named in *refused. Returns the fields set.
+int jmerge_keys(yyjson_mut_doc* d, yyjson_mut_val* rec, yyjson_val* src, const char* const* keys, int n,
+                std::vector<std::string>* refused);
 
 // Text of a value (compact JSON); NaN and infinities are written as null.
 std::string json_text(yyjson_mut_doc* d, yyjson_mut_val* v);

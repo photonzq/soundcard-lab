@@ -214,13 +214,85 @@ function send(obj) {
     return false;
 }
 
-function save() {
-    // the layout only: not the element, the history line, the SI prefix shown last, the value's width in characters or
-    // what was written in the panel (render), which belong to the view
+// The layout as the gateway keeps it (state.meters_layout; plan Section 86.14): the panels, the trend's span and
+// traces, and the harmonic box as ticked; not the element, the history line, the SI prefix shown last, the value's
+// width in characters or what was written in the panel (render), which belong to the view.
+function layoutNow() {
     const keep = panels.map(({id, el, hist, lastPrefix, chars, view, ...p}) => p);  // eslint-disable-line no-unused-vars
-    localStorage.setItem(STORE, JSON.stringify({interval: $("mt-interval").value, panels: keep,
-                                                harmonics: harmStored(),
-                                                trend: {span: trend.span, traces: trend.traces.map(traceSpec)}}));
+    return {panels: keep, trend: {span: trend.span, traces: trend.traces.map(traceSpec)}, harmonics: harmStored()};
+}
+// JSON with the keys of every object sorted, so that a layout that came back from the gateway compares equal.
+function canon(v) {
+    if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+    if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+    return JSON.stringify(v);
+}
+
+// The layout last sent to or followed from the gateway on this connection, as canon's text; null before the
+// connection's first state, which decides whose layout counts: the gateway's, or, while it holds none, this page's.
+let layoutKnown = null;
+let applyingLayout = false;  // while applyLayout builds the panels and traces again, a save there sends nothing
+function sendLayout() {
+    if (layoutKnown === null || applyingLayout) return;
+    const l = layoutNow(), text = canon(l);
+    if (text === layoutKnown) return;
+    if (send({type: "meters", layout: l})) layoutKnown = text;
+}
+
+function saveLocal() {
+    const l = layoutNow();
+    localStorage.setItem(STORE, JSON.stringify({interval: $("mt-interval").value, panels: l.panels,
+                                                harmonics: l.harmonics, trend: l.trend}));
+}
+
+function save() {
+    saveLocal();
+    sendLayout();
+}
+
+// A layout from the gateway (another page's, a preset's) shown here: the panels and the trend's traces made again
+// when they differ (a trace made again starts its hour afresh), the harmonic box as ticked there, and the browser's
+// copy updated, so that a gateway started again gets it back from this page.
+function applyLayout(l) {
+    const text = canon(l);
+    layoutKnown = text;
+    if (text === canon(layoutNow())) return;
+    applyingLayout = true;
+    try {
+        rebuildLayout(l);
+    } finally {
+        applyingLayout = false;
+    }
+    layoutKnown = canon(layoutNow());  // as shown, which a panel's unknown fields may make differ from l
+    saveLocal();
+    scheduleTrend();
+    viewsChanged();
+    showHarmonics();
+}
+
+function rebuildLayout(l) {
+    if (Array.isArray(l.panels)) {
+        for (const p of panels) { forgetPanel(p); p.el.remove(); }
+        panels = [];
+        l.panels.forEach(p => addPanel(p, false));
+    }
+    if (l.trend && typeof l.trend === "object") {
+        if (SPANS[l.trend.span]) {
+            trend.span = l.trend.span;
+            $("mt-tr-span").value = String(l.trend.span);
+        }
+        if (Array.isArray(l.trend.traces)) {
+            trend.traces = [];
+            l.trend.traces.forEach(t => addTrace(t, false));
+            renderTraceList();
+        }
+    }
+    const h = l.harmonics;
+    if (h && typeof h === "object") {
+        $("mt-harm-on").checked = h.on === true;
+        if (["0", "1", "2", "3"].includes(String(h.tone))) $("mt-harm-tone").value = String(h.tone);
+        if (["periods", "hann"].includes(h.window)) $("mt-harm-window").value = h.window;
+    }
 }
 
 function load() {
@@ -768,8 +840,30 @@ function shownRefusal(line, m, path, text) {
     return /no meters$/.test(t) && lastMetersAt > replySeen[line].at ? "" : t;
 }
 
+// The connection's first state: the gateway's layout shown if it holds one; else this page's layout and interval sent,
+// so that the gateway holds them from now on. Either way the fit this page's panels need and its trend traces follow.
+function firstState(m) {
+    if (m.meters_layout && typeof m.meters_layout === "object") {
+        applyLayout(m.meters_layout);
+    } else {
+        layoutKnown = "";  // nothing known yet: the layout goes out
+        sendLayout();
+        send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
+    }
+    harmSent = JSON.stringify(harmSetting());  // on while the box is ticked or a panel or trace needs the fit
+    send({type: "meters", harmonics: harmSetting()});  // (Section 26.6)
+    logSent = null;  // a new connection knows none of this page's trend traces (plan Section 55)
+    sendLogTraces();
+}
+
 function showState(m) {
     lastState = m;
+    if (layoutKnown === null) firstState(m);
+    else if (m.meters_layout && typeof m.meters_layout === "object" && canon(m.meters_layout) !== layoutKnown) {
+        applyLayout(m.meters_layout);  // another page's or a preset's
+        harmonicsChanged();
+        sendLogTraces();
+    }
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     // the engine's reply to this page's own interval or reset (replies.js), a refusal only, in the error colour
     // (usability review 2.4): "Leq and holds started again" is a plain confirmation and not shown, and a refusal for
@@ -1066,12 +1160,10 @@ function connect() {
         if (!lastMetersAt) lastMetersAt = Date.now();
         viewsSent = null;  // a new connection knows none of this page's views
         sendViews();
-        send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
-        harmSent = JSON.stringify(harmSetting());  // the setting kept in this browser, on while a panel needs the fit
-        send({type: "meters", harmonics: harmSetting()});  // (Section 26.6)
-        logSent = null;  // a new connection knows none of this page's trend traces (plan Section 55)
-        sendLogTraces();
-        globalThis.ScmHistogram?.connected();  // the histogram's settings, last (histogram.js)
+        // The layout, the interval, the harmonic fit and the trend traces wait for the connection's first state
+        // (firstState): the gateway's count when it holds them; while it holds none, this page's (plan Section 86.14).
+        layoutKnown = null;
+        globalThis.ScmHistogram?.connected();  // likewise at the first state (histogram.js)
     };
     ws.onmessage = ev => {
         if (typeof ev.data !== "string") { globalThis.ScmHistogram?.frame(ev.data); return; }
