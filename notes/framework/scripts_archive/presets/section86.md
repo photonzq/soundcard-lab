@@ -10,7 +10,7 @@ starting from what a snapshot saves already. This section sets out what a snapsh
 keeps its settings and what a load of each needs (Section 86.3), how the tools' settings refer to each other, which
 decides what loading one tool alone means (Section 86.4), the ways to load, to restore the pages' part and to keep the
 files (Section 86.5), what presets need besides a loader (Section 86.6), and the choices left to the user (Section
-86.7). Nothing is built. The inventory behind Tables 194 and 195 was read from the code as it stands at this section's
+86.7); Sections 86.8 to 86.16 then set out the design the user chose from them. Nothing is built. The inventory behind Tables 194 and 195 was read from the code as it stands at this section's
 commit.
 
 ### 86.1 A snapshot keeps the settings but nothing loads them back

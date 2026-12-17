@@ -16,6 +16,12 @@
       download and upload (good).
   framework_preset_links: what each tool's settings refer to in other tools, the reason a tool loaded alone may find
       its partner set otherwise.
+  framework_preset_load: the design the user chose, a load: a preset from the data folder's list or the browser's
+      computer, the load window's sections and the generator's start box, the loader's order and checks, the tools'
+      handlers, and every skipped item reported in both consoles and a window.
+  framework_preset_save: the design the user chose, a save: the gear's Save or a snapshot, the measurement parameters
+      taken from the gateway's state (the FRA's, the Sweeps' and the Meters' layout now among them) into a file in the
+      data folder, with a download link.
 Diagrams with flow_style.py (the layout check must pass); no numbers in the diagrams.
 Run:  python fig_presets.py [figure name ...]   (all of them without a name)
 """
@@ -198,6 +204,47 @@ def links():
     return d
 
 
+def load_flow():
+    flow_style.ROLES["report"] = ("Report", COLORS["warm_accent"], _tint(COLORS["highlight"], 0.55), "-")
+    d = Diagram(cols=5, rows=2, verdict="Chosen: the gateway loads the ticked sections in a fixed order and skips "
+                "what fails, with a report", verdict_kind="good", **GRID)
+    d.block("file", 0, 0, "Preset file", ["from the data", "folder's list or", "the browser's PC"], role="file")
+    d.block("win", 1, 0, "Load window", ["sections ticked;", "start the outputs", "as saved"], role="page")
+    d.block("load", 2, 0, "Loader", ["folder, interface", "by name, then the", "rest in order"], role="gw")
+    d.block("parts", 3, 0, "Tools' handlers", ["as the page's", "request; keep what", "the engine took"], role="gw")
+    d.block("eng", 4, 0, "Engine", ["checks each", "setting; refuses", "with a reason"], role="eng")
+    d.block("chk", 2, 1, "Checks", ["names, channels,", "rates against", "the device in use"], role="gw")
+    d.block("rep", 1, 1, "Report", ["both consoles", "and a window", "to dismiss"], role="report")
+    d.link("file", "win", sa="r", sb="l")
+    d.link("win", "load", sa="r", sb="l")
+    d.link("load", "parts", sa="r", sb="l")
+    d.link("parts", "eng", sa="r", sb="l", kind="control", both=True)
+    d.link("load", "chk", sa="b", sb="t", both=True)
+    d.link("chk", "rep", sa="l", sb="r", kind="feedback")
+    return d
+
+
+def save_flow():
+    d = Diagram(cols=5, rows=2, verdict="Chosen: measurement parameters and the interface, no paths or layout, "
+                "saved in the data folder", verdict_kind="good", **GRID)
+    d.block("gear", 0, 0, "Gear: Save", ["a name; or", "the current", "settings' link"], role="page")
+    d.block("snap", 0, 1, "Snapshot", ["each one saves", "a preset in", "its folder"], role="page")
+    d.block("state", 1, 0, "Gateway's state", ["every tool's", "settings, the", "FRA's and Sweeps'"], role="gw",
+            rowspan=2)
+    d.block("build", 2, 0, "Preset builder", ["measurement", "parameters; no", "paths or layout"], role="gw",
+            rowspan=2)
+    d.block("pre", 3, 0, "presets folder", ["the gear's", "saves, listed", "for Load"], role="file")
+    d.block("snapf", 3, 1, "snapshots folder", ["a preset beside", "each snapshot,", "listed for Load"], role="file")
+    d.block("dl", 4, 0, "User's folder", ["a download", "through the", "browser"], role="file")
+    d.link("gear", "state", sa="r", sb="l", fb=0.75)
+    d.link("snap", "state", sa="r", sb="l", fb=0.25)
+    d.link("state", "build", sa="r", sb="l")
+    d.link("build", "pre", sa="r", sb="l", fa=0.75)
+    d.link("build", "snapf", sa="r", sb="l", fa=0.25)
+    d.link("pre", "dl", sa="r", sb="l")
+    return d
+
+
 # Where each tool keeps its settings (the plan's Table 194): 2 = all or most of them, 1 = some.
 HOMES = ["State\n(a snapshot\nkeeps it)", "Gateway,\nnot in\nthe state", "Page, in\nthe browser",
          "Engine or\nthe system", "Files in\nthe data\nfolder", "Kept\nnowhere"]
@@ -270,6 +317,7 @@ class _Chart:
 
 
 DIAGRAMS = {"framework_preset_homes": lambda: _Chart(homes), "framework_preset_links": links,
+            "framework_preset_load": load_flow, "framework_preset_save": save_flow,
             "framework_preset_replay": replay, "framework_preset_pages": pages, "framework_preset_store": store,
             "framework_preset_browser": browser, "framework_preset_gwpages": gwpages,
             "framework_preset_export": export, "framework_preset_folder": folder}
