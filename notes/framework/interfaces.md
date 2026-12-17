@@ -7337,7 +7337,9 @@ page lists of `frontend/checks/header_check.js` and `replies_check.js`; plan, Se
 A preset is a JSON file of the settings that decide what is measured, written and read by the gateway
 (`gateway/src/preset.cpp`, `preset.h`; plan, Sections 86.8 to 86.17). It is saved from the gear's Settings dialog
 and with every snapshot, and loaded, whole or by section, from the same dialog. This section gives the file, the
-settings the gateway keeps so that a preset can hold them, the routes, the messages and the windows.
+settings the gateway keeps so that a preset can hold them, the routes, the messages and the windows. The file's
+format in full, for writing one by hand (every field of every section, the paths section on Windows and on Linux, and
+device names as patterns with examples), is `preset_file_format.md`.
 
 ### 36.1 Settings the gateway keeps for a preset
 
@@ -7392,7 +7394,8 @@ reports either and suggests a file named in `paths`.
 
 A file written by hand may hold any sections and any fields: what it does not hold is left as it is; in a numbered
 list, a member `null` or a list shorter than the tool's leaves those items alone; a section or a field the program
-does not know is skipped and named.
+does not know, at any level, is skipped and named in the report. The text is strict JSON in UTF-8; a leading
+byte-order mark is passed over (`preset_parse`), comments and trailing commas are refused.
 
 An interface's `name` is matched against the device list exactly, then with Windows' instance number taken out
 ("(3- E2x2)" read as "(E2x2)"), and, when it holds `?` or `*`, as a pattern without regard to case (`?` one

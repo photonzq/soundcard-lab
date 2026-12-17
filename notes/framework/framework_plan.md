@@ -18457,8 +18457,9 @@ together with Table 199, they are these:
   Windows puts into the name of a USB device plugged in again ("Analog 1/2 (3- E2x2)" and "Analog 1/2 (4- E2x2)" both
   read "Analog 1/2 (E2x2)").
 - **A device's name may be a pattern.** In the input's or the output's name, `?` stands for any one character and `*`
-  for any run of characters, none included, compared without regard to case, so that `Analog 1/2 (* E2x2)` finds
-  the E2x2's first input pair however Windows numbered it. A name is taken as a pattern only when it holds `?` or
+  for any run of characters, none included, compared without regard to case, so that `Analog 1/2 (*E2x2)` finds
+  the E2x2's first input pair however Windows numbered it (with a space before `E2x2`, the pattern would miss the
+  unnumbered "Analog 1/2 (E2x2)"; preset_file_format.md, Section 6.3). A name is taken as a pattern only when it holds `?` or
   `*`; a pattern that finds no device is skipped, and one that finds more than one takes the first in the device
   list, the report naming the others (the user's choice while it was built; Section 86.17).
 - **The band power box and the spectrum's density view and octave bands are carried.** The user counts them as
@@ -18800,11 +18801,20 @@ or maximum as no bound, and `fra_page_check.js` now checks that Run sends the le
     0 when the file left them out; they are now sent only when the file holds them.
 
   `preset_check.cpp` checks the first three (64 checks).
+- **The file's format for writing one by hand** is set out in `notes/framework/preset_file_format.md`: the text, the
+  top-level members, the rules every section follows, the `paths` section with its folder rules on Windows and on
+  Linux, device names and their patterns with checked examples, and every field of every section. Writing it showed
+  three more gaps, fixed with it. A field the loader did not know, at any level, was passed over without a word,
+  although Section 86.9 asks for it to be named; it is now skipped and named in the report, so that a misspelt field
+  shows. A file of the presets folder that began with a UTF-8 byte-order mark, as some Windows editors write it, was
+  neither listed nor loaded; the mark is now passed over. And a played file's channel in `paths.playback` given as a
+  number was ignored, because the source message takes it as text; a number is now written as its text.
 
 **Checks.** The 27 page checks of `frontend/checks` and the 31 check programs of `gateway/checks` pass on the
-built tree. Among them, `preset_check.cpp` holds 64 checks (the kept settings, the rows set, the version, a round
-trip, a partial file, the skips of Table 202, the names and patterns, an off item's settings, and Section 86.9's
-example giving Table 193's messages), `settings_check.js` 31 checks of the gear's section and its windows,
+built tree. Among them, `preset_check.cpp` holds 90 checks (the kept settings, the rows set, the version, a round
+trip of one section and of every section but the interface, a partial file, the skips of Table 202, the names and
+patterns, an off item's settings, Section 86.9's example giving Table 193's messages, and the examples and rules of
+`preset_file_format.md`), `settings_check.js` 31 checks of the gear's section and its windows,
 `files_page_check.js` 9 of the Presets table, and the FRA, Sweeps, Meters, Filters and main page checks those of the
 pages following the kept settings. The engine and the gateway of the live check were built as `build.ps1` builds the
 release programs (static FFTW, HDF5 and zlib-ng, the static C runtime), each in a build folder of its own.

@@ -230,6 +230,19 @@ void check_build_and_round_trip() {
            std::to_string(sent(CMD_LOCKIN_SET)), "2");
     report(count_kind(lines, "skipped") == 0, "  nothing skipped (skipped lines)",
            std::to_string(count_kind(lines, "skipped")), "0");
+    {  // every section but the interface loaded back: the builder writes no field the loader does not know
+        const std::vector<PresetLine> all =
+            load_text(text, {"input_controls", "input_filter", "generator", "scope", "spectrum", "spectrogram",
+                             "measurements", "lockin", "meters", "fra", "sweeps", "impedance"});
+        int unknown_fields = 0;
+        for (const PresetLine& l : all)
+            if (l.kind == "skipped" && l.text.find("is not one this program knows") != std::string::npos) {
+                ++unknown_fields;
+                std::printf("    %s\n", l.text.c_str());
+            }
+        report(unknown_fields == 0, "  every section loaded back: no field the loader does not know (lines)",
+               std::to_string(unknown_fields), "0");
+    }
     report(has_line(lines, "note", "Tone 1, which does not play"), "  a note that tone 1 does not play (1 = yes)",
            has_line(lines, "note", "Tone 1, which does not play") ? "1" : "0", "1");
     if (d) yyjson_doc_free(d);
@@ -362,6 +375,85 @@ void check_names() {
                preset_file_name("  THD: lock-in / 997 Hz.json "), "THD lock-in  997 Hz");
 }
 
+// The examples of notes/framework/preset_file_format.md, Section 5 (the names) and Section 3 (the text): each as the
+// document says it behaves.
+void check_format_document() {
+    std::printf("the examples of preset_file_format.md\n");
+    std::string how;
+    std::vector<std::string> others;
+    auto match = [&](const std::string& want, const std::vector<std::string>& names) {
+        return preset_match_device(want, names, &how, &others);
+    };
+    const std::vector<std::string> win = {"Analog 1/2 (3- E2x2)", "Loopback 1/2 (3- E2x2)",
+                                          "Microphone (Realtek(R) Audio)", "Mikrofon (Realtek\xC2\xAE Audio)"};
+    auto said = [](int k) { return std::to_string(k); };
+    report(match("Analog 1/2 (3- E2x2)", win) == 0 && how.empty(), "Table 6, exact: Analog 1/2 (3- E2x2) (index)",
+           said(match("Analog 1/2 (3- E2x2)", win)), "0");
+    report(match("analog 1/2 (3- e2x2)", win) == -1, "  exact is case-sensitive: analog 1/2 (3- e2x2) (index)",
+           said(match("analog 1/2 (3- e2x2)", win)), "-1");
+    report(match("Analog 1/2 (E2x2)", win) == 0 && how == "found without Windows' instance number",
+           "  without the instance number: Analog 1/2 (E2x2) (index)", said(match("Analog 1/2 (E2x2)", win)), "0");
+    report(match("Analog 1/2 (5- E2x2)", win) == 0, "  another instance number: Analog 1/2 (5- E2x2) (index)",
+           said(match("Analog 1/2 (5- E2x2)", win)), "0");
+    report(match("Analog 1/2 (*E2x2)", win) == 0 && others.empty(), "  pattern Analog 1/2 (*E2x2) (index)",
+           said(match("Analog 1/2 (*E2x2)", win)), "0");
+    report(match("Analog 1/2 (*E2x2)", {"Analog 1/2 (E2x2)"}) == 0, "  Analog 1/2 (*E2x2) finds the unnumbered name",
+           said(match("Analog 1/2 (*E2x2)", {"Analog 1/2 (E2x2)"})), "0");
+    report(match("Analog 1/2 (* E2x2)", {"Analog 1/2 (E2x2)"}) == -1,
+           "  Analog 1/2 (* E2x2) does not: its space must be there",
+           said(match("Analog 1/2 (* E2x2)", {"Analog 1/2 (E2x2)"})), "-1");
+    report(match("analog 1/2 (?- E2X2)", win) == 0, "  ? for the digit, without regard to case (index)",
+           said(match("analog 1/2 (?- E2X2)", win)), "0");
+    const int k = match("*E2x2*", win);
+    report(k == 0 && others.size() == 1 && others[0] == "Loopback 1/2 (3- E2x2)",
+           "  *E2x2* finds two: the first taken, the other named (index, others)",
+           said(k) + ", " + std::to_string(others.size()), "0, 1");
+    report(match("Microphone (Realtek(R) Audio)", win) == 2, "  brackets are plain characters (index)",
+           said(match("Microphone (Realtek(R) Audio)", win)), "2");
+    report(match("Mikrofon (Realtek? Audio)", win) == -1, "  ? is one byte: the two bytes of the registered sign (index)",
+           said(match("Mikrofon (Realtek? Audio)", win)), "-1");
+    report(match("Mikrofon (Realtek* Audio)", win) == 3, "  * covers them (index)",
+           said(match("Mikrofon (Realtek* Audio)", win)), "3");
+    report(match("Mikrofon (Realtek?? Audio)", win) == 3, "  and so do two ? (index)",
+           said(match("Mikrofon (Realtek?? Audio)", win)), "3");
+    const std::vector<std::string> lin = {"Default input (PipeWire)", "HDA Intel PCH, ALC283 Analog", "E2x2, USB Audio"};
+    report(match("*E2x2*", lin) == 2, "Linux names: *E2x2* (index)", said(match("*E2x2*", lin)), "2");
+    report(match("Default input*", lin) == 0, "  Default input* (index)", said(match("Default input*", lin)), "0");
+    const int all = match("*", lin);
+    report(all == 0 && others.size() == 2, "  * finds every one and takes the first (index, others)",
+           said(all) + ", " + std::to_string(others.size()), "0, 2");
+    // the text: a byte-order mark passed over; comments and trailing commas refused (Section 3.1)
+    yyjson_doc* d = preset_parse("\xEF\xBB\xBF{\"format\":\"soundcard-preset\",\"version\":1,\"sections\":{}}");
+    report(d != nullptr, "a file beginning with a UTF-8 byte-order mark reads (1 = yes)", d ? "1" : "0", "1");
+    if (d) yyjson_doc_free(d);
+    d = preset_parse("{\"format\":\"soundcard-preset\", // a comment\n\"version\":1}");
+    report(d == nullptr, "  a comment does not (1 = refused)", d ? "0" : "1", "1");
+    if (d) yyjson_doc_free(d);
+    d = preset_parse("{\"format\":\"soundcard-preset\",\"version\":1,}");
+    report(d == nullptr, "  nor a trailing comma (1 = refused)", d ? "0" : "1", "1");
+    if (d) yyjson_doc_free(d);
+    // a field the program does not know is named in the report, not passed over in silence (Section 4.3)
+    std::vector<PresetLine> lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "measurements":{"f_lo":20,"harmonic":5},
+        "lockin":{"demods":[{"taus":0.2}]},
+        "paths":{"datafolder":"~/x"}}})");
+    report(has_line(lines, "skipped", "Measurements: the field \"harmonic\" is not one this program knows"),
+           "a misspelt field of a section named (1 = said so)",
+           has_line(lines, "skipped", "\"harmonic\"") ? "1" : "0", "1");
+    report(has_line(lines, "skipped", "Lock-in: the field \"taus\" of demodulator 1 is not one this program knows"),
+           "  one of a demodulator, with its number (1 = said so)",
+           has_line(lines, "skipped", "\"taus\" of demodulator 1") ? "1" : "0", "1");
+    report(has_line(lines, "skipped", "Paths: the field \"datafolder\" is not one this program knows"),
+           "  one of the paths (1 = said so)", has_line(lines, "skipped", "\"datafolder\"") ? "1" : "0", "1");
+    check_text("  the fields it knows still loaded (f_lo)", field("/measure/f_lo"), "20.0");
+    // a played file's channel given as a number is the source's text "2" (Section 4.2)
+    lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "paths":{"playback":{"Source 2":{"file":"speech.wav","channel":2,"loop":true}}}}})");
+    check_text("a played file's channel as a number: the source's channel", field("/sources/1/stream_channel"), "\"2\"");
+    check_text("  its file and loop", field("/sources/1/stream_file") + " " + field("/sources/1/stream_loop"),
+               "\"speech.wav\" true");
+}
+
 }  // namespace
 
 int main() {
@@ -375,6 +467,7 @@ int main() {
     check_example();
     check_tables();
     check_names();
+    check_format_document();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

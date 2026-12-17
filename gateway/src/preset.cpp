@@ -567,6 +567,7 @@ public:
     void run(yyjson_val* sec) {
         sections_ = sec;
         if (yyjson_val* p = section("paths")) paths_ = p;
+        if (paths_) unknown("paths", paths_, {"data_folder", "calibration", "impedance_set", "tables", "playback"});
         if (paths_) load_data_folder();
         if (yyjson_val* a = section("audio_interface")) load_audio(a);
         s_ = streams_now();
@@ -622,6 +623,26 @@ private:
     void note(const char* sec, const std::string& text) { add(sec, "note", label_of(sec) + ": " + text); }
     void done(const char* sec, int n) {
         if (n > 0) add(sec, "set", label_of(sec) + ": loaded (" + std::to_string(n) + (n == 1 ? " part)" : " parts)"));
+    }
+    // The fields of an object of the file that this program does not know, each named in the report as skipped, so
+    // that a misspelt field of a file written by hand is not lost without a word (Section 86.9; preset_file_format.md).
+    // where names the object within its section ("demodulator 3", "Tone 1"); empty for the section itself.
+    void unknown(const char* sec, yyjson_val* obj, const std::vector<std::string>& known, const std::string& where = "") {
+        if (!obj || !yyjson_is_obj(obj)) return;
+        size_t i, n;
+        yyjson_val *k, *v;
+        yyjson_obj_foreach(obj, i, n, k, v) {
+            const std::string key = str(k);
+            if (std::find(known.begin(), known.end(), key) == known.end())
+                skip(sec, "the field \"" + key + "\"" + (where.empty() ? "" : " of " + where) +
+                              " is not one this program knows; it was not loaded");
+        }
+        (void)v;
+    }
+    void unknown_each(const char* sec, yyjson_val* list, const std::vector<std::string>& known, const char* what) {
+        size_t i, n;
+        yyjson_val* r;
+        yyjson_arr_foreach(list, i, n, r) { unknown(sec, r, known, std::string(what) + " " + std::to_string(i + 1)); }
     }
 
     // A page message, handled by the core as the asking page's request.
@@ -715,9 +736,11 @@ private:
 
     // ---- the audio interface ----
     void load_audio(yyjson_val* a) {
+        unknown("audio_interface", a, {"input", "output"});
         for (const char* dir : {"input", "output"}) {
             yyjson_val* want = get(a, dir);
             if (!want || !yyjson_is_obj(want)) continue;
+            unknown("audio_interface", want, {"name", "mode", "rate"}, std::string("the ") + dir);
             const State st;  // read again for each direction: the input's reopening may have reopened the output too
             const bool in = std::strcmp(dir, "input") == 0;
             std::vector<std::string> names, ids;
@@ -790,6 +813,8 @@ private:
 
     // ---- the input ----
     void load_input_controls(yyjson_val* c) {
+        unknown("input_controls", c, {"controls", "route", "channel_map"});
+        unknown_each("input_controls", get(c, "controls"), {"name", "place", "db"}, "control");
         State st;
         yyjson_val* ic = st("/input_controls");
         if (!ic || !yyjson_is_obj(ic)) {
@@ -841,6 +866,7 @@ private:
     }
 
     void load_input_filter(yyjson_val* f) {
+        unknown("input_filter", f, {"channels"});
         yyjson_val* chans = get(f, "channels");
         if (!chans || !yyjson_is_obj(chans)) return;
         std::map<std::string, std::vector<int>> groups;  // a setting's text -> the inputs (from 0) that take it
@@ -862,6 +888,7 @@ private:
                 off.push_back(c);
                 continue;
             }
+            unknown("input_filter", cfg, {"highpass", "lowpass", "imported"}, "input " + str(k));
             if (!check_filter(cfg, c)) continue;
             size_t len = 0;
             char* t = yyjson_val_write(cfg, 0, &len);
@@ -923,6 +950,10 @@ private:
 
     // ---- the main page ----
     void load_scope(yyjson_val* x) {
+        unknown("scope", x, {"span", "mode", "trigger", "channel", "level", "slope", "position", "holdoff", "hysteresis",
+                             "low", "high", "window_when", "pulse_condition", "pulse_negative", "width_min", "width_max",
+                             "gen_tone", "gen_phase_deg", "average"});
+        unknown("scope", get(x, "average"), {"mode", "length_by", "count"}, "average");
         int set = 0;
         std::string why;
         Out o("scope");
@@ -953,6 +984,10 @@ private:
         done("scope", set);
     }
     void load_spectrum(yyjson_val* x) {
+        unknown("spectrum", x, {"nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross", "pair",
+                                "triggered", "reject_overload", "vector", "units", "octave_bands", "band_power"});
+        unknown("spectrum", get(x, "octave_bands"), {"on", "bands"}, "octave_bands");
+        unknown("spectrum", get(x, "band_power"), {"on", "lo_hz", "hi_hz"}, "band_power");
         int set = 0;
         Out o("spectrum");
         keys(o.d, o.o, x, {"nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross", "triggered",
@@ -982,6 +1017,7 @@ private:
         done("spectrum", set);
     }
     void load_spectrogram(yyjson_val* x) {
+        unknown("spectrogram", x, {"nfft", "window", "overlap", "channel"});
         Out o("spectrogram");
         keys(o.d, o.o, x, {"nfft", "window", "overlap"});
         if (get(x, "channel")) {
@@ -997,6 +1033,7 @@ private:
         done("spectrogram", 1);
     }
     void load_measurements(yyjson_val* x) {
+        unknown("measurements", x, {"f_lo", "f_hi", "harmonics"});
         Out o("measure");
         keys(o.d, o.o, x, {"f_lo", "f_hi", "harmonics"});
         send(o.d, o.o);
@@ -1077,7 +1114,28 @@ private:
         return true;
     }
 
+    // The fields a tone's or a source's member may hold: Table 200's, a source's by its kind.
+    std::vector<std::string> signal_fields(const Signal& s) {
+        if (s.tone) {
+            std::vector<std::string> f = {"freq_hz", "dbfs", "outputs", "phase_deg", "on"};
+            if (s.index == 0) f.push_back("lock_fft_bin");
+            return f;
+        }
+        const std::string kind = str(get(s.rec, "kind"));
+        std::vector<std::string> f = {"kind", "on", "outputs", "table", "file_left_out"};
+        for (const char* k : kCommonSourceFields) f.push_back(k);
+        auto it = kKindFields.find(kind);
+        if (it != kKindFields.end())
+            for (const char* k : it->second) f.push_back(k);
+        if (const Variant* var = variant_of(kind)) f.push_back(var->key);
+        if (kind == "pass") f.push_back("input");
+        if (kind == "control") f.push_back("demod");
+        return f;
+    }
+
     void load_generator(yyjson_val* g) {
+        unknown("generator", g, {"rows", "signals", "filters", "passthrough", "fra_outputs"});
+        unknown("generator", get(g, "passthrough"), {"margin_ms", "latency_ms", "gain_limit_db"}, "passthrough");
         int set = 0;
         // the rows first, so that the slots named are the rows (Table 203)
         if (yyjson_val* rows = get(g, "rows")) {
@@ -1117,6 +1175,9 @@ private:
                     skip("generator", s.name + " skipped: " + why);
                     continue;
                 }
+                unknown("generator", rec, signal_fields(s), s.name);
+                unknown("generator", get(rec, "table"), {"preset", "normalize", "rate_mode", "left_out"},
+                        s.name + "'s table");
                 Out o(s.tone ? "tone" : "source");
                 tone_or_source_message(s, false, o.d, o.o);
                 send(o.d, o.o);
@@ -1203,6 +1264,7 @@ private:
                     skip("paths", "no source \"" + str(k) + "\" for a table");
                     continue;
                 }
+                unknown("paths", t, {"file", "channel", "rate_mode", "normalize"}, str(k) + "'s table");
                 std::string warn;
                 gw_unlock();
                 const std::string err = gen_table_load(slot.back() - '0', "folder", str(get(t, "file")),
@@ -1224,11 +1286,17 @@ private:
                     skip("paths", "no source \"" + str(k) + "\" for a file played from disk");
                     continue;
                 }
+                unknown("paths", p, {"file", "channel", "loop", "rate_mode", "stream_rate_mode"}, str(k) + "'s file");
                 Out o("source");
                 jset_int(o.d, o.o, "slot", slot.back() - '0');
                 jset_str(o.d, o.o, "kind", "stream");
                 jset_str(o.d, o.o, "stream_file", str(get(p, "file")));
-                if (get(p, "channel")) jset_val(o.d, o.o, "stream_channel", jcopy_imm(o.d, get(p, "channel")));
+                // the file's channel from 1, or "mix": the source message takes it as text ("2"), so a number is
+                // written as one (preset_file_format.md)
+                if (yyjson_val* ch = get(p, "channel")) {
+                    if (whole(ch)) jset_str(o.d, o.o, "stream_channel", std::to_string(inum(ch, 1)));
+                    else jset_str(o.d, o.o, "stream_channel", str(ch));
+                }
                 keys(o.d, o.o, p, {"stream_rate_mode"});
                 if (get(p, "loop")) jset_bool(o.d, o.o, "stream_loop", flag(get(p, "loop"), false));
                 if (get(p, "rate_mode")) jset_val(o.d, o.o, "stream_rate_mode", jcopy_imm(o.d, get(p, "rate_mode")));
@@ -1259,6 +1327,19 @@ private:
         return msg->find("refused") != std::string::npos;
     }
     void load_lockin(yyjson_val* x) {
+        unknown("lockin", x, {"rate", "means", "stats_window", "demods", "plls", "fast", "ctl"});
+        unknown_each("lockin", get(x, "demods"),
+                     {"on", "input", "a", "b", "ref", "ref_index", "freq_hz", "harmonic", "phase_deg", "poles", "tau",
+                      "periods", "ratio_to"},
+                     "demodulator");
+        unknown_each("lockin", get(x, "plls"), {"on", "channel", "f_start", "bandwidth", "lock_limit", "min_amplitude"},
+                     "PLL");
+        unknown_each("lockin", get(x, "fast"),
+                     {"on", "input", "ref", "tone", "freq_hz", "harmonic", "phase_deg", "poles", "tau"},
+                     "fast demodulator");
+        unknown("lockin", get(x, "ctl"),
+                {"on", "demod", "quantity", "actuator", "tone", "setpoint", "kp", "ki", "out_min", "out_max", "slew"},
+                "the controller");
         int set = 0;
         std::string msg, why;
         std::map<int, std::vector<int>> quiet;  // a tone that does not play -> the demodulators (from 1) on it
@@ -1454,6 +1535,12 @@ private:
         return o;
     }
     void load_meters(yyjson_val* x) {
+        unknown("meters", x, {"interval_s", "harmonics", "panels", "trend", "histogram"});
+        unknown("meters", get(x, "harmonics"), {"on", "tone", "window"}, "harmonics");
+        unknown_each("meters", get(x, "panels"), {"reading", "channel", "unit", "digits", "history", "weighting", "time"},
+                     "panel");
+        unknown_each("meters", get(x, "trend"), {"reading", "channel", "unit", "weighting", "time"}, "trend trace");
+        unknown("meters", get(x, "histogram"), {"bins", "lo", "hi", "window_s"}, "histogram");
         int set = 0;
         std::string why;
         if (yyjson_val* iv = get(x, "interval_s")) {
@@ -1534,6 +1621,10 @@ private:
 
     // ---- the FRA, the sweeps, the impedance ----
     void load_fra(yyjson_val* x) {
+        unknown("fra", x, {"method", "excitation", "outputs", "response", "reference", "normalize", "low_hz", "high_hz",
+                           "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s", "order", "repeats",
+                           "trigger_level", "timeout_s", "tail_s", "filtered", "gate"});
+        unknown("fra", get(x, "gate"), {"start_ms", "end_ms", "taper_ms", "at_peak"}, "gate");
         int set = 0;
         std::string why;
         Out o("fra");
@@ -1577,6 +1668,11 @@ private:
         done("fra", set);
     }
     void load_sweeps(yyjson_val* x) {
+        unknown("sweeps", x, {"stimulus", "outputs", "response", "reference", "input", "levels", "freqs", "order",
+                              "settle_ms", "dwell_ms", "window", "harmonics", "thdn_target_pct", "stops"});
+        unknown("sweeps", get(x, "levels"), {"start_dbfs", "stop_dbfs", "step_db"}, "levels");
+        unknown("sweeps", get(x, "freqs"), {"mode", "start_hz", "stop_hz", "per_decade"}, "freqs");
+        unknown("sweeps", get(x, "stops"), {"load_ohm", "thdn_db", "compression_db", "max_vrms", "max_w"}, "stops");
         std::string why;
         Out o("sweep");
         jset_str(o.d, o.o, "action", "settings");
@@ -1631,6 +1727,10 @@ private:
             add("paths", "set", "Paths: the impedance set " + str(get(paths_, "impedance_set")) + " asked for");
         }
         if (!x) return;
+        unknown("impedance", x, {"mode", "u1", "u2", "input_type", "outputs", "dbfs", "r", "low_hz", "high_hz", "points",
+                                 "settle_ms", "dwell_ms", "std", "skip", "interp", "spot_hz", "spot_tau", "ts"});
+        unknown("impedance", get(x, "ts"),
+                {"method", "fit_mode", "re_ohm", "diameter_mm", "sd_cm2", "added_mass_g", "box_volume_l"}, "ts");
         Out o("impedance");
         jset_str(o.d, o.o, "action", "settings");
         keys(o.d, o.o, x, {"mode", "input_type", "dbfs", "r", "low_hz", "high_hz", "points", "settle_ms", "dwell_ms", "std",
@@ -1716,7 +1816,7 @@ std::string list_json() {
     auto read_one = [&](const fs::path& p, const std::string& rel, const std::string& source) {
         std::string text;
         if (!read_file(fs_text(p), &text)) return;
-        yyjson_doc* fd = yyjson_read(text.data(), text.size(), 0);
+        yyjson_doc* fd = preset_parse(text);
         yyjson_val* r = fd ? yyjson_doc_get_root(fd) : nullptr;
         if (r && str(get(r, "format")) == kFormat) {
             Item it{rel, str(get(r, "name")), str(get(r, "note")), str(get(r, "saved_utc")), str(get(r, "program")), source,
@@ -1917,6 +2017,9 @@ int preset_match_device(const std::string& want, const std::vector<std::string>&
     return first;
 }
 
+// A file written by hand may begin with a UTF-8 byte-order mark, as some Windows editors write it.
+yyjson_doc* preset_parse(const std::string& text) { return yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_BOM); }
+
 std::string preset_file_name(const std::string& name) {
     std::string out;
     for (char c : name)
@@ -2049,7 +2152,7 @@ bool preset_handle(const char* kind, const Msg* m) {
                 say("Not loaded: no preset " + rel + " in the data folder.", "error");
                 return true;
             }
-            doc = yyjson_read(text.data(), text.size(), 0);
+            doc = preset_parse(text);
             how.name = rel;
         }
         if (doc == nullptr) {

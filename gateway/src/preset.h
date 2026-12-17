@@ -44,6 +44,10 @@ int preset_match_device(const std::string& want, const std::vector<std::string>&
 // without ".json"; "" when nothing of the name is left.
 std::string preset_file_name(const std::string& name);
 
+// A preset file's text read as JSON, strictly (no comments, no trailing commas), a leading UTF-8 byte-order mark
+// passed over (notes/framework/preset_file_format.md); null when it is not JSON. The caller frees the document.
+yyjson_doc* preset_parse(const std::string& text);
+
 // The part's functions (modules.h): the routes, the page message "preset" (save, delete, load) and the state's
 // field "presets" (the last reply, whether a load runs and its step).
 void preset_init();
