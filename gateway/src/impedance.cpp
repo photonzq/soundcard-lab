@@ -64,6 +64,7 @@ struct ImpCfg {
     std::string mode;
     int64_t u1, u2;
     std::string input_type;
+    double input_ohm;  // U2's resistance entered for the type "custom", ohms; 0 until one is entered (Section 8.3)
     int64_t outputs;
     double dbfs, low_hz, high_hz;
     int64_t points;
@@ -475,6 +476,7 @@ static void cfg_reset() {
     c.u1 = 0;
     c.u2 = 1;
     c.input_type = "line";
+    c.input_ohm = 0.0;
     c.outputs = 1;
     c.dbfs = -20.0;
     c.low_hz = 20.0;
@@ -501,8 +503,17 @@ static void settings_apply(yyjson_val* m) {
     if ((v = oget(m, "u2")) != nullptr) c.u2 = py_int(vnum(v, static_cast<double>(c.u2)));
     if ((v = oget(m, "points")) != nullptr) c.points = py_int(vnum(v, static_cast<double>(c.points)));
     c.points = std::max<int64_t>(c.points, 2);  // any number above (plan Section 57)
+    const std::string type_before = c.input_type;
     v = oget(m, "input_type");
     if (v != nullptr && yyjson_is_str(v) && imp_is_input_type(yyjson_get_str(v))) c.input_type = yyjson_get_str(v);
+    // U2's resistance for Custom: a real number above 0, in ohms (impedance_plan.md, Section 8.3)
+    if ((v = oget(m, "input_ohm")) != nullptr && yyjson_is_num(v)) {
+        const double ohm = yyjson_get_num(v);
+        if (std::isfinite(ohm) && ohm > 0.0) c.input_ohm = ohm;
+    }
+    // Custom chosen before any resistance was entered starts at the resistance of the type chosen before it
+    if (c.input_type == "custom" && type_before != "custom" && !(c.input_ohm > 0.0))
+        c.input_ohm = imp_input_ohm(type_before);
     if ((v = oget(m, "outputs")) != nullptr) {
         int64_t mask = py_int(vnum(v, static_cast<double>(c.outputs))) & 0xFFFFFFFFll;
         if (mask) c.outputs = mask;
@@ -541,6 +552,7 @@ static yyjson_mut_val* cfg_json(yyjson_mut_doc* d, bool full) {
     jset_int(d, o, "u1", c.u1);
     jset_int(d, o, "u2", c.u2);
     jset_str(d, o, "input_type", c.input_type);
+    if (c.input_ohm > 0.0) jset_num(d, o, "input_ohm", c.input_ohm);  // once entered (Section 8.3)
     jset_int(d, o, "outputs", c.outputs);
     jset_num(d, o, "dbfs", c.dbfs);
     jset_num(d, o, "low_hz", c.low_hz);
@@ -572,6 +584,8 @@ static yyjson_mut_val* settings_now(yyjson_mut_doc* d) {
     jset_int(d, o, "u1", g_cfg.u1);
     jset_int(d, o, "u2", g_cfg.u2);
     jset_str(d, o, "input_type", g_cfg.input_type);
+    // recorded with the measurement while it applies; the comparisons of settings take the type alone (Section 8.3)
+    if (g_cfg.input_type == "custom") jset_num(d, o, "input_ohm", imp_input_ohm("custom", g_cfg.input_ohm));
     jset_val(d, o, "r", spec_json(d, g_cfg.r));
     jset_int(d, o, "outputs", g_cfg.outputs);
     jset_num(d, o, "dbfs", g_cfg.dbfs);
@@ -600,6 +614,7 @@ static std::string setting_text(const std::string& k, yyjson_val* v) {
         if (t == "mic") return "Mic";
         if (t == "line") return "Line";
         if (t == "instrument") return "Instrument";
+        if (t == "custom") return "Custom";
         return t;
     }
     return py_str(v);
@@ -805,7 +820,8 @@ static ImpResult correct_with(const RVec& f, const CVec& h_m, std::vector<std::s
         }
     }
     if (used_out) *used_out = used;
-    return imp_correct(is_series(), f, h_m, steps, g_cfg.r, g_cfg.std_, g_cfg.input_type, g_cfg.interp == "pchip");
+    return imp_correct(is_series(), f, h_m, steps, g_cfg.r, g_cfg.std_, g_cfg.input_type, g_cfg.interp == "pchip",
+                       g_cfg.input_ohm);
 }
 
 // Each measured step's parameter at 1 kHz (Table 2), and the checks of Section 5.7, with the steps in use.
@@ -858,7 +874,7 @@ static bool step_findings() {
         for (int s = 0; s < IMP_STEPS; ++s)
             measured[s] = std::find(used_g.begin(), used_g.end(), kImpSteps[s]) != used_g.end();
         std::string checks[IMP_STEPS];
-        imp_step_checks(is_series(), res_g, g_cfg.r, g_cfg.input_type, measured, checks);
+        imp_step_checks(is_series(), res_g, g_cfg.r, g_cfg.input_type, measured, checks, g_cfg.input_ohm);
         for (int s = 0; s < IMP_STEPS; ++s)
             if (!checks[s].empty()) g_steps[s].check = checks[s];
     }
@@ -1498,7 +1514,9 @@ static std::vector<std::string> header_lines() {
         "impedance sweep, run " + std::to_string(g_device_run) + ", measured " +
             local_time(g_device_t, "%Y-%m-%dT%H:%M:%S"),
         "mode: " + c.mode + "; R: " + spec_text(c.r) + "; load standard: " + spec_text(c.std_) + "; U2's type: " +
-            c.input_type + "; U1 input " + std::to_string(c.u1 + 1) + ", U2 input " + std::to_string(c.u2 + 1),
+            c.input_type +
+            (c.input_type == "custom" ? " " + imp_ohm_text(imp_input_ohm("custom", c.input_ohm)) : std::string()) +
+            "; U1 input " + std::to_string(c.u1 + 1) + ", U2 input " + std::to_string(c.u2 + 1),
         "calibration set: " + (c.set_name.empty() ? std::string("(not saved)") : c.set_name) + "; steps used: " +
             (used.empty() ? std::string("none") : used) + "; skipped: " + (skipped.empty() ? std::string("none") : skipped),
         "interpolation: " + c.interp + "; flags: " + flags};
@@ -1800,6 +1818,7 @@ yyjson_mut_val* impedance_trace(yyjson_mut_doc* d) {
     jset_str(d, info, "r", spec_text(c.r));
     jset_str(d, info, "load_standard", spec_text(c.std_));
     jset_str(d, info, "input_type", c.input_type);
+    if (c.input_type == "custom") jset_num(d, info, "input_ohm", imp_input_ohm("custom", c.input_ohm));
     jset_int(d, info, "u1", c.u1);
     jset_int(d, info, "u2", c.u2);
     jset_str(d, info, "calibration_set", c.set_name);
@@ -1869,6 +1888,7 @@ static int r_spot_csv(mg_connection* c, void*) {
     bool series = true, pchip = false;
     ImpElement r_spec, std_spec;
     std::string input_type, mode, set_name, used_text;
+    double input_ohm = 0.0;
     double f = 0.0, t0 = std::nan("");
     gw_lock();
     const bool have = files_lockin_disk_view(&view, &kept_s);
@@ -1887,6 +1907,7 @@ static int r_spot_csv(mg_connection* c, void*) {
         r_spec = g_cfg.r;
         std_spec = g_cfg.std_;
         input_type = g_cfg.input_type;
+        input_ohm = g_cfg.input_ohm;
         mode = g_cfg.mode;
         set_name = g_cfg.set_name;
         f = g_cfg.spot_hz;
@@ -1941,7 +1962,7 @@ static int r_spot_csv(mg_connection* c, void*) {
     const auto flush_rows = [&]() {
         if (idx.empty()) return sent;
         const RVec fv(idx.size(), f);
-        const ImpResult res = imp_correct(series, fv, h, steps, r_spec, std_spec, input_type, pchip);
+        const ImpResult res = imp_correct(series, fv, h, steps, r_spec, std_spec, input_type, pchip, input_ohm);
         const ImpRep rep = imp_representations(fv, res.z);
         for (size_t i = 0; i < idx.size(); ++i) {
             out += g(static_cast<double>(idx[i]) / view.per_s) + "," + g(f) + "," + g(res.z[i].re) + "," +

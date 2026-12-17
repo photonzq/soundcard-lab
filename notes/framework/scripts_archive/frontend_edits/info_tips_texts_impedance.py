@@ -29,9 +29,12 @@ U1. Before the calibration
 $$Z=Z_R\frac{H_m}{1-H_m}\ \mathrm{(series)},\qquad Z=Z_R\frac{1-H_m}{H_m}\ \mathrm{(shunt)},$$
 with $Z_R$ the reference as entered: $R$ (alone), $R/(1+j\omega RC)$ (∥ C, $C$ in pF) or $R+j\omega L$ (+ L, $L$ in
 nH), $R$ in Ω and $\omega=2\pi f$. This is the dashed, uncorrected trace on |Z| and Phase. Input U2's type does not
-correct $Z$: its stated resistance $R_\mathrm{in2}$ (Mic 3 kΩ, Line 60 kΩ, Instrument 1 MΩ) stands in, as the input's
-loading $1/R_\mathrm{in2}$, for the Open (series) or the Load (shunt) while that step is not used, skipped or not yet
-measured."""
+correct $Z$: its stated resistance $R_\mathrm{in2}$ (Mic 3 kΩ, Line 60 kΩ, Instrument 1 MΩ), or with Custom the
+resistance entered in Ω beside the list, stands in, as the input's loading $1/R_\mathrm{in2}$, for the Open (series)
+or the Load (shunt) while that step is not used, skipped or not yet measured. Custom's value is real, without the
+input's capacitance, and serves for reference: measuring the Open (series) or the Load (shunt) finds U2's input
+itself, its capacitance included, and is the more precise. Custom starts at the resistance of the type chosen before
+it, and a change of the value alone does not mark the calibration's steps as measured with other settings."""
 
 TIPS["impedance.html", "imp-r-help"] = r"""$R$ is the resistance typed here, in Ω; the list beside it adds a capacitance $C$ in pF across it (∥ C) or an
 inductance $L$ in nH in series (+ L), or neither (alone): $Z_R=R$, $R/(1+j\omega RC)$ or $R+j\omega L$, with

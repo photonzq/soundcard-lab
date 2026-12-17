@@ -1354,3 +1354,13 @@ the repository root as their argument unless a row says otherwise.
 | `fra_norm/notes_fra_norm.py` | Inserts plan Section 88, writes the switch and `norm_db` and `norm_deg` into interfaces.md (Sections 8 and 30.6) and adds these rows. Argument: the repository root. | Historical |
 | `fra_norm/rewrap_iface_306.py` | Rewrapped at 120 columns the four paragraphs of interfaces.md Section 30.6 that `notes_fra_norm.py` lengthened, keeping code spans and formulas on one line. Argument: the repository root. | Historical |
 | `fra_norm/display_blocks_s88.py` | Rewrote plan Section 88's three display equations as blocks with `$$` on lines of their own, in the plan and in `section88.md`. Argument: the repository root. | Historical |
+
+## U2's type Custom on the Impedance page (`impedance_custom_type/`, impedance_plan.md Section 9.2)
+
+| Script | What it did | Status |
+|---|---|---|
+| `impedance_custom_type/edit_custom_type.py` | The gateway's type `custom` with the setting `input_ohm` (the stand-in, the open's check, the state, a set's `cfg`, a measurement's settings, the CSV header, the trace, Custom starting at the type before it), presets saving and loading `input_ohm`, and part 5 of `impedance_check.cpp`. Run from the repository root. | Historical |
+| `impedance_custom_type/page_custom_type.py` | The Impedance page's Custom with its resistance beside the list (`impedance.html`, `impedance.css`, `impedance.js`), the checks in `impedance_page_check.js`, and the Fixture tip's text in `frontend_edits/info_tips_texts_impedance.py`, then written by `info_tips_apply.py --only imp-fixture-help`. Run from the repository root. | Historical |
+| `impedance_custom_type/render_type_row.py` | Figure 14 of `impedance_plan.md`: the Fixture form with Mic and with Custom, rendered by headless Edge from the page's markup and style sheets and cropped. Argument: a scratch folder outside the repository. | `impedance_custom_type` |
+| `impedance_custom_type/section9_2.md` | The text of `impedance_plan.md` Section 9.2, as inserted. | Plan |
+| `impedance_custom_type/notes_custom_type.py` | Inserts Section 9.2, the rows of `interfaces.md`, `calibration_file_format.md` and `preset_file_format.md`, and these rows. Run from the repository root. | Historical |

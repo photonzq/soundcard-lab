@@ -56,12 +56,14 @@ const char* const kImpInputTypes[IMP_INPUT_TYPES] = {"mic", "line", "instrument"
 const double kImpInputOhm[IMP_INPUT_TYPES] = {3e3, 60e3, 1e6};
 
 bool imp_is_input_type(const std::string& type) {
+    if (type == "custom") return true;  // a resistance the user enters (impedance_plan.md, Section 8.3)
     for (int i = 0; i < IMP_INPUT_TYPES; ++i)
         if (type == kImpInputTypes[i]) return true;
     return false;
 }
 
-double imp_input_ohm(const std::string& type) {
+double imp_input_ohm(const std::string& type, double custom_ohm) {
+    if (type == "custom" && custom_ohm > 0.0 && std::isfinite(custom_ohm)) return custom_ohm;
     for (int i = 0; i < IMP_INPUT_TYPES; ++i)
         if (type == kImpInputTypes[i]) return kImpInputOhm[i];
     return kImpInputOhm[1];
@@ -372,7 +374,8 @@ void imp_interpolate(const RVec& f_cal, const CVec& values, const RVec& f, bool 
 // ---- the correction of a sweep with the steps measured --------------------------------------------------------------------
 
 ImpResult imp_correct(bool series, const RVec& f, const CVec& h_m, const ImpStep* const steps[IMP_STEPS],
-                      const ImpElement& r_spec, const ImpElement& std_spec, const std::string& input_type, bool pchip) {
+                      const ImpElement& r_spec, const ImpElement& std_spec, const std::string& input_type, bool pchip,
+                      double custom_ohm) {
     ImpResult res;
     size_t n = f.size();
     res.outside.assign(n, 0);
@@ -393,7 +396,7 @@ ImpResult imp_correct(bool series, const RVec& f, const CVec& h_m, const ImpStep
     }
     CVec z_r = imp_element_z(r_spec, f);
     CVec z_std = imp_element_z(std_spec, f);
-    Cx y_in2 = cx(1.0 / imp_input_ohm(input_type));
+    Cx y_in2 = cx(1.0 / imp_input_ohm(input_type, custom_ohm));
     const CVec* co = res.have_coord[IMP_OPEN] ? &res.coord[IMP_OPEN] : nullptr;
     const CVec* cs = res.have_coord[IMP_SHORT] ? &res.coord[IMP_SHORT] : nullptr;
     const CVec* cl = res.have_coord[IMP_LOAD] ? &res.coord[IMP_LOAD] : nullptr;
@@ -597,14 +600,15 @@ static std::string input_type_name(const std::string& key) {
     if (key == "mic") return "Mic";
     if (key == "line") return "Line";
     if (key == "instrument") return "Instrument";
+    if (key == "custom") return "Custom";
     return key;
 }
 
 void imp_step_checks(bool series, const ImpResult& result, const ImpElement& r_spec, const std::string& input_type,
-                     const bool measured[IMP_STEPS], std::string out[IMP_STEPS]) {
+                     const bool measured[IMP_STEPS], std::string out[IMP_STEPS], double custom_ohm) {
     for (int s = 0; s < IMP_STEPS; ++s) out[s].clear();
     double r_ohm = r_spec.ohm;
-    double r_in2 = imp_input_ohm(input_type);
+    double r_in2 = imp_input_ohm(input_type, custom_ohm);
     size_t n = result.z.size();
     if (measured[IMP_THRU]) {
         RVec g(n);
@@ -624,7 +628,8 @@ void imp_step_checks(bool series, const ImpResult& result, const ImpElement& r_s
         if (!(r_in2 / k <= r_found && r_found <= r_in2 * k))
             out[IMP_OPEN] = "the open finds the resistance of U2's input at " + imp_ohm_text(r_found) +
                             ", not within a factor " + pyfmt("%g", k) + " of the " + imp_ohm_text(r_in2) +
-                            " stated for the type " + input_type_name(input_type) +
+                            (input_type == "custom" ? std::string(" entered for Custom")
+                                                     : " stated for the type " + input_type_name(input_type)) +
                             ": check the input type and the wiring";
     }
     if (measured[IMP_SHORT]) {

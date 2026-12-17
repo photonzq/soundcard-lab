@@ -515,7 +515,7 @@ V sec_impedance(D d, const State& st) {
     keys(d, s, c, {"mode"});
     jset_val(d, s, "u1", from1(d, get(c, "u1")));
     jset_val(d, s, "u2", from1(d, get(c, "u2")));
-    keys(d, s, c, {"input_type"});
+    keys(d, s, c, {"input_type", "input_ohm"});  // input_ohm: U2's resistance for Custom, once entered
     jset_val(d, s, "outputs", outputs_list(d, inum(get(c, "outputs"), 1)));
     keys(d, s, c, {"dbfs", "r", "low_hz", "high_hz", "points", "settle_ms", "dwell_ms", "std", "skip", "interp", "spot_hz",
                    "spot_tau"});
@@ -1727,13 +1727,15 @@ private:
             add("paths", "set", "Paths: the impedance set " + str(get(paths_, "impedance_set")) + " asked for");
         }
         if (!x) return;
-        unknown("impedance", x, {"mode", "u1", "u2", "input_type", "outputs", "dbfs", "r", "low_hz", "high_hz", "points",
+        unknown("impedance", x, {"mode", "u1", "u2", "input_type", "input_ohm", "outputs", "dbfs", "r", "low_hz",
+                                 "high_hz", "points",
                                  "settle_ms", "dwell_ms", "std", "skip", "interp", "spot_hz", "spot_tau", "ts"});
         unknown("impedance", get(x, "ts"),
                 {"method", "fit_mode", "re_ohm", "diameter_mm", "sd_cm2", "added_mass_g", "box_volume_l"}, "ts");
         Out o("impedance");
         jset_str(o.d, o.o, "action", "settings");
-        keys(o.d, o.o, x, {"mode", "input_type", "dbfs", "r", "low_hz", "high_hz", "points", "settle_ms", "dwell_ms", "std",
+        keys(o.d, o.o, x, {"mode", "input_type", "input_ohm", "dbfs", "r", "low_hz", "high_hz", "points", "settle_ms",
+                           "dwell_ms", "std",
                            "skip", "interp", "spot_hz", "spot_tau"});
         for (const char* k : {"u1", "u2"}) {
             int c = 0;

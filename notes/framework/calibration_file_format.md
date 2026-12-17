@@ -161,7 +161,8 @@ wrong kind leaves the page's present setting unchanged.*
 |---|---|---|---|
 | `mode` | string | `series` (the reference resistor first, the device to ground) or `shunt` | `series` or `shunt`; else unchanged |
 | `u1`, `u2` | integer | The inputs read as $U_1$ and $U_2$, from 0 | A number, cut toward zero |
-| `input_type` | string | $U_2$'s input type, whose nominal input impedance the correction uses: `mic` (3 kΩ), `line` (60 kΩ), `instrument` (1 MΩ) (`kImpInputOhm`) | One of the three; else unchanged |
+| `input_type` | string | $U_2$'s input type, whose nominal input impedance the correction uses: `mic` (3 kΩ), `line` (60 kΩ), `instrument` (1 MΩ) (`kImpInputOhm`), or `custom`, the resistance `input_ohm` (`impedance_plan.md`, Section 9.2) | One of the four; else unchanged |
+| `input_ohm` | real, Ω | The real resistance `custom` stands in with; written once a value has been entered, absent before | A number above 0; else unchanged. Custom chosen with none entered starts at the resistance of the type before it |
 | `outputs` | integer | Mask of the outputs that play the stimulus | A mask with at least one of its low 32 bits set; else unchanged |
 | `dbfs` | real, dBFS | The stimulus's peak level | Clamped to at most 0 |
 | `low_hz`, `high_hz` | real, Hz | The sweep's limits | Clamped to at least 0 |
@@ -186,6 +187,7 @@ the conditions of that step's sweep, and only the step's copy is used (Section 3
 | Key | Type | Meaning |
 |---|---|---|
 | `mode`, `u1`, `u2`, `input_type`, `outputs`, `dbfs`, `r` | as in Table 3 | The page's settings at the time |
+| `input_ohm` | as in Table 3 | Only while `input_type` is `custom`: the resistance it stood in with |
 | `sample_rate` | integer, Hz, or null | The stream's sample rate; null with no engine running |
 | `input_device`, `output_device` | string or null | The capture and playback devices' names; null with no engine running |
 
@@ -220,7 +222,7 @@ in the same state, but a step's `settings` do not record that state (Section 5.4
 
 `f`, `re` and `im` must have the same length; `coherence` is written with that length too. After Load, the page marks
 each setting of a step that differs from the present one (`differs`): for the thru, the sample rate, the input device,
-`u1`, `u2` and `input_type`, which belong to the interface; for open, short and load also `mode` and `r`, which belong
+`u1`, `u2` and `input_type` (the type alone: Custom's `input_ohm` is not compared), which belong to the interface; for open, short and load also `mode` and `r`, which belong
 to the fixture (`impedance_plan.md`, Section 5.7). A marked step is still used; the marking only warns.
 
 Before the correction, each step is interpolated onto the device's frequencies in $\ln f$, its real and imaginary parts

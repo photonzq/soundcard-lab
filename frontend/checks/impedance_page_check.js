@@ -370,6 +370,39 @@ check("IMP-9: a microphone input shows the phantom-power line (1 = shown)",
 deliver(stateMsg());
 check("IMP-9: a line input hides it by visibility, its room kept (1 = yes)",
       $("phantom").style.visibility === "hidden" && !$("phantom").hidden ? 1 : 0, 1, 0);
+// U2's type Custom (impedance_plan.md, Section 8.3): its resistance beside the list while Custom is chosen
+check("Custom: a line input shows no resistance field (1 = row without the class custom)",
+      $("type-row").className === "imp-type-row" ? 1 : 0, 1, 0);
+socket.sent.length = 0;
+$("input-type").value = "custom";
+$("input-type").dispatch("change");
+checkText("Custom chosen: the settings sent", JSON.stringify(socket.sent.at(-1) || {}),
+          JSON.stringify({type: "impedance", action: "settings", input_type: "custom"}));
+check("Custom chosen: the row shows the resistance field at once (1 = class custom)",
+      $("type-row").className === "imp-type-row custom" ? 1 : 0, 1, 0);
+const customState = stateMsg();
+customState.impedance.cfg.input_type = "custom";
+customState.impedance.cfg.input_ohm = 60000;
+deliver(customState);
+checkText("Custom in the state: the field holds the gateway's resistance", String($("input-ohm").value), "60000");
+check("Custom in the state: no phantom-power line (1 = hidden by visibility)",
+      $("phantom").style.visibility === "hidden" ? 1 : 0, 1, 0);
+socket.sent.length = 0;
+$("input-ohm").value = "12000";
+$("input-ohm").dispatch("change");
+checkText("12000 entered: input_ohm sent", JSON.stringify(socket.sent.at(-1) || {}),
+          JSON.stringify({type: "impedance", action: "settings", input_ohm: 12000}));
+socket.sent.length = 0;
+$("input-ohm").value = "-5";
+$("input-ohm").dispatch("change");
+check(`-5 entered: nothing sent (${socket.sent.length} sent)`, socket.sent.length, 0, 0);
+checkText("-5 entered: the field gets the gateway's value back", String($("input-ohm").value), "60000");
+$("input-ohm").value = "";
+$("input-ohm").dispatch("change");
+check(`an empty field: nothing sent (${socket.sent.length} sent)`, socket.sent.length, 0, 0);
+deliver(stateMsg());
+check("Line again in the state: the field hidden (1 = row without the class custom)",
+      $("type-row").className === "imp-type-row" ? 1 : 0, 1, 0);
 
 // ---- each panel's reply (interfaces.md, Sections 8.3 and 13.1; ui_audit.md, decision 4, IMP-2, IMP-4, IMP-17) -------
 // A panel's reply shows on its own line or in its step's row only when the state's replies name this page's connection

@@ -601,7 +601,8 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 |---|---|
 | `mode` | `"series"` or `"shunt"` |
 | `u1`, `u2` | The two inputs, from 1 |
-| `input_type` | `"mic"`, `"line"` or `"instrument"` |
+| `input_type` | `"mic"`, `"line"`, `"instrument"` or `"custom"` |
+| `input_ohm` | The resistance in Ω that `"custom"` stands in with, a number above 0; saved once entered (`impedance_plan.md`, Section 9.2) |
 | `outputs` | A list or `"all"` |
 | `dbfs`, `r`, `low_hz`, `high_hz`, `points`, `settle_ms`, `dwell_ms`, `std`, `skip`, `interp`, `spot_hz`, `spot_tau` | As the Impedance page's settings (interfaces.md, Section 13.1); `interp` `"linear"` or `"pchip"` |
 | `ts` | `{method, fit_mode, re_ohm, diameter_mm, sd_cm2, added_mass_g, box_volume_l}`: `method` `"free"`, `"mass"` or `"box"`; `fit_mode` `"model"` or `"three_point"` |

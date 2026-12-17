@@ -7,6 +7,19 @@
 /* "Stimulus peak (dBFS)", the FRA page's word (ui_audit.md, IMP-27): about 129 px in the label column's 131 px, so it
    stays on one line, cut with an ellipsis where a wider fallback font needs more, its text as its title. */
 #imp-level-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* U2's type and, for Custom, its resistance beside the list (impedance_plan.md, Section 8.3): one row across the
+   form's two columns, the label where the labels are and the list at the field column's place and width (4 px of
+   gap plus 4 px of margin make the form's 8 px). With Custom the list narrows to its word and the resistance and its
+   unit follow it in the same row, so that nothing below moves: the field's line height and vertical padding are cut so
+   that it is no taller than the list (a number field of the page's line height stands about 3.5 px above a list). */
+.form > .imp-type-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; }
+.imp-type-row label { flex: 1 1 auto; min-width: 0; margin-right: 4px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+.form .imp-type-row select { flex: none; width: 150px; }
+.form .imp-type-row.custom select { width: 6em; }
+.form .imp-type-row input { flex: none; width: 4.6em; line-height: normal; padding-top: 0; padding-bottom: 0; }
+.imp-type-row input, .imp-type-row .imp-input-ohm-unit { display: none; }
+.imp-type-row.custom input, .imp-type-row.custom .imp-input-ohm-unit { display: inline-block; }
 #imp-devices {
     min-height: 32px;
     display: -webkit-box;

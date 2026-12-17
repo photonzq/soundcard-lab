@@ -138,11 +138,30 @@ $("mode").addEventListener("change", () => { drawSchematic($("mode").value); set
 function showPhantom(type) {
     $("phantom").style.visibility = type === "mic" ? "" : "hidden";
 }
+// U2's type Custom: its resistance beside the list, shown while Custom is chosen (impedance_plan.md, Section 8.3)
+function showCustom(type) {
+    setClass($("type-row"), type === "custom" ? "imp-type-row custom" : "imp-type-row");
+}
 $("u1").addEventListener("change", () => settings({u1: num($("u1"))}));
 $("u2").addEventListener("change", () => settings({u2: num($("u2"))}));
 $("input-type").addEventListener("change", () => {
     showPhantom($("input-type").value);
+    showCustom($("input-type").value);
     settings({input_type: $("input-type").value});
+});
+// Custom's resistance: a number above 0 ohms is sent; anything else keeps the gateway's value (Section 8.3)
+$("input-ohm").addEventListener("change", () => {
+    const el = $("input-ohm");
+    if (!numberOk(el, imp?.cfg?.input_ohm)) return;
+    const ohm = Number(el.value);
+    if (!(ohm > 0)) {
+        if (imp?.cfg?.input_ohm) el.value = String(imp.cfg.input_ohm);
+        el.setCustomValidity?.("A resistance above 0 Ω is needed: the field keeps its value.");
+        el.reportValidity?.();
+        el.addEventListener("input", () => el.setCustomValidity?.(""), {once: true});
+        return;
+    }
+    settings({input_ohm: ohm});
 });
 $("level").addEventListener("change", () => {
     if (numberOk($("level"), imp?.cfg?.dbfs)) settings({dbfs: num($("level"))});
@@ -534,15 +553,18 @@ function showState() {
     setVal($("u2"), String(c.u2));
     setVal($("input-type"), c.input_type);
     showPhantom(c.input_type);
+    showCustom(c.input_type);
+    setVal($("input-ohm"), c.input_ohm);
     // The stated resistance of U2's input type enters the result only as a stand-in: for the open in the series mode,
     // for the load in the shunt mode (Table 3). With that step used, the step measures U2's input itself, and the
     // stated value is only compared with what it found (Section 5.7). U1 and U2 name the roles, "input n" a channel
     // (ui_audit.md, IMP-25).
     const measuredBy = c.mode === "series" ? "open" : "load";
     const typeUsed = !imp.used.includes(measuredBy);
+    const how = c.input_type === "custom" ? "entered" : "stated";  // Custom's is the user's (Section 8.3)
     put($("input-type-label"), typeUsed ? "Input U2's type" : "U2's type (unused)",
-        typeUsed ? `Its stated resistance stands in for the ${measuredBy} step, which is not used.` :
-        `The ${measuredBy} step measures U2's input itself; the stated resistance is only compared with what it found.`);
+        typeUsed ? `Its ${how} resistance stands in for the ${measuredBy} step, which is not used.` :
+        `The ${measuredBy} step measures U2's input itself; the ${how} resistance is only compared with what it found.`);
     outputBoxes(Math.min(outs?.channels ?? 0, 32), c.outputs);
     setVal($("level"), c.dbfs);
     showSpec("r", c.r);

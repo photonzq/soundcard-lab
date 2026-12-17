@@ -20,6 +20,9 @@
 //   4. Each panel's reply, with its level, is tagged with the page whose request it answers, a sweep's end with the
 //      page that started it, and leaves the other panels' replies alone; a warning of other signals on the driven
 //      outputs stays in its panel while the last reply keeps the whole text.
+//   5. U2's type Custom (impedance_plan.md, Section 8.3): the resistance it stands in with, the correction with it
+//      against the fixed type of the same resistance, and the settings: Custom first chosen starts at the type before
+//      it, a resistance entered is kept across a change of type, a value that is not above 0 is refused.
 //
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; at the end the number
 // that failed. The program exits 1 if any failed. It does not start the engine.
@@ -1183,6 +1186,83 @@ static bool load(const char* name, std::string* text, yyjson_doc** doc) {
     return *doc != nullptr;
 }
 
+// The number at a dotted path of the state message, NaN when it is missing or not a number.
+static double state_number(const std::string& path) {
+    std::string state = gw_state_message();
+    yyjson_doc* sd = yyjson_read(state.data(), state.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    yyjson_val* v = sd ? yyjson_doc_get_root(sd) : nullptr;
+    for (size_t start = 0; v != nullptr;) {
+        const size_t dot = path.find('.', start);
+        const std::string key = path.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+        v = yyjson_is_obj(v) ? yyjson_obj_getn(v, key.data(), key.size()) : nullptr;
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    const double out = v != nullptr && yyjson_is_num(v) ? yyjson_get_num(v) : std::nan("");
+    if (sd) yyjson_doc_free(sd);
+    return out;
+}
+
+static void check_number(const std::string& name, double v, double r, double tol) {
+    const double err = std::fabs(v - r);
+    report(err <= tol, name, num(v), num(r), std::isnan(err) ? INFINITY : err, tol);
+}
+
+static void custom_type() {
+    std::printf("--- 5. U2's type Custom\n");
+    check_int("custom is an input type (1 = yes)", imp_is_input_type("custom") ? 1 : 0, 1);
+    check_number("Custom with 12 kOhm entered stands in with it (Ohm)", imp_input_ohm("custom", 12e3), 12e3, 0);
+    check_number("Custom with nothing entered: the line input's (Ohm)", imp_input_ohm("custom"), 60e3, 0);
+    check_number("Line ignores a custom resistance (Ohm)", imp_input_ohm("line", 12e3), 60e3, 0);
+    // the correction with every step skipped, where U2's input enters only as the stand-in: Custom at 1 MOhm is the
+    // Instrument type exactly, and Custom at 12 kOhm in the series mode is Z_raw in parallel with -12 kOhm, so
+    // that 1/Z = 1/Z_raw - 1/12 kOhm
+    const RVec f = {100.0, 1000.0, 10000.0};
+    const CVec h = {cx(0.5), Cx{0.3, 0.1}, Cx{0.1, -0.05}};
+    const ImpStep* none[IMP_STEPS] = {nullptr, nullptr, nullptr, nullptr};
+    const ImpElement r100{100.0, "none", 0.0, 0.0};
+    for (bool series : {true, false}) {
+        const std::string mode = series ? "series" : "shunt";
+        const ImpResult a = imp_correct(series, f, h, none, r100, r100, "instrument", false);
+        const ImpResult b = imp_correct(series, f, h, none, r100, r100, "custom", false, 1e6);
+        check_cvec("Custom 1 MOhm against Instrument, every step skipped, " + mode + ": Z", b.z, a.z, 0.0);
+    }
+    const ImpResult s12 = imp_correct(true, f, h, none, r100, r100, "custom", false, 12e3);
+    CVec want(f.size());
+    for (size_t i = 0; i < f.size(); ++i) {
+        const Cx zr = cx(100.0) * h[i] / (cx(1.0) - h[i]);
+        want[i] = cx(1.0) / (cx(1.0) / zr - cx(1.0 / 12e3));
+    }
+    check_cvec("Custom 12 kOhm, series, every step skipped: 1/Z = 1/Z_raw - 1/12 kOhm", s12.z, want, 1e-9);
+    // the settings through the page's messages
+    auto send = [](const std::string& body) {
+        Msg m;
+        if (msg_parse(body.data(), body.size(), &m)) {
+            m.page = 1;
+            gw_handle("impedance", &m);
+            msg_free(&m);
+        }
+    };
+    send(R"({"type":"impedance","action":"settings","input_type":"instrument"})");
+    const double before = state_number("impedance.cfg.input_ohm");
+    send(R"({"type":"impedance","action":"settings","input_type":"custom"})");
+    check_text("Custom chosen: the type", state_path("impedance.cfg.input_type"), "custom");
+    if (std::isnan(before))
+        check_number("Custom first chosen after Instrument starts at 1 MOhm (Ohm)",
+                     state_number("impedance.cfg.input_ohm"), 1e6, 0);
+    send(R"({"type":"impedance","action":"settings","input_ohm":12000})");
+    check_number("12 kOhm entered (Ohm)", state_number("impedance.cfg.input_ohm"), 12e3, 0);
+    send(R"({"type":"impedance","action":"settings","input_ohm":-5})");
+    check_number("-5 Ohm refused: 12 kOhm kept (Ohm)", state_number("impedance.cfg.input_ohm"), 12e3, 0);
+    send(R"({"type":"impedance","action":"settings","input_ohm":0})");
+    check_number("0 Ohm refused: 12 kOhm kept (Ohm)", state_number("impedance.cfg.input_ohm"), 12e3, 0);
+    send(R"({"type":"impedance","action":"settings","input_type":"mic"})");
+    send(R"({"type":"impedance","action":"settings","input_type":"custom"})");
+    check_number("Custom chosen again after Mic keeps the 12 kOhm entered (Ohm)",
+                 state_number("impedance.cfg.input_ohm"), 12e3, 0);
+    send(R"({"type":"impedance","action":"settings","input_type":"line"})");
+}
+
 int main() {
     std::string t1, t2;
     yyjson_doc *d1 = nullptr, *d2 = nullptr;
@@ -1193,6 +1273,7 @@ int main() {
     service(yyjson_doc_get_root(d2));
     run_in_progress();
     panel_tags();
+    custom_type();
     gw_unlock();
     yyjson_doc_free(d1);
     yyjson_doc_free(d2);

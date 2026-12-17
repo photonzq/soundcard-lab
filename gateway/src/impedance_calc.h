@@ -53,12 +53,15 @@ extern const char* const kImpSteps[IMP_STEPS];  // "thru", "open", "short", "loa
 
 // The stated input resistance of each input type of the interface the plan was written for (impedance_plan.md,
 // Section 5.2): mic 3 kOhm, line 60 kOhm, instrument 1 MOhm. Used only where the open (series mode) or the load (shunt
-// mode) is skipped (Table 3) and for the checks of Section 5.7.
+// mode) is skipped (Table 3) and for the checks of Section 5.7. The type "custom" takes a real resistance the user
+// enters instead (custom_ohm below; impedance_plan.md, Section 8.3), not one of these.
 enum { IMP_INPUT_TYPES = 3 };
 extern const char* const kImpInputTypes[IMP_INPUT_TYPES];  // "mic", "line", "instrument"
 extern const double kImpInputOhm[IMP_INPUT_TYPES];
-bool imp_is_input_type(const std::string& type);
-double imp_input_ohm(const std::string& type);  // the line input's for an unknown type, as INPUT_TYPES.get(..., line)
+bool imp_is_input_type(const std::string& type);  // one of kImpInputTypes, or "custom"
+// The type's stated resistance; for "custom" custom_ohm when it is above 0. The line input's for an unknown type, as
+// INPUT_TYPES.get(..., line), and for "custom" with no resistance entered.
+double imp_input_ohm(const std::string& type, double custom_ohm = 0.0);
 
 // The flags of Section 7, one bit each, as exported.
 enum : int64_t {
@@ -175,9 +178,11 @@ struct ImpResult {
 
 // The corrected impedance of a measurement, with its parameters. f, h_m: the device's frequencies and measured ratios.
 // steps: per step its reading, or null when skipped. r_spec, std_spec: R and the load standard as entered (Eq. 30).
-// input_type: input 2's type (kImpInputTypes), for the stand-ins.
+// input_type: input 2's type (kImpInputTypes or "custom"), for the stand-ins; custom_ohm: the resistance entered for
+// "custom" (imp_input_ohm).
 ImpResult imp_correct(bool series, const RVec& f, const CVec& h_m, const ImpStep* const steps[IMP_STEPS],
-                      const ImpElement& r_spec, const ImpElement& std_spec, const std::string& input_type, bool pchip);
+                      const ImpElement& r_spec, const ImpElement& std_spec, const std::string& input_type, bool pchip,
+                      double custom_ohm = 0.0);
 
 // ---- Eq. (27): the representations ----------------------------------------------------------------------------------------
 
@@ -214,7 +219,7 @@ std::string imp_swap_check(bool series, const CVec& h_open, const CVec& h_short)
 // Text for each measured step whose parameter lies outside its expected size (kImpChecks), "" for those that pass. The
 // median over frequency is checked. measured: the steps measured.
 void imp_step_checks(bool series, const ImpResult& result, const ImpElement& r_spec, const std::string& input_type,
-                     const bool measured[IMP_STEPS], std::string out[IMP_STEPS]);
+                     const bool measured[IMP_STEPS], std::string out[IMP_STEPS], double custom_ohm = 0.0);
 
 // A resistance as text: "100 Ω", "4.7 kΩ", "infinity" when not finite.
 std::string imp_ohm_text(double v);
