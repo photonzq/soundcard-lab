@@ -553,7 +553,7 @@ $(4\,194\,304 - 9600 - 4800)/48\,000 = 87.08$ s.
 ### 7.3 The triggers can be found in the engine, in the recorder or in the gateway
 
 The recorder has to know each trigger's frame. Three places can find the triggers; Figures 9 to 11 draw them and
-Table 4 sets them side by side. Design A is suggested; the user decides.
+Table 4 sets them side by side. The user chose design A (Section 7.9).
 
 **A. The engine finds them.** The engine runs a second detector, the scope's `trig_scan` with a configuration of its
 own, on the chosen channel in its processing thread, and writes each trigger's fractional index into a small trigger
@@ -605,7 +605,7 @@ trigger at a time and the gateway's start of a process limit it. Drawing: `scrip
 | Depends on the scope | no | no | on its mode, holdoff, trace length and being set up |
 | Time before the trigger | Eq. (6) | Eq. (6) | shortened by the gateway's tick and a process start |
 | Changes | engine: a command and a trigger ring; recorder; gateway; page | recorder (links the trigger code); gateway; page | gateway; recorder (start at a frame, go on); page |
-| Verdict | suggested | possible, limited for the generator's phase | not suitable |
+| Verdict | chosen | possible, limited for the generator's phase | not suitable |
 
 ### 7.4 The trigger's settings and its stream are choices still open
 
@@ -714,6 +714,39 @@ and a fourth after a quiet span making a second; the overlap case chosen; Disarm
 Eq. (10) at chosen frames; and a time before the trigger that reaches the bound of Eq. (6). With sound, the generator's
 burst source on a cable loop as the trigger: each burst an event, its files beginning $T_\mathrm{pre}$ before the
 burst's first edge and ending $T_\mathrm{post}$ after its last, to the frame.
+
+### 7.9 The user's choices
+
+The user chose design A and settled the open cases of Sections 7.4 to 7.7 as follows; the build follows them.
+
+- **Where the triggers are found.** In the engine (design A, Section 7.3), by a detector of its own beside the scope's.
+- **Whose settings.** Since the engine runs this trigger apart from the scope's, the Record panel has trigger settings
+  of its own (the third case of Section 7.4). Until they have been set once, the panel takes the scope's settings when
+  it first loads, where those can be had easily from the engine or the gateway.
+- **Which stream.** The filtered input: the trigger sees the input after the input filter set on the Filters page.
+- **Triggers at the signal's rate.** Triggers may be dropped, and the recorder asks for new ones about every 100 ms;
+  the feature is meant for long records rather than a scope's segmented memory. The engine therefore writes a trigger
+  only when it comes at least $n_\mathrm{min}$ frames after the last one written, and keeps the newest of those for the
+  recorder's query. The first trigger after a quiet time is always written, so an event's start, Eq. (7), stays exact;
+  its end, Eq. (8), can come up to $n_\mathrm{min}$ frames before the last trigger's $T_\mathrm{post}$ would end it.
+  $n_\mathrm{min}$ and the number of triggers kept are set when it is built, so that a query every 100 ms misses none of
+  the triggers written.
+- **The output with an input trigger.** Lined up by the block records' time stamps (the second case of Section 7.4).
+- **Names.** Each event's files are named by a prefix the user sets, followed by the trigger's local date and time and
+  the event's number, `PREFIX-YYYYMMDD-HHMMSS-N`, so that they sort by time and two events in the same second differ.
+- **Folder.** The data folder by default, where the Files page lists the recordings.
+- **How many events.** No limit set by the program. The event's number is a 32-bit unsigned integer, so a recorder
+  armed repeatedly counts up to $2^{32} - 1 = 4\,294\,967\,295$ events.
+- **Overlap.** Allowed. Each event takes from the ring whatever it holds of its time before the trigger. Where the
+  ring does not yet hold $T_\mathrm{pre}$, as just after the stream has started, the event starts at the oldest frame
+  the ring still holds, and its sidecar records how much time before the trigger it got.
+- **Free space.** Checked before arming: at least one event's least size, $R\,(T_\mathrm{pre} + T_\mathrm{post})$ with
+  $R$ the bytes per second of the streams chosen. A disk that fills later ends the recording with `write error`.
+- **Disarm during an event.** Whatever is simplest to build: Disarm only keeps new events from starting, so an event
+  that runs goes on, and its triggers still move its end (the first case of Section 7.6).
+- **Stop.** Stop during an event ends it and disarms the recorder (the first case of Section 7.6).
+- **The progress bar.** The recorder reports the bar's value $p$ of Eq. (10) in its routine status, and the page draws
+  what the status says.
 
 ## References
 

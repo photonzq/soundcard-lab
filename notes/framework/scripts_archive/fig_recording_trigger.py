@@ -36,8 +36,8 @@ GRID = dict(cell_w=1.10, cell_h=0.86, gap_x=0.46, gap_y=0.46, legend_rows=2, leg
 
 def engine_finds():
     """Design A: a second detector in the engine publishes every trigger; the armed recorder follows them."""
-    d = Diagram(cols=4, rows=3, verdict="Suggested: every trigger of any kind at its exact frame, independent of the "
-                                         "scope; needs a command and a trigger ring", verdict_kind="good", **GRID)
+    d = Diagram(cols=4, rows=3, verdict="Chosen: the engine finds each trigger's exact frame, apart from the scope; "
+                                         "needs a command and a trigger ring", verdict_kind="good", **GRID)
     d.block("cap", 0, 0, "Capture thread", ["writes the ring"], role="native")
     d.block("ring", 1, 0, "Input ring", ["the newest", "seconds"], role="native")
     d.block("det", 2, 0, "Record trigger", ["the scope's code,", "a detector of", "its own"], role="native")
