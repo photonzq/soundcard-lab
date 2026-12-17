@@ -2224,6 +2224,31 @@ static void check_lockin_stats_settled() {
     lockin_free(&k);
 }
 
+// One demodulator's statistics started again, the other's kept (code 65's mask; impedance_plan.md, Section 9.5).
+static void check_lockin_stats_reset_one() {
+    std::printf("lock-in: statistics of one demodulator started again\n");
+    const double fs = kFs, f = 1000.0;
+    LockinBank k;
+    lockin_init(&k, fs, 1);
+    DemodConfig c = demod_defaults();  // 4 poles, tau 50 ms, window 1 s
+    c.ref = REF_OSCILLATOR;
+    c.freq = f;
+    lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+    lockin_set_demod(&k, 1, &c, nullptr, nullptr);
+    lockin_set_rate(&k, 100.0);
+    const uint64_t n = static_cast<uint64_t>(2.0 * fs);
+    std::vector<float> x(n);
+    for (uint64_t i = 0; i < n; ++i) x[i] = static_cast<float>(0.2 * std::sin(2.0 * kPiD * f * static_cast<double>(i) / fs));
+    std::vector<LockinOutput> o(n / k.D + 16);
+    for (uint64_t i = 0; i < n; i += 480)
+        lockin_feed(&k, x.data() + i, i, std::min<uint64_t>(480, n - i), o.data(), static_cast<uint32_t>(o.size()));
+    check("2 s: both demodulators hold the 1 s window (outputs)", k.d[0].hcount + k.d[1].hcount, 200, 0);
+    lockin_set_stats(&k, 0.0, true, 1u << 1);
+    check("demodulator 2's statistics started again (outputs)", k.d[1].hcount, 0, 0);
+    check("demodulator 1's statistics kept (outputs)", k.d[0].hcount, 100, 0);
+    lockin_free(&k);
+}
+
 static void check_lockin_stats() {
     std::printf("lock-in: statistics window and reset\n");
     const double fs = kFs, f = 1000.0, A1 = 0.2, A2 = 0.05;
@@ -4685,6 +4710,7 @@ int main() {
     check_lockin_phase();
     check_lockin_stats();
     check_lockin_stats_settled();
+    check_lockin_stats_reset_one();
     check_lockin_restart();
     check_lockin_retune();
     check_feedback();

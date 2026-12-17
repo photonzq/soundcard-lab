@@ -2193,6 +2193,13 @@ bool impedance_handle(const char* kind, const Msg* m) {
     } else if (act == "spot_start") {
         settings_apply(m->root);
         spot_start();
+    } else if (act == "spot_clear") {
+        // the page cleared the spot readings it shows: the lock-in's mean and spread of the spot's two demodulators
+        // start again (code 65 with their mask; impedance_plan.md, Section 9.5); without the spot there is none
+        if (g_spot_on) {
+            CmdResult r = gw_cmd(CMD_LOCKIN_STATS, 0, {0.0}, {1, (1 << kSpotDemods[0]) | (1 << kSpotDemods[1])});
+            if (!cmd_ok(&r)) say(PN_SPOT, "The lock-in's mean was not started again: " + std::string(r.reply), "error");
+        }
     } else if (act == "spot_stop") {
         spot_stop(false);
     } else if (act == "set_save") {

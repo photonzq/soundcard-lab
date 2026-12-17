@@ -977,6 +977,31 @@ $("spot-rec").addEventListener("click", () => {  // Start saving / Stop saving: 
 });
 // Save spot CSV: from the lock-in's recording when it holds spot readings (the gateway reads, corrects and writes it as
 // it goes, plan Section 57); otherwise the readings this page kept, as below.
+// The Spot reading folds down to its heading and opens again, kept across reloads; x clears the readings shown (the
+// chart and this page's CSV of them) and starts the lock-in's mean and spread of the spot again; the recording on
+// disk stays (impedance_plan.md, Section 9.5).
+const SPOT_FOLD_KEY = "scm:imp-spot-folded";
+let spotFolded = false;
+try { spotFolded = localStorage.getItem(SPOT_FOLD_KEY) === "1"; } catch (_) {}
+function showSpotFold() {
+    setClass($("spot-panel"), spotFolded ? "panel imp-spot folded" : "panel imp-spot");
+    const b = $("spot-fold");
+    b.textContent = spotFolded ? "\u25B8" : "\u25BE";
+    b.setAttribute("aria-expanded", spotFolded ? "false" : "true");
+    b.title = spotFolded ? "Opens the spot reading: its table and chart" : "Folds the spot reading down to its heading";
+    if (!spotFolded) requestDraw("strip");
+}
+showSpotFold();
+$("spot-fold").addEventListener("click", () => {
+    spotFolded = !spotFolded;
+    try { localStorage.setItem(SPOT_FOLD_KEY, spotFolded ? "1" : "0"); } catch (_) {}
+    showSpotFold();
+});
+$("spot-clear").addEventListener("click", () => {
+    strip.length = 0;
+    requestDraw("strip");
+    send({action: "spot_clear"});
+});
 $("spot-csv").addEventListener("click", async () => {
     if (deviceState?.lockin?.history_kept) {
         let ok = false;

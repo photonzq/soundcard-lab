@@ -167,7 +167,7 @@
             <label class="small imp-rep-pick" title="Draws the uncorrected impedance, dashed, on |Z| and Phase"><input type="checkbox" id="imp-show-raw" data-persist> Uncorrected</label>
         </div>
         <div id="imp-spot-panel" class="panel imp-spot" hidden>
-            <div class="plot-head"><h2>Spot reading</h2><span id="imp-spot-info" class="small value shrink"></span>
+            <div class="plot-head"><button id="imp-spot-fold" type="button" aria-expanded="true" title="Folds the spot reading down to its heading">&#x25BE;</button><h2>Spot reading</h2><span id="imp-spot-info" class="small value shrink"></span>
                 <label class="small imp-rep-pick">Span
                     <select id="imp-strip-span" data-persist>
                         <option value="30">30 s</option>
@@ -178,6 +178,7 @@
                 </label>
                 <button id="imp-spot-rec" type="button" disabled aria-pressed="false" title="Saves the lock-in's frames to the data folder, the same recording as the Lock-in page's Start saving; off when the gateway starts">Start saving</button>
                 <button id="imp-spot-csv" type="button" title="From the lock-in's recording when it holds spot readings: every frame, the latest values, the calibration in force now. Otherwise every reading of the last hour kept on this page, with every quantity">Save spot CSV</button>
+                <button id="imp-spot-clear" type="button" aria-label="Clear the spot readings" title="Clears the readings shown and starts the lock-in's mean and spread of the spot again; the recording on disk stays">&#xD7;</button>
             </div>
             <table id="imp-spot-table" class="imp-readout"></table>
             <canvas id="imp-strip" aria-label="The quantity chosen against time"></canvas>

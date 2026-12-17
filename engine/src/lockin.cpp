@@ -774,7 +774,7 @@ static uint32_t stats_outputs(const LockinBank* k, double window) {
     return nw;
 }
 
-void lockin_set_stats(LockinBank* k, double window, bool reset) {
+void lockin_set_stats(LockinBank* k, double window, bool reset, uint32_t reset_mask) {
     for (uint32_t j = 0; j < kMaxDemods; ++j) {
         Demodulator* d = &k->d[j];
         if (!d->enabled) continue;
@@ -798,7 +798,7 @@ void lockin_set_stats(LockinBank* k, double window, bool reset) {
                 d->hpos = m % nw;
             }
         }
-        if (reset) d->hpos = d->hcount = 0;
+        if (reset && ((reset_mask >> j) & 1u)) d->hpos = d->hcount = 0;
     }
 }
 

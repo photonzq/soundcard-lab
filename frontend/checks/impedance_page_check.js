@@ -345,6 +345,21 @@ check(`spot flags named without a device sweep ("${info.textContent}"; 1 = yes)`
 // plan Section 57: Start saving / Stop saving on the Spot panel drives the lock-in's recording on disk
 deliver(stateMsg({spotOn: true}));
 check("saving: the button disabled without the lock-in's history on disk (1 = yes)", $("spot-rec").disabled ? 1 : 0, 1, 0);
+// the Spot reading folds and opens; x clears its readings and asks the gateway to start the mean again (Section 9.5)
+check("Spot reading open at the start (1 = not folded, the button shows the down arrow)",
+      !$("spot-panel").className.includes("folded") && $("spot-fold").textContent === "\u25BE" ? 1 : 0, 1, 0);
+$("spot-fold").click();
+check("fold: folded to its heading (1 = class folded, the button shows the right arrow)",
+      $("spot-panel").className.includes("folded") && $("spot-fold").textContent === "\u25B8" ? 1 : 0, 1, 0);
+$("spot-fold").click();
+check("open again (1 = not folded)", $("spot-panel").className.includes("folded") ? 0 : 1, 1, 0);
+deliver(spot());
+check("before x: the strip chart holds readings (1 = some)", vm.runInContext("strip.length", sandbox) > 0 ? 1 : 0, 1, 0);
+socket.sent.length = 0;
+$("spot-clear").click();
+check("x: the strip chart emptied (readings)", vm.runInContext("strip.length", sandbox), 0, 0);
+checkText("x: the gateway asked to start the spot's mean again", JSON.stringify(socket.sent.at(-1) || {}),
+          JSON.stringify({type: "impedance", action: "spot_clear"}));
 const recState = rec => Object.assign(stateMsg({spotOn: true}), {lockin: {history_recording: rec, history_kept: 0}});
 deliver(recState(false));
 check("saving off: the button enabled (1 = yes)", $("spot-rec").disabled ? 0 : 1, 1, 0);

@@ -1319,6 +1319,24 @@ static void spot_settling() {
     check_int("second run: a frame at 6000, its last reading, left out (0 = left out)",
               impedance_spot_frame_kept(6000) ? 1 : 0, 0);
     check_int("the first run's settled frame at 4000 still kept (1 = kept)", impedance_spot_frame_kept(4000) ? 1 : 0, 1);
+    // x on the Spot reading (impedance_plan.md, Section 9.5): code 65 starts the statistics of the spot's two
+    // demodulators again (iargs[1] the mask of 7 and 8, bits 6 and 7), and sends nothing without the spot
+    gw_set_command_hook(command_hook);
+    impedance_set_spot_on(true);
+    g_sent.clear();
+    send(R"({"type":"impedance","action":"spot_clear"})");
+    check_int("spot_clear with the spot on: one command", static_cast<int64_t>(g_sent.size()), 1);
+    if (!g_sent.empty()) {
+        check_int("  code 65, the lock-in's statistics", g_sent.back().code, CMD_LOCKIN_STATS);
+        check_int("  iargs[0] 1: started again", g_sent.back().iargs.size() > 0 ? g_sent.back().iargs[0] : -1, 1);
+        check_int("  iargs[1]: demodulators 7 and 8 only (mask)", g_sent.back().iargs.size() > 1 ? g_sent.back().iargs[1] : -1,
+                  (1 << 6) | (1 << 7));
+    }
+    impedance_set_spot_on(false);
+    g_sent.clear();
+    send(R"({"type":"impedance","action":"spot_clear"})");
+    check_int("spot_clear without the spot: no command", static_cast<int64_t>(g_sent.size()), 0);
+    gw_set_command_hook(nullptr);
 }
 
 int main() {

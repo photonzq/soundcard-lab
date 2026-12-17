@@ -189,8 +189,9 @@ LockinAutophase lockin_autophase_state(const LockinBank* k, uint32_t j, double* 
 // Mean and standard deviation of X and Y over the statistics window.
 void lockin_stats(const LockinBank* k, uint32_t j, double* mx, double* my, double* sx, double* sy);
 // The statistics window of every demodulator that is on (s; window <= 0 keeps it), keeping the newest outputs that
-// fit the new window, and, if `reset`, the statistics started again. The filters are not touched.
-void lockin_set_stats(LockinBank* k, double window, bool reset);
+// fit the new window, and, if `reset`, the statistics started again of the demodulators in reset_mask (bit j:
+// demodulator j; impedance_plan.md, Section 9.5). The filters are not touched.
+void lockin_set_stats(LockinBank* k, double window, bool reset, uint32_t reset_mask = 0xFFu);
 bool lockin_settled(const LockinBank* k, uint32_t j);
 // Noise bandwidth (Hz) and settling time to 99 % (s) of a filter.
 void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, double* enbw, double* settle);

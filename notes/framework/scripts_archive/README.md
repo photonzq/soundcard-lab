@@ -1375,3 +1375,7 @@ the repository root as their argument unless a row says otherwise.
 | `impedance_custom_type/section9_4.md` | The text of `impedance_plan.md` Section 9.4, as inserted. | Plan |
 | `impedance_custom_type/notes_raw_clear_settle.py` | Inserts Section 9.4, the rows of `interfaces.md` and these rows. Run from the repository root. | Historical |
 | `impedance_custom_type/split_eq32.py` | Split Eq. 32 of `impedance_plan.md` Section 9.4 over two lines with `aligned`, in `section9_4.md` and in the plan. Run from the repository root. | Historical |
+| `impedance_custom_type/edit_spot_fold_clear.py` | The Spot reading's fold button and × (`impedance.html`, `.css`, `.js`), the gateway's `spot_clear`, code 65's mask of demodulators (`lockin_set_stats`, `engine_main.cpp`), and the checks in `dsp_checks.cpp`, `impedance_check.cpp` (part 6) and `impedance_page_check.js` (`impedance_plan.md` Section 9.5). Run from the repository root. | Historical |
+| `impedance_custom_type/render_spot_fold.py` | A look by eye at the Spot reading's heading open and folded, rendered by headless Edge into a scratch folder. Argument: a scratch folder outside the repository. | Reusable |
+| `impedance_custom_type/section9_5.md` | The text of `impedance_plan.md` Section 9.5, as inserted. | Plan |
+| `impedance_custom_type/notes_spot_fold_clear.py` | Inserts Section 9.5, the rows of `interfaces.md` and these rows. Run from the repository root. | Historical |

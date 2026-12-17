@@ -2482,7 +2482,9 @@ int main(int argc, char** argv) {
                     fail(r, &status, 2, "statistics window out of range");
                     break;
                 }
-                lockin_set_stats(live_lockin(&live), window, reset);
+                // iargs[1]: the demodulators whose statistics start again, bit j demodulator j; 0: every one
+                const uint32_t mask = static_cast<uint32_t>(r->iargs[1] & 0xFF);
+                lockin_set_stats(live_lockin(&live), window, reset, mask ? mask : 0xFFu);
                 if (window > 0.0) {  // the window in outputs is held to 2 to 2^20 outputs at the bank's rate
                     const LockinBank* kb = live_lockin(&live);
                     for (uint32_t j = 0; j < kMaxDemods; ++j) {
