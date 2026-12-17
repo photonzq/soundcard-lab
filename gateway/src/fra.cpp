@@ -84,6 +84,14 @@ void emit_view(const std::string& text) {
     if (view_wanted(V_FRA)) send_view(V_FRA, text, false);
 }
 
+// The delay kept and an alignment's status: to the FRA view and to the sweep view, since the Sweeps page shares the
+// delay (framework_plan.md, Section 89.7).
+void emit_align_views(const std::string& text) {
+    emit_view(text);
+    if (g_send_hook) g_send_hook(3, 0, text);
+    if (view_wanted(V_SWEEP)) send_view(V_SWEEP, text, false);
+}
+
 void emit_page(int page, const std::string& text) {
     if (g_send_hook) g_send_hook(2, page, text);
     if (page > 0) send_page(page, text, false);
@@ -166,7 +174,7 @@ void query_align() {
     yyjson_mut_doc_free(d);
     if (text != g_align_json) {
         g_align_json = text;
-        emit_view(text);
+        emit_align_views(text);
     }
 }
 
@@ -407,7 +415,9 @@ void poll_fra_body() {
 
     if (g_status_json != status_json) {
         g_status_json = status_json;
-        emit_view(g_status_json);
+        // an alignment's status reaches the Sweeps page too, whose Align delay may have started it (Section 89.7)
+        if (run > 0 && total == 0) emit_align_views(g_status_json);
+        else emit_view(g_status_json);
         impedance_on_fra_status(g_status_json);
     }
     if (g_align_dirty) query_align();
@@ -588,6 +598,8 @@ void fra_results_closed() {
 }
 
 void fra_views_added(int page, unsigned added) {
+    // the Sweeps page shares the delay kept (Section 89.7)
+    if ((added & (1u << V_SWEEP)) && !(added & (1u << V_FRA)) && !g_align_json.empty()) emit_page(page, g_align_json);
     if (!(added & (1u << V_FRA))) return;
     if (!g_status_json.empty()) emit_page(page, g_status_json);
     if (!g_result_json.empty()) emit_page(page, g_result_json);
@@ -614,7 +626,8 @@ void fra_tick(double t) {
     }
     if (t < g_next_poll || g_polling) return;
     const bool running = g_phase == "aligning" || g_phase == "measuring" || g_phase == "analyzing";
-    if (!(running || view_wanted(V_FRA) || view_wanted(V_IMPEDANCE))) return;
+    // a Sweeps page shows the delay kept, which the poll reads (Section 89.7)
+    if (!(running || view_wanted(V_FRA) || view_wanted(V_IMPEDANCE) || view_wanted(V_SWEEP))) return;
     if (!fra_slot_available()) return;
     g_next_poll = t + 0.25;
     spawn_poll_fra();
@@ -633,7 +646,10 @@ bool fra_handle(const char* kind, const Msg* m) {
     }
     // Python checks `ws not in self._wanted("fra")`: ignore when the sender page does not show V_FRA (unless page == 0
     // in a unit check without a live WebSocket).
-    if (m->page > 0 && !(page_views(m->page) & (1u << V_FRA))) return true;
+    // The Sweeps page shares the delay kept: a page that shows the sweep view may align and forget (Section 89.7).
+    const bool shared = (mstr_is(m, "action", "align") || mstr_is(m, "action", "forget")) && m->page > 0 &&
+                        (page_views(m->page) & (1u << V_SWEEP));
+    if (m->page > 0 && !(page_views(m->page) & (1u << V_FRA)) && !shared) return true;
 
     const std::string action = mstr(m, "action", "");
     if ((action == "start" || action == "align") && g_sweep_running && g_sweep_running()) {

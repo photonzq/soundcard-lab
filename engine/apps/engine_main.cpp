@@ -2524,6 +2524,11 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, "no output");
                     break;
                 }
+                if (kind == 2) {  // the output index of the generator's last applied change (plan Section 89.7)
+                    r->results[0] = static_cast<double>(queue->applied_index.load(std::memory_order_acquire));
+                    reply(r, 0, "applied index");
+                    break;
+                }
                 if (!((kind == 0 && which >= 0 && which < kMaxTones) ||
                       (kind == 1 && which >= 0 && which < kMaxSourceSlots))) {
                     fail(r, &status, 2, kind == 0 ? "no such tone" : "no such source");
@@ -3215,8 +3220,11 @@ int main(int argc, char** argv) {
                     break;
                 }
                 StreamSlot& sl = host.slots[in.slot];
-                const HarmonicsSources hs = {&sl.views, sl.has_filter ? &sl.fviews : nullptr, filter_any(),
-                                             host.results, queue, rslot >= 0 ? fs_out : 0.0, delta};
+                HarmonicsSources hs = {&sl.views, sl.has_filter ? &sl.fviews : nullptr, filter_any(),
+                                       host.results, queue, rslot >= 0 ? fs_out : 0.0, delta};
+                // the FRA's delay kept for these streams, for a request that asks for it (bit 21; plan Section 89.7)
+                if (rslot >= 0)
+                    if (const FraAlignment* a = fra_alignment_now(fra, fra_keys())) hs.kept_delta = a->offset_frames;
                 const char* why = "";
                 const int32_t code = harmonics_command(&hs, r, &harmonics_requests, &why);
                 if (code != 0) {

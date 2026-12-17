@@ -278,7 +278,7 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 68 | `INPUT_CONTROL_SET` | none (the engine's input) | `iargs[0]`: the control's index in the list; `args[0]`: the gain in dB, the nearest position taken | `results[0]`: the value read back, dB | Sets one control (Section 28.4) |
 | 69 | `INPUT_ROUTE_SET` | none (the engine's input) | `text`: PipeWire's route name | none | Chooses the microphone in shared mode (Section 28.4) |
 | 75 | `INPUT_CHANNELS_SET` | none (the engine's input) | `iargs[0]`: 0 In 1 left and In 2 right, 1 left on both, 2 right on both, 3 swapped | none | Maps the input's channels to In 1 and In 2 (Section 28.5) |
-| 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot; `iargs[1]`: its number | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.10); result code 3 when it does not play or keeps no phase |
+| 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot, 2 the generator's last applied change (`results[0]` only; framework_plan.md, Section 89.7); `iargs[1]`: its number | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.10); result code 3 when it does not play or keeps no phase |
 | 99 | `SHUTDOWN` | none | none | none | Stops the streams and ends the engine |
 
 Amplitudes above the output's level limit are held at the limit, and the reply says so; for code 40 this applies to
@@ -3334,6 +3334,11 @@ stream's generation or session changes, and once after it starts, and sends `fra
 The FRA page keeps the pilot's length of code 79 as `align_s` (s, default 1) in `fra_settings`, and a preset saves it
 with the FRA's other fields (preset_file_format.md, Section 7.7).
 
+**The Sweeps page shares the delay** (framework_plan.md, Section 89.7). The gateway accepts align and forget from a
+page that shows the `sweep` view as from one that shows `fra`, sends `fra_align` and the `fra_status` of an alignment
+to the `sweep` view as well, gives a page that adds that view the delay kept, and reads the FRA's status while a page
+shows it. The Sweeps page's Align time is the same `align_s`. The sweeper itself uses the delay kept (Section 26.3).
+
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
 The page offers the averages of Section 11.2 with a length set as a number of segments, as a duration, or open until
@@ -6028,7 +6033,7 @@ harmonics 2 to 4, Section 13) stay as they are.
 
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
-| 97 | `HARMONICS_MEASURE` | capture stream slot | `args[0]` $f$ (Hz); `iargs[0]` the first input index; `iargs[1]` the number of frames; `iargs[2]` = channel mask (bit $c$ for input $c$) + 65536 × window (0 whole periods, 1 Hann) + 1048576 × the input (0 raw, 1 filtered); `iargs[3]` the reference tone (0 to 3), or $-1$ for none; `args[1]` $K$, 0 meaning 10 | `results[0]` the request's number; `results[1]` the frames used; `results[2]` $a_1$ and `results[3]` THD of the lowest channel in the mask | Demodulates the range on each channel of the mask and publishes the result in the harmonics slot under the request's number. The range must be written already and still held by the ring; otherwise refused (`result_code` 3, "frames not in the ring"). Also refused for $f$ not above 0 or not below $0.49 f_s$, fewer than two periods, an empty mask or a channel the stream does not have, or the filtered input when no filter stream exists |
+| 97 | `HARMONICS_MEASURE` | capture stream slot | `args[0]` $f$ (Hz); `iargs[0]` the first input index; `iargs[1]` the number of frames; `iargs[2]` = channel mask (bit $c$ for input $c$) + 65536 × window (0 whole periods, 1 Hann) + 1048576 × the input (0 raw, 1 filtered) + 2097152 to read the reference tone by the FRA's delay kept in place of $\Delta$ (Section 13.5); `iargs[3]` the reference tone (0 to 3), or $-1$ for none; `args[1]` $K$, 0 meaning 10 | `results[0]` the request's number; `results[1]` the frames used; `results[2]` $a_1$ and `results[3]` THD of the lowest channel in the mask | Demodulates the range on each channel of the mask and publishes the result in the harmonics slot under the request's number. The range must be written already and still held by the ring; otherwise refused (`result_code` 3, "frames not in the ring"). Also refused for $f$ not above 0 or not below $0.49 f_s$, fewer than two periods, an empty mask or a channel the stream does not have, or the filtered input when no filter stream exists |
 
 The results mapping gets a ninth slot, `harmonics` (slot 8, kind 9), placed after slot 7 so that no other slot moves.
 `kMaxResultSlots` and `kLiveSlots` become 9 (the header still holds up to 63 entries), `MAX_RESULT_SLOTS` in
@@ -6070,7 +6075,10 @@ With a reference tone the engine demodulates at the tone's own 64-bit step, with
 $P(n) = P_0 + s\,(n - \lfloor\Delta\rfloor - n_0) - \mathrm{round}(s\,\{\Delta\})$ for the tone's published phase $P_0$ at
 output index $n_0$, step $s$ and $\Delta$ as code 35 last set it (0 before), and column 1 holds that frequency,
 $s f_s/2^{64}$; without one, the step is $\mathrm{round}(2^{64} f/f_s)$ and the phase 0 at the range's first frame.
-`iargs[2]` holds the mask in bits 0 to 15 (inputs 0 to 15), the window in bits 16 to 19 and the input from bit 20 on.
+`iargs[2]` holds the mask in bits 0 to 15 (inputs 0 to 15), the window in bits 16 to 19, the input in bit 20, and in
+bit 21 a request to read the reference tone by the FRA's delay kept for the streams open now in place of $\Delta$
+(Section 13.5; refused with "no delay kept: align first" when none is kept); a higher bit is refused as an unknown
+input.
 The request's number counts accepted requests from 1 since the engine started; a refusal takes none and publishes
 nothing. The engine checks, in this order, with `result_code` 1: "no input stream" (no capture stream or no results
 mapping), "no harmonics slot"; then with `result_code` 3: "unknown input" (`iargs[2]` negative), "empty channel mask",
@@ -6105,6 +6113,16 @@ frequency (Hz); the user gives a list of levels (start, stop, step in dB) and a 
 points per decade, or one frequency), and the order: the levels inside the frequencies (a family of level sweeps, one
 per frequency) or the frequencies inside the levels (a family of frequency sweeps, one per level). One level or one
 frequency gives a plain sweep of the other. At most $10^7$ steps (a memory guard).
+
+**The delay shared with the FRA** (framework_plan.md, Section 89.7; Section 13.5). At its start the runner reads the
+delay the engine keeps (code 79). Without one and without a reference input it aligns first with code 79: a pilot of
+the FRA's `align_s` at the sweep's highest level on its outputs, found on its response input, on the input it reads;
+it follows the alignment with code 72 and fails the sweep with its cause when it fails. With a reference input it
+never aligns. With a delay $\ell$ kept, each step's block starts Settle after the stimulus reaches the input, at
+$n_c + \mathrm{round}(\ell)$ input frames, $n_c$ the output index of the stimulus's change read with code 77 (tone 0's
+phase reference, or for two tones the generator's last applied change), and code 97 reads the tone's phase by
+$\ell$ (bit 21). Without one the block starts Settle after the input written when the stimulus's command returned,
+and the phase is read by $\Delta$, as before. An engine that does not answer code 79 leaves the sweep as before.
 
 For each step the runner sets the stimulus, waits the settling time the user sets (0 s or more), takes the block of
 the dwell's length from the input (raw or filtered, as chosen), and measures it:

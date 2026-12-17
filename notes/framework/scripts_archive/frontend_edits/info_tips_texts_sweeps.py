@@ -6,8 +6,9 @@ gateway's sweeper.cpp, sweep_calc.cpp, measure.cpp, input_filter.cpp, files.cpp 
 TIPS = {}
 
 TIPS["sweeps.html", "sw-help"] = r"""Each step sets the stimulus to its level $L$, in dBFS peak at the generator (a full-scale sine is 0 dBFS), and
-to its frequency $f$, on the Outputs ticked. Its block starts Settle (ms) after the step's command, counted in input
-frames, and lasts Dwell (ms): $N$ frames of the Response input (and of the Reference input unless it is None), $N$
+to its frequency $f$, on the Outputs ticked. Its block starts Settle (ms) after the stimulus reaches the Response input
+by the delay kept (Align time), or without one Settle (ms) after the step's command, counted in input frames, and lasts
+Dwell (ms): $N$ frames of the Response input (and of the Reference input unless it is None), $N$
 being Dwell times the sample rate $f_s$, which the input and the output must share. The engine's demodulator reads
 the fundamental and harmonics 2 to $K$ of the block coherently, $K$ being Harmonics up to, only harmonics below
 $0.49\,f_s$ counted. For Tone it reads them against the Tone generator's phase with the Window chosen; for two tones
@@ -82,6 +83,8 @@ $a_\mathrm{high}$. Output above (V rms) caps $V_\mathrm{rms}$ and Output above (
 against them before the sweep starts; a sweep with a step beyond them, or with an output ticked that has no Factor, is
 refused, naming the step or the output."""
 
+TIPS["sweeps.html", "sw-align-help"] = r"""The Sweeps page shares the delay kept with the FRA page: the lag $\ell$, in samples, between the input's and the output's sample counts for the same sample of the stimulus, the streams' own offset, new each time a stream opens, plus the path's delay. Align delay here plays a burst of uniform noise of peak $A_g=10^{L/20}$, $L$ the sweep's highest level (dBFS), for the Align time (s) $T$ on the Outputs ticked, and finds it on the Response input by cross-correlation with the burst as played; it counts as found when the correlation at the peak reaches $6/\sqrt{N}$, $N=Tf_s$ the burst's samples and $f_s$ the sample rate. The Align time is the FRA page's, shared. With a delay kept, each step's block starts Settle (ms) after the stimulus's change reaches the Response input, at its output sample count plus $\ell$, and the tone's phase is read against the Tone generator's phase $\ell$ samples earlier. A sweep without a Reference input and without a delay kept aligns first, in the same way, before its first step. With a Reference input a sweep uses a delay kept and never aligns; without one it runs as before, its block starting Settle (ms) after the step's command, counted in input frames, and its phase read through the Output-to-input offset $\Delta$ set on the Lock-in page. The line gives the delay kept in ms and in samples, its quality and when it was taken, and × forgets it for both pages. It is kept until either stream reopens: align again after changing the path."""
+
 TIPS["sweeps.html", "sw-units-help"] = r"""Full scale (dBFS, FS) holds until another unit is chosen here; the choice is kept for this page, and the list offers
 only what the calibration in force allows. Under Volts (dBV, V) or Volts (dBu, V) each level moves to its connector
 with its channel's Factor $K$ (V/FS) on the Calibration page, $L_\mathrm{dBV}=L_\mathrm{dBFS}+20\log_{10}(K/\sqrt{2})$
@@ -147,9 +150,10 @@ pattern tells the harmonic, solid the 2nd, dashed the 3rd, dotted the 4th and da
 inner sweep. The harmonics are measured for Tone only."""
 
 TIPS["sweeps.html", "sw-p-phase-help"] = r"""The fundamental's phase $\theta$ is in degrees, from −180 to 180. The demodulator fits the Response input as
-$a_1\sin\left(\varphi(n-\Delta)+\theta\right)$ over the block's frames $n$, where $\varphi(n)$ is the Tone generator's
-(tone 1's) phase at output frame $n$ and $\Delta$ is the Output-to-input offset in frames, measured or set on the
-Lock-in page, so that the offset between the output's and the input's frame numbers is taken out. As Input says, the
+$a_1\sin\left(\varphi(n-\ell)+\theta\right)$ over the block's frames $n$, where $\varphi(n)$ is the Tone generator's
+(tone 1's) phase at output frame $n$ and $\ell$ is the delay kept (Align time), in frames, or without one the
+Output-to-input offset $\Delta$ measured or set on the Lock-in page, so that the offset between the output's and the
+input's frame numbers, with the path's delay that each holds, is taken out. As Input says, the
 equaliser's phase at the step's frequency is added (Raw, with compensation on) or the filter's is taken off
 (Filtered). The phase is measured for Tone only."""
 

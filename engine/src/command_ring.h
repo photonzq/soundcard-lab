@@ -72,7 +72,8 @@ enum CommandCode : uint32_t {
     CMD_LOCKIN_RETUNE = 76,
     // A tone's or source's phase reference (interfaces.md, Section 8.10): iargs[0] 0 a tone, 1 a source slot;
     // iargs[1] its number. results: [0] the output index at which the phase holds, [1] and [2] the phase's high and
-    // low 32 bits (2^64 = one cycle), [3] the phase step per frame (as a double).
+    // low 32 bits (2^64 = one cycle), [3] the phase step per frame (as a double). iargs[0] 2: results[0] the output
+    // index at which the generator last applied a change (any tone or source; framework_plan.md, Section 89.7).
     CMD_GEN_REFERENCE = 77,
     // A phase offset set live (Section 16.9): target the demodulator, iargs[0] 0 the bank's, 1 a fast one; args[0] the
     // phase offset (rad). The filter's states turn with it, so that the output does not settle again.

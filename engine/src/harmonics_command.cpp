@@ -56,11 +56,15 @@ int32_t harmonics_command(const HarmonicsSources* s, CommandRecord* r, uint64_t*
         return 3;
     };
 
-    // iargs[2]: the channel mask in bits 0 to 15, the window in bits 16 to 19, the input from bit 20 on.
-    if (packed < 0) return refuse("unknown input");
+    // iargs[2]: the channel mask in bits 0 to 15, the window in bits 16 to 19, the input in bit 20, and in bit 21 the
+    // FRA's delay kept in place of Delta (framework_plan.md, Section 89.7).
+    if (packed < 0 || (packed >> 22) != 0) return refuse("unknown input");
     const uint32_t mask = static_cast<uint32_t>(packed & 0xFFFF);
     const uint32_t window = static_cast<uint32_t>((packed >> 16) & 0xF);
-    const int64_t input = packed >> 20;
+    const int64_t input = (packed >> 20) & 1;
+    const bool kept = ((packed >> 21) & 1) != 0;
+    if (kept && tone >= 0 && !std::isfinite(s->kept_delta)) return refuse("no delay kept: align first");
+    const double delta = kept ? s->kept_delta : s->delta;
     if (mask == 0) return refuse("empty channel mask");
     if (C < 16 && (mask >> C) != 0) return refuse("channel not in the input");
     if (window > HARM_HANN) return refuse("unknown window");
@@ -88,7 +92,7 @@ int32_t harmonics_command(const HarmonicsSources* s, CommandRecord* r, uint64_t*
         const double f_tone = static_cast<double>(st) / kTwoTo64 * fs;
         if (std::fabs(f_tone - f) > 1e-6 * f) return refuse("f is not the tone's frequency");
         uint64_t change = 0;
-        ref = harmonics_tone_reference(g0, p0, st, s->delta, &change);
+        ref = harmonics_tone_reference(g0, p0, st, delta, &change);
         // The tone's reference holds from its latest change on; before it the tone had another frequency or level.
         if (static_cast<int64_t>(first - change) < 0) return refuse("tone changed in or after range");
     } else {
@@ -163,7 +167,7 @@ int32_t harmonics_command(const HarmonicsSources* s, CommandRecord* r, uint64_t*
     info.mask = mask;
     info.harmonics = K;
     info.frequency = f;
-    info.delta = tone >= 0 ? s->delta : 0.0;
+    info.delta = tone >= 0 ? delta : 0.0;
     std::memcpy(reinterpret_cast<uint8_t*>(b) + 152, &info, sizeof(info));
     results_publish(s->results, kHarmonicsSlot, b);
 

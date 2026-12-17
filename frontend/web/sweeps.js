@@ -38,6 +38,10 @@ let sweepWarning = "", rateWarning = "";
 let fieldError = "";
 
 const measuring = () => status.phase === "measuring";
+// The delay kept, shared with the FRA page (fra_align; framework_plan.md, Section 89.7; interfaces.md, Section 13.5),
+// or null before the gateway has said; and the run of an alignment this page started, whose status it shows.
+let alignment = null, alignRun = 0;
+const fraBusy = () => ["aligning", "measuring", "analyzing"].includes(deviceState?.fra_phase);
 const lowestOutput = mask => 31 - Math.clz32(mask & -mask);
 
 // ---- the quantities -------------------------------------------------------------------------------------------------
@@ -264,6 +268,9 @@ function showState() {
     for (const e of $("sw-stops-box").querySelectorAll("input")) put(e, "disabled", active || pending);
     put($("sw-units"), "disabled", active || pending);
     put($("sw-start"), "disabled", !available || rates || active || pending);
+    // Align delay plays its burst as a sweep would play its tones; x forgets the delay kept (Section 89.7)
+    put($("sw-align-run"), "disabled", !available || rates || active || pending || fraBusy() || levelCount() === null);
+    put($("sw-align-forget"), "disabled", !alignment?.have || active || pending || fraBusy());
     put($("sw-cancel"), "disabled", !active || pending);
     const r = shown();
     put($("sw-export"), "disabled", !r?.points?.length);
@@ -956,6 +963,41 @@ function onResult(m) {
     redraw();
 }
 
+// The delay kept on its line (fra_align): in ms and frames, its quality and when it was taken; the title adds where and
+// how (framework_plan.md, Section 89.7).
+function showAlign() {
+    const a = alignment;
+    let text = "No delay kept: a sweep without a reference input aligns first.", tip = text;
+    if (a?.have) {
+        const at = new Date(a.at * 1000).toLocaleTimeString();
+        text = "Delay kept: " + (Number.isFinite(a.ms) ? a.ms.toFixed(3) + " ms (" + a.frames.toFixed(2) + " frames)" :
+            a.frames.toFixed(2) + " frames") + ", quality " + a.quality.toFixed(3) + ", " + at;
+        tip = text + ": from " + (a.by === "run" ? "a run's own " + a.seconds + " s burst" :
+            "Align delay, " + a.seconds + " s") + ", output " + (a.output + 1) + " to input " + (a.response + 1) +
+            (a.filtered ? " (filtered)" : "") + "; kept until either stream reopens, shared with the FRA page.";
+    }
+    put($("sw-align-text"), "textContent", text);
+    put($("sw-align-text"), "title", tip);
+}
+
+// The status of an alignment this page started (fra_status with kind "align") on the message line.
+function onAlignStatus(m) {
+    if (m.kind !== "align" || m.run !== alignRun) return;
+    if (m.phase === "aligning") say(m.message || "", "");
+    else say(m.message || "", m.phase === "failed" ? "status-error" : "");
+}
+
+// The FRA's reply to this page's Align delay or x.
+function onFraReply(m) {
+    if (m.action !== "align" && m.action !== "forget") return;
+    pending = false;
+    if (m.ok && m.action === "align") {
+        alignRun = m.run;
+        say(m.message || "", "");
+    } else if (!m.ok) say(m.message || "", "status-error");
+    showState();
+}
+
 function onReply(m) {
     pending = false;
     if (m.ok && m.action === "start") {
@@ -983,6 +1025,9 @@ function connect() {
         if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
         else if (m.type === "state") {
             deviceState = m;
+            const align = m.fra_settings?.align_s;  // the Align time, the FRA's setting, shared (Section 89.7)
+            if (Number.isFinite(align) && document.activeElement !== $("sw-align") &&
+                Number($("sw-align").value) !== align) put($("sw-align"), "value", String(align));
             CalUnits.update(m);  // the calibration in force; a change of what it allows redraws at once
             if (followSweep(m.sweep)) redraw();
             else showState();
@@ -990,10 +1035,18 @@ function connect() {
         } else if (m.type === "sweep_status") onStatus(m);
         else if (m.type === "sweep_result") onResult(m);
         else if (m.type === "sweep_reply") onReply(m);
+        else if (m.type === "fra_align") {
+            alignment = m;
+            showAlign();
+            showState();
+        } else if (m.type === "fra_status") onAlignStatus(m);
+        else if (m.type === "fra_reply") onFraReply(m);
     };
     socket.onclose = () => {
         deviceState = null;
         pending = false;
+        alignment = null;  // said again when the page connects (fra_views_added)
+        showAlign();
         showState();
         if (globalThis.ScmHeader?.isShutDown) return;  // shut down from this page (settings.js): nothing to connect to
         setTimeout(connect, 1000);
@@ -1133,6 +1186,34 @@ function syncSetup(s) {
     else if (typeof s === "object") followSetup(s);
 }
 for (const id of SETUP_FIELDS) $(id).addEventListener("change", sendSetup);
+// Align time (s) is the FRA's setting align_s, shared by both pages (Section 89.7)
+$("sw-align").addEventListener("change", () => {
+    const v = Number($("sw-align").value);
+    if ($("sw-align").value === "" || !Number.isFinite(v) || !socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({type: "fra", action: "settings", settings: {align_s: v}}));
+});
+// Align delay (framework_plan.md, Section 89.7): a noise burst for the Align time at the sweep's highest level on its
+// outputs, found on its Response input; the engine keeps the delay for the FRA's stepped runs and the sweeps.
+$("sw-align-run").addEventListener("click", () => {
+    if ($("sw-align-run").disabled || !socket || socket.readyState !== WebSocket.OPEN) return;
+    if (typeof $("sw-align").reportValidity === "function" && !$("sw-align").reportValidity()) return;
+    const nl = levelCount();
+    if (nl === null) return;
+    const mask = outputMask();
+    pending = true;
+    showState();
+    socket.send(JSON.stringify({
+        type: "fra", action: "align", seconds: num("sw-align"), dbfs: num("sw-lstart") + (nl - 1) * num("sw-lstep"),
+        output: Math.max(0, 31 - Math.clz32(mask & -mask)), outputs: mask, response: num("sw-response"),
+        filtered: $("sw-input").value === "filtered",
+    }));
+});
+$("sw-align-forget").addEventListener("click", () => {
+    if ($("sw-align-forget").disabled || !socket || socket.readyState !== WebSocket.OPEN) return;
+    pending = true;
+    showState();
+    socket.send(JSON.stringify({type: "fra", action: "forget"}));
+});
 $("sw-axis").addEventListener("change", () => { cursor = null; showFields(); markPlots(); });
 $("sw-load").addEventListener("change", () => markPlots());
 for (const id of ["sw-response", "sw-reference"]) $(id).addEventListener("change", fieldCheck);  // SWP-17

@@ -1447,3 +1447,22 @@ stay in `e2x2_rate/`. Run these from this folder unless a row says otherwise.
 
 The sources of Section 10 and what each says are listed in
 `../research_records/e2x2_link/slip_test/driver_research/windows_sources.md`.
+
+## The Sweeps page sharing the FRA's delay (`sweep_align_delay/`, plan Section 89.7)
+
+| Script | What it did | Status |
+|---|---|---|
+| `sweep_align_delay/edit_engine_sweep_align.py` | The engine's side: code 97's `iargs[2]` bit 21 takes the FRA's delay kept in place of $\Delta$ (`HarmonicsSources.kept_delta`, refused when none is kept), and code 77's `iargs[0]` 2 reads the generator's last applied change. Run from the repository root. | Historical |
+| `sweep_align_delay/edit_sweeper_align.py` | The gateway's sweeper: the delay read at the start, an alignment first without one and without a reference input (the FRA's Align time, the sweep's highest level), each block placed Settle after the stimulus's change reaches the input, the phase read by the delay (bit 21). Run from the repository root. | Historical |
+| `sweep_align_delay/edit_gateway_fra_sweeps.py` | Gateway `fra.cpp`: align and forget accepted from a page showing the sweep view, `fra_align` and an alignment's status sent to that view too, the delay given to a page that adds it, the status read while a Sweeps page is open; the check hook's target 3. Run from the repository root. | Historical |
+| `sweep_align_delay/edit_sweeps_page_align.py` | The Sweeps page's Align time (s) (the FRA's `align_s`), Align delay and the line with × (`sweeps.html`, `sweeps.js`), the line's style moved from `fra.css` to `style.css`. Run from the repository root. | Historical |
+| `sweep_align_delay/tips_sweeps_align.py` | The tips `sw-align-help` (new), `sw-help` and `sw-p-phase-help` in `frontend_edits/info_tips_texts_sweeps.py`, and a sentence in `fra-align-help`; then `info_tips_apply.py --only` for each page. Run from the repository root. | Historical |
+| `sweep_align_delay/edit_sweeps_page_check.py` | `frontend/checks/sweeps_page_check.js`: the section "the delay shared with the FRA page". Run from the repository root. | Historical |
+| `sweep_align_delay/edit_sweep_check.py` | `gateway/checks/sweep_check.cpp`: the stand-in engine's codes 72, 77 and 79, the read of code 79 inserted in the two reference scenarios' command lists (`sweep_calc.json`, as text), the cancel and Stop output checks with a delay kept, and four new scenarios. Run from the repository root. | Historical |
+| `sweep_align_delay/edit_fra_check_sweeps.py` | `gateway/checks/fra_check.cpp`: the delay's messages to the sweep view (target 3) checked, the first poll's six messages. Run from the repository root. | Historical |
+| `sweep_align_delay/edit_command_checks.py` | `engine/diagnostics/command_checks.cpp`: bit 21 with a wrong $\Delta$ and the delay kept, its refusal without one; the unknown-input refusal moved from bit 21 to bit 22; the request count 5 to 7. Run from the repository root. | Historical |
+| `sweep_align_delay/render_sweeps_panel.py` | Figure 233 of the plan: the Sweep panel with no delay kept and with one kept, rendered by headless Edge from the page's markup and style sheets and cropped. Arguments: a scratch folder outside the repository, and the PNG to write. | Plan |
+| `sweep_align_delay/section89_7.md` | The text of plan Section 89.7, as inserted. | Plan |
+| `sweep_align_delay/rewrap_section89_7.py` | Added the full check run's line to `section89_7.md` and rewrapped it at 120 columns, inline mathematics kept whole. Run from the repository root. | Historical |
+| `sweep_align_delay/notes_sweep_align.py` | Inserts plan Section 89.7, and in `interfaces.md` code 77's kind 2, code 97's bit 21 (row and paragraph), a paragraph in Section 13.5 and one in Section 26.3. Run from the repository root. | Historical |
+| `sweep_align_delay/readme_sweep_align.py` | These rows. Run from the repository root. | Historical |

@@ -496,6 +496,13 @@ details > .form {
 .fra-outputs label { white-space: nowrap; margin-right: 6px; }  /* the stimulus outputs' tick boxes */
 .fra-settings { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .fra-settings .form { grid-template-columns: 1fr 145px; }
+/* The delay kept, shared by the FRA and the Sweeps page (framework_plan.md, Sections 89 and 89.7): a fixed room of two
+   lines, whichever its text, so that nothing below moves when a delay is kept or forgotten (its title holds the text
+   whole), and the button that forgets it at the line's end. */
+.fra-align-line { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; min-height: 32px; }
+.fra-align-line > span { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical;
+                         -webkit-line-clamp: 2; overflow: hidden; }
+.fra-align-line > button { flex: none; }
 #fra-devices, #sw-devices, #sw-message {
     min-height: 32px;
     display: -webkit-box;

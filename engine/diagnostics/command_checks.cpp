@@ -1070,6 +1070,25 @@ static void check_harmonics_command() {
     read_slot();
     check("a range after the gap: flags, none", hdr.flags, 0, 0);
 
+    // The FRA's delay kept in place of Delta (bit 21; framework_plan.md, Section 89.7): with Delta wrong by 1234 frames
+    // and the delay kept 0 (the recording's own), a request with bit 21 reads the tone's phase as recorded and records
+    // the delay it used; one without it uses Delta.
+    s.delta = 1234.0;
+    s.kept_delta = 0.0;
+    request(1000.0, 0, first, n, 1 + 2097152, 0, &code);
+    check("bit 21, the delay kept: accepted (result code)", code, 0, 0);
+    read_slot();
+    check("bit 21: theta_1 of input 0 against the tone, by the delay kept 0 (rad)",
+          std::remainder(v[HC_HARMONIC + 1], 2.0 * kPiD), 0.0, 1e-6);
+    check("bit 21: info's delta, the delay kept (frames)", info.delta, 0.0, 0);
+    request(1000.0, 0, first, n, 1, 0, &code);
+    read_slot();
+    check("without bit 21: info's delta, Delta (frames)", info.delta, 1234.0, 0);
+    check("without bit 21: theta_1 turned by Delta's 1234 frames at 1 kHz (rad)",
+          std::remainder(v[HC_HARMONIC + 1] - 2.0 * kPiD * 1000.0 * 1234.0 / fs, 2.0 * kPiD), 0.0, 1e-6);
+    s.delta = 0.0;
+    s.kept_delta = std::numeric_limits<double>::quiet_NaN();
+
     // Refusals: result code 3 and the reason, and nothing published.
     const uint64_t before = results_control(res.p, kHarmonicsSlot)->published.load();
     struct Refusal {
@@ -1086,7 +1105,10 @@ static void check_harmonics_command() {
         {"an empty mask", 1000.0, 0, first, n, 65536, -1, "empty channel mask"},
         {"input 2 of a stream of two", 1000.0, 0, first, n, 4, -1, "channel not in the input"},
         {"window 2", 1000.0, 0, first, n, 1 + 2 * 65536, -1, "unknown window"},
-        {"input selector 2", 1000.0, 0, first, n, 1 + 2 * 1048576, -1, "unknown input"},
+        {"input selector 4 (bit 22; bit 21 asks for the delay kept)", 1000.0, 0, first, n, 1 + 4 * 1048576, -1,
+         "unknown input"},
+        {"the delay kept asked for, none kept, tone 0", 1000.0, 0, first, n, 1 + 2097152, 0,
+         "no delay kept: align first"},
         {"K 11", 1000.0, 11, first, n, 1, -1, "harmonics: 1 to 10, 0 for 10"},
         {"K 2.5", 1000.0, 2.5, first, n, 1, -1, "harmonics: 1 to 10, 0 for 10"},
         {"reference tone 4", 1000.0, 0, first, n, 1, 4, "reference tone: 0 to 3 or -1"},
@@ -1126,7 +1148,7 @@ static void check_harmonics_command() {
           code == 3 && said(why, "tone changed in or after range"), 1, 0);
     check("refusals publish nothing (results published since)",
           static_cast<double>(results_control(res.p, kHarmonicsSlot)->published.load() - before), 0, 0);
-    check("refusals take no request number", static_cast<double>(requests), 5, 0);
+    check("refusals take no request number", static_cast<double>(requests), 7, 0);
 
     gen_free(&g);
     gen_commands_free(q);

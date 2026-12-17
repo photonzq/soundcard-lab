@@ -47,7 +47,8 @@ void fra_set_calibration_hooks(const FraCalibrationHooks* hooks);
 
 // ---- for the checks ----------------------------------------------------------------------------------------------------
 
-// Record every text message the FRA part sends: target 0 = all, 1 = view V_FRA, 2 = one page.
+// Record every text message the FRA part sends: target 0 = all, 1 = view V_FRA, 2 = one page, 3 = view V_SWEEP (the
+// delay kept and an alignment's status, which the Sweeps page shares; framework_plan.md, Section 89.7).
 void fra_set_send_hook(void (*hook)(int target, int page, const std::string& text));
 
 // Test helpers: inject a synthetic stepped-sine or impulse result (as if read from the results mapping) and run one
