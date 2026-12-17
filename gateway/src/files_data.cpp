@@ -356,6 +356,8 @@ bool write_snapshot(const std::string& folder, const Snapshot& snap, const std::
     const std::string text = py_json(meta, 1);
     yyjson_mut_doc_free(md);
     if (!write_text(path_join(d, "settings.json"), text, error)) return false;
+    // the settings as a preset (plan Section 86.11), which the gear's Load lists with the data folder's presets
+    if (!snap.preset.empty() && !write_text(path_join(d, "preset.json"), snap.preset, error)) return false;
     const auto has = [&formats](const char* f) { return std::find(formats.begin(), formats.end(), f) != formats.end(); };
     if (has("csv")) {
         for (const auto& kt : snap.traces) {

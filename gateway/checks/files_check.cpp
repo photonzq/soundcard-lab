@@ -675,12 +675,14 @@ static std::string names_of(yyjson_val* obj) {
     return out;
 }
 
+// The names in a folder, sorted; with skip_h5 without the HDF5 file and the preset (plan Section 86.11), which the
+// Python reference's snapshots did not write and which are checked on their own.
 static std::string folder_names(const std::string& dir, bool skip_h5) {
     std::vector<std::string> names;
     std::error_code ec;
     for (fs::directory_iterator it(fs_path(dir), ec), end; !ec && it != end; it.increment(ec)) {
         const std::string f = fs_text(it->path().filename());
-        if (!skip_h5 || f != "snapshot.h5") names.push_back(f);
+        if (!skip_h5 || (f != "snapshot.h5" && f != "preset.json")) names.push_back(f);
     }
     std::sort(names.begin(), names.end());
     std::string out;
@@ -717,6 +719,15 @@ static void check_snapshots(int port, yyjson_val* ref, const std::string& data, 
     yyjson_obj_foreach(files, i, n, k, v) {
         const std::string dir = path_join(snaps, yyjson_get_str(k));
         check_text(std::string("snapshot ") + yyjson_get_str(k) + ": its files", folder_names(dir, true), names_of(v));
+        {  // the settings as a preset beside them (plan Section 86.11)
+            std::string text;
+            read_file(path_join(dir, "preset.json"), &text);
+            yyjson_doc* pd = yyjson_read(text.data(), text.size(), 0);
+            yyjson_val* fmt = pd ? yyjson_obj_get(yyjson_doc_get_root(pd), "format") : nullptr;
+            check_text(std::string("snapshot ") + yyjson_get_str(k) + ": its preset.json, a preset",
+                       fmt && yyjson_is_str(fmt) ? yyjson_get_str(fmt) : "none", "soundcard-preset");
+            if (pd) yyjson_doc_free(pd);
+        }
         size_t j, m;
         yyjson_val *fk, *fv;
         yyjson_obj_foreach(v, j, m, fk, fv) {
@@ -735,10 +746,25 @@ static void check_snapshots(int port, yyjson_val* ref, const std::string& data, 
     std::vector<yyjson_mut_val*> items;
     yyjson_mut_arr_iter it = yyjson_mut_arr_iter_with(listed);
     yyjson_mut_val* e;
+    int presets_listed = 0;
     while ((e = yyjson_mut_arr_iter_next(&it)) != nullptr) {
         yyjson_mut_obj_remove_key(e, "mtime");
+        // the preset each snapshot now writes (plan Section 86.11), whose size follows the program's version: counted
+        // here and left out of the comparison with the Python reference
+        yyjson_mut_val* fl = yyjson_mut_obj_get(e, "files");
+        for (size_t q = 0; fl && q < yyjson_mut_arr_size(fl); ++q) {
+            yyjson_mut_val* f = yyjson_mut_arr_get(fl, q);
+            const char* fname = yyjson_mut_get_str(yyjson_mut_obj_get(f, "file"));
+            if (fname && std::strcmp(fname, "preset.json") == 0) {
+                yyjson_mut_arr_remove(fl, q);
+                ++presets_listed;
+                break;
+            }
+        }
         items.push_back(e);
     }
+    check_int("listing: each snapshot lists its preset.json (snapshots)", presets_listed,
+              static_cast<int>(yyjson_obj_size(files)));
     std::sort(items.begin(), items.end(), [](yyjson_mut_val* a, yyjson_mut_val* b) {
         return std::strcmp(yyjson_mut_get_str(yyjson_mut_obj_get(a, "name")),
                            yyjson_mut_get_str(yyjson_mut_obj_get(b, "name"))) < 0;

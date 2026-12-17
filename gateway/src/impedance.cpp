@@ -1543,6 +1543,8 @@ static yyjson_mut_val* ts_cfg_json(yyjson_mut_doc* d) {
     return o;
 }
 
+yyjson_mut_val* impedance_ts_settings(yyjson_mut_doc* d) { return ts_cfg_json(d); }
+
 static RVec abs_of(const CVec& z) {
     RVec out(z.size());
     for (size_t i = 0; i < z.size(); ++i) out[i] = cfinite(z[i]) ? cabs(z[i]) : kNaN;

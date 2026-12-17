@@ -27,6 +27,7 @@
 #include "lockin.h"
 #include "lockin_disk.h"
 #include "main_page.h"
+#include "preset.h"
 #include "meters.h"
 #include "meters_log.h"
 #include "modules.h"
@@ -905,6 +906,8 @@ void take_snapshot() {
     }
     std::vector<std::pair<std::string, Trace>> traces = files_traces(all_keys());
     SnapshotItem* item = history_add(&g_history, doc, st, std::move(traces), now_seconds());
+    if (!item->snap.traces.empty())  // the settings as a preset beside the traces (plan Section 86.11)
+        item->snap.preset = preset_text("snapshot " + item->snap.name, "");
     if (item->snap.traces.empty()) {
         history_discard(&g_history, item->id);
         say("Nothing to take: no trace has arrived yet.", "error");

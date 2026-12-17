@@ -14,6 +14,7 @@
 #include "civetweb.h"
 #include "gw.h"
 #include "modules.h"
+#include "preset.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -763,6 +764,7 @@ static std::string state_message() {
     calibration_state(d, m);
     files_state(d, m);
     record_state(d, m);
+    preset_state(d, m);
     gw_replies_state(d, m);  // last: the tags of the replies the parts wrote above (interfaces.md, Section 8.3)
     std::string text = json_text(d, m);
     yyjson_mut_doc_free(d);
@@ -963,7 +965,7 @@ static void handle(const char* kind, const Msg* m) {
                genfilter_handle(kind, m) || fra_handle(kind, m) ||
                sweep_handle(kind, m) || impedance_handle(kind, m) || calibration_handle(kind, m) ||
                histogram_handle(kind, m) ||
-               files_handle(kind, m) || record_handle(kind, m)) {
+               files_handle(kind, m) || record_handle(kind, m) || preset_handle(kind, m)) {
     }
     G->state_dirty = true;
 }
@@ -1154,6 +1156,7 @@ void gw_init(double fps) {
     calibration_init();
     files_init();
     record_init();
+    preset_init();
 
     server_route("/$", r_index);
     server_route("/generator$", r_generator);

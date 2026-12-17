@@ -12,6 +12,7 @@
 #include "gw.h"
 #include "json.h"
 #include "modules.h"
+#include "preset.h"
 
 namespace {
 
@@ -120,6 +121,221 @@ void check_version() {
     report(!v.empty(), "the gateway knows its version (" + v + ")", v.empty() ? "empty" : "set", "set");
 }
 
+// ---- the preset part (preset.h; plan Sections 86.9 to 86.12) -------------------------------------------------------
+
+std::vector<uint32_t> g_codes;  // the engine commands sent, by code
+// The stand-in engine: every command done ("ok"), each code recorded.
+void stand_in(uint32_t code, uint32_t, const std::vector<double>&, const std::vector<int64_t>&, const char*, CmdResult* out) {
+    g_codes.push_back(code);
+    out->status = CS_DONE;
+    out->result_code = 0;
+    std::snprintf(out->reply, sizeof(out->reply), "ok");
+}
+int sent(uint32_t code) {
+    int n = 0;
+    for (uint32_t c : g_codes) n += c == code;
+    return n;
+}
+
+// The streams the loader checks against: an input and an output of 2 channels at the rate given, running.
+void set_streams(uint32_t rate) {
+    std::memset(&G->state, 0, sizeof(G->state));
+    G->state.stream_count = 2;
+    StreamStatus& in = G->state.streams[0];
+    in.in_use = 1;
+    in.direction = DIR_CAPTURE;
+    in.sample_rate = rate;
+    in.channels = 2;
+    in.stream_state = ST_RUNNING;
+    std::snprintf(in.device_name, sizeof(in.device_name), "Analog 1/2 (3- E2x2)");
+    StreamStatus& out = G->state.streams[1];
+    out.in_use = 1;
+    out.direction = DIR_RENDER;
+    out.sample_rate = rate;
+    out.channels = 2;
+    out.stream_state = ST_RUNNING;
+    std::snprintf(out.device_name, sizeof(out.device_name), "Playback 1/2 (3- E2x2)");
+    G->have_state = true;
+}
+
+std::string jfield(yyjson_val* root, const char* path) {
+    yyjson_val* v = root ? yyjson_ptr_get(root, path) : nullptr;
+    if (v == nullptr) return "null";
+    size_t len = 0;
+    char* s = yyjson_val_write(v, 0, &len);
+    std::string out = s ? std::string(s, len) : "null";
+    std::free(s);
+    return out;
+}
+
+int count_kind(const std::vector<PresetLine>& lines, const char* kind) {
+    int n = 0;
+    for (const PresetLine& l : lines) n += l.kind == kind;
+    return n;
+}
+bool has_line(const std::vector<PresetLine>& lines, const char* kind, const std::string& part) {
+    for (const PresetLine& l : lines)
+        if (l.kind == kind && l.text.find(part) != std::string::npos) return true;
+    return false;
+}
+
+std::vector<PresetLine> load_text(const std::string& text, std::vector<std::string> sections = {},
+                                  bool start_outputs = true) {
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    PresetLoad how;
+    how.sections = std::move(sections);
+    how.start_outputs = start_outputs;
+    how.name = "check";
+    std::vector<PresetLine> lines = preset_load(d ? yyjson_doc_get_root(d) : nullptr, how);
+    if (d) yyjson_doc_free(d);
+    return lines;
+}
+
+void check_build_and_round_trip() {
+    std::printf("a preset built from the state and loaded back (plan Sections 86.9 to 86.12)\n");
+    gw_set_command_hook(stand_in);
+    set_streams(48000);
+    // the harmonics setup of Section 86.9 through the lock-in's own messages
+    send(R"({"type":"lockin","index":0,"action":"set","rate":100,"means":2,"settings":{"input":"single","a":0,
+             "ref":"generator","ref_index":0,"harmonic":1,"poles":4,"tau":0.1,"ratio_to":-1}})");
+    send(R"({"type":"lockin","index":1,"action":"set","settings":{"input":"single","a":1,"ref":"generator",
+             "ref_index":0,"harmonic":2,"poles":4,"tau":0.1,"ratio_to":0}})");
+    const std::string text = preset_text("round trip", "a note");
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* r = d ? yyjson_doc_get_root(d) : nullptr;
+    check_text("the file's format and version", jfield(r, "/format") + " " + jfield(r, "/version"),
+               "\"soundcard-preset\" 1");
+    check_text("  its name and note", jfield(r, "/name") + " " + jfield(r, "/note"), "\"round trip\" \"a note\"");
+    check_text("  no paths section in a saved preset", jfield(r, "/sections/paths"), "null");
+    check_text("  the input's device by name", jfield(r, "/sections/audio_interface/input/name"),
+               "\"Analog 1/2 (3- E2x2)\"");
+    check_text("  demodulator 1 on tone 1 (numbers from 1)", jfield(r, "/sections/lockin/demods/0/ref_index"), "1");
+    check_text("  demodulator 2 on input 2, its ratio to demodulator 1",
+               jfield(r, "/sections/lockin/demods/1/a") + " " + jfield(r, "/sections/lockin/demods/1/ratio_to"), "2 1");
+    check_text("  demodulator 3 with no ratio (null)", jfield(r, "/sections/lockin/demods/2/ratio_to"), "null");
+    check_text("  the Generator's tone 1 by its row name, its outputs as a list",
+               jfield(r, "/sections/generator/signals/Tone 1/outputs"), "[1,2]");
+    check_text("  a source's variant by name (Source 1, a square wave)",
+               jfield(r, "/sections/generator/signals/Source 1/shape"), "\"square\"");
+    check_text("  the FRA's excitation by name", jfield(r, "/sections/fra/excitation"), "\"log sweep\"");
+    check_text("  the scope's trigger input from 1", jfield(r, "/sections/scope/channel"), "1");
+    // change the lock-in, then load the preset back
+    send(R"({"type":"lockin","index":1,"action":"set","settings":{"harmonic":5,"ratio_to":-1}})");
+    g_codes.clear();
+    const std::vector<PresetLine> lines = load_text(text, {"lockin"});
+    check_text("loading the lock-in's section brings demodulator 2 back: harmonic 2, ratio to demodulator 1",
+               field("/lockin/demods/1/harmonic") + " " + field("/lockin/demods/1/ratio_to"), "2 0");
+    report(sent(CMD_LOCKIN_SET) == 2 && sent(CMD_PLL_OFF) == 2 && sent(CMD_LOCKIN_STATS) == 1,
+           "  the commands: statistics once, the two PLLs off, two demodulators set (sets)",
+           std::to_string(sent(CMD_LOCKIN_SET)), "2");
+    report(count_kind(lines, "skipped") == 0, "  nothing skipped (skipped lines)",
+           std::to_string(count_kind(lines, "skipped")), "0");
+    report(has_line(lines, "note", "Tone 1, which does not play"), "  a note that tone 1 does not play (1 = yes)",
+           has_line(lines, "note", "Tone 1, which does not play") ? "1" : "0", "1");
+    if (d) yyjson_doc_free(d);
+}
+
+void check_partial_and_skips() {
+    std::printf("partial files and what a load skips (plan Sections 86.9 and 86.12, Table 202)\n");
+    const std::string before = field("/lockin/demods");
+    std::vector<PresetLine> lines = load_text(R"({"format":"soundcard-preset","version":1,
+        "sections":{"fra":{"low_hz":70,"reference":2}}})");
+    check_text("a file with an FRA section sets the FRA (low_hz, mode, reference from 0)",
+               field("/fra_settings/low_hz") + " " + field("/fra_settings/mode") + " " + field("/fra_settings/reference"),
+               "70.0 \"pair\" 1");
+    check_text("  and leaves the lock-in as it was", field("/lockin/demods") == before ? "same" : "changed", "same");
+    set_streams(44100);
+    lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "lockin":{"demods":[null,{"on":true,"ref":"oscillator","freq_hz":3000,"harmonic":8,"a":1},
+                            {"on":true,"ref":"oscillator","freq_hz":1000,"harmonic":1,"a":3}]},
+        "generator":{"signals":{"Tone 1":{"freq_hz":30000,"dbfs":-20,"outputs":[1],"on":true},
+                                "Source 9":{"kind":"wave"},"Source 2":{"kind":"wave","freq":1000,"outputs":[3]}}},
+        "bogus":{}}})");
+    report(has_line(lines, "skipped", "harmonic 8 of 3 kHz, 24 kHz is not below half the rate (22.05 kHz)"),
+           "a harmonic at or above half the input's rate: the demodulator skipped (1 = said so)",
+           has_line(lines, "skipped", "harmonic 8 of 3 kHz") ? "1" : "0", "1");
+    report(has_line(lines, "skipped", "input A 3 is not among the 2 there are"),
+           "an input the device lacks: the demodulator skipped (1 = said so)",
+           has_line(lines, "skipped", "input A 3") ? "1" : "0", "1");
+    report(has_line(lines, "skipped", "Tone 1 skipped: its frequency 30 kHz is not below half the rate"),
+           "a tone at or above half the output's rate: skipped (1 = said so)",
+           has_line(lines, "skipped", "Tone 1 skipped") ? "1" : "0", "1");
+    report(has_line(lines, "skipped", "output 3 is not among the 2 the output has"),
+           "an output the device lacks: the source skipped (1 = said so)",
+           has_line(lines, "skipped", "output 3") ? "1" : "0", "1");
+    report(has_line(lines, "skipped", "no tone or source \"Source 9\""), "a row that does not exist: skipped (1 = said so)",
+           has_line(lines, "skipped", "Source 9") ? "1" : "0", "1");
+    report(has_line(lines, "skipped", "Section bogus skipped"), "an unknown section: skipped and named (1 = said so)",
+           has_line(lines, "skipped", "bogus") ? "1" : "0", "1");
+    check_text("  demodulator 1, null in the file, left as it was", field("/lockin/demods/0/harmonic"), "1");
+    set_streams(48000);
+    lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "audio_interface":{"input":{"name":"Missing interface","mode":"exclusive","rate":48000}}}})");
+    report(has_line(lines, "skipped", "the input device \"Missing interface\" is not present"),
+           "a device not present: the audio interface skipped, the rest checked against the one in use (1 = said so)",
+           has_line(lines, "skipped", "Missing interface") ? "1" : "0", "1");
+}
+
+void check_example() {
+    std::printf("the example of Section 86.9 sends Table 193's messages\n");
+    g_codes.clear();
+    const std::vector<PresetLine> lines = load_text(R"({"format":"soundcard-preset","version":1,
+      "name":"THD on the lock-in, harmonics 2 to 8 of tone 1","sections":{
+      "generator":{"signals":{"Tone 1":{"freq_hz":997,"dbfs":-10,"outputs":[1,2],"on":true}}},
+      "lockin":{"rate":100,"means":2,"stats_window":30,"plls":[{"on":false},{"on":false}],"demods":[
+        {"on":true,"input":"single","a":1,"ref":"generator","ref_index":1,"harmonic":1,"poles":4,"tau":0.1,"ratio_to":null},
+        {"on":true,"input":"single","a":1,"ref":"generator","ref_index":1,"harmonic":2,"poles":4,"tau":0.1,"ratio_to":1},
+        {"on":true,"input":"single","a":1,"ref":"generator","ref_index":1,"harmonic":3,"poles":4,"tau":0.1,"ratio_to":1},
+        {"on":true,"input":"single","a":1,"ref":"generator","ref_index":1,"harmonic":4,"poles":4,"tau":0.1,"ratio_to":1},
+        {"on":true,"input":"single","a":1,"ref":"generator","ref_index":1,"harmonic":5,"poles":4,"tau":0.1,"ratio_to":1},
+        {"on":true,"input":"single","a":1,"ref":"generator","ref_index":1,"harmonic":6,"poles":4,"tau":0.1,"ratio_to":1},
+        {"on":true,"input":"single","a":1,"ref":"generator","ref_index":1,"harmonic":7,"poles":4,"tau":0.1,"ratio_to":1},
+        {"on":true,"input":"single","a":1,"ref":"generator","ref_index":1,"harmonic":8,"poles":4,"tau":0.1,"ratio_to":1}
+      ]}}})");
+    report(sent(CMD_LOCKIN_SET) == 8 && sent(CMD_PLL_OFF) == 2 && sent(CMD_LOCKIN_STATS) == 1,
+           "statistics once, two PLLs off, eight demodulators set (sets)", std::to_string(sent(CMD_LOCKIN_SET)), "8");
+    check_text("demodulator 8 at harmonic 8, its ratio to demodulator 1 (from 0)",
+               field("/lockin/demods/7/harmonic") + " " + field("/lockin/demods/7/ratio_to"), "8 0");
+    check_text("tone 1 set at 997 Hz, -10 dBFS", field("/tone/requested_freq_hz") + " " + field("/tone/dbfs"),
+               "997.0 -10.0");
+    report(count_kind(lines, "skipped") == 0, "nothing skipped (skipped lines)",
+           std::to_string(count_kind(lines, "skipped")), "0");
+}
+
+void check_tables() {
+    std::printf("a built-in table loaded by name (plan Section 86.12)\n");
+    const std::vector<PresetLine> lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "generator":{"signals":{"Source 3":{"kind":"table","play":"loop","level_db":0,"outputs":[1],
+                                            "table":{"preset":"jtest24","normalize":false}},
+                                "Source 4":{"kind":"table","table":{"left_out":"text: pasted samples"},"outputs":[1]}}}}})");
+    check_text("Source 3 plays the J-test, 24 bit (its table's name)", field("/sources/2/table_name"), "\"jtest24\"");
+    report(has_line(lines, "note", "Source 4's table (text: pasted samples) is not in the preset"),
+           "a table left out: the report suggests a file in the data folder (1 = said so)",
+           has_line(lines, "note", "save it as a file in the data folder") ? "1" : "0", "1");
+}
+
+void check_names() {
+    std::printf("device names and file names (plan Section 86.8)\n");
+    const std::vector<std::string> names = {"Analog 1/2 (4- E2x2)", "Analog 3/4 (4- E2x2)", "Microphone (Realtek)"};
+    std::string how;
+    std::vector<std::string> others;
+    report(preset_match_device("Analog 1/2 (4- E2x2)", names, &how, &others) == 0 && how.empty(),
+           "the exact name", std::to_string(preset_match_device("Analog 1/2 (4- E2x2)", names, &how, &others)), "0");
+    report(preset_match_device("Analog 1/2 (3- E2x2)", names, &how, &others) == 0 && !how.empty(),
+           "a name Windows numbered again, found without the number",
+           std::to_string(preset_match_device("Analog 1/2 (3- E2x2)", names, &how, &others)), "0");
+    const int k = preset_match_device("analog * (* e2x2)", names, &how, &others);
+    report(k == 0 && others.size() == 1 && others[0] == "Analog 3/4 (4- E2x2)",
+           "a pattern that finds two devices takes the first and names the other (index, others)",
+           std::to_string(k) + ", " + std::to_string(others.size()), "0, 1");
+    report(preset_match_device("Micro??one*", names, &how, &others) == 2, "? for one character, * for a run",
+           std::to_string(preset_match_device("Micro??one*", names, &how, &others)), "2");
+    report(preset_match_device("Line in", names, &how, &others) == -1, "a name not present (-1)",
+           std::to_string(preset_match_device("Line in", names, &how, &others)), "-1");
+    check_text("a file name keeps letters, digits, spaces, dots, hyphens and underscores",
+               preset_file_name("  THD: lock-in / 997 Hz.json "), "THD lock-in  997 Hz");
+}
+
 }  // namespace
 
 int main() {
@@ -128,6 +344,11 @@ int main() {
     check_kept_settings();
     check_rows();
     check_version();
+    check_build_and_round_trip();
+    check_partial_and_skips();
+    check_example();
+    check_tables();
+    check_names();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
