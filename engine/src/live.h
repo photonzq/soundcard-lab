@@ -23,6 +23,7 @@
 #include "results_layout.h"
 #include "scope_average.h"
 #include "spectrum.h"
+#include "rec_trigger.h"
 #include "stream_reader.h"
 #include "trigger.h"
 
@@ -122,6 +123,15 @@ struct Live {
     double savg_last_trigger;    // the newest record's trigger time
     uint64_t savg_next_view;     // capture index from which the averaged trace may be published again
     uint64_t savg_next_full;     // and the full-rate average
+    // The recording trigger (rec_trigger.h; recording.md, Section 7): a detector of its own on `in`, the input the
+    // scope reads, published in its slot when triggers come and at least every 50 ms of capture.
+    bool rectrig_ready;          // the slot exists (live_rec_trigger_init)
+    uint32_t rectrig_slot;
+    RecTrigger rectrig;
+    uint64_t rectrig_pub_count;     // records and triggers at the latest publication
+    uint64_t rectrig_pub_triggers;
+    uint64_t rectrig_next;       // capture index from which the slot is published again without a new trigger
+    bool rectrig_due;            // publish at the next poll (a setting, or switched off)
 };
 
 // The longest scope trace (plan Section 57): 10 s of the input, at most its ring less 0.1 s, so that a trace's
@@ -212,12 +222,22 @@ bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double 
 bool live_xy_persist_init(Live* L, uint32_t slot);
 bool live_set_xy_persist(Live* L, const PersistConfig* cfg, double rate_hz, double tag);
 
+// The recording trigger (rec_trigger.h; recording.md, Section 7): live_rec_trigger_init checks the slot (kind
+// RES_REC_TRIGGER, room for kRecTrigRecords records); live_set_rec_trigger starts it with a trigger on a channel of
+// `in` (false for a channel out of range or no slot), live_rec_trigger_reconfigure gives it a new configuration and
+// keeps its records (the generator trigger following its tone), live_rec_trigger_off stops it. Each publishes the slot
+// at the next poll.
+bool live_rec_trigger_init(Live* L, uint32_t slot);
+bool live_set_rec_trigger(Live* L, const TriggerConfig* cfg, uint64_t min_gap, uint64_t generation);
+void live_rec_trigger_reconfigure(Live* L, const TriggerConfig* cfg);
+void live_rec_trigger_off(Live* L);
+
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
 
-// Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence and the
-// harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h).
-constexpr uint32_t kLiveSlots = 11;
+// Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence, the
+// harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h) and the recording trigger.
+constexpr uint32_t kLiveSlots = 12;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
@@ -235,4 +255,6 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[kScopeAvgSlot] = {RES_SCOPE_AVG, stream_slot, channels, max_trace_frames > 0 ? max_trace_frames : max_scope_points,
                           "scope_average"};
     out[kXyPersistSlot] = {RES_XY_PERSIST, stream_slot, 1, kPersistMaxWidth * kPersistMaxHeight / 4, "xy_persist"};
+    // two 64-bit values (first, last) per record, counted in 32-bit units
+    out[kRecTriggerSlot] = {RES_REC_TRIGGER, stream_slot, 1, 4 * kRecTrigRecords, "rec_trigger"};
 }

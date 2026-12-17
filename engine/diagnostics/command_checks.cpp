@@ -917,9 +917,9 @@ static void check_harmonics_command() {
     ResultSlotRequest req[kLiveSlots];
     live_slot_requests(0, C, 1024, 1024, req);
     Block res = block_alloc(results_layout_bytes(req, kLiveSlots));
-    check("results mapping of eleven slots laid out (1 = yes)", results_init(res.p, res.bytes, req, kLiveSlots, 1), 1, 0);
+    check("results mapping of twelve slots laid out (1 = yes)", results_init(res.p, res.bytes, req, kLiveSlots, 1), 1, 0);
     const ResultsHeader* rh = static_cast<const ResultsHeader*>(res.p);
-    check("slots in the mapping", rh->slot_count, 11, 0);
+    check("slots in the mapping", rh->slot_count, 12, 0);
     check("slot 8: kind 9, harmonics", rh->slots[kHarmonicsSlot].kind, RES_HARMONICS, 0);
     check("slot 8: max_channels, the stream's", rh->slots[kHarmonicsSlot].max_channels, C, 0);
     check("slot 8: max_points, 25 64-bit values in 32-bit units", rh->slots[kHarmonicsSlot].max_points, 50, 0);
@@ -938,6 +938,13 @@ static void check_harmonics_command() {
     check("slot 10 starts where slot 9 ends, so that no other slot moved (offset)",
           static_cast<double>(rh->slots[kXyPersistSlot].offset),
           static_cast<double>(rh->slots[kScopeAvgSlot].offset + 64 + 2 * rh->slots[kScopeAvgSlot].buffer_bytes), 0);
+    // slot 11, the recording trigger (recording.md, Section 7), after the others
+    check("slot 11: kind 12, the recording trigger", rh->slots[kRecTriggerSlot].kind, RES_REC_TRIGGER, 0);
+    check("slot 11: one row", rh->slots[kRecTriggerSlot].max_channels, 1, 0);
+    check("slot 11: 64 records of two 64-bit values in 32-bit units", rh->slots[kRecTriggerSlot].max_points, 256, 0);
+    check("slot 11 starts where slot 10 ends, so that no other slot moved (offset)",
+          static_cast<double>(rh->slots[kRecTriggerSlot].offset),
+          static_cast<double>(rh->slots[kXyPersistSlot].offset + 64 + 2 * rh->slots[kXyPersistSlot].buffer_bytes), 0);
 
     // Tone 0 at 1 kHz, 0.5 FS, rendered as the render thread renders it and recorded with Delta = 0: input 0 is the
     // tone, input 1 is y = 0.25 x + 0.02 x^2, whose fundamental is 0.125 in phase with the tone and whose second

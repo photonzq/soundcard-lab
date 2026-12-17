@@ -68,12 +68,12 @@ class ResultsMapping:
             raw = bytes(self.map.copy(off, L.RESULT_BUFFER_HEADER_BYTES))
             hdr = np.frombuffer(raw, dtype=L.RESULT_BUFFER)[0].copy()
             ch, pts = int(hdr["channels"]), int(hdr["points"])
-            # A lock-in result (kind 4), a filter result (kind 7) and a harmonics result (kind 9) hold 64-bit values;
-            # max_points counts 32-bit units (Sections 16.3, 20.3 and 26.2). A persistence picture (kind 8) and the
+            # A lock-in result (kind 4), a filter result (kind 7), a harmonics result (kind 9) and the recording
+            # trigger (kind 12) hold 64-bit values; max_points counts 32-bit units (Sections 16.3, 20.3, 26.2 and 15.6). A persistence picture (kind 8) and the
             # X-Y picture (kind 11) hold bytes, four per 32-bit unit (Sections 24 and 33.5): their values come as
             # channels x (4 points) bytes.
             kind = int(hdr["kind"])
-            wide = kind in (4, 7, 9)
+            wide = kind in (4, 7, 9, 12)
             n = min(ch * pts, cap // 2 if wide else cap)
             if kind in (L.RES_PERSIST, L.RES_XY_PERSIST):
                 vals = np.frombuffer(self.map.copy(off + L.RESULT_BUFFER_HEADER_BYTES, 4 * n), dtype=np.uint8)

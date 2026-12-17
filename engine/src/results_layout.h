@@ -27,15 +27,16 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // may have any number of points, plan Section 57. Version 7 added slot 10 (the X-Y picture, kind 11) after the others,
 // plan Section 76.7. Version 8 added PersistResultInfo's frames_held, the frames an X-Y picture holds, plan Section
 // 76.9. Version 9 fills frames_held in the scope's pictures too, the traces the picture holds, plan Section 81: a
-// gateway that reads it there must not run with an engine that leaves it 0.
-constexpr uint32_t kResultsLayoutVersion = 9;
-constexpr uint32_t kMaxResultSlots = 11;
+// gateway that reads it there must not run with an engine that leaves it 0. Version 10 added slot 11 (the recording
+// trigger, kind 12) after the others, recording.md Section 7.
+constexpr uint32_t kResultsLayoutVersion = 10;
+constexpr uint32_t kMaxResultSlots = 12;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
                              RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9,
-                             RES_SCOPE_AVG = 10, RES_XY_PERSIST = 11 };
+                             RES_SCOPE_AVG = 10, RES_XY_PERSIST = 11, RES_REC_TRIGGER = 12 };
 // RES_RESPONSE (slot 3): a window of the stepped-sine table, at most kFraWindowColumns of its columns (points) from
 // FraResultInfo::first_column; the table itself has no limit (plan Section 57).
 constexpr uint32_t kFraWindowColumns = 128;
@@ -72,6 +73,13 @@ constexpr uint32_t kScopeAvgSlot = 9;
 // the left of X's range and dx the width of one column (FS), the metadata PersistResultInfo with records the frames
 // counted, skipped and dropped 0.
 constexpr uint32_t kXyPersistSlot = 10;
+// RES_REC_TRIGGER (slot 11): the recording trigger's newest records (rec_trigger.h; recording.md, Section 7), for an
+// armed recorder. Like RES_LOCKIN, its values are 64-bit floats: one row of `points` = 2 n values, the newest n records
+// (n at most kRecTrigRecords) oldest first, each its first and its last trigger time (fractional input indices);
+// max_points counts 32-bit units. first_index is the first frame scanned since the setting and end_index the frame
+// after the last one scanned: every trigger before end_index - 1 is in the records. RecTriggerResultInfo sits at byte
+// 152 of its buffer header. The engine publishes it when triggers come and at least every 50 ms of capture.
+constexpr uint32_t kRecTriggerSlot = 11;
 constexpr uint32_t kHarmonicsColumns = 25;
 enum HarmonicsColumn : uint32_t {
     HC_VALID = 0,      // 1 if the row holds a result of this request, else 0 (and the whole row 0)
@@ -147,6 +155,25 @@ struct HarmonicsResultInfo {
     double delta;          // the offset Delta (frames) the tone's phase was taken with; 0 without a reference
 };
 static_assert(sizeof(HarmonicsResultInfo) == 64);
+
+// RES_REC_TRIGGER metadata at byte 152 of ResultBuffer: the setting the records come from.
+struct RecTriggerResultInfo {
+    uint64_t count;       // records written since the setting; the values hold the newest min(count, 64)
+    uint64_t triggers;    // triggers found since the setting, those joined to a record included
+    uint64_t generation;  // the setting's number, counted from 1 since the engine started; 0: never set
+    uint64_t min_gap;     // frames: a trigger sooner than this after a record's first is joined to that record
+    uint32_t on;          // 1 while the trigger is set, 0 after code 84 (the records stay)
+    uint32_t type;        // TriggerType (trigger.h)
+    uint32_t channel;     // the trigger channel of the input
+    uint32_t slope;       // TriggerSlope (edge)
+    double level;         // FS (edge, pulse width)
+    double hysteresis;    // FS
+    double low, high;     // FS (window)
+    double width_min_s, width_max_s;  // s (pulse width)
+    uint32_t sub;         // window: 0 exit, 1 enter; pulse width: PulseCondition
+    uint32_t negative;    // pulse width: 1 for a pulse below the level
+};
+static_assert(sizeof(RecTriggerResultInfo) == 104);  // the 104 bytes from byte 152 of the buffer header
 
 // RES_SPECTRUM metadata at byte 152 of ResultBuffer (framework_plan.md, Section 51).
 struct SpectrumResultInfo {
@@ -349,7 +376,8 @@ inline uint64_t results_read(void* base, uint32_t slot, ResultBuffer* hdr, float
         const uint64_t s1 = b->seq.load(std::memory_order_acquire);
         std::memcpy(reinterpret_cast<uint8_t*>(hdr) + 8, reinterpret_cast<uint8_t*>(b) + 8, kResultBufferHeaderBytes - 8);
         // 32-bit units: the lock-in's, the input filter's and the harmonics' values are 64-bit floats, two units each
-        const bool wide = hdr->kind == RES_LOCKIN || hdr->kind == RES_FILTER || hdr->kind == RES_HARMONICS;
+        const bool wide = hdr->kind == RES_LOCKIN || hdr->kind == RES_FILTER || hdr->kind == RES_HARMONICS ||
+                          hdr->kind == RES_REC_TRIGGER;
         uint64_t nv = static_cast<uint64_t>(hdr->channels) * hdr->points * (wide ? 2u : 1u);
         if (nv > max_values) nv = max_values;
         std::memcpy(values, results_values(b), static_cast<size_t>(nv) * sizeof(float));

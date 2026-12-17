@@ -19,14 +19,15 @@ MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 2
-RESULTS_VERSION = 9  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
+RESULTS_VERSION = 10  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
 # 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
 # 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 57
 # 7 added slot 10, the X-Y picture (kind 11), after the others, plan Section 76.7
 # 8 added PersistResultInfo's frames_held, the frames an X-Y picture holds, plan Section 76.9
 # 9 fills frames_held in the scope's pictures too, the traces the picture holds, plan Section 81
-MAX_RESULT_SLOTS = 11
+# 10 added slot 11, the recording trigger (kind 12, 64-bit values), after the others, recording.md Section 7
+MAX_RESULT_SLOTS = 12
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256
 MAX_STREAMS = 8

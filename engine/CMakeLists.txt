@@ -60,6 +60,7 @@ add_library(engine_core STATIC
     src/xcorr.cpp
     src/xspectrum.cpp
     src/trigger.cpp
+    src/rec_trigger.cpp
     src/fra.cpp
     src/fra_run.cpp
     src/gen_commands.cpp

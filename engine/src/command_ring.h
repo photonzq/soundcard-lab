@@ -118,6 +118,14 @@ enum CommandCode : uint32_t {
     CMD_METERS_SET = 80,    // args[0]: update interval in seconds (> 0, on), or <= 0 (off); Section 19
     CMD_METERS_RESET = 81,  // start Leq, the largest levels and the holds again
     CMD_METERS_HARMONICS = 82,  // iargs[0] 1 on, 0 off; [1] the reference tone 0 to 3; [2] 0 whole periods, 1 Hann
+    // The recording trigger (rec_trigger.h; recording.md, Section 7; interfaces.md, Section 15.6), on the input the scope
+    // reads, published in the results slot "rec_trigger". Code 83 sets it, with the trigger packed as code 30 packs
+    // the scope's: iargs[0] type + 256 slope + 2^24 condition + 2^32 negative (no mode), [1] channel, [3] generator
+    // tone + 256 phase (1/65536 of a turn); args[2] level, [3] hysteresis, [6] and [7] the window's low and high (FS) or
+    // the pulse's shortest and longest width (s); args[0] min_gap in seconds (0 or less: 10 ms). Results: [0] the
+    // setting's generation, [1] min_gap in frames. Code 84 switches it off; the records stay readable.
+    CMD_REC_TRIGGER_SET = 83,
+    CMD_REC_TRIGGER_OFF = 84,
     CMD_FILTER_LOAD = 90,  // one second-order section of the input filter into the staging area (input_filter.h)
     CMD_FILTER_APPLY = 91,  // the staged sections (and a Gaussian FIR) become the filter of the channels named
     CMD_FILTER_OFF = 92,    // no filter on the channels named

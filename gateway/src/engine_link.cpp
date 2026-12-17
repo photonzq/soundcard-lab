@@ -370,7 +370,7 @@ bool results_read_slot(const ResultsMap* r, const char* slot, uint64_t newer_tha
                     kResultBufferHeaderBytes - sizeof(s1));
         const uint64_t ch = out->h.channels, pts = out->h.points;
         const uint32_t kind = out->h.kind;
-        const bool wide = kind == RES_LOCKIN || kind == RES_FILTER || kind == RES_HARMONICS;
+        const bool wide = kind == RES_LOCKIN || kind == RES_FILTER || kind == RES_HARMONICS || kind == RES_REC_TRIGGER;
         uint64_t n = ch * pts;
         const uint64_t limit = wide ? cap / 2 : cap;
         if (n > limit) n = limit;

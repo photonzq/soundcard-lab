@@ -782,6 +782,85 @@ static void publish_xy_persist(Live* L, uint64_t newest) {
     L->xy_dirty = false;
 }
 
+// ---- the recording trigger (rec_trigger.h; recording.md, Section 7) ----
+
+bool live_rec_trigger_init(Live* L, uint32_t slot) {
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
+    if (slot >= h->slot_count || h->slots[slot].kind != RES_REC_TRIGGER || h->slots[slot].max_channels < 1 ||
+        h->slots[slot].max_points < 4 * kRecTrigRecords)
+        return false;
+    L->rectrig_slot = slot;
+    L->rectrig_ready = true;
+    return true;
+}
+
+bool live_set_rec_trigger(Live* L, const TriggerConfig* cfg, uint64_t min_gap, uint64_t generation) {
+    if (!L->rectrig_ready || cfg->channel >= L->channels) return false;
+    rec_trig_set(&L->rectrig, cfg, min_gap, generation);
+    L->rectrig_due = true;
+    return true;
+}
+
+void live_rec_trigger_reconfigure(Live* L, const TriggerConfig* cfg) {
+    if (!L->rectrig_ready || !L->rectrig.on || cfg->channel >= L->channels) return;
+    rec_trig_reconfigure(&L->rectrig, cfg);
+    L->rectrig_due = true;
+}
+
+void live_rec_trigger_off(Live* L) {
+    if (!L->rectrig_ready) return;
+    rec_trig_off(&L->rectrig);
+    L->rectrig_due = true;
+}
+
+// The slot (results_layout.h, RES_REC_TRIGGER): the newest records, oldest first, and the setting in the info.
+static void publish_rec_trigger(Live* L, uint64_t newest) {
+    const RecTrigger* t = &L->rectrig;
+    ResultBuffer* b = results_begin(L->res, L->rectrig_slot);
+    // the header's fields after seq and number are this slot's alone: cleared, then the ones it uses filled
+    std::memset(reinterpret_cast<uint8_t*>(b) + 16, 0, kResultBufferHeaderBytes - 16);
+    const uint64_t n = t->count < kRecTrigRecords ? t->count : kRecTrigRecords;
+    double* v = reinterpret_cast<double*>(results_values(b));
+    for (uint64_t i = 0; i < n; ++i) {
+        const RecTrigRecord& r = rec_trig_record(t, t->count - n + 1 + i);
+        v[2 * i] = r.first;
+        v[2 * i + 1] = r.last;
+    }
+    b->kind = RES_REC_TRIGGER;
+    b->channels = 1;
+    b->points = static_cast<uint32_t>(2 * n);
+    b->flags = L->filtered_active ? static_cast<uint32_t>(RESF_FILTERED) : 0u;
+    b->first_index = t->start_index;
+    b->end_index = t->scanned_end;
+    b->trigger_time = n > 0 ? rec_trig_record(t, t->count).last : -1.0;
+    b->sample_rate = L->fs;
+    b->trigger_channel = t->det.cfg.channel;
+    const TriggerConfig& c = t->det.cfg;
+    RecTriggerResultInfo info = {};
+    info.count = t->count;
+    info.triggers = t->triggers;
+    info.generation = t->generation;
+    info.min_gap = t->min_gap;
+    info.on = t->on ? 1u : 0u;
+    info.type = c.type;
+    info.channel = c.channel;
+    info.slope = c.slope;
+    info.level = c.level;
+    info.hysteresis = c.hysteresis;
+    info.low = c.low;
+    info.high = c.high;
+    info.width_min_s = c.width_min / L->fs;
+    info.width_max_s = c.width_max / L->fs;
+    info.sub = c.type == TRIG_WINDOW ? static_cast<uint32_t>(c.window_when) : static_cast<uint32_t>(c.pulse);
+    info.negative = c.negative;
+    std::memcpy(b->pad, &info, sizeof(info));
+    results_publish(L->res, L->rectrig_slot, b);
+    L->rectrig_pub_count = t->count;
+    L->rectrig_pub_triggers = t->triggers;
+    L->rectrig_next = newest + static_cast<uint64_t>(L->fs / 20.0);
+    L->rectrig_due = false;
+}
+
 static void queue_triggered_spectrum(Live* L, const ScopeTrace& trace) {
     if (!trace.triggered || !L->spectrum_on || !L->welch_ready || !L->spectrum_triggered || L->trig_spec_pending)
         return;
@@ -840,6 +919,9 @@ uint32_t live_poll(Live* L) {
             publish_meters(L);
             ++published;
         }
+        if (L->rectrig.on)  // the recording trigger, on the same frames as the scope (recording.md, Section 7)
+            rec_trig_feed(&L->rectrig, data + L->rectrig.det.cfg.channel, ch, pc->first_index, pc->frames,
+                          !pc->after_break);
         if (L->scope_on) {  // the piece's triggers, then every trace that is ready (scope_feed gives one per call)
             const uint32_t tc = L->scope_set.scope.trigger.channel;
             const uint64_t end = pc->first_index + pc->frames;
@@ -852,6 +934,14 @@ uint32_t live_poll(Live* L) {
     }
     if (L->scope_on) {  // traces whose post-trigger frames have now arrived, or an auto or free-running trace
         while (scope_feed(&L->scope, nullptr, 1, newest, 0, true, newest, &t)) take(t);
+    }
+    // the recording trigger's slot: after a setting, at each new trigger, and at least every 50 ms of capture while on,
+    // so that its scanned end keeps up (an armed recorder ends an event only once the end has been scanned)
+    if (L->rectrig_ready && (L->rectrig_due || (L->rectrig.on && (L->rectrig.count != L->rectrig_pub_count ||
+                                                                  L->rectrig.triggers != L->rectrig_pub_triggers ||
+                                                                  newest >= L->rectrig_next)))) {
+        publish_rec_trigger(L, newest);
+        ++published;
     }
     const bool averaging = L->savg_ready && scope_average_on(&L->savg);
     if (averaging) {  // the records whose frames have arrived: copied, resampled and added
