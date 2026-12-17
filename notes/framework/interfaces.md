@@ -655,6 +655,18 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   patterns (letters, digits, dots, hyphens and underscores) and resolved inside the folder.
 - **Record** is the panel of Section 15.5, moved here from the main page; on this page it leaves the folder's list to
   the page.
+- **Your files** lie in the data folder's subfolders that are not the program's own (`snapshots`, `presets`,
+  `calibration`, `impedance_sets`, `lockin_history`, `meters_log`). The page lists them under Your files by their name
+  relative to the data folder (`GET /api/data/files`: `{folder, items: [{file, bytes, mtime}]}`, `mtime` in seconds since
+  1970, sorted by name, up to 8 folders deep and 5000 files), with a download (`GET /api/data/file/REL`) and Delete (the
+  `files` message's action `delete_file` with `name`, answered on the folder's line: "Deleted REL." or the reason).
+  **Upload** sends each file chosen as the body of `POST /api/data/upload?dir=SUB&name=NAME[&replace=1]`: the file is
+  written as `SUB/NAME` (`files` when `dir` is empty; the folders made as needed), its name kept to ASCII letters,
+  digits, spaces, dots, hyphens and underscores (any other character an underscore), as `NAME.part` first and renamed
+  once whole. It takes WAV, RF64, CSV and text files; a `.json` file goes to `presets/` and only when it is a preset.
+  The answer is `{ok, message, file, bytes}`, status 200; 409 with `exists: true` when the file is there and `replace`
+  is not 1 (the page then asks and sends it again with `replace=1`); 400 for a kind, a folder (the program's own, `..`,
+  another character) or a body that did not arrive whole; 507 when the disk lacks room for the body and 64 MiB.
 - **Presets** lie in the folder's `presets/`, and each saved snapshot holds its own `preset.json`; the page lists the
   former in a table Presets below the saved snapshots, with a JSON download and Delete (Section 36.6).
 - **Snapshots.** A snapshot keeps every result the gateway has at that moment, as traces: the scope's samples (the input
@@ -2822,7 +2834,7 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 
 **Gateway arbitrary waveform routes (`kind = "table"`).** The Generator page loads short arbitrary tables (up to 262 144 samples, ~5.5 s at 48 kHz) into source slots 0 to 5 via three HTTP routes before starting them with WebSocket `source` (`kind: "table"`, `sub: 0` cycle harmonic, `1` native loop, `2` native once):
 
-- `GET /api/generator/files` lists `.wav`/`.rf64`, `.csv`/`.txt`, and recording stream sidecars (`.json` + `.f32`) in the active recordings/data folder.
+- `GET /api/generator/files` lists `.wav`/`.rf64`, `.csv`/`.txt`, and recording stream sidecars (`.json` + `.f32`) in the active recordings/data folder, and the `.wav`/`.rf64` and `.csv`/`.txt` files of its subfolders that are not the program's own, by their name relative to it (`files/speech.wav`; plan Section 86.18). The table route's `folder` mode and a source's `stream_file` take such a name (`rec_data_file`: folders joined by `/` or `\`, each of ASCII letters, digits, spaces, dots, hyphens and underscores, the path staying inside the data folder).
 - `POST /api/generator/table` accepts either a raw file upload (`Content-Type: application/octet-stream`, query parameters `slot`, `name`, `channel`, `rate_mode`, `normalize`) or JSON (`mode`: `"folder"`, `"preset"`, `"text"`, or `"reprepare"`). WAV/RF64 supports PCM 8/16/24/32, IEEE float 32/64 and `WAVE_FORMAT_EXTENSIBLE`, with channel selection (`0..N-1` or `-1` mono mix). When a file's sample rate differs from the output stream's rate, `rate_mode` chooses `"resample"` (Kaiser-windowed sinc, $\beta = 9$), `"native"` (no resampling), or `"refuse"` (HTTP 400). `normalize` scales peak magnitude to 1.0 so `level_db` sets the exact peak dBFS.
 - `GET /api/generator/table/preview?slot=k` returns up to 256 decimated samples for the miniature waveform preview in the Source dialog.
 - The presets `jtest24` and `jtest16` (`mode: "preset"`) are the J-test of the plan's Section 48.3: 192 samples at the output's rate, loaded without normalisation whatever `normalize` says; the reply adds `level_db: 0` and `sub: 1`, so that the page plays the words unchanged as a native loop.

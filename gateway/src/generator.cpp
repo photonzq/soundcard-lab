@@ -793,7 +793,8 @@ static std::vector<std::string> stream_sig(const std::vector<int>& rows) {
     return sig;
 }
 
-// The file a row names, resolved: a data-folder file (no folder in its name) or an upload. Empty with a reason if not.
+// The file a row names, resolved: a file of the data folder, its name relative to it ("speech.wav", "sounds/speech.wav";
+// rec_data_file), or an upload. Empty with a reason if not.
 static std::string stream_resolve(const std::string& file, std::string* label, std::string* why) {
     if (file.rfind("upload:", 0) == 0) {
         for (const auto& u : g_uploads)
@@ -808,11 +809,11 @@ static std::string stream_resolve(const std::string& file, std::string* label, s
         *why = "no file chosen";
         return "";
     }
-    if (file.find('/') != std::string::npos || file.find('\\') != std::string::npos || file == "." || file == "..") {
-        *why = "a file of the data folder is named without a folder";
+    const std::string path = rec_data_file(record_folder(), file);
+    if (path.empty()) {
+        *why = file + " is not a name inside the data folder";
         return "";
     }
-    const std::string path = path_join(record_folder(), file);
     if (!path_is_file(path)) {
         *why = file + " is not in the data folder";
         return "";
@@ -1923,6 +1924,45 @@ int r_gen_files(mg_connection* conn, void*) {
             list.back().frames = raw_sz / (4 * ch);
         }
     }
+    // The files of the user's subfolders (framework_plan.md, Section 86.18), by their name relative to the data folder
+    // ("sounds/speech.wav"): WAV, RF64 and CSV files, up to 8 folders deep; the program's own folders
+    // (rec_data_reserved), hidden folders, folders whose names rec_data_file would refuse, and links are left out.
+    std::error_code tec;
+    for (fs::directory_iterator top(fs_path(folder), tec), tend; !tec && top != tend; top.increment(tec)) {
+        std::error_code e2;
+        if (top->is_symlink(e2) || !top->is_directory(e2)) continue;
+        const std::string tname = fs_text(top->path().filename());
+        if (tname[0] == '.' || rec_data_reserved(tname) || !rec_data_folder_part(tname)) continue;
+        fs::recursive_directory_iterator it(top->path(), fs::directory_options::skip_permission_denied, e2), rend;
+        for (; !e2 && it != rend && list.size() < 5000; it.increment(e2)) {
+            std::error_code e3;
+            const std::string fname = fs_text(it->path().filename());
+            if (it->is_symlink(e3)) {
+                it.disable_recursion_pending();
+                continue;
+            }
+            if (it->is_directory(e3)) {
+                if (it.depth() >= 6 || fname[0] == '.' || !rec_data_folder_part(fname)) it.disable_recursion_pending();
+                continue;
+            }
+            if (!it->is_regular_file(e3) || fname.ends_with(".tmp") || fname.ends_with(".part")) continue;
+            const std::string ext = lower_ext(fname);
+            if (ext != ".wav" && ext != ".rf64" && ext != ".csv" && ext != ".txt") continue;
+            std::string rel = tname;
+            for (const auto& part : fs::relative(it->path(), top->path(), e3)) rel += "/" + fs_text(part);
+            const uint64_t fsz = it->file_size(e3);
+            const auto mtime = it->last_write_time(e3);
+            if (e3) continue;
+            if (ext == ".wav" || ext == ".rf64") {
+                StreamFileInfo info;
+                const bool ok = stream_probe(fs_text(it->path()), &info);
+                list.push_back(Entry{rel, rel, "wav", fsz, ok ? info.sample_rate : 0.0, ok ? info.channels : 0, mtime});
+                if (ok) list.back().frames = info.frames;
+            } else {
+                list.push_back(Entry{rel, rel, "csv", fsz, 0.0, 0, mtime});
+            }
+        }
+    }
     std::sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
         if (a.mtime != b.mtime) return a.mtime > b.mtime;
         return a.name < b.name;
@@ -2125,7 +2165,7 @@ int table_load(const TableReq& rq, std::string* error, std::string* reply) {
         }
         if (name.empty()) name = "pasted samples";
     } else if (mode == "folder") {
-        const std::string full = rec_local_file(folder, file_param);
+        const std::string full = rec_data_file(folder, file_param);  // a subfolder's file too (plan Section 86.18)
         if (full.empty() || !path_is_file(full)) {
             *error = "file not found in data folder";
             return 404;

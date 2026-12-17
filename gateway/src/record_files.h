@@ -62,6 +62,18 @@ RecordJson rec_read_json(const std::string& path);
 bool rec_file_parts(const std::string& file, std::string* name, std::string* stream, std::string* ext);
 // Resolve one filename inside a recording folder. Refuse paths, symlinks leaving the folder and Windows ADS names.
 std::string rec_local_file(const std::string& folder, const std::string& file);
+// A file of the data folder named relative to it (framework_plan.md, Section 86.18; preset_file_format.md, Section
+// 5.3): a bare name as rec_local_file takes it, or up to 8 folders and the name separated by "/" or "\" (either, on
+// either system). Each folder is 1 to 120 ASCII letters, digits, spaces, dots, hyphens and underscores, not "." or
+// "..", neither beginning with a space nor ending with a space or a dot; the name is any text without "/", "\" or ":".
+// The folders must lie inside the data folder once links are followed. The full path, or "" for a name refused.
+std::string rec_data_file(const std::string& folder, const std::string& rel);
+// A folder name as rec_data_file allows it.
+bool rec_data_folder_part(const std::string& part);
+// Whether a folder at the data folder's top level is the program's own (snapshots, presets, calibration,
+// impedance_sets, lockin_history, meters_log, without regard to case): a file may be read there, but the data folder's
+// upload, list and Delete leave those folders to the pages that keep them.
+bool rec_data_reserved(const std::string& top);
 // Text of Python's OSError for a system error code and a file name: "[WinError 3] The system cannot find the path
 // specified: 'Q:\\x'" on Windows, "[Errno 2] No such file or directory: 'x'" elsewhere.
 std::string py_oserror(int code, const std::string& path);

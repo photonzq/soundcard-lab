@@ -1,10 +1,12 @@
 // The Files page (notes/framework/interfaces.md, Section 8.2), after LabOne's File Manager and history lists: the
 // Record panel (record.js), the snapshots of the results with their history, links that download each current result
-// as CSV, and the data folder's recordings, snapshots and presets with their downloads and Delete.
+// as CSV, and the data folder's recordings, snapshots, presets and your own files with their downloads and Delete, and
+// the upload of files into the data folder.
 //
 // The snapshots' history and options travel in the gateway's state (field `files`) and change with `files` messages;
-// the folder's contents come from GET /api/files and its presets from GET /api/presets, read every three seconds and
-// after each change (a preset's Delete is a `preset` message; framework_plan.md, Section 86.13). Downloads are plain
+// the folder's contents come from GET /api/files, its presets from GET /api/presets and your files from
+// GET /api/data/files, read every three seconds and after each change (a preset's Delete is a `preset` message;
+// framework_plan.md, Section 86.13; an upload is POST /api/data/upload, Section 86.18). Downloads are plain
 // links to the gateway (/api/trace, /api/download, /api/zip, /api/wav), so the browser saves them in its download
 // folder as it saves any file.
 //
@@ -339,13 +341,82 @@ function showPresetFiles() {
         rows.join("") : "<tr><td class=\"small\">No presets in this folder.</td></tr>");
 }
 
+// Your files: the files of the data folder's subfolders that are not the program's own (framework_plan.md, Section
+// 86.18; GET /api/data/files), by name, each with a download link named by its kind (WAV, CSV) and Delete.
+let dataList = null;
+const dataHref = rel => "/api/data/file/" + rel.split("/").map(encodeURIComponent).join("/");
+function showDataFiles() {
+    if (!dataList) return;
+    const rows = dataList.map(f => {
+        const ext = (/\.([A-Za-z0-9]+)$/.exec(f.file) || ["", "file"])[1].toUpperCase();
+        const when = Number.isFinite(f.mtime) && f.mtime > 0 ? new Date(f.mtime * 1000).toLocaleString() : "";
+        return `<tr><td title="${esc(f.file)}">${esc(f.file)}</td><td class="small">${esc(when)}</td>` +
+               `<td class="num">${size(f.bytes || 0)}</td>` +
+               `<td class="act">${link(dataHref(f.file), ext, "Download " + f.file)} ` +
+               `<button data-act="delete_file" data-name="${esc(f.file)}">Delete</button></td></tr>`;
+    });
+    rebuild($("data-files"), rows.length ? "<colgroup><col><col class=\"f-what\"><col class=\"f-size\"><col class=\"f-act\"></colgroup><tr><th>File</th><th>Modified</th><th class=\"num\">Size</th><th></th></tr>" +
+        rows.join("") : "<tr><td class=\"small\">No files of yours in this folder's subfolders.</td></tr>");
+}
+
+// Upload: each file chosen sent in turn into the folder given (POST /api/data/upload), the replies on the line under
+// the button, which keeps its room. A file whose name exists is sent again with replace=1 only after the user says so.
+function setUpLine(text, cls) {
+    setLine($("up-msg"), text, "small msg-line" + (cls ? " " + cls : ""));
+}
+async function uploadOne(file, dir, replace) {
+    const url = `/api/data/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}` +
+                (replace ? "&replace=1" : "");
+    const r = await fetch(url, {method: "POST", body: file});
+    let a = {};
+    try { a = await r.json(); } catch (e) { a = {ok: false, message: `Not uploaded: the gateway answered ${r.status}.`}; }
+    return {status: r.status, answer: a};
+}
+async function upload() {
+    const input = $("up-file");
+    const files = input && input.files ? Array.from(input.files) : [];
+    if (!files.length) {
+        setUpLine("Choose the files to upload first.", "status-error");
+        return;
+    }
+    const dir = $("up-dir").value.trim();
+    const said = [];
+    let failed = false;
+    for (const f of files) {
+        setUpLine(`Uploading ${f.name}…`);
+        try {
+            let {status, answer} = await uploadOne(f, dir, false);
+            if (status === 409 && answer.exists) {
+                if (!confirm(`${answer.file} exists in the data folder. Replace it?`)) {
+                    said.push(`${answer.file} kept as it was.`);
+                    continue;
+                }
+                ({status, answer} = await uploadOne(f, dir, true));
+            }
+            if (!answer.ok) failed = true;
+            said.push(answer.message || `${f.name}: the gateway answered ${status}.`);
+        } catch (e) {
+            failed = true;
+            said.push(`${f.name}: not uploaded, ${UNREACHABLE}.`);
+        }
+    }
+    setUpLine(said.join(" "), failed ? "status-error" : "");
+    if (input) input.value = "";
+    refresh();
+}
+
 // The listing; when it cannot be fetched, the folder's line says since when the tables are old (interfaces.md,
 // Section 8.3: no page shows old data as if it were live).
 async function refresh() {
     try {
-        const [r, rp] = await Promise.all([fetch("/api/files", {cache: "no-store"}),
-                                           fetch("/api/presets", {cache: "no-store"})]);
+        const [r, rp, rd] = await Promise.all([fetch("/api/files", {cache: "no-store"}),
+                                               fetch("/api/presets", {cache: "no-store"}),
+                                               fetch("/api/data/files", {cache: "no-store"})]);
         if (rp.ok) presetList = (await rp.json()).items || [];
+        if (rd.ok) {
+            dataList = (await rd.json()).items || [];
+            showDataFiles();
+        }
         if (r.ok) {
             showListing(await r.json());
             listingAt = Date.now();
@@ -389,6 +460,12 @@ function onFolderClick(ev) {
         if (!confirm(`Delete the preset ${b.dataset.name} from the disk? This cannot be undone.`)) return;
         folderDismissed = null;
         if (send({type: "preset", action: "delete", file: b.dataset.name}, "folder")) setTimeout(refresh, 300);
+        return;
+    }
+    if (b.dataset.act === "delete_file") {
+        if (!confirm(`Delete ${b.dataset.name} from the disk? This cannot be undone.`)) return;
+        folderDismissed = null;
+        if (send({type: "files", action: "delete_file", name: b.dataset.name}, "folder")) setTimeout(refresh, 300);
         return;
     }
     const what = b.dataset.act === "delete_recording" ? "recording" : "snapshot";
@@ -449,6 +526,8 @@ $("snap-list").addEventListener("click", onSnapClick);
 $("rec-files").addEventListener("click", onFolderClick);
 $("snap-files").addEventListener("click", onFolderClick);
 $("pre-files").addEventListener("click", onFolderClick);
+$("data-files").addEventListener("click", onFolderClick);
+$("up-go").addEventListener("click", upload);
 $("refresh").addEventListener("click", refresh);
 if (typeof sessionStorage !== "undefined") {
     const d = $("snap-opts"), k = "open:snap-opts";

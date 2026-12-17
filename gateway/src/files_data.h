@@ -145,6 +145,17 @@ std::string files_inside(const std::string& folder, const std::string& rel);
 void snapshot_listing(yyjson_mut_doc* d, yyjson_mut_val* arr, const std::string& folder);
 // Delete snapshots/NAME (datafiles.delete_snapshot); false with Python's error text.
 bool delete_snapshot(const std::string& folder, const std::string& name, std::string* error);
+// The user's files of the data folder (framework_plan.md, Section 86.18): every file of a subfolder that is not the
+// program's own (rec_data_reserved), up to 8 folders deep, as {file, bytes, mtime}: its name relative to the data
+// folder with "/", its size and its time (seconds since 1970), sorted by name, appended to the array arr; hidden
+// folders and files, links, folders whose names rec_data_file would refuse, and uploads still being written (".part")
+// are left out; at most 5000 files. Reads the disk: called without the gateway's lock.
+void data_files_listing(yyjson_mut_doc* d, yyjson_mut_val* arr, const std::string& folder);
+// The full path of one of those files by its relative name, or "" with the reason in *error: a file outside a
+// subfolder, in one of the program's own folders, or not there.
+std::string data_file_of_user(const std::string& folder, const std::string& rel, std::string* error);
+// Delete one of those files; false with the reason, or Python's error text.
+bool delete_data_file(const std::string& folder, const std::string& rel, std::string* error);
 
 // ---- the newest frames of a stream (datafiles.StreamHistory) ----------------------------------------------------------
 

@@ -623,6 +623,81 @@ bool delete_snapshot(const std::string& folder, const std::string& name, std::st
     return true;
 }
 
+// ---- the user's files of the data folder (framework_plan.md, Section 86.18) ------------------------------------------
+
+void data_files_listing(yyjson_mut_doc* d, yyjson_mut_val* arr, const std::string& folder) {
+    struct File {
+        std::string rel;
+        uint64_t bytes;
+        double mtime;
+    };
+    std::vector<File> files;
+    std::error_code ec;
+    for (fs::directory_iterator top(fs_path(folder), ec), tend; !ec && top != tend; top.increment(ec)) {
+        std::error_code e2;
+        if (top->is_symlink(e2) || !top->is_directory(e2)) continue;
+        const std::string tname = fs_text(top->path().filename());
+        if (tname[0] == '.' || rec_data_reserved(tname) || !rec_data_folder_part(tname)) continue;
+        fs::recursive_directory_iterator it(top->path(), fs::directory_options::skip_permission_denied, e2), rend;
+        for (; !e2 && it != rend && files.size() < 5000; it.increment(e2)) {
+            std::error_code e3;
+            const std::string name = fs_text(it->path().filename());
+            if (it->is_symlink(e3)) {
+                it.disable_recursion_pending();
+                continue;
+            }
+            if (it->is_directory(e3)) {
+                if (it.depth() >= 6 || name[0] == '.' || !rec_data_folder_part(name)) it.disable_recursion_pending();
+                continue;
+            }
+            if (!it->is_regular_file(e3) || name[0] == '.' || name.ends_with(".part")) continue;
+            std::string rel = tname;
+            for (const auto& part : fs::relative(it->path(), top->path(), e3)) rel += "/" + fs_text(part);
+            const uint64_t bytes = it->file_size(e3);
+            const auto modified = it->last_write_time(e3);
+            if (e3) continue;
+            const double mtime = std::chrono::duration<double>(
+                std::chrono::clock_cast<std::chrono::system_clock>(modified).time_since_epoch()).count();
+            files.push_back({rel, bytes, mtime});
+        }
+    }
+    std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return a.rel < b.rel; });
+    for (const File& f : files) {
+        yyjson_mut_val* o = yyjson_mut_arr_add_obj(d, arr);
+        yyjson_mut_obj_add_strncpy(d, o, "file", f.rel.data(), f.rel.size());
+        yyjson_mut_obj_add_uint(d, o, "bytes", f.bytes);
+        yyjson_mut_obj_add_real(d, o, "mtime", f.mtime);
+    }
+}
+
+std::string data_file_of_user(const std::string& folder, const std::string& rel, std::string* error) {
+    const size_t sep = rel.find_first_of("/\\");
+    const std::string top = sep == std::string::npos ? "" : rel.substr(0, sep);
+    if (top.empty() || rec_data_reserved(top)) {
+        *error = "No file " + rel + " among the data folder's own files: they lie in its subfolders, not in " +
+                 (top.empty() ? std::string("the folder itself") : top) + ".";
+        return "";
+    }
+    const std::string p = rec_data_file(folder, rel);
+    if (p.empty() || !path_is_file(p)) {
+        *error = "No file " + rel + " in the data folder.";
+        return "";
+    }
+    return p;
+}
+
+bool delete_data_file(const std::string& folder, const std::string& rel, std::string* error) {
+    const std::string p = data_file_of_user(folder, rel, error);
+    if (p.empty()) return false;
+    std::error_code ec;
+    fs::remove(fs_path(p), ec);
+    if (ec) {
+        *error = py_oserror(ec.value(), p);
+        return false;
+    }
+    return true;
+}
+
 // ---- the newest frames of a stream ----------------------------------------------------------------------------------
 
 void stream_history_init(StreamHistory* h, double seconds, uint32_t channels, uint64_t max_frames) {

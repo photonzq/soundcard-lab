@@ -112,10 +112,10 @@ check("FIL-7: no 'recording' mark beside the name; the Streams cell says it (1 =
 const css = fs.readFileSync(path.join(WEB, "files.css"), "utf8");
 check("FIL-7, LAY-9: files.css gives a fixed layout, Size 11 characters (6.5em), the actions one line at the right, " +
       "a long name cut with an ellipsis (1 = yes)",
-      /#rec-files, #snap-files, #pre-files \{ table-layout: fixed; \}/.test(css) &&
-      /#rec-files col\.f-size, #snap-files col\.f-size, #pre-files col\.f-size \{ width: 6\.5em; \}/.test(css) &&
-      /#rec-files td\.act, #snap-files td\.act, #pre-files td\.act \{ text-align: right; white-space: nowrap; \}/.test(css) &&
-      /#rec-files td:first-child, #snap-files td:first-child, #pre-files td:first-child \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/
+      /#rec-files, #snap-files, #pre-files, #data-files \{ table-layout: fixed; \}/.test(css) &&
+      /#rec-files col\.f-size, #snap-files col\.f-size, #pre-files col\.f-size, #data-files col\.f-size \{ width: 6\.5em; \}/.test(css) &&
+      /#rec-files td\.act, #snap-files td\.act, #pre-files td\.act, #data-files td\.act \{ text-align: right; white-space: nowrap; \}/.test(css) &&
+      /#rec-files td:first-child, #snap-files td:first-child, #pre-files td:first-child, #data-files td:first-child \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/
           .test(css) ? 1 : 0, 1, 0);
 const n0 = sent.length;
 run("onFolderClick")({target: {dataset: {act: "delete_recording", name: "rec-run"}, disabled: true}});
@@ -314,6 +314,70 @@ async function listingChecks() {
     await run("refresh()");
     check("no preset: the table says so (1 = yes)",
           $("pre-files").innerHTML === '<tr><td class="small">No presets in this folder.</td></tr>' ? 1 : 0, 1, 0);
+
+    await dataFilesChecks();
+}
+
+// ---- your files of the data folder and the upload (framework_plan.md, Section 86.18) -------------------------------------
+async function dataFilesChecks() {
+    console.log("your files and the upload");
+    const DATA = {items: [{file: "files/speech.wav", bytes: 2000000, mtime: 1765900000},
+                          {file: "sounds/tone 1.csv", bytes: 1500000, mtime: 1765900100}]};
+    sandbox.fetch = async url => ({ok: true, json: async () => (url === "/api/data/files" ? DATA : url === "/api/presets" ? {items: []} : LISTING)});
+    await run("refresh()");
+    const html = $("data-files").innerHTML, rows = html.split("<tr>").slice(2);
+    check("the table: a row per file, by its name relative to the data folder (rows)", rows.length, 2, 0);
+    check("  its link named by the kind, the space escaped, and Delete (1 = yes)",
+          rows[1].includes('<a href="/api/data/file/sounds/tone%201.csv" download title="Download sounds/tone 1.csv">CSV</a>') &&
+          rows[1].includes('<button data-act="delete_file" data-name="sounds/tone 1.csv">Delete</button>') &&
+          rows[0].includes(">WAV</a>") ? 1 : 0, 1, 0);
+    check("  its size in a number cell and the columns of the other tables (1 = yes)",
+          rows[1].includes('<td class="num">1.5 MB</td>') &&
+          html.startsWith('<colgroup><col><col class="f-what"><col class="f-size"><col class="f-act"></colgroup>') ? 1 : 0, 1, 0);
+    const nS = sent.length, nQ = confirms.length;
+    run("onFolderClick")({target: {dataset: {act: "delete_file", name: "sounds/tone 1.csv"}}});
+    check("Delete asks first, then sends files delete_file with the name (1 = yes)",
+          confirms.length === nQ + 1 && /Delete sounds\/tone 1\.csv from the disk/.test(confirms[nQ]) &&
+          sent.length === nS + 1 && sent[nS].type === "files" && sent[nS].action === "delete_file" &&
+          sent[nS].name === "sounds/tone 1.csv" ? 1 : 0, 1, 0);
+    // the upload: nothing chosen; a file that exists, replaced after the question; one kept
+    $("up-file").files = [];
+    await run("upload()");
+    check("Upload with no file chosen: says so on its line (1 = yes)",
+          $("up-msg").textContent === "Choose the files to upload first." && /status-error/.test($("up-msg").className) ? 1 : 0,
+          1, 0);
+    const posts = [];
+    const file = {name: "tone 1.csv", size: 8};
+    sandbox.fetch = async (url, opts) => {
+        if (opts && opts.method === "POST") {
+            posts.push({url, body: opts.body});
+            const again = url.includes("replace=1");
+            return {status: again ? 200 : 409, ok: again, json: async () => (again
+                ? {ok: true, file: "sounds/tone 1.csv", message: "Uploaded sounds/tone 1.csv (0.0 MB)."}
+                : {ok: false, exists: true, file: "sounds/tone 1.csv", message: "sounds/tone 1.csv exists in the data folder; upload again to replace it."})};
+        }
+        return {ok: true, json: async () => (url === "/api/data/files" ? DATA : url === "/api/presets" ? {items: []} : LISTING)};
+    };
+    $("up-dir").value = " sounds ";
+    $("up-file").files = [file];
+    const nQ2 = confirms.length;
+    await run("upload()");
+    check("Upload: the folder and the name in the request, the file as its body (1 = yes)",
+          posts.length === 2 && posts[0].url === "/api/data/upload?dir=sounds&name=tone%201.csv" && posts[0].body === file ? 1 : 0, 1, 0);
+    check("  a name that exists: asked, then sent again with replace=1 (1 = yes)",
+          confirms.length === nQ2 + 1 && /sounds\/tone 1\.csv exists in the data folder\. Replace it\?/.test(confirms[nQ2]) &&
+          posts[1].url.endsWith("&replace=1") ? 1 : 0, 1, 0);
+    check(`  the line says what was done ("${$("up-msg").textContent}") (1 = yes)`,
+          $("up-msg").textContent === "Uploaded sounds/tone 1.csv (0.0 MB)." && !/status-error/.test($("up-msg").className) ? 1 : 0,
+          1, 0);
+    const keepConfirm = sandbox.confirm;
+    sandbox.confirm = () => false;
+    posts.length = 0;
+    $("up-file").files = [file];
+    await run("upload()");
+    sandbox.confirm = keepConfirm;
+    check("  the question answered No: nothing sent again, the file kept (1 = yes)",
+          posts.length === 1 && $("up-msg").textContent === "sounds/tone 1.csv kept as it was." ? 1 : 0, 1, 0);
 }
 
 listingChecks().then(() => {

@@ -1019,6 +1019,11 @@ void files_message(const Msg* m) {
         yyjson_val* name = mget(m, "name");
         if (!delete_snapshot(folder(), name ? py_str(name) : "", &error)) record_web_folder_say(error, true);
         else record_web_folder_say("Deleted snapshot " + py_str(name) + ".", false);
+    } else if (action == "delete_file") {  // one of the user's files (plan Section 86.18), by its relative name
+        yyjson_val* name = mget(m, "name");
+        const std::string rel = name && yyjson_is_str(name) ? std::string(yyjson_get_str(name)) : "";
+        if (!delete_data_file(folder(), rel, &error)) record_web_folder_say(error, true);
+        else record_web_folder_say("Deleted " + rel + ".", false);
     }
 }
 
@@ -1324,6 +1329,213 @@ int files_download_route(mg_connection* conn, void*) {
     return 200;
 }
 
+// ---- the user's files of the data folder (framework_plan.md, Section 86.18; interfaces.md, Section 8.2) ----------------
+
+void json_reply(mg_connection* conn, int status, bool ok, const std::string& message, const std::string& file,
+                int64_t bytes = -1, bool exists = false) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_bool(d, o, "ok", ok);
+    jset_str(d, o, "message", message);
+    if (!file.empty()) jset_str(d, o, "file", file);
+    if (bytes >= 0) jset_int(d, o, "bytes", bytes);
+    if (exists) jset_bool(d, o, "exists", true);
+    yyjson_write_err err;
+    size_t len = 0;
+    char* text = yyjson_mut_val_write_opts(o, 0, nullptr, &len, &err);
+    const std::string body = text ? std::string(text, len) : "{}";
+    std::free(text);
+    yyjson_mut_doc_free(d);
+    http_send(conn, status, "application/json; charset=utf-8", body, "Cache-Control: no-store\r\n");
+}
+
+// GET /api/data/files: the user's files of the data folder, {folder, items: [{file, bytes, mtime}]}.
+int data_files_route(mg_connection* conn, void*) {
+    const std::string base = folder_locked();
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "folder", base);
+    yyjson_mut_val* items = yyjson_mut_obj_add_arr(d, o, "items");
+    data_files_listing(d, items, base);
+    yyjson_write_err err;
+    size_t len = 0;
+    char* text = yyjson_mut_val_write_opts(o, 0, nullptr, &len, &err);
+    const std::string body = text ? std::string(text, len) : "{}";
+    std::free(text);
+    yyjson_mut_doc_free(d);
+    http_send(conn, 200, "application/json; charset=utf-8", body, "Cache-Control: no-store\r\n");
+    return 200;
+}
+
+// GET /api/data/file/REL: one of those files, as a download.
+int data_file_route(mg_connection* conn, void*) {
+    const mg_request_info* request = mg_get_request_info(conn);
+    const std::string uri = request->local_uri ? request->local_uri : "";
+    constexpr std::string_view prefix = "/api/data/file/";
+    std::string error;
+    const std::string p =
+        uri.starts_with(prefix) ? data_file_of_user(folder_locked(), uri.substr(prefix.size()), &error) : "";
+    if (p.empty()) {
+        http_send(conn, 404, "text/plain; charset=utf-8", error.empty() ? "no such file in the data folder" : error);
+        return 404;
+    }
+    mg_send_mime_file2(conn, p.c_str(), mime_type(p), attachment(path_name(p)).c_str());
+    return 200;
+}
+
+// An uploaded file's name as the data folder keeps it: ASCII letters, digits, spaces, dots, hyphens and underscores,
+// every other character an underscore, without spaces or dots at either end, at most 120 characters.
+std::string upload_name(const std::string& name) {
+    std::string base = name;
+    const size_t cut = base.find_last_of("/\\");
+    if (cut != std::string::npos) base = base.substr(cut + 1);  // a browser's path, if one came with the name
+    std::string out;
+    for (unsigned char c : base)
+        out += (c < 0x80 && (std::isalnum(c) || c == ' ' || c == '.' || c == '-' || c == '_')) ? static_cast<char>(c) : '_';
+    while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
+    while (!out.empty() && (out.front() == ' ' || out.front() == '.')) out.erase(out.begin());
+    if (out.size() > 120) out = out.substr(out.size() - 120);
+    return out;
+}
+
+// POST /api/data/upload?dir=SUB&name=NAME[&replace=1]: the request's body written as the file NAME (upload_name) in the
+// data folder's subfolder SUB ("files" when empty; folders joined by "/"), the folders made as needed. A WAV, RF64, CSV
+// or text file goes there; a preset (.json whose format is "soundcard-preset") goes to presets/ whatever SUB says.
+// The program's own folders are refused, as is a file that exists unless replace is 1. Written as NAME.part and then
+// renamed, so that no half-written file is ever listed or played. The answer: {ok, message, file, bytes, exists}.
+int data_upload_route(mg_connection* conn, void*) {
+    const mg_request_info* request = mg_get_request_info(conn);
+    auto drain = [conn]() {  // the body of a refused request read and dropped, so that the answer goes back cleanly
+        char sink[1 << 14];
+        while (mg_read(conn, sink, sizeof(sink)) > 0) {
+        }
+    };
+    if (std::strcmp(request->request_method, "POST") != 0) {
+        http_not_found(conn);
+        return 404;
+    }
+    const std::string name = upload_name(http_query(conn, "name"));
+    std::string ext;
+    if (const size_t dot = name.find_last_of('.'); dot != std::string::npos)
+        for (char c : name.substr(dot)) ext += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const bool preset = ext == ".json";
+    if (name.empty() || (!preset && ext != ".wav" && ext != ".rf64" && ext != ".csv" && ext != ".txt")) {
+        drain();
+        json_reply(conn, 400, false, "Not uploaded: the data folder takes WAV, RF64, CSV and text files, and presets "
+                                     "(.json).", "");
+        return 400;
+    }
+    std::string sub = http_query(conn, "dir");
+    for (char& c : sub)
+        if (c == '\\') c = '/';
+    while (!sub.empty() && sub.back() == '/') sub.pop_back();
+    while (!sub.empty() && sub.front() == '/') sub.erase(sub.begin());
+    if (sub.empty()) sub = "files";
+    if (!preset) {
+        size_t start = 0;
+        int depth = 0;
+        for (size_t i = 0; i <= sub.size(); ++i)
+            if (i == sub.size() || sub[i] == '/') {
+                const std::string part = sub.substr(start, i - start);
+                if (!rec_data_folder_part(part) || (depth == 0 && rec_data_reserved(part)) || ++depth > 8) {
+                    drain();
+                    json_reply(conn, 400, false,
+                               "Not uploaded: the folder " + sub + " is not one for your files: folders of ASCII letters, "
+                               "digits, spaces, dots, hyphens and underscores, up to 8 deep, not the program's own "
+                               "(snapshots, presets, calibration, impedance_sets, lockin_history, meters_log).",
+                               "");
+                    return 400;
+                }
+                start = i + 1;
+            }
+    }
+    const std::string rel = preset ? "presets/" + name : sub + "/" + name;
+    const std::string base = folder_locked();
+    std::string err;
+    if (!make_dirs(path_join(base, preset ? std::string("presets") : sub), &err)) {
+        drain();
+        json_reply(conn, 500, false, "Not uploaded: " + err, rel);
+        return 500;
+    }
+    const std::string path = rec_data_file(base, rel);
+    if (path.empty()) {
+        drain();
+        json_reply(conn, 400, false, "Not uploaded: " + rel + " is not a name inside the data folder.", rel);
+        return 400;
+    }
+    if (path_exists(path) && http_query(conn, "replace") != "1") {
+        drain();
+        json_reply(conn, 409, false, rel + " exists in the data folder; upload again to replace it.", rel, -1, true);
+        return 409;
+    }
+    const int64_t length = request->content_length;
+    std::error_code ec;
+    const auto space = std::filesystem::space(fs_path(base), ec);
+    if (!ec && length > 0 && static_cast<uint64_t>(length) + (64u << 20) > space.available) {
+        drain();
+        json_reply(conn, 507, false, "Not uploaded: the data folder's disk has " +
+                                         std::to_string(space.available >> 20) + " MiB free, too little for " +
+                                         std::to_string(static_cast<uint64_t>(length) >> 20) + " MiB.", rel);
+        return 507;
+    }
+    const std::string part = path + ".part";
+#ifdef _WIN32
+    std::FILE* f = _wfopen(fs_path(part).c_str(), L"wb");
+#else
+    std::FILE* f = std::fopen(part.c_str(), "wb");
+#endif
+    if (f == nullptr) {
+        drain();
+        json_reply(conn, 500, false, "Not uploaded: the file could not be written in the data folder.", rel);
+        return 500;
+    }
+    constexpr uint64_t kPresetMax = 4u << 20;  // a preset is a few kilobytes; more is not one
+    std::vector<char> buf(1 << 16);
+    uint64_t total = 0;
+    bool ok = true;
+    for (int got; (got = mg_read(conn, buf.data(), buf.size())) > 0;) {
+        total += static_cast<uint64_t>(got);
+        if ((preset && total > kPresetMax) || std::fwrite(buf.data(), 1, static_cast<size_t>(got), f) != static_cast<size_t>(got)) {
+            ok = false;
+            break;
+        }
+    }
+    ok = std::fclose(f) == 0 && ok;
+    if (!ok || (length >= 0 && total != static_cast<uint64_t>(length))) {
+        path_unlink(part);
+        drain();
+        json_reply(conn, 400, false, preset && total > kPresetMax ? "Not uploaded: the file is too large for a preset."
+                                                                  : "Not uploaded: the file did not arrive whole.", rel);
+        return 400;
+    }
+    if (preset) {  // only a preset goes to presets/
+        std::string text;
+        yyjson_doc* doc = read_file(part, &text) ? preset_parse(text) : nullptr;
+        yyjson_val* root = doc ? yyjson_doc_get_root(doc) : nullptr;
+        yyjson_val* fmt = root && yyjson_is_obj(root) ? yyjson_obj_get(root, "format") : nullptr;
+        const bool is_preset = fmt && yyjson_is_str(fmt) && std::strcmp(yyjson_get_str(fmt), "soundcard-preset") == 0;
+        if (doc) yyjson_doc_free(doc);
+        if (!is_preset) {
+            path_unlink(part);
+            json_reply(conn, 400, false, "Not uploaded: " + name + " is not a preset (its format is not "
+                                         "soundcard-preset); the data folder takes WAV, RF64, CSV and text files besides.",
+                       rel);
+            return 400;
+        }
+    }
+    std::filesystem::rename(fs_path(part), fs_path(path), ec);
+    if (ec) {
+        path_unlink(part);
+        json_reply(conn, 500, false, "Not uploaded: " + py_oserror(ec.value(), path), rel);
+        return 500;
+    }
+    gw_log("uploaded to the data folder: %s (%llu bytes)", rel.c_str(), static_cast<unsigned long long>(total));
+    char mb[32];
+    std::snprintf(mb, sizeof(mb), "%.1f MB", static_cast<double>(total) / 1e6);
+    json_reply(conn, 200, true, "Uploaded " + rel + " (" + mb + ").", rel, static_cast<int64_t>(total));
+    return 200;
+}
+
 }  // namespace
 
 // ---- the part's functions (modules.h, files.h) -------------------------------------------------------------------
@@ -1412,6 +1624,10 @@ void files_init() {
     // Without a trailing '/', these match before record_web.cpp's "/api/download/" and "/api/zip/" prefixes.
     server_route("/api/zip/snapshot", files_zip_route);
     server_route("/api/download/snapshots", files_download_route);
+    // the user's files of the data folder (framework_plan.md, Section 86.18)
+    server_route("/api/data/files$", data_files_route);
+    server_route("/api/data/file/", data_file_route);
+    server_route("/api/data/upload$", data_upload_route);
 }
 
 // Whether the traces offered (files.available) changed since the last call: the state then goes out at once, so

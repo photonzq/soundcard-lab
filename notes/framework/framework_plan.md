@@ -18845,6 +18845,54 @@ computer's own microphones and speakers in shared mode, 48 kHz and two channels 
 - **Delete** answered "Deleted presets/preset-live-check-A.json." and the file left the list; the gateway's console
   held all 36 report lines the page got; the data folder's presets and snapshots folders were left as they were.
 
+### 86.18 Your files in the data folder: names relative to it, and an upload
+
+A preset names the files a Generator row plays or reads as its table, but until now only by a bare name, a file lying
+directly in the data folder, and the only way to put a file there was to copy it on the computer that runs the
+gateway. The user asked whether a preset could name files by a relative path, relative to the pages' folder, and,
+failing that, relative to the data folder together with an upload into it from the browser.
+
+**The choice.** Paths relative to the pages' folder were weighed and left out: that folder is the program's own
+(`frontend/web` in a checkout, `web/` beside the program in a package), often not writable by the user and replaced
+or removed by an update; it lies elsewhere on each computer; the gateway serves it to every browser; and the browser
+often runs on another computer than the gateway, from which that folder cannot be reached. It suits only files that
+come with the program, such as built-in presets (Table 199's open row 15). The user chose names relative to the data
+folder, subfolders included, and an upload into the data folder.
+
+**As built.**
+
+- **Names relative to the data folder** (`rec_data_file` in `gateway/src/record_files.cpp`): a bare name as before,
+  or up to 8 folders and the name, joined by `/` or `\` on either system; each folder of ASCII letters, digits,
+  spaces, dots, hyphens and underscores, not `.` or `..`, not beginning with a space or ending with a space or a dot;
+  the file's own name without `/`, `\` or `:`; the folders followed through any link must stay inside the data
+  folder. The table route's `folder` mode and a source's `stream_file` use it, so the Generator page, a preset's
+  `paths.tables` and `paths.playback`, and any other client take such names (preset_file_format.md, Section 5.3).
+- **The Generator's file list** (`GET /api/generator/files`) adds the WAV, RF64, CSV and text files of the subfolders
+  that are not the program's own (`snapshots`, `presets`, `calibration`, `impedance_sets`, `lockin_history`,
+  `meters_log`; `rec_data_reserved`), by their relative name, so the table and playback dialogs offer them.
+- **The Files page's Your files** lists those subfolders' files (`GET /api/data/files`), each with a download named by
+  its kind (`GET /api/data/file/REL`) and Delete (the `files` message `delete_file`).
+- **Upload** on the Files page sends each file chosen into the folder its Folder field names (`files` by default),
+  through `POST /api/data/upload`. The gateway keeps the name to ASCII letters, digits, spaces, dots, hyphens and
+  underscores, writes the body as it arrives to `NAME.part` and renames it once whole, so that no half-written file
+  is listed or played; refuses the program's own folders, other kinds than WAV, RF64, CSV and text, and a body that
+  did not arrive whole; and answers 409 for a name that exists, after which the page asks and sends it again with
+  `replace=1`. A `.json` file goes to `presets/` and only when it is a preset, so a preset written on another
+  computer appears in the gear's list.
+
+The routes and messages are in interfaces.md, Section 8.2. The Generator page's own uploads are unchanged: a file sent
+for playback still goes to the system's temporary folder for the gateway's run, and a table sent from the browser is
+read without being kept; a preset cannot name either, and the Files page's Upload is the way to keep such a file.
+
+**Checks.** `gateway/checks/files_check.cpp` (`check_data_files`, 36 checks): the names `rec_data_file` takes and
+refuses (backslashes, `..`, a drive, a full path, a folder ending with a space, another character), the upload into
+a subfolder, a name that exists answered 409 and replaced with `replace=1`, the program's folders and a folder
+leading out refused, another kind refused, a name with other characters kept with underscores, the default folder,
+a preset into `presets/` and a JSON file that is not one refused without a trace, the list without the program's
+folders, a download, Delete and its refusal in a folder of the program's. `frontend/checks/files_page_check.js` (9
+checks): the table, its links and Delete, and the upload with nothing chosen, with a name that exists replaced after
+the question, and kept when the answer is No. Not run with an engine; the routes need none.
+
 ## 87. Reading the J-test: its lines and the jitter they show, among the main page's measurements
 
 The Generator page plays the J-test bit for bit (Section 48.3), but nothing in the program reads it: the user looks at

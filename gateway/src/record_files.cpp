@@ -1,6 +1,7 @@
 // What the recorder program and the gateway's side of it share (record_files.h).
 #include "record_files.h"
 
+#include <algorithm>
 #include <atomic>
 
 #include <cctype>
@@ -773,6 +774,60 @@ std::string rec_local_file(const std::string& folder, const std::string& file) {
     if (ec) return "";
     const auto path = std::filesystem::weakly_canonical(in, ec);
     return !ec && path.parent_path() == base ? fs_text(path) : "";
+}
+
+bool rec_data_folder_part(const std::string& p) {
+    if (p.empty() || p.size() > 120 || p == "." || p == "..") return false;
+    if (p.front() == ' ' || p.back() == ' ' || p.back() == '.') return false;
+    for (unsigned char c : p)
+        if (!((c < 0x80 && std::isalnum(c)) || c == ' ' || c == '.' || c == '-' || c == '_')) return false;
+    return true;
+}
+
+bool rec_data_reserved(const std::string& top) {
+    std::string t;
+    for (char c : top) t += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* r : {"snapshots", "presets", "calibration", "impedance_sets", "lockin_history", "meters_log"})
+        if (t == r) return true;
+    return false;
+}
+
+std::string rec_data_file(const std::string& folder, const std::string& rel) {
+    std::vector<std::string> parts;
+    size_t start = 0;
+    for (size_t i = 0; i <= rel.size(); ++i)
+        if (i == rel.size() || rel[i] == '/' || rel[i] == '\\') {
+            parts.push_back(rel.substr(start, i - start));
+            start = i + 1;
+        }
+    if (parts.size() == 1) return rec_local_file(folder, rel);  // a file of the data folder itself, as always
+    if (parts.size() > 9) return "";
+    for (size_t i = 0; i + 1 < parts.size(); ++i)
+        if (!rec_data_folder_part(parts[i])) return "";
+    // the folders, followed through any link, must stay inside the data folder (compared part by part, without regard
+    // to case on Windows, as its file systems compare names)
+    std::error_code ec;
+    const auto base = std::filesystem::weakly_canonical(fs_path(folder), ec);
+    if (ec) return "";
+    auto dir = fs_path(folder);
+    for (size_t i = 0; i + 1 < parts.size(); ++i) dir /= fs_path(parts[i]);
+    dir = std::filesystem::weakly_canonical(dir, ec);
+    if (ec) return "";
+    auto key = [](const std::filesystem::path& p) {
+        std::vector<std::string> out;
+        for (const auto& part : p) {
+            std::string s = fs_text(part);
+#ifdef _WIN32
+            for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (s == "/") s = "\\";
+#endif
+            out.push_back(s);
+        }
+        return out;
+    };
+    const auto b = key(base), q = key(dir);
+    if (q.size() <= b.size() || !std::equal(b.begin(), b.end(), q.begin())) return "";
+    return rec_local_file(fs_text(dir), parts.back());
 }
 
 uint32_t own_process_id() {

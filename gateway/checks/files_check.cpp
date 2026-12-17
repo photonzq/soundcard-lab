@@ -1251,6 +1251,135 @@ static void meters_from(int page, const std::string& text) {
     msg_free(&m);
 }
 
+// ---- the user's files of the data folder (framework_plan.md, Section 86.18) -------------------------------------------
+
+static Reply http_post(int port, const std::string& path, const std::string& body) {
+    char err[160] = {};
+    Reply out;
+    mg_connection* c = mg_download("127.0.0.1", port, 0, err, sizeof(err),
+                                   "POST %s HTTP/1.0\r\nHost: localhost\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
+                                   path.c_str(), body.size(), body.c_str());
+    if (!c) {
+        std::printf("HTTP request failed: %s\n", err);
+        return out;
+    }
+    if (const mg_response_info* info = mg_get_response_info(c)) out.status = info->status_code;
+    char data[8192];
+    int n;
+    while ((n = mg_read(c, data, sizeof(data))) > 0) out.body.append(data, static_cast<size_t>(n));
+    mg_close_connection(c);
+    return out;
+}
+
+// A text percent-encoded as a page's encodeURIComponent encodes it.
+static std::string url_encode(const std::string& s) {
+    std::string out;
+    for (unsigned char c : s) {
+        if (std::isalnum(c) && c < 0x80) out += static_cast<char>(c);
+        else if (c == '-' || c == '_' || c == '.' || c == '~') out += static_cast<char>(c);
+        else {
+            char b[4];
+            std::snprintf(b, sizeof(b), "%%%02X", c);
+            out += b;
+        }
+    }
+    return out;
+}
+
+// A field of an answer's JSON as text, "(absent)" without it.
+static std::string answer_field(const std::string& body, const char* key) {
+    yyjson_doc* d = yyjson_read(body.data(), body.size(), 0);
+    yyjson_val* v = d ? get(yyjson_doc_get_root(d), key) : nullptr;
+    const std::string out = v ? (yyjson_is_str(v) ? str(v) : dumps(v)) : "(absent)";
+    if (d) yyjson_doc_free(d);
+    return out;
+}
+
+static void check_data_files(int port, const std::string& data) {
+    std::printf("the user's files of the data folder (plan Section 86.18)\n");
+    std::string err;
+    make_dirs(path_join(path_join(data, "sounds"), "takes"), &err);
+    write_text(path_join(path_join(path_join(data, "sounds"), "takes"), "a b.csv"), "0\n0.5\n", &err);
+    // the names rec_data_file takes (preset_file_format.md, Section 5.3)
+    auto resolves = [&](const std::string& rel) { return rec_data_file(data, rel).empty() ? 0 : 1; };
+    check_int("a file in a subfolder, its name relative to the data folder (1 = found)",
+              path_is_file(rec_data_file(data, "sounds/takes/a b.csv")), 1);
+    check_int("  the same with backslashes (1 = found)", path_is_file(rec_data_file(data, "sounds\\takes\\a b.csv")), 1);
+    check_int("  a bare name, the data folder's own file, as before (1 = taken)", resolves("tone.wav"), 1);
+    check_int("  a folder of the program's, read (1 = taken)", resolves("snapshots/snap-1/scope.csv"), 1);
+    check_int("  .. refused (0 = refused)", resolves("../outside.csv"), 0);
+    check_int("  .. inside the path refused", resolves("sounds/../../outside.csv"), 0);
+    check_int("  a drive refused", resolves("C:/Windows/win.ini"), 0);
+    check_int("  a full path refused", resolves("/etc/passwd"), 0);
+    check_int("  a folder ending with a space refused", resolves("sounds /a b.csv"), 0);
+    check_int("  a folder with another character refused", resolves("sounds(1)/a.csv"), 0);
+    // the upload
+    const std::string up = "/api/data/upload?dir=sounds&name=" + url_encode("tone 1.csv");
+    Reply r = http_post(port, up, "0\n1\n0\n-1\n");
+    check_int("upload of a CSV file into sounds: HTTP status", r.status, 200);
+    check_text("  its answer's file", answer_field(r.body, "file"), "sounds/tone 1.csv");
+    check_text("  its answer's message", answer_field(r.body, "message"), "Uploaded sounds/tone 1.csv (0.0 MB).");
+    std::string text;
+    read_file(path_join(path_join(data, "sounds"), "tone 1.csv"), &text);
+    check_text("  the file written as sent", text, "0\n1\n0\n-1\n");
+    r = http_post(port, up, "1\n");
+    check_int("the same name again: HTTP status (409, nothing written)", r.status, 409);
+    check_text("  its answer says it exists", answer_field(r.body, "exists"), "true");
+    read_file(path_join(path_join(data, "sounds"), "tone 1.csv"), &text);
+    check_text("  the file as it was", text, "0\n1\n0\n-1\n");
+    r = http_post(port, up + "&replace=1", "1\n");
+    read_file(path_join(path_join(data, "sounds"), "tone 1.csv"), &text);
+    check_text("with replace=1: replaced (HTTP status, content)", std::to_string(r.status) + " " + text, "200 1\n");
+    check_int("into a folder of the program's: HTTP status", http_post(port, "/api/data/upload?dir=snapshots&name=a.csv", "1").status,
+              400);
+    check_int("into a folder outside the data folder: HTTP status",
+              http_post(port, "/api/data/upload?dir=" + url_encode("../x") + "&name=a.csv", "1").status, 400);
+    check_int("a file of another kind: HTTP status", http_post(port, "/api/data/upload?dir=sounds&name=run.exe", "MZ").status,
+              400);
+    r = http_post(port, "/api/data/upload?dir=sounds&name=" + url_encode("M\xC3\xBCller (take).csv"), "1\n");
+    check_text("a name with other characters: kept with underscores", answer_field(r.body, "file"),
+               "sounds/M__ller _take_.csv");
+    r = http_post(port, "/api/data/upload?name=y.csv", "1\n");
+    check_text("no folder given: into files", answer_field(r.body, "file"), "files/y.csv");
+    r = http_post(port, "/api/data/upload?dir=sounds&name=bench.json",
+                  R"({"format":"soundcard-preset","version":1,"sections":{}})");
+    check_text("a preset: into presets, whatever the folder (HTTP status, file)",
+               std::to_string(r.status) + " " + answer_field(r.body, "file"), "200 presets/bench.json");
+    r = http_post(port, "/api/data/upload?dir=sounds&name=x.json", R"({"a":1})");
+    check_int("a JSON file that is not a preset: HTTP status", r.status, 400);
+    check_int("  nothing left of it in presets (files)",
+              path_exists(path_join(path_join(data, "presets"), "x.json")) +
+                  path_exists(path_join(path_join(data, "presets"), "x.json.part")),
+              0);
+    // the list, a download, Delete
+    const Reply list = http(port, "GET", "/api/data/files");
+    std::string names;
+    yyjson_doc* ld = yyjson_read(list.body.data(), list.body.size(), 0);
+    yyjson_val* items = ld ? get(yyjson_doc_get_root(ld), "items") : nullptr;
+    size_t i, n;
+    yyjson_val* it;
+    yyjson_arr_foreach(items, i, n, it) { names += (names.empty() ? "" : ", ") + str(get(it, "file")); }
+    if (ld) yyjson_doc_free(ld);
+    check_text("the list of the user's files: by name, the program's folders left out", names,
+               "files/y.csv, sounds/M__ller _take_.csv, sounds/takes/a b.csv, sounds/tone 1.csv");
+    const Reply got = http(port, "GET", "/api/data/file/sounds/" + url_encode("tone 1.csv"));
+    check_text("a download of one (HTTP status, content)", std::to_string(got.status) + " " + got.body, "200 1\n");
+    check_int("a download from a folder of the program's: HTTP status",
+              http(port, "GET", "/api/data/file/presets/bench.json").status, 404);
+    handle_from(6, R"({"type": "files", "action": "delete_file", "name": "sounds/tone 1.csv"})");
+    check_line("Delete of one", "folder_message", "folder_level", "Deleted sounds/tone 1.csv.", "ok", "6");
+    check_int("  the file is gone (1 = gone)", path_exists(path_join(path_join(data, "sounds"), "tone 1.csv")) ? 0 : 1, 1);
+    handle_from(6, R"({"type": "files", "action": "delete_file", "name": "presets/bench.json"})");
+    check_line("Delete in a folder of the program's: refused", "folder_message", "folder_level",
+               "No file presets/bench.json among the data folder's own files: they lie in its subfolders, not in presets.",
+               "error", "6");
+    // the run's files removed
+    std::error_code ec;
+    std::filesystem::remove_all(fs_path(path_join(data, "sounds")), ec);
+    std::filesystem::remove_all(fs_path(path_join(data, "files")), ec);
+    std::filesystem::remove_all(fs_path(path_join(data, "presets")), ec);
+}
+
 // The page's messages, a meters interval sampled as meters_tick samples it, the state's record, the CSV over HTTP in
 // full scale and converted, a closed page, and Clear CSV.
 static void check_meters_log(int port) {
@@ -1435,6 +1564,7 @@ int main() {
     check_disk_csv(port, data);
     check_spot_csv(port);
     check_meters_log(port);
+    check_data_files(port, data);
 
     files_set_check_texts({nullptr, nullptr, nullptr, nullptr});
     files_set_clock_for_check(nullptr);

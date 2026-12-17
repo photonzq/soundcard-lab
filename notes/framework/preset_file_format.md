@@ -11,8 +11,9 @@ written without reading the code.
 The source is the gateway's preset part, `gateway/src/preset.cpp` (the builder `preset_text`, the loader `Loader`,
 the device-name matching `preset_match_device`, the reading `preset_parse`), with the routines it hands a setting to:
 `record_folder_from` in `gateway/src/record.cpp` for the data folder, `rec_local_file` in
-`gateway/src/record_files.cpp` and `table_load` in `gateway/src/generator.cpp` for a table read from a file, and
-`stream_resolve` in `gateway/src/generator.cpp` for a file played from disk. The device names of Section 6's Table 7,
+`gateway/src/record_files.cpp` with `rec_data_file` for a name relative to the data folder, `table_load` in
+`gateway/src/generator.cpp` for a table read from a file, and `stream_resolve` in the same file for a file played
+from disk. The device names of Section 6's Table 7,
 the byte-order mark, comments and trailing commas of Section 2, the naming of unknown fields (Section 4.6) and a
 played file's channel given as a number (Section 5.4) are checked by `gateway/checks/preset_check.cpp`
 (`check_format_document`), and every JSON example of this document parses and holds only fields the loader knows
@@ -232,18 +233,37 @@ folder.
 
 ### 5.3 Every other path is a name inside the data folder
 
-`calibration`, `impedance_set`, and the `file` of `tables` and `playback` are not paths: each is a name looked up in
-the data folder, after `data_folder` has set it. A folder part is refused, so that a preset cannot reach outside the
-data folder:
+`calibration`, `impedance_set`, and the `file` of `tables` and `playback` are not paths of the computer: each is a
+name looked up in the data folder, after `data_folder` has set it, so that a preset cannot reach outside the data
+folder:
 
 - **`calibration`** names `calibration/NAME.json`, and **`impedance_set`** names `impedance_sets/NAME.json`. Their
   names follow the pages' rule (calibration_file_format.md, Section 2.3): 1 to 60 ASCII letters, digits, spaces,
   dots, hyphens and underscores, neither the first nor the last a space or a dot.
-- **A table's `file`** is a file directly in the data folder: no `/`, `\` or `:` in the name (`rec_local_file`). Its
-  kind comes from its content and name: a recording's sidecar (`.json`, the recorder's description of a recorded
-  stream, Section 15.5 of interfaces.md) reads that recording's samples; a WAV or RF64 file is read as one; any other
-  file is read as CSV text, as the Generator page reads samples pasted into its table dialog.
-- **A played file's `file`** is a file directly in the data folder: no `/` or `\` in the name (`stream_resolve`).
+- **A table's `file` and a played file's `file`** are names relative to the data folder (`rec_data_file` in
+  `gateway/src/record_files.cpp`; framework_plan.md, Section 86.18). A bare name, `speech.wav`, is a file of the data
+  folder itself. A name with folders, `files/speech.wav` or `sounds/takes/a.wav`, is a file of a subfolder, up to
+  8 folders deep. The rules are those of Table 5a; a name that breaks one is refused with the reason "is not a name
+  inside the data folder".
+- **A table's file** is read by its content and name: a recording's sidecar (`.json`, the recorder's description of a
+  recorded stream, Section 15.5 of interfaces.md) reads that recording's samples; a WAV or RF64 file is read as one;
+  any other file is read as CSV text, as the Generator page reads samples pasted into its table dialog. **A played
+  file** is a WAV or RF64 file.
+
+*Table 5a. The rules of a name relative to the data folder.*
+
+| Part | Rule |
+|---|---|
+| Separator | `/` or `\`, either on either system; `/` is the one to write, since it needs no doubling in JSON and reads the same everywhere |
+| Each folder | 1 to 120 ASCII letters, digits, spaces, dots, hyphens and underscores; not `.` or `..`; not beginning with a space, not ending with a space or a dot |
+| The file's own name | Any characters but `/`, `\` and `:` |
+| Where it may lead | Only inside the data folder, also when a folder is a link: a link that leads out is refused |
+| A bare name | The data folder's own file, with the rule of the file's own name alone, as before subfolders were allowed |
+
+Files get into a subfolder in two ways: copied there on the computer that runs the gateway, or sent from the browser
+with the Files page's Upload, into the folder its Folder field names (`files` by default). The Files page lists them
+under Your files by the very name a preset writes, and the Generator page's table and file playback lists offer them
+by the same name.
 
 On Windows these names are compared without regard to case, as Windows compares file names; on Linux with regard to
 case, so `Speech.wav` and `speech.wav` are two files there. A file meant for both systems should spell each name as
@@ -277,8 +297,8 @@ outputs), or be left out of `signals` and switched on from the Generator page: a
 ### 5.5 Examples
 
 A file for Windows that switches to a project folder, takes that folder's calibration and impedance set, loads a
-recorded tone as Source 1's table and a speech file as Source 2's player, and starts both on output 1 at the end of
-the load (when "Start the outputs as saved" is ticked):
+recorded tone from its subfolder `files` as Source 1's table and a speech file from its subfolder `speech` as
+Source 2's player, and starts both on output 1 at the end of the load (when "Start the outputs as saved" is ticked):
 
 ```json
 {
@@ -291,8 +311,8 @@ the load (when "Start the outputs as saved" is ticked):
       "data_folder": "D:\\Measurements\\Bench 3",
       "calibration": "bench3-2026",
       "impedance_set": "fixture-A",
-      "tables": {"Source 1": {"file": "tone_1k.wav", "channel": 1, "rate_mode": "resample", "normalize": true}},
-      "playback": {"Source 2": {"file": "speech_en.wav", "channel": "mix", "loop": true}}
+      "tables": {"Source 1": {"file": "files/tone_1k.wav", "channel": 1, "rate_mode": "resample", "normalize": true}},
+      "playback": {"Source 2": {"file": "speech/english.wav", "channel": "mix", "loop": true}}
     },
     "generator": {
       "signals": {
@@ -305,7 +325,7 @@ the load (when "Start the outputs as saved" is ticked):
 ```
 
 The same on Linux differs only in the folder; and a file meant for both systems names its folder from the home
-folder, which works on each:
+folder, and its files with forward slashes, which work on each:
 
 ```json
 {
@@ -316,7 +336,7 @@ folder, which works on each:
     "paths": {
       "data_folder": "~/Measurements/bench3",
       "calibration": "bench3-2026",
-      "playback": {"Source 2": {"file": "speech_en.wav", "channel": 1, "loop": true}}
+      "playback": {"Source 2": {"file": "speech/english.wav", "channel": 1, "loop": true}}
     }
   }
 }
