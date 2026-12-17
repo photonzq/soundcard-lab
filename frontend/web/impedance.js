@@ -974,7 +974,10 @@ function saveStripCsv() {
         [v(m.spread_ohm), v(m.window_s), m.flags]).join(","));
     const settings = imp ? `# impedance spot readings; mode ${imp.cfg.mode}; R ${imp.cfg.r.ohm} ohm; steps used: ` +
         `${imp.used.join(" ") || "none"}; calibration set: ${imp.cfg.set_name || "(not saved)"}` : "# impedance spot readings";
-    const url = URL.createObjectURL(new Blob([[settings, head.join(","), ...lines, ""].join(String.fromCharCode(13, 10))], {type: "text/csv"}));
+    // the time the file is written, and time zero at 1970-01-01 UTC: time_s holds Unix seconds (interfaces.md,
+    // Section 37)
+    const url = URL.createObjectURL(new Blob([[settings, ...CsvTime.header(CsvTime.now(), 0), head.join(","), ...lines, ""]
+        .join(String.fromCharCode(13, 10))], {type: "text/csv"}));
     const a = document.createElement("a");
     a.href = url;
     a.download = "impedance-spot-" + new Date(strip[0][0] * 1000).toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".csv";

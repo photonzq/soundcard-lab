@@ -8,10 +8,12 @@ Inputs:
     (ISO 8601, e.g. 2026-12-16 11:09:58) and whose second column is the temperature in degrees Celsius, a third column
     being read as the relative humidity when present.
 
-The lock-in's CSV carries only the stream's time, so the clock time of its frames comes from the time the page saved
-it, which the file's name holds (lockin_stream-YYYYMMDD-HHMMSS.csv), taken as the time of the last frame; --end
-"YYYY-MM-DD HH:MM:SS" gives it instead, and --shift-s S adds S seconds to the logger's clock, for a known offset
-between the logger's clock and the computer's.
+The clock time of the lock-in's frames is time_s plus the absolute time of time_s = 0, which a lock-in CSV written by
+the program since interfaces.md, Section 37, holds in its info line (time_zero_unix). An older file carries only the
+stream's time: the clock then comes from the time the page saved it, which the file's name holds
+(lockin_stream-YYYYMMDD-HHMMSS.csv), taken as the time of the last frame. --end "YYYY-MM-DD HH:MM:SS" gives the last
+frame's time instead of either, and --shift-s S adds S seconds to the logger's clock, for a known offset between the
+logger's clock and the computer's.
 
 What it computes, on the logger's samples:
   - each demodulator's level R and phase theta (gain_stability.md, Eq. 1), the level relative to its mean in ppm, the
@@ -50,6 +52,7 @@ Run:  python lockin_temperature.py [LOCKIN.csv TEMPERATURE.csv] [--suffix S] [--
       the same folder (kept outside the repository: local/ is in .gitignore), suffix e2x2_temp.
 """
 import datetime as dt
+import json
 import math
 import re
 import sys
@@ -104,6 +107,17 @@ def read_lockin(path):
             if np.isfinite(x).any():
                 demods[int(m.group(1))] = (x, y)
     return t, dict(sorted(demods.items()))
+
+
+def header_time_zero(path):
+    """The Unix time of time_s = 0 from the CSV's info line (time_zero_unix, interfaces.md, Section 37), or None for a
+    file written before the program wrote it."""
+    with open(path, encoding="utf-8") as f:
+        for _ in range(8):
+            line = f.readline()
+            if line.startswith("# info:"):
+                return json.loads(line[len("# info:"):]).get("time_zero_unix")
+    return None
 
 
 def end_from_name(path):
@@ -245,7 +259,18 @@ def main():
     t, demods = read_lockin(lock_path)
     nums = list(demods)
     names = labels.split("|") if labels else [f"Input {n}" for n in nums]
-    end_dt = dt.datetime.strptime(end, "%Y-%m-%d %H:%M:%S") if end else end_from_name(lock_path)
+    # the clock of the frames: --end if given, else the file's own time zero (interfaces.md, Section 37), else the time
+    # in the file's name taken as the last frame's
+    t0_unix = None if end else header_time_zero(lock_path)
+    if end:
+        end_dt, clock_source = dt.datetime.strptime(end, "%Y-%m-%d %H:%M:%S"), "--end"
+    elif t0_unix is not None:
+        end_dt = dt.datetime.fromtimestamp(t0_unix + float(t[-1]))  # local time, as the logger's
+        clock_source = "the file's time_zero"
+    else:
+        end_dt, clock_source = end_from_name(lock_path), "the file name"
+    clock_note = {"--end": "(given with --end)", "the file's time_zero": "(from the file's time zero)",
+                  "the file name": "(the time the file was saved)"}[clock_source]
     lt, temp, hum, kind = read_logger(temp_path)
     lt = np.array([x + dt.timedelta(seconds=shift_s) for x in lt])
     # the logger's samples on the stream's time axis: the last frame at end_dt
@@ -255,7 +280,7 @@ def main():
 
     say(f"Lock-in record {lock_path.name}: {len(t)} frames, {t[0]:.1f} to {t[-1]:.1f} s of the stream, "
         f"gaps over 1.5 frames: {int(np.sum(np.diff(t) > 1.5 * np.median(np.diff(t))))}")
-    say(f"  clock: last frame at {end_dt:%Y-%m-%d %H:%M:%S} ({'--end' if end else 'the file name'}), so the record "
+    say(f"  clock: last frame at {end_dt:%Y-%m-%d %H:%M:%S} ({clock_source}), so the record "
         f"runs from {clock(t[0]):%H:%M:%S} to {clock(t[-1]):%H:%M:%S}")
     say(f"Temperature log {temp_path.name} ({kind}): {len(lt)} samples every {step_s:.0f} s, "
         f"{lt[0]:%H:%M:%S} to {lt[-1]:%H:%M:%S}, clock shift {shift_s:+.0f} s")
@@ -354,7 +379,7 @@ def main():
         plt.setp(axes[r].get_xticklabels(), visible=False)
     notes = (setup.split("|") if setup else []) + [
         "", f"Lock-in: means over the logger's {step_s / 60:g} min",
-        f"Clock: last frame at {end_dt:%H:%M:%S}", "(the time the file was saved)", ""]
+        f"Clock: last frame at {end_dt:%H:%M:%S}", clock_note, ""]
     for name, f in fits.items():
         unit = q[name][1]
         notes.append(rf"{name}: $c$ = {f['c']:+.0f} {unit}/K" if unit == "ppm" else
@@ -402,7 +427,7 @@ def main():
         r"a first-order lag $\tau$;",
         r"the dashed line is the fitted coefficient $c$ (drift and $c$ fitted together, $\tau$ chosen for the "
         r"smallest rms residual).",
-        f"Clock: the lock-in's last frame at {end_dt:%H:%M:%S}, the time its file was saved."]),
+        f"Clock: the lock-in's last frame at {end_dt:%H:%M:%S} {clock_note}."]),
         transform=nax.transAxes, ha="left", va="top", linespacing=1.5)
     export(fig, f"framework_lockin_temp_xy_{suffix}")
 

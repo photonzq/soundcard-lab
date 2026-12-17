@@ -380,9 +380,18 @@ std::string cal_write_curve(const std::vector<CalCurvePoint>& points, const std:
     return out;
 }
 
+// The rows of a table less its comment lines, those whose first cell begins with '#': the time lines that the program
+// writes before a table's header (interfaces.md, Section 37), or a note of the user's.
+static std::vector<std::vector<std::string>> without_comment_rows(std::vector<std::vector<std::string>> table) {
+    table.erase(std::remove_if(table.begin(), table.end(),
+                               [](const std::vector<std::string>& r) { return !r.empty() && trim(r[0]).rfind('#', 0) == 0; }),
+                table.end());
+    return table;
+}
+
 bool cal_read_factors(const std::string& text, std::vector<CalFactorRow>* out, std::string* err) {
     out->clear();
-    const auto table = parse_csv(text);
+    const auto table = without_comment_rows(parse_csv(text));
     if (table.empty()) {
         *err = "no rows of factors";
         return false;
@@ -461,7 +470,7 @@ std::string cal_write_factors(const std::vector<CalFactorRow>& rows) {
 
 bool cal_read_spl(const std::string& text, std::vector<CalSplRow>* out, std::string* err) {
     out->clear();
-    const auto table = parse_csv(text);
+    const auto table = without_comment_rows(parse_csv(text));
     if (table.empty()) {
         *err = "no rows of sound-pressure offsets";
         return false;

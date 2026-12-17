@@ -645,7 +645,9 @@ Two separate changes that happen to cancel in the product would look the same. T
 positions nor which leg fed which input.
 
 **The clock.** The lock-in's file carries only the stream's time. Its name carries 21:14:28, the time the page saved
-it, which is taken as the time of the last frame. The record then runs from 11:34:15 to 21:14:28.
+it, which is taken as the time of the last frame. The record then runs from 11:34:15 to 21:14:28. A lock-in
+file written since then carries the absolute time of its `time_s = 0` in its info line (`interfaces.md`,
+Section 37), and `lockin_temperature.py` takes the clock from it.
 
 **The temperature log.** A LogEt 5 THE logger with its external temperature and humidity probe sampled every 60 s from
 11:09:58 to 21:13:58, to 0.1 °C. Its time base is UTC−05:00, the computer's local time. Where the probe sat is not

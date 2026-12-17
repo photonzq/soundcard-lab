@@ -119,11 +119,17 @@ FACTOR_COLUMNS = ("kind", "channel", "k_v_per_fs", "f_cal_hz", "reference", "dat
 SPL_COLUMNS = ("channel", "fs_spl_db", "l_cal_db", "f_cal_hz", "reference", "date", "note")
 
 
+def _without_comments(text):
+    """The text less its lines that begin with '#': the time lines written before a table's header (interfaces.md,
+    Section 37) or a note."""
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
 def read_factors(text):
     """Rows of factors from CSV with a header (plan, Table 54): kind, channel and k_v_per_fs, or fs_sine_vrms, the rms
     voltage of a full-scale sine (K = sqrt 2 times it). Returns [{"kind", "channel", "k_v_per_fs", ...}]."""
     rows = []
-    for r in csv.DictReader(io.StringIO(text)):
+    for r in csv.DictReader(io.StringIO(_without_comments(text))):
         r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
         if not r.get("kind") and not r.get("channel"):
             continue
@@ -148,7 +154,7 @@ def read_factors(text):
 
 def read_spl(text):
     rows = []
-    for r in csv.DictReader(io.StringIO(text)):
+    for r in csv.DictReader(io.StringIO(_without_comments(text))):
         r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
         if not r.get("channel"):
             continue

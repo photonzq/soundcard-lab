@@ -20,6 +20,7 @@
 
 #include "calexport.h"
 #include "civetweb.h"
+#include "csv_time.h"
 #include "fra.h"
 #include "gw.h"
 #include "impedance.h"
@@ -61,6 +62,11 @@ StreamHistory g_lockin_history = make_lockin_history();
 // the history behind the Lock-in page's Save CSV, on disk (lockin_disk.h; plan Section 54); the memory ring above
 // keeps the last 10 minutes for the snapshots and for a data folder that cannot be written
 LockinDisk g_lockin_disk;
+// The Unix time of the lock-in history's time zero, capture index 0 (interfaces.md, Section 37): from the capture
+// stream's newest time-stamped block record at each addition, NaN while unknown (an empty history, no time stamps, or
+// a time axis of lock-in frames over the output rate). The history clears itself when a new stream starts again from
+// a lower index, so the newest estimate belongs to the history's stream.
+double g_lockin_t0 = std::nan("");
 GwReply g_message;  // the Snapshots panel's reply to a page's last request, tagged with its page (reply.h)
 std::string g_level = "ok";
 double (*g_clock)() = nullptr;
@@ -125,6 +131,12 @@ void put_uint(Trace* t, const char* key, uint64_t v) { put(t, key, yyjson_mut_ui
 void put_real(Trace* t, const char* key, double v) { put(t, key, yyjson_mut_real(t->doc.get(), v)); }
 void put_str(Trace* t, const char* key, const std::string& v) {
     put(t, key, yyjson_mut_strncpy(t->doc.get(), v.data(), v.size()));
+}
+// The absolute time of a time series' zero, time_s = 0, as ISO local time and Unix seconds (interfaces.md, Section 37).
+void put_time_zero(Trace* t, double unix_s) {
+    if (!std::isfinite(unix_s)) return;
+    put_str(t, "time_zero", csv_time_iso(unix_s));
+    put_real(t, "time_zero_unix", csv_time_ms(unix_s));
 }
 // A stream's rate: an integer in Python (the stream header's sample_rate).
 yyjson_mut_val* rate_val(yyjson_mut_doc* d, double rate) {
@@ -223,6 +235,12 @@ bool trace_scope(Trace* t) {
     put(t, "triggered", yyjson_mut_bool(t->doc.get(), (r->h.flags & RESF_TRIGGERED) != 0));
     put(t, "sample_rate", rate_val(t->doc.get(), rate));
     put(t, "settings", scope_settings(t->doc.get()));
+    // the absolute time of time_s = 0, the trigger (interfaces.md, Section 37): the sample at first_index lies at x0,
+    // so time zero is the capture's time zero plus first_index / rate less x0; for the triggered average, that of
+    // its newest record
+    double capture_t0 = 0.0;
+    if (csv_capture_time_zero(stream, &capture_t0))
+        put_time_zero(t, capture_t0 + static_cast<double>(r->h.first_index) / rate - r->h.x0);
     return true;
 }
 
@@ -705,6 +723,7 @@ bool trace_lockin_stream(Trace* t) {
     put_str(t, "time_basis", capture ? "the output's capture index divided by the capture rate"
                                      : "the lock-in frame's index divided by the output rate");
     put(t, "index_rate", rate_val(d, capture ? h.index_rate : h.rate));
+    if (capture) put_time_zero(t, g_lockin_t0);  // the absolute time of time_s = 0 (interfaces.md, Section 37)
     yyjson_mut_val* dm = yyjson_mut_obj(d);
     for (size_t q = 0; q < shown.size(); ++q) {
         const int j = shown[q];
@@ -1047,13 +1066,14 @@ static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
     LockinSnapshot snap;
     CalExportSource cal;
     bool have = false;
-    double seconds = 0.0;
+    double seconds = 0.0, t0 = std::nan("");
     {
         std::lock_guard<std::mutex> lock(G->mu);
         if (!lkd_view(&g_lockin_disk, &view)) return false;
         have = lockin_snap(&snap);
         cal = calexport_source();  // the calibration in force, as files_traces takes it
         seconds = g_lockin_disk.seconds;
+        t0 = g_lockin_t0;  // the history's time zero (interfaces.md, Section 37), which changes under the lock
     }
     const std::time_t now = std::time(nullptr);
     std::tm tm{};
@@ -1098,6 +1118,7 @@ static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
             put_str(&t, "time_basis", capture ? "the output's capture index divided by the capture rate"
                                               : "the lock-in frame's index divided by the output rate");
             put(&t, "index_rate", rate_val(d, view.per_s));
+            if (capture) put_time_zero(&t, t0);  // the absolute time of time_s = 0 (interfaces.md, Section 37)
             yyjson_mut_val* dm = yyjson_mut_obj(d);
             for (int j : cols) {
                 yyjson_mut_val* o = yyjson_mut_obj(d);
@@ -1194,7 +1215,7 @@ static bool meters_log_csv(mg_connection* conn, bool head_only) {
     mg_printf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/csv; charset=utf-8\r\n%sConnection: close\r\n\r\n",
               attachment(std::string("meters-trend-") + date + ".csv").c_str());
     if (!head_only)
-        mlog_write_csv(view, physical ? &conv : nullptr, cal, [conn](const std::string& s) {
+        mlog_write_csv(view, physical ? &conv : nullptr, cal, csv_time_now(), [conn](const std::string& s) {
             return mg_write(conn, s.data(), s.size()) == static_cast<int>(s.size());
         });
     std::lock_guard<std::mutex> lock(G->mu);
@@ -1581,12 +1602,26 @@ void files_lockin_history_add(uint64_t first, uint64_t step, double rate, double
                               index_rate, data, frames, channels);
     lkd_add(&g_lockin_disk, folder(), static_cast<int64_t>(first), static_cast<int64_t>(step), rate, index_rate, data,
             frames, channels);
+    // the time zero of a history on capture indices, from the capture stream whose indices they are
+    double t0 = 0.0;
+    if (index_rate > 0.0 && G->stream != nullptr && static_cast<double>(G->stream->rate) == index_rate &&
+        csv_capture_time_zero(G->stream, &t0))
+        g_lockin_t0 = t0;
+    else if (index_rate <= 0.0)
+        g_lockin_t0 = std::nan("");
 }
 
 void files_lockin_history_clear() {
     // the memory ring emptied at its own length (a check program may have set one), and the files deleted
     stream_history_init(&g_lockin_history, g_lockin_history.seconds, kLockinHistoryChannels, kLockinHistoryMaxFrames);
     lkd_clear(&g_lockin_disk);
+    g_lockin_t0 = std::nan("");
+}
+
+bool files_lockin_time_zero(double* t0) {
+    if (!std::isfinite(g_lockin_t0)) return false;
+    *t0 = g_lockin_t0;
+    return true;
 }
 
 void files_lockin_disk_enable(bool on) { g_lockin_disk.enabled = on; }

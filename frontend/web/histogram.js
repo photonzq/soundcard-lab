@@ -376,7 +376,8 @@
 
     function csv() {
         const f = frame, chans = shownChannels(), ax = axisUnits(chans), physical = ax.unit !== "FS";
-        const rows = [`setting,value`, `bins,${f.bins}`, `range_fs,${f.lo},${f.hi}`,
+        // the time the file is written first (interfaces.md, Section 37)
+        const rows = [...CsvTime.header(CsvTime.now()), `setting,value`, `bins,${f.bins}`, `range_fs,${f.lo},${f.hi}`,
                       `time,${f.window > 0 ? "last " + f.window + " s" : "until cleared"}`,
                       `seconds_counted,${f.seconds}`, `sample_rate,${f.rate}`, `frames_missed,${f.missed}`,
                       `units,"${CalUnits.describe().replace(/"/g, '""')}"`, ``,

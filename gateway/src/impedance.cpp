@@ -29,6 +29,7 @@
 #include <sstream>
 
 #include "civetweb.h"
+#include "csv_time.h"
 #include "files.h"
 #include "gw.h"
 #include "impedance_calc.h"
@@ -1493,14 +1494,17 @@ static std::vector<std::string> header_lines() {
     for (int b = 0; b < IMP_FLAG_COUNT; ++b)
         flags += (b ? "; " : "") + std::to_string(1 << b) + "=" + kImpFlagNames[b];
     std::string used = join(a.used, ", "), skipped = join(a.skipped, ", ");
-    return {"impedance sweep, run " + std::to_string(g_device_run) + ", measured " +
-                local_time(g_device_t, "%Y-%m-%dT%H:%M:%S"),
-            "mode: " + c.mode + "; R: " + spec_text(c.r) + "; load standard: " + spec_text(c.std_) + "; U2's type: " +
-                c.input_type + "; U1 input " + std::to_string(c.u1 + 1) + ", U2 input " + std::to_string(c.u2 + 1),
-            "calibration set: " + (c.set_name.empty() ? std::string("(not saved)") : c.set_name) + "; steps used: " +
-                (used.empty() ? std::string("none") : used) + "; skipped: " +
-                (skipped.empty() ? std::string("none") : skipped),
-            "interpolation: " + c.interp + "; flags: " + flags};
+    std::vector<std::string> out = {
+        "impedance sweep, run " + std::to_string(g_device_run) + ", measured " +
+            local_time(g_device_t, "%Y-%m-%dT%H:%M:%S"),
+        "mode: " + c.mode + "; R: " + spec_text(c.r) + "; load standard: " + spec_text(c.std_) + "; U2's type: " +
+            c.input_type + "; U1 input " + std::to_string(c.u1 + 1) + ", U2 input " + std::to_string(c.u2 + 1),
+        "calibration set: " + (c.set_name.empty() ? std::string("(not saved)") : c.set_name) + "; steps used: " +
+            (used.empty() ? std::string("none") : used) + "; skipped: " + (skipped.empty() ? std::string("none") : skipped),
+        "interpolation: " + c.interp + "; flags: " + flags};
+    // the time the file is written (interfaces.md, Section 37); a sweep over frequency has no time zero
+    for (const std::string& line : csv_time_lines(csv_time_now(), std::nan(""))) out.push_back(line);
+    return out;
 }
 
 bool impedance_csv(std::string* text) {
@@ -1757,6 +1761,12 @@ bool impedance_ts_csv(std::string* text) {
                 local_time(g_ts_loaded.measured_at, "%Y-%m-%dT%H:%M:%S");
     }
     *text = ts_csv_text(g_ts_cfg, g_ts_res, note);
+    // the time the file is written (interfaces.md, Section 37), after the title line, in the file's own line ends
+    const size_t eol = text->find('\n');
+    if (eol != std::string::npos) {
+        const char* nl = eol > 0 && (*text)[eol - 1] == '\r' ? "\r\n" : "\n";
+        text->insert(eol + 1, csv_time_header(csv_time_now(), std::nan(""), "# ", nl));
+    }
     return true;
 }
 
@@ -1859,9 +1869,10 @@ static int r_spot_csv(mg_connection* c, void*) {
     bool series = true, pchip = false;
     ImpElement r_spec, std_spec;
     std::string input_type, mode, set_name, used_text;
-    double f = 0.0;
+    double f = 0.0, t0 = std::nan("");
     gw_lock();
     const bool have = files_lockin_disk_view(&view, &kept_s);
+    if (have && !files_lockin_time_zero(&t0)) t0 = std::nan("");  // time_s = 0 of the history (interfaces.md, 37)
     if (have) {  // the correction's inputs, copied: the rows are computed without the lock
         const std::vector<std::string> used = used_steps();
         for (int s = 0; s < IMP_STEPS; ++s)
@@ -1916,6 +1927,8 @@ static int r_spot_csv(mg_connection* c, void*) {
                       (set_name.empty() ? "(not saved)" : set_name) + "; frequency: the spot frequency set now, " +
                       g(f) + " Hz; the history keeps " + g(kept_s) + " s; the time is the history's (time_s)\r\n" +
                       "# no settled, overload, mean or flags columns: the recording holds the ratio only\r\n" +
+                      csv_time_header(csv_time_now(), view.per_s > 0.0 && view.index_rate > 0.0 ? t0 : std::nan(""),
+                                      "# ", "\r\n") +
                       "time_s,frequency_hz,z_re,z_im";
     for (int k = 0; k < IMP_REP_COUNT; ++k) out += std::string(",") + kImpRepNames[k];
     out += "\r\n";

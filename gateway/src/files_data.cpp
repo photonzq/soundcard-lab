@@ -15,6 +15,7 @@
 #include <system_error>
 
 #include "calibration_calc.h"
+#include "csv_time.h"
 #include "record_files.h"
 
 #ifdef GATEWAY_HAS_HDF5
@@ -182,7 +183,15 @@ bool trace_csv(const Trace& t, std::string* out, std::string* error) {
     s.clear();
     s += "# " + t.title + "\n";
     s += "# unit: " + t.unit + "\n";
-    s += "# info: " + py_json(t.info, -1) + "\n";
+    // the time the file is written, as the info's last two keys (interfaces.md, Section 37); a time series' builder
+    // has put time_zero and time_zero_unix in the info itself where it knows them
+    const double written = csv_time_now();
+    const std::string when = "\"written\": \"" + csv_time_iso(written) + "\", \"written_unix\": " +
+                             csv_time_unix(written);
+    std::string info = py_json(t.info, -1);
+    if (info.size() >= 2 && info.back() == '}') info = info.substr(0, info.size() - 1) + (info == "{}" ? "" : ", ") +
+                                                       when + "}";
+    s += "# info: " + info + "\n";
     if (t.kind == TRACE_TABLE) {
         // text fields quoted when they hold a comma (a meters quantity does), as datafiles.trace_csv does
         for (size_t c = 0; c < t.columns.size(); ++c) {

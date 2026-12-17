@@ -828,7 +828,7 @@ function csvText(r) {
                   ...Array.from({length: k}, (_, i) => `hd${i + 2}_dbc`), "imd_pct", "d2_pct", "d3_pct", "ref_dbfs",
                   "clipped", "break", "stopped_by", ...extra.map(([h]) => h),
                   ...(extra.length ? ["calibration"] : [])];
-    const lines = [head.join(",")];
+    const lines = [...CsvTime.header(CsvTime.now()), head.join(",")];  // written, interfaces.md, Section 37
     for (const p of r.points) {
         const hd = Array.from({length: k}, (_, i) => (p.hd_dbc || [])[i]);
         lines.push([p.index, p.outer, p.level_dbfs, p.freq_hz, p.tones_hz ? p.tones_hz[0] : null,

@@ -1416,7 +1416,8 @@ function saveRelativeCsv() {
     const r = e.result, rel = relativeTo(r, refCurve());
     const lines = r.rows[0].map((f, n) => [f, rel.db[n], Number.isFinite(rel.db[n]) ? 10 ** (rel.db[n] / 20) : null,
         rel.deg[n]].join(","));
-    const text = ["frequency_hz,gain_db_re_ref,gain_ratio_re_ref,phase_deg_re_ref", ...lines, ""].join("\r\n");
+    const text = [...CsvTime.header(CsvTime.now()), "frequency_hz,gain_db_re_ref,gain_ratio_re_ref,phase_deg_re_ref",
+                  ...lines, ""].join("\r\n");
     const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
     downloadFile(url, "fra-" + e.no + "-re-" + ref.no + ".csv");
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -2344,7 +2345,8 @@ el("dist-csv").addEventListener("click", () => {
     if (!h) return;
     const columns = [0, 6, 7, 8, 9, 10, 15, 11, 12, 13, 14].map(r => h.rows[r]);
     const lines = h.rows[0].map((_, n) => columns.map(c => (Number.isFinite(c[n]) ? c[n] : "")).join(","));
-    const text = ["frequency_hz,thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc,hd5_dbc,thd_noise_dbc,hd2_noise_dbc,hd3_noise_dbc," +
+    const text = [...CsvTime.header(CsvTime.now()),
+                  "frequency_hz,thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc,hd5_dbc,thd_noise_dbc,hd2_noise_dbc,hd3_noise_dbc," +
                   "hd4_noise_dbc,hd5_noise_dbc", ...lines, ""].join("\r\n");
     const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
     downloadFile(url, fileStem("impulse", h.run) + "-harmonics.csv");
@@ -2377,7 +2379,8 @@ el("room-csv").addEventListener("click", () => {
         num(b.r_edt), num(b.r_t20), num(b.r_t30), num(b.curvature_pct), num(b.c50_db), num(b.c80_db),
         num(b.d50), num(b.ts_ms), num(b.inr_db), num(b.crossing_ms), textCell(b.note || ""),
     ].join(","));
-    const url = URL.createObjectURL(new Blob([[cols.join(","), ...lines, ""].join("\r\n")], {type: "text/csv"}));
+    const url = URL.createObjectURL(new Blob([[...CsvTime.header(CsvTime.now()), cols.join(","), ...lines, ""]
+        .join("\r\n")], {type: "text/csv"}));
     downloadFile(url, fileStem("impulse", r.run) + "-room.csv");
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
@@ -2414,7 +2417,9 @@ function saveResultCsv(result, no) {
         rows.push(result.rows[0].map(() => csvCalibration()));
     }
     const columns = rows[0].map((_, i) => rows.map(row => row[i]).join(","));
-    const url = URL.createObjectURL(new Blob([[headers, ...columns, ""].join("\r\n")], {type: "text/csv"}));
+    // the time the file is written before the header (interfaces.md, Section 37)
+    const url = URL.createObjectURL(new Blob([[...CsvTime.header(CsvTime.now()), headers, ...columns, ""].join("\r\n")],
+        {type: "text/csv"}));
     downloadFile(url, "fra-" + no + (result.partial ? "-partial" : "") + (swept ? "-gated.csv" : ".csv"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

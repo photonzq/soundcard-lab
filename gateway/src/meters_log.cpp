@@ -12,6 +12,7 @@
 #include <set>
 #include <system_error>
 
+#include "csv_time.h"
 #include "record_files.h"  // fs_path, fs_text: UTF-8 paths
 #include "yyjson.h"
 
@@ -425,10 +426,13 @@ void mlog_release(MetersLog* h) {
 }
 
 bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversion>* conv, const std::string& calibration,
-                    const std::function<bool(const std::string&)>& sink) {
+                    double written, const std::function<bool(const std::string&)>& sink) {
     const bool physical = conv != nullptr;
-    std::string out = std::string("time_utc,seconds,trace,value,unit") + (physical ? ",value_fs,unit_fs,calibration" : "") +
-                      "\r\n";
+    // the column header follows the time lines, which need the first value's time: both go in front of the rows when
+    // the first value is found (before anything is sent), or alone at the end of a view without one
+    const std::string columns = std::string("time_utc,seconds,trace,value,unit") +
+                                (physical ? ",value_fs,unit_fs,calibration" : "") + "\r\n";
+    std::string out;
     const std::string cal = physical ? "," + csv_quoted(calibration) : "";
     bool have_first = false;
     double first = 0.0;
@@ -454,6 +458,7 @@ bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversio
                 if (!have_first) {
                     first = r.t;
                     have_first = true;
+                    out = csv_time_header(written, first, "# ", "\r\n") + columns + out;
                 }
                 const MlogTrace& tr = v.traces[r.id];
                 const bool has = std::isfinite(r.v);
@@ -483,5 +488,6 @@ bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversio
         }
         std::fclose(f);
     }
+    if (!have_first) out = csv_time_header(written, std::nan(""), "# ", "\r\n") + columns;
     return out.empty() || sink(out);
 }

@@ -19,6 +19,26 @@ function check(name, value, reference, tolerance) {
     if (!ok) failed.push(name);
     console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
 }
+// A CSV's text split into its time lines (interfaces.md, Section 37) and the lines after them.
+function csvSplit(text) {
+    const lines = text.split("\r\n");
+    let k = 0;
+    while (k < lines.length && /^# (written|written_unix|time_zero|time_zero_unix): /.test(lines[k])) k++;
+    return {time: lines.slice(0, k), rest: lines.slice(k)};
+}
+// 1 when the time lines are "written" and "written_unix" (and, with a time zero, "time_zero" and "time_zero_unix"),
+// each ISO text a local time with its offset, to the millisecond, that reads back as its Unix seconds.
+function timeLinesOk(time, withZero) {
+    const keys = withZero ? ["written", "written_unix", "time_zero", "time_zero_unix"] : ["written", "written_unix"];
+    if (time.length !== keys.length) return 0;
+    for (let i = 0; i < keys.length; i += 2) {
+        if (!time[i].startsWith(`# ${keys[i]}: `) || !time[i + 1].startsWith(`# ${keys[i + 1]}: `)) return 0;
+        const iso = time[i].slice(`# ${keys[i]}: `.length), unix = time[i + 1].slice(`# ${keys[i + 1]}: `.length);
+        if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$/.test(iso) || !/^-?\d+\.\d{3}$/.test(unix)) return 0;
+        if (Math.abs(Date.parse(iso) / 1000 - Number(unix)) > 5e-4) return 0;
+    }
+    return 1;
+}
 
 // ---- a small document: elements, markup and the selectors the script uses ------------------------------------------
 const VOID = new Set(["input", "br", "meta", "link", "img", "hr"]);
@@ -197,7 +217,7 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "meters.html"), "utf8");
-const scripts = ["display.js", "plot.js", "replies.js", "units.js", "meters.js", "histogram.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const scripts = ["display.js", "plot.js", "replies.js", "units.js", "csvtime.js", "meters.js", "histogram.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
 const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
@@ -309,8 +329,8 @@ check("the toolbar has Snapshot and Save CSV of the meters, and save.js loads be
       pageHtml.includes('href="/api/trace/meters.csv" download') &&
       pageHtml.indexOf("/static/save.js") > pageHtml.indexOf("/static/meters.js") &&
       pageHtml.indexOf("/static/save.js") < pageHtml.indexOf("/static/header.js") ? 1 : 0, 1, 0);
-check("plot.js, replies.js, units.js, then meters.js (1 = yes)",
-      /<script src="\/static\/plot\.js"><\/script>\s*<script src="\/static\/replies\.js"><\/script>\s*<script src="\/static\/units\.js"><\/script>\s*<script src="\/static\/meters\.js">/
+check("plot.js, replies.js, units.js, csvtime.js, then meters.js (1 = yes)",
+      /<script src="\/static\/plot\.js"><\/script>\s*<script src="\/static\/replies\.js"><\/script>\s*<script src="\/static\/units\.js"><\/script>\s*<script src="\/static\/csvtime\.js"><\/script>\s*<script src="\/static\/meters\.js">/
           .test(pageHtml) ? 1 : 0, 1, 0);
 check("the toolbar has a list of units with the label Units (1 = yes)",
       A.byId("mt-units") && A.byId("mt-units").parentNode.querySelectorAll("label").some(l => l.textContent === "Units")
@@ -608,7 +628,9 @@ A.deliver(metersMsg());
 clock += 0.1;
 A.deliver(metersMsg({levels: Object.assign({}, channel().levels, {zf: -5.5})}));
 check("LZF trace: the two values in order (dB)", A.ev("trend.traces[3].vs[1] - trend.traces[3].vs[0]"), 0.52, 1e-9);
-const csv = A.ev("trendCsv()").split("\r\n");
+const csvParts = csvSplit(A.ev("trendCsv()")), csv = csvParts.rest;
+check("CSV: the time lines, written and the first value's time as time zero (interfaces.md, Section 37) (1 = yes)",
+      timeLinesOk(csvParts.time, true), 1, 0);
 check("CSV: a header and one row per value (rows)", csv.length - 2,
       A.ev("trend.traces.reduce((n, t) => n + t.ts.length, 0)"), 0);
 check("CSV: the header names the columns (1 = yes)", csv[0] === "time_utc,seconds,trace,value,unit" ? 1 : 0, 1, 0);
@@ -774,7 +796,7 @@ const rangeV = C.ev("trendAuto.get('dBV')");
 check("and its range holds the converted values, not the full-scale ones (1 = yes)",
       rangeV && rangeV.ymin <= -7.5 + 20 * Math.log10(K1 / Math.SQRT2) && rangeV.ymax >= 20 * Math.log10(K1 * xr) &&
       rangeV.ymin > -7.5 ? 1 : 0, 1, 0);
-const cCsv = C.ev("trendCsv()").split("\r\n");
+const cCsv = csvSplit(C.ev("trendCsv()")).rest;
 check("CSV in dBV: the header adds the full-scale value and the calibration (1 = yes)",
       cCsv[0] === "time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration" ? 1 : 0, 1, 0);
 const rmsRow = cCsv.find(r => r.includes('"Channel 1: rms"')).split(",");
@@ -965,7 +987,7 @@ check("alone on the plot, the V axis is the left one, labelled mV with the same 
       MV_TICKS.every(t => eTexts().includes(t)) ? 1 : 0, 1, 0);
 // a CSV row: time, seconds, the trace in words (quoted, it may hold commas), value, unit, and so on
 const csvRow = r => /^[^,]*,[^,]*,"(?:[^"]|"")*",([^,]*),([^,]*)/.exec(r);
-const eCsv = E.ev("trendCsv()").split("\r\n").slice(1, -1).map(csvRow);
+const eCsv = csvSplit(E.ev("trendCsv()")).rest.slice(1, -1).map(csvRow);
 const eLast = eCsv[eCsv.length - 1];
 check("CSV: the RMS value trace's last row is 0.00225 in V, not 2.25 in mV (V)",
       eLast && eLast[2] === "V" ? parseFloat(eLast[1]) : NaN, K1 * 0.0009, 1e-12);
@@ -977,7 +999,7 @@ check("full scale: the RMS value reads 0.0009 FS, no prefix (FS)",
       unitOf(eRmsV) === "FS" ? shown(eRmsV) : NaN, 0.0009, 0.00005);
 eTexts().length = 0;
 E.flush();
-const fsCsv = E.ev("trendCsv()").split("\r\n");
+const fsCsv = csvSplit(E.ev("trendCsv()")).rest;
 check("full scale: the axis reads FS and the CSV FS, with no prefix (1 = yes)",
       eTexts().includes("FS") && !eTexts().some(t => /^[kmµnp]FS$/.test(t)) &&
       fsCsv[0] === "time_utc,seconds,trace,value,unit" &&

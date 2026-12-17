@@ -26,6 +26,9 @@ void files_lockin_history_record(bool on);
 // when it holds none; seconds gets the length kept. Both with the gateway's lock held; release the view when done.
 struct LockinDiskView;
 bool files_lockin_disk_view(LockinDiskView* v, double* seconds);
+// The Unix time of the lock-in history's time zero, capture index 0 (interfaces.md, Section 37); false while unknown.
+// With the gateway's lock held.
+bool files_lockin_time_zero(double* t0);
 void files_lockin_disk_release();
 // The length of the lock-in history in seconds (filesweb.py, set_lockin_history): held within 10 to 3600 s in memory,
 // or within 10 s and 1000 h with the history on disk; NaN keeps the length (Python's _num with the history's own

@@ -34,6 +34,7 @@
 #include <string>
 #include <vector>
 
+#include "csv_time.h"
 #include "defaults.h"
 #include "fra.h"
 #include "generator.h"
@@ -702,6 +703,9 @@ static void service(yyjson_val* root) {
     std::u8string tu = tmp.u8string();
     impedance_set_folder(std::string(tu.begin(), tu.end()));
     impedance_set_clock(fixed_clock);
+    // the CSVs written at t0, their local times at -05:00 on any computer (interfaces.md, Section 37; the reference's
+    // texts carry these times: notes/framework/scripts_archive/csv_time/update_reference_data.py)
+    csv_time_set_for_check(fixed_clock, -300);
     gw_set_command_hook(command_hook);
     // the lock-in's settings as the lock-in part keeps them (gateway.py, self.lockin_cfg: the statistics window of
     // 30 s, every demodulator off), as the Python check's stand-in has them

@@ -27,6 +27,26 @@ function check(name, value, reference, tolerance) {
     if (!ok) failed.push(name); else passed++;
     console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
 }
+// A CSV's text split into its time lines (interfaces.md, Section 37) and the lines after them.
+function csvSplit(text) {
+    const lines = text.split("\r\n");
+    let k = 0;
+    while (k < lines.length && /^# (written|written_unix|time_zero|time_zero_unix): /.test(lines[k])) k++;
+    return {time: lines.slice(0, k), rest: lines.slice(k)};
+}
+// 1 when the time lines are "written" and "written_unix" (and, with a time zero, "time_zero" and "time_zero_unix"),
+// each ISO text a local time with its offset, to the millisecond, that reads back as its Unix seconds.
+function timeLinesOk(time, withZero) {
+    const keys = withZero ? ["written", "written_unix", "time_zero", "time_zero_unix"] : ["written", "written_unix"];
+    if (time.length !== keys.length) return 0;
+    for (let i = 0; i < keys.length; i += 2) {
+        if (!time[i].startsWith(`# ${keys[i]}: `) || !time[i + 1].startsWith(`# ${keys[i + 1]}: `)) return 0;
+        const iso = time[i].slice(`# ${keys[i]}: `.length), unix = time[i + 1].slice(`# ${keys[i + 1]}: `.length);
+        if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$/.test(iso) || !/^-?\d+\.\d{3}$/.test(unix)) return 0;
+        if (Math.abs(Date.parse(iso) / 1000 - Number(unix)) > 5e-4) return 0;
+    }
+    return 1;
+}
 const yes = (name, cond) => check(name + " (1 = yes)", cond ? 1 : 0, 1, 0);
 
 // ---- a small document: elements, markup and the selectors the script uses ------------------------------------------
@@ -208,7 +228,7 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8");
-const scripts = ["display.js", "plot.js", "replies.js", "units.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const scripts = ["display.js", "plot.js", "replies.js", "units.js", "csvtime.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 const sweepsJs = scripts.find(([f]) => f === "sweeps.js")[1];
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
@@ -626,7 +646,8 @@ yes("  the readings in dBu: the compression point at the generator and the input
 
 console.log("the CSV");
 P.click("sw-export");
-const csv = P.blobs.at(-1).text.split("\r\n");
+const csvParts = csvSplit(P.blobs.at(-1).text), csv = csvParts.rest;
+check("Save CSV: the time lines, written (interfaces.md, Section 37) (1 = yes)", timeLinesOk(csvParts.time, false), 1, 0);
 yes("Save CSV: the points' heading with the harmonics 2 to 10 and the dBu columns and the calibration",
     csv[0].startsWith("index,outer,level_dbfs,freq_hz,tone_low_hz,tone_high_hz,input_dbfs,gain_db,phase_deg,thdn_db") &&
     csv[0].includes("hd2_dbc") && csv[0].includes("hd10_dbc") && csv[0].includes("level_dbu") &&

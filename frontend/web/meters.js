@@ -1528,7 +1528,10 @@ function trendCsv() {
     const physical = CalUnits.system() !== "fs";
     const cal = physical ? `,"${CalUnits.describe().replace(/"/g, '""')}"` : "";
     const convOf = new Map(trend.traces.map(t => [t, converter(t.unit, t.ch, t.reading)]));
-    const rows = ["time_utc,seconds,trace,value,unit" + (physical ? ",value_fs,unit_fs,calibration" : "")];
+    // the time lines before the header as the gateway's log writes them (meters_log.cpp, mlog_write_csv;
+    // interfaces.md, Section 37): written, and the first value's time as the seconds column's zero
+    const rows = [...CsvTime.header(CsvTime.now(), all.length ? first : NaN),
+                  "time_utc,seconds,trace,value,unit" + (physical ? ",value_fs,unit_fs,calibration" : "")];
     for (const [t, tr, v] of all) {
         rows.push(`${new Date(t * 1000).toISOString()},${(t - first).toFixed(3)},"${longTitle(tr)}",` +
                   `${v === null ? "" : convOf.get(tr)(v)},${unitLabel(tr.unit, tr.ch, tr.reading)}` +

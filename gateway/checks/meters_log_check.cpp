@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "csv_time.h"
 #include "meters_log.h"
 
 namespace fs = std::filesystem;
@@ -55,18 +56,24 @@ static std::string meters_msg(double r, double p, double c, double l) {
                   r, p, c, lv.c_str());
     return buf;
 }
+// The CSV's rows from its column header on; its time lines (interfaces.md, Section 37), "# " taken off, go to
+// g_time_lines. The file is written at kWritten, with the UTC offset fixed at -05:00 in main.
+static constexpr double kWritten = 1765900000.25;  // 2025-12-16T15:46:40.250Z
+static std::vector<std::string> g_time_lines;
 static std::vector<std::string> csv_lines(MetersLog* h, const std::map<std::string, MlogConversion>* conv = nullptr,
                                           const std::string& cal = "") {
     MlogView v;
     std::vector<std::string> out;
+    g_time_lines.clear();
     if (!mlog_view(h, &v)) return out;
     std::string all;
-    mlog_write_csv(v, conv, cal, [&](const std::string& s) { all += s; return true; });
+    mlog_write_csv(v, conv, cal, kWritten, [&](const std::string& s) { all += s; return true; });
     mlog_release(h);
     std::istringstream in(all);
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        out.push_back(line);
+        if (line.rfind("# ", 0) == 0) g_time_lines.push_back(line.substr(2));
+        else out.push_back(line);
     }
     return out;
 }
@@ -79,6 +86,7 @@ static int seg_files(const fs::path& dir) {
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    csv_time_set_for_check(nullptr, -300);  // the CSV's local times at -05:00 on any computer
     const fs::path base = fs::temp_directory_path() / ("scm-meters-log-check-" + std::to_string(std::rand()));
     fs::create_directories(base);
     const std::string folder = base.string();
@@ -188,6 +196,13 @@ int main() {
                "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: rms\",-3.0102999566398116,dBFS");
     check_text("third row, the readout's", rows.size() > 3 ? rows[3] : "",
                "2025-12-13T00:00:00.100Z,0.100,\"Channel 1: peak_freq\",997.5,Hz");
+    std::printf("the time lines before the header (interfaces.md, Section 37), local time at -05:00\n");
+    check("time lines: written and time zero, two forms each", static_cast<double>(g_time_lines.size()), 4, 0);
+    const auto line = [](size_t i) { return i < g_time_lines.size() ? g_time_lines[i] : std::string(); };
+    check_text("written", line(0), "written: 2025-12-16T10:46:40.250-05:00");
+    check_text("written_unix", line(1), "written_unix: 1765900000.250");
+    check_text("time zero: the first value's time, seconds = 0", line(2), "time_zero: 2025-12-12T19:00:00.000-05:00");
+    check_text("time_zero_unix", line(3), "time_zero_unix: 1765584000.000");
     std::printf("a page closed: its traces leave\n");
     mlog_page_closed(&h, 2);
     check("traces logged now", static_cast<double>(mlog_traces_now(&h)), 2, 0);

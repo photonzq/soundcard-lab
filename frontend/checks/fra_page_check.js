@@ -33,6 +33,26 @@ function checkText(name, value, reference) {
     if (!ok) failed.push(name);
     console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value "${value}", reference "${reference}"`);
 }
+// A CSV's text split into its time lines (interfaces.md, Section 37) and the lines after them.
+function csvSplit(text) {
+    const lines = text.split("\r\n");
+    let k = 0;
+    while (k < lines.length && /^# (written|written_unix|time_zero|time_zero_unix): /.test(lines[k])) k++;
+    return {time: lines.slice(0, k), rest: lines.slice(k)};
+}
+// 1 when the time lines are "written" and "written_unix" (and, with a time zero, "time_zero" and "time_zero_unix"),
+// each ISO text a local time with its offset, to the millisecond, that reads back as its Unix seconds.
+function timeLinesOk(time, withZero) {
+    const keys = withZero ? ["written", "written_unix", "time_zero", "time_zero_unix"] : ["written", "written_unix"];
+    if (time.length !== keys.length) return 0;
+    for (let i = 0; i < keys.length; i += 2) {
+        if (!time[i].startsWith(`# ${keys[i]}: `) || !time[i + 1].startsWith(`# ${keys[i + 1]}: `)) return 0;
+        const iso = time[i].slice(`# ${keys[i]}: `.length), unix = time[i + 1].slice(`# ${keys[i + 1]}: `.length);
+        if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$/.test(iso) || !/^-?\d+\.\d{3}$/.test(unix)) return 0;
+        if (Math.abs(Date.parse(iso) / 1000 - Number(unix)) > 5e-4) return 0;
+    }
+    return 1;
+}
 
 function mockContext() {
     const texts = [];  // what fillText wrote (the marks of the sweep's harmonics in the impulse plot)
@@ -181,7 +201,7 @@ const sandbox = {
     fetch: async () => ({ok: false}),
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "replies.js", "units.js", "fra_math.js", "fra_history.js", "fra.js"])
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
@@ -769,7 +789,9 @@ process.exitCode = failed.length ? 1 : 0;
         sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
         sandbox.URL = {createObjectURL: b => { blob = b; return "blob:harmonics"; }, revokeObjectURL() {}};
         $("dist-csv").click();
-        const lines = blob ? blob.text.split("\r\n") : [];
+        const parts = blob ? csvSplit(blob.text) : {time: [], rest: []}, lines = parts.rest;
+        check("the CSV's time lines: written, ISO and Unix (interfaces.md, Section 37) (1 = yes)",
+              timeLinesOk(parts.time, false), 1, 0);
         checkText("the CSV's header", lines[0] || "", "frequency_hz,thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc,hd5_dbc," +
                   "thd_noise_dbc,hd2_noise_dbc,hd3_noise_dbc,hd4_noise_dbc,hd5_noise_dbc");
         checkText("  its first row, empty where not read", lines[1] || "", "100,-40,-41,-46,,,-50,-55,-52,,");
@@ -857,7 +879,7 @@ process.exitCode = failed.length ? 1 : 0;
         sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
         sandbox.URL = {createObjectURL: b => { roomBlob = b; return "blob:room"; }, revokeObjectURL() {}};
         $("room-csv").click();
-        const rlines = roomBlob ? roomBlob.text.split("\r\n") : [];
+        const rlines = roomBlob ? csvSplit(roomBlob.text).rest : [];
         checkText("  room CSV header", rlines[0] || "",
                   "band,centre_hz,low_hz,high_hz,edt_s,t20_s,t30_s,r_edt,r_t20,r_t30,curvature_pct,c50_db,c80_db,d50,ts_ms,inr_db,crossing_ms,note");
         check("  room CSV row count (header + 3 bands + trailing CRLF = 5)", rlines.length, 5, 0);
@@ -1117,11 +1139,11 @@ process.exitCode = failed.length ? 1 : 0;
         sandbox.URL = {createObjectURL: b => { blob = b; return "blob:fra"; }, revokeObjectURL() {}};
         $("hist-save").dispatch("click");
         checkText("Save: run 22's CSV, named by its number", made.at(-1)?.download || "", `fra-${n22}.csv`);
-        checkText("Save: its header", blob ? blob.text.split("\r\n")[0] : "", "frequency_hz,gain_db,phase_deg");
+        checkText("Save: its header", blob ? csvSplit(blob.text).rest[0] : "", "frequency_hz,gain_db,phase_deg");
         check("Save norm. on: a reference, and another measurement picked last (1 = enabled)",
               $("hist-save-rel").disabled ? 0 : 1, 1, 0);
         $("hist-save-rel").dispatch("click");
-        const lines = blob ? blob.text.split("\r\n") : [];
+        const lines = blob ? csvSplit(blob.text).rest : [];
         checkText("Save norm.: its name names both measurements", made.at(-1)?.download || "", `fra-${n22}-re-${n21}.csv`);
         checkText("Save norm.: its header", lines[0] || "", "frequency_hz,gain_db_re_ref,gain_ratio_re_ref,phase_deg_re_ref");
         checkText("Save norm.: the 1 kHz line (1 dB, 10^(1/20), -5 degrees)", lines[3] || "", `1000,1,${10 ** (1 / 20)},-5`);

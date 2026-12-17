@@ -126,8 +126,10 @@ void mlog_release(MetersLog* h);
 // The CSV of a view, as the Meters page's Save CSV wrote it (meters.js, trendCsv): the header, then a row per value in
 // time order: the time in UTC, the seconds from the first value, the trace's title, the value and its unit. With
 // conversions (a page under physical units), the value and unit converted and three more columns: the value in
-// full-scale terms, its unit and `calibration`. False if a file could not be read or the sink refused.
+// full-scale terms, its unit and `calibration`. False if a file could not be read or the sink refused. Before the header,
+// the time lines of interfaces.md, Section 37: `written` (Unix seconds) and, when the view holds a value, the time zero
+// of the seconds column, its first value's time.
 bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversion>* conv, const std::string& calibration,
-                    const std::function<bool(const std::string&)>& sink);
+                    double written, const std::function<bool(const std::string&)>& sink);
 // A number as JavaScript's String(x) writes it (the shortest digits that read back, ECMAScript Number::toString).
 std::string mlog_js_number(double x);

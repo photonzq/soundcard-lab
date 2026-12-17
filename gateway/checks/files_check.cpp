@@ -29,6 +29,7 @@
 
 #include "calexport.h"
 #include "civetweb.h"
+#include "csv_time.h"
 #include "files.h"
 #include "files_data.h"
 #include "fra.h"
@@ -1411,18 +1412,22 @@ static void check_meters_log(int port) {
     check_int("  file name (1 = meters-trend-....csv)",
               r.attachment.starts_with("attachment; filename=\"meters-trend-") && r.attachment.ends_with(".csv\""), 1);
     const std::string row0 = "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: RMS\",-3.0102999566398116,dBFS\r\n";
-    check_text("  header and first row, as the page's Save CSV wrote them",
-               r.body.substr(0, std::min(r.body.size(), std::string("time_utc,seconds,trace,value,unit\r\n").size() + row0.size())),
-               "time_utc,seconds,trace,value,unit\r\n" + row0);
+    // the time lines first (interfaces.md, Section 37): written at the check's t0, time zero the first value's time,
+    // local times at -05:00 (references: Python's datetime)
+    const std::string times = "# written: 2025-12-10T15:53:20.750-05:00\r\n# written_unix: 1765400000.750\r\n"
+                              "# time_zero: 2025-12-12T19:00:00.000-05:00\r\n# time_zero_unix: 1765584000.000\r\n";
+    const std::string head = times + "time_utc,seconds,trace,value,unit\r\n" + row0;
+    check_text("  time lines, header and first row, as the page's Save CSV wrote them",
+               r.body.substr(0, std::min(r.body.size(), head.size())), head);
     // converted: the page under dBV sends each trace's conversion and the calibration
     r = http(port, "GET", "/api/trace/meters_log.csv?conv=%5B%7B%22key%22%3A%22rms%7C0%7CdBFS%22%2C%22unit%22%3A%22dBV%22"
                           "%2C%22a%22%3A1%2C%22b%22%3A-3%2C%22exp%22%3Afalse%7D%5D&cal=bench%2C%20dBV");
     check_text("  converted for dBV, with the full-scale columns",
-               r.body.substr(0, std::min<size_t>(r.body.size(), 153)),
-               std::string("time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration\r\n"
-                           "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: RMS\",-6.010299956639812,dBV,"
-                           "-3.0102999566398116,dBFS,\"bench, dBV\"\r\n")
-                   .substr(0, 153));
+               r.body.substr(0, std::min<size_t>(r.body.size(), times.size() + 153)),
+               times + std::string("time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration\r\n"
+                                   "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: RMS\",-6.010299956639812,dBV,"
+                                   "-3.0102999566398116,dBFS,\"bench, dBV\"\r\n")
+                           .substr(0, 153));
     gw_page_closed(4);
     gw_lock();
     const size_t now_traces = mlog_traces_now(meters_log());
@@ -1499,6 +1504,9 @@ int main() {
     files_set_check_texts({&readout, &fra_result, &fra_gated, &state});
     g_t0 = num(get(sn, "t0"));
     files_set_clock_for_check(fixed_clock);
+    // every CSV written at t0, its local times at -05:00 on any computer (interfaces.md, Section 37; the reference's
+    // texts carry these times: notes/framework/scripts_archive/csv_time/update_reference_data.py)
+    csv_time_set_for_check(fixed_clock, -300);
 
     check_int("the Files page is served: HTTP status", http(port, "GET", "/files").status, 200);
     const Reply unknown = http(port, "GET", "/api/trace/secret.csv");
@@ -1568,6 +1576,7 @@ int main() {
 
     files_set_check_texts({nullptr, nullptr, nullptr, nullptr});
     files_set_clock_for_check(nullptr);
+    csv_time_set_for_check(nullptr, kCsvTimeLocalOffset);
     server_stop();
     fs::remove_all(tmp, ec);
     yyjson_doc_free(traces_doc);

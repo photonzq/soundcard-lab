@@ -160,7 +160,7 @@
      }
     }
    },
-   "csv": "# Scope; physical units from the calibration bench\n# unit: FS; _Pa in Pa; _V in V\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\ntime_s,ch1,ch2,ch3,ch1_V,ch1_Pa,ch3_V\n-0.001,0.5,0.1,1.0,1.0,14.142135623730953,0.5\n-0.0009791666666666666,-0.25,0.1,0.0,-0.5,-7.071067811865476,0.0\n-0.0009583333333333334,0.1,-0.3,-1.0,0.2,2.8284271247461907,-0.5\n-0.0009375,,0.7,0.25,,,0.125\n"
+   "csv": "# Scope; physical units from the calibration bench\n# unit: FS; _Pa in Pa; _V in V\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,ch1,ch2,ch3,ch1_V,ch1_Pa,ch3_V\n-0.001,0.5,0.1,1.0,1.0,14.142135623730953,0.5\n-0.0009791666666666666,-0.25,0.1,0.0,-0.5,-7.071067811865476,0.0\n-0.0009583333333333334,0.1,-0.3,-1.0,0.2,2.8284271247461907,-0.5\n-0.0009375,,0.7,0.25,,,0.125\n"
   },
   {
    "key": "out_scope",
@@ -222,7 +222,7 @@
      }
     }
    },
-   "csv": "# Scope; physical units from the calibration bench\n# unit: FS; _V in V\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\ntime_s,out1,out2,out1_V\n-0.001,0.5,0.1,0.75\n-0.0009791666666666666,-0.25,0.1,-0.375\n-0.0009583333333333334,0.1,-0.3,0.15000000000000002\n-0.0009375,,0.7,\n"
+   "csv": "# Scope; physical units from the calibration bench\n# unit: FS; _V in V\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,out1,out2,out1_V\n-0.001,0.5,0.1,0.75\n-0.0009791666666666666,-0.25,0.1,-0.375\n-0.0009583333333333334,0.1,-0.3,0.15000000000000002\n-0.0009375,,0.7,\n"
   },
   {
    "key": "spectrum",
@@ -294,7 +294,7 @@
      }
     }
    },
-   "csv": "# Spectrum; physical units from the calibration bench\n# unit: dBFS; _dBSPL in dB SPL; _dBV in dBV, _dBu in dBu\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nfrequency_hz,ch1,ch2,cross,ch1_dBV,ch1_dBu,ch1_dBSPL\n0.0,-20.0,-40.0,-10.0,-16.989700043360187,-14.771212547196624,100.0\n1000.0,-300.0,-40.0,-11.0,-300.0,-300.0,-300.0\n2000.0,-299.5,-300.0,-12.0,-300.0,-300.0,-300.0\n3000.0,,-1.0,-13.0,,,\n4000.0,3.0,0.0,-14.0,6.010299956639812,8.228787452803374,123.0\n"
+   "csv": "# Spectrum; physical units from the calibration bench\n# unit: dBFS; _dBSPL in dB SPL; _dBV in dBV, _dBu in dBu\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,ch1,ch2,cross,ch1_dBV,ch1_dBu,ch1_dBSPL\n0.0,-20.0,-40.0,-10.0,-16.989700043360187,-14.771212547196624,100.0\n1000.0,-300.0,-40.0,-11.0,-300.0,-300.0,-300.0\n2000.0,-299.5,-300.0,-12.0,-300.0,-300.0,-300.0\n3000.0,,-1.0,-13.0,,,\n4000.0,3.0,0.0,-14.0,6.010299956639812,8.228787452803374,123.0\n"
   },
   {
    "key": "out_spectrum",
@@ -358,7 +358,7 @@
      }
     }
    },
-   "csv": "# Spectrum; physical units from the calibration bench\n# unit: dBFS; _dBV in dBV, _dBu in dBu\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nfrequency_hz,out1,out2,out1_dBV,out1_dBu\n0.0,-20.0,-40.0,-19.48847477552619,-17.269987279362624\n1000.0,-300.0,-40.0,-300.0,-300.0\n2000.0,-299.5,-300.0,-300.0,-300.0\n3000.0,,-1.0,,\n4000.0,3.0,0.0,3.511525224473812,5.730012720637376\n"
+   "csv": "# Spectrum; physical units from the calibration bench\n# unit: dBFS; _dBV in dBV, _dBu in dBu\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,out1,out2,out1_dBV,out1_dBu\n0.0,-20.0,-40.0,-19.48847477552619,-17.269987279362624\n1000.0,-300.0,-40.0,-300.0,-300.0\n2000.0,-299.5,-300.0,-300.0,-300.0\n3000.0,,-1.0,,\n4000.0,3.0,0.0,3.511525224473812,5.730012720637376\n"
   },
   {
    "key": "measurements",
@@ -564,7 +564,7 @@
      }
     }
    },
-   "csv": "# Measurements; physical units from the calibration bench\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\nrms (V),0.5,,1.0\nrms (Pa),7.071067811865476,,\nfundamental level (dBV),-2.9897000433601884,,-15.530899869919436\nfundamental level (dBu),-0.7712125471966251,,-13.312412373755873\nfundamental level (dB SPL),114.0,,\nL_AF (dBV),-2.9897000433601884,,\nL_AF (dBu),-0.7712125471966251,,\nL_AF (dB SPL),114.0,,\nnoise density (dBV/sqrt(Hz)),-136.9897000433602,,-159.03089986991944\nnoise density (dBu/sqrt(Hz)),-134.77121254719663,,-156.81241237375588\nnoise density (dB SPL/sqrt(Hz)),-20.0,,\nDC (V),,,-0.05\n"
+   "csv": "# Measurements; physical units from the calibration bench\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\nrms (V),0.5,,1.0\nrms (Pa),7.071067811865476,,\nfundamental level (dBV),-2.9897000433601884,,-15.530899869919436\nfundamental level (dBu),-0.7712125471966251,,-13.312412373755873\nfundamental level (dB SPL),114.0,,\nL_AF (dBV),-2.9897000433601884,,\nL_AF (dBu),-0.7712125471966251,,\nL_AF (dB SPL),114.0,,\nnoise density (dBV/sqrt(Hz)),-136.9897000433602,,-159.03089986991944\nnoise density (dBu/sqrt(Hz)),-134.77121254719663,,-156.81241237375588\nnoise density (dB SPL/sqrt(Hz)),-20.0,,\nDC (V),,,-0.05\n"
   },
   {
    "key": "meters",
@@ -720,7 +720,7 @@
      }
     }
    },
-   "csv": "# Meters; physical units from the calibration bench\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nrms (V),0.5,,1.0\nrms (Pa),7.071067811865476,,\nfundamental level (dBV),-2.9897000433601884,,-15.530899869919436\nfundamental level (dBu),-0.7712125471966251,,-13.312412373755873\nfundamental level (dB SPL),114.0,,\nL_AF (dBV),-2.9897000433601884,,\nL_AF (dBu),-0.7712125471966251,,\nL_AF (dB SPL),114.0,,\nnoise density (dBV/sqrt(Hz)),-136.9897000433602,,-159.03089986991944\nnoise density (dBu/sqrt(Hz)),-134.77121254719663,,-156.81241237375588\nnoise density (dB SPL/sqrt(Hz)),-20.0,,\n"
+   "csv": "# Meters; physical units from the calibration bench\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nrms (V),0.5,,1.0\nrms (Pa),7.071067811865476,,\nfundamental level (dBV),-2.9897000433601884,,-15.530899869919436\nfundamental level (dBu),-0.7712125471966251,,-13.312412373755873\nfundamental level (dB SPL),114.0,,\nL_AF (dBV),-2.9897000433601884,,\nL_AF (dBu),-0.7712125471966251,,\nL_AF (dB SPL),114.0,,\nnoise density (dBV/sqrt(Hz)),-136.9897000433602,,-159.03089986991944\nnoise density (dBu/sqrt(Hz)),-134.77121254719663,,-156.81241237375588\nnoise density (dB SPL/sqrt(Hz)),-20.0,,\n"
   },
   {
    "key": "fra",
@@ -823,7 +823,7 @@
      }
     }
    },
-   "csv": "# FRA; physical units from the calibration bench\n# unit: _pa_per_v_db in dB re 1 Pa/V; _v_db in dB re 1 V/V\n# info: {\"run\": 7, \"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nfrequency_hz,gain_db,phase_deg,unused_db,gain_v_db,gain_pa_per_v_db\n1000.0,-1.0,10.0,,1.4987747321659985,24.509074688805814\n2000.0,,,,,\n3000.0,0.5,1.0,,2.9987747321659985,26.009074688805814\n"
+   "csv": "# FRA; physical units from the calibration bench\n# unit: _pa_per_v_db in dB re 1 Pa/V; _v_db in dB re 1 V/V\n# info: {\"run\": 7, \"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db,phase_deg,unused_db,gain_v_db,gain_pa_per_v_db\n1000.0,-1.0,10.0,,1.4987747321659985,24.509074688805814\n2000.0,,,,,\n3000.0,0.5,1.0,,2.9987747321659985,26.009074688805814\n"
   },
   {
    "key": "fra",
@@ -927,7 +927,7 @@
      }
     }
    },
-   "csv": "# FRA; physical units from the calibration bench\n# unit: _v_db in dB re 1 V/V\n# info: {\"output\": 0, \"response\": 0, \"reference\": 2, \"normalized\": false, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nfrequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence,h1_v_db,h2_v_db\n1000.0,0.0,0.0,-0.5,1.0,0.99,12.041199826559248,11.541199826559248\n2000.0,,,0.25,,0.5,,12.291199826559248\n"
+   "csv": "# FRA; physical units from the calibration bench\n# unit: _v_db in dB re 1 V/V\n# info: {\"output\": 0, \"response\": 0, \"reference\": 2, \"normalized\": false, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence,h1_v_db,h2_v_db\n1000.0,0.0,0.0,-0.5,1.0,0.99,12.041199826559248,11.541199826559248\n2000.0,,,0.25,,0.5,,12.291199826559248\n"
   },
   {
    "key": "fra",
@@ -988,7 +988,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": true, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nfrequency_hz,relative_gain_db\n1000.0,0.0\n"
+   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": true, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,relative_gain_db\n1000.0,0.0\n"
   },
   {
    "key": "fra",
@@ -1049,7 +1049,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"output\": 1, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nfrequency_hz,gain_db\n1000.0,-3.0\n"
+   "csv": "# FRA\n# unit: \n# info: {\"output\": 1, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db\n1000.0,-3.0\n"
   },
   {
    "key": "fra_gated",
@@ -1135,7 +1135,7 @@
      }
     }
    },
-   "csv": "# Gated; physical units from the calibration bench\n# unit: gain_v_db in dB re 1 V/V\n# info: {\"run\": 8, \"output\": 0, \"response\": 0, \"reference\": -1, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nfrequency_hz,gain_db,phase_deg,unwrapped_phase_deg,gain_v_db\n2500.0,-6.5,10.0,10.0,-4.001225267834002\n5000.0,,,,\n"
+   "csv": "# Gated; physical units from the calibration bench\n# unit: gain_v_db in dB re 1 V/V\n# info: {\"run\": 8, \"output\": 0, \"response\": 0, \"reference\": -1, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db,phase_deg,unwrapped_phase_deg,gain_v_db\n2500.0,-6.5,10.0,10.0,-4.001225267834002\n5000.0,,,,\n"
   },
   {
    "key": "fra_gated",
@@ -1193,7 +1193,7 @@
      }
     }
    },
-   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nfrequency_hz,gain_db\n2500.0,-6.5\n"
+   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db\n2500.0,-6.5\n"
   },
   {
    "key": "fra_impulse",
@@ -1251,7 +1251,7 @@
      }
     }
    },
-   "csv": "# Impulse; physical units from the calibration bench\n# unit: FS; _v_per_v in V/V\n# info: {\"run\": 8, \"output\": 0, \"response\": 2, \"reference\": 0, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\ntime_s,impulse,impulse_v_per_v\n-0.0001,0.5,0.125\n-7.916666666666668e-05,-0.35,-0.0875\n-5.833333333333334e-05,0.245,0.06125\n-3.7500000000000003e-05,0.0,0.0\n"
+   "csv": "# Impulse; physical units from the calibration bench\n# unit: FS; _v_per_v in V/V\n# info: {\"run\": 8, \"output\": 0, \"response\": 2, \"reference\": 0, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,impulse,impulse_v_per_v\n-0.0001,0.5,0.125\n-7.916666666666668e-05,-0.35,-0.0875\n-5.833333333333334e-05,0.245,0.06125\n-3.7500000000000003e-05,0.0,0.0\n"
   },
   {
    "key": "lockin",
@@ -1417,7 +1417,7 @@
      }
     }
    },
-   "csv": "# Lock-in; physical units from the calibration bench\n# unit: FS rms, rad; x_v, y_v, r_v in V rms; phase_v_rad with the factor's phase\n# info: {\"rate\": 100.0, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nenabled,x,y,r,phase,poles,x_v,y_v,r_v,phase_v_rad\n1.0,0.1,0.0,0.1,0.0,4.0,0.17320508075688776,0.09999999999999999,0.2,0.5235987755982988\n0.0,0.2,0.1,0.2236,0.4636,4.0,,,,\n1.0,0.3,-0.2,0.36,-0.588,2.0,0.09999999999999999,-0.175,0.20155644370746373,-1.051647609000806\n1.0,,0.1,,,1.0,,,,\n"
+   "csv": "# Lock-in; physical units from the calibration bench\n# unit: FS rms, rad; x_v, y_v, r_v in V rms; phase_v_rad with the factor's phase\n# info: {\"rate\": 100.0, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nenabled,x,y,r,phase,poles,x_v,y_v,r_v,phase_v_rad\n1.0,0.1,0.0,0.1,0.0,4.0,0.17320508075688776,0.09999999999999999,0.2,0.5235987755982988\n0.0,0.2,0.1,0.2236,0.4636,4.0,,,,\n1.0,0.3,-0.2,0.36,-0.588,2.0,0.09999999999999999,-0.175,0.20155644370746373,-1.051647609000806\n1.0,,0.1,,,1.0,,,,\n"
   },
   {
    "key": "lockin_stream",
@@ -1507,7 +1507,7 @@
      }
     }
    },
-   "csv": "# History; physical units from the calibration bench\n# unit: FS rms; _V in V rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\ntime_s,X1,Y1,X3,Y3,X2,Y2,X1_V,Y1_V,X3_V,Y3_V\n3.0,0.10000000149011612,0.0,1.0,-1.0,0.699999988079071,0.10000000149011612,0.17320508333784457,0.1000000014901161,0.25,-0.75\n3.01,0.20000000298023224,-0.10000000149011612,2.0,0.5,0.800000011920929,0.10000000149011612,0.44641016816580525,0.026794919642387643,1.125,-0.25\n3.05,0.30000001192092896,0.05000000074505806,3.0,0.25,0.8999999761581421,0.10000000149011612,0.4696152621732598,0.3866025535898512,1.5625,-0.625\n"
+   "csv": "# History; physical units from the calibration bench\n# unit: FS rms; _V in V rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,X1,Y1,X3,Y3,X2,Y2,X1_V,Y1_V,X3_V,Y3_V\n3.0,0.10000000149011612,0.0,1.0,-1.0,0.699999988079071,0.10000000149011612,0.17320508333784457,0.1000000014901161,0.25,-0.75\n3.01,0.20000000298023224,-0.10000000149011612,2.0,0.5,0.800000011920929,0.10000000149011612,0.44641016816580525,0.026794919642387643,1.125,-0.25\n3.05,0.30000001192092896,0.05000000074505806,3.0,0.25,0.8999999761581421,0.10000000149011612,0.4696152621732598,0.3866025535898512,1.5625,-0.625\n"
   },
   {
    "key": "impedance",
@@ -1575,7 +1575,7 @@
      }
     }
    },
-   "csv": "# Impedance\n# unit: \n# info: {\"mode\": \"series\", \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}}\nfrequency_hz,re_ohm\n100.0,8.0\n1000.0,8.5\n"
+   "csv": "# Impedance\n# unit: \n# info: {\"mode\": \"series\", \"calibration\": {\"name\": \"bench\", \"f_cal_hz\": 1000.0, \"volume_ok\": false, \"volume_message\": \"Windows' volume differs\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": 2.0, \"fs_spl_db\": 120.0}, \"1\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}, \"2\": {\"k_v_per_fs\": 0.5, \"fs_spl_db\": null}}, \"outputs\": {\"0\": {\"k_v_per_fs\": 1.5}, \"1\": {\"k_v_per_fs\": 0.0}}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,re_ohm\n100.0,8.0\n1000.0,8.5\n"
   },
   {
    "key": "scope",
@@ -1629,7 +1629,7 @@
      }
     }
    },
-   "csv": "# Scope; physical units from the calibration (unsaved)\n# unit: FS; _Pa in Pa; _V in V\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\ntime_s,ch1,ch2,ch3,ch2_V,ch2_Pa\n-0.001,0.5,0.1,1.0,0.025,0.14175715661678837\n-0.0009791666666666666,-0.25,0.1,0.0,0.025,0.14175715661678837\n-0.0009583333333333334,0.1,-0.3,-1.0,-0.075,-0.42527146985036507\n-0.0009375,,0.7,0.25,0.175,0.9923000963175185\n"
+   "csv": "# Scope; physical units from the calibration (unsaved)\n# unit: FS; _Pa in Pa; _V in V\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,ch1,ch2,ch3,ch2_V,ch2_Pa\n-0.001,0.5,0.1,1.0,0.025,0.14175715661678837\n-0.0009791666666666666,-0.25,0.1,0.0,0.025,0.14175715661678837\n-0.0009583333333333334,0.1,-0.3,-1.0,-0.075,-0.42527146985036507\n-0.0009375,,0.7,0.25,0.175,0.9923000963175185\n"
   },
   {
    "key": "out_scope",
@@ -1676,7 +1676,7 @@
      }
     }
    },
-   "csv": "# Scope\n# unit: FS\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\ntime_s,out1,out2\n-0.001,0.5,0.1\n-0.0009791666666666666,-0.25,0.1\n-0.0009583333333333334,0.1,-0.3\n-0.0009375,,0.7\n"
+   "csv": "# Scope\n# unit: FS\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,out1,out2\n-0.001,0.5,0.1\n-0.0009791666666666666,-0.25,0.1\n-0.0009583333333333334,0.1,-0.3\n-0.0009375,,0.7\n"
   },
   {
    "key": "spectrum",
@@ -1733,7 +1733,7 @@
      }
     }
    },
-   "csv": "# Spectrum; physical units from the calibration (unsaved)\n# unit: dBFS; _dBSPL in dB SPL; _dBV in dBV, _dBu in dBu\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nfrequency_hz,ch1,ch2,cross,ch2_dBV,ch2_dBu,ch2_dBSPL\n0.0,-20.0,-40.0,-10.0,-55.05149978319906,-52.8330122870355,54.0\n1000.0,-300.0,-40.0,-11.0,-55.05149978319906,-52.8330122870355,54.0\n2000.0,-299.5,-300.0,-12.0,-300.0,-300.0,-300.0\n3000.0,,-1.0,-13.0,-16.051499783199063,-13.8330122870355,93.0\n4000.0,3.0,0.0,-14.0,-15.051499783199061,-12.833012287035498,94.0\n"
+   "csv": "# Spectrum; physical units from the calibration (unsaved)\n# unit: dBFS; _dBSPL in dB SPL; _dBV in dBV, _dBu in dBu\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,ch1,ch2,cross,ch2_dBV,ch2_dBu,ch2_dBSPL\n0.0,-20.0,-40.0,-10.0,-55.05149978319906,-52.8330122870355,54.0\n1000.0,-300.0,-40.0,-11.0,-55.05149978319906,-52.8330122870355,54.0\n2000.0,-299.5,-300.0,-12.0,-300.0,-300.0,-300.0\n3000.0,,-1.0,-13.0,-16.051499783199063,-13.8330122870355,93.0\n4000.0,3.0,0.0,-14.0,-15.051499783199061,-12.833012287035498,94.0\n"
   },
   {
    "key": "out_spectrum",
@@ -1782,7 +1782,7 @@
      }
     }
    },
-   "csv": "# Spectrum\n# unit: dBFS\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nfrequency_hz,out1,out2\n0.0,-20.0,-40.0\n1000.0,-300.0,-40.0\n2000.0,-299.5,-300.0\n3000.0,,-1.0\n4000.0,3.0,0.0\n"
+   "csv": "# Spectrum\n# unit: dBFS\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,out1,out2\n0.0,-20.0,-40.0\n1000.0,-300.0,-40.0\n2000.0,-299.5,-300.0\n3000.0,,-1.0\n4000.0,3.0,0.0\n"
   },
   {
    "key": "measurements",
@@ -1973,7 +1973,7 @@
      }
     }
    },
-   "csv": "# Measurements; physical units from the calibration (unsaved)\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\nrms (V),,0.125,\nrms (Pa),,0.7087857830839418,\nL_AF (dBV),,-22.051499783199063,\nL_AF (dBu),,-19.8330122870355,\nL_AF (dB SPL),,87.0,\nnoise density (dBV/sqrt(Hz)),,,\nnoise density (dBu/sqrt(Hz)),,,\nnoise density (dB SPL/sqrt(Hz)),,,\nDC (V),,0.025,\nDC (Pa),,0.14175715661678837,\n"
+   "csv": "# Measurements; physical units from the calibration (unsaved)\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\nrms (V),,0.125,\nrms (Pa),,0.7087857830839418,\nL_AF (dBV),,-22.051499783199063,\nL_AF (dBu),,-19.8330122870355,\nL_AF (dB SPL),,87.0,\nnoise density (dBV/sqrt(Hz)),,,\nnoise density (dBu/sqrt(Hz)),,,\nnoise density (dB SPL/sqrt(Hz)),,,\nDC (V),,0.025,\nDC (Pa),,0.14175715661678837,\n"
   },
   {
    "key": "meters",
@@ -2114,7 +2114,7 @@
      }
     }
    },
-   "csv": "# Meters; physical units from the calibration (unsaved)\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nrms (V),,0.125,\nrms (Pa),,0.7087857830839418,\nL_AF (dBV),,-22.051499783199063,\nL_AF (dBu),,-19.8330122870355,\nL_AF (dB SPL),,87.0,\nnoise density (dBV/sqrt(Hz)),,,\nnoise density (dBu/sqrt(Hz)),,,\nnoise density (dB SPL/sqrt(Hz)),,,\n"
+   "csv": "# Meters; physical units from the calibration (unsaved)\n# unit: rows in V, Pa, dBV, dBu, dB SPL as named\n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nrms (V),,0.125,\nrms (Pa),,0.7087857830839418,\nL_AF (dBV),,-22.051499783199063,\nL_AF (dBu),,-19.8330122870355,\nL_AF (dB SPL),,87.0,\nnoise density (dBV/sqrt(Hz)),,,\nnoise density (dBu/sqrt(Hz)),,,\nnoise density (dB SPL/sqrt(Hz)),,,\n"
   },
   {
    "key": "fra",
@@ -2202,7 +2202,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"run\": 7, \"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nfrequency_hz,gain_db,phase_deg,unused_db\n1000.0,-1.0,10.0,\n2000.0,,,\n3000.0,0.5,1.0,\n"
+   "csv": "# FRA\n# unit: \n# info: {\"run\": 7, \"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db,phase_deg,unused_db\n1000.0,-1.0,10.0,\n2000.0,,,\n3000.0,0.5,1.0,\n"
   },
   {
    "key": "fra",
@@ -2291,7 +2291,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": 2, \"normalized\": false, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nfrequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence\n1000.0,0.0,0.0,-0.5,1.0,0.99\n2000.0,,,0.25,,0.5\n"
+   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": 2, \"normalized\": false, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence\n1000.0,0.0,0.0,-0.5,1.0,0.99\n2000.0,,,0.25,,0.5\n"
   },
   {
    "key": "fra",
@@ -2337,7 +2337,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": true, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nfrequency_hz,relative_gain_db\n1000.0,0.0\n"
+   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": true, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,relative_gain_db\n1000.0,0.0\n"
   },
   {
    "key": "fra",
@@ -2383,7 +2383,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"output\": 1, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nfrequency_hz,gain_db\n1000.0,-3.0\n"
+   "csv": "# FRA\n# unit: \n# info: {\"output\": 1, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db\n1000.0,-3.0\n"
   },
   {
    "key": "fra_gated",
@@ -2454,7 +2454,7 @@
      }
     }
    },
-   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"output\": 0, \"response\": 0, \"reference\": -1, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nfrequency_hz,gain_db,phase_deg,unwrapped_phase_deg\n2500.0,-6.5,10.0,10.0\n5000.0,,,\n"
+   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"output\": 0, \"response\": 0, \"reference\": -1, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db,phase_deg,unwrapped_phase_deg\n2500.0,-6.5,10.0,10.0\n5000.0,,,\n"
   },
   {
    "key": "fra_gated",
@@ -2497,7 +2497,7 @@
      }
     }
    },
-   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nfrequency_hz,gain_db\n2500.0,-6.5\n"
+   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db\n2500.0,-6.5\n"
   },
   {
    "key": "fra_impulse",
@@ -2540,7 +2540,7 @@
      }
     }
    },
-   "csv": "# Impulse\n# unit: FS\n# info: {\"run\": 8, \"output\": 0, \"response\": 2, \"reference\": 0, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\ntime_s,impulse\n-0.0001,0.5\n-7.916666666666668e-05,-0.35\n-5.833333333333334e-05,0.245\n-3.7500000000000003e-05,0.0\n"
+   "csv": "# Impulse\n# unit: FS\n# info: {\"run\": 8, \"output\": 0, \"response\": 2, \"reference\": 0, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,impulse\n-0.0001,0.5\n-7.916666666666668e-05,-0.35\n-5.833333333333334e-05,0.245\n-3.7500000000000003e-05,0.0\n"
   },
   {
    "key": "lockin",
@@ -2691,7 +2691,7 @@
      }
     }
    },
-   "csv": "# Lock-in\n# unit: FS rms, rad\n# info: {\"rate\": 100.0, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nenabled,x,y,r,phase,poles\n1.0,0.1,0.0,0.1,0.0,4.0\n0.0,0.2,0.1,0.2236,0.4636,4.0\n1.0,0.3,-0.2,0.36,-0.588,2.0\n1.0,,0.1,,,1.0\n"
+   "csv": "# Lock-in\n# unit: FS rms, rad\n# info: {\"rate\": 100.0, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nenabled,x,y,r,phase,poles\n1.0,0.1,0.0,0.1,0.0,4.0\n0.0,0.2,0.1,0.2236,0.4636,4.0\n1.0,0.3,-0.2,0.36,-0.588,2.0\n1.0,,0.1,,,1.0\n"
   },
   {
    "key": "lockin_stream",
@@ -2766,7 +2766,7 @@
      }
     }
    },
-   "csv": "# History\n# unit: FS rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\ntime_s,X1,Y1,X3,Y3,X2,Y2\n3.0,0.1,0.0,1.0,-1.0,0.7,0.1\n3.01,0.2,-0.1,2.0,0.5,0.8,0.1\n3.05,0.3,0.05,3.0,0.25,0.9,0.1\n"
+   "csv": "# History\n# unit: FS rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,X1,Y1,X3,Y3,X2,Y2\n3.0,0.1,0.0,1.0,-1.0,0.7,0.1\n3.01,0.2,-0.1,2.0,0.5,0.8,0.1\n3.05,0.3,0.05,3.0,0.25,0.9,0.1\n"
   },
   {
    "key": "impedance",
@@ -2819,7 +2819,7 @@
      }
     }
    },
-   "csv": "# Impedance\n# unit: \n# info: {\"mode\": \"series\", \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}}\nfrequency_hz,re_ohm\n100.0,8.0\n1000.0,8.5\n"
+   "csv": "# Impedance\n# unit: \n# info: {\"mode\": \"series\", \"calibration\": {\"name\": \"\", \"f_cal_hz\": 997.5, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": true, \"inputs\": {\"1\": {\"k_v_per_fs\": 0.25, \"fs_spl_db\": 94.0}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,re_ohm\n100.0,8.0\n1000.0,8.5\n"
   },
   {
    "key": "scope",
@@ -2873,7 +2873,7 @@
      }
     }
    },
-   "csv": "# Scope\n# unit: FS\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\ntime_s,ch1,ch2,ch3\n-0.001,0.5,0.1,1.0\n-0.0009791666666666666,-0.25,0.1,0.0\n-0.0009583333333333334,0.1,-0.3,-1.0\n-0.0009375,,0.7,0.25\n"
+   "csv": "# Scope\n# unit: FS\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,ch1,ch2,ch3\n-0.001,0.5,0.1,1.0\n-0.0009791666666666666,-0.25,0.1,0.0\n-0.0009583333333333334,0.1,-0.3,-1.0\n-0.0009375,,0.7,0.25\n"
   },
   {
    "key": "out_scope",
@@ -2920,7 +2920,7 @@
      }
     }
    },
-   "csv": "# Scope\n# unit: FS\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\ntime_s,out1,out2\n-0.001,0.5,0.1\n-0.0009791666666666666,-0.25,0.1\n-0.0009583333333333334,0.1,-0.3\n-0.0009375,,0.7\n"
+   "csv": "# Scope\n# unit: FS\n# info: {\"source\": \"engine\", \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,out1,out2\n-0.001,0.5,0.1\n-0.0009791666666666666,-0.25,0.1\n-0.0009583333333333334,0.1,-0.3\n-0.0009375,,0.7\n"
   },
   {
    "key": "spectrum",
@@ -2977,7 +2977,7 @@
      }
     }
    },
-   "csv": "# Spectrum\n# unit: dBFS\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nfrequency_hz,ch1,ch2,cross\n0.0,-20.0,-40.0,-10.0\n1000.0,-300.0,-40.0,-11.0\n2000.0,-299.5,-300.0,-12.0\n3000.0,,-1.0,-13.0\n4000.0,3.0,0.0,-14.0\n"
+   "csv": "# Spectrum\n# unit: dBFS\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,ch1,ch2,cross\n0.0,-20.0,-40.0,-10.0\n1000.0,-300.0,-40.0,-11.0\n2000.0,-299.5,-300.0,-12.0\n3000.0,,-1.0,-13.0\n4000.0,3.0,0.0,-14.0\n"
   },
   {
    "key": "out_spectrum",
@@ -3026,7 +3026,7 @@
      }
     }
    },
-   "csv": "# Spectrum\n# unit: dBFS\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nfrequency_hz,out1,out2\n0.0,-20.0,-40.0\n1000.0,-300.0,-40.0\n2000.0,-299.5,-300.0\n3000.0,,-1.0\n4000.0,3.0,0.0\n"
+   "csv": "# Spectrum\n# unit: dBFS\n# info: {\"nfft\": 8, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,out1,out2\n0.0,-20.0,-40.0\n1000.0,-300.0,-40.0\n2000.0,-299.5,-300.0\n3000.0,,-1.0\n4000.0,3.0,0.0\n"
   },
   {
    "key": "measurements",
@@ -3217,7 +3217,7 @@
      }
     }
    },
-   "csv": "# Measurements\n# unit: \n# info: {\"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\n"
+   "csv": "# Measurements\n# unit: \n# info: {\"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\nenob (bits),1.0,15.5,14.0\npeak (FS),,,\nDC (FS),text,0.1,-0.1\n"
   },
   {
    "key": "meters",
@@ -3358,7 +3358,7 @@
      }
     }
    },
-   "csv": "# Meters\n# unit: \n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\n"
+   "csv": "# Meters\n# unit: \n# info: {\"first_index\": 1, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nquantity,ch1,ch2,ch3\nrms (FS),0.25,0.5,2.0\ncrest factor,1.41,1.41,1.41\nfundamental level (dBFS),-6.0,,-6.5\nL_AF (dB re a full-scale sine),-6.0,-7.0,\nnoise density (dBFS/sqrt(Hz)),-140.0,,-150.0\nvalid,1.0,1.0,0.0\n"
   },
   {
    "key": "fra",
@@ -3446,7 +3446,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"run\": 7, \"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nfrequency_hz,gain_db,phase_deg,unused_db\n1000.0,-1.0,10.0,\n2000.0,,,\n3000.0,0.5,1.0,\n"
+   "csv": "# FRA\n# unit: \n# info: {\"run\": 7, \"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db,phase_deg,unused_db\n1000.0,-1.0,10.0,\n2000.0,,,\n3000.0,0.5,1.0,\n"
   },
   {
    "key": "fra",
@@ -3535,7 +3535,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": 2, \"normalized\": false, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nfrequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence\n1000.0,0.0,0.0,-0.5,1.0,0.99\n2000.0,,,0.25,,0.5\n"
+   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": 2, \"normalized\": false, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence\n1000.0,0.0,0.0,-0.5,1.0,0.99\n2000.0,,,0.25,,0.5\n"
   },
   {
    "key": "fra",
@@ -3581,7 +3581,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": true, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nfrequency_hz,relative_gain_db\n1000.0,0.0\n"
+   "csv": "# FRA\n# unit: \n# info: {\"output\": 0, \"response\": 0, \"reference\": -1, \"normalized\": true, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,relative_gain_db\n1000.0,0.0\n"
   },
   {
    "key": "fra",
@@ -3627,7 +3627,7 @@
      }
     }
    },
-   "csv": "# FRA\n# unit: \n# info: {\"output\": 1, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nfrequency_hz,gain_db\n1000.0,-3.0\n"
+   "csv": "# FRA\n# unit: \n# info: {\"output\": 1, \"response\": 0, \"reference\": -1, \"normalized\": false, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db\n1000.0,-3.0\n"
   },
   {
    "key": "fra_gated",
@@ -3698,7 +3698,7 @@
      }
     }
    },
-   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"output\": 0, \"response\": 0, \"reference\": -1, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nfrequency_hz,gain_db,phase_deg,unwrapped_phase_deg\n2500.0,-6.5,10.0,10.0\n5000.0,,,\n"
+   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"output\": 0, \"response\": 0, \"reference\": -1, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db,phase_deg,unwrapped_phase_deg\n2500.0,-6.5,10.0,10.0\n5000.0,,,\n"
   },
   {
    "key": "fra_gated",
@@ -3741,7 +3741,7 @@
      }
     }
    },
-   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nfrequency_hz,gain_db\n2500.0,-6.5\n"
+   "csv": "# Gated\n# unit: \n# info: {\"run\": 8, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,gain_db\n2500.0,-6.5\n"
   },
   {
    "key": "fra_impulse",
@@ -3784,7 +3784,7 @@
      }
     }
    },
-   "csv": "# Impulse\n# unit: FS\n# info: {\"run\": 8, \"output\": 0, \"response\": 2, \"reference\": 0, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\ntime_s,impulse\n-0.0001,0.5\n-7.916666666666668e-05,-0.35\n-5.833333333333334e-05,0.245\n-3.7500000000000003e-05,0.0\n"
+   "csv": "# Impulse\n# unit: FS\n# info: {\"run\": 8, \"output\": 0, \"response\": 2, \"reference\": 0, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,impulse\n-0.0001,0.5\n-7.916666666666668e-05,-0.35\n-5.833333333333334e-05,0.245\n-3.7500000000000003e-05,0.0\n"
   },
   {
    "key": "lockin",
@@ -3935,7 +3935,7 @@
      }
     }
    },
-   "csv": "# Lock-in\n# unit: FS rms, rad\n# info: {\"rate\": 100.0, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nenabled,x,y,r,phase,poles\n1.0,0.1,0.0,0.1,0.0,4.0\n0.0,0.2,0.1,0.2236,0.4636,4.0\n1.0,0.3,-0.2,0.36,-0.588,2.0\n1.0,,0.1,,,1.0\n"
+   "csv": "# Lock-in\n# unit: FS rms, rad\n# info: {\"rate\": 100.0, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nenabled,x,y,r,phase,poles\n1.0,0.1,0.0,0.1,0.0,4.0\n0.0,0.2,0.1,0.2236,0.4636,4.0\n1.0,0.3,-0.2,0.36,-0.588,2.0\n1.0,,0.1,,,1.0\n"
   },
   {
    "key": "lockin_stream",
@@ -4010,7 +4010,7 @@
      }
     }
    },
-   "csv": "# History\n# unit: FS rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\ntime_s,X1,Y1,X3,Y3,X2,Y2\n3.0,0.1,0.0,1.0,-1.0,0.7,0.1\n3.01,0.2,-0.1,2.0,0.5,0.8,0.1\n3.05,0.3,0.05,3.0,0.25,0.9,0.1\n"
+   "csv": "# History\n# unit: FS rms\n# info: {\"frames\": 3, \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\ntime_s,X1,Y1,X3,Y3,X2,Y2\n3.0,0.1,0.0,1.0,-1.0,0.7,0.1\n3.01,0.2,-0.1,2.0,0.5,0.8,0.1\n3.05,0.3,0.05,3.0,0.25,0.9,0.1\n"
   },
   {
    "key": "impedance",
@@ -4063,7 +4063,7 @@
      }
     }
    },
-   "csv": "# Impedance\n# unit: \n# info: {\"mode\": \"series\", \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}}\nfrequency_hz,re_ohm\n100.0,8.0\n1000.0,8.5\n"
+   "csv": "# Impedance\n# unit: \n# info: {\"mode\": \"series\", \"calibration\": {\"name\": \"none\", \"f_cal_hz\": 1000.0, \"volume_ok\": true, \"volume_message\": \"\", \"compensation_on\": false, \"inputs\": {\"0\": {\"k_v_per_fs\": null, \"fs_spl_db\": null}}, \"outputs\": {}}, \"written\": \"2025-12-10T15:53:20.750-05:00\", \"written_unix\": 1765400000.750}\nfrequency_hz,re_ohm\n100.0,8.0\n1000.0,8.5\n"
   }
  ],
  "repr": [

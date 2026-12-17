@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "civetweb.h"
+#include "csv_time.h"
 #include "defaults.h"
 #include "fra.h"
 #include "generator.h"
@@ -2202,7 +2203,25 @@ bool cal_volume_status(std::string* message) {
     return v.input_ok && v.output_ok;
 }
 
+static bool cal_csv_part_body(const std::string& part, std::string* out);
+
 bool cal_csv_part(const std::string& part, std::string* out) {
+    // every part with the time it is written (interfaces.md, Section 37): "# " lines before a table's header, which
+    // the readers skip (cal_read_factors, cal_read_spl), "* " lines after a curve's title, as REW marks its comments
+    const bool ok = cal_csv_part_body(part, out);
+    if (!ok) return false;
+    const double written = csv_time_now();
+    if (part.compare(0, 6, "curve-") == 0) {
+        const size_t eol = out->find('\n');
+        out->insert(eol == std::string::npos ? out->size() : eol + 1, csv_time_header(written, std::nan(""), "* ", "\n"));
+    } else {
+        out->insert(0, csv_time_header(written, std::nan(""), "# ", "\n"));
+    }
+    return true;
+}
+
+// The part's text as the Python gateway wrote it (calibrationweb.py), without the time lines.
+static bool cal_csv_part_body(const std::string& part, std::string* out) {
     if (part == "outputs") {
         std::vector<CalFactorRow> rows;
         for (const auto& e : g_cal.outputs) {
