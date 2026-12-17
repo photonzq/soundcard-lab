@@ -1,9 +1,10 @@
-"""Figure 185 of the plan (framework_plan.md, Section 75.11): the share of the slip test's openings on the E2x2 at
+"""Figure 9 of the frame-drops note (e2x2_frame_drops.md, Section 8.11; plan Section 75.11 and Figure 185
+before the move): the share of the slip test's openings on the E2x2 at
 192 kHz under Linux that had slipped by each time after the streams started (each opening's first event; steps on
 different inputs within 0.1 s whose sizes agree modulo the tone's period are one event, as in slip_lattice.py), for the
 openings of 500 s and of 1200 s without the playback-first flag (the latter over their first 500 s) and for the
-openings with it; with --control, also the control run of Section 75.12 (the same evening, the flag cleared), and with
---sequenced, the sequenced start's run of Section 75.13 (the night after, the flag cleared, the engine starting the
+openings with it; with --control, also the control run of the note's Section 8.12 (the same evening, the flag cleared), and with
+--sequenced, the sequenced start's run of the note's Section 8.13 (the night after, the flag cleared, the engine starting the
 capture first). The numbers in the side panel come from slip_playback_first.py's analysis.json and, with
 --control-json and --sequenced-json, from slip_control_compare.py's and slip_sequenced_compare.py's. The plot follows
 the plotting note (Arial, the palette, legend and notes outside the axes, 600 dpi PNG and PDF).
@@ -25,7 +26,7 @@ FONT_SIZE = 8.0
 COLORS = {"primary": "#385C9E", "neutral": "#4D4D4D", "warm_accent": "#9E403D", "cool_accent": "#477A57",
           "purple_accent": "#6B5B95", "annotation": "#767676", "text": "#272727", "axes": "#000000",
           "background": "#FFFFFF"}
-MERGE_S = 0.1  # steps on different inputs within this many seconds are one event (Section 70.1)
+MERGE_S = 0.1  # steps on different inputs within this many seconds are one event (the note's Section 5.1)
 T_END = 500.0  # the span every opening of every run recorded after the streams started (s)
 TICKS = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]
 
@@ -87,10 +88,10 @@ def main():
     curves = [(b500, COLORS["primary"], "-", f"Without the flag, openings of 500 s ({len(b500)})"),
               (b1200, COLORS["neutral"], (0, (5, 2)), f"Without the flag, openings of 1200 s ({len(b1200)}),\n"
                                                       "their first 500 s")]
-    if control is not None:  # the control of Section 75.12: the same evening, the flag cleared
+    if control is not None:  # the control of the note's Section 8.12: the same evening, the flag cleared
         curves.append((control, COLORS["warm_accent"], "-", f"Control, the same evening without\nthe flag "
                                                             f"({len(control)})"))
-    if sequenced is not None:  # Section 75.13: the night after, the flag cleared, the capture started first
+    if sequenced is not None:  # the note's Section 8.13: the night after, the flag cleared, the capture started first
         curves.append((sequenced, COLORS["purple_accent"], "-", f"Capture started first, the night after,\n"
                                                                 f"without the flag ({len(sequenced)})"))
     curves.append((flag, COLORS["cool_accent"], "-", f"Playback first ({len(flag)})"))
@@ -118,7 +119,7 @@ def main():
         f"{sum(tests['fisher_slipped_vs_both']['table'][1])} without the flag:",
         "Fisher's exact test, $p$ = " + fmt_sci(tests["fisher_slipped_vs_both"]["p_one_sided"]),
         f"Events in {fl['recorded_s']:.0f} s: {fl['events']}, against {rate['expected_flag']:.2f}",
-        "at the 500 s run's rate, $p$ = " + fmt_sci(rate["p"]) + " (Eq. 285)"] + ([
+        "at the 500 s run's rate, $p$ = " + fmt_sci(rate["p"]) + " (Eq. 17)"] + ([
         f"Control: {cres['runs']['CONTROL']['slipped']} of {cres['runs']['CONTROL']['openings']} slipped; "
         "against the flag,",
         "Fisher's exact test, $p$ = " + fmt_sci(cres["tests"]["flag_vs_control_openings"])] if cres else []) + ([

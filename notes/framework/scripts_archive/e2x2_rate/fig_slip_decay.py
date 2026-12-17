@@ -1,8 +1,9 @@
-"""Figure 177 of the plan (framework_plan.md, Section 74.7): the slip test's slips per second in spans after the streams
+"""Figure 8 of the frame-drops note (e2x2_frame_drops.md, Section 7.7; plan Section 74.7 and Figure 177 before
+the move): the slip test's slips per second in spans after the streams
 started, for the openings of 500 s and those of 1200 s on the E2x2 at 192 kHz under Linux, each with Garwood's 95 %
 interval, and the decaying rate lam0 exp(-t / tau) that slip_runs_compare.py fitted to both from 20 s on. Data: the two
 results files in research_records/e2x2_link/slip_test/ and the fit's decay_fit.json. With --control and --refit it also
-draws the control run's openings of Section 74.8 (linux_control/slip_results_control.jsonl) and the rate fitted to all
+draws the control run's openings of the note's Section 7.8 (linux_control/slip_results_control.jsonl) and the rate fitted to all
 openings without the flag, the control's included (the fit "all without the flag" in linux_control/analysis.json from
 slip_control_compare.py). The plot follows the plotting note (Arial, the palette, notes outside the axes, 600 dpi PNG
 and PDF).
@@ -90,7 +91,7 @@ def main():
     runs = [(r500, COLORS["primary"], "o", "Openings of 500 s (64)", -8),
             (r1200, COLORS["warm_accent"], "s", "Openings of 1200 s (19)", 0)]
     if control is not None:
-        runs.append((control, COLORS["cool_accent"], "^", f"Control, 500 s ({len(control)}; Section 74.8)", 8))
+        runs.append((control, COLORS["cool_accent"], "^", f"Control, 500 s ({len(control)}; Section 7.8)", 8))
     clipped = []  # (label, span start, span end, upper bound) of bars beyond the axis, named in the notes
     for rows, color, marker, label, shift in runs:
         sr = span_rates(rows)

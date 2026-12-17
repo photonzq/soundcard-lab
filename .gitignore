@@ -9,9 +9,10 @@ notes/framework/scripts_archive/fra/records/
 # Long lock-in records analysed in notes/framework/gain_stability.md, kept locally: too large for the repository.
 notes/framework/research_records/lockin_stability/local/
 
-# PDFs of the plan's figures, kept locally: only the PNG the plan embeds goes into the repository.
+# PDFs of the plan's and the notes' figures, kept locally: only the PNG a note embeds goes into the repository.
 notes/framework/research_records/fra_norm/local/
 notes/framework/research_records/fra_align/local/
+notes/framework/research_records/e2x2_link/slip_test/local/
 
 # The Steinberg ASIO SDK, unpacked locally for builds with ENGINE_WITH_ASIO (see engine/README.md)
 engine/third_party/asiosdk/
