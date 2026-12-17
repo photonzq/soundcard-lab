@@ -164,7 +164,7 @@ static const char kStateDefaults[] =
         R"json(],)json"
         R"json("rate":100.0,"stats_window":30.0)json"
       R"json(},)json"
-      R"json("measure":{"f_hi":20000.0,"f_lo":20.0,"harmonics":9},)json"
+      R"json("measure":{"f_hi":20000.0,"f_lo":20.0,"harmonics":9,"jtest":0,"jtest_margin_db":10.0},)json"
       R"json("meters_harmonics":{"active":false,"message":"","on":false,"tone":0,"window":"periods"},)json"
       R"json("meters_interval":0.1,"meters_message":"","output":null,"output_message":"",)json"
       R"json("passthrough":{)json"

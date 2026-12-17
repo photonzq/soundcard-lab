@@ -409,6 +409,120 @@ std::vector<MeasCrosstalk> meas_crosstalk(const double* p, uint32_t channels, ui
     return out;
 }
 
+// The J-test's lines relative to its tone (framework_plan.md, Section 48.3, Eq. 187): the line k as a sine's peak,
+// 20 log10(4 a / (P sin(pi k / P))) dBFS with a = 2^-b and P = 192, less the tone's 20 log10(sqrt(2) / 2) dBFS.
+double jtest_expected_dbc(int k, int bits) {
+    const double a = std::ldexp(1.0, -bits);
+    const double line = 20.0 * std::log10(4.0 * a / (192.0 * std::sin(kPi * k / 192.0)));
+    return line - 20.0 * std::log10(std::sqrt(2.0) / 2.0);
+}
+
+// The J-test reading (framework_plan.md, Section 87; interfaces.md, Section 18.1). The tone is the largest line above
+// DC's lobe and f_t the power-weighted centre of its lobe, so the lines follow the J-test's own clock: the line k lies
+// at k f_t / 48 (k f_J / 192 with f_J = 4 f_t the rate the J-test was played at), whatever the input's rate. For each
+// line of Stereophile's band (k = 35 to 61, within 13 f_J / 192 of the tone) and the LSB square wave's lowest two
+// (k = 1, 3):
+// - its power M: the main lobe's sum over the noise bandwidth, as meas_intermod reads a product, relative to the
+//   tone's power; left out where its lobe leaves the spectrum or lies within 2 h bins of the tone's or another odd
+//   line's centre;
+// - the floor F: the median bin of the bins between the neighbouring odd lines (k - 2 to k + 2) outside every odd
+//   line's and the tone's lobe and a guard of h bins, times the lobe's 2 h + 1 bins over the noise bandwidth: the power
+//   the floor puts in a line's lobe. The median reads up to 1.6 dB below the mean bin for a single FFT frame (ln 2 for
+//   an exponential distribution) and approaches it as frames are averaged; a spur between the lines moves it little;
+// - above: M exceeds F by margin_db;
+// - Eq. (325): a jitter sideband S adds to the line E of Eq. (187) as a vector of unknown phase, so with amplitudes
+//   relative to the tone |M - E| <= S <= M + E, and by Eq. (188) the jitter, peak to peak, J = 4 S / omega_t. The
+//   noise in the line's lobe adds to M too, by up to f_a = sqrt(10^(margin/10) F) as an amplitude, the floor and the
+//   margin: the bounds taken are max(0, |M - E| - f_a) <= S <= M + E + f_a. Without f_a a 24-bit J-test's line k = 1,
+//   11.4 dB above white noise at 120 dB, claimed 0.26 ps that the signal did not hold (gateway/checks/main_check.cpp,
+//   check_jtest; framework_plan.md, Section 87.6). A line within the floor proves nothing (no lower bound), and its
+//   true amplitude is at most f_a.
+MeasJtest meas_jtest(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe, int bits,
+                     double margin_db) {
+    MeasJtest out{};
+    out.valid = false;
+    out.bits = bits;
+    out.margin_db = margin_db;
+    out.jitter_s = kNaN;
+    out.bound_s = kNaN;
+    const int h = lobe;
+    const double df = fs / nfft;
+    const int64_t k_lo = static_cast<int64_t>(h) + 1, k_hi = static_cast<int64_t>(n_bins) - 1;
+    if (k_hi - k_lo < 4 * h + 4 || !(df > 0.0) || !(enbw_bins > 0.0)) return out;
+    const int64_t kt = k_lo + argmax(p + k_lo, k_hi - k_lo + 1);
+    const double pt = lobe_power(p, kt, h, k_lo, k_hi, enbw_bins);
+    if (!truthy(pt) || pt < 0.0) return out;
+    double s = 0.0, m = 0.0;
+    for (int64_t i = kt - h; i <= kt + h; ++i) {
+        s += p[i];
+        m += static_cast<double>(i) * p[i];
+    }
+    const double ft = m / s * df;
+    const double u = ft / 48.0;  // f_J / 192
+    const double omega = 2.0 * kPi * ft;
+    out.valid = true;
+    out.tone_hz = ft;
+    out.tone_dbfs = db10(2.0 * pt);
+    out.rate_hz = 4.0 * ft;
+    const double thr = std::pow(10.0, margin_db / 10.0);
+    auto centre = [&](int k) { return static_cast<int64_t>(round_half_even(k * u / df)); };
+    static const int kLines[16] = {1, 3, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61};
+    const int64_t span = static_cast<int64_t>(std::ceil(2.0 * u / df));  // to the neighbouring odd lines
+    std::vector<double> free_bins;
+    for (int k : kLines) {
+        MeasJtestLine ln{};
+        ln.k = k;
+        ln.freq_hz = k * u;
+        ln.expected_dbc = jtest_expected_dbc(k, bits);
+        ln.dbc = ln.floor_dbc = ln.jitter_lo_s = ln.jitter_hi_s = kNaN;
+        ln.above = false;
+        const int64_t c = centre(k);
+        // the centres near this line: the odd lines k - 4 to k + 4 and the tone (48 u)
+        int64_t near[6];
+        int nn = 0;
+        for (int j = k - 4; j <= k + 4; j += 2)
+            if (j > 0) near[nn++] = centre(j);
+        near[nn++] = kt;
+        bool clear = c - h >= k_lo && c + h <= k_hi;
+        for (int i = 0; i < nn && clear; ++i)
+            if (near[i] != c && std::llabs(near[i] - c) <= 2 * h) clear = false;
+        // the floor beside the line
+        free_bins.clear();
+        for (int64_t i = std::max(k_lo, c - span); i <= std::min(k_hi, c + span); ++i) {
+            bool in_lobe = false;
+            for (int j = 0; j < nn && !in_lobe; ++j) in_lobe = std::llabs(i - near[j]) <= 2 * h;
+            if (!in_lobe) free_bins.push_back(p[i]);
+        }
+        double fp = kNaN;
+        if (free_bins.size() >= 8) {
+            fp = (2 * h + 1) * median_of(free_bins.data(), static_cast<int64_t>(free_bins.size())) / enbw_bins;
+            ln.floor_dbc = fp > 0.0 ? db10(fp / pt) : kNaN;
+        }
+        const double e = std::pow(10.0, ln.expected_dbc / 20.0);
+        if (clear) {
+            const double mp = lobe_power(p, c, h, k_lo, k_hi, enbw_bins);
+            if (!std::isnan(mp)) {
+                ln.dbc = mp > 0.0 ? db10(mp / pt) : kNaN;
+                const double ma = std::sqrt(std::max(0.0, mp) / pt);
+                ln.above = !std::isnan(fp) && mp > thr * fp;
+                const double fa = std::isnan(fp) ? 0.0 : std::sqrt(thr * fp / pt);  // the noise a lobe may hold
+                if (ln.above) {
+                    ln.jitter_lo_s = 4.0 * std::max(0.0, std::fabs(ma - e) - fa) / omega;
+                    ln.jitter_hi_s = 4.0 * (ma + e + fa) / omega;
+                } else if (!std::isnan(fp)) {
+                    ln.jitter_hi_s = 4.0 * (fa + e) / omega;
+                }
+            }
+        }
+        if (!std::isnan(ln.jitter_lo_s) && (std::isnan(out.jitter_s) || ln.jitter_lo_s > out.jitter_s))
+            out.jitter_s = ln.jitter_lo_s;
+        if (!std::isnan(ln.jitter_hi_s) && (std::isnan(out.bound_s) || ln.jitter_hi_s > out.bound_s))
+            out.bound_s = ln.jitter_hi_s;
+        out.lines.push_back(ln);
+    }
+    return out;
+}
+
 // Frequency of the largest line of y, from a Hann-windowed FFT zero-padded four times, with a parabola through the
 // logarithms of the three highest bins; lines below two periods per record are ignored. NaN if y is too short or holds
 // no line.
@@ -660,6 +774,7 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
     MeasSpectrum out{};
     out.valid = false;
     out.has_crosstalk = false;
+    out.has_jtest = false;
     double df;
     int64_t k_lo, k_hi;
     band_limits(n_bins, fs, nfft, f_lo, f_hi, lobe, &df, &k_lo, &k_hi);
@@ -864,6 +979,34 @@ yyjson_mut_val* meas_spectrum_json(yyjson_mut_doc* d, const MeasSpectrum* m) {
     yyjson_mut_arr_append(band, yyjson_mut_real(d, m->band_hi_hz));
     jset_val(d, o, "band_hz", band);
     if (m->has_crosstalk) jset_val(d, o, "crosstalk", meas_crosstalk_json(d, &m->crosstalk));
+    if (m->has_jtest) jset_val(d, o, "jtest", meas_jtest_json(d, &m->jtest));
+    return o;
+}
+
+yyjson_mut_val* meas_jtest_json(yyjson_mut_doc* d, const MeasJtest* m) {
+    if (!m->valid) return yyjson_mut_null(d);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_int(d, o, "bits", m->bits);
+    jset_num_or_null(d, o, "margin_db", m->margin_db);
+    jset_num_or_null(d, o, "tone_hz", m->tone_hz);
+    jset_num_or_null(d, o, "tone_dbfs", m->tone_dbfs);
+    jset_num_or_null(d, o, "rate_hz", m->rate_hz);
+    yyjson_mut_val* a = yyjson_mut_arr(d);
+    for (const MeasJtestLine& ln : m->lines) {
+        yyjson_mut_val* q = yyjson_mut_obj(d);
+        jset_int(d, q, "k", ln.k);
+        jset_num(d, q, "freq_hz", ln.freq_hz);
+        jset_num_or_null(d, q, "dbc", ln.dbc);
+        jset_num_or_null(d, q, "expected_dbc", ln.expected_dbc);
+        jset_num_or_null(d, q, "floor_dbc", ln.floor_dbc);
+        jset_bool(d, q, "above", ln.above);
+        jset_num_or_null(d, q, "jitter_lo_s", ln.jitter_lo_s);
+        jset_num_or_null(d, q, "jitter_hi_s", ln.jitter_hi_s);
+        yyjson_mut_arr_append(a, q);
+    }
+    jset_val(d, o, "lines", a);
+    jset_num_or_null(d, o, "jitter_s", m->jitter_s);
+    jset_num_or_null(d, o, "bound_s", m->bound_s);
     return o;
 }
 

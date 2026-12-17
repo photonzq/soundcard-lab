@@ -94,6 +94,9 @@ dialog.ic-dialog {
 }
 
 /* Main page reserved reply lines and fixed-width toggle buttons. */
+/* The J-test reading's message (app.js, jtestMessage): a room of four lines whatever it says, while the reading is
+   on, so that the tables under it do not move as the generator starts or stops the pattern. */
+#m-jtest-msg { min-height: 64px; max-height: 64px; overflow: hidden; margin: 2px 0; }
 #m-msg, #tone-msg, #src-msg, #counters-msg, #proc-reply,
 #scope-msg, #persist-msg, #spec-msg {
     min-height: 16px;

@@ -761,6 +761,17 @@ std::string main_readout() {
                 yyjson_mut_arr_append(peaks, pk);
             }
         }
+        // the J-test reading, only while the user has it on (Section 18.1): the J-test's word length and the margin
+        const int jt_bits = static_cast<int>(jint(mc, "jtest", 0));
+        if (jt_bits == 16 || jt_bits == 24) {
+            const double margin = jnum(mc, "jtest_margin_db", 10.0);
+            for (uint32_t c = 0; c < sp.rows; ++c)
+                if (ms[c].valid) {
+                    ms[c].has_jtest = true;
+                    ms[c].jtest = meas_jtest(sp.p.data() + static_cast<size_t>(c) * sp.bins, sp.bins, sp.fs, sp.nfft,
+                                             sp.enbw, sp.lobe, jt_bits, margin);
+                }
+        }
         if (sp.rows >= 2) {
             std::vector<MeasCrosstalk> xt =
                 meas_crosstalk(sp.p.data(), sp.rows, sp.bins, sp.fs, sp.nfft, sp.enbw, sp.lobe, f_lo, f_hi);
@@ -1004,6 +1015,12 @@ static void measure_message(const Msg* m) {
     // any number: the measurement stops at the band's top and at Nyquist (plan Section 57); the bound keeps an int
     const double h = clampd(mnum(m, "harmonics", static_cast<double>(jint(c, "harmonics", 9))), 1.0, 2147483645.0);
     jset_int(d, c, "harmonics", static_cast<int64_t>(h));
+    // the J-test reading (Section 18.1): off (0) or the J-test's word length, 16 or 24; any other value keeps the
+    // setting; the margin any finite number of dB
+    const double jt = mnum(m, "jtest", static_cast<double>(jint(c, "jtest", 0)));
+    if (jt == 0.0 || jt == 16.0 || jt == 24.0) jset_int(d, c, "jtest", static_cast<int64_t>(jt));
+    const double mg = mnum(m, "jtest_margin_db", jnum(c, "jtest_margin_db", 10.0));
+    if (std::isfinite(mg)) jset_num(d, c, "jtest_margin_db", mg);
 }
 
 struct SpecKeys {

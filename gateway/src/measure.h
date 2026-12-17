@@ -67,6 +67,29 @@ struct MeasHarmonic {
     double freq_hz, dbc;
 };
 
+// One line of the J-test (framework_plan.md, Section 87): the odd harmonic k of the LSB square wave, at k f_t / 48 with
+// f_t the tone at f_s/4. dbc: its power over the tone's (NaN where its lobe leaves the spectrum or overlaps the tone's
+// or another line's); expected_dbc: Eq. (187) less the tone's level; floor_dbc: the power the floor puts in a line's
+// lobe, over the tone's; above: the line exceeds the floor by the margin; jitter_lo_s, jitter_hi_s: Eq. (325)'s bounds
+// on a jitter (peak to peak, s) at the line's offset from the tone, jitter_lo_s NaN for a line within the floor.
+struct MeasJtestLine {
+    int k;
+    double freq_hz, dbc, expected_dbc, floor_dbc;
+    bool above;
+    double jitter_lo_s, jitter_hi_s;
+};
+
+// The J-test reading of one channel (interfaces.md, Section 18.1). jitter_s: the largest lower bound over the lines
+// above the floor (NaN when none is above it); bound_s: the largest upper bound over the lines read, the most jitter
+// the lines allow, for the page to show when none stands above the floor.
+struct MeasJtest {
+    bool valid;
+    int bits;
+    double margin_db, tone_hz, tone_dbfs, rate_hz;
+    std::vector<MeasJtestLine> lines;
+    double jitter_s, bound_s;
+};
+
 struct MeasSpectrum {
     bool valid;
     double f1_hz, level_dbfs;
@@ -79,6 +102,8 @@ struct MeasSpectrum {
     double band_lo_hz, band_hi_hz;
     bool has_crosstalk;  // the gateway's readout adds the crosstalk to a channel's measurements
     MeasCrosstalk crosstalk;
+    bool has_jtest;  // the gateway's readout adds the J-test reading while the user has it on
+    MeasJtest jtest;
 };
 
 struct MeasWaveform {
@@ -118,6 +143,14 @@ MeasDim meas_dim(const double* p, uint32_t n_bins, double fs, double nfft, doubl
 std::vector<MeasCrosstalk> meas_crosstalk(const double* p, uint32_t channels, uint32_t n_bins, double fs, double nfft,
                                           double enbw_bins, int lobe, double f_lo = 20.0, double f_hi = 20000.0,
                                           double min_separation_db = 20.0);
+// The J-test reading (framework_plan.md, Section 87): the tone is the largest line of the spectrum above DC's lobe, the
+// J-test's rate four times its frequency, and the lines k = 1, 3 and 35 to 61 (odd) are read against their levels for
+// a J-test of `bits` (16 or 24) bits and against the floor beside them; `margin_db` sets how far above the floor a line
+// must stand to count. Not valid without a tone.
+MeasJtest meas_jtest(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe, int bits,
+                     double margin_db);
+// The levels of Eq. (187) relative to the tone, dB: the line k of a J-test of `bits` bits.
+double jtest_expected_dbc(int k, int bits);
 // Frequency of the largest line of y (NaN if none), from a Hann-windowed FFT zero-padded four times.
 double meas_peak_frequency(const double* y, uint64_t n, double fs);
 // Frequency of a line of the trace from its rising crossings after the components slower than it are removed (NaN:
@@ -136,5 +169,6 @@ yyjson_mut_val* meas_intermod_json(yyjson_mut_doc* d, const MeasIntermod* m);
 yyjson_mut_val* meas_multitone_json(yyjson_mut_doc* d, const MeasMultitone* m);
 yyjson_mut_val* meas_dim_json(yyjson_mut_doc* d, const MeasDim* m);
 yyjson_mut_val* meas_crosstalk_json(yyjson_mut_doc* d, const MeasCrosstalk* m);
+yyjson_mut_val* meas_jtest_json(yyjson_mut_doc* d, const MeasJtest* m);
 yyjson_mut_val* meas_spectrum_json(yyjson_mut_doc* d, const MeasSpectrum* m);
 yyjson_mut_val* meas_waveform_json(yyjson_mut_doc* d, const MeasWaveform* m);

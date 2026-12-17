@@ -383,7 +383,40 @@ bool trace_measurements(Trace* t) {
         }
         t->rows.push_back(std::move(row));
     }
-    put(t, "band", settings_copy(t->doc.get(), "measure", {"f_lo", "f_hi", "harmonics"}, ""));
+    // the J-test reading's rows, while it is on (interfaces.md, Section 18.1): the tone, the summary jitter (the largest
+    // lower bound) and the most jitter the lines allow, and each line's level
+    bool any_jtest = false;
+    for (size_t c = 0; c < ns; ++c) {
+        yyjson_mut_val* e = yyjson_mut_arr_get(s, c);
+        any_jtest = any_jtest || (truthy(e) && get(e, "jtest") != nullptr);
+    }
+    if (any_jtest) {
+        auto jt = [&](size_t c) -> yyjson_mut_val* {
+            yyjson_mut_val* e = c < ns ? yyjson_mut_arr_get(s, c) : nullptr;
+            yyjson_mut_val* j = truthy(e) ? get(e, "jtest") : nullptr;
+            return j != nullptr && yyjson_mut_is_obj(j) ? j : nullptr;
+        };
+        const RowSpec kJtestRows[] = {{"tone_hz", "J-test tone", "Hz"}, {"jitter_s", "J-test jitter, at least", "s"},
+                                      {"bound_s", "J-test jitter, at most", "s"}};
+        for (const RowSpec& spec : kJtestRows) {
+            std::vector<Cell> row = {cell_text(row_label(spec))};
+            for (size_t c = 0; c < n; ++c) row.push_back(jt(c) ? cell_of_json(get(jt(c), spec.key)) : cell_null());
+            t->rows.push_back(std::move(row));
+        }
+        static const int kLines[16] = {1, 3, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61};
+        for (int i = 0; i < 16; ++i) {
+            std::vector<Cell> row = {cell_text("J-test line k = " + std::to_string(kLines[i]) + " (dBc)")};
+            for (size_t c = 0; c < n; ++c) {
+                yyjson_mut_val* lines = jt(c) ? get(jt(c), "lines") : nullptr;
+                yyjson_mut_val* ln = lines != nullptr && yyjson_mut_is_arr(lines) && yyjson_mut_arr_size(lines) > static_cast<size_t>(i)
+                                         ? yyjson_mut_arr_get(lines, i)
+                                         : nullptr;
+                row.push_back(ln != nullptr ? cell_of_json(get(ln, "dbc")) : cell_null());
+            }
+            t->rows.push_back(std::move(row));
+        }
+    }
+    put(t, "band", settings_copy(t->doc.get(), "measure", {"f_lo", "f_hi", "harmonics"}, ""));  // with the J-test's
     return true;
 }
 

@@ -1530,6 +1530,8 @@ function followScopeFields(m) {
     if ($("ttype").value !== typeBefore) triggerFields();
     follow("nfft", String(sp.nfft)); follow("window", sp.window); follow("overlap", String(sp.overlap));
     follow("m-flo", m.measure.f_lo); follow("m-fhi", m.measure.f_hi); follow("m-harm", m.measure.harmonics);
+    follow("m-jtest", String(m.measure.jtest || 0)); follow("m-jmargin", m.measure.jtest_margin_db ?? 10);
+    showFields("jtest", $("m-jtest").value !== "0" ? "on" : "");
 }
 
 // A channel list's choice, or, while the list is empty, the channel the gateway has (kept; dflt without one): a page
@@ -1581,7 +1583,48 @@ function triggerFields() {
 // Folded boxes keep their open state for the page's session (Section 9.1, item 4).
 function sendMeasure() {
     send({type: "measure", f_lo: num("m-flo", 20), f_hi: num("m-fhi", 20000),
-          harmonics: parseInt($("m-harm").value, 10) || 9});
+          harmonics: parseInt($("m-harm").value, 10) || 9,
+          jtest: parseInt($("m-jtest").value, 10) || 0, jtest_margin_db: num("m-jmargin", 10)});
+}
+
+// The J-test reading (interfaces.md, Section 18.1; framework_plan.md, Section 87). Set for the J-test: the spectrum
+// at 65536 points or more, the 7-term Blackman-Harris window and a linear average until stopped, sent as the
+// spectrum's own lists send them.
+function setForJtest() {
+    if (!(parseInt($("nfft").value, 10) >= 65536)) $("nfft").value = "65536";
+    $("window").value = "blackmanharris7";
+    $("avg").value = "linear:unbounded";
+    averagingInputs();
+    sendSpectrum();
+    showFftPicks();
+}
+
+// The line under the source line while the J-test reading is on: it asks for the pattern, which the reading does not
+// check or enforce, until a source plays the preset; then it names the source and what keeps the words from reaching
+// the converter unchanged (Section 87.1). A room of its own of four lines, so that its text never moves the tables.
+const JT_FORMAT_BITS = {int16: 16, int24: 24, "int24-in-32": 24, int32: 32, float32: 24};
+function jtestMessage(m) {
+    const el = $("m-jtest-msg");
+    const bits = m && m.measure ? Number(m.measure.jtest) || 0 : 0;
+    el.hidden = !bits;
+    if (!bits) return;
+    const plays = (m.sources || []).map((s, i) => ({s, i})).filter(({s}) => s && (s.on || s.playing) &&
+        s.kind === "table" && s.table_source === "preset" && /^jtest(16|24)$/.test(s.table_name || ""));
+    let text, warn = true;
+    if (!plays.length) {
+        text = `Load the J-test pattern to use this reading: Generator page, arbitrary waveform, preset J-test, ` +
+            `${bits} bit; or play it from another source.`;
+    } else {
+        const {s, i} = plays[0], pb = s.table_name === "jtest16" ? 16 : 24, out = m.output, notes = [];
+        if (pb !== bits) notes.push(`the reading is set for ${bits} bit`);
+        if (out && out.share_mode && out.share_mode !== "exclusive") notes.push("a shared output: the mixer changes the words");
+        const fb = out ? JT_FORMAT_BITS[out.format] : undefined;
+        if (fb && fb < pb) notes.push(`the output takes ${fb}-bit words`);
+        text = `Source ${i + 1} plays the ${pb}-bit J-test pattern` + (notes.length ? `; ${notes.join("; ")}.` : ".");
+        warn = notes.length > 0;
+    }
+    putText(el, text, text);
+    setCls(el, "small" + (warn ? " status-warning" : ""));
 }
 
 function sendSpectrum(extra) {
@@ -2253,6 +2296,8 @@ function showState(m) {
         $("window").value = m.spectrum.window;
         $("overlap").value = String(m.spectrum.overlap);
         $("m-flo").value = m.measure.f_lo; $("m-fhi").value = m.measure.f_hi; $("m-harm").value = m.measure.harmonics;
+        $("m-jtest").value = String(m.measure.jtest || 0); $("m-jmargin").value = m.measure.jtest_margin_db ?? 10;
+        showFields("jtest", $("m-jtest").value !== "0" ? "on" : "");
         const avg = m.spectrum.average, by = (avg === "peak" || avg === "none") ? "unbounded" : m.spectrum.length_by;
         $("avg").value = (m.spectrum.vector && m.spectrum.triggered && avg !== "peak" && avg !== "none" ? "v" : "") +
             avg + ":" + (avg === "exponential" && by === "unbounded" ? "count" : by);
@@ -2316,7 +2361,9 @@ function showState(m) {
     putText($("src-start"), `${cur.on || cur.playing ? "Stop" : "Start"} source ${k + 1}`);
     putText($("src-bursts-sum"), cur.burst_period > 0 ?
         `Bursts: ${cur.burst_on} s on every ${cur.burst_period} s` : "Bursts: off");
-    putText($("m-sum"), `Band: ${m.measure.f_lo} to ${m.measure.f_hi} Hz, ${m.measure.harmonics} harmonics`);
+    putText($("m-sum"), `Band: ${m.measure.f_lo} to ${m.measure.f_hi} Hz, ${m.measure.harmonics} harmonics` +
+        (m.measure.jtest ? `, J-test ${m.measure.jtest} bit` : ""));
+    jtestMessage(m);
     putText($("scope-run"), m.scope.run_state === "running" ? "Stop scope" : "Run scope");
     if (m.spectrum) {
         if (m.spectrum.hold) specSingleFreeze = false;
@@ -2606,6 +2653,36 @@ function intermodRows(row, num, sp) {
         row("Third order, d3", sp, num("%", 4, im(i => i.d3_pct)));
 }
 
+// The J-test rows of the spectrum table while the reading is on (interfaces.md, Section 18.1): the tone, the jitter
+// the lines prove (the largest lower bound; "<" and the most the lines allow when no line counts), how many lines
+// stand above the floor, and each line's level in dBc, its expected level and floor in its tooltip.
+const JT_LINES = [1, 3, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61];
+function jtestRows(row, num, sp) {
+    const jt = x => x && x.jtest ? x.jtest : null;
+    const db = v => v === null || v === undefined ? "-" : `${v.toFixed(2)} dBc`;
+    let rows = row("J-test tone", sp, num("Hz", 2, x => jt(x) ? jt(x).tone_hz : null)) +
+        row("J-test jitter, at least", sp, x => {
+            const j = jt(x);
+            if (j && j.jitter_s !== null && j.jitter_s !== undefined)
+                return {v: j.jitter_s * 1e12, dec: 2, unit: "ps",
+                        title: `The least jitter, peak to peak, that the lines above the floor prove: ${+(j.jitter_s * 1e12).toPrecision(6)} ps`};
+            if (j && j.bound_s !== null && j.bound_s !== undefined)
+                return {text: "&lt; " + mtFit(j.bound_s * 1e12, 1), unit: "ps",  // the cell is HTML
+                        title: `No line stands above the floor: the jitter at these lines is below ${+(j.bound_s * 1e12).toPrecision(6)} ps`};
+            return {text: "-", title: "", unit: "ps"};
+        }) +
+        row("J-test lines above the floor", sp, num("", 0, x => jt(x) ? jt(x).lines.filter(l => l.above).length : null));
+    for (const k of JT_LINES)
+        rows += row(`J-test line k = ${k}`, sp, x => {
+            const ln = jt(x) ? (jt(x).lines || []).find(l => l.k === k) : null;
+            if (!ln) return {v: null, dec: 2, unit: "dBc"};
+            return {v: ln.dbc, dec: 2, unit: "dBc",
+                    title: `${+ln.freq_hz.toPrecision(7)} Hz: measured ${db(ln.dbc)}, expected ${db(ln.expected_dbc)}, ` +
+                        `floor ${db(ln.floor_dbc)}; ${ln.above ? "above the floor" : "within the floor"}`};
+        });
+    return rows;
+}
+
 // The measurements of the readout as two tables, one column per input channel. The tables keep their rows as the
 // signal changes (ui_audit.md, MAIN-6): a row per harmonic from 2 to the Harmonics setting plus one, "-" where none is
 // reported; a group of rows (dynamic range, intermodulation, multitone, crosstalk) kept once it has been shown; with
@@ -2750,7 +2827,8 @@ function showMeasurements(m, stale) {
             row("Multitone TD+N", sp, num("%", 4, mt("tdn_pct"))) +
             row("Multitone TD+N", sp, num("dB", 1, mt("tdn_db"))) : "") +
         (keptGroups.has("crosstalk") ?
-            row("Crosstalk", sp, num("dB", 1, x => x.crosstalk ? x.crosstalk.db : null)) : "") : "");
+            row("Crosstalk", sp, num("dB", 1, x => x.crosstalk ? x.crosstalk.db : null)) : "") +
+        (state && state.measure && state.measure.jtest ? jtestRows(row, num, sp) : "") : "");
     if (stale) return;  // checkStale writes the source line: since when there have been no data
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
     // Kept short: who computed the tables, and their band only where it is not the one set (the band's summary gives
@@ -3073,9 +3151,11 @@ $("run").addEventListener("click", () => {
     $("run").textContent = HOLD_TEXT[running];
     send({type: "run", running: running});
 });
-["m-flo", "m-fhi", "m-harm"].forEach(id => $(id).addEventListener("change", () => {
-    if (fieldNote("m-msg", badFields(["m-flo", "m-fhi", "m-harm"]))) sendMeasure();
+["m-flo", "m-fhi", "m-harm", "m-jtest", "m-jmargin"].forEach(id => $(id).addEventListener("change", () => {
+    showFields("jtest", $("m-jtest").value !== "0" ? "on" : "");
+    if (fieldNote("m-msg", badFields(["m-flo", "m-fhi", "m-harm", "m-jmargin"]))) sendMeasure();
 }));
+$("m-jset").addEventListener("click", setForJtest);
 $("src-kind").addEventListener("change", kindFields);
 $("src-slot").addEventListener("change", () => followSource(parseInt($("src-slot").value, 10), true));
 // a field the user changes keeps its value until a message carries it (followTone, followSource)

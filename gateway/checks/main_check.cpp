@@ -935,6 +935,141 @@ static void check_measure() {
     yyjson_doc_free(doc);
 }
 
+// ---- the J-test reading (framework_plan.md, Section 87; interfaces.md, Section 18.1) ------------------------------------
+
+// The power spectrum of the J-test preset of `bits` bits at fs through the gateway's own spectrum (the 7-term
+// Blackman-Harris window, half overlap, a linear average over `frames` FFT frames), with white noise of rms `noise`
+// (a fixed seed) and the tone at fs/4 moved by a sinusoidal timing jitter of `jitter_pp` s peak to peak at fj Hz:
+// the table's square wave of period 4 is the sine (sqrt 2 / 2) sin(pi n / 2 - 3 pi / 4) at its samples, replaced by
+// the same sine with the phase beta sin(2 pi fj n / fs), beta = omega_t J / 2, whose sidebands stand at beta / 2 =
+// omega_t J / 4 of the tone (Eq. 188).
+static bool jtest_power(int bits, double fs, uint32_t nfft, int frames, double noise, double jitter_pp, double fj,
+                        std::vector<double>* p, double* enbw, int* lobe) {
+    ArbDecoded dec;
+    ArbPrepared prep;
+    if (!arb_preset(bits == 16 ? "jtest16" : "jtest24", &dec, fs) ||
+        !arb_prepare(dec, fs, ARB_RATE_NATIVE, false, 262144, &prep) || prep.samples.size() != 192)
+        return false;
+    const uint64_t n = static_cast<uint64_t>(nfft) * (frames + 1) / 2;
+    std::vector<float> sig(n);
+    uint64_t state = 0x9E3779B97F4A7C15ULL;  // a fixed generator, so the check reads the same on every compiler
+    auto uniform = [&]() {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        return (static_cast<double>(state >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+    };
+    const double pi = 3.14159265358979323846, beta = 2.0 * pi * fs / 4.0 * jitter_pp / 2.0;
+    for (uint64_t i = 0; i < n; ++i) {
+        double x = static_cast<double>(prep.samples[i % 192]);
+        if (jitter_pp > 0.0) {
+            const double ph = pi * static_cast<double>(i % 4) / 2.0 - 0.75 * pi;  // the tone's phase, period 4
+            const double jit = beta * std::sin(2.0 * pi * fj * static_cast<double>(i) / fs);
+            x += std::sqrt(0.5) * (std::sin(ph + jit) - std::sin(ph));
+        }
+        if (noise > 0.0) {  // Box-Muller
+            const double u1 = uniform(), u2 = uniform();
+            x += noise * std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * pi * u2);
+        }
+        sig[i] = static_cast<float>(x);
+    }
+    Spectrum sp;
+    spectrum_init(&sp, fs, 1);
+    const int win = window_code("blackmanharris7");
+    spectrum_configure(&sp, nfft, win, SPEC_LINEAR, LEN_UNBOUNDED, 0, 0.0, XS_OFF, false, 0, 0, 0.5);
+    const DataPiece pc{0, n, false};
+    spectrum_feed(&sp, 0, sig.data(), &pc, 1);
+    const bool ok = spectrum_power(&sp, p);
+    *enbw = sp.enbw_bins;
+    *lobe = meas_lobe_by_code(win, 5);
+    spectrum_free(&sp);
+    return ok;
+}
+
+static void check_jtest() {
+    // Eq. (187) against the plan's Table 204
+    check_num("jtest: expected k = 47, 24 bit (Table 204)", jtest_expected_dbc(47, 24), -171.95, 0.005);
+    check_num("jtest: expected k = 1, 16 bit (Table 204)", jtest_expected_dbc(1, 16), -91.22, 0.005);
+    check_num("jtest: expected k = 61, 16 bit (Table 204)", jtest_expected_dbc(61, 16), -125.43, 0.005);
+    const double fs = 48000.0;
+    const uint32_t nfft = 65536;
+    std::vector<double> p;
+    double enbw = 0.0;
+    int lobe = 0;
+    // without noise or jitter: every line where Eq. (187) puts it, above the floor, the lower bounds near zero
+    for (int bits : {16, 24}) {
+        const std::string tag = "jtest " + std::to_string(bits) + " bit, clean: ";
+        if (!check_int(tag + "spectrum made (1 = yes)", jtest_power(bits, fs, nfft, 8, 0.0, 0.0, 0.0, &p, &enbw, &lobe), 1))
+            continue;
+        const MeasJtest m = meas_jtest(p.data(), static_cast<uint32_t>(p.size()), fs, nfft, enbw, lobe, bits, 10.0);
+        check_int(tag + "valid (1 = yes)", m.valid ? 1 : 0, 1);
+        check_num(tag + "rate from the tone (Hz)", m.rate_hz, fs, 1e-6);
+        check_num(tag + "tone (dBFS)", m.tone_dbfs, 20.0 * std::log10(std::sqrt(0.5)), 1e-6);
+        check_int(tag + "16 lines", static_cast<int64_t>(m.lines.size()), 16);
+        double worst = 0.0;
+        int above = 0;
+        for (const MeasJtestLine& ln : m.lines) {
+            worst = std::max(worst, std::isnan(ln.dbc) ? 1e9 : std::fabs(ln.dbc - ln.expected_dbc));
+            above += ln.above ? 1 : 0;
+        }
+        check_num(tag + "largest |measured - expected| over the lines (dB)", worst, 0.0, 0.01);
+        check_int(tag + "lines above the floor", above, 16);
+        check_num(tag + "summary jitter, the largest lower bound (ps)", m.jitter_s * 1e12, 0.0, 0.01);
+    }
+    // the 24-bit J-test under a floor of white noise at D = 120 dB over fs/2 (rms 10^(-120/20) / sqrt 2): the lines
+    // beside the tone lie below it (Section 87.2), so none counts there and no jitter is claimed
+    {
+        const std::string tag = "jtest 24 bit, noise at 120 dB: ";
+        const double sigma = std::pow(10.0, -120.0 / 20.0) / std::sqrt(2.0);
+        if (check_int(tag + "spectrum made (1 = yes)", jtest_power(24, fs, nfft, 32, sigma, 0.0, 0.0, &p, &enbw, &lobe), 1)) {
+            const MeasJtest m = meas_jtest(p.data(), static_cast<uint32_t>(p.size()), fs, nfft, enbw, lobe, 24, 10.0);
+            // the floor in a line's lobe: (2 h + 1) bins of mean sigma^2 B / (N / 2) each, over B, over the tone's 0.25
+            const double fp_ref = 10.0 * std::log10((2 * lobe + 1) * sigma * sigma / (nfft / 2.0) / 0.25);
+            const MeasJtestLine* l47 = nullptr;
+            for (const MeasJtestLine& ln : m.lines)
+                if (ln.k == 47) l47 = &ln;
+            check_int(tag + "line 47 read (1 = yes)", l47 != nullptr ? 1 : 0, 1);
+            if (l47 != nullptr) {
+                check_num(tag + "line 47's floor (dBc) against sigma^2", l47->floor_dbc, fp_ref, 0.5);
+                check_int(tag + "line 47 above the floor (0 = no)", l47->above ? 1 : 0, 0);
+            }
+            for (const MeasJtestLine& ln : m.lines)  // what the plan's Section 87.6 quotes
+                if (ln.k <= 3)
+                    std::printf("       %sline %d: measured %.3f dBc, expected %.3f dBc, floor %.3f dBc\n", tag.c_str(), ln.k,
+                                ln.dbc, ln.expected_dbc, ln.floor_dbc);
+            int above = 0;
+            for (const MeasJtestLine& ln : m.lines) above += ln.k >= 35 && ln.above ? 1 : 0;
+            check_int(tag + "lines 35 to 61 above the floor", above, 0);
+            // lines 1 and 3 (-139 and -149 dBc) stand above this floor but prove no jitter: the summary claims none
+            check_int(tag + "no jitter claimed: the summary 0 or none (1 = yes)",
+                      std::isnan(m.jitter_s) || m.jitter_s == 0.0 ? 1 : 0, 1);
+            check_int(tag + "a bound on the jitter (1 = yes)", std::isfinite(m.bound_s) && m.bound_s > 0 ? 1 : 0, 1);
+        }
+    }
+    // a timing jitter of 168 ps peak to peak at 3 f_s / 192 (750 Hz): sidebands at -110 dBc on lines 45 and 51 of the
+    // 16-bit J-test; Eq. (325)'s bounds must hold the jitter, and the summary is the larger lower bound
+    {
+        const std::string tag = "jtest 16 bit, 168 ps at 750 Hz: ";
+        const double jpp = 4.0 * std::pow(10.0, -110.0 / 20.0) / (2.0 * 3.14159265358979323846 * fs / 4.0);
+        if (check_int(tag + "spectrum made (1 = yes)", jtest_power(16, fs, nfft, 8, 0.0, jpp, 750.0, &p, &enbw, &lobe), 1)) {
+            const MeasJtest m = meas_jtest(p.data(), static_cast<uint32_t>(p.size()), fs, nfft, enbw, lobe, 16, 10.0);
+            for (const MeasJtestLine& ln : m.lines) {
+                if (ln.k != 45 && ln.k != 51) continue;
+                const std::string lk = tag + "line " + std::to_string(ln.k) + ": ";
+                check_int(lk + "above the floor (1 = yes)", ln.above ? 1 : 0, 1);
+                // within the lobe sum's accuracy, 0.01 dB (0.12 % in amplitude): a sideband in phase with the line
+                // makes |M - E| equal to S
+                check_int(lk + "lower bound <= J <= upper bound, within 0.2 % (1 = yes)",
+                          ln.jitter_lo_s <= jpp * 1.002 && jpp <= ln.jitter_hi_s * 1.002 ? 1 : 0, 1);
+            }
+            check_int(tag + "summary between half the jitter and the jitter, within 0.2 % (1 = yes)",
+                      m.jitter_s >= 0.5 * jpp && m.jitter_s <= jpp * 1.002 ? 1 : 0, 1);
+            std::printf("       %s jitter %.4g ps, summary %.4g ps, bound %.4g ps\n", tag.c_str(), jpp * 1e12,
+                        m.jitter_s * 1e12, m.bound_s * 1e12);
+        }
+    }
+}
+
 // ---- the gateway --------------------------------------------------------------------------------------------------------
 
 struct Rec {
@@ -1383,6 +1518,7 @@ int main() {
     gw_lock();  // every part's function runs with the lock held
     check_processing();
     check_measure();
+    check_jtest();
     check_result_publication();
     check_platform();
     check_status_detail();

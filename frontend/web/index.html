@@ -582,10 +582,21 @@
                     <input id="m-fhi" type="number" min="1" step="any" value="20000">
                     <label for="m-harm">Harmonics</label>
                     <input id="m-harm" type="number" min="1" step="1" value="9">
+                    <label for="m-jtest">J-test<button type="button" class="info" id="m-jtest-help-i" data-info="m-jtest-help" aria-label="Information">&#xE946;</button><span id="m-jtest-help" class="info-pop" popover="manual">J-test reads the lines of Dunn's J-test in each channel's averaged spectrum and the jitter they show; choose the word length of the pattern that plays (16-bit pattern, 24-bit pattern), or Off. It needs the J-test pattern at the converter under test, which it does not check: load it on the Generator page (an arbitrary waveform, preset J-test, 16 or 24 bit, which plays at 0 dB) on an output open in Exclusive mode at the pattern's word length or longer, or play the same pattern from another source. The tone is the largest line of the spectrum, at the frequency f_t, and the pattern's rate 4 f_t; the lines k lie at k f_t / 48, and the reading takes k = 1 and 3 and k = 35 to 61, the lines within 13 f_t / 48 of the tone. Each line's level M (dBc, relative to the tone) is set against E, the level the pattern gives it, and against the floor F beside it: the median bin between its neighbouring lines, as the power a line's lobe of bins would collect. A line counts when M stands more than Floor margin (dB) above F. A jitter sideband S adds to a line with an unknown phase, so, as amplitudes relative to the tone and with the noise a lobe may hold, f_a, the floor plus the margin, a line that counts allows S from |M − E| − f_a to M + E + f_a, and S is the jitter J = 4 S / (2π f_t), peak to peak. Jitter, at least is the largest lower end over the lines that count: the least jitter the lines prove; 0 where they prove none. When no line counts it reads &lt; and the most jitter the lines allow. Set for the J-test sets the spectrum to 65536 points or more, the 7-term Blackman-Harris window and a linear average until stopped; a longer average lowers the floor's spread, not the floor.</span></label>
+                    <select id="m-jtest">
+                        <option value="0" selected>Off</option>
+                        <option value="16">16-bit pattern</option>
+                        <option value="24">24-bit pattern</option>
+                    </select>
+                    <label for="m-jmargin" data-jtest="on" hidden>Floor margin (dB)</label>
+                    <input id="m-jmargin" data-jtest="on" type="number" step="any" value="10" hidden>
+                    <span data-jtest="on" hidden></span>
+                    <button type="button" id="m-jset" data-jtest="on" hidden title="65536 points or more, the 7-term Blackman-Harris window, a linear average until stopped">Set for the J-test</button>
                 </div>
                 <p id="m-msg" class="small"></p>
             </details>
             <p class="small" id="m-source"></p>
+            <p class="small" id="m-jtest-msg" hidden></p>
             <div class="mt-scroll">
             <table class="counters mtable" id="m-wave"></table>
             <p></p>
