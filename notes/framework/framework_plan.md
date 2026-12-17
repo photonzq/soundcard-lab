@@ -18455,10 +18455,16 @@ together with Table 199, they are these:
 - **An interface is found by its name**: the exact name first, then the name without the instance number that
   Windows puts into the name of a USB device plugged in again ("Analog 1/2 (3- E2x2)" and "Analog 1/2 (4- E2x2)" both
   read "Analog 1/2 (E2x2)").
+- **A device's name may be a pattern.** In the input's or the output's name, `?` stands for any one character and `*`
+  for any run of characters, none included, compared without regard to case, so that `Analog 1/2 (* E2x2)` finds
+  the E2x2's first input pair however Windows numbered it. A name is taken as a pattern only when it holds `?` or
+  `*`; a pattern that finds no device, or more than one, is skipped, and the report names the devices it found.
+- **The band power box and the spectrum's density view and octave bands are carried.** The user counts them as
+  analysis, not display, so they move into the gateway with the rest (Section 86.14).
 
 The loading is therefore the gateway's (Table 196's first way) and the pages' part is not needed (Table 197): every
-setting a preset carries is the gateway's once the FRA's, the Sweeps' and the Meters page's layout are (Section
-86.14). One tool alone is loaded as Table 199's sixth row's first case: the tools ticked, and a note in the report for
+setting a preset carries is the gateway's once the FRA's, the Sweeps', the Meters page's layout and the main page's
+spectrum views are (Section 86.14). One tool alone is loaded as Table 199's sixth row's first case: the tools ticked, and a note in the report for
 what they refer to in a tool not ticked. Sections 86.9 to 86.16 set out the design in detail.
 
 ### 86.9 The preset file
@@ -18490,12 +18496,12 @@ loader sends for them. Channel, output, tone and item numbers count from 1.*
 | Key | Label | Fields | Set through |
 |---|---|---|---|
 | `paths` | Paths (written by hand only) | `data_folder`; `calibration` (a calibration's name); `impedance_set` (a set's name); `tables`, by row name, `{file, channel, rate_mode, normalize}`; `playback`, by row name, `{file, channel, loop, rate_mode}` | `record` with `dir`; `calibration` with `op` "load"; `impedance` `set_load`; the table route in folder mode; `source` with `stream_file` |
-| `audio_interface` | Audio interface | `input`: `{name, mode, rate}` (`mode` "exclusive", "raw" or "default"); `output`: `{name, mode, rate}` (`mode` "exclusive" or "shared") | `input` and `output`, the name resolved to a device of `state.devices` |
+| `audio_interface` | Audio interface | `input`: `{name, mode, rate}` (`mode` "exclusive", "raw" or "default"); `output`: `{name, mode, rate}` (`mode` "exclusive" or "shared"); a `name` holding `?` or `*` is a pattern | `input` and `output`, the name resolved to a device of `state.devices` |
 | `input_controls` | Input controls | `controls`: `[{name, place, db}]`, the writable analog controls; `route`; `channel_map` ("LR", "LL", "RR", "RL") | `input_controls` with `set`, `route` and `channels`, each control found by name and place |
 | `input_filter` | Input filter | `channels`: by input number, `{highpass, lowpass, imported}` as the state's `cfg`, or `null` for no filter | `filter` `apply` for each group of inputs with equal settings, `off` for the others |
 | `generator` | Generator | `rows`: the rows shown, by name ("Tone 1" to "Tone 4", "Source 1" to "Source 6", "Input 1", "Input 2"); `signals`: by row name, a tone's `{freq_hz, lock_fft_bin, dbfs, outputs, phase_deg, on}` or a source's `{kind, its variant, its kind's fields, outputs, level_db, ramp_ms, phase_deg, burst_period, burst_on, on}`, a built-in table as `table: {preset, normalize, rate_mode}`; `filters`: by row name ("FRA stimulus" too), the blocks; `passthrough`: `{margin_ms, latency_ms, gain_limit_db}`; `fra_outputs` | a new `generator` `rows` message; `tone`, `source`, the table route in preset mode, `genfilter`, `passthrough`, `fra_outputs` |
 | `scope` | Scope | `span`, `mode`, `trigger`, `channel`, `level`, `slope`, `position`, `holdoff`, `hysteresis`, `low`, `high`, `window_when`, `pulse_condition`, `pulse_negative`, `width_min`, `width_max`, `gen_tone`, `gen_phase_deg`; `average`: `{mode, length_by, count}` | `scope`, `scope_average` |
-| `spectrum` | Spectrum | `nfft`, `window`, `overlap`, `average`, `length_by`, `count`, `seconds`, `cross`, `pair`, `triggered`, `reject_overload`, `vector` | `spectrum` |
+| `spectrum` | Spectrum | `nfft`, `window`, `overlap`, `average`, `length_by`, `count`, `seconds`, `cross`, `pair`, `triggered`, `reject_overload`, `vector`; `units` ("power" or "density"); `octave_bands`: `{on, bands}`; `band_power`: `{on, lo_hz, hi_hz}` | `spectrum`; a new `spectrum_view` message for the units, the octave bands and the band power |
 | `spectrogram` | Spectrogram | `nfft`, `window`, `overlap`, `channel` | `spectrogram` |
 | `measurements` | Measurements | `f_lo`, `f_hi`, `harmonics` | `measure` |
 | `lockin` | Lock-in | `rate`, `means`, `stats_window`; `demods` (8): `{on, input, a, b, ref, ref_index, freq_hz, harmonic, phase_deg, poles, tau, periods, ratio_to}`; `plls` (2): `{on, channel, f_start, bandwidth, lock_limit, min_amplitude}`; `fast` (2): `{on, input, ref, tone, freq_hz, harmonic, phase_deg, poles, tau}`; `ctl`: `{on, demod, quantity, actuator, tone, setpoint, kp, ki, out_min, out_max, slew}` | Table 193's messages |
@@ -18549,7 +18555,7 @@ holds.*
 
 | Left out | Why | How it is set instead |
 |---|---|---|
-| Every page's display: plots, scales, units, the scope's persistence, the spectrum's power or density view and its octave bands, the band power box, the X–Y window and the 3D waterfall, the Generator's preview, the FRA's scales, smoothing and polar range, the histogram's channel and scale, the trend's time span, the lock-in's charts | The display layout, by the user's principle | The pages' own storage, as now |
+| Every page's display: plots, scales, units, the scope's persistence, the X–Y window and the 3D waterfall, the Generator's preview, the FRA's scales, smoothing and polar range, the histogram's channel and scale, the trend's time span, the lock-in's charts | The display layout, by the user's principle | The pages' own storage, as now |
 | The data folder, the calibration files, the impedance sets, the files a table or a playback row reads | Paths, by the user's principle | A `paths` section written by hand |
 | The calibration in force and the compensation | The user's choice (Section 86.8) | The Calibration page, or `paths.calibration` |
 | The Record panel's options and the snapshots' formats | The user's choice | The Files page |
@@ -18591,7 +18597,8 @@ gateway answers at once and reports the progress and the end to that page. The l
 2. **sets the data folder** from `paths.data_folder`, if present and ticked, since the files named later are found
    in it;
 3. **opens the audio interface** of `audio_interface`, if ticked and different from the streams open: each direction's
-   name is matched against `state.devices` (exactly, then without Windows' instance number), its mode and rate checked
+   name is matched against `state.devices` (exactly, then without Windows' instance number, or as a pattern when it
+   holds `?` or `*`), its mode and rate checked
    against what the device offers, and the stream reopened; the loader waits until the stream runs, or skips the
    section with the reason. Every later check uses the streams then running, the preset's or the ones already open;
 4. **sets the input** from `input_controls`, `paths.calibration` and `input_filter`;
@@ -18627,7 +18634,7 @@ the browser's console, and the page shows it in a report window that stays until
 
 | Check | Against | Items |
 |---|---|---|
-| The device's name | `state.devices`, exactly, then without Windows' instance number | `audio_interface` (the whole section) |
+| The device's name | `state.devices`: exactly, then without Windows' instance number; a name holding `?` or `*` as a pattern, which must find exactly one device | `audio_interface` (the whole section) |
 | The mode and the rate | What the device offers (`rates` in exclusive mode) | `audio_interface` |
 | Input numbers | The input's channel count | The scope's and the spectrogram's channel, the spectrum's pair, the lock-in's `a`, `b`, PLL `channel` and fast `input`, the Meters page's panels, trend and fit, the FRA's and the Sweeps' `response` and `reference`, the impedance's `u1` and `u2`, `input_filter` and `channel_map` |
 | Output numbers | The output's channel count | The Generator's tones and sources, `fra_outputs`, the FRA's, the Sweeps' and the impedance's `outputs` |
@@ -18671,7 +18678,7 @@ the report of every skipped item in both consoles and a window to dismiss.*
 
 ### 86.14 What has to change first
 
-The presets rest on six changes that are worth making in their own right:
+The presets rest on seven changes that are worth making in their own right:
 
 1. **The FRA's settings in the gateway.** A `{type: "fra", action: "settings", …}` message with the fields of
    Table 200's `fra` row, the gate included; the gateway keeps them, reports them as `state.fra.settings`, and Start
@@ -18691,6 +18698,10 @@ The presets rest on six changes that are worth making in their own right:
    the rows becoming exactly those named, where Add takes the first free slot.
 6. **The program's version in the gateway**: the build's `SCM_VERSION` (the top-level `CMakeLists.txt`) passed to the
    gateway, for the file's `program` field.
+7. **The main page's spectrum views in the gateway.** The Band power box's switch and band, the spectrum's power or
+   density view and the octave bands' switch and resolution, now in the page's storage (`band-on`, `band-lo`,
+   `band-hi`, `spec-units`, `rta-on`, `rta-bands` under `scm-ui:/`), become `state.spectrum_view`, set by a new
+   `spectrum_view` message; the page follows the state and computes them as it does now.
 
 ### 86.15 Building it in steps, and its checks
 
@@ -18723,7 +18734,7 @@ while building. Table 199's fifteenth row, presets that come with the program, i
 | Sound during a load | Every tone and source off while loading, those saved on started last when "Start the outputs as saved" is ticked | Each started as it is loaded |
 | What starts at a load | Only the Generator's outputs, when ticked: no FRA, sweep, recording, saving or spot mode | The scope's Run and the saving of the histories restored too |
 | The FRA's gate, the histogram's bins, span and window, the spectrogram's analysis | Carried, as analysis parameters | Left out as display |
-| The band power box, the spectrum's density view and octave bands | Left out, as display | Carried |
+| A device-name pattern that finds more than one device | Skipped, the report naming the devices found | The first found used |
 | The Meters page's trend span | Left out, as display | Carried with the trend traces |
 | A file of another format, or of a newer version | Another format refused whole; a newer version loaded for what is known, the rest named | A newer version refused |
 | The report | Printed in the gateway's and the browser's console, and shown in a window that stays until closed | One console only |
