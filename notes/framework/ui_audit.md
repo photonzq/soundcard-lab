@@ -954,7 +954,8 @@ gateway never does while a source plays: the reason this fault went unseen).
   **Fixed** in 80e9c7c. Every list's selected text is its title (header.js).
 - **GEN-18.** The filter editor's status lines (`gf-applied`, `gf-design`, `gf-problems`, `gf-pz-list`, `gf-note`, `gf-msg`)
   appear, wrap and change height while typing, moving the field being typed in and the buttons.
-  **Fixed** in e35f8c1, 3e4dfe2.
+  **Fixed** in e35f8c1, 3e4dfe2. **Reversed** at the user's request: the lines keep no room and the block list grows
+  to its blocks' height, the dialog scrolling as a whole (interfaces.md, Section 25.5).
 - **GEN-19.** The filter editor shows plain confirmations ("applied: …", "off", "loaded for 48000 Hz: …") that repeat
   "Applied: …".
   **Fixed** in d2eaf2d.

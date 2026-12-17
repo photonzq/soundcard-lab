@@ -100,13 +100,12 @@ const GenFilter = (() => {
     const head = node("h2", {}, dlg);
     const titleEl = node("span", {id: "gf-title", textContent: "Filter"}, head);
     infoIcon("gf-about", ABOUT, head);
-    // The dialog's status lines keep their room while the blocks are typed in (ui_audit.md, GEN-18): the applied filter,
-    // the design and the note one line each, the roots' list two lines that scroll (style.css), the problems and the
-    // gateway's reply two lines each; every one always in the layout (never hidden), cut with an ellipsis or after its
-    // lines, its full text in its title (lineText below).
-    const appliedEl = node("p", {id: "gf-applied", className: "small value msg-line"}, dlg);
-    // The plots first, then the block list, which scrolls within the dialog, so that the response stays in view while
-    // the blocks are edited.
+    // The dialog's status lines (the applied filter, the design, the problems, the roots' list, the note and the
+    // gateway's reply) keep no room (the user's choice, reversing ui_audit.md, GEN-18): each takes none while empty and
+    // grows with its full text (.gf-line, generator.css), its text also in its title (lineText below).
+    const appliedEl = node("p", {id: "gf-applied", className: "small value gf-line"}, dlg);
+    // The plots first, then the block list, which takes the height its blocks need (the user's choice): the dialog as a
+    // whole scrolls when it is taller than the window.
     const plotsEl = node("div", {className: "gf-plots"}, dlg);
     const canvases = {};
     for (const [key, label, about] of [["mag", "Magnitude", ""], ["phase", "Phase", PHASE_ABOUT],
@@ -128,9 +127,9 @@ const GenFilter = (() => {
         }
         canvases[key] = node("canvas", {id: `gf-${key}`}, box);
     }
-    const pzList = node("p", {id: "gf-pz-list", className: "small value gf-pz-list"}, plotsEl);
-    const designEl = node("p", {id: "gf-design", className: "small value msg-line"}, dlg);
-    const problemsEl = node("p", {id: "gf-problems", className: "small msg-line-2 status-warning"}, dlg);
+    const pzList = node("p", {id: "gf-pz-list", className: "small value gf-line gf-pz-list"}, plotsEl);
+    const designEl = node("p", {id: "gf-design", className: "small value gf-line"}, dlg);
+    const problemsEl = node("p", {id: "gf-problems", className: "small gf-line status-warning"}, dlg);
     const blocksEl = node("div", {id: "gf-blocks", className: "gf-blocks"}, dlg);
     const addRow = node("div", {className: "buttons gf-add"}, dlg);
     // The list takes the focus when the dialog opens (autofocus): the first focusable element would otherwise be the
@@ -140,8 +139,8 @@ const GenFilter = (() => {
     for (const k of KINDS) kindSel.add(new Option(KIND_NAMES[k], k));
     const addBtn = node("button", {type: "button", id: "gf-add", textContent: "Add"}, addRow);
     infoIcon("gf-kinds", KINDS_ABOUT, addRow);
-    const noteEl = node("p", {id: "gf-note", className: "small msg-line status-warning"}, dlg);
-    const msgEl = node("p", {id: "gf-msg", className: "small msg-line-2"}, dlg);
+    const noteEl = node("p", {id: "gf-note", className: "small gf-line status-warning"}, dlg);
+    const msgEl = node("p", {id: "gf-msg", className: "small gf-line"}, dlg);
     const buttons = node("div", {className: "buttons dialog-buttons"}, dlg);
     const applyBtn = node("button", {type: "button", id: "gf-apply", textContent: "Apply"}, buttons);
     const revertBtn = node("button", {type: "button", id: "gf-revert", textContent: "Revert"}, buttons);
@@ -304,10 +303,10 @@ const GenFilter = (() => {
         if (slot === null) return;
         const a = applied(slot), t = summary(slot);
         lineText(appliedEl, `Applied: ${t.text}`);
-        appliedEl.className = "small value msg-line" + (t.warn ? " status-warning" : "");
+        appliedEl.className = "small value gf-line" + (t.warn ? " status-warning" : "");
         const r = reply(slot), kind = replyKind(r);
         lineText(msgEl, kind ? r : "");
-        msgEl.className = "small msg-line-2" + (kind ? " status-" + kind : "");
+        msgEl.className = "small gf-line" + (kind ? " status-" + kind : "");
         const notes = [];
         if (running()) notes.push("The measurement runs: the filter of its stimulus cannot change until it ends.");
         else if (canon(blocks()) !== canon(a ? a.blocks : [])) notes.push("Not applied.");
@@ -360,7 +359,7 @@ const GenFilter = (() => {
             "More than 1023 taps: white and pink noise, sweeps, the inputs' pass-through, control outputs and file " +
             "playback refuse it."] : []);
         lineText(problemsEl, probs.join(" "));
-        problemsEl.className = "small msg-line-2 " + (m.ok ? "status-warning" : "status-error");
+        problemsEl.className = "small gf-line " + (m.ok ? "status-warning" : "status-error");
         draw();
         if (dlg.open) takeEditorView(m);
     }
@@ -444,7 +443,7 @@ const GenFilter = (() => {
         drawPlot(plots.gd, "gd_ms", "ms");
         const v = view_ && view_.ok ? view_ : null;
         pzDrawn = PoleZero.draw(plots.pz, v, pzMode);
-        lineText(pzList, PoleZero.list(v).join("\n"));  // two lines of room that scroll (style.css), all in the title
+        lineText(pzList, PoleZero.list(v).join("\n"));  // a line per block, as many as there are (generator.css)
     }
 
     // ---- opening and closing ---------------------------------------------------------------------------------------------

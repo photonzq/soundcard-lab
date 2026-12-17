@@ -5930,9 +5930,13 @@ page's tone numbers still match; its settings open in the other dialog. With no 
 refused, the Kind list returns to what the row plays, and the row's message says why. The tone generator's dialog has
 no Kind list.
 
-As built, the editor also has Revert, which takes back the applied blocks. Its status lines keep their room: applied,
-design and note one line each, problems and the gateway's reply two lines each, the roots' list two lines that scroll;
-each stays in the layout, cut, with its text as title. It opens beside its filter box unless that covers an open
+As built, the editor also has Revert, which takes back the applied blocks. Its status lines (applied, design,
+problems, the roots' list, note and the gateway's reply) keep no room (the user's choice, reversing ui_audit.md,
+GEN-18): each takes none while empty and grows to its full text, wrapped, its text also as title (`.gf-line`,
+`generator.css`). The block list takes the height its blocks need and does not scroll on its own; the dialog as a
+whole scrolls when it is taller than the window, with Apply, Revert, Off and Close kept at its bottom over the blocks
+scrolling under them (the dialog's bottom padding moved into their row).
+It opens beside its filter box unless that covers an open
 settings dialog; then right of that dialog, left of it, or at either window edge, the first place that covers none, else
 the one that covers least. A settings dialog opened later moves it clear (`GenFilter.avoidDialogs`). It keeps each
 slot's blocks being edited while the page is open, and blocks not changed there follow a filter that another page

@@ -1476,3 +1476,10 @@ The sources of Section 10 and what each says are listed in
 | `sweep_align_delay/readme_sweep_align.py` | These rows. Run from the repository root. | Historical |
 | `sweep_align_delay/verify_blobs.py` | For each file a commit changed: whether its blob ends in NUL padding, and whether it equals the working file as an ordinary read gives it (CRLF to LF). On this Drive checkout git once read a rewritten file as its old bytes padded with NULs, which a comparison of git's blob with `git hash-object` cannot see. Argument: the commit. Run from the repository root. | Reusable |
 | `sweep_align_delay/fix_blob_commit.py` | Replaced the Sweeps commit 2d34e852, whose `engine/apps/engine_main.cpp` blob was so padded, by 6b20b3aa: the blob written from an ordinary read through standard input, the tree, parent, message and identity kept. Environment: TEMP_INDEX, a temporary index file. | Historical |
+
+## The Generator's filter editor: the block list grows, no room kept for messages (`genfilter_grow/`)
+
+| Script | What it did | Status |
+|---|---|---|
+| `genfilter_grow/genfilter_grow_shots.py` | Screenshots of source 3's filter editor with seven blocks, through `generator_render_check.py`'s stand-in gateway (no engine): the dialog's and the block list's heights, whether the list scrolls on its own, the empty status lines' heights and the buttons' row against the dialog's edge, the editor at its top and scrolled to its end. Arguments: the repository root and a folder for the screenshots. | Check |
+| `genfilter_grow/notes_genfilter_grow.py` | interfaces.md Section 25.5's sentence on the editor's status lines and a note under ui_audit.md GEN-18, which the user's choice reverses; with `--stage` or `--stage-only` it stages HEAD's version plus these edits alone, so that another session's uncommitted lines in the same files stay out. Argument: the repository root. | Historical |
