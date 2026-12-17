@@ -1275,14 +1275,12 @@ private:
         yyjson_arr_foreach(get(x, "plls"), i, n, r) {
             if (!r || yyjson_is_null(r)) continue;
             const std::string what = "PLL " + std::to_string(i + 1);
+            // as it is: a field the file leaves out keeps its value, `on` among them (Section 86.9); an item off gets
+            // its settings with its off action, which the gateway keeps for its next Set (Section 86.17)
+            const State now;
+            const bool on = flag(get(r, "on"), flag(now(("/lockin/plls/" + std::to_string(i) + "/on").c_str()), false));
             Out o("lockin");
             jset_int(o.d, o.o, "index", static_cast<int64_t>(i));
-            if (!flag(get(r, "on"), false)) {
-                jset_str(o.d, o.o, "action", "pll_off");
-                send(o.d, o.o);
-                ++set;
-                continue;
-            }
             V st = yyjson_mut_obj(o.d);
             int c = 0;
             if (get(r, "channel") && !index_of(get(r, "channel"), s_.in_ch, "its input", &c, &why)) {
@@ -1293,25 +1291,23 @@ private:
                 skip("lockin", what + " skipped: " + why);
                 continue;
             }
-            jset_int(o.d, st, "channel", c);
+            if (get(r, "channel")) jset_int(o.d, st, "channel", c);
             keys(o.d, st, r, {"f_start", "bandwidth", "lock_limit", "min_amplitude"});
-            jset_str(o.d, o.o, "action", "pll_set");
+            jset_str(o.d, o.o, "action", on ? "pll_set" : "pll_off");
             jset_val(o.d, o.o, "settings", st);
             send(o.d, o.o);
-            if (refused_lockin("pll", &msg)) skip("lockin", msg);
+            if (on && refused_lockin("pll", &msg)) skip("lockin", msg);
             else ++set;
         }
         yyjson_arr_foreach(get(x, "demods"), i, n, r) {
             if (!r || yyjson_is_null(r)) continue;
             const std::string what = "demodulator " + std::to_string(i + 1);
+            // the demodulator as it is: a field the file leaves out keeps its value, `on` among them (Section 86.9)
+            const State now;
+            yyjson_val* cur = now(("/lockin/demods/" + std::to_string(i)).c_str());
+            const bool on = flag(get(r, "on"), flag(get(cur, "on"), false));
             Out o("lockin");
             jset_int(o.d, o.o, "index", static_cast<int64_t>(i));
-            if (!flag(get(r, "on"), false)) {
-                jset_str(o.d, o.o, "action", "off");
-                send(o.d, o.o);
-                ++set;
-                continue;
-            }
             V st = yyjson_mut_obj(o.d);
             keys(o.d, st, r, {"input", "ref", "freq_hz", "harmonic", "phase_deg", "poles", "tau", "periods"});
             int a = 0, b = 1;
@@ -1325,9 +1321,9 @@ private:
             }
             if (get(r, "a")) jset_int(o.d, st, "a", a);
             if (get(r, "b")) jset_int(o.d, st, "b", is_num(get(r, "b")) ? inum(get(r, "b"), 2) - 1 : 1);
-            const std::string ref = str(get(r, "ref"), "oscillator");
+            const std::string ref = str(get(r, "ref"), str(get(cur, "ref"), "oscillator").c_str());
+            int ri = static_cast<int>(inum(get(cur, "ref_index"), 0));  // the gateway's numbering, from 0
             if (get(r, "ref_index")) {
-                int ri = 0;
                 const int limit = ref == "pll" ? 2 : 4;
                 if (ref != "oscillator" &&
                     !index_of(get(r, "ref_index"), limit, ref == "pll" ? "its PLL" : "its tone", &ri, &why)) {
@@ -1336,14 +1332,24 @@ private:
                 }
                 jset_int(o.d, st, "ref_index", ref == "oscillator" ? 0 : ri);
             }
+            // the frequency it demodulates at, below half the input's rate (Table 202): the oscillator's, or the
+            // Generator tone's as the Generator section left it, times the harmonic; a PLL's follows its input
+            const double harmonic = num(get(r, "harmonic"), num(get(cur, "harmonic"), 1));
+            double base = -1;
+            std::string base_name;
             if (ref == "oscillator") {
-                const double f = num(get(r, "freq_hz"), 0) * num(get(r, "harmonic"), 1);
-                if (!below_nyquist(f, s_.in_rate, "harmonic " + fmt("%g", num(get(r, "harmonic"), 1)) + " of " +
-                                                      hz(num(get(r, "freq_hz"), 0)) + ",",
-                                   &why)) {
-                    skip("lockin", what + " skipped: " + why);
-                    continue;
-                }
+                base = num(get(r, "freq_hz"), num(get(cur, "freq_hz"), 0));
+                base_name = hz(base);
+            } else if (ref == "generator" && ri >= 0 && ri < 4) {
+                yyjson_val* tone = ri == 0 ? now("/tone") : now(("/tones/" + std::to_string(ri - 1)).c_str());
+                base = num(get(tone, "freq_hz"), -1);  // the frequency it plays
+                base_name = "Tone " + std::to_string(ri + 1) + "'s " + hz(base);
+            }
+            if (base >= 0 && !below_nyquist(base * harmonic, s_.in_rate, "harmonic " + fmt("%g", harmonic) + " of " +
+                                                                             base_name + ",",
+                                             &why)) {
+                skip("lockin", what + " skipped: " + why);
+                continue;
             }
             yyjson_val* rt = get(r, "ratio_to");
             if (rt && !yyjson_is_null(rt)) {
@@ -1356,17 +1362,21 @@ private:
             } else if (rt) {
                 jset_int(o.d, st, "ratio_to", -1);
             }
-            jset_str(o.d, o.o, "action", "set");
+            // a demodulator off gets its settings with its off action, which the gateway keeps for its next Set
+            jset_str(o.d, o.o, "action", on ? "set" : "off");
             jset_val(o.d, o.o, "settings", st);
             send(o.d, o.o);
+            if (!on) {
+                ++set;
+                continue;
+            }
             if (refused_lockin("demod", &msg)) skip("lockin", msg);
             else ++set;
-            if (ref == "generator") {
-                State now;
-                const int ri = static_cast<int>(inum(get(r, "ref_index"), 1) - 1);
+            if (ref == "generator") {  // its tone (ri, as above, the file's or the demodulator's own)
+                const State after;
                 const char* path = ri == 0 ? "/tone/on" : nullptr;
-                const bool plays = path ? flag(now(path), false)
-                                        : flag(at(now.root, ("/tones/" + std::to_string(ri - 1) + "/on").c_str()), false);
+                const bool plays = path ? flag(after(path), false)
+                                        : flag(at(after.root, ("/tones/" + std::to_string(ri - 1) + "/on").c_str()), false);
                 if (!plays) quiet[ri].push_back(static_cast<int>(i) + 1);
             }
         }
@@ -1382,14 +1392,10 @@ private:
         yyjson_arr_foreach(get(x, "fast"), i, n, r) {
             if (!r || yyjson_is_null(r)) continue;
             const std::string what = "fast demodulator " + std::to_string(i + 1);
+            const State now;
+            const bool on = flag(get(r, "on"), flag(now(("/lockin/fast/" + std::to_string(i) + "/on").c_str()), false));
             Out o("lockin");
             jset_int(o.d, o.o, "index", static_cast<int64_t>(i));
-            if (!flag(get(r, "on"), false)) {
-                jset_str(o.d, o.o, "action", "fast_off");
-                send(o.d, o.o);
-                ++set;
-                continue;
-            }
             V st = yyjson_mut_obj(o.d);
             int c = 0, t = 0;
             if (get(r, "input") && !index_of(get(r, "input"), s_.in_ch, "its input", &c, &why)) {
@@ -1405,37 +1411,33 @@ private:
                 skip("lockin", what + " skipped: " + why);
                 continue;
             }
-            jset_int(o.d, st, "input", c);
-            jset_int(o.d, st, "tone", t);
+            if (get(r, "input")) jset_int(o.d, st, "input", c);
+            if (get(r, "tone")) jset_int(o.d, st, "tone", t);
             keys(o.d, st, r, {"ref", "freq_hz", "harmonic", "phase_deg", "poles", "tau"});
-            jset_str(o.d, o.o, "action", "fast_set");
+            jset_str(o.d, o.o, "action", on ? "fast_set" : "fast_off");
             jset_val(o.d, o.o, "settings", st);
             send(o.d, o.o);
-            if (refused_lockin("fast", &msg)) skip("lockin", msg);
+            if (on && refused_lockin("fast", &msg)) skip("lockin", msg);
             else ++set;
         }
         if (yyjson_val* c = get(x, "ctl"); c && yyjson_is_obj(c)) {
+            const State now;
+            const bool on = flag(get(c, "on"), flag(now("/lockin/ctl/on"), false));
             Out o("lockin");
-            if (!flag(get(c, "on"), false)) {
-                jset_str(o.d, o.o, "action", "ctl_off");
-                send(o.d, o.o);
-                ++set;
+            V st = yyjson_mut_obj(o.d);
+            int dm = 0, t = 0;
+            if ((get(c, "demod") && !index_of(get(c, "demod"), 2, "its fast demodulator", &dm, &why)) ||
+                (get(c, "tone") && !index_of(get(c, "tone"), 4, "its tone", &t, &why))) {
+                skip("lockin", "the controller skipped: " + why);
             } else {
-                V st = yyjson_mut_obj(o.d);
-                int dm = 0, t = 0;
-                if ((get(c, "demod") && !index_of(get(c, "demod"), 2, "its fast demodulator", &dm, &why)) ||
-                    (get(c, "tone") && !index_of(get(c, "tone"), 4, "its tone", &t, &why))) {
-                    skip("lockin", "the controller skipped: " + why);
-                } else {
-                    jset_int(o.d, st, "demod", dm);
-                    jset_int(o.d, st, "tone", t);
-                    keys(o.d, st, c, {"quantity", "actuator", "setpoint", "kp", "ki", "out_min", "out_max", "slew"});
-                    jset_str(o.d, o.o, "action", "ctl_set");
-                    jset_val(o.d, o.o, "settings", st);
-                    send(o.d, o.o);
-                    if (refused_lockin("ctl", &msg)) skip("lockin", msg);
-                    else ++set;
-                }
+                if (get(c, "demod")) jset_int(o.d, st, "demod", dm);
+                if (get(c, "tone")) jset_int(o.d, st, "tone", t);
+                keys(o.d, st, c, {"quantity", "actuator", "setpoint", "kp", "ki", "out_min", "out_max", "slew"});
+                jset_str(o.d, o.o, "action", on ? "ctl_set" : "ctl_off");
+                jset_val(o.d, o.o, "settings", st);
+                send(o.d, o.o);
+                if (on && refused_lockin("ctl", &msg)) skip("lockin", msg);
+                else ++set;
             }
         }
         done("lockin", set);

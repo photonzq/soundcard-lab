@@ -268,6 +268,32 @@ void check_partial_and_skips() {
     report(has_line(lines, "skipped", "Section bogus skipped"), "an unknown section: skipped and named (1 = said so)",
            has_line(lines, "skipped", "bogus") ? "1" : "0", "1");
     check_text("  demodulator 1, null in the file, left as it was", field("/lockin/demods/0/harmonic"), "1");
+    // Section 86.12's example: a demodulator on a Generator tone, its harmonic checked against the tone's frequency
+    send(R"({"type":"tone","on":false,"freq_hz":3000,"dbfs":-20})");
+    lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "lockin":{"demods":[null,null,null,null,null,null,null,
+                            {"on":true,"ref":"generator","ref_index":1,"harmonic":8,"a":1}]}}})");
+    report(has_line(lines, "skipped", "harmonic 8 of Tone 1's 3 kHz, 24 kHz is not below half the rate (22.05 kHz)"),
+           "a harmonic of a Generator tone at or above half the input's rate: the demodulator skipped (1 = said so)",
+           has_line(lines, "skipped", "harmonic 8 of Tone 1's 3 kHz") ? "1" : "0", "1");
+    // a member without `on` keeps the demodulator's on state, as every field the file leaves out (Section 86.9)
+    send(R"({"type":"lockin","index":0,"action":"set","settings":{"tau":0.1}})");  // demodulator 1 on
+    lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "lockin":{"demods":[{"tau":0.2}]}}})");
+    check_text("a demodulator member without on keeps it on, its tau set",
+               field("/lockin/demods/0/on") + " " + field("/lockin/demods/0/tau"), "true 0.2");
+    // an item off in the file: off, its settings kept by the gateway for its next Set (plan Section 86.17)
+    send(R"({"type":"lockin","index":5,"action":"off"})");
+    send(R"({"type":"lockin","index":1,"action":"pll_off"})");
+    lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "lockin":{"plls":[null,{"on":false,"bandwidth":5}],
+                  "demods":[null,null,null,null,null,{"on":false,"tau":0.3,"harmonic":3}]}}})");
+    check_text("a demodulator off in the file: off, its tau and harmonic kept",
+               field("/lockin/demods/5/on") + " " + field("/lockin/demods/5/tau") + " " +
+                   field("/lockin/demods/5/harmonic"),
+               "false 0.3 3");
+    check_text("a PLL off in the file: off, its bandwidth kept",
+               field("/lockin/plls/1/on") + " " + field("/lockin/plls/1/bandwidth"), "false 5.0");
     set_streams(48000);
     lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
         "audio_interface":{"input":{"name":"Missing interface","mode":"exclusive","rate":48000}}}})");

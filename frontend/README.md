@@ -840,6 +840,17 @@ rows, a source and a filter read back from the output ring, and
 every page rendered in a headless Edge (framework_plan.md, Section 36.8). The tone checks take `--dbfs` for a quiet
 room.
 
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\preset_live_check.py
+```
+
+starts the engine (shared input and output) and the gateway and checks the presets (interfaces note, Section 36;
+framework_plan.md, Section 86.17): a preset of the current settings saved, every tool changed by a preset and the
+saved one loaded back, each compared with the current settings section by section; Section 86.9's example read in
+the lock-in's eight demodulators, its tone on outputs 1 and 2 at `--dbfs` (−30 dBFS by default); a device not present,
+a tone and a harmonic above half the rate skipped with their reasons; the input's name as a pattern; a snapshot's
+preset; Delete; the report in the gateway's console; and the data folder left as it was.
+
 `frontend/checks/loopback_page_check.py` checks an interface whose output 1 is cabled to inputs 1 and 2, at one
 exclusive rate, through the pages in a headless browser (framework_plan.md, Section 65): it chooses the interface and
 the rate in the main page's lists, plays tones and reads the gains and the measurements (also with the 7-term

@@ -718,6 +718,19 @@ static yyjson_mut_val* store_replace(const char* list, int j, yyjson_mut_val* v)
     return copy;
 }
 
+// Settings given with an off action (off, pll_off, fast_off, ctl_off) are kept, merged as a Set merges them, for an
+// item that is off, so that its next Set starts from them: a preset's load sets an off item's settings this way
+// (framework_plan.md, Section 86.17; interfaces.md, Section 36.4). Nothing goes to the engine, which keeps no
+// settings of an item that is off. list is "demods", "plls" or "fast", or null for the controller.
+static void keep_off_settings(yyjson_mut_doc* td, const char* list, int j, yyjson_val* st) {
+    if (st == nullptr || !yyjson_is_obj(st)) return;
+    yyjson_mut_val* rec = list != nullptr ? cfg_rec(list, j) : jget(cfg(), "ctl");
+    if (rec == nullptr || jbool(rec, "on", false)) return;  // still on: the off was refused, its settings stay
+    yyjson_mut_val* nv = merged(td, rec, st);
+    jset_bool(td, nv, "on", false);
+    store_replace(list, j, nv);
+}
+
 // LOCKIN_SET's arguments from a demodulator's settings with the bank's rate and means: dict(nd, rate=..., means=...).
 static LockinArgs demod_args(yyjson_mut_doc* td, yyjson_mut_val* rec, double rate, double means) {
     yyjson_mut_val* s = rec != nullptr ? yyjson_mut_val_mut_copy(td, rec) : yyjson_mut_obj(td);
@@ -827,6 +840,7 @@ void lockin_message(const Msg* m) {
                     jset_num(G->store.doc, d, "phase_deg", r.results[0] * (180.0 / kPi));  // math.degrees
             }
             if (!waiting) say("demod", panel_text("demodulator", j, gw_said(r)));
+            if (act == "off") keep_off_settings(td, "demods", j, st);
         }
     } else if ((act == "pll_set" || act == "pll_off") && j >= 0 && j < kLockinPlls) {
         if (act == "pll_set") {
@@ -839,6 +853,7 @@ void lockin_message(const Msg* m) {
             CmdResult r = send(CMD_PLL_OFF, j, nullptr);
             if (cmd_ok(&r)) jset_bool(G->store.doc, cfg_rec("plls", j), "on", false);
             say("pll", panel_text("PLL", j, gw_said(r)));
+            keep_off_settings(td, "plls", j, st);
         }
     } else if ((act == "fast_set" || act == "fast_off") && j >= 0 && j < kLockinFast) {  // feedback (Section 16.6)
         if (act == "fast_set") {
@@ -857,6 +872,7 @@ void lockin_message(const Msg* m) {
             CmdResult r = send(CMD_FAST_OFF, j, nullptr);
             if (cmd_ok(&r)) jset_bool(G->store.doc, cfg_rec("fast", j), "on", false);
             say("fast", panel_text("fast demodulator", j, gw_said(r)));
+            keep_off_settings(td, "fast", j, st);
         }
     } else if ((act == "retune" && j >= 0 && j < kLockinDemods) || (act == "fast_retune" && j >= 0 && j < kLockinFast)) {
         // a fixed oscillator retuned live: the phase goes on and the filter keeps its state; the settings stored are
@@ -925,6 +941,7 @@ void lockin_message(const Msg* m) {
             CmdResult r = send(CMD_CTL_OFF, 0, nullptr);
             if (cmd_ok(&r)) jset_bool(G->store.doc, jget(cfg(), "ctl"), "on", false);
             say("ctl", "controller: " + gw_said(r));
+            keep_off_settings(td, nullptr, 0, st);
         }
     }
     yyjson_mut_doc_free(td);

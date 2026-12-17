@@ -18747,10 +18747,10 @@ while building. Table 199's fifteenth row, presets that come with the program, i
 
 ### 86.17 As built
 
-The presets were built in the order of Section 86.15, steps 1 to 3, in the commits db0747a9 (the seven changes of
-Section 86.14), 0de6ca87 (the gateway's preset part and the snapshot's preset) and the one that adds this section
-(the gear's section, the load and report windows and the Files page's table). The interfaces are in interfaces.md,
-Section 36. The live check of step 4 has not been run yet: it needs the engine and waits for the user. Table 199's
+The presets were built in the order of Section 86.15, in the commits db0747a9 (step 1, the seven changes of Section
+86.14), 0de6ca87 (step 2, the gateway's preset part and the snapshot's preset) and 94142bbf (step 3, the gear's
+section, the load and report windows and the Files page's table); the live check of step 4, with the loader's fixes
+it led to, is in the commit that adds its results below. The interfaces are in interfaces.md, Section 36. Table 199's
 fifteenth row stays open, and no preset comes with the program.
 
 **A fault found on the way.** The FRA page's level field had lost its least value (`min="-75"`) in 47d10baa. The
@@ -18782,13 +18782,58 @@ or maximum as no bound, and `fra_page_check.js` now checks that Run sends the le
   among its files' links, so its row needed no change.
 - The program's version is `SCM_VERSION` when the gateway is built as part of the package and otherwise `dev+` with
   `git describe --always --dirty`, so that a gateway built alone still names its commit.
+- Four faults of the loader's lock-in part were fixed with the live check: the first two before it ran, the third
+  found by it, and the fourth seen while the third was fixed.
+  - A demodulator on a Generator tone was not checked against half the input's rate, although Section 86.12's
+    example is exactly that case. Its frequency is now the frequency its tone plays after the Generator section,
+    times its harmonic ("demodulator 8 skipped: harmonic 8 of Tone 1's 3 kHz, 24 kHz is not below half the rate
+    (22.05 kHz)").
+  - A lock-in member without `on` switched its item off. It now keeps its `on` state, and a demodulator's missing
+    `ref`, `ref_index`, `freq_hz` or `harmonic` is taken from the demodulator for the check, as Section 86.9's rule
+    that what is absent is left as it is requires.
+  - An item off in the file got only its off action, so that its settings were lost: a saved preset did not bring
+    back the tau, harmonic, frequency, poles or phase of a demodulator that was off. The lock-in's `off`, `pll_off`,
+    `fast_off` and `ctl_off` now take `settings`, which the gateway keeps for an item that is off and uses at its
+    next `set` (interfaces.md, the `lockin` row and Section 36.5), and the loader sends an off item's settings with
+    its off action.
+  - A PLL's input, a fast demodulator's input and tone, and the controller's fast demodulator and tone were sent as
+    0 when the file left them out; they are now sent only when the file holds them.
+
+  `preset_check.cpp` checks the first three (64 checks).
 
 **Checks.** The 27 page checks of `frontend/checks` and the 31 check programs of `gateway/checks` pass on the
-built tree. Among them, `preset_check.cpp` holds 60 checks (the kept settings, the rows set, the version, a round
-trip, a partial file, the skips of Table 202, the names and patterns, and Section 86.9's example giving Table 193's
-messages), `settings_check.js` 31 checks of the gear's section and its windows, `files_page_check.js` 9 of the
-Presets table, and the FRA, Sweeps, Meters, Filters and main page checks those of the pages following the kept
-settings.
+built tree. Among them, `preset_check.cpp` holds 64 checks (the kept settings, the rows set, the version, a round
+trip, a partial file, the skips of Table 202, the names and patterns, an off item's settings, and Section 86.9's
+example giving Table 193's messages), `settings_check.js` 31 checks of the gear's section and its windows,
+`files_page_check.js` 9 of the Presets table, and the FRA, Sweeps, Meters, Filters and main page checks those of the
+pages following the kept settings. The engine and the gateway of the live check were built as `build.ps1` builds the
+release programs (static FFTW, HDF5 and zlib-ng, the static C runtime), each in a build folder of its own.
+
+**The live check (step 4).** `frontend/checks/preset_live_check.py` ran on the user's Windows computer, with the
+computer's own microphones and speakers in shared mode, 48 kHz and two channels each; all 81 of its checks pass.
+
+- **Save, change every tool, load.** Preset A, the current settings, held 13 sections, every one but `paths`; saved,
+  its file matched A in every section, a second Save of the name was answered that it exists, and a third with
+  `replace` saved it. Preset B changed 55 fields across the ten sections that have settings to change. After B was
+  loaded, every section of the current settings equalled B's, with no item skipped; after A was loaded back by its
+  file, every section equalled A's. The first run found the third fault above: demodulators 1 and 2, off in A, kept
+  their old tau, harmonic, frequency, poles and phase after B (10 fields).
+- **Section 86.9's example**, its tone lowered from −10 to −30 dBFS because it played through the speakers, loaded
+  with nothing skipped. Tone 1 played at 997 Hz on outputs 1 and 2, and the lock-in's snapshot showed the eight
+  demodulators on, each settled, its reference present, at $k \times 997$ Hz for $k = 1$ to 8 (largest error
+  $9 \times 10^{-13}$ Hz), with ratios to demodulator 1. The levels read through the room are the room's and the
+  speakers', not a measurement of the program.
+- **What a load skips.** A preset naming an input not present, Tone 2 at 28.8 kHz and demodulator 8 at harmonic 8 of
+  Tone 1's 3 kHz gave three skipped lines with their reasons ("the input device ... is not present", "its frequency
+  28.8 kHz is not below half the rate (24 kHz)", "harmonic 8 of Tone 1's 3 kHz, 24 kHz is not below half the rate
+  (24 kHz)"), and the input, Tone 2's frequency and demodulator 8 stayed as they were.
+- **Names as patterns.** The input's name with `?` for its first character found it, already open as the preset has
+  it. The pattern `*` was not tried, since the computer lists one input: a pattern that finds more than one device
+  is checked by `preset_check.cpp` alone.
+- **A snapshot's preset** was listed as a snapshot's, read as a preset named "snapshot NAME", refused by the
+  `preset` message's Delete, and left the list with its snapshot.
+- **Delete** answered "Deleted presets/preset-live-check-A.json." and the file left the list; the gateway's console
+  held all 36 report lines the page got; the data folder's presets and snapshots folders were left as they were.
 
 ## 87. Reading the J-test: its lines and the jitter they show, among the main page's measurements
 
