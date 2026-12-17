@@ -111,7 +111,10 @@
             <div class="buttons imp-save">
                 <button id="imp-csv" type="button" disabled title="The corrected sweep with every representation and the flags">Save result CSV</button>
                 <button id="imp-zma" type="button" disabled title="Frequency, |Z| and phase, for loudspeaker programs">Save ZMA</button>
+            </div>
+            <div class="buttons imp-save">
                 <button id="imp-snapshot" type="button" data-snapshot title="Takes a snapshot of every result on the Files page">Snapshot</button>
+                <button id="imp-clear" type="button" disabled title="Removes the device's sweep from this page and the gateway; asks first">Clear</button>
             </div>
             <p id="imp-snapshot-msg" class="small" data-snapshot-msg role="status"></p>
         </section>
@@ -161,6 +164,7 @@
                     <option value="gp_bp">Gp and Bp</option>
                 </select>
             </label>
+            <label class="small imp-rep-pick" title="Draws the uncorrected impedance, dashed, on |Z| and Phase"><input type="checkbox" id="imp-show-raw" data-persist> Uncorrected</label>
         </div>
         <div id="imp-spot-panel" class="panel imp-spot" hidden>
             <div class="plot-head"><h2>Spot reading</h2><span id="imp-spot-info" class="small value shrink"></span>

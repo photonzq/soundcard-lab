@@ -1435,8 +1435,9 @@ function showStats(m) {
         if (!d.enabled) continue;
         const u = demodUnits(j, m), v = statsValues(j, d, u);  // V and Pa with the row's SI prefix
         if (Math.abs(u.im) > 1e-9 * Math.abs(u.re)) rotated = true;
-        // no data: the row stays, its values "-" (LCK-7)
-        const val = t => (staleSince ? "-" : t);
+        // no data: the row stays, its values "-" (LCK-7); and while it settles, since the statistics take only
+        // settled outputs (impedance_plan.md, Section 9.4) and the mean of none reads 0
+        const val = t => (staleSince || !d.settled ? "-" : t);
         rows.push([[`${j + 1}`, ""], [val(v.mx), "num"], [val(v.sx), "num"], [val(v.my), "num"], [val(v.sy), "num"],
                    [v.unit, ""]]);
         js.push(j);

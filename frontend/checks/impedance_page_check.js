@@ -322,7 +322,12 @@ check("settled: no exception (1 = none)", err ? 0 : 1, 1, 0);
 check(`settled: the heading keeps shrink, small and value ("${info.className}"; 1 = yes)`,
       ["shrink", "small", "value"].every(c => info.classList.contains(c)) ? 1 : 0, 1, 0);
 checkText("settled: the full text as the heading's title", info.title, info.textContent);
+const stripBefore = vm.runInContext("strip.length", sandbox);
 deliver(spot({settled: false}));
+// a reading before the lock-in settled is discarded (impedance_plan.md, Section 9.4)
+check("settling: the reading not added to the strip chart (readings added)", vm.runInContext("strip.length", sandbox) - stripBefore, 0, 0);
+check("settling: the table shows '-' for its values (1 = no number of the reading)",
+      /<td class="num">-<\/td>/.test($("spot-table").innerHTML) && !/100\.00/.test($("spot-table").innerHTML) ? 1 : 0, 1, 0);
 check(`settling: shrink kept and the caution colour ("${info.className}"; 1 = yes)`,
       info.classList.contains("shrink") && info.classList.contains("status-warning") &&
       !info.classList.contains("status-error") ? 1 : 0, 1, 0);
@@ -593,8 +598,25 @@ deliver({type: "impedance_result", run: 3, measured_at: now, mode: "series", r: 
          set_name: "", f: [100, 1000, 10000], rep: Object.fromEntries(keys.map(k => [k, [1, 2, 3]])),
          raw_re: [100, 100, 100], raw_im: [0, 0, 0], flags: [0, 0, 0], flag_names: {}, z_re: [1, 2, 3], z_im: [0, 0, 0],
          params: {}, coherence: [1, 1, 1], h_re: [0.5, 0.5, 0.5], h_im: [0, 0, 0]});
+// the uncorrected trace only while Uncorrected is ticked, off by default (impedance_plan.md, Section 9.4)
+check("Uncorrected: off by default (1 = unticked)", $("show-raw").checked ? 0 : 1, 1, 0);
+checkText("Uncorrected off: the |Z| readout names no dashed trace", $("abs-cursor").textContent, "");
+$("show-raw").checked = true;
+$("show-raw").dispatch("change");
+run("drawResponse()");
 checkText("IMP-18: the |Z| readout's default names no equation the page does not show", $("abs-cursor").textContent,
           "dashed: uncorrected");
+// Clear after Snapshot: usable with a sweep shown, asks, then sends the clear of the device's sweep
+check("Clear: usable with a sweep shown (0 = enabled)", $("clear").disabled ? 1 : 0, 0, 0);
+socket.sent.length = 0;
+$("clear").click();
+checkText("Clear: the clear of the device's sweep sent after the question", JSON.stringify(socket.sent.at(-1) || {}),
+          JSON.stringify({type: "impedance", action: "clear", role: "device"}));
+sandbox.confirm = () => false;
+socket.sent.length = 0;
+$("clear").click();
+check(`Clear answered Cancel: nothing sent (${socket.sent.length} sent)`, socket.sent.length, 0, 0);
+sandbox.confirm = () => true;
 // IMP-32: a click pins the cursor; the pointer leaving and moving keep it; another click releases it
 $("abs").dispatch("pointermove", {offsetX: 60, offsetY: 20});
 const atFollow = $("defs-at").textContent;

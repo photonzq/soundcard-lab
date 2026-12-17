@@ -727,7 +727,11 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                     X[j] = Y[j] = 0.0;
                 }
             }
-            if (d->hist && whole[j]) {  // an output without a value stays out of the statistics
+            // an output without a value stays out of the statistics, and so does one before the filter has settled
+            // (for a ratio, its divisor too): the mean and the spread start at the settled point, 99 % of a step
+            // (kSettle99; impedance_plan.md, Section 9.4, the user's choice)
+            if (d->hist && whole[j] && settled_at(k, d, idx) &&
+                (d->cfg.ratio_to < 0 || settled_at(k, &k->d[d->cfg.ratio_to], idx))) {
                 d->hist[2 * d->hpos] = X[j];
                 d->hist[2 * d->hpos + 1] = Y[j];
                 d->hpos = (d->hpos + 1) % d->nw;

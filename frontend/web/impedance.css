@@ -2,7 +2,8 @@
    marks a skipped step, a warning and a flagged point, and grey marks what a skipped step leaves out. */
 .imp-main aside.imp-cal { width: 470px; }
 .imp-main progress { display: block; width: 100%; margin-top: 8px; }
-.imp-main .imp-save { margin-top: 6px; }
+.imp-main .imp-save { margin-top: 6px; }  /* two rows: Save result CSV and Save ZMA, then Snapshot and Clear,
+   which do not fit one line of the 320 px side bar together (impedance_plan.md, Section 9.4) */
 /* The Sweep panel's reply and the device's other settings, under the progress line: no room kept, hidden while empty,
    and as many lines as their whole text needs when they show, moving what follows (the user's choice for this panel;
    impedance_plan.md, Section 9.3). */

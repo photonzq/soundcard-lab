@@ -114,6 +114,12 @@ static std::string g_result;  // the corrected sweep as sent to the page (JSON t
 static bool g_has_arrays;
 static ResultArrays g_arrays;  // its arrays, for the files
 static bool g_spot_on, g_spot_tone_was_on;
+// The spot runs' readings before they settled, as capture indices [from, to) of the lock-in's outputs, which the spot
+// CSV from the history leaves out (impedance_plan.md, Section 9.4): a run's span starts after the newest index of
+// the run before it and ends at its first settled reading (or its last reading, when it stopped before settling).
+static std::vector<std::pair<int64_t, int64_t>> g_spot_unsettled;
+static int64_t g_spot_from = INT64_MIN, g_spot_newest = INT64_MIN;
+static bool g_spot_settled_seen = true;
 static std::string g_spot_last, g_last_status;  // "" for none
 // The replies kept for the state message, one per panel of the page that sends requests (interfaces.md, Section 13.1;
 // ui_audit.md, IMP-2), each with its level (ok, warning or error), so that the page shows each under the panel whose
@@ -1193,7 +1199,28 @@ static std::string tone_text(const char* key) {  // a field of the tone's settin
     return "";
 }
 
+static void spot_unsettled_add(int64_t from, int64_t to) {
+    if (to <= from) return;
+    g_spot_unsettled.emplace_back(from, to);
+    if (g_spot_unsettled.size() > 4096) g_spot_unsettled.erase(g_spot_unsettled.begin());
+}
+
+// a spot run begins: its unsettled span starts after the newest index of the run before it
+static void spot_run_begin() {
+    g_spot_from = g_spot_newest == INT64_MIN ? INT64_MIN : g_spot_newest + 1;
+    g_spot_settled_seen = false;
+}
+
+bool impedance_spot_frame_kept(int64_t index) {
+    for (const auto& s : g_spot_unsettled)
+        if (index >= s.first && index < s.second) return false;
+    return true;
+}
+
 static void spot_stop(bool quiet) {
+    // a run stopped before it settled: every reading it gave is left out
+    if (g_spot_on && !g_spot_settled_seen && g_spot_newest != INT64_MIN) spot_unsettled_add(g_spot_from, g_spot_newest + 1);
+    g_spot_settled_seen = true;
     for (int j : kSpotDemods)
         if (demod_on(j)) gw_message("{\"type\":\"lockin\",\"action\":\"off\",\"index\":" + std::to_string(j) + "}");
     if (gen_tone_on() && !g_spot_tone_was_on) gw_message("{\"type\":\"tone\",\"on\":false}");
@@ -1232,6 +1259,7 @@ static void spot_start() {
     if (demod_on(j_h) && demod_on(j_u1)) {
         // Which demodulators measure, on which tone, is in the Spot panel's bubble; the spot's reply is the plain
         // confirmation (ui_audit.md, IMP-17).
+        spot_run_begin();
         g_spot_on = true;
         g_spot_last.clear();
         say(PN_SPOT, "Spot measurement started.");
@@ -1251,6 +1279,16 @@ void impedance_on_lockin(yyjson_mut_val* snap) {
     yyjson_mut_val* ds = jget(snap, "demods");
     yyjson_mut_val* d = ds != nullptr && yyjson_mut_is_arr(ds) ? yyjson_mut_arr_get(ds, kSpotDemods[0]) : nullptr;
     if (d == nullptr || !mtruth(jget(d, "enabled"))) return;
+    // the run's readings until its first settled one are marked for the history's spot CSV (Section 9.4)
+    const int64_t index = jint(d, "index", -1);
+    const bool settled = mtruth(jget(d, "settled"));
+    if (index >= 0) {
+        if (!g_spot_settled_seen && settled) {
+            spot_unsettled_add(g_spot_from, index);
+            g_spot_settled_seen = true;
+        }
+        g_spot_newest = index;
+    }
     double f = jnum(d, "ref_hz", kNaN);
     Cx h_now = cx(jnum(d, "x", kNaN), jnum(d, "y", kNaN));
     Cx h_mean = cx(jnum(d, "mean_x", kNaN), jnum(d, "mean_y", kNaN));
@@ -1890,6 +1928,7 @@ static int r_spot_csv(mg_connection* c, void*) {
     std::string input_type, mode, set_name, used_text;
     double input_ohm = 0.0;
     double f = 0.0, t0 = std::nan("");
+    std::vector<std::pair<int64_t, int64_t>> unsettled;  // the spot runs' readings before they settled (9.4)
     gw_lock();
     const bool have = files_lockin_disk_view(&view, &kept_s);
     if (have && !files_lockin_time_zero(&t0)) t0 = std::nan("");  // time_s = 0 of the history (interfaces.md, 37)
@@ -1908,6 +1947,7 @@ static int r_spot_csv(mg_connection* c, void*) {
         std_spec = g_cfg.std_;
         input_type = g_cfg.input_type;
         input_ohm = g_cfg.input_ohm;
+        unsettled = g_spot_unsettled;
         mode = g_cfg.mode;
         set_name = g_cfg.set_name;
         f = g_cfg.spot_hz;
@@ -1947,7 +1987,9 @@ static int r_spot_csv(mg_connection* c, void*) {
                       (used_text.empty() ? "none" : used_text) + "; calibration set: " +
                       (set_name.empty() ? "(not saved)" : set_name) + "; frequency: the spot frequency set now, " +
                       g(f) + " Hz; the history keeps " + g(kept_s) + " s; the time is the history's (time_s)\r\n" +
-                      "# no settled, overload, mean or flags columns: the recording holds the ratio only\r\n" +
+                      "# no settled, overload, mean or flags columns: the recording holds the ratio only; the frames of "
+                      "each spot measurement before the lock-in settled (99 % of a step, 10 time constants of its 4 "
+                      "poles) are left out\r\n" +
                       csv_time_header(csv_time_now(), view.per_s > 0.0 && view.index_rate > 0.0 ? t0 : std::nan(""),
                                       "# ", "\r\n") +
                       "time_s,frequency_hz,z_re,z_im";
@@ -1977,6 +2019,8 @@ static int r_spot_csv(mg_connection* c, void*) {
         return sent;
     };
     lkd_each_frame(view, kSpotDemods[0], [&](int64_t i, float x, float y) {
+        for (const auto& s : unsettled)
+            if (i >= s.first && i < s.second) return true;  // before that spot run settled (Section 9.4)
         idx.push_back(i);
         h.push_back(cx(static_cast<double>(x), static_cast<double>(y)));
         return idx.size() < 8192 || flush_rows();
@@ -2256,7 +2300,10 @@ void impedance_set_folder(const std::string& dir) {
     g_folder_override = dir;
     g_sets_listed = false;
 }
-void impedance_set_spot_on(bool on) { g_spot_on = on; }
+void impedance_set_spot_on(bool on) {
+    if (on && !g_spot_on) spot_run_begin();  // a run begins for the stand-in too (Section 9.4)
+    g_spot_on = on;
+}
 std::string impedance_result_text() { return g_result; }
 std::string impedance_ts_text() { return g_ts_msg.empty() ? ts_build_message() : g_ts_msg; }
 std::string impedance_spot_text() { return g_spot_last; }

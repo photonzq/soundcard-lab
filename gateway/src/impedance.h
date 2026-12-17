@@ -33,6 +33,9 @@ void impedance_on_lockin(yyjson_mut_val* snap);
 // For the Files page (filesweb.py): whether there is a corrected sweep (gw.impedance.result_arrays is not None), and
 // the sweep as a Files-page trace (a table, ImpedanceService.trace), made in d; null without a sweep.
 bool impedance_has_result();
+// Whether the spot CSV from the lock-in history keeps the frame at capture index `index`: not when it lies within a spot
+// run before that run's first settled reading (impedance_plan.md, Section 9.4).
+bool impedance_spot_frame_kept(int64_t index);
 yyjson_mut_val* impedance_trace(yyjson_mut_doc* d);
 
 // What the page needs of the FRA's side of the gateway that has no function of its own yet: the FRA's phase as last

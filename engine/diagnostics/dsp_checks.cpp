@@ -2187,6 +2187,43 @@ static double ripple_bound(double A, double f, uint32_t poles, double tau) {
 // The statistics window (command 65, LOCKIN_STATS): a window that changes keeps the newest outputs that fit, a reset
 // empties the statistics, and neither starts the filters again. A tone of amplitude A1 for 2 s, then A2: an oscillator
 // reference at its frequency gives X = A / sqrt 2, Y = 0 once the filter has settled.
+// The statistics take only settled outputs (impedance_plan.md, Section 9.4): a tone switched on at once into a demodulator
+// just set (4 poles, tau 50 ms: settled after 10.045 tau = 0.502 s), at 100 outputs per second. Before the settled
+// point no output is held; 0.8 s after the start about 30 are, and their mean is within 1 % of A / sqrt 2, where the
+// mean of every output since the start would lie far below it.
+static void check_lockin_stats_settled() {
+    std::printf("lock-in: statistics from settled outputs only\n");
+    const double fs = kFs, f = 1000.0, A = 0.2;
+    LockinBank k;
+    lockin_init(&k, fs, 1);
+    DemodConfig c = demod_defaults();  // 4 poles, tau 50 ms, window 1 s
+    c.ref = REF_OSCILLATOR;
+    c.freq = f;
+    lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+    lockin_set_rate(&k, 100.0);
+    uint64_t next = 0;
+    auto feed = [&](double seconds) {
+        const uint64_t n = static_cast<uint64_t>(seconds * fs);
+        std::vector<float> x(n);
+        for (uint64_t i = 0; i < n; ++i)
+            x[i] = static_cast<float>(A * std::sin(2.0 * kPiD * f * static_cast<double>(next + i) / fs));
+        std::vector<LockinOutput> o(n / k.D + 16);
+        for (uint64_t i = 0; i < n; i += 480)
+            lockin_feed(&k, x.data() + i, next + i, std::min<uint64_t>(480, n - i), o.data(), static_cast<uint32_t>(o.size()));
+        next += n;
+    };
+    double mx, my;
+    feed(0.4);
+    check("0.4 s after the start, before the settled point: settled (0 = no)", lockin_settled(&k, 0), 0, 0);
+    check("0.4 s after the start: no output held in the statistics", k.d[0].hcount, 0, 0);
+    feed(0.4);
+    lockin_stats(&k, 0, &mx, &my, nullptr, nullptr);
+    check("0.8 s after the start: settled (1 = yes)", lockin_settled(&k, 0), 1, 0);
+    check("0.8 s: the outputs held, those after the settled point at 0.502 s (28 to 30)", k.d[0].hcount, 29, 2);
+    check("0.8 s: their mean X within 1 % of A / sqrt 2 (relative)", mx / (A / std::sqrt(2.0)) - 1.0, 0.0, 0.01);
+    lockin_free(&k);
+}
+
 static void check_lockin_stats() {
     std::printf("lock-in: statistics window and reset\n");
     const double fs = kFs, f = 1000.0, A1 = 0.2, A2 = 0.05;
@@ -2585,8 +2622,10 @@ static void check_overload_hold() {
 static void check_stats_kept() {
     std::printf("lock-in: statistics kept while the output rate stays\n");
     const double fs = kFs;
-    std::vector<float> x(kFs);
-    for (uint32_t i = 0; i < kFs; ++i) x[i] = static_cast<float>(0.3 * std::sin(2.0 * kPiD * 1000.0 * i / fs));
+    // 6 s of the tone: one pole of 1 s settles to 99 % in 4.6 s, and the statistics take only settled outputs
+    // (impedance_plan.md, Section 9.4), so the window of 1 s is full of them
+    std::vector<float> x(6 * kFs);
+    for (uint32_t i = 0; i < 6 * kFs; ++i) x[i] = static_cast<float>(0.3 * std::sin(2.0 * kPiD * 1000.0 * i / fs));
     LockinBank k;
     lockin_init(&k, fs, 1);
     lockin_set_rate(&k, 100.0);
@@ -2598,7 +2637,7 @@ static void check_stats_kept() {
     lockin_set_demod(&k, 0, &c, nullptr, nullptr);
     run_bank(&k, x, 1);
     const double before = k.d[0].hcount;
-    check("demodulator 1: outputs in its statistics after 1 s at 100 Hz", before, 100.0, 1.0);
+    check("demodulator 1: outputs in its statistics after 6 s at 100 Hz (the 1 s window)", before, 100.0, 1.0);
     lockin_set_demod(&k, 1, &c, nullptr, nullptr);
     check("demodulator 2 set at the same rate: demodulator 1's statistics kept (outputs)", k.d[0].hcount, before, 0.0);
     lockin_demod_off(&k, 1);
@@ -4645,6 +4684,7 @@ int main() {
     check_autophase();
     check_lockin_phase();
     check_lockin_stats();
+    check_lockin_stats_settled();
     check_lockin_restart();
     check_lockin_retune();
     check_feedback();

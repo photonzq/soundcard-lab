@@ -602,6 +602,7 @@ function showState() {
     // Snapshot takes every result the gateway has, as on every other page: the gateway refuses it only when it has none
     // at all (files.cpp, take_snapshot), so it does not wait for a device sweep (ui_audit.md, IMP-36)
     $("csv").disabled = $("zma").disabled = !has;
+    $("clear").disabled = !has || imp.pending !== null;  // not while a sweep runs (Section 9.4)
     showCalibration();
     showSets();
     showTs();
@@ -778,14 +779,22 @@ function cursorLine(p, X) {
 }
 
 function redraw() { requestDraw("response"); }
+$("show-raw").addEventListener("change", redraw);
+// Clear: the device's sweep removed from the page and the gateway, after a question (Section 9.4)
+$("clear").addEventListener("click", () => {
+    if (confirm("Clear the device's sweep? It is gone unless it was saved or snapshotted."))
+        send({action: "clear", role: "device"});
+});
 function drawResponse() {
     const has = Boolean(result?.f?.length);
     const [k1, k2] = repKeys();
     setText($("primary-title"), NAMES[k1]);
     setText($("secondary-title"), NAMES[k2]);
+    // the uncorrected trace, dashed, only while Uncorrected is ticked (off by default; impedance_plan.md, Section 9.4)
+    const showRaw = has && $("show-raw").checked;
     const series = {
-        abs: [result?.rep.abs, has ? result.raw_re.map((r, i) => Math.hypot(r, result.raw_im[i])) : null],
-        phase: [result?.rep.phase_deg, has ? result.raw_re.map((r, i) => Math.atan2(result.raw_im[i], r) * 180 / Math.PI) : null],
+        abs: [result?.rep.abs, showRaw ? result.raw_re.map((r, i) => Math.hypot(r, result.raw_im[i])) : null],
+        phase: [result?.rep.phase_deg, showRaw ? result.raw_re.map((r, i) => Math.atan2(result.raw_im[i], r) * 180 / Math.PI) : null],
         primary: [result?.rep[k1], null],
         secondary: [result?.rep[k2], null],
     };
@@ -821,7 +830,8 @@ function drawResponse() {
         if (cursor !== null) cursorLine(p, Math.round(p.m.l + xpos(f[cursor])));
         p.unclip();
         const key = name === "abs" ? "abs" : name === "phase" ? "phase_deg" : name === "primary" ? k1 : k2;
-        const defaultHint = raw ? (tsOverlay ? "dashed: uncorrected / T/S fit" : "dashed: uncorrected") : "";
+        const defaultHint = raw ? (tsOverlay ? "dashed: uncorrected / T/S fit" : "dashed: uncorrected") :
+            tsOverlay ? "dashed: T/S fit" : "";  // the fit's overlay named also with Uncorrected off
         put($(name + "-cursor"), cursor !== null ? cursorFrequency(f, cursor) + ": " + quantity(key, result.rep[key][cursor]) +
             (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : defaultHint);
     }
@@ -1031,9 +1041,11 @@ let spotAt = 0;  // when the latest spot reading came (ms since 1970), for the s
 function showSpot(m) {
     spot = m;
     spotAt = Date.now();
-    strip.push([m.time, m]);
+    // a reading before the lock-in settled (99 % of a step, 10 time constants of its 4 poles) is discarded: not in
+    // the strip chart nor the CSV, and the table shows "-" while it settles (impedance_plan.md, Section 9.4)
+    if (m.settled) strip.push([m.time, m]);
     while (strip.length && strip[0][0] < m.time - KEEP_S) strip.shift();
-    spotTable(m, false);
+    spotTable(m, !m.settled);
     setClass($("spot-table"), "imp-readout");
     // the heading keeps the classes impedance.html gives it (shrink cuts it with an ellipsis instead of pushing Span and
     // Save CSV aside); the full text is its title
@@ -1057,7 +1069,7 @@ function showSpotState() {
     const stopped = !lost && imp && !imp.spot.on;
     const late = !lost && !stopped && Date.now() - spotAt > SPOT_STALE_MS;
     if (!lost && !stopped && !late) return;  // live: showSpot wrote it
-    spotTable(spot, !stopped);
+    spotTable(spot, !stopped || !spot.settled);  // a reading that never settled is not shown (Section 9.4)
     setClass($("spot-table"), "imp-readout" + (stopped ? " imp-stale" : ""));
     put(info, stopped ? `stopped; the last reading came at ${at}: ${spotText(spot)}` :
         `no data since ${at}` + (lost ? ": the gateway is not reachable" : ""));

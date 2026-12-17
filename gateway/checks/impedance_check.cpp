@@ -1263,6 +1263,64 @@ static void custom_type() {
     send(R"({"type":"impedance","action":"settings","input_type":"line"})");
 }
 
+// A lock-in snapshot of the spot's demodulators (7 and 8 of the lock-in) at capture index `index`, settled or not.
+static void spot_snapshot(int64_t index, bool settled) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* snap = yyjson_mut_obj(d);
+    yyjson_mut_val* ds = yyjson_mut_arr(d);
+    for (int j = 0; j < 8; ++j) {
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_bool(d, o, "enabled", j >= 6);
+        jset_bool(d, o, "settled", settled);
+        jset_num(d, o, "ref_hz", 1000.0);
+        jset_num(d, o, "x", 0.5);
+        jset_num(d, o, "y", 0.0);
+        jset_num(d, o, "mean_x", 0.5);
+        jset_num(d, o, "mean_y", 0.0);
+        jset_num(d, o, "std_x", 0.0);
+        jset_num(d, o, "std_y", 0.0);
+        jset_int(d, o, "index", index);
+        yyjson_mut_arr_append(ds, o);
+    }
+    jset_val(d, snap, "demods", ds);
+    impedance_on_lockin(snap);
+    yyjson_mut_doc_free(d);
+}
+
+// The spot's readings before it settled are left out of the history's spot CSV (impedance_plan.md, Section 9.4): with
+// the spot mode on (stood in), snapshots unsettled at 1000 and 2000 and settled from 3000 mark the run's span before
+// 3000; a second run that stops at 6000 before it settles marks its whole span after the first run's newest index.
+static void spot_settling() {
+    std::printf("--- 6. Spot readings before the lock-in settled\n");
+    auto send = [](const std::string& body) {
+        Msg m;
+        if (msg_parse(body.data(), body.size(), &m)) {
+            m.page = 1;
+            gw_handle("impedance", &m);
+            msg_free(&m);
+        }
+    };
+    impedance_set_spot_on(true);  // a run begins, without the tone and the lock-in
+    spot_snapshot(1000, false);
+    spot_snapshot(2000, false);
+    spot_snapshot(3000, true);
+    spot_snapshot(4000, true);
+    check_int("first run: a frame at 1500, before it settled, left out (0 = left out)",
+              impedance_spot_frame_kept(1500) ? 1 : 0, 0);
+    check_int("first run: a frame at 3000, its first settled reading, kept (1 = kept)", impedance_spot_frame_kept(3000) ? 1 : 0, 1);
+    check_int("first run: a frame at 3500 kept (1 = kept)", impedance_spot_frame_kept(3500) ? 1 : 0, 1);
+    send(R"({"type":"impedance","action":"spot_stop"})");
+    impedance_set_spot_on(true);  // the second run, stopped before it settles
+    spot_snapshot(5000, false);
+    spot_snapshot(6000, false);
+    send(R"({"type":"impedance","action":"spot_stop"})");
+    check_int("second run, stopped unsettled: a frame at 4500, after the first run, left out (0 = left out)",
+              impedance_spot_frame_kept(4500) ? 1 : 0, 0);
+    check_int("second run: a frame at 6000, its last reading, left out (0 = left out)",
+              impedance_spot_frame_kept(6000) ? 1 : 0, 0);
+    check_int("the first run's settled frame at 4000 still kept (1 = kept)", impedance_spot_frame_kept(4000) ? 1 : 0, 1);
+}
+
 int main() {
     std::string t1, t2;
     yyjson_doc *d1 = nullptr, *d2 = nullptr;
@@ -1274,6 +1332,7 @@ int main() {
     run_in_progress();
     panel_tags();
     custom_type();
+    spot_settling();
     gw_unlock();
     yyjson_doc_free(d1);
     yyjson_doc_free(d2);
