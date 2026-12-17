@@ -458,6 +458,7 @@ void main_init() {
     store_default("persist", "persist");
     store_default("scope_average", "scope_average");
     store_default("xy_persist", "xy_persist");
+    store_default("spectrum_view", "spectrum_view");  // null until a page sends its own (spectrum_view_message)
     g_xy_tag = 0;
     g_res_xy_n = 0;
     g_scope_state = "running";
@@ -1023,6 +1024,23 @@ static void measure_message(const Msg* m) {
     if (std::isfinite(mg)) jset_num(d, c, "jtest_margin_db", mg);
 }
 
+// The main page's views of the spectrum that a preset carries (framework_plan.md, Section 86.14; interfaces.md,
+// Section 18): the store's "spectrum_view", null until the first page sends the one it keeps in its browser, then
+// {units: "power" | "density", octave_bands: {on, bands}, band_power: {on, lo_hz, hi_hz}}. The page computes all
+// three from the spectrum as before; the gateway only keeps the choice, and nothing goes to the engine.
+// {type: "spectrum_view", units, octave_bands, band_power}: the fields given replace the kept ones whole.
+static void spectrum_view_message(const Msg* m) {
+    static const char* const kKeys[] = {"units", "octave_bands", "band_power"};
+    yyjson_mut_doc* d = SD();
+    yyjson_mut_val* c = jget(G->store.root, "spectrum_view");
+    if (c == nullptr || !yyjson_mut_is_obj(c)) {
+        c = yyjson_mut_obj(d);
+        yyjson_mut_obj_put(G->store.root, yyjson_mut_str(d, "spectrum_view"), c);
+    }
+    std::vector<std::string> refused;
+    jmerge_keys(d, c, m->root, kKeys, 3, &refused);
+}
+
 struct SpecKeys {
     int64_t nfft, count, pair_a, pair_b;
     std::string window, average, length_by, cross;
@@ -1169,6 +1187,8 @@ bool main_handle(const char* kind, const Msg* m) {
         spectrum_message(m);
     else if (std::strcmp(kind, "measure") == 0)
         measure_message(m);
+    else if (std::strcmp(kind, "spectrum_view") == 0)
+        spectrum_view_message(m);
     else
         return false;
     return true;
@@ -1211,6 +1231,7 @@ void main_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, m, "persist", jcopy(d, S("persist")));
     jset_val(d, m, "scope_average", jcopy(d, S("scope_average")));
     jset_val(d, m, "xy_persist", jcopy(d, S("xy_persist")));
+    jset_val(d, m, "spectrum_view", jcopy(d, jget(G->store.root, "spectrum_view")));
 }
 
 // ---- hooks for other parts ----------------------------------------------------------------------------------------------

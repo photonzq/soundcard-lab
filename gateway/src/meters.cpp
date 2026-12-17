@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "defaults.h"
 #include "gw.h"
 #include "meters_log.h"
 #include "modules.h"
@@ -333,7 +334,28 @@ static void harm_sync() {
     g_busy = false;
 }
 
-void meters_init() {}
+void meters_init() { store_default("meters_layout", "meters_layout"); }  // null until a page sends its layout
+
+// The Meters page's layout, kept by the gateway so that every page and a preset find it (framework_plan.md, Section
+// 86.14; interfaces.md, Section 19.4): the store's "meters_layout", null until the first page sends the one it keeps
+// in its browser, then {panels, trend: {span, traces}, harmonics: {on, tone, window}}, the harmonic box as the user
+// ticked it (the fit itself follows the message's own `harmonics`).
+static const char* const kLayoutKeys[] = {"panels", "trend", "harmonics"};
+
+// {type: "meters", layout: {...}}: the fields named above replace the kept ones whole; others are left out.
+static bool layout_message(const Msg* m) {
+    yyjson_val* lv = mget(m, "layout");
+    if (lv == nullptr || !yyjson_is_obj(lv)) return false;
+    yyjson_mut_val* c = jget(G->store.root, "meters_layout");
+    if (c == nullptr || !yyjson_mut_is_obj(c)) {
+        c = yyjson_mut_obj(G->store.doc);
+        yyjson_mut_obj_put(G->store.root, yyjson_mut_str(G->store.doc, "meters_layout"), c);
+    }
+    std::vector<std::string> refused;
+    jmerge_keys(G->store.doc, c, lv, kLayoutKeys, 3, &refused);
+    G->state_dirty = true;
+    return true;
+}
 
 // ---- the trend's log on disk (meters_log.h; plan Section 55) ---------------------------------------------------------
 
@@ -406,6 +428,7 @@ bool meters_handle(const char* kind, const Msg* m) {
     // {type: "meters", action: "reset"} starts Leq, the largest levels and the holds again, and
     // {type: "meters", harmonics: {on, tone, window}} sets the harmonic readings (Section 26.6).
     if (std::strcmp(kind, "meters") != 0) return false;
+    if (layout_message(m)) return true;
     if (log_message(m)) return true;
     yyjson_val* h = mget(m, "harmonics");
     if (h != nullptr && yyjson_is_obj(h)) {
@@ -492,6 +515,7 @@ void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_bool(d, h, "active", g_harm.active);
     jset_reply(d, h, "message", g_harm.message, "meters_harmonics.message");
     jset_val(d, m, "meters_harmonics", h);
+    jset_val(d, m, "meters_layout", jcopy(d, jget(G->store.root, "meters_layout")));
     // the trend's log (plan Section 55): only where the gateway keeps it on disk; a page without the record writes
     // its own CSV of the hour it holds
     if (g_mlog.enabled) {

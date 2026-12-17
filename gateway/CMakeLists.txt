@@ -153,6 +153,22 @@ if(GATEWAY_SOURCE_WEB)
 endif()
 # The checks' reference data (checks/data); only the check programs use it.
 target_compile_definitions(gateway_lib PUBLIC GATEWAY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+# The program's version, written into the files the gateway makes (a preset's "program"; framework_plan.md, Section
+# 86.14): the package's own (SCM_VERSION of the top-level CMakeLists.txt) when built as part of it, else "dev" with
+# the commit it was built from. git is asked without its optional locks, so that a checkout's index is never written.
+if(NOT DEFINED SCM_VERSION)
+    set(SCM_VERSION "dev")
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" --no-optional-locks describe --always --dirty --abbrev=7
+                        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE gw_describe
+                        OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE gw_describe_result ERROR_QUIET)
+        if(gw_describe_result EQUAL 0 AND gw_describe)
+            set(SCM_VERSION "dev+${gw_describe}")
+        endif()
+    endif()
+endif()
+target_compile_definitions(gateway_lib PUBLIC SCM_PROGRAM_VERSION="${SCM_VERSION}")
 if(MSVC)
     target_compile_options(gateway_lib PUBLIC /W4 /permissive- /utf-8 /EHsc /wd4324)
     target_compile_definitions(gateway_lib PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)

@@ -52,6 +52,8 @@ void impedance_set_folder(const std::string& dir);  // the data folder in place 
 void impedance_set_spot_on(bool on);                // the spot mode on or off without the tone and the lock-in
 std::string impedance_result_text();                // the impedance_result message as sent last
 std::string impedance_ts_text();                    // the impedance_ts message as sent last
+// The Thiele-Small fit's settings, as the impedance_ts message's cfg has them, for a preset (plan Section 86.11).
+yyjson_mut_val* impedance_ts_settings(yyjson_mut_doc* d);
 bool impedance_csv(std::string* text);              // /impedance/result.csv's body; false without a sweep
 bool impedance_ts_csv(std::string* text);           // /impedance/ts.csv's body; false without a valid T/S result
 bool impedance_zma(std::string* text);              // /impedance/result.zma's body

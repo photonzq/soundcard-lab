@@ -252,6 +252,7 @@ function showState(m) {
     }
     const f = m.filter;
     showApplied();
+    followApplied();
     offLabel();
     // The engine's line, one line of room (ui_audit.md, FLT-2): empty while the filter runs as applied (the line above
     // says which; that the lock-in reads the unfiltered input is in the panel's bubble), "Settling after the last
@@ -284,14 +285,35 @@ function showApplied() {
     $("f-applied").title = text;
 }
 
+// A filter's settings as compared: each side's kind, order and corner while on, and the imported coefficients while on.
+function normCfg(c) {
+    const coeffs = im => im && im.on ? Object.keys(im).filter(k => k !== "on").sort().map(k => [k, im[k]]) : null;
+    return JSON.stringify(SIDES.map(s => c && c[s] && c[s].on ? [c[s].type, c[s].order, +c[s].corner_hz] : null)
+                          .concat([coeffs(c && c.imported)]));
+}
+
 function showDiff() {
     const a = view && view.applied ? view.applied.cfg : appliedCfg();
     const p = view && view.preview ? view.preview.cfg : null;
-    const coeffs = im => im && im.on ? Object.keys(im).filter(k => k !== "on").sort().map(k => [k, im[k]]) : null;
-    const norm = c => JSON.stringify(SIDES.map(s => c && c[s] && c[s].on ? [c[s].type, c[s].order, +c[s].corner_hz] : null)
-                                     .concat([coeffs(c && c.imported)]));
     // the line keeps its room while the settings match (visibility, not hidden), so that nothing below it moves
-    $("f-diff").style.visibility = !p || norm(a) === norm(p) ? "hidden" : "";
+    $("f-diff").style.visibility = !p || normCfg(a) === normCfg(p) ? "hidden" : "";
+}
+
+// A filter applied elsewhere (another page, a preset; plan Section 86.14) comes into the form while the form shows the
+// filter applied before, so that an edit of the user's is never lost; an edit pending keeps the form as it is, and the
+// difference line says so.
+let appliedShown = null;
+function followApplied() {
+    const now = normCfg(appliedCfg());
+    if (appliedShown !== null && now !== appliedShown) {
+        const edited = view && view.preview ? normCfg(view.preview.cfg) : appliedShown;
+        if (edited === appliedShown) {
+            $("f-preset").value = "";
+            setForm(appliedCfg(), true);
+            schedulePreview();
+        }
+    }
+    appliedShown = now;
 }
 
 function connect() {

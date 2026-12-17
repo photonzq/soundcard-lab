@@ -1533,7 +1533,74 @@ function followScopeFields(m) {
     follow("m-flo", m.measure.f_lo); follow("m-fhi", m.measure.f_hi); follow("m-harm", m.measure.harmonics);
     follow("m-jtest", String(m.measure.jtest || 0)); follow("m-jmargin", m.measure.jtest_margin_db ?? 10);
     showFields("jtest", $("m-jtest").value !== "0" ? "on" : "");
+    // the spectrum's averaging, cross form, triggering and overload rejection and the spectrogram's analysis at every
+    // state, not only the first, so that this page does not send older values back after another page or a preset set
+    // them (plan Section 86.14); the averaging list's value holds the mode and the length's kind, as at the first state
+    const before = [$("avg").value, $("cross").value, $("spec-triggered").checked].join("|");
+    const avg = sp.average, by = (avg === "peak" || avg === "none") ? "unbounded" : sp.length_by;
+    follow("avg", (sp.vector && sp.triggered && avg !== "peak" && avg !== "none" ? "v" : "") + avg + ":" +
+           (avg === "exponential" && by === "unbounded" ? "count" : by));
+    follow("avg-count", sp.count);
+    follow("avg-seconds", sp.seconds);
+    follow("cross", sp.cross);
+    follow("avg-reject", !!sp.reject_overload, "checked");
+    follow("spec-triggered", !!sp.triggered, "checked");
+    if (Array.isArray(sp.pair) && $("cross-a").options.length > Math.max(sp.pair[0], sp.pair[1])) {
+        follow("cross-a", String(sp.pair[0]));
+        follow("cross-b", String(sp.pair[1]));
+    }
+    if ([$("avg").value, $("cross").value, $("spec-triggered").checked].join("|") !== before) {
+        vectorOptions();
+        averagingInputs();
+        crossFields();
+    }
+    const sg = m.spectrogram;
+    if (sg) { follow("sg-nfft", String(sg.nfft)); follow("sg-window", sg.window); follow("sg-overlap", String(sg.overlap)); }
 }
+
+// ---- the spectrum's views kept by the gateway (framework_plan.md, Section 86.14; interfaces.md, Section 18) ---------
+// The power or density view, the octave bands and the band power box go to the gateway at each change as
+// {type: "spectrum_view", units, octave_bands, band_power}. While the gateway holds none (state.spectrum_view null,
+// after it starts), the page sends the choice it kept in the browser; once it holds one, the controls follow it at each
+// state, except one with the focus, and the browser's copy follows too. The page computes all three as before.
+const VIEW_IDS = ["spec-units", "rta-on", "rta-bands", "band-on", "band-lo", "band-hi"];
+function viewNow() {
+    const n = id => { const v = Number($(id).value); return $(id).value !== "" && Number.isFinite(v) ? v : null; };
+    return {units: $("spec-units").value, octave_bands: {on: $("rta-on").checked, bands: n("rta-bands")},
+            band_power: {on: $("band-on").checked, lo_hz: n("band-lo"), hi_hz: n("band-hi")}};
+}
+let viewSent = null;  // the views last sent or followed, so that unchanged ones are not sent again
+function sendView() {
+    if (!synced) return;  // the first state decides whose views count
+    const v = viewNow(), text = JSON.stringify(v);
+    if (text === viewSent) return;
+    if (ws && ws.readyState === 1 && send(Object.assign({type: "spectrum_view"}, v)) !== false) viewSent = text;
+}
+function followView(v) {
+    if (!v || typeof v !== "object") return;
+    const shown = JSON.stringify(viewNow());
+    follow("spec-units", v.units);
+    if (v.octave_bands) { follow("rta-on", v.octave_bands.on === true, "checked"); follow("rta-bands", String(v.octave_bands.bands)); }
+    if (v.band_power) {
+        follow("band-on", v.band_power.on === true, "checked");
+        if (Number.isFinite(v.band_power.lo_hz)) follow("band-lo", v.band_power.lo_hz);
+        if (Number.isFinite(v.band_power.hi_hz)) follow("band-hi", v.band_power.hi_hz);
+    }
+    viewSent = JSON.stringify(viewNow());
+    if (viewSent === shown) return;
+    for (const id of VIEW_IDS) {  // the browser's copy, as header.js keeps the page's remembered controls
+        const el = $(id);
+        try { localStorage.setItem("scm-ui:/:" + id, el.type === "checkbox" ? String(el.checked) : el.value); }
+        catch (_) { /* not kept */ }
+    }
+    rtaFields();
+    bandFields();
+    specCsvLink();
+    unitsChanged();
+    updateSpecInfo();
+    requestDraw();
+}
+VIEW_IDS.forEach(id => $(id).addEventListener("change", sendView));
 
 // A channel list's choice, or, while the list is empty, the channel the gateway has (kept; dflt without one): a page
 // sends the scope's settings at its first state before it fills its lists, and with no input open they stay empty, so
@@ -2317,8 +2384,15 @@ function showState(m) {
         synced = true;
         sendScope();
         sendViews();
+        viewSent = null;
+        if (m.spectrum_view && typeof m.spectrum_view === "object") followView(m.spectrum_view);
+        else sendView();  // the gateway holds no views yet: this page's own, kept in the browser (Section 86.14)
     }
-    else followScopeFields(m);
+    else {
+        followScopeFields(m);
+        if (m.spectrum_view && typeof m.spectrum_view === "object" && JSON.stringify(m.spectrum_view) !== viewSent)
+            followView(m.spectrum_view);
+    }
     if ($("run").textContent !== HOLD_TEXT[m.running !== false]) {
         $("run").textContent = HOLD_TEXT[m.running !== false];
         requestDraw();  // the plots' "held" mark

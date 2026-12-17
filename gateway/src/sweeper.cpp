@@ -1280,6 +1280,31 @@ void sweep_init() {
     g_result_json.clear();
     g_has_live = false;
     g_live = SweepLive{};
+    store_default("sweep_settings", "sweep_settings");  // null until a page sends its form
+}
+
+// The Sweeps page's form, kept by the gateway so that every page and a preset find it (framework_plan.md, Section
+// 86.14; interfaces.md, Section 26.3): the store's "sweep_settings", null until the first page sends the form it
+// keeps in its browser, then an object of the start message's fields, Response and Reference included, and the stop
+// rules each as {on, value} so that a value set while its rule is off is kept.
+static const char* const kSweepSettingKeys[] = {"stimulus", "outputs", "response", "reference", "input", "levels",
+                                                "freqs", "order", "settle_ms", "dwell_ms", "window", "harmonics",
+                                                "thdn_target_pct", "stops"};
+
+// {type: "sweep", action: "settings", settings: {...}}: the fields named above replace the kept ones whole; others
+// are left out. From any page; nothing starts and nothing is answered.
+static void sweep_settings_message(const Msg* m) {
+    yyjson_val* st = mget(m, "settings");
+    if (st == nullptr || !yyjson_is_obj(st)) return;
+    yyjson_mut_val* c = jget(G->store.root, "sweep_settings");
+    if (c == nullptr || !yyjson_mut_is_obj(c)) {
+        c = yyjson_mut_obj(G->store.doc);
+        yyjson_mut_obj_put(G->store.root, yyjson_mut_str(G->store.doc, "sweep_settings"), c);
+    }
+    std::vector<std::string> refused;
+    jmerge_keys(G->store.doc, c, st, kSweepSettingKeys,
+                static_cast<int>(sizeof(kSweepSettingKeys) / sizeof(kSweepSettingKeys[0])), &refused);
+    G->state_dirty = true;
 }
 
 void sweep_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
@@ -1307,6 +1332,7 @@ void sweep_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         jset_null(d, o, "freq_hz");
     }
     jset_val(d, m, "sweep", o);
+    jset_val(d, m, "sweep_settings", jcopy(d, jget(G->store.root, "sweep_settings")));
 }
 
 void sweep_stop(const char* why) {
@@ -1345,6 +1371,9 @@ bool sweep_handle(const char* kind, const Msg* m) {
         }
     } else if (action == "start") {
         do_start(m, &ok, &message, &has_run, &run, &total, &warning);
+    } else if (action == "settings") {
+        sweep_settings_message(m);
+        return true;
     } else {
         return true;
     }

@@ -341,7 +341,17 @@ A.socket.onopen();
 const views = A.sent[0];
 check("on connecting it asks for the meters view and no traces (1 = yes)",
       views.type === "views" && views.meters === true && !views.scope && !views.spectrum && !views.spectrogram ? 1 : 0, 1, 0);
-check("then sets the update interval, 100 ms by default (s)", A.sent[1].type === "meters" ? A.sent[1].interval_s : NaN, 0.1, 0);
+// the layout, the interval, the fit and the trend traces wait for the first state (plan Section 86.14)
+check("on connecting nothing more goes out before the first state (messages)", A.sent.length, 1, 0);
+A.deliver({type: "state", status: "engine running", level: "ok", meters_layout: null});
+{
+    const seeded = A.sent.slice(1);
+    const lay = seeded.find(m => m.type === "meters" && m.layout);
+    check("a gateway that holds no layout: the page sends its own, 4 panels and 2 traces (1 = yes)",
+          lay && lay.layout.panels.length === 4 && lay.layout.trend.traces.length === 2 ? 1 : 0, 1, 0);
+    const iv = seeded.find(m => m.type === "meters" && "interval_s" in m);
+    check("then sets the update interval, 100 ms by default (s)", iv ? iv.interval_s : NaN, 0.1, 0);
+}
 
 console.log("readings");
 A.deliver({type: "state", status: "running, with breaks in the input", level: "warning",
@@ -634,7 +644,9 @@ const B = openPage(store);
 check("a reloaded page restores the panels in their order (1 = yes)", B.panels().map(titleOf).join(" | ") === kept ? 1 : 0, 1, 0);
 check("and the interval (1 = yes)", B.byId("mt-interval").value === "0.5" ? 1 : 0, 1, 0);
 B.socket.onopen();
-check("and asks the gateway for that interval (s)", B.sent[1].interval_s, 0.5, 0);
+B.deliver({type: "state", status: "engine running", level: "ok", meters_layout: null});  // a gateway started again
+check("and asks a gateway that holds no layout for that interval (s)",
+      (B.sent.find(m => m.type === "meters" && "interval_s" in m) || {}).interval_s, 0.5, 0);
 const lv = panelTitled(B, "Ch 2 · LCFmax");
 check("a panel's settings survive the reload (1 = the LCFmax panel on channel 2)", lv ? 1 : 0, 1, 0);
 check("the trend plot's traces and span survive the reload (1 = six traces, 5 min)",
@@ -978,6 +990,7 @@ console.log("harmonic readings");
 const hstore = {};
 const H = openPage(hstore);
 H.socket.onopen();
+H.deliver({type: "state", status: "engine running", level: "ok", meters_layout: null});  // the first state (86.14)
 const harmMsgs = () => H.sent.filter(m => m.type === "meters" && m.harmonics);
 check("on connecting the setting is sent: off, tone 1 (0), whole periods (1 = yes)",
       harmMsgs().length === 1 && JSON.stringify(harmMsgs()[0].harmonics) === '{"on":false,"tone":0,"window":"periods"}'
@@ -1046,6 +1059,7 @@ check("an engine without the readings: the table says so (1 = yes)",
       rowsOf()[2].join("|") === "Ch 2|this engine gives no harmonic readings" ? 1 : 0, 1, 0);
 const H2 = openPage(hstore);
 H2.socket.onopen();
+H2.deliver({type: "state", status: "engine running", level: "ok", meters_layout: null});  // a gateway started again
 check("a reloaded page keeps the setting: ticked, tone 3, Hann, and sends it (1 = yes)",
       H2.byId("mt-harm-on").checked && H2.byId("mt-harm-tone").value === "2" && H2.byId("mt-harm-window").value === "hann" &&
       JSON.stringify(H2.sent.find(m => m.harmonics).harmonics) === '{"on":true,"tone":2,"window":"hann"}' ? 1 : 0, 1, 0);
@@ -1247,6 +1261,9 @@ console.log("the histogram of the samples");
     check(`every element histogram.js looks up exists in meters.html (missing: ${missingH.join(", ") || "none"})`,
           missingH.length, 0, 0);
     H.socket.onopen();
+    // the first state: a gateway no page has set the histogram of (seq 0) gets this page's settings (plan Section 86.14)
+    H.deliver({type: "state", status: "engine running", level: "ok", meters_layout: null,
+               histogram: {bins: 256, lo: -1, hi: 1, window_s: 0, hold: false, seq: 0, message: ""}});
     const views = () => H.sent.filter(m => m.type === "views").pop();
     check("the panel closed: the views ask for no histogram (1 = none)", views().histogram === false ? 1 : 0, 1, 0);
     const first = H.sent.filter(m => m.type === "histogram").pop();
@@ -1374,6 +1391,7 @@ const check_text_eq = (name, value, ref) => check(`${name} (value ${value}, refe
 const lstore = {};
 const L = openPage(lstore);
 L.socket.onopen();
+L.deliver({type: "state", status: "engine running", level: "ok", meters_layout: null});  // the first state (86.14)
 const logMsgs = () => L.sent.filter(m => m.type === "meters" && m.log_traces);
 const firstLog = logMsgs()[0];
 check("on connecting the page names its trend traces to the gateway (traces)", firstLog ? firstLog.log_traces.length : -1,
@@ -1500,6 +1518,7 @@ console.log("the harmonic fit's readings as meters and trend traces");
     const fstore = {};
     const F = openPage(fstore);
     F.socket.onopen();
+    F.deliver({type: "state", status: "engine running", level: "ok", meters_layout: null});  // the first state (86.14)
     const FIT = ["thd_fit", "h2_fit", "h3_fit", "h4_fit", "h5_fit", "fund_fit", "phase_fit"];
     const listOf = id => F.byId(id).options.map(o => o.value);
     check("the fit's seven readings in the lists of meters and of trend traces (1 = yes)",
@@ -1568,6 +1587,47 @@ console.log("the harmonic fit's readings as meters and trend traces");
     check("the information texts: the fit as a measurement of its own, the readings marked (fit) (1 = yes)",
           F.byId("mt-harm-help").textContent.includes("is a measurement of its own") &&
           F.byId("mt-help").textContent.includes("The readings marked (fit)") ? 1 : 0, 1, 0);
+}
+
+// ---- the layout kept by the gateway (plan Section 86.14; interfaces.md, Section 19.4) ---------------------------------
+console.log("the layout kept by the gateway");
+{
+    const gstore = {};
+    const Q = openPage(gstore);  // nothing stored: the four default panels
+    Q.socket.onopen();
+    const held = {panels: [{reading: "rms", ch: 1, unit: "dBFS", digits: 3, history: false, weighting: "a", time: "f"},
+                           {reading: "peak_freq", ch: 0, unit: "Hz", digits: 2, history: true, weighting: "a", time: "f"}],
+                  trend: {span: 300, traces: [{reading: "rms", ch: 1, unit: "dBFS", weighting: "a", time: "f"}]},
+                  harmonics: {on: true, tone: 1, window: "hann"}};
+    Q.deliver({type: "state", status: "engine running", level: "ok", meters_layout: held, meters_interval: 0.2,
+               histogram: {bins: 1024, lo: -0.5, hi: 0.5, window_s: 10, hold: false, seq: 7, message: ""}});
+    check("a gateway's layout replaces the page's: two panels, Ch 2 RMS first (1 = yes)",
+          Q.panels().map(titleOf).join(" | ") === "Ch 2 · RMS | Ch 1 · Peak frequency" ? 1 : 0, 1, 0);
+    check("  its trend: one trace and 5 min (1 = yes)", Q.ev("trend.traces.length") === 1 &&
+          Q.byId("mt-tr-span").value === "300" ? 1 : 0, 1, 0);
+    check("  its harmonic box: ticked, tone 2, Hann (1 = yes)", Q.byId("mt-harm-on").checked &&
+          Q.byId("mt-harm-tone").value === "1" && Q.byId("mt-harm-window").value === "hann" ? 1 : 0, 1, 0);
+    check("  the interval in force, 200 ms, not the page's own sent (1 = yes)", Q.byId("mt-interval").value === "0.2" &&
+          !Q.sent.some(m => m.type === "meters" && "interval_s" in m) ? 1 : 0, 1, 0);
+    check("  no layout of its own sent back (messages with a layout)", Q.sent.filter(m => m.layout).length, 0, 0);
+    check("  the browser's copy follows: two panels stored (1 = yes)",
+          JSON.parse(gstore["scm.meters.v1"]).panels.length === 2 ? 1 : 0, 1, 0);
+    check("  the histogram follows the gateway's settings, nothing sent (1 = ±0.5 FS, 1024 bins, 10 s)",
+          Q.byId("mt-hist-span").value === "0.5" && Q.byId("mt-hist-bins").value === "1024" &&
+          Q.byId("mt-hist-window").value === "10" && !Q.sent.some(m => m.type === "histogram") ? 1 : 0, 1, 0);
+    // a change here goes to the gateway as the whole layout
+    Q.byId("mt-tr-span").value = "60";
+    Q.byId("mt-tr-span").fire("change");
+    const lay = Q.sent.filter(m => m.layout).at(-1);
+    check("a change here sends the whole layout (1 = span 60 s, two panels)",
+          lay && lay.layout.trend.span === 60 && lay.layout.panels.length === 2 ? 1 : 0, 1, 0);
+    // a layout another page or a preset set comes in at the next state
+    const other = Object.assign({}, held, {panels: [held.panels[1]], trend: {span: 60, traces: held.trend.traces}});
+    const n0 = Q.sent.filter(m => m.layout).length;
+    Q.deliver({type: "state", status: "engine running", level: "ok", meters_layout: other, meters_interval: 0.2});
+    check("a later layout from the gateway is shown: one panel (1 = yes)",
+          Q.panels().map(titleOf).join(" | ") === "Ch 1 · Peak frequency" ? 1 : 0, 1, 0);
+    check("  and not sent back (messages with a layout)", Q.sent.filter(m => m.layout).length - n0, 0, 0);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

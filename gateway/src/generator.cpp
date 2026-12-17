@@ -2051,59 +2051,38 @@ int r_gen_table_preview(mg_connection* conn, void*) {
     return 200;
 }
 
-int r_gen_table(mg_connection* conn, void*) {
-    const mg_request_info* ri = mg_get_request_info(conn);
-    if (std::strcmp(ri->request_method, "POST") != 0) {
-        http_not_found(conn);
-        return 404;
-    }
-    const char* ctype = mg_get_header(conn, "Content-Type");
-    const bool is_json = ctype != nullptr && std::strstr(ctype, "application/json") != nullptr;
-    const std::string body = http_body(conn);
-
+// The table route's work (framework_plan.md, Section 86.14): the slot checked, the samples made from a built-in
+// preset, pasted text, a file of the data folder or an uploaded body, prepared for the output's rate, and put into the
+// source's slot and the engine. Returns the HTTP status: 200 with the reply's text in *reply, else the error in
+// *error. Called without the gateway's lock, which it takes itself.
+struct TableReq {
     int slot = -1;
-    std::string mode = "upload";
-    std::string name, file_param, text_param, preset_param;
+    std::string mode, name, file, text, preset;
     int channel = 0;
-    std::string rate_mode_str = "resample";
+    std::string rate_mode = "resample";
     bool normalize = true;
+    std::string body;
+};
 
-    if (is_json) {
-        Msg m;
-        if (!msg_parse(body.data(), body.size(), &m)) {
-            send_json_error(conn, 400, "invalid JSON body");
-            return 400;
-        }
-        slot = static_cast<int>(trunc64(mnum(&m, "slot", -1)));
-        mode = mstr(&m, "mode", "text");
-        name = mstr(&m, "name", "");
-        file_param = mstr(&m, "file", "");
-        text_param = mstr(&m, "text", "");
-        preset_param = mstr(&m, "preset", "");
-        channel = static_cast<int>(trunc64(mnum(&m, "channel", 0)));
-        rate_mode_str = mstr(&m, "rate_mode", "resample");
-        normalize = mbool(&m, "normalize", true);
-        msg_free(&m);
-    } else {
-        const std::string sq = http_query(conn, "slot");
-        slot = sq.empty() ? -1 : std::atoi(sq.c_str());
-        name = http_query(conn, "name");
-        const std::string cq = http_query(conn, "channel");
-        channel = cq.empty() ? 0 : std::atoi(cq.c_str());
-        const std::string rq = http_query(conn, "rate_mode");
-        if (!rq.empty()) rate_mode_str = rq;
-        const std::string nq = http_query(conn, "normalize");
-        if (!nq.empty()) normalize = (nq != "0" && nq != "false");
-    }
-
+int table_load(const TableReq& rq, std::string* error, std::string* reply) {
+    int slot = rq.slot;
+    const std::string& mode = rq.mode;
+    std::string name = rq.name;
+    const std::string& file_param = rq.file;
+    const std::string& text_param = rq.text;
+    const std::string& preset_param = rq.preset;
+    int channel = rq.channel;
+    const std::string& rate_mode_str = rq.rate_mode;
+    bool normalize = rq.normalize;
+    const std::string& body = rq.body;
     if (slot < 0 || slot >= kGenInputSlot0) {
-        send_json_error(conn, 400, "source slot out of range");
+        *error = "source slot out of range";
         return 400;
     }
     bool rm_ok = false;
     const ArbRateMode rate_mode = arb_rate_mode_parse(rate_mode_str, &rm_ok);
     if (!rm_ok) {
-        send_json_error(conn, 400, "rate_mode must be resample, native, or refuse");
+        *error = "rate_mode must be resample, native, or refuse";
         return 400;
     }
 
@@ -2126,7 +2105,7 @@ int r_gen_table(mg_connection* conn, void*) {
     std::string source_tag = mode;
     if (mode == "reprepare") {
         if (existing_raw.samples.size() < 2) {
-            send_json_error(conn, 400, "no waveform loaded in this slot");
+            *error = "no waveform loaded in this slot";
             return 400;
         }
         dec = std::move(existing_raw);
@@ -2135,43 +2114,43 @@ int r_gen_table(mg_connection* conn, void*) {
         channel = existing_channel;
     } else if (mode == "preset") {
         if (!arb_preset(preset_param, &dec, device_fs)) {
-            send_json_error(conn, 400, dec.error);
+            *error = dec.error;
             return 400;
         }
         if (name.empty()) name = preset_param;
     } else if (mode == "text") {
         if (!arb_decode_csv(text_param, &dec)) {
-            send_json_error(conn, 400, dec.error);
+            *error = dec.error;
             return 400;
         }
         if (name.empty()) name = "pasted samples";
     } else if (mode == "folder") {
         const std::string full = rec_local_file(folder, file_param);
         if (full.empty() || !path_is_file(full)) {
-            send_json_error(conn, 404, "file not found in data folder");
+            *error = "file not found in data folder";
             return 404;
         }
         const std::string ext = lower_ext(file_param);
         if (ext == ".json") {
             if (!arb_decode_recording(full, channel, &dec)) {
-                send_json_error(conn, 400, dec.error);
+                *error = dec.error;
                 return 400;
             }
             name = path_stem(file_param);
         } else {
             std::string raw_bytes;
             if (!read_file(full, &raw_bytes)) {
-                send_json_error(conn, 400, "could not read file");
+                *error = "could not read file";
                 return 400;
             }
             if (looks_like_wav(raw_bytes, file_param)) {
                 if (!arb_decode_wav(reinterpret_cast<const uint8_t*>(raw_bytes.data()), raw_bytes.size(), channel, &dec)) {
-                    send_json_error(conn, 400, dec.error);
+                    *error = dec.error;
                     return 400;
                 }
             } else {
                 if (!arb_decode_csv(raw_bytes, &dec)) {
-                    send_json_error(conn, 400, dec.error);
+                    *error = dec.error;
                     return 400;
                 }
             }
@@ -2179,17 +2158,17 @@ int r_gen_table(mg_connection* conn, void*) {
         }
     } else {  // raw upload
         if (body.empty()) {
-            send_json_error(conn, 400, "uploaded file is empty");
+            *error = "uploaded file is empty";
             return 400;
         }
         if (looks_like_wav(body, name)) {
             if (!arb_decode_wav(reinterpret_cast<const uint8_t*>(body.data()), body.size(), channel, &dec)) {
-                send_json_error(conn, 400, dec.error);
+                *error = dec.error;
                 return 400;
             }
         } else {
             if (!arb_decode_csv(body, &dec)) {
-                send_json_error(conn, 400, dec.error);
+                *error = dec.error;
                 return 400;
             }
         }
@@ -2201,7 +2180,7 @@ int r_gen_table(mg_connection* conn, void*) {
     if (is_jtest) normalize = false;
     ArbPrepared prep;
     if (!arb_prepare(dec, device_fs, rate_mode, normalize, kMaxArbTable, &prep)) {
-        send_json_error(conn, 400, prep.error);
+        *error = prep.error;
         return 400;
     }
 
@@ -2211,7 +2190,7 @@ int r_gen_table(mg_connection* conn, void*) {
     GenSource& s = g_sources[slot];
     if (g_hooks.sweep_uses_source && g_hooks.sweep_uses_source(slot)) {
         gw_unlock();
-        send_json_error(conn, 409, "in use by the sweep on the Sweeps page");
+        *error = "in use by the sweep on the Sweeps page";
         return 409;
     }
     s.kind = "table";
@@ -2325,11 +2304,100 @@ int r_gen_table(mg_connection* conn, void*) {
     yyjson_mut_val* arr = yyjson_mut_arr(d);
     for (double v : preview) yyjson_mut_arr_append(arr, yyjson_mut_real(d, v));
     jset_val(d, o, "preview", arr);
-    send_json_reply(conn, 200, d, o);
+    *reply = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    return 200;
+}
+
+int r_gen_table(mg_connection* conn, void*) {
+    const mg_request_info* ri = mg_get_request_info(conn);
+    if (std::strcmp(ri->request_method, "POST") != 0) {
+        http_not_found(conn);
+        return 404;
+    }
+    const char* ctype = mg_get_header(conn, "Content-Type");
+    const bool is_json = ctype != nullptr && std::strstr(ctype, "application/json") != nullptr;
+    const std::string body = http_body(conn);
+
+    int slot = -1;
+    std::string mode = "upload";
+    std::string name, file_param, text_param, preset_param;
+    int channel = 0;
+    std::string rate_mode_str = "resample";
+    bool normalize = true;
+
+    if (is_json) {
+        Msg m;
+        if (!msg_parse(body.data(), body.size(), &m)) {
+            send_json_error(conn, 400, "invalid JSON body");
+            return 400;
+        }
+        slot = static_cast<int>(trunc64(mnum(&m, "slot", -1)));
+        mode = mstr(&m, "mode", "text");
+        name = mstr(&m, "name", "");
+        file_param = mstr(&m, "file", "");
+        text_param = mstr(&m, "text", "");
+        preset_param = mstr(&m, "preset", "");
+        channel = static_cast<int>(trunc64(mnum(&m, "channel", 0)));
+        rate_mode_str = mstr(&m, "rate_mode", "resample");
+        normalize = mbool(&m, "normalize", true);
+        msg_free(&m);
+    } else {
+        const std::string sq = http_query(conn, "slot");
+        slot = sq.empty() ? -1 : std::atoi(sq.c_str());
+        name = http_query(conn, "name");
+        const std::string cq = http_query(conn, "channel");
+        channel = cq.empty() ? 0 : std::atoi(cq.c_str());
+        const std::string rq = http_query(conn, "rate_mode");
+        if (!rq.empty()) rate_mode_str = rq;
+        const std::string nq = http_query(conn, "normalize");
+        if (!nq.empty()) normalize = (nq != "0" && nq != "false");
+    }
+
+    TableReq rq;
+    rq.slot = slot;
+    rq.mode = mode;
+    rq.name = name;
+    rq.file = file_param;
+    rq.text = text_param;
+    rq.preset = preset_param;
+    rq.channel = channel;
+    rq.rate_mode = rate_mode_str;
+    rq.normalize = normalize;
+    rq.body = body;
+    std::string error, reply;
+    const int status = table_load(rq, &error, &reply);
+    if (status != 200) {
+        send_json_error(conn, status, error);
+        return status;
+    }
+    http_send(conn, 200, "application/json", reply);
     return 200;
 }
 
 }  // namespace
+
+std::string gen_table_load(int slot, const std::string& mode, const std::string& what, int channel,
+                           const std::string& rate_mode, bool normalize, std::string* warning) {
+    TableReq rq;
+    rq.slot = slot;
+    rq.mode = mode;
+    if (mode == "preset") rq.preset = what;
+    else rq.file = what;
+    rq.channel = channel;
+    rq.rate_mode = rate_mode.empty() ? "resample" : rate_mode;
+    rq.normalize = normalize;
+    std::string error, reply;
+    if (table_load(rq, &error, &reply) != 200) return error.empty() ? "refused" : error;
+    if (warning != nullptr) {
+        warning->clear();
+        yyjson_doc* rd = yyjson_read(reply.data(), reply.size(), 0);
+        yyjson_val* w = rd ? yyjson_obj_get(yyjson_doc_get_root(rd), "warning") : nullptr;
+        if (w != nullptr && yyjson_is_str(w)) *warning = yyjson_get_str(w);
+        if (rd) yyjson_doc_free(rd);
+    }
+    return "";
+}
 
 void gen_route_init() {
     server_route("/api/generator/files$", r_gen_files);

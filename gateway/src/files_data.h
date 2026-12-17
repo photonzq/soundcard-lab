@@ -90,6 +90,7 @@ struct Snapshot {
     std::shared_ptr<yyjson_mut_doc> settings_doc;  // the gateway's state message without its events
     yyjson_mut_val* settings;
     std::vector<std::pair<std::string, Trace>> traces;  // in the order the traces were taken
+    std::string preset;  // the settings as a preset when taken (preset.h; plan Section 86.11), written as preset.json
 };
 
 struct SnapshotItem {
