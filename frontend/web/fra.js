@@ -6,6 +6,8 @@ const mode = el("mode");
 const method = el("method");
 const start = el("start");
 const cancel = el("cancel");
+const alignRun = el("align-run");
+const alignForget = el("align-forget");
 const progress = el("progress");
 const message = el("message");
 let socket, deviceState, result, cursor = null;
@@ -23,6 +25,9 @@ let gateDrag = null;     // "start" or "end" while an edge of the gate is dragge
 let lastGate = null;     // the gate last applied, its edges in ms from the impulse's peak, for the next run
 let status = {run: 0, phase: "idle", done: 0, total: 0};
 let pending = false;
+// The gateway's fra_align: the delay the engine keeps for stepped runs with one input (framework_plan.md, Section 89;
+// interfaces.md, Section 13.5), or null before the gateway has said
+let alignment = null;
 const measuring = () => ["aligning", "measuring", "analyzing"].includes(status.phase);
 const impulseMode = () => method.value === "impulse";
 const externalMode = () => impulseMode() && el("excitation").value === "6";
@@ -395,6 +400,9 @@ function showState() {
     put(el("settings"), "disabled", !available || active || pending);
     put(start, "disabled", !available || active || pending || incompatible || insufficient);
     put(cancel, "disabled", !available || !active || pending);
+    // Align delay plays its burst as Run would play the stimulus (Section 89); x forgets a delay kept
+    put(alignRun, "disabled", !available || active || pending || incompatible || external);
+    put(alignForget, "disabled", !alignment?.have || active || pending);
     put(progress, "max", status.total || 1);
     put(progress, "value", status.done);
     // The header's status line gives the gateway's warnings and errors as on every page (breaks in the input among
@@ -449,7 +457,8 @@ function showState() {
                 "reads 0 dB and 0°." :
                 "Gain is the response over the stimulus as played, in the ratio Units sets (FS/FS under Full scale: " +
                 "0 dB when the input reads the level played). Phase is relative to the stimulus, with the path's " +
-                "delay, found from a 0.35 s noise burst before the steps, removed.";
+                "delay removed: the delay kept (Align delay), or else one found from a 0.35 s noise burst before " +
+                "the steps.";
     if (el("reference-help").textContent !== helpText) el("reference-help").textContent = helpText;
     syncLevelFields();  // after the outputs and the method: the fields' unit depends on both
     fieldCheck();  // a new list of inputs can settle a field problem said before
@@ -500,7 +509,8 @@ function showStatus(next) {
     // Section 8.3; ui_audit.md, FRA-3); the points with too little signal stay, in the caution colour.
     // The message line is written whether or not the tab shows: it holds the run's last words, which nothing else keeps,
     // and costs one write when they change.
-    const said = next.phase === "complete" ? "" : next.message || "";
+    // an alignment's end, "Delay aligned.", says what was done: no result bar repeats it (Section 89)
+    const said = next.phase === "complete" && next.kind !== "align" ? "" : next.message || "";
     let tip = "";  // the line's title where it says more than the line (else the line's own text)
     if (next.phase === "measuring" && !impulseMode()) {
         putHtml(message, "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps.");
@@ -529,6 +539,23 @@ function showStatus(next) {
     showState();
     // the result bar says "measuring" or "incomplete" for a partial result of this run
     if (phaseChanged && result?.partial && result.run === next.run) displayResult();
+}
+
+// The delay kept (fra_align; framework_plan.md, Section 89) on its line: in ms and frames, its quality and when it was
+// taken; the line's title adds where and how.
+function showAlign() {
+    const a = alignment;
+    let text = "No delay kept: the next stepped run aligns first.", tip = text;
+    if (a?.have) {
+        const at = new Date(a.at * 1000).toLocaleTimeString();
+        text = "Delay kept: " + (Number.isFinite(a.ms) ? a.ms.toFixed(3) + " ms (" + a.frames.toFixed(2) + " frames)" :
+            a.frames.toFixed(2) + " frames") + ", quality " + a.quality.toFixed(3) + ", " + at;
+        tip = text + ": from " + (a.by === "run" ? "a run's own " + a.seconds + " s burst" :
+            "Align delay, " + a.seconds + " s") + ", output " + (a.output + 1) + " to input " + (a.response + 1) +
+            (a.filtered ? " (filtered)" : "") + "; kept until either stream reopens.";
+    }
+    put(el("align-text"), "textContent", text);
+    put(el("align-text"), "title", tip);
 }
 
 function showResult(data) {
@@ -2123,6 +2150,8 @@ function connect() {
             if (pid !== null && lastEnginePid !== null && pid !== lastEnginePid) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
                 impulse = impulseSamples = gatedResult = steppedResult = loadingImpulse = sweepHarmonics = roomResult = null;
+                alignment = null;  // the delay was the old engine's; the gateway says the new one's
+                showAlign();
                 displayResult();
             } else if (pid === null && deviceState?.engine?.pid != null) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
@@ -2134,6 +2163,11 @@ function connect() {
             followSettings(m.fra_settings);  // before the rows are laid out, which read the method and the mode
             showState();
         } else if (m.type === "fra_status") showStatus(m);
+        else if (m.type === "fra_align") {
+            alignment = m;
+            showAlign();
+            showState();
+        }
         else if (m.type === "fra_result") showResult(m);
         else if (m.type === "fra_impulse") loadImpulse(m);
         else if (m.type === "fra_harmonics") {
@@ -2157,8 +2191,9 @@ function connect() {
         else if (m.type === "fra_reply") {
             pending = false;
             // the reply's warning of other signals on the driven outputs is the note under the message (showShared)
-            if (m.ok && m.action === "start" && m.run > status.run)
-                showStatus({run: m.run, phase: "aligning", done: 0, total: m.total, message: m.message});
+            if (m.ok && (m.action === "start" || m.action === "align") && m.run > status.run)
+                showStatus({run: m.run, phase: "aligning", done: 0, total: m.total, message: m.message,
+                            ...(m.action === "align" ? {kind: "align"} : {})});
             else if (m.ok && m.action === "cancel") {
                 // "Cancellation requested." is a plain confirmation (FRA-3): the line is left for the run's end
                 putText(message, "");
@@ -2173,6 +2208,8 @@ function connect() {
     socket.addEventListener("close", () => {
         deviceState = null;
         pending = false;
+        alignment = null;  // said again when the page connects (fra_views_added)
+        showAlign();
         // the header's status line says that the gateway is not reachable; the message line does not repeat it (FRA-18)
         showStatus({run: status.run, phase: "idle", done: 0, total: 0, message: ""});
         if (globalThis.ScmHeader?.isShutDown) return;  // shut down from this page (settings.js): nothing to connect to
@@ -2347,6 +2384,26 @@ cancel.addEventListener("click", () => {
     showState();
     socket.send(JSON.stringify({type: "fra", action: "cancel"}));
 });
+// Align delay (framework_plan.md, Section 89; interfaces.md, Section 13.5): a noise burst for the Align time at the
+// stimulus peak on the outputs Run drives, found on the Response input; the engine keeps the delay for the stepped runs
+// with one input that follow, until either stream reopens.
+alignRun.addEventListener("click", () => {
+    if (!el("align").reportValidity() || !levelFields[0].input.reportValidity()) return;
+    if (alignRun.disabled || socket.readyState !== WebSocket.OPEN) return;
+    pending = true;
+    showState();
+    socket.send(JSON.stringify({
+        type: "fra", action: "align", seconds: Number(el("align").value), dbfs: levelDbfs("level"),
+        output: Math.max(0, Math.clz32(0) - 1 - Math.clz32(outputMask() & -outputMask())), outputs: outputMask(),
+        response: Number(el("response").value), filtered: el("filtered").checked,
+    }));
+});
+alignForget.addEventListener("click", () => {
+    if (alignForget.disabled || socket.readyState !== WebSocket.OPEN) return;
+    pending = true;
+    showState();
+    socket.send(JSON.stringify({type: "fra", action: "forget"}));
+});
 
 // ---- the setup kept by the gateway (framework_plan.md, Section 86.14; interfaces.md, Section 13) -------------------
 // Every change of the setup's fields goes to the gateway as {type: "fra", action: "settings", settings}, which keeps
@@ -2356,9 +2413,9 @@ cancel.addEventListener("click", () => {
 const SETTING_FIELDS = {method: "method", excitation: "excitation", mode: "mode", response: "response",
     reference: "reference", normalize: "normalize", low_hz: "low", high_hz: "high", points: "points", level: "level-kind",
     settle_ms: "settle", dwell_ms: "dwell", sweep_s: "sweep", order: "order", repeats: "repeats",
-    timeout_s: "timeout", trigger_level: "trigger", tail_s: "tail", filtered: "filtered"};
+    timeout_s: "timeout", trigger_level: "trigger", tail_s: "tail", align_s: "align", filtered: "filtered"};
 const NUMERIC_SETTINGS = new Set(["excitation", "response", "reference", "low_hz", "high_hz", "points", "settle_ms",
-    "dwell_ms", "sweep_s", "order", "repeats", "timeout_s", "trigger_level", "tail_s"]);
+    "dwell_ms", "sweep_s", "order", "repeats", "timeout_s", "trigger_level", "tail_s", "align_s"]);
 
 function formSettings() {
     const s = {};

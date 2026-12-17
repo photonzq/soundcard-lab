@@ -186,6 +186,27 @@ int gen_add_stepped_sine(Generator* g, uint32_t channel_mask, const double* freq
     return static_cast<int>(g->n_sources++);
 }
 
+int gen_add_pilot(Generator* g, uint32_t channel_mask, double amplitude, uint64_t pilot, uint64_t ramp, uint64_t gap,
+                  uint64_t start_index) {
+    if (pilot < 2 * ramp + 2) return -1;
+    Source* s = new_source(g, SRC_STEPPED_SINE, channel_mask, amplitude, start_index, UINT64_MAX, 0);
+    if (!s) return -1;
+    s->steps = static_cast<StepSchedule*>(std::calloc(1, sizeof(StepSchedule)));
+    if (!s->steps) return -1;
+    StepSchedule* st = s->steps;
+    st->n = 0;  // no steps: the renderer finds every frame after the prelude beyond the last step, and plays silence
+    st->freq = nullptr;
+    st->step = nullptr;
+    st->settle = ramp;
+    st->dwell = 1;
+    st->ramp = ramp;
+    st->gap = gap;
+    st->length = st->settle + st->dwell + ramp + gap;  // above 0: the renderer divides by it
+    st->pilot = pilot;
+    st->prelude = pilot + gap;
+    return static_cast<int>(g->n_sources++);
+}
+
 int gen_add_noise(Generator* g, uint32_t channel_mask, double rms, uint64_t seed, bool gaussian, uint64_t start_index,
                   uint64_t stop_index, uint32_t ramp_frames) {
     Source* s = new_source(g, SRC_NOISE, channel_mask, rms, start_index, stop_index, ramp_frames);

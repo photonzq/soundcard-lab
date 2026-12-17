@@ -11,6 +11,7 @@ notes/framework/research_records/lockin_stability/local/
 
 # PDFs of the plan's figures, kept locally: only the PNG the plan embeds goes into the repository.
 notes/framework/research_records/fra_norm/local/
+notes/framework/research_records/fra_align/local/
 
 # The Steinberg ASIO SDK, unpacked locally for builds with ENGINE_WITH_ASIO (see engine/README.md)
 engine/third_party/asiosdk/

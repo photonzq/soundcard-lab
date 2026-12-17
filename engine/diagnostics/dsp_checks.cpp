@@ -30,6 +30,7 @@
 #include "persistence.h"
 #include "spectrum.h"
 #include "trigger.h"
+#include "xcorr.h"
 #include "xspectrum.h"
 
 static int g_failures = 0;
@@ -4264,6 +4265,258 @@ static void check_fra_replies() {
     delete q;
 }
 
+// ---- the FRA's delay alignment (framework_plan.md, Section 89) --------------------------------------------------
+
+// A loop through a device, the check playing the render and the capture threads: the output ring filled from a
+// generator, and the input ring, whose index runs kAhead frames ahead of the output's for the same instant (the streams'
+// random offset). Input 0 holds `gain` times the output's channel 0 delayed by kDelay frames, plus Gaussian noise of
+// rms `noise`; input 1 holds the output's channel 0 delayed by kDelay frames (a reference input).
+struct FraLoop {
+    static constexpr uint64_t kAhead = 5000, kDelay = 137, kSearch = 24000;
+    HeapStream in{kFs, uint64_t{1} << 19}, out{kFs, uint64_t{1} << 19};
+    Generator* play = new Generator;
+    GenCommandQueue* q = new GenCommandQueue;
+    OutputCounters counters{};
+    std::vector<float> line;  // the output's channel 0 from index 0
+    double gain = 0.5, noise = 0.0;
+    uint64_t state = 0x2545F4914F6CDD1Dull;  // the noise's own generator: the other checks' sequences stay as they were
+    FraLoop() {
+        gen_init(play, 2, kFs);
+        gen_commands_init(q, 0);
+        const std::vector<float> zeros(2 * kAhead, 0.0f);
+        ring_write(&in.v.ring, zeros.data(), kAhead);
+    }
+    ~FraLoop() {
+        gen_commands_free(q);
+        gen_free(play);
+        delete play;
+        delete q;
+    }
+    FraLoop(const FraLoop&) = delete;
+    FraLoop& operator=(const FraLoop&) = delete;
+    double uniform() {  // xorshift64*, (0, 1)
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        return (static_cast<double>((state * 2685821657736338717ull) >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+    }
+    double gaussian() { return std::sqrt(-2.0 * std::log(uniform())) * std::cos(2.0 * kPiD * uniform()); }
+    // n frames more of both streams, in packets of 240 frames, the generator's queued changes applied at each
+    void advance(uint64_t n) {
+        std::vector<float> o(2 * 240), i(2 * 240);
+        for (uint64_t done = 0; done < n;) {
+            const uint32_t k = static_cast<uint32_t>(std::min<uint64_t>(240, n - done));
+            const uint64_t first = ring_write_count(&out.v.ring);
+            gen_commands_apply(q, play, first);
+            gen_render(play, first, k, o.data());
+            for (uint32_t f = 0; f < k; ++f) line.push_back(o[2 * f]);
+            ring_write(&out.v.ring, o.data(), k);
+            for (uint32_t f = 0; f < k; ++f) {
+                const uint64_t m = first + f;  // this instant's output index; its input index is m + kAhead
+                const double x = m >= kDelay ? line[m - kDelay] : 0.0;
+                i[2 * f] = static_cast<float>(gain * x + (noise > 0.0 ? noise * gaussian() : 0.0));
+                i[2 * f + 1] = static_cast<float>(x);
+            }
+            ring_write(&in.v.ring, i.data(), k);
+            done += k;
+        }
+    }
+    // Both streams run until the run ends (at most 25 times faster than real time, so that the worker keeps up), then
+    // the run's worker is joined.
+    void drive(FraRun& run) {
+        for (int k = 0; k < 2000 && fra_active(run); ++k) {
+            advance(2400);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        for (int k = 0; k < 300 && fra_active(run); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        fra_poll(run, q, nullptr);
+    }
+    // A run (fra_start) on the streams `keys`, driven to its end; *first is the output index of its first frame.
+    const char* stepped(FraRun& run, const FraSettings& cfg, const FraStreamKeys& keys, uint64_t* first) {
+        Generator* staging = new Generator;
+        gen_init(staging, 2, kFs);
+        run.keys = keys;
+        const char* why = fra_start(run, cfg, *staging, *q, in.v, out.v, counters, 1.0, kSearch, nullptr);
+        gen_free(staging);
+        delete staging;
+        *first = ring_write_count(&out.v.ring);  // the generator applies the run's source at the next packet
+        if (why == nullptr) drive(run);
+        return why;
+    }
+    // The alignment alone (fra_align_start) of `seconds`, driven to its end.
+    const char* align(FraRun& run, const FraSettings& cfg, double seconds, const FraStreamKeys& keys, uint64_t* first) {
+        Generator* staging = new Generator;
+        gen_init(staging, 2, kFs);
+        run.keys = keys;
+        const char* why = fra_align_start(run, cfg, seconds, *staging, *q, in.v, out.v, counters, 1.0, kSearch, nullptr);
+        gen_free(staging);
+        delete staging;
+        *first = ring_write_count(&out.v.ring);
+        if (why == nullptr) drive(run);
+        return why;
+    }
+    double peak(uint64_t from, uint64_t to) const {  // the largest |output| over [from, to)
+        double p = 0.0;
+        for (uint64_t m = from; m < to && m < line.size(); ++m) p = std::max(p, std::fabs(static_cast<double>(line[m])));
+        return p;
+    }
+    double rms(uint64_t from, uint64_t to) const {
+        double s = 0.0;
+        for (uint64_t m = from; m < to; ++m) s += static_cast<double>(line[m]) * line[m];
+        return std::sqrt(s / static_cast<double>(to - from));
+    }
+};
+
+// The table of a stepped run through the loop: every point at the device's gain (single channel: re the stimulus as
+// played; two channels: re the reference input) and 0 degrees, the path's delay being removed by the alignment.
+static void check_alignment_table(const char* label, const FraRun& run, double gain) {
+    double worst_db = 0.0, worst_deg = 0.0;
+    for (const auto& c : run.table) {
+        worst_db = std::max(worst_db, std::fabs(static_cast<double>(c[1]) - 20.0 * std::log10(gain)));
+        worst_deg = std::max(worst_deg, std::fabs(static_cast<double>(c[2])));
+    }
+    char name[256];
+    std::snprintf(name, sizeof name, "%s: points measured", label);
+    check(name, static_cast<double>(run.table.size()), 5.0, 0.0);
+    std::snprintf(name, sizeof name, "%s: largest |gain - 20 log10 %.2f| over the points (dB)", label, gain);
+    check(name, worst_db, 0.0, 0.01);
+    std::snprintf(name, sizeof name, "%s: largest |phase| over the points (degrees)", label);
+    check(name, worst_deg, 0.0, 0.1);
+}
+
+static void check_fra_alignment() {
+    std::printf("FRA delay alignment: a stepped run without a reference input keeps its pilot's alignment for the next "
+                "on the same streams, which plays no pilot; Align delay; the pilot found at quality >= 6 / sqrt(N)\n");
+    const uint64_t pilot = 16800, gap = 4800, settle = 3360;  // 0.35 s, 0.10 s and 70 ms at 48 kHz
+    const double offset = static_cast<double>(FraLoop::kAhead + FraLoop::kDelay);
+    // 5 points 1 to 5 kHz at -20 dBFS on output 1, response input 1, no reference input, not normalized
+    const FraSettings cfg = {1000.0, 5000.0, -20.0, 0.07, 0.24, 5, 0, 0, -1, false, false, 0.0, 0.0, 0u, 0u, 0.0, 1u};
+    const FraStreamKeys k1 = {1, 1, 1, 1}, k2 = {1, 2, 1, 1}, k3 = {1, 3, 1, 1}, k4 = {1, 4, 1, 1};
+    FraLoop loop;
+    FraRun run;
+    uint64_t first = 0;
+
+    // 1. No alignment kept: the run plays its pilot, aligns on it and keeps the alignment.
+    const char* why = loop.stepped(run, cfg, k1, &first);
+    check("run 1 (none kept): started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    check("run 1: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    check_alignment_table("run 1", run, 0.5);
+    check("run 1: offset found (frames; kAhead + kDelay)", run.info.offset_frames, offset, 0.01);
+    check("run 1: first window after the pilot, the gap and the settling (frames from the excitation's input index)",
+          static_cast<double>(run.first) - (static_cast<double>(first) + offset), static_cast<double>(pilot + gap + settle),
+          0.0);
+    check("run 1: its pilot played (rms over the pilot's middle; uniform noise of peak 0.1: 0.1 / sqrt 3)",
+          loop.rms(first + 240, first + pilot - 240), 0.1 / std::sqrt(3.0), 0.002);
+    const FraAlignment* kept = fra_alignment_now(run, k1);
+    check("run 1: an alignment kept (1 = yes)", kept != nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    if (kept == nullptr) return;
+    check("  its offset (frames)", kept->offset_frames, offset, 0.01);
+    check("  its quality (1 for a scaled, delayed copy)", kept->quality, 1.0, 0.001);
+    check("  taken by a run's own pilot (1 = yes)", kept->by_run ? 1.0 : 0.0, 1.0, 0.0);
+    check("  the pilot's length (s)", kept->seconds, 0.35, 0.0);
+    const double kept_offset = kept->offset_frames;
+    const auto kept_at = kept->at;
+
+    // 2. The same streams: the run plays no pilot and uses the alignment kept.
+    why = loop.stepped(run, cfg, k1, &first);
+    check("run 2 (kept, same streams): started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    check("run 2: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    check_alignment_table("run 2", run, 0.5);
+    check("run 2: the offset used is the one kept (frames)", run.info.offset_frames, kept_offset, 0.0);
+    check("run 2: first window after the gap and the settling only (frames)",
+          static_cast<double>(run.first) - (static_cast<double>(first) + offset), static_cast<double>(gap + settle), 0.0);
+    check("run 2: silence before the first step, no pilot (largest |output| over the 0.10 s)",
+          loop.peak(first, first + gap), 0.0, 0.0);
+    check("run 2: found no alignment of its own (1 = none)", run.found_ready.load() ? 0.0 : 1.0, 1.0, 0.0);
+
+    // 3. A reopened stream (other keys): the alignment is dropped and the run aligns again.
+    why = loop.stepped(run, cfg, k2, &first);
+    check("run 3 (a stream reopened): started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    check("run 3: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    check("run 3: first window after its own pilot (frames)",
+          static_cast<double>(run.first) - (static_cast<double>(first) + offset), static_cast<double>(pilot + gap + settle),
+          0.0);
+    kept = fra_alignment_now(run, k2);
+    check("run 3: the new alignment kept with the new streams (1 = yes)", kept != nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    if (kept == nullptr) return;
+    const auto kept3_at = kept->at;
+
+    // 4. A reference input: the run aligns on its own pilot, neither using nor replacing the alignment kept.
+    FraSettings paired = cfg;
+    paired.reference = 1;
+    why = loop.stepped(run, paired, k2, &first);
+    check("run 4 (reference input 2): started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    check("run 4: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    check_alignment_table("run 4", run, 0.5);
+    check("run 4: first window after its own pilot (frames)",
+          static_cast<double>(run.first) - (static_cast<double>(first) + offset), static_cast<double>(pilot + gap + settle),
+          0.0);
+    check("run 4: kept nothing (1 = none found)", run.found_ready.load() ? 0.0 : 1.0, 1.0, 0.0);
+    kept = fra_alignment_now(run, k2);
+    check("run 4: the alignment kept is still run 3's (1 = yes)",
+          kept != nullptr && kept->at == kept3_at && kept->at != kept_at ? 1.0 : 0.0, 1.0, 0.0);
+
+    // 5. Align delay (code 79): the pilot alone, found and kept; no steps follow it.
+    why = loop.align(run, cfg, 0.5, k2, &first);
+    check("Align delay 0.5 s: started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    check("Align delay: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    check_fra_text("Align delay: its end", run.message, "Delay aligned.");
+    check("Align delay: counts no steps (total)", static_cast<double>(run.total), 0.0, 0.0);
+    check("Align delay: no table (columns)", static_cast<double>(run.table.size()), 0.0, 0.0);
+    check("Align delay: nothing after its pilot (largest |output| over the 0.5 s that follow)",
+          loop.peak(first + 24000, first + 48000), 0.0, 0.0);
+    kept = fra_alignment_now(run, k2);
+    check("Align delay: kept (1 = yes)", kept != nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    if (kept == nullptr) return;
+    check("  its offset (frames)", kept->offset_frames, offset, 0.01);
+    check("  taken by Align delay, not by a run (1 = yes)", kept->by_run ? 0.0 : 1.0, 1.0, 0.0);
+    check("  the pilot's length (s)", kept->seconds, 0.5, 0.0);
+    fra_alignment_forget(run);
+    check("forgotten: none kept (1 = none)", fra_alignment_now(run, k2) == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    {
+        uint64_t unused = 0;
+        check_fra_text("Align delay of 0.05 s", loop.align(run, cfg, 0.05, k2, &unused), "Align time: at least 0.1 s.");
+        check_fra_text("Align delay of 20 s with rings of 524288 frames", loop.align(run, cfg, 20.0, k2, &unused),
+                       "Align time exceeds the buffers.");
+        FraSettings c = cfg;
+        c.response = 5;
+        check_fra_text("Align delay on response input 6 of 2", loop.align(run, c, 1.0, k2, &unused),
+                       "No such response input.");
+    }
+
+    // 6. The acceptance (the user's choice): unrelated noise passes the former quality >= 0.02 at 0.35 s, 48 kHz, over
+    // 24000 lags (its largest correlation about sqrt(2 ln 24000) / sqrt(16800) = 0.034), and stays under 6 / sqrt(N).
+    {
+        std::vector<float> x(pilot), y(pilot + FraLoop::kSearch);
+        for (float& v : x) v = static_cast<float>(2.0 * loop.uniform() - 1.0);
+        for (float& v : y) v = static_cast<float>(loop.gaussian());
+        const DelayEstimate d = estimate_pilot_delay(x.data(), static_cast<uint32_t>(pilot), y.data(), y.size());
+        std::printf("  (unrelated noise: largest correlation over the lags %.4f)\n", d.quality);
+        check("unrelated noise, 0.35 s: above the former 0.02 (1 = yes)", d.quality >= 0.02 ? 1.0 : 0.0, 1.0, 0.0);
+        check("unrelated noise, 0.35 s: under 6 / sqrt(16800) = 0.0463 (1 = yes)",
+              d.quality < kFraPilotSigmas / std::sqrt(16800.0) ? 1.0 : 0.0, 1.0, 0.0);
+    }
+    loop.gain = 0.0;  // no path: noise of 0.05 rms alone at the response input
+    loop.noise = 0.05;
+    why = loop.stepped(run, cfg, k3, &first);
+    check("no path, noise only: the run started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    check_fra_text("no path, noise only: the run's end", run.message, "No alignment signal found.");
+    check("no path: kept nothing (1 = none)", fra_alignment_now(run, k3) == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    // A weak path: the pilot's rms 0.1 / sqrt 3 times g against noise of 0.05 rms, a per-sample signal-to-noise ratio
+    // b = (0.0577 g / 0.05)^2 = 1e-3 (-30 dB) for g = 0.02739, and quality sqrt(b / (1 + b)) = 0.0316 with a scatter
+    // of 1 / sqrt(N): 3 s (N = 144000) find it above 6 / sqrt(N) = 0.0158.
+    loop.gain = 0.05 * std::sqrt(1e-3) / (0.1 / std::sqrt(3.0));
+    why = loop.align(run, cfg, 3.0, k4, &first);
+    check("weak path (-30 dB per sample), Align delay 3 s: complete (1 = yes)",
+          why == nullptr && run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    kept = fra_alignment_now(run, k4);
+    check("weak path: kept (1 = yes)", kept != nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    if (kept == nullptr) return;
+    check("  its offset (frames)", kept->offset_frames, offset, 0.5);
+    check("  its quality (sqrt(b / (1 + b)), scatter 1 / sqrt(144000) = 0.0026)", kept->quality,
+          std::sqrt(1e-3 / (1.0 + 1e-3)), 0.008);
+}
+
 // The live retune of a fixed oscillator (command 76, LOCKIN_RETUNE; interfaces.md, Section 16.8): the bank's
 // lockin_retune and the fast demodulators' fast_retune.
 // Auto phase from the newest 10 time constants of settled outputs, the user's choice (interfaces.md, Section 16.4;
@@ -4726,6 +4979,7 @@ int main() {
     check_gen_filter_changes();
     check_fra_generator_filter();
     check_fra_replies();
+    check_fra_alignment();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

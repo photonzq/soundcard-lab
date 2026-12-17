@@ -3,6 +3,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -28,6 +29,36 @@ struct FraSettings {
     bool level_rms = false;  // the impulse methods: level_dbfs is the excitation's rms, dB re a full-scale sine's rms
                              // (AES17), not its peak; for a sine the two are the same number
 };
+
+// The generation and session of the input and output streams (StreamStatus): a stream reopened has another pair.
+struct FraStreamKeys {
+    uint32_t in_generation = 0, in_session = 0, out_generation = 0, out_session = 0;
+    bool operator==(const FraStreamKeys& o) const {
+        return in_generation == o.in_generation && in_session == o.in_session && out_generation == o.out_generation &&
+               out_session == o.out_session;
+    }
+};
+
+// A delay alignment kept for stepped runs without a reference input (framework_plan.md, Section 89; interfaces.md,
+// Section 13.5): the offset between the input index and the output index of the same frame of the excitation, the
+// random offset of the two streams' indices plus the delay of the path from the output to the response input. It
+// holds while neither stream reopens (the keys); another output, response input or the filtered input do not drop it.
+struct FraAlignment {
+    bool have = false;
+    double offset_frames = 0.0;
+    double quality = 0.0;  // the pilot's correlation (DelayEstimate::quality)
+    double seconds = 0.0;  // the pilot's length
+    uint32_t output = 0, response = 0;
+    bool filtered = false;  // taken on the filtered input
+    bool by_run = false;    // a stepped run's own pilot (true) or code 79's alignment (false)
+    FraStreamKeys keys = {};
+    std::chrono::steady_clock::time_point at = {};
+};
+
+// A pilot is found when its correlation peak stands this many standard deviations of the correlation of unrelated
+// noise, 1 / sqrt(N) for a pilot of N frames, above zero (framework_plan.md, Section 89; the user's choice): quality >=
+// kFraPilotSigmas / sqrt(N).
+constexpr double kFraPilotSigmas = 6.0;
 
 struct FraRun {
     std::thread worker;
@@ -61,6 +92,14 @@ struct FraRun {
     // The first column a gateway lacks (the FRA status command's iargs[0] - 1), -1 for none: the worker's next window
     // starts there and clears it (after the run the command thread publishes that window at once).
     std::atomic<int64_t> want_from{-1};
+    // The delay alignment (framework_plan.md, Section 89). `keys` are the streams' of the run being started, set by
+    // fra_start's and fra_align_start's caller. `kept` belongs to the command thread; a worker that finds an alignment
+    // writes `found` and then sets found_ready, and the command thread moves it into `kept` (fra_alignment_now).
+    FraStreamKeys keys = {};
+    FraAlignment kept = {};
+    FraAlignment found = {};
+    std::atomic<bool> found_ready{false};
+    bool align_only = false;  // the run is code 79's alignment: it publishes no result
 };
 
 inline bool fra_active(const FraRun& run) {
@@ -88,6 +127,18 @@ bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t 
 double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uint32_t period, double level,
                                 double* peak, double* rms_aes17);
 void fra_cancel(FraRun& run, GenCommandQueue* queue);
+// The delay alignment alone (code 79; framework_plan.md, Section 89): the noise pilot of `seconds` at cfg.level_dbfs on
+// cfg's outputs, found on cfg.response, kept as run.kept once the command thread collects it (fra_alignment_now). The
+// run counts no steps (total 0) and publishes no result. cfg's frequencies, points and reference are not read.
+const char* fra_align_start(FraRun& run, const FraSettings& cfg, double seconds, Generator& staging,
+                            GenCommandQueue& queue, StreamViews& input, StreamViews& output,
+                            const OutputCounters& counters, double limit, uint64_t search_frames,
+                            const GfBank* filters = nullptr);
+// Command thread: the alignment kept for the streams `keys`, after taking one a worker found; one kept for other
+// streams is dropped (a stream reopened). Null when there is none.
+const FraAlignment* fra_alignment_now(FraRun& run, const FraStreamKeys& keys);
+// Command thread: drop the alignment kept, and one a worker found and the command thread has not taken yet.
+void fra_alignment_forget(FraRun& run);
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input);
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results);
 // A gateway's request from the FRA status command: `from` the first column of the stepped table it lacks, or -1 for

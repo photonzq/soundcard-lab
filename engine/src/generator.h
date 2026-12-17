@@ -224,6 +224,11 @@ int gen_add_tone(Generator* g, uint32_t channel_mask, double freq_hz, double amp
 // ramp-up inside the settling time and a ramp-down after the measuring window.
 int gen_add_stepped_sine(Generator* g, uint32_t channel_mask, const double* freqs, uint32_t n, double amplitude,
                          uint64_t settle, uint64_t dwell, uint64_t ramp, uint64_t gap, uint64_t start_index);
+// The FRA's noise pilot alone (framework_plan.md, Section 89): a stepped sine without steps, whose schedule holds a
+// pilot of `pilot` frames with raised-cosine edges of `ramp` frames, followed by `gap` frames of silence, after which
+// the source has ended. The caller sets the source's seed, as for a stepped sine's pilot.
+int gen_add_pilot(Generator* g, uint32_t channel_mask, double amplitude, uint64_t pilot, uint64_t ramp, uint64_t gap,
+                  uint64_t start_index);
 int gen_add_noise(Generator* g, uint32_t channel_mask, double rms, uint64_t seed, bool gaussian, uint64_t start_index,
                   uint64_t stop_index, uint32_t ramp_frames);
 // Pink noise of the given rms, -3 dB per octave from fs / 2^17 up, as a sum of 16 held random rows and a white one.

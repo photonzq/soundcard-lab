@@ -579,7 +579,7 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 | `normalize`, `filtered` | `true` or `false` |
 | `low_hz`, `high_hz`, `points` | The range and the number of frequencies |
 | `level_dbfs`, `level` | The stimulus level; `"peak"` or `"rms"` |
-| `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `trigger_level`, `timeout_s`, `tail_s` | As the FRA page's fields |
+| `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `trigger_level`, `timeout_s`, `tail_s`, `align_s` | As the FRA page's fields (`align_s`: Align time (s), framework_plan.md, Section 89) |
 | `gate` | `{start_ms, end_ms, taper_ms, at_peak}`, `taper_ms` `null` for the automatic taper |
 
 ### 7.8 Sweeps

@@ -11,6 +11,13 @@
 .msg-line-link > a { flex: none; }
 
 .fra-main #fra-devices { margin-bottom: 8px; }
+/* The delay kept for stepped runs with one input (framework_plan.md, Section 89): a fixed room of two lines, whichever
+   its text, so that nothing below moves when a delay is kept or forgotten (its title holds the text whole), and the
+   button that forgets it at the line's end. */
+.fra-align-line { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; min-height: 32px; }
+.fra-align-line > span { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical;
+                         -webkit-line-clamp: 2; overflow: hidden; }
+.fra-align-line > button { flex: none; }
 .fra-main #fra-reference-warn { margin-bottom: 4px; }
 .fra-result-main { display: flex; align-items: baseline; gap: 4px; flex: 1 1 0; min-width: 0; }
 #fra-margins-info { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -54,6 +54,14 @@ void fra_table_clear() {
     g_table_sent_s = -1e300;
 }
 
+// The delay alignment the engine keeps for stepped runs without a reference input (framework_plan.md, Section 89;
+// interfaces.md, Section 13.5): read with code 79 when the FRA's phase changes, after Align delay and forget, and
+// when a stream reopens (g_align_streams), and sent to the FRA view as fra_align when it changed.
+bool g_align_dirty = true;
+std::string g_align_json;
+std::string g_align_streams;  // the input and output streams' generation and session last seen
+double g_align_frames = kNaN, g_align_quality = kNaN, g_align_packed = 0.0, g_align_at = 0.0;
+
 uint64_t g_impulse_number = 0;
 bool g_has_impulse = false;
 FraImpulse g_impulse = {};
@@ -110,6 +118,58 @@ bool parse_int_arg(yyjson_val* v, int64_t* out) {
     return gen_py_int(v, out, &et, &em);
 }
 
+// The input and output streams' generation and session, as text: a reopened stream changes it.
+std::string align_streams() {
+    std::string text;
+    for (int slot : {gw_input_slot(), gw_output_slot()}) {
+        const StreamStatus* s = slot >= 0 ? gw_slot(slot) : nullptr;
+        text += s == nullptr ? "-;" : std::to_string(s->generation) + "/" + std::to_string(s->session) + ";";
+    }
+    return text;
+}
+
+// The alignment kept (code 79, read; interfaces.md, Section 13.5) as the message fra_align, sent to the FRA view when
+// it changed: have, and with one the offset in frames and ms, its quality, when it was taken (wall-clock seconds), the
+// output and response input (from 0), whether on the filtered input, whether a run's own pilot took it, and the
+// pilot's length. An engine that does not know code 79 leaves the message unsent.
+void query_align() {
+    g_align_dirty = false;
+    CmdResult r = gw_cmd(CMD_FRA_ALIGN, 0, {}, {0});
+    if (!cmd_ok(&r)) return;
+    const double frames = r.results[0];
+    const bool have = std::isfinite(frames);
+    const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    // the same alignment as before keeps its time: the age read each time would move it by the poll's delays
+    const bool same = have && frames == g_align_frames && r.results[1] == g_align_quality && r.results[3] == g_align_packed;
+    if (have && !same) g_align_at = now - (std::isfinite(r.results[2]) ? r.results[2] : 0.0);
+    g_align_frames = have ? frames : kNaN;
+    g_align_quality = have ? r.results[1] : kNaN;
+    g_align_packed = have ? r.results[3] : 0.0;
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "fra_align");
+    jset_bool(d, o, "have", have);
+    if (have) {
+        const auto packed = static_cast<uint64_t>(r.results[3]);
+        const double rate = G->stream != nullptr ? static_cast<double>(G->stream->rate) : 0.0;
+        jset_num(d, o, "frames", frames);
+        if (rate > 0) jset_num(d, o, "ms", 1000.0 * frames / rate);
+        jset_num(d, o, "quality", r.results[1]);
+        jset_num(d, o, "at", g_align_at);
+        jset_int(d, o, "output", static_cast<int64_t>(packed & 0xFFu));
+        jset_int(d, o, "response", static_cast<int64_t>((packed >> 8) & 0xFFu));
+        jset_bool(d, o, "filtered", ((packed >> 16) & 1u) != 0);
+        jset_str(d, o, "by", ((packed >> 17) & 1u) != 0 ? "run" : "align");
+        jset_num(d, o, "seconds", static_cast<double>(packed >> 18) / 1000.0);
+    }
+    const std::string text = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    if (text != g_align_json) {
+        g_align_json = text;
+        emit_view(text);
+    }
+}
+
 // One poll pass (gateway.py, _poll_fra). Runs with G->mu held; releases G->mu across gw_cmd.
 void poll_fra_body() {
     g_polling = true;
@@ -129,6 +189,7 @@ void poll_fra_body() {
     if (g_phase != phase_s) {
         g_phase = phase_s;
         G->state_dirty = true;
+        g_align_dirty = true;  // a run's own pilot, or Align delay, may have changed the alignment kept (Section 13.5)
     }
 
     std::string status_json;
@@ -138,6 +199,7 @@ void poll_fra_body() {
         jset_str(d, o, "type", "fra_status");
         jset_int(d, o, "run", run);
         if (impedance_started_run(run)) jset_str(d, o, "origin", "impedance");  // ui_audit.md, ACT-1
+        if (run > 0 && total == 0) jset_str(d, o, "kind", "align");  // code 79's alignment counts no steps (13.5)
         jset_str(d, o, "phase", phase_s);
         jset_int(d, o, "done", done);
         jset_int(d, o, "total", total);
@@ -348,6 +410,7 @@ void poll_fra_body() {
         emit_view(g_status_json);
         impedance_on_fra_status(g_status_json);
     }
+    if (g_align_dirty) query_align();
     g_polling = false;
 }
 
@@ -460,6 +523,11 @@ void fra_init() {
     g_test_mode = false;
     g_test_fra = nullptr;
     g_test_imp = nullptr;
+    g_align_dirty = true;
+    g_align_json.clear();
+    g_align_streams.clear();
+    g_align_frames = g_align_quality = kNaN;
+    g_align_packed = g_align_at = 0.0;
     store_default("fra_settings", "fra_settings");
 }
 
@@ -510,6 +578,8 @@ void fra_results_closed() {
     g_harmonics_json.clear();
     g_room_json.clear();
     g_status_json.clear();
+    g_align_json.clear();  // the alignment was the engine's: the next engine is asked (Section 13.5)
+    g_align_dirty = true;
     // No FRA runs without the engine: the phase goes back to idle with the results, so that the pages' headers stop
     // showing a run and the sweeper and impedance are free again, and the pages hear of it (gateway.py,
     // _close_results).
@@ -521,6 +591,7 @@ void fra_views_added(int page, unsigned added) {
     if (!(added & (1u << V_FRA))) return;
     if (!g_status_json.empty()) emit_page(page, g_status_json);
     if (!g_result_json.empty()) emit_page(page, g_result_json);
+    if (!g_align_json.empty()) emit_page(page, g_align_json);
     if (g_has_impulse) {
         yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
         std::string msg = json_text(d, fra_impulse_json(d, g_impulse));
@@ -535,6 +606,12 @@ void fra_views_added(int page, unsigned added) {
 // whatever the pages show: the generator's playing flag, the output icon, the filter editor's lock, the impedance
 // page and the sweeper follow the phase read here, which would otherwise stay at that of a run whose page was closed.
 void fra_tick(double t) {
+    // a reopened stream: the engine drops the alignment it kept (Section 13.5), which the next poll reads
+    const std::string streams = align_streams();
+    if (streams != g_align_streams) {
+        g_align_streams = streams;
+        g_align_dirty = true;
+    }
     if (t < g_next_poll || g_polling) return;
     const bool running = g_phase == "aligning" || g_phase == "measuring" || g_phase == "analyzing";
     if (!(running || view_wanted(V_FRA) || view_wanted(V_IMPEDANCE))) return;
@@ -559,8 +636,8 @@ bool fra_handle(const char* kind, const Msg* m) {
     if (m->page > 0 && !(page_views(m->page) & (1u << V_FRA))) return true;
 
     const std::string action = mstr(m, "action", "");
-    if (action == "start" && g_sweep_running && g_sweep_running()) {
-        emit_page(m->page, build_fra_reply("start", false,
+    if ((action == "start" || action == "align") && g_sweep_running && g_sweep_running()) {
+        emit_page(m->page, build_fra_reply(action.c_str(), false,
                                            "A sweep is running on the Sweeps page: cancel it first.", "", false, 0, 0));
         return true;
     }
@@ -699,12 +776,46 @@ bool fra_handle(const char* kind, const Msg* m) {
             reply = gw_cmd_v(swept ? CMD_FRA_SWEEP_START : CMD_FRA_START, 0, args, iargs, "", 2.0);
             G->state_dirty = true;
         }
+    } else if (action == "align") {
+        // Align delay (framework_plan.md, Section 89; interfaces.md, Section 13.5): the pilot of `seconds` at `dbfs` on
+        // the outputs Run would drive, found on the response input, kept by the engine for the stepped runs that
+        // follow without a reference input.
+        int64_t out_ch = 0, resp_ch = 0;
+        bool ok_args = parse_int_arg(mget(m, "output"), &out_ch) && parse_int_arg(mget(m, "response"), &resp_ch) &&
+                       out_ch >= 0 && out_ch < 256 && resp_ch >= 0 && resp_ch < 256;
+        uint64_t mask = gen_fra_outputs_mask();
+        if (ok_args && mhas(m, "outputs")) {
+            int64_t mo = 0;
+            if (!parse_int_arg(mget(m, "outputs"), &mo)) ok_args = false;
+            else if (mo != 0) mask = static_cast<uint64_t>(mo) & 0xFFFFFFFFull;
+        }
+        mask &= 0xFFFFFFFFull;
+        if (ok_args && mask == 0) ok_args = false;
+        if (!ok_args) {
+            reply.status = -1;
+            reply.result_code = -1;
+            std::snprintf(reply.reply, sizeof(reply.reply), "Invalid alignment settings.");
+        } else {
+            uint32_t lowest = 0;
+            while ((mask >> lowest & 1ull) == 0) ++lowest;
+            uint64_t packed = (mask << 32) | static_cast<uint64_t>(lowest);
+            yyjson_val* fv = mget(m, "filtered");
+            if (fv != nullptr && yyjson_is_true(fv) && filter_active()) packed |= kFraFilteredBit;
+            gen_set_fra_outputs_mask(static_cast<uint32_t>(mask));
+            warning = gen_fra_warning(static_cast<uint32_t>(mask));
+            reply = gw_cmd_v(CMD_FRA_ALIGN, 0, {mnum(m, "dbfs", 0.0), mnum(m, "seconds", 0.0)},
+                             {1, static_cast<int64_t>(packed), resp_ch, 0}, "", 2.0);
+            G->state_dirty = true;
+        }
+    } else if (action == "forget") {
+        reply = gw_cmd(CMD_FRA_ALIGN, 0, {}, {2});
+        if (cmd_ok(&reply)) query_align();  // the page's line follows at once
     } else {
         return true;
     }
 
     const bool ok = cmd_ok(&reply);
-    const bool has_run = ok && action == "start";
+    const bool has_run = ok && (action == "start" || action == "align");
     emit_page(m->page, build_fra_reply(action.c_str(), ok, field_text(reply.reply, sizeof(reply.reply)),
                                        has_run ? warning : "", has_run,
                                        has_run ? static_cast<int64_t>(reply.results[0]) : 0,

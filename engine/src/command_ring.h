@@ -107,6 +107,12 @@ enum CommandCode : uint32_t {
     CMD_FRA_CANCEL = 71,
     CMD_FRA_STATUS = 72,
     CMD_FRA_SWEEP_START = 73,
+    // The FRA's delay alignment for stepped runs without a reference input (interfaces.md, Section 13.5): iargs[0] 0
+    // reads the alignment kept, 1 measures one, 2 forgets it. Measuring: args[0] the level (dBFS), args[1] the pilot's
+    // length (s); iargs[1] and iargs[2] as code 70's (outputs, response input). Read: results[0] the offset (frames;
+    // NaN when none), [1] the quality, [2] its age (s), [3] output + 256 response + 65536 filtered + 131072 taken by a
+    // run's own pilot + 262144 the pilot's length in ms.
+    CMD_FRA_ALIGN = 79,
     CMD_RESUME = 74,
     CMD_METERS_SET = 80,    // args[0]: update interval in seconds (> 0, on), or <= 0 (off); Section 19
     CMD_METERS_RESET = 81,  // start Leq, the largest levels and the holds again

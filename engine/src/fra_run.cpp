@@ -27,6 +27,10 @@ struct StepPlan {
     std::vector<uint64_t> step;
     int anchor = -1;
     bool hide_anchor = false;
+    // The alignment kept for these streams (framework_plan.md, Section 89): the schedule has no pilot, and the steps
+    // are placed by this offset between the input and output indices.
+    bool kept = false;
+    double kept_offset = 0.0;
 };
 
 struct SweepPlan {
@@ -166,6 +170,53 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo inf
     results_publish(run.results, slot, b);
 }
 
+// The pilot found (framework_plan.md, Section 89): its correlation peak inside the search and at least kFraPilotSigmas
+// standard deviations of the correlation of unrelated noise, 1 / sqrt(N) for a pilot of N frames, above zero.
+bool pilot_found(const DelayEstimate& delay, uint64_t frames, uint64_t search) {
+    const double need = kFraPilotSigmas / std::sqrt(static_cast<double>(frames));
+    return delay.ok && delay.quality >= need && delay.lag > 0 && delay.lag < static_cast<double>(search);
+}
+
+// A pilot found on the response input, as the alignment to keep (Section 89): written for the command thread, which
+// takes it into run.kept (fra_alignment_now). The run's info holds its output and response input.
+void keep_found(FraRun& run, double offset, double quality, uint64_t pilot, bool by_run) {
+    FraAlignment& a = run.found;
+    a.have = true;
+    a.offset_frames = offset;
+    a.quality = quality;
+    a.seconds = run.rate ? static_cast<double>(pilot) / run.rate : 0.0;
+    a.output = run.info.output_channel;
+    a.response = run.info.response_channel;
+    a.filtered = run.filtered_input;
+    a.by_run = by_run;
+    a.keys = run.keys;
+    a.at = Clock::now();
+    run.found_ready.store(true, std::memory_order_release);
+}
+
+// The pilot of `pilot` frames that the output played from `start`, found in the input from capture_start on, on the
+// input `channel`; false (the run finished with its cause) if the recording is incomplete or the pilot not found.
+bool find_pilot(FraRun& run, const StreamViews& input, const StreamViews& output, uint64_t start, uint64_t pilot,
+                uint64_t capture_start, uint64_t search, uint32_t channel, DelayEstimate* delay) {
+    std::vector<float> captured, rendered;
+    std::vector<BlockRecord> blocks;
+    if (!read_window(run, output, start, pilot, rendered, blocks) ||
+        !read_window(run, input, capture_start, pilot + search, captured, blocks)) {
+        finish(run, FRA_FAILED, "Alignment recording incomplete.");
+        return false;
+    }
+    const uint32_t in_ch = input.ring.channels, out_ch = output.ring.channels;
+    std::vector<float> x(pilot), received(pilot + search);
+    for (size_t i = 0; i < x.size(); ++i) x[i] = rendered[i * out_ch + run.info.output_channel];
+    for (size_t i = 0; i < received.size(); ++i) received[i] = captured[i * in_ch + channel];
+    *delay = estimate_pilot_delay(x.data(), static_cast<uint32_t>(x.size()), received.data(), received.size());
+    if (!pilot_found(*delay, pilot, search)) {
+        finish(run, FRA_FAILED, "No alignment signal found.");
+        return false;
+    }
+    return true;
+}
+
 void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
                const StreamViews& input, const StreamViews& output, const OutputCounters& counters,
                uint64_t capture_start, uint64_t search, uint64_t underruns, uint64_t limited, double amplitude) {
@@ -175,30 +226,30 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
     const StepSchedule& s = plan.steps;
     const std::vector<double>& freq = plan.freq;
     const std::vector<uint64_t>& step_of = plan.step;
-    std::vector<float> captured, rendered;
+    std::vector<float> captured;
     std::vector<BlockRecord> blocks;
-    if (!read_window(run, output, start, s.pilot, rendered, blocks) ||
-        !read_window(run, input, capture_start, s.pilot + search, captured, blocks)) {
-        finish(run, FRA_FAILED, "Alignment recording incomplete.");
-        return;
-    }
-
-    const uint32_t in_ch = input.ring.channels, out_ch = output.ring.channels;
+    const uint32_t in_ch = input.ring.channels;
     const auto& info = run.info;
     const uint32_t alignment_channel = info.reference_channel >= 0
         ? static_cast<uint32_t>(info.reference_channel) : info.response_channel;
-    std::vector<float> pilot(s.pilot), received(s.pilot + search);
-    for (size_t i = 0; i < pilot.size(); ++i) pilot[i] = rendered[i * out_ch + info.output_channel];
-    for (size_t i = 0; i < received.size(); ++i) received[i] = captured[i * in_ch + alignment_channel];
-    const auto delay = estimate_pilot_delay(pilot.data(), static_cast<uint32_t>(pilot.size()), received.data(), received.size());
-    if (!delay.ok || !(delay.quality >= 0.02) || delay.lag <= 0 || delay.lag >= static_cast<double>(search)) {
-        finish(run, FRA_FAILED, "No alignment signal found.");
-        return;
+    // The input index of the excitation's first frame: from the kept alignment (no pilot played), or from the pilot,
+    // which a run without a reference input keeps for the next (framework_plan.md, Section 89).
+    uint64_t pilot_index;
+    double residual;
+    if (plan.kept) {
+        const int64_t whole = std::llround(plan.kept_offset);
+        pilot_index = static_cast<uint64_t>(static_cast<int64_t>(start) + whole);
+        residual = plan.kept_offset - static_cast<double>(whole);
+        run.info.offset_frames = plan.kept_offset;
+    } else {
+        DelayEstimate delay;
+        if (!find_pilot(run, input, output, start, s.pilot, capture_start, search, alignment_channel, &delay)) return;
+        const double pilot_position = static_cast<double>(capture_start) + delay.lag;
+        pilot_index = capture_start + static_cast<uint64_t>(std::llround(delay.lag));
+        residual = pilot_position - static_cast<double>(pilot_index);
+        run.info.offset_frames = pilot_position - static_cast<double>(start);
+        if (info.reference_channel < 0) keep_found(run, run.info.offset_frames, delay.quality, s.pilot, true);
     }
-    const double pilot_position = static_cast<double>(capture_start) + delay.lag;
-    const uint64_t pilot_index = capture_start + static_cast<uint64_t>(std::llround(delay.lag));
-    const double residual = pilot_position - static_cast<double>(pilot_index);
-    run.info.offset_frames = pilot_position - static_cast<double>(start);
     run.state.store(FRA_MEASURING, std::memory_order_release);
 
     // one value per step, any number of steps (plan Section 57)
@@ -339,6 +390,29 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         return;
     }
     finish(run, FRA_COMPLETE, "Measurement complete.");
+}
+
+// The delay alignment alone (code 79; framework_plan.md, Section 89): the pilot of `pilot` frames found on the
+// response input and kept for the stepped runs that follow without a reference input.
+void run_align(FraRun& run, uint64_t pilot, const GenCommandQueue& queue, const StreamViews& input,
+               const StreamViews& output, const OutputCounters& counters, uint64_t capture_start, uint64_t search,
+               uint64_t underruns, uint64_t limited) {
+    const uint64_t start = await_output(run, queue);
+    if (start == UINT64_MAX) return;
+    DelayEstimate delay;
+    if (!find_pilot(run, input, output, start, pilot, capture_start, search, run.info.response_channel, &delay)) return;
+    if (counters.underruns.load(std::memory_order_relaxed) != underruns) {
+        finish(run, FRA_FAILED, "Output stream interrupted.");
+        return;
+    }
+    if (output_clipped_on(counters, run.output_mask) != limited) {
+        finish(run, FRA_FAILED, "Output reached its level limit.");
+        return;
+    }
+    run.info.offset_frames = static_cast<double>(capture_start) + delay.lag - static_cast<double>(start);
+    keep_found(run, run.info.offset_frames, delay.quality, pilot, false);
+    run.done.store(1, std::memory_order_relaxed);
+    finish(run, FRA_COMPLETE, "Delay aligned.");
 }
 
 // Map a rendered frame to the capture time line by comparing the clocks at their nearest valid timestamps.
@@ -832,8 +906,11 @@ bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t 
     return ok;
 }
 
+// With `skip_pilot` (an alignment kept for these streams; framework_plan.md, Section 89) the schedule has no pilot:
+// 0.10 s of silence, then the first step.
 static const char* prepare_steps(const FraSettings& cfg, Generator& staging, const StreamViews& input,
-                                 const StreamViews& output, uint64_t search, double amplitude, StepPlan& plan) {
+                                 const StreamViews& output, uint64_t search, double amplitude, bool skip_pilot,
+                                 StepPlan& plan) {
     const uint32_t fs = staging.sample_rate;
     // any number of points (plan Section 57); refused only if the frequencies stop being distinct or memory runs out
     if (cfg.points < 2) return fit("Points: at least 2.");
@@ -845,7 +922,7 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     const bool normalize = cfg.reference < 0 && cfg.normalize;
     if (normalize && kAnchorHz >= 0.5 * fs) return fit("Rate too low to normalize.");
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
-    const uint64_t pilot = frames(0.35), prelude = pilot + frames(0.10), ramp = frames(0.005);
+    const uint64_t pilot = skip_pilot ? 0 : frames(0.35), prelude = pilot + frames(0.10), ramp = frames(0.005);
     const uint64_t settle = frames(cfg.settle_s), gap = frames(0.02);
     const double min_frequency = normalize ? std::min(cfg.low_hz, kAnchorHz) : cfg.low_hz;
     // at least 16 periods of the lowest frequency; one longer than any ring becomes UINT64_MAX before it becomes a
@@ -1055,8 +1132,13 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     const bool swept = cfg.swept;
     StepPlan steps = {};
     SweepPlan sweep = {};
+    // A stepped run without a reference input uses the alignment kept for these streams, if any, and plays no pilot
+    // (framework_plan.md, Section 89).
+    const FraAlignment* kept = !swept && cfg.reference < 0 ? fra_alignment_now(run, run.keys) : nullptr;
+    steps.kept = kept != nullptr;
+    steps.kept_offset = kept ? kept->offset_frames : 0.0;
     const char* why = swept ? prepare_sweep(cfg, staging, input, output, search, amplitude, limit, sweep)
-                             : prepare_steps(cfg, staging, input, output, search, amplitude, steps);
+                             : prepare_steps(cfg, staging, input, output, search, amplitude, steps.kept, steps);
     if (why) return why;
     // A swept or periodic run without a recorded reference input divides the response by a reference. The output ring
     // holds the excitation after the FRA slot's filter, which would divide the filter out; with a filter the reference
@@ -1121,6 +1203,7 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     run.first = run.end = 0;
     run.table.clear();
     run.want_from.store(-1, std::memory_order_relaxed);
+    run.align_only = false;
     try {
         if (!swept) run.table.reserve(steps.steps.n);
     } catch (const std::exception&) {
@@ -1156,6 +1239,106 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
 void fra_cancel(FraRun& run, GenCommandQueue* queue) {
     if (!fra_active(run)) return;
     if (!run.stop.exchange(true, std::memory_order_relaxed)) silence(queue);
+}
+
+const FraAlignment* fra_alignment_now(FraRun& run, const FraStreamKeys& keys) {
+    if (run.found_ready.load(std::memory_order_acquire)) {
+        run.kept = run.found;
+        run.found_ready.store(false, std::memory_order_relaxed);
+    }
+    if (run.kept.have && !(run.kept.keys == keys)) run.kept = {};  // a stream reopened: its indices start anew
+    return run.kept.have ? &run.kept : nullptr;
+}
+
+void fra_alignment_forget(FraRun& run) {
+    run.found_ready.store(false, std::memory_order_relaxed);
+    run.kept = {};
+}
+
+const char* fra_align_start(FraRun& run, const FraSettings& cfg, double seconds, Generator& staging,
+                            GenCommandQueue& queue, StreamViews& input, StreamViews& output,
+                            const OutputCounters& counters, double limit, uint64_t search, const GfBank* filters) {
+    const uint32_t fs = output.hdr->sample_rate;
+    if (input.hdr->sample_rate != fs) return fit("Input and output rates differ.");
+    if (!std::isfinite(cfg.level_dbfs)) return fit("Stimulus level must be finite.");
+    if (!(cfg.level_dbfs <= 20.0 * std::log10(limit))) return fit("Stimulus above the level limit.");
+    const uint32_t out_mask = fra_output_mask(cfg);
+    const uint32_t out_ch = output.ring.channels;
+    if (out_mask == 0 || (out_ch < 32 && (out_mask >> out_ch) != 0) ||
+        cfg.output < 0 || cfg.output >= output.ring.channels || cfg.output >= 32 ||
+        !(out_mask >> cfg.output & 1u) || (out_mask & ((1u << cfg.output) - 1u)) != 0)
+        return fit("Invalid stimulus outputs.");
+    if (cfg.response < 0 || cfg.response >= input.ring.channels) return fit("No such response input.");
+    // at least 0.1 s; the 10^6 s only keeps the frame count inside 64 bits, the rings refuse far less
+    if (!(seconds >= 0.1 && seconds <= 1e6)) return fit("Align time: at least 0.1 s.");
+    const auto frames = [fs](double s) { return static_cast<uint64_t>(std::llround(s * fs)); };
+    const uint64_t pilot = frames(seconds), gap = frames(0.10), ramp = frames(0.005);
+    if (pilot > UINT32_MAX || pilot + search > input.ring.capacity - input.hdr->largest_write_frames ||
+        pilot > output.ring.capacity - output.hdr->largest_write_frames)
+        return fit("Align time exceeds the buffers.");
+    const double amplitude = std::pow(10.0, cfg.level_dbfs / 20.0);
+    const int n = gen_add_pilot(&staging, out_mask, amplitude, pilot, ramp, gap, 0);
+    if (n < 0) return fit("No memory for the pilot.");
+    Source& source = staging.src[n];
+    source.seed = 0x3eda12u;  // the stepped sine's pilot's (prepare_steps)
+    source.ramp_frames = static_cast<uint32_t>(ramp);
+    // the filter of the FRA's slot, as on a stepped run's pilot: the output ring holds the pilot filtered, which the
+    // run correlates with
+    const char* refused = filters != nullptr ? gf_bank_prepare(filters, kGfFraSlot, &staging.src[0]) : nullptr;
+    if (refused != nullptr) {
+        gen_source_release(&staging.src[0]);
+        staging.src[0] = {};
+        staging.n_sources = 0;
+        return refused;
+    }
+    // what a run found but the command thread has not taken yet goes into kept before this run may find another
+    fra_alignment_now(run, run.keys);
+    GenCommand start = {};
+    start.kind = GC_FRA_SET;
+    start.tone = kFraSourceSlot;
+    start.ticket = run.id + 1;
+    start.source = staging.src[0];
+    staging.src[0] = {};
+    staging.n_sources = 0;
+    const uint64_t capture_start = ring_write_count(&input.ring);
+    const auto underruns = counters.underruns.load(std::memory_order_relaxed);
+    const auto limited = output_clipped_on(counters, out_mask);
+    run.output_mask = out_mask;
+    if (!gen_commands_post(&queue, &start)) {
+        gen_source_release(&start.source);
+        return fit("Generator busy: try again.");
+    }
+    run.id = start.ticket;
+    run.info = {run.id, cfg.level_dbfs, 0.0, 0.0, 0.0, static_cast<uint32_t>(cfg.output),
+                static_cast<uint32_t>(cfg.response), -1, 0u, 0u, 0u, 0.0, 0.0};
+    run.impulse_info = {};  // no sweep and no external trigger: the status says it aligns (engine_main.cpp)
+    run.impulse_info.run_id = run.id;
+    run.impulse.clear();
+    run.noise.clear();
+    run.excitation.clear();
+    run.first = run.end = 0;
+    run.table.clear();
+    run.want_from.store(-1, std::memory_order_relaxed);
+    run.align_only = true;
+    run.rate = fs;
+    run.total = 0;  // no steps: the status's total 0 says that the run is an alignment (interfaces.md, Section 13.5)
+    run.done.store(0, std::memory_order_relaxed);
+    run.stop.store(false, std::memory_order_relaxed);
+    run.state.store(FRA_ALIGNING, std::memory_order_release);
+    try {
+        run.worker = std::thread([&, pilot, capture_start, search, underruns, limited] {
+            try {
+                run_align(run, pilot, queue, input, output, counters, capture_start, search, underruns, limited);
+            } catch (const std::exception&) {
+                finish(run, FRA_FAILED, "Could not process the data.");
+            }
+        });
+    } catch (const std::exception&) {
+        silence(&queue);
+        finish(run, FRA_FAILED, "Could not start the run.");
+        return run.message;
+    }
+    return nullptr;
 }
 
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input) {
@@ -1207,7 +1390,7 @@ void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {
         silence(queue);
         return;
     }
-    if (!results) return;
+    if (!results || run.align_only) return;  // an alignment has no result (framework_plan.md, Section 89)
     void* const held = run.results;
     run.results = results;  // the worker has ended: the command thread writes the slot now
     publish_result(run, !run.impulse.empty(), RESF_COMPLETE, run.info);
