@@ -253,5 +253,61 @@ console.log("6. The level sweep's axes at the connectors, plan Eqs. (76) and (79
     same("full scale, the default: units", f.output.unit + "; " + f.input.unit, "dBFS; dBFS");
 }
 
+console.log("9. The history's 1k Norm switch (framework_plan.md, Section 88): the value at 1 kHz measured or interpolated" +
+    " against log f, normalizing, and a normalization undone");
+{
+    const {responseAt, normalizeRows, denormalizeRows} = require(path.join(__dirname, "..", "web", "fra_math.js"));
+    // the FRA form's default grid, 100 Hz to 10 kHz in 20 points: 1 kHz falls between 885.9 Hz and 1128.8 Hz
+    const f = Array.from({length: 20}, (_, k) => 10 ** (2 + 2 * k / 19));
+    const cdb = h => 20 * Math.log10(Math.hypot(h[0], h[1])), cdeg = h => deg(Math.atan2(h[1], h[0]));
+    const div = (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
+    const lp1 = x => div([1, 0], [1, x / 1000]);                     // 1 / (1 + j f/fc), fc = 1 kHz
+    const res2 = (x, q, f0) => div([1, 0], [1 - (x / f0) ** 2, x / f0 / q]);  // 1 / (s^2 + s/Q + 1), s = j f/f0
+    // [name, H(f), interpolated dB and degrees, the true ones at 1 kHz] for the four examples of the plan's Table 210,
+    // the references computed with NumPy (scripts_archive/fra_norm/fra_norm_examples.py)
+    const cases = [["first-order low-pass at 1 kHz", lp1, -3.042114, -45, -3.010300, -45],
+                   ["second order, Q = 1, at 1 kHz", x => res2(x, 1, 1000), -0.249103, -90, 0, -90],
+                   ["second order, Q = 5, at 1 kHz", x => res2(x, 5, 1000), 10.042115, -90, 13.979400, -90],
+                   ["second order, Q = 5, at 3 kHz", x => res2(x, 5, 3000), 1.033559, -4.356031, 0.998690, -4.289153]];
+    for (const [name, h, idb, ideg, tdb, tdeg] of cases) {
+        const v = responseAt(f, f.map(x => cdb(h(x))), f.map(x => cdeg(h(x))), 1000);
+        same(`${name}: interpolated`, v.kind, "interpolated");
+        check(`${name}: the points used (Hz, 885.9 and 1128.8, summed)`, v.f1 + v.f2, 2014.704682, 1e-5);
+        check(`${name}: the interpolated gain (dB)`, v.db, idb, 1e-5);
+        check(`${name}: the interpolated phase (deg)`, v.deg, ideg, 1e-5);
+        check(`${name}: the true gain at 1 kHz (dB), for the error`, cdb(h(1000)), tdb, 1e-5);
+        check(`${name}: the true phase at 1 kHz (deg), for the error`, cdeg(h(1000)), tdeg, 1e-5);
+    }
+    const g = f.concat([1000]), lpdb = g.map(x => cdb(lp1(x))), lpdeg = g.map(x => cdeg(lp1(x)));
+    const m = responseAt(g, lpdb, lpdeg, 1000);
+    same("a measured 1 kHz point is used as it is", m.kind, "measured");
+    check("  its gain (dB)", m.db, -3.0103, 1e-4);
+    // a phase that crosses +-180 degrees between the two points steps the shorter way round (points 1.1 times either
+    // side of 1 kHz, so that t = 1/2)
+    const w = responseAt([1000 / 1.1, 1100], [0, 0], [170, -170], 1000);
+    check("a phase across 180 degrees: interpolated between 170 and -170 (deg; 180 or -180)", Math.abs(w.deg), 180, 1e-6);
+    const out = responseAt([2000, 5000, 20000], [0, 1, 2], [0, 0, 0], 1000);
+    check("a run from 2 kHz to 20 kHz: no value at 1 kHz, its range given (Hz, lo + hi)", out.lo + out.hi, 22000, 0);
+    check("  and nothing else (1 = no kind)", out.kind === undefined ? 1 : 0, 1, 0);
+    check("no point with both a gain and a phase: null (1 = yes)", responseAt([1000], [null], [0], 1000) === null ? 1 : 0, 1, 0);
+    // normalizing: H1 reads 0 dB and 0 degrees at 1 kHz; H2's pair divided by its own value; then undone
+    const rows = [f, f.map(x => cdb(lp1(x))), f.map(x => cdeg(lp1(x))), f.map(x => cdb(lp1(x)) + 6),
+                  f.map(x => cdeg(lp1(x)) + 30)];
+    const n = normalizeRows(rows, [[1, 2], [3, 4]], 1000, undefined);
+    const n1 = responseAt(f, n.rows[1], n.rows[2], 1000), n2 = responseAt(f, n.rows[3], n.rows[4], 1000);
+    check("normalized: H1 at 1 kHz, interpolated again (dB)", n1.db, 0, 1e-9);
+    check("normalized: H1's phase at 1 kHz (deg)", n1.deg, 0, 1e-9);
+    check("normalized: H2 by its own value at 1 kHz (dB)", n2.db, 0, 1e-9);
+    check("normalized: the point at 885.9 Hz (dB), its gain less the value at 1 kHz",
+          n.rows[1][9], cdb(lp1(f[9])) - (-3.042114), 1e-5);
+    const d = denormalizeRows(n.rows, n.at.db, n.at.deg, undefined);
+    check("undone with the value divided by: H1 as before (dB, the largest error)",
+          Math.max(...d.rows[1].map((x, k) => Math.abs(x - rows[1][k]))), 0, 1e-9);
+    check("undone: H1's phase as before (deg, the largest error)",
+          Math.max(...d.rows[2].map((x, k) => Math.abs(wrap180(x - rows[2][k])))), 0, 1e-9);
+    check("a range without 1 kHz is not normalized (1 = a problem)",
+          normalizeRows([[2000, 5000], [0, 1], [0, 0]], [[1, 2]], 1000).problem.lo, 2000, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

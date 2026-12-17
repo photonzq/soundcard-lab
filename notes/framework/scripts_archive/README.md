@@ -1341,3 +1341,16 @@ the repository root as their argument unless a row says otherwise.
 | `csv_time/page_checks_time_lines.py` | Put those helpers into `fra_page_check.js`, `meters_page_check.js` and `sweeps_page_check.js`, every split of a CSV after its time lines, and a check of the time lines. Argument: the repository root. | Historical |
 | `csv_time/check_lockin_temperature_clock.py` | Plain checks of `lockin_temperature.py`'s clock: `time_zero_unix` from a file's info line, none in an older file, the save time from a file's name. | Printed |
 | `csv_time/update_reference_listing.py` | The second part of the reference data's update: each trace CSV's size in the snapshots' listing of `files_snapshots.json` grown by the info line's new keys, checked against the reference's own `scope.csv` text. Argument: the repository root. | Historical |
+
+## Normalization at 1 kHz switched per measurement in the FRA history (`fra_norm/`, plan Section 88)
+
+| Script | What it did | Status |
+|---|---|---|
+| `fra_norm/fra_norm_gateway_build.cmd` | Builds the compiled gateway's checks of the repository given as the first argument in a build folder of its own (`%LOCALAPPDATA%\soundcard-engine-build\fra-norm-gateway`), so that the shared builds are left alone. | Historical |
+| `fra_norm/fra_norm_examples.py` | The value at 1 kHz interpolated between the default grid's points either side (885.9 Hz and 1128.8 Hz), and the true one, for four responses: plan Table 210 and the references of `fra_math_check.js`, section 9, by NumPy's complex arithmetic. | Plan |
+| `fra_norm/fig_fra_norm.py` | Figure 230: the first-order low-pass and the resonance of Q = 5 near 1 kHz, the two points, the line between them and the true and interpolated values; the PNG to `figures/`, the PDF to the git-ignored `research_records/fra_norm/local/`. | Plan |
+| `fra_norm/fra_norm_tip.py` | The FRA page's Measurements tip for the 1k Norm switch, in `frontend_edits/info_tips_texts_fra.py`, written into `fra.html` with `info_tips_apply.py --only fra-history-help`. | Historical |
+| `fra_norm/section88.md` | The text of plan Section 88, as inserted. | Plan |
+| `fra_norm/notes_fra_norm.py` | Inserts plan Section 88, writes the switch and `norm_db` and `norm_deg` into interfaces.md (Sections 8 and 30.6) and adds these rows. Argument: the repository root. | Historical |
+| `fra_norm/rewrap_iface_306.py` | Rewrapped at 120 columns the four paragraphs of interfaces.md Section 30.6 that `notes_fra_norm.py` lengthened, keeping code spans and formulas on one line. Argument: the repository root. | Historical |
+| `fra_norm/display_blocks_s88.py` | Rewrote plan Section 88's three display equations as blocks with `$$` on lines of their own, in the plan and in `section88.md`. Argument: the repository root. | Historical |

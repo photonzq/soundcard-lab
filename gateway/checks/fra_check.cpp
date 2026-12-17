@@ -589,6 +589,60 @@ int main() {
                   ph.size() == 7 ? ph[0] : -1.0, -170.0, 1e-6);
         check_bool("windows: the complete table is not partial",
                    fra_result_json().find("\"partial\"") == std::string::npos, true);
+        // the value H1 was divided by, sent with the normalized result for the page's 1k Norm switch (plan Section 88):
+        // with no filter and no calibration, the 1 kHz value of the result's info
+        const auto field = [](const char* name) {
+            yyjson_doc* doc = yyjson_read(fra_result_json().data(), fra_result_json().size(), 0);
+            yyjson_val* v = doc ? yyjson_obj_get(yyjson_doc_get_root(doc), name) : nullptr;
+            const double out = yyjson_is_num(v) ? yyjson_get_num(v) : std::numeric_limits<double>::quiet_NaN();
+            if (doc) yyjson_doc_free(doc);
+            return out;
+        };
+        check_num("windows: the normalized result's norm_db, the 1 kHz value (dB)", field("norm_db"), 2.0, 1e-9);
+        check_num("windows: the normalized result's norm_deg, the 1 kHz value (deg)", field("norm_deg"), -20.0, 1e-9);
+        check_num("windows: H1 plus norm_db is H1 as measured (column 4, dB)", h1.size() == 7 ? h1[4] + field("norm_db") : -1.0,
+                  4.0, 1e-6);
+        // With the calibration's correction, which renormalizes a normalized result at 1 kHz by the equaliser's response
+        // there: H1 plus norm_db and norm_deg is the corrected H1 as measured at every point. A stand-in equaliser
+        // adds 0.5 dB and 3 degrees per hertz above 100 Hz.
+        {
+            static const auto eq_db = [](double f) { return 0.5 * (f - 100.0); };
+            static const auto eq_deg = [](double f) { return 3.0 * (f - 100.0); };
+            static const FraCalibrationHooks hooks = {
+                [](std::vector<std::vector<double>>* rows, int, int, bool filtered) {
+                    if (filtered) return false;
+                    for (size_t c = 0; c < (*rows)[0].size(); ++c) {
+                        const double f = (*rows)[0][c];
+                        if (std::isfinite((*rows)[1][c])) (*rows)[1][c] += eq_db(f);
+                        if (std::isfinite((*rows)[2][c])) {
+                            const double p = (*rows)[2][c] + eq_deg(f);
+                            (*rows)[2][c] = p - 360.0 * std::floor((p + 180.0) / 360.0);
+                        }
+                    }
+                    return true;
+                },
+                [](int, double f) { return std::polar(std::pow(10.0, eq_db(f) / 20.0), eq_deg(f) * 3.14159265358979323846 / 180.0); },
+                nullptr};
+            fra_set_calibration_hooks(&hooks);
+            Result w4 = {};
+            fill(w4, 13, 0, 7, 7, 0, 1, 2.0, -20.0);  // the same run's complete result again, normalized
+            fra_set_test_results(&w4, nullptr);
+            fra_poll_once_for_check();
+            fra_set_calibration_hooks(nullptr);
+            const std::vector<double> h1c = row(1), phc = row(2);
+            for (const int c : {0, 6}) {
+                const double fc = 100.0 + c;
+                const double want_deg_raw = 170.0 + eq_deg(fc);
+                const double want_deg = want_deg_raw - 360.0 * std::floor((want_deg_raw + 180.0) / 360.0);
+                const double got_deg_raw = (phc.size() == 7 ? phc[c] : NAN) + field("norm_deg");
+                const double got_deg = got_deg_raw - 360.0 * std::floor((got_deg_raw + 180.0) / 360.0);
+                check_num("calibration: H1 plus norm_db at column " + std::to_string(c) + " is the corrected H1 (dB)",
+                          (h1c.size() == 7 ? h1c[c] : NAN) + field("norm_db"), c + eq_db(fc), 1e-6);
+                check_num("calibration: H1's phase plus norm_deg at column " + std::to_string(c) +
+                          " is the corrected phase (deg)", got_deg, want_deg, 1e-6);
+            }
+            fra_set_test_results(nullptr, nullptr);
+        }
         fra_set_test_results(nullptr, nullptr);
         g_cmds.clear();
         fra_poll_once_for_check();

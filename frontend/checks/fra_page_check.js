@@ -1300,6 +1300,90 @@ process.exitCode = failed.length ? 1 : 0;
         check("a level set elsewhere comes into the field (dBFS)", Number($("level").value), -12.5, 1e-9);
     }
 
+    console.log("the 1k Norm switch (framework_plan.md, Section 88)");
+    {
+        const run = code => vm.runInContext(code, sandbox);
+        const none = n => Array.from({length: n}, () => null);
+        // a stepped result on its own frequencies; 1000/1.1 Hz and 1100 Hz lie 1.1 times either side of 1 kHz, so the
+        // value there is the mean of theirs
+        const res = (n, f, gains, phases, extra) => ({type: "fra_result", run: n, method: "stepped", output: 0,
+            response: 0, reference: -1, normalized: false, level_dbfs: -20, settle_ms: 70, dwell_ms: 240,
+            sample_rate: 48000, rows: [f, gains, phases, ...Array.from({length: 7}, () => none(f.length))], ...extra});
+        const shownRow = r => JSON.stringify(run(`shownResult(FraHistory.last()).rows[${r}]`).map(v => +v.toFixed(9)));
+        const lastRow = () => $("history-list").children.find(b => b.className.includes("picked")) || {textContent: "", title: ""};
+        let blob = null;
+        const made = [];
+        const createElement = sandbox.document.createElement;
+        sandbox.document.createElement = tag => { const e = createElement(tag); if (tag === "a") made.push(e); return e; };
+        sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
+        sandbox.URL = {createObjectURL: b => { blob = b; return "blob:fra"; }, revokeObjectURL() {}};
+
+        // a measurement without a 1 kHz point, switched on: the value interpolated between 909 Hz and 1.1 kHz
+        deliver(res(31, [100, 1000 / 1.1, 1100, 10000], [0, 2, 4, 6], [-10, -20, -30, -40]));
+        check("1k Norm: on once a measurement is picked (1 = enabled)", $("hist-norm").disabled ? 0 : 1, 1, 0);
+        check("1k Norm: not pressed for a measurement shown as measured (1 = false)",
+              $("hist-norm").getAttribute("aria-pressed") === "false" ? 1 : 0, 1, 0);
+        $("hist-norm").dispatch("click");
+        checkText("1k Norm on: the gain less the value interpolated at 1 kHz, 3 dB", shownRow(1), "[-3,-1,1,3]");
+        checkText("1k Norm on: the phase less the interpolated -25 degrees", shownRow(2), "[15,5,-5,-15]");
+        check("1k Norm on: pressed (1 = true)", $("hist-norm").getAttribute("aria-pressed") === "true" ? 1 : 0, 1, 0);
+        check("1k Norm on: the list marks it 1k Norm (1 = yes)", lastRow().textContent.includes("1k Norm") ? 1 : 0, 1, 0);
+        check("1k Norm on: its title says between which points (1 = yes)",
+              lastRow().title.includes("interpolated between 909 Hz and 1.1 kHz") ? 1 : 0, 1, 0);
+        check("1k Norm on: the result line says it is interpolated (1 = yes)",
+              $("result-info").textContent.includes("normalized at 1 kHz (interpolated)") ? 1 : 0, 1, 0);
+        const id31 = run("FraHistory.last().id");
+        check("1k Norm on: kept in this browser with the history's state (1 = yes)",
+              JSON.parse(store["scm-ui:/fra:history"] || "{}").norm?.[id31] === true ? 1 : 0, 1, 0);
+        $("hist-save").dispatch("click");
+        // the CSV's first line that is not a comment: its header (interfaces.md, Sections 8.2 and 37)
+        const headerOf = b => (b ? csvSplit(b.text).rest.find(l => !l.startsWith("#")) : "") || "";
+        check("1k Norm on: Save writes the comment line (1 = yes)", blob && blob.text.includes(
+              "# normalized at 1 kHz, interpolated between 909 Hz and 1.1 kHz by the 1k Norm switch") ? 1 : 0, 1, 0);
+        checkText("1k Norm on: Save's header names the relative gain", headerOf(blob),
+                  "frequency_hz,relative_gain_db,relative_phase_deg");
+        $("hist-norm").dispatch("click");
+        checkText("1k Norm off again: the gain as measured", shownRow(1), "[0,2,4,6]");
+        check("1k Norm off again: nothing kept for it (1 = none)",
+              JSON.parse(store["scm-ui:/fra:history"] || "{}").norm?.[id31] === undefined ? 1 : 0, 1, 0);
+
+        // a measurement from 2 kHz to 20 kHz: refused, the note line says why, nothing changes
+        deliver(res(32, [2000, 5000, 20000], [0, 1, 2], [0, 0, 0]));
+        const no32 = run("FraHistory.last().no");
+        $("hist-norm").dispatch("click");
+        checkText("1k Norm refused: the note line says why", $("history-note").textContent,
+                  `#${no32} covers 2 kHz to 20 kHz, not 1 kHz: not normalized`);
+        check("  in the caution colour (1 = yes)", $("history-note").className.includes("status-warning") ? 1 : 0, 1, 0);
+        check("  and the measurement stays as measured (1 = not normalized)",
+              run("shownResult(FraHistory.last()).normalized") ? 0 : 1, 1, 0);
+        $("hist-save").dispatch("click");
+        check("  the next action in the list ends the note (1 = the count again)",
+              $("history-note").textContent.includes("measurements") ? 1 : 0, 1, 0);
+
+        // a run normalized when measured, switched off: the gateway's norm_db and norm_deg added back
+        deliver(res(33, [100, 1000, 10000], [-6, 0, 6], [30, 0, -30], {normalized: true, norm_db: 6, norm_deg: -30}));
+        check("1k Norm: pressed for a measurement normalized when measured (1 = true)",
+              $("hist-norm").getAttribute("aria-pressed") === "true" ? 1 : 0, 1, 0);
+        $("hist-norm").dispatch("click");
+        checkText("1k Norm off: the gain plus norm_db", shownRow(1), "[0,6,12]");
+        checkText("1k Norm off: the phase plus norm_deg", shownRow(2), "[0,-30,-60]");
+        check("1k Norm off: no 1k Norm mark (1 = none)", lastRow().textContent.includes("1k Norm") ? 0 : 1, 1, 0);
+        $("hist-save").dispatch("click");
+        check("1k Norm off: Save says the normalization was undone (1 = yes)", blob && blob.text.includes(
+              "# as measured: the run's normalization at 1 kHz undone by the 1k Norm switch") ? 1 : 0, 1, 0);
+        checkText("1k Norm off: Save's header names the gain", headerOf(blob),
+                  "frequency_hz,gain_db,phase_deg");
+
+        // a run normalized when measured, from before the gateway sent the value it divided by: refused
+        deliver(res(34, [100, 1000, 10000], [-6, 0, 6], [30, 0, -30], {normalized: true}));
+        const no34 = run("FraHistory.last().no");
+        $("hist-norm").dispatch("click");
+        checkText("1k Norm refused for a run without norm_db: the note line", $("history-note").textContent,
+                  `#${no34} was measured normalized, its 1 kHz value not kept`);
+        check("  and it stays normalized (1 = yes)", run("shownResult(FraHistory.last()).normalized") ? 1 : 0, 1, 0);
+        sandbox.document.createElement = createElement;
+    }
+
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;
 })();

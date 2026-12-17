@@ -621,7 +621,7 @@ function displayResult() {
     // The result shown is the measurement picked last in the history (Section 30.6), whatever the method chosen for
     // the next run; the impulse and its gate stay with the method and the newest impulse.
     const picked = FraHistory.last();
-    const data = picked ? picked.result : null;
+    const data = shownResult(picked);  // as the 1k Norm switch shows it
     const swept = data ? data.method === "impulse" : impulseMode();
     if (result !== data) cursor = null;
     result = data;
@@ -655,8 +655,11 @@ function displayResult() {
             ended ? " · incomplete: what was measured before the run ended" : " · measuring: the result so far";
         // a stepped single-channel curve is normalized only once its 1 kHz point is measured (the user's choice)
         const pendingNorm = !swept && data.partial && !data.normalized && data.reference < 0 && el("normalize").checked;
-        const input = data.reference >= 0 ? "Input " + (data.response + 1) + " / Input " + (data.reference + 1) :
-            "Input " + (data.response + 1) + (data.normalized ? " · normalized at 1 kHz" : " / stimulus" +
+        const normNote = data.normalized ? " · normalized at 1 kHz" +
+            (data.norm_view?.kind === "interpolated" ? " (interpolated)" : "") : "";
+        const input = data.reference >= 0 ?
+            "Input " + (data.response + 1) + " / Input " + (data.reference + 1) + normNote :
+            "Input " + (data.response + 1) + (data.normalized ? normNote : " / stimulus" +
                 (!pendingNorm ? "" : ended ? ", not normalized: its 1 kHz point was not measured" :
                     ", normalized at 1 kHz once that point is measured"));
         const external = swept && data.excitation === 6;
@@ -1247,6 +1250,70 @@ function interpLog(fs, vs, f) {
 const HISTORY_COLOURS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
 const historyColourVar = id => HISTORY_COLOURS[FraHistory.colour(id) % HISTORY_COLOURS.length];
 
+// ---- the 1k Norm switch (framework_plan.md, Section 88; interfaces.md, Section 30.6) ----
+// A measurement as the history shows it: as measured, or switched. Switched on, H1 (and H2 of a run with a reference
+// input) is divided by its own value at 1 kHz: the 1 kHz point where the run measured one, else the value interpolated
+// against log f between the points on either side (fra_math.js, responseAt). Switched off, a run normalized when
+// measured shows its corrected H1 as measured: the gateway's norm_db and norm_deg, the value it divided by, added back.
+// The view is kept per result object, so a partial result that arrives makes a new one. normView gives {result} or
+// {problem: {text, title}}, the reason the switch cannot change, which the history's note line shows.
+const NORM_HZ = 1000;
+const normViews = new WeakMap();
+function normView(result, on, no) {
+    if (!!result.normalized === on) return {result};
+    const kept = normViews.get(result);
+    if (kept && kept.on === on) return kept.view;
+    let view;
+    if (on) {
+        const swept = result.method === "impulse";
+        const pairs = result.reference >= 0 && !swept && result.rows.length >= 5 ? [[1, 2], [3, 4]] : [[1, 2]];
+        const n = normalizeRows(result.rows, pairs, NORM_HZ, result.unwrapped_phase_deg);
+        if (n.problem === undefined) {
+            // H1's unwrapped phase, 0 at 1 kHz: kept from the result's own, or unwrapped from the point nearest 1 kHz,
+            // since an interpolated value has no point of its own to anchor the unwrapping at
+            const unwrapped = Array.isArray(n.unwrapped) ? n.unwrapped :
+                unwrapPhase(n.rows[2], nearestIndex(n.rows[0], NORM_HZ));
+            view = {result: {...result, rows: n.rows, unwrapped_phase_deg: unwrapped, normalized: true,
+                             norm_view: {on: true, kind: n.at.kind, f1: n.at.f1, f2: n.at.f2}}};
+        } else if (n.problem) {
+            const p = n.problem;
+            view = {problem: {text: `#${no} covers ${shortHz(p.lo)} to ${shortHz(p.hi)}, not 1 kHz: not normalized`,
+                              title: `Measurement ${no} has points from ${shortHz(p.lo)} to ${shortHz(p.hi)} only, ` +
+                                  "so it has no value at 1 kHz, measured or between two points, to be normalized by."}};
+        } else {
+            view = {problem: {text: `#${no} has no point with a gain and a phase: not normalized`,
+                              title: `Measurement ${no} has no point with both a gain and a phase yet.`}};
+        }
+    } else if (Number.isFinite(result.norm_db) && Number.isFinite(result.norm_deg)) {
+        const d = denormalizeRows(result.rows, result.norm_db, result.norm_deg, result.unwrapped_phase_deg);
+        view = {result: {...result, rows: d.rows, unwrapped_phase_deg: d.unwrapped, normalized: false,
+                         norm_view: {on: false}}};
+    } else {
+        view = {problem: {text: `#${no} was measured normalized, its 1 kHz value not kept`,
+                          title: `Measurement ${no} was normalized at 1 kHz when it was measured, before the program ` +
+                              "kept the value it was divided by, so it cannot be shown without the normalization."}};
+    }
+    normViews.set(result, {on, view});
+    return view;
+}
+// An entry's result as the history shows it (the 1k Norm switch), or its result as measured where the switch cannot
+// apply; null for no entry.
+function shownResult(entry) {
+    if (!entry) return null;
+    const on = FraHistory.normShown(entry.id, !!entry.result.normalized);
+    return normView(entry.result, on, entry.no).result || entry.result;
+}
+// How a shown result is normalized, for a title: "" when it is not.
+function normWords(r) {
+    if (!r || !r.normalized) return "";
+    const v = r.norm_view;
+    if (!v) return "normalized at 1 kHz when measured";
+    return v.kind === "interpolated" ? `normalized at 1 kHz, interpolated between ${shortHz(v.f1)} and ${shortHz(v.f2)}` :
+        "normalized at its 1 kHz point";
+}
+// The refusal the note line shows (the user's choice), for the entry it belongs to, until the next action in the list.
+let normRefused = null;  // {id, text, title}
+
 // The response Store kept before the history ({run, method, f, db, deg}), moved into it once as an entry marked Ref.
 function migrateStored(history) {
     const old = memory.get(STORED_KEY);
@@ -1263,7 +1330,7 @@ function migrateStored(history) {
 // The reference's H1 sorted by frequency: gain in dB of the raw ratio and unwrapped phase, kept while it is the same.
 let refCurveKept = {result: null, curve: null};
 function refCurve() {
-    const r = FraHistory.ref()?.result;
+    const r = shownResult(FraHistory.ref());
     if (!r) return null;
     if (refCurveKept.result === r) return refCurveKept.curve;
     const f = r.rows[0], anchor = r.normalized ? f.indexOf(1000) : -1;
@@ -1349,8 +1416,9 @@ function renderHistory() {
     const list = FraHistory.list(), last = FraHistory.last(), ref = FraHistory.ref();
     const rows = list.map(e => {
         const shown = FraHistory.isShown(e.id);
+        const view = shownResult(e);
         return {id: e.id, shown, picked: !!last && last.id === e.id, colour: shown ? historyColourVar(e.id) : "",
-                text: historyText(e), norm: !!e.result.normalized, ref: !!ref && ref.id === e.id};
+                text: historyText(e), norm: !!view.normalized, normWords: normWords(view), ref: !!ref && ref.id === e.id};
     });
     const drawn = JSON.stringify(rows);
     if (drawn !== historyDrawn) {
@@ -1367,7 +1435,7 @@ function renderHistory() {
                 `<span class="fra-hist-tick">${row.shown ? "✓" : ""}</span>` +
                 `<span class="fra-hist-text">${escapeHtml(row.text)}</span>` +
                 `<span class="fra-hist-tags">${tags.join(" ")}</span>`;
-            b.title = row.text + (row.norm ? ", normalized at 1 kHz" : "") + (row.ref ? ", the reference" : "");
+            b.title = row.text + (row.norm ? ", " + row.normWords : "") + (row.ref ? ", the reference" : "");
             b.addEventListener("click", () => FraHistory.toggle(row.id));
             return b;
         });
@@ -1382,6 +1450,14 @@ function renderHistory() {
     put(el("hist-del"), "disabled", !last);
     put(el("hist-ref"), "disabled", !last);
     put(el("hist-save"), "disabled", !last);
+    // the 1k Norm switch: pressed while the measurement picked last is shown normalized
+    const lastShown = shownResult(last);
+    put(el("hist-norm"), "disabled", !last);
+    const normPressed = lastShown && lastShown.normalized ? "true" : "false";
+    if (el("hist-norm").getAttribute("aria-pressed") !== normPressed) el("hist-norm").setAttribute("aria-pressed", normPressed);
+    put(el("hist-norm"), "title", !last ? "Normalizes the measurement picked last at 1 kHz, or shows it as measured" :
+        lastShown.normalized ? `Shown ${normWords(lastShown)}: a click shows it without the normalization` :
+            "Shown as measured: a click normalizes it at 1 kHz, by its 1 kHz point or between the points either side");
     put(el("hist-save-rel"), "disabled", !last || !ref || last.id === ref.id);
     put(el("compare"), "disabled", !ref);
     const shown = rows.filter(r => r.shown).length;
@@ -1398,9 +1474,11 @@ function renderHistory() {
         [short.below.length ? `below ${shortHz(short.lo)} for ${nums(short.below)}` : "",
          short.above.length ? `above ${shortHz(short.hi)} for ${nums(short.above)}` : ""].filter(Boolean).join(", and ") +
         ". " + count;
-    put(el("history-note"), "textContent", note);
-    put(el("history-note"), "title", tip);
-    put(el("history-note"), "className", "small msg-line" + (short ? " status-warning" : ""));
+    // a refusal of the 1k Norm switch comes first, in the caution colour, while its measurement is the one picked last
+    const refused = normRefused && last && normRefused.id === last.id ? normRefused : null;
+    put(el("history-note"), "textContent", refused ? refused.text : note);
+    put(el("history-note"), "title", refused ? refused.title : tip);
+    put(el("history-note"), "className", "small msg-line" + (short || refused ? " status-warning" : ""));
 }
 
 // The history changed: the list, the result shown and the plots follow.
@@ -1413,7 +1491,7 @@ function onHistoryChange() {
 function saveRelativeCsv() {
     const e = FraHistory.last(), ref = FraHistory.ref();
     if (!e || !ref || e.id === ref.id) return;
-    const r = e.result, rel = relativeTo(r, refCurve());
+    const r = shownResult(e), rel = relativeTo(r, refCurve());
     const lines = r.rows[0].map((f, n) => [f, rel.db[n], Number.isFinite(rel.db[n]) ? 10 ** (rel.db[n] / 20) : null,
         rel.deg[n]].join(","));
     const text = [...CsvTime.header(CsvTime.now()), "frequency_hz,gain_db_re_ref,gain_ratio_re_ref,phase_deg_re_ref",
@@ -1775,7 +1853,7 @@ function drawResponse(due) {
         let series;
         if (multi) {
             series = entries.flatMap(entry => {
-                const r = entry.result, f = r.rows[0], rSwept = r.method === "impulse";
+                const r = shownResult(entry), f = r.rows[0], rSwept = r.method === "impulse";
                 const colour = cssVar(historyColourVar(entry.id)), tag = several ? "#" + entry.no + " " : "";
                 if (relative) {
                     const rel = relativeTo(r, curve);
@@ -2178,8 +2256,26 @@ el("compare").addEventListener("change", () => { renderHistory(); redraw(); }); 
 // the measurement history's buttons (Section 30.6): each acts on the measurement picked last
 el("hist-del").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.remove(e.id); });
 el("hist-ref").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.toggleRef(e.id); });
-el("hist-save").addEventListener("click", () => { const e = FraHistory.last(); if (e) saveResultCsv(e.result, e.no); });
+el("hist-save").addEventListener("click", () => { const e = FraHistory.last(); if (e) saveResultCsv(shownResult(e), e.no); });
 el("hist-save-rel").addEventListener("click", saveRelativeCsv);
+// the 1k Norm switch of the measurement picked last; a change it cannot make leaves it as it is, and the note line says
+// why (the user's choice) until the next action in the list
+el("hist-norm").addEventListener("click", () => {
+    const e = FraHistory.last();
+    if (!e) return;
+    const measured = !!e.result.normalized, on = !FraHistory.normShown(e.id, measured);
+    const v = normView(e.result, on, e.no);
+    if (v.problem) {
+        normRefused = {id: e.id, ...v.problem};
+        renderHistory();
+        return;
+    }
+    normRefused = null;
+    FraHistory.setNorm(e.id, on, measured);
+});
+// any other action in the list ends a refusal's note
+for (const id of ["hist-del", "hist-ref", "hist-save", "hist-save-rel", "history-list"])
+    el(id).addEventListener("click", () => { if (normRefused) { normRefused = null; renderHistory(); } }, true);
 el("limits-load").addEventListener("click", () => el("limits-file").click());
 el("limits-file").addEventListener("change", async () => {
     const file = el("limits-file").files && el("limits-file").files[0];
@@ -2418,7 +2514,11 @@ function saveResultCsv(result, no) {
     }
     const columns = rows[0].map((_, i) => rows.map(row => row[i]).join(","));
     // the time the file is written before the header (interfaces.md, Section 37)
-    const url = URL.createObjectURL(new Blob([[...CsvTime.header(CsvTime.now()), headers, ...columns, ""].join("\r\n")],
+    // a measurement the 1k Norm switch shows otherwise than measured says so in a comment line
+    const normLine = !result.norm_view ? [] : ["# " + (result.normalized ? normWords(result) + " by the 1k Norm switch" :
+        "as measured: the run's normalization at 1 kHz undone by the 1k Norm switch")];
+    const lines = [...CsvTime.header(CsvTime.now()), ...normLine, headers, ...columns, ""];
+    const url = URL.createObjectURL(new Blob([lines.join("\r\n")],
         {type: "text/csv"}));
     downloadFile(url, "fra-" + no + (result.partial ? "-partial" : "") + (swept ? "-gated.csv" : ".csv"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);

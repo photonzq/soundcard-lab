@@ -499,7 +499,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `fra_reply` | to the page that sent a `fra` `start` or `cancel` | `action`, `ok`, `message` (the engine's reply), `warning` (other signals on the driven outputs, Section 8.5), and after an accepted start `run` and `total` (the steps or stages), else null |
 | `fra_status` | when the measurement's status changes, to pages that show the `fra` view | `run`, `phase` (`idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; a run ends in one of the last three, which the engine keeps until the next start), `done`, `total`, `message`, and `origin` = `"impedance"` for a run the Impedance page started (the FRA page then only
 says that page is measuring, and keeps its own result; ui_audit.md, ACT-1) |
-| `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms`, `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized`, `filtered`, `rows` (the rows of Section 13, null where the engine has no value), and `origin` =
+| `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms`, `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized` (with `norm_db` and `norm_deg` when true: the value at 1 kHz that H1 was divided by, after the filter's and the calibration's corrections, so that H1's gain plus `norm_db` and its phase plus `norm_deg` are the corrected H1 as measured; framework_plan.md, Section 88), `filtered`, `rows` (the rows of Section 13, null where the engine has no value), and `origin` =
 `"impedance"` for a run the Impedance page started, which the FRA page does not show as its own (ACT-1) |
 | `fra_impulse` | after a swept measurement, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs` (the peak as played), `low_hz`, `high_hz`, `sweep_s` (the length played, Section 13), `tail_s`, `first_frame`, `end_frame`, `peak_frame`, `sample_rate`, `output`, `response`, `reference`, `excitation`, `rms_dbfs` (the rms as played re a full-scale sine's, or null), `periods` (the periods averaged, 0 for a sweep), `level` (`peak` or `rms`, as asked); the samples come from `GET /fra/impulse/{run}` |
 | `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg`, `snr_db` (the SNR in dB on the same frequencies, only when the impulse came with a noise impulse, Section 13) and `revision`; or `error` and `revision` |
@@ -6807,11 +6807,12 @@ the run, `"<pid>:<method>:<run>"`. A message with the key of an entry updates th
 new gate on its impulse, a calibration that recomputes it and the gateway sending it again make one entry; a partial
 result is written at most once a second, a complete one at once. The keys of the last 200 deleted entries are
 remembered, and a result with one of them is not added again. Which entries are shown, the order they were picked in,
-the reference, their colours, the deleted keys and the next id are kept in `localStorage` under `scm-ui:/fra:history`.
-Where IndexedDB is missing or refused the list lives in memory for the page's life, and the note line says so. An engine
-restart clears the page's live results (its impulse, harmonics and room results) but not the history. Store's stored
-response, `scm-ui:/fra:stored`, is moved into the history once, as an entry marked Ref whose result line says it holds
-H1's gain and phase only, and the old key is removed.
+the reference, their colours, the deleted keys, the next id and the 1k Norm switches that differ from how each
+measurement was measured (`norm`, by id) are kept in `localStorage` under `scm-ui:/fra:history`. Where IndexedDB is
+missing or refused the list lives in memory for the page's life, and the note line says so. An engine restart clears the
+page's live results (its impulse, harmonics and room results) but not the history. Store's stored response,
+`scm-ui:/fra:stored`, is moved into the history once, as an entry marked Ref whose result line says it holds H1's gain
+and phase only, and the old key is removed.
 
 **The panel.** `#fra-history-panel` in the side column, after the run's settings, holds `#fra-history-list`, newest
 first, a toggle button per measurement: a colour square, kept in its room while the measurement is hidden; a tick while
@@ -6821,14 +6822,31 @@ row picked last is outlined. A click on a hidden measurement shows it and picks 
 it. A new measurement is shown and picked last, and the others are hidden (the user's choice); a click shows them again.
 The measurement picked last is the latest picked that is still shown; with none shown there is none, and the buttons are
 disabled. The buttons act on it: `#fra-hist-del` (Delete) removes it for good; `#fra-hist-ref` (Ref) marks it as the
-reference, or unmarks it; `#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.), enabled while a
-reference is marked and another measurement is picked last, saves it relative to the reference. `#fra-compare` (Relative
-to Ref: `off`, `difference`, `ratio`), kept, is disabled while no measurement is the reference, and Off then applies.
-`#fra-history-note` counts the measurements and the shown ones. While Relative to Ref is on and a measurement shown
-reaches below the reference's first or above its last frequency with a gain, where it has no value relative to the
-reference, the line gives the reference's range instead, "Ref #N covers only 10 Hz to 20 kHz" with three significant
-digits, in the caution colour (the user's choice); its title names those measurements and the side where they have
-none, then the count.
+reference, or unmarks it; `#fra-hist-norm` (1k Norm) switches it between normalized at 1 kHz and as measured (below),
+pressed while it is shown normalized; `#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.),
+enabled while a reference is marked and another measurement is picked last, saves it relative to the reference.
+`#fra-compare` (Relative to Ref: `off`, `difference`, `ratio`), kept, is disabled while no measurement is the reference,
+and Off then applies. `#fra-history-note` counts the measurements and the shown ones. While Relative to Ref is on and a
+measurement shown reaches below the reference's first or above its last frequency with a gain, where it has no value
+relative to the reference, the line gives the reference's range instead, "Ref #N covers only 10 Hz to 20 kHz" with three
+significant digits, in the caution colour (the user's choice); its title names those measurements and the side where
+they have none, then the count.
+
+**The 1k Norm switch** (framework_plan.md, Section 88). Each measurement is shown as its switch says (`shownResult` in
+`web/fra.js`): as measured while the switch agrees with how the run was measured; normalized afterwards, H1 (and H2 with
+a reference input) divided by its own value at 1 kHz, the run's 1 kHz point or the value between the nearest points
+either side, linear in dB and in degrees against $\log f$ (`responseAt` in `web/fra_math.js`, plan Eq. 327); or, for a
+run normalized when measured, H1 with the result's `norm_db` and `norm_deg` added back. A run whose points do not lie on
+both sides of 1 kHz, or one normalized when measured whose result lacks `norm_db`, is refused: `#fra-history-note` says
+why in the caution colour, "#4 covers 2 kHz to 20 kHz, not 1 kHz: not normalized" or "#4 was measured normalized, its 1
+kHz value not kept" (the user's choice), while that measurement is picked last and until the next action in the list,
+and the measurement stays as it was. The list's 1k Norm mark follows the switch, and the row's and the button's titles
+say how the measurement is normalized: at its 1 kHz point, interpolated between which two points, or when measured.
+Everything that reads a measurement reads it as shown: the plots and their readouts, the units (a normalized gain stays
+relative), the result line ("normalized at 1 kHz (interpolated)"), Relative to Ref, the loop plots and margins, the
+limit lines' verdict, Save and Save norm. Save's CSV names its columns as shown and, when the switch differs from how
+the run was measured, adds a comment line after the time lines: "# normalized at 1 kHz, interpolated between 909 Hz and
+1.1 kHz by the 1k Norm switch" or "# as measured: the run's normalization at 1 kHz undone by the 1k Norm switch".
 
 **What is drawn.** The magnitude, phase and group-delay plots draw every measurement shown, the one picked last on top,
 in its colour: `--ch1` to `--ch4`, `--cross` and `--marker` in turn, the first colour no other shown measurement has;
@@ -6858,10 +6876,10 @@ history holds no entry for keeps `fra-run-` and the engine's run.
 `frontend/checks/fra_page_check.js` checks the list's order, the new measurement shown and picked last, the click that
 hides and shows, the ticks, squares and outline, two shown in two colours, Ref and its mark, the buttons' states,
 Difference, Ratio and Off at the cursor, Save's and Save norm.'s names and lines, the note line, the state in
-`localStorage`, 1k Norm, Delete and a result sent again staying deleted, the reference deleted, and Store's response
-moved into the history. `scripts_archive/frontend_edits/fra_history_shots.py` draws the panel and the plots in a
-headless Edge and reloads the page to see the history come back from IndexedDB.
-
+`localStorage`, 1k Norm, the 1k Norm switch (on by interpolation, refused for a run without 1 kHz, off with `norm_db`
+and `norm_deg`, refused without them, the CSV's comment line), Delete and a result sent again staying deleted, the
+reference deleted, and Store's response moved into the history. `scripts_archive/frontend_edits/fra_history_shots.py`
+draws the panel and the plots in a headless Edge and reloads the page to see the history come back from IndexedDB.
 ## 31. The scope's triggered average and the spectrum's vector average
 
 framework_plan.md, Section 52, defines both (Eqs. 208 to 216). This section gives the contract between the engine, the

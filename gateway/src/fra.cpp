@@ -190,6 +190,8 @@ void poll_fra_body() {
         std::vector<std::vector<double>> rows(nrows);
         for (uint32_t r = 0; r < nrows; ++r)
             rows[r].assign(g_table[r].begin(), g_table[r].begin() + static_cast<std::ptrdiff_t>(g_table_have));
+        // the table as measured, before the normalization, for the value it is divided by (norm_db and norm_deg below)
+        const std::vector<std::vector<double>> plain = normalized ? rows : std::vector<std::vector<double>>();
         // H1 travels un-normalized: divided here by the 1 kHz value in the result's info
         if (normalized && nrows >= 3) {
             for (size_t c = 0; c < rows[1].size(); ++c) {
@@ -222,6 +224,28 @@ void poll_fra_body() {
                 fra_renormalize(&rows, hr / hq);
             }
             fra_thd_follows(measured, &rows);
+            // The value at 1 kHz that the normalized H1 was divided by, after the filter's and the calibration's
+            // corrections, so that a page adding it to H1's gain and phase gets the corrected H1 as measured (the FRA
+            // history's 1k Norm switch; framework_plan.md, Section 88): the same corrections on the table before its
+            // normalization, against the normalized rows at the first point both have. Every correction multiplies
+            // each point by a factor of its own frequency and the normalization divides by one constant, so the
+            // difference is the same at every point.
+            double norm_db = kNaN, norm_deg = kNaN;
+            if (normalized && plain.size() >= 3 && rows.size() >= 3) {
+                std::vector<std::vector<double>> un = plain;
+                if (filtered) fra_unfilter(&un, static_cast<int>(info.response_channel), info.reference_channel, false);
+                if (g_cal && g_cal->fra_correct)
+                    g_cal->fra_correct(&un, static_cast<int>(info.response_channel), info.reference_channel, filtered);
+                for (size_t c = 0; c < rows[1].size() && c < un[1].size(); ++c) {
+                    if (std::isfinite(un[1][c]) && std::isfinite(rows[1][c]) && std::isfinite(un[2][c]) &&
+                        std::isfinite(rows[2][c])) {
+                        norm_db = un[1][c] - rows[1][c];
+                        const double p = un[2][c] - rows[2][c];
+                        norm_deg = p - 360.0 * std::floor((p + 180.0) / 360.0);
+                        break;
+                    }
+                }
+            }
 
             yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
             yyjson_mut_val* o = yyjson_mut_obj(d);
@@ -238,6 +262,10 @@ void poll_fra_body() {
             jset_int(d, o, "response", static_cast<int64_t>(info.response_channel));
             jset_int(d, o, "reference", static_cast<int64_t>(info.reference_channel));
             jset_bool(d, o, "normalized", normalized);
+            if (std::isfinite(norm_db) && std::isfinite(norm_deg)) {
+                jset_num(d, o, "norm_db", norm_db);
+                jset_num(d, o, "norm_deg", norm_deg);
+            }
             yyjson_mut_val* jrows = yyjson_mut_arr(d);
             for (const auto& row : rows) {
                 yyjson_mut_val* jr = yyjson_mut_arr(d);

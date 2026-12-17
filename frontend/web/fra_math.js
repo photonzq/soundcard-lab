@@ -153,5 +153,67 @@ function levelAxisOffsets(sys, output, response, offset) {
             input: i === null ? {db: 0, unit: "dBFS"} : {db: i, unit: names[s]}};
 }
 
+// ---- the measurement history's 1k Norm switch (framework_plan.md, Section 88; interfaces.md, Section 30.6) ----
+
+// A response's value at f0 from its points (frequencies in Hz, gain in dB, phase in degrees, wrapped or not): the
+// point at f0 itself when one has both a gain and a phase; otherwise the gain and the phase interpolated linearly
+// against log f between the nearest such points below and above f0, the phase stepping the shorter way round between
+// the two. Returns {db, deg, kind: "measured" or "interpolated", f1, f2} (f1, f2 the points used), {lo, hi} (the
+// frequencies the points cover) when they do not lie on both sides of f0, or null when no point has both values.
+function responseAt(freqs, db, deg, f0) {
+    let lo = Infinity, hi = -Infinity, below = -1, above = -1;
+    for (let i = 0; i < freqs.length; ++i) {
+        const f = freqs[i];
+        if (!(f > 0) || !Number.isFinite(db[i]) || !Number.isFinite(deg[i])) continue;
+        lo = Math.min(lo, f);
+        hi = Math.max(hi, f);
+        if (Math.abs(f / f0 - 1) < 1e-9) return {db: db[i], deg: deg[i], kind: "measured", f1: f, f2: f};
+        if (f < f0 && (below < 0 || f > freqs[below])) below = i;
+        if (f > f0 && (above < 0 || f < freqs[above])) above = i;
+    }
+    if (!(lo <= hi)) return null;
+    if (below < 0 || above < 0) return {lo, hi};
+    const t = Math.log(f0 / freqs[below]) / Math.log(freqs[above] / freqs[below]);
+    return {db: db[below] + t * (db[above] - db[below]), deg: deg[below] + t * wrap180(deg[above] - deg[below]),
+            kind: "interpolated", f1: freqs[below], f2: freqs[above]};
+}
+
+// A result's rows normalized at f0: each [gain row, phase row] pair of `pairs` (H1, and H2 of a run with a reference
+// input) divided by its own value at f0 (responseAt), its gains less that value's dB and its phases less its degrees,
+// wrapped; `unwrapped`, H1's unwrapped phase where the result has one, less H1's degrees. Returns {rows, unwrapped, at}
+// (at: H1's value at f0), or {problem} (responseAt's {lo, hi}, or null) when H1 has no value at f0; a later pair
+// without one is left as it is.
+function normalizeRows(rows, pairs, f0, unwrapped) {
+    const out = rows.map(r => (Array.isArray(r) ? r.slice() : r));
+    let at = null, un = Array.isArray(unwrapped) ? unwrapped.slice() : unwrapped;
+    for (let k = 0; k < pairs.length; ++k) {
+        const [g, p] = pairs[k];
+        if (!Array.isArray(rows[g]) || !Array.isArray(rows[p])) continue;
+        const v = responseAt(rows[0], rows[g], rows[p], f0);
+        if (!v || v.kind === undefined) {
+            if (k === 0) return {problem: v};
+            continue;
+        }
+        if (k === 0) {
+            at = v;
+            if (Array.isArray(un)) un = un.map(x => (Number.isFinite(x) ? x - v.deg : x));
+        }
+        out[g] = rows[g].map(x => (Number.isFinite(x) ? x - v.db : x));
+        out[p] = rows[p].map(x => (Number.isFinite(x) ? wrap180(x - v.deg) : x));
+    }
+    return {rows: out, unwrapped: un, at};
+}
+
+// A normalized result's rows as measured: H1's gain plus normDb and its phase plus normDeg, wrapped, normDb and normDeg
+// being the value the gateway divided H1 by (its norm_db and norm_deg); `unwrapped` likewise. Returns {rows, unwrapped}.
+function denormalizeRows(rows, normDb, normDeg, unwrapped) {
+    const out = rows.map(r => (Array.isArray(r) ? r.slice() : r));
+    out[1] = rows[1].map(x => (Number.isFinite(x) ? x + normDb : x));
+    out[2] = rows[2].map(x => (Number.isFinite(x) ? wrap180(x + normDeg) : x));
+    const un = Array.isArray(unwrapped) ? unwrapped.map(x => (Number.isFinite(x) ? x + normDeg : x)) : unwrapped;
+    return {rows: out, unwrapped: un};
+}
+
 if (typeof module !== "undefined") module.exports = {wrap180, groupDelay, loopMargins, smoothFractionalOctaveLinear,
-                                                     fraGainScale, levelAxisOffsets};
+                                                     fraGainScale, levelAxisOffsets, responseAt, normalizeRows,
+                                                     denormalizeRows};

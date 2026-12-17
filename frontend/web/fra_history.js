@@ -15,7 +15,9 @@ const FraHistory = (() => {
     const DELETED_KEPT = 200;   // the keys of deleted entries remembered, so that a result sent again stays deleted
     const PARTIAL_WRITE_MS = 1000;  // a partial result is written at most once a second; a complete one at once
     let entries = [];           // oldest first
-    let state = {shown: [], picks: [], ref: null, colours: {}, deleted: [], next: 1};
+    // norm: per entry id, whether the 1k Norm switch shows it normalized at 1 kHz, kept only where that differs from
+    // how it was measured (framework_plan.md, Section 88)
+    let state = {shown: [], picks: [], ref: null, colours: {}, deleted: [], next: 1, norm: {}};
     let db = null, loaded = false, failed = "", listener = () => {};
     const pending = [];         // results that arrived before the stored entries were read
     const writeTimers = new Map();
@@ -36,6 +38,9 @@ const FraHistory = (() => {
         state.shown = state.shown.filter(id => ids.has(id));
         state.picks = state.picks.filter(id => state.shown.includes(id));
         if (!ids.has(state.ref)) state.ref = null;
+        const norm = {};
+        for (const [k, v] of Object.entries(state.norm || {})) if (ids.has(Number(k)) && typeof v === "boolean") norm[k] = v;
+        state.norm = norm;
         const colours = {};
         for (const id of state.shown) if (state.colours[id] !== undefined) colours[id] = state.colours[id];
         state.colours = colours;
@@ -189,6 +194,20 @@ const FraHistory = (() => {
             tidy();
             saveState();
             erase(id);
+            listener();
+        },
+        // Whether the 1k Norm switch shows an entry normalized at 1 kHz: as switched, else as measured (`measured`).
+        normShown(id, measured) {
+            const v = state.norm ? state.norm[id] : undefined;
+            return typeof v === "boolean" ? v : !!measured;
+        },
+        // The 1k Norm switch set for an entry: kept only while it differs from how the entry was measured.
+        setNorm(id, on, measured) {
+            if (!api.get(id)) return;
+            state.norm = state.norm || {};
+            if (!!on === !!measured) delete state.norm[id];
+            else state.norm[id] = !!on;
+            saveState();
             listener();
         },
         // Marks an entry as the reference, or unmarks it when it is the reference already.
