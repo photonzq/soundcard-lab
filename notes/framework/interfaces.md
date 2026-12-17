@@ -3057,7 +3057,9 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   (`soundcard-impedance-calibration`), `version` (1), `name`, `comment`, `saved_at`, `settings` (the present settings
   when saved), `cfg` (the mode, the inputs, the input type, the outputs, the level, the sweep, `r`, `std`, `skip`,
   `interp`) and `steps` (per step null, or `f`, `re`, `im`, `coherence`, `measured_at`, `settings`, `run`). Names are
-  letters, digits, spaces, dots, dashes and underscores, up to 60 characters.
+  letters, digits, spaces, dots, dashes and underscores, up to 60 characters. `calibration_file_format.md`, Section 3,
+  specifies the format, version 1, field by field: the units and types, what Load, Import and Save do with each field,
+  and the rules for a later version.
 - **Routes.** `GET /impedance` (the page), `/impedance/result.csv` (the corrected sweep with every quantity of Eq. 27,
   the coherence, the flags and $H_m$, after comment lines naming the run, the mode, $R$, the standard, the set and the
   skipped steps), `/impedance/result.zma` (frequency, $|Z|$ and phase), `/impedance/ts.csv` (extracted loudspeaker
@@ -4866,6 +4868,10 @@ or spaces, only lines that begin with a number read, frequencies rising, at leas
 "Sensitivity $x$ dBFS" or "Sens Factor $=x$ dB" read as the microphone's sensitivity.
 `GET /calibration/{part}.csv` (`outputs`, `inputs`, `spl`, `curve-<channel>`) and `GET /calibration/file/{name}.json`
 download them.
+
+`calibration_file_format.md`, Section 4, specifies the file, `scm-calibration-1`, field by field: the units and types,
+the curve's `sensitivity_dbfs`, `sens_factor_db` and `fs`, which the list above leaves out, how the gateway reads each
+field and what it keeps on Save, and the rules for a later version.
 
 ### 22.4 The gateway's messages
 

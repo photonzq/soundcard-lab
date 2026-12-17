@@ -1,0 +1,222 @@
+{
+ "format": "soundcard-impedance-calibration",
+ "version": 1,
+ "name": "example",
+ "comment": "shortened from gateway/checks/data/impedance_service.json (a simulated fixture, no engine): 3 of 21 frequencies",
+ "saved_at": 1765400000.25,
+ "settings": {
+  "mode": "series",
+  "u1": 0,
+  "u2": 1,
+  "input_type": "line",
+  "r": {
+   "ohm": 10.885158123053959,
+   "extra": "c",
+   "c_pf": 0.14003425645426307,
+   "l_nh": 0.0
+  },
+  "outputs": 1,
+  "dbfs": -20.0,
+  "sample_rate": null,
+  "input_device": null,
+  "output_device": null
+ },
+ "cfg": {
+  "mode": "series",
+  "u1": 0,
+  "u2": 1,
+  "input_type": "line",
+  "outputs": 1,
+  "dbfs": -20.0,
+  "low_hz": 20.0,
+  "high_hz": 20000.0,
+  "points": 21,
+  "settle_ms": 70.0,
+  "dwell_ms": 240.0,
+  "r": {
+   "ohm": 10.885158123053959,
+   "extra": "c",
+   "c_pf": 0.14003425645426307,
+   "l_nh": 0.0
+  },
+  "std": {
+   "ohm": 1000.0,
+   "extra": "c",
+   "c_pf": 0.5,
+   "l_nh": 0.0
+  },
+  "skip": {
+   "thru": false,
+   "open": false,
+   "short": false,
+   "load": false
+  },
+  "interp": "linear"
+ },
+ "steps": {
+  "thru": {
+   "f": [
+    20.0,
+    632.4555320336759,
+    20000.0
+   ],
+   "re": [
+    0.973653267380196,
+    0.973653267380196,
+    0.973653267380196
+   ],
+   "im": [
+    0.01790282509349724,
+    0.01790282509349724,
+    0.01790282509349724
+   ],
+   "coherence": [
+    0.999,
+    0.999,
+    0.999
+   ],
+   "measured_at": 1765400000.25,
+   "settings": {
+    "mode": "series",
+    "u1": 0,
+    "u2": 1,
+    "input_type": "line",
+    "r": {
+     "ohm": 10.885158123053959,
+     "extra": "c",
+     "c_pf": 0.14003425645426307,
+     "l_nh": 0.0
+    },
+    "outputs": 1,
+    "dbfs": -20.0,
+    "sample_rate": null,
+    "input_device": null,
+    "output_device": null
+   },
+   "run": 1
+  },
+  "open": {
+   "f": [
+    20.0,
+    632.4555320336759,
+    20000.0
+   ],
+   "re": [
+    0.9732885162270881,
+    0.9732887310226995,
+    0.9732953879578614
+   ],
+   "im": [
+    0.01789573604224072,
+    0.01788404745501547,
+    0.017514419431905633
+   ],
+   "coherence": [
+    0.999,
+    0.999,
+    0.999
+   ],
+   "measured_at": 1765400000.25,
+   "settings": {
+    "mode": "series",
+    "u1": 0,
+    "u2": 1,
+    "input_type": "line",
+    "r": {
+     "ohm": 10.885158123053959,
+     "extra": "c",
+     "c_pf": 0.14003425645426307,
+     "l_nh": 0.0
+    },
+    "outputs": 1,
+    "dbfs": -20.0,
+    "sample_rate": null,
+    "input_device": null,
+    "output_device": null
+   },
+   "run": 2
+  },
+  "short": {
+   "f": [
+    20.0,
+    632.4555320336759,
+    20000.0
+   ],
+   "re": [
+    0.011768012576453995,
+    0.011767170177911446,
+    0.011742846261179682
+   ],
+   "im": [
+    0.00021669926870698602,
+    0.0002626404811146738,
+    0.0017154688634330344
+   ],
+   "coherence": [
+    0.999,
+    0.999,
+    0.999
+   ],
+   "measured_at": 1765400000.25,
+   "settings": {
+    "mode": "series",
+    "u1": 0,
+    "u2": 1,
+    "input_type": "line",
+    "r": {
+     "ohm": 10.885158123053959,
+     "extra": "c",
+     "c_pf": 0.14003425645426307,
+     "l_nh": 0.0
+    },
+    "outputs": 1,
+    "dbfs": -20.0,
+    "sample_rate": null,
+    "input_device": null,
+    "output_device": null
+   },
+   "run": 3
+  },
+  "load": {
+   "f": [
+    20.0,
+    632.4555320336759,
+    20000.0
+   ],
+   "re": [
+    0.9628007293658238,
+    0.9628009399721204,
+    0.9628074683015588
+   ],
+   "im": [
+    0.017702888827680518,
+    0.017691428280518343,
+    0.017329011586656836
+   ],
+   "coherence": [
+    0.999,
+    0.999,
+    0.999
+   ],
+   "measured_at": 1765400000.25,
+   "settings": {
+    "mode": "series",
+    "u1": 0,
+    "u2": 1,
+    "input_type": "line",
+    "r": {
+     "ohm": 10.885158123053959,
+     "extra": "c",
+     "c_pf": 0.14003425645426307,
+     "l_nh": 0.0
+    },
+    "outputs": 1,
+    "dbfs": -20.0,
+    "sample_rate": null,
+    "input_device": null,
+    "output_device": null
+   },
+   "run": 4
+  }
+ }
+}

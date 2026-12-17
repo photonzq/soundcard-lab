@@ -970,10 +970,11 @@ warning for each (Section 8.1); the ratio window is LIMP's, $|Z|/R$ from 0.01 to
    browser keeps its storage per origin, so `localhost`, `127.0.0.1`, another port or another computer on the network
    (`framework_plan.md`, Section 79) would each hold a different calibration. And clearing a browser's site data would
    remove a calibration without a word. The set's JSON (`format` `soundcard-impedance-calibration`, `version` 1;
-   `interfaces.md`, Section 13.1) is already the export and import format, and the gateway already refuses a file of a
-   newer version. What it lacks is a written specification: the units and types of each field (frequencies in Hz, the
-   measured ratio $H$ as real and imaginary parts, times in seconds since 1970), which fields are required, and how a
-   later version may extend it. Whether the sets should stay in one place when the data folder changes is open as well.
+   `interfaces.md`, Section 13.1) is already the export and import format. `calibration_file_format.md` now specifies
+   it as built, together with the Calibration page's file: the units and types of each field (frequencies in Hz, the
+   measured ratio $H$ as real and imaginary parts, times in seconds since 1970), how Load, Import and Save read and
+   write it (Load refuses a newer version, while Import checks only the format and keeps the file), and how a later
+   version may extend it. Whether the sets should stay in one place when the data folder changes is open as well.
 
 ## References
 
