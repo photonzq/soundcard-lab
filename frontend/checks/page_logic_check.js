@@ -628,6 +628,18 @@ check(`the J-test rows: the tone, the jitter 0.00 ps, 2 lines above the floor, t
       /<td class="mt-label">J-test jitter, at least \(ps\)<\/td><td class="num"[^>]*><span class="mt-n">0.00<\/span>/.test(spec()) &&
       /<td class="mt-label">J-test lines above the floor<\/td><td class="num"[^>]*><span class="mt-n">2<\/span>/.test(spec()) &&
       lineRows().length === 16 && /within the floor/.test(spec()) ? 1 : 0, 1, 0);
+// the marks on the spectrum: one triangle per line, filled where the line counts, its tip at the expected level
+const markRec = {fills: 0, strokes: 0, path: [], tips: []};
+const markCtx = {beginPath() { markRec.path = []; }, moveTo(x, y) { markRec.path.push([x, y]); },
+                 lineTo(x, y) { markRec.path.push([x, y]); }, closePath() {},
+                 fill() { markRec.fills++; markRec.tips.push(markRec.path[2]); },
+                 stroke() { markRec.strokes++; markRec.tips.push(markRec.path[2]); }};
+sandbox.__markP = {m: {l: 0, t: 0}, ph: 1000, ctx: markCtx};
+run("drawJtestMarks(__markP, {fmin: 20, fmax: 24000}, f => f / 24, ch => db => -db)");
+const tip47 = markRec.tips[8];  // the ninth line, k = 47, at 47 x 250 Hz
+check(`the marks: 2 filled and 14 open triangles, line 47's tip at 11750 Hz and -(-3.01 - 171.9) (${markRec.fills} filled, ${markRec.strokes} open, tip ${tip47}; 1 = yes)`,
+      markRec.fills === 2 && markRec.strokes === 14 && Math.abs(tip47[0] - 11750 / 24) < 1e-9 &&
+      Math.abs(tip47[1] - 174.91) < 1e-9 ? 1 : 0, 1, 0);
 deliver(jtReadout({bits: 24, margin_db: 10, tone_hz: 12000, tone_dbfs: -3.01, rate_hz: 48000,
                    lines: jLines.map(l => Object.assign({}, l, {above: false, jitter_lo_s: null})), jitter_s: null,
                    bound_s: 2.5e-12}));
@@ -647,6 +659,7 @@ deliver(JSON.stringify(state0));
 deliver(jtReadout(null));
 check("J-test off in the state: the message hidden, no J-test rows (1 = yes)",
       jmsg.hidden && !spec().includes("J-test") ? 1 : 0, 1, 0);
+check("J-test off: no marks kept for the spectrum (1 = none)", run("jtestMarks") === null ? 1 : 0, 1, 0);
 
 // Signal sources: their fields and messages.
 elements["src-kind"].value = "sweep";

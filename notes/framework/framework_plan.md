@@ -18989,6 +18989,11 @@ once a source plays it the source and the warnings, stand under the source line 
 panel's width at 1600 pixels holds without cutting (looked at in a headless Edge,
 `scripts_archive/jtest_reading/render_jtest_panel.py`).
 
-**Not built.** The markers on the spectrum at the J-test's lines (Figure 227's design) and a run with a converter
-under test. The reading does not check the pattern's level, a filter on the source or another source on the same
+**The marks on the spectrum.** Figure 227's marks were built after the reading: a triangle in each shown channel's
+colour at every line, its tip at the level Eq. (187) gives it, filled when the line counts and open when it lies
+within the floor, held at the plot's edge when that level lies outside the levels shown (`interfaces.md`,
+Section 18.1). The protocol for taking the J-test of a converter, the connections and what each tests, the floor the
+input needs, the steps and how to read the result, is `jtest_protocol.md`.
+
+**Not built.** A run with a converter under test. The reading does not check the pattern's level, a filter on the source or another source on the same
 outputs (Section 87.1); it warns only of the word length and the output's mode and format.

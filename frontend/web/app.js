@@ -853,6 +853,7 @@ function drawSpectrum() {
                 spectrumPath(P, ax, X, Yof(ch), f, d, ch === crossRow);
                 c.stroke();
             }
+            drawJtestMarks(P, ax, X, Yof);
         }
     }
     P.unclip();
@@ -2581,6 +2582,48 @@ function showReadout(m) {
     }
     showCorrelation(m);
     showMeasurements(m);
+    followJtestMarks(m);
+}
+
+// The J-test's lines on the spectrum (interfaces.md, Section 18.1; framework_plan.md, Section 87.6): the readout's
+// reading per channel while the J-test is on, null otherwise; the spectrum is drawn again when marks come or go.
+let jtestMarks = null;
+function followJtestMarks(m) {
+    const sp = m && m.measurements ? m.measurements.spectrum || [] : [];
+    const on = !!(state && state.measure && state.measure.jtest);
+    const next = on ? sp.map(x => x && x.jtest ? x.jtest : null) : [];
+    const had = jtestMarks !== null;
+    jtestMarks = next.some(x => x) ? next : null;
+    if (had || jtestMarks) requestDraw("spectrum");
+}
+
+// Each line of a channel shown, as a triangle 8 px wide and 7 px high in the channel's colour whose tip stands at
+// the level the pattern gives the line (the tone's level plus the line's expected dBc, in the trace's own units and
+// shift, Yof): filled when the line counts, open when it lies within the floor, where the 24-bit pattern's lines
+// beside the tone usually are on a converter of 120 dB (Section 87.2). A level above or below the levels shown holds
+// its triangle at that edge of the plot, as the scope's trigger levels are held, so that a line expected below Bottom
+// (the 24-bit lines near -175 dBFS) still shows where it lies.
+function drawJtestMarks(P, ax, X, Yof) {
+    if (!jtestMarks) return;
+    const c = P.ctx;
+    jtestMarks.forEach((j, ch) => {
+        if (!j || !specShows(ch) || !Number.isFinite(j.tone_dbfs)) return;
+        const Y = Yof(ch), col = cssVar(TRACES[ch % TRACES.length]);
+        c.strokeStyle = col;
+        c.fillStyle = col;
+        c.lineWidth = 1;
+        for (const ln of j.lines || []) {
+            if (!(ln.freq_hz >= ax.fmin && ln.freq_hz <= ax.fmax) || !Number.isFinite(ln.expected_dbc)) continue;
+            const x = P.m.l + X(ln.freq_hz);
+            const y = P.m.t + Math.max(7, Math.min(P.ph, Y(j.tone_dbfs + ln.expected_dbc)));
+            c.beginPath();
+            c.moveTo(x - 4, y - 7);
+            c.lineTo(x + 4, y - 7);
+            c.lineTo(x, y);
+            c.closePath();
+            if (ln.above) c.fill(); else c.stroke();
+        }
+    });
 }
 
 function cell(v, digits) {

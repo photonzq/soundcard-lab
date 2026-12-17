@@ -4450,7 +4450,12 @@ Generator page, arbitrary waveform, preset J-test, 24 bit; or play it from anoth
 and, in the caution colour, what keeps the words from the converter unchanged: a reading set for the other word
 length, a shared output, an output with shorter words. The spectrum table adds the rows J-test tone (Hz), J-test
 jitter, at least (ps) (`jitter_s`, or "<" and `bound_s` when no line counts), J-test lines above the floor, and one row
-per line, J-test line k = 1 (dBc) to k = 61, each with its frequency, expected level and floor in its tooltip. The
+per line, J-test line k = 1 (dBc) to k = 61, each with its frequency, expected level and floor in its tooltip. On the
+spectrum (`drawJtestMarks`, after the traces, not over the octave bands) a triangle 8 px wide and 7 px high in each
+shown channel's colour marks every line, its tip at `tone_dbfs + expected_dbc` in the trace's own units and shift:
+filled when the line is `above`, open otherwise; a level outside the levels shown holds its triangle at that edge of
+the plot, so that the 24-bit lines expected near $-175$ dBFS show on the bottom edge. The marks follow each readout
+and go when the J-test is turned off. The
 Measurements CSV (Save CSV) has the same rows, the jitter in seconds, and the two settings in its `band` line.
 
 **Checks.** `gateway/checks/main_check.cpp` (`check_jtest`) runs the presets `jtest16` and `jtest24` at 48 kHz through
@@ -4458,7 +4463,9 @@ the gateway's own spectrum (65 536 points, the 7-term Blackman-Harris window): e
 Eq. (187) and the lower bounds 0 without noise; white noise at 120 dB below a full-scale sine puts line 47's floor
 within 0.05 dB of $(2h + 1)\,\sigma^2/(N/2)$ and leaves lines 35 to 61 within it, with no jitter claimed; a timing
 jitter of 168 ps peak to peak at 750 Hz is held between the bounds of lines 45 and 51, and the summary reads 167.9 ps.
-`frontend/checks/page_logic_check.js` checks the messages sent, the four messages and the rows.
+`frontend/checks/page_logic_check.js` checks the messages sent, the four messages, the rows and the marks (2 filled
+and 14 open for a readout with two lines above the floor, the tip of line 47 at its level; none with the J-test
+off). The protocol for taking the J-test of a converter is `jtest_protocol.md`.
 
 ## 19. The meters
 
