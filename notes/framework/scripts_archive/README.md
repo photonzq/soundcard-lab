@@ -1441,6 +1441,8 @@ stay in `e2x2_rate/`. Run these from this folder unless a row says otherwise.
 | `frame_drops_note/search_text_pages.py` | Searches a text dump of a PDF, page by page, for keywords with white space removed; used to check the TUSBAudio manual's statements for Section 10. Arguments: the dump and the keywords. | Historical |
 | `frame_drops_note/renumber_fd_keys.py` | The draft's citation keys of Section 10 renumbered: FD6 to FD5, FD7 to FD6, FD7a to FD7. | Historical |
 | `frame_drops_note/check_note.py` | Checks of the note: equation tags, tables and figures numbered in reading order, images present, references by number that resolve, citation keys with entries; prints each value and its reference. Its list matching also flags numbers in comma lists that are not references, which are read by eye. Arguments: the note and optionally the figures folder. | Current |
+| `frame_drops_note/explore_oneoffs.py` | The one-off explorations run inline while the note was built, kept as subcommands: the Windows records' structure and failed starts (how the Windows figure's arguments were recovered), the pixel difference of two renders, reduced previews of figures, a file's line endings, and the line of each table's first citation. | Historical |
+| `frame_drops_note/readme_explore_row.py` | The row above and this one. | Historical |
 | `frame_drops_note/readme_frame_drops.py` | These rows and the three figure rows' new wording. | Historical |
 
 The sources of Section 10 and what each says are listed in
