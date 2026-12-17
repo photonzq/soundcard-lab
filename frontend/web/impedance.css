@@ -3,6 +3,10 @@
 .imp-main aside.imp-cal { width: 470px; }
 .imp-main progress { display: block; width: 100%; margin-top: 8px; }
 .imp-main .imp-save { margin-top: 6px; }
+/* The Sweep panel's reply and the device's other settings, under the progress line: no room kept, hidden while empty,
+   and as many lines as their whole text needs when they show, moving what follows (the user's choice for this panel;
+   impedance_plan.md, Section 9.3). */
+.imp-msg-grow { white-space: normal; overflow-wrap: anywhere; }
 .imp-rep-pick { white-space: nowrap; flex: none; }
 /* "Stimulus peak (dBFS)", the FRA page's word (ui_audit.md, IMP-27): about 129 px in the label column's 131 px, so it
    stays on one line, cut with an ellipsis where a wider fallback font needs more, its text as its title. */

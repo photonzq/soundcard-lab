@@ -18077,7 +18077,8 @@ now takes the value of largest magnitude, fits the parabola of Section 51 to the
 sign, and reports the height with the sign. The parabola's vertex $\delta$ is unchanged by the sign, since the
 numerator and the denominator of its formula both change sign. The finder now finds no peak only in a row that is
 zero throughout. The correlation readout gains `inverted`, true while the result carries bit 10, and the exported
-spectrum and correlation traces carry the key `"second_input": "inverted"` while it is set.
+spectrum and correlation traces carry the key `"second_input": "inverted"` while it is set. Presets, built after
+this, save and load `invert` with the spectrum's other settings (`preset_file_format.md`, Section 7).
 
 **The main page.** The Cross-spectrum box gains the tick Invert second after Channels, shown while a form is chosen,
 with its own information tip. The box's summary adds "second inverted" while it is ticked. The correlation's line

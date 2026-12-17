@@ -1119,6 +1119,8 @@ wider bound for Noto Sans).
 - **IMP-15.** The skipped-steps warning and "The device's sweep was measured with other settings: …" appear and disappear,
   and the second concerns the result but sits in the Calibration panel.
   **Fixed** in 2b13fe7. The device's other settings in the Sweep panel; the skipped-steps line keeps its room.
+  **Changed** at the user's request: the Sweep panel's reply and the device's other settings keep no room under the
+  progress line, hidden while empty and as long as their text when shown (impedance_plan.md, Section 9.3).
 - **IMP-16.** The spot table's columns jitter up to ten times a second; `innerHTML` loses selections.
   **Fixed** in b1cb8cf.
 - **IMP-17.** The spot message repeats the Spot bubble and stays after Stop ("… the tone plays on the outputs chosen."); plain

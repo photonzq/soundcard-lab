@@ -498,6 +498,7 @@ input's rate, or that input is skipped.
 | | `overlap` | 0 up to below 1 |
 | | `average`, `length_by`, `count`, `seconds` | `"linear"`, `"exponential"`, `"peak"` or `"none"`; `"unbounded"`, `"count"` or `"seconds"`; a whole number; seconds |
 | | `cross`, `pair` | `"off"`, `"real"` or `"magnitude"`; two different inputs from 1, `[1, 2]` |
+| | `invert` | `true`: the pair's second input taken with the opposite sign, Invert second (`framework_plan.md`, Section 85.6) |
 | | `triggered`, `reject_overload`, `vector` | `true` or `false` |
 | | `units` | `"power"` or `"density"` |
 | | `octave_bands` | `{on, bands}`, `bands` 1, 3, 6, 12 or 24 per octave |

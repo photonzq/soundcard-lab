@@ -410,7 +410,8 @@ check("Line again in the state: the field hidden (1 = row without the class cust
 // warning, the caution colour) by the gateway's level whatever its words, and never in another panel.
 console.log("each panel's reply: by origin, by level, in its own panel (IMP-2, IMP-4, IMP-17)");
 const LINES = {device: "message", calibration: "cal-message", sets: "sets-message", spot: "spot-message"};
-const RESERVED = {device: "msg-line-2", calibration: "msg-line", sets: "msg-line-2", spot: "msg-line"};
+// the Sweep panel's line grows with its text and is hidden while empty (impedance_plan.md, Section 9.3)
+const RESERVED = {device: "imp-msg-grow", calibration: "msg-line", sets: "msg-line-2", spot: "msg-line"};
 const pathOf = panel => panel === "spot" ? "impedance.spot.message" : "impedance.messages." + panel;
 // a step's row: its three lines as [class, text]
 const rowLines = s => [...elements["imp-status-" + s].innerHTML.matchAll(/<div class="([^"]*)">([^<]*)<\/div>/g)]
@@ -428,9 +429,14 @@ const elsewhere = panel => Object.entries(LINES).filter(([p, id]) => p !== panel
         checkText(`${panel}: a refusal of page 3's request: not shown`, show(REF, "error", {[path]: 3}).textContent, "");
         show(REF, "error", {[path]: 11});
         checkText(`${panel}: the same refusal of this page's request: shown on its line`, el.textContent, REF);
-        check(`${panel}:   in the error colour, its room kept (${RESERVED[panel]}), the full text as its title (1 = yes)`,
-              el.classList.contains("status-error") && el.classList.contains(RESERVED[panel]) && el.title === REF ? 1 : 0,
-              1, 0);
+        check(`${panel}:   in the error colour, ${panel === "device" ? "shown and growing with its text" : "its room kept"} ` +
+              `(${RESERVED[panel]}), the full text as its title (1 = yes)`,
+              el.classList.contains("status-error") && el.classList.contains(RESERVED[panel]) && el.title === REF &&
+              !el.hidden ? 1 : 0, 1, 0);
+        if (panel === "device")
+            check("device: a reply not shown leaves the line hidden, taking no room (1 = hidden)",
+                  show(REF, "error", {[path]: 3}).hidden ? 1 : 0, 1, 0);
+        show(REF, "error", {[path]: 11});
         checkText(`${panel}:   and in no other panel`, elsewhere(panel).join(", "), "");
         checkText(`${panel}: a reply to an older connection's request (2): not shown (IMP-4)`,
                   show(REF, "error", {[path]: 2}).textContent, "");
@@ -521,12 +527,12 @@ console.log("the device's other settings and the skipped-steps line (IMP-15)");
     const dd = $("device-differs");
     checkText("a device's sweep with other settings: the line", dd.textContent,
               "The device's sweep was measured with other settings: the sample rate was 44100.");
-    check("  shown, in the caution colour, on its reserved line, the full text as title (1 = yes)",
-          dd.style.visibility === "" && !dd.hidden && dd.classList.contains("status-warning") &&
-          dd.classList.contains("msg-line") && dd.title === dd.textContent ? 1 : 0, 1, 0);
+    check("  shown, in the caution colour, on a line that grows with its text, the full text as title (1 = yes)",
+          !dd.hidden && dd.classList.contains("status-warning") && dd.classList.contains("imp-msg-grow") &&
+          dd.title === dd.textContent ? 1 : 0, 1, 0);
     deliver(stateMsg());
-    check("without other settings: empty, hidden by its visibility, its room kept (1 = yes)",
-          dd.textContent === "" && dd.style.visibility === "hidden" && !dd.hidden ? 1 : 0, 1, 0);
+    check("without other settings: empty and hidden, taking no room (impedance_plan.md 9.3; 1 = yes)",
+          dd.textContent === "" && dd.hidden ? 1 : 0, 1, 0);
     const wl = $("warn-line");
     check("steps not used: the skipped-steps line shown (1 = yes)",
           wl.style.visibility === "" && !wl.hidden && /^Not used: thru, open, short, load/.test($("warn-text").textContent)

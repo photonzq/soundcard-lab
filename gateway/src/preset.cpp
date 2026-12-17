@@ -364,7 +364,7 @@ V sec_spectrum(D d, const State& st) {
         yyjson_mut_arr_append(p, from1(d, yyjson_arr_get(pair, 1)));
         jset_val(d, s, "pair", p);
     }
-    keys(d, s, sp, {"triggered", "reject_overload", "vector"});
+    keys(d, s, sp, {"invert", "triggered", "reject_overload", "vector"});  // invert: plan Section 85.6
     yyjson_val* view = st("/spectrum_view");
     if (view && yyjson_is_obj(view)) keys(d, s, view, {"units", "octave_bands", "band_power"});
     return s;
@@ -985,13 +985,14 @@ private:
     }
     void load_spectrum(yyjson_val* x) {
         unknown("spectrum", x, {"nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross", "pair",
-                                "triggered", "reject_overload", "vector", "units", "octave_bands", "band_power"});
+                                "invert", "triggered", "reject_overload", "vector", "units", "octave_bands",
+                                "band_power"});
         unknown("spectrum", get(x, "octave_bands"), {"on", "bands"}, "octave_bands");
         unknown("spectrum", get(x, "band_power"), {"on", "lo_hz", "hi_hz"}, "band_power");
         int set = 0;
         Out o("spectrum");
-        keys(o.d, o.o, x, {"nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross", "triggered",
-                           "reject_overload", "vector"});
+        keys(o.d, o.o, x, {"nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross", "invert",
+                           "triggered", "reject_overload", "vector"});
         yyjson_val* pair = get(x, "pair");
         if (pair && yyjson_is_arr(pair) && yyjson_arr_size(pair) == 2) {
             int a = 0, b = 0;

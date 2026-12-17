@@ -582,15 +582,17 @@ function showState() {
     // The Sweep panel's reply line (Measure device, Cancel, the device's sweep): while another page's run holds the
     // engine and this page has no refusal to show, why Measure device is greyed (IMP-4).
     const said = panelReply("device"), fraHolds = otherRun && said?.kind !== "error";
+    // no room kept under the progress line: hidden while empty, the whole text when shown (impedance_plan.md, 9.3)
     showLine($("message"), fraHolds ? "The FRA page's measurement holds the engine." : said?.text || "",
-             fraHolds ? null : said?.kind, "small msg-line-2");
+             fraHolds ? null : said?.kind, "small imp-msg-grow");
+    $("message").hidden = !$("message").textContent;
     showProgress();
     // The settings the device's sweep was measured with that differ from the present ones: with the result, in the
-    // Sweep panel, on a line that keeps its room (IMP-15).
+    // Sweep panel (IMP-15), on a line that takes room only while it shows (impedance_plan.md, Section 9.3).
     const differs = imp.device?.differs?.length ?
         `The device's sweep was measured with other settings: ${imp.device.differs.join("; ")}.` : "";
-    showLine($("device-differs"), differs, "warning", "small msg-line");
-    $("device-differs").style.visibility = differs ? "" : "hidden";
+    showLine($("device-differs"), differs, "warning", "small imp-msg-grow");
+    $("device-differs").hidden = !differs;
     // the spot's line: its own reply (start, stop) when it is a refusal or a warning
     const spotSaid = panelReply("spot");
     showLine($("spot-message"), spotSaid?.text || "", spotSaid?.kind, "small msg-line");

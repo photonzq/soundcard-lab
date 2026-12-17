@@ -19,8 +19,8 @@ SECTION = {
     "scope": ["span", "mode", "trigger", "channel", "level", "slope", "position", "holdoff", "hysteresis", "low", "high",
               "window_when", "pulse_condition", "pulse_negative", "width_min", "width_max", "gen_tone",
               "gen_phase_deg", "average"],
-    "spectrum": ["nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross", "pair", "triggered",
-                 "reject_overload", "vector", "units", "octave_bands", "band_power"],
+    "spectrum": ["nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross", "pair", "invert",
+                 "triggered", "reject_overload", "vector", "units", "octave_bands", "band_power"],
     "spectrogram": ["nfft", "window", "overlap", "channel"],
     "measurements": ["f_lo", "f_hi", "harmonics"],
     "generator": ["rows", "signals", "filters", "passthrough", "fra_outputs"],
@@ -31,7 +31,8 @@ SECTION = {
             "timeout_s", "tail_s", "filtered", "gate"],
     "sweeps": ["stimulus", "outputs", "response", "reference", "input", "levels", "freqs", "order", "settle_ms",
                "dwell_ms", "window", "harmonics", "thdn_target_pct", "stops"],
-    "impedance": ["mode", "u1", "u2", "input_type", "outputs", "dbfs", "r", "low_hz", "high_hz", "points", "settle_ms",
+    "impedance": ["mode", "u1", "u2", "input_type", "input_ohm", "outputs", "dbfs", "r", "low_hz", "high_hz", "points",
+                  "settle_ms",
                   "dwell_ms", "std", "skip", "interp", "spot_hz", "spot_tau", "ts"],
 }
 NESTED = {  # (section, member): fields of that object, or of each item of that list
