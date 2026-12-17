@@ -127,8 +127,9 @@ tar xzf ~/soundcard-package-build/linux/soundcardlab-<version>-linux-x86_64.tar.
 ~/soundcardlab-<version>-linux-x86_64/soundcardlab
 ```
 
-Steps 3 to 6 of the engine README's machine set-up are optional: build folders on a larger drive, a headset microphone
-the BIOS leaves undeclared, a math font for the formulas, and Wi-Fi power saving.
+Steps 3 to 7 of the engine README's machine set-up are optional: build folders on a larger drive, a headset microphone
+the BIOS leaves undeclared, a math font for the formulas, Wi-Fi power saving, and, with a Topping E2x2, the USB audio
+driver's flag that starts its playback first, without which it inserts silence into its playback now and then.
 
 ## A development build
 
