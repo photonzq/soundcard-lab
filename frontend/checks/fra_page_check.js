@@ -129,6 +129,7 @@ for (const m of html.matchAll(/<(\w+)\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {
     const a = attrsOf(m[2]);
     const props = {tagName: m[1], className: typeof a.class === "string" ? a.class : "", hidden: a.hidden !== undefined,
                    disabled: a.disabled !== undefined, title: typeof a.title === "string" ? a.title : "", attrs: a};
+    if (typeof a.type === "string") props.type = a.type;  // as a browser gives every input (the setup's boxes, 86.14)
     if (m[1] === "input" && a.type === "checkbox") props.checked = a.checked !== undefined;
     else if (typeof a.value === "string") props.value = a.value;
     if (typeof a.max === "string") props.max = Number(a.max);
@@ -1212,6 +1213,26 @@ process.exitCode = failed.length ? 1 : 0;
         $("loop").value = "off";
         $("loop").dispatch("change");
         check("Loop plot Off hides the panel (1 = hidden)", $("polar-panel").hidden ? 1 : 0, 1, 0);
+    }
+
+    // ---- the stimulus level as set ------------------------------------------------------------------------------------
+    // The level field has no minimum (47d10baa removed it): a level below 0 dBFS must go out as it is, not held at 0 dBFS
+    // by a missing minimum read as 0.
+    console.log("the stimulus level as set");
+    {
+        const sock = sockets[sockets.length - 1];
+        const n2 = sock.sent.length;
+        vm.runInContext("pending = false; status = {run: 0, phase: 'idle', done: 0, total: 0}", sandbox);
+        $("method").value = "stepped";
+        $("mode").value = "single";
+        deliver(stateMsg());
+        $("level").value = "-24";
+        $("level").dispatch("input");
+        $("start").click();
+        const startMsg = sock.sent.slice(n2).find(q => q.type === "fra" && q.action === "start");
+        check("Run sends the level as set, -24 dBFS, not 0 (dBFS)", startMsg ? startMsg.dbfs : NaN, -24, 1e-9);
+        check("  and the field keeps no minimum (1 = none)", $("level").min === "" || $("level").min === undefined ? 1 : 0,
+              1, 0);
     }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

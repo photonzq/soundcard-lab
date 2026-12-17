@@ -185,13 +185,17 @@ function outputLevelText(levelDbfs, output) {
 // method stays in dBFS for the noise and MLS stimuli set by their peak, which is not that of a sine; set by their rms
 // (re a full-scale sine's, AES17) they convert as a sine does, since a sine's rms level is its peak level. The
 // external trigger's level stays in FS: it is a threshold on the trigger input's samples.
+// A field's bound in dBFS: a limit the field has no attribute for is no limit, not 0 (Number("") is 0, which held
+// every level at 0 dBFS once the field lost its minimum; plan Section 86.15).
+const bound = (text, none) => (text === "" || text === null || text === undefined || !Number.isFinite(Number(text)) ?
+    none : Number(text));
 const levelFields = [
     {name: "level", fsText: "Stimulus peak", text: "Stimulus level"},
 ].map(field => {
     const input = el(field.name);
     const f = {...field, input, label: document.querySelector(`label[for="fra-${field.name}"]`), offset: 0,
-               unit: "dBFS", fsShown: field.fsText, dbfs: Number(input.value), min: Number(input.min),
-               max: Number(input.max),
+               unit: "dBFS", fsShown: field.fsText, dbfs: Number(input.value), min: bound(input.min, -Infinity),
+               max: bound(input.max, Infinity),
                step: input.getAttribute("step")};
     input.addEventListener("input", () => {
         const v = Number(input.value);
@@ -216,11 +220,12 @@ function syncLevelFields() {
         const fs = o.unit === "dBFS";
         const shown = Number.isFinite(f.dbfs) ? Math.round(100 * (f.dbfs + o.db)) / 100 : null;
         // back in dBFS the field's own step returns, unless a level set in volts lies between its steps
+        // (the steps count from the minimum, or from 0 without one, as the browser counts them)
         const onGrid = f.step === "any" || shown === null ||
-            Number.isInteger(Math.round(1e6 * (shown - f.min) / Number(f.step)) / 1e6);
+            Number.isInteger(Math.round(1e6 * (shown - (Number.isFinite(f.min) ? f.min : 0)) / Number(f.step)) / 1e6);
         if (f.label) f.label.textContent = (fs ? fsText : f.text) + " (" + o.unit + ")";  // the Units bubble says what
-        f.input.min = fs ? f.min : Math.floor(100 * (f.min + o.db)) / 100;
-        f.input.max = fs ? f.max : Math.ceil(100 * (f.max + o.db)) / 100;
+        f.input.min = !Number.isFinite(f.min) ? "" : fs ? f.min : Math.floor(100 * (f.min + o.db)) / 100;
+        f.input.max = !Number.isFinite(f.max) ? "" : fs ? f.max : Math.ceil(100 * (f.max + o.db)) / 100;
         f.input.step = fs && onGrid ? f.step : "any";
         if (shown !== null) f.input.value = String(shown);
     }
