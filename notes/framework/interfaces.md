@@ -3014,27 +3014,28 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
 (the service: settings, steps, sets, routes); the page shows the results and sends the `impedance` messages of Section 8.
 
 - **Sweeps.** Each calibration step (thru, open, short, load) and the device is a two-channel stepped sine, command 70,
-  with $U_1$ as the reference, $U_2$ as the response and normalization off, so that $H_1 = U_2/U_1$. The gateway polls
-  the `fra` slot while a page shows the `fra` or the `impedance` view, and takes a result whose run it started from the
-  impedance page. While any frequency-response run holds the engine (`fra_phase` is `aligning`, `measuring` or
-  `analyzing`), the gateway refuses `measure`, `spot_start`, and (for another page's run) `cancel` without replacing or
-  cancelling it; the page greys Measure device, the steps' Measure buttons and Start spot, enables Cancel only for its
-  own pending run, and drives the progress bar only from its own active run (`role` non-null and active phase). A step
-  is stored with the settings it was measured with: the sample rate, the input device, $U_1$, $U_2$, $U_2$'s input type,
-  the mode and $R$; a setting that differs is listed in the page's words: "the sample rate was 44100 Hz", "U1 was input
-  2", "U2's type was Mic", "the mode was series", "R was …", "unknown" for a value the step lacks. The page marks a step
-  whose settings differ from the present ones; it is kept and used (an imported step whose timestamps or frequency
-  bounds are `null` omits them). Each step's status takes three lines of fixed room, each cut with an ellipsis: its
-  state (measuring, when it was measured with its points and range, skipped or not measured), the parameter it found,
-  and its first warning, or in its place the gateway's reply to this page's request for the step while that reply is a
-  refusal or a warning; every line, the reply and every warning in full in the status's title. The symbols under the
-  equation call a step that is not used "skipped" or "not measured", as it is. Snapshot is offered whatever has been
-  measured and goes through `save.js` with its reply on a line of its own under the Save buttons, as on every page: the
-  gateway refuses it only when it has no result at all. An open or a short whose $|H|$ is on the wrong side of the
-  other's (the plan's Section 5.6) is refused with the reason ("U1 and U2 are swapped, or the fixture is wired for the …
-  mode"). U1 and U2 name the roles and "input n" a channel in every text of the page and the gateway, the definitions
-  under the equation included. The Fixture panel names the stimulus as the FRA page does: "Stimulus outputs", "Stimulus
-  peak (dBFS)".
+  with $U_1$ as the reference, $U_2$ as the response and normalization off, so that $H_1 = U_2/U_1$. Each point dwells
+  the Minimum dwell or 16 periods of its own frequency, whichever is longer (Section 13; framework_plan.md, Section 90;
+  impedance_plan.md, Section 9.7). The gateway polls the `fra` slot while a page shows the `fra` or the `impedance`
+  view, and takes a result whose run it started from the impedance page. While any frequency-response run holds the
+  engine (`fra_phase` is `aligning`, `measuring` or `analyzing`), the gateway refuses `measure`, `spot_start`, and (for
+  another page's run) `cancel` without replacing or cancelling it; the page greys Measure device, the steps' Measure
+  buttons and Start spot, enables Cancel only for its own pending run, and drives the progress bar only from its own
+  active run (`role` non-null and active phase). A step is stored with the settings it was measured with: the sample
+  rate, the input device, $U_1$, $U_2$, $U_2$'s input type, the mode and $R$; a setting that differs is listed in the
+  page's words: "the sample rate was 44100 Hz", "U1 was input 2", "U2's type was Mic", "the mode was series", "R was …",
+  "unknown" for a value the step lacks. The page marks a step whose settings differ from the present ones; it is kept
+  and used (an imported step whose timestamps or frequency bounds are `null` omits them). Each step's status takes three
+  lines of fixed room, each cut with an ellipsis: its state (measuring, when it was measured with its points and range,
+  skipped or not measured), the parameter it found, and its first warning, or in its place the gateway's reply to this
+  page's request for the step while that reply is a refusal or a warning; every line, the reply and every warning in
+  full in the status's title. The symbols under the equation call a step that is not used "skipped" or "not measured",
+  as it is. Snapshot is offered whatever has been measured and goes through `save.js` with its reply on a line of its
+  own under the Save buttons, as on every page: the gateway refuses it only when it has no result at all. An open or a
+  short whose $|H|$ is on the wrong side of the other's (the plan's Section 5.6) is refused with the reason ("U1 and U2
+  are swapped, or the fixture is wired for the … mode"). U1 and U2 name the roles and "input n" a channel in every text
+  of the page and the gateway, the definitions under the equation included. The Fixture panel names the stimulus as the
+  FRA page does: "Stimulus outputs", "Stimulus peak (dBFS)".
 - **Replies.** The gateway keeps one reply per panel, each with its level (`ok` a plain confirmation, `warning` a reply
   taken with a reservation, `error` a refusal), in `impedance.messages` and `impedance.levels` under the panel's key,
   and the spot's in `impedance.spot.message` and `impedance.spot.level`: `device` is the Sweep panel's (Measure device,
@@ -6192,13 +6193,14 @@ $n = \max(2, \lceil p \log_{10}(f_2/f_1) \rceil + 1)$ of them for $p$ points per
 sweep of level and one level a sweep of frequency, whatever order is asked. A start is refused, with the reason, without an engine or an
 input stream, while a sweep or an FRA measurement runs, when the engine has no harmonics slot, when the output's rate
 differs from the input's, for the filtered input without a filtered stream, for a tone outside the main page's
-measurement band or a twin tone outside $f_\mathrm{lo}$ to $0.49 f_s$, a settling time below 0 s, a dwell of 0 s, $K$ outside 2 to 10, more than $10^7$ steps (a dwell longer
-than the input ring is refused when the run opens it), a reference equal to the response, and for a step beyond an output limit (named), a limit without the output's
+measurement band or a twin tone outside $f_\mathrm{lo}$ to $0.49 f_s$, a settling time below 0 s, a dwell of 0 s, $K$
+outside 2 to 10, more than $10^7$ steps (a dwell longer than the input ring is refused when the run opens it), a
+reference equal to the response, and for a step beyond an output limit (named), a limit without the output's
 calibration, or a power limit without a load. The Dwell is a minimum: each step dwells it or 16 periods of the step's
-lowest tone, whichever is longer (plan Eq. 338): the tone itself, or the lower of a twin tone's pair (60 Hz for
-SMPTE, 250 Hz for DIN and 41 Hz for AES17, or the frequency swept where that is lower; the frequency swept for CCIF,
-whose pair is $f$ and $f + 1$ kHz). The input ring must hold the longest step. Until plan Section 90 the Dwell held at every step and a dwell of fewer than 4 periods of the lowest tone was
-refused.
+lowest tone, whichever is longer (plan Eq. 338): the tone itself, or the lower of a twin tone's pair (60 Hz for SMPTE,
+250 Hz for DIN and 41 Hz for AES17, or the frequency swept where that is lower; the frequency swept for CCIF, whose pair
+is $f$ and $f + 1$ kHz). The input ring must hold the longest step. Until plan Section 90 the Dwell held at every step
+and a dwell of fewer than 4 periods of the lowest tone was refused.
 
 Tone 0 plays with code 20 at the step's frequency and peak $10^{L/20}$, phase 0 at output frame 0, on the outputs'
 mask. Two tones play with code 40, kind 9 + 256 × 2 (zero phases, so that the two peaks meet and the pair's peak is

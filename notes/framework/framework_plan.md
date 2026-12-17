@@ -17466,7 +17466,8 @@ built and Section 90.6 the checks.
 - **The Sweeps page:** the same rule with the same 16 periods (the user chose 16 over the sweeper's own floor of 4),
   for each step's lowest tone (Eq. 338); its Dwell (ms) becomes a minimum, and the sweeper no longer refuses a dwell of
   fewer than 4 periods of the lowest tone, since no step can then have fewer than 16.
-- The Impedance page sends the same command (code 70) as the FRA page, so its runs take the per-point rule too.
+- The Impedance page sends the same command (code 70) as the FRA page, so its runs take the per-point rule too
+  (checked in impedance_plan.md, Section 9.7).
 - The work is done in the repository's own checkout (the user's choice for this change).
 
 ### 90.2 The rule, and the run's time
@@ -17621,7 +17622,10 @@ Section 26.4 the Sweeps page's line by Eqs. 338 and 339.
   window was read where its own tone played. The result gives 0.24 s and 0.8 s. The last step's tone plays at its full
   $-20$ dBFS (peak 0.1000) just before its ramp, and the output is silent from the ramp's end through the last gap,
   which ends 129503 frames (2.70 s) after the run's start, and 0.1 s beyond; under the rule before, 0.8 s at every
-  point, the run would last until frame 236400. All 750 checks pass.
+  point, the run would last until frame 236400. The same run with a reference input, as the Impedance page runs
+  its sweeps, gives $H_1 = 0.5$ within $7.1 \times 10^{-8}$ dB and 0° and a coherence of 1 at every point, the THD
+  read at all 5 points (at most $-154.5$ dBc, each window on its own tone), the same dwells and the same end
+  (impedance_plan.md, Section 9.7). All 762 checks pass.
 - `gateway/checks/fra_check.cpp`: a complete result whose info leaves `dwell_max_s` 0 gives `dwell_ms` and
   `dwell_max_ms` 240; a windowed run whose info gives 0.24 s and 1.6 s gives 240 and 1600, read from the complete
   table. Partial results go out at most about every $2.5 \times 10^{-4}$ s per column held (`fra.cpp`), so the message

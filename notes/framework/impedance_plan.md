@@ -1148,6 +1148,100 @@ has no plot of a step's own reading.
 - **Not checked.** The call from `fra.cpp` is not run by a check, since `fra_check` does not drive the impedance service.
   Nor has a sweep been watched on the real page.
 
+### 9.7 Each point dwells by its own frequency, as on the FRA page
+
+The FRA's stepped sine now works out each point's dwell from that point's own frequency (framework_plan.md, Section
+90). The user asked that this apply to the impedance measurement too, and that it be verified. It does, with no change
+to this page or its gateway service, because the engine applies the rule to every stepped-sine run, whichever page
+starts it. This section gives the path, what the rule changes for the page's default sweep, and the checks.
+
+**The sweeps take the rule through the shared command.** Every sweep this page runs, the device's and those of the
+thru, the open, the short and the load, is started by `measure` in `gateway/src/impedance.cpp` with command 70, the
+FRA's stepped sine. It passes the Sweep panel's Start, Stop, Log-spaced points, Settle and Minimum dwell, $U_2$ as the
+response, $U_1$ as the reference input, and normalization off. The engine works out the steps from those arguments
+alone (`prepare_steps`, `engine/src/fra_run.cpp`), so point $k$ of an impedance sweep dwells
+
+$$
+T_k = \max\!\left(T_\mathrm{min},\ \frac{16}{f_k}\right), \tag{33}
+$$
+
+with $T_\mathrm{min}$ the Minimum dwell and $f_k$ the point's frequency (framework_plan.md, Eq. 335). With a reference
+input the engine reads each step's window on both inputs over that step's own dwell, for $H_1$, $H_2$, the coherence's
+four segments and the SNR. The spot reading is not a sweep: it reads one frequency with the lock-in's demodulators and
+its own time constant, so the rule does not concern it. The settings recorded with a calibration step and a set, and
+the comparison that marks a step measured with settings other than the present ones (`differs`), leave the dwell out,
+so nothing there assumed one dwell per run. The page shows no dwell: its result bar gives the run, the points and the
+time, and the Sweep panel's message the steps ("Measuring the device: 31 steps."). The FRA page's result line, by
+contrast, gives "240 ms/point", or the range where the dwells differ.
+
+**The default sweep takes less than half the time.** The page's default sweep runs from 20 Hz to 20 kHz in 31 points,
+with Settle 70 ms and Minimum dwell 240 ms. Before, every point dwelt 16 periods of the lowest frequency,
+$16/20\ \mathrm{Hz} = 0.8$ s. Now Eq. (33) gives 0.8 s at 20 Hz, 0.635 s at 25.2 Hz, 0.505 s at 31.7 Hz, 0.401 s at
+39.9 Hz, 0.318 s at 50.2 Hz and 0.253 s at 63.2 Hz, and 240 ms at the 25 points from 79.6 Hz up, those at or above
+$16/0.24\ \mathrm{s} = 66.7$ Hz; the dwells add up to 8.913 s. A run lasts its prelude, the 0.35 s pilot and 0.10 s of
+silence, plus per point the Settle, the 5 ms ramp, the 20 ms gap and the dwell (framework_plan.md, Eqs. 336 and 337),
+so
+
+$$
+T_\mathrm{run,\,before} = 0.45\ \mathrm{s} + 31 \times (0.095\ \mathrm{s} + 0.8\ \mathrm{s}) = 28.20\ \mathrm{s},
+$$
+
+$$
+T_\mathrm{run} = 0.45\ \mathrm{s} + 31 \times 0.095\ \mathrm{s} + 8.913\ \mathrm{s} = 12.31\ \mathrm{s}.
+$$
+
+A full calibration with the device's sweep is five such runs, the thru, the open, the short, the load and the device:
+$5 \times 28.20 = 141.0$ s before and $5 \times 12.31 = 61.6$ s now.
+
+**The noise budget of Section 6 now holds as written.** Eq. (19) gives a point's noise bandwidth from its dwell, the
+stepped sine's four Hann windows of a quarter of it each. With each point's own dwell,
+
+$$
+B_k = \frac{1.5}{T_k}, \tag{34}
+$$
+
+and Eq. (21)'s noise ratio becomes, with $e_n = 208\ \mathrm{nV/\sqrt{Hz}}$ (Eq. 20) and $|U_1| = 1$ V rms,
+
+$$
+\rho_k = \frac{e_n \sqrt{B_k}}{|U_1|}. \tag{35}
+$$
+
+Section 6 worked out Eq. (21) for the default dwell of 240 ms: $B = 6.25$ Hz and $\rho = 5.2 \times 10^{-7}$. Under the
+rule before, the default sweep dwelt 0.8 s at every point, so its noise lay below that budget at every point:
+$B = 1.5/0.8\ \mathrm{s} = 1.875$ Hz and
+$\rho = 208\ \mathrm{nV/\sqrt{Hz}} \times \sqrt{1.875\ \mathrm{Hz}}\,/\,1\ \mathrm{V} = 2.85 \times 10^{-7}$. Now the 25
+points at 240 ms have exactly Eq. (21)'s 6.25 Hz and $5.2 \times 10^{-7}$, and the six below 66.7 Hz lie between, from
+$2.85 \times 10^{-7}$ at 20 Hz to $5.06 \times 10^{-7}$ at 63.2 Hz (Figure 15). A point's SNR changes by
+$10 \log_{10}(T_k / 0.8\ \mathrm{s})$ dB, which is $10 \log_{10}(0.24/0.8) = -5.23$ dB at the 25 points at 240 ms.
+Section 6's conclusion stands, since it was drawn at $\rho = 5.2 \times 10^{-7}$: noise stays far below the other terms
+over four decades of $|Z|/R$. Setting the Minimum dwell to 800 ms gives every point the lower noise of before, in the
+time of before.
+
+![Figure 15](figures/impedance_dwell.png)
+
+*Figure 15. The noise ratio $\rho_k$ of Eq. (35) at each point of the page's default sweep (20 Hz to 20 kHz, 31 points,
+Minimum dwell 240 ms; $e_n = 208\ \mathrm{nV/\sqrt{Hz}}$, $|U_1| = 1$ V): before, every point dwelt 0.8 s, 16 periods
+of 20 Hz; now each dwells by Eq. (33). From `scripts_archive/fig_impedance_dwell.py`.*
+
+**What was checked.**
+
+- **The engine.** "FRA dwell per point" in `engine/diagnostics/dsp_checks.cpp` plays, after the run with one input of
+  framework_plan.md Section 90.6, the same run with a reference input, as this page runs its sweeps. It goes through
+  the loop of a device of gain 0.5 and a delay of 137 frames, from 20 Hz to 2 kHz in 5 points with Minimum dwell
+  240 ms, so that 20 Hz dwells 0.8 s, 63.2 Hz 0.253 s and the three others 240 ms.
+  - $H_1$ is 0.5 within $7.1 \times 10^{-8}$ dB and 0° at every point, and the coherence is 1.
+  - Both inputs carry the same signal, so $H_1$ and the coherence would come out right on any window. The THD, which
+    reads the response against the step's generated tone, was read at all 5 points and is at most $-154.5$ dBc, so each
+    window held its own tone at full level.
+  - The result gives 0.24 s and 0.8 s as the shortest and longest dwell, and the output ends where the dwells put it.
+  - All 762 checks pass.
+- **The gateway.** `gateway/checks/impedance_check.cpp` compares each command the impedance service sends with its
+  reference. Every sweep sends command 70 with the Minimum dwell, 0.24 s, as its fifth argument, $U_2$ (input 2) as the
+  response and $U_1$ (input 1) as the reference. The per-point rule leaves that unchanged, and all 2136 checks pass.
+- **The tip.** The "At the cursor" tip now says that the window lasts the Minimum dwell or 16 periods of the step's
+  own frequency, no longer of Start (Hz). `impedance_page_check.js` passes.
+- **Not tried live:** a sweep of the fixture on the device.
+
 ## 10. Decisions
 
 Decided by the owner: the first version offers the series and the shunt mode of the series pair (Section 4.1); the
