@@ -112,7 +112,7 @@ static bool source_ended(const Source* s, uint64_t index) {
     if (s->stop_index != UINT64_MAX && index >= s->stop_index + s->ramp_frames + tail) return true;
     if (s->kind == SRC_SWEEP) return s->sweep.period == 0 && index >= s->start_index + s->sweep.frames + tail;
     if (s->kind == SRC_STEPPED_SINE && s->steps != nullptr &&
-        index >= s->start_index + s->steps->prelude + s->steps->n * s->steps->length) return true;
+        index >= s->start_index + s->steps->prelude + s->steps->begin[s->steps->n]) return true;
     return false;
 }
 

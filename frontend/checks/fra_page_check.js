@@ -396,6 +396,18 @@ $("coherence-min").dispatch("click");
 deliver({...steppedRes, rows: [...steppedRes.rows, [null, null]]});
 check("SNR: an SNR row with no value hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
 deliver(steppedRes);
+check(`dwell: one value where every step dwelt the same ("240 ms/point" in "${$("result-info").textContent}"; 1 = yes)`,
+      $("result-info").textContent.includes(" 240 ms/point") ? 1 : 0, 1, 0);
+// The range through the line's own function: a further run delivered here would enter the history that the checks
+// below rely on (FRA-9 then failed).
+const dwellLine = d => vm.runInContext(`dwellText(${JSON.stringify(d)})`, sandbox);
+check(`dwell: the range where the steps' dwells differ (plan Section 90; ` +
+      `"${dwellLine({dwell_ms: 240, dwell_max_ms: 1600})}"; 1 = yes)`,
+      dwellLine({dwell_ms: 240, dwell_max_ms: 1600}) === "240–1600 ms/point" ? 1 : 0, 1, 0);
+check("dwell: equal to the millisecond, one value (1 = yes)",
+      dwellLine({dwell_ms: 240, dwell_max_ms: 240.2}) === "240 ms/point" ? 1 : 0, 1, 0);
+check("dwell: a result stored before, without dwell_max_ms, one value (1 = yes)",
+      dwellLine({dwell_ms: 500}) === "500 ms/point" ? 1 : 0, 1, 0);
 check("FRA-17: a single-input result is relative to the stimulus, the word generator not used (1 = yes)",
       $("result-info").textContent.includes("Input 1 / stimulus") && !$("result-info").textContent.includes("generator") ?
       1 : 0, 1, 0);

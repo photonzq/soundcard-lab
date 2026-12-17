@@ -161,29 +161,55 @@ int gen_add_tone(Generator* g, uint32_t channel_mask, double freq_hz, double amp
     return static_cast<int>(g->n_sources++);
 }
 
-int gen_add_stepped_sine(Generator* g, uint32_t channel_mask, const double* freqs, uint32_t n, double amplitude,
-                         uint64_t settle, uint64_t dwell, uint64_t ramp, uint64_t gap, uint64_t start_index) {
+// A stepped sine with each step's dwell from `dwells`, or `one` for every step where it is null.
+static int add_stepped_sine(Generator* g, uint32_t channel_mask, const double* freqs, const uint64_t* dwells,
+                            uint64_t one, uint32_t n, double amplitude, uint64_t settle, uint64_t ramp, uint64_t gap,
+                            uint64_t start_index) {
     if (n == 0 || settle < ramp) return -1;
     Source* s = new_source(g, SRC_STEPPED_SINE, channel_mask, amplitude, start_index, UINT64_MAX, 0);
     if (!s) return -1;
-    // any number of steps: the frequencies and phase steps follow the schedule in one allocation, freed with it
-    const size_t bytes = sizeof(StepSchedule) + static_cast<size_t>(n) * (sizeof(double) + sizeof(uint64_t));
+    // any number of steps: the frequencies, phase steps, dwells and starts follow the schedule in one allocation, freed
+    // with it
+    const size_t bytes = sizeof(StepSchedule) + static_cast<size_t>(n) * (sizeof(double) + 2 * sizeof(uint64_t)) +
+                         (static_cast<size_t>(n) + 1) * sizeof(uint64_t);
     s->steps = static_cast<StepSchedule*>(std::calloc(1, bytes));
     if (!s->steps) return -1;
     StepSchedule* st = s->steps;
     st->freq = reinterpret_cast<double*>(st + 1);
     st->step = reinterpret_cast<uint64_t*>(st->freq + n);
+    st->dwell = st->step + n;
+    st->begin = st->dwell + n;
     st->n = n;
+    st->begin[0] = 0;
     for (uint32_t k = 0; k < n; ++k) {
         st->freq[k] = freqs[k];
         st->step[k] = nco_step(freqs[k], g->sample_rate);
+        st->dwell[k] = dwells != nullptr ? dwells[k] : one;
+        st->begin[k + 1] = st->begin[k] + settle + st->dwell[k] + ramp + gap;
     }
     st->settle = settle;
-    st->dwell = dwell;
     st->ramp = ramp;
     st->gap = gap;
-    st->length = settle + dwell + ramp + gap;
     return static_cast<int>(g->n_sources++);
+}
+
+int gen_add_stepped_sine(Generator* g, uint32_t channel_mask, const double* freqs, uint32_t n, double amplitude,
+                         uint64_t settle, uint64_t dwell, uint64_t ramp, uint64_t gap, uint64_t start_index) {
+    return add_stepped_sine(g, channel_mask, freqs, nullptr, dwell, n, amplitude, settle, ramp, gap, start_index);
+}
+
+int gen_add_stepped_sine_dwells(Generator* g, uint32_t channel_mask, const double* freqs, const uint64_t* dwells,
+                                uint32_t n, double amplitude, uint64_t settle, uint64_t ramp, uint64_t gap,
+                                uint64_t start_index) {
+    if (dwells == nullptr) return -1;
+    return add_stepped_sine(g, channel_mask, freqs, dwells, 0, n, amplitude, settle, ramp, gap, start_index);
+}
+
+uint32_t gen_step_at(const StepSchedule* st, uint64_t rel) {
+    const uint64_t* b = st->begin;
+    if (rel >= b[st->n]) return st->n;
+    // the last start at or before rel: begin rises with k, and begin[0] = 0 <= rel
+    return static_cast<uint32_t>(std::upper_bound(b, b + st->n + 1, rel) - b - 1);
 }
 
 int gen_add_pilot(Generator* g, uint32_t channel_mask, double amplitude, uint64_t pilot, uint64_t ramp, uint64_t gap,
@@ -191,17 +217,18 @@ int gen_add_pilot(Generator* g, uint32_t channel_mask, double amplitude, uint64_
     if (pilot < 2 * ramp + 2) return -1;
     Source* s = new_source(g, SRC_STEPPED_SINE, channel_mask, amplitude, start_index, UINT64_MAX, 0);
     if (!s) return -1;
-    s->steps = static_cast<StepSchedule*>(std::calloc(1, sizeof(StepSchedule)));
+    // the schedule and its one start, begin[0] = 0, in one allocation
+    s->steps = static_cast<StepSchedule*>(std::calloc(1, sizeof(StepSchedule) + sizeof(uint64_t)));
     if (!s->steps) return -1;
     StepSchedule* st = s->steps;
     st->n = 0;  // no steps: the renderer finds every frame after the prelude beyond the last step, and plays silence
     st->freq = nullptr;
     st->step = nullptr;
+    st->dwell = nullptr;
+    st->begin = reinterpret_cast<uint64_t*>(st + 1);
     st->settle = ramp;
-    st->dwell = 1;
     st->ramp = ramp;
     st->gap = gap;
-    st->length = st->settle + st->dwell + ramp + gap;  // above 0: the renderer divides by it
     st->pilot = pilot;
     st->prelude = pilot + gap;
     return static_cast<int>(g->n_sources++);
@@ -980,10 +1007,10 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
                     break;
                 }
                 rel -= st->prelude;
-                const uint64_t k = rel / st->length;
+                const uint32_t k = gen_step_at(st, rel);  // the steps may differ in length (plan Section 90)
                 if (k >= st->n) break;
-                uint64_t u = rel - k * st->length;
-                uint64_t down = st->settle + st->dwell;
+                uint64_t u = rel - st->begin[k];
+                uint64_t down = st->settle + st->dwell[k];
                 if (u >= down + st->ramp) break;  // in the gap
                 double e = 1.0;
                 if (st->ramp > 0 && u < st->ramp) e = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(u) / st->ramp);
@@ -1016,9 +1043,9 @@ bool gen_step_info(const Generator* g, int source, uint32_t k, double* freq_hz, 
     const StepSchedule* st = s->steps;
     *freq_hz = st->freq[k];
     *phase_step = st->step[k];
-    *step_start = s->start_index + st->prelude + k * st->length;
+    *step_start = s->start_index + st->prelude + st->begin[k];
     *window_start = *step_start + st->settle;
-    *window_frames = st->dwell;
+    *window_frames = st->dwell[k];
     return true;
 }
 
@@ -1028,7 +1055,7 @@ uint64_t gen_end_index(const Generator* g) {
         const Source* s = &g->src[i];
         uint64_t e;
         if (s->kind == SRC_STEPPED_SINE)
-            e = s->start_index + s->steps->prelude + s->steps->n * s->steps->length;
+            e = s->start_index + s->steps->prelude + s->steps->begin[s->steps->n];
         else if (s->kind == SRC_SWEEP)
             e = s->sweep.period > 0 ? UINT64_MAX : s->start_index + s->sweep.frames;
         else if (s->stop_index == UINT64_MAX)

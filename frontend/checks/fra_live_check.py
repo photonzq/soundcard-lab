@@ -268,8 +268,8 @@ def noise_at(sp, f):
 
 def stepped_checks(res, reply, args, rate, points, low, high, noise):
     print("  result fields: " + ", ".join(f"{k} {res.get(k)}" for k in (
-        "run", "level_dbfs", "settle_ms", "dwell_ms", "offset_frames", "sample_rate", "output", "response",
-        "reference", "normalized", "filtered")))
+        "run", "level_dbfs", "settle_ms", "dwell_ms", "dwell_max_ms", "offset_frames", "sample_rate", "output",
+        "response", "reference", "normalized", "filtered")))
     check("stepped: result's run is the reply's", res.get("run", -1), reply.get("run", -2), 0)
     check("stepped: result's level (dBFS)", res.get("level_dbfs", math.nan), args.dbfs, 1e-6)
     check("stepped: result's sample rate (Hz), the input's", res.get("sample_rate", 0), rate, 0)
@@ -279,6 +279,12 @@ def stepped_checks(res, reply, args, rate, points, low, high, noise):
           float(res.get("normalized") is False and res.get("filtered") is False), 1.0, 0)
     check("stepped: result's settle (ms)", res.get("settle_ms", math.nan), 70.0, 1e-3)
     check_at_least("stepped: result's dwell (ms, the minimum asked for or longer)", res.get("dwell_ms", 0.0), 240.0 - 1e-3)
+    # Each point dwells max(minimum, 16 periods of its own frequency), framework_plan.md Eq. 335: the shortest at the
+    # highest frequency, the longest at the lowest; one frame of rounding allowed.
+    check("stepped: shortest point's dwell, max(240 ms, 16 periods at the highest frequency) (ms, Eq. 335)",
+          res.get("dwell_ms", math.nan), max(240.0, 16000.0 / high), 1000.0 / rate)
+    check("stepped: longest point's dwell, max(240 ms, 16 periods at the lowest frequency) (ms, Eq. 335)",
+          res.get("dwell_max_ms", math.nan), max(240.0, 16000.0 / low), 1000.0 / rate)
     rows = res.get("rows") or []
     check_at_least("stepped: rows in the result (frequency, gain, phase, H2 gain, H2 phase, coherence, ...)",
                    len(rows), 6)

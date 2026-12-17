@@ -624,6 +624,32 @@ int main() {
         }
     }
 
+    // step_dwell_s (framework_plan.md, Section 90, Eq. 338): the longer of the Dwell and 16 periods of the step's
+    // lowest tone; a twin tone's references use the tone locked to its bin (at most 1 Hz from the method's)
+    {
+        const double fs = 48000.0;
+        const int64_t per = sweep_twin_period(fs);
+        const auto locked = [&](double f) { return sweep_bin_lock(f, fs, per); };
+        check_num("step_dwell_s: a tone at 1 kHz, Dwell 0.5 s, dwells the Dwell (s)",
+                  sweep_step_dwell_s(STIM_TONE, 0.5, 1000.0, fs), 0.5, 0.0);
+        check_num("step_dwell_s: a tone at 20 Hz, Dwell 0.5 s, dwells 16 periods (s)",
+                  sweep_step_dwell_s(STIM_TONE, 0.5, 20.0, fs), 0.8, 1e-15);
+        check_num("step_dwell_s: a tone at 5 Hz, Dwell 0.5 s (refused before, 2.5 periods), dwells 16 periods (s)",
+                  sweep_step_dwell_s(STIM_TONE, 0.5, 5.0, fs), 3.2, 1e-15);
+        check_num("step_dwell_s: SMPTE at 1 kHz, Dwell 0.1 s, dwells 16 periods of its 60 Hz tone (s)",
+                  sweep_step_dwell_s(STIM_SMPTE, 0.1, 1000.0, fs), 16.0 / locked(60.0), 1e-15);
+        check_num("step_dwell_s: SMPTE swept at 30 Hz, below its 60 Hz tone, dwells 16 periods of 30 Hz (s)",
+                  sweep_step_dwell_s(STIM_SMPTE, 0.1, 30.0, fs), 16.0 / locked(30.0), 1e-15);
+        check_num("step_dwell_s: DIN at 8 kHz, Dwell 0.1 s, dwells the Dwell (16 periods of 250 Hz: 64 ms) (s)",
+                  sweep_step_dwell_s(STIM_DIN, 0.1, 8000.0, fs), 0.1, 0.0);
+        check_num("step_dwell_s: DIN at 8 kHz, Dwell 0.05 s, dwells 16 periods of its 250 Hz tone (s)",
+                  sweep_step_dwell_s(STIM_DIN, 0.05, 8000.0, fs), 16.0 / locked(250.0), 1e-15);
+        check_num("step_dwell_s: AES17 at 1 kHz, Dwell 0.1 s, dwells 16 periods of its 41 Hz tone (s)",
+                  sweep_step_dwell_s(STIM_AES17, 0.1, 1000.0, fs), 16.0 / locked(41.0), 1e-15);
+        check_num("step_dwell_s: CCIF at 20 Hz (20 Hz and 1020 Hz), Dwell 0.5 s, dwells 16 periods of 20 Hz (s)",
+                  sweep_step_dwell_s(STIM_CCIF, 0.5, 20.0, fs), 16.0 / locked(20.0), 1e-15);
+    }
+
     // harmonics_iarg & harmonics_rows
     {
         yyjson_val* jh = yyjson_obj_get(root, "harmonics");

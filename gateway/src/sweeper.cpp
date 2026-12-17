@@ -499,11 +499,8 @@ bool parse_plan(const Msg* m, SweepPlan* plan, std::string* err) {
             nt = 2;
         }
         bool ok_band = true;
-        double min_t = tones[0];
-        for (int ti = 0; ti < nt; ++ti) {
+        for (int ti = 0; ti < nt; ++ti)
             if (!(plan->f_lo < tones[ti] && tones[ti] < top)) ok_band = false;
-            if (tones[ti] < min_t) min_t = tones[ti];
-        }
         if (!ok_band) {
             const std::string what =
                 plan->stimulus == STIM_TONE
@@ -512,10 +509,7 @@ bool parse_plan(const Msg* m, SweepPlan* plan, std::string* err) {
             *err = what + " must lie from " + sweep_fmt_g(plan->f_lo) + " to " + sweep_fmt_g(top) + " Hz";
             return false;
         }
-        if (plan->dwell_s * min_t < 4.0) {
-            *err = "the dwell must hold at least 4 periods of " + sweep_fmt_g(min_t) + " Hz";
-            return false;
-        }
+        // no floor on the dwell's periods: each step dwells at least 16 periods of its lowest tone (step_dwell_frames)
     }
 
     // Snapshot the 14 requested fields so sweep_result.settings matches Python's dict(plan["requested"]).
@@ -1031,10 +1025,18 @@ bool await_change(const SweepPlan& plan, bool had, uint64_t before, uint64_t* ch
 
 // ---- runner task ---------------------------------------------------------------------------------------------------
 
+// A step's dwell in frames (framework_plan.md, Section 90, Eq. 338): the longer of the Dwell and 16 periods of the
+// step's lowest tone (sweep_step_dwell_s).
+static int64_t step_dwell_frames(const SweepPlan& plan, double f) {
+    const double seconds = sweep_step_dwell_s(plan.stimulus, plan.dwell_s, f, plan.sample_rate);
+    return static_cast<int64_t>(round_half_even(seconds * plan.sample_rate));
+}
+
 void run_sweep(SweepPlan plan) {
     const double fs = plan.sample_rate;
     const int64_t settle_n = static_cast<int64_t>(round_half_even(plan.settle_s * fs));
-    const int64_t dwell_n = static_cast<int64_t>(round_half_even(plan.dwell_s * fs));
+    int64_t longest_n = 0;  // the longest step's dwell, which the input ring must hold
+    for (const SweepStep& s : plan.steps) longest_n = std::max(longest_n, step_dwell_frames(plan, s.freq_hz));
     const bool level_kind = plan.order == "levels_inner" && plan.levels.size() > 1;
     const bool is_tone0 = g_slot == "tone0";
     const SavedStimulus saved = save_stimulus(is_tone0);
@@ -1087,9 +1089,9 @@ void run_sweep(SweepPlan plan) {
         }
     }
 
-    // the dwell's one bound: it must fit in the input ring the sweep reads (plan Section 57)
+    // the dwell's one bound: the longest step's must fit in the input ring the sweep reads (plan Sections 57 and 90)
     if (rings_ok && raw != nullptr &&
-        static_cast<uint64_t>(dwell_n) + raw->v.hdr->largest_write_frames > raw->v.ring.capacity) {
+        static_cast<uint64_t>(longest_n) + raw->v.hdr->largest_write_frames > raw->v.ring.capacity) {
         rings_ok = false;
         message = "The sweep failed: the dwell is longer than the input ring (" +
                   sweep_fmt_g(static_cast<double>(raw->v.ring.capacity) / fs) + " s).";
@@ -1157,6 +1159,7 @@ void run_sweep(SweepPlan plan) {
                 }
                 first = static_cast<uint64_t>(std::max<int64_t>(at, 0)) + static_cast<uint64_t>(settle_n);
             }
+            const int64_t dwell_n = step_dwell_frames(plan, st.freq_hz);  // this step's own (Eq. 338)
             const uint64_t end = first + static_cast<uint64_t>(dwell_n);
             const double deadline = now_seconds() + 3.0 * static_cast<double>(settle_n + dwell_n) / fs + 2.0;
             while (g_cancel_reason.empty() && ring_write_count(raw, flt, want_filtered) < end &&

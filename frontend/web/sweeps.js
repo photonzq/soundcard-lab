@@ -183,13 +183,29 @@ function startMessage() {
     };
 }
 
-// The steps' count and the time they take: settle, dwell and about 40 ms of command per step (plan, Eq. 106).
+// The lowest tone a step at frequency f plays: f, or of a twin tone's pair the lower, 60, 250 and 41 Hz for SMPTE, DIN
+// and AES17 and f for CCIF, as the gateway's sweep_twin_tones (Section 26.3).
+const TWIN_LOW_HZ = {smpte: 60, din: 250, aes17: 41};
+const lowestTone = f => Math.min(TWIN_LOW_HZ[$("sw-stimulus").value] ?? f, f);  // the lower of the pair, as the gateway
+
+// The steps' frequencies, as the gateway spaces them: one, or nf evenly on a logarithmic axis with both ends.
+function stepFrequencies(nf) {
+    const a = num("sw-fstart");
+    if (nf === 1) return [a];
+    const b = num("sw-fstop");
+    return Array.from({length: nf}, (_, k) => a * Math.pow(b / a, k / (nf - 1)));
+}
+
+// The steps' count and the time they take (plan, Eq. 339): settle, each step's dwell, the longer of Dwell and 16
+// periods of its lowest tone (Eq. 338), and about 40 ms of command per step; every level plays every frequency.
 function stepsLine() {
     const nl = levelCount(), nf = freqCount();
     const line = $("sw-steps");
     if (nl === null || nf === null) { put(line, "textContent", ""); put(line, "title", ""); return; }
     const n = nl * nf;
-    const s = n * (num("sw-settle") + num("sw-dwell") + 40) / 1000;
+    const settle = num("sw-settle"), dwell = num("sw-dwell");
+    const perLevel = stepFrequencies(nf).reduce((t, f) => t + settle + Math.max(dwell, 16000 / lowestTone(f)) + 40, 0);
+    const s = nl * perLevel / 1000;
     const t = s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(1)} min`;
     const text = `${nl} level${nl > 1 ? "s" : ""} × ${nf} frequenc${nf > 1 ? "ies" : "y"}: ${n} steps, about ${t}`;
     put(line, "textContent", text);

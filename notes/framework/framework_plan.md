@@ -11125,7 +11125,7 @@ only check against a frame count overflowing 64 bits, a bound of $10^9$ s stays.
 | Where | Setting | Was | Now | Bound kept |
 |---|---|---|---|---|
 | FRA, Impedance | Stepped-sine settle | 10 to 2000 ms | 5 ms or more | the 5 ms ramp a step's settle holds |
-| FRA, Impedance | Minimum dwell | 50 to 2000 ms | above 0 | the input ring (16 periods of the start frequency included) |
+| FRA, Impedance | Minimum dwell | 50 to 2000 ms | above 0 | the input ring (16 periods of the lowest point's frequency included; each point's own dwell, Section 90) |
 | FRA | Start frequency | 10 Hz or more | above 0 Hz | Nyquist for the stop |
 | FRA | Stop above start | 10 Hz above (sweeps, external) | above | — |
 | FRA, Impedance | Stimulus | −75 dBFS or more | any finite level | the level limit, full scale |
@@ -17445,3 +17445,209 @@ by headless Edge from the page's markup and style sheets, the line's text as `we
 - `build.ps1 -RunChecks`: the 8 engine diagnostics, the 32 gateway check programs (`sweep_check` 210 checks, `fra_check`
   171) and the 27 page checks pass, with no compiler warning.
 - Not tried live: a sweep with the engine on a device, and the pages in a browser; the Linux build.
+
+## 90. The dwell worked out for each point
+
+The stepped sine of the FRA and Impedance pages gave every point of a run the same dwell, the Minimum dwell or 16
+periods of the run's lowest frequency, whichever is longer. A run that starts at a low frequency therefore dwelt as long
+at its highest points as at its lowest: from 1 Hz, 16 s at every point, 10 kHz included, where 240 ms would have held
+2400 periods. The user asked first for an upper limit on the dwell, then, on seeing the rule, for the rule to be worked
+out for each frequency point instead of once per run, with the result line showing a range where the dwell varies with
+frequency, and for the Sweeps page to follow the same rule. This section is the design; Section 90.5 gives what was
+built and Section 90.6 the checks.
+
+### 90.1 What the user chose
+
+- **The FRA's stepped sine:** each point dwells the longer of the Minimum dwell and 16 periods of its own frequency
+  (Eq. 335), not of the run's lowest. The 1 kHz point a normalized run adds is a point like any other. No upper limit:
+  the per-point rule removes what made one necessary.
+- **The display:** the result line above the plots gives "240 ms/point" as before where every point has the same dwell,
+  and the range, "240–16000 ms/point", where it varies.
+- **The Sweeps page:** the same rule with the same 16 periods (the user chose 16 over the sweeper's own floor of 4),
+  for each step's lowest tone (Eq. 338); its Dwell (ms) becomes a minimum, and the sweeper no longer refuses a dwell of
+  fewer than 4 periods of the lowest tone, since no step can then have fewer than 16.
+- The Impedance page sends the same command (code 70) as the FRA page, so its runs take the per-point rule too.
+- The work is done in the repository's own checkout (the user's choice for this change).
+
+### 90.2 The rule, and the run's time
+
+With $T_\mathrm{min}$ the Minimum dwell and $f_k$ the frequency of step $k$ (Hz), step $k$ dwells
+
+$$
+T_k = \max\!\left(T_\mathrm{min},\ \frac{16}{f_k}\right). \tag{335}
+$$
+
+A run of $N$ steps lasts, with $T_\mathrm{pre}$ the prelude (the 0.35 s noise pilot and the 0.10 s of silence after
+it, or the silence alone with a delay kept, Section 89), $T_s$ the Settle time, $T_r = 5$ ms the ramp down and
+$T_g = 20$ ms the gap after it (`engine/src/fra_run.cpp`, `prepare_steps`),
+
+$$
+T_\mathrm{run} = T_\mathrm{pre} + \sum_{k=1}^{N} \left(T_s + T_k + T_r + T_g\right). \tag{336}
+$$
+
+The rule before gave every step the dwell of the lowest frequency, $f_\mathrm{min} = \min_k f_k$:
+
+$$
+T_\mathrm{run,\,before} = T_\mathrm{pre} + N \left(T_s + \max\!\left(T_\mathrm{min},\ \frac{16}{f_\mathrm{min}}\right)
++ T_r + T_g\right). \tag{337}
+$$
+
+A run whose lowest frequency is at least $16/T_\mathrm{min}$ is unchanged: with the page's $T_\mathrm{min} = 240$ ms,
+$16/0.240\ \mathrm{s} = 66.7$ Hz, so the page's default run from 100 Hz to 10 kHz keeps 240 ms at every point.
+
+**Example.** A run from 1 Hz to 10 kHz with 20 points, normalized at 1 kHz, which 20 log-spaced points miss, so that
+$N = 21$, with $T_s = 70$ ms, $T_\mathrm{min} = 240$ ms and $T_\mathrm{pre} = 0.45$ s. Each step's fixed part is
+$T_s + T_r + T_g = 70 + 5 + 20 = 95$ ms. Before, Eq. 337 with $f_\mathrm{min} = 1$ Hz:
+
+$$
+T_\mathrm{run,\,before} = 0.45\ \mathrm{s} + 21 \times (0.095\ \mathrm{s} + 16\ \mathrm{s}) = 338.4\ \mathrm{s}.
+$$
+
+Now, Eq. 335 gives 16 s at 1 Hz, 9.85 s at 1.62 Hz, 6.07 s at 2.64 Hz and so on down to 331 ms at 48.3 Hz, and 240 ms
+at the 12 steps from 78.5 Hz up (Figure 234); the dwells add up to 44.00 s, and Eq. 336 gives
+
+$$
+T_\mathrm{run} = 0.45\ \mathrm{s} + 21 \times 0.095\ \mathrm{s} + 44.00\ \mathrm{s} = 46.4\ \mathrm{s},
+$$
+
+about a seventh of the time before. (The numbers are printed by `scripts_archive/fig_fra_dwell.py`.)
+
+![Figure 234](figures/framework_fra_dwell.png)
+
+*Figure 234. Each step's dwell against its frequency for the example's run from 1 Hz to 10 kHz (20 points and the
+1 kHz point, Minimum dwell 240 ms): before, one dwell of 16 periods of 1 Hz for the whole run (Eq. 337, dashed); now,
+each step the longer of 240 ms and 16 of its own periods (Eq. 335). From `scripts_archive/fig_fra_dwell.py`.*
+
+**What a shorter dwell costs.** A point's estimate averages over its dwell, so its noise bandwidth is inversely
+proportional to $T_k$ (Section 45: $1.5 f_s/W$ for a window of $W$ frames) and its SNR (Eq. 157) proportional to $T_k$.
+A point that dwelt $T_\mathrm{before}$ under the old rule and $T_k$ under the new one has its SNR changed by
+$10 \log_{10}(T_k/T_\mathrm{before})$ dB: in the example, $10 \log_{10}(0.240/16) = -18.2$ dB at the 12 points of
+240 ms. Those points are measured as precisely as the Minimum dwell asks, as they would be in a run that starts above
+66.7 Hz; a user who wants them quieter raises the Minimum dwell. Every point keeps at least 16 periods, so the SNR's
+segments (Section 45: $M = \min(16, \max(4, \lfloor c/4 \rfloor))$ for $c$ cycles) keep at least 4 of 4 cycles each,
+as at the lowest point before.
+
+### 90.3 The Sweeps page
+
+The sweeper (`gateway/src/sweeper.cpp`) measured every step over the Dwell as set and refused a dwell of fewer than 4
+periods of the lowest tone. Now step $k$ dwells
+
+$$
+T_k = \max\!\left(T_\mathrm{dwell},\ \frac{16}{f_{\mathrm{low},k}}\right), \tag{338}
+$$
+
+with $f_{\mathrm{low},k}$ the lowest tone of step $k$: the tone itself, or of a twin tone the lower of the pair: for
+SMPTE, DIN and AES17 the method's own tone, 60, 250 and 41 Hz, or the frequency swept where that is lower, and for
+CCIF, whose pair is $f$ and $f + 1$ kHz, the frequency swept (`sweep_twin_tones`, Table 66). The page's line of the steps' count and time takes
+the same rule; with $T_c = 40$ ms of command per step (Eq. 106),
+
+$$
+T_\mathrm{sweep} \approx \sum_{k=1}^{N} \left(T_s + T_k + T_c\right), \tag{339}
+$$
+
+which is Eq. 106's $N\,(T_c + T_s + T_d)$ where every $T_k$ equals the Dwell. **Example:** a tone swept from 20 Hz to
+20 kHz at 3 points per decade (10 frequencies) at one level, Settle 300 ms, Dwell 500 ms: before,
+$10 \times (0.3 + 0.5 + 0.04)\ \mathrm{s} = 8.40$ s, the 20 Hz step holding 10 periods; now the 20 Hz step dwells
+$16/20\ \mathrm{Hz} = 0.8$ s and the nine others 500 ms, $8.70$ s in all. A tone at 5 Hz with Dwell 500 ms, 2.5
+periods, was refused; it now dwells 3.2 s.
+
+### 90.4 Where the change lands
+
+*Table 212. The parts the per-point dwell changes.*
+
+| Part | Before | Now |
+|---|---|---|
+| Engine, stepped sine (`generator.h`, `generator.cpp`) | One `dwell` and one step `length` for the schedule; step $k$ starts at $k \cdot$ length | A dwell per step and each step's start, so that steps may differ in length; `gen_add_stepped_sine` keeps its one-dwell form and gains a form with a dwell per step |
+| Engine, FRA run (`fra_run.cpp`) | One dwell, Eq. 337's | Eq. 335 per step; each step's window read over its own dwell; the input ring must hold the longest |
+| Results layout | `FraResultInfo.dwell_s`, version 9 | `dwell_s` the shortest dwell and `dwell_max_s` the longest, version 10 |
+| Gateway, FRA (`fra.cpp`) | `fra_result`'s `dwell_ms` | `dwell_ms` the shortest and `dwell_max_ms` the longest |
+| Gateway, sweeper (`sweeper.cpp`, `sweep_calc.cpp`) | The Dwell at every step; under 4 periods refused | Eq. 338 per step (`sweep_step_dwell_s`); the refusal removed; the input ring must hold the longest |
+| FRA page (`fra.js`) | "240 ms/point" | the range where the dwell varies |
+| Sweeps page (`sweeps.js`) | Eq. 106 | Eq. 339, each step's lowest tone as the gateway takes it |
+| Information tips (FRA, Impedance, Sweeps) | 16 periods of the lowest frequency played (of Start (Hz) on the Impedance page); the Sweeps tip names the 4-period refusal | 16 periods of the step's own frequency, or of its lowest tone |
+
+### 90.5 What was built
+
+**The engine.** The stepped sine's schedule (`StepSchedule`, `engine/src/generator.h`) holds, beside each step's
+frequency and phase step, the step's own dwell and its start: step $k$ starts `begin[k]` frames after the prelude, with
+`begin[k+1] = begin[k] + settle + dwell[k] + ramp + gap`, and `begin[n]` is the end of the last gap. The one step
+length and the one dwell of the schedule are gone. `gen_add_stepped_sine_dwells` adds a schedule with a dwell per step;
+`gen_add_stepped_sine` keeps its form and gives every step the same dwell. The renderer finds the step of a frame by a
+binary search over `begin` (`gen_step_at`), and a source's end (`gen_end_index`, `gen_commands.cpp`) is `begin[n]`
+after the prelude. The FRA run (`engine/src/fra_run.cpp`, `prepare_steps`) works out each step's dwell by Eq. 335
+(`fra_step_dwell_s`, `engine/src/fra_run.h`), the 1 kHz point of a normalized run included. It refuses a run whose
+longest dwell, the lowest frequency's, does not fit in the input ring ("Dwell too long for the buffers."), and it reads
+each step's window at `prelude + begin[k]` over that step's own dwell, for the fit, the coherence's segments and the
+SNR. The result's `FraResultInfo` gives the shortest dwell as `dwell_s` and the longest as the new `dwell_max_s`, at
+its byte 80 (88 bytes in all, within the 104 from byte 152 of the buffer header); the results layout's version is 10
+(`engine/src/results_layout.h`, `frontend/scm_client/layout.py`).
+
+**The gateway.** `fra_result` carries `dwell_ms`, the shortest step's dwell, and `dwell_max_ms`, the longest
+(`gateway/src/fra.cpp`); an info whose `dwell_max_s` is below `dwell_s` gives `dwell_s` for both. The sweeper
+(`gateway/src/sweeper.cpp`) dwells each step by Eq. 338 through `sweep_step_dwell_s` (`gateway/src/sweep_calc.cpp`),
+which takes the lower of the two tones `sweep_twin_tones` gives, each locked to the multitone's bins (60 Hz becomes
+60.06 Hz at 48 kHz). For SMPTE, DIN and AES17 the lower tone is the method's own unless the frequency swept lies below
+it. The refusal of a dwell of fewer than 4 periods is gone, and the input ring must hold the longest step.
+
+**The pages.** The FRA page's result line gives the dwell through `dwellText` (`frontend/web/fra.js`): "240 ms/point"
+where the shortest and the longest dwell round to the same millisecond, and "240–1600 ms/point" where they do not; a
+result stored before, without `dwell_max_ms`, gives its one value. The Impedance page starts its runs with the same
+command (code 70), so its steps dwell by the same rule; it shows no dwell. The Sweeps page's steps line adds each
+step's own dwell by Eq. 339 (`stepsLine`, `frontend/web/sweeps.js`), over the frequencies spaced as the gateway spaces
+them (`stepFrequencies`), with each step's lowest tone as the gateway takes it (`lowestTone`: the tone, or the lower of
+the method's tone and the frequency swept), but without the bins' locking, which moves a tone by at most 1 Hz. Five
+information tips described the rule before: the FRA page's Magnitude, Coherence and SNR, the Impedance page's At the
+cursor, and the Sweeps page's Sweep. They now give the step's own frequency, or its lowest tone, and the Sweeps tip no
+longer names the four-period refusal (`frontend_edits/info_tips_texts_*.py`, written with `info_tips_apply.py`).
+
+**interfaces.md.** Section 8's table gives `fra_result`'s `dwell_ms` and `dwell_max_ms`; Section 10's results header
+gives layout version 10; Section 12's generator table gives a dwell per step; Section 13 gives the dwell per point and
+`FraResultInfo`'s `dwell_max_s`; Section 26.3 gives the sweeper's dwell per step without the four-period refusal, and
+Section 26.4 the Sweeps page's line by Eqs. 338 and 339.
+
+### 90.6 Checks
+
+- `engine/diagnostics/core_checks.cpp`, "generator": a stepped sine with dwells of 9600, 2400 and 4800 frames, settle
+  2400, ramp 240 and gap 480 frames, starting at frame 1000. Each step starts where the lengths before it put it, and
+  each window is as long as its own dwell, to 0 frames. The amplitude in each window is right within
+  $2.4 \times 10^{-9}$ and the phase within $1.3 \times 10^{-13}$ rad, the gaps are silent, and the source ends at
+  frame 27160. `gen_step_at` puts the last frame of step 1 in step 1, the first frame of step 2 in step 2, and the
+  frame after the last step past it. All 272 checks pass.
+- `engine/diagnostics/dsp_checks.cpp`: Eq. 335 gives 1.6 s at 10 Hz, 0.24 s at $16/0.24 = 66.67$ Hz and 0.24 s at
+  10 kHz for a minimum of 0.24 s. "FRA dwell per point" plays a whole run through the loop of Section 89.6 (gain 0.5,
+  a delay of 137 frames, no noise), from 20 Hz to 2 kHz in 5 points with a minimum dwell of 240 ms: 20 Hz dwells
+  0.8 s, 63.2 Hz 16 of its periods (12143 frames, 0.253 s), and 200 Hz, 632 Hz and 2 kHz the minimum. Every point is
+  measured at $20\log_{10} 0.5$ dB within $7.1 \times 10^{-8}$ dB and at 0° within $8.7 \times 10^{-9}$°, so each
+  window was read where its own tone played. The result gives 0.24 s and 0.8 s. The last step's tone plays at its full
+  $-20$ dBFS (peak 0.1000) just before its ramp, and the output is silent from the ramp's end through the last gap,
+  which ends 129503 frames (2.70 s) after the run's start, and 0.1 s beyond; under the rule before, 0.8 s at every
+  point, the run would last until frame 236400. All 750 checks pass.
+- `gateway/checks/fra_check.cpp`: a complete result whose info leaves `dwell_max_s` 0 gives `dwell_ms` and
+  `dwell_max_ms` 240; a windowed run whose info gives 0.24 s and 1.6 s gives 240 and 1600, read from the complete
+  table. Partial results go out at most about every $2.5 \times 10^{-4}$ s per column held (`fra.cpp`), so the message
+  read just after a window may still be the one before it: the existing check "windows: the first window's 3 columns
+  held" passed on the earlier complete result's 3 columns, a run whose table also has 3 columns, and so does not show
+  that the window was sent. It is left as it was. 175 checks pass.
+- `gateway/checks/sweep_check.cpp`, `sweep_step_dwell_s`: a tone at 1 kHz with a Dwell of 0.5 s dwells 0.5 s, at
+  20 Hz 0.8 s, and at 5 Hz, refused before at 2.5 periods, 3.2 s. SMPTE at 1 kHz with 0.1 s dwells 16 periods of its
+  60 Hz tone locked to its bin (0.2664 s), and SMPTE swept at 30 Hz 16 periods of 30 Hz (0.5328 s). DIN at 8 kHz
+  dwells 0.1 s with a Dwell of 0.1 s (16 periods of 250 Hz are 64 ms) and 16 periods of 250 Hz (0.0641 s) with 0.05 s.
+  AES17 at 1 kHz dwells 16 periods of 41 Hz (0.3901 s), and CCIF at 20 Hz 16 periods of 20 Hz (0.8091 s), each
+  against 16 over the tone locked to its bin to $10^{-15}$ s. 219 checks pass.
+- `frontend/checks/fra_page_check.js`: the result line of a run whose steps dwelt alike reads "240 ms/point";
+  `dwellText` gives "240–1600 ms/point" for 240 and 1600, one value for 240 and 240.2, and one value for a result
+  without `dwell_max_ms`. The range is checked through the function itself, since a further run delivered in the check
+  entered the history that later checks rely on (FRA-9 then failed). 300 checks pass.
+- `frontend/checks/sweeps_page_check.js`: with 31 levels, Settle 300 ms and Dwell 500 ms, a tone from 10 Hz to 1 kHz
+  at 1 point per decade (10 Hz, 100 Hz, 1 kHz) reads "about 1.9 min", $31 \times (3 \times 0.34 + 1.6 + 0.5 + 0.5)
+  = 112.2$ s; SMPTE over the same frequencies reads the same, its 10 Hz step's lowest tone being 10 Hz, where 60 Hz
+  would give 0.5 s and about 78 s. 172 checks pass.
+- `frontend/checks/fra_live_check.py` gains two checks: the shortest point's dwell against Eq. 335 at the highest
+  frequency and the longest against Eq. 335 at the lowest, to one frame. It needs the sound card and was not run.
+- `build.ps1 -Checks -RunChecks`: the 8 engine diagnostics, the 32 gateway check programs and the 27 page checks pass,
+  with no compiler warning; `frontend/checks/layout_check.py` makes 253 comparisons with no problem, the results
+  version 10 in both.
+- Each edit script in `scripts_archive/fra_dwell/`, run in order on the committed files, gives the working files byte
+  for byte, line endings aside.
+- Not tried live: an FRA, Impedance or Sweeps run with the engine on a device, the pages in a browser, and the Linux
+  build.

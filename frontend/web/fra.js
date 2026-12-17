@@ -348,6 +348,14 @@ function periodicRunSeconds(periods = Number(el("repeats").value), lead = 1) {
     return (periods + lead) * n / rate;
 }
 
+// The dwell on the result line: one value where every step dwelt the same, the range where the steps dwelt by their
+// own frequencies, dwell_ms the shortest and dwell_max_ms the longest (framework_plan.md, Section 90). A result without
+// dwell_max_ms (stored before) gives its one value.
+function dwellText(data) {
+    const lo = Math.round(data.dwell_ms), hi = Math.round(data.dwell_max_ms ?? data.dwell_ms);
+    return hi > lo ? `${lo}–${hi} ms/point` : `${lo} ms/point`;
+}
+
 function durationText(s) {
     if (s >= 3600) return (s / 3600).toFixed(1) + " h";
     if (s >= 59.95) { const r = Math.round(s); return Math.floor(r / 60) + " min " + (r % 60) + " s"; }
@@ -694,7 +702,7 @@ function displayResult() {
             external ? "trigger phase reference" : "stimulus phase reference";
         const excitation = swept ? el("excitation").querySelector('option[value="' + (data.excitation ?? 0) + '"]').textContent : "";
         const duration = swept ? excitation + (external ? "" : " · " + data.sweep_s.toFixed(2) + " s") + " · " +
-            (data.at_peak ? "peak phase reference" : reference) : data.dwell_ms.toFixed(0) + " ms/point";
+            (data.at_peak ? "peak phase reference" : reference) : dwellText(data);
         const sine = !swept || data.excitation === 0 || data.excitation === 1;  // a level of a sine converts (Eq. 76)
         const levelStr = Number.isFinite(data.level_dbfs) ? data.level_dbfs.toFixed(2) : data.level_dbfs;
         // a periodic stimulus: its rms (re a full-scale sine's, which converts as a sine's level does) and its peak,

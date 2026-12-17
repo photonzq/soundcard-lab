@@ -73,7 +73,7 @@ TIPS["impedance.html", "imp-coherence-help"] = r"""A click on a plot pins the cu
 releases it. The table gives the corrected impedance $Z=R_s+jX_s$ at the cursor's test frequency $f$ in every
 representation, the coherence $\gamma^2$ and the point's flags. The magnitude-squared coherence $\gamma^2$ at each test
 frequency comes from the stepped sine. The step's measuring window, which starts Settle (ms) after the step and lasts
-Minimum dwell (ms) or 16 periods of Start (Hz), whichever is longer, is cut into $M=4$ equal segments. In segment $m$
+Minimum dwell (ms) or 16 periods of the step's own frequency, whichever is longer, is cut into $M=4$ equal segments. In segment $m$
 the engine fits each input, with Hann weights, to $A\sin(\varphi(n)+\theta)$, with $n$ the sample and $\varphi(n)$ the
 exact phase of the test tone, and takes the complex amplitude $Ae^{i\theta}$ (FS): $X_m$ for U1 input, the driven
 end, as the reference, and $Y_m$ for U2 input, the node between R and the device. From the sums over the segments

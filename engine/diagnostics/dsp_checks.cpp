@@ -3362,7 +3362,7 @@ static void check_gen_filter_exact() {
         const char* why = gf_prepare(F, &s, 480);
         check("stepped sine: built with the filter (1 = yes)", why == nullptr && s.gf.steps != nullptr, 1, 0);
         const StepSchedule st = *s.steps;
-        const std::vector<float> out = render(&g, static_cast<uint32_t>(st.prelude + st.n * st.length));
+        const std::vector<float> out = render(&g, static_cast<uint32_t>(st.prelude + st.begin[st.n]));
         double eo = 0.0, ed = 0.0;
         for (uint32_t k = 0; k < st.n; ++k) {
             double fk;
@@ -4179,6 +4179,13 @@ static void check_fra_replies() {
     c = stepped; c.points = 4294967295; add("4294967295 points", c, "Too many points for the range.");
     c = stepped; c.settle_s = 0.004; add("settle 4 ms, under the 5 ms ramp", c, "Settle: at least 5 ms.");
     c = stepped; c.dwell_s = 0.0; add("dwell 0 s", c, "Minimum dwell: above 0 ms.");
+    // Each step's dwell (framework_plan.md, Section 90, Eq. 335): 16 periods under 16 / 0.24 s = 66.7 Hz, the minimum
+    // dwell above it.
+    check("Eq. 335: a step at 10 Hz with a minimum of 0.24 s dwells 16 periods (s)", fra_step_dwell_s(0.24, 10.0), 1.6,
+          1e-12);
+    check("Eq. 335: a step at 66.67 Hz dwells the minimum, 16 periods there (s)", fra_step_dwell_s(0.24, 16.0 / 0.24),
+          0.24, 1e-12);
+    check("Eq. 335: a step at 10 kHz dwells the minimum (s)", fra_step_dwell_s(0.24, 10000.0), 0.24, 0);
     c = stepped; c.low_hz = 100.0; c.high_hz = 100.0001; c.points = 100;
     add("100 points between 100 and 100.0001 Hz", c, "Too many points for the range.");
     c = swept; c.tail_s = 0.0; add("sweep: tail 0 s", c, "Decay tail: above 0 s.");
@@ -4515,6 +4522,41 @@ static void check_fra_alignment() {
     check("  its offset (frames)", kept->offset_frames, offset, 0.5);
     check("  its quality (sqrt(b / (1 + b)), scatter 1 / sqrt(144000) = 0.0026)", kept->quality,
           std::sqrt(1e-3 / (1.0 + 1e-3)), 0.008);
+}
+
+// A stepped run whose points dwell differently (framework_plan.md, Section 90, Eq. 335), through the same loop: from
+// 20 Hz to 2 kHz in 5 points with a minimum dwell of 240 ms, so that 20 Hz dwells 16 periods, 0.8 s, 63.2 Hz 16 of its
+// periods, 0.253 s, and 200 Hz, 632 Hz and 2 kHz the minimum. Under the rule before every point dwelt 0.8 s.
+static void check_fra_dwell_per_point() {
+    std::printf("FRA dwell per point: a stepped run from 20 Hz to 2 kHz, each point the longer of 240 ms and 16 of its "
+                "own periods (plan Section 90)\n");
+    const FraSettings cfg = {20.0, 2000.0, -20.0, 0.07, 0.24, 5, 0, 0, -1, false, false, 0.0, 0.0, 0u, 0u, 0.0, 1u};
+    const FraStreamKeys keys = {1, 1, 1, 1};
+    FraLoop loop;
+    FraRun run;
+    uint64_t first = 0;
+    const char* why = loop.stepped(run, cfg, keys, &first);
+    check("dwell per point: started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    check("dwell per point: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    check_alignment_table("dwell per point", run, 0.5);
+    check("dwell per point: the result's shortest dwell, 240 ms at 200 Hz to 2 kHz (s)", run.info.dwell_s, 0.24, 1e-12);
+    check("dwell per point: the result's longest dwell, 16 periods of 20 Hz (s)", run.info.dwell_max_s, 0.8, 1e-12);
+    // The schedule worked out here from Eq. 335 alone: the pilot (0.35 s) and 0.10 s of silence, then per step the
+    // settle (70 ms), the step's own dwell, the 5 ms ramp down and the 20 ms gap, at 48 kHz.
+    const uint64_t prelude = 16800 + 4800, settle = 3360, ramp = 240, gap = 960;
+    uint64_t at = prelude, tone_end = 0;
+    for (int k = 0; k < 5; ++k) {
+        const double f = 20.0 * std::pow(100.0, k / 4.0);
+        const uint64_t dwell = static_cast<uint64_t>(std::llround(std::max(0.24, 16.0 / f) * 48000.0));
+        tone_end = at + settle + dwell;  // the end of this step's window, where its ramp down starts
+        at = tone_end + ramp + gap;
+    }
+    check("dwell per point: the run's length from the dwells (frames; 129503 = 2.70 s, 0.8 s a point before: 236400)",
+          static_cast<double>(at), 129503.0, 0.0);
+    check("dwell per point: the last step's tone at full level just before its ramp (largest |output|; -20 dBFS)",
+          loop.peak(first + tone_end - 480, first + tone_end), 0.1, 0.002);
+    check("dwell per point: silence after the last ramp, through the gap and 0.1 s more (largest |output|)",
+          loop.peak(first + tone_end + ramp, first + at + 4800), 0.0, 0.0);
 }
 
 // The live retune of a fixed oscillator (command 76, LOCKIN_RETUNE; interfaces.md, Section 16.8): the bank's
@@ -4980,6 +5022,7 @@ int main() {
     check_fra_generator_filter();
     check_fra_replies();
     check_fra_alignment();
+    check_fra_dwell_per_point();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

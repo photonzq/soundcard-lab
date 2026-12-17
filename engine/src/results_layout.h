@@ -27,8 +27,9 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // may have any number of points, plan Section 57. Version 7 added slot 10 (the X-Y picture, kind 11) after the others,
 // plan Section 76.7. Version 8 added PersistResultInfo's frames_held, the frames an X-Y picture holds, plan Section
 // 76.9. Version 9 fills frames_held in the scope's pictures too, the traces the picture holds, plan Section 81: a
-// gateway that reads it there must not run with an engine that leaves it 0.
-constexpr uint32_t kResultsLayoutVersion = 9;
+// gateway that reads it there must not run with an engine that leaves it 0. Version 10 gives each step of a stepped
+// sine its own dwell: FraResultInfo's dwell_s is the shortest and dwell_max_s the longest, plan Section 90.
+constexpr uint32_t kResultsLayoutVersion = 10;
 constexpr uint32_t kMaxResultSlots = 11;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
@@ -86,15 +87,16 @@ constexpr uint32_t kImpulseMaxFrames = 524288;
 // RES_RESPONSE metadata at byte 152 of ResultBuffer, followed by the usual float32 rows.
 struct FraResultInfo {
     uint64_t run_id;
-    double level_dbfs, settle_s, dwell_s, offset_frames;
+    double level_dbfs, settle_s, dwell_s, offset_frames;  // dwell_s: the shortest step's dwell (plan Section 90)
     uint32_t output_channel, response_channel;
     int32_t reference_channel;  // -1 uses the generated sine
     uint32_t normalized;        // 1: H1 is to be divided by the measured value at 1 kHz, norm_db and norm_deg below
     uint32_t first_column;      // the window's first column of the run's table
     uint32_t columns;           // the table's columns so far (all of them in a complete result)
     double norm_db, norm_deg;   // the 1 kHz value: H1's rows travel un-normalized, the reader subtracts these
+    double dwell_max_s;         // the longest step's dwell (version 10; plan Section 90)
 };
-static_assert(sizeof(FraResultInfo) == 80);  // within the 104 bytes from byte 152 of the buffer header
+static_assert(sizeof(FraResultInfo) == 88);  // within the 104 bytes from byte 152 of the buffer header
 
 struct ImpulseResultInfo {
     uint64_t run_id;

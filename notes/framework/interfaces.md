@@ -499,7 +499,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `fra_reply` | to the page that sent a `fra` `start` or `cancel` | `action`, `ok`, `message` (the engine's reply), `warning` (other signals on the driven outputs, Section 8.5), and after an accepted start `run` and `total` (the steps or stages), else null |
 | `fra_status` | when the measurement's status changes, to pages that show the `fra` view | `run`, `phase` (`idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; a run ends in one of the last three, which the engine keeps until the next start), `done`, `total`, `message`, and `origin` = `"impedance"` for a run the Impedance page started (the FRA page then only
 says that page is measuring, and keeps its own result; ui_audit.md, ACT-1) |
-| `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms`, `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized` (with `norm_db` and `norm_deg` when true: the value at 1 kHz that H1 was divided by, after the filter's and the calibration's corrections, so that H1's gain plus `norm_db` and its phase plus `norm_deg` are the corrected H1 as measured; framework_plan.md, Section 88), `filtered`, `rows` (the rows of Section 13, null where the engine has no value), and `origin` =
+| `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms` (the shortest point's dwell), `dwell_max_ms` (the longest, equal to `dwell_ms` where every point dwelt the same; framework_plan.md, Section 90), `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized` (with `norm_db` and `norm_deg` when true: the value at 1 kHz that H1 was divided by, after the filter's and the calibration's corrections, so that H1's gain plus `norm_db` and its phase plus `norm_deg` are the corrected H1 as measured; framework_plan.md, Section 88), `filtered`, `rows` (the rows of Section 13, null where the engine has no value), and `origin` =
 `"impedance"` for a run the Impedance page started, which the FRA page does not show as its own (ACT-1) |
 | `fra_impulse` | after a swept measurement, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs` (the peak as played), `low_hz`, `high_hz`, `sweep_s` (the length played, Section 13), `tail_s`, `first_frame`, `end_frame`, `peak_frame`, `sample_rate`, `output`, `response`, `reference`, `excitation`, `rms_dbfs` (the rms as played re a full-scale sine's, or null), `periods` (the periods averaged, 0 for a sweep), `level` (`peak` or `rms`, as asked); the samples come from `GET /fra/impulse/{run}` |
 | `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg`, `snr_db` (the SNR in dB on the same frequencies, only when the impulse came with a noise impulse, Section 13) and `revision`; or `error` and `revision` |
@@ -2609,7 +2609,7 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5; version 9 fills it in the scope's pictures too, the traces the picture holds, Section 24.4 and plan Section 81). The current version is 9 |
+| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5; version 9 fills it in the scope's pictures too, the traces the picture holds, Section 24.4 and plan Section 81; version 10 gives each step of the stepped sine its own dwell and adds `FraResultInfo`'s `dwell_max_s`, Section 13 and plan Section 90). The current version is 10 |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
@@ -2802,7 +2802,7 @@ index with raised-cosine ramps, and an optional burst gate (on for a number of f
 | Source | Signal | Settings |
 |---|---|---|
 | Tone | Sine from a 64-bit phase accumulator; a frequency change at a given index keeps the phase continuous | frequency, amplitude, phase |
-| Stepped sine | A schedule of tones, each with settling time, measuring window, ramps and a gap, each starting at phase 0 | frequencies, amplitude, settle, dwell, ramp, gap |
+| Stepped sine | A schedule of tones, each with settling time, measuring window, ramps and a gap, each starting at phase 0; each step's window has a length of its own, and step $k$ starts at the sum of the steps before it (`StepSchedule::begin`) | frequencies, amplitude, settle, a dwell per step (`gen_add_stepped_sine_dwells`; `gen_add_stepped_sine` gives every step the same), ramp, gap |
 | Noise | White, uniform or Gaussian, a function of (seed, index) | rms, seed, Gaussian or uniform |
 | Pink noise | $-3$ dB per octave from $f_s/2^{17}$, Voss-McCartney with rows that are functions of the index | rms, seed |
 | Wave | Band-limited square or pulse (duty = width), triangle (duty = symmetry) or sawtooth; the correcting kernel stops at about $-140$ dB, and the check measures aliases at about $-177$ dB | shape, frequency, amplitude, duty, phase |
@@ -2910,8 +2910,11 @@ Cancel ramps the stimulus down at the next render block; the result so far stays
   measures that anchor even if it lies outside the requested range.
 - **Two channels** takes $X$ from the recorded reference and $Y$ from the recorded response. It demodulates four
   nonoverlapping Hann-weighted windows of each dwell and averages $|X|^2$, $|Y|^2$ and $X^*Y$. It reports
-  $H_1=G_{xy}/G_{xx}$, $H_2=G_{yy}/G_{yx}$ and $\gamma^2=|G_{xy}|^2/(G_{xx}G_{yy})$. The dwell is extended when
-  necessary to cover at least sixteen cycles at the lowest measured frequency.
+  $H_1=G_{xy}/G_{xx}$, $H_2=G_{yy}/G_{yx}$ and $\gamma^2=|G_{xy}|^2/(G_{xx}G_{yy})$.
+- **Dwell per point** (framework_plan.md, Section 90). In both modes each point dwells the minimum dwell asked or
+  sixteen cycles of its own frequency, whichever is longer, $T_k = \max(T_\mathrm{min}, 16/f_k)$; the 1 kHz
+  anchor of a normalized run likewise. The input ring must hold the longest. Before results layout version 10 one
+  dwell served every point, sixteen cycles of the lowest frequency measured when that was the longer.
 
 | Command | Arguments and response |
 |---|---|
@@ -2956,9 +2959,9 @@ $$
 between 0 and 1, and 1 when $Y_m = H X_m$ in every segment. With $M = 4$ the estimate is biased upwards: two unrelated
 signals give $\gamma^2 \approx 1/M = 0.25$ on average. The impedance page's $\gamma^2$ is the same quantity, with input
 U1 as the reference and U2 as the response. Both pages give this definition, with the equations, in an information
-bubble (the FRA page's Coherence panel, the impedance page's table at the cursor). `FraResultInfo` at buffer byte 152 holds the run ID, level, settle, actual dwell, pilot
-offset, channel selections and normalization flag, and since results layout version 6 the window's first column, the
-table's columns so far and the 1 kHz value (`norm_db`, `norm_deg`) that $H_1$ is to be divided by (Section 13.2). The gateway sends `fra_status` and `fra_result` messages only
+bubble (the FRA page's Coherence panel, the impedance page's table at the cursor). `FraResultInfo` at buffer byte 152 holds the run ID, level, settle, the shortest point's dwell
+(`dwell_s`), pilot offset, channel selections and normalization flag, since results layout version 6 the window's first column, the
+table's columns so far and the 1 kHz value (`norm_db`, `norm_deg`) that $H_1$ is to be divided by (Section 13.2), and since version 10 the longest point's dwell (`dwell_max_s`, at its byte 80; 88 bytes in all). The gateway sends `fra_status` and `fra_result` messages only
 to sockets subscribed to the `fra` view and replays the latest result to a new subscriber.
 
 Excitation codes are 0 synchronized logarithmic sweep, 1 linear sweep, 2 periodic white noise, 3 periodic pink
@@ -6189,10 +6192,13 @@ $n = \max(2, \lceil p \log_{10}(f_2/f_1) \rceil + 1)$ of them for $p$ points per
 sweep of level and one level a sweep of frequency, whatever order is asked. A start is refused, with the reason, without an engine or an
 input stream, while a sweep or an FRA measurement runs, when the engine has no harmonics slot, when the output's rate
 differs from the input's, for the filtered input without a filtered stream, for a tone outside the main page's
-measurement band or a twin tone outside $f_\mathrm{lo}$ to $0.49 f_s$, for a dwell of fewer than 4 periods of the
-lowest tone, a settling time below 0 s, a dwell of 0 s, $K$ outside 2 to 10, more than $10^7$ steps (a dwell longer
+measurement band or a twin tone outside $f_\mathrm{lo}$ to $0.49 f_s$, a settling time below 0 s, a dwell of 0 s, $K$ outside 2 to 10, more than $10^7$ steps (a dwell longer
 than the input ring is refused when the run opens it), a reference equal to the response, and for a step beyond an output limit (named), a limit without the output's
-calibration, or a power limit without a load.
+calibration, or a power limit without a load. The Dwell is a minimum: each step dwells it or 16 periods of the step's
+lowest tone, whichever is longer (plan Eq. 338): the tone itself, or the lower of a twin tone's pair (60 Hz for
+SMPTE, 250 Hz for DIN and 41 Hz for AES17, or the frequency swept where that is lower; the frequency swept for CCIF,
+whose pair is $f$ and $f + 1$ kHz). The input ring must hold the longest step. Until plan Section 90 the Dwell held at every step and a dwell of fewer than 4 periods of the lowest tone was
+refused.
 
 Tone 0 plays with code 20 at the step's frequency and peak $10^{L/20}$, phase 0 at output frame 0, on the outputs'
 mask. Two tones play with code 40, kind 9 + 256 × 2 (zero phases, so that the two peaks meet and the pair's peak is
@@ -6268,7 +6274,8 @@ Reference input (None or an input), Input (Raw, Filtered), the levels (dBFS), Fr
 Points per decade), Order ("Levels first", "Frequencies first", shown for a grid), Settle and Dwell (ms), Window,
 Harmonics up to ($K$), the THD+N reading (%), a folding box of the stop rules whose summary names those set, and Units
 (the stop rules and Units are held with the setup while a sweep runs); a line gives the count of steps and their time at
-settle and dwell plus 40 ms each (plan, Eq. 106); Run, Cancel and Save CSV; a progress bar, the gateway's message and
+settle and each step's dwell (plan Eq. 338) plus 40 ms each (plan Eqs. 106 and 339), the frequencies spaced as the
+gateway spaces them; Run, Cancel and Save CSV; a progress bar, the gateway's message and
 its warning. The setup's fields, the inputs excepted, are kept across reloads. Above the plots stand the sweep's line
 (its run, stimulus and inputs, the steps measured and those skipped by stop rules of the total, which with the progress
 bar's steps passed give one count, and the phase), Against (Generator level, Received level, Reference level, Power into

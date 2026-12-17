@@ -224,6 +224,16 @@ double sweep_stimulus_rms(int stimulus, double level_dbfs, double freq_hz, doubl
     return std::sqrt(s / 2.0);
 }
 
+double sweep_step_dwell_s(int stimulus, double dwell_s, double freq_hz, double fs) {
+    double lowest = freq_hz;
+    if (stimulus != STIM_TONE) {
+        double tf[2], ta[2];
+        sweep_twin_tones(stimulus, freq_hz, 0.0, fs, tf, ta);
+        lowest = std::min(tf[0], tf[1]);
+    }
+    return std::max(dwell_s, 16.0 / lowest);
+}
+
 // ---- the harmonics slot --------------------------------------------------------------------------------------------
 
 int64_t sweep_harmonics_iarg(uint32_t mask, int window_code, bool filtered) {
