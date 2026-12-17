@@ -1339,6 +1339,64 @@ static void spot_settling() {
     gw_set_command_hook(nullptr);
 }
 
+// The device's sweep drawn as it measures (impedance_plan.md, Section 9.6): a partial result of the device's run goes
+// out marked partial with its points so far and leaves the stored sweep as it was; a partial result of another run
+// goes nowhere; the complete result replaces the stored sweep, without the mark.
+static void live_sweep() {
+    std::printf("--- 7. The device's sweep drawn as it measures\n");
+    impedance_set_hooks(ImpedanceHooks{phase_stand_in, nullptr});
+    gw_set_command_hook(command_hook);
+    g_phase_now = "idle";
+    auto send = [](const std::string& body) {
+        Msg m;
+        if (msg_parse(body.data(), body.size(), &m)) {
+            m.page = 1;
+            gw_handle("impedance", &m);
+            msg_free(&m);
+        }
+    };
+    // a run left pending by the parts before ends first, as a cancelled one
+    impedance_on_fra_status("{\"type\":\"fra_status\",\"run\":" + std::to_string(g_run_no) +
+                            ",\"phase\":\"cancelled\",\"message\":\"\"}");
+    send(R"({"type":"impedance","action":"settings","u1":0,"u2":1})");
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<std::vector<double>> first = {{50.0, 500.0, 5000.0}, {-6.0206, -6.0206, -6.0206},
+                                                    {0.0, 0.0, 0.0}, {nan, nan, nan}, {nan, nan, nan}, {1.0, 1.0, 1.0}};
+    send(R"({"type":"impedance","action":"measure","role":"device"})");  // a first complete sweep, stored
+    impedance_on_fra_result(g_run_no, first, 0, 1);
+    send(R"({"type":"impedance","action":"measure","role":"device"})");  // the run whose points come as it measures
+    const int64_t run = g_run_no;
+    const std::string stored = impedance_result_text(), before = impedance_partial_text();
+    check_int("a first sweep stored before the run (1 = yes)", stored.empty() ? 0 : 1, 1);
+    // the number of frequencies in a message, -1 when it is not JSON or has none
+    auto f_count = [](const std::string& text) {
+        yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+        yyjson_val* f = doc ? yyjson_obj_get(yyjson_doc_get_root(doc), "f") : nullptr;
+        const int64_t n = f && yyjson_is_arr(f) ? static_cast<int64_t>(yyjson_arr_size(f)) : -1;
+        if (doc) yyjson_doc_free(doc);
+        return n;
+    };
+    // rows as the FRA sends them: frequency, H1 in dB and degrees, rows 3 and 4 unused here, the coherence
+    const std::vector<std::vector<double>> two = {{100.0, 1000.0}, {-6.0206, -6.0206}, {0.0, 0.0}, {nan, nan},
+                                                  {nan, nan}, {1.0, 1.0}};
+    impedance_on_fra_partial(run + 99, two, 0, 1);
+    check_text("a partial result of another run: nothing sent", impedance_partial_text(), before);
+    impedance_on_fra_partial(run, two, 0, 1);
+    const std::string part = impedance_partial_text();
+    check_int("the device run's partial result: sent marked partial (1 = yes)",
+              part.find("\"partial\":true") != std::string::npos ? 1 : 0, 1);
+    check_int("  with its run (1 = yes)", part.find("\"run\":" + std::to_string(run) + ",") != std::string::npos ? 1 : 0, 1);
+    check_int("  and its two points so far (frequencies)", f_count(part), 2);
+    check_text("the stored sweep unchanged by the partial result", impedance_result_text(), stored);
+    const std::vector<std::vector<double>> three = {{100.0, 1000.0, 10000.0}, {-6.0206, -6.0206, -6.0206},
+                                                    {0.0, 0.0, 0.0}, {nan, nan, nan}, {nan, nan, nan}, {1.0, 1.0, 1.0}};
+    impedance_on_fra_result(run, three, 0, 1);
+    const std::string done = impedance_result_text();
+    check_int("the complete result: stored, its three points (frequencies)", f_count(done), 3);
+    check_int("  without the partial mark (1 = none)", done.find("\"partial\"") == std::string::npos ? 1 : 0, 1);
+    gw_set_command_hook(nullptr);
+}
+
 int main() {
     std::string t1, t2;
     yyjson_doc *d1 = nullptr, *d2 = nullptr;
@@ -1351,6 +1409,7 @@ int main() {
     panel_tags();
     custom_type();
     spot_settling();
+    live_sweep();
     gw_unlock();
     yyjson_doc_free(d1);
     yyjson_doc_free(d2);

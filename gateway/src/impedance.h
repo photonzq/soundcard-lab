@@ -25,6 +25,11 @@ void impedance_on_fra_status(const std::string& status_json);
 // mark the run's status and result with "origin": "impedance" and the FRA page leave them to the Impedance page
 // (ui_audit.md, ACT-1).
 bool impedance_started_run(int64_t run);
+// A partial stepped result of a run (the columns measured so far, as impedance_on_fra_result takes rows): while the
+// Impedance page's device sweep measures, its points so far go to the pages as impedance_result with "partial":
+// true, corrected with the calibration in force; nothing is stored (impedance_plan.md, Section 9.6).
+void impedance_on_fra_partial(int64_t run, const std::vector<std::vector<double>>& rows, int64_t reference,
+                              int64_t response);
 // A lock-in snapshot (gateway.py, _send_lockin: self.impedance.on_lockin), called by the lock-in part with each
 // snapshot it reads (at most ten times a second), whether or not a page shows the lock-in; null when none was read.
 // Fields used: demods[6].enabled, ref_hz, x, y, mean_x, mean_y, std_x, std_y, settled, overload, ref_missing.
@@ -62,4 +67,5 @@ bool impedance_ts_csv(std::string* text);           // /impedance/ts.csv's body;
 bool impedance_zma(std::string* text);              // /impedance/result.zma's body
 std::string impedance_current_set_text();           // /impedance/set/current.json's body
 std::string impedance_spot_text();                  // the last impedance_spot message, "" if none
+std::string impedance_partial_text();               // the last partial impedance_result sent, "" if none (9.6)
 std::string impedance_status_text();                // the last impedance_status message, "" if none

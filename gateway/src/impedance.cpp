@@ -111,6 +111,7 @@ static std::string g_pending_role, g_pending_settings;
 static int64_t g_pending_u1, g_pending_u2;
 static int g_pending_page;  // the page whose request started it: the replies at its end answer that page (reply.h)
 static std::string g_result;  // the corrected sweep as sent to the page (JSON text), "" for none
+static std::string g_partial_last;  // the last partial impedance_result sent (Section 9.6), "" for none
 static bool g_has_arrays;
 static ResultArrays g_arrays;  // its arrays, for the files
 static bool g_spot_on, g_spot_tone_was_on;
@@ -899,9 +900,9 @@ static yyjson_mut_val* flag_names_json(yyjson_mut_doc* d) {
     return o;
 }
 
-static double device_rate() {  // the device's settings' sample rate, 0 when there is none
+static double settings_rate(const std::string& settings) {  // a measurement's settings' sample rate, 0 when none
     double rate = 0.0;
-    yyjson_doc* sd = yyjson_read(g_device.settings.data(), g_device.settings.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    yyjson_doc* sd = yyjson_read(settings.data(), settings.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
     if (sd) {
         yyjson_val* r = oget(yyjson_doc_get_root(sd), "sample_rate");
         if (r != nullptr && yyjson_is_num(r)) rate = yyjson_get_num(r);
@@ -910,68 +911,81 @@ static double device_rate() {  // the device's settings' sample rate, 0 when the
     return rate;
 }
 
+static double device_rate() { return settings_rate(g_device.settings); }  // the device's sweep's, 0 when none
+
+// The impedance_result message of a sweep f, h, coh of run `run`, measured at t (rate: its sample rate, for the band
+// edge's flag): the impedance corrected with the calibration in force and everything the page draws. partial marks the
+// points so far of a sweep that still measures (impedance_plan.md, Section 9.6); arrays, when given, takes what the CSV
+// and the Files page's trace keep.
+static std::string result_message(int64_t run, double t, const RVec& f, const CVec& h, const RVec& coh, double rate,
+                                  bool partial, ResultArrays* arrays) {
+    std::vector<std::string> used;
+    ImpResult res = correct_with(f, h, &used);
+    std::vector<int64_t> bits = imp_flags(is_series(), f, res, g_cfg.r.ohm, &coh, rate, kImpLimits);
+    ImpRep rep = imp_representations(f, res.z);
+    std::vector<std::string> skipped;
+    for (int s = 0; s < IMP_STEPS; ++s)
+        if (std::find(used.begin(), used.end(), kImpSteps[s]) == used.end()) skipped.push_back(kImpSteps[s]);
+    if (arrays != nullptr) {
+        arrays->f = f;
+        arrays->z = res.z;
+        arrays->h = h;
+        arrays->coh = coh;
+        arrays->flags = bits;
+        arrays->used = used;
+        arrays->skipped = skipped;
+    }
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* m = yyjson_mut_obj(d);
+    jset_str(d, m, "type", "impedance_result");
+    jset_int(d, m, "run", run);
+    jset_num(d, m, "measured_at", t);
+    jset_str(d, m, "mode", g_cfg.mode);
+    jset_val(d, m, "r", spec_json(d, g_cfg.r));
+    jset_val(d, m, "std", spec_json(d, g_cfg.std_));
+    jset_val(d, m, "used", jstrs(d, used));
+    jset_val(d, m, "skipped", jstrs(d, skipped));
+    jset_str(d, m, "set_name", g_cfg.set_name);
+    jset_val(d, m, "f", jlist(d, f));
+    jset_val(d, m, "z_re", jlist(d, re_of(res.z)));
+    jset_val(d, m, "z_im", jlist(d, im_of(res.z)));
+    jset_val(d, m, "raw_re", jlist(d, re_of(res.z_raw)));
+    jset_val(d, m, "raw_im", jlist(d, im_of(res.z_raw)));
+    jset_val(d, m, "coherence", jlist(d, coh));
+    yyjson_mut_val* fl = yyjson_mut_arr(d);
+    for (int64_t b : bits) yyjson_mut_arr_add_sint(d, fl, b);
+    jset_val(d, m, "flags", fl);
+    jset_val(d, m, "h_re", jlist(d, re_of(h)));
+    jset_val(d, m, "h_im", jlist(d, im_of(h)));
+    yyjson_mut_val* ro = yyjson_mut_obj(d);
+    for (int k = 0; k < IMP_REP_COUNT; ++k) jset_val(d, ro, kImpRepNames[k], jlist(d, rep.v[k]));
+    jset_val(d, m, "rep", ro);
+    yyjson_mut_val* po = yyjson_mut_obj(d);
+    jset_val(d, po, "r_eff_re", jlist(d, re_of(res.p.r_eff)));
+    jset_val(d, po, "r_eff_im", jlist(d, im_of(res.p.r_eff)));
+    jset_val(d, po, "y_re", jlist(d, re_of(res.p.y)));
+    jset_val(d, po, "y_im", jlist(d, im_of(res.p.y)));
+    jset_val(d, po, "z_l_re", jlist(d, re_of(res.p.z_l)));
+    jset_val(d, po, "z_l_im", jlist(d, im_of(res.p.z_l)));
+    jset_val(d, po, "h_thru_re", jlist(d, re_of(res.h_thru)));
+    jset_val(d, po, "h_thru_im", jlist(d, im_of(res.h_thru)));
+    jset_val(d, m, "params", po);
+    jset_val(d, m, "flag_names", flag_names_json(d));
+    if (partial) jset_bool(d, m, "partial", true);  // left out of a complete sweep's message
+    std::string text = json_text(d, m);
+    yyjson_mut_doc_free(d);
+    return text;
+}
+
 static bool recompute() {
     if (!step_findings()) return false;
     if (!g_has_device) {
         g_result.clear();
         g_has_arrays = false;
     } else {
-        const RVec& f = g_device.f;
-        const CVec& h = g_device.h;
-        const RVec& coh = g_device.coh;
-        std::vector<std::string> used;
-        ImpResult res = correct_with(f, h, &used);
-        std::vector<int64_t> bits = imp_flags(is_series(), f, res, g_cfg.r.ohm, &coh, device_rate(), kImpLimits);
-        ImpRep rep = imp_representations(f, res.z);
-        std::vector<std::string> skipped;
-        for (int s = 0; s < IMP_STEPS; ++s)
-            if (std::find(used.begin(), used.end(), kImpSteps[s]) == used.end()) skipped.push_back(kImpSteps[s]);
-        g_arrays.f = f;
-        g_arrays.z = res.z;
-        g_arrays.h = h;
-        g_arrays.coh = coh;
-        g_arrays.flags = bits;
-        g_arrays.used = used;
-        g_arrays.skipped = skipped;
+        g_result = result_message(g_device_run, g_device_t, g_device.f, g_device.h, g_device.coh, device_rate(), false,
+                                  &g_arrays);
         g_has_arrays = true;
-        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
-        yyjson_mut_val* m = yyjson_mut_obj(d);
-        jset_str(d, m, "type", "impedance_result");
-        jset_int(d, m, "run", g_device_run);
-        jset_num(d, m, "measured_at", g_device_t);
-        jset_str(d, m, "mode", g_cfg.mode);
-        jset_val(d, m, "r", spec_json(d, g_cfg.r));
-        jset_val(d, m, "std", spec_json(d, g_cfg.std_));
-        jset_val(d, m, "used", jstrs(d, used));
-        jset_val(d, m, "skipped", jstrs(d, skipped));
-        jset_str(d, m, "set_name", g_cfg.set_name);
-        jset_val(d, m, "f", jlist(d, f));
-        jset_val(d, m, "z_re", jlist(d, re_of(res.z)));
-        jset_val(d, m, "z_im", jlist(d, im_of(res.z)));
-        jset_val(d, m, "raw_re", jlist(d, re_of(res.z_raw)));
-        jset_val(d, m, "raw_im", jlist(d, im_of(res.z_raw)));
-        jset_val(d, m, "coherence", jlist(d, coh));
-        yyjson_mut_val* fl = yyjson_mut_arr(d);
-        for (int64_t b : bits) yyjson_mut_arr_add_sint(d, fl, b);
-        jset_val(d, m, "flags", fl);
-        jset_val(d, m, "h_re", jlist(d, re_of(h)));
-        jset_val(d, m, "h_im", jlist(d, im_of(h)));
-        yyjson_mut_val* ro = yyjson_mut_obj(d);
-        for (int k = 0; k < IMP_REP_COUNT; ++k) jset_val(d, ro, kImpRepNames[k], jlist(d, rep.v[k]));
-        jset_val(d, m, "rep", ro);
-        yyjson_mut_val* po = yyjson_mut_obj(d);
-        jset_val(d, po, "r_eff_re", jlist(d, re_of(res.p.r_eff)));
-        jset_val(d, po, "r_eff_im", jlist(d, im_of(res.p.r_eff)));
-        jset_val(d, po, "y_re", jlist(d, re_of(res.p.y)));
-        jset_val(d, po, "y_im", jlist(d, im_of(res.p.y)));
-        jset_val(d, po, "z_l_re", jlist(d, re_of(res.p.z_l)));
-        jset_val(d, po, "z_l_im", jlist(d, im_of(res.p.z_l)));
-        jset_val(d, po, "h_thru_re", jlist(d, re_of(res.h_thru)));
-        jset_val(d, po, "h_thru_im", jlist(d, im_of(res.h_thru)));
-        jset_val(d, m, "params", po);
-        jset_val(d, m, "flag_names", flag_names_json(d));
-        g_result = json_text(d, m);
-        yyjson_mut_doc_free(d);
     }
     send_result(-1);
     G->state_dirty = true;
@@ -1181,6 +1195,19 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
         say(panel, "The " + role + " is in (run " + std::to_string(run) + ").");
     }
     recompute();
+}
+
+void impedance_on_fra_partial(int64_t run, const std::vector<std::vector<double>>& rows, int64_t reference,
+                              int64_t response) {
+    // the device's sweep only, and only the run this page started with the inputs it asked for (Section 9.6)
+    if (!g_pending || run != g_pending_run || g_pending_role != "device") return;
+    if (reference != g_pending_u1 || response != g_pending_u2) return;
+    RVec f, coh;
+    CVec h;
+    imp_from_fra_rows(rows, &f, &h, &coh);
+    if (f.empty()) return;
+    g_partial_last = result_message(run, now_s(), f, h, coh, settings_rate(g_pending_settings), true, nullptr);
+    send_view(V_IMPEDANCE, g_partial_last, false);
 }
 
 // ---- the spot mode: two lock-in demodulators and the tone (Section 8, item 2) ----------------------------------------
@@ -2314,6 +2341,7 @@ void impedance_set_spot_on(bool on) {
 std::string impedance_result_text() { return g_result; }
 std::string impedance_ts_text() { return g_ts_msg.empty() ? ts_build_message() : g_ts_msg; }
 std::string impedance_spot_text() { return g_spot_last; }
+std::string impedance_partial_text() { return g_partial_last; }
 std::string impedance_status_text() { return g_last_status; }
 
 bool impedance_started_run(int64_t run) {

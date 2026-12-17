@@ -282,9 +282,14 @@ void poll_fra_body() {
             yyjson_mut_doc_free(d);
 
             emit_view(g_result_json);
-            if (!partial)  // the Impedance page's step takes the run's complete result only
+            // the Impedance page's step takes the run's complete result; its device sweep shows the points so far as
+            // well (impedance_plan.md, Section 9.6)
+            if (!partial)
                 impedance_on_fra_result(static_cast<int64_t>(info.run_id), rows, info.reference_channel,
                                         static_cast<int64_t>(info.response_channel));
+            else
+                impedance_on_fra_partial(static_cast<int64_t>(info.run_id), rows, info.reference_channel,
+                                         static_cast<int64_t>(info.response_channel));
         }
     }
 

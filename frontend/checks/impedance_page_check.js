@@ -621,6 +621,37 @@ $("show-raw").dispatch("change");
 run("drawResponse()");
 checkText("IMP-18: the |Z| readout's default names no equation the page does not show", $("abs-cursor").textContent,
           "dashed: uncorrected");
+// a partial sweep (impedance_plan.md, Section 9.6): drawn, the bar says how far it has come, Save and Clear wait; once
+// its run stopped it says incomplete; the complete sweep that follows takes its place
+{
+    const partialRes = {type: "impedance_result", run: 9, measured_at: now, mode: "series", r: {ohm: 100},
+        used: ["thru"], skipped: [], set_name: "", f: [100, 1000],
+        rep: Object.fromEntries(keys.map(k => [k, [1, 2]])), raw_re: [100, 100], raw_im: [0, 0], flags: [0, 0],
+        flag_names: {}, z_re: [1, 2], z_im: [0, 0], params: {}, coherence: [1, 1], h_re: [0.5, 0.5], h_im: [0, 0],
+        partial: true};
+    deliver({type: "impedance_status", run: 9, phase: "measuring", done: 2, total: 31, role: "device"});
+    deliver(partialRes);
+    checkText("a partial sweep while it measures: the bar says how far", $("result-info").textContent.split(" · ").slice(0, 2).join(" · "),
+              "Run 9 · measuring: 2 of 31 points");
+    check("  Save result CSV, Save ZMA and Clear wait (1 = all greyed)",
+          $("csv").disabled && $("zma").disabled && $("clear").disabled ? 1 : 0, 1, 0);
+    checkText("  the plots span the band set for the sweep, 20 Hz to 20 kHz", JSON.stringify(run("sweepHome(result)")),
+              JSON.stringify([20, 20000]));
+    deliver({type: "impedance_status", run: 9, phase: "cancelled", done: 2, total: 31, role: "device"});
+    check("cancelled: the bar says incomplete (1 = yes)", /^Run 9 · incomplete: 2 points/.test($("result-info").textContent) ? 1 : 0, 1, 0);
+    deliver(Object.assign({}, partialRes, {partial: undefined, f: [100, 1000, 10000],
+        rep: Object.fromEntries(keys.map(k => [k, [1, 2, 3]])), raw_re: [100, 100, 100], raw_im: [0, 0, 0],
+        flags: [0, 0, 0], z_re: [1, 2, 3], z_im: [0, 0, 0], coherence: [1, 1, 1], h_re: [0.5, 0.5, 0.5],
+        h_im: [0, 0, 0]}));
+    check("the complete sweep that follows: the bar names its run and time (1 = yes)",
+          /^Run 9 at /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+    check("  and Save result CSV is usable (0 = enabled)", $("csv").disabled ? 1 : 0, 0, 0);
+    // the run-3 sweep the checks below expect, back
+    deliver(Object.assign({}, partialRes, {partial: undefined, run: 3, f: [100, 1000, 10000],
+        rep: Object.fromEntries(keys.map(k => [k, [1, 2, 3]])), raw_re: [100, 100, 100], raw_im: [0, 0, 0],
+        flags: [0, 0, 0], z_re: [1, 2, 3], z_im: [0, 0, 0], coherence: [1, 1, 1], h_re: [0.5, 0.5, 0.5],
+        h_im: [0, 0, 0]}));
+}
 // Clear after Snapshot: usable with a sweep shown, asks, then sends the clear of the device's sweep
 check("Clear: usable with a sweep shown (0 = enabled)", $("clear").disabled ? 1 : 0, 0, 0);
 socket.sent.length = 0;

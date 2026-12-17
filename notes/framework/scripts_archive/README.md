@@ -1379,3 +1379,6 @@ the repository root as their argument unless a row says otherwise.
 | `impedance_custom_type/render_spot_fold.py` | A look by eye at the Spot reading's heading open and folded, rendered by headless Edge into a scratch folder. Argument: a scratch folder outside the repository. | Reusable |
 | `impedance_custom_type/section9_5.md` | The text of `impedance_plan.md` Section 9.5, as inserted. | Plan |
 | `impedance_custom_type/notes_spot_fold_clear.py` | Inserts Section 9.5, the rows of `interfaces.md` and these rows. Run from the repository root. | Historical |
+| `impedance_custom_type/edit_live_sweep.py` | The device's sweep drawn as it measures: the FRA part passes partial results of the Impedance page's runs on (`fra.cpp`), one function builds `impedance_result` for a complete sweep and for the points so far (`impedance.cpp`, `impedance_on_fra_partial`), the page draws a partial sweep on the band set with Save, ZMA, Clear and T/S waiting, and the checks (`impedance_check.cpp` part 7, `impedance_page_check.js`); `impedance_plan.md` Section 9.6. Run from the repository root. | Historical |
+| `impedance_custom_type/section9_6.md` | The text of `impedance_plan.md` Section 9.6, as inserted. | Plan |
+| `impedance_custom_type/notes_live_sweep.py` | Inserts Section 9.6, the row of `interfaces.md` and these rows. Run from the repository root. | Historical |

@@ -464,6 +464,7 @@ function showStatus(m) {
     const own = Boolean(m.role) && active;
     p.max = own && m.total > 0 ? m.total : 1;
     p.value = own ? m.done || 0 : 0;
+    if (result?.partial) showResultInfo();  // measuring or incomplete follows the run (Section 9.6)
     showState();
 }
 
@@ -598,7 +599,9 @@ function showState() {
     showLine($("spot-message"), spotSaid?.text || "", spotSaid?.kind, "small msg-line");
     $("spot-panel").hidden = !imp.spot.on && !spot;
     showSpotState();
-    const has = Boolean(result?.f?.length);
+    // a sweep still measuring, or left incomplete, is shown but not saved or cleared: those keep the last complete
+    // sweep (Section 9.6)
+    const has = Boolean(result?.f?.length) && !result.partial;
     // Snapshot takes every result the gateway has, as on every other page: the gateway refuses it only when it has none
     // at all (files.cpp, take_snapshot), so it does not wait for a device sweep (ui_audit.md, IMP-36)
     $("csv").disabled = $("zma").disabled = !has;
@@ -641,6 +644,13 @@ $("rep").addEventListener("change", () => {
 
 // The frequency axis's home range: the result's frequencies, a decade from the first where there is one.
 function freqHome(f) { return [f[0], f.at(-1) > f[0] ? f.at(-1) : f[0] * 10]; }
+// The frequencies a sweep spans on the plots: its first and last points, and while it is partial also the band set
+// for the sweep (Start to Stop), so that the axes do not rescale with every point, as on the FRA page
+// (impedance_plan.md, Section 9.6).
+function sweepHome(r) {
+    const home = freqHome(r.f), lo = imp?.cfg?.low_hz, hi = imp?.cfg?.high_hz;
+    return r.partial && lo > 0 && hi > lo ? [Math.min(lo, home[0]), Math.max(hi, home[1])] : home;
+}
 
 // The frequency axis over `range` (Hz), logarithmic: with 1, 2 and 5 per decade, or under a zoom the lines of
 // zoomFrequencyTicks.
@@ -818,7 +828,7 @@ function drawResponse() {
         const values = main.concat(raw || [], tsOverlay ? tsOverlay.y : []).filter(Number.isFinite);
         // the view (Section 9.8): the frequencies shared by the four plots, y of this plot alone (|Z| on a log axis)
         const log = name === "abs", yHome = log ? logHome(values) : linearHome(values, units[name]);
-        const view = p.zoom.view({x: freqHome(f), xlog: true, y: [yHome.lo, yHome.hi], ylog: log});
+        const view = p.zoom.view({x: sweepHome(result), xlog: true, y: [yHome.lo, yHome.hi], ylog: log});
         const xpos = freqAxis(p, view.x, view.xZoomed);
         const [ypos, unit] = log ? logGrid(p, yHome, view.y, view.yZoomed, "Ω") :
             linearGrid(p, yHome, view.y, view.yZoomed, units[name]);
@@ -889,7 +899,7 @@ function showCursorTable() {
 }
 
 function nearestFrequency(p, event) {
-    const f = result.f, [f0, f1] = p.zoom.last ? p.zoom.last.x : freqHome(f);  // the frequencies as drawn
+    const f = result.f, [f0, f1] = p.zoom.last ? p.zoom.last.x : sweepHome(result);  // the frequencies as drawn
     const lo = Math.log10(f0), hi = Math.log10(f1);
     const target = lo + (event.offsetX - p.m.l) / p.pw * (hi - lo);
     let best = 0;
@@ -940,7 +950,24 @@ function showResult(m) {
     result = m.f?.length ? m : null;
     if (result && cursor !== null && cursor >= result.f.length) cursor = null;
     if (!result || cursor === null) pinned = false;
+    showResultInfo();
+    redraw();
+    showState();
+}
+
+// The result bar: the sweep shown, its run, mode and correction; a partial sweep says how far it has come while it
+// measures, and that Save, ZMA and T/S keep the last complete sweep once it stopped (Section 9.6).
+function showResultInfo() {
     const info = $("result-info");
+    if (result?.partial) {
+        const measuring = status.run === result.run &&
+            (status.phase === "aligning" || status.phase === "measuring" || status.phase === "analyzing");
+        put(info, `Run ${result.run} · ` + (measuring ?
+            `measuring: ${result.f.length} of ${status.total || "?"} points` :
+            `incomplete: ${result.f.length} points; Save, ZMA and T/S keep the last complete sweep`) +
+            ` · ${result.mode} mode · corrected with ` + (result.used.length ? result.used.join(", ") : "no step"));
+        return;
+    }
     if (result) {
         const t = clock(result.measured_at);
         put(info, `Run ${result.run} at ${t} · ${result.mode} mode · R ${si(result.r.ohm, "Ω", 4)} · corrected with ` +
@@ -948,8 +975,6 @@ function showResult(m) {
             (result.skipped.length ? ` · not used: ${result.skipped.join(", ")}` : "") +
             (result.set_name ? ` · set ${result.set_name}` : ""));
     } else put(info, "Measure the device to see its impedance.");
-    redraw();
-    showState();
 }
 
 // ---- the spot mode -------------------------------------------------------------------------------------------------
@@ -1192,7 +1217,7 @@ function showTs() {
     $("ts-loaded-row").hidden = !(isMass || isBox);
     put($("ts-loaded-name"), isBox ? "Closed box" : "Added mass");
 
-    const hasSweep = Boolean(result?.f?.length);
+    const hasSweep = Boolean(result?.f?.length) && !result.partial;  // T/S captures a complete sweep (Section 9.6)
     $("ts-cap-free").disabled = !hasSweep;
     $("ts-cap-loaded").disabled = !hasSweep;
     $("ts-clr-free").disabled = !ts?.free;
