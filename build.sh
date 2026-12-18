@@ -25,8 +25,8 @@
 # alone).
 #
 # oneMKL instead of FFTW (BUILDING.md, "oneMKL instead of FFTW"): --mkl on links oneMKL's single dynamic library mkl_rt
-# from --mkl-dir (default mkl/ in --deps, where conda's mkl-devel is installed); the programs find it through the build's
-# run path. FFTW is then left out. off (the default) leaves oneMKL out.
+# from --mkl-dir (default mkl/ in --deps, where conda's mkl-devel is installed) and copies the libraries it loads beside
+# the programs, where they find them. FFTW is then left out. off (the default) leaves oneMKL out.
 #
 # --deps defaults to $SOUNDCARD_DEPS, else ~/soundcard-deps/install. --run-checks runs the checks that need no sound
 # card (BUILDING.md): the engine's diagnostics, every gateway check program and, where Node.js is found, the page
@@ -205,7 +205,7 @@ for project in engine gateway; do
         [ "$mkl" = on ] && [ -f "$mh" ] && mv=$(for k in __INTEL_MKL__ __INTEL_MKL_MINOR__ __INTEL_MKL_UPDATE__; do
             sed -n "s/^#define $k  *\([0-9]*\).*/\1/p" "$mh" | head -n 1; done | paste -sd. -)
         if [ "$fftw" = on ]; then echo "fft: FFTW, static$( [ -n "$fv" ] && printf ', version %s' "$fv")"
-        elif [ "$mkl" = on ]; then echo "fft: oneMKL, dynamic (mkl_rt through the run path)$( [ -n "$mv" ] && printf ', version %s' "$mv")"
+        elif [ "$mkl" = on ]; then echo "fft: oneMKL, dynamic (mkl_rt, its libraries beside the programs)$( [ -n "$mv" ] && printf ', version %s' "$mv")"
         else echo "fft: pocketfft"; fi
         if [ "$project" = gateway ]; then
             # the versions as the libraries record them: HDF5 in hdf5-config-version.cmake, zlib in zlib.h
