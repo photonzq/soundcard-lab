@@ -102,6 +102,10 @@ bool process_alive(int64_t pid);
 void* rec_stop_event_create(uint32_t pid);
 bool rec_stop_event_signalled(void* h);
 bool rec_stop_event_set(int64_t pid);
+// Disarm a recorder armed on a trigger (recording.md, Section 7.6): the file NAME.disarm in its folder, both read from
+// its status file in the status folder, which the recorder looks for at every poll (on Windows and on Linux alike).
+// False, with the reason in *err, when no recorder of that process is registered or the file cannot be written.
+bool rec_disarm(int64_t pid, std::string* err);
 // Closes a stop handle or a recorder's process handle. On Linux a recorder that has not ended yet is waited for by a
 // thread of its own, so that it leaves no zombie.
 void* rec_child_handle(int64_t pid);           // Linux: the handle of a child process started by the gateway

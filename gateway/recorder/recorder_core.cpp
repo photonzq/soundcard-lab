@@ -33,6 +33,8 @@ bool rec_init(StreamRecorder* r, StreamViews* v, const std::string& base, int64_
     r->first_index = first_index;
     r->has_stop = has_stop;
     r->stop_index = stop_index;
+    r->limit_index = INT64_MAX;
+    r->trigger_json.clear();
     r->doc = yyjson_mut_doc_new(nullptr);
     r->info = info ? yyjson_mut_val_mut_copy(r->doc, info) : yyjson_mut_obj(r->doc);
     const char* direction = yyjson_mut_get_str(yyjson_mut_obj_get(r->info, "direction"));
@@ -278,6 +280,16 @@ static bool write_sidecar(StreamRecorder* r, const char* phase, std::string* err
     yyjson_mut_obj_add_strcpy(d, files, "blocks", path_name(rec_path(r, ".blocks")).c_str());
     yyjson_mut_obj_add_str(d, s, "block_record", kBlockRecord);
     write_time(d, s, r);
+    std::string trig;
+    {
+        std::lock_guard<std::mutex> lock(r->mu);
+        trig = r->trigger_json;
+    }
+    if (!trig.empty()) {  // a recording on a trigger: the event (recording.md, Section 7)
+        yyjson_doc* t = yyjson_read(trig.data(), trig.size(), 0);
+        if (t != nullptr) yyjson_mut_obj_add_val(d, s, "trigger", yyjson_val_mut_copy(d, yyjson_doc_get_root(t)));
+        yyjson_doc_free(t);
+    }
     const bool ended = std::strcmp(phase, "ended") == 0;
     write_channel_maps(d, s, *r, ended);
     if (ended) {
@@ -457,7 +469,8 @@ static void copy_blocks(StreamRecorder* r) {
         lost += drop;
         start = drop < recs.size() ? static_cast<size_t>(drop) : recs.size();
     }
-    r->block_seq = c;
+    const uint64_t seq0 = c - recs.size();  // the sequence number of recs[0]
+    uint64_t next_seq = c;
     if (lost) {
         std::lock_guard<std::mutex> lock(r->mu);
         r->blocks_lost += lost;
@@ -480,6 +493,10 @@ static void copy_blocks(StreamRecorder* r) {
     const uint32_t n0 = n;
     for (size_t i = start; i < recs.size(); ++i) {
         int64_t fi = static_cast<int64_t>(recs[i].first_index), fr = recs[i].frames;
+        if (fi >= r->limit_index) {  // past an event's end as it stands: taken at a later poll if the end moves
+            next_seq = seq0 + i;
+            break;
+        }
         bool keep = fr > 0 ? fi + fr > r->first_index : fi >= r->first_index;
         if (r->has_stop) keep = keep && fi < r->stop_index;
         if (keep) out.append(reinterpret_cast<const char*>(&recs[i]), sizeof(BlockRecord));
@@ -491,6 +508,7 @@ static void copy_blocks(StreamRecorder* r) {
             ++n;
         }
     }
+    r->block_seq = next_seq;
     if (n != n0) {
         std::lock_guard<std::mutex> lock(r->mu);
         r->first_clock_base = base;
@@ -566,7 +584,7 @@ bool rec_ended(StreamRecorder* r) {
 
 bool rec_poll(StreamRecorder* r) {
     const int64_t poll_start = r->next_index;
-    while (!r->has_stop || r->next_index < r->stop_index) {
+    while ((!r->has_stop || r->next_index < r->stop_index) && r->next_index < r->limit_index) {
         {
             std::lock_guard<std::mutex> lock(r->mu);
             if (!r->ended.empty()) return false;
@@ -577,6 +595,7 @@ bool rec_poll(StreamRecorder* r) {
         }
         uint64_t nmax = r->max_frames;
         if (r->has_stop) nmax = std::min(nmax, static_cast<uint64_t>(r->stop_index - r->next_index));
+        nmax = std::min(nmax, static_cast<uint64_t>(r->limit_index - r->next_index));
         // The file needs every raw frame, including frames marked as gaps by the engine. Block metadata is copied
         // separately. When the ring overtakes us, catch up a buffer at a time with zeros, keeping the queue bounded.
         const LossyCopy copy = ring_copy_lossy(&r->v->ring, static_cast<uint64_t>(r->next_index), nmax,
@@ -609,6 +628,11 @@ bool rec_poll(StreamRecorder* r) {
         return false;
     }
     return true;
+}
+
+void rec_set_trigger_info(StreamRecorder* r, const std::string& json) {
+    std::lock_guard<std::mutex> lock(r->mu);
+    r->trigger_json = json;
 }
 
 void rec_add_events(StreamRecorder* r, const std::vector<EventData>& events) {

@@ -11,6 +11,7 @@
 #include <set>
 
 #include "gw.h"
+#include "main_page.h"
 #include "modules.h"
 #include "record_files.h"
 #include "record_web.h"
@@ -38,7 +39,15 @@ struct Settings {
     std::string streams = "input", dir, format = "none";
     double pre = 0;
     std::optional<double> seconds, limit;
+    double post = 10;  // recording on a trigger: the time after the last trigger (s; recording.md, Section 7)
 };
+
+// The record panel's own trigger (recording.md, Section 7.9): the scope's fields, in the store's "record_trigger"; until
+// the user sets one of them it follows the scope's, which the panel thus takes when it first loads.
+constexpr const char* kTriggerFields[] = {"type", "channel", "slope", "level", "hysteresis", "low", "high", "window_when",
+                                          "pulse_condition", "pulse_negative", "width_min", "width_max", "gen_tone",
+                                          "gen_phase_deg"};
+bool g_trigger_own = false;
 
 struct StreamFormat {
     uint32_t rate = 0, channels = 0;
@@ -60,6 +69,8 @@ struct FileLimit {
 struct Job {
     std::string name, folder, format;
     int page;  // the page whose request started the recording: its exports' replies answer that page (reply.h)
+    std::string mode = "";  // recording on a trigger: "once" or "repeat" (the name is then the events' prefix)
+    std::string log;        // the recorder's log in the folder (log_name)
 };
 
 Settings g_settings;
@@ -76,6 +87,9 @@ std::optional<uint64_t> g_free_bytes;
 FileLimit g_file_limit;  // of the listed folder, with g_free_bytes
 double g_next_scan = 0;
 bool g_scanning = false;
+std::set<uint32_t> g_armed;  // armed recorders (their processes), while the engine's recording trigger is set for them
+bool g_trigger_set = false;  // the gateway set the engine's recording trigger and has not switched it off
+uint64_t g_trigger_generation = 0;  // the setting's generation (results[0] of code 83), which code 84 names
 
 std::string trim(const std::string& s) {
     const auto first = s.find_first_not_of(" \t\r\n");
@@ -106,6 +120,19 @@ std::optional<double> pre_reach() {
     const double slack = static_cast<double>(s->v.hdr->capacity_frames) -
                          static_cast<double>(s->v.hdr->largest_write_frames) - static_cast<double>(s->rate / 10);
     return std::max(slack, 0.0) / static_cast<double>(s->rate);
+}
+
+// The record panel's trigger as it stands: its own once set, else the scope's (recording.md, Section 7.9).
+yyjson_mut_val* trigger_settings(yyjson_mut_doc* d) {
+    yyjson_mut_val* own = store_obj(&G->store, "record_trigger");
+    yyjson_mut_val* scope = store_obj(&G->store, "scope");
+    yyjson_mut_val* out = yyjson_mut_obj(d);
+    for (const char* key : kTriggerFields) {
+        yyjson_mut_val* v = g_trigger_own ? jget(own, key) : jget(scope, key);
+        if (v == nullptr) v = jget(scope, key);
+        if (v != nullptr) jset_val(d, out, key, jcopy(d, v));
+    }
+    return out;
 }
 
 void say(const std::string& text, bool error = false) {
@@ -192,6 +219,8 @@ Json running() {
             duration(d, item, yyjson_obj_get(s, "frames"), yyjson_get_num(yyjson_obj_get(side, "sample_rate")));
             yyjson_mut_arr_append(streams, item);
         }
+        // an armed recorder's state, event and bar (interfaces.md, Section 15.6)
+        if (yyjson_val* trig = yyjson_obj_get(src, "trigger"); yyjson_is_obj(trig)) jset_val(d, row, "trigger", jcopy_imm(d, trig));
     }
     auto* out = yyjson_mut_val_imut_copy(rows, nullptr);
     yyjson_mut_doc_free(d);
@@ -345,10 +374,17 @@ std::wstring quote(const std::wstring& arg) {
 }
 #endif
 
+// The recorder's log in the folder: NAME.log, or for an armed recorder PREFIX-armed-YYYYMMDD-HHMMSS.log (its events
+// have names of their own).
+std::string log_name(const Job& job) {
+    return job.mode.empty() ? job.name + ".log" : job.name + "-armed-" + local_time_text("%Y%m%d-%H%M%S") + ".log";
+}
+
 uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est, void** process, std::string* error) {
+    const bool armed = !job.mode.empty();
     // A recording with a length or a size limit whose file would pass the folder's file-size limit is not started
     // (the user's choice); one without stops there with a write error, which the Record panel says beforehand.
-    if (est.seconds) {
+    if (est.seconds && !armed) {
         const FileLimit lim = file_limit(job.folder);
         for (size_t i = 0; lim.max_bytes && i < kStreams.size(); ++i) {
             const auto& s = est.streams[i];
@@ -373,18 +409,31 @@ uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est,
     }
     for (const auto* stream : kStreams) {
         for (const auto* ext : {".f32", ".blocks", ".json", ".wav", ".h5"}) {
-            if (path_exists(path_join(job.folder, job.name + "_" + stream + ext))) {
+            if (!armed && path_exists(path_join(job.folder, job.name + "_" + stream + ext))) {
                 *error = "A recording named " + job.name + " is already in " + job.folder + "; choose another name.";
                 return 0;
             }
         }
     }
-    if (cfg.limit && !est.bytes_per_s) {
+    if (cfg.limit && !est.bytes_per_s && !armed) {
         *error = "A size limit needs the rate of every stream chosen, and one of them is not open in the engine.";
         return 0;
     }
     const auto free = free_space(job.folder);
-    if (free && est.bytes_per_s && est.seconds) {
+    // armed: one event's least size, R (T_pre + T_post), must fit (recording.md, Section 7.9)
+    if (armed && free && est.bytes_per_s) {
+        const double need = *est.bytes_per_s * (cfg.pre + cfg.post) * (cfg.format == "none" ? 1 : 2);
+        if (need > static_cast<double>(*free)) {
+            char text[220];
+            std::snprintf(text, sizeof(text), "One event of %s s before and %s s after its trigger would need about "
+                          "%.2f GB%s, and the folder's disk has %.2f GB free.", py_format_g(cfg.pre, 6).c_str(),
+                          py_format_g(cfg.post, 6).c_str(), need / kGB, cfg.format == "none" ? "" : " with its export",
+                          static_cast<double>(*free) / kGB);
+            *error = std::string(text) + " Choose shorter times or another folder.";
+            return 0;
+        }
+    }
+    if (free && est.bytes_per_s && est.seconds && !armed) {
         const double need = *est.bytes_per_s * *est.seconds * (cfg.format == "none" ? 1 : 2);
         if (need > static_cast<double>(*free)) {
             char text[180];
@@ -403,7 +452,7 @@ uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est,
     }
     module.resize(n);
     const auto executable = fs::path(module).parent_path() / L"recorder.exe";
-    const auto log_path = fs_path(path_join(job.folder, job.name + ".log"));
+    const auto log_path = fs_path(path_join(job.folder, job.log));
     SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
     HANDLE log = CreateFileW(log_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                              &inherit, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -434,7 +483,12 @@ uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est,
         command += L" " + quote(fs_path(arg).native());
     command += L" --pre";
     command += L" " + quote(fs_path(py_format_g(cfg.pre, 6)).native());
-    if (est.seconds) command += L" --seconds " + quote(fs_path(py_format_g(*est.seconds, 6)).native());
+    if (armed) {
+        command += L" " + quote(fs_path("--trigger=" + job.mode).native());
+        command += L" --post " + quote(fs_path(py_format_g(cfg.post, 6)).native());
+    } else if (est.seconds) {
+        command += L" --seconds " + quote(fs_path(py_format_g(*est.seconds, 6)).native());
+    }
     PROCESS_INFORMATION child{};
     const bool launched = inherited && CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
         DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
@@ -462,7 +516,7 @@ uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est,
     }
     self[len] = 0;
     const auto executable = fs::path(self).parent_path() / "recorder";
-    const auto log_path = fs_path(path_join(job.folder, job.name + ".log"));
+    const auto log_path = fs_path(path_join(job.folder, job.log));
     const int log = open(log_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
     if (log < 0) {
         const int code = errno;
@@ -474,7 +528,11 @@ uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est,
     // name=value for strings, so that a path or recording name beginning with a hyphen stays a value.
     std::vector<std::string> args = {executable.string(), "--streams=" + cfg.streams, "--dir=" + job.folder,
                                      "--name=" + job.name, "--pre", py_format_g(cfg.pre, 6)};
-    if (est.seconds) {
+    if (armed) {
+        args.push_back("--trigger=" + job.mode);
+        args.push_back("--post");
+        args.push_back(py_format_g(cfg.post, 6));
+    } else if (est.seconds) {
         args.push_back("--seconds");
         args.push_back(py_format_g(*est.seconds, 6));
     }
@@ -525,7 +583,7 @@ bool child_running(void* process, uint32_t* code) {
 }
 
 std::string log_tail(const Job& job) {
-    std::ifstream in(fs_path(path_join(job.folder, job.name + ".log")), std::ios::binary | std::ios::ate);
+    std::ifstream in(fs_path(path_join(job.folder, job.log)), std::ios::binary | std::ios::ate);
     if (!in) return "";
     const auto end = static_cast<std::streamoff>(in.tellg());
     in.seekg(std::max<std::streamoff>(0, end - 8192));
@@ -559,11 +617,21 @@ void export_sidecar(const std::string& folder, const std::string& file, const st
     });
 }
 
-void start_recording(std::string name) {
-    if (name.empty()) name = local_time_text("rec-%Y%m%d-%H%M%S");
+// Start a recorder now, or armed on a trigger (mode "once" or "repeat"; recording.md, Section 7): an armed recorder
+// starts only after the engine has taken the panel's trigger (command 83), and one at a time, since the engine has one
+// recording trigger.
+void start_recording(std::string name, const std::string& mode = "") {
+    if (name.empty()) name = mode.empty() ? local_time_text("rec-%Y%m%d-%H%M%S") : "rec";
     if (!rec_valid_name(name)) {
         say("A name may hold letters, digits, dots, hyphens and underscores only.", true);
         return;
+    }
+    if (!mode.empty()) {
+        for (uint32_t pid : g_armed)
+            if (process_alive(pid)) {
+                say("Recorder " + std::to_string(pid) + " is armed already; disarm or stop it first.", true);
+                return;
+            }
     }
     if (!g_starting.insert(name).second) {
         say("A recording named " + name + " is already starting.", true);
@@ -571,8 +639,23 @@ void start_recording(std::string name) {
     }
     const Settings cfg = g_settings;
     const Estimate est = estimate(cfg);
-    const Job job{name, cfg.dir, cfg.format, gw_origin()};
-    gw_spawn([job, cfg, est] {
+    Job job{name, cfg.dir, cfg.format, gw_origin()};
+    job.mode = mode;
+    job.log = log_name(job);
+    yyjson_mut_doc* td = yyjson_mut_doc_new(nullptr);
+    const MainCmd trig = main_record_trigger_command(trigger_settings(td));
+    yyjson_mut_doc_free(td);
+    gw_spawn([job, cfg, est, trig] {
+        if (!job.mode.empty()) {  // the engine's recording trigger first (the lock released while it waits)
+            const CmdResult r = gw_cmd_v(trig.code, 0, trig.args, trig.iargs, "", 2.0);
+            if (!cmd_ok(&r)) {
+                g_starting.erase(job.name);
+                say("The recording trigger was not set: " + gw_said(r), true);
+                return;
+            }
+            g_trigger_set = true;
+            g_trigger_generation = static_cast<uint64_t>(r.results[0]);
+        }
         gw_unlock();
         std::string error;
         void* process = nullptr;
@@ -583,6 +666,7 @@ void start_recording(std::string name) {
             say(error, true);
             return;
         }
+        if (!job.mode.empty()) g_armed.insert(pid);
         const std::string label = job.name + " (process " + std::to_string(pid) + ")";
         say("Starting " + label + ".");
         uint32_t code = 1;
@@ -605,9 +689,15 @@ void start_recording(std::string name) {
         gw_lock();
         g_starting.erase(job.name);
         if (job.format != "none" && (registered || alive || code == 0)) g_exports.emplace(pid, job);
-        if (registered) say("Recording " + label + " to " + job.folder + ".");
-        else if (alive) say(job.name + " has not registered after 4 s; see " + job.name + ".log.", true);
-        else say(job.name + (code == 0 ? " ended: " : " did not record: ") + (why.empty() ? "no output" : why), code != 0);
+        if (registered && !job.mode.empty())
+            say("Armed " + label + (job.mode == "once" ? " for one event" : " repeatedly") + " in " + job.folder + ".");
+        else if (registered) say("Recording " + label + " to " + job.folder + ".");
+        else if (alive) say(job.name + " has not registered after 4 s; see " + job.log + ".", true);
+        else {  // without output, the exit code tells an error from a crash (0xC0000005 an access violation)
+            char exit_text[48];
+            std::snprintf(exit_text, sizeof(exit_text), "no output (exit code 0x%X)", code);
+            say(job.name + (code == 0 ? " ended: " : " did not record: ") + (why.empty() ? exit_text : why), code != 0);
+        }
     });
 }
 
@@ -629,6 +719,23 @@ bool record_handle(const char* kind, const Msg* m) {
         field = v > 0 ? std::optional(v) : std::nullopt;
     }
     g_settings.pre = std::clamp(mnum(m, "pre", g_settings.pre), 0.0, 3600.0);
+    if (mhas(m, "post")) {  // the time after the last trigger (recording.md, Section 7)
+        const double v = mnum(m, "post", g_settings.post);
+        if (v > 0) g_settings.post = std::min(v, 86400.0);
+    }
+    if (yyjson_is_obj(mget(m, "trigger"))) {  // the panel's own trigger, from now on apart from the scope's
+        yyjson_mut_val* own = store_obj(&G->store, "record_trigger");
+        if (!g_trigger_own) {  // it starts from the scope's, the fields the page sends replacing them
+            yyjson_mut_doc* td = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* now = trigger_settings(td);
+            for (const char* key : kTriggerFields)
+                if (yyjson_mut_val* v = jget(now, key)) jset_val(G->store.doc, own, key, jcopy(G->store.doc, v));
+            yyjson_mut_doc_free(td);
+        }
+        std::vector<std::string> refused;
+        jmerge_typed(G->store.doc, own, mget(m, "trigger"), &refused);
+        g_trigger_own = true;
+    }
     // The folder (ui_audit.md, FIL-17): an empty field is the default folder, "~/" stands for the home folder, and a
     // path that is still not absolute is refused, since it would resolve against the gateway's working folder.
     bool folder_refused = false;
@@ -648,8 +755,19 @@ bool record_handle(const char* kind, const Msg* m) {
     // The user's next action ends the line of the last set of exports, once none runs (an export starts a new set).
     if ((action == "start" || action == "stop" || action == "forget") && g_exporting.empty()) export_clear();
     if (action == "start" && folder_refused) return true;  // the refusal stays; nothing starts in another folder
+    if (action == "arm" && folder_refused) return true;
     if (action == "start") start_recording(trim(mstr(m, "name", "")));
-    else if (action == "stop" || action == "forget") {
+    else if (action == "arm") {
+        const auto mode = mstr(m, "mode", "once");
+        if (mode != "once" && mode != "repeat") say("Arm once or repeatedly.", true);
+        else start_recording(trim(mstr(m, "name", "")), mode);
+    } else if (action == "disarm") {
+        int64_t pid = 0;
+        std::string why;
+        if (!py_int_of(mget(m, "pid"), &pid) || pid <= 0 || pid > UINT32_MAX) say("The recorder process ID is invalid.", true);
+        else if (rec_disarm(pid, &why)) say("Asked recorder " + std::to_string(pid) + " to disarm.");
+        else say("No armed recorder with process " + std::to_string(pid) + ": " + why + ".", true);
+    } else if (action == "stop" || action == "forget") {
         int64_t pid = 0;
         if (!py_int_of(mget(m, "pid"), &pid) || pid <= 0 || pid > UINT32_MAX) {
             say("The recorder process ID is invalid.", true);
@@ -692,7 +810,8 @@ void record_tick(double t) {
     g_scanning = true;
     const auto folder = g_settings.dir;
     const auto watched = g_exports;
-    gw_spawn([folder, watched] {
+    const auto armed = g_armed;
+    gw_spawn([folder, watched, armed] {
         gw_unlock();
         auto active = running();
         auto done = finished(folder);
@@ -702,12 +821,27 @@ void record_tick(double t) {
         for (const auto& [pid, job] : watched) {
             if (process_alive(pid) || path_is_file(path_join(recorder_registry(), std::to_string(pid) + ".json"))) continue;
             auto& sides = due[pid];
-            for (const auto* stream : kStreams) {
-                auto file = job.name + "_" + stream + ".json";
-                const auto side = rec_read_json(path_join(job.folder, file));
-                if (str(yyjson_doc_get_root(side.get()), "phase") == "ended") sides.push_back(std::move(file));
+            std::vector<std::string> names = {job.name};
+            if (!job.mode.empty()) {  // armed: its events, from its last status beside them (recording.md, Section 7)
+                names.clear();
+                const auto st = rec_read_json(path_join(job.folder, job.name + ".status.json"));
+                yyjson_val* fin = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(st.get()), "trigger"), "finished");
+                size_t i, n;
+                yyjson_val* v;
+                yyjson_arr_foreach(fin, i, n, v) if (yyjson_is_str(v) && rec_valid_name(yyjson_get_str(v)))
+                    names.push_back(yyjson_get_str(v));
             }
+            for (const auto& name : names)
+                for (const auto* stream : kStreams) {
+                    auto file = name + "_" + stream + ".json";
+                    const auto side = rec_read_json(path_join(job.folder, file));
+                    if (str(yyjson_doc_get_root(side.get()), "phase") == "ended") sides.push_back(std::move(file));
+                }
         }
+        // the engine's recording trigger off once no armed recorder is left (recording.md, Section 7)
+        std::vector<uint32_t> gone;
+        for (uint32_t pid : armed)
+            if (!process_alive(pid)) gone.push_back(pid);
         gw_lock();
         // the state is sent again at once only when the recordings changed; the free space alone goes with the
         // state of the next second (performance_review.md: the scan marked it changed twice a second)
@@ -727,6 +861,12 @@ void record_tick(double t) {
             g_exports.erase(pid);
             for (const auto& file : sides) export_sidecar(job.folder, file, job.format == "wav" ? "auto" : job.format);
         }
+        for (uint32_t pid : gone) g_armed.erase(pid);
+        if (g_armed.empty() && g_trigger_set && g_starting.empty()) {
+            // the setting this gateway made: an arming that overtakes this off keeps its own (command_ring.h, 84)
+            g_trigger_set = false;
+            gw_cmd(CMD_REC_TRIGGER_OFF, 0, {}, {static_cast<int64_t>(g_trigger_generation)});
+        }
         g_scanning = false;
         if (changed) G->state_dirty = true;
     });
@@ -741,6 +881,9 @@ void record_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_num(d, cfg, "pre", g_settings.pre);
     number(d, cfg, "seconds", g_settings.seconds);
     number(d, cfg, "limit_gb", g_settings.limit);
+    jset_num(d, cfg, "post", g_settings.post);
+    jset_val(d, cfg, "trigger", trigger_settings(d));
+    jset_bool(d, cfg, "trigger_own", g_trigger_own);
     jset_val(d, record, "running", g_running ? jcopy_imm(d, yyjson_doc_get_root(g_running.get())) : yyjson_mut_arr(d));
     auto* done = yyjson_mut_obj_add_arr(d, record, "finished");
     if (g_finished && g_listed_folder == g_settings.dir) {
@@ -786,6 +929,9 @@ void record_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     number(d, est, "seconds", e.seconds);
     number(d, est, "limit_seconds", e.limit_seconds);
     number(d, est, "bytes", e.bytes_per_s && e.seconds ? std::optional(*e.bytes_per_s * *e.seconds) : std::nullopt);
+    // one event of a recording on a trigger at its least, T_pre + T_post (recording.md, Section 7.9)
+    number(d, est, "event_bytes", e.bytes_per_s ? std::optional(*e.bytes_per_s * (g_settings.pre + g_settings.post))
+                                                : std::nullopt);
     number(d, est, "free_seconds", free && e.bytes_per_s ? std::optional(static_cast<double>(*free) / *e.bytes_per_s)
                                                         : std::nullopt);
     jset_val(d, est, "free_bytes", free ? yyjson_mut_uint(d, *free) : yyjson_mut_null(d));

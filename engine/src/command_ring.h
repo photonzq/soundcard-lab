@@ -123,7 +123,9 @@ enum CommandCode : uint32_t {
     // the scope's: iargs[0] type + 256 slope + 2^24 condition + 2^32 negative (no mode), [1] channel, [3] generator
     // tone + 256 phase (1/65536 of a turn); args[2] level, [3] hysteresis, [6] and [7] the window's low and high (FS) or
     // the pulse's shortest and longest width (s); args[0] min_gap in seconds (0 or less: 10 ms). Results: [0] the
-    // setting's generation, [1] min_gap in frames. Code 84 switches it off; the records stay readable.
+    // setting's generation, [1] min_gap in frames. Code 84 switches it off, iargs[0] the generation of the setting to
+    // switch off (0: whichever is set), so that an off overtaken by a newer setting keeps that one; the records stay
+    // readable.
     CMD_REC_TRIGGER_SET = 83,
     CMD_REC_TRIGGER_OFF = 84,
     CMD_FILTER_LOAD = 90,  // one second-order section of the input filter into the staging area (input_filter.h)

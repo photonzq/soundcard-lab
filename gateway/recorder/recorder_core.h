@@ -58,6 +58,9 @@ struct StreamRecorder {
     int64_t first_index;
     bool has_stop;
     int64_t stop_index;  // exclusive, when has_stop
+    // A recording on a trigger (recording.md, Section 7): the copy goes up to this index (exclusive) and waits there,
+    // without ending, while the event's end may still move; INT64_MAX for none. The block records past it wait too.
+    int64_t limit_index;
     yyjson_mut_doc* doc;
     yyjson_mut_val* info;  // the sidecar's "stream" (record.py's stream_info), in doc
     uint64_t frame_bytes;
@@ -94,6 +97,7 @@ struct StreamRecorder {
     uint64_t first_clock_base;
     double first_clock_sum;
     uint32_t first_clock_n;
+    std::string trigger_json;  // (under mu) the sidecar's `trigger` object as JSON text, "" for none
 };
 
 // One anchor: the best of five reads, the one whose clock reads lie closest together.
@@ -114,6 +118,9 @@ bool rec_start(StreamRecorder* r, std::string* err);
 // Copy what is new; true while the recording goes on.
 bool rec_poll(StreamRecorder* r);
 void rec_add_events(StreamRecorder* r, const std::vector<EventData>& events);
+// The sidecar's `trigger` object (interfaces.md, Section 15.5) as JSON text, written with the next sidecar: the start's
+// and the end's.
+void rec_set_trigger_info(StreamRecorder* r, const std::string& json);
 // End the recording: the writer drains the queue, closes the files and completes the sidecar.
 void rec_finish(StreamRecorder* r, const char* how);
 bool rec_ended(StreamRecorder* r);

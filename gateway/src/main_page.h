@@ -25,6 +25,11 @@ struct MainCmd {
 // a7) and iargs (trigger code, channel, points, generator tone + 256 phase16) for the trigger mode `mode` (auto,
 // normal, single, free).
 MainCmd main_scope_command(yyjson_mut_val* scope_cfg, const char* mode);
+// The recording trigger's command 83 (recording.md, Section 7; command_ring.h): the trigger of a record panel's
+// settings (the scope's fields: type, channel, slope, level, hysteresis, low, high, window_when, pulse_condition,
+// pulse_negative, width_min, width_max, gen_tone, gen_phase_deg) packed as command 30 packs the scope's, without a mode,
+// args[0] 0 for the engine's own 10 ms between records.
+MainCmd main_record_trigger_command(yyjson_mut_val* trigger_cfg);
 // The trigger mode _scope_set asks for: Single is the engine's single mode, or free running stopped after the first
 // trace when the scope is free running.
 std::string main_scope_mode(yyjson_mut_val* scope_cfg, const std::string& scope_state);

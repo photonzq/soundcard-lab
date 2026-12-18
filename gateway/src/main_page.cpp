@@ -147,6 +147,15 @@ MainCmd main_scope_command(yyjson_mut_val* c, const char* mode) {
     return cmd;
 }
 
+MainCmd main_record_trigger_command(yyjson_mut_val* c) {
+    MainCmd cmd = main_scope_command(c, "auto");  // auto is mode 0: the code carries no mode
+    cmd.code = CMD_REC_TRIGGER_SET;
+    cmd.args[0] = 0.0;  // the engine's own 10 ms between records
+    cmd.args[1] = cmd.args[4] = cmd.args[5] = 0.0;  // the scope's position, holdoff and auto timeout: not used
+    cmd.iargs[2] = 0;  // the scope's points: not used
+    return cmd;
+}
+
 std::string main_scope_mode(yyjson_mut_val* c, const std::string& scope_state) {
     // Single: the engine's single mode takes one triggered trace. Free-running has no trigger, so Single there runs
     // the free mode and stops after the first trace (in send_engine_traces), as an oscilloscope does.

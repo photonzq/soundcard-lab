@@ -1529,11 +1529,19 @@ int main(int argc, char** argv) {
                 reply(r, 0, text);
                 break;
             }
-            case CMD_REC_TRIGGER_OFF:
+            case CMD_REC_TRIGGER_OFF: {
+                // iargs[0]: the setting to switch off (its generation), 0 for whichever is set; a newer one stays
+                const uint64_t g = static_cast<uint64_t>(r->iargs[0]);
+                r->results[0] = static_cast<double>(rectrig.generation);
+                if (g != 0 && g != rectrig.generation) {
+                    reply(r, 0, "a newer trigger kept");
+                    break;
+                }
                 rectrig.k.set = false;
                 if (live_ready) live_rec_trigger_off(&live);
                 reply(r, 0, "recording trigger off");
                 break;
+            }
             case CMD_PERSIST_SET: {
                 if (!live_ready) {
                     fail(r, &status, 1, "no input stream");

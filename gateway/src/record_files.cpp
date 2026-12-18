@@ -730,6 +730,19 @@ std::string recorder_registry() {
 
 std::string recorder_default_dir() { return path_join(home_dir(), "soundcard-recordings"); }
 
+bool rec_disarm(int64_t pid, std::string* err) {
+    const auto doc = pid > 0 ? rec_read_json(path_join(recorder_registry(), std::to_string(pid) + ".json"))
+                             : RecordJson(nullptr, yyjson_doc_free);
+    yyjson_val* root = yyjson_doc_get_root(doc.get());
+    const char* dir = yyjson_get_str(yyjson_obj_get(root, "dir"));
+    const char* name = yyjson_get_str(yyjson_obj_get(root, "name"));
+    if (dir == nullptr || name == nullptr || !rec_valid_name(name)) {
+        *err = "no recorder with process " + std::to_string(pid);
+        return false;
+    }
+    return write_text(path_join(dir, std::string(name) + ".disarm"), "disarm\n", err);
+}
+
 bool rec_valid_name(const std::string& name) {
     if (name.empty() || name.size() > 64 || name == "." || name == "..") return false;
     for (char c : name)
