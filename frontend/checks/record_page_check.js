@@ -662,7 +662,7 @@ const smallLines = () => (runHtml().match(/<div class="small/g) || []).length;
 deliver(stateMsg({running: [armedRow({})], settings: trigSettings({}, true), estimate: trigEst}));
 check(`armed, waiting ("${armText()}") (1 = Disarm and Stop, the state, an empty bar)`,
       /data-act="disarm" data-pid="77"/.test(runHtml()) && /data-act="stop" data-pid="77"/.test(runHtml()) &&
-      armText().includes("Armed repeatedly, waiting for a trigger; 0 events so far") &&
+      armText().includes("Armed repeatedly, waiting; 0 events") &&
       /<progress max="1" value="0"><\/progress>/.test(runHtml()) ? 1 : 0, 1, 0);
 const waitingLines = smallLines();
 deliver(stateMsg({running: [armedRow({state: "recording", event: 3, bursts: 2, event_seconds: 4.2, progress: 0.3,

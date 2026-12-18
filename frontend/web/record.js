@@ -420,9 +420,11 @@
         const why = stale ? ` title="${esc(staleText())}"` : "";
         for (const r of list) {
             const t = r.trigger && r.alive ? r.trigger : null;
+            // Disarm and Stop side by side at the right: one item of the line's flex row
             const acts = !r.alive ? `<button data-act="forget" data-pid="${r.pid}">Forget</button>`
-                : (t && t.armed ? `<button data-act="disarm" data-pid="${r.pid}">Disarm</button> ` : "") +
-                  `<button data-act="stop" data-pid="${r.pid}">Stop</button>`;
+                : t && t.armed ? `<span><button data-act="disarm" data-pid="${r.pid}">Disarm</button> ` +
+                                 `<button data-act="stop" data-pid="${r.pid}">Stop</button></span>`
+                : `<button data-act="stop" data-pid="${r.pid}">Stop</button>`;
             out.push(line(esc(r.name), acts));
             if (!r.alive) {
                 out.push(`<div class="small">ended without removing its status file</div>`);
@@ -470,7 +472,7 @@
                  (t.bursts === 1 ? "" : "s") + (missed ? `, <span class="status-warning">${missed} missed frames</span>` : "") +
                  (t.armed ? "" : ", disarmed");
         } else if (!t.trigger_on) st = `<span class="status-warning">Armed ${how}, but no trigger is set in the engine</span>`;
-        else st = `Armed ${how}, waiting for a trigger; ${box(t.events, 4)} event` + (t.events === 1 ? "" : "s") + " so far";
+        else st = `Armed ${how}, waiting; ${box(t.events, 4)} event` + (t.events === 1 ? "" : "s");
         const p = !stale && typeof t.progress === "number" ? Math.min(Math.max(t.progress, 0), 1) : 0;
         const since = !stale && typeof t.progress === "number" ? fix(t.progress * t.post_seconds, 1) : "-";
         const errors = streams.filter(s => s.error).map(s => `<div class="small msg-line status-error" title="${esc(s.error)}">` +
