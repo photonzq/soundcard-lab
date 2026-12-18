@@ -49,8 +49,12 @@ def library():
             lib.scm_cas_u32.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
             lib.scm_cas_u32.restype = ctypes.c_int
             lib.scm_fence.restype = None
-            if lib.scm_abi_version() != 1:
-                raise RuntimeError(f"{path}: unexpected helper library version")
+            # version 2 adds scm_cas_u64, which Engine.command reserves a command record with
+            if lib.scm_abi_version() != 2:
+                raise RuntimeError(f"{path}: unexpected helper library version {lib.scm_abi_version()} (want 2); "
+                                   "rebuild the engine")
+            lib.scm_cas_u64.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint64]
+            lib.scm_cas_u64.restype = ctypes.c_int
             _lib = lib
             return lib
     raise FileNotFoundError(f"{LIBRARY} not found; build the engine or set SCM_ENGINE_BIN")
@@ -78,6 +82,10 @@ def store_u32(address, value):
 
 def cas_u32(address, expected, desired):
     return library().scm_cas_u32(address, expected, desired) == 1
+
+
+def cas_u64(address, expected, desired):
+    return library().scm_cas_u64(address, expected, desired) == 1
 
 
 def fence():

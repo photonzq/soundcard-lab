@@ -311,7 +311,7 @@ what can happen under each, and a recommendation.
 | RACE-7 | open |
 | RACE-8 | open |
 | RACE-9 | open |
-| RACE-10 | open |
+| RACE-10 | fixed: the room check and the reservation in one compare-and-swap, in `command_submit` (command_ring.h) and in the Python client's `Engine.command` through the helper library's new `scm_cas_u64` (ABI version 2); Windows build with its checks, `engine_client_check.py` and `engine_results_check.py` pass |
 | RACE-11 | fixed: a release fence after the count's store in `ring_publish` (ring.h) and `blocks_append` (block_log.h); Windows build with its checks passes |
 
 ### The fixes with one design

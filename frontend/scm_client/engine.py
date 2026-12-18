@@ -297,11 +297,16 @@ class Engine:
             reserved = self.cmd.address(L.COMMAND_RESERVED_COUNT)
             done = self.cmd.address(L.COMMAND_DONE_COUNT)
             t0 = time.monotonic()
-            while atomics.load_u64(reserved) - atomics.load_u64(done) >= self.record_capacity:
+            # reserve only while the ring has room, check and reservation in one step, as command_submit does
+            # (race_audit.md, RACE-10)
+            while True:
+                number = atomics.load_u64(reserved)
+                if number - atomics.load_u64(done) < self.record_capacity and \
+                        atomics.cas_u64(reserved, number, number + 1):
+                    break
                 if time.monotonic() - t0 > timeout:
                     raise TimeoutError("command ring full")
                 time.sleep(0.001)
-            number = atomics.fetch_add_u64(reserved, 1)
             off = self.records_offset + (number & (self.record_capacity - 1)) * L.COMMAND_RECORD.itemsize
             atomics.store_u64(self.cmd.address(off + L.RECORD_SEQ), 0)
             atomics.fence()

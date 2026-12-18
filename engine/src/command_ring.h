@@ -271,10 +271,16 @@ inline void command_release_client(CommandViews* v, int client) {
 // Returns false if the ring is full. *number receives the record number for command_wait.
 inline bool command_submit(CommandViews* v, uint32_t client, const CommandRecord* proto, uint64_t* number) {
     const uint64_t cap = v->hdr->record_capacity;
-    if (v->hdr->reserved_count.load(std::memory_order_acquire) - v->hdr->done_count.load(std::memory_order_acquire) >=
-        cap)
-        return false;
-    uint64_t i = v->hdr->reserved_count.fetch_add(1, std::memory_order_acq_rel);
+    // Reserve only while the ring has room, check and reservation in one step: two clients that both checked before
+    // either reserved could otherwise take the record the engine is executing (race_audit.md, RACE-10). A stale
+    // done_count only makes the ring look fuller.
+    uint64_t i = v->hdr->reserved_count.load(std::memory_order_acquire);
+    for (;;) {
+        if (i - v->hdr->done_count.load(std::memory_order_acquire) >= cap) return false;
+        if (v->hdr->reserved_count.compare_exchange_weak(i, i + 1, std::memory_order_acq_rel,
+                                                         std::memory_order_acquire))
+            break;
+    }
     CommandRecord* r = &v->recs[i & (cap - 1)];
     r->seq.store(0, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
