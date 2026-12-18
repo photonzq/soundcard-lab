@@ -63,4 +63,6 @@ edit("notes/framework/recording.md", [
     ("codes 83 and 84; results slot 11, `rec_trigger`, layout version 10 |",
      "codes 83 and 84; results slot 11, `rec_trigger`, layout version 11 |"),
 ])
+# the line both sides had changed alike (to 10), which the merge took without a conflict
+edit("frontend/scm_client/layout.py", [("RESULTS_VERSION = 10  # the results mapping", "RESULTS_VERSION = 11  # the results mapping")])
 print("ok")
