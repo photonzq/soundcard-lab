@@ -351,7 +351,12 @@ void exercise_channel_maps(const std::string& folder) {
     }
     check("the queue goes full after two packets", rec_poll(&stopped) && stopped.next_index == 40);
     rec_finish(&stopped, "stopped");
+    check("RACE-7: finished behind a stalled disk, the recorder has ended at once and its writer is not done",
+          rec_ended(&stopped) && !rec_writer_done(&stopped));
     resume.store(true);
+    const auto drained = std::chrono::steady_clock::now() + 5s;
+    while (!rec_writer_done(&stopped) && std::chrono::steady_clock::now() < drained) std::this_thread::sleep_for(1ms);
+    check("RACE-7: once the disk lets it, the writer says it is done", rec_writer_done(&stopped));
     rec_wait(&stopped);
     const auto stopped_doc = rec_read_json(stopped_base + ".json");
     auto* stopped_side = yyjson_doc_get_root(stopped_doc.get());

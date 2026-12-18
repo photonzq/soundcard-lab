@@ -60,6 +60,7 @@ bool rec_init(StreamRecorder* r, StreamViews* v, const std::string& base, int64_
     r->ended.clear();
     r->error.clear();
     r->has_error = false;
+    r->writer_done = false;
     r->started_utc.clear();
     r->gate = nullptr;
     r->anchors.clear();
@@ -422,6 +423,8 @@ static void write_loop(StreamRecorder* r) {
         r->has_error = true;
         r->ended = "write error";
     }
+    std::lock_guard<std::mutex> lock(r->mu);
+    r->writer_done = true;  // the last thing it does: joining it no longer waits (rec_writer_done)
 }
 
 // ---- the copy step ----------------------------------------------------------------------------------------------------
@@ -650,4 +653,10 @@ void rec_finish(StreamRecorder* r, const char* how) {
 
 void rec_wait(StreamRecorder* r) {
     if (r->writer.joinable()) r->writer.join();
+}
+
+bool rec_writer_done(StreamRecorder* r) {
+    if (!r->writer.joinable()) return true;
+    std::lock_guard<std::mutex> lock(r->mu);
+    return r->writer_done;
 }

@@ -84,6 +84,7 @@ struct StreamRecorder {
     std::string ended;  // how the recording ended, "" until it has
     std::string error;  // "" when there is none
     bool has_error;
+    bool writer_done;   // the writer thread has closed the files and written the last sidecar
     std::FILE* samples = nullptr;
     std::FILE* blocks = nullptr;
     std::thread writer;
@@ -126,6 +127,9 @@ void rec_finish(StreamRecorder* r, const char* how);
 bool rec_ended(StreamRecorder* r);
 // Wait for the writer to drain and close the files.
 void rec_wait(StreamRecorder* r);
+// True once the writer has finished (or never started), so that rec_wait returns at once: the armed recorder joins a
+// finished event's writers only then, instead of waiting while it drains its queue (race_audit.md, RACE-7).
+bool rec_writer_done(StreamRecorder* r);
 // The status record.py writes once a second: file, frames, next_index, frames_missed, queue_seconds, ended, error.
 yyjson_mut_val* rec_status(StreamRecorder* r, yyjson_mut_doc* d);
 uint64_t rec_frames_missed(StreamRecorder* r);
