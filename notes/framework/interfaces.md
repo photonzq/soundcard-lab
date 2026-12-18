@@ -221,7 +221,7 @@ ring of fixed 256-byte command records that any client may write and the engine 
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `seq` | 64-bit unsigned, atomic | Record number plus one once the client has written it; 0 while it writes |
-| 8 | `status` | 32-bit unsigned, atomic | 0 pending, 1 done, 2 failed, 3 abandoned, 4 unknown command |
+| 8 | `status` | 32-bit unsigned, atomic | 0 pending, 1 done, 2 failed, 3 abandoned, 4 unknown command (a client's poll answers 255, lost, when a later command has taken the record; 255 is never stored) |
 | 12 | `client` | 32-bit unsigned | The client's slot number |
 | 16 | `code` | 32-bit unsigned | Command code (Section 5) |
 | 20 | `target` | 32-bit unsigned | Stream slot or tone number the command is for |
@@ -246,8 +246,12 @@ ring of fixed 256-byte command records that any client may write and the engine 
    1 s for a reserved record to be written; a record still unwritten then is marked abandoned. After executing a
    command it writes `result_code`, `results` and `reply`, stores `status` with release ordering, and increments
    `done_count`.
-4. The client waits, with a time-out, until `status` is no longer 0 while `seq` still equals $i + 1$, and reads the
-   results.
+4. The client waits, with a time-out, until `status` is no longer 0 while `seq` still equals $i + 1$, reads the
+   results, and checks `seq` again after an acquire fence. The client wrote $i + 1$ itself, and only the reservation
+   of a later command (the `record_capacity`-th after it, once this one is done) changes it, so a `seq` that is no
+   longer $i + 1$, before or after the copy, means the result is lost: the command ran (or was abandoned), and the
+   client says so at once instead of waiting for its time-out, and never takes a copy torn between two commands
+   (`command_poll`, `CS_LOST`; race_audit.md, RACE-12). The gateway's reply is then "result lost: later commands took its record".
 5. Once a second, the engine checks every claimed client slot. A slot whose heartbeat has not changed for 3 s, or whose
    process has ended, is freed, and what that client started that must not outlive it is undone: tones it started are
    ramped out.

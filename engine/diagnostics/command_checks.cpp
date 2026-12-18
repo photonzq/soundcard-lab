@@ -91,7 +91,7 @@ static void check_ring() {
             std::this_thread::yield();
         }
     });
-    std::atomic<int> wrong{0}, timeouts{0};
+    std::atomic<int> wrong{0}, timeouts{0}, lost{0};
     auto client = [&](int id) {
         int slot = command_claim_client(&v, 1000 + id, id ? "client b" : "client a");
         for (int k = 0; k < per_client; ++k) {
@@ -110,6 +110,10 @@ static void check_ring() {
                 }
                 std::this_thread::yield();
             }
+            if (st == CS_LOST) {  // ran; its record taken by the other client's 256th command after it (RACE-12)
+                lost.fetch_add(1);
+                continue;
+            }
             if (st != CS_DONE || out.results[0] != 2.0 * proto.iargs[0]) wrong.fetch_add(1);
         }
         command_release_client(&v, slot);
@@ -122,6 +126,9 @@ static void check_ring() {
     check("commands executed", static_cast<double>(executed.load()), 2.0 * per_client, 0);
     check("commands with a wrong or missing result", wrong.load(), 0, 0);
     check("commands that timed out", timeouts.load(), 0, 0);
+    // a client held up while the other runs 256 commands loses its result, which the poll says at once (RACE-12);
+    // counted, not a fault, as it depends on how busy the machine is
+    std::printf("  info results lost to a later command (RACE-12): %d\n", lost.load());
     check("records executed out of order", static_cast<double>(out_of_order.load()), 0, 0);
     check("done count equals reserved count", static_cast<double>(v.hdr->done_count.load()),
           static_cast<double>(v.hdr->reserved_count.load()), 0);
@@ -148,6 +155,47 @@ static void check_abandoned() {
     check("the record after the abandoned one is executed", r != nullptr && n == 1, 1, 0);
     check("the abandoned record is marked", v.recs[0].status.load() == CS_ABANDONED, 1, 0);
     if (r) command_finish(&v, r, n, CS_DONE);
+    block_free(&mem);
+}
+
+// A finished command's record taken by the 256th command after it before its result was read (race_audit.md,
+// RACE-12): the poll answers "lost" at once, also while the later command is still writing the record.
+static void check_lost_result() {
+    std::printf("RACE-12: a result whose record a later command has taken\n");
+    Block mem = block_alloc(command_total_bytes());
+    CommandViews v;
+    command_init(mem.p, mem.bytes, &v);
+    const uint64_t cap = v.hdr->record_capacity;
+    uint64_t since = 0;
+    auto run_one = [&](int64_t arg, uint64_t* number) {  // send one command and execute it, as the engine does
+        CommandRecord proto = {};
+        proto.code = CMD_PING;
+        proto.iargs[0] = arg;
+        if (!command_submit(&v, 0, &proto, number)) return false;
+        uint64_t n = 0;
+        CommandRecord* r = command_next(&v, now_ms(), 1000, &since, &n);
+        if (r == nullptr || n != *number) return false;
+        r->results[0] = static_cast<double>(r->iargs[0]);
+        command_finish(&v, r, n, CS_DONE);
+        return true;
+    };
+    uint64_t first = 0, number = 0;
+    bool ok = run_one(7, &first);
+    CommandRecord out = {};
+    check("RACE-12: a finished command, read in time: done", command_poll(&v, first, &out), CS_DONE, 0);
+    check("RACE-12: ... with its result", out.results[0], 7, 0);
+    for (uint64_t k = 1; ok && k < cap; ++k) ok = run_one(static_cast<int64_t>(k), &number);
+    check("RACE-12: 255 more commands leave its record alone: still done", command_poll(&v, first, &out), CS_DONE,
+          0);
+    ok = ok && run_one(1000, &number);
+    check("RACE-12: the 256th after it ran in its record (1 = yes)", ok && (number & (cap - 1)) == (first & (cap - 1)),
+          1, 0);
+    check("RACE-12: its result is then lost, said at once", command_poll(&v, first, &out), CS_LOST, 0);
+    check("RACE-12: the newest command's own result is read", command_poll(&v, number, &out) == CS_DONE &&
+          out.results[0] == 1000.0, 1, 0);
+    v.recs[number & (cap - 1)].seq.store(0);  // a later reservation of that record, not yet written
+    check("RACE-12: a record being taken by a later command: lost, not pending", command_poll(&v, number, &out),
+          CS_LOST, 0);
     block_free(&mem);
 }
 
@@ -1800,6 +1848,7 @@ int main() {
     check_layout();
     check_ring();
     check_abandoned();
+    check_lost_result();
     check_clients();
     check_tones();
     check_sources();

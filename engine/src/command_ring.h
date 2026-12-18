@@ -151,6 +151,9 @@ enum CommandStatus : uint32_t {
     CS_FAILED = 2,
     CS_ABANDONED = 3,
     CS_UNKNOWN = 4,
+    // command_poll's answer when a later command has taken the record before its result was read; never stored in a
+    // record (race_audit.md, RACE-12)
+    CS_LOST = 255,
 };
 
 struct CommandHeader {
@@ -300,15 +303,22 @@ inline bool command_submit(CommandViews* v, uint32_t client, const CommandRecord
 }
 
 // Poll a submitted command once: returns its status (CS_PENDING while the engine has not finished it) and copies the
-// record into *out when it is finished.
+// record into *out when it is finished. The client wrote the record's seq (number + 1) itself before polling, and only
+// the reservation of a later command (the record_capacity-th after it, once this one is done) changes it: a seq that
+// is not number + 1, before or after the copy, means the result has been overwritten, and the poll answers CS_LOST
+// at once instead of pending until the client's timeout, and never with a copy torn between two commands. The
+// command itself ran (or was abandoned) before its record was taken (race_audit.md, RACE-12).
 inline uint32_t command_poll(CommandViews* v, uint64_t number, CommandRecord* out) {
     CommandRecord* r = &v->recs[number & (v->hdr->record_capacity - 1)];
-    uint32_t st = r->status.load(std::memory_order_acquire);
-    if (st == CS_PENDING || r->seq.load(std::memory_order_relaxed) != number + 1) return CS_PENDING;
-    out->status.store(st, std::memory_order_relaxed);
+    const uint32_t st = r->status.load(std::memory_order_acquire);
+    if (r->seq.load(std::memory_order_relaxed) != number + 1) return CS_LOST;
+    if (st == CS_PENDING) return CS_PENDING;
     out->result_code = r->result_code;
     std::memcpy(out->results, r->results, sizeof(out->results));
     std::memcpy(out->reply, r->reply, sizeof(out->reply));
+    std::atomic_thread_fence(std::memory_order_acquire);  // the copy before the second look at seq
+    if (r->seq.load(std::memory_order_relaxed) != number + 1) return CS_LOST;
+    out->status.store(st, std::memory_order_relaxed);
     return st;
 }
 

@@ -235,6 +235,11 @@ void engine_command(EngineLink* e, uint32_t code, uint32_t target, const double*
     CommandRecord got;
     for (;;) {
         uint32_t st = command_poll(&e->cmdv, number, &got);
+        if (st == CS_LOST) {  // ran; its record taken by a later command before this answer was read (RACE-12)
+            out->result_code = kCmdLost;
+            std::snprintf(out->reply, sizeof(out->reply), "result lost: later commands took its record");
+            return;
+        }
         if (st != CS_PENDING) {
             out->status = static_cast<int>(st);
             out->result_code = got.result_code;

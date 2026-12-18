@@ -256,6 +256,7 @@ def effect_names(bits):
 
 
 CS_PENDING, CS_DONE, CS_FAILED, CS_ABANDONED, CS_UNKNOWN = 0, 1, 2, 3, 4
+CS_LOST = 255  # the poll's answer when a later command took the record; never stored (race_audit.md, RACE-12)
 
 STREAM_STATES = {0: "closed", 1: "open", 2: "running", 3: "device lost", 4: "error"}
 FORMATS = {0: "unknown", 1: "int16", 2: "int24", 3: "int24-in-32", 4: "int32", 5: "float32"}

@@ -327,10 +327,20 @@ class Engine:
             rec["reply"] = b""
             atomics.fence()
             atomics.store_u64(self.cmd.address(off + L.RECORD_SEQ), number + 1)
+            seq = self.cmd.address(off + L.RECORD_SEQ)
+            # only a later command's reservation changes the seq written above: then the result is lost, said at once
+            # and never copied torn (command_poll; race_audit.md, RACE-12)
+            lost = {"status": L.CS_LOST, "result_code": -1, "results": [float("nan")] * 4,
+                    "reply": "result lost: later commands took its record"}
             while True:
                 st = atomics.load_u32(self.cmd.address(off + L.RECORD_STATUS))
-                if st != L.CS_PENDING and atomics.load_u64(self.cmd.address(off + L.RECORD_SEQ)) == number + 1:
+                if atomics.load_u64(seq) != number + 1:
+                    return lost
+                if st != L.CS_PENDING:
                     r = np.frombuffer(self.cmd.copy(off, L.COMMAND_RECORD.itemsize), dtype=L.COMMAND_RECORD)[0]
+                    atomics.fence()
+                    if atomics.load_u64(seq) != number + 1:
+                        return lost
                     return {"status": st, "result_code": int(r["result_code"]), "results": [float(x) for x in r["results"]],
                             "reply": _text(bytes(r["reply"]))}
                 if time.monotonic() - t0 > timeout:

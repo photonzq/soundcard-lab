@@ -943,6 +943,7 @@ static void zero_run_checks() {
 // ---- 8. RACE-5: commands that got no answer in time ----------------------------------------------------------------------
 
 static bool g_late = false;      // tone and source commands get no answer in time
+static bool g_lost = false;      // source commands' answers are lost to later commands (RACE-12)
 static double g_late_tones = 0;  // code 43's results[3]: the tones the engine plays
 
 static void late_stand_in(uint32_t code, uint32_t target, const std::vector<double>& args, const std::vector<int64_t>& iargs,
@@ -951,6 +952,12 @@ static void late_stand_in(uint32_t code, uint32_t target, const std::vector<doub
         out->status = -1;
         out->result_code = kCmdNoAnswer;
         std::snprintf(out->reply, sizeof(out->reply), "no answer from the engine");
+        return;
+    }
+    if (g_lost && (code == CMD_SOURCE_SET || code == CMD_SOURCE_OFF)) {
+        out->status = -1;
+        out->result_code = kCmdLost;
+        std::snprintf(out->reply, sizeof(out->reply), "result lost: later commands took its record");
         return;
     }
     stand_in(code, target, args, iargs, text, out);
@@ -988,8 +995,8 @@ static void late_answer_checks() {
         gen_poll();
         settle();
     };
-    const std::string late_on = "on: the engine started it after the page had stopped waiting";
-    const std::string late_off = "off: the engine switched it off after the page had stopped waiting";
+    const std::string late_on = "on: the engine started it, but its answer did not reach the page";
+    const std::string late_off = "off: the engine switched it off, but its answer did not reach the page";
     g_late = true;
     page_says("{\"type\": \"tone\", \"freq_hz\": 1000, \"dbfs\": -20, \"channels\": 1, \"on\": true}");
     check_text("tone 1 switched on, no answer: the page keeps it off", on(gen_tone_data(0)->on), "off");
@@ -1010,9 +1017,11 @@ static void late_answer_checks() {
     g_late = true;
     page_says("{\"type\": \"tone\", \"on\": false}");
     check_text("tone 1 switched off, no answer: the page keeps it on", on(gen_tone_data(0)->on), "on");
-    page_says("{\"type\": \"source\", \"slot\": 2, \"on\": false}");
-    check_text("source 3 switched off, no answer: the page keeps it on", on(gen_source_data(2)->on), "on");
     g_late = false;
+    g_lost = true;  // RACE-12: the source's answer lost to later commands, the same doubt
+    page_says("{\"type\": \"source\", \"slot\": 2, \"on\": false}");
+    check_text("source 3 switched off, its answer lost: the page keeps it on", on(gen_source_data(2)->on), "on");
+    g_lost = false;
     g_late_tones = 0;
     g_playing = 0;
     poll();

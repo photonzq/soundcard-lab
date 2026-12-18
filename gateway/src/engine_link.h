@@ -32,6 +32,10 @@ inline bool cmd_ok(const CmdResult* r) { return r->status == CS_DONE && r->resul
 // carries the command out when it reaches it (race_audit.md, RACE-5).
 constexpr int kCmdNoAnswer = -2;
 inline bool cmd_no_answer(const CmdResult* r) { return r->status == -1 && r->result_code == kCmdNoAnswer; }
+// The command ran, but a later command took its record before the answer was read (status -1 with this result code;
+// race_audit.md, RACE-12).
+constexpr int kCmdLost = -3;
+inline bool cmd_lost(const CmdResult* r) { return r->status == -1 && r->result_code == kCmdLost; }
 
 struct EngineLink {
     SharedMapping dir, ctl, cmd;

@@ -53,7 +53,7 @@ static GenTone g_tones[3];
 // answered command settles them
 static uint32_t g_unsure_tones = 0, g_unsure_sources = 0;
 static void note_answer(uint32_t* unsure, uint32_t bit, const CmdResult& r) {
-    if (cmd_no_answer(&r)) *unsure |= 1u << bit;
+    if (cmd_no_answer(&r) || cmd_lost(&r)) *unsure |= 1u << bit;  // a lost answer too (RACE-12)
     else if (r.status != -1) *unsure &= ~(1u << bit);
 }
 static GenSource g_sources[kGenSourceSlots];
@@ -1451,8 +1451,8 @@ static void pass_message(const Msg* m) {
 // The tones and sources in doubt (note_answer, above) are set as the engine has them: the engine answers a status
 // (code 43) only after carrying out every earlier command, so the next answered status says what came of a command
 // that got no answer in time (race_audit.md, RACE-5).
-static const char* const kLateOn = "on: the engine started it after the page had stopped waiting";
-static const char* const kLateOff = "off: the engine switched it off after the page had stopped waiting";
+static const char* const kLateOn = "on: the engine started it, but its answer did not reach the page";
+static const char* const kLateOff = "off: the engine switched it off, but its answer did not reach the page";
 
 static void follow_engine(int64_t playing, uint32_t tones) {
     for (uint32_t t = 0; t < 4; ++t) {
@@ -1465,7 +1465,7 @@ static void follow_engine(int64_t playing, uint32_t tones) {
         tn.on = on;
         if (!on) tn.applied_dbfs = NAN;
         tn.message = on ? kLateOn : kLateOff;
-        gw_log("tone %u %s: its command got no answer in time, and the engine carried it out later", t + 1,
+        gw_log("tone %u %s: the engine carried out a command whose answer did not reach the page", t + 1,
                on ? "on" : "off");
         G->state_dirty = true;
     }
@@ -1477,14 +1477,14 @@ static void follow_engine(int64_t playing, uint32_t tones) {
         if (s.on == on) continue;
         if (on && s.kind == "stream" && !g_runs[k].player) {  // a file started late, with nothing feeding it
             gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k));
-            g_sources[k].message = "stopped: the engine started the file after the page had stopped waiting, with "
-                                   "nothing feeding it";
+            g_sources[k].message = "stopped: the engine started the file, but its answer did not reach the page, and "
+                                   "nothing feeds it";
         } else {
             s.on = on;
             if (!on) s.applied_db = NAN;
             s.message = on ? kLateOn : kLateOff;
         }
-        gw_log("source %d %s: its command got no answer in time, and the engine carried it out later", k + 1,
+        gw_log("source %d %s: the engine carried out a command whose answer did not reach the page", k + 1,
                on ? "on" : "off");
         G->state_dirty = true;
     }
