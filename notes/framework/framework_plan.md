@@ -6829,6 +6829,31 @@ PipeWire, the headset on the jack) ended with 15 passing and 20 failing:
 With these fixes 23 of the 35 Python checks pass on the Linux machine; of the other 12, eleven need the tone at the
 input and one is the font.
 
+**The suite on the USB interface's loop.** With the E2x2's output 1 cabled to its inputs 1 and 2, and PipeWire's default
+sink and source switched to the E2x2 for the run and back after (`scripts_archive/linux_port/e2e_suite_linux.sh`), the
+56 Python checks of the build at 6791e2fd (FFTW) pass 45 and fail 10; `options_check.py`, which needs the programs'
+paths, passes when given them. The ten that fail:
+
+- Five where too little of the tone or pilot reaches the inputs through PipeWire (Section 89.8): the stepped runs of
+  `fra_live_check.py`, `fra_partial_live_check.py` and `fra_points_live_check.py` end "No alignment signal found.", as
+  they run no Align delay first, which finds such a path (Section 89.8); `fra_periodic_live_check.py` finds the impulse
+  11.5 to 11.9 dB over its floor where it asks 20 dB, its peak 517 and 566 ms after the origin; and
+  `calibration_end_to_end_check.py` finds no tone near 1 kHz on input 1.
+- `loopback_page_check.py`, which opens the E2x2 directly in exclusive mode at 192 kHz, reads a loop gain of $+12.6$ dB
+  at 1 kHz and $+11.1$ dB at 40 kHz on both inputs, which clip, where it expects $-20.4$ dB, with $-64.2$ and $-65.0$
+  dBFS rms on the inputs with the tone off. Its FRA reads $-68.0$ dB at 959 Hz and a spread of 17.5 dB from 100 Hz to 20
+  kHz. The run at ccc2e981 read the same, $+12.6$ dB and $-67.1$ dB.
+- `lockin_end_to_end_check.py` expects 16 channels in the lock-in stream and gets 24: since 0841e172 the stream carries
+  each PLL's frequency (two columns), lock and phase error after the demodulators' $X$ and $Y$ (Section 92), which the
+  check, and `interfaces.md`'s description of the lock-in message (kind 4, "`channels` is 16"), do not yet say.
+- `preset_live_check.py` reports 2 items skipped when it loads a preset: its input and output, "Default input" and
+  "Default output", are not present on this computer.
+- `grid_lines_render_check.py` finds the X-Y window's trace with a weight of 0.79 device px where it asks 0.8, and
+  `pages_header_check.py` finds the Stop reply whole on every page, where it expects it cut, its full text in the title.
+
+Against the same suite at ccc2e981, `arb_live_check.py`, `histogram_live_check.py` and `zoom_render_check.py` pass now,
+and `lockin_end_to_end_check.py` fails as above; the other nine failed then as now.
+
 ### 37.6 Setting up a Linux machine
 
 `engine/README.md` lists the steps: the packages to install, the `audio` group and its limit for real-time priority, a
@@ -17478,14 +17503,18 @@ the path.
 
 **What the path is.** A probe (`scripts_archive/fra_align_delay/linux_path_probe.py`) played a 1 s pilot through Align
 delay at $-16$ dBFS on output 1, copied the rendered output and both inputs for 6 s, and correlated the pilot with each
-input over every lag of the record. The pilot arrives 0.119 s after the command on both inputs, an offset of 1213 frames,
-inside even the 0.5 s search (the engine's buffers are 200 ms each way there, so that search spans about 0.9 s). Its
-quality is 0.0247 on input 1 and 0.0243 on input 2, against $6/\sqrt{48000} = 0.0274$ for 1 s, and the largest
-correlation elsewhere is 0.019 and 0.021. The inputs read $-67.5$ and $-68.9$ dBFS rms throughout, with the pilot playing
-or not. By Eq. (331) a quality of 0.025 is a per-sample signal-to-noise ratio of $0.025^2 = 6 \times 10^{-4}$, $-32$ dB:
-the pilot's rms of 0.0913 FS ($-20.8$ dBFS) arrives at about $-67.5 - 32 = -99.5$ dBFS, a loss of about 79 dB, where
-the loop's $-20.4$ dB and the sink's volume of 0.40 ($-23.9$ dB if PipeWire's volume is cubic) would give about 44 dB.
-Why the loss is 35 dB larger, and the noise $-67.5$ dBFS rms, was not looked into.
+input over every lag of the record. The pilot arrives 0.119 s after the command on both inputs, an offset of 1213
+frames, inside even the 0.5 s search (the engine's buffers are 200 ms each way there, so that search spans about 0.9 s).
+Its quality is 0.0247 on input 1 and 0.0243 on input 2, against $6/\sqrt{48000} = 0.0274$ for 1 s, and the largest
+correlation elsewhere is 0.019 and 0.021. The inputs read $-67.5$ and $-68.9$ dBFS rms throughout, with the pilot
+playing or not. By Eq. (331) a quality of 0.025 is a per-sample signal-to-noise ratio of $0.025^2 = 6 \times 10^{-4}$,
+$-32$ dB: the pilot's rms of 0.0913 FS ($-20.8$ dBFS) arrives at about $-67.5 - 32 = -99.5$ dBFS, a loss of about 79 dB,
+where the loop's $-20.4$ dB and the sink's volume of 0.40 ($-23.9$ dB if PipeWire's volume is cubic) would give about 44
+dB. The loop does not gain $-20.4$ dB now, however: with the E2x2 opened directly in exclusive mode,
+`loopback_page_check.py` reads at least $+12.6$ dB at 1 kHz, the inputs clipping (Section 37.5). Through PipeWire, with
+the sink's $-23.9$ dB, the path would then lose about 11 dB, $-12.6 + 23.9 = 11.3$, and at least 67.7 dB of the 79 lost
+goes missing in PipeWire's path, its routing of the channels or its volumes, rather than in the cable. That, and the
+noise of $-67.5$ dBFS rms, were not looked into further.
 
 A run's 0.35 s pilot needs $-26.7$ dB per sample (Table 211), so on this path every run's own pilot fails, and the former
 0.02 rule took a noise peak. **Section 89's remedy works:** Align delay of 3 s, whose limit is $6/\sqrt{144000} =
