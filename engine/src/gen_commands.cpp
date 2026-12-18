@@ -35,6 +35,8 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
     q->slot_playing.store(0, std::memory_order_relaxed);
     q->stop_seen.store(0, std::memory_order_relaxed);
     q->dropped.store(0, std::memory_order_relaxed);
+    q->dropped_by_stop.store(0, std::memory_order_relaxed);
+    q->post_stop = 0;
     q->fra_ticket.store(0, std::memory_order_relaxed);
     q->fra_start.store(UINT64_MAX, std::memory_order_relaxed);
     std::memset(q->retire, 0, sizeof(q->retire));
@@ -42,10 +44,13 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
     q->retire_tail.store(0, std::memory_order_relaxed);
 }
 
+void gen_commands_accept(GenCommandQueue* q) { q->post_stop = q->stop_seen.load(std::memory_order_acquire); }
+
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c) {
     uint64_t h = q->head.load(std::memory_order_relaxed);
     if (h - q->tail.load(std::memory_order_acquire) >= kGenQueue) return false;
     q->items[h & (kGenQueue - 1)] = *c;
+    q->items[h & (kGenQueue - 1)].stop_gen = q->post_stop;
     q->head.store(h + 1, std::memory_order_release);
     return true;
 }
@@ -361,6 +366,19 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
             // a filter change hands back up to three blocks: without room for them it waits for a later block, and
             // the commands after it with it, so that they keep their order
             if (c->kind == GC_FILTER_SET && retire_room(q) < 3) break;
+            // A start taken by the command thread before a stop that this thread has applied since: built or queued
+            // while Stop went through, it is dropped, so that nothing plays after Stop (race_audit.md, RACE-3).
+            // Stops and filter changes always apply.
+            if ((c->kind == GC_TONE_SET || c->kind == GC_SOURCE_SET || c->kind == GC_FRA_SET) &&
+                c->stop_gen < q->stop_seen.load(std::memory_order_relaxed)) {
+                if (c->kind != GC_TONE_SET) retire_source(q, &c->source);
+                if (c->kind == GC_FRA_SET) {  // the FRA hears it as a refused start
+                    q->fra_start.store(UINT64_MAX, std::memory_order_relaxed);
+                    q->fra_ticket.store(c->ticket, std::memory_order_release);
+                }
+                q->dropped_by_stop.fetch_add(1, std::memory_order_relaxed);
+                continue;
+            }
             switch (c->kind) {
             case GC_TONE_SET:
             case GC_TONE_OFF:

@@ -449,6 +449,66 @@ static void check_sources() {
     gen_free(&staging);
 }
 
+// A start taken before a Stop that the render thread applies while the start is built or queued (race_audit.md,
+// RACE-3): the render thread drops it, whatever the timing; a start taken after the Stop plays.
+static void check_stop_wins() {
+    std::printf("RACE-3: starts taken before a Stop are dropped once the Stop has been applied\n");
+    const uint32_t fs = 48000;
+    Generator g, staging;
+    gen_init(&g, 1, fs);
+    gen_init(&staging, 1, fs);
+    GenCommandQueue* q = new GenCommandQueue;
+    gen_commands_init(q, 480);
+    uint64_t n = 0;
+    std::vector<float> x;
+    SourceRequest w = {};
+    w.kind = SRK_WAVE;
+    w.sub = WAVE_SQUARE;
+    w.channel_mask = 1;
+    w.freq = 1000.0;
+    w.amplitude = 0.25;
+    w.duty = 0.5;
+    gen_commands_accept(q);          // the command thread takes the starts: no stop applied yet
+    gen_commands_stop(q, &g, n, 1);  // the render thread applies Stop 1 while they are built
+    check("RACE-3: a source start built and posted (1 = yes)", post_source(q, &staging, 0, w, nullptr), 1, 0);
+    GenCommand t = {};
+    t.kind = GC_TONE_SET;
+    t.tone = 0;
+    t.channel_mask = 1;
+    t.freq_hz = 1000.0;
+    t.amplitude = 0.25;
+    check("RACE-3: a tone start posted (1 = yes)", gen_commands_post(q, &t), 1, 0);
+    Source fra_src;
+    double info = 0.0;
+    const char* why = "";
+    GenCommand f = {};
+    f.kind = GC_FRA_SET;
+    f.tone = kFraSourceSlot;
+    f.ticket = 7;
+    check("RACE-3: an FRA start built and posted (1 = yes)",
+          gen_commands_build(&staging, &w, 480, &fra_src, &info, &why) && (f.source = fra_src, gen_commands_post(q, &f)),
+          1, 0);
+    render_blocks(q, &g, &n, 4, &x);
+    check("RACE-3: nothing plays after the Stop (generator sources)", g.n_sources, 0, 0);
+    check("RACE-3: source 0 is not reported playing", q->slot_playing.load() & 1u, 0, 0);
+    check("RACE-3: the output is silent (peak)", peak(x, 0, x.size()), 0.0, 0.0);
+    check("RACE-3: the FRA hears its start refused (ticket 7, no start index)",
+          q->fra_ticket.load() == 7 && q->fra_start.load() == UINT64_MAX ? 1 : 0, 1, 0);
+    check("RACE-3: three starts dropped by the Stop", static_cast<double>(q->dropped_by_stop.load()), 3, 0);
+    gen_commands_reclaim(q);
+    gen_commands_accept(q);  // a start taken after the Stop
+    check("RACE-3: a source start taken after the Stop posted (1 = yes)", post_source(q, &staging, 0, w, nullptr), 1, 0);
+    render_blocks(q, &g, &n, 4, &x);
+    check("RACE-3: ... plays (source 0 reported playing)", q->slot_playing.load() & 1u, 1, 0);
+    check("RACE-3: ... and is not counted as dropped", static_cast<double>(q->dropped_by_stop.load()), 3, 0);
+    render_blocks(q, &g, &n, 1, &x);
+    gen_commands_reclaim(q);
+    gen_commands_free(q);
+    delete q;
+    gen_free(&g);
+    gen_free(&staging);
+}
+
 // A source's ramp (code 40's args[5]): 0 takes the queue's ramp, so a DC source starts from silence; a negative value
 // means none, so the DC value plays from its first frame (the page's ramp of 0 ms).
 static void check_no_ramp() {
@@ -1664,6 +1724,7 @@ int main() {
     check_clients();
     check_tones();
     check_sources();
+    check_stop_wins();
     check_no_ramp();
     check_coherence();
     check_gen_filter_commands();

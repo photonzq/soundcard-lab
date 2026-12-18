@@ -1255,6 +1255,7 @@ int main(int argc, char** argv) {
     FraRun fra;
     fra.urgent_stop = &urgent->stop_requested;
     uint64_t seen_stop = 0;
+    uint64_t stop_drops_said = 0;  // starts the render thread dropped because a Stop overtook them, as logged
     auto observe_stop = [&]() {
         const uint64_t requested = urgent->stop_requested.load(std::memory_order_acquire);
         if (requested != seen_stop) {
@@ -1353,6 +1354,14 @@ int main(int argc, char** argv) {
     bool in_lost_said = false, out_lost_said = false;  // the loss of the stream now open has been dealt with
     while (!g_stop.load() && !shutdown) {
         observe_stop();
+        if (queue != nullptr) {
+            gen_commands_accept(queue);  // the FRA's next steps are stamped with the stop applied now (RACE-3)
+            const uint64_t d = queue->dropped_by_stop.load(std::memory_order_relaxed);
+            if (d > stop_drops_said)
+                log_status("Stop overtook %llu start(s) taken before it; the render thread dropped them",
+                           static_cast<unsigned long long>(d - stop_drops_said));
+            stop_drops_said = d;
+        }
         fra_poll(fra, queue, host.results);
         const uint64_t t = now_ms();
         uint64_t number = 0;
@@ -1366,6 +1375,7 @@ int main(int argc, char** argv) {
                 command_finish(&cmd, r, number, status);
                 continue;
             }
+            if (queue != nullptr) gen_commands_accept(queue);  // what it posts carries the stop applied now (RACE-3)
             char detail[768] = "";
 #define DETAIL(...) detailf(detail, sizeof(detail), __VA_ARGS__)
             switch (r->code) {
@@ -1406,6 +1416,11 @@ int main(int argc, char** argv) {
                     c.phase_rad = std::isfinite(r->args[2]) ? r->args[2] : 0.0;  // at output frame 0 (Section 8.6)
                     c.channel_mask = r->iargs[0] ? static_cast<uint32_t>(r->iargs[0]) & all_channels : all_channels;
                     r->results[1] = a;
+                }
+                // a Stop since the command was taken: the start is refused (race_audit.md, RACE-3)
+                if (r->code == CMD_TONE_SET && urgent->stop_requested.load(std::memory_order_acquire) != seen_stop) {
+                    fail(r, &status, 6, "Stopped while starting.");
+                    break;
                 }
                 if (!gen_commands_post(queue, &c)) {
                     fail(r, &status, 4, "output queue full");
@@ -1984,6 +1999,13 @@ int main(int argc, char** argv) {
                 if (const char* refused = gf_bank_prepare(&gfbank, kGfSourceSlot0 + r->target, &src)) {
                     gen_source_release(&src);
                     fail(r, &status, 3, refused);
+                    break;
+                }
+                // a Stop while the source was built (up to about 100 ms for a long sequence): the start is refused
+                // (race_audit.md, RACE-3)
+                if (urgent->stop_requested.load(std::memory_order_acquire) != seen_stop) {
+                    gen_source_release(&src);
+                    fail(r, &status, 6, "Stopped while starting.");
                     break;
                 }
                 GenCommand c = {};

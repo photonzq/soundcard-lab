@@ -339,14 +339,14 @@ what can happen under each, and a recommendation.
 |---|---|
 | RACE-1 | fixed (option C): the feeder writes `eof` as 1 plus the flush number (`playback_eof_mark`), the render thread takes it only for the last flush it has done (`playback_eof_holds`), header version 2; command_checks reproduces the seek near the end (5 blocks with the old end of file: starved, not ended) and arb_stream_check checks the feeder's tag; Windows build with its checks passes |
 | RACE-2 | open |
-| RACE-3 | open |
+| RACE-3 | fixed: the command thread checks for a stop again before it posts a tone or source start ("Stopped while starting."), and every posted change carries the stop the render thread had applied when the command was taken (`gen_commands_accept`, `GenCommand::stop_gen`); the render thread drops older tone, source and FRA starts and counts them (`dropped_by_stop`), which the engine's console reports; command_checks checks the drops and a start after the Stop; interfaces.md Section 6; Windows build with its checks passes |
 | RACE-4 | open |
 | RACE-5 | open |
 | RACE-6 | fixed: at arming only the records whose first trigger lies before the arming index are taken as seen (`trig_seen_at_arming`, trigger_events.cpp; recorder_main.cpp); rec_trigger_check checks it offline, and its chain with the recorder program passes; Windows build with its checks passes |
 | RACE-7 | fixed: a finished event leaves the armed loop's list at once and its writers are joined once each says it is done (`rec_writer_done`, recorder_core.cpp; the draining list, oldest first, in recorder_main.cpp); recorder_check checks the done flag behind a stalled disk, and rec_trigger_check's chain with the recorder program passes; the armed loop behind a slow disk is not exercised by a check; Windows build with its checks passes |
 | RACE-8 | open |
 | RACE-9 | open |
-| RACE-10 | fixed: the room check and the reservation in one compare-and-swap, in `command_submit` (command_ring.h) and in the Python client's `Engine.command` through the helper library's new `scm_cas_u64` (ABI version 2); Windows build with its checks, `engine_client_check.py` and `engine_results_check.py` pass |
+| RACE-10 | fixed: the room check and the reservation in one compare-and-swap, in `command_submit` (command_ring.h) and in the Python client's `Engine.command` through the helper library's new `scm_cas_u64` (ABI version 2), described in interfaces.md Sections 4 and 7; Windows build with its checks, `engine_client_check.py` and `engine_results_check.py` pass |
 | RACE-11 | fixed: a release fence after the count's store in `ring_publish` (ring.h) and `blocks_append` (block_log.h); Windows build with its checks passes |
 | RACE-12 | open: found while fixing RACE-1, outside the fixes agreed; the options are in Table 7, none chosen |
 
