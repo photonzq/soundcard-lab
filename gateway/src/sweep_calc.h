@@ -86,6 +86,10 @@ double sweep_bin_lock(double f, double fs, int64_t period);
 void sweep_twin_tones(int stimulus, double f, double level_dbfs, double fs, double freq[2], double amp[2]);
 // The rms of a step's stimulus in FS: a tone's peak over sqrt 2; two tones' sqrt((a1^2 + a2^2) / 2).
 double sweep_stimulus_rms(int stimulus, double level_dbfs, double freq_hz, double fs);
+// A step's dwell in seconds (framework_plan.md, Section 90, Eq. 338): the longer of the Dwell and 16 periods of the
+// step's lowest tone, the tone itself or the lower of the two sweep_twin_tones gives (for SMPTE, DIN and AES17 the
+// method's tone, or the frequency swept where that is lower; for CCIF the frequency swept).
+double sweep_step_dwell_s(int stimulus, double dwell_s, double freq_hz, double fs);
 
 // ---- the harmonics slot (interfaces.md, Section 26.2) --------------------------------------------------------------
 

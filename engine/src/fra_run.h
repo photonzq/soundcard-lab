@@ -1,6 +1,7 @@
 // One frequency-response measurement. A worker reads the rings without blocking capture, render or live analysis.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -11,6 +12,10 @@
 #include "output.h"
 #include "results_layout.h"
 #include "shm_layout.h"
+
+// The dwell of a stepped sine's step at f_hz, in seconds (framework_plan.md, Section 90, Eq. 335): the longer of the
+// minimum dwell and 16 periods of the step's own frequency.
+inline double fra_step_dwell_s(double min_dwell_s, double f_hz) { return std::max(min_dwell_s, 16.0 / f_hz); }
 
 enum FraRunState : uint32_t {
     FRA_IDLE, FRA_ALIGNING, FRA_MEASURING, FRA_COMPLETE, FRA_CANCELLED, FRA_FAILED, FRA_ANALYZING

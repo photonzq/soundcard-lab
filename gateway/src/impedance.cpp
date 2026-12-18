@@ -86,6 +86,8 @@ struct Reading {
     std::string settings;     // JSON text of an object
     std::string run;          // JSON text
     std::string check, found;
+    // the run's shortest and longest point's dwell (ms; framework_plan.md, Section 90), below 0 when not known
+    double dwell_ms = -1.0, dwell_max_ms = -1.0;
 };
 
 struct ResultArrays {
@@ -918,7 +920,7 @@ static double device_rate() { return settings_rate(g_device.settings); }  // the
 // points so far of a sweep that still measures (impedance_plan.md, Section 9.6); arrays, when given, takes what the CSV
 // and the Files page's trace keep.
 static std::string result_message(int64_t run, double t, const RVec& f, const CVec& h, const RVec& coh, double rate,
-                                  bool partial, ResultArrays* arrays) {
+                                  bool partial, double dwell_ms, double dwell_max_ms, ResultArrays* arrays) {
     std::vector<std::string> used;
     ImpResult res = correct_with(f, h, &used);
     std::vector<int64_t> bits = imp_flags(is_series(), f, res, g_cfg.r.ohm, &coh, rate, kImpLimits);
@@ -940,6 +942,12 @@ static std::string result_message(int64_t run, double t, const RVec& f, const CV
     jset_str(d, m, "type", "impedance_result");
     jset_int(d, m, "run", run);
     jset_num(d, m, "measured_at", t);
+    // the run's shortest and longest point's dwell, for the result bar (impedance_plan.md, Section 9.8); left out when
+    // not known
+    if (dwell_ms >= 0.0) {
+        jset_num(d, m, "dwell_ms", dwell_ms);
+        jset_num(d, m, "dwell_max_ms", std::max(dwell_max_ms, dwell_ms));
+    }
     jset_str(d, m, "mode", g_cfg.mode);
     jset_val(d, m, "r", spec_json(d, g_cfg.r));
     jset_val(d, m, "std", spec_json(d, g_cfg.std_));
@@ -984,7 +992,7 @@ static bool recompute() {
         g_has_arrays = false;
     } else {
         g_result = result_message(g_device_run, g_device_t, g_device.f, g_device.h, g_device.coh, device_rate(), false,
-                                  &g_arrays);
+                                  g_device.dwell_ms, g_device.dwell_max_ms, &g_arrays);
         g_has_arrays = true;
     }
     send_result(-1);
@@ -1141,7 +1149,7 @@ void impedance_on_fra_status(const std::string& status_json) {
 }
 
 void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>& rows, int64_t reference,
-                             int64_t response) {
+                             int64_t response, double dwell_ms, double dwell_max_ms) {
     if (!g_pending || run != g_pending_run) return;
     g_pending = false;
     const GwOrigin origin(g_pending_page);  // the run's result answers the page that started it
@@ -1156,6 +1164,8 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
     reading.measured_at = py_float_repr(t);
     reading.settings = g_pending_settings;
     reading.run = std::to_string(run);
+    reading.dwell_ms = dwell_ms;
+    reading.dwell_max_ms = dwell_max_ms;
     std::string role = g_pending_role;
     if (role == "device") {
         g_device = reading;
@@ -1198,7 +1208,7 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
 }
 
 void impedance_on_fra_partial(int64_t run, const std::vector<std::vector<double>>& rows, int64_t reference,
-                              int64_t response) {
+                              int64_t response, double dwell_ms, double dwell_max_ms) {
     // the device's sweep only, and only the run this page started with the inputs it asked for (Section 9.6)
     if (!g_pending || run != g_pending_run || g_pending_role != "device") return;
     if (reference != g_pending_u1 || response != g_pending_u2) return;
@@ -1206,7 +1216,8 @@ void impedance_on_fra_partial(int64_t run, const std::vector<std::vector<double>
     CVec h;
     imp_from_fra_rows(rows, &f, &h, &coh);
     if (f.empty()) return;
-    g_partial_last = result_message(run, now_s(), f, h, coh, settings_rate(g_pending_settings), true, nullptr);
+    g_partial_last = result_message(run, now_s(), f, h, coh, settings_rate(g_pending_settings), true, dwell_ms,
+                                    dwell_max_ms, nullptr);
     send_view(V_IMPEDANCE, g_partial_last, false);
 }
 

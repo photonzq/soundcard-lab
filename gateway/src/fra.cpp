@@ -325,7 +325,9 @@ void poll_fra_body() {
             if (impedance_started_run(static_cast<int64_t>(info.run_id))) jset_str(d, o, "origin", "impedance");
             jset_num(d, o, "level_dbfs", info.level_dbfs);
             jset_num(d, o, "settle_ms", 1000.0 * info.settle_s);
+            // the shortest and the longest step's dwell: each step dwells by its own frequency (plan Section 90)
             jset_num(d, o, "dwell_ms", 1000.0 * info.dwell_s);
+            jset_num(d, o, "dwell_max_ms", 1000.0 * std::max(info.dwell_max_s, info.dwell_s));
             jset_num(d, o, "offset_frames", info.offset_frames);
             jset_num(d, o, "sample_rate", res->h.sample_rate);
             jset_int(d, o, "output", static_cast<int64_t>(info.output_channel));
@@ -353,13 +355,15 @@ void poll_fra_body() {
 
             emit_view(g_result_json);
             // the Impedance page's step takes the run's complete result; its device sweep shows the points so far as
-            // well (impedance_plan.md, Section 9.6)
+            // well (impedance_plan.md, Section 9.6), and its result bar the dwells as fra_result gives them (9.8)
+            const double dwell_lo_ms = 1000.0 * info.dwell_s;
+            const double dwell_hi_ms = 1000.0 * std::max(info.dwell_max_s, info.dwell_s);
             if (!partial)
                 impedance_on_fra_result(static_cast<int64_t>(info.run_id), rows, info.reference_channel,
-                                        static_cast<int64_t>(info.response_channel));
+                                        static_cast<int64_t>(info.response_channel), dwell_lo_ms, dwell_hi_ms);
             else
                 impedance_on_fra_partial(static_cast<int64_t>(info.run_id), rows, info.reference_channel,
-                                         static_cast<int64_t>(info.response_channel));
+                                         static_cast<int64_t>(info.response_channel), dwell_lo_ms, dwell_hi_ms);
         }
     }
 

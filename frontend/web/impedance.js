@@ -955,14 +955,23 @@ function showResult(m) {
     showState();
 }
 
-// The result bar: the sweep shown, its run, mode and correction; a partial sweep says how far it has come while it
-// measures, and that Save, ZMA and T/S keep the last complete sweep once it stopped (Section 9.6).
+// The dwell after the run on the result bar (impedance_plan.md, Section 9.8), as the FRA page's result line gives it:
+// one value where every point dwelt the same, the range where the points dwelt by their own frequencies, dwell_ms the
+// shortest and dwell_max_ms the longest (framework_plan.md, Section 90); nothing for a sweep whose dwell is not known.
+function dwellText(m) {
+    if (typeof m.dwell_ms !== "number") return "";
+    const lo = Math.round(m.dwell_ms), hi = Math.round(m.dwell_max_ms ?? m.dwell_ms);
+    return hi > lo ? ` · ${lo}–${hi} ms/point` : ` · ${lo} ms/point`;
+}
+
+// The result bar: the sweep shown, its run, dwell, mode and correction; a partial sweep says how far it has come while
+// it measures, and that Save, ZMA and T/S keep the last complete sweep once it stopped (Section 9.6).
 function showResultInfo() {
     const info = $("result-info");
     if (result?.partial) {
         const measuring = status.run === result.run &&
             (status.phase === "aligning" || status.phase === "measuring" || status.phase === "analyzing");
-        put(info, `Run ${result.run} · ` + (measuring ?
+        put(info, `Run ${result.run}${dwellText(result)} · ` + (measuring ?
             `measuring: ${result.f.length} of ${status.total || "?"} points` :
             `incomplete: ${result.f.length} points; Save, ZMA and T/S keep the last complete sweep`) +
             ` · ${result.mode} mode · corrected with ` + (result.used.length ? result.used.join(", ") : "no step"));
@@ -970,7 +979,8 @@ function showResultInfo() {
     }
     if (result) {
         const t = clock(result.measured_at);
-        put(info, `Run ${result.run} at ${t} · ${result.mode} mode · R ${si(result.r.ohm, "Ω", 4)} · corrected with ` +
+        put(info, `Run ${result.run} at ${t}${dwellText(result)} · ${result.mode} mode · ` +
+            `R ${si(result.r.ohm, "Ω", 4)} · corrected with ` +
             (result.used.length ? result.used.join(", ") : "no step") +
             (result.skipped.length ? ` · not used: ${result.skipped.join(", ")}` : "") +
             (result.set_name ? ` · set ${result.set_name}` : ""));

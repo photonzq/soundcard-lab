@@ -26,7 +26,9 @@ RESULTS_VERSION = 10  # the results mapping (kResultsLayoutVersion); 3 added slo
 # 7 added slot 10, the X-Y picture (kind 11), after the others, plan Section 76.7
 # 8 added PersistResultInfo's frames_held, the frames an X-Y picture holds, plan Section 76.9
 # 9 fills frames_held in the scope's pictures too, the traces the picture holds, plan Section 81
-# 10 added slot 11, the recording trigger (kind 12, 64-bit values), after the others, recording.md Section 7
+# 10 gives each step of a stepped sine its own dwell: FraResultInfo's dwell_s the shortest, dwell_max_s the longest,
+# plan Section 90
+# 11 added slot 11, the recording trigger (kind 12, 64-bit values), after the others, recording.md Section 7
 MAX_RESULT_SLOTS = 12
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256

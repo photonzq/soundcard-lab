@@ -14,6 +14,7 @@ notes/framework/research_records/fra_norm/local/
 notes/framework/research_records/fra_align/local/
 notes/framework/research_records/e2x2_link/slip_test/local/
 notes/framework/research_records/recording_trigger/local/
+notes/framework/research_records/fra_dwell/local/
 
 # The Steinberg ASIO SDK, unpacked locally for builds with ENGINE_WITH_ASIO (see engine/README.md)
 engine/third_party/asiosdk/

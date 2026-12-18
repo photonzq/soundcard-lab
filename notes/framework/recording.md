@@ -759,7 +759,7 @@ interfaces in full, and `gateway/recorder/recording_guide.md`, Section 12, the u
 
 | Part | Files | What it does |
 |---|---|---|
-| Engine | `engine/src/rec_trigger.h`, `.cpp`; `live.h`, `.cpp`; `apps/engine_main.cpp`; `results_layout.h`; `command_ring.h` | A detector of its own on the input the scope reads (the filtered input where a filter is set); codes 83 and 84; results slot 11, `rec_trigger`, layout version 10 |
+| Engine | `engine/src/rec_trigger.h`, `.cpp`; `live.h`, `.cpp`; `apps/engine_main.cpp`; `results_layout.h`; `command_ring.h` | A detector of its own on the input the scope reads (the filtered input where a filter is set); codes 83 and 84; results slot 11, `rec_trigger`, layout version 11 |
 | Recorder | `gateway/recorder/trigger_events.h`, `.cpp`; `recorder_main.cpp`; `recorder_core.h`, `.cpp` | `--trigger once` or `repeat`, `--post`, `--disarm`; the records joined into events; files per event; the status four times a second |
 | Gateway | `gateway/src/record.cpp`, `main_page.cpp`, `record_files.cpp` | The panel's own trigger, the actions arm and disarm, one event's free space, code 83 before the recorder and code 84 after the last armed recorder |
 | Record panel | `frontend/web/record.js` | Arm once, Arm repeatedly, the Trigger box, an armed recorder's state line and bar |

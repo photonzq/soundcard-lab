@@ -131,13 +131,14 @@ struct ToneState {
 
 struct StepSchedule {
     uint32_t n;
-    double* freq;              // n frequencies and n 64-bit phase steps, in the schedule's own allocation (one free)
+    // n frequencies, n 64-bit phase steps, n dwells and n + 1 starts, in the schedule's own allocation (one free)
+    double* freq;
     uint64_t* step;
+    uint64_t* dwell;           // frames of each step's measuring window: they may differ (framework_plan.md, Section 90)
+    uint64_t* begin;           // each step's first frame after the prelude, begin[0] = 0; begin[n] the last step's end
     uint64_t settle;           // frames from the step's start to its measuring window (includes the ramp-up)
-    uint64_t dwell;            // frames of the measuring window
     uint64_t ramp;             // frames of each raised-cosine ramp
     uint64_t gap;              // frames of silence after the ramp-down
-    uint64_t length;           // settle + dwell + ramp + gap
     uint64_t pilot;            // optional noise burst before the first step
     uint64_t prelude;          // pilot and the following silence
 };
@@ -220,10 +221,17 @@ void gen_free(Generator* g);
 // Add a source; each returns the source's number or -1. Times are in frames of output index; ramp in frames.
 int gen_add_tone(Generator* g, uint32_t channel_mask, double freq_hz, double amplitude, double phase_rad,
                  uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
-// Stepped sine: step k starts at start_index + k * (settle + dwell + ramp + gap), at phase 0, with a raised-cosine
-// ramp-up inside the settling time and a ramp-down after the measuring window.
+// Stepped sine: step k starts at start_index + prelude + begin[k], at phase 0, with a raised-cosine ramp-up inside the
+// settling time and a ramp-down after its measuring window, begin[k + 1] = begin[k] + settle + dwell_k + ramp + gap.
+// The first form gives every step the same dwell; the second each step its own, dwells[k] frames (framework_plan.md,
+// Section 90).
 int gen_add_stepped_sine(Generator* g, uint32_t channel_mask, const double* freqs, uint32_t n, double amplitude,
                          uint64_t settle, uint64_t dwell, uint64_t ramp, uint64_t gap, uint64_t start_index);
+int gen_add_stepped_sine_dwells(Generator* g, uint32_t channel_mask, const double* freqs, const uint64_t* dwells,
+                                uint32_t n, double amplitude, uint64_t settle, uint64_t ramp, uint64_t gap,
+                                uint64_t start_index);
+// The step that frame `rel` after the prelude falls in: k with begin[k] <= rel < begin[k + 1], or n after the last step.
+uint32_t gen_step_at(const StepSchedule* st, uint64_t rel);
 // The FRA's noise pilot alone (framework_plan.md, Section 89): a stepped sine without steps, whose schedule holds a
 // pilot of `pilot` frames with raised-cosine edges of `ramp` frames, followed by `gap` frames of silence, after which
 // the source has ended. The caller sets the source's seed, as for a stepped sine's pilot.

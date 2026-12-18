@@ -421,6 +421,22 @@ yes("a range of frequencies with several levels: stop, per decade and the order 
     !P.byId("sw-fstop").hidden && !P.byId("sw-fppd").hidden && !P.byId("sw-order").hidden);
 yes(`  the steps line ("${P.byId("sw-steps").textContent}")`,
     P.byId("sw-steps").textContent === "31 levels × 3 frequencies: 93 steps, about 78 s");
+// each step dwells the longer of Dwell and 16 periods of its lowest tone (plan Section 90, Eqs. 338 and 339): from
+// 10 Hz the first step takes 1.6 s, not 0.5 s, so 31 x (1.6 + 0.5 + 0.5 + 3 x 0.34) = 112.2 s
+P.set("sw-fstart", "10");
+P.set("sw-fstop", "1000");
+yes(`  from 10 Hz the 10 Hz step dwells 16 periods, 1.6 s ("${P.byId("sw-steps").textContent}")`,
+    P.byId("sw-steps").textContent === "31 levels × 3 frequencies: 93 steps, about 1.9 min");
+// SMPTE swept from 10 Hz: the 10 Hz step's lowest tone is the frequency swept, not the 60 Hz tone (with 60 Hz it
+// would dwell 0.5 s, about 78 s in all)
+P.set("sw-stimulus", "smpte");
+P.set("sw-fstart", "10");
+P.set("sw-fstop", "1000");
+yes(`  SMPTE from 10 Hz: the 10 Hz step dwells 16 periods of 10 Hz ("${P.byId("sw-steps").textContent}")`,
+    P.byId("sw-steps").textContent === "31 levels × 3 frequencies: 93 steps, about 1.9 min");
+P.set("sw-stimulus", "tone");
+P.set("sw-fstart", "100");
+P.set("sw-fstop", "10000");
 P.set("sw-order", "freqs_inner");
 P.set("sw-stop-thdn-on", true);
 P.set("sw-stop-thdn", "-50");

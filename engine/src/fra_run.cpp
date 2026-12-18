@@ -25,6 +25,8 @@ struct StepPlan {
     StepSchedule steps;  // its freq and step pointers are not used: the run's own copies below
     std::vector<double> freq;
     std::vector<uint64_t> step;
+    std::vector<uint64_t> dwell;  // each step's measuring window, frames (framework_plan.md, Section 90)
+    std::vector<uint64_t> begin;  // each step's first frame after the prelude, and the end of the last step
     int anchor = -1;
     bool hide_anchor = false;
     // The alignment kept for these streams (framework_plan.md, Section 89): the schedule has no pilot, and the steps
@@ -295,8 +297,9 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             finish(run, FRA_CANCELLED, "Measurement cancelled.");
             return;
         }
-        const uint64_t step = s.prelude + k * s.length;
+        const uint64_t step = s.prelude + plan.begin[k];
         const uint64_t window = pilot_index + step + s.settle;
+        const uint64_t dwell = plan.dwell[k];  // this step's own (plan Section 90, Eq. 335)
         if (counters.underruns.load(std::memory_order_relaxed) != underruns) {
             finish(run, FRA_FAILED, "Output stream interrupted.");
             return;
@@ -305,7 +308,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             finish(run, FRA_FAILED, "Output reached its level limit.");
             return;
         }
-        if (!read_window(run, input, window, s.dwell, captured, blocks)) {
+        if (!read_window(run, input, window, dwell, captured, blocks)) {
             finish(run, FRA_FAILED, "Input stream interrupted.");
             return;
         }
@@ -334,32 +337,32 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         };
         if (info.reference_channel >= 0) {
             SteppedPair point;
-            valid[k] = fra_stepped_pair(captured.data() + alignment_channel, y, in_ch, s.dwell, step_of[k], &point);
+            valid[k] = fra_stepped_pair(captured.data() + alignment_channel, y, in_ch, dwell, step_of[k], &point);
             if (valid[k]) {
                 h1[k] = point.h1;
                 h2[k] = point.h2;
                 coherence[k] = point.coherence;
-                keep_snr(fra_stepped_snr(captured.data() + alignment_channel, in_ch, y, in_ch, 0, s.dwell, 0, 0,
-                                         step_of[k], amplitude, 0, s.dwell, nullptr));
+                keep_snr(fra_stepped_snr(captured.data() + alignment_channel, in_ch, y, in_ch, 0, dwell, 0, 0,
+                                         step_of[k], amplitude, 0, dwell, nullptr));
                 SteppedPoint dist;
-                if (fra_stepped_point(nullptr, 0, y, in_ch, 0, s.dwell, 0, 0, step_of[k], amplitude, 0, s.dwell, n_harm,
+                if (fra_stepped_point(nullptr, 0, y, in_ch, 0, dwell, 0, 0, step_of[k], amplitude, 0, dwell, n_harm,
                                       &dist) && dist.y_amplitude > 1e-6)
                     keep_harmonics(dist);
             }
         } else {
             SteppedPoint point;
             // The copied window starts s.settle frames after this tone's phase reset.
-            valid[k] = fra_stepped_point(nullptr, 0, y, in_ch, s.settle, s.dwell, 0, 0, step_of[k], amplitude,
-                                         s.settle, s.dwell, n_harm, &point) && point.y_amplitude > 1e-6;
+            valid[k] = fra_stepped_point(nullptr, 0, y, in_ch, s.settle, dwell, 0, 0, step_of[k], amplitude,
+                                         s.settle, dwell, n_harm, &point) && point.y_amplitude > 1e-6;
             if (valid[k]) {
                 h1[k] = std::complex<double>(point.h_re, point.h_im) *
                         std::polar(1.0, 2.0 * kPi * freq[k] * residual / run.rate);
                 keep_harmonics(point);
-                keep_snr(fra_stepped_snr(nullptr, 0, y, in_ch, s.settle, s.dwell, 0, 0, step_of[k], amplitude, s.settle,
-                                         s.dwell, nullptr));
+                keep_snr(fra_stepped_snr(nullptr, 0, y, in_ch, s.settle, dwell, 0, 0, step_of[k], amplitude, s.settle,
+                                         dwell, nullptr));
             }
         }
-        run.end = window + s.dwell;
+        run.end = window + dwell;
         add_column(k);
         run.done.store(k + 1, std::memory_order_relaxed);
         // The points so far as a partial result (the user's choice: not normalized until the 1 kHz point is measured;
@@ -925,14 +928,16 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     const uint64_t pilot = skip_pilot ? 0 : frames(0.35), prelude = pilot + frames(0.10), ramp = frames(0.005);
     const uint64_t settle = frames(cfg.settle_s), gap = frames(0.02);
     const double min_frequency = normalize ? std::min(cfg.low_hz, kAnchorHz) : cfg.low_hz;
-    // at least 16 periods of the lowest frequency; one longer than any ring becomes UINT64_MAX before it becomes a
-    // frame count, which the ring's check below refuses
-    const double dwell_s = std::max(cfg.dwell_s, 16.0 / min_frequency);
-    const uint64_t dwell = dwell_s * fs < static_cast<double>(input.ring.capacity) ? frames(dwell_s) : UINT64_MAX;
+    // Each step dwells the longer of the minimum dwell and 16 periods of its own frequency (plan Section 90, Eq. 335),
+    // so the longest is the lowest frequency's; it must fit in the input ring. One longer than any ring becomes
+    // UINT64_MAX before it becomes a frame count, which the ring's check refuses.
+    const auto dwell_of = [&cfg](double f) { return fra_step_dwell_s(cfg.dwell_s, f); };
+    const double longest_s = dwell_of(min_frequency);
+    const uint64_t longest = longest_s * fs < static_cast<double>(input.ring.capacity) ? frames(longest_s) : UINT64_MAX;
     if (pilot + search > input.ring.capacity - input.hdr->largest_write_frames ||
         pilot > output.ring.capacity - output.hdr->largest_write_frames)
         return fit("Buffers too short to align.");
-    if (dwell > input.ring.capacity - input.hdr->largest_write_frames) return fit("Dwell too long for the buffers.");
+    if (longest > input.ring.capacity - input.hdr->largest_write_frames) return fit("Dwell too long for the buffers.");
     std::vector<double> freqs;
     try {
         freqs.reserve(static_cast<size_t>(cfg.points) + 1);
@@ -959,8 +964,15 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
         plan.anchor = static_cast<int>(freqs.size());
         freqs.push_back(kAnchorHz);
     }
-    const int n = gen_add_stepped_sine(&staging, fra_output_mask(cfg), freqs.data(),
-                                      static_cast<uint32_t>(freqs.size()), amplitude, settle, dwell, ramp, gap, 0);
+    std::vector<uint64_t> dwells;
+    try {
+        dwells.reserve(freqs.size());
+    } catch (const std::exception&) {
+        return fit("No memory for that many points.");
+    }
+    for (const double f : freqs) dwells.push_back(frames(dwell_of(f)));  // none longer than `longest`, checked above
+    const int n = gen_add_stepped_sine_dwells(&staging, fra_output_mask(cfg), freqs.data(), dwells.data(),
+                                              static_cast<uint32_t>(freqs.size()), amplitude, settle, ramp, gap, 0);
     if (n < 0) return fit("No memory for the steps.");
     Source& source = staging.src[n];
     source.seed = 0x3eda12u;
@@ -970,9 +982,13 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     plan.steps = *source.steps;
     plan.steps.freq = nullptr;  // the schedule belongs to the source: the run keeps its own copies
     plan.steps.step = nullptr;
+    plan.steps.dwell = nullptr;
+    plan.steps.begin = nullptr;
     try {
         plan.freq.assign(source.steps->freq, source.steps->freq + source.steps->n);
         plan.step.assign(source.steps->step, source.steps->step + source.steps->n);
+        plan.dwell.assign(source.steps->dwell, source.steps->dwell + source.steps->n);
+        plan.begin.assign(source.steps->begin, source.steps->begin + source.steps->n + 1);
     } catch (const std::exception&) {
         return fit("No memory for that many points.");
     }
@@ -1189,11 +1205,15 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
         return fit("Generator busy: try again.");
     }
     run.id = start.ticket;
+    // the shortest and the longest step's dwell (plan Section 90); a swept run has no steps
+    const uint64_t dwell_lo = steps.dwell.empty() ? 0 : *std::min_element(steps.dwell.begin(), steps.dwell.end());
+    const uint64_t dwell_hi = steps.dwell.empty() ? 0 : *std::max_element(steps.dwell.begin(), steps.dwell.end());
     run.info = {run.id, cfg.level_dbfs, static_cast<double>(steps.steps.settle) / fs,
-                static_cast<double>(steps.steps.dwell) / fs, 0.0,
+                static_cast<double>(dwell_lo) / fs, 0.0,
                 static_cast<uint32_t>(cfg.output), static_cast<uint32_t>(cfg.response),
                 static_cast<int32_t>(cfg.reference), steps.anchor >= 0 ? 1u : 0u,
-                0u, 0u, 0.0, 0.0};  // the window (publish_result) and the 1 kHz values (once measured) come later
+                0u, 0u, 0.0, 0.0, static_cast<double>(dwell_hi) / fs};
+    // the window (publish_result) and the 1 kHz values (once measured) come later
     run.impulse_info = {run.id, sweep.peak_dbfs, cfg.low_hz, cfg.high_hz, static_cast<double>(sweep.frames) / fs,
                         static_cast<double>(sweep.tail) / fs, 0, 0, static_cast<uint32_t>(cfg.output),
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), cfg.excitation,

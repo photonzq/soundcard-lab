@@ -8,8 +8,10 @@ TIPS = {}
 TIPS["sweeps.html", "sw-help"] = r"""Each step sets the stimulus to its level $L$, in dBFS peak at the generator (a full-scale sine is 0 dBFS), and
 to its frequency $f$, on the Outputs ticked. Its block starts Settle (ms) after the stimulus reaches the Response input
 by the delay kept (Align time), or without one Settle (ms) after the step's command, counted in input frames, and lasts
-Dwell (ms): $N$ frames of the Response input (and of the Reference input unless it is None), $N$
-being Dwell times the sample rate $f_s$, which the input and the output must share. The engine's demodulator reads
+Dwell (ms) or 16 periods of the step's lowest tone, whichever is longer (of two tones the lower: for SMPTE, DIN and
+AES17 the method's tone, or $f$ where that is lower; for CCIF $f$): $N$ frames of the Response input (and of the
+Reference input unless it is None), $N$ being that time times the sample rate $f_s$, which the input and the output
+must share. The engine's demodulator reads
 the fundamental and harmonics 2 to $K$ of the block coherently, $K$ being Harmonics up to, only harmonics below
 $0.49\,f_s$ counted. For Tone it reads them against the Tone generator's phase with the Window chosen; for two tones
 it reads each tone alone with Hann. THD+N, the noise and the SNR come from the block's spectrum (7-term
@@ -19,7 +21,7 @@ Level step, the last falling short of Stop level by less than a step. The freque
 Frequencies One, or with Range they run from the start to Stop (Hz), evenly spaced on a logarithmic axis with both
 ends included and at least Points per decade. The two lists make the steps, one inner sweep of the inner list for
 each value of the outer list as Order sets, at most 10 000 000 steps. Each tone must lie inside that band (for two
-tones, from Band from to $0.49\,f_s$), and the dwell must hold at least four periods of the lowest tone. A step whose
+tones, from Band from to $0.49\,f_s$). A step whose
 block holds a break in the input (zeros written for a gap or a silent packet, a discontinuity, a new session or a
 change of the input filter) says so in the cursor's line. The stimulus's own settings are kept before the sweep and
 put back after it, except after Stop output or when the engine went away."""

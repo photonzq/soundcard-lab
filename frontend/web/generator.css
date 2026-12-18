@@ -196,7 +196,7 @@ main.generator > .diagram-panel {
 }
 
 /* The filter editor of a generator slot (genfilter.js; interfaces.md, Section 25.5): layout only. It floats like the
-   generator's dialogs and scrolls when its blocks do not fit the window. */
+   generator's dialogs and, as a whole, scrolls when it does not fit the window. */
 dialog.gf-dialog {
     width: 580px;
     max-height: calc(100vh - 16px);
@@ -204,7 +204,8 @@ dialog.gf-dialog {
     box-sizing: border-box;
 }
 
-/* Open, a column whose block list takes the height left and scrolls; the plots and the buttons stay in view. */
+/* Open, a column in which every part, the block list included, takes the height its content needs (the user's
+   choice): nothing in it is held to a share of the window or scrolls on its own. */
 dialog.gf-dialog[open] {
     display: flex;
     flex-direction: column;
@@ -214,10 +215,14 @@ dialog.gf-dialog > * {
     flex: none;
 }
 
-dialog.gf-dialog > .gf-blocks {
-    flex: 1 1 auto;
-    min-height: 120px;
-    overflow-y: auto;
+/* The buttons stay at the bottom while the dialog scrolls (.dialog-buttons, style.css): the dialog's bottom padding
+   moves into their row, whose background then covers the blocks scrolling under it down to the dialog's edge. */
+dialog.gf-dialog {
+    padding-bottom: 0;
+}
+
+dialog.gf-dialog > .dialog-buttons {
+    padding-bottom: 1em;
 }
 
 dialog.gf-dialog .form {
@@ -285,13 +290,20 @@ dialog.gf-dialog .form {
     margin-left: auto;
 }
 
-/* The roots' list keeps two lines of room whatever the number of blocks, and scrolls within them (ui_audit.md,
-   GEN-18); its full text is its title. The editor's other status lines take .msg-line and .msg-line-2 (genfilter.js). */
+/* The editor's status lines and the roots' list keep no room (the user's choice, reversing ui_audit.md, GEN-18): each
+   takes none while empty and grows to its full text, wrapped. The roots' list gives a line per block. */
+.gf-line {
+    margin: 2px 0;
+    overflow-wrap: anywhere;
+}
+
+.gf-line:empty {
+    display: none;
+}
+
 .gf-pz-list {
     white-space: pre-line;
     margin: 2px 0 6px;
-    height: 32px;
-    overflow-y: auto;
 }
 
 /* The Generator page's rows (interfaces.md, Section 25.5): a row's Settings and remove buttons side by side; its filter
