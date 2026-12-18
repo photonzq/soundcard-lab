@@ -10078,6 +10078,16 @@ carries that site's `Origin`, is refused at `/api/v1/` as at the WebSocket, whil
 passes. A program cannot fill in a sign-in page, so with Section 79.6's password it sends the password, or a token it
 was given, in the request's `Authorization` header.
 
+**Without a password the REST front end is as open as the pages.** Every device on the network can then drive the
+instrument through `/api/v1/` as it can through the pages today (interfaces.md, Section 8.9), and nothing more needs
+setting up. What still needs a guard is a page of another site in a browser on the network, which can send requests to
+the gateway's address. Two rules stop it without a password. Section 79.6's check of the `Origin` against the `Host`
+refuses such a request. And every request that changes something takes a JSON body: a browser sends another site's
+request without first asking the server only when its `Content-Type` is `application/x-www-form-urlencoded`,
+`multipart/form-data` or `text/plain` [RC11, §2.2.2], and for `application/json` it first sends a preflight request
+[RC11, §4.4 and §4.8], which the gateway does not approve. No `GET` changes anything. The pages' WebSocket has no such
+guard today (Section 79.6), so these rules cost the REST front end nothing the pages already give away.
+
 *Table 94. A draft of the REST front end's resources.*
 
 | Resource | Methods | What it does |
@@ -10106,16 +10116,17 @@ SCPI's tree; Table 95 drafts its first branches.
 
 *Table 95. A draft of the SCPI command tree's first branches.*
 
-| Command | What it does |
-|---|---|
-| `SOURce:TONE<n>:FREQuency <Hz>`, `:LEVel <dBFS>`, `:STATe ON\|OFF`, `:CHANnel <mask>` | A tone, as the Generator page sets it |
-| `SENSe:SPECtrum:POINts <N>`, `:WINDow <name>`, `:AVERage:COUNt <n>` | The spectrum's FFT length, window and averaging |
-| `INITiate`, `FETCh:SPECtrum?`, `READ:SPECtrum?` | Wait for a fresh spectrum (Eq. 178); the newest; both |
-| `MEASure:THD?`, `MEASure:THDN?`, `MEASure:SINAD?`, `MEASure:LEVel?` | One measurement of the main page, on a fresh spectrum |
-| `SENSe:FRA:STARt <Hz>`, `:STOP <Hz>`, `:POINts <n>`, `INITiate:FRA`, `FETCh:FRA?` | An FRA run and its response |
-| `MMEMory:STORe:STATe <n>,"<name>"`, `MMEMory:LOAD:STATe <n>,"<name>"` | A preset saved and loaded by name, the state number $n$ that of `*SAV` and `*RCL` [RC4, §14.9.3]; a load's skipped items go to the error queue |
-| `FORMat:DATA REAL,32` | Arrays as blocks of 32-bit floats [RC4] |
-| `SYSTem:ERRor?`, `SYSTem:LOCK ON\|OFF` | The error queue; the lock of Section 50.3 |
+| Command | What it does | The REST operation it maps to (Table 94) |
+|---|---|---|
+| `*IDN?`, `*OPC?`, `*RST` | The program and its version; completion; the settings of start-up | `GET /api/v1/identity`; `wait=true` on the request before; a reset of every part to `state_defaults.inc`, which nothing does while the gateway runs today, so a resource of its own |
+| `SOURce:TONE<n>:FREQuency <Hz>`, `:LEVel <dBFS>`, `:STATe ON\|OFF`, `:CHANnel <mask>` | A tone, as the Generator page sets it | `PUT /api/v1/generator/tones/{n}` |
+| `SENSe:SPECtrum:POINts <N>`, `:WINDow <name>`, `:AVERage:COUNt <n>` | The spectrum's FFT length, window and averaging | `PUT /api/v1/spectrum/settings` |
+| `INITiate`, `FETCh:SPECtrum?`, `READ:SPECtrum?` | Wait for a fresh spectrum (Eq. 178); the newest; both | The settings' `action` `restart`, then `GET /api/v1/traces/spectrum?after=INDEX`; `GET /api/v1/traces/spectrum` |
+| `MEASure:THD?`, `MEASure:THDN?`, `MEASure:SINAD?`, `MEASure:LEVel?` | One measurement of the main page, on a fresh spectrum | `GET /api/v1/measurements` after a fresh spectrum |
+| `SENSe:FRA:STARt <Hz>`, `:STOP <Hz>`, `:POINts <n>`, `INITiate:FRA`, `FETCh:FRA?` | An FRA run and its response | `POST /api/v1/fra/runs`; `GET /api/v1/fra/runs` |
+| `MMEMory:STORe:STATe <n>,"<name>"`, `MMEMory:LOAD:STATe <n>,"<name>"` | A preset saved and loaded by name, the state number $n$ that of `*SAV` and `*RCL` [RC4, §14.9.3]; a load's skipped items go to the error queue | `POST /api/v1/presets/{name}`, to save or to load |
+| `FORMat:DATA REAL,32` | Arrays as blocks of 32-bit floats [RC4] | A trace's `GET` as 32-bit floats |
+| `SYSTem:ERRor?`, `SYSTem:LOCK ON\|OFF` | The error queue; the lock of Section 50.3 | The refusals of the session's requests; `POST /api/v1/sessions` with the lock |
 
 A parser can be taken or written. The C library `scpi-parser` parses SCPI on the instrument's side, is published under
 the BSD 2-Clause licence, aims at SCPI-99 "as much as possible", handles short and long forms, compound commands,
@@ -10125,6 +10136,36 @@ no out-of-band path, which is what HiSLIP's second connection carries (Section 5
 so neither a web server in front of the gateway nor Section 79.6's password covers it: with a password set, it either
 listens on the computer itself only or asks for the password before its first command, which SCPI-99 does not define
 (Table 96).
+
+**The socket needs one guard even without a password.** A browser blocks requests to a fixed list of ports [RC11,
+§2.9]; 111, VXI-11's port mapper, is on it, but 5025, 4880 and the gateway's 8765 are not. A page of any site can
+therefore send an HTTP request to the SCPI socket, and a socket that read each line as a command would read the
+request's line and headers as errors and the lines of its body as commands, so that the page could set the instrument
+without ever reading an answer. The guard is to close a connection whose first line begins as an HTTP request does
+(a method such as `GET` or `POST`, a space and a path, or a line ending in `HTTP/1.1`), which no SCPI client sends.
+
+**The socket layer is light; the SCPI language is the work.** CivetWeb, the gateway's server, listens for HTTP and
+WebSockets only (`mg_start2` in `gateway/third_party/civetweb/civetweb.h`; it opens raw connections only as a client,
+`mg_connect_client`), and the gateway has no socket code of its own, so the raw socket is a listener of its own: a
+thread that accepts connections on port 5025 and, for each, reads up to a newline and writes the answer, with Winsock
+on Windows and POSIX sockets on Linux. The language over it is the larger part: SCPI's short and long forms in any
+case, optional nodes, numeric suffixes, several commands on one line joined by `;` with the path rules of a leading
+`:`, parameters with units and multipliers (`1 kHz`, `-20`), `MIN`, `MAX` and `DEF`, numbers formatted as SCPI
+answers them, the error queue with SCPI's numbered errors, and IEEE 488.2's status registers (`*ESR?`, `*ESE`,
+`*STB?`, `*SRE`) and their order of `*OPC`, `*OPC?` and `*WAI` within a connection. `scpi-parser` brings the parsing,
+the common commands and the error queue [RC9]; what is left is the mapping.
+
+**The mapping onto the REST operations is one for one.** Each command of Table 95 is one operation of Table 94 with
+its arguments converted and its answer formatted, so the SCPI layer is a table of rows, each a command's pattern, the
+remote layer's operation the REST resource calls, and how the answer is written; `*OPC?` is the REST request's
+`wait=true`, an array is the trace a REST `GET` returns as 32-bit floats, and the error queue holds the refusals a REST
+request returns. What has no REST counterpart is SCPI's own: several commands on one line answered in one line, the
+status registers, and `*WAI`. The translator can run in two places (Table 96). In the gateway, the rows call the
+remote layer's functions directly, with no HTTP between them, and the socket's port is one more option of the one
+program. Outside it, a small program of its own, a bridge, reads SCPI from the socket and makes the REST calls, with
+one REST session per SCPI connection; it needs nothing from the gateway but the REST front end and can be written in
+any language, at the cost of a second program to start, a hop through HTTP for each command, and a port the gateway's
+options do not set.
 
 ### 50.6 HiSLIP and discovery can follow; VXI-11 and LXI certification are not pursued
 
@@ -10151,7 +10192,8 @@ The program can speak the protocols VISA uses, a raw socket and later HiSLIP, wi
 1. **The remote layer and the REST front end.** It serves every language with an HTTP client, needs no new server,
    since the gateway already runs one, and makes the remote layer's sessions, completion and fresh results concrete.
 2. **The SCPI front end on port 5025**, on the same layer: a TCP listener, a parser and the command tree's mapping onto
-   page messages, for users of VISA, LabVIEW and MATLAB's instrument tools.
+   the REST operations, for users of VISA, LabVIEW and MATLAB's instrument tools; in the gateway or as a bridge of its
+   own (Section 50.5).
 3. **HiSLIP and discovery**, when a user needs service requests or locks over VISA.
 
 The first piece of work is the server's page without a connection (Section 50.3); the way in for the commands,
@@ -10167,6 +10209,8 @@ header's note that a program holds the instrument.
 |---|---|---|
 | Who may control | As the pages (the network, no password today, Section 8.9; Section 79.6's password once built, sent by a program in a header); the program interfaces on this computer only; a token for programs of its own | The first adds nothing a page cannot already do; the second matches REW; the third lets programs on the network in and keeps strangers out without the pages' password |
 | The SCPI socket under a password | On this computer only; the password asked before the first command; HiSLIP's encryption, later | The first is safe and keeps VISA's form; the second works over the network but is no part of SCPI-99; the third is the standard's own way |
+| Where the SCPI translator runs | In the gateway, on the remote layer; a bridge program of its own, on the REST front end | The first is one program and one set of options, with no HTTP between the socket and the layer; the second needs nothing of the gateway but REST and can be written in any language, at a second program to start and an HTTP hop per command |
+| The guards against other sites' pages | The `Origin` check and JSON-only changes for REST, the refusal of an HTTP request line on the SCPI socket, always on; the same, switched by an option | Always on costs a program nothing, since a program sends no `Origin`, posts JSON and speaks SCPI; an option exists only for a client that cannot |
 | The lock | None; a session may lock the pages; the pages may break a lock | Without one, a page and a program can change the same setting; with one, a test run is safe from a hand at the pages |
 | Arrays over REST | 32-bit floats as `application/octet-stream`; base64 in JSON, as REW; both, chosen per request | Raw is the smallest and fastest; base64 fits clients that read JSON only |
 | The REST shape | Resources with JSON bodies, as REW; values in the path, as the QA40x | JSON bodies version and describe well in OpenAPI; path values are quick to type in a browser |
@@ -13265,6 +13309,11 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
 - [RC10] PyVISA documentation, "VISA resource names" (`TCPIP::host::port::SOCKET`) and "Reading and writing values"
   (binary blocks in the IEEE convention by default). https://pyvisa.readthedocs.io/en/latest/introduction/names.html,
   https://pyvisa.readthedocs.io/en/latest/introduction/rvalues.html
+- [RC11] WHATWG, Fetch Standard, Living Standard, last updated 17 December 2026: §2.2.2 "Headers" (a `Content-Type` is a
+  CORS-safelisted request-header only as `application/x-www-form-urlencoded`, `multipart/form-data` or `text/plain`);
+  §2.9 "Port blocking" (the bad ports, which include 111 and not 4880, 5025 or 8765); §4.4 "HTTP fetch", step 4.1,
+  and §4.8 "CORS-preflight fetch" (a request with a header that is not safelisted is preceded by a preflight).
+  https://fetch.spec.whatwg.org/ (read 18 December 2026)
 - [N1] W. J. Riley, Handbook of Frequency Stability Analysis, NIST Special Publication 1065 (July 2008):
   Figure 3(a), p. 10 (the slopes of the Allan deviation for each kind of noise and for a drift); p. 12 (a $+\tau$
   slope at long $\tau$ as the sign of a linear frequency drift; the Hadamard deviation rejects it); Section 5.2.4,
