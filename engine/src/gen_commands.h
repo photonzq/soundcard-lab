@@ -74,6 +74,10 @@ struct GenCommand {
     // for a streaming source playing in the slot (null: none); owned until applied.
     GenFilter* filter;
     GfStream* stream;
+    // Set by gen_commands_post: the stop the render thread had applied when the command thread took the command
+    // (gen_commands_accept). A tone start, a source start or rebuild, or an FRA start with an older stamp than the
+    // stop applied by the time it is taken is dropped: Stop wins (race_audit.md, RACE-3).
+    uint64_t stop_gen;
 };
 
 // The kinds of source that code 40 starts (notes/framework/interfaces.md, Section 5).
@@ -148,6 +152,8 @@ struct GenCommandQueue {
     std::atomic<uint32_t> slot_playing;   // bit k: source number k plays (written by the render thread)
     std::atomic<uint64_t> stop_seen;
     std::atomic<uint32_t> dropped;        // source changes dropped because the generator was full
+    std::atomic<uint64_t> dropped_by_stop;  // starts dropped because a Stop overtook them (RACE-3; render thread)
+    uint64_t post_stop;                   // command thread only: the stamp gen_commands_post gives (stop_gen)
     std::atomic<uint64_t> fra_ticket;      // release-publishes fra_start for this job
     std::atomic<uint64_t> fra_start;       // exact render index, or UINT64_MAX if the source was refused
     ToneReference tone_ref[kMaxTones];
@@ -163,6 +169,9 @@ struct GenCommandQueue {
 void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames);
 
 // Command thread: queue a change. Returns false if the queue is full (the caller still owns a GC_SOURCE_SET's source).
+// Command thread, when it takes a command: the stamp of the changes it posts from now on is the stop the render
+// thread has applied (GenCommand::stop_gen; race_audit.md, RACE-3).
+void gen_commands_accept(GenCommandQueue* q);
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c);
 
 // Render thread, at the first index of a block, before gen_render: apply every queued change at `index`.

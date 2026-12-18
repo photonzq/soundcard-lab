@@ -339,7 +339,7 @@ what can happen under each, and a recommendation.
 |---|---|
 | RACE-1 | fixed (option C): the feeder writes `eof` as 1 plus the flush number (`playback_eof_mark`), the render thread takes it only for the last flush it has done (`playback_eof_holds`), header version 2; command_checks reproduces the seek near the end (5 blocks with the old end of file: starved, not ended) and arb_stream_check checks the feeder's tag; Windows build with its checks passes |
 | RACE-2 | open |
-| RACE-3 | open |
+| RACE-3 | fixed: the command thread checks for a stop again before it posts a tone or source start ("Stopped while starting."), and every posted change carries the stop the render thread had applied when the command was taken (`gen_commands_accept`, `GenCommand::stop_gen`); the render thread drops older tone, source and FRA starts and counts them (`dropped_by_stop`), which the engine's console reports; command_checks checks the drops and a start after the Stop; interfaces.md Section 6; Windows build with its checks passes |
 | RACE-4 | open |
 | RACE-5 | open |
 | RACE-6 | fixed: at arming only the records whose first trigger lies before the arming index are taken as seen (`trig_seen_at_arming`, trigger_events.cpp; recorder_main.cpp); rec_trigger_check checks it offline, and its chain with the recorder program passes; Windows build with its checks passes |
