@@ -697,10 +697,14 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   the lock-in page. As the trace `lockin_stream` it holds the frames within `history_s` of the newest: `time_s` (as
   its `info` field `time_basis` says: the output's capture index over the capture rate, or the lock-in frame's index
   over the output rate) and $X$ and $Y$ in FS rms of each demodulator with a value in those frames, on or off now
-  (`X1`, `Y1`, `X3`, `Y3`, …), an empty cell where it had none. Its `info` line holds the newest frames' rate
-  (`sample_rate`), `index_rate` (the indices per second) and, per demodulator shown, `on` (at the download),
-  `first_s` and `last_s` (its first and last value) and, for one that is on, its reference frequency, $\tau$, poles
-  and ENBW.
+  (`X1`, `Y1`, `X3`, `Y3`, …), an empty cell where it had none, then for each PLL with a frequency in those frames
+  `PLL1_freq` (Hz, the sum of the frame's two 32-bit parts, written in full digits), `PLL1_locked` (1 or 0) and
+  `PLL1_phase_err` (rad rms), empty where it had none (Section 16.2; framework_plan.md, Section 92). Its `info` line
+  holds the newest frames' rate (`sample_rate`), `index_rate` (the indices per second) and, per demodulator shown,
+  `on` (at the download), `first_s` and `last_s` (its first and last value) and, for one that is on, its reference
+  frequency, $\tau$, poles and ENBW; with a PLL, `plls` (per PLL `on`, and for one that is on `channel` and
+  `bandwidth_hz`, then `first_s` and `last_s`) and `pll_units`. The calibrated columns `X1_V`, `Y1_V`, … come after
+  the PLLs' columns.
 - **The lock-in history on disk** (framework_plan.md, Sections 54 and 56; `gateway/src/lockin_disk.h`). Once a page
   has started saving (`history_record` true; off when the gateway starts), the gateway program also writes the same
   frames to segment files `seg-N.lkh` in a folder `lockin_history` of the data folder, for a
@@ -3903,12 +3907,26 @@ The engine publishes the demodulators' outputs as a stream mapping with the layo
 records, ring of interleaved 32-bit floats), created by `host_create_lockin_stream` under a fresh name whenever the
 bank's output rate changes, with its name and generation in the snapshot below. A frame holds $X$ and $Y$ of all 8
 demodulators in the order of their numbers, NaN for a demodulator that is off and for an output whose means are not
-whole (below), so `channels` is 16 and a change of the demodulators' settings needs no new mapping. The stream header's `sample_rate` is the output rate. The writer
+whole (below), then four values of each of the two PLLs (below), so `channels` is 24 and a change of the
+demodulators' or the PLLs' settings needs no new mapping. The stream header's `sample_rate` is the output rate. The writer
 splits a batch larger than the stream's maximum write $K$ into chunks of at most $K$ frames. Each chunk has a block
 record whose `first_index` counts lock-in frames and whose `device_position` is the capture index of the chunk's
 first output. Lock-in frame $k$ within a chunk corresponds to capture index $\mathrm{device\_position} + kD$.
 The first record after a capture break carries `SESSION_START`. If a lossless hold leaves too little room for the
 batch, the writer drops it and the next record starts a session. Readers and the recorder treat this like a capture stream.
+
+**The PLLs in each frame.** After the demodulators come four values for each of the two PLLs (framework_plan.md,
+Section 92; `engine/src/lockin.h`, `kLockinPllColumns`), as the PLL stands after the frame of the output:
+
+| Channel | PLL 1 | PLL 2 | Value |
+|---|---|---|---|
+| $f_\mathrm{hi}$ | 16 | 20 | The frequency rounded to a 32-bit float (Hz, on the capture stream's clock) |
+| $f_\mathrm{lo}$ | 17 | 21 | The rest, $f - f_\mathrm{hi}$, so that $f_\mathrm{hi} + f_\mathrm{lo}$ gives the frequency to about $6 \times 10^{-11}$ Hz at 12 kHz, where one float keeps $10^{-3}$ Hz (plan Eq. 343) |
+| Lock | 18 | 22 | 1 locked, 0 not |
+| Phase error | 19 | 23 | The phase error rms (rad) |
+
+A PLL that is off has NaN in all four; one that is on but not yet tracking has NaN as its frequency and phase error and
+0 as its lock. The frequency is the integrator's part of the loop (`pll_frequency`), the snapshot's column 1.
 
 **Outputs after a change of the output rate.** The means before each output (Section 16.7) average $K$ blocks of
 $D$ capture frames, and a new $D$ starts their sums again while the filters go on. An output whose $K$ blocks do not
@@ -3946,8 +3964,8 @@ and its time, first and last value and settings as Section 8.2 says; with no dem
 times alone. Hold plots and Clear act on the page's history only.
 
 **What starts the plots' history again without Clear.** The page keeps one history for both plots: a ring of the
-newest `LI_MAX_FRAMES` (100 000) frames, each with its time (8 bytes), its own spacing (4 bytes) and its 16 values (64
-bytes), 7.6 MB when full. It keeps them whatever the strip chart's span and the X-Y persistence, so narrowing either
+newest `LI_MAX_FRAMES` (100 000) frames, each with its time (8 bytes), its own spacing (4 bytes) and its 24 values (96
+bytes), 10.8 MB when full. It keeps them whatever the strip chart's span and the X-Y persistence, so narrowing either
 and widening it again loses nothing, and whatever the output rate. While the plots are held the frames go on into the
 ring as long as they push out none that the held plots show (the span or the persistence back from the moment of
 Hold, everything with persistence 0); the plots show the frames up to the moment of Hold until Resume, and frames
@@ -3956,7 +3974,7 @@ beyond that room are dropped, a gap after Resume. What still empties the chart o
 | Cause | What the chart does |
 |---|---|
 | The capture started again: the engine restarted, or the input was opened again, so that the time goes back | Starts again; "started again" in the strip chart's heading for one span, its time and cause in the text's title; while held it waits for Resume. The gateway's history for Save CSV starts again too |
-| Another frame layout (channels other than 16; the engine never changes it) | Starts again, noted the same way |
+| Another frame layout (channels other than 24, as from an engine from before the PLLs' columns, which sends 16; the engine never changes it) | Starts again, noted the same way |
 | More than `LI_MAX_FRAMES` frames | The oldest go: after 1000 s at 100 Sa/s, 104 s at 960 Sa/s |
 | The page reloaded, or opened on another computer | Starts empty: the gateway does not send its history to a page that connects |
 | Frames dropped by the gateway's queue for a slow page (Section 8.11), or sent while the page's connection was down | A gap in the lines |
@@ -4025,7 +4043,8 @@ the state in the status colours: settled, settling, overload or no reference), a
 phase error and amplitude, then its state at the end: locked with the time locked, or not locked), a strip chart of the
 time span set (30 s at first; the newest 100 000 frames are kept whatever the span, in a ring buffer of typed arrays,
 Section 16.2) ($R$, $X$
-and $Y$, or $\theta$), with the time span and a Clear button in its header (the count of points it holds in the title of
+and $Y$, or $\theta$ of the demodulators; or, for the PLLs, PLL frequency in Hz, the sum of the frame's two parts, or
+PLL phase error in rad, with an automatic range; a PLL's line breaks where it was not tracking), with the time span and a Clear button in its header (the count of points it holds in the title of
 its Save CSV link) and, under it, the engine's statistics of each demodulator that is on, whose unit column is headed
 "Unit (30 s)" with the window and its meaning in the bubble beside it (the mean and standard deviation of $X$ and $Y$,
 snapshot columns 5 to 8). The user set this layout: the statistics belong to the chart and follow it. The time span is
@@ -4037,7 +4056,11 @@ square $X$-$Y$ plot with equal scales, whose trail has a persistence of its own 
 Clear) and fades with age linearly, exponentially or not at all, and below it a phasor diagram of each demodulator's
 present $R\angle\theta$ (circles of constant $R$, spokes every 30°, 0° along $+X$, angles anticlockwise), and a side
 column with one demodulator's settings (chosen by number; the controls that do not apply are disabled), the output rate,
-the PLL settings and the plot choices. Auto-phase writes the new offset into the phase field. The page's plot helpers
+the PLL settings and the plot choices. Among the plot choices, Demodulators shown (tickboxes 1 to 8) picks the
+demodulators the strip chart and the X-Y plot draw and PLLs shown (1 and 2) the PLLs the strip chart draws for the PLL
+quantities; the ticks are kept in the browser, and a plot with nothing ticked says so ("no demodulator ticked in
+Demodulators shown", "no PLL ticked in PLLs shown", "no PLL on"). The phasor diagram shows every demodulator that
+is on. Auto-phase writes the new offset into the phase field. The page's plot helpers
 are its own copy of those of `app.js`, so that the two pages change independently.
 
 ### 16.6 Feedback: fast demodulators and the controller

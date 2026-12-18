@@ -93,3 +93,6 @@ table.li-read-table td:nth-child(11) { white-space: nowrap; }
     table.li-read-table tr:not(.li-sub) > td:nth-child(10), table.li-read-table tr:not(.li-sub) > td:nth-child(11) { display: none; }
 }
 table.li-read-table tr.li-sub td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 2px; }
+/* The Plots panel's rows Demodulators shown and PLLs shown (lockin.js, shownDemods, shownPlls): eight and two
+   tickboxes, which wrap in a narrow panel. */
+#li-show, #li-show-pll { white-space: normal; }

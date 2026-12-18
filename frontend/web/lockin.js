@@ -41,6 +41,9 @@ function lineAt(v, dpr = 1) {
 }
 const KIND_LOCKIN = 4;
 const LI_DEMODS = 8, LI_PLLS = 2, LI_MAX_FRAMES = 100000;
+// A frame of the lock-in stream: X and Y of each demodulator, then four values of each PLL, its frequency as two
+// 32-bit parts, its lock and its phase error (interfaces.md, Section 16.2; framework_plan.md, Section 92).
+const LI_PLL_BASE = 2 * LI_DEMODS, LI_PLL_COLS = 4;
 const LI_TONES = 4;  // generator tones a demodulator can follow, 1 to 4 (the engine's kMaxTones, gen_commands.h)
 const COLOURS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
 const INPUT_TEXT = {single: "", difference: "-"};
@@ -1902,6 +1905,19 @@ function enabled() {
     return on;
 }
 
+// The Plots panel's tickboxes, Demodulators shown and PLLs shown (framework_plan.md, Section 92): the demodulators the strip chart and the X-Y plot
+// draw, and the PLLs the strip chart draws for the PLL quantities; a box that is missing counts as ticked.
+const ticked = id => { const b = $(id); return !b || b.checked; };
+const shownDemods = () => enabled().filter(j => ticked(`li-show-d${j + 1}`));
+function pllsOn() {
+    const on = [];
+    for (let p = 0; p < LI_PLLS; p++) if (snap && snap.plls && snap.plls[p] && snap.plls[p].enabled) on.push(p);
+    return on;
+}
+const shownPlls = () => pllsOn().filter(p => ticked(`li-show-p${p + 1}`));
+const pllQuantity = () => ["pllf", "pllerr"].includes($("li-quantity").value);
+const pllColour = p => COLOURS[(4 + p) % COLOURS.length];  // apart from the first demodulators' colours
+
 // The strip chart's lines reduced to what the canvas's pixels can show, as plot.js's spectrumPath does for a spectrum:
 // of the frames that fall in one column of pixels only the lowest and the highest are drawn, in the order they came,
 // so that a line has at most two points per column however long the history (up to LI_MAX_FRAMES frames for each of
@@ -1974,21 +1990,29 @@ function stripReduce(fns, i0, nh, t0, t1, cols, theta) {
 }
 
 function drawStrip() {
-    const P = strip, show = $("li-quantity").value, nh = viewN(), on = enabled();
+    const P = strip, show = $("li-quantity").value, nh = viewN(), pll = pllQuantity();
+    const on = pll ? shownPlls() : shownDemods();
+    // frames of an engine from before the PLLs' columns hold none (a new layout starts the history again)
+    const pllCols = chart.ch >= LI_PLL_BASE + LI_PLL_COLS * LI_PLLS;
     refreshStripX(); refreshStripY();
-    if (nh < 2 || !on.length) {
+    if (nh < 2 || !on.length || (pll && !pllCols)) {
         P.m.l = 60;
         P.begin();
-        P.message(EMPTY_PLOT);
+        P.message(nh < 2 ? EMPTY_PLOT : pll ? (!pllCols ? "the lock-in's frames carry no PLL" :
+            !pllsOn().length ? "no PLL on" : "no PLL ticked in PLLs shown") :
+            !enabled().length ? EMPTY_PLOT : "no demodulator ticked in Demodulators shown");
         P.frame("s", "");
         stripInfo(0);
         return;
     }
-    const lines = [];  // [demodulator, 0: X / R / theta, 1: Y]
+    const lines = [];  // [demodulator, 0: X / R / theta, 1: Y], or [PLL, 0] for the PLL quantities
     for (const j of on) { lines.push([j, 0]); if (show === "xy") lines.push([j, 1]); }
     // the history is in FS rms (or a ratio); each frame is shown in the units of its demodulator's factor in force
     // (demodUnits; interfaces.md, Section 22.6), so that theta gains arg c and R becomes |c| R
     const fns = lines.map(([j, w]) => {
+        // a PLL: its frequency as the sum of the frame's two 32-bit parts (Hz), or its phase error rms (rad)
+        if (pll) return show === "pllf" ? [LI_PLL_BASE + LI_PLL_COLS * j, (hi, lo) => hi + lo] :
+            [LI_PLL_BASE + LI_PLL_COLS * j + 3, x => x];
         const u = demodUnits(j);
         const f = show === "xy" ? (w ? (x, y) => u.y(x, y) : (x, y) => u.x(x, y)) :
             show === "theta" ? (x, y) => Math.atan2(u.y(x, y), u.x(x, y)) * 180 / Math.PI :
@@ -2001,17 +2025,18 @@ function drawStrip() {
     const tNew = histT(nh - 1), span = num("li-span", 30), xView = stripZoom.group.x;
     const t0 = xView ? xView[0] : tNew - span, t1 = xView ? xView[1] : tNew;
     const i0 = histFirstAt(t0), iEnd = xView ? Math.min(nh, histFirstAt(t1) + 1) : nh;
-    const axesKey = show + lines.map(([j, w]) => `${j}${w}`).join(",") + plotUnit(on);
+    const unitKey = pll ? show : plotUnit(on);  // the PLLs' lines are in Hz or rad whatever the units
+    const axesKey = show + lines.map(([j, w]) => `${j}${w}`).join(",") + unitKey;
     if (stripAxes !== null && stripAxes !== axesKey) stripZoom.reset("y");
     stripAxes = axesKey;
     const red = stripReduce(fns, i0, iEnd, t0, t1, Math.max(1, Math.ceil(P.w * P.dpr)), show === "theta");
     let lo = Infinity, hi = -Infinity;
-    if (show === "theta") { lo = -180; hi = 180; } else if (stripScale !== "auto") {
+    if (show === "theta") { lo = -180; hi = 180; } else if (stripScale !== "auto" && !pll) {
         lo = show === "r" ? 0 : -stripScale; hi = stripScale;  // the scale from the heading; a trace beyond it is cut
     } else {
         lo = red.lo; hi = red.hi;  // every frame of every line in the span (stripReduce)
         if (!Number.isFinite(lo)) { lo = 0; hi = 0; }
-        const key = show + lines.map(([j, w]) => `${j}${w}`).join(",") + plotUnit(on);
+        const key = show + lines.map(([j, w]) => `${j}${w}`).join(",") + unitKey;
         if (!stripAuto || stripAuto.key !== key) stripAuto = null;  // other quantities or units: a fresh range
         const r = niceRange(lo, hi, 5, stripAuto);
         stripAuto = {ymin: r.ymin, ymax: r.ymax, key};
@@ -2020,10 +2045,10 @@ function drawStrip() {
     // the view: the time above, and the values' range unless zoomed (then a 1-2-5 step of its own)
     const view = stripZoom.view({x: [tNew - span, tNew], y: [lo, hi]});
     if (view.yZoomed) [lo, hi] = view.y;
-    const sy = view.yZoomed ? niceStep(hi - lo, 5) : show === "theta" ? 45 : stripScale !== "auto" ?
+    const sy = view.yZoomed ? niceStep(hi - lo, 5) : show === "theta" ? 45 : stripScale !== "auto" && !pll ?
         niceStep(hi - lo, 5) : (hi - lo) / 5;
     // in V or Pa the axis's numbers and its unit take the SI prefix of its range (axisScale); θ stays in degrees
-    const ps = show === "theta" ? 1 : axisScale(on, Math.max(Math.abs(lo), Math.abs(hi)));
+    const ps = show === "theta" || pll ? 1 : axisScale(on, Math.max(Math.abs(lo), Math.abs(hi)));
     const yTicks = ticks(lo, hi, sy, ps);
     // the left margin from the widest y label as measured, so that "0.0001005" is not cut at the canvas's edge (LCK-21);
     // set before the plot area is drawn, since its width follows from it; kept while the axis shows the same (the
@@ -2043,7 +2068,7 @@ function drawStrip() {
     // Each demodulator in its own colour, whatever else is on (usability review 6.7); with X and Y shown, Y is dashed.
     // The points are those stripReduce kept, a new piece where the line breaks.
     lines.forEach(([j, w], li) => {
-        c.strokeStyle = cssVar(colourOf(j));
+        c.strokeStyle = cssVar(pll ? pllColour(j) : colourOf(j));
         c.setLineDash(w ? [5, 4] : []);
         c.lineWidth = 1.25;
         c.beginPath();
@@ -2058,10 +2083,11 @@ function drawStrip() {
     c.font = FONT; c.textAlign = "left"; c.textBaseline = "top";
     const name = show === "xy" ? ["X", "Y (dashed)"] : show === "theta" ? ["θ"] : ["R"];
     lines.forEach(([j, w], k) => {
-        c.fillStyle = cssVar(colourOf(j));
-        c.fillText(`${name[w]} ${j + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k);
+        c.fillStyle = cssVar(pll ? pllColour(j) : colourOf(j));
+        c.fillText(pll ? `PLL ${j + 1}` : `${name[w]} ${j + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k);
     });
-    P.frame(timeAxis.unit + " (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on, ps));
+    P.frame(timeAxis.unit + " (0: latest)", show === "theta" ? "θ (°)" : show === "pllf" ? "f (Hz)" :
+        show === "pllerr" ? "phase error (rad)" : plotUnit(on, ps));
     if (holding) P.held();
     if (stripZoom.zoomed) P.zoomedMark(zoomedRight(P));
     if (staleSince) P.stale(...staleTexts());
@@ -2175,7 +2201,7 @@ function xyExtent(on, units, i0, nh) {
 }
 
 function drawPolar() {
-    const P = polar, nh = viewN(), on = enabled(), c = P.ctx;
+    const P = polar, nh = viewN(), on = shownDemods(), c = P.ctx;  // the demodulators ticked in Demodulators shown
     P.m.l = 60;
     if (nh < 2 || !on.length) {
         const sq = square(P);
@@ -2953,8 +2979,21 @@ refreshStripY = scaleControl("li-y", {values: () => STRIP_SCALES, get: () => str
     },
     text: stripScaleText,
     auto: () => stripAuto ? Math.max(Math.abs(stripAuto.ymin), Math.abs(stripAuto.ymax)) : null,
-    fixed: () => $("li-quantity").value === "theta", fixedText: "±180°"});
+    fixed: () => ["theta", "pllf", "pllerr"].includes($("li-quantity").value),
+    get fixedText() { return $("li-quantity").value === "theta" ? "±180°" : "Auto"; }});
 ["li-quantity", "li-span", "li-persist", "li-fade"].forEach(id => $(id).addEventListener("change", requestDraw));
+// the tickboxes: their numbers in the colour of the lines they draw, and a tick redraws
+for (let j = 0; j < LI_DEMODS; j++) {
+    const key = $(`li-show-dk${j + 1}`);
+    if (key && key.style) key.style.color = cssVar(colourOf(j));
+}
+for (let p = 0; p < LI_PLLS; p++) {
+    const key = $(`li-show-pk${p + 1}`);
+    if (key && key.style) key.style.color = cssVar(pllColour(p));
+}
+for (const id of [...Array(LI_DEMODS).keys()].map(j => `li-show-d${j + 1}`)
+                     .concat([...Array(LI_PLLS).keys()].map(p => `li-show-p${p + 1}`)))
+    if ($(id)) $(id).addEventListener("change", requestDraw);
 $("li-span").addEventListener("change", sendStatsWindow);
 $("li-span").addEventListener("change", () => stripZoom.reset("x"));  // the time span is the x scale control
 // The units (interfaces.md, Section 22.6): full scale until the user picks volts or sound pressure on this page;
