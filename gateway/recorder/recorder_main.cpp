@@ -731,11 +731,13 @@ static int armed_main(EngineLink* eng, const std::vector<std::string>& wanted, A
             code = 1;
             break;
         }
-        // the records already written are taken as seen: only triggers from the arming on count
+        // the records whose first trigger came before the arming are taken as seen; one the engine found after the
+        // arming index, published before this reading, is left for the join, which starts its event at the slot's
+        // next publication, within 50 ms (race_audit.md, RACE-6)
         a->have_info = true;
         a->j.have = true;
         a->j.generation = a->info.generation;
-        a->j.seen = a->info.count;
+        a->j.seen = trig_seen_at_arming(a->info.count, first.f64(), first.h.points / 2, a->j.arm_index);
         last_number = first.number;
         std::string list;
         for (size_t k = 0; k < wanted.size(); ++k) list += (k ? ", " : "") + wanted[k];

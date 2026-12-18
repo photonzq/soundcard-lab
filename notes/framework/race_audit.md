@@ -342,7 +342,7 @@ what can happen under each, and a recommendation.
 | RACE-3 | open |
 | RACE-4 | open |
 | RACE-5 | open |
-| RACE-6 | open |
+| RACE-6 | fixed: at arming only the records whose first trigger lies before the arming index are taken as seen (`trig_seen_at_arming`, trigger_events.cpp; recorder_main.cpp); rec_trigger_check checks it offline, and its chain with the recorder program passes; Windows build with its checks passes |
 | RACE-7 | open |
 | RACE-8 | open |
 | RACE-9 | open |
@@ -370,9 +370,11 @@ what can happen under each, and a recommendation.
   - **For the user:** Stop always wins. A start pressed together with Stop either fails with that reply or is dropped.
   - **What can happen:** a start dropped by the backstop was answered "ok" before the drop; the gateway marks every
     source off at Stop anyway, so the page agrees with the engine once the Stop has gone through.
-- **RACE-6, triggers at arming.** The armed recorder takes as seen only the records older than the oldest one in the
-  slot, and lets the join examine every record in it. The join already starts events only for triggers at or after the
-  arming index (`trigger_events.cpp`, line 49).
+- **RACE-6, triggers at arming.** The armed recorder takes as seen only the records whose first trigger lies before
+  the arming index (`trig_seen_at_arming`, `trigger_events.cpp`), and lets the join examine the rest of the slot.
+  The join already starts events only for triggers at or after the arming index (`trigger_events.cpp`, line 49).
+  The first design took as seen only the records older than the oldest one in the slot; with a full slot, the
+  records before the arming that left the slot by the next reading would then have been counted lost.
   - **For the user:** a trigger right at arming starts an event.
   - **What can happen:** a burst of triggers that began before arming and goes on after it still starts no event: its
     first trigger is before arming. That is the behaviour now, and it is kept.

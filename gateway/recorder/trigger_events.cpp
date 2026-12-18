@@ -63,6 +63,13 @@ void trig_join(TrigJoin* j, uint64_t generation, uint64_t count, const double* p
     if (j->open && static_cast<int64_t>(scanned_end) >= j->end + 1) close_open(j, out);
 }
 
+uint64_t trig_seen_at_arming(uint64_t count, const double* pairs, uint32_t n, int64_t arm_index) {
+    const uint64_t oldest = count >= n ? count - n + 1 : 1;
+    uint64_t seen = oldest - 1;
+    for (uint64_t k = oldest; k <= count && pairs[2 * (k - oldest)] < static_cast<double>(arm_index); ++k) seen = k;
+    return seen;
+}
+
 double trig_progress(const TrigJoin* j, int64_t now) {
     if (!j->open || j->n_post <= 0) return -1.0;
     const double p = static_cast<double>(now - frame_of(j->t_last)) / static_cast<double>(j->n_post);
