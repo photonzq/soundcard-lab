@@ -554,10 +554,12 @@ its grid and the t = 0 line stand still. An axis taken from each trace's `x0` wo
 the t = 0 line by up to one frame instead (`page_logic_check.js` checks both).
 
 A lock-in message (kind 4) carries the lock-in stream's new frames as the gateway's reader got them: `channels` is
-16 ($X$ and $Y$ of demodulators 1 to 8, in that order, Section 16.2), `points` the frames, `x0` the first frame's time
-(s), its capture index over the capture rate (Section 16.2, the time of a frame), `dx` the frame interval, 1 over the
-output rate; it is followed by 16 × `points` 32-bit floats, channel after channel, in FS rms, NaN where a demodulator
-has no value. The frames of one message lie `dx` apart in the capture; consecutive messages join without a gap unless
+24 (the frame of Section 16.2: $X$ and $Y$ of demodulators 1 to 8, in that order, then four values of each of the two
+PLLs), `points` the frames, `x0` the first frame's time (s), its capture index over the capture rate (Section 16.2,
+the time of a frame), `dx` the frame interval, 1 over the output rate; it is followed by 24 × `points` 32-bit floats,
+channel after channel: the demodulators' in FS rms, NaN where a demodulator has no value, and the PLLs' as Section
+16.2 gives them (the frequency in two parts in Hz, the lock 1 or 0, the phase error in rad rms; NaN for a PLL that is
+off). The frames of one message lie `dx` apart in the capture; consecutive messages join without a gap unless
 the reader lost frames or the capture has a gap, and a new output rate goes on from the same time base. A smaller `x0`
 than the last one received means that the capture started again.
 

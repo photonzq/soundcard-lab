@@ -5,6 +5,7 @@
 # this script), its summary in $L/summary.txt and each check's output in $L/suite; options_check.py, which needs the
 # programs' paths, is run after it with them. A status file $L/status says where the run stands.
 # Run on that computer: bash e2e_suite_linux.sh <log folder> <run_checks_linux.sh> [python, default ~/anaconda3/bin/python3]
+#   [check.py ...]   (checks named: only those, as run_checks_linux.sh takes them)
 set -u
 L=$1
 RUNNER=$2
@@ -37,7 +38,7 @@ restore() {
 trap restore EXIT
 wpctl set-default "$NEW_SINK" && wpctl set-default "$NEW_SRC" || { echo "switch failed" >> "$S"; exit 1; }
 echo "running on sink $(id_of @DEFAULT_AUDIO_SINK@), source $(id_of @DEFAULT_AUDIO_SOURCE@)" >> "$S"
-bash "$RUNNER" ~/scm-linux "$L/suite" "$PY" > "$L/summary.txt" 2>&1
+bash "$RUNNER" ~/scm-linux "$L/suite" "$PY" "${@:4}" > "$L/summary.txt" 2>&1
 echo "suite exit $? $(date -Is)" >> "$S"
 cd ~/scm-linux/frontend/checks || exit 1
 "$PY" options_check.py --engine ~/soundcard-engine-build/linux-release/engine \

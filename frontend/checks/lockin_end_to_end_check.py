@@ -171,13 +171,16 @@ async def run(args):
         pts = sum(f[2].shape[1] for f in fr)
         check_at_least("stream: frames in 2 s at 100 Sa/s", pts, 150)
         if fr:
-            check("stream: channels", fr[0][2].shape[0], 16, 0)
+            # X and Y of the 8 demodulators, then four values of each of the 2 PLLs (interfaces.md, Section 16.2)
+            check("stream: channels (X and Y of 8 demodulators, then 4 of each of 2 PLLs)", fr[0][2].shape[0], 24, 0)
             check("stream: frame interval (s)", fr[0][1], 0.01, 1e-12)
             gaps = [round((b[0] - (a[0] + a[2].shape[1] * a[1])) / a[1]) for a, b in zip(fr, fr[1:])]
             check("stream: frames missing between messages", float(sum(abs(g) for g in gaps)), 0.0, 0)
             last = np.concatenate([f[2] for f in fr], axis=1)
             check("stream: demodulators 2 to 8 off, NaN in their columns (values that are not NaN)",
-                  float(np.count_nonzero(np.isfinite(last[2:]))), 0.0, 0)
+                  float(np.count_nonzero(np.isfinite(last[2:16]))), 0.0, 0)
+            check("stream: both PLLs off, NaN in their 8 columns (values that are not NaN)",
+                  float(np.count_nonzero(np.isfinite(last[16:24]))), 0.0, 0)
         await history_across_rates(page, http, args)
         if not args.silent:
             print(f"tone {args.freq} Hz at {args.dbfs} dBFS on output 1; demodulator 2 referenced to generator tone 1")
@@ -222,6 +225,22 @@ async def run(args):
             # the output and input clocks of the two devices may differ by up to about 100 ppm
             # 0.5 Hz: through a noisy room the locked loop's frequency wanders by a few tenths of a hertz
             check("PLL frequency (Hz)", q["freq_hz"], args.freq, 0.5)
+            # PLL 1 in the stream's frames (interfaces.md, Section 16.2): its frequency as f_hi + f_lo in channels 16
+            # and 17, its lock in 18, its phase error (rad rms) in 19; PLL 2, off, NaN in 20 to 23
+            page.frames.clear()
+            await asyncio.sleep(1.0)
+            fr = list(page.frames)
+            check_at_least("stream with PLL 1 locked: frames in 1 s", sum(f[2].shape[1] for f in fr), 1)
+            if fr:
+                last = np.concatenate([f[2] for f in fr], axis=1).astype(np.float64)[:, -1]
+                check("stream, PLL 1: f_hi + f_lo in the last frame (Hz)", last[16] + last[17], args.freq, 0.5)
+                check("stream, PLL 1: f_hi + f_lo against the snapshot's frequency (Hz)", last[16] + last[17],
+                      page.snap["plls"][0]["freq_hz"], 0.5)
+                check("stream, PLL 1: lock in the last frame (1 = locked)", last[18], 1.0, 0)
+                check("stream, PLL 1: phase error under the lock limit of 0.5 rad rms (1 = yes)",
+                      float(np.isfinite(last[19]) and last[19] < 0.5), 1.0, 0)
+                check("stream, PLL 2 off: NaN in its 4 columns (values that are not NaN)",
+                      float(np.count_nonzero(np.isfinite(last[20:24]))), 0.0, 0)
             await page.message_after(action="set", index=2, rate=100, settings=dict(DEMOD, ref="pll", ref_index=0))
             d3 = await page.settled(2, 5)
             d2 = page.snap["demods"][1]

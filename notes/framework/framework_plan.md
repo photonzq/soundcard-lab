@@ -6843,9 +6843,13 @@ paths, passes when given them. The ten that fail:
   at 1 kHz and $+11.1$ dB at 40 kHz on both inputs, which clip, where it expects $-20.4$ dB, with $-64.2$ and $-65.0$
   dBFS rms on the inputs with the tone off. Its FRA reads $-68.0$ dB at 959 Hz and a spread of 17.5 dB from 100 Hz to 20
   kHz. The run at ccc2e981 read the same, $+12.6$ dB and $-67.1$ dB.
-- `lockin_end_to_end_check.py` expects 16 channels in the lock-in stream and gets 24: since 0841e172 the stream carries
+- `lockin_end_to_end_check.py` expected 16 channels in the lock-in stream and got 24: since 0841e172 the stream carries
   each PLL's frequency (two columns), lock and phase error after the demodulators' $X$ and $Y$ (Section 92), which the
-  check, and `interfaces.md`'s description of the lock-in message (kind 4, "`channels` is 16"), do not yet say.
+  check, and `interfaces.md`'s description of the lock-in message (kind 4), did not yet say. Both say 24 now
+  (`scripts_archive/linux_port/fix_lockin_stream_24.py`), and the check also finds both PLLs NaN while off and, with PLL
+  1 locked on the 1.5 kHz tone, its frequency $f_\mathrm{hi} + f_\mathrm{lo}$ in the stream's last frame within 0.0008
+  Hz of the tone and 0.0007 Hz of the snapshot's, its lock 1, its phase error under the lock limit, and PLL 2 NaN. On
+  the same loop it passes in full.
 - `preset_live_check.py` reports 2 items skipped when it loads a preset: its input and output, "Default input" and
   "Default output", are not present on this computer.
 - `grid_lines_render_check.py` finds the X-Y window's trace with a weight of 0.79 device px where it asks 0.8, and
