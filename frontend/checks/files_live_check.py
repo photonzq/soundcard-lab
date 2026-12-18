@@ -501,9 +501,10 @@ async def run(args, run_state):
         check_yes("snapshot: holds the scope and the spectrum", {"scope", "spectrum"} <= set(traces))
         check_text("listing: the snapshot's time_utc against the history's", ls.get("time_utc"), newest.get("time_utc"))
         formats = st["files"].get("formats", [])
-        want = {"settings.json"} | ({f"{k}.csv" for k in traces} if "csv" in formats else set()) | \
+        # every saved snapshot holds its own preset.json (interfaces.md, Presets)
+        want = {"settings.json", "preset.json"} | ({f"{k}.csv" for k in traces} if "csv" in formats else set()) | \
                ({"snapshot.h5"} if "hdf5" in formats and listing.get("hdf5") else set())
-        check_text("listing: the snapshot's files (settings.json, a CSV per trace, snapshot.h5 with HDF5)",
+        check_text("listing: the snapshot's files (settings.json, preset.json, a CSV per trace, snapshot.h5 with HDF5)",
                    sorted(sfiles), sorted(want))
         sbytes = {}
         for f, nbytes in sorted(sfiles.items()):

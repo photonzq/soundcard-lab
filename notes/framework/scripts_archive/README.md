@@ -1553,3 +1553,11 @@ The scripts that change files run in the order listed.
 | `fig_corr_edges.py` | Figure 235 of plan Section 91: the noise growth G_e against lag for Hann, the 7-term Blackman-Harris, HFT90D and HFT144D, the limit marked; the PNG to `figures/`, the PDF to the git-ignored `research_records/corr_lag_limit/local/`. Run with no argument. | Plan |
 | `corr_lag_limit/notes_corr_lag_limit.py` | Plan Section 91 (Eqs. 340 to 342, Table 213, Figure 235), interfaces.md Section 30.1's paragraph on the gateway and the Files page, rewrapped from the line edited, and the `.gitignore` line. Argument: the repository root. | Historical |
 | `corr_lag_limit/readme_corr_lag_limit.py` | These rows. Argument: the path of this README. | Historical |
+
+## The live checks brought up to date after the live suite (`live_suite_refresh/`)
+
+| Script | What it did | Status |
+|---|---|---|
+| `live_suite_refresh/edit_stale_live_checks.py` | Three live checks brought up to deliberate changes: `lockin_page_render_check.py` (the history in hours since 805396ac: 2 h, 7200 s), `histogram_live_check.py` (the refusals since 1f1bf938: 0 bins, the bad ranges, -1 s) and `files_live_check.py` (a snapshot's `preset.json`). Argument: the repository root. | Historical |
+| `fra_dwell/fix_align_info_init.py` | `engine/src/fra_run.cpp`: the Align delay run's `FraResultInfo` names `dwell_max_s`, which GCC's -Wmissing-field-initializers flagged on the Linux build. Argument: the repository root. | Historical |
+| `live_suite_refresh/readme_live_suite_refresh.py` | These rows. Argument: the path of this README. | Historical |

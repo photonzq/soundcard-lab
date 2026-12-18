@@ -337,14 +337,14 @@ async def run(args, gw_pid):
             h = page.newest()
             layout_checks("4096 bins", h, C, 4096, -1.0, 1.0)
             sum_checks("4096 bins", h)
+            # the refusals since 1f1bf938 ("arbitrary caps removed"): bins at least 1, a range within -1 to 1 FS, a
+            # time of 0 s (until cleared) or more (gateway/src/histogram.cpp)
             for name, bad, reply in (
-                    ("bins 100", {"bins": 100}, "bins refused: a power of two from 64 to 4096"),
-                    ("bins 8192", {"bins": 8192}, "bins refused: a power of two from 64 to 4096"),
+                    ("bins 0", {"bins": 0}, "bins refused: at least 1"),
                     ("range 0.5 to 0.2", {"lo": 0.5, "hi": 0.2}, "range refused: from -1 to 1 FS, its low end below "
                                                                  "its high end"),
                     ("range -2 to 1", {"lo": -2.0}, "range refused: from -1 to 1 FS, its low end below its high end"),
-                    ("time 5 s", {"window_s": 5}, "time refused: until cleared (0), the last second (1) or the last "
-                                                  "ten seconds (10)")):
+                    ("time -1 s", {"window_s": -1}, "time refused: until cleared (0) or the last seconds (above 0)")):
                 await page.settings(**bad)
                 ok = await page.wait(lambda: page.state["histogram"]["message"] == reply, 2)
                 st = page.state["histogram"]

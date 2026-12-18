@@ -1330,7 +1330,7 @@ const char* fra_align_start(FraRun& run, const FraSettings& cfg, double seconds,
     }
     run.id = start.ticket;
     run.info = {run.id, cfg.level_dbfs, 0.0, 0.0, 0.0, static_cast<uint32_t>(cfg.output),
-                static_cast<uint32_t>(cfg.response), -1, 0u, 0u, 0u, 0.0, 0.0};
+                static_cast<uint32_t>(cfg.response), -1, 0u, 0u, 0u, 0.0, 0.0, 0.0};  // no steps: no dwell
     run.impulse_info = {};  // no sweep and no external trigger: the status says it aligns (engine_main.cpp)
     run.impulse_info.run_id = run.id;
     run.impulse.clear();

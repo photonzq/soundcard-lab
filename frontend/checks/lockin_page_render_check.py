@@ -141,12 +141,12 @@ async def run(args, out):
         check("Snapshot button: the gateway replied", bool(snap.strip()) and "fail" not in snap.lower(), snap)
         # the history's length, set in the folded section of the Plots panel and read back from the gateway's state
         await cdp.js("document.getElementById('li-hist-box').open = true")
-        await cdp.js(f"{SET}('li-hist', '120')")
+        await cdp.js(f"{SET}('li-hist', '2')")  # hours since 805396ac
         await asyncio.sleep(1.5)
         hist = await cdp.js("cfg && cfg.history_s")
         summary = await cdp.js("document.getElementById('li-hist-sum').textContent")
         print("  history setting:", summary.encode("ascii", "replace").decode())
-        check("history length set from the page: 120 s in the gateway's state", hist == 120, str(hist))
+        check("history length set from the page: 2 h, 7200 s in the gateway's state", hist == 7200, str(hist))
         # the offset's folded section (framework_plan.md, Section 24.5): its heading, set by hand, and the flag on a
         # generator-referenced row when it is set
         await cdp.js("document.getElementById('li-d-box').open = true")
