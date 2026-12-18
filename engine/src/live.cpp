@@ -242,6 +242,17 @@ void live_scope_average_restart(Live* L) {
 void live_scope_arm(Live* L) { scope_arm(&L->scope); }
 void live_scope_off(Live* L) { L->scope_on = false; }
 
+void live_scope_follow_generator(Live* L, const TriggerConfig* trig) {
+    TriggerConfig* held[] = {&L->scope_set.scope.trigger, &L->scope.cfg.trigger, &L->scope.det.cfg};
+    for (TriggerConfig* c : held) {
+        c->ref_index0 = trig->ref_index0;
+        c->ref_phase0 = trig->ref_phase0;
+        c->ref_step = trig->ref_step;
+        c->ref_delta = trig->ref_delta;
+    }
+    if (L->scope_on && L->savg_ready && scope_average_on(&L->savg)) savg_restart(L);
+}
+
 bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling, uint64_t min_publish_frames,
                        bool triggered) {
     if (cfg->nfft < 16 || cfg->nfft > L->max_nfft || cfg->hop == 0 || cfg->hop > cfg->nfft) return false;

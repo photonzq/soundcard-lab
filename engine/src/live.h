@@ -154,6 +154,10 @@ void live_free(Live* L);
 bool live_set_scope(Live* L, const LiveScopeSettings* s);
 void live_scope_arm(Live* L);
 void live_scope_off(Live* L);
+// The generator trigger's new reference (its tone on a new grid, or a new offset Delta) written into the scope: its
+// settings, whether it is on, Single's held trace and the triggers waiting stay; the average starts again, since its
+// records would now lie on another grid (race_audit.md, RACE-2).
+void live_scope_follow_generator(Live* L, const TriggerConfig* trig);
 
 // Spectrum: nfft at most max_nfft; channels in the configuration is replaced by the stream's. New settings or a
 // clear start the average again. min_publish_frames limits the publishing rate (0: every new segment).

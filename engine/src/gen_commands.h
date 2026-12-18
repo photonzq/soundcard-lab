@@ -208,7 +208,9 @@ void gen_source_release(Source* s);
 uint32_t gen_commands_reclaim(GenCommandQueue* q);
 
 // Command thread: tone t's phase reference; false if the tone does not play.
-bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step);
+// *busy (if given) is set when the reference was being written at every try: false is then not "silent" (RACE-2).
+bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step,
+                                 bool* busy = nullptr);
 
 // Command thread: source slot k's phase reference; false if the slot is empty or its source keeps no phase.
 bool gen_commands_source_reference(GenCommandQueue* q, uint32_t k, uint64_t* index0, uint64_t* phase0, uint64_t* step);

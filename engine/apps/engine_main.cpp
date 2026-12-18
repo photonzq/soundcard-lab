@@ -499,19 +499,34 @@ struct ScopeKeep {
     uint64_t tone_index0, tone_phase0, tone_step;  // the tone's reference the trigger was set with
 };
 
+// Write a tone's reference (step 0: no tone) into the generator trigger and its keep.
+static void take_generator_reference(TriggerConfig* tc, ScopeKeep* keep, uint64_t i0, uint64_t p0, uint64_t st,
+                                     double delta) {
+    tc->ref_index0 = i0;
+    tc->ref_phase0 = p0;
+    tc->ref_step = st;
+    tc->ref_delta = delta;
+    keep->tone_index0 = i0;
+    keep->tone_phase0 = p0;
+    keep->tone_step = st;
+}
+
 // Fill the generator trigger's reference from the tone's published phase. False if the tone does not play.
 static bool fill_generator_reference(GenCommandQueue* q, uint32_t tone, double delta, TriggerConfig* tc,
                                      ScopeKeep* keep) {
     uint64_t i0 = 0, p0 = 0, st = 0;
     const bool playing = q != nullptr && gen_commands_tone_reference(q, tone, &i0, &p0, &st);
-    tc->ref_index0 = i0;
-    tc->ref_phase0 = p0;
-    tc->ref_step = playing ? st : 0;  // 0: no tone, so no trigger (auto mode then shows untriggered traces)
-    tc->ref_delta = delta;
-    keep->tone_index0 = i0;
-    keep->tone_phase0 = p0;
-    keep->tone_step = tc->ref_step;
+    take_generator_reference(tc, keep, i0, p0, playing ? st : 0, delta);  // 0: no tone, so no trigger (auto mode
+                                                                          // then shows untriggered traces)
     return playing;
+}
+
+// Whether a tone's reference (i0, p0, st) lies on the grid the trigger was set with: the same step and the same phase
+// at output index 0. A change of level alone republishes the reference at a new index on the same grid, and must not
+// disturb the trigger (race_audit.md, RACE-2).
+static bool same_grid(const ScopeKeep& k, uint64_t i0, uint64_t p0, uint64_t st) {
+    if (st != k.tone_step) return false;
+    return st == 0 || p0 - st * i0 == k.tone_phase0 - k.tone_step * k.tone_index0;
 }
 
 // The trigger of codes 30 and 83, as both pack it (command_ring.h): iargs[0] the kind (type, slope, condition,
@@ -1844,7 +1859,7 @@ int main(int argc, char** argv) {
                 if (pass_cfg.latency_s > 0.0) pass_configure(g_pass, &pass_cfg);
                 if (live_ready && scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
                     fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
-                    live_set_scope(&live, &scope.s);
+                    live_scope_follow_generator(&live, &scope.s.scope.trigger);  // Stop and Single stay (RACE-2)
                 }
                 if (live_ready && rectrig.k.set && rectrig.k.s.scope.trigger.type == TRIG_GENERATOR) {
                     fill_generator_reference(queue, rectrig.k.tone, delta, &rectrig.k.s.scope.trigger, &rectrig.k);
@@ -3402,25 +3417,21 @@ int main(int argc, char** argv) {
             }
         }
         if (live_ready) {
-            // The generator trigger follows its tone: when the render thread has published a new reference for it
-            // (a new frequency, or the tone started or stopped), the scope is set again.
-            if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
+            // The generator trigger follows its tone: when the render thread has put the tone on a new grid (a new
+            // frequency or phase, or the tone started or stopped), the new grid is written into the running trigger,
+            // whose settings, Stop and Single stay; a change of level alone leaves the grid, and the trigger, as they
+            // are. A reference that was being written is read again at the next pass (race_audit.md, RACE-2).
+            auto follow_tone = [&](ScopeKeep& k, bool rec) {
                 uint64_t i0 = 0, p0 = 0, st = 0;
-                if (queue == nullptr || !gen_commands_tone_reference(queue, scope.tone, &i0, &p0, &st)) st = 0;
-                if (st != scope.tone_step || (st != 0 && (i0 != scope.tone_index0 || p0 != scope.tone_phase0))) {
-                    fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
-                    live_set_scope(&live, &scope.s);
-                }
-            }
-            if (rectrig.k.set && rectrig.k.s.scope.trigger.type == TRIG_GENERATOR) {  // the recording trigger's too
-                ScopeKeep& k = rectrig.k;
-                uint64_t i0 = 0, p0 = 0, st = 0;
-                if (queue == nullptr || !gen_commands_tone_reference(queue, k.tone, &i0, &p0, &st)) st = 0;
-                if (st != k.tone_step || (st != 0 && (i0 != k.tone_index0 || p0 != k.tone_phase0))) {
-                    fill_generator_reference(queue, k.tone, delta, &k.s.scope.trigger, &k);
-                    live_rec_trigger_reconfigure(&live, &k.s.scope.trigger);
-                }
-            }
+                bool busy = false;
+                if (queue == nullptr || !gen_commands_tone_reference(queue, k.tone, &i0, &p0, &st, &busy)) st = 0;
+                if (busy || same_grid(k, i0, p0, st)) return;
+                take_generator_reference(&k.s.scope.trigger, &k, i0, p0, st, delta);
+                if (rec) live_rec_trigger_reconfigure(&live, &k.s.scope.trigger);  // the recording trigger's too
+                else live_scope_follow_generator(&live, &k.s.scope.trigger);
+            };
+            if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) follow_tone(scope, false);
+            if (rectrig.k.set && rectrig.k.s.scope.trigger.type == TRIG_GENERATOR) follow_tone(rectrig.k, true);
             if (live.lockin_on) {
                 for (uint32_t j = 0; j < kMaxDemods; ++j) {
                     LockinKeep* kp = &lockin_keep[j];

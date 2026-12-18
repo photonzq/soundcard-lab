@@ -641,7 +641,9 @@ uint32_t gen_commands_reclaim(GenCommandQueue* q) {
     return n;
 }
 
-bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step) {
+bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step,
+                                 bool* busy) {
+    if (busy != nullptr) *busy = false;
     if (t >= kMaxTones) return false;
     ToneReference* r = &q->tone_ref[t];
     for (int tries = 0; tries < 1000; ++tries) {
@@ -657,6 +659,7 @@ bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index
         *step = c;
         return true;
     }
+    if (busy != nullptr) *busy = true;
     return false;
 }
 

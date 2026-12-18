@@ -303,9 +303,12 @@ the peak amplitude, the rms value of a noise and the value of DC alike, and to e
 (`--ramp-ms`), and a negative ramp means none: the gateway sends −1 when the page asks for a ramp of 0 ms. White noise (kind 3) is an addition of the command path to the kinds of Section 12.
 
 **Codes 30 to 38 in detail.** Code 30 with an auto time-out of 0 (`args[5]`) takes 0.25 s. The generator trigger
-reads the tone's phase reference, which the render thread publishes after every change of the tone, and the engine
-sets the scope again whenever that reference changes (a new frequency, or the tone started or stopped) and when code
-35 gives a new $\Delta$; a tone that does not play gives no triggers, and the reply of code 30 says so. Code 33's
+reads the tone's phase reference, which the render thread publishes after every change of the tone. The engine
+follows the tone's grid, its step and its phase at output index 0, not each reference: a change of level alone
+republishes the reference on the same grid and changes nothing, while a new frequency or phase, the tone starting
+or stopping, or a new $\Delta$ from code 35 writes the new grid into the running trigger. The scope's settings, a
+Stop, Single's held trace and the triggers waiting stay; only the average starts again (race_audit.md, RACE-2). A
+tone that does not play gives no triggers, and the reply of code 30 says so. Code 33's
 `args[1]` is the shortest time between two published spectra. Codes 37 and 38 act on the spectrum last set, so a
 client sends code 37 again after each code 33.
 
