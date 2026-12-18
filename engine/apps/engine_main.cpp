@@ -22,6 +22,7 @@
 
 #include "audio.h"
 #include "command_ring.h"
+#include "crash_report.h"
 #include "device_list.h"
 #include "engine_dir.h"
 #include "engine_host.h"
@@ -700,6 +701,7 @@ static std::string env_value(const char* name) {
 }
 
 int main(int argc, char** argv) {
+    crash_report_install();  // a crash's exception and stack on the error output, best effort (crash_report.h)
     // The options of SCM_ENGINE_ARGS (words separated by spaces) follow the command line's and so override them: the
     // checks start every engine on a chosen interface and rate this way (interfaces.md, Section 5).
     const std::string env_args = env_value("SCM_ENGINE_ARGS");

@@ -30,7 +30,8 @@ target_include_directories(yyjson PUBLIC third_party/yyjson)
 
 file(GLOB GATEWAY_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(REMOVE_ITEM GATEWAY_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
-set(ENGINE_SHARED "${ENGINE_SRC}/fft.cpp")
+# the crash report (crash_report.h): the engine's, for the gateway and the recorder
+set(ENGINE_SHARED "${ENGINE_SRC}/fft.cpp" "${ENGINE_SRC}/crash_report.cpp")
 if(WIN32)
     list(APPEND ENGINE_SHARED "${ENGINE_SRC}/shm_win.cpp")
 else()

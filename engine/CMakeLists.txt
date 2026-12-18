@@ -111,10 +111,12 @@ target_link_libraries(engine_core PUBLIC Threads::Threads)
 # The platform layer (framework plan, Section 37.3): the names' prefix, the clocks, the console's stop and the shared
 # memory (platform.h, shm.h), and the engine host and directory built on them.
 if(WIN32)
-    add_library(engine_platform STATIC src/platform_win.cpp src/shm_win.cpp src/engine_host.cpp src/engine_dir.cpp)
-    target_link_libraries(engine_platform PUBLIC engine_core ole32)
+    add_library(engine_platform STATIC src/platform_win.cpp src/shm_win.cpp src/engine_host.cpp src/engine_dir.cpp
+                src/crash_report.cpp)
+    target_link_libraries(engine_platform PUBLIC engine_core ole32 dbghelp)
 else()
-    add_library(engine_platform STATIC src/platform_posix.cpp src/shm_posix.cpp src/engine_host.cpp src/engine_dir.cpp)
+    add_library(engine_platform STATIC src/platform_posix.cpp src/shm_posix.cpp src/engine_host.cpp src/engine_dir.cpp
+                src/crash_report.cpp)
     # shm_open lives in librt with glibc before 2.34 and in libc since; linking rt is harmless on both.
     target_link_libraries(engine_platform PUBLIC engine_core rt)
 endif()

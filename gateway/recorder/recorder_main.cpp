@@ -36,6 +36,7 @@
 #include "record_files.h"
 #include "recorder_core.h"
 #include "trigger_events.h"
+#include "crash_report.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -1154,6 +1155,7 @@ static int record_main(std::vector<Option>* opts) {
 }
 
 int main(int argc, char** argv) {
+    crash_report_install();  // a crash's exception and stack in the log, best effort (crash_report.h)
     std::vector<std::string> args;
 #ifdef _WIN32
     (void)argc;

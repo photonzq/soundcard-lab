@@ -7,6 +7,7 @@
 #include <string>
 
 #include "gw.h"
+#include "crash_report.h"
 #include "fft.h"
 #include "files.h"
 #include "modules.h"
@@ -110,6 +111,7 @@ static std::string default_web() {
 }
 
 int main(int argc, char** argv) {
+    crash_report_install();  // a crash's exception and stack on the error output, best effort (crash_report.h)
     // Every network interface by default, so that other computers and phones open the page; --local-only (or --host
     // 127.0.0.1) keeps it to this computer (interfaces.md, Section 8.9).
     std::string host = "0.0.0.0", web, fftw_wisdom;
