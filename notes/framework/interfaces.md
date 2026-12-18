@@ -3249,9 +3249,10 @@ when no frequency meets the limits.
 2nd to the 4th harmonic against frequency from `fra_harmonics`, in dBc, as for the stepped sine, whose plot draws the
 same four (the 5th is in the THD); the cursor readout gives them at the harmonics' frequency nearest to the cursor, and
 a line under the plot's title gives the message. The 2nd harmonic's noise floor is drawn dashed in the secondary
-text's grey, keyed "noise", and the readout gives it last. Its own Save CSV writes `frequency_hz`, `thd_dbc`,
-`hd2_dbc` to `hd5_dbc`, `thd_noise_dbc` and `hd2_noise_dbc` to `hd5_noise_dbc` (empty where not read), since these
-frequencies are not the gated response's. The impulse
+text's grey, keyed "noise", and the readout gives it last. **Save harm.**, in the Measurements panel after Save
+norm. and shown only while the measurement picked last has them, writes `fra-N-harmonics.csv` with `frequency_hz`,
+`thd_dbc`, `hd2_dbc` to `hd5_dbc`, `thd_noise_dbc` and `hd2_noise_dbc` to `hd5_noise_dbc` (empty where not read), a
+file of its own since these frequencies are not the gated response's. The impulse
 plot marks each harmonic's place, $t_1$ plus `offset_ms`, with a dashed line labelled by its order where it lies in the
 view. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
 
@@ -3300,8 +3301,9 @@ when present), and is replayed in the same order to a new subscriber:
 **The page.** With the impulse method, the FRA page's foldable **Room acoustics** panel (`#fra-room-panel`) shows the
 per-band ISO 3382 parameter table (clicking a row or changing the band list selects its band), a plot of the selected
 band's Schroeder decay curve against time with a dashed marker at Lundeby's crossing and a cursor readout, the panel's
-message/window line, and its own **Save CSV** (`fra-N-room.csv`, N the measurement's number in the history, Section
-30.6; one row per band). In stepped mode the panel is
+message/window line. **Save room**, in the Measurements panel after Save harm. and shown only while the
+measurement picked last has room parameters, writes `fra-N-room.csv` (N the measurement's number in the history,
+Section 30.6; one row per band). In stepped mode the panel is
 hidden. The parameters are ratios of energies and do not change with physical units.
 
 **Checks.** `gateway/checks/room_acoustics_check.cpp`: exponential decay without noise, over a $-60$ dB noise floor
@@ -7062,7 +7064,11 @@ The measurement picked last is the latest picked that is still shown; with none 
 disabled. The buttons act on it: `#fra-hist-del` (Delete) removes it for good; `#fra-hist-ref` (Ref) marks it as the
 reference, or unmarks it; `#fra-hist-norm` (1k Norm) switches it between normalized at 1 kHz and as measured (below),
 pressed while it is shown normalized; `#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.),
-enabled while a reference is marked and another measurement is picked last, saves it relative to the reference. While a
+enabled while a reference is marked and another measurement is picked last, saves it relative to the reference;
+`#fra-dist-csv` (Save harm.) and `#fra-room-csv` (Save room) save a synchronised sweep's harmonics and its room
+parameters, which lie on grids of their own (1/24 octave apart; per band) and so go to files of their own (Sections
+13.3 and 13.4). The user chose the buttons together in this row, the files apart; the two are shown only while the
+measurement picked last has what they save, and they stay last in the row, so that no other button moves. While a
 measurement is marked Ref, the magnitude, the phase and the group delay are drawn relative to it, the magnitude in dB re
 Ref or, with `#fra-mag-scale` on `lin`, as × Ref; `#fra-hist-ref` again on the reference unmarks it (framework_plan.md,
 Section 51.7). `#fra-history-note` counts the measurements and the shown ones. While a reference is marked and a

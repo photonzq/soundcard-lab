@@ -778,7 +778,7 @@ process.exitCode = failed.length ? 1 : 0;
         await tick();
         deliver(gated(20, lastGate().revision));
         check("the Distortion plot shown for the sweep's harmonics (1 = shown)", $("distortion-panel").hidden ? 0 : 1, 1, 0);
-        check("  its Save CSV shown (1 = shown)", $("dist-csv").hidden ? 0 : 1, 1, 0);
+        check("  Save harm. shown in the Measurements panel (1 = shown)", $("dist-csv").hidden ? 0 : 1, 1, 0);
         checkText("  the message on its line", $("dist-note").textContent, cutMessage);
         elements["fra-distortion"].dispatch("pointermove", {offsetX: 0});
         const readout = $("distortion-cursor").textContent.replace(/\s+/g, " ");
@@ -825,7 +825,7 @@ process.exitCode = failed.length ? 1 : 0;
               $("distortion-panel").hidden ? 1 : 0, 1, 0);
         // a stepped measurement picked last keeps its own Distortion plot, without the sweep's controls
         deliver({...steppedRes, run: 23});
-        check("a stepped measurement picked last: the sweep's Save CSV, line and key \"noise\" hidden (1 = hidden)",
+        check("a stepped measurement picked last: Save harm., the sweep's line and key \"noise\" hidden (1 = hidden)",
               $("dist-csv").hidden && $("dist-note").hidden && $("dist-noise-key").hidden ? 1 : 0, 1, 0);
         // run 23 hidden again and run 21's sweep, which run 23 hid, shown and picked last
         vm.runInContext("FraHistory.toggle(FraHistory.last().id); FraHistory.toggle(FraHistory.list().find(e => " +
@@ -890,6 +890,7 @@ process.exitCode = failed.length ? 1 : 0;
         let roomBlob = null;
         sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
         sandbox.URL = {createObjectURL: b => { roomBlob = b; return "blob:room"; }, revokeObjectURL() {}};
+        check("  Save room shown in the Measurements panel (1 = shown)", $("room-csv").hidden ? 0 : 1, 1, 0);
         $("room-csv").click();
         const rlines = roomBlob ? csvSplit(roomBlob.text).rest : [];
         checkText("  room CSV header", rlines[0] || "",
