@@ -361,6 +361,7 @@ static void publish_tone(GenCommandQueue* q, Generator* g, uint32_t t, uint64_t 
     const int s = q->source[t];
     if (s < 0) {
         r->playing = 0;
+        r->index0 = index;  // where it stopped: the generator trigger's switch (race_audit.md, RACE-8)
     } else {
         const ToneState* ts = &g->src[s].tone;
         r->playing = 1;
@@ -653,8 +654,8 @@ bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index
         const uint64_t a = r->index0, b = r->phase0, c = r->step;
         std::atomic_thread_fence(std::memory_order_acquire);
         if (r->seq.load(std::memory_order_relaxed) != s1) continue;
+        *index0 = a;  // a silent tone's: the output index of its stop (RACE-8)
         if (!playing) return false;
-        *index0 = a;
         *phase0 = b;
         *step = c;
         return true;

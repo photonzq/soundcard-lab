@@ -249,6 +249,11 @@ void live_scope_follow_generator(Live* L, const TriggerConfig* trig) {
         c->ref_phase0 = trig->ref_phase0;
         c->ref_step = trig->ref_step;
         c->ref_delta = trig->ref_delta;
+        c->prev_index0 = trig->prev_index0;  // and the grid before the change, up to its switch (RACE-8)
+        c->prev_phase0 = trig->prev_phase0;
+        c->prev_step = trig->prev_step;
+        c->prev_delta = trig->prev_delta;
+        c->switch_index = trig->switch_index;
     }
     if (L->scope_on && L->savg_ready && scope_average_on(&L->savg)) savg_restart(L);
 }

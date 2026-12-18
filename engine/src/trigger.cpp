@@ -25,15 +25,26 @@ void trig_break(TriggerDetector* d) {
     d->in_pulse = false;
 }
 
-double trig_generator_next(const TriggerConfig* c, double t) {
-    if (c->ref_step == 0) return -1.0;
-    const double period = kTwoTo64 / static_cast<double>(c->ref_step);  // frames per cycle
-    const double a = static_cast<double>(c->ref_phase - c->ref_phase0) / static_cast<double>(c->ref_step);
-    const double base = static_cast<double>(c->ref_index0) + a + c->ref_delta;  // one trigger time
+// The first trigger time at or after t on one grid: the tone's phase phase0 at output index index0, its step per frame
+// (0: no tone, no trigger), Delta, and the trigger phase.
+static double grid_next(uint64_t index0, uint64_t phase0, uint64_t step, double delta, uint64_t phase, double t) {
+    if (step == 0) return -1.0;
+    const double period = kTwoTo64 / static_cast<double>(step);  // frames per cycle
+    const double a = static_cast<double>(phase - phase0) / static_cast<double>(step);
+    const double base = static_cast<double>(index0) + a + delta;  // one trigger time
     double m = std::ceil((t - base) / period);
     double tt = base + m * period;
     if (tt < t) tt += period;  // rounding
     return tt;
+}
+
+double trig_generator_next(const TriggerConfig* c, double t) {
+    if (t < c->switch_index) {  // input that still carries the tone as it was before its last change (RACE-8)
+        const double tp = grid_next(c->prev_index0, c->prev_phase0, c->prev_step, c->prev_delta, c->ref_phase, t);
+        if (tp >= 0.0 && tp < c->switch_index) return tp;
+        t = c->switch_index;
+    }
+    return grid_next(c->ref_index0, c->ref_phase0, c->ref_step, c->ref_delta, c->ref_phase, t);
 }
 
 static void arm(TriggerDetector* d, float v) {

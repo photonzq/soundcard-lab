@@ -518,7 +518,23 @@ static bool fill_generator_reference(GenCommandQueue* q, uint32_t tone, double d
     const bool playing = q != nullptr && gen_commands_tone_reference(q, tone, &i0, &p0, &st);
     take_generator_reference(tc, keep, i0, p0, playing ? st : 0, delta);  // 0: no tone, so no trigger (auto mode
                                                                           // then shows untriggered traces)
+    tc->prev_index0 = tc->prev_phase0 = tc->prev_step = 0;  // the grid holds throughout (RACE-8)
+    tc->prev_delta = 0.0;
+    tc->switch_index = 0.0;
     return playing;
+}
+
+// The tone's new grid, from output index i0 (its change, or its stop) on: it reaches the input at i0 + Delta, and the
+// input frames before that still carry the tone as it was, so the grid before the change is kept for them
+// (race_audit.md, RACE-8).
+static void switch_generator_reference(TriggerConfig* tc, ScopeKeep* keep, uint64_t i0, uint64_t p0, uint64_t st,
+                                      double delta) {
+    tc->prev_index0 = tc->ref_index0;
+    tc->prev_phase0 = tc->ref_phase0;
+    tc->prev_step = tc->ref_step;
+    tc->prev_delta = tc->ref_delta;
+    take_generator_reference(tc, keep, i0, p0, st, delta);
+    tc->switch_index = static_cast<double>(i0) + delta;
 }
 
 // Whether a tone's reference (i0, p0, st) lies on the grid the trigger was set with: the same step and the same phase
@@ -3426,7 +3442,7 @@ int main(int argc, char** argv) {
                 bool busy = false;
                 if (queue == nullptr || !gen_commands_tone_reference(queue, k.tone, &i0, &p0, &st, &busy)) st = 0;
                 if (busy || same_grid(k, i0, p0, st)) return;
-                take_generator_reference(&k.s.scope.trigger, &k, i0, p0, st, delta);
+                switch_generator_reference(&k.s.scope.trigger, &k, i0, p0, st, delta);  // from i0 + Delta (RACE-8)
                 if (rec) live_rec_trigger_reconfigure(&live, &k.s.scope.trigger);  // the recording trigger's too
                 else live_scope_follow_generator(&live, &k.s.scope.trigger);
             };

@@ -308,7 +308,9 @@ follows the tone's grid, its step and its phase at output index 0, not each refe
 republishes the reference on the same grid and changes nothing, while a new frequency or phase, the tone starting
 or stopping, or a new $\Delta$ from code 35 writes the new grid into the running trigger. The scope's settings, a
 Stop, Single's held trace and the triggers waiting stay; only the average starts again (race_audit.md, RACE-2). A
-tone that does not play gives no triggers, and the reply of code 30 says so. Code 33's
+tone's new grid holds from the input index its change reaches, the change's output index plus $\Delta$: the input
+before it still carries the tone as it was and keeps the old grid's triggers, or none when the tone had not played
+(RACE-8). A tone that does not play gives no triggers, and the reply of code 30 says so. Code 33's
 `args[1]` is the shortest time between two published spectra. Codes 37 and 38 act on the spectrum last set, so a
 client sends code 37 again after each code 33.
 

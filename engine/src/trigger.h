@@ -49,6 +49,15 @@ struct TriggerConfig {
     uint64_t ref_step;       // phase step per frame (0: no tone)
     double ref_delta;        // Delta in frames, n_in = n_out + Delta
     uint64_t ref_phase;      // the trigger phase (0: the sine's rising zero crossing)
+    // TRIG_GENERATOR: the grid above holds from input index switch_index on, where its change (made at output index
+    // ref_index0) reaches the input; the frames before it still carry the tone as it was, on the grid below (prev_step
+    // 0: the tone did not play, so no trigger before the switch). switch_index 0: the grid above holds throughout
+    // (race_audit.md, RACE-8).
+    uint64_t prev_index0;
+    uint64_t prev_phase0;
+    uint64_t prev_step;
+    double prev_delta;
+    double switch_index;
 };
 
 struct TriggerDetector {
@@ -70,7 +79,8 @@ void trig_break(TriggerDetector* d);
 // from that frame without losing the triggers after it.
 uint32_t trig_scan(TriggerDetector* d, const float* x, uint32_t stride, uint64_t first, uint64_t n, double* out,
                    uint32_t max_out, uint64_t* scanned = nullptr);
-// TRIG_GENERATOR: the first trigger time at or after input index t (fractional), or a negative value without a tone.
+// TRIG_GENERATOR: the first trigger time at or after input index t (fractional), or a negative value without a tone;
+// before switch_index on the previous grid, from it on the present one.
 double trig_generator_next(const TriggerConfig* cfg, double t);
 
 struct ScopeConfig {
