@@ -2078,6 +2078,7 @@ int main(int argc, char** argv) {
                 r->results[0] = static_cast<double>(gen_commands_playing(queue));
                 r->results[1] = static_cast<double>(queue->dropped.load(std::memory_order_relaxed));
                 r->results[2] = static_cast<double>(gf_bank_bits(&gfbank));  // bit f: filter slot f has a filter
+                r->results[3] = static_cast<double>(gen_commands_tones_playing(queue));  // bit t: tone t (RACE-5)
                 reply(r, 0, "status");
                 break;
             case CMD_TABLE_LOAD: {

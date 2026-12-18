@@ -940,6 +940,94 @@ static void zero_run_checks() {
     gw_unlock();
 }
 
+// ---- 8. RACE-5: commands that got no answer in time ----------------------------------------------------------------------
+
+static bool g_late = false;      // tone and source commands get no answer in time
+static double g_late_tones = 0;  // code 43's results[3]: the tones the engine plays
+
+static void late_stand_in(uint32_t code, uint32_t target, const std::vector<double>& args, const std::vector<int64_t>& iargs,
+                          const char* text, CmdResult* out) {
+    if (g_late && (code == CMD_TONE_SET || code == CMD_TONE_OFF || code == CMD_SOURCE_SET || code == CMD_SOURCE_OFF)) {
+        out->status = -1;
+        out->result_code = kCmdNoAnswer;
+        std::snprintf(out->reply, sizeof(out->reply), "no answer from the engine");
+        return;
+    }
+    stand_in(code, target, args, iargs, text, out);
+    if (code == CMD_SOURCE_STATUS) out->results[3] = g_late_tones;
+}
+
+static void page_says(const char* json) {
+    Msg m;
+    if (msg_parse(json, std::strlen(json), &m)) {
+        gw_handle(mstr(&m, "type", "").c_str(), &m);
+        msg_free(&m);
+    }
+    settle();
+}
+
+static void late_answer_checks() {
+    std::printf("8. RACE-5: a tone or source command that got no answer in time, carried out by the engine later\n");
+    gw_lock();
+    json_store_init(&G->store);
+    gen_init();
+    genfilter_init();
+    gw_set_command_hook(late_stand_in);
+    std::shared_ptr<EngineLink> fake(new EngineLink(), [](EngineLink* e) { delete e; });
+    StreamMap* in = new StreamMap();
+    in->rate = 48000;
+    in->channels = 2;
+    G->engine = fake;
+    G->stream = in;
+    set_output(1);
+    g_playing = 0;
+    g_bits = 0;
+    g_late_tones = 0;
+    auto on = [](bool b) { return std::string(b ? "on" : "off"); };
+    auto poll = []() {
+        gen_poll();
+        settle();
+    };
+    const std::string late_on = "on: the engine started it after the page had stopped waiting";
+    const std::string late_off = "off: the engine switched it off after the page had stopped waiting";
+    g_late = true;
+    page_says("{\"type\": \"tone\", \"freq_hz\": 1000, \"dbfs\": -20, \"channels\": 1, \"on\": true}");
+    check_text("tone 1 switched on, no answer: the page keeps it off", on(gen_tone_data(0)->on), "off");
+    page_says("{\"type\": \"source\", \"slot\": 2, \"kind\": \"white\", \"sub\": 1, \"level_db\": -15, \"seed\": 7, \"on\": true}");
+    check_text("source 3 switched on, no answer: the page keeps it off", on(gen_source_data(2)->on), "off");
+    g_late = false;
+    g_late_tones = 1;  // the engine carried both out when it reached them
+    g_playing = 4;
+    poll();
+    check_text("the next status: tone 1 on", on(gen_tone_data(0)->on), "on");
+    check_text("  with the reason", gen_tone_data(0)->message, late_on);
+    check_text("the next status: source 3 on", on(gen_source_data(2)->on), "on");
+    check_text("  with the reason", gen_source_data(2)->message, late_on);
+    g_late_tones = 0;  // a tone not in doubt is left as the page has it
+    poll();
+    check_text("a later status without tone 1: the page, sure of it, keeps it on", on(gen_tone_data(0)->on), "on");
+    g_late_tones = 1;
+    g_late = true;
+    page_says("{\"type\": \"tone\", \"on\": false}");
+    check_text("tone 1 switched off, no answer: the page keeps it on", on(gen_tone_data(0)->on), "on");
+    page_says("{\"type\": \"source\", \"slot\": 2, \"on\": false}");
+    check_text("source 3 switched off, no answer: the page keeps it on", on(gen_source_data(2)->on), "on");
+    g_late = false;
+    g_late_tones = 0;
+    g_playing = 0;
+    poll();
+    check_text("the next status: tone 1 off", on(gen_tone_data(0)->on), "off");
+    check_text("  with the reason", gen_tone_data(0)->message, late_off);
+    check_text("the next status: source 3 off", on(gen_source_data(2)->on), "off");
+    check_text("  with the reason", gen_source_data(2)->message, late_off);
+    gw_set_command_hook(nullptr);
+    G->engine.reset();
+    G->stream = nullptr;
+    G->have_state = false;
+    gw_unlock();
+    delete in;
+}
+
 int main() {
     std::string dir = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/";
     yyjson_doc* dd = read_file(dir + "gen_design.json");
@@ -957,6 +1045,7 @@ int main() {
     missed_frames_checks();
     shared_sentence_checks();
     zero_run_checks();
+    late_answer_checks();
     yyjson_doc_free(dd);
     yyjson_doc_free(mdoc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);

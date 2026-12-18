@@ -158,6 +158,8 @@ struct GenCommandQueue {
     // render thread has applied it once tail reaches that head (gen_commands_playing; race_audit.md, RACE-4).
     uint64_t posted_at[kMaxSourceSlots];
     bool posted_on[kMaxSourceSlots];
+    uint64_t posted_tone_at[kMaxTones];  // the same for each tone (gen_commands_tones_playing; RACE-5)
+    bool posted_tone_on[kMaxTones];
     std::atomic<uint64_t> fra_ticket;      // release-publishes fra_start for this job
     std::atomic<uint64_t> fra_start;       // exact render index, or UINT64_MAX if the source was refused
     ToneReference tone_ref[kMaxTones];
@@ -180,6 +182,10 @@ void gen_commands_accept(GenCommandQueue* q);
 // posted but not yet applied counted as done; a client polling right after a start then does not see the source
 // ended (code 43; race_audit.md, RACE-4).
 uint32_t gen_commands_playing(const GenCommandQueue* q);
+// Command thread: the tones that play (bit t), from their phase references, with the tone starts and stops posted
+// but not yet applied counted as done (code 43's results[3], so that a client can follow the engine after a command
+// that got no answer in time; race_audit.md, RACE-5).
+uint32_t gen_commands_tones_playing(GenCommandQueue* q);
 // Command thread, at an urgent stop: the posted starts and stops no longer count (the stop ends every source).
 void gen_commands_forget_posted(GenCommandQueue* q);
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c);

@@ -65,6 +65,22 @@ void gen_commands_forget_posted(GenCommandQueue* q) {
         q->posted_at[k] = 0;
         q->posted_on[k] = false;
     }
+    for (uint32_t t = 0; t < kMaxTones; ++t) {
+        q->posted_tone_at[t] = 0;
+        q->posted_tone_on[t] = false;
+    }
+}
+
+uint32_t gen_commands_tones_playing(GenCommandQueue* q) {
+    const uint64_t tail = q->tail.load(std::memory_order_acquire);  // first, as in gen_commands_playing
+    uint32_t bits = 0;
+    for (uint32_t t = 0; t < kMaxTones; ++t) {
+        uint64_t i0 = 0, p0 = 0, step = 0;
+        bool on = gen_commands_tone_reference(q, t, &i0, &p0, &step);
+        if (q->posted_tone_at[t] > tail) on = q->posted_tone_on[t];
+        if (on) bits |= 1u << t;
+    }
+    return bits;
 }
 
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c) {
@@ -75,6 +91,10 @@ bool gen_commands_post(GenCommandQueue* q, const GenCommand* c) {
     if ((c->kind == GC_SOURCE_SET || c->kind == GC_SOURCE_OFF) && c->tone < kMaxSourceSlots) {  // RACE-4
         q->posted_at[c->tone] = h + 1;
         q->posted_on[c->tone] = c->kind == GC_SOURCE_SET;
+    }
+    if ((c->kind == GC_TONE_SET || c->kind == GC_TONE_OFF) && c->tone < kMaxTones) {  // RACE-5
+        q->posted_tone_at[c->tone] = h + 1;
+        q->posted_tone_on[c->tone] = c->kind == GC_TONE_SET;
     }
     q->head.store(h + 1, std::memory_order_release);
     return true;
