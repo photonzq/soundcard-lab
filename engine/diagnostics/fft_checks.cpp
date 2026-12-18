@@ -1,5 +1,5 @@
-// Checks of the double-precision real FFT behind fft.h (framework_plan.md, Section 73), FFTW or pocketfft as this build
-// has it:
+// Checks of the double-precision real FFT behind fft.h (framework_plan.md, Sections 73 and 94), FFTW, oneMKL or
+// pocketfft as this build has it:
 //   - the forward transform against a direct DFT (each angle reduced exactly, the terms added with Neumaier's
 //     compensation in long double, which is double with MSVC), for lengths of every kind (1, primes, odd, powers of
 //     two), relative to sum |x_n|, the bound of every X_k;
@@ -7,7 +7,9 @@
 //   - arrays not aligned as FFTW plans them (an offset of one double), and a call with the output on the input;
 //   - the inverse: x again from its spectrum, the imaginary parts of X_0 and X_{N/2} ignored as fft.h says;
 //   - with FFTW, the measured plans and their wisdom file: written after a new length, read again by the next
-//     configuration, a damaged file reported; and plans made, used and destroyed from four threads at once.
+//     configuration, a damaged file reported; and plans made, used and destroyed from four threads at once;
+//   - one plan used by four threads at once, as the spectrum shares its plans;
+//   - with oneMKL, its sequential layer: one thread.
 // Each check prints ok or FAIL, its name, value, reference, error and tolerance.
 #include <atomic>
 #include <chrono>
@@ -26,6 +28,10 @@
 
 #define POCKETFFT_NO_MULTITHREADING
 #include "pocketfft_hdronly.h"
+
+#ifdef SCM_MKL
+#include <mkl_service.h>
+#endif
 
 static int g_failed = 0, g_count = 0;
 
@@ -185,7 +191,7 @@ static void check_wisdom() {
         text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
     if (!fftw) {
-        check("pocketfft: no wisdom file written (1 = none)", fs::exists(file, ec) ? 0 : 1, 1, 0);
+        check("without FFTW: no wisdom file written (1 = none)", fs::exists(file, ec) ? 0 : 1, 1, 0);
     } else {
         check("the wisdom file written after the new length (1 = it holds FFTW's wisdom)",
               text.find("fftw_wisdom") != std::string::npos ? 1 : 0, 1, 0);
@@ -237,14 +243,51 @@ static void check_threads() {
     check("round trips off by more than 1e-14 in 80 (4 threads x 20)", bad.load(), 0, 0);
 }
 
+// One plan, made once, used by four threads at once on their own arrays (fft.h: "A plan may be used by several threads
+// at once"), each comparing its round trips and spectra with those of the plan used alone.
+static void check_shared_plan() {
+    std::printf("one plan used by four threads at once\n");
+    const uint32_t n = 4096;
+    FftRealD* f = fft_reald_create_reused(n);
+    std::vector<std::vector<double>> xs, refs;
+    for (int t = 0; t < 4; ++t) {
+        xs.push_back(noise(n, 500 + t));
+        std::vector<double> out(2 * (n / 2 + 1)), work(n);
+        fft_reald_forward(f, xs.back().data(), out.data(), work.data());
+        refs.push_back(out);
+    }
+    std::atomic<int> bad{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; ++t) {
+        threads.emplace_back([t, f, n, &xs, &refs, &bad] {
+            std::vector<double> out(2 * (n / 2 + 1)), work(n), back(n);
+            for (int r = 0; r < 200; ++r) {
+                fft_reald_forward(f, xs[t].data(), out.data(), work.data());
+                fft_reald_inverse(f, out.data(), back.data());
+                double e = 0.0;
+                for (uint32_t i = 0; i < n; ++i) e = std::fmax(e, std::fabs(back[i] - xs[t][i]));
+                if (!(e < 1e-14) || out != refs[t]) ++bad;
+            }
+        });
+    }
+    for (std::thread& th : threads) th.join();
+    fft_reald_destroy(f);
+    check("transforms differing from the plan's alone, or round trips off by more than 1e-14, in 800 (4 x 200)",
+          bad.load(), 0, 0);
+}
+
 int main() {
     std::printf("FFT: %s\n", fft_backend_text());
+#ifdef SCM_MKL
+    check("oneMKL's sequential layer: threads it may use (mkl_get_max_threads)", mkl_get_max_threads(), 1, 0);
+#endif
     check_against_dft();
     check_against_pocketfft();
     check_alignment_and_in_place();
     check_inverse();
     check_wisdom();
     check_threads();
+    check_shared_plan();
     std::printf("%d of %d checks failed\n", g_failed, g_count);
     return g_failed ? 1 : 0;
 }

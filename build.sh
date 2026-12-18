@@ -5,7 +5,7 @@
 # request (--checks, --run-checks).
 #
 #   ./build.sh [--preset linux-release] [--hdf5 auto|static|shared|off] [--fftw auto|on|off] [--zlib-ng auto|on|off]
-#              [--deps DIR] [--checks] [--run-checks] [--fresh]
+#              [--mkl off|on] [--mkl-dir DIR] [--deps DIR] [--checks] [--run-checks] [--fresh]
 #
 # It configures and builds engine/ and gateway/ with their CMake presets, into ~/soundcard-engine-build/<preset> and
 # ~/soundcard-gateway-build/<preset>, checks that the programs start, and writes build-info.txt into each build folder:
@@ -24,6 +24,10 @@
 # there (packaging/build_deps_linux.sh builds both), on requires it, off leaves it out (pocketfft; the zero-run coding
 # alone).
 #
+# oneMKL instead of FFTW (BUILDING.md, "oneMKL instead of FFTW"): --mkl on links oneMKL's single dynamic library mkl_rt
+# from --mkl-dir (default mkl/ in --deps, where conda's mkl-devel is installed); the programs find it through the build's
+# run path. FFTW is then left out. off (the default) leaves oneMKL out.
+#
 # --deps defaults to $SOUNDCARD_DEPS, else ~/soundcard-deps/install. --run-checks runs the checks that need no sound
 # card (BUILDING.md): the engine's diagnostics, every gateway check program and, where Node.js is found, the page
 # checks; the script exits with 1 if any failed.
@@ -34,6 +38,8 @@ preset=linux-release
 hdf5=auto
 fftw=auto
 zng=auto
+mkl=off
+mkl_dir=""
 deps=${SOUNDCARD_DEPS:-$HOME/soundcard-deps/install}
 checks=0
 run_checks=0
@@ -49,17 +55,20 @@ while [ $# -gt 0 ]; do
         --hdf5) [ $# -ge 2 ] || fail "--hdf5 needs auto, static, shared or off"; hdf5=$2; shift 2 ;;
         --fftw) [ $# -ge 2 ] || fail "--fftw needs auto, on or off"; fftw=$2; shift 2 ;;
         --zlib-ng) [ $# -ge 2 ] || fail "--zlib-ng needs auto, on or off"; zng=$2; shift 2 ;;
+        --mkl) [ $# -ge 2 ] || fail "--mkl needs off or on"; mkl=$2; shift 2 ;;
+        --mkl-dir) [ $# -ge 2 ] || fail "--mkl-dir needs a folder"; mkl_dir=$2; shift 2 ;;
         --deps) [ $# -ge 2 ] || fail "--deps needs a folder"; deps=$2; shift 2 ;;
         --checks) checks=1; shift ;;
         --run-checks) checks=1; run_checks=1; shift ;;
         --fresh) fresh=1; shift ;;
-        -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) fail "unknown option $1 (--help lists them)" ;;
     esac
 done
 case "$hdf5" in auto|static|shared|off) ;; *) fail "--hdf5 takes auto, static, shared or off, not $hdf5" ;; esac
 case "$fftw" in auto|on|off) ;; *) fail "--fftw takes auto, on or off, not $fftw" ;; esac
 case "$zng" in auto|on|off) ;; *) fail "--zlib-ng takes auto, on or off, not $zng" ;; esac
+case "$mkl" in off|on) ;; *) fail "--mkl takes off or on, not $mkl" ;; esac
 
 for tool in cmake ninja git; do
     command -v "$tool" >/dev/null 2>&1 || fail "$tool was not found: install it (Ubuntu and Debian: sudo apt install -y build-essential cmake ninja-build git; BUILDING.md, 'A fresh Linux machine')."
@@ -83,6 +92,12 @@ case "$mode" in
 esac
 
 # ---- FFTW and zlib-ng -----------------------------------------------------------------------------------------------
+[ -n "$mkl_dir" ] || mkl_dir=$deps/mkl
+if [ "$mkl" = on ]; then
+    [ "$fftw" = on ] && fail "--mkl on and --fftw on: the double-precision transform is one or the other; --mkl on leaves FFTW out."
+    fftw=off
+    [ -f "$mkl_dir/include/mkl_dfti.h" ] || fail "--mkl on needs oneMKL's development files in $mkl_dir: install conda's mkl-devel there (BUILDING.md, 'oneMKL instead of FFTW'), or give --mkl-dir."
+fi
 if [ "$fftw" = auto ]; then if [ -d "$deps/fftw" ]; then fftw=on; else fftw=off; fi; fi
 [ "$fftw" = on ] && [ ! -d "$deps/fftw" ] && fail "--fftw on needs the static FFTW in $deps/fftw: run packaging/build_deps_linux.sh once, or give --deps."
 if [ "$zng" = auto ]; then if [ -d "$deps/zlib-ng" ]; then zng=on; else zng=off; fi; fi
@@ -95,6 +110,13 @@ else
     gw_opts="$gw_opts -DGATEWAY_FFTW=OFF"
 fi
 if [ "$zng" = on ]; then gw_opts="$gw_opts -DGATEWAY_ZLIBNG=ON -Dzlib-ng_ROOT=$deps/zlib-ng"; else gw_opts="$gw_opts -DGATEWAY_ZLIBNG=OFF"; fi
+if [ "$mkl" = on ]; then
+    eng_opts="$eng_opts -DENGINE_MKL=ON -DMKL_ROOT=$mkl_dir"
+    gw_opts="$gw_opts -DGATEWAY_MKL=ON -DMKL_ROOT=$mkl_dir"
+else
+    eng_opts="$eng_opts -DENGINE_MKL=OFF"
+    gw_opts="$gw_opts -DGATEWAY_MKL=OFF"
+fi
 
 build_dir() { printf '%s/soundcard-%s-build/%s' "$HOME" "$1" "$preset"; }
 cache_value() {  # the value of a cache entry, or nothing
@@ -178,7 +200,13 @@ for project in engine gateway; do
         fv=""; fd=$(cache_value "$dir" FFTW3_DIR)
         [ "$fftw" = on ] && [ -n "$fd" ] && [ -f "$fd/FFTW3ConfigVersion.cmake" ] && \
             fv=$(sed -n 's/^set *(PACKAGE_VERSION "\([^"]*\)").*/\1/p' "$fd/FFTW3ConfigVersion.cmake" | head -n 1)
-        if [ "$fftw" = on ]; then echo "fft: FFTW, static$( [ -n "$fv" ] && printf ', version %s' "$fv")"; else echo "fft: pocketfft"; fi
+        # oneMKL's version as its header records it (mkl_version.h)
+        mv=""; mh="$mkl_dir/include/mkl_version.h"
+        [ "$mkl" = on ] && [ -f "$mh" ] && mv=$(for k in __INTEL_MKL__ __INTEL_MKL_MINOR__ __INTEL_MKL_UPDATE__; do
+            sed -n "s/^#define $k  *\([0-9]*\).*/\1/p" "$mh" | head -n 1; done | paste -sd. -)
+        if [ "$fftw" = on ]; then echo "fft: FFTW, static$( [ -n "$fv" ] && printf ', version %s' "$fv")"
+        elif [ "$mkl" = on ]; then echo "fft: oneMKL, dynamic (mkl_rt through the run path)$( [ -n "$mv" ] && printf ', version %s' "$mv")"
+        else echo "fft: pocketfft"; fi
         if [ "$project" = gateway ]; then
             # the versions as the libraries record them: HDF5 in hdf5-config-version.cmake, zlib in zlib.h
             hv=""; hd=$(cache_value "$dir" HDF5_DIR)

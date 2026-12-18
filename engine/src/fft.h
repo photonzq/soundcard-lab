@@ -2,8 +2,10 @@
 //
 // The single-precision transform (FftReal) is pocketfft (third_party/pocketfft, BSD-3), the library NumPy uses for
 // numpy.fft. The double-precision transform (FftRealD), which the spectra, the FRA and the filters use, is FFTW 3.3.10
-// (GPL-2.0-or-later) in a build that links it (SCM_FFTW: the static FFTW of the dependency folder, BUILDING.md), and
-// pocketfft otherwise; the two agree to within a few units of the last bit (framework_plan.md, Section 73).
+// (GPL-2.0-or-later) in a build that links it (SCM_FFTW: the static FFTW of the dependency folder, BUILDING.md),
+// oneMKL (Intel Simplified Software License) in a build that links it instead (SCM_MKL: its single dynamic library
+// mkl_rt, BUILDING.md; framework_plan.md, Section 94), and pocketfft otherwise; they agree to within a few units of the
+// last bit (framework_plan.md, Section 73).
 //
 // FFTW chooses its algorithm by a planner. A plan made with fft_reald_create_reused, for a transform run segment after
 // segment (the spectrum, the spectrogram), is measured: FFTW times the candidate algorithms on this computer and keeps
@@ -11,6 +13,7 @@
 // 524288 points; the result is kept in a wisdom file (fft_planning_configure), so that later runs plan the length at
 // once. Every other plan is estimated: made at once from FFTW's model, and 1.5 to 2 times slower to run. Without
 // fft_planning_configure every plan is estimated, so that the checks run quickly and give the same values every run.
+// oneMKL has no planner to measure: its plans are made at once, and planning and wisdom do not apply to it.
 //
 // A plan may be used by several threads at once; each thread passes its own work and output arrays. Plans may be made
 // and destroyed from several threads: FFTW's planner, which is not thread-safe, runs under a lock.
@@ -55,5 +58,5 @@ bool fft_planning_configure(bool measure, const char* wisdom, char* err, unsigne
 void fft_default_wisdom_path(const char* program, char* path, unsigned len);
 
 // The double-precision backend, for the programs' start message, such as "FFTW 3.3.10 (sse2-avx2-avx2_128), reused
-// plans measured" or "pocketfft".
+// plans measured", "oneMKL 2025.0.0, sequential" or "pocketfft".
 const char* fft_backend_text();

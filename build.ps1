@@ -26,6 +26,11 @@ persistence pictures (interfaces.md, Section 24.5): auto (the default) links the
 there (packaging\build_deps_windows.cmd builds both), on requires it, off leaves it out (pocketfft; the zero-run coding
 alone). A program that links one of them uses the static C runtime, as the libraries do.
 
+oneMKL instead of FFTW (BUILDING.md, "oneMKL instead of FFTW"): -Mkl on links oneMKL's single dynamic library mkl_rt
+from -MklDir (default mkl\ in -DepsDir, where conda's mkl-devel is installed) and copies the DLLs it loads beside the
+programs, so that they and the checks start from the build folders; FFTW is then left out. off (the default) leaves
+oneMKL out. A build folder keeps the choice until another build changes it.
+
 .PARAMETER Preset
 The configure and build preset of both projects (default msvc-release; msvc-debug builds the same with debugging).
 
@@ -37,6 +42,12 @@ auto (default), on or off, as above.
 
 .PARAMETER ZlibNg
 auto (default), on or off, as above.
+
+.PARAMETER Mkl
+off (default) or on, as above.
+
+.PARAMETER MklDir
+oneMKL's folder for -Mkl on (default: mkl\ in -DepsDir): a conda prefix holding mkl-devel, or an install of oneMKL.
 
 .PARAMETER DepsDir
 The install folder of the static libraries (default: the environment variable SOUNDCARD_DEPS, else
@@ -56,12 +67,15 @@ Configures both projects from scratch.
 .\build.ps1
 .\build.ps1 -RunChecks
 .\build.ps1 -Preset msvc-debug -Hdf5 off
+.\build.ps1 -Mkl on -RunChecks
 #>
 param(
     [string]$Preset = "msvc-release",
     [ValidateSet("auto", "static", "shared", "off")][string]$Hdf5 = "auto",
     [ValidateSet("auto", "on", "off")][string]$Fftw = "auto",
     [ValidateSet("auto", "on", "off")][string]$ZlibNg = "auto",
+    [ValidateSet("off", "on")][string]$Mkl = "off",
+    [string]$MklDir = "",
     [string]$DepsDir = $(if ($env:SOUNDCARD_DEPS) { $env:SOUNDCARD_DEPS } else { Join-Path $env:USERPROFILE "soundcard-deps\install" }),
     [switch]$Checks,
     [switch]$RunChecks,
@@ -105,26 +119,36 @@ if ($mode -eq "auto") { $mode = if ($haveDeps -and (Test-Path $depsZlib)) { "sta
 if ($mode -eq "static" -and -not ($haveDeps -and (Test-Path $depsZlib))) {
     Fail "-Hdf5 static needs static HDF5 and zlib in $DepsDir (hdf5\ and zlib\): run packaging\build_deps_windows.cmd once, or give -DepsDir."
 }
-$gatewayOptions = switch ($mode) {
+# @(...): PowerShell gives a one-element result as a plain string, onto which += would join the next options as text
+$gatewayOptions = @(switch ($mode) {
     "static"  { @("-DGATEWAY_HDF5=ON", "-DGATEWAY_HDF5_STATIC=ON", "-DGATEWAY_ZLIB_STATIC=ON", "-DHDF5_ROOT=$depsHdf5",
                   "-DZLIB_ROOT=$depsZlib", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded") }
     "shared"  { @("-DGATEWAY_HDF5=ON", "-DGATEWAY_HDF5_STATIC=OFF") }
     "default" { @("-DGATEWAY_HDF5=ON", "-DGATEWAY_HDF5_STATIC=OFF") }
     "off"     { @("-DGATEWAY_HDF5=OFF") }
-}
+})
 
 # ---- FFTW and zlib-ng -----------------------------------------------------------------------------------------------
 $depsFftw = Join-Path $DepsDir "fftw"
 $depsZlibNg = Join-Path $DepsDir "zlib-ng"
+$mklRoot = if ($MklDir) { $MklDir } else { Join-Path $DepsDir "mkl" }
+if ($Mkl -eq "on") {
+    if ($Fftw -eq "on") { Fail "-Mkl on and -Fftw on: the double-precision transform is one or the other; -Mkl on leaves FFTW out." }
+    $Fftw = "off"
+    $mklHeader = @("Library\include\mkl_dfti.h", "include\mkl_dfti.h") | ForEach-Object { Join-Path $mklRoot $_ } | Where-Object { Test-Path $_ }
+    if (-not $mklHeader) { Fail "-Mkl on needs oneMKL's development files in $mklRoot`: install conda's mkl-devel there (BUILDING.md, 'oneMKL instead of FFTW'), or give -MklDir." }
+}
 if ($Fftw -eq "auto") { $Fftw = if (Test-Path $depsFftw) { "on" } else { "off" } }
 if ($Fftw -eq "on" -and -not (Test-Path $depsFftw)) { Fail "-Fftw on needs the static FFTW in $depsFftw`: run packaging\build_deps_windows.cmd once, or give -DepsDir." }
 if ($ZlibNg -eq "auto") { $ZlibNg = if (Test-Path $depsZlibNg) { "on" } else { "off" } }
 if ($ZlibNg -eq "on" -and -not (Test-Path $depsZlibNg)) { Fail "-ZlibNg on needs the static zlib-ng in $depsZlibNg`: run packaging\build_deps_windows.cmd once, or give -DepsDir." }
 # the libraries are built with the static C runtime (/MT): a program that links one uses it too
 $staticRuntime = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
-$engineOptions = if ($Fftw -eq "on") { @("-DENGINE_FFTW=ON", "-DFFTW3_ROOT=$depsFftw", $staticRuntime) } else { @("-DENGINE_FFTW=OFF") }
+$engineOptions = @(if ($Fftw -eq "on") { @("-DENGINE_FFTW=ON", "-DFFTW3_ROOT=$depsFftw", $staticRuntime) } else { @("-DENGINE_FFTW=OFF") })
 $gatewayOptions += if ($Fftw -eq "on") { @("-DGATEWAY_FFTW=ON", "-DFFTW3_ROOT=$depsFftw") } else { @("-DGATEWAY_FFTW=OFF") }
 $gatewayOptions += if ($ZlibNg -eq "on") { @("-DGATEWAY_ZLIBNG=ON", "-Dzlib-ng_ROOT=$depsZlibNg") } else { @("-DGATEWAY_ZLIBNG=OFF") }
+$engineOptions += if ($Mkl -eq "on") { @("-DENGINE_MKL=ON", "-DMKL_ROOT=$mklRoot") } else { @("-DENGINE_MKL=OFF") }
+$gatewayOptions += if ($Mkl -eq "on") { @("-DGATEWAY_MKL=ON", "-DMKL_ROOT=$mklRoot") } else { @("-DGATEWAY_MKL=OFF") }
 if (($Fftw -eq "on" -or $ZlibNg -eq "on") -and $gatewayOptions -notcontains $staticRuntime) { $gatewayOptions += $staticRuntime }
 
 function BuildDir([string]$project) { Join-Path $env:LOCALAPPDATA "soundcard-$project-build\$Preset" }
@@ -185,7 +209,7 @@ foreach ($exe in $engineExe, $gatewayExe) {
     & $exe --help *> $null
     $code = $LASTEXITCODE
     if ($code -eq -1073741515) {  # 0xC0000135, STATUS_DLL_NOT_FOUND
-        Fail "$exe cannot start: Windows did not find a DLL it needs. With -Hdf5 shared, put the HDF5 DLLs' folder on the PATH; or build with -Hdf5 static or -Hdf5 off."
+        Fail "$exe cannot start: Windows did not find a DLL it needs. With -Hdf5 shared, put the HDF5 DLLs' folder on the PATH; or build with -Hdf5 static or -Hdf5 off. With -Mkl on, the build copies oneMKL's DLLs from $mklRoot beside the programs: see that they are there."
     }
     if ($code -lt 0) { Fail "$exe ended abnormally at start (exit $code)." }
     Write-Host "   $(Split-Path $exe -Leaf): starts"
@@ -209,6 +233,10 @@ $zlibVersion = if ($zlibInclude) { FileVersion (Join-Path $zlibInclude "zlib.h")
 $fftwDir = CacheValue (BuildDir "engine") "FFTW3_DIR"
 $fftwVersion = if ($Fftw -eq "on" -and $fftwDir) { FileVersion (Join-Path $fftwDir "FFTW3ConfigVersion.cmake") 'set *\(PACKAGE_VERSION "([^"]+)"\)' } else { $null }
 $zlibNgVersion = if ($ZlibNg -eq "on") { FileVersion (Join-Path $depsZlibNg "include\zlib-ng.h") '#define ZLIBNG_VERSION "([^"]+)"' } else { $null }
+# oneMKL's version as its header records it (mkl_version.h: __INTEL_MKL__, _MINOR__, _UPDATE__)
+$mklVersionH = @("Library\include\mkl_version.h", "include\mkl_version.h") | ForEach-Object { Join-Path $mklRoot $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
+$mklVersion = if ($Mkl -eq "on" -and $mklVersionH) { (@("__INTEL_MKL__", "__INTEL_MKL_MINOR__", "__INTEL_MKL_UPDATE__") | ForEach-Object { FileVersion $mklVersionH "#define $_ +(\d+)" }) -join "." } else { $null }
+$fftText = if ($Fftw -eq 'on') { "FFTW, static$(if ($fftwVersion) { ", version $fftwVersion" })" } elseif ($Mkl -eq 'on') { "oneMKL, dynamic (mkl_rt, its DLLs beside the programs)$(if ($mklVersion) { ", version $mklVersion" })" } else { 'pocketfft' }
 foreach ($project in "engine", "gateway") {
     $dir = BuildDir $project
     $programs = if ($project -eq "engine") { @($engineExe) } else { @($gatewayExe, $recorderExe) }
@@ -222,7 +250,7 @@ foreach ($project in "engine", "gateway") {
         "c++ flags (release): $(CacheValue $dir 'CMAKE_CXX_FLAGS_RELEASE')",
         "msvc runtime: $(if (CacheValue $dir 'CMAKE_MSVC_RUNTIME_LIBRARY') { CacheValue $dir 'CMAKE_MSVC_RUNTIME_LIBRARY' } else { 'default (MultiThreadedDLL)' })",
         "compiler warnings in this run: $script:warnings$(if (-not $Fresh) { ' (in what this run compiled; -Fresh compiles and counts everything)' })",
-        "fft: $(if ($Fftw -eq 'on') { "FFTW, static$(if ($fftwVersion) { ", version $fftwVersion" })" } else { 'pocketfft' })"
+        "fft: $fftText"
     )
     if ($project -eq "gateway") {
         $lines += "hdf5: $mode$(if ($hdf5Version) { ", version $hdf5Version" })"

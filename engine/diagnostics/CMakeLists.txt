@@ -25,7 +25,7 @@ endif()
 add_engine_diagnostic(fra_periodic_checks engine_core)
 add_engine_diagnostic(fra_snr_checks engine_core)
 add_engine_diagnostic(spectrum_extras_checks engine_core)
-# The double-precision FFT behind fft.h, FFTW or pocketfft (framework_plan.md, Section 73).
+# The double-precision FFT behind fft.h, FFTW, oneMKL or pocketfft (framework_plan.md, Sections 73 and 94).
 add_engine_diagnostic(fft_checks engine_core)
 add_engine_diagnostic(triggered_average_checks engine_core)
 add_engine_diagnostic(meters_checks engine_core)
