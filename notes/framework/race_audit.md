@@ -346,7 +346,7 @@ what can happen under each, and a recommendation.
 | RACE-7 | fixed: a finished event leaves the armed loop's list at once and its writers are joined once each says it is done (`rec_writer_done`, recorder_core.cpp; the draining list, oldest first, in recorder_main.cpp); recorder_check checks the done flag behind a stalled disk, and rec_trigger_check's chain with the recorder program passes; the armed loop behind a slow disk is not exercised by a check; Windows build with its checks passes |
 | RACE-8 | open |
 | RACE-9 | open |
-| RACE-10 | fixed: the room check and the reservation in one compare-and-swap, in `command_submit` (command_ring.h) and in the Python client's `Engine.command` through the helper library's new `scm_cas_u64` (ABI version 2); Windows build with its checks, `engine_client_check.py` and `engine_results_check.py` pass |
+| RACE-10 | fixed: the room check and the reservation in one compare-and-swap, in `command_submit` (command_ring.h) and in the Python client's `Engine.command` through the helper library's new `scm_cas_u64` (ABI version 2), described in interfaces.md Sections 4 and 7; Windows build with its checks, `engine_client_check.py` and `engine_results_check.py` pass |
 | RACE-11 | fixed: a release fence after the count's store in `ring_publish` (ring.h) and `blocks_append` (block_log.h); Windows build with its checks passes |
 | RACE-12 | open: found while fixing RACE-1, outside the fixes agreed; the options are in Table 7, none chosen |
 

@@ -237,9 +237,11 @@ ring of fixed 256-byte command records that any client may write and the engine 
 
 1. A client claims a free client slot by changing `in_use` from 0 to 1 with one compare-and-swap, writes its process
    ID and name, and increments `heartbeat` at least every 500 ms while it runs. It releases the slot by storing 0.
-2. To send a command, the client waits until `reserved_count - done_count` is below `record_capacity`, reserves record
-   number $i$ with one atomic fetch-and-add on `reserved_count`, writes the record in slot $i \bmod$ `record_capacity`
-   with `seq` = 0 and `status` = 0, and then stores `seq` = $i + 1$ with release ordering.
+2. To send a command, the client reserves record number $i$ by changing `reserved_count` from $i$ to $i + 1$ with one
+   compare-and-swap, made only while $i$ - `done_count` is below `record_capacity` and repeated until it succeeds;
+   it then writes the record in slot $i \bmod$ `record_capacity` with `seq` = 0 and `status` = 0, and stores `seq` =
+   $i + 1$ with release ordering. A check of the room followed by a separate fetch-and-add would let two clients
+   that both found one record free take the record the engine is executing (race_audit.md, RACE-10).
 3. The engine checks the ring at least every 5 ms and executes the records in order from `done_count`. It waits up to
    1 s for a reserved record to be written; a record still unwritten then is marked abandoned. After executing a
    command it writes `result_code`, `results` and `reply`, stores `status` with release ordering, and increments
@@ -338,8 +340,9 @@ on Windows, that a client loads with `ctypes`:
 | `uint32_t scm_load_u32(const void* p)` | Load with acquire ordering |
 | `void scm_store_u32(void* p, uint32_t v)` | Store with release ordering |
 | `int scm_cas_u32(void* p, uint32_t expected, uint32_t desired)` | Compare-and-swap, returns 1 on success |
+| `int scm_cas_u64(void* p, uint64_t expected, uint64_t desired)` | Compare-and-swap, returns 1 on success (version 2) |
 | `void scm_fence(void)` | Full memory barrier |
-| `uint32_t scm_abi_version(void)` | Version of this table of functions (1) |
+| `uint32_t scm_abi_version(void)` | Version of this table of functions (2; the client requires it) |
 
 ### 7.1 Whether the client needs the helper library
 
@@ -355,9 +358,9 @@ memory and on what the processor guarantees for plain loads and stores.
    records;
 2. stores of words that only this client writes: a command record's sequence number and status, and the release of
    its client slot;
-3. two read-modify-write operations on words that several clients write: reserving a command record (fetch-and-add on
-   `reserved_count`) and claiming a client slot (compare-and-swap on `in_use`), and the heartbeat, which today is a
-   fetch-and-add although only its client writes it;
+3. two read-modify-write operations on words that several clients write: reserving a command record (compare-and-swap
+   on `reserved_count`, `scm_cas_u64`) and claiming a client slot (compare-and-swap on `in_use`), and the heartbeat,
+   which today is a fetch-and-add although only its client writes it;
 4. fences in the readers, between the copy of a record or of samples and the second load of its count.
 
 **What the compiled library does on x86-64.** The disassembly of `shm_access.dll` as built by MSVC for x64
