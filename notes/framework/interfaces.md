@@ -7975,20 +7975,42 @@ the overflowed thread has no stack left for it. Afterwards the crash goes on as 
 replaced, the C runtime's, takes the exception next, so the exit code stays the crash's own (0xC0000005 for an access
 violation, 0xC00000FD for a stack overflow, 0xC0000409 for an uncaught C++ exception, which the C runtime ends with
 `terminate()`); on Linux the signal's default action ends the program. The recorder's error output is its log
-in the recording folder, the gateway's and the engine's go where they are started. A Windows report reads
+in the recording folder, the gateway's and the engine's go where they are started. Every report gives the registers
+at the crash, four to a line, from the context the system saved (x86-64: rax to r15, rip and the flags; ARM64: x0 to
+x28, fp, lr, sp, pc and the status), also after a stack overflow on Windows. A Windows report reads
 
 ```
-crash: exception 0xC0000005 at 00007FF621EB17E2, thread 6404
+crash: exception 0xC0000005 at 00007FF6668273E7, thread 3936
 crash: writing address 0000000000000000
-  #0  crash_report_check.exe+0x17e2
-  #1  crash_report_check.exe+0x376f
+crash: rax 0000000000000000  rbx 0000028326FA0D90  rcx 0000000000000000  rdx 0000028326DF0000
+crash: rsi 0000000000000000  rdi 0000000000000000  rbp 000000EBD80FF480  rsp 000000EBD80FF380
+crash: r8  7FFFFFFFFFFFFFFC  r9  0000000000000002  r10 0000000000000014  r11 0000028326FA1401
+crash: r12 0000000000000000  r13 0000000000000000  r14 0000000000000000  r15 0000000000000000
+crash: rip 00007FF6668273E7  efl 0000000000010202
+  #0  crash_report_check.exe+0x73e7
+  #1  crash_report_check.exe+0xe8df
   #2  KERNEL32.DLL+0x2dda7 BaseThreadInitThunk+0x17
   #3  ntdll.dll+0x7ee4c RtlUserThreadStart+0x2c
 ```
 
-and a Linux one `crash: signal 11 (SIGSEGV), address 0x0` followed by lines such as
-`./crash_report_check(+0x1bb3)[0x5be64ee21bb3]`. Check: `gateway/checks/crash_report_check.cpp` runs a copy of itself
-that writes through a null pointer and reads that copy's error output (checked on Windows and on the Linux machine).
+and a Linux one `crash: signal 11 (SIGSEGV), address 0x0`, the registers in lower-case hexadecimal, and lines such as
+`./crash_report_check(+0x1b264)[0x5575a36fc264]`.
+
+**The dump, opt-in (the user's choice).** On Windows, when the environment variable `SCM_CRASH_DUMP` names a folder as
+the program starts, a crash also writes a minidump there, `PROGRAM-YYYYMMDD-HHMMSS-PID.dmp`: every thread's registers and
+stack and the list of loaded modules (`MiniDumpNormal` with the threads' information), about 1 MB, which a debugger
+opens with the same build's program and no symbols. The report names the file ("crash: dump written to …", or "crash:
+no dump, error 0x…, writing …"). A thread made at the start waits for the crash and writes the dump, so a crashed thread,
+even one whose stack overflowed, needs no stack for it, and the crash then ends with its own exit code as without the
+dump. Without the variable, the default, nothing waits and nothing is written. The variable reaches the engine, the
+gateway and every recorder the gateway starts, since each inherits the environment it is started with. On Linux the
+variable does nothing: the system makes a core file when the core-size limit allows it (`ulimit -c unlimited` in the
+shell that starts the program; where the file lands is the system's setting, on Ubuntu apport's).
+
+Check: `gateway/checks/crash_report_check.cpp` runs copies of itself that crash on purpose and reads their error
+output: the exception or signal, the registers (rip equal to the crash's address on Windows, and to the faulting
+frame's address on Linux), the frames and the endings; on Windows also the dumps with and without the variable, each
+read back for its exception code, threads and modules (checked on Windows and on the Linux machine).
 
 ### 38.1 What a release build's report gives
 
@@ -8020,6 +8042,16 @@ same build unstripped, which names the program's frames without lines (there is 
 Windows the same build and a disassembler find the function; a map file written at the link would name it without
 changing the program. An offset holds only for the build that reported it, and a function the compiler inlined shows as
 the one it was inlined into.
+
+**Finding a frame in a disassembler.** On Windows the program's base is random at every start (address space layout
+randomisation), so the absolute addresses differ from run to run while module and offset stay. A disassembler that loads
+the program at its preferred base, 0x140000000 for the release programs (`dumpbin /headers`, "image base"), shows frame
+`+0x1531` at 0x140001531: in the test program `mov dword ptr [rax],1`, the write through the null pointer, with rax 0
+in the registers. Frame #0 is the faulting instruction; every later frame is a return address, the instruction after a
+call, so the call itself is the instruction before it (`+0x1719` followed `call` at `+0x1714`). On Linux the first line's
+address is the one the program accessed (for SIGSEGV and SIGBUS; for SIGFPE and SIGILL the instruction), and the
+instruction is rip in the registers and the third frame line; the programs are position-independent, so the frame's
+offset is also its address in the file (`objdump -d --start-address=…` or gdb's `disassemble` on the program).
 
 **Where the reports go.** The engine and the gateway write to the launcher's console or terminal. On Windows the
 launcher ends after a crash, and a console window it opened itself closes with it, so the report stays only when

@@ -53,6 +53,13 @@ Your data
   recorder's status files (soundcard-recorder) and the engine's note of the Windows audio settings it has changed, so
   that it can put them back after a crash (soundcard-engine).
 
+If a program crashes
+  The engine, the gateway and the recorder write a short report on a crash: the error, the registers and each frame
+  of the stack as program and offset. The engine's and the gateway's go to the launcher's window (start
+  soundcardlab.exe from a console window, or with its output in a file, to keep them); the recorder's go into its log
+  in the recording folder. To have a crash also write a dump file for a debugger, set the variable SCM_CRASH_DUMP to a
+  folder before starting, for example in PowerShell:  $env:SCM_CRASH_DUMP = "$HOME\crash-dumps"; .\soundcardlab.exe
+
 If Windows warns about the program
   The programs are not signed, so Windows may show "Windows protected your PC" the first time. Choose "More info" and
   "Run anyway" if you trust where the package came from.

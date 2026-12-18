@@ -1,6 +1,33 @@
 // A report of a program's crash on its error output (crash_report.h).
 #include "crash_report.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+// Text without the C library, from static buffers, for the paths that have almost no stack left (a stack overflow on
+// Windows) or must not allocate (a signal handler on Linux): a string, and a number as `width` hexadecimal digits.
+static char* put_text(char* p, const char* s) {
+    while (*s != 0) *p++ = *s++;
+    return p;
+}
+
+static char* put_hex(char* p, uint64_t v, int width, const char* digits) {
+    for (int i = width - 1; i >= 0; --i, v >>= 4) p[i] = digits[v & 15];
+    return p + width;
+}
+
+// One register as "name value", four to a line, each line beginning with "crash: " (interfaces.md, Section 38).
+static char* put_reg(char* p, int* count, const char* name, uint64_t v, const char* digits) {
+    p = put_text(p, *count == 0 ? "crash: " : *count % 4 == 0 ? "\ncrash: " : "  ");
+    const char* q = p;
+    p = put_text(p, name);
+    while (p - q < 3) *p++ = ' ';
+    *p++ = ' ';
+    ++*count;
+    return put_hex(p, v, 16, digits);
+}
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -12,19 +39,68 @@
 // dbghelp.h needs windows.h first
 #include <dbghelp.h>
 
-#include <cstddef>
-#include <cstdint>
 #include <cstdio>
-#include <cstring>
+#include <cwchar>
 
 #pragma comment(lib, "dbghelp.lib")
+
+static const char* const kDigits = "0123456789ABCDEF";
 
 // The filter the report replaced: the C runtime's, which ends an uncaught C++ exception with terminate(). Every exception
 // goes on to it after the report, so that the crash ends as it would without the report (interfaces.md, Section 38.1).
 static LPTOP_LEVEL_EXCEPTION_FILTER g_previous = nullptr;
 
-// The report: the exception, the address and the stack walk. Its frame holds a CONTEXT and the symbol buffers, several
-// kilobytes, so it never runs on an overflowed stack (crash_report_filter below).
+// The registers at the crash into a static buffer, ending in a newline. One call per register and no table, so that the
+// stack overflow's path, which has almost no stack, can use it too.
+static char g_regs[1024];
+
+static const char* format_registers(const CONTEXT* c) {
+    char* p = g_regs;
+    int n = 0;
+#if defined(_M_X64)
+    p = put_reg(p, &n, "rax", c->Rax, kDigits);
+    p = put_reg(p, &n, "rbx", c->Rbx, kDigits);
+    p = put_reg(p, &n, "rcx", c->Rcx, kDigits);
+    p = put_reg(p, &n, "rdx", c->Rdx, kDigits);
+    p = put_reg(p, &n, "rsi", c->Rsi, kDigits);
+    p = put_reg(p, &n, "rdi", c->Rdi, kDigits);
+    p = put_reg(p, &n, "rbp", c->Rbp, kDigits);
+    p = put_reg(p, &n, "rsp", c->Rsp, kDigits);
+    p = put_reg(p, &n, "r8", c->R8, kDigits);
+    p = put_reg(p, &n, "r9", c->R9, kDigits);
+    p = put_reg(p, &n, "r10", c->R10, kDigits);
+    p = put_reg(p, &n, "r11", c->R11, kDigits);
+    p = put_reg(p, &n, "r12", c->R12, kDigits);
+    p = put_reg(p, &n, "r13", c->R13, kDigits);
+    p = put_reg(p, &n, "r14", c->R14, kDigits);
+    p = put_reg(p, &n, "r15", c->R15, kDigits);
+    p = put_reg(p, &n, "rip", c->Rip, kDigits);
+    p = put_reg(p, &n, "efl", c->EFlags, kDigits);
+#elif defined(_M_ARM64)
+    static const char* const names[] = {"x0",  "x1",  "x2",  "x3",  "x4",  "x5",  "x6",  "x7",  "x8",  "x9",
+                                        "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19",
+                                        "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28"};
+    for (int i = 0; i < 29; ++i) p = put_reg(p, &n, names[i], c->X[i], kDigits);
+    p = put_reg(p, &n, "fp", c->Fp, kDigits);
+    p = put_reg(p, &n, "lr", c->Lr, kDigits);
+    p = put_reg(p, &n, "sp", c->Sp, kDigits);
+    p = put_reg(p, &n, "pc", c->Pc, kDigits);
+    p = put_reg(p, &n, "psr", c->Cpsr, kDigits);
+#else
+    (void)c;
+#endif
+    if (n > 0) *p++ = '\n';
+    *p = 0;
+    return g_regs;
+}
+
+static void write_err(const char* s) {
+    DWORD written = 0;
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), s, static_cast<DWORD>(std::strlen(s)), &written, nullptr);
+}
+
+// The report: the exception, the address, the registers and the stack walk. Its frame holds a CONTEXT and the symbol
+// buffers, several kilobytes, so it never runs on an overflowed stack (crash_report_filter below).
 static __declspec(noinline) void crash_report_write(EXCEPTION_POINTERS* ep) {
     const EXCEPTION_RECORD* er = ep->ExceptionRecord;
     std::fprintf(stderr, "crash: exception 0x%08lX at %p, thread %lu\n", static_cast<unsigned long>(er->ExceptionCode),
@@ -33,6 +109,7 @@ static __declspec(noinline) void crash_report_write(EXCEPTION_POINTERS* ep) {
         std::fprintf(stderr, "crash: %s address %p\n",
                      er->ExceptionInformation[0] == 0 ? "reading" : er->ExceptionInformation[0] == 8 ? "executing" : "writing",
                      reinterpret_cast<void*>(er->ExceptionInformation[1]));
+    std::fputs(format_registers(ep->ContextRecord), stderr);
     std::fflush(stderr);
     HANDLE proc = GetCurrentProcess(), thread = GetCurrentThread();
     SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
@@ -82,39 +159,110 @@ static __declspec(noinline) void crash_report_write(EXCEPTION_POINTERS* ep) {
     std::fflush(stderr);
 }
 
-// A stack overflow leaves the thread a few kilobytes of stack at most, too little for the walk: one line, written from
-// a static buffer with WriteFile, and the faulting address in hexadecimal, without the C library's formatting.
-static void crash_report_overflow(const EXCEPTION_RECORD* er) {
-    static char line[] = "crash: exception 0xC00000FD (stack overflow) at 0000000000000000; no stack walk\n";
-    const char* digits = "0123456789ABCDEF";
-    uintptr_t a = reinterpret_cast<uintptr_t>(er->ExceptionAddress);
-    char* end = std::strstr(line, " at ") + 4 + 2 * sizeof(void*);
-    for (char* c = end - 1; c >= end - static_cast<ptrdiff_t>(2 * sizeof(void*)); --c, a >>= 4) *c = digits[a & 15];
-    DWORD written = 0;
-    WriteFile(GetStdHandle(STD_ERROR_HANDLE), line, static_cast<DWORD>(std::strlen(line)), &written, nullptr);
+// A stack overflow leaves the thread a few kilobytes of stack at most, too little for the walk: the exception's line and
+// the registers, written from static buffers with WriteFile, without the C library's formatting.
+static void crash_report_overflow(EXCEPTION_POINTERS* ep) {
+    static char line[96];
+    char* p = put_text(line, "crash: exception 0xC00000FD (stack overflow) at ");
+    p = put_hex(p, reinterpret_cast<uintptr_t>(ep->ExceptionRecord->ExceptionAddress), 2 * sizeof(void*), kDigits);
+    put_text(p, "; no stack walk\n")[0] = 0;
+    write_err(line);
+    write_err(format_registers(ep->ContextRecord));
+}
+
+// The dump (opt-in: the environment variable SCM_CRASH_DUMP names a folder; the user's choice, interfaces.md, Section
+// 38): a minidump of every thread's registers and stack and the list of loaded modules, written by a thread that waits
+// from the start for a crash, so that a crashed thread, even one whose stack overflowed, needs no stack for it.
+static wchar_t g_dump_dir[MAX_PATH];
+static wchar_t g_program[MAX_PATH];
+static HANDLE g_dump_go = nullptr, g_dump_done = nullptr;
+static EXCEPTION_POINTERS* g_dump_ep = nullptr;
+static DWORD g_dump_thread_id = 0;
+
+static DWORD WINAPI dump_thread(void*) {
+    WaitForSingleObject(g_dump_go, INFINITE);
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t path[MAX_PATH + 160];
+    std::swprintf(path, sizeof(path) / sizeof(path[0]), L"%ls\\%ls-%04u%02u%02u-%02u%02u%02u-%lu.dmp", g_dump_dir,
+                  g_program, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond,
+                  static_cast<unsigned long>(GetCurrentProcessId()));
+    DWORD error = 0;
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) {
+        error = GetLastError();
+    } else {
+        MINIDUMP_EXCEPTION_INFORMATION mei = {g_dump_thread_id, g_dump_ep, FALSE};
+        const MINIDUMP_TYPE type = static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo);
+        if (!MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f, type, &mei, nullptr, nullptr))
+            error = GetLastError();
+        CloseHandle(f);
+        if (error != 0) DeleteFileW(path);
+    }
+    static char utf8[3 * (MAX_PATH + 160)];
+    if (WideCharToMultiByte(CP_UTF8, 0, path, -1, utf8, sizeof(utf8), nullptr, nullptr) == 0) std::strcpy(utf8, "?");
+    static char head[64];
+    if (error == 0) {
+        std::strcpy(head, "crash: dump written to ");
+    } else {
+        char* p = put_text(head, "crash: no dump, error 0x");
+        put_text(put_hex(p, error, 8, kDigits), ", writing ")[0] = 0;
+    }
+    write_err(head);
+    write_err(utf8);
+    write_err("\n");
+    SetEvent(g_dump_done);
+    return 0;
+}
+
+static void dump_install() {
+    wchar_t v[MAX_PATH];
+    const DWORD n = GetEnvironmentVariableW(L"SCM_CRASH_DUMP", v, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return;  // not set (the default): no dump
+    if (GetFullPathNameW(v, MAX_PATH, g_dump_dir, nullptr) == 0) return;
+    CreateDirectoryW(g_dump_dir, nullptr);  // the folder itself, if it is new; its parent must exist
+    wchar_t self[MAX_PATH];
+    const DWORD m = GetModuleFileNameW(nullptr, self, MAX_PATH);
+    const wchar_t* name = m > 0 && m < MAX_PATH ? std::wcsrchr(self, L'\\') : nullptr;
+    std::wcsncpy(g_program, name != nullptr ? name + 1 : L"program", MAX_PATH - 1);
+    if (wchar_t* dot = std::wcsrchr(g_program, L'.')) *dot = 0;
+    g_dump_go = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    g_dump_done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (g_dump_go == nullptr || g_dump_done == nullptr ||
+        CreateThread(nullptr, 64 * 1024, dump_thread, nullptr, 0, nullptr) == nullptr)
+        g_dump_go = nullptr;
 }
 
 static LONG WINAPI crash_report_filter(EXCEPTION_POINTERS* ep) {
     static volatile LONG entered = 0;
     if (InterlockedExchange(&entered, 1) == 0) {  // one report: a crash inside the report gives none
-        if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW) crash_report_overflow(ep->ExceptionRecord);
+        if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW) crash_report_overflow(ep);
         else crash_report_write(ep);
+        if (g_dump_go != nullptr) {  // the opt-in dump, by its own thread
+            g_dump_ep = ep;
+            g_dump_thread_id = GetCurrentThreadId();
+            SetEvent(g_dump_go);
+            WaitForSingleObject(g_dump_done, 60 * 1000);
+        }
     }
     // the C runtime's filter next (terminate() for a C++ exception), then the system's own handling: the exit code stays
     // what it is without the report
     return g_previous != nullptr ? g_previous(ep) : EXCEPTION_CONTINUE_SEARCH;
 }
 
-void crash_report_install() { g_previous = SetUnhandledExceptionFilter(crash_report_filter); }
+void crash_report_install() {
+    dump_install();
+    g_previous = SetUnhandledExceptionFilter(crash_report_filter);
+}
 
 #else  // Linux
 
 #include <execinfo.h>
 #include <signal.h>
+#include <ucontext.h>
 #include <unistd.h>
 
-#include <cstdint>
-#include <cstring>
+static const char* const kDigits = "0123456789abcdef";
 
 // Writing without allocating: text, and a number in decimal or hexadecimal.
 static void crash_write(const char* s) {
@@ -126,13 +274,46 @@ static void crash_write_number(uintptr_t v, int base) {
     int n = sizeof(buf);
     buf[--n] = 0;
     do {
-        buf[--n] = "0123456789abcdef"[v % static_cast<uintptr_t>(base)];
+        buf[--n] = kDigits[v % static_cast<uintptr_t>(base)];
         v /= static_cast<uintptr_t>(base);
     } while (v != 0 && n > 0);
     crash_write(buf + n);
 }
 
-static void crash_report_signal(int sig, siginfo_t* info, void*) {
+// The registers at the signal, from the context the kernel saved, into a static buffer ending in a newline.
+static char g_regs[1024];
+
+static const char* format_registers(const void* context) {
+    char* p = g_regs;
+    int n = 0;
+    const ucontext_t* uc = static_cast<const ucontext_t*>(context);
+#if defined(__x86_64__)
+    const greg_t* g = uc->uc_mcontext.gregs;
+    const struct {
+        const char* name;
+        int i;
+    } r[] = {{"rax", REG_RAX}, {"rbx", REG_RBX}, {"rcx", REG_RCX}, {"rdx", REG_RDX}, {"rsi", REG_RSI}, {"rdi", REG_RDI},
+             {"rbp", REG_RBP}, {"rsp", REG_RSP}, {"r8", REG_R8},   {"r9", REG_R9},   {"r10", REG_R10}, {"r11", REG_R11},
+             {"r12", REG_R12}, {"r13", REG_R13}, {"r14", REG_R14}, {"r15", REG_R15}, {"rip", REG_RIP}, {"efl", REG_EFL}};
+    for (const auto& x : r) p = put_reg(p, &n, x.name, static_cast<uint64_t>(g[x.i]), kDigits);
+#elif defined(__aarch64__)
+    static const char* const names[] = {"x0",  "x1",  "x2",  "x3",  "x4",  "x5",  "x6",  "x7",  "x8",  "x9",
+                                        "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19",
+                                        "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "fp",
+                                        "lr"};
+    for (int i = 0; i < 31; ++i) p = put_reg(p, &n, names[i], uc->uc_mcontext.regs[i], kDigits);
+    p = put_reg(p, &n, "sp", uc->uc_mcontext.sp, kDigits);
+    p = put_reg(p, &n, "pc", uc->uc_mcontext.pc, kDigits);
+    p = put_reg(p, &n, "psr", uc->uc_mcontext.pstate, kDigits);
+#else
+    (void)uc;
+#endif
+    if (n > 0) *p++ = '\n';
+    *p = 0;
+    return g_regs;
+}
+
+static void crash_report_signal(int sig, siginfo_t* info, void* context) {
     crash_write("crash: signal ");
     crash_write_number(static_cast<uintptr_t>(sig), 10);
     const char* what = sig == SIGSEGV ? " (SIGSEGV)" : sig == SIGBUS ? " (SIGBUS)" : sig == SIGFPE ? " (SIGFPE)"
@@ -141,6 +322,7 @@ static void crash_report_signal(int sig, siginfo_t* info, void*) {
     crash_write(", address 0x");
     crash_write_number(reinterpret_cast<uintptr_t>(info ? info->si_addr : nullptr), 16);
     crash_write("\n");
+    if (context != nullptr) crash_write(format_registers(context));
     void* frames[64];
     const int n = backtrace(frames, 64);
     backtrace_symbols_fd(frames, n, 2);  // module(function+offset) [address], one per line
