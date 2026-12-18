@@ -53,7 +53,8 @@ def main():
     for opt, value in [("--ring-seconds", "1e20"), ("--ring-seconds", "-5"), ("--ring-seconds", "nan"),
                        ("--ring-seconds", "inf"), ("--buffer-ms", "-1"), ("--buffer-ms", "1e10"),
                        ("--queue-ms", "-1"), ("--queue-ms", "nan"), ("--ramp-ms", "-1"), ("--ramp-ms", "6e6"),
-                       ("--poll-ms", "-1"), ("--poll-ms", "3e9")]:
+                       ("--poll-ms", "-1"), ("--poll-ms", "3e9"), ("--pilot-search-s", "-1"),
+                       ("--pilot-search-s", "nan"), ("--pilot-search-s", "2e6")]:
         refused(a.engine, [opt, value], f"{opt} {value}: the value must be a finite number")
     code, _ = run(a.engine, ["--rt-priority", "1e30"])
     check("--rt-priority 1e30: refused, exit code 2", code, 2)
@@ -62,7 +63,8 @@ def main():
     stop = ["--no-capture", "--no-render"]  # both: the options end in the usage, no device opened
     for opt, value in [("--ring-seconds", "10"), ("--ring-seconds", "0"), ("--ring-seconds", "abc"),
                        ("--buffer-ms", "0"), ("--queue-ms", "0"), ("--ramp-ms", "5e6"), ("--poll-ms", "2"),
-                       ("--limit-dbfs", "6"), ("--limit-dbfs", "nan")]:
+                       ("--limit-dbfs", "6"), ("--limit-dbfs", "nan"), ("--pilot-search-s", "2"),
+                       ("--pilot-search-s", "0.2")]:
         taken(a.engine, [opt, value], stop, "must be a finite number")
 
     print("gateway")

@@ -192,6 +192,7 @@ struct Options {
     uint32_t poll_ms;
     double queue_ms;
     double ring_seconds;
+    double pilot_search_s;   // FRA: a pilot searched for over the streams' buffering plus this (s; plan Section 89.9)
     double limit_dbfs;
     double ramp_ms;
     double position_tolerance_ms;
@@ -218,6 +219,9 @@ static void usage() {
         "  --poll-ms P          poll interval in timer-driven mode (default 2)\n"
         "  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)\n"
         "  --ring-seconds T     ring length (default 10)\n"
+        "  --pilot-search-s S   FRA: a stepped run's and Align delay's pilot searched for over the streams' buffering\n"
+        "                       plus S seconds, as far as the input ring holds it after the pilot (default 0.5; a\n"
+        "                       smaller S searches 0.5); larger for a long path, such as through a wireless link\n"
         "  --limit-dbfs L       output level limit (default 0 dBFS, full scale; lower it to protect a load)\n"
         "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
         "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
@@ -265,6 +269,7 @@ static bool parse(int argc, char** argv, Options* o) {
     o->poll_ms = 2;
     o->queue_ms = 100;
     o->ring_seconds = 10;
+    o->pilot_search_s = 0.5;  // the streams' buffering plus 0.5 s, the impulse methods' slack (plan Section 89.9)
     o->limit_dbfs = 0;  // full scale: no limit below it unless the user asks for one (framework_plan.md, Table 18)
     o->ramp_ms = 10;
     o->position_tolerance_ms = 1;
@@ -310,6 +315,11 @@ static bool parse(int argc, char** argv, Options* o) {
         else if (!std::strcmp(a, "--ring-seconds")) {
             if (!number_option(a, argv[++i], 0.0, 1e9, "the ring's frames are rounded up to a power of two in 64 bits",
                                &o->ring_seconds))
+                return false;
+        }
+        else if (!std::strcmp(a, "--pilot-search-s") && has_value) {
+            if (!number_option(a, argv[++i], 0.0, 1e6, "its frame count is a 64-bit integer at up to 768 kHz",
+                               &o->pilot_search_s))
                 return false;
         }
         else if (!std::strcmp(a, "--limit-dbfs")) o->limit_dbfs = std::atof(argv[++i]);
@@ -755,6 +765,9 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (!env_words.empty()) std::printf("options from SCM_ENGINE_ARGS: %s\n", env_args.c_str());
+    if (o.pilot_search_s > 0.5)
+        std::printf("FRA: a pilot searched for over the streams' buffering plus %g s (--pilot-search-s)\n",
+                    o.pilot_search_s);
     // The FFT's planning (fft.h): the spectrum's plans measured and kept in the wisdom file, unless --fftw-wisdom off.
     {
         const bool measure = std::strcmp(o.fftw_wisdom, "off") != 0;
@@ -1303,6 +1316,7 @@ int main(int argc, char** argv) {
     bool shutdown = false;
     FraRun fra;
     fra.urgent_stop = &urgent->stop_requested;
+    fra.pilot_search_extra_s = std::max(0.0, o.pilot_search_s - 0.5);  // --pilot-search-s (plan Section 89.9)
     uint64_t seen_stop = 0;
     uint64_t stop_drops_said = 0;  // starts the render thread dropped because a Stop overtook them, as logged
     auto observe_stop = [&]() {

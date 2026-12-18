@@ -66,10 +66,10 @@ struct FraAlignment {
 constexpr double kFraPilotSigmas = 6.0;
 
 // A pilot is searched for over the run's search (fra_start's search_frames: the streams' buffering plus 0.5 s, the
-// impulse methods' slack) widened by this much, as far as the input ring holds it after the pilot, never less than the
-// search itself (framework_plan.md, Section 89.8). A path through a sound server to a USB interface was seen to take
-// about 0.87 s, which the 0.5 s missed.
-constexpr double kFraPilotSearchExtraSeconds = 1.5;
+// impulse methods' slack) widened by FraRun::pilot_search_extra_s, as far as the input ring holds it after the pilot,
+// never less than the search itself (framework_plan.md, Sections 89.8 and 89.9). The engine's start option
+// --pilot-search-s S sets it to S - 0.5 s; by default it is 0, the search alone (the user's choice), and a longer path,
+// such as through a wireless or network link, needs the option.
 
 struct FraRun {
     std::thread worker;
@@ -111,6 +111,9 @@ struct FraRun {
     FraAlignment found = {};
     std::atomic<bool> found_ready{false};
     bool align_only = false;  // the run is code 79's alignment: it publishes no result
+    // Seconds by which a stepped run's or an alignment's pilot is searched for beyond search_frames (fra_pilot_search):
+    // the engine's --pilot-search-s less 0.5 s, set once at start (framework_plan.md, Section 89.9).
+    double pilot_search_extra_s = 0.0;
 };
 
 inline bool fra_active(const FraRun& run) {
@@ -139,9 +142,10 @@ double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uin
                                 double* peak, double* rms_aes17);
 void fra_cancel(FraRun& run, GenCommandQueue* queue);
 // The frames over which a stepped run or an alignment searches for its pilot of `pilot` frames (framework_plan.md,
-// Section 89.8): `search` widened by kFraPilotSearchExtraSeconds, shortened to what the input ring holds after the
-// pilot, and never below `search` (the caller then refuses a pilot and search that do not fit).
-uint64_t fra_pilot_search(uint64_t search, uint64_t pilot, const StreamViews& input);
+// Sections 89.8 and 89.9): `search` widened by `extra_s` seconds (FraRun::pilot_search_extra_s; 0 or less: not
+// widened), shortened to what the input ring holds after the pilot, and never below `search` (the caller then refuses a
+// pilot and search that do not fit).
+uint64_t fra_pilot_search(uint64_t search, uint64_t pilot, const StreamViews& input, double extra_s);
 // The delay alignment alone (code 79; framework_plan.md, Section 89): the noise pilot of `seconds` at cfg.level_dbfs on
 // cfg's outputs, found on cfg.response, kept as run.kept once the command thread collects it (fra_alignment_now). The
 // run counts no steps (total 0) and publishes no result. cfg's frequencies, points and reference are not read.

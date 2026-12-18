@@ -509,11 +509,15 @@ they fail where they look for the tone; that is the missing loopback, not the po
 `engine --help` lists the engine's options. A value that would crash the engine, reach undefined behaviour or leave it
 stuck is refused at start, with a line naming the option and exit code 2: a `--buffer-ms` or `--queue-ms` that is not
 finite or lies outside 0 to 10^9 ms (their counts of 100 ns and of frames are 64-bit integers), a `--ring-seconds`
-outside 0 to 10^9 s (the ring's frames are rounded up to a power of two in 64 bits; a ring shorter than one packet,
-0 included, is refused when the stream opens), a `--ramp-ms` outside 0 to 5 x 10^6 ms (its frames are a 32-bit integer
-at up to 768 kHz), and a `--poll-ms` outside 0 to 2^31 - 1 (the timer's period is a 32-bit integer). Every other value
-is taken as before, odd or not; text that is not a number reads as 0. Only the crash cases are refused here: whether a
-value makes sense is for the application to judge. `frontend/checks/options_check.py` checks this.
+outside 0 to 10^9 s (the ring's frames are rounded up to a power of two in 64 bits; a ring shorter than one packet, 0
+included, is refused when the stream opens), a `--ramp-ms` outside 0 to 5 x 10^6 ms (its frames are a 32-bit integer at
+up to 768 kHz), a `--poll-ms` outside 0 to 2^31 - 1 (the timer's period is a 32-bit integer), and a `--pilot-search-s`
+outside 0 to 10^6 s (the bound Align time has too, keeping the frame counts inside 64 bits). Every other value is taken
+as before, odd or not; text that is not a number reads as 0. Only the crash cases are refused here: whether a value
+makes sense is for the application to judge. `frontend/checks/options_check.py` checks this. `--pilot-search-s S` makes
+the FRA's stepped runs and Align delay search for their pilot over the streams' buffering plus S seconds, 0.5 by
+default; a path longer than that, such as through a wireless link, needs a larger S
+(`notes/framework/framework_plan.md`, Section 89.9).
 
 Build any archived tools you need before running them.
 
