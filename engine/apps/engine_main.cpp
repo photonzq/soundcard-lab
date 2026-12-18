@@ -41,6 +41,9 @@
 
 static std::atomic<int> g_stop{0};
 
+// The reply of an input reopen refused because the render thread still held the old input (race_audit.md, RACE-9).
+static const char* const kOutputBusy = "The output is busy: try again.";
+
 // A command's debug detail for the console: what was requested and what is allowed when it is refused, what was
 // adjusted (clamped to a limit, or replaced by a default) when it is accepted with a change. Appended to a buffer that
 // is printed under the command's own line.
@@ -1168,12 +1171,24 @@ int main(int argc, char** argv) {
         lockin_stream_rate = 0;
     };
     // The pass-through's input (passthrough.h): the input slot's raw and filtered streams, handed to the render thread,
-    // and taken back (after the render thread has finished a block without it) before the input closes.
-    auto pass_detach = [&]() {
+    // and taken back (after the render thread has finished a block without it) before the input closes. The render
+    // thread is waited for at most kPassWaitMs; a block that takes longer means a stalled render thread, which the
+    // console reports, since the stall itself may be the bigger problem (race_audit.md, RACE-9).
+    constexpr uint32_t kPassWaitMs = 1000;
+    // False when the render thread did not let go in time: the old input is then put back, since a block that began
+    // before may still read its rings, and the caller must not close the input.
+    auto pass_detach = [&]() -> bool {
         PassInput* old = nullptr;
         const bool running = rslot >= 0 && render.joinable() && rend.load() < 0;
-        if (pass_swap_input(g_pass, nullptr, running, 1000, &old)) pass_input_free(old);
-        else std::printf("the render thread did not finish a block in time; the pass-through's buffers are kept\n");
+        if (pass_swap_input(g_pass, nullptr, running, kPassWaitMs, &old)) {
+            pass_input_free(old);
+            return true;
+        }
+        PassInput* none = nullptr;
+        pass_swap_input(g_pass, old, false, 0, &none);  // back as it was, at once
+        log_status("the render thread has not finished an output block for %u ms (stalled?) while the pass-through's "
+                   "input was taken back to close the input: the input stays open", kPassWaitMs);
+        return false;
     };
     auto pass_attach = [&]() {
         if (in.slot < 0) return;
@@ -1186,7 +1201,10 @@ int main(int argc, char** argv) {
         }
         PassInput* old = nullptr;
         const bool running = rslot >= 0 && render.joinable() && rend.load() < 0;
-        if (pass_swap_input(g_pass, pin, running, 1000, &old)) pass_input_free(old);
+        if (pass_swap_input(g_pass, pin, running, kPassWaitMs, &old)) pass_input_free(old);
+        else
+            log_status("the render thread has not finished an output block for %u ms (stalled?) while the "
+                       "pass-through took a new input: the previous input's buffers are kept", kPassWaitMs);
     };
     if (in.slot >= 0 && !live_attach()) return 1;
     pass_attach();
@@ -1321,8 +1339,11 @@ int main(int argc, char** argv) {
                             size_t elen, uint32_t rate = 0) -> bool {
         fra_cancel(fra, queue);
         if (fra.worker.joinable()) fra.worker.join();
+        if (!pass_detach()) {  // the render thread may still read the old input: nothing is closed (RACE-9)
+            std::snprintf(e, elen, "%s", kOutputBusy);
+            return false;
+        }
         live_detach();
-        pass_detach();
         const bool ok = input_reopen(&in, &host, o, device, sh, pm, held, e, elen, rate);
         if (in.slot >= 0) live_attach();
         pass_attach();
@@ -2960,7 +2981,8 @@ int main(int argc, char** argv) {
                     reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
                 } else {
                     std::printf("reopening the input: %s\n", err);
-                    fail(r, &status, 6, "reopen failed; input as before");
+                    fail(r, &status, 6,
+                         std::strcmp(err, kOutputBusy) == 0 ? kOutputBusy : "reopen failed; input as before");
                 }
                 break;
             }
@@ -2986,7 +3008,14 @@ int main(int argc, char** argv) {
                     }
                     sysfx_held = true;
                     sysfx_owner = static_cast<int>(r->client);
-                    reopen_input(nullptr, in.share, in.processing, true, err, sizeof(err));
+                    if (!reopen_input(nullptr, in.share, in.processing, true, err, sizeof(err)) &&
+                        std::strcmp(err, kOutputBusy) == 0) {  // nothing reopened: the change is undone (RACE-9)
+                        sysfx_restore(in.ws.id, journal, err, sizeof(err));
+                        sysfx_held = false;
+                        sysfx_owner = -1;
+                        fail(r, &status, 6, kOutputBusy);
+                        break;
+                    }
                     // If the reopened stream still lists effects, the switch did not help on this device: undo it.
                     if (in.ws.share == SHARE_SHARED && in.ws.effects_on != 0) {
                         sysfx_restore(in.ws.id, journal, err, sizeof(err));
@@ -3639,9 +3668,11 @@ int main(int argc, char** argv) {
     if (fra.worker.joinable()) fra.worker.join();
     if (live_ready) live_free(&live);
     live_ready = false;
-    pass_detach();
-    input_close(&in, &host);
+    // a render thread that still holds the pass-through's input ends first: render_close waits for it (RACE-9)
+    const bool pass_free = pass_detach();
+    if (pass_free) input_close(&in, &host);
     render_close();
+    if (!pass_free) input_close(&in, &host);
     for (PlaybackView* v : play_views) {  // no render thread reads them any more
         shm_close(&v->map);
         delete v;

@@ -417,6 +417,11 @@ static void check_swap() {
     check("a render thread that finishes no block: the swap gives up", pass_swap_input(&p, nullptr, true, 20, &old) ? 1 : 0,
           0, 0);
     check("... and returns the old input, still in use", old == a ? 1 : 0, 1, 0);
+    // RACE-9: the engine then puts the old input back at once, so that the render thread finds it where it was
+    PassInput* none = reinterpret_cast<PassInput*>(0x2000);
+    check("RACE-9: the old input put back at once (no wait)", pass_swap_input(&p, old, false, 0, &none) ? 1 : 0, 1, 0);
+    check("RACE-9: ... in place of none", none == nullptr ? 1 : 0, 1, 0);
+    check("RACE-9: ... and the render thread's input is the old one again", p.input.load() == a ? 1 : 0, 1, 0);
 }
 
 // ---- the control outputs ------------------------------------------------------------------------------------------------
