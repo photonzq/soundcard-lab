@@ -1282,6 +1282,8 @@ the repository root as their argument unless a row says otherwise.
 | `port_taken/port_owner_linux_check.cpp` | Check of `launcher/port_owner.h` on Linux against listeners it opens itself: its own process's over IPv4 and IPv6, a child's under the child's id and not the parent's, none once closed or ended. Compile with `-I launcher`. | Check |
 | `port_taken/notes_hold_page.py` | Plan Section 38.10's last paragraph: the page and the browser held off until the launcher's gateway holds the port, how the launcher tells, the checks; these rows. | Historical |
 | `chromatic/notes_chromatic.py` | Plan Section 93: no chromatic reading of the fundamental yet; what the program reads, baudline's chromatic measurement and piano keys, the precision in cents against the FFT's bin (Eqs. 346-348), the user's four choices; reference [M22]; this row. | Historical |
+| `chromatic/centroid_cents_error.py` | The spectrum's fundamental frequency estimate (power-weighted lobe centre) swept across one bin: its error in bins and cents for a clean tone (HFT144D and Hann, E2 and A4) and with harmonics at -6 and -10 dB (A1, E2, A2 at 8192 and 32768 points). Gave plan Section 93.6 and `research_records/chromatic/centroid_cents_error.txt`. | Check |
+| `chromatic/notes_meters_design.py` | Plan Sections 93.5 to 93.8: the Note, Periodicity and RPM readings for the Meters page, what the user settled, the Peak frequency's error (Eq. 349), periodicity and RPM (Eqs. 350, 351), the twelve open questions; these rows. | Historical |
 
 ## The gain-stability note (`gain_stability_note/`, `../gain_stability.md`)
 
