@@ -1277,6 +1277,7 @@ the repository root as their argument unless a row says otherwise.
 | `port_taken/notes_port_taken.py` | Plan Section 38.10 from that run and the code, and these rows. | Historical |
 | `port_taken/port_owner_linux_check.cpp` | Check of `launcher/port_owner.h` on Linux against listeners it opens itself: its own process's over IPv4 and IPv6, a child's under the child's id and not the parent's, none once closed or ended. Compile with `-I launcher`. | Check |
 | `port_taken/notes_hold_page.py` | Plan Section 38.10's last paragraph: the page and the browser held off until the launcher's gateway holds the port, how the launcher tells, the checks; these rows. | Historical |
+| `chromatic/notes_chromatic.py` | Plan Section 93: no chromatic reading of the fundamental yet; what the program reads, baudline's chromatic measurement and piano keys, the precision in cents against the FFT's bin (Eqs. 346-348), the user's four choices; reference [M22]; this row. | Historical |
 
 ## The gain-stability note (`gain_stability_note/`, `../gain_stability.md`)
 
