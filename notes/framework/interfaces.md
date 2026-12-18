@@ -6915,14 +6915,18 @@ largest $|G_{ab}|$ are zeroed before the phase transform's inverse FFT.
 
 **Gateway and Files.** `state.spectrum.cross` accepts `"off"`, `"magnitude"`, `"real"`, `"correlation"` and
 `"correlation_phat"` (the gateway's fallback spectrum without an engine results mapping treats the correlation forms as
-`"off"`). When `cross_form` is `3` or `4`, `main_readout` adds `"correlation": {"form", "lag_frames", "delay_s",
-"peak", "a", "b", "inverted"}` using `meas_correlation_peak` (parabolic three-point interpolation around the value of
-largest magnitude, the height keeping its sign, so that an inverted input gives the true lag with a negative height;
-fields `null` only for a row that is zero throughout; `inverted` true while the result carries flag bit 10;
-framework_plan.md, Section 85.6). On the Files page, `trace_spectrum` omits a correlation cross row and
-`trace_correlation` exposes it as the trace key `"correlation"` (`TRACE_TIME`, `x0 = -floor(points/2) / sample_rate`,
-`dx = 1 / sample_rate`, column `"correlation"`, unit `""`). With flag bit 10 both traces carry the key
-`"second_input": "inverted"`.
+`"off"`). When `cross_form` is `3` or `4`, `main_readout` adds
+`"correlation": {"form", "lag_frames", "delay_s", "peak", "lag_limit_s", "a", "b", "inverted"}` using
+`meas_correlation_peak` (the value of largest magnitude among the lags within `kCorrLagFraction` = 0.7 of $N/4$,
+`lag_limit_s` being that limit in seconds, framework_plan.md, Section 91; parabolic three-point interpolation around it
+where it is a local maximum of the magnitude, the height keeping its sign, so that an inverted input gives the true lag
+with a negative height; fields `null` only when the lags within the limit are all zero; `inverted` true while the result
+carries flag bit 10; framework_plan.md, Section 85.6). On the Files page, `trace_spectrum` omits a correlation cross row
+and `trace_correlation` exposes it as the trace key `"correlation"` (`TRACE_TIME`,
+`x0 = -floor(points/2) / sample_rate`, `dx = 1 / sample_rate`, column `"correlation"`, unit `""`; the whole row, from
+$-N/4$ to $+N/4$). Its header also gives the pair, `a` and `b` (from 0, as in the readout), `lag_limit_s`, and the delay
+readout from the same row with the same search: `lag_frames`, `delay_s` and `peak`, `null` without a peak
+(framework_plan.md, Section 91). With flag bit 10 both traces carry the key `"second_input": "inverted"`.
 
 **Main page.** The Cross-spectrum box offers `"Correlation (delay)"` and `"Correlation, phase transform"`. While one is
 selected, the spectrum plot hides the cross row, the box reveals a fixed-height lag canvas (`canvas.side-plot`) with a

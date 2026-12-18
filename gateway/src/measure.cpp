@@ -716,20 +716,27 @@ std::vector<MeasWaveform> meas_waveform(const float* x, uint64_t frames, uint32_
     return out;
 }
 
-MeasCorrelation meas_correlation_peak(const float* r, uint32_t n, uint32_t center, double fs) {
+MeasCorrelation meas_correlation_peak(const float* r, uint32_t n, uint32_t center, double fs, double max_lag) {
     MeasCorrelation m = {false, kNaN, kNaN, kNaN};
-    if (r == nullptr || n < 3 || !(fs > 0)) return m;
+    if (r == nullptr || n < 3 || !(fs > 0) || !(max_lag >= 0.0)) return m;
+    // the lags sought, |i - center| <= max_lag (framework_plan.md, Section 91)
+    const double lo = std::ceil(static_cast<double>(center) - max_lag - 1e-9);
+    const double hi = std::floor(static_cast<double>(center) + max_lag + 1e-9);
+    const uint32_t i_lo = lo <= 0.0 ? 0u : static_cast<uint32_t>(std::min(lo, static_cast<double>(n - 1)));
+    const uint32_t i_hi = hi >= static_cast<double>(n - 1) ? n - 1 : static_cast<uint32_t>(std::max(hi, 0.0));
+    if (i_lo > i_hi) return m;
     // the value of largest magnitude: an input that inverts the other gives a negative peak at the true lag (plan
     // Section 85.3); the parabola is fitted to s r, s the peak's sign, and the height keeps the sign
-    uint32_t i = 0;
-    for (uint32_t k = 1; k < n; ++k)
+    uint32_t i = i_lo;
+    for (uint32_t k = i_lo + 1; k <= i_hi; ++k)
         if (std::fabs(r[k]) > std::fabs(r[i])) i = k;
     if (!(std::fabs(r[i]) > 0.0f)) return m;
     const double s = r[i] < 0.0f ? -1.0 : 1.0;
     double delta = 0.0, peak = s * r[i];
     if (i > 0 && i + 1 < n) {
         const double a = s * r[i - 1], b = s * r[i], c = s * r[i + 1], den = a - 2.0 * b + c;
-        if (den < 0.0) {
+        // a local maximum only: at the limit, a larger neighbour beyond it would carry the fit outside the lags sought
+        if (den < 0.0 && b >= a && b >= c) {
             delta = 0.5 * (a - c) / den;
             peak = b - 0.25 * (a - c) * delta;
         }

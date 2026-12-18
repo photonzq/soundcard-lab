@@ -757,7 +757,7 @@ static void check_measure() {
                 const double dk = static_cast<double>(k) - centre - lag;
                 r[k] = static_cast<float>(std::max(0.8 - 0.01 * dk * dk, -0.2));
             }
-            const MeasCorrelation m = meas_correlation_peak(r.data(), nr, centre, fs);
+            const MeasCorrelation m = meas_correlation_peak(r.data(), nr, centre, fs, 1e9);  // the whole row
             const std::string nm = "correlation peak of a parabola at lag " + num_text(lag);
             check_num(nm + ": valid", m.valid ? 1.0 : 0.0, 1.0, 0);
             check_num(nm + ": lag (frames)", m.lag_frames, lag, 1e-5);
@@ -772,7 +772,7 @@ static void check_measure() {
                 const double dk = static_cast<double>(k) - centre - lag;
                 r[k] = static_cast<float>(-std::max(0.8 - 0.01 * dk * dk, -0.2));
             }
-            const MeasCorrelation m = meas_correlation_peak(r.data(), nr, centre, fs);
+            const MeasCorrelation m = meas_correlation_peak(r.data(), nr, centre, fs, 1e9);
             const std::string nm = "correlation peak of a negative parabola at lag " + num_text(lag);
             check_num(nm + ": valid", m.valid ? 1.0 : 0.0, 1.0, 0);
             check_num(nm + ": lag (frames)", m.lag_frames, lag, 1e-5);
@@ -780,11 +780,36 @@ static void check_measure() {
         }
         std::vector<float> zero(nr, 0.0f);
         check_num("correlation peak of a row of zeros: valid (0 = no)",
-                  meas_correlation_peak(zero.data(), nr, centre, fs).valid ? 1.0 : 0.0, 0.0, 0);
+                  meas_correlation_peak(zero.data(), nr, centre, fs, 1e9).valid ? 1.0 : 0.0, 0.0, 0);
         std::vector<float> edge(nr, 0.0f);
         edge[0] = 1.0f;
-        const MeasCorrelation e = meas_correlation_peak(edge.data(), nr, centre, fs);
+        const MeasCorrelation e = meas_correlation_peak(edge.data(), nr, centre, fs, 1e9);
         check_num("correlation peak at the first lag: lag (frames, no interpolation)", e.lag_frames, -100.0, 0);
+        // The lags sought (framework_plan.md, Section 91): artifacts of larger magnitude at the row's edges, beyond
+        // 0.7 of its 100 lags each side, are left out, and the peak inside is found as before; over the whole row the
+        // larger artifact wins.
+        std::vector<float> art(nr);
+        for (uint32_t k = 0; k < nr; ++k) {
+            const double dk = static_cast<double>(k) - centre - 20.4;
+            art[k] = static_cast<float>(std::max(0.6 - 0.01 * dk * dk, -0.2));
+        }
+        art[0] = 0.95f;        // lag -100
+        art[nr - 1] = -0.99f;  // lag +100
+        const MeasCorrelation in = meas_correlation_peak(art.data(), nr, centre, fs, kCorrLagFraction * 100.0);
+        check_num("correlation peak within 0.7 of the lags, artifacts at the edges: lag (frames)", in.lag_frames, 20.4,
+                  1e-5);
+        check_num("  its height", in.peak, 0.6, 1e-6);
+        const MeasCorrelation all = meas_correlation_peak(art.data(), nr, centre, fs, 1e9);
+        check_num("  over the whole row, the artifact at lag +100 instead (frames)", all.lag_frames, 100.0, 0);
+        // a magnitude still rising at the limit: the value there, no parabola reaching past it
+        std::vector<float> ramp(nr);
+        for (uint32_t k = 0; k < nr; ++k) ramp[k] = 0.001f * static_cast<float>(k);
+        const MeasCorrelation lim = meas_correlation_peak(ramp.data(), nr, centre, fs, 70.0);
+        check_num("correlation rising at the limit of 70 lags: lag (frames, no interpolation)", lim.lag_frames, 70.0,
+                  0);
+        check_num("  its height, the value there", lim.peak, 0.170, 1e-6);
+        check_num("correlation within a limit below one lag: lag 0 only (frames)",
+                  meas_correlation_peak(art.data(), nr, centre, fs, 0.5).lag_frames, 0.0, 0);
     }
     // The gateway's own spectrum with channel b taken with the opposite sign (plan Section 85.6): the setting starts
     // the average again, and the cross-spectrum of the same frames is exactly the negative.

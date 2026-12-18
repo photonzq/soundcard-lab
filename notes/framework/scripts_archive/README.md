@@ -1539,3 +1539,17 @@ Each FRA point and each Sweeps step dwells the longer of the minimum and 16 peri
 | `fra_dwell/edit_impedance_dwell_bar.py` | The dwell on the Impedance page's result bar: the gateway's impedance hooks take the run's shortest and longest point's dwell from `fra.cpp`, the device's sweep keeps them, `impedance_result` carries `dwell_ms` and `dwell_max_ms` (`impedance.h`, `impedance.cpp`); the bar's text by `dwellText` (`impedance.js`); the checks in part 7 of `impedance_check.cpp` and in `impedance_page_check.js`. Argument: the repository root. | Historical |
 | `fra_dwell/notes_impedance_dwell_bar.py` | impedance_plan.md Section 9.8 and 9.7's sentence on the page's dwell; interfaces.md: `impedance_result`'s new fields and Section 13.1's sweeps bullet, rewrapped from the line edited. Arguments: the repository root and the check counts written into 9.8 (`impedance_check`'s, the page checks'). Run after `notes_impedance_dwell.py`. | Historical |
 | `fra_dwell/readme_impedance_dwell_bar.py` | These three rows. Argument: the path of this README. | Historical |
+
+## The correlation within 0.7 of the record's lags, and its delay in the snapshot (`corr_lag_limit/`, plan Section 91)
+
+The scripts that change files run in the order listed.
+
+| Script | What it did | Status |
+|---|---|---|
+| `corr_lag_limit/edit_corr_lag_limit.py` | The gateway's peak search within `max_lag` and `kCorrLagFraction` = 0.7 (`measure.h`, `measure.cpp`), the readout's `lag_limit_s` (`main_page.cpp`), the correlation trace's header with the pair, the limit and the delay (`files.cpp`), the page's plot within the limit (`app.js`), and the checks in `main_check.cpp` and `files_check.cpp` (the spectrum slot of 33 points). Argument: the repository root. Run first. | Historical |
+| `corr_lag_limit/edit_corr_page_check.py` | `frontend/checks/page_logic_check.js`: Whole range's labels from -20 to 20 ms, and a view of +-50 ms drawing no lag beyond +-29.9 ms. Argument: the repository root. | Historical |
+| `corr_lag_limit/tips_corr_lag_limit.py` | The Cross-spectrum tip `cross-help` in `frontend_edits/info_tips_texts_main.py`: the limit, the search within it and what Snapshot keeps; then `info_tips_apply.py . <info_tips_texts_main.py> --only cross-help`. Argument: the repository root. | Historical |
+| `corr_lag_limit/corr_edge_numbers.py` | Table 213 of plan Section 91: for each of the engine's windows and N = 8192, the window's circular correlation c_w, a true delay's height h_e and the noise growth G_e at 0.7 of N/4 and at N/4, and where c_w first reaches the engine's clip. Run with no argument. | Plan |
+| `fig_corr_edges.py` | Figure 235 of plan Section 91: the noise growth G_e against lag for Hann, the 7-term Blackman-Harris, HFT90D and HFT144D, the limit marked; the PNG to `figures/`, the PDF to the git-ignored `research_records/corr_lag_limit/local/`. Run with no argument. | Plan |
+| `corr_lag_limit/notes_corr_lag_limit.py` | Plan Section 91 (Eqs. 340 to 342, Table 213, Figure 235), interfaces.md Section 30.1's paragraph on the gateway and the Files page, rewrapped from the line edited, and the `.gitignore` line. Argument: the repository root. | Historical |
+| `corr_lag_limit/readme_corr_lag_limit.py` | These rows. Argument: the path of this README. | Historical |

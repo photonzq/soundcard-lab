@@ -740,15 +740,18 @@ std::string main_readout() {
         SpectrumResultInfo sinfo;  // the spectrum's own info at byte 152: the clipped segments left out (Section 51)
         std::memcpy(&sinfo, g_spec_res.raw_header + 152, sizeof(sinfo));
         jset_int(d, o, "rejected", static_cast<int64_t>(sinfo.rejected_segments));
-        // the correlation form's delay: the peak's lag to a fraction of a frame, its height (Section 51)
+        // the correlation form's delay: the peak's lag to a fraction of a frame, its height (Section 51), sought within
+        // kCorrLagFraction of the lags the record gives (framework_plan.md, Section 91)
         if ((h.flags & RESF_CROSS) && (h.cross_form == 3 || h.cross_form == 4) && h.channels >= 1) {
+            const double max_lag = kCorrLagFraction * static_cast<double>(h.nfft / 4);
             const MeasCorrelation mc = meas_correlation_peak(g_spec_res.f32() + static_cast<size_t>(h.channels - 1) * h.points,
-                                                             h.points, h.nfft / 4, h.sample_rate);
+                                                             h.points, h.nfft / 4, h.sample_rate, max_lag);
             yyjson_mut_val* co = yyjson_mut_obj(d);
             jset_str(d, co, "form", kCrossKinds[h.cross_form]);
             jset_num_or_null(d, co, "lag_frames", mc.valid ? mc.lag_frames : kNaN);
             jset_num_or_null(d, co, "delay_s", mc.valid ? mc.delay_s : kNaN);
             jset_num_or_null(d, co, "peak", mc.valid ? mc.peak : kNaN);
+            jset_num_or_null(d, co, "lag_limit_s", h.sample_rate > 0.0 ? max_lag / h.sample_rate : kNaN);
             jset_int(d, co, "a", h.cross_a);
             jset_int(d, co, "b", h.cross_b);
             jset_bool(d, co, "inverted", (h.flags & RESF_CROSS_INVERTED) != 0);  // channel b taken as -b (85.6)

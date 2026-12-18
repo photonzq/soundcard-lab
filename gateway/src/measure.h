@@ -115,15 +115,20 @@ struct MeasWaveform {
     double low, high, rise_s, fall_s, overshoot_pct, width_s, duty_pct;
 };
 
-// The peak of a correlation against lag (values r[0 .. n-1], value i at lag i - center frames): its lag to a fraction
-// of a frame by a parabola through the value of largest magnitude and its neighbours, the delay lag / fs, and the
-// parabola's height with the peak's sign, negative when one input inverts the other (Section 51; plan Section 85.6).
-// Not valid for a row that is zero throughout.
+// The peak of a correlation against lag (values r[0 .. n-1], value i at lag i - center frames), sought among the lags
+// within max_lag frames of 0: its lag to a fraction of a frame by a parabola through the value of largest magnitude
+// there and its neighbours, when that value is a local maximum of the magnitude, the delay lag / fs, and the height
+// with the peak's sign, negative when one input inverts the other (Section 51; plan Section 85.6). Not valid when the
+// lags sought are all zero.
 struct MeasCorrelation {
     bool valid;
     double lag_frames, delay_s, peak;
 };
-MeasCorrelation meas_correlation_peak(const float* r, uint32_t n, uint32_t center, double fs);
+MeasCorrelation meas_correlation_peak(const float* r, uint32_t n, uint32_t center, double fs, double max_lag);
+// The main page's correlation from a record of nfft frames holds the lags -nfft/4 to +nfft/4; its peak is sought, and
+// its plot drawn, within this fraction of them, the edges carrying artifacts (framework_plan.md, Section 91; the user's
+// choice). frontend/web/app.js keeps the same fraction (CORR_LAG_FRACTION).
+constexpr double kCorrLagFraction = 0.7;
 
 // Intermodulation of the two largest tones in the band, or invalid when no second tone lies within `within_db` of the
 // largest (a harmonic of the largest, 2 to 5 times its frequency, does not count as a second tone). See measure.cpp.

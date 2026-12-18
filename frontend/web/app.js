@@ -3718,6 +3718,11 @@ function valuePath(P, n, xOf, vOf, Y) {
     if (col !== null) put();
 }
 
+// The correlation from a record of N frames holds the lags -N/4 to +N/4; the plot, as the gateway's peak search, stops
+// at this fraction of them, the edges carrying artifacts (framework_plan.md, Section 91; gateway/src/measure.h,
+// kCorrLagFraction).
+const CORR_LAG_FRACTION = 0.7;
+
 function drawCorrelation() {
     const P = corrPlot, c = P.ctx;
     if (!P.visible) return;  // the box folded, or a form that is not a correlation
@@ -3725,7 +3730,8 @@ function drawCorrelation() {
     const f = specFrame, rate = inputRate();
     const row = f && (f.flags & FLAG_CROSS) && corrShown() ? f.channels - 1 : -1;
     const n = row >= 0 ? f.points : 0, half = (n - 1) / 2;
-    const whole = n > 1 && rate > 0 ? half / rate : 0.01;
+    const limit = CORR_LAG_FRACTION * half;  // frames
+    const whole = n > 1 && rate > 0 ? limit / rate : 0.01;
     const want = parseFloat($("corr-span").value) || 0;
     const span = want > 0 ? Math.min(want, whole) : whole;
     const tAx = Engineering.time(span);
@@ -3758,8 +3764,10 @@ function drawCorrelation() {
     } else for (let k = -2; k <= 2; k++) P.gridY(Y(k * ymax / 2), fmt(k * ymax / 2, ymax / 2));
     P.clip();
     if (d) {
-        // the lags in the view, from the one at or left of its left edge to the one at or right of its right edge
-        const j0 = Math.max(0, Math.floor(half + x0 * rate)), j1 = Math.min(n - 1, Math.ceil(half + x1 * rate));
+        // the lags in the view, from the one at or left of its left edge to the one at or right of its right edge, none
+        // beyond the limit (a view kept from a longer record may reach past it)
+        const j0 = Math.max(0, Math.ceil(half - limit - 1e-9), Math.floor(half + x0 * rate));
+        const j1 = Math.min(n - 1, Math.floor(half + limit + 1e-9), Math.ceil(half + x1 * rate));
         c.strokeStyle = cssVar("--cross");
         c.lineWidth = 1;
         if (j1 >= j0) valuePath(P, j1 - j0 + 1, i => X((j0 + i - half) / rate), i => d[j0 + i], Y);

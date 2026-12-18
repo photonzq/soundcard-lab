@@ -28,6 +28,7 @@
 #include "lockin.h"
 #include "lockin_disk.h"
 #include "main_page.h"
+#include "measure.h"  // meas_correlation_peak, kCorrLagFraction (the correlation's delay, Section 91)
 #include "preset.h"
 #include "meters.h"
 #include "meters_log.h"
@@ -324,6 +325,17 @@ bool trace_correlation(Trace* t) {
     put_int(t, "nfft", h.nfft);
     put_uint(t, "segments", h.segments);
     put_real(t, "sample_rate", h.sample_rate);
+    // the pair (from 0, as the readout's a and b), the lags the peak is sought in, and the delay readout from this row,
+    // null without a peak; the whole row stays in the file (framework_plan.md, Section 91)
+    put_int(t, "a", h.cross_a);
+    put_int(t, "b", h.cross_b);
+    const double max_lag = kCorrLagFraction * static_cast<double>(h.nfft / 4);
+    const MeasCorrelation mc =
+        meas_correlation_peak(r->f32() + at, static_cast<uint32_t>(n), h.nfft / 4, h.sample_rate, max_lag);
+    put_real(t, "lag_limit_s", max_lag / h.sample_rate);
+    put(t, "lag_frames", mc.valid ? yyjson_mut_real(t->doc.get(), mc.lag_frames) : yyjson_mut_null(t->doc.get()));
+    put(t, "delay_s", mc.valid ? yyjson_mut_real(t->doc.get(), mc.delay_s) : yyjson_mut_null(t->doc.get()));
+    put(t, "peak", mc.valid ? yyjson_mut_real(t->doc.get(), mc.peak) : yyjson_mut_null(t->doc.get()));
     put(t, "settings", spectrum_settings(t->doc.get()));
     return true;
 }

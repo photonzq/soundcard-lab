@@ -179,7 +179,8 @@ that inverts the common signal needs Invert second. The magnitude
 is never negative but keeps a residue of the noise. Noise the channels share, from a common source or ground, stays.
 Correlation (delay) and Correlation, phase transform put in place of the cross row the correlation of channel $b$
 against channel $a$ at the lag $\tau$ in frames (a frame being one sample of each channel, $1/f_s$). It is drawn in the
-plot under the lists over the Lag range (Whole range is $\pm N/(4f_s)$), from the same averaged products summed over
+plot under the lists over the Lag range (Whole range is $\pm 0.7\,N/(4f_s)$, the edges of the lags the record of $N$
+frames gives being left out), from the same averaged products summed over
 all $N$ bins, $k=0,\ldots,N-1$, the upper half being the complex conjugate of the lower:
 $$\rho(\tau)=\frac{\frac{1}{N}\sum_k\langle X_{a,k}^{*}X_{b,k}\rangle\,e^{2\pi i k\tau/N}}{c_w(\tau)\sqrt{\bar{P}_a\bar{P}_b}},$$
 $$\bar{P}_a=\frac{1}{N}\sum_k\langle\left|X_{a,k}\right|^2\rangle,\qquad c_w(\tau)=\frac{\sum_n w[n]\,w[n+\tau]}{\sum_n w[n]^2},$$
@@ -192,13 +193,16 @@ $$\rho_\mathrm{PHAT}(\tau)=\frac{\frac{1}{N}\sum_k\frac{G_k}{\left|G_k\right|}e^
 so that every frequency counts alike and a broadband signal gives a sharp peak whatever its colour; bins whose
 $\left|G_k\right|$ lies below $10^{-12}$ of the largest are left out. Its height depends on the band the channels
 share. The line under the plot gives the delay of $b$ against $a$ in ms and in frames and the peak's height: the
-value of largest magnitude $\rho_0$, at lag $\tau_0$, refined by a parabola through it and its neighbours $\rho_{-1}$ and
+value of largest magnitude $\rho_0$ among the lags $\left|\tau\right|\le 0.7\,N/4$, at lag $\tau_0$, refined, when
+$\left|\rho_0\right|$ is no smaller than its neighbours', by a parabola through it and its neighbours $\rho_{-1}$ and
 $\rho_{+1}$,
 $$\delta=\frac{\rho_{-1}-\rho_{+1}}{2\left(\rho_{-1}-2\rho_0+\rho_{+1}\right)},\qquad \tau=\tau_0+\delta,\qquad \rho_\mathrm{peak}=\rho_0-\frac{\left(\rho_{-1}-\rho_{+1}\right)\delta}{4},$$
 or no peak when every value is zero. A negative height, marked inverted, means that the second input inverts the
 signal the two channels share; Invert second makes it positive. The averaging is that of the spectrum, so the correlation's noise falls as its
 frames add up. A delay must stay well inside a quarter of the FFT length: at a lag $\tau$ only $N-|\tau|$ samples of a
-frame overlap, and the division restores the height but not the noise of the overlap lost."""
+frame overlap, and the division restores the height but not the noise of the overlap lost; that is why the edges
+are left out. Snapshot keeps the whole row, from $-N/4$ to $N/4$, with the delay, the peak and the limit in its
+header."""
 
 TIPS["index.html", "cross-inv-help"] = r"""Takes channel $b$, the one chosen in the second list of Channels, with the opposite sign, so that
 the averaged products become $\langle X_{a,k}^{*}\left(-X_{b,k}\right)\rangle$, the negative of the cross-spectrum without it,

@@ -481,7 +481,7 @@ struct Mappings {
 static bool make_mappings(yyjson_val* inputs, Mappings* mp) {
     char err[160] = {};
     const ResultSlotRequest slots[] = {{RES_SCOPE, 0, 2, 64, "scope"},
-                                       {RES_SPECTRUM, 0, 3, 8, "spectrum"},
+                                       {RES_SPECTRUM, 0, 3, 33, "spectrum"},  // 33: the correlation's row
                                        {RES_LOCKIN, 0, 13, 32, "lockin"},
                                        {RES_METERS, 0, 2, 48, "meters"}};
     const uint64_t rbytes = results_layout_bytes(slots, 4);
@@ -647,6 +647,56 @@ static void set_up_parts(yyjson_val* inputs, Mappings* mp) {
     check_int("stand-ins: output monitor opened (1 = yes)", opened, 1);
     check_int("stand-ins: frames the lock-in part gave the history (registered in wiring.cpp)",
               static_cast<int64_t>(files_lockin_history().n), static_cast<int64_t>(count));
+}
+
+// The correlation's trace (framework_plan.md, Section 91): the whole row against lag, and in its header the pair, the
+// lags the peak is sought in (0.7 of the record's N/4 each side) and the delay readout, artifacts beyond them left out.
+// Run last: it replaces the spectrum the other checks read.
+static void check_correlation_trace(int port, Mappings* mp) {
+    const double fs = 48000.0;
+    const uint32_t nfft = 64, n = nfft / 2 + 1, centre = nfft / 4;  // 33 lags, -16 to +16 frames
+    ResultBuffer* b = results_begin(mp->results.base, 1);
+    b->kind = RES_SPECTRUM;
+    b->channels = 3;
+    b->points = n;
+    b->flags = RESF_CROSS;
+    b->cross_form = 3;
+    b->cross_a = 0;
+    b->cross_b = 1;
+    b->x0 = 0.0;
+    b->dx = fs / nfft;
+    b->nfft = nfft;
+    b->window = 1;
+    b->segments = 4;
+    b->enbw_bins = 1.5;
+    b->sample_rate = fs;
+    float* v = results_values(b);
+    for (uint32_t i = 0; i < 2 * n; ++i) v[i] = 1e-6f;  // the two channels' rows
+    float* row = v + 2 * n;
+    for (uint32_t i = 0; i < n; ++i) {
+        const double dk = static_cast<double>(i) - centre - 5.3;
+        row[i] = static_cast<float>(std::max(0.6 - 0.01 * dk * dk, -0.2));
+    }
+    row[0] = 0.9f;        // lag -16, beyond 0.7 x 16 = 11.2
+    row[n - 1] = -0.95f;  // lag +16
+    results_publish(mp->results.base, 1, b);
+    gw_lock();
+    main_send_traces();
+    gw_unlock();
+    const Reply r = http(port, "GET", "/api/trace/correlation.csv");
+    check_int("correlation.csv: HTTP status", r.status, 200);
+    if (r.status != 200) return;
+    const CsvText c = csv_parse(r.body);
+    check_int("correlation.csv: the whole row kept, from lag -16 to +16 (rows)", static_cast<int64_t>(c.rows.size()),
+              n);
+    check_num("correlation.csv: the first row's lag (s)", c.rows.empty() ? NAN : c.rows[0][0], -16.0 / fs, 1e-12);
+    check_num("correlation.csv: lag_limit_s, 0.7 x 16 frames (s)", info_num(c, "lag_limit_s"), 11.2 / fs, 1e-12);
+    check_num("correlation.csv: the delay readout's lag_frames, the parabola's, not an edge's",
+              info_num(c, "lag_frames"), 5.3, 1e-4);
+    check_num("correlation.csv: delay_s", info_num(c, "delay_s"), 5.3 / fs, 1e-4 / fs);
+    check_num("correlation.csv: peak", info_num(c, "peak"), 0.6, 1e-5);
+    check_num("correlation.csv: the pair, a", info_num(c, "a"), 0.0, 0.0);
+    check_num("correlation.csv: the pair, b", info_num(c, "b"), 1.0, 0.0);
 }
 
 static void close_parts(Mappings* mp) {
@@ -1566,6 +1616,7 @@ int main() {
         ring_write(&mp.in.ring, zeros.data(), 1024);
         ring_write(&mp.in.ring, zeros.data(), 1024);
         check_int("an overwritten scope trace: HTTP status", http(port, "GET", "/api/trace/scope.csv").status, 404);
+        check_correlation_trace(port, &mp);
         close_parts(&mp);
     }
     check_calexport(yyjson_doc_get_root(cal_doc));
