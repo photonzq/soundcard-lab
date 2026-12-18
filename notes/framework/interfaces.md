@@ -7865,6 +7865,55 @@ and a Linux one `crash: signal 11 (SIGSEGV), address 0x0` followed by lines such
 `./crash_report_check(+0x1bb3)[0x5be64ee21bb3]`. Check: `gateway/checks/crash_report_check.cpp` runs a copy of itself
 that writes through a null pointer and reads that copy's error output (checked on Windows and on the Linux machine).
 
+### 38.1 What a release build's report gives
+
+A test program with the report built in, compiled as the release builds are (MSVC with `/O2 /Ob2 /MD` and no debug
+information; GCC with `-O3`, stripped as the Linux package's programs are), was crashed in eight ways, each also
+without the report (`scripts_archive/crash_report/`). The table gives whether a report came, and the exit code
+(Windows) or status (Linux) without the report and with it.
+
+| Crash | Windows: report | Windows: exit code without, with the report | Linux: report | Linux: status without, with |
+|---|---|---|---|---|
+| A null pointer written, main thread | yes | 0xC0000005, 0xC0000005 | yes | 139 (SIGSEGV), 139 |
+| The same in another thread | yes | 0xC0000005, 0xC0000005 | yes | 139, 139 |
+| An integer divided by zero | yes | 0xC0000094, 0xC0000094 | yes (SIGFPE) | 136, 136 |
+| An uncaught C++ exception | yes, from the throw (exception 0xE06D7363), without the exception's text | 0xC0000409, 0xE06D7363 | yes, after the C++ runtime's own two lines with the text (SIGABRT) | 134, 134 |
+| `abort()` | no | 0xC0000409, 0xC0000409 | yes (SIGABRT) | 134, 134 |
+| A heap block freed twice | no | 0xC0000374, 0xC0000374 | yes (the C library aborts) | 134, 134 |
+| A stack overflow, main thread | no | 0xC00000FD, 0xC0000005 | yes, on the handler's own stack | 139, 139 |
+| A stack overflow, another thread | no | 0xC00000FD, 0xC0000005 | no | 139, 139 |
+
+**Reading the frames.** On Windows the program's own frames give module and offset only, such as
+`crash_kinds.exe+0x14b0`. The system's libraries name their frames from their export tables, by the nearest exported
+function below the address, so a name inside a system library can be wrong: one frame of the thread case read
+`ucrtbase.dll+0x2cd30 wcsrchr+0x150`, which lies in the C runtime's thread start, not in `wcsrchr`. The walk itself is
+reliable on x64 without symbols, since every x64 program carries the unwind tables it uses. On Linux the first two
+frames are the handler and the C library's return from the signal, and the third is the faulting place; only the
+shared libraries' exported functions are named. The Linux package strips its programs, while the build folder keeps the
+same build unstripped, which names the program's frames without lines (there is no debug information): `addr2line -f -C
+-e <the unstripped program> 0x2b20` gave `null_write()` for a frame reported as `crash_kinds_stripped(+0x2b20)`. On
+Windows the same build and a disassembler find the function; a map file written at the link would name it without
+changing the program. An offset holds only for the build that reported it, and a function the compiler inlined shows as
+the one it was inlined into.
+
+**Where the reports go.** The engine and the gateway write to the launcher's console or terminal. On Windows the
+launcher ends after a crash, and a console window it opened itself closes with it, so the report stays only when
+`soundcardlab.exe` runs in a console of its own or with its output redirected; on Linux it stays in the terminal, or in
+the file that the README's start line writes to. The recorder writes into its log in the recording folder.
+
+**Faults found this way, open.**
+
+1. A stack overflow on Windows ends with 0xC0000005 instead of 0xC00000FD, and without a report: the filter needs more
+   stack than the overflowed thread has left, and faults itself.
+2. An uncaught C++ exception on Windows ends with 0xE06D7363 instead of 0xC0000409, the code of the C runtime's
+   `terminate()`: the report's filter replaces the C runtime's own instead of passing the exception on to it.
+3. The gateway's reply for a recorder that ended before registering is the last line of its log; with a report in the
+   log, that is the report's last frame rather than "no output (exit code 0xC0000005)".
+4. On Windows `abort()` and heap corruption leave no report: Windows ends the process at once without the
+   unhandled-exception filter. `abort()` raises SIGABRT before that, which a handler could report; heap corruption
+   cannot be reported from inside the process. On Linux an overflow of a thread other than the main one is not reported,
+   since only the main thread has the handler's stack.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme
