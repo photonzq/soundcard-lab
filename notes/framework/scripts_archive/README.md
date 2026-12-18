@@ -1609,3 +1609,4 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | Script | What it did | Status |
 |---|---|---|
 | `device_formats/notes_surface_rates.py` | The paragraph after plan Table 19: the laptop's speakers accept 44.1 to 192 kHz in exclusive mode, its microphone 48 kHz alone, the driver's answer to WASAPI's format query; a measurement across the two needs one rate. Run from the repository root. | Historical |
+| `device_formats/notes_linux_rates.py` | The paragraph after it: the Linux test computer's built-in codec and USB interface offer 192 kHz both ways (`/proc/asound`, no device opened), PipeWire's `clock.allowed-rates` [ 48000 ] holds the shared path at 48 kHz. Run from the repository root. | Historical |

@@ -841,6 +841,13 @@ microphone accepts 48 kHz alone, in shared and in exclusive mode. On this laptop
 needs one rate: the FRA refuses ("Input and output rates differ."), the sweeper refuses, and a reference tone's phase
 in code 97 is refused ("output and input rates differ"). On the built-in devices such measurements run at 48 kHz.
 
+The Linux test computer has no such limit in its hardware. Its built-in codec (Realtek ALC283) gives every analog
+converter, the two outputs and the three inputs, 44.1, 48, 96 and 192 kHz at 16, 20 or 24 bits, and the Topping
+E2x2 gives 44.1, 48, 88.2, 96, 176.4 and 192 kHz in both directions (6 channels, S32_LE), as `/proc/asound` lists them
+(the codec's converters and the interface's stream descriptors, read without opening a device). Its PipeWire runs the
+graph at `clock.rate` 48000 with `clock.allowed-rates` [ 48000 ], so the shared path is 48 kHz both ways there too;
+the exclusive path, which opens the ALSA device itself, reaches 192 kHz for input and output alike.
+
 To see whether positions advance as Eq. (4) assumes, the block log gives for every written packet the position
 residual
 
