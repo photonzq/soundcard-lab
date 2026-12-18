@@ -886,6 +886,13 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
 }
 }
 
+uint64_t fra_pilot_search(uint64_t search, uint64_t pilot, const StreamViews& input) {
+    const uint64_t room = input.ring.capacity - input.hdr->largest_write_frames;
+    const auto extra = static_cast<uint64_t>(std::llround(kFraPilotSearchExtraSeconds * input.hdr->sample_rate));
+    const uint64_t fits = room > pilot ? room - pilot : 0;
+    return std::max(search, std::min(search + extra, fits));
+}
+
 bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t frames, std::vector<float>& out) {
     std::unique_ptr<Generator> g(new (std::nothrow) Generator);
     if (!g) return false;
@@ -910,9 +917,9 @@ bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t 
 }
 
 // With `skip_pilot` (an alignment kept for these streams; framework_plan.md, Section 89) the schedule has no pilot:
-// 0.10 s of silence, then the first step.
+// 0.10 s of silence, then the first step. Otherwise `search` becomes the pilot's search (fra_pilot_search, Section 89.8).
 static const char* prepare_steps(const FraSettings& cfg, Generator& staging, const StreamViews& input,
-                                 const StreamViews& output, uint64_t search, double amplitude, bool skip_pilot,
+                                 const StreamViews& output, uint64_t& search, double amplitude, bool skip_pilot,
                                  StepPlan& plan) {
     const uint32_t fs = staging.sample_rate;
     // any number of points (plan Section 57); refused only if the frequencies stop being distinct or memory runs out
@@ -934,6 +941,7 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     const auto dwell_of = [&cfg](double f) { return fra_step_dwell_s(cfg.dwell_s, f); };
     const double longest_s = dwell_of(min_frequency);
     const uint64_t longest = longest_s * fs < static_cast<double>(input.ring.capacity) ? frames(longest_s) : UINT64_MAX;
+    if (!skip_pilot) search = fra_pilot_search(search, pilot, input);
     if (pilot + search > input.ring.capacity - input.hdr->largest_write_frames ||
         pilot > output.ring.capacity - output.hdr->largest_write_frames)
         return fit("Buffers too short to align.");
@@ -1293,6 +1301,7 @@ const char* fra_align_start(FraRun& run, const FraSettings& cfg, double seconds,
     if (!(seconds >= 0.1 && seconds <= 1e6)) return fit("Align time: at least 0.1 s.");
     const auto frames = [fs](double s) { return static_cast<uint64_t>(std::llround(s * fs)); };
     const uint64_t pilot = frames(seconds), gap = frames(0.10), ramp = frames(0.005);
+    search = fra_pilot_search(search, pilot, input);  // widened, as far as the ring holds it (Section 89.8)
     if (pilot > UINT32_MAX || pilot + search > input.ring.capacity - input.hdr->largest_write_frames ||
         pilot > output.ring.capacity - output.hdr->largest_write_frames)
         return fit("Align time exceeds the buffers.");

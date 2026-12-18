@@ -4510,6 +4510,7 @@ struct FraLoop {
     OutputCounters counters{};
     std::vector<float> line;  // the output's channel 0 from index 0
     double gain = 0.5, noise = 0.0;
+    uint64_t delay = kDelay;  // the path's delay in frames (a longer one for the search's checks, Section 89.8)
     uint64_t state = 0x2545F4914F6CDD1Dull;  // the noise's own generator: the other checks' sequences stay as they were
     FraLoop() {
         gen_init(play, 2, kFs);
@@ -4544,7 +4545,7 @@ struct FraLoop {
             ring_write(&out.v.ring, o.data(), k);
             for (uint32_t f = 0; f < k; ++f) {
                 const uint64_t m = first + f;  // this instant's output index; its input index is m + kAhead
-                const double x = m >= kDelay ? line[m - kDelay] : 0.0;
+                const double x = m >= delay ? line[m - delay] : 0.0;
                 i[2 * f] = static_cast<float>(gain * x + (noise > 0.0 ? noise * gaussian() : 0.0));
                 i[2 * f + 1] = static_cast<float>(x);
             }
@@ -4552,14 +4553,16 @@ struct FraLoop {
             done += k;
         }
     }
-    // Both streams run until the run ends (at most 25 times faster than real time, so that the worker keeps up), then
-    // the run's worker is joined.
+    // Both streams run until the run ends, at most 25 times faster than real time and at most 400000 frames past the
+    // run's start: less than the rings hold, so that no frame the run reads is overwritten however late its worker reads
+    // on a busy computer, and more than any run here needs. Then the run's worker is joined (waited for up to 30 s).
     void drive(FraRun& run) {
-        for (int k = 0; k < 2000 && fra_active(run); ++k) {
+        const uint64_t from = ring_write_count(&out.v.ring);
+        for (int k = 0; k < 2000 && fra_active(run) && ring_write_count(&out.v.ring) - from < 400000; ++k) {
             advance(2400);
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        for (int k = 0; k < 300 && fra_active(run); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        for (int k = 0; k < 3000 && fra_active(run); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         fra_poll(run, q, nullptr);
     }
     // A run (fra_start) on the streams `keys`, driven to its end; *first is the output index of its first frame.
@@ -4746,6 +4749,38 @@ static void check_fra_alignment() {
     check("  its offset (frames)", kept->offset_frames, offset, 0.5);
     check("  its quality (sqrt(b / (1 + b)), scatter 1 / sqrt(144000) = 0.0026)", kept->quality,
           std::sqrt(1e-3 / (1.0 + 1e-3)), 0.008);
+
+    // 7. The pilot's search widened (Section 89.8): the run's search of 0.5 s (kSearch, 24000 frames) plus 1.5 s, 72000
+    // frames, as far as the input ring holds it after the pilot, never below the search.
+    {
+        HeapStream ring19(kFs, uint64_t{1} << 19), ring16(kFs, uint64_t{1} << 16);  // largest write 480 frames
+        check("fra_pilot_search: 0.35 s pilot, ring 2^19: 24000 + 72000 (frames)",
+              static_cast<double>(fra_pilot_search(FraLoop::kSearch, pilot, ring19.v)), 96000.0, 0.0);
+        check("fra_pilot_search: 9 s pilot, ring 2^19: what the ring holds after it, 524288 - 480 - 432000 (frames)",
+              static_cast<double>(fra_pilot_search(FraLoop::kSearch, 432000, ring19.v)), 91808.0, 0.0);
+        check("fra_pilot_search: 0.35 s pilot, ring 2^16: 65536 - 480 - 16800 (frames)",
+              static_cast<double>(fra_pilot_search(FraLoop::kSearch, pilot, ring16.v)), 48256.0, 0.0);
+        check("fra_pilot_search: 1.25 s pilot, ring 2^16: never below the search, 24000 (frames)",
+              static_cast<double>(fra_pilot_search(FraLoop::kSearch, 60000, ring16.v)), 24000.0, 0.0);
+    }
+    {
+        FraLoop far;
+        far.delay = 36000;  // 0.75 s, past the 0.5 s search, inside the widened 2.0 s
+        FraRun run2;
+        uint64_t at = 0;
+        const char* w = far.stepped(run2, cfg, {2, 1, 1, 1}, &at);
+        check("a 0.75 s path: the stepped run completes (1 = yes)",
+              w == nullptr && run2.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+        check("  its offset (frames; kAhead + 36000)", run2.info.offset_frames, 5000.0 + 36000.0, 0.01);
+        check_alignment_table("  the 0.75 s path", run2, 0.5);
+        FraLoop farther;
+        farther.delay = 100800;  // 2.1 s, past 24000 + 72000 frames
+        FraRun run3;
+        w = farther.stepped(run3, cfg, {2, 2, 1, 1}, &at);
+        check("a 2.1 s path, past the widened search: the run started (1 = no refusal)", w == nullptr ? 1.0 : 0.0, 1.0,
+              0.0);
+        check_fra_text("  the run's end", run3.message, "No alignment signal found.");
+    }
 }
 
 // A stepped run whose points dwell differently (framework_plan.md, Section 90, Eq. 335), through the same loop: from
