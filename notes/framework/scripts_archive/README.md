@@ -1658,6 +1658,25 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `fra_saves/render_fra_saves.py` | The FRA page's Measurements panel with Save harm. and Save room shown and hidden, in a headless Edge with a fresh profile against `zoom_render_check`'s stand-in pages (no engine, no gateway). Arguments: the repository root, the output folder. | Looked at, not kept |
 | `fra_saves/readme_fra_saves_section.py` | These rows moved out of the race fixes' table into this section. Run from the repository root. | Historical |
 
+## oneMKL as a build option for the double-precision transforms (`fft_mkl/`, plan Section 94, BUILDING.md "oneMKL instead of FFTW")
+
+| Script | What it did | Status |
+|---|---|---|
+| `fft_mkl/pe_imports.py` | The DLLs that Windows programs and DLLs import, read from their PE import tables (delay-loaded ones too), with no tools needed: oneMKL's runtime DLLs import only KERNEL32.dll. Arguments: the files. | Kept |
+| `fft_mkl/edit_fft_mkl.py` | `engine/src/fft.h` and `fft.cpp`: oneMKL's DFTI as a third double-precision backend (`SCM_MKL`), the sequential layer chosen before the first call, the input copied, the inverse made on first use. Run from the repository root. | Historical |
+| `fft_mkl/edit_cmake_checks_mkl.py` | `ENGINE_MKL` and `GATEWAY_MKL` through `engine/cmake/scm_mkl.cmake`, refused together with FFTW; `fft_checks.cpp`: one plan from four threads at once, oneMKL's one thread. Run from the repository root. | Historical |
+| `fft_mkl/edit_build_scripts_mkl.py` | `build.ps1 -Mkl on|off -MklDir` and `build.sh --mkl on|off --mkl-dir`, FFTW left out with oneMKL, the build-info line with oneMKL's version. Run from the repository root. | Historical |
+| `fft_mkl/fix_build_ps1_arrays.py` | `build.ps1`: the engine's and the gateway's CMake options kept as arrays (a one-element array had become a string, onto which += joined the next options as text, which broke `-Mkl on` and `-Hdf5 off`). Run from the repository root. | Historical |
+| `fft_mkl/fix_build_sh_mode.py` | `build.sh` executable again (mode 100755): the option's first commit had written it as 100644, which the Linux checkout then refused to run. Run from the repository root. | Historical |
+| `fft_mkl/edit_linux_copy_libs.py` | `scm_mkl.cmake` and `build.sh`: on Linux too, oneMKL's libraries copied beside the programs, whose run path had named conda's folder and so loaded its libstdc++ and libgcc_s. Run from the repository root. | Historical |
+| `fft_mkl/edit_linux_link_name.py` | `scm_mkl.cmake`, Linux: the link name `libmkl_rt.so` beside the copied `libmkl_rt.so.2` (by the versioned name CMake passed `-lmkl_rt`, which found nothing). Run from the repository root. | Historical |
+| `fft_mkl/edit_linux_interface_lib.py` | `scm_mkl.cmake`, Linux: `libmkl_intel_lp64.so.2` copied too, which `mkl_rt` loads there as a library of its own. Run from the repository root. | Historical |
+| `fft_mkl/commit_fft_mkl.py` | Commits the option in two steps, `code` and `notes`, each blob from an ordinary read of the file, every file keeping its mode, the index as HEAD's plus this section, through a temporary index. Argument: code or notes. Run from the repository root. | Historical |
+| `fft_mkl/building_mkl.md` | The text of `BUILDING.md`'s "oneMKL instead of FFTW", as inserted. | Plan |
+| `fft_mkl/section94.md` | The text of plan Section 94, as inserted. | Plan |
+| `fft_mkl/notes_fft_mkl.py` | Inserts `building_mkl.md` into `BUILDING.md` with the option rows of its table, and `section94.md` into the plan after Section 93. Run from the repository root. | Historical |
+| `fft_mkl/readme_fft_mkl.py` | This section. Run from the repository root. | Historical |
+
 ## The built-in devices' formats (`device_formats/`, plan Section 16, after Table 19)
 
 | Script | What it did | Status |
