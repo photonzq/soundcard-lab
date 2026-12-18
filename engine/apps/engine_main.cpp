@@ -41,6 +41,9 @@
 
 static std::atomic<int> g_stop{0};
 
+// The reply of an input reopen refused because the render thread still held the old input (race_audit.md, RACE-9).
+static const char* const kOutputBusy = "The output is busy: try again.";
+
 // A command's debug detail for the console: what was requested and what is allowed when it is refused, what was
 // adjusted (clamped to a limit, or replaced by a default) when it is accepted with a change. Appended to a buffer that
 // is printed under the command's own line.
@@ -499,19 +502,50 @@ struct ScopeKeep {
     uint64_t tone_index0, tone_phase0, tone_step;  // the tone's reference the trigger was set with
 };
 
+// Write a tone's reference (step 0: no tone) into the generator trigger and its keep.
+static void take_generator_reference(TriggerConfig* tc, ScopeKeep* keep, uint64_t i0, uint64_t p0, uint64_t st,
+                                     double delta) {
+    tc->ref_index0 = i0;
+    tc->ref_phase0 = p0;
+    tc->ref_step = st;
+    tc->ref_delta = delta;
+    keep->tone_index0 = i0;
+    keep->tone_phase0 = p0;
+    keep->tone_step = st;
+}
+
 // Fill the generator trigger's reference from the tone's published phase. False if the tone does not play.
 static bool fill_generator_reference(GenCommandQueue* q, uint32_t tone, double delta, TriggerConfig* tc,
                                      ScopeKeep* keep) {
     uint64_t i0 = 0, p0 = 0, st = 0;
     const bool playing = q != nullptr && gen_commands_tone_reference(q, tone, &i0, &p0, &st);
-    tc->ref_index0 = i0;
-    tc->ref_phase0 = p0;
-    tc->ref_step = playing ? st : 0;  // 0: no tone, so no trigger (auto mode then shows untriggered traces)
-    tc->ref_delta = delta;
-    keep->tone_index0 = i0;
-    keep->tone_phase0 = p0;
-    keep->tone_step = tc->ref_step;
+    take_generator_reference(tc, keep, i0, p0, playing ? st : 0, delta);  // 0: no tone, so no trigger (auto mode
+                                                                          // then shows untriggered traces)
+    tc->prev_index0 = tc->prev_phase0 = tc->prev_step = 0;  // the grid holds throughout (RACE-8)
+    tc->prev_delta = 0.0;
+    tc->switch_index = 0.0;
     return playing;
+}
+
+// The tone's new grid, from output index i0 (its change, or its stop) on: it reaches the input at i0 + Delta, and the
+// input frames before that still carry the tone as it was, so the grid before the change is kept for them
+// (race_audit.md, RACE-8).
+static void switch_generator_reference(TriggerConfig* tc, ScopeKeep* keep, uint64_t i0, uint64_t p0, uint64_t st,
+                                      double delta) {
+    tc->prev_index0 = tc->ref_index0;
+    tc->prev_phase0 = tc->ref_phase0;
+    tc->prev_step = tc->ref_step;
+    tc->prev_delta = tc->ref_delta;
+    take_generator_reference(tc, keep, i0, p0, st, delta);
+    tc->switch_index = static_cast<double>(i0) + delta;
+}
+
+// Whether a tone's reference (i0, p0, st) lies on the grid the trigger was set with: the same step and the same phase
+// at output index 0. A change of level alone republishes the reference at a new index on the same grid, and must not
+// disturb the trigger (race_audit.md, RACE-2).
+static bool same_grid(const ScopeKeep& k, uint64_t i0, uint64_t p0, uint64_t st) {
+    if (st != k.tone_step) return false;
+    return st == 0 || p0 - st * i0 == k.tone_phase0 - k.tone_step * k.tone_index0;
 }
 
 // The trigger of codes 30 and 83, as both pack it (command_ring.h): iargs[0] the kind (type, slope, condition,
@@ -1137,12 +1171,24 @@ int main(int argc, char** argv) {
         lockin_stream_rate = 0;
     };
     // The pass-through's input (passthrough.h): the input slot's raw and filtered streams, handed to the render thread,
-    // and taken back (after the render thread has finished a block without it) before the input closes.
-    auto pass_detach = [&]() {
+    // and taken back (after the render thread has finished a block without it) before the input closes. The render
+    // thread is waited for at most kPassWaitMs; a block that takes longer means a stalled render thread, which the
+    // console reports, since the stall itself may be the bigger problem (race_audit.md, RACE-9).
+    constexpr uint32_t kPassWaitMs = 1000;
+    // False when the render thread did not let go in time: the old input is then put back, since a block that began
+    // before may still read its rings, and the caller must not close the input.
+    auto pass_detach = [&]() -> bool {
         PassInput* old = nullptr;
         const bool running = rslot >= 0 && render.joinable() && rend.load() < 0;
-        if (pass_swap_input(g_pass, nullptr, running, 1000, &old)) pass_input_free(old);
-        else std::printf("the render thread did not finish a block in time; the pass-through's buffers are kept\n");
+        if (pass_swap_input(g_pass, nullptr, running, kPassWaitMs, &old)) {
+            pass_input_free(old);
+            return true;
+        }
+        PassInput* none = nullptr;
+        pass_swap_input(g_pass, old, false, 0, &none);  // back as it was, at once
+        log_status("the render thread has not finished an output block for %u ms (stalled?) while the pass-through's "
+                   "input was taken back to close the input: the input stays open", kPassWaitMs);
+        return false;
     };
     auto pass_attach = [&]() {
         if (in.slot < 0) return;
@@ -1155,7 +1201,10 @@ int main(int argc, char** argv) {
         }
         PassInput* old = nullptr;
         const bool running = rslot >= 0 && render.joinable() && rend.load() < 0;
-        if (pass_swap_input(g_pass, pin, running, 1000, &old)) pass_input_free(old);
+        if (pass_swap_input(g_pass, pin, running, kPassWaitMs, &old)) pass_input_free(old);
+        else
+            log_status("the render thread has not finished an output block for %u ms (stalled?) while the "
+                       "pass-through took a new input: the previous input's buffers are kept", kPassWaitMs);
     };
     if (in.slot >= 0 && !live_attach()) return 1;
     pass_attach();
@@ -1260,6 +1309,7 @@ int main(int argc, char** argv) {
         const uint64_t requested = urgent->stop_requested.load(std::memory_order_acquire);
         if (requested != seen_stop) {
             seen_stop = requested;
+            if (queue != nullptr) gen_commands_forget_posted(queue);  // the stop ends them all (RACE-4)
             fra_cancel(fra, queue);
             for (int& owner : tone_owner) owner = -1;
             for (int& owner : source_owner) owner = -1;
@@ -1289,8 +1339,11 @@ int main(int argc, char** argv) {
                             size_t elen, uint32_t rate = 0) -> bool {
         fra_cancel(fra, queue);
         if (fra.worker.joinable()) fra.worker.join();
+        if (!pass_detach()) {  // the render thread may still read the old input: nothing is closed (RACE-9)
+            std::snprintf(e, elen, "%s", kOutputBusy);
+            return false;
+        }
         live_detach();
-        pass_detach();
         const bool ok = input_reopen(&in, &host, o, device, sh, pm, held, e, elen, rate);
         if (in.slot >= 0) live_attach();
         pass_attach();
@@ -1843,7 +1896,7 @@ int main(int argc, char** argv) {
                 if (pass_cfg.latency_s > 0.0) pass_configure(g_pass, &pass_cfg);
                 if (live_ready && scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
                     fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
-                    live_set_scope(&live, &scope.s);
+                    live_scope_follow_generator(&live, &scope.s.scope.trigger);  // Stop and Single stay (RACE-2)
                 }
                 if (live_ready && rectrig.k.set && rectrig.k.s.scope.trigger.type == TRIG_GENERATOR) {
                     fill_generator_reference(queue, rectrig.k.tone, delta, &rectrig.k.s.scope.trigger, &rectrig.k);
@@ -2073,9 +2126,11 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
-                r->results[0] = static_cast<double>(queue->slot_playing.load(std::memory_order_relaxed));
+                // with the starts and stops posted but not yet applied (race_audit.md, RACE-4)
+                r->results[0] = static_cast<double>(gen_commands_playing(queue));
                 r->results[1] = static_cast<double>(queue->dropped.load(std::memory_order_relaxed));
                 r->results[2] = static_cast<double>(gf_bank_bits(&gfbank));  // bit f: filter slot f has a filter
+                r->results[3] = static_cast<double>(gen_commands_tones_playing(queue));  // bit t: tone t (RACE-5)
                 reply(r, 0, "status");
                 break;
             case CMD_TABLE_LOAD: {
@@ -2926,7 +2981,8 @@ int main(int argc, char** argv) {
                     reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
                 } else {
                     std::printf("reopening the input: %s\n", err);
-                    fail(r, &status, 6, "reopen failed; input as before");
+                    fail(r, &status, 6,
+                         std::strcmp(err, kOutputBusy) == 0 ? kOutputBusy : "reopen failed; input as before");
                 }
                 break;
             }
@@ -2952,7 +3008,14 @@ int main(int argc, char** argv) {
                     }
                     sysfx_held = true;
                     sysfx_owner = static_cast<int>(r->client);
-                    reopen_input(nullptr, in.share, in.processing, true, err, sizeof(err));
+                    if (!reopen_input(nullptr, in.share, in.processing, true, err, sizeof(err)) &&
+                        std::strcmp(err, kOutputBusy) == 0) {  // nothing reopened: the change is undone (RACE-9)
+                        sysfx_restore(in.ws.id, journal, err, sizeof(err));
+                        sysfx_held = false;
+                        sysfx_owner = -1;
+                        fail(r, &status, 6, kOutputBusy);
+                        break;
+                    }
                     // If the reopened stream still lists effects, the switch did not help on this device: undo it.
                     if (in.ws.share == SHARE_SHARED && in.ws.effects_on != 0) {
                         sysfx_restore(in.ws.id, journal, err, sizeof(err));
@@ -3399,25 +3462,21 @@ int main(int argc, char** argv) {
             }
         }
         if (live_ready) {
-            // The generator trigger follows its tone: when the render thread has published a new reference for it
-            // (a new frequency, or the tone started or stopped), the scope is set again.
-            if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
+            // The generator trigger follows its tone: when the render thread has put the tone on a new grid (a new
+            // frequency or phase, or the tone started or stopped), the new grid is written into the running trigger,
+            // whose settings, Stop and Single stay; a change of level alone leaves the grid, and the trigger, as they
+            // are. A reference that was being written is read again at the next pass (race_audit.md, RACE-2).
+            auto follow_tone = [&](ScopeKeep& k, bool rec) {
                 uint64_t i0 = 0, p0 = 0, st = 0;
-                if (queue == nullptr || !gen_commands_tone_reference(queue, scope.tone, &i0, &p0, &st)) st = 0;
-                if (st != scope.tone_step || (st != 0 && (i0 != scope.tone_index0 || p0 != scope.tone_phase0))) {
-                    fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
-                    live_set_scope(&live, &scope.s);
-                }
-            }
-            if (rectrig.k.set && rectrig.k.s.scope.trigger.type == TRIG_GENERATOR) {  // the recording trigger's too
-                ScopeKeep& k = rectrig.k;
-                uint64_t i0 = 0, p0 = 0, st = 0;
-                if (queue == nullptr || !gen_commands_tone_reference(queue, k.tone, &i0, &p0, &st)) st = 0;
-                if (st != k.tone_step || (st != 0 && (i0 != k.tone_index0 || p0 != k.tone_phase0))) {
-                    fill_generator_reference(queue, k.tone, delta, &k.s.scope.trigger, &k);
-                    live_rec_trigger_reconfigure(&live, &k.s.scope.trigger);
-                }
-            }
+                bool busy = false;
+                if (queue == nullptr || !gen_commands_tone_reference(queue, k.tone, &i0, &p0, &st, &busy)) st = 0;
+                if (busy || same_grid(k, i0, p0, st)) return;
+                switch_generator_reference(&k.s.scope.trigger, &k, i0, p0, st, delta);  // from i0 + Delta (RACE-8)
+                if (rec) live_rec_trigger_reconfigure(&live, &k.s.scope.trigger);  // the recording trigger's too
+                else live_scope_follow_generator(&live, &k.s.scope.trigger);
+            };
+            if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) follow_tone(scope, false);
+            if (rectrig.k.set && rectrig.k.s.scope.trigger.type == TRIG_GENERATOR) follow_tone(rectrig.k, true);
             if (live.lockin_on) {
                 for (uint32_t j = 0; j < kMaxDemods; ++j) {
                     LockinKeep* kp = &lockin_keep[j];
@@ -3609,9 +3668,11 @@ int main(int argc, char** argv) {
     if (fra.worker.joinable()) fra.worker.join();
     if (live_ready) live_free(&live);
     live_ready = false;
-    pass_detach();
-    input_close(&in, &host);
+    // a render thread that still holds the pass-through's input ends first: render_close waits for it (RACE-9)
+    const bool pass_free = pass_detach();
+    if (pass_free) input_close(&in, &host);
     render_close();
+    if (!pass_free) input_close(&in, &host);
     for (PlaybackView* v : play_views) {  // no render thread reads them any more
         shm_close(&v->map);
         delete v;

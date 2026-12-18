@@ -154,6 +154,12 @@ struct GenCommandQueue {
     std::atomic<uint32_t> dropped;        // source changes dropped because the generator was full
     std::atomic<uint64_t> dropped_by_stop;  // starts dropped because a Stop overtook them (RACE-3; render thread)
     uint64_t post_stop;                   // command thread only: the stamp gen_commands_post gives (stop_gen)
+    // Command thread only: each source number's last start (true) or stop posted, and the head just after it; the
+    // render thread has applied it once tail reaches that head (gen_commands_playing; race_audit.md, RACE-4).
+    uint64_t posted_at[kMaxSourceSlots];
+    bool posted_on[kMaxSourceSlots];
+    uint64_t posted_tone_at[kMaxTones];  // the same for each tone (gen_commands_tones_playing; RACE-5)
+    bool posted_tone_on[kMaxTones];
     std::atomic<uint64_t> fra_ticket;      // release-publishes fra_start for this job
     std::atomic<uint64_t> fra_start;       // exact render index, or UINT64_MAX if the source was refused
     ToneReference tone_ref[kMaxTones];
@@ -172,6 +178,16 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames);
 // Command thread, when it takes a command: the stamp of the changes it posts from now on is the stop the render
 // thread has applied (GenCommand::stop_gen; race_audit.md, RACE-3).
 void gen_commands_accept(GenCommandQueue* q);
+// Command thread: the source numbers that play (bit k), as the render thread reports them, with the starts and stops
+// posted but not yet applied counted as done; a client polling right after a start then does not see the source
+// ended (code 43; race_audit.md, RACE-4).
+uint32_t gen_commands_playing(const GenCommandQueue* q);
+// Command thread: the tones that play (bit t), from their phase references, with the tone starts and stops posted
+// but not yet applied counted as done (code 43's results[3], so that a client can follow the engine after a command
+// that got no answer in time; race_audit.md, RACE-5).
+uint32_t gen_commands_tones_playing(GenCommandQueue* q);
+// Command thread, at an urgent stop: the posted starts and stops no longer count (the stop ends every source).
+void gen_commands_forget_posted(GenCommandQueue* q);
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c);
 
 // Render thread, at the first index of a block, before gen_render: apply every queued change at `index`.
@@ -192,7 +208,9 @@ void gen_source_release(Source* s);
 uint32_t gen_commands_reclaim(GenCommandQueue* q);
 
 // Command thread: tone t's phase reference; false if the tone does not play.
-bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step);
+// *busy (if given) is set when the reference was being written at every try: false is then not "silent" (RACE-2).
+bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step,
+                                 bool* busy = nullptr);
 
 // Command thread: source slot k's phase reference; false if the slot is empty or its source keeps no phase.
 bool gen_commands_source_reference(GenCommandQueue* q, uint32_t k, uint64_t* index0, uint64_t* phase0, uint64_t* step);

@@ -270,8 +270,8 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 44 | `PASS_SET` | none | the pass-through's margin, latency and gain limit (Section 23.2) | none | Sets the pass-through and measures its offset again |
 | 45 | `PASS_STATUS` | 0 or 1 | none | the state, the offset, the latency, the missing frames; the least offset, the headroom and the drift (Section 23.2) | Reads the pass-through's status |
 | 46 | `TABLE_LOAD` | source number 0 to 7 | `iargs[0]` length in samples (2 or more, inside its 32 bits), `iargs[1]` load number ($> 0$), `text` shared-memory mapping name (`ArbTableShmHeader` + `length` float32 samples; Section 12) | `results[0]`: load number, `results[1]`: sample count | Copies a finite float32 waveform table into the command thread's staging buffer for source slot `target` |
-| 43 | `SOURCE_STATUS` | none | none | `results[0]`: bit $k$ set while source number $k$ plays, `results[1]`: source changes dropped because the generator was full | The command path's query, so that a client sees a sweep played once end by itself |
-| 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). It also reopens an input whose device was lost or whose stream failed (Section 8.12), on the lost endpoint unless `text` names another, and opens an input when none is open, on the endpoint named or the default (answering as a reopen, or "open failed; no input"). Leaving an endpoint whose enhancements the engine switched off puts them back first |
+| 43 | `SOURCE_STATUS` | none | none | `results[0]`: bit $k$ set while source number $k$ plays, a start or stop of it that the engine has posted but the render thread not yet applied counted as done (race_audit.md, RACE-4), `results[1]`: source changes dropped because the generator was full, `results[3]`: bit $t$ set while tone $t$ plays, counted the same way (race_audit.md, RACE-5) | The command path's query, so that a client sees a sweep played once end by itself, and, after a command that got no answer in time, what came of it: the engine answers it only after carrying out every earlier command, and the gateway then sets the tones and sources whose last command got no answer as the engine has them |
+| 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). If the render thread does not finish an output block within 1 s while the engine takes the pass-through's input back, the input is left open as it was and the command is refused with "The output is busy: try again." (`result_code` 6); the engine's console reports the stalled render thread (race_audit.md, RACE-9). It also reopens an input whose device was lost or whose stream failed (Section 8.12), on the lost endpoint unless `text` names another, and opens an input when none is open, on the endpoint named or the default (answering as a reopen, or "open failed; no input"). Leaving an endpoint whose enhancements the engine switched off puts them back first |
 | 61 | `SYSFX_DISABLE` | none (the engine's input) | `iargs[0]` = 1: the user agreed to this change (Section 17.3) | `results[0]`: the endpoint's value afterwards (1 disabled, 0 enabled, $-1$ not set) | Switches the device's enhancements off and reopens the input; puts them back at once if the reopened stream still lists an effect (`result_code` 9). Refused without consent (7) or when the write is refused (8) |
 | 62 | `SYSFX_RESTORE` | none (the engine's input) | none | `results[0]`: as for 61 | Puts the device's enhancements back as they were and reopens the input |
 | 63 | `DEVICES_REFRESH` | none | none | `results[0]`: endpoints listed | Lists the active endpoints again into the device list (Section 17.6), for example after a device was plugged in |
@@ -303,9 +303,14 @@ the peak amplitude, the rms value of a noise and the value of DC alike, and to e
 (`--ramp-ms`), and a negative ramp means none: the gateway sends −1 when the page asks for a ramp of 0 ms. White noise (kind 3) is an addition of the command path to the kinds of Section 12.
 
 **Codes 30 to 38 in detail.** Code 30 with an auto time-out of 0 (`args[5]`) takes 0.25 s. The generator trigger
-reads the tone's phase reference, which the render thread publishes after every change of the tone, and the engine
-sets the scope again whenever that reference changes (a new frequency, or the tone started or stopped) and when code
-35 gives a new $\Delta$; a tone that does not play gives no triggers, and the reply of code 30 says so. Code 33's
+reads the tone's phase reference, which the render thread publishes after every change of the tone. The engine
+follows the tone's grid, its step and its phase at output index 0, not each reference: a change of level alone
+republishes the reference on the same grid and changes nothing, while a new frequency or phase, the tone starting
+or stopping, or a new $\Delta$ from code 35 writes the new grid into the running trigger. The scope's settings, a
+Stop, Single's held trace and the triggers waiting stay; only the average starts again (race_audit.md, RACE-2). A
+tone's new grid holds from the input index its change reaches, the change's output index plus $\Delta$: the input
+before it still carries the tone as it was and keeps the old grid's triggers, or none when the tone had not played
+(RACE-8). A tone that does not play gives no triggers, and the reply of code 30 says so. Code 33's
 `args[1]` is the shortest time between two published spectra. Codes 37 and 38 act on the spectrum last set, so a
 client sends code 37 again after each code 33.
 
@@ -3253,9 +3258,10 @@ when no frequency meets the limits.
 2nd to the 4th harmonic against frequency from `fra_harmonics`, in dBc, as for the stepped sine, whose plot draws the
 same four (the 5th is in the THD); the cursor readout gives them at the harmonics' frequency nearest to the cursor, and
 a line under the plot's title gives the message. The 2nd harmonic's noise floor is drawn dashed in the secondary
-text's grey, keyed "noise", and the readout gives it last. Its own Save CSV writes `frequency_hz`, `thd_dbc`,
-`hd2_dbc` to `hd5_dbc`, `thd_noise_dbc` and `hd2_noise_dbc` to `hd5_noise_dbc` (empty where not read), since these
-frequencies are not the gated response's. The impulse
+text's grey, keyed "noise", and the readout gives it last. **Save harm.**, in the Measurements panel after Save
+norm. and shown only while the measurement picked last has them, writes `fra-N-harmonics.csv` with `frequency_hz`,
+`thd_dbc`, `hd2_dbc` to `hd5_dbc`, `thd_noise_dbc` and `hd2_noise_dbc` to `hd5_noise_dbc` (empty where not read), a
+file of its own since these frequencies are not the gated response's. The impulse
 plot marks each harmonic's place, $t_1$ plus `offset_ms`, with a dashed line labelled by its order where it lies in the
 view. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
 
@@ -3304,8 +3310,9 @@ when present), and is replayed in the same order to a new subscriber:
 **The page.** With the impulse method, the FRA page's foldable **Room acoustics** panel (`#fra-room-panel`) shows the
 per-band ISO 3382 parameter table (clicking a row or changing the band list selects its band), a plot of the selected
 band's Schroeder decay curve against time with a dashed marker at Lundeby's crossing and a cursor readout, the panel's
-message/window line, and its own **Save CSV** (`fra-N-room.csv`, N the measurement's number in the history, Section
-30.6; one row per band). In stepped mode the panel is
+message/window line. **Save room**, in the Measurements panel after Save harm. and shown only while the
+measurement picked last has room parameters, writes `fra-N-room.csv` (N the measurement's number in the history,
+Section 30.6; one row per band). In stepped mode the panel is
 hidden. The parameters are ratios of energies and do not change with physical units.
 
 **Checks.** `gateway/checks/room_acoustics_check.cpp`: exponential decay without noise, over a $-60$ dB noise floor
@@ -7085,7 +7092,11 @@ The measurement picked last is the latest picked that is still shown; with none 
 disabled. The buttons act on it: `#fra-hist-del` (Delete) removes it for good; `#fra-hist-ref` (Ref) marks it as the
 reference, or unmarks it; `#fra-hist-norm` (1k Norm) switches it between normalized at 1 kHz and as measured (below),
 pressed while it is shown normalized; `#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.),
-enabled while a reference is marked and another measurement is picked last, saves it relative to the reference. While a
+enabled while a reference is marked and another measurement is picked last, saves it relative to the reference;
+`#fra-dist-csv` (Save harm.) and `#fra-room-csv` (Save room) save a synchronised sweep's harmonics and its room
+parameters, which lie on grids of their own (1/24 octave apart; per band) and so go to files of their own (Sections
+13.3 and 13.4). The user chose the buttons together in this row, the files apart; the two are shown only while the
+measurement picked last has what they save, and they stay last in the row, so that no other button moves. While a
 measurement is marked Ref, the magnitude, the phase and the group delay are drawn relative to it, the magnitude in dB re
 Ref or, with `#fra-mag-scale` on `lin`, as × Ref; `#fra-hist-ref` again on the reference unmarks it (framework_plan.md,
 Section 51.7). `#fra-history-note` counts the measurements and the shown ones. While a reference is marked and a

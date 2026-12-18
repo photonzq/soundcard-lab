@@ -244,6 +244,7 @@ void engine_command(EngineLink* e, uint32_t code, uint32_t target, const double*
             return;
         }
         if (mono_seconds() - t0 > timeout_s) {
+            out->result_code = kCmdNoAnswer;  // sent: it may still run (RACE-5)
             std::snprintf(out->reply, sizeof(out->reply), "no answer from the engine");
             return;
         }

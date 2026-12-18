@@ -1664,6 +1664,52 @@ static void check_layout() {
     check("block count on its own 64-byte line", offsetof(StreamHeader, block_count) % 64, 0, 0);
 }
 
+// The generator trigger's new reference written into the running scope (race_audit.md, RACE-2): Stop and Single's held
+// trace stay, the detector takes the new grid.
+static void check_generator_follow() {
+    std::printf("RACE-2: the generator trigger's new grid keeps the scope's Stop and Single\n");
+    TestStream t;
+    test_stream(&t, 1 << 17, 2, 480, 1024);
+    ResultSlotRequest req[kLiveSlots];
+    live_slot_requests(0, 2, 1000, 8192, req);
+    const uint64_t bytes = results_layout_bytes(req, kLiveSlots);
+    Block mem = block_alloc(bytes);
+    results_init(mem.p, bytes, req, kLiveSlots, 1234);
+    Live L;
+    check("RACE-2: live processor set up", live_init(&L, &t.v, mem.p, 0, 1, 48000, 8192), 1, 0);
+    LiveScopeSettings ss;
+    std::memset(&ss, 0, sizeof(ss));
+    ss.scope.trigger.type = TRIG_GENERATOR;
+    ss.scope.trigger.ref_step = 0x0555555555555555ull;  // 1 kHz at 48 kHz (2^64 / 48)
+    ss.scope.mode = TRIG_SINGLE;
+    ss.scope.span = 480;
+    ss.scope.pre_frames = 120;
+    ss.scope.auto_timeout = 4800;
+    ss.max_points = 1000;
+    check("RACE-2: a Single scope on the generator trigger set", live_set_scope(&L, &ss), 1, 0);
+    L.scope.stopped = true;  // Single has taken its trace
+    TriggerConfig moved = ss.scope.trigger;
+    moved.ref_step = 0x02AAAAAAAAAAAAAAull;  // 500 Hz
+    moved.ref_index0 = 4800;
+    moved.ref_phase0 = 123;
+    moved.ref_delta = 37.5;
+    live_scope_follow_generator(&L, &moved);
+    check("RACE-2: Single's held trace stays (stopped)", L.scope.stopped ? 1 : 0, 1, 0);
+    check("RACE-2: the scope stays on", L.scope_on ? 1 : 0, 1, 0);
+    check("RACE-2: the detector, the scope's settings and the kept settings take the new grid",
+          L.scope.det.cfg.ref_step == moved.ref_step && L.scope.cfg.trigger.ref_index0 == 4800 &&
+                  L.scope_set.scope.trigger.ref_delta == 37.5 && L.scope.det.cfg.ref_phase0 == 123
+              ? 1
+              : 0,
+          1, 0);
+    live_scope_off(&L);
+    live_scope_follow_generator(&L, &ss.scope.trigger);
+    check("RACE-2: a stopped scope stays stopped", L.scope_on ? 1 : 0, 0, 0);
+    live_free(&L);
+    block_free(&mem);
+    block_free(&t.mem);
+}
+
 int main() {
     std::printf("checks of the engine core\n");
     check_layout();
@@ -1685,6 +1731,7 @@ int main() {
     check_output_counter_reset();
     check_live();
     check_live_persist();
+    check_generator_follow();
     check_live_xy_persist();
     check_oscillator();
     check_sysfx_journal();

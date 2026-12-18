@@ -28,6 +28,10 @@ struct CmdResult {
 };
 
 inline bool cmd_ok(const CmdResult* r) { return r->status == CS_DONE && r->result_code == 0; }
+// The record was sent but its answer did not come in time (status -1 with this result code): the engine still
+// carries the command out when it reaches it (race_audit.md, RACE-5).
+constexpr int kCmdNoAnswer = -2;
+inline bool cmd_no_answer(const CmdResult* r) { return r->status == -1 && r->result_code == kCmdNoAnswer; }
 
 struct EngineLink {
     SharedMapping dir, ctl, cmd;

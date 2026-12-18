@@ -702,6 +702,47 @@ static void check_trigger() {
     check("generator trigger: triggers in 480 frames of a 1 kHz tone", k, 10, 0);
     check("generator trigger: at n_out + Delta (largest error, frames)", worst, 0.0, 1e-6);
 
+    // RACE-8: the tone moved from 500 Hz to 1 kHz at output index 4800; with Delta = 123.25 the change reaches the input at
+    // 4923.25. Before it the triggers lie on the old grid (500 Hz from index 0, every 96 frames from 123.25), from it on
+    // the new one (1 kHz from 4800, every 48 frames from 4923.25), which here starts where the old one's 50th falls.
+    std::memset(&tc, 0, sizeof(tc));
+    tc.type = TRIG_GENERATOR;
+    tc.prev_index0 = 0;
+    tc.prev_phase0 = 0;
+    tc.prev_step = nco_step(500.0, kFs);
+    tc.prev_delta = 123.25;
+    tc.ref_index0 = 4800;
+    tc.ref_phase0 = 0;
+    tc.ref_step = nco_step(1000.0, kFs);
+    tc.ref_delta = 123.25;
+    tc.switch_index = 4923.25;
+    trig_init(&d, &tc);
+    k = trig_scan(&d, nullptr, 1, 4600, 480, t.data(), 100);
+    double worst_before = 0.0, worst_after = 0.0;
+    uint32_t before = 0;
+    for (uint32_t i = 0; i < k; ++i) {
+        if (t[i] < 4923.25) {
+            ++before;
+            worst_before = std::max(worst_before, std::fabs(t[i] - (123.25 + 96.0 * std::round((t[i] - 123.25) / 96.0))));
+        } else {
+            worst_after = std::max(worst_after, std::fabs(t[i] - (4923.25 + 48.0 * std::round((t[i] - 4923.25) / 48.0))));
+        }
+    }
+    check("RACE-8: before the switch, the old grid's triggers (3 of 500 Hz in 4600 .. 4923.25)", before, 3, 0);
+    check("RACE-8: ... on the old grid (largest error, frames)", worst_before, 0.0, 1e-6);
+    check("RACE-8: from the switch, the new grid's (4923.25 .. 5080: 4)", k - before, 4, 0);
+    check("RACE-8: ... on the new grid (largest error, frames)", worst_after, 0.0, 1e-6);
+    tc.prev_step = 0;  // the tone started at 4800: no trigger before the switch
+    trig_init(&d, &tc);
+    k = trig_scan(&d, nullptr, 1, 4600, 480, t.data(), 100);
+    check("RACE-8: a tone just started: the first trigger at the switch", k > 0 ? t[0] : -1.0, 4923.25, 1e-9);
+    tc.prev_step = nco_step(500.0, kFs);  // the tone stopped at 4800: the old grid's triggers, then none
+    tc.ref_step = 0;
+    trig_init(&d, &tc);
+    k = trig_scan(&d, nullptr, 1, 4600, 960, t.data(), 100);
+    check("RACE-8: a tone stopped: only the old grid's 3 triggers before the switch", k, 3, 0);
+    check("RACE-8: ... the last before the switch", k > 0 ? t[k - 1] : -1.0, 123.25 + 96.0 * 49, 1e-6);
+
     // Scope modes on the clean sine, fed in blocks of 480 frames. Normal mode with one trigger at a time (the
     // persistence off) takes the first trigger of a block and passes over the others that come while it waits, one
     // trace per block; with every trace (the persistence on) it takes every trigger whose trace does not overlap the one

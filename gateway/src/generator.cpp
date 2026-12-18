@@ -48,6 +48,14 @@ static const double kDegToRad = 3.141592653589793 / 180.0;  // Python's math.rad
 
 static GenTone g_tone;
 static GenTone g_tones[3];
+// RACE-5: the tones (bit 0: tone 1) and sources whose last command got no answer in time; the engine carries such a
+// command out when it reaches it, so they stay in doubt until the next answered status (follow_engine), or until an
+// answered command settles them
+static uint32_t g_unsure_tones = 0, g_unsure_sources = 0;
+static void note_answer(uint32_t* unsure, uint32_t bit, const CmdResult& r) {
+    if (cmd_no_answer(&r)) *unsure |= 1u << bit;
+    else if (r.status != -1) *unsure &= ~(1u << bit);
+}
 static GenSource g_sources[kGenSourceSlots];
 // File playback (plan Section 48.2): the player of each group of rows that play together, by its leading row's slot,
 // with the rows it was started with and their files and channels (a change of these restarts it where it is).
@@ -352,6 +360,7 @@ static void pass_from(yyjson_val* o, GenPass* p) {
 }
 
 void gen_init() {
+    g_unsure_tones = g_unsure_sources = 0;
     tone_from(state_default("tone"), &g_tone, 1000.0);
     yyjson_val* tl = state_default("tones");
     for (int k = 0; k < 3; ++k) {
@@ -618,6 +627,7 @@ static void tone_send(GenTone& t, uint32_t target, bool on, const std::string& l
         return;
     }
     output_command_sent();
+    note_answer(&g_unsure_tones, target, r);
     if (cmd_ok(&r)) {
         t.on = on;
         t.applied_dbfs = on && r.results[1] > 0 ? 20.0 * std::log10(r.results[1]) : NAN;
@@ -898,6 +908,7 @@ static bool stream_start(int lead, double start_s, std::string* why) {
     a.iargs[1] = all;
     CmdResult r = gw_cmd_v(CMD_SOURCE_SET, static_cast<uint32_t>(lead), a.args, a.iargs, "", 2.0);
     output_command_sent();
+    note_answer(&g_unsure_sources, static_cast<uint32_t>(lead), r);
     if (!cmd_ok(&r)) {
         *why = gw_said(r);
         return false;
@@ -1147,6 +1158,7 @@ void gen_source_message(const Msg* m) {
     if (onv != nullptr && yyjson_is_bool(onv) && !yyjson_get_bool(onv)) {
         CmdResult r = gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k));
         output_command_sent();
+        note_answer(&g_unsure_sources, static_cast<uint32_t>(k), r);
         if (cmd_ok(&r)) {
             s.on = false;
             s.applied_db = NAN;
@@ -1224,6 +1236,7 @@ void gen_source_message(const Msg* m) {
         }
         GenCommandArgs a = gen_source_command(s);
         CmdResult r = gw_cmd_v(CMD_SOURCE_SET, static_cast<uint32_t>(k), a.args, a.iargs, a.text.c_str(), 2.0);
+        note_answer(&g_unsure_sources, static_cast<uint32_t>(k), r);
         if (cmd_ok(&r)) {
             s.on = true;
             double amp = r.results[1];
@@ -1435,6 +1448,48 @@ static void pass_message(const Msg* m) {
     G->state_dirty = true;
 }
 
+// The tones and sources in doubt (note_answer, above) are set as the engine has them: the engine answers a status
+// (code 43) only after carrying out every earlier command, so the next answered status says what came of a command
+// that got no answer in time (race_audit.md, RACE-5).
+static const char* const kLateOn = "on: the engine started it after the page had stopped waiting";
+static const char* const kLateOff = "off: the engine switched it off after the page had stopped waiting";
+
+static void follow_engine(int64_t playing, uint32_t tones) {
+    for (uint32_t t = 0; t < 4; ++t) {
+        if (!(g_unsure_tones >> t & 1u)) continue;
+        g_unsure_tones &= ~(1u << t);
+        if (t == 0 && g_hooks.sweep_uses_tone0 && g_hooks.sweep_uses_tone0()) continue;  // the sweep's tone now
+        GenTone& tn = t == 0 ? g_tone : g_tones[t - 1];
+        const bool on = (tones >> t & 1u) != 0;
+        if (tn.on == on) continue;
+        tn.on = on;
+        if (!on) tn.applied_dbfs = NAN;
+        tn.message = on ? kLateOn : kLateOff;
+        gw_log("tone %u %s: its command got no answer in time, and the engine carried it out later", t + 1,
+               on ? "on" : "off");
+        G->state_dirty = true;
+    }
+    for (int k = 0; k < kGenSourceSlots; ++k) {
+        if (!(g_unsure_sources >> k & 1u)) continue;
+        g_unsure_sources &= ~(1u << k);
+        GenSource& s = g_sources[k];
+        const bool on = (playing >> k & 1) != 0;
+        if (s.on == on) continue;
+        if (on && s.kind == "stream" && !g_runs[k].player) {  // a file started late, with nothing feeding it
+            gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k));
+            g_sources[k].message = "stopped: the engine started the file after the page had stopped waiting, with "
+                                   "nothing feeding it";
+        } else {
+            s.on = on;
+            if (!on) s.applied_db = NAN;
+            s.message = on ? kLateOn : kLateOff;
+        }
+        gw_log("source %d %s: its command got no answer in time, and the engine carried it out later", k + 1,
+               on ? "on" : "off");
+        G->state_dirty = true;
+    }
+}
+
 // Which sources play (code 43): a source switched on that no longer plays has ended (a sweep played once); the status
 // also carries the slots with a filter (Section 25.3).
 static void poll_sources() {
@@ -1446,6 +1501,7 @@ static void poll_sources() {
         genfilter_set_bits(true, bits);
         G->state_dirty = true;
     }
+    follow_engine(playing, static_cast<uint32_t>(trunc64(r.results[3])));  // after a command without an answer
     if (playing != g_source_playing) {
         g_source_playing = playing;
         for (int k = 0; k < kGenSourceSlots; ++k) {
@@ -1762,6 +1818,7 @@ void gen_check() { genfilter_check(); }
 // The generator's part of _disconnect: nothing plays any more (the filters are kept, genfilter_engine_lost).
 void gen_engine_lost() {
     outputs_off(true);
+    g_unsure_tones = g_unsure_sources = 0;  // nothing plays
     for (GenSource& s : g_sources) {
         s.table_load_id = 0;
         s.table_engine_pid = 0;
@@ -1783,11 +1840,12 @@ void gen_shutdown() {
     if (G->engine && g_sysfx_by_us)
         gw_cmd(CMD_SYSFX_RESTORE, 0, {}, {}, "", 5.0);  // else the engine restores it when this client's heartbeat stops
     if (!G->engine) return;
-    if (g_tone.on) gw_cmd(CMD_TONE_OFF, 0);
+    // with those in doubt (RACE-5): a start that got no answer may have been carried out
+    if (g_tone.on || (g_unsure_tones & 1u)) gw_cmd(CMD_TONE_OFF, 0);
     for (int k = 0; k < 3; ++k)
-        if (g_tones[k].on) gw_cmd(CMD_TONE_OFF, static_cast<uint32_t>(k + 1));
+        if (g_tones[k].on || (g_unsure_tones >> (k + 1) & 1u)) gw_cmd(CMD_TONE_OFF, static_cast<uint32_t>(k + 1));
     for (int k = 0; k < kGenSourceSlots; ++k)
-        if (g_sources[k].on) gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k));
+        if (g_sources[k].on || (g_unsure_sources >> k & 1u)) gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k));
     for (int k = 0; k < kGenSourceSlots; ++k) stream_forget(k, "stopped");
     for (const auto& u : g_uploads) path_unlink(u.second.path);  // the files the pages sent for playback
     g_uploads.clear();
@@ -2290,6 +2348,7 @@ int table_load(const TableReq& rq, std::string* error, std::string* reply) {
         } else if (s.on) {
             GenCommandArgs a = gen_source_command(s);
             CmdResult r = gw_cmd_v(CMD_SOURCE_SET, static_cast<uint32_t>(slot), a.args, a.iargs, a.text.c_str(), 2.0);
+            note_answer(&g_unsure_sources, static_cast<uint32_t>(slot), r);
             if (cmd_ok(&r)) {
                 double amp = r.results[1];
                 s.applied_db = amp > 0 ? 20.0 * std::log10(amp) : NAN;

@@ -832,6 +832,22 @@ channels at 48 kHz in exclusive mode, so the runs use that format.
 | Event-driven exclusive at the minimum period | buffer of 96 frames (2 ms) |
 | Timer-driven exclusive buffer granted | 2005 ms when 2000 ms is requested |
 
+The laptop's speakers ("Surface Omnisonic Speakers") accept more. In exclusive mode they take 1 or 2 channels, as
+int16, int24 or int24-in-32, at 44.1, 48, 88.2, 96, 176.4 and 192 kHz, six of the eight rates the device lister tries
+(44.1 kHz to 384 kHz); their shared-mode mix format is 48 kHz, 2 channels, 32-bit float. Of the same eight rates the
+microphone accepts 48 kHz alone, in shared and in exclusive mode. On this laptop the output can therefore run at
+192 kHz while the input cannot leave 48 kHz: the limit is the driver's answer to WASAPI's format query
+(`IsFormatSupported`), which the engine asks and follows, not a choice of the engine's. A measurement across the two
+needs one rate: the FRA refuses ("Input and output rates differ."), the sweeper refuses, and a reference tone's phase
+in code 97 is refused ("output and input rates differ"). On the built-in devices such measurements run at 48 kHz.
+
+The Linux test computer has no such limit in its hardware. Its built-in codec (Realtek ALC283) gives every analog
+converter, the two outputs and the three inputs, 44.1, 48, 96 and 192 kHz at 16, 20 or 24 bits, and the Topping
+E2x2 gives 44.1, 48, 88.2, 96, 176.4 and 192 kHz in both directions (6 channels, S32_LE), as `/proc/asound` lists them
+(the codec's converters and the interface's stream descriptors, read without opening a device). Its PipeWire runs the
+graph at `clock.rate` 48000 with `clock.allowed-rates` [ 48000 ], so the shared path is 48 kHz both ways there too;
+the exclusive path, which opens the ALSA device itself, reaches 192 kHz for input and output alike.
+
 To see whether positions advance as Eq. (4) assumes, the block log gives for every written packet the position
 residual
 
@@ -18185,3 +18201,65 @@ The questions are numbered in the order they are asked.
       in its information tip. A single-cylinder four-stroke engine needs $k$ = 0.5.
     - *Baudline's two settings*, the cycle type (two- or four-stroke) and the cylinders.
     - *Both*: a kind (events per revolution, two-stroke engine, four-stroke engine) and its count.
+
+### 93.9 The user's answers settle the Note reading and three new units of the frequency readings
+
+The user answered the twelve questions of Section 93.8 and six more that followed from them: how a Note panel picks
+its frequency, what a panel set to cents shows, the side lines' layout, the gate a new panel starts with, notes above
+G9, and the reference's range.
+
+**The Note reading** is a reading of its own in the Meters page's list, beside the Peak frequency and the Frequency
+(crossings), and no Note panel is open at first.
+
+- *Its frequency* is the Peak frequency or the Frequency (crossings), chosen by a Source setting behind the panel's
+  gear (the panel's existing settings), the Peak frequency first. Its reference and its gate are set there too.
+- *Its reference* is A4, 440 Hz for a new panel, and any positive value is accepted. The note follows scientific
+  pitch notation: Eq. (346) with the panel's $f_\mathrm{ref}$, then Eq. (347). The page and the gateway both take the
+  nearest semitone as $N = \lfloor n + 1/2 \rfloor$, so $c$ runs from $-50$ up to, but not including, $+50$, and a
+  tone exactly 50 cents above a note names the note above.
+- *Its units* are Note and Cents. With Note, the trend and the log keep the MIDI number $m$ of Eq. (347), an integer;
+  with Cents they keep $c$. The panel looks the same with either. The numbering continues past 127 (G9, 12 544 Hz):
+  20 kHz gives $69 + 12 \log_2 (20\,000/440) = 135.08$, so $m = 135$, D♯10. It continues below 0 by the same rule.
+- *Its names* are the sharps throughout, counted from C: C, C♯, D, D♯, E, F, F♯, G, G♯, A, A♯ and B. The note is
+  drawn with the music signs and the octave as a subscript, by a CSS class of the Note panel's own.
+- *Its side lines* stand on the right of the note, one above the other: the note's correct frequency $f_N$ of
+  Eq. (352), with 2 decimals; the offset in cents, with the panel's Digits, 1 by default; and the offset in hertz,
+  $f - f_N$, in smaller type.
+
+$$
+f_N = f_\mathrm{ref}\,2^{N/12}. \tag{352}
+$$
+
+For example, a tone of 463.00 Hz against $f_\mathrm{ref}$ = 440 Hz gives
+$n = 12 \log_2 (463.00/440) = 0.8821$, $N = \lfloor 0.8821 + 0.5 \rfloor = 1$ and
+$c = 100\,(0.8821 - 1) = -11.79$ cents. Eq. (347) gives $m = 70$, name[$70 \bmod 12$] = name[10] = A♯ and octave
+$\lfloor 70/12 \rfloor - 1 = 4$: A♯4. Eq. (352) gives $f_N = 440 \times 2^{1/12} = 466.16$ Hz, so the side lines
+read 466.16 Hz, $-11.8$ ¢ and $463.00 - 466.16 = -3.16$ Hz.
+
+- *A level gate*, behind the gear, is a level of the fundamental in dBFS, $-60$ dBFS for a new panel. It is compared
+  with the spectrum's fundamental level (`level_dbfs`) on the panel's channel. Below it, or with no level, the panel
+  shows a dash, and the trend and the log keep nothing. The harmonic limit of Eq. (349) blanks nothing; the Note
+  panel's information tip states it.
+- *The trend's axis* for a Note trace has whole-number ticks labelled with the note names. A Cents trace has numbers.
+- *The log's unit column* names the reference: `MIDI (A4=440 Hz)` and `cents (A4=440 Hz)`.
+
+**Periodicity and RPM** are units of the Peak frequency and the Frequency (crossings), after Hz, which stays the
+first:
+
+- *samples*, the periodicity $P$ of Eq. (350), with $f_s$ the input stream's rate;
+- *s*, the period $T = 1/f$, shown with an SI prefix: 440 Hz gives $T = 1/440 = 2.273$ ms;
+- *RPM*, Eq. (351), with the kind and the count behind the panel's gear. The kind is Events per revolution,
+  Two-stroke engine or Four-stroke engine, and $k$ follows from the count $n$ by Eq. (353):
+
+$$
+k =
+\begin{cases}
+n & \text{for } n \text{ events per revolution, or a two-stroke engine of } n \text{ cylinders,} \\
+n/2 & \text{for a four-stroke engine of } n \text{ cylinders.}
+\end{cases}
+\tag{353}
+$$
+
+A four-stroke engine of 4 cylinders at 3000 RPM has $k = 4/2 = 2$ and fires at $f = 3000 \times 2/60 = 100$ Hz;
+Eq. (351) gives back $60 \times 100/2 = 3000$ RPM. The log's unit column reads `samples`, `s`, or RPM with its machine,
+such as `RPM (four-stroke, 4 cylinders)`, `RPM (two-stroke, 1 cylinder)` or `RPM (2 events per revolution)`.

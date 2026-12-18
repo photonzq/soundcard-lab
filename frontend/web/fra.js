@@ -671,7 +671,7 @@ function displayResult() {
     put(el("coherence-panel"), "hidden", !dual);
     put(el("snr-panel"), "hidden", !(snrValues(data) ?? []).some(Number.isFinite));
     put(el("distortion-panel"), "hidden", !hasDistortion);
-    for (const id of ["dist-csv", "dist-noise-key", "dist-note"]) put(el(id), "hidden", !swept);
+    for (const id of ["dist-noise-key", "dist-note"]) put(el(id), "hidden", !swept);
     put(el("dist-note"), "textContent", harmonics?.message || "");
     put(el("dist-note"), "title", el("dist-note").textContent);
     put(el("gate-panel"), "hidden", !impulseMode() || !impulseSamples);
@@ -774,7 +774,6 @@ function showRoom() {
         else if (bands.length) sel.value = bands[0].label;
         roomCursor = null;
     }
-    el("room-csv").disabled = !bands.length;
     const chosen = roomBandSelected(r);
     const fmtVal = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v.toFixed(d) : "-");
     const rTip = v => (typeof v === "number" && Number.isFinite(v) ? "r = " + v.toFixed(4) : "");
@@ -1495,6 +1494,12 @@ function renderHistory() {
         lastShown.normalized ? `Shown ${normWords(lastShown)}: a click shows it without the normalization` :
             "Shown as measured: a click normalizes it at 1 kHz, by its 1 kHz point or between the points either side");
     put(el("hist-save-rel"), "disabled", !last || !ref || last.id === ref.id);
+    // a swept run's harmonics (1/24 octave apart) and room parameters (per band), whose frequencies are not the
+    // response's, in files of their own, beside Save and shown only while the measurement picked last has them (the
+    // user's choice); last in the row, so that their coming and going moves no other button
+    put(el("dist-csv"), "hidden", !harmonicsShown());
+    const roomNow = roomShown();
+    put(el("room-csv"), "hidden", !(roomNow && roomNow.bands && roomNow.bands.length));
     const shown = rows.filter(r => r.shown).length;
     const kept = FraHistory.problem() || (FraHistory.persistent() ? "" : "kept for this page only");
     const count = list.length ? `${list.length} measurement${list.length === 1 ? "" : "s"}, ${shown} shown` +
@@ -2497,8 +2502,8 @@ function downloadFile(url, name) {
 const csvName = unit => unit.toLowerCase().replace(/ /g, "_").replace("/", "_per_");  // "Pa/V": pa_per_v
 const csvCalibration = () => '"' + (CalUnits.calibration()?.name || "(unsaved)").replace(/"/g, '""') + '"';
 
-// The Distortion plot's own Save CSV for a synchronised sweep's harmonics (Section 13.3), on their frequencies, which
-// are not the gated response's: the THD and the 2nd to the 5th harmonic in dBc, then their noise floors (plan,
+// Save harm., in the Measurements panel: a synchronised sweep's harmonics (Section 13.3), on their frequencies,
+// which are not the gated response's: the THD and the 2nd to the 5th harmonic in dBc, then their noise floors (plan,
 // Eq. 172), empty where not read.
 el("dist-csv").addEventListener("click", () => {
     const h = harmonicsShown();

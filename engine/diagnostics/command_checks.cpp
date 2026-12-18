@@ -509,6 +509,85 @@ static void check_stop_wins() {
     gen_free(&staging);
 }
 
+// Code 43 right after a start or a stop (race_audit.md, RACE-4): the starts and stops the command thread has posted but
+// the render thread has not yet applied count as done, so a client does not see a source it just started as ended.
+static void check_posted_playing() {
+    std::printf("RACE-4: the sources reported playing count the starts and stops posted but not yet applied\n");
+    const uint32_t fs = 48000;
+    Generator g, staging;
+    gen_init(&g, 1, fs);
+    gen_init(&staging, 1, fs);
+    GenCommandQueue* q = new GenCommandQueue;
+    gen_commands_init(q, 480);
+    uint64_t n = 0;
+    std::vector<float> x;
+    SourceRequest w = {};
+    w.kind = SRK_WAVE;
+    w.sub = WAVE_SQUARE;
+    w.channel_mask = 1;
+    w.freq = 1000.0;
+    w.amplitude = 0.25;
+    w.duty = 0.5;
+    gen_commands_accept(q);
+    check("RACE-4: source 2 started (1 = yes)", post_source(q, &staging, 2, w, nullptr), 1, 0);
+    check("RACE-4: before the render thread's block, the render thread's own bits lack it", q->slot_playing.load(), 0, 0);
+    check("RACE-4: ... and code 43's bits have it (bit 2)", gen_commands_playing(q), 4, 0);
+    render_blocks(q, &g, &n, 2, &x);
+    check("RACE-4: after the block, both have it", q->slot_playing.load() * 10 + gen_commands_playing(q), 44, 0);
+    GenCommand off = {};
+    off.kind = GC_SOURCE_OFF;
+    off.tone = 2;
+    check("RACE-4: source 2 switched off (1 = yes)", gen_commands_post(q, &off), 1, 0);
+    check("RACE-4: before the block, code 43's bits lack it while the render thread's still have it",
+          q->slot_playing.load() * 10 + gen_commands_playing(q), 40, 0);
+    render_blocks(q, &g, &n, 4, &x);
+    check("RACE-4: after the ramp, neither has it", q->slot_playing.load() * 10 + gen_commands_playing(q), 0, 0);
+    check("RACE-4: source 5 started again (1 = yes)", post_source(q, &staging, 5, w, nullptr), 1, 0);
+    gen_commands_forget_posted(q);  // an urgent stop seen by the command thread
+    check("RACE-4: after an urgent stop the posted start no longer counts", gen_commands_playing(q), 0, 0);
+    render_blocks(q, &g, &n, 4, &x);
+    gen_commands_stop(q, &g, n, 1);
+    render_blocks(q, &g, &n, 1, &x);
+    gen_commands_reclaim(q);
+    gen_commands_free(q);
+    delete q;
+    gen_free(&g);
+    gen_free(&staging);
+}
+
+// Code 43's tones (race_audit.md, RACE-5): from the tones' phase references, with the posted starts and stops counted.
+static void check_posted_tones() {
+    std::printf("RACE-5: the tones reported playing, with the tone starts and stops posted but not yet applied\n");
+    const uint32_t fs = 48000;
+    Generator g;
+    gen_init(&g, 1, fs);
+    GenCommandQueue* q = new GenCommandQueue;
+    gen_commands_init(q, 480);
+    uint64_t n = 0;
+    std::vector<float> x;
+    GenCommand t = {};
+    t.kind = GC_TONE_SET;
+    t.tone = 1;
+    t.channel_mask = 1;
+    t.freq_hz = 1000.0;
+    t.amplitude = 0.25;
+    check("RACE-5: tone 1 started (1 = yes)", gen_commands_post(q, &t), 1, 0);
+    check("RACE-5: before the render thread's block, tone 1 is reported (bit 1)", gen_commands_tones_playing(q), 2, 0);
+    render_blocks(q, &g, &n, 2, &x);
+    check("RACE-5: after it, from its phase reference", gen_commands_tones_playing(q), 2, 0);
+    GenCommand off = {};
+    off.kind = GC_TONE_OFF;
+    off.tone = 1;
+    check("RACE-5: tone 1 switched off (1 = yes)", gen_commands_post(q, &off), 1, 0);
+    check("RACE-5: before the block, no longer reported", gen_commands_tones_playing(q), 0, 0);
+    render_blocks(q, &g, &n, 4, &x);
+    check("RACE-5: after the block and the ramp, still not", gen_commands_tones_playing(q), 0, 0);
+    gen_commands_reclaim(q);
+    gen_commands_free(q);
+    delete q;
+    gen_free(&g);
+}
+
 // A source's ramp (code 40's args[5]): 0 takes the queue's ramp, so a DC source starts from silence; a negative value
 // means none, so the DC value plays from its first frame (the page's ramp of 0 ms).
 static void check_no_ramp() {
@@ -1725,6 +1804,8 @@ int main() {
     check_tones();
     check_sources();
     check_stop_wins();
+    check_posted_playing();
+    check_posted_tones();
     check_no_ramp();
     check_coherence();
     check_gen_filter_commands();

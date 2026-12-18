@@ -37,6 +37,7 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
     q->dropped.store(0, std::memory_order_relaxed);
     q->dropped_by_stop.store(0, std::memory_order_relaxed);
     q->post_stop = 0;
+    gen_commands_forget_posted(q);
     q->fra_ticket.store(0, std::memory_order_relaxed);
     q->fra_start.store(UINT64_MAX, std::memory_order_relaxed);
     std::memset(q->retire, 0, sizeof(q->retire));
@@ -46,11 +47,55 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
 
 void gen_commands_accept(GenCommandQueue* q) { q->post_stop = q->stop_seen.load(std::memory_order_acquire); }
 
+uint32_t gen_commands_playing(const GenCommandQueue* q) {
+    // tail first: the render thread stores slot_playing before it moves tail, so a change found applied here is
+    // in the bits read after it
+    const uint64_t tail = q->tail.load(std::memory_order_acquire);
+    uint32_t bits = q->slot_playing.load(std::memory_order_acquire);
+    for (uint32_t k = 0; k < kMaxSourceSlots; ++k) {
+        if (q->posted_at[k] <= tail) continue;  // applied (or nothing posted)
+        if (q->posted_on[k]) bits |= 1u << k;
+        else bits &= ~(1u << k);
+    }
+    return bits;
+}
+
+void gen_commands_forget_posted(GenCommandQueue* q) {
+    for (uint32_t k = 0; k < kMaxSourceSlots; ++k) {
+        q->posted_at[k] = 0;
+        q->posted_on[k] = false;
+    }
+    for (uint32_t t = 0; t < kMaxTones; ++t) {
+        q->posted_tone_at[t] = 0;
+        q->posted_tone_on[t] = false;
+    }
+}
+
+uint32_t gen_commands_tones_playing(GenCommandQueue* q) {
+    const uint64_t tail = q->tail.load(std::memory_order_acquire);  // first, as in gen_commands_playing
+    uint32_t bits = 0;
+    for (uint32_t t = 0; t < kMaxTones; ++t) {
+        uint64_t i0 = 0, p0 = 0, step = 0;
+        bool on = gen_commands_tone_reference(q, t, &i0, &p0, &step);
+        if (q->posted_tone_at[t] > tail) on = q->posted_tone_on[t];
+        if (on) bits |= 1u << t;
+    }
+    return bits;
+}
+
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c) {
     uint64_t h = q->head.load(std::memory_order_relaxed);
     if (h - q->tail.load(std::memory_order_acquire) >= kGenQueue) return false;
     q->items[h & (kGenQueue - 1)] = *c;
     q->items[h & (kGenQueue - 1)].stop_gen = q->post_stop;
+    if ((c->kind == GC_SOURCE_SET || c->kind == GC_SOURCE_OFF) && c->tone < kMaxSourceSlots) {  // RACE-4
+        q->posted_at[c->tone] = h + 1;
+        q->posted_on[c->tone] = c->kind == GC_SOURCE_SET;
+    }
+    if ((c->kind == GC_TONE_SET || c->kind == GC_TONE_OFF) && c->tone < kMaxTones) {  // RACE-5
+        q->posted_tone_at[c->tone] = h + 1;
+        q->posted_tone_on[c->tone] = c->kind == GC_TONE_SET;
+    }
     q->head.store(h + 1, std::memory_order_release);
     return true;
 }
@@ -316,6 +361,7 @@ static void publish_tone(GenCommandQueue* q, Generator* g, uint32_t t, uint64_t 
     const int s = q->source[t];
     if (s < 0) {
         r->playing = 0;
+        r->index0 = index;  // where it stopped: the generator trigger's switch (race_audit.md, RACE-8)
     } else {
         const ToneState* ts = &g->src[s].tone;
         r->playing = 1;
@@ -596,7 +642,9 @@ uint32_t gen_commands_reclaim(GenCommandQueue* q) {
     return n;
 }
 
-bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step) {
+bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step,
+                                 bool* busy) {
+    if (busy != nullptr) *busy = false;
     if (t >= kMaxTones) return false;
     ToneReference* r = &q->tone_ref[t];
     for (int tries = 0; tries < 1000; ++tries) {
@@ -606,12 +654,13 @@ bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index
         const uint64_t a = r->index0, b = r->phase0, c = r->step;
         std::atomic_thread_fence(std::memory_order_acquire);
         if (r->seq.load(std::memory_order_relaxed) != s1) continue;
+        *index0 = a;  // a silent tone's: the output index of its stop (RACE-8)
         if (!playing) return false;
-        *index0 = a;
         *phase0 = b;
         *step = c;
         return true;
     }
+    if (busy != nullptr) *busy = true;
     return false;
 }
 
