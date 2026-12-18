@@ -73,6 +73,7 @@ inline void blocks_append(BlockRing* b, const BlockRecord* rec) {
     uint64_t c = b->count->load(std::memory_order_relaxed);
     b->recs[c & b->mask] = *rec;
     b->count->store(c + 1, std::memory_order_release);
+    std::atomic_thread_fence(std::memory_order_release);  // the next record after this count (race_audit.md, RACE-11)
 }
 
 // Reader: copy the newest records, at most max_records, oldest first, keeping only records that cannot have been

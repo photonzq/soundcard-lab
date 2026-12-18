@@ -1564,3 +1564,12 @@ The scripts that change files run in the order listed.
 | `live_suite_refresh/edit_histogram_clear_margin.py` | `histogram_live_check.py`: the count before Clear covers about 1 s before Hold and 1 s after it, each short by up to a message interval; at least 1.5 s instead of 2 s (1.80 to 1.96 s seen on Windows and Linux). Argument: the repository root. | Historical |
 | `live_suite_refresh/edit_zoom_render_fra_history.py` | `zoom_render_check.py`, the FRA page: its stepped and impulse results go through `showResult` into the measurement history (79ec8cc8), which the page draws from; `displayResult` alone drew nothing. Argument: the repository root. | Historical |
 | `live_suite_refresh/readme_live_suite_refresh_2.py` | These two rows and this one. Argument: the path of this README. | Historical |
+
+## The fixes of the race audit (`race_fixes/`, `../race_audit.md`)
+
+Each fix is committed on its own, and its row in Table 6 of race_audit.md says where it stands; `mark_fix.py` writes that row and these rows.
+
+| Script | What it did | Status |
+|---|---|---|
+| `race_fixes/fix_race11_ring_fences.py` | `engine/src/ring.h` and `engine/src/block_log.h`: a release fence after the count's release store, so the writer's next samples or record cannot become visible before the count (RACE-11). Argument: the repository root. | Historical |
+| `race_fixes/mark_fix.py` | Marks a finding's row in Table 6 of race_audit.md and adds the fix's rows here. Arguments: the repository root, the finding, its status, then pairs of script and description. | Historical |

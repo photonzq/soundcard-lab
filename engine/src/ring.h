@@ -85,6 +85,11 @@ inline uint64_t ring_contiguous(const Ring* r, uint64_t index) { return r->capac
 // find the record, provided it is still retained in the block ring.
 inline void ring_publish(Ring* r, uint64_t new_write_count) {
     r->counts->write_count.store(new_write_count, std::memory_order_release);
+    // The writer's next samples must not become visible before this count: a lossy reader that copied them and then
+    // loaded an older count would keep frames already overwritten (race_audit.md, RACE-11). The release store orders
+    // only what came before it; this fence orders it before the stores that follow, as in seq_write_begin. x86 keeps
+    // stores in order, and there it compiles to nothing.
+    std::atomic_thread_fence(std::memory_order_release);
 }
 
 // Copy n frames in and publish them, or refuse (return false, write nothing) if they do not fit.

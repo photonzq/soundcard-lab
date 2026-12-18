@@ -312,7 +312,7 @@ what can happen under each, and a recommendation.
 | RACE-8 | open |
 | RACE-9 | open |
 | RACE-10 | open |
-| RACE-11 | open |
+| RACE-11 | fixed: a release fence after the count's store in `ring_publish` (ring.h) and `blocks_append` (block_log.h); Windows build with its checks passes |
 
 ### The fixes with one design
 
