@@ -257,7 +257,7 @@ FRA_RESULT = """(() => {
   steppedResult = {type: 'fra_result', run: 7, method: 'stepped', output: 0, response: 0, reference: 1, normalized: false,
     level_dbfs: -20, settle_ms: 70, dwell_ms: 240, sample_rate: 48000,
     rows: [f, g1, p1, g2, p2, coh, thd, d2, d3, d4, snr]};
-  displayResult();
+  showResult(steppedResult);  // into the measurement history, which the page draws from (Section 30.6)
   return n;
 })()"""
 
@@ -276,7 +276,7 @@ FRA_IMPULSE = """(() => {
   roomResult = {type: 'fra_room', run: 8, start_ms: 0, end_ms: 1000, decay_step_ms: 5,
     bands: [{label: '1k', low_hz: 707.1, high_hz: 1414.2, decay_db: decay, crossing_ms: 800, edt_s: 0.69, t20_s: 0.68,
              t30_s: 0.69, curvature_pct: 1.5, c50_db: -1.2, c80_db: 1.1, d50_pct: 43, ts_ms: 70, inr_db: 60}]};
-  displayResult();
+  showResult(gatedResult);  // into the history as the measurement picked last
   requestDraw(['impulse', 'room']);
   return impulseSamples.length;
 })()"""

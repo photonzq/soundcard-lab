@@ -329,7 +329,10 @@ async def run(args, gw_pid):
             h = page.hist_since(t_c + 0.05)[0] if ok else page.newest()
             check_true("clear: a message after Clear", ok)
             check_at_most("clear: samples counted after Clear, first message (count)", h["ch"][0]["n"], 0.5 * fs)
-            check_at_least("clear: samples counted before Clear (count)", n_before, 2.0 * fs)
+            # about 1 s before Hold and 1 s after it, each short by up to a message interval and the restart's latency;
+            # a count that restarted at Hold or Hold off would hold at most about 1 s
+            check_at_least("clear: samples counted before Clear, 1 s before Hold and 1 s after it (count)", n_before,
+                           1.5 * fs)
 
             print("5. 4096 bins, and settings out of range")
             await page.settings(bins=4096, seq=7)
