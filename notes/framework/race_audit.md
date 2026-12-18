@@ -285,6 +285,150 @@ Every writer was checked against the other condition of the check, that no singl
 The gateway's playback ring writes larger blocks, but it has a lossless reader that holds the writer back, and no
 lossy one.
 
+## The fixes: their design, and the choices to make
+
+The user asked for the findings to be fixed. Seven of the fixes have one sensible design, given below with what it
+changes. Four leave a real choice (RACE-1, RACE-4, RACE-5 and RACE-9). For each of those, the options are laid out with
+what can happen under each, and a recommendation.
+
+**The user's choices:**
+- RACE-1: option C, the end-of-file flag carries the number of the flush it belongs to.
+- RACE-4: option C, the engine counts the starts and stops it has posted but not yet applied.
+- RACE-5: option B, the late execution stays, and after a timeout the gateway reads the engine's tone and source
+  states again and corrects the page.
+- RACE-9: option A, the engine refuses the reopen when the render thread does not let go in time.
+
+*Table 6. Where the fixes stand; each fix is committed on its own, its commit message naming it.*
+
+| Finding | Status |
+|---|---|
+| RACE-1 | open |
+| RACE-2 | open |
+| RACE-3 | open |
+| RACE-4 | open |
+| RACE-5 | open |
+| RACE-6 | open |
+| RACE-7 | open |
+| RACE-8 | open |
+| RACE-9 | open |
+| RACE-10 | open |
+| RACE-11 | open |
+
+### The fixes with one design
+
+- **RACE-2, the generator trigger's reference.** The main loop compares the trigger's grid instead of the published
+  index: the tone's step, and the phase the grid has at a fixed index. A change of level alone republishes the reference
+  at a new index but leaves the grid where it was, so nothing happens. When the grid really moves (a new frequency, or
+  the tone starting or stopping), the new grid is written into the running detector, and the scope's settings, Stop
+  and Single are left as they are. The average starts again only then, as now on a new trigger.
+  - **For the user:** a stopped scope stays stopped, and a held Single trace stays, whatever the generator does. A
+    running scope keeps its average through level changes, where it now starts again on each one.
+  - **What can happen:** nothing new; the detector's other state (holdoff, pre-trigger, queue) is kept, as it is for a
+    level change of an edge trigger.
+- **RACE-3, a start after Stop.** Two parts:
+  - The command thread checks for a stop again right before it posts a built source or tone, and refuses with "Stopped
+    while starting." if one came; the page shows that reply.
+  - As a backstop for a stop that comes in the microseconds after that check, each posted change carries the stop count
+    the command thread saw when it accepted the command, and the render thread drops a start or rebuild whose count is
+    older than the stop it has applied (it alone writes that count), counting it in a new "dropped by Stop" field.
+  - **For the user:** Stop always wins. A start pressed together with Stop either fails with that reply or is dropped.
+  - **What can happen:** a start dropped by the backstop was answered "ok" before the drop; the gateway marks every
+    source off at Stop anyway, so the page agrees with the engine once the Stop has gone through.
+- **RACE-6, triggers at arming.** The armed recorder takes as seen only the records older than the oldest one in the
+  slot, and lets the join examine every record in it. The join already starts events only for triggers at or after the
+  arming index (`trigger_events.cpp`, line 49).
+  - **For the user:** a trigger right at arming starts an event.
+  - **What can happen:** a burst of triggers that began before arming and goes on after it still starts no event: its
+    first trigger is before arming. That is the behaviour now, and it is kept.
+- **RACE-7, the armed recorder's stall.** A finished event is removed from the loop's list at once; its writer threads
+  move to a list of their own, which the loop checks each pass without waiting and joins once each writer has said it
+  is done (a flag set under its lock at the end of its thread). The armed recorder's exit joins all of them.
+  - **For the user:** a slow disk no longer costs trigger records or the frames of an overlapping event.
+  - **What can happen:** several finished events may be writing at once, which uses more memory for their queues while
+    the disk is slow; each queue keeps its own limit.
+- **RACE-8, a new reference before it reaches the input.** The reference keeps its switch index $s = i_0 + \Delta$ and
+  the previous reference. The detector uses the previous grid for input frames before $s$, and the new one from $s$ on;
+  when the tone has just started (no previous grid), it gives no trigger before $s$.
+  - **For the user:** no misaligned trace or ghost at a frequency change or a tone start.
+  - **What can happen:** if $\Delta$ is unknown (no alignment), the switch uses the same delay the trigger already uses,
+    so it is as good as the trigger itself.
+- **RACE-10, two clients taking one slot.** `command_submit` reserves with a compare-and-swap loop that checks the space
+  inside the loop; the Python client does the same through a new 64-bit compare-and-swap in `shm_access`.
+  - **For the user:** nothing visible.
+  - **What can happen:** a client spinning on a full ring keeps trying, as it waits now.
+- **RACE-11, the ring's ordering on ARM.** A release fence right after the count store in `ring_publish` and in
+  `blocks_append`.
+  - **For the user:** nothing on x86, where the fence compiles to nothing; correct samples on ARM.
+  - **What can happen:** one barrier per publication on ARM, a few nanoseconds each.
+
+### RACE-1: how the end-of-file flag and a seek's flush meet
+
+The problem in plain terms: when a file has been read to its end, the feeder raises the flag "no frame follows the ones
+in the ring". A seek empties the ring and refills it from a new place, so the flag no longer holds, but the feeder can
+only lower it after it hears that the ring was emptied. In that gap the render thread sees "end of file, ring empty" and
+ends the playback.
+
+*Table 2. The options for RACE-1.*
+
+| Option | How it works | What can happen | Changes |
+|---|---|---|---|
+| A. The render thread lowers the flag as part of the flush (recommended) | When the render thread empties the ring for a seek, it lowers `eof` before it reports the flush done. The feeder raises `eof` only from its own filling, which waits for the flush, so the two never write it at the same time | Nothing seen by the user. The feeder's own lowering after the flush stays, redundant and harmless | The engine only; the meaning of `eof` gains "lowered by the flush", written into interfaces.md |
+| B. The feeder lowers the flag before it asks for the flush | One line in the gateway's seek | Before it sees the flush, the render thread can see `eof` lowered with only the file's last frames in the ring: it then counts one underrun that is not real and ramps out a block early. Old audio is being dropped for the seek anyway, so this is heard as nothing, but the underrun count, which the page shows, rises by one | The gateway only |
+| C. The flag carries the number of the flush it belongs to | The feeder stores the flush number with `eof`; the render thread ends only on an `eof` of the current flush | Nothing seen by the user | The playback header's `eof` changes meaning (a number, not 0 or 1), in both programs, and in interfaces.md |
+
+Option A is recommended: it closes the gap where it opens, needs no new field and has no side effect.
+
+### RACE-4: a status read before the render thread has applied a start
+
+The problem in plain terms: the gateway asks the engine once a second which sources play, and marks a source ended when
+it is missing from the answer. A source started just before the question may not be in the answer yet, because the
+render thread takes queued changes only at its next block, 5 to 20 ms later.
+
+*Table 3. The options for RACE-4.*
+
+| Option | How it works | What can happen | Changes |
+|---|---|---|---|
+| A. A "settled" flag (recommended) | The status reply also says whether the render thread has taken every change posted so far (its `tail` has reached the `head`). The gateway updates its sources only from a settled reply | When a change is in flight, the gateway's view waits for the next poll, a second later: a source that ended in the same second as another was started is shown ended a second late. Nothing waits in the engine | A fourth result in the status reply; the gateway's check; interfaces.md |
+| B. Wait, then the flag | The engine answers only once the render thread has taken every posted change, for at most 50 ms; if it has not by then, the reply says "not settled" as in A | As A, but rarely late. The engine's command thread waits up to one render block on each status poll, so a command sent right after it waits as long; with a stalled render thread every poll costs 50 ms | As A, and a wait in the engine |
+| C. Count the posted starts as playing | The engine adds the sources it has posted but not yet applied to the answer | Gets the common case right, but must also track posted stops, and a start dropped by Stop (RACE-3) would be shown playing for a second | The engine keeps a second record of what it posted |
+
+Option A is recommended: it cannot be wrong, costs nothing in the engine, and the one-second delay it can add is the
+poll's own period.
+
+### RACE-5: what a command that timed out should do
+
+The problem in plain terms: a client waits a limited time for the engine's answer (2 s for most commands). If the
+engine is held up longer, by a device reopen for example, the client gives up, but its command stays queued and the
+engine carries it out later. The page and the engine then disagree: a tone the page shows as off plays, or starts
+after Stop.
+
+*Table 4. The options for RACE-5.*
+
+| Option | How it works | What can happen | Changes |
+|---|---|---|---|
+| A. The client withdraws a command the engine has not begun (recommended) | Two new states for a command record: running and withdrawn. The engine marks a record running with a compare-and-swap before it executes it, and skips a withdrawn one. On a timeout, the client marks the record withdrawn with a compare-and-swap: if that succeeds, the command never runs and the reply says "not executed: the engine was busy"; if it fails because the engine has begun it, the client goes on waiting for its answer | A command sent while the engine is busy is dropped with that message, and the user does it again. A command the engine has begun is always waited for, so a long one (a reopen) holds the gateway's command lock until it ends, and other commands of the gateway wait behind it, as they do now during its first 2 s | The command record's states in the engine, the gateway and the Python client; interfaces.md |
+| B. Keep the late execution, and read the engine's state again | As now, the command may run late; after any timeout, the gateway asks the engine for the tone and source states once it answers again, and corrects the page | The page catches up, but the late command still takes effect: a tone can start after the user gave up on it, or after Stop | The gateway only |
+| C. Longer timeouts | Raise the limit, say to 15 s | Fewer cases, not none; a page waits that long for an answer | One constant |
+
+Option A is recommended: every command then either runs and is answered, or never runs, which is the only way the page
+can stay true to the engine.
+
+### RACE-9: an input reopen while the render thread still holds the old input
+
+The problem in plain terms: before the input closes, the render thread must stop reading it. The engine waits up to a
+second for the render thread to finish a block; if it does not, the engine now closes the input anyway, and a render
+thread that wakes up later reads memory that is gone.
+
+*Table 5. The options for RACE-9.*
+
+| Option | How it works | What can happen | Changes |
+|---|---|---|---|
+| A. Refuse the reopen when the render thread does not let go in time (recommended) | If the wait times out, the engine puts the old input back, keeps everything open, and fails the command with "The output is busy: try again."; at shutdown it skips unmapping, since the process ends anyway | In the rare case, the user's device change fails with that message and is tried again; nothing is unmapped under the render thread | The engine only |
+| B. Close later | On a timeout, the engine keeps the old input's mappings in a list and closes them once the render thread has moved on | The reopen always goes through. The pass-through's input points into the input slot's own record, which the reopen rewrites, so the old input would need copies of its views as well: more code in the render path | The engine; more state to keep |
+| C. Wait without a limit | The engine waits until the render thread finishes a block | A render thread that never returns, a hung driver for example, would hang the engine's command thread too, and the gateway would see the engine as dead | The engine only |
+
+Option A is recommended: the case is rare, the refusal is safe and visible, and it needs no new state.
+
 ## What was checked and found correct
 
 - **Ring and stream lifetimes.**
