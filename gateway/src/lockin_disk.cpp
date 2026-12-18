@@ -15,7 +15,10 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr uint32_t kMagic = 0x31484B4Cu;  // "LKH1" read as little-endian bytes
+constexpr uint32_t kMagic = 0x32484B4Cu;  // "LKH2" read as little-endian bytes (lockin_disk.h)
+constexpr uint32_t kDemodBits = 0xFFu;    // bits 0 to 7: the demodulators; bits 8 and 9: the PLLs
+constexpr uint32_t kPllValues = 4;
+constexpr int kPllBase = 2 * kLockinDiskDemods;  // the first PLL's channel in a frame of the stream
 constexpr size_t kBlockBytes = 4u << 20;  // a block is written once its values reach this size, whatever its span
 constexpr uint64_t kBlockFrames = 1u << 24;
 
@@ -27,7 +30,7 @@ struct BlockHeader {
     double rate;
     double index_rate;
     uint32_t mask;
-    uint32_t per_frame;  // values per frame: 2 per demodulator in the mask
+    uint32_t per_frame;  // values per frame: 2 per demodulator and 4 per PLL in the mask
 };
 static_assert(sizeof(BlockHeader) == 48);
 
@@ -38,6 +41,13 @@ uint32_t bits(uint32_t m) {
 }
 
 double per_s(const LockinDisk* h) { return h->index_rate > 0.0 ? h->index_rate : h->rate; }
+
+// Values per frame of a mask, and the place of PLL p's first value in a frame of it (-1 when the mask has none).
+uint32_t values_of(uint32_t mask) { return 2 * bits(mask & kDemodBits) + kPllValues * bits(mask >> 8); }
+int pll_at(uint32_t mask, int p) {
+    if (!(mask & (1u << (8 + p)))) return -1;
+    return static_cast<int>(2 * bits(mask & kDemodBits) + kPllValues * bits((mask >> 8) & ((1u << p) - 1)));
+}
 
 // The span of a segment and of a block in seconds of the time base: an hour, or a tenth of the length kept when that
 // is shorter, at least a second; a block at most 10 s of it.
@@ -152,7 +162,7 @@ void flush_pending(LockinDisk* h) {
         }
     }
     const BlockHeader hd = {kMagic,      static_cast<uint32_t>(h->pend.frames), h->pend.first, h->pend.step,
-                            h->pend_rate, h->index_rate, h->pend_mask, 2 * bits(h->pend_mask)};
+                            h->pend_rate, h->index_rate, h->pend_mask, values_of(h->pend_mask)};
     const std::vector<float>& v = h->pend_values;
     if (std::fwrite(&hd, sizeof(hd), 1, h->cur) != 1 ||
         (!v.empty() && std::fwrite(v.data(), sizeof(float), v.size(), h->cur) != v.size())) {
@@ -239,6 +249,13 @@ void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, int64_t st
         for (uint64_t i = 0; i < frames && !(mask & (1u << j)); ++i)
             if (std::isfinite(data[i * channels + 2 * j]) || std::isfinite(data[i * channels + 2 * j + 1]))
                 mask |= 1u << j;
+    // the PLLs with a value: any of their four, a lock of 0 before it tracks included
+    const int plls = channels >= static_cast<uint32_t>(kPllBase) ?
+        static_cast<int>(std::min<uint32_t>(kLockinDiskPlls, (channels - kPllBase) / kPllValues)) : 0;
+    for (int p = 0; p < plls; ++p)
+        for (uint64_t i = 0; i < frames && !(mask & (1u << (8 + p))); ++i)
+            for (uint32_t c = 0; c < kPllValues; ++c)
+                if (std::isfinite(data[i * channels + kPllBase + kPllValues * p + c])) mask |= 1u << (8 + p);
     LockinDiskBlock& p = h->pend;
     if (p.frames != 0 && (step != p.step || rate != h->pend_rate ||
                           first != p.first + static_cast<int64_t>(p.frames) * p.step || (mask & ~h->pend_mask) != 0 ||
@@ -251,12 +268,17 @@ void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, int64_t st
         h->pend_rate = rate;
         h->pend_mask = mask;
     }
-    for (uint64_t i = 0; i < frames; ++i)
+    for (uint64_t i = 0; i < frames; ++i) {
         for (int j = 0; j < demods; ++j)
             if (h->pend_mask & (1u << j)) {
                 h->pend_values.push_back(data[i * channels + 2 * j]);
                 h->pend_values.push_back(data[i * channels + 2 * j + 1]);
             }
+        for (int q = 0; q < plls; ++q)
+            if (h->pend_mask & (1u << (8 + q)))
+                for (uint32_t c = 0; c < kPllValues; ++c)
+                    h->pend_values.push_back(data[i * channels + kPllBase + kPllValues * q + c]);
+    }
     p.frames += frames;
     if (static_cast<double>(static_cast<int64_t>(p.frames - 1) * p.step) >= block_seconds(h) * per_s(h) ||
         h->pend_values.size() * sizeof(float) >= kBlockBytes)
@@ -345,6 +367,13 @@ bool lkd_scan(const LockinDiskView& v, LockinDiskScan* out) {
                 }
                 at += 2;
             }
+            for (int p = 0; p < kLockinDiskPlls; ++p) {
+                const int a = pll_at(hd.mask, p);
+                if (a < 0 || !std::isfinite(fr[a])) continue;
+                if (!out->pll_has[p]) out->pll_first_at[p] = idx;
+                out->pll_has[p] = true;
+                out->pll_last_at[p] = idx;
+            }
         }
         return true;
     });
@@ -367,18 +396,20 @@ bool lkd_each_frame(const LockinDiskView& v, int demod, const std::function<bool
     });
 }
 
-bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns, const std::vector<LockinDiskCal>& cal,
-                    bool f32, const std::function<bool(const std::string&)>& sink) {
+bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns, const std::vector<int>& plls,
+                    const std::vector<LockinDiskCal>& cal, bool f32,
+                    const std::function<bool(const std::string&)>& sink) {
     const auto num = [f32](float x) { return f32 ? repr_float32(x) : repr_float(static_cast<double>(x)); };
     std::string out;
     out.reserve(1u << 20);
-    std::vector<int> at(columns.size());
+    std::vector<int> at(columns.size()), pat(plls.size());
     const bool read = each_block(v, [&](const BlockHeader& hd, const float* vals) {
         // the place of each column's X in a frame of this block, or -1 when the block has no values for it
         for (size_t c = 0; c < columns.size(); ++c) {
             const uint32_t bit = 1u << columns[c];
             at[c] = (hd.mask & bit) ? static_cast<int>(2 * bits(hd.mask & (bit - 1))) : -1;
         }
+        for (size_t q = 0; q < plls.size(); ++q) pat[q] = pll_at(hd.mask, plls[q]);
         for (uint32_t i = 0; i < hd.frames; ++i) {
             const int64_t idx = hd.first + static_cast<int64_t>(i) * hd.step;
             if (idx < v.cutoff) continue;
@@ -389,6 +420,16 @@ bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns, co
                 if (a >= 0 && std::isfinite(fr[a])) out += num(fr[a]);
                 out += ',';
                 if (a >= 0 && std::isfinite(fr[a + 1])) out += num(fr[a + 1]);
+            }
+            // each PLL: the frequency as the sum of its two parts in full, the lock, the phase error
+            for (int a : pat) {
+                out += ',';
+                if (a >= 0 && std::isfinite(fr[a]) && std::isfinite(fr[a + 1]))
+                    out += repr_float(static_cast<double>(fr[a]) + static_cast<double>(fr[a + 1]));
+                out += ',';
+                if (a >= 0 && std::isfinite(fr[a + 2])) out += num(fr[a + 2]);
+                out += ',';
+                if (a >= 0 && std::isfinite(fr[a + 3])) out += num(fr[a + 3]);
             }
             // the calibrated columns: complex(x, y) * h in double, as calexport.cpp computes them
             for (size_t c = 0; c < at.size() && c < cal.size(); ++c) {

@@ -67,7 +67,7 @@ struct Live {
     const FastLockin* fast;  // the fast demodulators and the controller, for the snapshot's last rows (or null)
     const Controller* ctl;
     LockinBank lockin;
-    StreamViews* lockin_stream;  // 2 * kMaxDemods channels at the bank's output rate
+    StreamViews* lockin_stream;  // kLockinChannels channels at the bank's output rate
     uint32_t lockin_slot;
     uint32_t lockin_generation;
     char lockin_name[64];
@@ -172,7 +172,7 @@ void live_spectrum_hold(Live* L, bool held);
 
 // The lock-in. live_lockin_init sets up the bank for the stream (once, after live_init); the bank's settings are then
 // made through live_lockin (lockin.h), and after any change of the output rate the caller gives a new lock-in stream
-// (2 * kMaxDemods channels at lockin_rate) with live_lockin_stream. live_poll then feeds the bank, writes its outputs
+// (kLockinChannels channels at lockin_rate) with live_lockin_stream. live_poll then feeds the bank, writes its outputs
 // into the lock-in stream with one block record per batch (device_position = the capture index of the first output),
 // and publishes the snapshot in slot lockin_slot (kind RES_LOCKIN) at most ten times a second of capture.
 bool live_lockin_init(Live* L, uint32_t lockin_slot);

@@ -2317,6 +2317,27 @@ static void check_lockin() {
         check("PLL: reference amplitude (FS rms)", p->amplitude, 0.5 / std::sqrt(2.0), 1e-4);
         check("demodulator on the PLL: R (FS rms)", std::hypot(o.back().xy[0], o.back().xy[1]), 0.1 / std::sqrt(2.0), 1e-5);
         check("demodulator on the PLL: phase against the reference (rad)", std::atan2(o.back().xy[1], o.back().xy[0]), 0.7, 1e-3);
+        // the PLL's columns of the lock-in stream (lockin.h, kLockinPllColumns; framework_plan.md, Section 92): the
+        // frequency as two 32-bit parts whose sum is the PLL's own, its lock and its phase error at the last output;
+        // PLL 2, off, NaN in all four
+        {
+            const float* q = o.back().xy + 2 * kMaxDemods;
+            const double f_sum = static_cast<double>(q[0]) + static_cast<double>(q[1]);
+            check("PLL columns: f_hi + f_lo against pll_frequency (Hz)", f_sum, pll_frequency(p), 1e-9);
+            check("PLL columns: f_hi alone against pll_frequency, within a 32-bit step at 1 kHz (Hz)",
+                  static_cast<double>(q[0]), pll_frequency(p), std::ldexp(1.0, 9 - 23));
+            check("PLL columns: the lock (1 = locked)", q[2], 1.0, 0.0);
+            check("PLL columns: the phase error rms against pll_phase_error_rms (rad)", q[3], pll_phase_error_rms(p),
+                  1e-7 * pll_phase_error_rms(p) + 1e-12);
+            size_t finite = 0;
+            for (const LockinOutput& r : o)
+                for (uint32_t c2 = 0; c2 < kLockinPllColumns; ++c2)
+                    finite += std::isfinite(r.xy[2 * kMaxDemods + kLockinPllColumns + c2]) ? 1 : 0;
+            check("PLL columns: PLL 2 off, values that are not NaN in its columns", static_cast<double>(finite), 0.0, 0.0);
+            // before it tracks: no frequency, lock 0 (the first output comes before the zero crossings' 0.25 s)
+            check("PLL columns: the first output, before tracking: f_hi NaN (1 = NaN)", std::isnan(o.front().xy[2 * kMaxDemods]) ? 1 : 0, 1, 0);
+            check("PLL columns: the first output, before tracking: lock 0", o.front().xy[2 * kMaxDemods + 2], 0.0, 0.0);
+        }
         lockin_free(&k);
     }
 }

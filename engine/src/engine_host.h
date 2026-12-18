@@ -100,7 +100,7 @@ void host_close_results(EngineHost* h);
 // and so a new name.
 void host_close_lockin_stream(EngineHost* h);
 
-// Create a lock-in stream mapping (2 * kMaxDemods channels at `rate` frames per second, ring_seconds long) under a fresh
+// Create a lock-in stream mapping (kLockinChannels channels at `rate` frames per second, ring_seconds long) under a fresh
 // name, closing the previous one (a client that still holds it keeps it until it lets go). Returns its views, or null;
 // its name is h->lockin_map.name and its generation h->lockin_generation. Call it again when the bank's rate changes,
 // and hand the result to live_lockin_stream.

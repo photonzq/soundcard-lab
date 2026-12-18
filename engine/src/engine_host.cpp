@@ -210,7 +210,7 @@ void host_close_lockin_stream(EngineHost* h) {
 }
 
 StreamViews* host_create_lockin_stream(EngineHost* h, uint32_t rate, double ring_seconds, char* err, size_t errlen) {
-    const uint32_t ch = 2 * kMaxDemods;
+    const uint32_t ch = kLockinChannels;  // lockin.h: X, Y of each demodulator, four columns of each PLL
     uint64_t cap = 1024;
     while (cap < static_cast<uint64_t>(ring_seconds * rate)) cap <<= 1;
     const uint64_t blocks = cap < 4096 ? cap : 4096;

@@ -1307,7 +1307,7 @@ static void check_live() {
     lockin_set_demod(live_lockin(&L), 1, &dc, nullptr, nullptr);
     check("lock-in output rate (Hz)", lockin_set_rate(live_lockin(&L), 100.0), 100.0, 0.0);
     TestStream ls;
-    test_stream(&ls, 1 << 12, 2 * kMaxDemods, 2048, 256);
+    test_stream(&ls, 1 << 12, kLockinChannels, 2048, 256);
     live_lockin_stream(&L, &ls.v, "test-lockin", 1);
     reader_start_at(&L.reader, 0);
     live_poll(&L);
@@ -1345,7 +1345,7 @@ static void check_live() {
     // chunks continuous and only the first starting a session (ring.h: no writer publishes more than K at once).
     {
         TestStream l2;
-        test_stream(&l2, 1 << 12, 2 * kMaxDemods, 32, 256);
+        test_stream(&l2, 1 << 12, kLockinChannels, 32, 256);
         live_lockin_stream(&L, &l2.v, "test-lockin-2", 2);
         reader_start_at(&L.reader, 0);
         live_poll(&L);
@@ -1376,7 +1376,7 @@ static void check_live() {
         block_free(&l2.mem);
 
         TestStream held;
-        test_stream(&held, 64, 2 * kMaxDemods, 32, 256);
+        test_stream(&held, 64, kLockinChannels, 32, 256);
         live_lockin_stream(&L, &held.v, "test-lockin-held", 3);
         ring_hold_from(&held.v.ring, 0);
         reader_start_at(&L.reader, 0);

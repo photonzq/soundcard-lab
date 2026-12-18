@@ -754,6 +754,22 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                 o->xy[2 * j] = whole[j] ? static_cast<float>(X[j]) : none;
                 o->xy[2 * j + 1] = whole[j] ? static_cast<float>(Y[j]) : none;
             }
+            // each PLL as it stands after this frame (lockin.h, kLockinPllColumns)
+            for (uint32_t p = 0; p < kMaxPlls; ++p) {
+                float* q = o->xy + 2 * kMaxDemods + kLockinPllColumns * p;
+                if (!k->pll_on[p]) {
+                    q[0] = q[1] = q[2] = q[3] = none;
+                    continue;
+                }
+                const Pll* pl = &k->pll[p];
+                const bool tracking = pl->state == PLL_TRACK;
+                const double f = pll_frequency(pl);
+                const float hi = static_cast<float>(f);
+                q[0] = tracking ? hi : none;
+                q[1] = tracking ? static_cast<float>(f - static_cast<double>(hi)) : none;
+                q[2] = pl->locked ? 1.0f : 0.0f;
+                q[3] = tracking ? static_cast<float>(pll_phase_error_rms(pl)) : none;
+            }
         }
     }
     // A waiting Auto phase whose sums now cover its time applies here, between packets: the reference's phase is

@@ -105,9 +105,18 @@ struct Demodulator {
     uint32_t ap_state;        // LockinAutophase
 };
 
+// A frame of the lock-in stream (interfaces.md, Section 16.2; framework_plan.md, Section 92): X and Y of every
+// demodulator, then for every PLL its frequency as two 32-bit floats, the frequency rounded and the rest (f - f_hi),
+// whose sum keeps it to about 6e-11 Hz at 12 kHz where one float keeps 1e-3 Hz (plan Eq. 343), its lock (1 locked,
+// 0 not) and its phase error rms (rad). A PLL that is off has NaN in all four; one that is on but not yet tracking has
+// NaN as its frequency and phase error and 0 as its lock.
+constexpr uint32_t kLockinPllColumns = 4;
+constexpr uint32_t kLockinChannels = 2 * kMaxDemods + kLockinPllColumns * kMaxPlls;
+
 struct LockinOutput {
-    uint64_t index;           // capture index of the output
-    float xy[2 * kMaxDemods]; // X, Y of every demodulator (NaN for one off, or whose means are not whole after a new D)
+    uint64_t index;               // capture index of the output
+    float xy[kLockinChannels];    // X, Y of every demodulator (NaN for one off, or whose means are not whole after a
+                                  // new D), then each PLL's f_hi, f_lo, lock and phase error
 };
 
 struct LockinBank {

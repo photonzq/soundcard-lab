@@ -56,7 +56,7 @@ static std::vector<std::string> rows(LockinDisk* h, const std::vector<int>& cols
     if (!lkd_view(h, &v)) return out;
     if (scan != nullptr) lkd_scan(v, scan);
     std::string all;
-    lkd_write_rows(v, cols, {}, true, [&](const std::string& s) { all += s; return true; });
+    lkd_write_rows(v, cols, {}, {}, true, [&](const std::string& s) { all += s; return true; });
     lkd_release(h);
     std::istringstream in(all);
     for (std::string line; std::getline(in, line);) out.push_back(line);
@@ -172,7 +172,7 @@ int main() {
         std::vector<std::string> disk_rows;
         if (lkd_view(&h, &vw)) {
             std::string all;
-            lkd_write_rows(vw, {0, 2}, factors, t.float32, [&](const std::string& s) { all += s; return true; });
+            lkd_write_rows(vw, {0, 2}, {}, factors, t.float32, [&](const std::string& s) { all += s; return true; });
             lkd_release(&h);
             std::istringstream in(all);
             for (std::string line; std::getline(in, line);) disk_rows.push_back(line);
@@ -273,6 +273,65 @@ int main() {
     check("an error is said (1 = yes)", bad.error.empty() ? 0.0 : 1.0, 1, 0);
     check("  no frames kept", static_cast<double>(lkd_frames(&bad)), 0, 0);
     std::printf("  (the error: %s)\n", bad.error.c_str());
+
+    // The PLLs' columns (framework_plan.md, Section 92): 24-channel frames as the engine writes them, demodulator 1 on,
+    // PLL 1 on (its frequency 12 kHz plus a drift, as two 32-bit parts, locked, a phase error of 0.002 rad) and PLL 2
+    // off (NaN). The block holds 2 + 4 values a frame; the row gives X1, Y1, then the frequency as the sum of its two
+    // parts in full, the lock and the phase error.
+    std::printf("the PLLs' columns: the frequency in full from its two parts, the lock, the phase error\n");
+    {
+        const std::string pfolder = (base / "pll").string(), pdir = (base / "pll" / "lockin_history").string();
+        LockinDisk p;
+        p.enabled = true;
+        lkd_set_recording(&p, true);
+        const uint64_t n = 20;
+        const int64_t first = 7000;
+        std::vector<float> pf(n * 24, NAN);
+        std::vector<double> f(n);
+        for (uint64_t i = 0; i < n; ++i) {
+            const int64_t idx = first + static_cast<int64_t>(i);
+            pf[i * 24] = value_of(0, idx);
+            pf[i * 24 + 1] = value_of(1, idx);
+            f[i] = 12000.0001234 + 1e-6 * static_cast<double>(i);
+            const float hi = static_cast<float>(f[i]);
+            pf[i * 24 + 16] = hi;
+            pf[i * 24 + 17] = static_cast<float>(f[i] - static_cast<double>(hi));
+            pf[i * 24 + 18] = 1.0f;
+            pf[i * 24 + 19] = 0.002f;
+        }
+        lkd_add(&p, pfolder, first, 1, 100.0, 0.0, pf.data(), n, 24);
+        LockinDiskView pv;
+        LockinDiskScan ps;
+        check("a view (1 = taken)", lkd_view(&p, &pv) ? 1 : 0, 1, 0);
+        lkd_scan(pv, &ps);
+        check("  PLL 1 has values (1 = yes)", ps.pll_has[0] ? 1 : 0, 1, 0);
+        check("  PLL 2, off, has none (0 = none)", ps.pll_has[1] ? 1 : 0, 0, 0);
+        check("  PLL 1's first index", static_cast<double>(ps.pll_first_at[0]), static_cast<double>(first), 0);
+        check("  the file's bytes: one header and 20 frames of 2 + 4 values", static_cast<double>(pv.bytes[0]),
+              48 + 20 * 6 * 4, 0);
+        std::string all;
+        lkd_write_rows(pv, {0}, {0, 1}, {}, true, [&](const std::string& s) { all += s; return true; });
+        lkd_release(&p);
+        std::istringstream in(all);
+        std::vector<std::string> lines;
+        for (std::string line; std::getline(in, line);) lines.push_back(line);
+        check("  rows", static_cast<double>(lines.size()), static_cast<double>(n), 0);
+        if (lines.size() == n) {
+            const float hi = static_cast<float>(f[5]);
+            const double sum = static_cast<double>(hi) + static_cast<double>(static_cast<float>(f[5] - hi));
+            const std::string want = repr_float(static_cast<double>(first + 5) / 100.0) + "," +
+                                     repr_float32(value_of(0, first + 5)) + "," + repr_float32(value_of(1, first + 5)) +
+                                     "," + repr_float(sum) + ",1.0,0.002,,,";
+            check_text("  the sixth row: X1, Y1, PLL 1's frequency in full, lock, phase error, PLL 2 empty", lines[5], want);
+            const size_t c3 = lines[5].find(',', lines[5].find(',', lines[5].find(',') + 1) + 1);
+            const double read = std::stod(lines[5].substr(c3 + 1));
+            check("  the frequency read back against the true one (Hz), within 1e-9", read, f[5], 1e-9);
+            std::printf("  (one 32-bit float alone: %.9f Hz, off by %.3g Hz)\n", static_cast<double>(hi),
+                        static_cast<double>(hi) - f[5]);
+        }
+        lkd_clear(&p);
+        (void)pdir;
+    }
 
     lkd_clear(&h);
     std::error_code ec;

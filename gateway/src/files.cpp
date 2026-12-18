@@ -673,6 +673,36 @@ bool trace_lockin(Trace* t) {
     return true;
 }
 
+// The PLLs in the lock-in history (framework_plan.md, Section 92; interfaces.md, Section 16.2): a frame holds after the
+// demodulators' X and Y, for each PLL, its frequency as two 32-bit parts, its lock and its phase error rms.
+constexpr uint32_t kPllBase = 2 * kLockinDemods;
+constexpr uint32_t kPllColumns = 4;
+const char* const kPllUnits = "PLLn_freq in Hz on the capture stream's clock, the sum of the frame's two 32-bit parts; "
+                              "PLLn_locked 1 when locked, 0 when not; PLLn_phase_err the phase error rms in rad";
+
+// The info of the PLLs with values in a history: their settings at the download and their first and last time.
+static void put_pll_info(Trace* t, const std::vector<int>& plls, const std::vector<double>& first_s,
+                         const std::vector<double>& last_s, const LockinSnapshot& snap, bool have) {
+    if (plls.empty()) return;
+    yyjson_mut_doc* d = t->doc.get();
+    yyjson_mut_val* pm = yyjson_mut_obj(d);
+    for (size_t q = 0; q < plls.size(); ++q) {
+        const int p = plls[q];
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        const bool on = have && snap.plls[p].enabled;
+        yyjson_mut_obj_add_bool(d, o, "on", on);
+        if (on) {
+            yyjson_mut_obj_add_sint(d, o, "channel", snap.plls[p].channel + 1);
+            yyjson_mut_obj_add_real(d, o, "bandwidth_hz", snap.plls[p].bandwidth);
+        }
+        yyjson_mut_obj_add_real(d, o, "first_s", first_s[q]);
+        yyjson_mut_obj_add_real(d, o, "last_s", last_s[q]);
+        yyjson_mut_obj_put(pm, yyjson_mut_strcpy(d, std::to_string(p + 1).c_str()), o);
+    }
+    put(t, "plls", pm);
+    put_str(t, "pll_units", kPllUnits);
+}
+
 bool trace_lockin_stream(Trace* t) {
     const StreamHistory& h = g_lockin_history;
     if (h.n == 0) return false;
@@ -725,8 +755,44 @@ bool trace_lockin_stream(Trace* t) {
             const size_t c = static_cast<size_t>(2 * j + k);
             for (size_t i = 0; i < n; ++i) col[i] = v[i * h.channels + c];
             t->values.push_back(std::move(col));
+            t->exact.push_back(false);
         }
     }
+    // each PLL with a frequency in these frames: its frequency in full, its lock and its phase error
+    std::vector<int> plls;
+    std::vector<double> pll_first, pll_last;
+    for (int p = 0; p < kLockinPlls && kPllBase + kPllColumns * static_cast<uint32_t>(p) + 3 < h.channels; ++p) {
+        const size_t c0 = kPllBase + kPllColumns * static_cast<size_t>(p);
+        size_t a = n, b = 0;
+        for (size_t i = 0; i < n; ++i)
+            if (std::isfinite(v[i * h.channels + c0])) {
+                if (a == n) a = i;
+                b = i;
+            }
+        if (a == n) continue;
+        plls.push_back(p);
+        pll_first.push_back(t->x[a]);
+        pll_last.push_back(t->x[b]);
+        const std::string name = "PLL" + std::to_string(p + 1);
+        std::vector<double> f(n), lk(n), pe(n);
+        for (size_t i = 0; i < n; ++i) {
+            const float* q = v + i * h.channels + c0;
+            f[i] = static_cast<double>(q[0]) + static_cast<double>(q[1]);
+            lk[i] = q[2];
+            pe[i] = q[3];
+        }
+        t->columns.push_back(name + "_freq");
+        t->values.push_back(std::move(f));
+        t->exact.push_back(true);
+        t->columns.push_back(name + "_locked");
+        t->values.push_back(std::move(lk));
+        t->exact.push_back(false);
+        t->columns.push_back(name + "_phase_err");
+        t->values.push_back(std::move(pe));
+        t->exact.push_back(false);
+    }
+    if (!plls.empty())
+        t->title += "; then each PLL's frequency, lock and phase error, as the info's pll_units says";
     put(t, "sample_rate", rate_val(d, h.rate));
     put_uint(t, "frames", n);
     put_uint(t, "kept_at_most", h.capacity);
@@ -754,6 +820,7 @@ bool trace_lockin_stream(Trace* t) {
         yyjson_mut_obj_put(dm, yyjson_mut_strcpy(d, std::to_string(j + 1).c_str()), o);
     }
     put(t, "demodulators", dm);
+    put_pll_info(t, plls, pll_first, pll_last, snap, have);
     return true;
 }
 
@@ -1120,6 +1187,22 @@ static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
                     t.columns.push_back((k ? "Y" : "X") + std::to_string(j + 1));
                     t.values.emplace_back();  // no points: the rows come from the files
                 }
+            // each PLL with a frequency in these frames, after the demodulators, as the memory trace has them
+            std::vector<int> plls;
+            std::vector<double> pll_first, pll_last;
+            for (int p = 0; p < kLockinPlls && p < kLockinDiskPlls; ++p) {
+                if (!scan.pll_has[p]) continue;
+                plls.push_back(p);
+                pll_first.push_back(static_cast<double>(scan.pll_first_at[p]) / view.per_s);
+                pll_last.push_back(static_cast<double>(scan.pll_last_at[p]) / view.per_s);
+                const std::string name = "PLL" + std::to_string(p + 1);
+                for (const char* suffix : {"_freq", "_locked", "_phase_err"}) {
+                    t.columns.push_back(name + suffix);
+                    t.values.emplace_back();
+                }
+            }
+            if (!plls.empty())
+                t.title += "; then each PLL's frequency, lock and phase error, as the info's pll_units says";
             t.float32 = true;  // the ring's and the files' 32-bit values, as trace_lockin_stream
             put(&t, "sample_rate", rate_val(d, view.rate));
             put_uint(&t, "frames", scan.frames);
@@ -1148,6 +1231,7 @@ static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
                 yyjson_mut_obj_put(dm, yyjson_mut_strcpy(d, std::to_string(j + 1).c_str()), o);
             }
             put(&t, "demodulators", dm);
+            put_pll_info(&t, plls, pll_first, pll_last, snap, have);
             // the calibration, as files_traces adds it to the memory trace: its info, and X_V and Y_V of each
             // demodulator with a factor, which make the trace 64-bit (calexport.cpp)
             calexport_annotate(cal, "lockin_stream", &t);
@@ -1163,7 +1247,7 @@ static bool lockin_disk_csv(mg_connection* conn, bool head_only) {
             std::string head, error;
             if (!trace_csv(t, &head, &error)) head = "# " + error + "\n";
             if (mg_write(conn, head.data(), head.size()) == static_cast<int>(head.size()))
-                lkd_write_rows(view, cols, factors, t.float32, [conn](const std::string& s) {
+                lkd_write_rows(view, cols, plls, factors, t.float32, [conn](const std::string& s) {
                     return mg_write(conn, s.data(), s.size()) == static_cast<int>(s.size());
                 });
         }

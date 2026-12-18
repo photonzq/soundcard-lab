@@ -6,10 +6,12 @@
 // of a time base of index_rate indices per second (by capture index: step D and the capture rate; index_rate 0: the
 // lock-in frame's index at the output rate), the time of a frame being its index over index_rate (or over the rate).
 // They are gathered in memory into blocks of up to 10 s (or a tenth of the length kept), each written to the newest
-// segment as a 48-byte header (the magic "LKH1", the frames, the index of the first frame, the step, the output rate,
-// the index rate, the mask of the demodulators with values, bit j for demodulator j + 1, and the values per frame) and
-// then, frame by frame, X and Y of each demodulator in the mask, in the order of the bits, as 32-bit floats (NaN where
-// a demodulator had no value). A batch with another step or rate, a gap in the indices, or a demodulator with values
+// segment as a 48-byte header (the magic "LKH2", the frames, the index of the first frame, the step, the output rate,
+// the index rate, the mask of the demodulators and PLLs with values, bit j for demodulator j + 1 and bit 8 + p for PLL
+// p + 1, and the values per frame) and then, frame by frame, X and Y of each demodulator in the mask, in the order of
+// the bits, then the four values of each PLL in the mask (its frequency as two 32-bit parts, its lock, its phase error;
+// framework_plan.md, Section 92), as 32-bit floats (NaN where a demodulator or a PLL had no value). "LKH1", the layout
+// before the PLLs, is not read: an earlier run's files are deleted when the history is first used. A batch with another step or rate, a gap in the indices, or a demodulator with values
 // that the block does not hold begins a new block. A segment spans at most an hour of the time base, or a tenth of the
 // length kept when that is shorter; whole segments older than the length kept are deleted. As in the memory history,
 // another output rate keeps the history; an index below the end of the frames before, another index rate, or another
@@ -27,6 +29,7 @@
 #include <vector>
 
 constexpr int kLockinDiskDemods = 8;
+constexpr int kLockinDiskPlls = 2;
 
 struct LockinDiskBlock {
     int64_t first = 0;    // the index of its first frame
@@ -82,11 +85,15 @@ struct LockinDiskScan {
     int64_t first = 0, last = 0;
     bool has[kLockinDiskDemods] = {};
     int64_t first_at[kLockinDiskDemods] = {}, last_at[kLockinDiskDemods] = {};
+    // and for each PLL the first and last index at which its frequency has a value
+    bool pll_has[kLockinDiskPlls] = {};
+    int64_t pll_first_at[kLockinDiskPlls] = {}, pll_last_at[kLockinDiskPlls] = {};
 };
 
 void lkd_set_seconds(LockinDisk* h, double seconds);
 // Append frames at indices first, first + step, ... of the lock-in stream (frames x channels, frame-major; channels 2j
-// and 2j + 1 are X and Y of demodulator j + 1), as stream_history_add_spaced takes them. folder is the data folder.
+// and 2j + 1 are X and Y of demodulator j + 1, channels 16 + 4p to 19 + 4p the four values of PLL p + 1), as
+// stream_history_add_spaced takes them. folder is the data folder.
 void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, int64_t step, double rate, double index_rate,
              const float* data, uint64_t frames, uint32_t channels);
 void lkd_clear(LockinDisk* h);
@@ -119,5 +126,8 @@ bool lkd_scan(const LockinDiskView& v, LockinDiskScan* out);
 // and Y. fn returns false to stop. False if a file could not be read or fn stopped (plan Section 57: the Impedance
 // spot CSV).
 bool lkd_each_frame(const LockinDiskView& v, int demod, const std::function<bool(int64_t, float, float)>& fn);
-bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns, const std::vector<LockinDiskCal>& cal,
-                    bool f32, const std::function<bool(const std::string&)>& sink);
+// After X and Y of the columns come, for each PLL in `plls` (0-based), its frequency (the sum of its two parts, in full
+// digits), its lock and its phase error, empty where it has no value; then the calibrated columns.
+bool lkd_write_rows(const LockinDiskView& v, const std::vector<int>& columns, const std::vector<int>& plls,
+                    const std::vector<LockinDiskCal>& cal, bool f32,
+                    const std::function<bool(const std::string&)>& sink);

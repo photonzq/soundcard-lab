@@ -599,7 +599,7 @@ static void lockin_piece(Live* L, const sample_t* data, const DataPiece* pc) {
     uint32_t n = lockin_feed(&L->lockin, data, pc->first_index, pc->frames, L->lockin_out, L->lockin_out_cap);
     StreamViews* s = L->lockin_stream;
     if (n == 0 || !s) return;
-    const uint32_t ch = 2 * kMaxDemods;
+    const uint32_t ch = kLockinChannels;
     if (s->ring.channels != ch) return;
     if (n > ring_space(&s->ring)) {
         L->lockin_refused += n;

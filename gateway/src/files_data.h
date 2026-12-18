@@ -58,6 +58,10 @@ struct Trace {
     std::vector<double> x;
     std::vector<std::vector<double>> values;  // rows x points; NaN for a value that is not finite
     bool float32;           // the values are float32 data (the HDF5 dataset's type, as numpy keeps it)
+    // columns whose values are full 64-bit numbers even in a float32 trace: the lock-in history's PLL frequency, the sum
+    // of its two 32-bit parts (framework_plan.md, Section 92); empty for none. Such a column makes the HDF5 dataset
+    // 64-bit.
+    std::vector<bool> exact;
     // tables
     std::vector<std::vector<Cell>> rows;
     // info: an object of doc (shared by copies of the trace)
@@ -160,13 +164,14 @@ bool delete_data_file(const std::string& folder, const std::string& rel, std::st
 // ---- the newest frames of a stream (datafiles.StreamHistory) ----------------------------------------------------------
 
 // The lock-in history kept for download: a length in seconds that the lock-in page sets, within a range, and a cap in
-// frames so that a high output rate cannot exhaust memory (4 000 000 frames of 16 float32 values and an index: 288 MB).
+// frames so that a high output rate cannot exhaust memory (4 000 000 frames of 24 float32 values and an index: 416 MB;
+// 16 values for the demodulators' X and Y, 8 for the two PLLs' frequency, lock and phase error, plan Section 92).
 constexpr double kLockinHistorySeconds = 600.0;
 constexpr double kLockinHistoryMinSeconds = 10.0;
 constexpr double kLockinHistoryMaxSeconds = 3600.0;
 constexpr double kLockinDiskMaxSeconds = 3600000.0;  // the history on disk: 1000 h at most, 10 h by default
 constexpr uint64_t kLockinHistoryMaxFrames = 4000000;
-constexpr uint32_t kLockinHistoryChannels = 16;
+constexpr uint32_t kLockinHistoryChannels = 24;  // the lock-in stream's frame (engine/src/lockin.h)
 
 // The newest frames of a stream with their indices, in a ring, for a download of what a strip chart shows. Its length
 // is set in seconds; the ring holds round(seconds x rate) frames, at most max_frames, and is made when the stream's

@@ -11,6 +11,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <limits>
 #include <mutex>
 #include <system_error>
 
@@ -217,9 +218,9 @@ bool trace_csv(const Trace& t, std::string* out, std::string* error) {
     s.reserve(s.size() + n * (12 + 20 * t.values.size()));
     for (size_t i = 0; i < n; ++i) {
         s += repr_float(trace_x(t, i));
-        for (const auto& row : t.values) {
+        for (size_t c = 0; c < t.values.size(); ++c) {
             s += ',';
-            put_num(&s, row[i], t.float32);
+            put_num(&s, t.values[c][i], t.float32 && !(c < t.exact.size() && t.exact[c]));
         }
         s += '\n';
     }
@@ -474,7 +475,7 @@ bool h5_trace(hid_t file, const std::string& key, const Trace& t) {
     const size_t n = trace_points(t);
     const hsize_t shape[2] = {t.values.size(), n};
     bool ok;
-    if (t.float32) {
+    if (t.float32 && std::find(t.exact.begin(), t.exact.end(), true) == t.exact.end()) {
         std::vector<float> v;
         v.reserve(t.values.size() * n);
         for (const auto& row : t.values)
@@ -820,12 +821,15 @@ void stream_history_add_spaced(StreamHistory* h, int64_t first, int64_t step, do
         skip = m - h->capacity;
         m = h->capacity;
     }
+    // a channel the frames do not carry has no value: NaN, an empty cell, not a reading of zero (frames of an engine
+    // from before the PLLs' columns; framework_plan.md, Section 92)
     const uint32_t copy = std::min(data_channels, h->channels);
+    const float none = std::numeric_limits<float>::quiet_NaN();
     for (uint64_t i = 0; i < m; ++i) {
         const uint64_t pos = (h->head + i) % h->capacity;
         float* dst = h->values.data() + pos * h->channels;
         const float* src = data + (skip + i) * data_channels;
-        for (uint32_t c = 0; c < h->channels; ++c) dst[c] = c < copy ? src[c] : 0.0f;
+        for (uint32_t c = 0; c < h->channels; ++c) dst[c] = c < copy ? src[c] : none;
         h->index[pos] = first + static_cast<int64_t>(skip + i) * step;
     }
     h->head = (h->head + m) % h->capacity;
