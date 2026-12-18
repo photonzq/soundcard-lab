@@ -12,14 +12,20 @@
 // dbghelp.h needs windows.h first
 #include <dbghelp.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
 #pragma comment(lib, "dbghelp.lib")
 
-static LONG WINAPI crash_report_filter(EXCEPTION_POINTERS* ep) {
-    static volatile LONG entered = 0;
-    if (InterlockedExchange(&entered, 1) != 0) return EXCEPTION_CONTINUE_SEARCH;  // a crash in the report: none
+// The filter the report replaced: the C runtime's, which ends an uncaught C++ exception with terminate(). Every exception
+// goes on to it after the report, so that the crash ends as it would without the report (interfaces.md, Section 38.1).
+static LPTOP_LEVEL_EXCEPTION_FILTER g_previous = nullptr;
+
+// The report: the exception, the address and the stack walk. Its frame holds a CONTEXT and the symbol buffers, several
+// kilobytes, so it never runs on an overflowed stack (crash_report_filter below).
+static __declspec(noinline) void crash_report_write(EXCEPTION_POINTERS* ep) {
     const EXCEPTION_RECORD* er = ep->ExceptionRecord;
     std::fprintf(stderr, "crash: exception 0x%08lX at %p, thread %lu\n", static_cast<unsigned long>(er->ExceptionCode),
                  er->ExceptionAddress, static_cast<unsigned long>(GetCurrentThreadId()));
@@ -74,10 +80,32 @@ static LONG WINAPI crash_report_filter(EXCEPTION_POINTERS* ep) {
         std::fputc('\n', stderr);
     }
     std::fflush(stderr);
-    return EXCEPTION_CONTINUE_SEARCH;  // the system's own handling: the exit code stays the exception's
 }
 
-void crash_report_install() { SetUnhandledExceptionFilter(crash_report_filter); }
+// A stack overflow leaves the thread a few kilobytes of stack at most, too little for the walk: one line, written from
+// a static buffer with WriteFile, and the faulting address in hexadecimal, without the C library's formatting.
+static void crash_report_overflow(const EXCEPTION_RECORD* er) {
+    static char line[] = "crash: exception 0xC00000FD (stack overflow) at 0000000000000000; no stack walk\n";
+    const char* digits = "0123456789ABCDEF";
+    uintptr_t a = reinterpret_cast<uintptr_t>(er->ExceptionAddress);
+    char* end = std::strstr(line, " at ") + 4 + 2 * sizeof(void*);
+    for (char* c = end - 1; c >= end - static_cast<ptrdiff_t>(2 * sizeof(void*)); --c, a >>= 4) *c = digits[a & 15];
+    DWORD written = 0;
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), line, static_cast<DWORD>(std::strlen(line)), &written, nullptr);
+}
+
+static LONG WINAPI crash_report_filter(EXCEPTION_POINTERS* ep) {
+    static volatile LONG entered = 0;
+    if (InterlockedExchange(&entered, 1) == 0) {  // one report: a crash inside the report gives none
+        if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW) crash_report_overflow(ep->ExceptionRecord);
+        else crash_report_write(ep);
+    }
+    // the C runtime's filter next (terminate() for a C++ exception), then the system's own handling: the exit code stays
+    // what it is without the report
+    return g_previous != nullptr ? g_previous(ep) : EXCEPTION_CONTINUE_SEARCH;
+}
+
+void crash_report_install() { g_previous = SetUnhandledExceptionFilter(crash_report_filter); }
 
 #else  // Linux
 

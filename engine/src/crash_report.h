@@ -4,8 +4,11 @@
 // can be had (a program built without debug information has none of its own, so release builds give module and
 // offset: from those and the same build, a map file or a debugger finds the function). It runs inside a process that
 // has already failed, so it is best effort: on Windows it walks the stack with DbgHelp, which may allocate; on Linux it
-// uses only calls that do not, the stack from backtrace() written by backtrace_symbols_fd(). Afterwards the crash goes
-// on as before, so the exit code (Windows) or the signal (Linux) stays the crash's own.
+// uses only calls that do not, the stack from backtrace() written by backtrace_symbols_fd(). A stack overflow on Windows
+// gets one line without the walk, since the overflowed thread has no stack left for it. Afterwards the crash goes on as
+// before: on Windows the filter the report replaced (the C runtime's) takes the exception next, so the exit code stays
+// the crash's own (0xC0000409 for an uncaught C++ exception, which the C runtime ends with terminate()); on Linux the
+// signal's default action ends the program.
 //
 // Call crash_report_install() once, early in main.
 #pragma once
