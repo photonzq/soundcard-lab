@@ -832,6 +832,15 @@ channels at 48 kHz in exclusive mode, so the runs use that format.
 | Event-driven exclusive at the minimum period | buffer of 96 frames (2 ms) |
 | Timer-driven exclusive buffer granted | 2005 ms when 2000 ms is requested |
 
+The laptop's speakers ("Surface Omnisonic Speakers") accept more. In exclusive mode they take 1 or 2 channels, as
+int16, int24 or int24-in-32, at 44.1, 48, 88.2, 96, 176.4 and 192 kHz, six of the eight rates the device lister tries
+(44.1 kHz to 384 kHz); their shared-mode mix format is 48 kHz, 2 channels, 32-bit float. Of the same eight rates the
+microphone accepts 48 kHz alone, in shared and in exclusive mode. On this laptop the output can therefore run at
+192 kHz while the input cannot leave 48 kHz: the limit is the driver's answer to WASAPI's format query
+(`IsFormatSupported`), which the engine asks and follows, not a choice of the engine's. A measurement across the two
+needs one rate: the FRA refuses ("Input and output rates differ."), the sweeper refuses, and a reference tone's phase
+in code 97 is refused ("output and input rates differ"). On the built-in devices such measurements run at 48 kHz.
+
 To see whether positions advance as Eq. (4) assumes, the block log gives for every written packet the position
 residual
 

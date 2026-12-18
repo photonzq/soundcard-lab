@@ -1603,3 +1603,9 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `race_fixes/notes_race2_interfaces.py` | interfaces.md, codes 30 to 38 in detail: the generator trigger follows the tone's grid (RACE-2). Argument: the repository root. | Historical |
 | `fra_saves/fra_saves_together.py` | The FRA page's Save harm. and Save room moved from the Distortion and Room acoustics panels' headings into the Measurements panel after Save norm., shown only while the measurement picked last has them (the user's choice: the buttons together, the files apart), in fra.html, fra.js, fra_page_check.js and interfaces.md 13.3, 13.4 and the history's section. Argument: the repository root. | Historical |
 | `fra_saves/render_fra_saves.py` | The FRA page's Measurements panel with Save harm. and Save room shown and hidden, in a headless Edge with a fresh profile against `zoom_render_check`'s stand-in pages (no engine, no gateway). Arguments: the repository root, the output folder. | Looked at, not kept |
+
+## The built-in devices' formats (`device_formats/`, plan Section 16, after Table 19)
+
+| Script | What it did | Status |
+|---|---|---|
+| `device_formats/notes_surface_rates.py` | The paragraph after plan Table 19: the laptop's speakers accept 44.1 to 192 kHz in exclusive mode, its microphone 48 kHz alone, the driver's answer to WASAPI's format query; a measurement across the two needs one rate. Run from the repository root. | Historical |
