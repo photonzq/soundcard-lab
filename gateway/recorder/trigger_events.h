@@ -47,6 +47,13 @@ struct TrigJoin {
 // (first, last), oldest first, and the scanned end. Appends what happened, in order.
 void trig_join(TrigJoin* j, uint64_t generation, uint64_t count, const double* pairs, uint32_t n, uint64_t scanned_end,
                std::vector<TrigAction>* out);
+// The records to take as seen at the arming, from the first reading of the slot (as trig_join's arguments): those
+// whose first trigger comes before arm_index. The engine may have found a trigger after the arming index and
+// published it before this reading; taking the slot's whole count as seen would let it start no event (race_audit.md,
+// RACE-6). Records come in the order of their first triggers, so this is the number of the last record before
+// arm_index, or the one before the slot's oldest record when none is (records that left the slot before the first
+// reading are then counted lost by trig_join, as they may have come after the arming).
+uint64_t trig_seen_at_arming(uint64_t count, const double* pairs, uint32_t n, int64_t arm_index);
 // The progress bar's value (Eq. 10) at newest frame `now` (the frames before it written): (now - floor(t_last)) / n_post,
 // clipped to 0 .. 1; -1 when no event is open.
 double trig_progress(const TrigJoin* j, int64_t now);

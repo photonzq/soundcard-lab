@@ -382,7 +382,8 @@ struct Armed {
     uint32_t rate = 0;
     int64_t n_pre = 0, n_post = 0;
     TrigJoin j;
-    std::vector<ArmedEvent*> events;  // in flight: open, or closed and still writing
+    std::vector<ArmedEvent*> events;  // in flight: open, or closed and still copying
+    std::vector<ArmedEvent*> draining;  // copied, their writers still writing to disk; oldest first (RACE-7)
     std::vector<std::string> finished;  // the events' names, oldest first
     uint64_t events_done = 0;
     RecTriggerResultInfo info{};
@@ -445,7 +446,7 @@ static yyjson_mut_val* armed_status(yyjson_mut_doc* d, Armed* a, bool final_stat
     yyjson_mut_obj_add_strcpy(d, o, "name", a->name.c_str());
     yyjson_mut_obj_add_strcpy(d, o, "dir", a->folder.c_str());
     yyjson_mut_val* arr = yyjson_mut_obj_add_arr(d, o, "streams");
-    ArmedEvent* e = a->events.empty() ? nullptr : a->events.back();
+    ArmedEvent* e = !a->events.empty() ? a->events.back() : !a->draining.empty() ? a->draining.back() : nullptr;
     if (e != nullptr)
         for (StreamRecorder* r : e->recs) yyjson_mut_arr_append(arr, rec_status(r, d));
     yyjson_mut_val* t = yyjson_mut_obj_add_obj(d, o, "trigger");
@@ -731,11 +732,13 @@ static int armed_main(EngineLink* eng, const std::vector<std::string>& wanted, A
             code = 1;
             break;
         }
-        // the records already written are taken as seen: only triggers from the arming on count
+        // the records whose first trigger came before the arming are taken as seen; one the engine found after the
+        // arming index, published before this reading, is left for the join, which starts its event at the slot's
+        // next publication, within 50 ms (race_audit.md, RACE-6)
         a->have_info = true;
         a->j.have = true;
         a->j.generation = a->info.generation;
-        a->j.seen = a->info.count;
+        a->j.seen = trig_seen_at_arming(a->info.count, first.f64(), first.h.points / 2, a->j.arm_index);
         last_number = first.number;
         std::string list;
         for (size_t k = 0; k < wanted.size(); ++k) list += (k ? ", " : "") + wanted[k];
@@ -777,7 +780,10 @@ static int armed_main(EngineLink* eng, const std::vector<std::string>& wanted, A
             }
             for (ArmedEvent* e : a->events)
                 for (StreamRecorder* r : e->recs) rec_poll(r);
-            // the events whose recorders have all ended
+            // The events whose recorders have all ended leave the list at once; their writers may still be writing
+            // their queues to disk (up to the queue's 60 s by default). They are joined once each has finished,
+            // oldest first, so that the names are listed in order: waiting for them here would stop the reading of
+            // the trigger's records and the copying of every other event's frames (race_audit.md, RACE-7).
             for (size_t i = 0; i < a->events.size();) {
                 ArmedEvent* e = a->events[i];
                 bool done = true;
@@ -786,6 +792,14 @@ static int armed_main(EngineLink* eng, const std::vector<std::string>& wanted, A
                     ++i;
                     continue;
                 }
+                a->draining.push_back(e);
+                a->events.erase(a->events.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+            while (!a->draining.empty()) {
+                ArmedEvent* e = a->draining.front();
+                bool written = true;
+                for (StreamRecorder* r : e->recs) written = written && rec_writer_done(r);
+                if (!written) break;
                 for (StreamRecorder* r : e->recs) {
                     rec_wait(r);
                     if (r->has_error) code = 1;
@@ -800,12 +814,13 @@ static int armed_main(EngineLink* eng, const std::vector<std::string>& wanted, A
                     delete r;
                 }
                 delete e;
-                a->events.erase(a->events.begin() + static_cast<std::ptrdiff_t>(i));
+                a->draining.erase(a->draining.begin());
             }
-            if (a->ended.empty() && a->events.empty() && !a->j.armed)
+            if (a->ended.empty() && a->events.empty() && a->draining.empty() && !a->j.armed)
                 a->ended = a->disarmed ? "disarmed" : "complete";  // once: its event done; or the last number
             a->state = !a->ended.empty() ? "ended"
-                       : !a->events.empty() ? (a->j.armed ? "recording" : "recording, disarmed")
+                       : !a->events.empty() || !a->draining.empty() ? (a->j.armed ? "recording"
+                                                                       : "recording, disarmed")
                        : a->info.on == 0 ? "armed, no trigger set" : "armed";
             const double now = mono_seconds();
             if (now >= t_anchor) {
@@ -841,7 +856,7 @@ static int armed_main(EngineLink* eng, const std::vector<std::string>& wanted, A
                     status_error = false;
                 }
             }
-            if (!a->ended.empty() && a->events.empty()) break;
+            if (!a->ended.empty() && a->events.empty() && a->draining.empty()) break;
             if (!a->ended.empty()) {  // ended with events still writing: let them drain
                 for (ArmedEvent* e : a->events)
                     for (StreamRecorder* r : e->recs) rec_finish(r, a->ended.c_str());
@@ -849,8 +864,11 @@ static int armed_main(EngineLink* eng, const std::vector<std::string>& wanted, A
             sleep_s(poll_ms / 1000.0);
         }
     } while (false);
-    // the end: every recorder finished, the last status beside the files (with every event's name)
+    // the end: every recorder finished, the last status beside the files (with every event's name); the events
+    // still writing come first, being the older
     events_finish(a, a->ended.empty() ? "stopped" : a->ended.c_str());
+    a->events.insert(a->events.begin(), a->draining.begin(), a->draining.end());
+    a->draining.clear();
     for (ArmedEvent* e : a->events) {
         for (StreamRecorder* r : e->recs) {
             rec_wait(r);

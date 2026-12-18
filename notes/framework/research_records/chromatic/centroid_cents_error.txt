@@ -1,0 +1,12 @@
+bin width 5.8594 Hz
+hft144d  E2 (82.407 Hz): largest error 2.27e-12 bin = 0.000 cent
+hft144d  A4 (440.000 Hz): largest error 5.82e-14 bin = 0.000 cent
+hann     E2 (82.407 Hz): largest error 9.86e-04 bin = 0.121 cent
+hann     A4 (440.000 Hz): largest error 9.81e-04 bin = 0.023 cent
+with a second harmonic at -6 dB and a third at -10 dB, hft144d
+    8192 points, A1 (55.000 Hz): largest error 6.15e-01 bin = 113.392 cent
+    8192 points, E2 (82.407 Hz): largest error 8.43e-08 bin = 0.000 cent
+    8192 points, A2 (110.000 Hz): largest error 1.20e-11 bin = 0.000 cent
+   32768 points, A1 (55.000 Hz): largest error 3.83e-13 bin = 0.000 cent
+   32768 points, E2 (82.407 Hz): largest error 8.73e-14 bin = 0.000 cent
+   32768 points, A2 (110.000 Hz): largest error 5.82e-14 bin = 0.000 cent

@@ -140,6 +140,49 @@ void check_join() {
           1, 0);
 }
 
+// The records taken as seen at the arming (race_audit.md, RACE-6): the slot as the recorder's first reading finds it.
+uint64_t seen_at_arming(const std::vector<double>& all, int64_t arm_index, uint32_t ring = 64) {
+    const uint64_t count = all.size() / 2;
+    const uint32_t n = static_cast<uint32_t>(std::min<uint64_t>(count, ring));
+    return trig_seen_at_arming(count, all.data() + 2 * (count - n), n, arm_index);
+}
+
+void check_arming() {
+    std::printf("the records taken as seen at the arming (race_audit.md, RACE-6; armed from frame 100)\n");
+    check("an empty slot: none", static_cast<double>(seen_at_arming({}, 100)), 0, 0);
+    check("two records, both before the arming: both", static_cast<double>(seen_at_arming({10.5, 10.5, 20.5, 30.5}, 100)),
+          2, 0);
+    const std::vector<double> r = {50.5, 60.5, 120.5, 130.5, 400.5, 400.5};
+    check("one record before the arming, two after it already in the slot: only the first",
+          static_cast<double>(seen_at_arming(r, 100)), 1, 0);
+    TrigJoin j;
+    j.n_post = 100;
+    j.arm_index = 100;
+    j.have = true;
+    j.generation = 1;
+    j.seen = seen_at_arming(r, 100);
+    auto acts = read(&j, 1, r, 600);
+    check("  the join then starts an event at the record after the arming (first trigger 120.5)",
+          !acts.empty() && acts[0].kind == TRIG_START ? acts[0].t_first : -1.0, 120.5, 0);
+    check("  and a second at the next one (two events, none lost)",
+          static_cast<double>(j.events * 10 + j.lost), 20, 0);
+    std::vector<double> many;  // record m (1 to 70) at 100 (m - 1) + 0.5; the slot holds records 7 to 70
+    for (int k = 0; k < 70; ++k) many.insert(many.end(), {100.0 * k + 0.5, 100.0 * k + 0.5});
+    check("70 records through a ring of 64, armed from frame 6650: records up to 67 (first 6600.5)",
+          static_cast<double>(seen_at_arming(many, 6650)), 67, 0);
+    check("70 records, armed from frame 0: none before it, so the one before the oldest in the slot (6)",
+          static_cast<double>(seen_at_arming(many, 0)), 6, 0);
+    TrigJoin late;
+    late.n_post = 10;
+    late.arm_index = 6650;
+    late.have = true;
+    late.generation = 1;
+    late.seen = seen_at_arming(many, 6650);
+    read(&late, 1, many, 7000);
+    check("  armed from 6650: the join starts the three events after it, none lost",
+          static_cast<double>(late.events * 10 + late.lost), 30, 0);
+}
+
 // ---- the stand-in engine ------------------------------------------------------------------------------------------------
 
 struct Mapping {
@@ -394,6 +437,7 @@ void check_event_stream(const char* label, const std::string& sidecar, int64_t f
 int main() {
     std::printf("checks of recording on a trigger (recording.md, Section 7)\n");
     check_join();
+    check_arming();
 
     const auto nonce = static_cast<uint64_t>(mono_seconds() * 1e6);
     const auto temp = fs::temp_directory_path() / ("scm-rec-trigger-check-" + std::to_string(nonce));

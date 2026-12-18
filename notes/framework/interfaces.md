@@ -2854,18 +2854,21 @@ disk; any client may make one.
 | 47 | `STREAM_OPEN` | target the source slot 0 to 7, `iargs[0]` the client's number for the ring ($> 0$), `text` the name of a mapping the client made | The engine opens the mapping, checks its header and stages it for the slot; results: the number, the capacity in frames, the channels. Refusals: "stream mapping not found", "not a playback mapping", "playback channels out of range", "playback capacity out of range", "playback mapping too small", "playback ring has no hold" |
 | 40 | `SOURCE_SET`, kind 14 | `iargs[2]` the staged ring's number (0: whichever is staged), `args[1]` an overall gain (any finite gain, 0 or more), `args[5]` the ramp (s; below 0 none), `iargs[1]` the outputs the client means to use | Starts a stream on the staged ring; refused with "no stream opened", "stream open mismatch" or "gain not a finite number". A ring plays in one source only |
 
-**The mapping.** A header of Table 97 of the plan (`PlaybackHeader`: magic `"SCMPLY01"`, version 1, `channels` 1 to
+**The mapping.** A header of Table 97 of the plan (`PlaybackHeader`: magic `"SCMPLY01"`, version 2, `channels` 1 to
 8, `capacity` a power of two from $2^{12}$ to $2^{22}$ frames, `sample_rate`, `data_offset`; the client's `command`,
 `eof`, `flush_request`, `gain_bits[8]` and `out_mask[8]`; the render thread's `state`, `flush_done`, `underruns`,
 `starved_frames` and `start_index`; and the ring's counts with its hold set), then `capacity` interleaved `float32`
 frames. The client writes frames only into the room the render thread has freed (`ring_space` with the hold), sets each
 channel's outputs and gain before code 47 and may change them at any block, writes 1 to `command` to pause and 0 to
 play, raises `flush_request` for a seek and writes again only once `flush_done` equals it, and sets `eof` once every
-frame has been written. The render thread fades a pause, a flush and a ring that runs low (fewer than a block and a ramp
-of frames while `eof` is 0) with a raised cosine of the ramp's length (10 ms when the ramp is 0), resumes when the ring
-holds a block, a ramp and 50 ms more, fades a changed gain or routing over one block, and ends the source once `eof` is
-set and the ring is empty. A one-channel ring passes through the slot's streaming filter (Section 25); a ring of more
-channels plays unfiltered.
+frame has been written, to 1 plus the low 32 bits of `flush_request` (`playback_eof_mark`; 1 when there was no seek).
+The render thread fades a pause, a flush and a ring that runs low (fewer than a block and a ramp of frames while no end
+of file holds) with a raised cosine of the ramp's length (10 ms when the ramp is 0), resumes when the ring holds a
+block, a ramp and 50 ms more, fades a changed gain or routing over one block, and ends the source once the ring is
+empty and `eof` holds, that is, equals 1 plus the number of the last flush the render thread has done
+(`playback_eof_holds`). An end of file written before a seek therefore no longer counts once the seek's flush is done,
+even before the client clears it (race_audit.md, RACE-1; header version 2). A one-channel ring passes through the
+slot's streaming filter (Section 25); a ring of more channels plays unfiltered.
 
 **The Generator page's rows (`kind: "stream"`).** A row plays one channel of one file. Its fields in the `source`
 message and in the state's `sources` are `stream_file` (a name in the data folder, or `"upload:<n>"`), `stream_channel`
@@ -7871,8 +7874,11 @@ offset only (the system's libraries name their functions); a map file or a debug
 function from them. The report runs inside a process that has already failed and is therefore best effort: on Windows
 an unhandled-exception filter walks the stack with DbgHelp, which may allocate; on Linux handlers of SIGSEGV, SIGBUS,
 SIGFPE, SIGILL and SIGABRT, on a stack of their own for the main thread, write `backtrace()` with
-`backtrace_symbols_fd()`, which do not allocate. Afterwards the crash goes on as before, so the exit code (Windows,
-0xC0000005 for an access violation) or the signal (Linux) stays the crash's own. The recorder's error output is its log
+`backtrace_symbols_fd()`, which do not allocate. A stack overflow on Windows gets one line without the stack walk, since
+the overflowed thread has no stack left for it. Afterwards the crash goes on as before: on Windows the filter the report
+replaced, the C runtime's, takes the exception next, so the exit code stays the crash's own (0xC0000005 for an access
+violation, 0xC00000FD for a stack overflow, 0xC0000409 for an uncaught C++ exception, which the C runtime ends with
+`terminate()`); on Linux the signal's default action ends the program. The recorder's error output is its log
 in the recording folder, the gateway's and the engine's go where they are started. A Windows report reads
 
 ```
@@ -7893,18 +7899,18 @@ that writes through a null pointer and reads that copy's error output (checked o
 A test program with the report built in, compiled as the release builds are (MSVC with `/O2 /Ob2 /MD` and no debug
 information; GCC with `-O3`, stripped as the Linux package's programs are), was crashed in eight ways, each also
 without the report (`scripts_archive/crash_report/`). The table gives whether a report came, and the exit code
-(Windows) or status (Linux) without the report and with it.
+(Windows) or status (Linux) without the report and with it, with faults 1 and 2 below fixed.
 
 | Crash | Windows: report | Windows: exit code without, with the report | Linux: report | Linux: status without, with |
 |---|---|---|---|---|
 | A null pointer written, main thread | yes | 0xC0000005, 0xC0000005 | yes | 139 (SIGSEGV), 139 |
 | The same in another thread | yes | 0xC0000005, 0xC0000005 | yes | 139, 139 |
 | An integer divided by zero | yes | 0xC0000094, 0xC0000094 | yes (SIGFPE) | 136, 136 |
-| An uncaught C++ exception | yes, from the throw (exception 0xE06D7363), without the exception's text | 0xC0000409, 0xE06D7363 | yes, after the C++ runtime's own two lines with the text (SIGABRT) | 134, 134 |
+| An uncaught C++ exception | yes, from the throw (exception 0xE06D7363), without the exception's text | 0xC0000409, 0xC0000409 | yes, after the C++ runtime's own two lines with the text (SIGABRT) | 134, 134 |
 | `abort()` | no | 0xC0000409, 0xC0000409 | yes (SIGABRT) | 134, 134 |
 | A heap block freed twice | no | 0xC0000374, 0xC0000374 | yes (the C library aborts) | 134, 134 |
-| A stack overflow, main thread | no | 0xC00000FD, 0xC0000005 | yes, on the handler's own stack | 139, 139 |
-| A stack overflow, another thread | no | 0xC00000FD, 0xC0000005 | no | 139, 139 |
+| A stack overflow, main thread | one line, without the stack | 0xC00000FD, 0xC00000FD | yes, on the handler's own stack | 139, 139 |
+| A stack overflow, another thread | one line, without the stack | 0xC00000FD, 0xC00000FD | no | 139, 139 |
 
 **Reading the frames.** On Windows the program's own frames give module and offset only, such as
 `crash_kinds.exe+0x14b0`. The system's libraries name their frames from their export tables, by the nearest exported
@@ -7924,14 +7930,22 @@ launcher ends after a crash, and a console window it opened itself closes with i
 `soundcardlab.exe` runs in a console of its own or with its output redirected; on Linux it stays in the terminal, or in
 the file that the README's start line writes to. The recorder writes into its log in the recording folder.
 
-**Faults found this way, open.**
+**Faults found this way.** The first three are fixed, and `gateway/checks/crash_report_check.cpp` checks each, on
+Windows and on the Linux machine; the fourth is open.
 
-1. A stack overflow on Windows ends with 0xC0000005 instead of 0xC00000FD, and without a report: the filter needs more
-   stack than the overflowed thread has left, and faults itself.
-2. An uncaught C++ exception on Windows ends with 0xE06D7363 instead of 0xC0000409, the code of the C runtime's
-   `terminate()`: the report's filter replaces the C runtime's own instead of passing the exception on to it.
-3. The gateway's reply for a recorder that ended before registering is the last line of its log; with a report in the
-   log, that is the report's last frame rather than "no output (exit code 0xC0000005)".
+1. A stack overflow on Windows ended with 0xC0000005 instead of 0xC00000FD, and without a report: the filter needed more
+   stack than the overflowed thread had left, and faulted itself. For a stack overflow the filter now writes one line
+   from a static buffer with `WriteFile`, "crash: exception 0xC00000FD (stack overflow) at 00007FF60D8F14DA; no stack
+   walk", and keeps the stack walk in a function of its own that an overflow never reaches; the exit code is 0xC00000FD
+   again, in the main thread and in another.
+2. An uncaught C++ exception on Windows ended with 0xE06D7363 instead of 0xC0000409, the code of the C runtime's
+   `terminate()`: the report's filter replaced the C runtime's own. It now hands every exception on to the filter it
+   replaced, after its report, so that every exit code is the one without the report.
+3. The gateway's reply for a recorder that ended before registering was the last line of its log, with a report there
+   the report's last frame. It now names the report's first line and the log that holds the stack, such as "rec did
+   not record: crash: exception 0xC0000005 at 00007FF663A42196, thread 31044; the stack is in
+   rec-armed-20261217-142305.log" (`rec_log_reason` in `record_files.h`, from the log's last 16 KiB); without a report
+   it gives the log's last line that is not blank, as before, and "no output (exit code …)" for an empty log.
 4. On Windows `abort()` and heap corruption leave no report: Windows ends the process at once without the
    unhandled-exception filter. `abort()` raises SIGABRT before that, which a handler could report; heap corruption
    cannot be reported from inside the process. On Linux an overflow of a thread other than the main one is not reported,

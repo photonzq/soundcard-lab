@@ -730,6 +730,23 @@ std::string recorder_registry() {
 
 std::string recorder_default_dir() { return path_join(home_dir(), "soundcard-recordings"); }
 
+std::string rec_log_reason(const std::string& text) {
+    std::string last;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        std::string ln = text.substr(at, nl - at);
+        at = nl + 1;
+        const size_t a = ln.find_first_not_of(" \t\r"), b = ln.find_last_not_of(" \t\r");
+        if (a == std::string::npos) continue;
+        ln = ln.substr(a, b - a + 1);
+        if (ln.rfind("crash: ", 0) == 0) return ln;  // the report's first line names the crash
+        last = ln;
+    }
+    return last;
+}
+
 bool rec_disarm(int64_t pid, std::string* err) {
     const auto doc = pid > 0 ? rec_read_json(path_join(recorder_registry(), std::to_string(pid) + ".json"))
                              : RecordJson(nullptr, yyjson_doc_free);

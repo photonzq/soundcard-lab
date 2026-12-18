@@ -106,6 +106,9 @@ bool rec_stop_event_set(int64_t pid);
 // its status file in the status folder, which the recorder looks for at every poll (on Windows and on Linux alike).
 // False, with the reason in *err, when no recorder of that process is registered or the file cannot be written.
 bool rec_disarm(int64_t pid, std::string* err);
+// The line of a recorder's log that says why it ended: the crash report's first line ("crash: ..."; interfaces.md,
+// Section 38) when the log holds one, else its last line that is not blank; "" for a blank log.
+std::string rec_log_reason(const std::string& log_text);
 // Closes a stop handle or a recorder's process handle. On Linux a recorder that has not ended yet is waited for by a
 // thread of its own, so that it leaves no zombie.
 void* rec_child_handle(int64_t pid);           // Linux: the handle of a child process started by the gateway

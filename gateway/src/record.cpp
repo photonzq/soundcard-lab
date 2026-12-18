@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -582,15 +583,15 @@ bool child_running(void* process, uint32_t* code) {
 #endif
 }
 
+// Why a recorder that did not register ended: rec_log_reason of its log's last 16 KiB, which hold a crash report whole
+// (its first line names the crash; the stack follows it in the log).
 std::string log_tail(const Job& job) {
     std::ifstream in(fs_path(path_join(job.folder, job.log)), std::ios::binary | std::ios::ate);
     if (!in) return "";
     const auto end = static_cast<std::streamoff>(in.tellg());
-    in.seekg(std::max<std::streamoff>(0, end - 8192));
-    std::string line, last;
-    while (std::getline(in, line))
-        if (!trim(line).empty()) last = trim(line);
-    return last;
+    in.seekg(std::max<std::streamoff>(0, end - 16384));
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return rec_log_reason(text);
 }
 
 void export_sidecar(const std::string& folder, const std::string& file, const std::string& fmt) {
@@ -639,8 +640,7 @@ void start_recording(std::string name, const std::string& mode = "") {
     }
     const Settings cfg = g_settings;
     const Estimate est = estimate(cfg);
-    Job job{name, cfg.dir, cfg.format, gw_origin()};
-    job.mode = mode;
+    Job job{name, cfg.dir, cfg.format, gw_origin(), mode, ""};
     job.log = log_name(job);
     yyjson_mut_doc* td = yyjson_mut_doc_new(nullptr);
     const MainCmd trig = main_record_trigger_command(trigger_settings(td));
@@ -696,7 +696,9 @@ void start_recording(std::string name, const std::string& mode = "") {
         else {  // without output, the exit code tells an error from a crash (0xC0000005 an access violation)
             char exit_text[48];
             std::snprintf(exit_text, sizeof(exit_text), "no output (exit code 0x%X)", code);
-            say(job.name + (code == 0 ? " ended: " : " did not record: ") + (why.empty() ? exit_text : why), code != 0);
+            const std::string reason = why.empty() ? std::string(exit_text)
+                                       : why.rfind("crash: ", 0) == 0 ? why + "; the stack is in " + job.log : why;
+            say(job.name + (code == 0 ? " ended: " : " did not record: ") + reason, code != 0);
         }
     });
 }
