@@ -646,6 +646,28 @@ checkText("IMP-18: the |Z| readout's default names no equation the page does not
     check("the complete sweep that follows: the bar names its run and time (1 = yes)",
           /^Run 9 at /.test($("result-info").textContent) ? 1 : 0, 1, 0);
     check("  and Save result CSV is usable (0 = enabled)", $("csv").disabled ? 1 : 0, 0, 0);
+    // the dwell after the run (impedance_plan.md, Section 9.8): the range while it measures and once complete, one
+    // value where the points dwelt alike to the millisecond; the sweeps above, without dwell_ms, give none
+    check(`a sweep whose dwell is not known: no dwell on the bar ("${$("result-info").textContent}"; 1 = none)`,
+          /ms\/point/.test($("result-info").textContent) ? 0 : 1, 1, 0);
+    deliver({type: "impedance_status", run: 10, phase: "measuring", done: 2, total: 31, role: "device"});
+    deliver(Object.assign({}, partialRes, {run: 10, dwell_ms: 240, dwell_max_ms: 800}));
+    checkText("the dwell: the range after the run while it measures",
+              $("result-info").textContent.split(" · ").slice(0, 3).join(" · "),
+              "Run 10 · 240–800 ms/point · measuring: 2 of 31 points");
+    deliver({type: "impedance_status", run: 10, phase: "complete", done: 31, total: 31, role: "device"});
+    const complete10 = Object.assign({}, partialRes, {partial: undefined, run: 10, f: [100, 1000, 10000],
+        rep: Object.fromEntries(keys.map(k => [k, [1, 2, 3]])), raw_re: [100, 100, 100], raw_im: [0, 0, 0],
+        flags: [0, 0, 0], z_re: [1, 2, 3], z_im: [0, 0, 0], coherence: [1, 1, 1], h_re: [0.5, 0.5, 0.5],
+        h_im: [0, 0, 0], dwell_ms: 240, dwell_max_ms: 800});
+    deliver(complete10);
+    check(`the dwell: the range after the run and its time once complete ("${$("result-info").textContent}"; 1 = yes)`,
+          /^Run 10 at \d\d:\d\d:\d\d · 240–800 ms\/point · series mode · /.test($("result-info").textContent)
+          ? 1 : 0, 1, 0);
+    deliver(Object.assign({}, complete10, {dwell_max_ms: 240.2}));
+    check(`the dwell: one value where the points dwelt alike to the millisecond ("${$("result-info").textContent}"; ` +
+          "1 = yes)", /^Run 10 at \d\d:\d\d:\d\d · 240 ms\/point · series mode · /.test($("result-info").textContent)
+          ? 1 : 0, 1, 0);
     // the run-3 sweep the checks below expect, back
     deliver(Object.assign({}, partialRes, {partial: undefined, run: 3, f: [100, 1000, 10000],
         rep: Object.fromEntries(keys.map(k => [k, [1, 2, 3]])), raw_re: [100, 100, 100], raw_im: [0, 0, 0],

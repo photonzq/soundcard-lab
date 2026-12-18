@@ -15,8 +15,10 @@
 // calls it after it has broadcast the fra_result, with the run, the rows exactly as it sends them in fra_result
 // (rows[0] the frequencies, rows[1] and rows[2] H1's gain in dB and phase in degrees, rows[5] the coherence; NaN where
 // the page gets null) and the result's reference and response inputs. Stored when this page started the run.
+// dwell_ms and dwell_max_ms are the run's shortest and longest point's dwell (fra_result's; framework_plan.md, Section
+// 90), below 0 when not known; the device's sweep keeps them for the result bar (impedance_plan.md, Section 9.8).
 void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>& rows, int64_t reference,
-                             int64_t response);
+                             int64_t response, double dwell_ms = -1.0, double dwell_max_ms = -1.0);
 // The FRA's status as the FRA part polls it (gateway.py, _poll_fra: self.impedance.on_fra_status), called whenever the
 // fra_status message changes, with that message's text ({"type": "fra_status", "run", "phase", "done", "total",
 // "message"}); forwarded to the impedance page with the role.
@@ -27,9 +29,10 @@ void impedance_on_fra_status(const std::string& status_json);
 bool impedance_started_run(int64_t run);
 // A partial stepped result of a run (the columns measured so far, as impedance_on_fra_result takes rows): while the
 // Impedance page's device sweep measures, its points so far go to the pages as impedance_result with "partial":
-// true, corrected with the calibration in force; nothing is stored (impedance_plan.md, Section 9.6).
+// true, corrected with the calibration in force; nothing is stored (impedance_plan.md, Section 9.6). The dwells as
+// impedance_on_fra_result takes them.
 void impedance_on_fra_partial(int64_t run, const std::vector<std::vector<double>>& rows, int64_t reference,
-                              int64_t response);
+                              int64_t response, double dwell_ms = -1.0, double dwell_max_ms = -1.0);
 // A lock-in snapshot (gateway.py, _send_lockin: self.impedance.on_lockin), called by the lock-in part with each
 // snapshot it reads (at most ten times a second), whether or not a page shows the lock-in; null when none was read.
 // Fields used: demods[6].enabled, ref_hz, x, y, mean_x, mean_y, std_x, std_y, settled, overload, ref_missing.

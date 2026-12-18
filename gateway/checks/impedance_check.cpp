@@ -1368,6 +1368,17 @@ static void live_sweep() {
     const int64_t run = g_run_no;
     const std::string stored = impedance_result_text(), before = impedance_partial_text();
     check_int("a first sweep stored before the run (1 = yes)", stored.empty() ? 0 : 1, 1);
+    // a number field of a message, NaN when it is not there (impedance_plan.md, Section 9.8: the dwells)
+    auto field = [](const std::string& text, const char* key) {
+        yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+        yyjson_val* v = doc ? yyjson_obj_get(yyjson_doc_get_root(doc), key) : nullptr;
+        const double x = v && yyjson_is_num(v) ? yyjson_get_num(v) : std::numeric_limits<double>::quiet_NaN();
+        if (doc) yyjson_doc_free(doc);
+        return x;
+    };
+    check_int("a sweep whose dwell is not known: no dwell_ms or dwell_max_ms (1 = none)",
+              stored.find("\"dwell_ms\"") == std::string::npos && stored.find("\"dwell_max_ms\"") == std::string::npos
+                  ? 1 : 0, 1);
     // the number of frequencies in a message, -1 when it is not JSON or has none
     auto f_count = [](const std::string& text) {
         yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
@@ -1381,8 +1392,10 @@ static void live_sweep() {
                                                   {nan, nan}, {1.0, 1.0}};
     impedance_on_fra_partial(run + 99, two, 0, 1);
     check_text("a partial result of another run: nothing sent", impedance_partial_text(), before);
-    impedance_on_fra_partial(run, two, 0, 1);
+    impedance_on_fra_partial(run, two, 0, 1, 240.0, 800.0);
     const std::string part = impedance_partial_text();
+    check_number("  the run's shortest point's dwell (dwell_ms, ms)", field(part, "dwell_ms"), 240.0, 0.0);
+    check_number("  and its longest (dwell_max_ms, ms)", field(part, "dwell_max_ms"), 800.0, 0.0);
     check_int("the device run's partial result: sent marked partial (1 = yes)",
               part.find("\"partial\":true") != std::string::npos ? 1 : 0, 1);
     check_int("  with its run (1 = yes)", part.find("\"run\":" + std::to_string(run) + ",") != std::string::npos ? 1 : 0, 1);
@@ -1390,9 +1403,11 @@ static void live_sweep() {
     check_text("the stored sweep unchanged by the partial result", impedance_result_text(), stored);
     const std::vector<std::vector<double>> three = {{100.0, 1000.0, 10000.0}, {-6.0206, -6.0206, -6.0206},
                                                     {0.0, 0.0, 0.0}, {nan, nan, nan}, {nan, nan, nan}, {1.0, 1.0, 1.0}};
-    impedance_on_fra_result(run, three, 0, 1);
+    impedance_on_fra_result(run, three, 0, 1, 240.0, 800.0);
     const std::string done = impedance_result_text();
     check_int("the complete result: stored, its three points (frequencies)", f_count(done), 3);
+    check_number("  the stored sweep's shortest point's dwell (dwell_ms, ms)", field(done, "dwell_ms"), 240.0, 0.0);
+    check_number("  and its longest (dwell_max_ms, ms)", field(done, "dwell_max_ms"), 800.0, 0.0);
     check_int("  without the partial mark (1 = none)", done.find("\"partial\"") == std::string::npos ? 1 : 0, 1);
     gw_set_command_hook(nullptr);
 }

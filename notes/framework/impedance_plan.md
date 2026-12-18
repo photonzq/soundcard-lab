@@ -1170,9 +1170,8 @@ input the engine reads each step's window on both inputs over that step's own dw
 four segments and the SNR. The spot reading is not a sweep: it reads one frequency with the lock-in's demodulators and
 its own time constant, so the rule does not concern it. The settings recorded with a calibration step and a set, and
 the comparison that marks a step measured with settings other than the present ones (`differs`), leave the dwell out,
-so nothing there assumed one dwell per run. The page shows no dwell: its result bar gives the run, the points and the
-time, and the Sweep panel's message the steps ("Measuring the device: 31 steps."). The FRA page's result line, by
-contrast, gives "240 ms/point", or the range where the dwells differ.
+so nothing there assumed one dwell per run. The page's result bar gives the dwell after the run, as the FRA page's
+result line does (Section 9.8).
 
 **The default sweep takes less than half the time.** The page's default sweep runs from 20 Hz to 20 kHz in 31 points,
 with Settle 70 ms and Minimum dwell 240 ms. Before, every point dwelt 16 periods of the lowest frequency,
@@ -1241,6 +1240,40 @@ of 20 Hz; now each dwells by Eq. (33). From `scripts_archive/fig_impedance_dwell
 - **The tip.** The "At the cursor" tip now says that the window lasts the Minimum dwell or 16 periods of the step's
   own frequency, no longer of Start (Hz). `impedance_page_check.js` passes.
 - **Not tried live:** a sweep of the fixture on the device.
+
+### 9.8 The result bar gives the dwell
+
+With the dwell worked out for each point (Section 9.7), the points of one sweep may dwell differently, and the FRA
+page's result line says how long ("240 ms/point", or "240–1600 ms/point" where the dwells differ). The user asked for
+the same on this page's result bar.
+
+**What the bar says.** After the run, the bar gives the dwell as the FRA page does: one value where every point dwelt
+the same to the millisecond, and the shortest and the longest joined by an en dash where they differ. For the default
+sweep of Section 9.7 it reads "Run 12 at 14:05:31 · 240–800 ms/point · series mode · R 100.0 Ω · corrected with thru,
+open, short", and while that sweep measures "Run 12 · 240–800 ms/point · measuring: 5 of 31 points · …". The range is
+the whole run's from its first point on, since the engine works out every step's dwell before the run starts. The bar
+is one line cut with an ellipsis, with its full text in its title, so the longer text moves nothing. A sweep whose dwell
+is not known gives none; every sweep measured now has it.
+
+**How it gets there.** The gateway's FRA part passes the result's shortest and longest point's dwell, as it sends them
+in `fra_result`, to the impedance service with each partial and complete result of a run this page started
+(`impedance_on_fra_partial`, `impedance_on_fra_result` in `gateway/src/impedance.cpp`). The device's sweep keeps them
+with its points, and `impedance_result` carries them as `dwell_ms` and `dwell_max_ms` (interfaces.md, Section 8). The
+page writes them with `dwellText` in `frontend/web/impedance.js`, by the FRA page's rule. The CSV's header and the
+saved sets do not carry the dwell.
+
+**What was checked.**
+
+- **The gateway.** Part 7 of `gateway/checks/impedance_check.cpp`: the first sweep, stored without a dwell, has neither
+  `dwell_ms` nor `dwell_max_ms`; the device run's partial result gives 240 and 800 ms; the complete result, stored,
+  gives 240 and 800 ms. All 2141 checks pass.
+- **The page.** `impedance_page_check.js`: a sweep without `dwell_ms` shows no dwell; with 240 and 800 ms the bar reads
+  "Run 10 · 240–800 ms/point · measuring: 2 of 31 points" while it measures, and "Run 10 at hh:mm:ss · 240–800 ms/point
+  · series mode · …" once complete; with 240 and 240.2 ms it reads "240 ms/point". The checks that follow find the bar
+  as before. All 27 page checks pass.
+- **The build.** `build.ps1 -Checks -RunChecks`: every engine diagnostic, gateway check program and page check passes,
+  with no compiler warning.
+- **Not tried live:** a sweep on the real page.
 
 ## 10. Decisions
 
