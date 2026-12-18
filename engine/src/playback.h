@@ -28,7 +28,8 @@
 #include "shm.h"
 
 constexpr char kPlaybackMagic[8] = {'S', 'C', 'M', 'P', 'L', 'Y', '0', '1'};
-constexpr uint32_t kPlaybackVersion = 1;
+// 2: `eof` carries the number of the flush it was written after (playback_eof_mark; race_audit.md, RACE-1)
+constexpr uint32_t kPlaybackVersion = 2;
 constexpr uint32_t kPlaybackMaxChannels = 8;
 constexpr uint64_t kPlaybackMinFrames = uint64_t{1} << 12;
 constexpr uint64_t kPlaybackMaxFrames = uint64_t{1} << 22;
@@ -54,7 +55,8 @@ struct PlaybackHeader {
     uint32_t data_offset;  // bytes from the mapping's start to the frames
     // ---- written by the client ----
     alignas(64) std::atomic<uint32_t> command;  // PlaybackCommand
-    std::atomic<uint32_t> eof;                  // 1: no frame follows the ones written (the file has been read)
+    std::atomic<uint32_t> eof;                  // 0, or playback_eof_mark(flush_request) once the file has been
+                                                // read: no frame follows the ones written since that flush
     std::atomic<uint64_t> flush_request;        // raised by one for each flush (a seek)
     std::atomic<uint32_t> gain_bits[kPlaybackMaxChannels];  // each channel's gain as float bits, linear (1: as written)
     std::atomic<uint32_t> out_mask[kPlaybackMaxChannels];   // each channel's outputs (bit c: output c + 1; 0: none)
@@ -67,6 +69,17 @@ struct PlaybackHeader {
     std::atomic<uint64_t> start_index;          // the output index of the first frame played (UINT64_MAX: none yet)
     RingCounts counts;                          // write_count by the client, read_count by the render thread
 };
+
+// The end of file, tagged with the flush it belongs to (race_audit.md, RACE-1). The client stores
+// playback_eof_mark(its flush_request) once it has written the file's last frame, so a file played without a seek
+// stores 1 and an end of file written before a seek carries the old flush's number. The render thread takes the end
+// of file only for the last flush it has done: a seek's flush empties the ring, and before the client has seen the
+// flush done and cleared `eof`, an untagged flag would read as "end of file, ring empty" and end the playback.
+// Zero is no end of file, so an end of file written after the (2^32 - 1)-th seek of one playback would not count.
+inline uint32_t playback_eof_mark(uint64_t flush_request) { return 1u + static_cast<uint32_t>(flush_request); }
+inline bool playback_eof_holds(uint32_t eof, uint64_t flush_done) {
+    return eof != 0 && eof == playback_eof_mark(flush_done);
+}
 
 inline uint32_t playback_data_offset() { return static_cast<uint32_t>((sizeof(PlaybackHeader) + 63) / 64 * 64); }
 inline uint64_t playback_bytes(uint64_t capacity, uint32_t channels) {

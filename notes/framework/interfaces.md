@@ -2850,18 +2850,21 @@ disk; any client may make one.
 | 47 | `STREAM_OPEN` | target the source slot 0 to 7, `iargs[0]` the client's number for the ring ($> 0$), `text` the name of a mapping the client made | The engine opens the mapping, checks its header and stages it for the slot; results: the number, the capacity in frames, the channels. Refusals: "stream mapping not found", "not a playback mapping", "playback channels out of range", "playback capacity out of range", "playback mapping too small", "playback ring has no hold" |
 | 40 | `SOURCE_SET`, kind 14 | `iargs[2]` the staged ring's number (0: whichever is staged), `args[1]` an overall gain (any finite gain, 0 or more), `args[5]` the ramp (s; below 0 none), `iargs[1]` the outputs the client means to use | Starts a stream on the staged ring; refused with "no stream opened", "stream open mismatch" or "gain not a finite number". A ring plays in one source only |
 
-**The mapping.** A header of Table 97 of the plan (`PlaybackHeader`: magic `"SCMPLY01"`, version 1, `channels` 1 to
+**The mapping.** A header of Table 97 of the plan (`PlaybackHeader`: magic `"SCMPLY01"`, version 2, `channels` 1 to
 8, `capacity` a power of two from $2^{12}$ to $2^{22}$ frames, `sample_rate`, `data_offset`; the client's `command`,
 `eof`, `flush_request`, `gain_bits[8]` and `out_mask[8]`; the render thread's `state`, `flush_done`, `underruns`,
 `starved_frames` and `start_index`; and the ring's counts with its hold set), then `capacity` interleaved `float32`
 frames. The client writes frames only into the room the render thread has freed (`ring_space` with the hold), sets each
 channel's outputs and gain before code 47 and may change them at any block, writes 1 to `command` to pause and 0 to
 play, raises `flush_request` for a seek and writes again only once `flush_done` equals it, and sets `eof` once every
-frame has been written. The render thread fades a pause, a flush and a ring that runs low (fewer than a block and a ramp
-of frames while `eof` is 0) with a raised cosine of the ramp's length (10 ms when the ramp is 0), resumes when the ring
-holds a block, a ramp and 50 ms more, fades a changed gain or routing over one block, and ends the source once `eof` is
-set and the ring is empty. A one-channel ring passes through the slot's streaming filter (Section 25); a ring of more
-channels plays unfiltered.
+frame has been written, to 1 plus the low 32 bits of `flush_request` (`playback_eof_mark`; 1 when there was no seek).
+The render thread fades a pause, a flush and a ring that runs low (fewer than a block and a ramp of frames while no end
+of file holds) with a raised cosine of the ramp's length (10 ms when the ramp is 0), resumes when the ring holds a
+block, a ramp and 50 ms more, fades a changed gain or routing over one block, and ends the source once the ring is
+empty and `eof` holds, that is, equals 1 plus the number of the last flush the render thread has done
+(`playback_eof_holds`). An end of file written before a seek therefore no longer counts once the seek's flush is done,
+even before the client clears it (race_audit.md, RACE-1; header version 2). A one-channel ring passes through the
+slot's streaming filter (Section 25); a ring of more channels plays unfiltered.
 
 **The Generator page's rows (`kind: "stream"`).** A row plays one channel of one file. Its fields in the `source`
 message and in the state's `sources` are `stream_file` (a name in the data folder, or `"upload:<n>"`), `stream_channel`

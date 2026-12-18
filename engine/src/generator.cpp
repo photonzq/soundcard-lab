@@ -785,7 +785,10 @@ static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out
     const uint32_t C = s->play_channels;
     uint64_t rd = r->counts->read_count.load(std::memory_order_relaxed);  // this thread's own count
     uint64_t avail = r->counts->write_count.load(std::memory_order_acquire) - rd;
-    const bool eof = h->eof.load(std::memory_order_acquire) != 0;
+    // The end of file counts only if it was written after the last flush this source has done, the flush whose frames
+    // the ring holds: one written before a seek would otherwise end the playback as soon as the seek's flush has
+    // emptied the ring (playback.h, playback_eof_mark; race_audit.md, RACE-1).
+    const bool eof = playback_eof_holds(h->eof.load(std::memory_order_acquire), s->play_flush_seen);
     const uint64_t request = h->flush_request.load(std::memory_order_acquire);
     const bool flushing = request != s->play_flush_seen;
     const bool paused = h->command.load(std::memory_order_relaxed) != PLAY_RUN;

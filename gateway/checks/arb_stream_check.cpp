@@ -376,7 +376,9 @@ struct FakeRender {
             const uint64_t n = take(std::min<uint64_t>(4800, most - got), out);
             got += n;
             if (n == 0) {
-                if (h->eof.load() && ring.counts->read_count.load() == ring.counts->write_count.load()) break;
+                if (playback_eof_holds(h->eof.load(), h->flush_done.load()) &&
+                    ring.counts->read_count.load() == ring.counts->write_count.load())
+                    break;
                 ++idle;
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             } else {
@@ -470,6 +472,34 @@ void check_player(const fs::path& dir) {
         for (size_t k = 0; k < z.size() / 2; ++k) ws = std::max(ws, std::fabs(double{z[2 * k]} - st[2 * (fs / 2 + k) + 1]));
         check("  after the seek the ring holds the file from 0.5 s (largest difference over 0.1 s)", ws, 0.0, 0.0);
         check("  the position after the seek (s)", sp_status(p.get()).position_s, 0.6, 1e-9);
+    }
+    {  // a seek while the file's end is in the ring (race_audit.md, RACE-1): the end of file is written again with the
+       // seek's flush number, and the frames after the seek play to the file's end
+        StreamRequest req;
+        req.out_rate = fs;
+        req.channels = {{text(dir / "b.wav"), "b.wav", 0, 1.0, 1u}};
+        std::string name, err;
+        int64_t id = 0;
+        StreamPlayerPtr p = sp_prepare(req, &name, &id, &err);
+        check("a 2 s file, all of it in the ring: prepared (1 = yes)", p ? 1 : 0, 1, 0);
+        if (!p) return;
+        FakeRender fr;
+        fr.open(name);
+        sp_run(p.get());
+        for (int i = 0; i < 500 && fr.h->eof.load() == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        check("  the end of file before any seek (playback_eof_mark(0))", fr.h->eof.load(), 1, 0);
+        std::string serr;
+        check("  a seek to 1 s is taken (1 = yes)", sp_seek(p.get(), 1.0, &serr) ? 1 : 0, 1, 0);
+        for (int i = 0; i < 500 && !fr.flush_if_asked(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        for (int i = 0; i < 500 && fr.h->eof.load() != playback_eof_mark(1); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        check("  after the seek the end of file carries the seek's flush (playback_eof_mark(1))", fr.h->eof.load(), 2, 0);
+        std::vector<float> z;
+        fr.drain(&z);
+        check("  the frames after the seek: the file from 1 s to its end", static_cast<double>(z.size()), fs, 0);
+        double wz = 0.0;
+        for (size_t k = 0; k < z.size() && fs + k < b.size(); ++k) wz = std::max(wz, std::fabs(double{z[k]} - b[fs + k]));
+        check("  ... frame for frame (largest difference)", wz, 0.0, 0.0);
     }
     {  // refusals
         StreamRequest req;

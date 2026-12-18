@@ -302,7 +302,7 @@ what can happen under each, and a recommendation.
 
 | Finding | Status |
 |---|---|
-| RACE-1 | open |
+| RACE-1 | fixed (option C): the feeder writes `eof` as 1 plus the flush number (`playback_eof_mark`), the render thread takes it only for the last flush it has done (`playback_eof_holds`), header version 2; command_checks reproduces the seek near the end (5 blocks with the old end of file: starved, not ended) and arb_stream_check checks the feeder's tag; Windows build with its checks passes |
 | RACE-2 | open |
 | RACE-3 | open |
 | RACE-4 | open |

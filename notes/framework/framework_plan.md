@@ -9556,10 +9556,10 @@ boundary.*
 
 | Field | Written by | Meaning |
 |---|---|---|
-| `magic`, `version` | gateway, once | `"SCMPLY01"`, 1 |
+| `magic`, `version` | gateway, once | `"SCMPLY01"`, 2 |
 | `channels`, `capacity`, `sample_rate`, `data_offset` | gateway, once | $N_c$, $C$, the rate the frames were made for, where the frames start |
 | `command` | gateway | 0 play, 1 pause |
-| `eof` | gateway | 1 once every frame of every file has been written (no loop) |
+| `eof` | gateway | 0 while frames may follow; once every frame of every file has been written (no loop), 1 plus the low 32 bits of `flush_request` (1 when there was no seek), so that an end of file written before a seek no longer counts after its flush (race_audit.md, RACE-1) |
 | `flush_request` | gateway | raised by one for each seek |
 | `gain_bits[8]`, `out_mask[8]` | gateway | each channel's gain (`float` bits, linear) and outputs (bit $c$: output $c + 1$; 0 none), read at every block |
 | `state` | render thread | 0 waiting, 1 playing, 2 paused, 3 starved (ramped out for lack of frames, or waiting after a seek), 4 ended |
@@ -9606,9 +9606,10 @@ channel's frame with its gain, and $y_{\text{left}}$ and $y_{\text{reached}}$ wh
 reaches receive; an output kept in both masks receives $v(i)$ itself. A seek is a handshake: the gateway raises
 `flush_request` and stops writing; the source fades out, then sets the read count to the write count (the ring is
 empty), answers in `flush_done` and waits, silent, for the new position's frames, which it fades in once
-Eq. (181) lets it. Once `eof` is set and the ring is empty, the source sets its own stop index and the generator
-removes it, so the row reports "ended". A ring of one channel passes through the slot's streaming filter
-(Section 31); a ring of more channels plays unfiltered.
+Eq. (181) lets it. Once the ring is empty and `eof` holds for the last flush the source has done (the gateway writes 1
+plus that flush's number, so an end of file written before a seek no longer counts after it; race_audit.md, RACE-1),
+the source sets its own stop index and the generator removes it, so the row reports "ended". A ring of one channel
+passes through the slot's streaming filter (Section 31); a ring of more channels plays unfiltered.
 
 **The gateway's side.** A file is probed from its headers (`gateway/src/arb_stream.cpp`): WAV and RF64 files with
 PCM samples of 8, 16, 24 or 32 bits or IEEE floats of 32 or 64 bits, `WAVE_FORMAT_EXTENSIBLE` included, chunks such as

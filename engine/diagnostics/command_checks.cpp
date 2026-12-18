@@ -1528,7 +1528,7 @@ static void check_stream() {
         // the end of the file: the last frames play, then the source ends and its view loses its user
         std::vector<float> tail(1000, -0.25f);
         ring_write(&rig.view.ring, tail.data(), tail.size());
-        rig.view.hdr->eof.store(1);
+        rig.view.hdr->eof.store(playback_eof_mark(1));  // written after the flush above
         std::vector<float> end;
         stream_blocks(q, &g, &n, 12, &end);
         check("state: ended", rig.view.hdr->state.load(), PLAY_ENDED, 0);
@@ -1538,6 +1538,57 @@ static void check_stream() {
         check("the source has ended: its slot no longer plays (1 = yes)", (q->slot_playing.load() & 1u) == 0, 1, 0);
         check("its view has no user left", rig.view.users.load(), 0, 0);
         check("the end of the file is no underrun", static_cast<double>(rig.view.hdr->underruns.load()), 1, 0);
+        gen_commands_free(q);
+        delete q;
+        gen_free(&g);
+        gen_free(&staging);
+        block_free(&rig.mem);
+    }
+    // A seek while the file's end is in the ring (race_audit.md, RACE-1): the end of file was written before the seek,
+    // and the client clears it only once it sees the flush done, which can be several blocks later (it polls every
+    // 2 ms, about 15.6 ms on Windows). The playback must not end in between; the new position's frames then play, and
+    // the end of file written after the seek's flush ends it.
+    {
+        Generator staging, g;
+        gen_init(&staging, 1, fs);
+        gen_init(&g, 1, fs);
+        GenCommandQueue* q = new GenCommandQueue;
+        gen_commands_init(q, R);
+        StreamRig rig;
+        stream_rig(&rig, 1u << 13, 1, fs);
+        rig.src.assign(2000, 0.5f);  // a short file: all of it in the ring
+        stream_feed(&rig);
+        rig.view.hdr->eof.store(playback_eof_mark(0));
+        const char* why = "";
+        check("RACE-1: a short file's stream starts (1 = yes)", stream_start(q, &staging, &rig, 1, 1.0, -1.0, &why), 1,
+              0);
+        uint64_t n = 0;
+        std::vector<float> y;
+        stream_blocks(q, &g, &n, 2, &y);  // 960 of its 2000 frames
+        check("RACE-1: state: playing", rig.view.hdr->state.load(), PLAY_PLAYING, 0);
+        rig.view.hdr->flush_request.store(1);  // the seek; eof stays as it was until the client sees the flush done
+        stream_blocks(q, &g, &n, 6, &y);       // the ramp out and the flush, then 5 blocks
+        check("RACE-1: the flush is done", static_cast<double>(rig.view.hdr->flush_done.load()), 1, 0);
+        check("RACE-1: the ring is empty after it",
+              static_cast<double>(rig.view.ring.counts->write_count.load() - rig.view.ring.counts->read_count.load()),
+              0, 0);
+        check("RACE-1: 5 blocks with the old end of file still set: waiting for frames (starved), not ended",
+              rig.view.hdr->state.load(), PLAY_STARVED, 0);
+        check("RACE-1: the source still plays (1 = yes)", (q->slot_playing.load() & 1u) != 0, 1, 0);
+        rig.view.hdr->eof.store(0);  // the client: the old end of file cleared, the new position's frames, the new end
+        std::vector<float> fresh(2000, -0.25f);
+        ring_write(&rig.view.ring, fresh.data(), fresh.size());
+        rig.view.hdr->eof.store(playback_eof_mark(1));
+        std::vector<float> after;
+        stream_blocks(q, &g, &n, 10, &after);
+        check("RACE-1: the new position's frames play after their ramp in (value at the 3rd block)", after[2 * R],
+              -0.25, 0.0);
+        check("RACE-1: the end of file written after the seek's flush ends it", rig.view.hdr->state.load(), PLAY_ENDED,
+              0);
+        check("RACE-1: its slot no longer plays (1 = yes)", (q->slot_playing.load() & 1u) == 0, 1, 0);
+        check("RACE-1: its view has no user left", rig.view.users.load(), 0, 0);
+        check("RACE-1: no underrun and no frame played as a gap",
+              static_cast<double>(rig.view.hdr->underruns.load() + rig.view.hdr->starved_frames.load()), 0, 0);
         gen_commands_free(q);
         delete q;
         gen_free(&g);
@@ -1561,7 +1612,7 @@ static void check_stream() {
             rig.src[2 * k + 1] = static_cast<float>(-0.2 * std::cos(kSine * k));
         }
         stream_feed(&rig);
-        rig.view.hdr->eof.store(1);
+        rig.view.hdr->eof.store(playback_eof_mark(0));
         playback_set_mask(rig.view.hdr, 0, 0b010);
         playback_set_mask(rig.view.hdr, 1, 0b100);
         const char* why = "";

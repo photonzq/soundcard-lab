@@ -140,7 +140,10 @@ static uint64_t fill(StreamPlayer* p, uint64_t budget) {
         if (all_ended) n = std::min(want, most);
         if (n == 0) {
             if (all_ended) {
-                p->h->eof.store(1, std::memory_order_release);
+                // tagged with the flush these frames follow (playback.h; race_audit.md, RACE-1); this thread alone
+                // raises flush_request
+                p->h->eof.store(playback_eof_mark(p->h->flush_request.load(std::memory_order_relaxed)),
+                                std::memory_order_release);
                 p->eof_set = true;
             }
             break;
@@ -191,11 +194,15 @@ static void do_seek(StreamPlayer* p, double seconds) {
             std::lock_guard<std::mutex> lk(p->mu);
             p->error = "the engine did not empty the ring for the seek; is the output running?";
             p->seeking = false;
+            // nothing more is written after the end of file: should the engine empty the ring later, the playback
+            // ends then, as the end of file of the flush asked for
+            if (p->eof_set) p->h->eof.store(playback_eof_mark(req), std::memory_order_release);
             return;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     position_feeds(p, seconds);
+    // the old end of file carries the old flush and no longer counts; cleared all the same until the new one is set
     if (p->eof_set) p->h->eof.store(0, std::memory_order_release);
     p->eof_set = false;
     p->base_s.store(seconds, std::memory_order_relaxed);
