@@ -154,6 +154,10 @@ struct GenCommandQueue {
     std::atomic<uint32_t> dropped;        // source changes dropped because the generator was full
     std::atomic<uint64_t> dropped_by_stop;  // starts dropped because a Stop overtook them (RACE-3; render thread)
     uint64_t post_stop;                   // command thread only: the stamp gen_commands_post gives (stop_gen)
+    // Command thread only: each source number's last start (true) or stop posted, and the head just after it; the
+    // render thread has applied it once tail reaches that head (gen_commands_playing; race_audit.md, RACE-4).
+    uint64_t posted_at[kMaxSourceSlots];
+    bool posted_on[kMaxSourceSlots];
     std::atomic<uint64_t> fra_ticket;      // release-publishes fra_start for this job
     std::atomic<uint64_t> fra_start;       // exact render index, or UINT64_MAX if the source was refused
     ToneReference tone_ref[kMaxTones];
@@ -172,6 +176,12 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames);
 // Command thread, when it takes a command: the stamp of the changes it posts from now on is the stop the render
 // thread has applied (GenCommand::stop_gen; race_audit.md, RACE-3).
 void gen_commands_accept(GenCommandQueue* q);
+// Command thread: the source numbers that play (bit k), as the render thread reports them, with the starts and stops
+// posted but not yet applied counted as done; a client polling right after a start then does not see the source
+// ended (code 43; race_audit.md, RACE-4).
+uint32_t gen_commands_playing(const GenCommandQueue* q);
+// Command thread, at an urgent stop: the posted starts and stops no longer count (the stop ends every source).
+void gen_commands_forget_posted(GenCommandQueue* q);
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c);
 
 // Render thread, at the first index of a block, before gen_render: apply every queued change at `index`.

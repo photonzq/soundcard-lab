@@ -1260,6 +1260,7 @@ int main(int argc, char** argv) {
         const uint64_t requested = urgent->stop_requested.load(std::memory_order_acquire);
         if (requested != seen_stop) {
             seen_stop = requested;
+            if (queue != nullptr) gen_commands_forget_posted(queue);  // the stop ends them all (RACE-4)
             fra_cancel(fra, queue);
             for (int& owner : tone_owner) owner = -1;
             for (int& owner : source_owner) owner = -1;
@@ -2073,7 +2074,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
                     break;
                 }
-                r->results[0] = static_cast<double>(queue->slot_playing.load(std::memory_order_relaxed));
+                // with the starts and stops posted but not yet applied (race_audit.md, RACE-4)
+                r->results[0] = static_cast<double>(gen_commands_playing(queue));
                 r->results[1] = static_cast<double>(queue->dropped.load(std::memory_order_relaxed));
                 r->results[2] = static_cast<double>(gf_bank_bits(&gfbank));  // bit f: filter slot f has a filter
                 reply(r, 0, "status");

@@ -37,6 +37,7 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
     q->dropped.store(0, std::memory_order_relaxed);
     q->dropped_by_stop.store(0, std::memory_order_relaxed);
     q->post_stop = 0;
+    gen_commands_forget_posted(q);
     q->fra_ticket.store(0, std::memory_order_relaxed);
     q->fra_start.store(UINT64_MAX, std::memory_order_relaxed);
     std::memset(q->retire, 0, sizeof(q->retire));
@@ -46,11 +47,35 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
 
 void gen_commands_accept(GenCommandQueue* q) { q->post_stop = q->stop_seen.load(std::memory_order_acquire); }
 
+uint32_t gen_commands_playing(const GenCommandQueue* q) {
+    // tail first: the render thread stores slot_playing before it moves tail, so a change found applied here is
+    // in the bits read after it
+    const uint64_t tail = q->tail.load(std::memory_order_acquire);
+    uint32_t bits = q->slot_playing.load(std::memory_order_acquire);
+    for (uint32_t k = 0; k < kMaxSourceSlots; ++k) {
+        if (q->posted_at[k] <= tail) continue;  // applied (or nothing posted)
+        if (q->posted_on[k]) bits |= 1u << k;
+        else bits &= ~(1u << k);
+    }
+    return bits;
+}
+
+void gen_commands_forget_posted(GenCommandQueue* q) {
+    for (uint32_t k = 0; k < kMaxSourceSlots; ++k) {
+        q->posted_at[k] = 0;
+        q->posted_on[k] = false;
+    }
+}
+
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c) {
     uint64_t h = q->head.load(std::memory_order_relaxed);
     if (h - q->tail.load(std::memory_order_acquire) >= kGenQueue) return false;
     q->items[h & (kGenQueue - 1)] = *c;
     q->items[h & (kGenQueue - 1)].stop_gen = q->post_stop;
+    if ((c->kind == GC_SOURCE_SET || c->kind == GC_SOURCE_OFF) && c->tone < kMaxSourceSlots) {  // RACE-4
+        q->posted_at[c->tone] = h + 1;
+        q->posted_on[c->tone] = c->kind == GC_SOURCE_SET;
+    }
     q->head.store(h + 1, std::memory_order_release);
     return true;
 }
