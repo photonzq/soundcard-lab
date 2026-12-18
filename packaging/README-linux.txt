@@ -18,6 +18,20 @@ Requirements
   brackets do not stretch. The font is needed on the computer whose browser shows the pages: opened from another
   computer, the pages take that computer's fonts (Cambria Math on Windows).
 
+If it does not start: "version `GLIBC_2.38' not found"
+  A Linux program runs only where the system's glibc (the C library every program uses) is at least as new as the one
+  it was built with; every newer glibc runs it. On an older system the programs do not start at all, and the system's
+  loader says why, one line for each version it lacks, for example:
+    ./soundcardlab: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by ./soundcardlab)
+  The highest number named is the oldest glibc the package runs on. This computer's glibc is at the end of the first
+  line of
+    ldd --version
+  (2.35 on Ubuntu 22.04, for example). On an older one, either use the package on a newer distribution (Ubuntu 24.04,
+  Debian 13, Fedora 39, RHEL 10 or later, or a rolling one such as Arch), or build the program from its source on this
+  computer, which links it against this computer's glibc: BUILDING.md in the source, "A fresh Linux machine, step by
+  step". When ALSA's library is missing instead, the message names it ("error while loading shared libraries:
+  libasound.so.2: cannot open shared object file"): install libasound2 (Debian, Ubuntu) or alsa-lib (elsewhere).
+
 The group audio (once per computer)
   The engine's audio threads ask for real-time priority, which Linux gives only to users allowed it; without it the
   program works, but the sound may drop out under load. The same group also gives access to the sound card itself
