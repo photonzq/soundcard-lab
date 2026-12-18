@@ -30,17 +30,27 @@
 #include <string>
 #include <vector>
 
-// A trace as a page names it (meters.js: reading, channel, unit, weighting and time of a sound level), with the page's
-// key and title.
+// A trace as a page names it (meters.js: reading, channel, unit, weighting and time of a sound level, a Note's source,
+// reference and gate, a frequency's machine in RPM), with the page's key and title and the unit its CSV writes.
 struct MlogTrace {
-    std::string key;      // the page's identity of the trace: reading, channel, unit, weighting and time
-    std::string reading;  // rms, ac_rms, mean, peak, pkpk, max, min, crest, level, peak_hold, peak_freq, freq, thd,
-                          // thdn, snr; the harmonic fit's thd_fit, h2_fit to h5_fit, fund_fit, phase_fit
+    std::string key;      // the page's identity of the trace: reading, channel, unit, weighting and time, and a Note's
+                          // or RPM's settings
+    std::string reading;  // rms, ac_rms, mean, peak, pkpk, max, min, crest, level, peak_hold, peak_freq, freq, note,
+                          // thd, thdn, snr; the harmonic fit's thd_fit, h2_fit to h5_fit, fund_fit, phase_fit
     // (a fit reading's unit: thd_fit % or dB, h2_fit to h5_fit dBc, fund_fit dBFS, phase_fit °)
     int ch = 0;
-    std::string unit;     // the unit the value is kept in: dBFS, FS, ratio, dB, Hz, %
+    std::string unit;     // the unit the value is kept in: dBFS, FS, ratio, dB, Hz, %; a frequency's samples, s or RPM;
+                          // a Note's note (the MIDI number) or cents (framework_plan.md, Section 93.9)
     std::string weighting = "a", time = "f";  // a sound level's
-    std::string title;    // as the page's CSV names it
+    // A Note's: its source, "peak" (the spectrum's fundamental, f1_hz) or "crossings" (the waveform's freq_hz), its
+    // reference A4 in Hz, and its gate, the spectrum's fundamental level (level_dbfs) in dBFS below which it gives none.
+    std::string source = "peak";
+    double ref = 440.0, gate = -60.0;
+    // A frequency's in RPM: the machine, "events", "two" or "four" (stroke), and its count of events or cylinders.
+    std::string kind = "events";
+    double count = 1.0;
+    std::string title;     // as the page's CSV names it
+    std::string csv_unit;  // the unit as the page's CSV names it where it differs from unit: a Note's, RPM's
 };
 
 struct MlogRecord {

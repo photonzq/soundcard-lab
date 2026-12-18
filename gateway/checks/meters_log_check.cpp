@@ -167,6 +167,93 @@ int main() {
     check("saving traces without a fit reading: not needed (1 = needed)", mlog_wants_harmonics(&fit) ? 1 : 0, 0, 0);
     mlog_set_recording(&fit, false);
 
+    std::printf("the Note and the samples, s and RPM units (framework_plan.md, Section 93.9)\n");
+    const std::string nr = "{\"type\":\"readout\",\"rate\":48000,\"measurements\":{\"spectrum\":[{\"f1_hz\":463.0,"
+                           "\"level_dbfs\":-20.0},{\"f1_hz\":440.0,\"level_dbfs\":-70.0}],\"waveform\":[{\"freq_hz\":"
+                           "82.40689},{\"freq_hz\":440.0}]}}";
+    MlogTrace nt = trace("note", 0, "note");
+    check("Note of 463 Hz against A4 = 440 Hz: the MIDI number 69 + 1", mlog_value(nt, "readout", nr, &fed), 70, 0);
+    check("  fed by a readout (1 = yes)", fed ? 1 : 0, 1, 0);
+    mlog_value(nt, "meters", mm, &fed);
+    check("  not by a meters message (1 = fed)", fed ? 1 : 0, 0, 0);
+    nt.unit = "cents";
+    check("  in cents: 100 (12 log2(463/440) - 1)", mlog_value(nt, "readout", nr, &fed),
+          100.0 * (12.0 * std::log2(463.0 / 440.0) - 1.0), 1e-9);
+    nt.unit = "note";
+    nt.source = "crossings";
+    check("Source crossings: 82.40689 Hz is E2", mlog_value(nt, "readout", nr, &fed), 40, 0);
+    nt.source = "peak";
+    nt.ref = 442.0;
+    check("A4 = 442 Hz: 463 Hz, n = 12 log2(463/442) = 0.80, is still 70", mlog_value(nt, "readout", nr, &fed), 70, 0);
+    nt.ref = 440.0;
+    MlogTrace n2 = trace("note", 1, "note");
+    check("channel 2's fundamental at -70 dBFS, below the gate of -60: no value", mlog_value(n2, "readout", nr, &fed),
+          NAN, 0);
+    n2.gate = -80.0;
+    check("  with a gate of -80 dBFS: A4", mlog_value(n2, "readout", nr, &fed), 69, 0);
+    const auto at = [](double f) {
+        char buf[300];
+        std::snprintf(buf, sizeof(buf), "{\"type\":\"readout\",\"rate\":48000,\"measurements\":{\"spectrum\":"
+                      "[{\"f1_hz\":%.17g,\"level_dbfs\":-20.0}],\"waveform\":[]}}", f);
+        return std::string(buf);
+    };
+    check("49.99 cents above A4: A4", mlog_value(nt, "readout", at(440.0 * std::pow(2.0, 0.4999 / 12.0)), &fed), 69, 0);
+    check("50.01 cents above A4: A sharp 4", mlog_value(nt, "readout", at(440.0 * std::pow(2.0, 0.5001 / 12.0)), &fed),
+          70, 0);
+    check("19 912.13 Hz: D sharp 10, past 127", mlog_value(nt, "readout", at(19912.13), &fed), 135, 0);
+    nt.ref = 10000.0;
+    check("20 Hz against A4 = 10 kHz: below 0", mlog_value(nt, "readout", at(20.0), &fed), -39, 0);
+    nt.ref = 440.0;
+    check("a spectrum without the fundamental's level: no value", mlog_value(nt, "readout",
+          "{\"type\":\"readout\",\"measurements\":{\"spectrum\":[{\"f1_hz\":440.0}]}}", &fed), NAN, 0);
+    check("Peak frequency in samples: 48000 / 463", mlog_value(trace("peak_freq", 0, "samples"), "readout", nr, &fed),
+          48000.0 / 463.0, 1e-12);
+    check("  a readout without the rate: no value", mlog_value(trace("peak_freq", 0, "samples"), "readout", ro, &fed),
+          NAN, 0);
+    check("in s: 1 / 463", mlog_value(trace("peak_freq", 0, "s"), "readout", nr, &fed), 1.0 / 463.0, 1e-15);
+    MlogTrace rp = trace("peak_freq", 0, "RPM");
+    check("in RPM, one event per revolution: 60 x 463", mlog_value(rp, "readout", nr, &fed), 27780.0, 1e-9);
+    rp.kind = "two";
+    rp.count = 3;
+    check("  a two-stroke engine of 3 cylinders: 60 x 463 / 3", mlog_value(rp, "readout", nr, &fed), 9260.0, 1e-9);
+    rp.kind = "four";
+    rp.count = 4;
+    check("  a four-stroke engine of 4 cylinders: 60 x 463 / 2", mlog_value(rp, "readout", nr, &fed), 13890.0, 1e-9);
+    check("Frequency (crossings) in s: 1 / 82.40689", mlog_value(trace("freq", 0, "s"), "readout", nr, &fed),
+          1.0 / 82.40689, 1e-15);
+    {
+        MetersLog nl;
+        nl.enabled = true;
+        mlog_set_recording(&nl, true);
+        MlogTrace cn = trace("note", 0, "note");
+        cn.key += "|peak|440|-60";
+        cn.csv_unit = "MIDI (A4=440 Hz)";
+        MlogTrace cr = trace("peak_freq", 0, "RPM");
+        cr.kind = "four";
+        cr.count = 4;
+        cr.key += "|four|4";
+        cr.csv_unit = "RPM (four-stroke, 4 cylinders)";
+        mlog_set_page_traces(&nl, 1, {cn, cr});
+        mlog_sample(&nl, (base / "note").string(), "readout", nr, 3000.0);
+        const auto ends = [](const std::string& s, const std::string& e) {
+            return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0;
+        };
+        const std::vector<std::string> nrows = csv_lines(&nl);
+        check("the CSV's Note row ends with 70 and MIDI (A4=440 Hz) (1 = yes)",
+              nrows.size() == 3 && ends(nrows[1], ",70,MIDI (A4=440 Hz)") ? 1 : 0, 1, 0);
+        check("  its RPM row with the machine, quoted for its comma (1 = yes)",
+              nrows.size() == 3 && ends(nrows[2], ",13890,\"RPM (four-stroke, 4 cylinders)\"") ? 1 : 0, 1, 0);
+        std::map<std::string, MlogConversion> nconv;
+        nconv[cr.key] = {"RPM (four-stroke, 4 cylinders)", 1.0, 0.0, false};
+        const std::vector<std::string> prows = csv_lines(&nl, &nconv, "cal");
+        check("under physical units the RPM row keeps its unit in both unit columns, quoted (1 = yes)",
+              prows.size() == 3 && ends(prows[2], ",13890,\"RPM (four-stroke, 4 cylinders)\",13890,"
+                                                  "\"RPM (four-stroke, 4 cylinders)\",\"cal\"") ? 1 : 0, 1, 0);
+        check("  and the Note row its own (1 = yes)",
+              prows.size() == 3 && ends(prows[1], ",70,MIDI (A4=440 Hz),70,MIDI (A4=440 Hz),\"cal\"") ? 1 : 0, 1, 0);
+        mlog_clear(&nl);
+    }
+
     std::printf("off: nothing written\n");
     MetersLog h;
     mlog_set_page_traces(&h, 1, {trace("rms", 0, "dBFS")});

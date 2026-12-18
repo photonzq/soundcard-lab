@@ -730,8 +730,10 @@ std::string main_readout() {
     jset_str(d, o, "source", live ? "engine" : "gateway");
     std::vector<double> hints;
     SpecPower sp;
+    double rate = kNaN;  // the input's sample rate of the measurements, for the Meters page's periodicity (Section 93.9)
     if (spectrum_power_rows(&sp)) {
         const ResultBuffer& h = g_spec_res.h;
+        rate = sp.fs;
         jset_int(d, o, "segments", static_cast<int64_t>(h.segments));
         jset_int(d, o, "target", h.average_count);
         jset_bool(d, o, "complete", (h.flags & RESF_COMPLETE) != 0);
@@ -817,6 +819,7 @@ std::string main_readout() {
             const uint32_t ch = G->stream->channels;
             const uint64_t frames = ch ? x.size() / ch : 0;
             if (frames >= 2) {
+                rate = static_cast<double>(G->stream->rate);
                 std::vector<MeasWaveform> w = meas_waveform(x.data(), frames, ch, static_cast<double>(G->stream->rate),
                                                             hints.data(), static_cast<uint32_t>(hints.size()));
                 for (const MeasWaveform& m : w) yyjson_mut_arr_append(wav, meas_waveform_json(d, &m));
@@ -845,6 +848,7 @@ std::string main_readout() {
         jset_str(d, o, "run_state", kScopeRuns[g_ref_run]);
     }
     if (G->reader_on) jset_int(d, o, "missed_frames", static_cast<int64_t>(G->reader.missed_total));
+    jset_num_or_null(d, o, "rate", rate);
     std::string text = json_text(d, o);
     yyjson_mut_doc_free(d);
     return text;

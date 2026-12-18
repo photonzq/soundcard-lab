@@ -40,7 +40,10 @@ const Reading kReadings[] = {{"rms", "meters", "rms"},           {"ac_rms", "met
                              {"snr", "spectrum", "snr_db"},      {"thd_fit", "harmonics", "thd"},
                              {"h2_fit", "harmonics", "hd_dbc.0"}, {"h3_fit", "harmonics", "hd_dbc.1"},
                              {"h4_fit", "harmonics", "hd_dbc.2"}, {"h5_fit", "harmonics", "hd_dbc.3"},
-                             {"fund_fit", "harmonics", "level_dbfs"}, {"phase_fit", "harmonics", "phase_deg"}};
+                             {"fund_fit", "harmonics", "level_dbfs"}, {"phase_fit", "harmonics", "phase_deg"},
+                             // the Note (framework_plan.md, Section 93.9): fed by the readout, its frequency from
+                             // its source (note_value)
+                             {"note", "spectrum", "f1_hz"}};
 
 const Reading* reading_of(const std::string& name) {
     for (const Reading& r : kReadings)
@@ -54,6 +57,31 @@ bool feeds(const Reading* r, const char* source) {
     const bool meters = std::strcmp(r->src, "meters") == 0 || std::strcmp(r->src, "level") == 0 ||
                         std::strcmp(r->src, "harmonics") == 0;
     return std::strcmp(source, "meters") == 0 ? meters : (std::strcmp(source, "readout") == 0 && !meters);
+}
+
+// A Note's value (framework_plan.md, Section 93.9; meters.js, chromatic): the frequency f on the chromatic scale
+// against the trace's A4, n = 12 log2(f / ref) semitones (Eq. 346) and the nearest N = floor(n + 1/2): the MIDI number
+// 69 + N (Eq. 347) for unit "note", the cents 100 (n - N) for "cents". NaN without a positive f and reference, and
+// while the spectrum's fundamental level is below the gate or not given.
+double note_value(const MlogTrace& tr, double f, double level) {
+    if (!(level >= tr.gate) || !(f > 0.0) || !(tr.ref > 0.0)) return NAN;
+    const double n = 12.0 * std::log2(f / tr.ref), N = std::floor(n + 0.5);
+    return tr.unit == "cents" ? 100.0 * (n - N) : 69.0 + N;
+}
+
+// A frequency f (Hz) in the trace's unit (meters.js, inUnit): Hz; samples, the periodicity rate / f (Eq. 350); s, the
+// period 1 / f; RPM, 60 f / k (Eq. 351), k being the count of events or of a two-stroke engine's cylinders, or half
+// the cylinders of a four-stroke engine (Eq. 353). NaN where none follows.
+double frequency_in(const MlogTrace& tr, double f, double rate) {
+    if (tr.unit == "Hz") return f;
+    if (!(f > 0.0)) return NAN;
+    if (tr.unit == "samples") return rate > 0.0 ? rate / f : NAN;
+    if (tr.unit == "s") return 1.0 / f;
+    if (tr.unit == "RPM") {
+        const double k = tr.kind == "four" ? tr.count / 2.0 : tr.count;
+        return k > 0.0 ? 60.0 * f / k : NAN;
+    }
+    return f;
 }
 
 double segment_seconds(const MetersLog* h) { return std::min(3600.0, std::max(h->seconds / 10.0, 1.0)); }
@@ -196,6 +224,12 @@ std::string csv_quoted(const std::string& s) {
     return out + "\"";
 }
 
+// A CSV field as the page writes it (meters.js, csvField): quoted, its quotes doubled, when it holds a comma, a quote
+// or a line break, as RPM's machine does; as it is otherwise.
+std::string csv_field(const std::string& s) {
+    return s.find_first_of(",\"\r\n") == std::string::npos ? s : csv_quoted(s);
+}
+
 }  // namespace
 
 std::string mlog_js_number(double x) {
@@ -236,6 +270,7 @@ double mlog_value(const MlogTrace& tr, const char* source, const std::string& me
     if (doc == nullptr) return NAN;
     yyjson_val* root = yyjson_doc_get_root(doc);
     yyjson_val* v = nullptr;
+    double level = NAN, rate = NAN;  // a Note's gate level; the readout's sample rate, for a periodicity
     if (std::strcmp(r->src, "meters") == 0 || std::strcmp(r->src, "level") == 0) {
         yyjson_val* c = at_index(yyjson_obj_get(root, "channels"), tr.ch);
         if (c != nullptr)
@@ -256,12 +291,27 @@ double mlog_value(const MlogTrace& tr, const char* source, const std::string& me
         }
     } else {
         yyjson_val* m = yyjson_obj_get(root, "measurements");
-        yyjson_val* c = at_index(m != nullptr ? yyjson_obj_get(m, r->src) : nullptr, tr.ch);
-        if (c != nullptr) v = yyjson_obj_get(c, r->key);
+        if (tr.reading == "note") {
+            // a Note (meters.js, noteReading): its source's frequency, and the spectrum's fundamental level on its
+            // channel for its gate
+            yyjson_val* s = at_index(m != nullptr ? yyjson_obj_get(m, "spectrum") : nullptr, tr.ch);
+            yyjson_val* lv = s != nullptr ? yyjson_obj_get(s, "level_dbfs") : nullptr;
+            level = lv != nullptr && yyjson_is_num(lv) ? yyjson_get_num(lv) : NAN;
+            const bool crossings = tr.source == "crossings";
+            yyjson_val* c = crossings ? at_index(m != nullptr ? yyjson_obj_get(m, "waveform") : nullptr, tr.ch) : s;
+            if (c != nullptr) v = yyjson_obj_get(c, crossings ? "freq_hz" : "f1_hz");
+        } else {
+            yyjson_val* c = at_index(m != nullptr ? yyjson_obj_get(m, r->src) : nullptr, tr.ch);
+            if (c != nullptr) v = yyjson_obj_get(c, r->key);
+        }
+        yyjson_val* rv = yyjson_obj_get(root, "rate");
+        rate = rv != nullptr && yyjson_is_num(rv) ? yyjson_get_num(rv) : NAN;
     }
     double x = v != nullptr && yyjson_is_num(v) ? yyjson_get_num(v) : NAN;
     yyjson_doc_free(doc);
     if (!std::isfinite(x)) return NAN;
+    if (tr.reading == "note") return note_value(tr, x, level);
+    if (tr.reading == "peak_freq" || tr.reading == "freq") return frequency_in(tr, x, rate);
     if (tr.unit == "dBFS" && std::strcmp(r->src, "meters") == 0) {
         // rms values: 20 log10(x sqrt 2), a full-scale sine at 0 dBFS (AES17); peaks: 20 log10(x)
         const double k = (std::strcmp(r->key, "peak") == 0 || std::strcmp(r->key, "peak_hold") == 0) ? 1.0 : std::sqrt(2.0);
@@ -462,11 +512,14 @@ bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversio
                 }
                 const MlogTrace& tr = v.traces[r.id];
                 const bool has = std::isfinite(r.v);
-                std::string value = has ? mlog_js_number(r.v) : "", unit = tr.unit;
+                // the unit as the page's CSV names it: a Note's and RPM's self-describing (Section 93.9), any
+                // other's the unit kept
+                const std::string named = csv_field(tr.csv_unit.empty() ? tr.unit : tr.csv_unit);
+                std::string value = has ? mlog_js_number(r.v) : "", unit = named;
                 if (physical) {
                     const auto c = conv->find(tr.key);
                     if (c != conv->end()) {
-                        unit = c->second.unit;
+                        unit = csv_field(c->second.unit);
                         if (has)
                             value = mlog_js_number(c->second.exp ? std::pow(10.0, r.v / 20.0) * c->second.a
                                                                  : r.v * c->second.a + c->second.b);
@@ -475,7 +528,7 @@ bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversio
                 char secs[48];
                 std::snprintf(secs, sizeof(secs), "%.3f", r.t - first);
                 out += iso_utc(r.t) + "," + secs + "," + csv_quoted(tr.title) + "," + value + "," + unit;
-                if (physical) out += "," + (has ? mlog_js_number(r.v) : std::string()) + "," + tr.unit + cal;
+                if (physical) out += "," + (has ? mlog_js_number(r.v) : std::string()) + "," + named + cal;
                 out += "\r\n";
                 if (out.size() >= (1u << 20)) {
                     if (!sink(out)) {

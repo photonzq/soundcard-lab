@@ -18026,14 +18026,15 @@ millihertz, which one 32-bit float, in steps of $9.8 \times 10^{-4}$ Hz at 12 kH
 **Not tried.** A PLL locked to a real reference on the interface. The recorder records audio streams, as before; the
 lock-in's recording is its history under Start saving, which now holds the PLLs.
 
-## 93. The fundamental is not read as a note of the chromatic scale yet
+## 93. The Meters page reads the fundamental as a note of the chromatic scale
 
 The user asked whether the program's FFT measurements already show the dominant tone on the chromatic scale, as
 baudline's chromatic measurement does [M22]: the fundamental as an octave number, a note and cents, for transcription
-and for tuning instruments. They do not. This section records what the program reads now, what baudline does, how
-precise such a reading must be, and the choices it would leave to the user.
+and for tuning instruments. They did not. Sections 93.1 to 93.4 record what the program read then, what baudline
+does, how precise such a reading must be and the choices it left to the user; Sections 93.5 to 93.9 the design the
+user settled; and Section 93.10 the reading as built.
 
-### 93.1 The program reads the fundamental in hertz only
+### 93.1 The program read the fundamental in hertz only
 
 Two readings give a tone's frequency, and no page converts either of them to a note:
 
@@ -18202,11 +18203,13 @@ The questions are numbered in the order they are asked.
      octaves high with the right cents. The third lies $1200 \log_2 3 = 1901.96$ cents above the fundamental, an
      octave and a fifth (1900 cents) and 1.96 cents, so it gives a wrong note.
    - *The crossings* (`meas_crossing_frequency` in `measure.cpp`), counted on the scope's trace over the main page's
-     time span, 10 ms by default, after the components slower than the tone are removed. They need two rising
-     crossings in the trace, so a 10 ms span reads nothing below about 100 Hz and only one or two periods up to
-     200 Hz; a longer span reads lower notes over more periods. A harmonic that takes the signal back below the mean,
-     by more than the hysteresis of a tenth of half the peak-to-peak value, adds a crossing in every period and makes
-     the reading an octave or more high.
+     time span, 10 ms by default, after the components slower than the tone are removed. They follow the spectrum's
+     fundamental only while the trace holds two of its periods, 200 Hz at 10 ms. Below that they take the trace's own
+     largest line at two periods or more, so that a lower tone is read from one period, or falls back to that line, a
+     harmonic or noise, and can name a wrong note (corrected after the build, Section 93.10); a longer span reads
+     lower notes over more periods. A harmonic that takes the signal back below the mean, by more than the hysteresis
+     of a tenth of half the peak-to-peak value, adds a crossing in every period and makes the reading an octave or
+     more high.
    - *Both*, each panel converting the one it reads.
    - *A pitch estimator added for them*, such as an autocorrelation, which follows the period rather than the largest
      line and is not misled by a strong harmonic. It is new code in the gateway, with checks of its own.
@@ -18310,3 +18313,42 @@ $$
 A four-stroke engine of 4 cylinders at 3000 RPM has $k = 4/2 = 2$ and fires at $f = 3000 \times 2/60 = 100$ Hz;
 Eq. (351) gives back $60 \times 100/2 = 3000$ RPM. The log's unit column reads `samples`, `s`, or RPM with its machine,
 such as `RPM (four-stroke, 4 cylinders)`, `RPM (two-stroke, 1 cylinder)` or `RPM (2 events per revolution)`.
+
+### 93.10 The Note reading and the three units are built
+
+The Meters page has the Note reading of Section 93.9 and the samples, s and RPM units of its two frequency readings
+(`frontend/web/meters.js`, `meters.html`), and the gateway's log computes the same values
+(`gateway/src/meters_log.cpp`). The readout carries the input's sample rate, `rate`, which the periodicity needs
+(`gateway/src/main_page.cpp`). interfaces.md, Section 19.6, documents the readings, the mapping from MIDI numbers to
+notes, the settings, the trace keys and the CSV units; Section 18's readout lists `rate`.
+
+![Figure 238](figures/meters_note.png)
+
+*Figure 238. Note panels and the frequency readings in the new units, with stand-in readouts: a Note of the Peak
+frequency at 463 Hz, A♯4, beside it the note's own 466.16 Hz, −11.8 cents and −3.16 Hz; a Note of the crossings at
+82.41 Hz, E2; a Note of channel 2, whose fundamental at −70 dBFS is below the gate of −60 dBFS; the Peak frequency of
+463 Hz in RPM for a four-stroke engine of 4 cylinders (13 890) and in samples at 48 kHz (103.67); the crossings'
+82.41 Hz as a period of 12.135 ms. Below, the trend with a Note trace stepping from A4 through A♯4 to B4, its ticks
+named as notes. The pages served statically, without an engine or a gateway. Screenshot:
+`scripts_archive/chromatic/render_meters_note.py`.*
+
+The new checks pass: 48 of the page (`frontend/checks/meters_page_check.js`) and 24 of the gateway's log
+(`gateway/checks/meters_log_check.cpp`), with the readout's `rate` added to the main page's reference
+(`gateway/checks/data/main_gateway.json`). The gateway builds without warnings, and every page check passes.
+
+The build found three things:
+
+- **Section 93.8 was wrong about the crossings below 200 Hz.** The crossings follow the spectrum's fundamental only
+  while the scope's trace holds two of its periods. Below that they take the trace's own largest line, which
+  `meas_peak_frequency` seeks only at two periods or more, 200 Hz in 10 ms, so that a lower tone is read from one
+  period or falls back to that other line, a harmonic or noise: a possibly wrong note, where 93.8 said none. The
+  bullet of 93.8 is corrected, and the Note's information tip states this and the Peak frequency's limit,
+  $2h\,f_s/N$ for a window of lobe half width $h$ (Eq. 349).
+- **The side lines were staggered** in the first picture, their boxes being 8, 5 and 7 characters wide. They now
+  stand in a grid of two columns, the numbers ending and the units starting at one place
+  (`scripts_archive/chromatic/fix_meters_note_side_lines.py`).
+- **A panel's open settings can be covered by the panel below.** In a window whose trend leaves the grid of panels
+  258 px, two rows of panels get rows of 174 and 78 px, while a panel with its settings open is 243 px tall (six
+  panels without a Note) or 319 px (a Note panel), so that the second row covers the settings. The panels'
+  `min-height: 0` lets a grid of limited height shrink its rows instead of scrolling; it predates the Note reading
+  (`render_meters_note.py` prints the panels' places), and the change is the user's to decide.

@@ -512,7 +512,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `impedance_ts` | after any `impedance_ts` action and to a page that newly shows the `impedance` view | `cfg` (`method`, `fit_mode`, `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`), `free` and `loaded` (null or `{run, measured_at, points, f_lo, f_hi}`), `result` (null or extracted T/S parameters: `ok`, `tier`, `method_used`, `fit_used`, `re_source`, `used_lr2`, `rms_error_pct`, `re_ohm`, `fs_hz`, `zmax_ohm`, `r0`, `f1_hz`, `f2_hz`, `qms`, `qes`, `qts`, `le_mh`, `le_1k_mh`, `le_10k_mh`, `r2_ohm`, `l2_mh`, `ebp_hz`, loaded resonance fields, `compliance_shift_pct`, `sd_cm2`, `mms_g`, `cms_mm_per_n`, `rms_kg_per_s`, `vas_l`, `bl_tm`, `eta0_pct`, `spl_1w_db`, `spl_283v_db`, `warnings`, and overlay arrays `fit_f`, `fit_abs`, `fit_phase_deg` plus `fit_loaded_*`), `message`, `level` |
 | `meters` | when the engine has published a newer result, at most at the gateway's update rate, to pages that show the `meters` view; with an interval shorter than the gateway's update period, only the newest interval is sent | `first_index`, `end_index` (the interval's capture indices), `sample_rate`, `interval_s`, `channels` (per input channel, from the row of Section 19.2: `rms`, `mean`, `ac_rms`, `peak`, `max`, `min`, `pkpk` (FS), `crest`, `peak_hold`, `max_hold`, `min_hold` (FS), `leq_seconds`, `interval_s`, `levels` with `zf`, `zs`, `af`, `as`, `cf`, `cs`, `zeq`, `aeq`, `ceq`, `zfmax`, `afmax`, `cfmax` (dB re a full-scale sine; `null` for a mean square of zero), `valid`, `break`, `clipped`) |
 | `out_readout` | five times a second, to pages that show `out_scope` or `out_spectrum` | `channels` (per output channel: the waveform measurements of Section 18 over the newest `seconds` of output, `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz` (from the crossings, with the preview spectrum's strongest line as the hint, as the main page's readout has it), with `peak`, the largest magnitude; and from the preview's spectrum `tone_hz` and `tone_dbfs`, the strongest line above 10 Hz as for `peaks` below), `seconds` (0.5 once that much output has been read), `triggered`, `segments` (FFT frames in the average), `missed_frames` (output frames the gateway's reader lost), `bin_hz`, `enbw_bins`. The preview's settings travel in `state`, field `preview`: the fields of the `preview` message, with `open` (true while the gateway reads the output ring for a page), `rate` and `bin_hz` while it is open |
-| `readout` | five times a second, to the connections that show the view `readout`, and built only while one does | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `noise_a_dbfs`, `snr_a_db`, `dynamic_range_db`, `dynamic_range_a_db`, `intermod` (None, or `method`, `f_low_hz`, `f_high_hz`, `level_low_dbfs`, `level_high_dbfs`, `imd_pct`, `imd_db`, `d2_pct`, `d3_pct`, `products` [`freq_hz`, `order`, `dbc`]), `band_hz`; Section 18) |
+| `readout` | five times a second, to the connections that show the view `readout`, and built only while one does | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `rate` (the input's sample rate the measurements were taken at, in Hz, or null without them; the Meters page's periodicity, Section 19.6), `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `noise_a_dbfs`, `snr_a_db`, `dynamic_range_db`, `dynamic_range_a_db`, `intermod` (None, or `method`, `f_low_hz`, `f_high_hz`, `level_low_dbfs`, `level_high_dbfs`, `imd_pct`, `imd_db`, `d2_pct`, `d3_pct`, `products` [`freq_hz`, `order`, `dbc`]), `band_hz`; Section 18) |
 | `fra_reply` | to the page that sent a `fra` `start` or `cancel` | `action`, `ok`, `message` (the engine's reply), `warning` (other signals on the driven outputs, Section 8.5), and after an accepted start `run` and `total` (the steps or stages), else null |
 | `fra_status` | when the measurement's status changes, to pages that show the `fra` view | `run`, `phase` (`idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; a run ends in one of the last three, which the engine keeps until the next start), `done`, `total`, `message`, and `origin` = `"impedance"` for a run the Impedance page started (the FRA page then only
 says that page is measuring, and keeps its own result; ui_audit.md, ACT-1) |
@@ -4870,8 +4870,9 @@ it.
 | Peak, peak hold | The engine's meters | FS; dBFS, $20 \log_{10}(\mathrm{peak})$ |
 | Crest factor | The engine's meters | ratio; dB |
 | Sound level: A, C or Z with Fast, Slow, Leq or Max (Fast) | The engine's meters | dBFS (dB re a full-scale sine) |
-| Peak frequency, THD, THD+N, SNR | The gateway's spectrum measurements in `readout` (Section 18) | Hz, %, %, dB |
-| Frequency from crossings | The gateway's waveform measurements in `readout` (Section 18) | Hz |
+| Peak frequency, THD, THD+N, SNR | The gateway's spectrum measurements in `readout` (Section 18) | Hz, also samples, s and RPM (Section 19.6); %; %; dB |
+| Frequency from crossings | The gateway's waveform measurements in `readout` (Section 18) | Hz; samples, s, RPM (Section 19.6) |
+| Note | The Peak frequency or the frequency from crossings, as the panel's Source says, gated by the spectrum's fundamental level (Section 19.6) | Note (the MIDI number); Cents |
 | THD (fit), 2nd to 5th harmonic (fit), Fundamental (fit), Fundamental phase (fit) | The engine's harmonic fit in the meters message's `harmonics` (Section 26.6), with the Harmonics setting's tone and window | THD %, dB; harmonics dBc; the fundamental dBFS (dB re a full-scale sine); its phase ° |
 
 The readings from `readout` follow the main page's spectrum and scope: the measurement band, the averaging and the
@@ -4922,7 +4923,8 @@ when it connects and whenever its traces change; the gateway logs the union of t
 closed page's traces leave it. Each meters message and each readout the gateway builds gives every trace it feeds a
 value, by the page's rules (an rms in dBFS as $20\log_{10}(\sqrt 2\, x)$, a peak as $20\log_{10} x$, the crest
 factor in dB as $20\log_{10} x$, a fit reading as the meters message's `harmonics` gives it, `thd_db` or `thd_pct` for
-THD (fit) by its unit and `hd_dbc` for the harmonics, none where the message has none or the fit has no reading),
+THD (fit) by its unit and `hd_dbc` for the harmonics, a Note and a frequency in samples, s or RPM as Section 19.6
+gives them, none where the message has none or the fit has no reading),
 stamped with the gateway's clock in UTC. While saving a trace that takes a fit reading, the gateway keeps the engine's
 harmonic fit on (Section 26.6). While
 saving (`recording`), the last page with trend traces that closes leaves its traces in the log, held until a page sends
@@ -4940,7 +4942,8 @@ page's Save CSV writes the hour the page holds.
 
 `GET /api/trace/meters_log.csv` streams the log in the page's columns: `time_utc` (ISO 8601 with milliseconds),
 `seconds` (from the first value, three decimals), the trace's title in quotes, `value` (as JavaScript writes a
-number) and `unit`, in full-scale terms. With `conv`, a JSON list of `{key, unit, a, b, exp}` (the value shown is
+number) and `unit`, in full-scale terms; a Note's, Cents' and RPM's unit is the one the page sends (Section 19.6),
+quoted when it holds a comma. With `conv`, a JSON list of `{key, unit, a, b, exp}` (the value shown is
 $10^{v/20}\,a$ with `exp`, else $v\,a + b$, in `unit`), and `cal`, the calibration's description, the page under
 physical units gets the converted value and unit and three more columns, `value_fs`, `unit_fs` and `calibration`. It
 answers 404 while the log holds nothing or cannot be written. The Files page lists the log as "Trend log" (no
@@ -4948,6 +4951,72 @@ conversions). The page's trend plot keeps its own hour: Save CSV and Clear CSV a
 Clear on the plot, and the hover texts of all three say that the two are separate buffers. Clear CSV asks first and
 sends `log_clear`; the entry "Kept by the gateway (h)", right of Clear CSV, sends `log_s` in seconds from hours, 0.01
 to 1000.
+
+### 19.6 The Note reading and the frequency's periodicity, period and RPM
+
+The Meters page names a frequency on the chromatic scale, and gives its two frequency readings in three more units
+(framework_plan.md, Sections 93.9 and 93.10). None of it shows at first: a Note panel is added from the list of
+readings, and Hz stays the frequencies' first unit.
+
+**The Note reading.** A Note panel or trace converts its channel's Peak frequency (`source` `peak`, the spectrum's
+`f1_hz`) or its frequency from crossings (`crossings`, the waveform's `freq_hz`), as the panel's Source says, against
+its reference A4 in Hz (`ref`, 440 for a new panel, any positive value):
+
+$$
+n = 12 \log_2 \frac{f}{f_\mathrm{ref}}, \qquad N = \lfloor n + 1/2 \rfloor, \qquad c = 100\,(n - N), \qquad
+m = 69 + N, \qquad f_N = f_\mathrm{ref}\,2^{N/12},
+$$
+
+with $n$ the semitones from A4, $N$ the nearest semitone, $c$ the cents from it ($-50 \le c < 50$, so that a tone
+exactly 50 cents above a note names the note above), $m$ the MIDI number and $f_N$ the note's own frequency. The note
+is the name of $m \bmod 12$ among C, C♯, D, D♯, E, F, F♯, G, G♯, A, A♯ and B, counted from C, and its octave is
+$\lfloor m/12 \rfloor - 1$; $m$ continues past 127 and below 0 by the same rule. While the spectrum's fundamental
+level on the channel (`level_dbfs`) is below the panel's gate (`gate`, in dBFS, $-60$ for a new panel), or is not
+given, the reading has no value.
+
+The whole number kept for a note is its MIDI number. At A4 = 440 Hz the mapping gives, for example:
+
+| MIDI number $m$ | Note | Frequency (Hz) |
+|---|---|---|
+| 0 | C−1 | 8.176 |
+| 21 | A0, the piano's lowest key | 27.500 |
+| 40 | E2, the guitar's lowest string | 82.407 |
+| 60 | C4, middle C | 261.626 |
+| 69 | A4 | 440.000 |
+| 70 | A♯4 | 466.164 |
+| 108 | C8, the piano's highest key | 4186.009 |
+| 127 | G9, the end of the MIDI range | 12 543.854 |
+| 135 | D♯10, near 20 kHz | 19 912.127 |
+
+The unit Note keeps $m$, the unit Cents keeps $c$, and the panel shows the same with either: the note in large type,
+its sharp as the music sign and its octave as a subscript (the CSS class `meter-note`), and on its right three lines,
+$f_N$ with 2 decimals, $c$ with the panel's Digits and, smaller, $f - f_N$ in Hz with 2 decimals, each number in a box
+of fixed width and the units in a column after them. Its settings hold Source, A4 (Hz) and Gate (dBFS). The trend
+labels a Note axis's whole-number ticks with the note names. The panel's title reads "Ch 1 · Note", or
+"Ch 1 · Note (crossings)"; its tooltip and the trace's title in a CSV add the source, the reference and the gate
+("Channel 1: note of the peak frequency, A4 = 440 Hz, gate -60 dBFS").
+
+**Periodicity, period and RPM.** The Peak frequency and the frequency from crossings also read in `samples`, the
+periodicity $f_s/f$, with $f_s$ the readout's `rate` (Section 18); in `s`, the period $1/f$, with an SI prefix; and in
+`RPM`, $60 f/k$. The events per revolution $k$ follow from the panel's Machine (`kind`) and its count (`count`, a
+whole number from 1): $k$ is the count for Events per revolution (`events`) and for a Two-stroke engine (`two`, the
+count being its cylinders), and half the count for a Four-stroke engine (`four`). Machine and the count, labelled
+Events or Cylinders, show while the unit is RPM. A value typed that is no number, an A4 at or below 0, and a count
+that is not a whole number from 1 are refused, and the field shows the value kept again.
+
+**Kept and sent.** A panel keeps `source`, `ref` and `gate` (a Note) or `kind` and `count` (a frequency) in the
+layout (Section 19.4). A trace keeps them too, and its log key adds them: `note|<ch>|<unit>|<source>|<ref>|<gate>` and
+`<reading>|<ch>|RPM|<kind>|<count>`. The page's `log_traces` entries carry them and `csv_unit`, the unit as the CSV
+names it: `MIDI (A4=440 Hz)`, `cents (A4=440 Hz)`, and RPM with its machine, `RPM (four-stroke, 4 cylinders)`,
+`RPM (two-stroke, 1 cylinder)` or `RPM (2 events per revolution)`; samples and s keep their own. A CSV field holding a
+comma is quoted, its quotes doubled, in the page's file and the gateway's alike. The gateway's log computes the same
+values from each readout (`meters_log.cpp`, `note_value` and `frequency_in`). A trace added from the trend's own list
+takes the defaults, the Peak frequency, A4 440 Hz, a gate of $-60$ dBFS and one event per revolution; "Add to trend"
+in a panel's settings takes the panel's.
+
+**Checks.** `frontend/checks/meters_page_check.js` ("the Note reading and the samples, s and RPM units") and
+`gateway/checks/meters_log_check.cpp` (the same values from readouts, and the CSV's unit column); the readout's `rate`
+in `gateway/checks/data/main_gateway.json`.
 
 ## 20. The input filter
 

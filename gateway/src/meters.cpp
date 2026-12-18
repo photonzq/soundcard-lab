@@ -401,6 +401,18 @@ static bool log_message(const Msg* m) {
             tr.weighting = text("weighting", "a");
             tr.time = text("time", "f");
             tr.title = text("title", "");
+            // a Note's source, reference and gate, a frequency's machine for RPM, and the unit the page's CSV names
+            // (framework_plan.md, Section 93.9)
+            auto num = [o](const char* k, double def) {
+                yyjson_val* v = yyjson_obj_get(o, k);
+                return v != nullptr && yyjson_is_num(v) ? yyjson_get_num(v) : def;
+            };
+            tr.source = text("source", "peak");
+            tr.ref = num("ref", 440.0);
+            tr.gate = num("gate", -60.0);
+            tr.kind = text("kind", "events");
+            tr.count = num("count", 1.0);
+            tr.csv_unit = text("csv_unit", "");
             if (tr.ch >= 0 && tr.ch < 64) traces.push_back(tr);
         }
         mlog_set_page_traces(&g_mlog, m->page, traces);
