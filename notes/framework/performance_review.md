@@ -1629,7 +1629,7 @@ in its order, numbered here; "Verdict" is whether the claim holds in the code, "
 | C23 | 10 | `sweep_power_spectrum` builds its 7-term Blackman-Harris window and its normalization at every call | holds | taken (96f90e14), 6.7 times faster |
 | C24 | 10 | The gateway's FIR response previews evaluate a sine and a cosine per frequency and tap; the engine's recurrence with exact re-evaluation every 32 taps would be cheaper; the uniform grid spans 8192 points including half the rate, spacing $f_s/16382$ | holds, and corrects this note's grid | larger, read below |
 | C25 | 11 | The channels' transforms run one after another on the engine's command thread, so a long transform delays commands; independent channels could be transformed in parallel, and the analysis moved to a worker of its own | holds | larger, read below; a load limit is the user's setting |
-| C26 | 12 | On the zoom spectrum (plan Section 99): transform only when a new decimated sample arrives; a complex-to-complex FFT that keeps the complex DC bin; the half-band's zero taps lie at even, not odd, distances from the centre (a wording error in 99.4); no sliding DFT at first | the half-band wording holds | passed to the zoom spectrum's session |
+| C26 | 12 | On the zoom spectrum (plan Section 99): transform only when a new decimated sample arrives; a complex-to-complex FFT that keeps the complex DC bin; the half-band's zero taps lie at even, not odd, distances from the centre (a wording error in 99.4); no sliding DFT at first | holds: the half-band's wording, and a transform the zoom repeats | wording corrected (da960084); the repeat left to the user (plan Section 99.13) |
 | C27 | 13 | Leave alone: single-precision transforms, the GPU, hand-written FFTs, global fast-math flags, FFT convolution in place of the streaming FIRs | agreed | left alone |
 
 ### How each claim was checked and measured
@@ -1931,13 +1931,23 @@ least hop in frames (for example $N/64$, which caps the transforms at 64 per seg
 time (for example 1 ms, which caps them at 1000 a second per channel), or an estimate of the transforms' share of a core
 from the length, the rate and the channels, refused above a share the user sets.
 
-### The zoom spectrum's remarks went to the session building it (C26)
+### The zoom spectrum's remarks: one correction, one repeated transform left to the user, two already met (C26)
 
 The review's four remarks on the zoom spectrum (plan Section 99) are to transform only when a new decimated sample
 arrives, to use a complex transform that keeps the complex DC bin, to correct the half-band's description, and to leave
-the sliding DFT for later. The half-band remark holds: a half-band filter's taps are zero at even, nonzero distances
-from the centre, while plan Section 99.4 and the docstring of `zoom_design_numbers.py` say odd. All four were passed to
-the session building the zoom spectrum, which owns Section 99; the wording is not corrected yet.
+the sliding DFT for later. They went to the session building the zoom, which set each against its build in plan Section
+99.13 (commit da960084). The half-band remark holds: a half-band filter's taps are zero at even, nonzero distances from
+the centre, and plan Section 99.4 and the description in `zoom_design_numbers.py` said odd; both are corrected, and the
+code and its counts were right. The first remark holds for the record in progress only. Each completed record is
+transformed once, under a window computed once when the zoom is set, but the record in progress gets its window and two
+real transforms again at every update, also when no output has arrived. An output arrives every
+$T_\mathrm{out} = 2^m/f_s$, so at the update rate $r$ the same work is repeated about $r\,T_\mathrm{out}$ times per
+output: at $m = 20$ and 48 kHz, $T_\mathrm{out} = 2^{20}/48\,000\ \mathrm{Hz} = 21.8$ s, and at the default 3 Hz that
+is $3\ \mathrm{Hz} \times 21.8\ \mathrm{s} = 66$ times. Keeping that record's line powers while its reset count, its
+first output and its number of outputs stay the same would remove the repeats without changing anything shown; it is a
+change to the engine, left to the user. The complex transform is met in substance: the record's real and imaginary
+parts go through two real transforms, which is exact, uses the existing plans and wisdom, and costs about one complex
+transform, and no mean is removed, so the centre line keeps the carrier. There is no sliding DFT.
 
 ### What the review would leave alone (C27)
 
@@ -1996,7 +2006,9 @@ unpublishable transforms (C1, C2); the readout's cache of its spectral measureme
 ms a readout makes worth doing; blockwise lock-in statistics (C18); the FIR previews' time response (C24); a limit on
 the analysis load and its cases (C25); and the harmonic playback's cap at 192 kHz and its cases (found with C14). One
 finding is a bug rather than a cost, found by reading and not yet tested: the Meters log's readout without an open page
-(found with C7). The half-band's wording in plan Section 99.4 (C26) is with the session building the zoom spectrum.
+(found with C7). The half-band's wording (C26) is corrected in plan Section 99.4 (da960084); the zoom's repeated
+transform of the record in progress, 66 times per output at $m = 20$ and the default 3 Hz (plan Section 99.13), is an
+engine change that also waits for the user.
 
 ## Repeating the measurements
 
