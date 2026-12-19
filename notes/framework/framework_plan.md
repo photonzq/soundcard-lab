@@ -6858,6 +6858,22 @@ paths, passes when given them. The ten that fail:
 Against the same suite at ccc2e981, `arb_live_check.py`, `histogram_live_check.py` and `zoom_render_check.py` pass now,
 and `lockin_end_to_end_check.py` fails as above; the other nine failed then as now.
 
+**A second run, with the build's warnings fixed.** At a2954c52 every test ran on the Linux test computer one after
+another (`scripts_archive/linux_port/linux_full_test.sh`). The development build from scratch
+(`build.sh --fresh --run-checks`) compiled 144 files without a compiler warning: the four of the runs before, `add_ipv6`
+defined but not used on Linux and three format truncations in `rec_trigger_check`, were fixed where they arise
+(`scripts_archive/linux_port/fix_linux_warnings.py`); all 43 check programs that run there passed. The end-to-end suite,
+now 58 checks with the remote-control front end's `remote_live_check.py` and `remote_pages_follow_check.py`, passed 46
+and failed 11, and `options_check.py` passed with the programs' paths. Against the run at 6791e2fd,
+`lockin_end_to_end_check.py` passes, `arb_live_check.py` and `histogram_live_check.py` failed, as they had at ccc2e981
+and not at 6791e2fd: the first read the 500 Hz tone of the file loaded before the recording's 800 Hz sidecar, the second
+counted 36 860 samples where it asks 38 400, both a matter of when they read. `pages_header_check.py` also finds the
+header's outline changed, by the remote-control mark `span#hdr-remote` that its expected outline lacks.
+`loopback_page_check.py` read the loop differently from both runs before: output 1 heard on input 1 alone, at $-4.7$ dB,
+and its FRA $-105$ dB near 1 kHz, so that the interface's cabling or gains had changed. The package
+(`soundcardlab-0.1.0-a2954c5-linux-x86_64`) was built and passed `packaging/package_check_linux.py` in full, its
+launcher running `fft_wisdom` before the engine each time (Section 98.8).
+
 ### 37.6 Setting up a Linux machine
 
 `engine/README.md` lists the steps: the packages to install, the `audio` group and its limit for real-time priority, a
@@ -19891,6 +19907,11 @@ and the 35 gateway check programs (the page checks need Node.js, which it lacks)
 code seen before; `fft_checks` passes its 61 checks; `fft_wisdom` on an empty file up to 8192 points measured the ten
 lengths in 0.8 s, and a second run said that every length was measured already; and in a package build tree (preset
 `package-linux`) the launcher and `fft_wisdom` compile.
+
+On the Linux test computer the package check ran `fft_wisdom` from the package before its cases: it measured the 9
+lengths that the wisdom file there still lacked in 21.3 s, 20.89 s of them for 1 048 576 points, and a second run said
+that every length was measured already; the launcher, starting the engine and the gateway in each case, ran it again
+with nothing to measure, and every case passed (Section 37.5).
 
 Not run: the launcher and the start scripts themselves, which would start the engine on the computer's sound card; the
 package checks; and `fft_wisdom` over the real wisdom file, about a minute on each computer the first time, left for the
