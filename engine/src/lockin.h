@@ -68,7 +68,7 @@ constexpr uint32_t kAutophaseBlocks = 40;
 enum LockinAutophase : uint32_t { LOCKIN_AP_NONE = 0, LOCKIN_AP_APPLIED = 1, LOCKIN_AP_WAITING = 2 };
 
 // The statistics' history in blocks of this many outputs at fixed positions of its ring (framework_plan.md, Section
-// 102): a snapshot merges at most 1024 blocks and sums at most one block's outputs, where two passes over the whole
+// 103): a snapshot merges at most 1024 blocks and sums at most one block's outputs, where two passes over the whole
 // history read up to 2^20 pairs.
 constexpr uint32_t kStatsBlock = 1024;
 

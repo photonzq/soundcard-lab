@@ -247,16 +247,16 @@ static void free_demod(Demodulator* d) {
     d->hblk = nullptr;
 }
 
-// ---- the statistics' blocks (framework_plan.md, Section 102) ------------------------------------------------------
+// ---- the statistics' blocks (framework_plan.md, Section 103) ------------------------------------------------------
 // The history's ring is cut into blocks of kStatsBlock outputs at fixed positions. Each block keeps seven doubles: its
 // count n, its shift (its first output's X and Y), the means of X and Y less the shift and their sums of squared
-// deviations M, kept by Welford's update on the shifted outputs (Eq. 407). Shifting by one of the block's own outputs
+// deviations M, kept by Welford's update on the shifted outputs (Eq. 415). Shifting by one of the block's own outputs
 // keeps the update's rounding to about n u however far the mean lies above the spread (T. F. Chan, G. H. Golub and
 // R. J. LeVeque, The American Statistician 37(3), 242-247, 1983, Section 3, Eq. 3.5; their Table 1 gives N kappa u
 // unshifted). The block that holds hpos keeps only its outputs before hpos, those written since it began to be filled
 // again; in a full ring its outputs from hpos on, the oldest in the window, are summed directly when the statistics are
-// asked for. lockin_stats merges the blocks by Chan's rule (Eq. 408; Eq. 1.5b of that paper): at most
-// ceil(nw / kStatsBlock) merges and kStatsBlock outputs (Eq. 409), where two passes over the history read 2 nw outputs.
+// asked for. lockin_stats merges the blocks by Chan's rule (Eq. 416; Eq. 1.5b of that paper): at most
+// ceil(nw / kStatsBlock) merges and kStatsBlock outputs (Eq. 417), where two passes over the history read 2 nw outputs.
 
 static uint32_t stats_blocks(uint32_t nw) { return (nw + kStatsBlock - 1) / kStatsBlock; }
 
@@ -842,7 +842,7 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                 d->hpos = (d->hpos + 1) % d->nw;
                 if (d->hcount < d->nw) ++d->hcount;
                 // a block about to be written again starts empty: it then holds only its new outputs, and a snapshot
-                // sums the old ones still in the window directly (framework_plan.md, Section 102)
+                // sums the old ones still in the window directly (framework_plan.md, Section 103)
                 if (d->hpos % kStatsBlock == 0)
                     std::memset(d->hblk + 7 * (d->hpos / kStatsBlock), 0, 7 * sizeof(double));
             }
@@ -939,7 +939,7 @@ void lockin_set_stats(LockinBank* k, double window, bool reset, uint32_t reset_m
 void lockin_stats(const LockinBank* k, uint32_t j, double* mx, double* my, double* sx, double* sy) {
     const Demodulator* d = &k->d[j];
     // the blocks merged (Chan), and in a full ring the oldest outputs, those from hpos on in its block, summed directly
-    // (framework_plan.md, Section 102): the mean and the sample deviation of two passes over the history, to rounding
+    // (framework_plan.md, Section 103): the mean and the sample deviation of two passes over the history, to rounding
     double a[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     const uint32_t m = d->hcount;
     if (m > 0 && d->hblk != nullptr) {

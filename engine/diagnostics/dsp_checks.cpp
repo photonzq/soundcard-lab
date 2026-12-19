@@ -2474,7 +2474,7 @@ static void check_lockin_stats_reset_one() {
     lockin_free(&k);
 }
 
-// The statistics kept in blocks (framework_plan.md, Section 102) against two passes over the history, as lockin_stats
+// The statistics kept in blocks (framework_plan.md, Section 103) against two passes over the history, as lockin_stats
 // computed them before: a window of 5000 outputs (four blocks of 1024 and one of 904) at one output per frame, filled
 // and wrapped two and a half times with a snapshot after every 333 frames, the outputs turned by Auto phase, the
 // window shortened to 700 outputs (less than one block) and lengthened to 3000, and the statistics started again. The
@@ -2553,7 +2553,7 @@ static void check_lockin_stats_blocks() {
     lockin_free(&k);
 }
 
-// The statistics of outputs whose mean lies far above their spread (framework_plan.md, Section 102): a 4-pole
+// The statistics of outputs whose mean lies far above their spread (framework_plan.md, Section 103): a 4-pole
 // demodulator of tau 50 ms at one output per frame, a tone of 0.2 with noise of 1e-6: X is about 0.141 and its
 // deviation over the window, mostly the end of the filter's settling, about 6e-7, the mean about 2 x 10^5 times the
 // deviation. Each block shifts its outputs by its own first one, so the means and the deviations agree with a
