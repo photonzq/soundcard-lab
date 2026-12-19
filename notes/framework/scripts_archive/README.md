@@ -1785,3 +1785,13 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `cal_files/cal_files_shots.py` | The Files page in headless Edge against a file server answering its lists with stand-ins: each table's width against its panel and its rows' heights at 1600 and 1280 px, screenshots, and Figure 250. Arguments: the repository root and an output folder. | Figure 250 |
 | `cal_files/commit_cal_files.py` | Commits this work on main in two commits, code and notes, through a private index: each blob through git's own conversion, checked against an ordinary read of the file and for NUL bytes, the plan's and this index's built from HEAD's text by this work's scripts (another session's section followed this one in the working tree); main moved only from the HEAD read at the start; the shared index given the new blobs for these paths alone. Arguments: the repository root and the private index's path. | Historical |
 | `cal_files/readme_cal_files.py` | This section. Argument: this index's path. | Historical |
+
+## Floating dialogs above the sticky button bars (`dialog_stacking/`, ui_audit.md, last section)
+
+| Script | What it did | Status |
+|---|---|---|
+| `dialog_stacking/edit_dialog_zindex.py` | `style.css`: `dialog.floating` takes `z-index: 10`, above the sticky button bar (2) and the measurement table's labels (1). Argument: the repository root. | Historical |
+| `dialog_stacking/dialog_stacking_check.py` | On each page with a sticky button bar, the Settings dialog opened over the bar's first button in a headless Edge and the element on top at its centre named; a screenshot of the Lock-in page; with `--head`, the style sheet as committed in HEAD. Arguments: the repository root and an output folder. | Reusable |
+| `dialog_stacking/commit_paths.py` | Commits the named paths on main through a private index, each blob checked against an ordinary read of the file, main moved only from the HEAD read at the start, the shared index given the new blobs for these paths alone; prints the new commit. Arguments: the repository root, the private index's path, the message and the paths. | Reusable |
+| `dialog_stacking/notes_dialog_stacking.py` | `ui_audit.md`: the section on the user's report, its cause, the fix and the check. Argument: the file's path. | Historical |
+| `dialog_stacking/readme_dialog_stacking.py` | This section. Argument: this index's path. | Historical |
