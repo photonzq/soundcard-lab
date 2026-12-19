@@ -111,6 +111,25 @@ Output of engine/diagnostics/zoom_checks --dump <scratch>/zoomdump (Windows, rel
   ok   demodulator off: state 3: value 1, reference 1, error 0, tolerance 0
   ok   off: state 0: value 0, reference 0, error 0, tolerance 0
   ok   off: the bank's tap given back (demod -1): value -1, reference -1, error 0, tolerance 0
+7. the record in progress and the centre line: demodulator 1 on a 1000 Hz oscillator with a carrier at 1000 Hz, m = 6, N = 128, HFT144D, 30 updates a second
+  ok   demodulator set (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   results mapping laid out (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   zoom made (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   three records averaged and the record in progress at the outputs fed (1 = yes): value 1, reference 1, error 0, tolerance 0
+  the record in progress holds 64 outputs
+  ok   carrier on the centre line: the average's line 0 reads 20 log10 0.5 (dBFS): value -6.02059984, reference -6.02059991, error 7.12e-08, tolerance 0.001
+  ok   carrier on the centre line: the record in progress's line 0 (dBFS): value -6.02059984, reference -6.02059991, error 7.12e-08, tolerance 0.001
+  ok   lines 7 to 20 either side of the carrier, in the average (dBFS, float32 input's floor): value -293.006989, at most -140
+  input stopped 0.6 s: 18 results published, the record in progress transformed 0 times
+  ok   input stopped 0.6 s: results published meanwhile (30 a second; at least): value 18, at least 5
+  ok   input stopped: the record in progress transformed again (times): value 0, reference 0, error 0, tolerance 0
+  ok   input stopped: its outputs n: value 64, reference 64, error 0, tolerance 0
+  ok   input stopped: it still has a value (flags bit 2): value 1, reference 1, error 0, tolerance 0
+  ok   input stopped: its trace as before (1 = every line equal): value 1, reference 1, error 0, tolerance 0
+  ok   one more output fed (outputs in the record in progress): value 65, reference 65, error 0, tolerance 0
+  ok   one more output: the record in progress taken (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   one more output: the record in progress transformed (times): value 1, reference 1, error 0, tolerance 0
+  ok   one more output: its line 0 (dBFS): value -6.02059984, reference -6.02059991, error 7.12e-08, tolerance 0.001
 dump for zoom_reference_check.py: m = 10, 2^18 complex inputs from capture index 0, uneven pieces
-  written: <scratch>/zoomdump2/zoom_chain.json and zoom_chain.f64
+  written: <scratch>/zoomdump/zoom_chain.json and zoom_chain.f64
 passed: 0 failure(s)

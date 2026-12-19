@@ -163,6 +163,7 @@ struct Zoom {
     std::atomic<double> tag;
     std::atomic<uint64_t> lost;           // records overwritten before the worker read them, since the setting
     std::atomic<uint64_t> lost_logged;    // the caller's count of those it has logged
+    std::atomic<uint64_t> progress_transforms;  // the record in progress transformed, since the setting (for checks)
 
     // the worker
     std::thread worker;

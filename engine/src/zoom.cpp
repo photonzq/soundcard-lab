@@ -170,6 +170,9 @@ struct ZoomWork {
     bool pending;               // records, rows or a change not yet published
     uint32_t prog_n;
     double prog_enbw_hz;
+    uint64_t prog_epoch;        // the record in progress as last transformed: the epoch, its first output and its
+    uint64_t prog_start;        // outputs n; while all three hold, its line powers stand
+    uint32_t prog_count;
     uint32_t last_state;
 };
 
@@ -371,8 +374,8 @@ static void average_clear(ZoomWork* w) {
 }
 
 // One pass of the worker: every record completed since the last pass into the average and the rows, then, when the
-// update is due (or rows wait, or something changed), the record in progress and a result. Returns whether it
-// published.
+// update is due (or rows wait, or something changed), the record in progress, transformed again only if an output or a
+// reset came since its last transform, and a result. Returns whether it published.
 static bool worker_pass(Zoom* z, ZoomWork* w, bool update_due, bool rows_may_go) {
     const uint64_t e = z->epoch.load(std::memory_order_acquire);
     const uint64_t wr = z->written.load(std::memory_order_acquire);
@@ -454,27 +457,39 @@ static bool worker_pass(Zoom* z, ZoomWork* w, bool update_due, bool rows_may_go)
     // a result at the update rate, and within 50 ms of new records, rows or a change, so that the rows a result holds
     // (those of the last 2 s) always reach back to the previous result
     if (!update_due && !(w->pending && rows_may_go)) return false;
-    // the record in progress: the outputs since the last completed record, from 16 on
+    // the record in progress: the outputs since the last completed record, from 16 on. It is transformed again only
+    // when an output or a reset came since its last transform (plan Section 99.14): at a large m an output comes far
+    // more seldom than an update. Meanwhile its line powers stand and only its clipping mark is read again; a change of
+    // window makes a new zoom, so the key need not hold the window.
     const uint64_t pstart = completed * N;
     const uint32_t n = static_cast<uint32_t>(wr - pstart);
-    w->prog_ok = false;
     w->prog_n = n;
-    if (n >= 16 && window_fill_d(z->set.window, n, w->winp)) {
-        double s1 = 0.0, s2 = 0.0;
-        for (uint32_t i = 0; i < n; ++i) {
-            s1 += w->winp[i];
-            s2 += w->winp[i] * w->winp[i];
-        }
-        if (s1 > 0.0) {
-            transform(w, z->ring, pstart, n, w->winp, s1, w->P);
-            std::atomic_thread_fence(std::memory_order_acquire);
-            const uint64_t w2 = z->written.load(std::memory_order_acquire);
-            if (z->epoch.load(std::memory_order_acquire) == e && w2 - pstart <= w->R) {
-                for (uint32_t k = 0; k < L; ++k) w->prog_db[k] = db_of(w->P[k]);
-                const double fout = z->fs / static_cast<double>(uint64_t{1} << z->set.stages);
-                w->prog_enbw_hz = n * s2 / (s1 * s1) * fout / n;
-                w->prog_clipped = w->rec_clip[completed % w->recs].load(std::memory_order_acquire) == completed + 1;
-                w->prog_ok = true;
+    if (w->prog_ok && w->prog_epoch == e && w->prog_start == pstart && w->prog_count == n) {
+        w->prog_clipped = w->rec_clip[completed % w->recs].load(std::memory_order_acquire) == completed + 1;
+    } else {
+        w->prog_ok = false;
+        if (n >= 16 && window_fill_d(z->set.window, n, w->winp)) {
+            double s1 = 0.0, s2 = 0.0;
+            for (uint32_t i = 0; i < n; ++i) {
+                s1 += w->winp[i];
+                s2 += w->winp[i] * w->winp[i];
+            }
+            if (s1 > 0.0) {
+                transform(w, z->ring, pstart, n, w->winp, s1, w->P);
+                z->progress_transforms.fetch_add(1, std::memory_order_relaxed);
+                std::atomic_thread_fence(std::memory_order_acquire);
+                const uint64_t w2 = z->written.load(std::memory_order_acquire);
+                if (z->epoch.load(std::memory_order_acquire) == e && w2 - pstart <= w->R) {
+                    for (uint32_t k = 0; k < L; ++k) w->prog_db[k] = db_of(w->P[k]);
+                    const double fout = z->fs / static_cast<double>(uint64_t{1} << z->set.stages);
+                    w->prog_enbw_hz = n * s2 / (s1 * s1) * fout / n;
+                    w->prog_clipped =
+                        w->rec_clip[completed % w->recs].load(std::memory_order_acquire) == completed + 1;
+                    w->prog_ok = true;
+                    w->prog_epoch = e;
+                    w->prog_start = pstart;
+                    w->prog_count = n;
+                }
             }
         }
     }

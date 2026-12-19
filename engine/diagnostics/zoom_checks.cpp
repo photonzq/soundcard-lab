@@ -18,6 +18,10 @@
 //      average's count and Clear, Stop and Continue; a phase offset set live mid-record (the record goes on without a
 //      step); a new reference (the zoom starts again); a missing reference, a demodulator switched off and a band out
 //      of the input's band (their states); the band rule; and the result that the zoom is off.
+//   7. The record in progress and the centre line (Section 99.14), with a carrier at the centre frequency: its level in
+//      the centre line, in the average and in the record in progress; then the input stopped for 0.6 s, results going on
+//      at 30 a second while the record in progress is not transformed again and stays as it was; then one more output,
+//      which transforms it once.
 //
 // With --dump DIR it also writes the chain's input and every stage's outputs at m = 10 (zoom_chain.json and
 // zoom_chain.f64 in DIR) for zoom_reference_check.py, which compares them with scipy.signal.upfirdn stage by stage.
@@ -562,6 +566,96 @@ static void zoom_whole_check() {
     ::operator delete(r.res.p, std::align_val_t(4096));
 }
 
+static void zoom_progress_check() {
+    std::printf("7. the record in progress and the centre line: demodulator 1 on a 1000 Hz oscillator with a carrier at "
+                "1000 Hz, m = 6, N = 128, HFT144D, 30 updates a second\n");
+    Rig r;
+    lockin_init(&r.bank, r.fs, 2);
+    DemodConfig c = {};
+    c.input = LI_SINGLE;
+    c.a = 0;
+    c.ref = REF_OSCILLATOR;
+    c.freq = 1000.0;
+    c.harmonic = 1;
+    c.poles = 1;
+    c.tau = 0.01;
+    c.stats_window = 1.0;
+    c.ratio_to = -1;
+    check("demodulator set (1 = yes)", lockin_set_demod(&r.bank, 0, &c, nullptr, nullptr), 1, 0);
+    ResultSlotRequest req[kLiveSlots];
+    live_slot_requests(0, 2, 1024, 1024, req);
+    r.res = mem_alloc(results_layout_bytes(req, kLiveSlots));
+    check("results mapping laid out (1 = yes)", results_init(r.res.p, r.res.bytes, req, kLiveSlots, 1), 1, 0);
+    r.out.resize(kZoomChunk + 16);
+    r.frames.resize(2 * static_cast<size_t>(kZoomChunk));
+    const uint32_t m = 6, N = 128, L = zoom_lines(N), half = (L - 1) / 2;
+    ZoomSettings s = {0, m, N, WIN_HFT144D, 0, 30.0, 0.0};
+    r.z = zoom_create(&s, r.fs, r.res.p, kZoomSlot, &r.bank, 1);
+    check("zoom made (1 = yes)", r.z != nullptr, 1, 0);
+    if (!r.z) {
+        ::operator delete(r.res.p, std::align_val_t(4096));
+        return;
+    }
+    r.a1 = 0.5;
+    r.f1 = 1000.0;  // on the centre line
+    const uint64_t record = static_cast<uint64_t>(N) << m, step = uint64_t{1} << m;
+    const double level = 20.0 * std::log10(0.5);
+    // settled, three records and about half of the next, within the ring (512 outputs, 4 records): none lost
+    rig_feed(&r, 2 * r.z->chain.tau + 3 * record + record / 2);
+    const uint32_t n1 = static_cast<uint32_t>(r.z->written.load() % N);
+    Read rd;
+    bool got = rig_wait(&r, &rd, 3.0, [n1](const Read& x) {
+        return x.info.state == ZOOM_RUNNING && x.h.segments >= 3 && (x.info.flags & 4u) != 0 && x.info.progress == n1;
+    });
+    check("three records averaged and the record in progress at the outputs fed (1 = yes)", got, 1, 0);
+    if (!got) {
+        zoom_destroy(r.z, &r.bank, true);
+        ::operator delete(r.res.p, std::align_val_t(4096));
+        return;
+    }
+    std::printf("  the record in progress holds %u outputs\n", n1);
+    check("carrier on the centre line: the average's line 0 reads 20 log10 0.5 (dBFS)", rd.v[half], level, 1e-3);
+    check("carrier on the centre line: the record in progress's line 0 (dBFS)", rd.v[L + half], level, 1e-3);
+    const float* p = rd.v.data();
+    double beside = -1e9;  // lines beyond the window's main lobe, as check 6 takes them (7 lines on)
+    for (int k = 7; k <= 20; ++k) beside = std::fmax(beside, std::fmax(p[half + k], p[half - k]));
+    check_bound("lines 7 to 20 either side of the carrier, in the average (dBFS, float32 input's floor)", beside, -140.0,
+                true);
+
+    // the input stopped: results go on at the update rate, the record in progress is not transformed again
+    const uint64_t t0 = r.z->progress_transforms.load();
+    const uint64_t number0 = rd.number;
+    const std::vector<float> prog0(rd.v.begin() + L, rd.v.begin() + 2 * L);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    Read rs;
+    rig_read(&r, &rs);
+    const uint64_t t1 = r.z->progress_transforms.load();
+    std::printf("  input stopped 0.6 s: %llu results published, the record in progress transformed %llu times\n",
+                static_cast<unsigned long long>(rs.number - number0), static_cast<unsigned long long>(t1 - t0));
+    check_bound("input stopped 0.6 s: results published meanwhile (30 a second; at least)",
+                static_cast<double>(rs.number - number0), 5, false);
+    check("input stopped: the record in progress transformed again (times)", static_cast<double>(t1 - t0), 0, 0);
+    check("input stopped: its outputs n", rs.info.progress, n1, 0);
+    check("input stopped: it still has a value (flags bit 2)", (rs.info.flags & 4u) ? 1 : 0, 1, 0);
+    check("input stopped: its trace as before (1 = every line equal)",
+          std::equal(prog0.begin(), prog0.end(), rs.v.begin() + L) ? 1 : 0, 1, 0);
+
+    // one more output: the record in progress transformed once
+    rig_feed(&r, step);
+    const uint32_t n2 = static_cast<uint32_t>(r.z->written.load() % N);
+    check("one more output fed (outputs in the record in progress)", n2, n1 + 1, 0);
+    got = rig_wait(&r, &rs, 2.0, [n2](const Read& x) { return x.info.progress == n2 && (x.info.flags & 4u) != 0; });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    rig_read(&r, &rs);
+    const uint64_t t2 = r.z->progress_transforms.load();
+    check("one more output: the record in progress taken (1 = yes)", got, 1, 0);
+    check("one more output: the record in progress transformed (times)", static_cast<double>(t2 - t1), 1, 0);
+    check("one more output: its line 0 (dBFS)", rs.v[L + half], level, 1e-3);
+    zoom_destroy(r.z, &r.bank, true);
+    r.z = nullptr;
+    ::operator delete(r.res.p, std::align_val_t(4096));
+}
+
 int main(int argc, char** argv) {
     const char* dump = nullptr;
     for (int i = 1; i < argc; ++i)
@@ -572,6 +666,7 @@ int main(int argc, char** argv) {
     delay_check();
     cost_check();
     zoom_whole_check();
+    zoom_progress_check();
     if (dump && !write_dump(dump)) {
         std::printf("  FAIL the dump could not be written to %s\n", dump);
         ++g_failures;
