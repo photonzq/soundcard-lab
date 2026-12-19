@@ -128,6 +128,9 @@ static const char* command_code_name(uint32_t code) {
     case CMD_METERS_HARMONICS: return "METERS_HARMONICS";
     case CMD_REC_TRIGGER_SET: return "REC_TRIGGER_SET";
     case CMD_REC_TRIGGER_OFF: return "REC_TRIGGER_OFF";
+    case CMD_ZOOM_SET: return "ZOOM_SET";
+    case CMD_ZOOM_OFF: return "ZOOM_OFF";
+    case CMD_ZOOM_AVERAGE: return "ZOOM_AVERAGE";
     case CMD_FILTER_LOAD: return "FILTER_LOAD";
     case CMD_FILTER_APPLY: return "FILTER_APPLY";
     case CMD_FILTER_OFF: return "FILTER_OFF";
@@ -995,6 +998,11 @@ int main(int argc, char** argv) {
     uint32_t lockin_stream_rate = 0;
     LockinKeep lockin_keep[kMaxDemods] = {};
     uint32_t lockin_means_keep = 2;  // the bank's means before each output (command 50's args[5]), kept across a reopen
+    // The zoom spectrum as code 85 last set it (framework_plan.md, Section 99), set again, as a new zoom, after a reopen
+    // of the input; its settings are numbered from 1 since the engine started, every new zoom one more.
+    bool zoom_keep_set = false;
+    ZoomSettings zoom_keep = {};
+    uint64_t zoom_generation = 0;
     double meters_interval = 0.1;  // the meters' update interval, kept across a reopen of the input (Section 19)
     // The meters' harmonic readings as code 82 left them (Section 26.6), set again after a reopen of the input, and the
     // reference tone's phase last handed to them, which the main loop compares with the tone's published one.
@@ -1165,6 +1173,14 @@ int main(int argc, char** argv) {
             std::printf("scope average could not be set up\n");
         else if (savg_keep.mode != SAVG_OFF && !live_scope_average(&live, savg_keep.mode, savg_keep.count))
             std::printf("scope average could not be set again\n");
+        if (!live_zoom_init(&live, kZoomSlot))  // the zoom spectrum (framework_plan.md, Section 99)
+            std::printf("zoom spectrum could not be set up\n");
+        else if (zoom_keep_set && live.lockin_on) {  // as it was set, a new zoom: a reopened input resets it
+            char zb[200];
+            bool restarted = false;
+            if (const char* p = live_zoom_set(&live, &zoom_keep, ++zoom_generation, false, &restarted, zb, sizeof(zb)))
+                std::printf("zoom spectrum could not be set again: %s\n", p);
+        }
         if (!live_rec_trigger_init(&live, kRecTriggerSlot))  // the recording trigger (recording.md, Section 7)
             std::printf("recording trigger could not be set up\n");
         else if (rectrig.k.set && rectrig.k.s.scope.trigger.channel < live.channels) {
@@ -1613,6 +1629,68 @@ int main(int argc, char** argv) {
                 r->results[0] = static_cast<double>(rectrig.generation);
                 r->results[1] = static_cast<double>(gap);
                 reply(r, 0, text);
+                break;
+            }
+            case CMD_ZOOM_SET: {  // the zoom spectrum (framework_plan.md, Section 99; interfaces.md, Section 40)
+                if (!live_ready || !live.zoom_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                if (r->iargs[0] < 0 || r->iargs[0] > 64 || r->iargs[1] < 0 || r->iargs[1] > (int64_t{1} << 30) ||
+                    r->iargs[2] < 0 || r->iargs[2] > 255 || r->iargs[3] < 0 || r->iargs[3] > 0xFFFFFFFFll) {
+                    DETAIL("requested: stages %lld, points %lld, window %lld, count %lld",
+                           static_cast<long long>(r->iargs[0]), static_cast<long long>(r->iargs[1]),
+                           static_cast<long long>(r->iargs[2]), static_cast<long long>(r->iargs[3]));
+                    fail(r, &status, 3, "zoom setting out of range");
+                    break;
+                }
+                ZoomSettings s = {};
+                s.demod = r->target;
+                s.stages = static_cast<uint32_t>(r->iargs[0]);
+                s.points = static_cast<uint32_t>(r->iargs[1]);
+                s.window = static_cast<WindowKind>(r->iargs[2]);
+                s.avg_count = static_cast<uint32_t>(r->iargs[3]);
+                s.rate_hz = r->args[0];
+                s.tag = r->args[1];
+                char zb[200] = "";
+                bool restarted = false;
+                const char* p = live_zoom_set(&live, &s, zoom_generation + 1, true, &restarted, zb, sizeof(zb));
+                if (p) {
+                    DETAIL("requested: demodulator %u, stages %u, points %u, window %u, count %u, rate %g /s%s%s",
+                           s.demod, s.stages, s.points, static_cast<unsigned>(s.window), s.avg_count, s.rate_hz,
+                           zb[0] ? "; " : "", zb);
+                    fail(r, &status, 3, p);
+                    break;
+                }
+                if (restarted) ++zoom_generation;
+                zoom_keep = s;
+                zoom_keep_set = true;
+                r->results[0] = static_cast<double>(zoom_generation);
+                r->results[1] = fs_in / static_cast<double>(uint64_t{1} << s.stages);
+                r->results[2] = live.zoom ? static_cast<double>(live.zoom->chain.tau) : 0.0;
+                r->results[3] = zoom_lines(s.points);
+                reply(r, 0, restarted ? "zoom set" : "zoom updated");
+                break;
+            }
+            case CMD_ZOOM_OFF: {
+                zoom_keep_set = false;
+                if (live_ready) live_zoom_off(&live);
+                reply(r, 0, "zoom off");
+                break;
+            }
+            case CMD_ZOOM_AVERAGE: {
+                const int64_t a = r->iargs[0];
+                if (a < ZOOM_AVG_CLEAR || a > ZOOM_AVG_CONTINUE) {
+                    fail(r, &status, 3, "average action 0 to 2");
+                    break;
+                }
+                if (!live_ready || live.zoom == nullptr) {
+                    fail(r, &status, 1, "zoom is off");
+                    break;
+                }
+                live_zoom_average(&live, static_cast<ZoomAverageAction>(a));
+                reply(r, 0, a == ZOOM_AVG_CLEAR ? "average cleared" : a == ZOOM_AVG_STOP ? "average stopped"
+                                                                                           : "average continues");
                 break;
             }
             case CMD_REC_TRIGGER_OFF: {
@@ -3574,6 +3652,19 @@ int main(int argc, char** argv) {
                     c->in_use.store(0, std::memory_order_release);
                     beat_seen_ms[i] = 0;
                 }
+            }
+            if (live_ready && live.zoom != nullptr) {
+                // the zoom's worker fell behind (records overwritten before it read them), or a feed of the zoom held
+                // this, the processing thread: the console says so, since the stall may be the bigger problem
+                const uint64_t lost = zoom_take_lost(live.zoom);
+                if (lost)
+                    log_status("zoom spectrum: %llu record(s) overwritten before its worker thread read them",
+                               static_cast<unsigned long long>(lost));
+                uint64_t slow = 0;
+                const uint64_t worst = zoom_take_stall(live.zoom, &slow);
+                if (slow)
+                    log_status("zoom spectrum: %llu feed(s) held the processing thread longer than %.0f ms (longest "
+                               "%.1f ms)", static_cast<unsigned long long>(slow), kZoomStallNs / 1e6, worst / 1e6);
             }
             if (in.slot >= 0) {
                 const StreamStatus* st = host_status(&host, in.slot);

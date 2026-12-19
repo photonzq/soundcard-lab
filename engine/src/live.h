@@ -26,6 +26,7 @@
 #include "rec_trigger.h"
 #include "stream_reader.h"
 #include "trigger.h"
+#include "zoom.h"
 
 struct LiveScopeSettings {
     ScopeConfig scope;    // trigger, mode, span, pre_frames, holdoff, auto_timeout (frames)
@@ -132,6 +133,11 @@ struct Live {
     uint64_t rectrig_pub_triggers;
     uint64_t rectrig_next;       // capture index from which the slot is published again without a new trigger
     bool rectrig_due;            // publish at the next poll (a setting, or switched off)
+    // The zoom spectrum (zoom.h; framework_plan.md, Section 99): null while off. While it runs, the lock-in is fed in
+    // pieces of at most kZoomChunk frames, and each piece's tapped product goes into it.
+    bool zoom_ready;             // the slot exists (live_zoom_init)
+    uint32_t zoom_slot;
+    Zoom* zoom;
 };
 
 // The longest scope trace (plan Section 57): 10 s of the input, at most its ring less 0.1 s, so that a trace's
@@ -237,12 +243,25 @@ bool live_set_rec_trigger(Live* L, const TriggerConfig* cfg, uint64_t min_gap, u
 void live_rec_trigger_reconfigure(Live* L, const TriggerConfig* cfg);
 void live_rec_trigger_off(Live* L);
 
+// The zoom spectrum (zoom.h; interfaces.md, Section 40): live_zoom_init checks the slot (kind RES_ZOOM, room for
+// kZoomValues values); live_zoom_set takes a setting (after live_lockin_init), in place when only its update rate,
+// count or tag differ from the zoom running (*restarted false), otherwise with a new zoom numbered `generation`
+// (*restarted true); null, or why it refused: the setting itself, no lock-in, or, with check_band, the band rule (plan
+// Eq. 376) for a demodulator that is on and whose centre is known (its band and limits into buf). live_zoom_off stops
+// it and publishes that it is off; live_zoom_average passes an averaging action on.
+bool live_zoom_init(Live* L, uint32_t slot);
+const char* live_zoom_set(Live* L, const ZoomSettings* s, uint64_t generation, bool check_band, bool* restarted,
+                          char* buf, unsigned len);
+void live_zoom_off(Live* L);
+void live_zoom_average(Live* L, ZoomAverageAction a);
+
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
 
 // Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence, the
-// harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h) and the recording trigger.
-constexpr uint32_t kLiveSlots = 12;
+// harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h), the recording trigger and
+// the zoom spectrum (slot 12, written by the zoom's worker thread).
+constexpr uint32_t kLiveSlots = 13;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
@@ -262,4 +281,6 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[kXyPersistSlot] = {RES_XY_PERSIST, stream_slot, 1, kPersistMaxWidth * kPersistMaxHeight / 4, "xy_persist"};
     // two 64-bit values (first, last) per record, counted in 32-bit units
     out[kRecTriggerSlot] = {RES_REC_TRIGGER, stream_slot, 1, 4 * kRecTrigRecords, "rec_trigger"};
+    // the values laid out flat (results_layout.h, RES_ZOOM)
+    out[kZoomSlot] = {RES_ZOOM, stream_slot, 1, kZoomValues, "zoom"};
 }

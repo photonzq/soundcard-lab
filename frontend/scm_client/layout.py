@@ -19,7 +19,7 @@ MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 2
-RESULTS_VERSION = 11  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
+RESULTS_VERSION = 12  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
 # 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
 # 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 57
@@ -29,7 +29,8 @@ RESULTS_VERSION = 11  # the results mapping (kResultsLayoutVersion); 3 added slo
 # 10 gives each step of a stepped sine its own dwell: FraResultInfo's dwell_s the shortest, dwell_max_s the longest,
 # plan Section 90
 # 11 added slot 11, the recording trigger (kind 12, 64-bit values), after the others, recording.md Section 7
-MAX_RESULT_SLOTS = 12
+# 12 added slot 12, the zoom spectrum (kind 13, its values laid out flat), after the others, plan Section 99
+MAX_RESULT_SLOTS = 13
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256
 MAX_STREAMS = 8
@@ -184,6 +185,17 @@ RES_SCOPE_AVG, SCOPE_AVG_SLOT = 10, 9
 # The X-Y picture (plan Section 76.7; interfaces.md, Section 33.5): slot 10, `xy_persist`, kind 11, one picture of
 # bytes as a persistence picture's channel, PERSIST_INFO at byte 152; command 49 sets it.
 RES_XY_PERSIST, XY_PERSIST_SLOT = 11, 10
+# The zoom spectrum (plan Section 99; interfaces.md, Section 40): slot 12, `zoom`, kind 13, its 32-bit values laid out
+# flat (the average's lines, the record in progress's, the rows, each row's last record as two uint32), ZOOM_INFO at
+# byte 152; codes 85 (set), 86 (off) and 87 (the average: 0 Clear, 1 Stop, 2 Continue).
+RES_ZOOM, ZOOM_SLOT, ZOOM_VALUES = 13, 12, 1 << 19
+CMD_ZOOM_SET, CMD_ZOOM_OFF, CMD_ZOOM_AVERAGE = 85, 86, 87
+ZOOM_INFO_OFFSET = 152
+ZOOM_INFO = _struct([
+    ("generation", "<u8", 0), ("epoch", "<u8", 8), ("first_out", "<u8", 16), ("lost", "<u8", 24),
+    ("centre_hz", "<f8", 32), ("tag", "<f8", 40), ("progress_enbw_hz", "<f8", 48), ("state", "<u4", 56),
+    ("demod", "<u4", 60), ("stages", "<u4", 64), ("lines", "<u4", 68), ("progress", "<u4", 72), ("rows", "<u4", 76),
+    ("records_per_row", "<u4", 80), ("flags", "<u4", 84), ("tau", "<u8", 88)], 96)
 CMD_XY_PERSIST_SET = 49
 PERSIST_XY = 1 << 3
 RESF_AVERAGED = 1 << 9
@@ -275,7 +287,7 @@ CHECKED = {
     "ResultSlotInfo": RESULT_SLOT_INFO, "ResultBuffer": RESULT_BUFFER, "DeviceListHeader": DEVICE_LIST_HEADER,
     "DeviceRecord": DEVICE_RECORD, "PersistResultInfo": PERSIST_INFO, "HarmonicsResultInfo": HARMONICS_INFO,
     "SpectrumResultInfo": SPECTRUM_INFO,
-    "ScopeResultInfo": SCOPE_INFO,
+    "ScopeResultInfo": SCOPE_INFO, "ZoomResultInfo": ZOOM_INFO,
 }
 EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic words read through the helper library)
     ("StateRecord", "seq"): STATE_RECORD_SEQ, ("StateRecord", "fields"): STATE_RECORD_FIELDS,
@@ -295,4 +307,5 @@ CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VE
              "command_version": COMMAND_VERSION, "max_streams": MAX_STREAMS, "sample_type_float32": SAMPLE_TYPE_FLOAT32,
              "results_version": RESULTS_VERSION, "max_result_slots": MAX_RESULT_SLOTS,
              "results_header_bytes": RESULTS_HEADER_BYTES, "result_buffer_header_bytes": RESULT_BUFFER_HEADER_BYTES,
-             "meter_columns": METER_COLUMNS, "harmonics_slot": HARMONICS_SLOT, "harmonics_columns": HARMONICS_COLUMNS}
+             "meter_columns": METER_COLUMNS, "harmonics_slot": HARMONICS_SLOT, "harmonics_columns": HARMONICS_COLUMNS,
+             "zoom_slot": ZOOM_SLOT, "zoom_values": ZOOM_VALUES}

@@ -29,15 +29,16 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // 76.9. Version 9 fills frames_held in the scope's pictures too, the traces the picture holds, plan Section 81: a
 // gateway that reads it there must not run with an engine that leaves it 0. Version 10 gives each step of a stepped
 // sine its own dwell: FraResultInfo's dwell_s is the shortest and dwell_max_s the longest, plan Section 90. Version 11
-// added slot 11 (the recording trigger, kind 12) after the others, recording.md Section 7.
-constexpr uint32_t kResultsLayoutVersion = 11;
-constexpr uint32_t kMaxResultSlots = 12;
+// added slot 11 (the recording trigger, kind 12) after the others, recording.md Section 7. Version 12 added slot 12
+// (the zoom spectrum, kind 13) after the others, framework_plan.md Section 99.
+constexpr uint32_t kResultsLayoutVersion = 12;
+constexpr uint32_t kMaxResultSlots = 13;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
                              RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9,
-                             RES_SCOPE_AVG = 10, RES_XY_PERSIST = 11, RES_REC_TRIGGER = 12 };
+                             RES_SCOPE_AVG = 10, RES_XY_PERSIST = 11, RES_REC_TRIGGER = 12, RES_ZOOM = 13 };
 // RES_RESPONSE (slot 3): a window of the stepped-sine table, at most kFraWindowColumns of its columns (points) from
 // FraResultInfo::first_column; the table itself has no limit (plan Section 57).
 constexpr uint32_t kFraWindowColumns = 128;
@@ -81,6 +82,19 @@ constexpr uint32_t kXyPersistSlot = 10;
 // after the last one scanned: every trigger before end_index - 1 is in the records. RecTriggerResultInfo sits at byte
 // 152 of its buffer header. The engine publishes it when triggers come and at least every 50 ms of capture.
 constexpr uint32_t kRecTriggerSlot = 11;
+// RES_ZOOM (slot 12): the zoom spectrum (zoom.h; framework_plan.md, Section 99; interfaces.md, Section 40), written by
+// the zoom's worker thread, its only writer while it runs. Its values are 32-bit units laid out flat (channels 1,
+// points all of them; the slot's max_channels 1 and max_points kZoomValues): the average's L lines in dBFS
+// (10 log10 2P, the power scaling of RES_SPECTRUM), then the record in progress's L lines, then `rows` rows of L lines,
+// the oldest first, each the average of `records_per_row` consecutive completed records, then for each row the number
+// of its last record since the reset (0 for the first), as two uint32 (low, high). A trace without a value (no record
+// averaged yet; no record in progress) holds NaN. L, rows and the rest are in ZoomResultInfo at byte 152; x0 is the
+// first line's offset from the centre (Hz), dx the lines' spacing f_out / N, nfft N, window the window over a record,
+// enbw_bins its noise bandwidth in lines, segments the records averaged, average_count the count of a complete average
+// (0: until Clear), first_index and end_index the capture indices that the averaged records stand for (the outputs'
+// indices less tau), and flags RESF_COMPLETE when the average has reached its count and RESF_HELD while it is stopped.
+constexpr uint32_t kZoomSlot = 12;
+constexpr uint32_t kZoomValues = 1u << 19;  // 32-bit values a zoom result holds at most: its traces and its rows
 constexpr uint32_t kHarmonicsColumns = 25;
 enum HarmonicsColumn : uint32_t {
     HC_VALID = 0,      // 1 if the row holds a result of this request, else 0 (and the whole row 0)
@@ -176,6 +190,29 @@ struct RecTriggerResultInfo {
     uint32_t negative;    // pulse width: 1 for a pulse below the level
 };
 static_assert(sizeof(RecTriggerResultInfo) == 104);  // the 104 bytes from byte 152 of the buffer header
+
+// RES_ZOOM metadata at byte 152 of ResultBuffer (layout version 12; zoom.h).
+struct ZoomResultInfo {
+    uint64_t generation;      // the setting's number, counted from 1 since the engine started; 0: never set
+    uint64_t epoch;           // resets since the setting (a break, a new reference, the band left)
+    uint64_t first_out;       // the capture index of the first output counted since the reset, record 0's first
+    uint64_t lost;            // records overwritten before the worker read them, since the setting
+    double centre_hz;         // the centre h f_r when published, as far as it is known
+    double tag;               // the number the client gave with its setting
+    double progress_enbw_hz;  // the record in progress's noise bandwidth, B_enbw(n) f_out / n (Hz); 0 without one
+    uint32_t state;           // ZoomState (zoom.h): 0 off, 1 settling, 2 running, 3 demodulator off, 4 no reference,
+                              // 5 out of the input's band
+    uint32_t demod;           // the demodulator tapped, 0 .. 7
+    uint32_t stages;          // m: the output rate is sample_rate / 2^m
+    uint32_t lines;           // L = 25 N / 32 + 1
+    uint32_t progress;        // n: outputs in the record in progress, 0 .. N - 1
+    uint32_t rows;            // rows in the values
+    uint32_t records_per_row; // records averaged into one row: 1, or more above 100 records a second
+    uint32_t flags;           // bit 0 an averaged record holds a clipped input sample, bit 1 the record in progress
+                              // does, bit 2 the record in progress has a value
+    uint64_t tau;             // frames: the chain's delay (plan Eq. 375); an output stands for its index less tau
+};
+static_assert(sizeof(ZoomResultInfo) == 96);  // within the 104 bytes from byte 152 of the buffer header
 
 // RES_SPECTRUM metadata at byte 152 of ResultBuffer (framework_plan.md, Section 51).
 struct SpectrumResultInfo {

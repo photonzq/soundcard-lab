@@ -68,6 +68,8 @@ void live_lockin_stream(Live* L, StreamViews* stream, const char* name, uint32_t
 }
 
 void live_free(Live* L) {
+    zoom_destroy(L->zoom, &L->lockin, false);  // its worker first: it reads the ring the bank's tap feeds
+    L->zoom = nullptr;
     if (L->lockin_on) lockin_free(&L->lockin);
     std::free(L->lockin_out);
     reader_free(&L->reader);
@@ -608,13 +610,29 @@ void live_lockin_snapshot(Live* L) {
     L->lockin_last_snapshot = k->next_index;
 }
 
-// Feed one piece to the bank and write its outputs into the lock-in stream.
+static void lockin_run(Live* L, const sample_t* data, uint64_t first, uint64_t count);
+
+// Feed one piece to the bank and write its outputs into the lock-in stream; while the zoom runs, in parts of at most
+// kZoomChunk frames, each part's tapped product into the zoom (zoom.h).
 static void lockin_piece(Live* L, const sample_t* data, const DataPiece* pc) {
     if (pc->after_break) {
         lockin_restart(&L->lockin, pc->first_index);
         L->lockin_break_pending = true;
     }
-    uint32_t n = lockin_feed(&L->lockin, data, pc->first_index, pc->frames, L->lockin_out, L->lockin_out_cap);
+    if (L->zoom == nullptr) {
+        lockin_run(L, data, pc->first_index, pc->frames);
+        return;
+    }
+    for (uint64_t done = 0; done < pc->frames;) {
+        const uint64_t m = std::min<uint64_t>(pc->frames - done, kZoomChunk);
+        lockin_run(L, data + done * L->channels, pc->first_index + done, m);
+        zoom_feed(L->zoom, &L->lockin);
+        done += m;
+    }
+}
+
+static void lockin_run(Live* L, const sample_t* data, uint64_t first, uint64_t count) {
+    uint32_t n = lockin_feed(&L->lockin, data, first, count, L->lockin_out, L->lockin_out_cap);
     StreamViews* s = L->lockin_stream;
     if (n == 0 || !s) return;
     const uint32_t ch = kLockinChannels;
@@ -638,6 +656,53 @@ static void lockin_piece(Live* L, const sample_t* data, const DataPiece* pc) {
         L->lockin_break_pending = false;
         done += m;
     }
+}
+
+// ---- the zoom spectrum (zoom.h) --------------------------------------------------------------------------------------
+
+bool live_zoom_init(Live* L, uint32_t slot) {
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
+    if (slot >= h->slot_count || h->slots[slot].kind != RES_ZOOM ||
+        static_cast<uint64_t>(h->slots[slot].max_channels) * h->slots[slot].max_points < kZoomValues)
+        return false;
+    L->zoom_slot = slot;
+    L->zoom_ready = true;
+    return true;
+}
+
+const char* live_zoom_set(Live* L, const ZoomSettings* s, uint64_t generation, bool check_band, bool* restarted,
+                          char* buf, unsigned len) {
+    if (restarted) *restarted = false;
+    if (!L->zoom_ready) return "no zoom slot";
+    if (!L->lockin_on) return "the lock-in is not running";
+    if (const char* p = zoom_settings_problem(s, L->fs)) return p;
+    // the band rule now, where the demodulator's centre is known (a PLL's once it tracks); later the zoom's state says
+    const Demodulator* d = &L->lockin.d[s->demod];
+    const bool known = d->enabled && (d->cfg.ref != REF_PLL ||
+                                      (L->lockin.pll_on[d->cfg.pll] && L->lockin.pll[d->cfg.pll].state == PLL_TRACK));
+    if (check_band && known) {
+        if (const char* p = zoom_band_problem(lockin_ref_hz(&L->lockin, s->demod), L->fs, s->stages, buf, len))
+            return p;
+    }
+    if (L->zoom != nullptr && zoom_same_record(&L->zoom->set, s)) {
+        zoom_update(L->zoom, s);
+        return nullptr;
+    }
+    zoom_destroy(L->zoom, &L->lockin, false);
+    L->zoom = zoom_create(s, L->fs, L->res, L->zoom_slot, &L->lockin, generation);
+    if (L->zoom == nullptr) return "no memory for the zoom";
+    if (restarted) *restarted = true;
+    return nullptr;
+}
+
+void live_zoom_off(Live* L) {
+    if (L->zoom == nullptr) return;
+    zoom_destroy(L->zoom, &L->lockin, true);
+    L->zoom = nullptr;
+}
+
+void live_zoom_average(Live* L, ZoomAverageAction a) {
+    if (L->zoom != nullptr) zoom_average(L->zoom, a);
 }
 
 // Publish the meters' last completed interval: one row per channel (meters.h, MeterColumn).

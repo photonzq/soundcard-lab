@@ -191,6 +191,7 @@ void lockin_init(LockinBank* k, double fs, uint32_t channels) {
     k->D = 1;
     k->K = 2;
     k->requested_rate = fs;
+    k->tap.demod = -1;  // no zoom tap (zoom.h)
 }
 
 // A demodulator's noise bandwidth and settling time with the bank's means (they depend on D and K).
@@ -258,6 +259,11 @@ static double ref_hz(const LockinBank* k, const Demodulator* d) {
     else if (c->ref == REF_PLL && c->pll < kMaxPlls) f = k->pll_on[c->pll] ? pll_frequency(&k->pll[c->pll]) : 0.0;
     if (f <= 0.0 && c->ref == REF_PLL && c->pll < kMaxPlls) f = k->pll[c->pll].cfg.f_start;
     return f * c->harmonic;
+}
+
+double lockin_ref_hz(const LockinBank* k, uint32_t j) {
+    if (j >= kMaxDemods || !k->d[j].enabled) return 0.0;
+    return ref_hz(k, &k->d[j]);
 }
 
 // Using the analog n-section model, |H(r/2)| = [1 + (pi r tau)^2]^(-n/2).
@@ -595,6 +601,22 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
     const uint32_t ch = k->channels;
     uint32_t count = 0;
     const double r2 = std::sqrt(2.0);
+    // The zoom's tap (zoom.h): the tapped demodulator's product, frame by frame, before its sections. Taken after a
+    // restart of the filters above, so that its reset_index is the one this feed runs with.
+    LockinTap* tap = &k->tap;
+    Demodulator* tapped = nullptr;
+    tap->first = first;
+    tap->n = 0;
+    tap->active = false;
+    if (tap->demod >= 0 && static_cast<uint32_t>(tap->demod) < kMaxDemods && k->d[tap->demod].enabled) {
+        tap->active = true;
+        tap->offset_phase = k->d[tap->demod].offset_phase;
+        tap->reset_index = k->d[tap->demod].reset_index;
+        if (tap->buf != nullptr && n <= tap->cap) {
+            tapped = &k->d[tap->demod];
+            tap->n = n;
+        }
+    }
     if (!n) return 0;
     // Oscillator and generator references are affine within one packet. Apply fractional
     // latency, harmonic and offset once here. Unsigned addition reproduces the absolute
@@ -643,6 +665,11 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
             }
             const double input = d->ref_missing ? 0.0 : r2 * x;
             const double ur = input * cs, ui = -input * sn;
+            if (d == tapped) {  // the product as it enters the sections; NaN without a reference
+                double* tz = tap->buf + 2 * i;
+                tz[0] = d->ref_missing ? std::numeric_limits<double>::quiet_NaN() : ur;
+                tz[1] = d->ref_missing ? std::numeric_limits<double>::quiet_NaN() : ui;
+            }
             double yr, yi;
             if (c->poles == 0) {  // the mean over L frames
                 double* b = d->sbuf + 2 * d->spos;

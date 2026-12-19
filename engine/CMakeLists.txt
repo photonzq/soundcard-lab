@@ -69,6 +69,7 @@ add_library(engine_core STATIC
     src/live.cpp
     src/pll.cpp
     src/lockin.cpp
+    src/zoom.cpp
     src/feedback.cpp
     src/meters.cpp
     src/passthrough.cpp

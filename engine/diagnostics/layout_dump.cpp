@@ -152,14 +152,21 @@ int main() {
     F(HarmonicsResultInfo, mask); F(HarmonicsResultInfo, harmonics); F(HarmonicsResultInfo, frequency);
     F(HarmonicsResultInfo, delta);
     end();
+    begin("ZoomResultInfo", sizeof(ZoomResultInfo));
+    F(ZoomResultInfo, generation); F(ZoomResultInfo, epoch); F(ZoomResultInfo, first_out); F(ZoomResultInfo, lost);
+    F(ZoomResultInfo, centre_hz); F(ZoomResultInfo, tag); F(ZoomResultInfo, progress_enbw_hz);
+    F(ZoomResultInfo, state); F(ZoomResultInfo, demod); F(ZoomResultInfo, stages); F(ZoomResultInfo, lines);
+    F(ZoomResultInfo, progress); F(ZoomResultInfo, rows); F(ZoomResultInfo, records_per_row);
+    F(ZoomResultInfo, flags); F(ZoomResultInfo, tau);
+    end();
     std::printf(",\n  \"constants\": {\"layout_version\": %u, \"directory_version\": %u, \"command_version\": %u, "
                 "\"max_streams\": %u, \"sample_type_float32\": %u, \"results_version\": %u, \"max_result_slots\": %u, "
                 "\"results_header_bytes\": %llu, \"result_buffer_header_bytes\": %llu, \"meter_columns\": %u, "
-                "\"harmonics_slot\": %u, \"harmonics_columns\": %u}",
+                "\"harmonics_slot\": %u, \"harmonics_columns\": %u, \"zoom_slot\": %u, \"zoom_values\": %u}",
                 kLayoutVersion, kDirectoryLayoutVersion, kCommandLayoutVersion, kMaxStreams, kSampleTypeFloat32,
                 kResultsLayoutVersion, kMaxResultSlots, static_cast<unsigned long long>(kResultsHeaderBytes),
                 static_cast<unsigned long long>(kResultBufferHeaderBytes), kMeterColumns, kHarmonicsSlot,
-                kHarmonicsColumns);
+                kHarmonicsColumns, kZoomSlot, kZoomValues);
     std::printf("\n}\n");
     return 0;
 }

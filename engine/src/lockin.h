@@ -119,6 +119,20 @@ struct LockinOutput {
                                   // new D), then each PLL's f_hi, f_lo, lock and phase error
 };
 
+// The zoom spectrum's tap (zoom.h; framework_plan.md, Section 99.9): demodulator `demod`'s IQ product of Eq. (370),
+// sqrt(2) x exp(-i (h phi - phi_0')), before its sections, for every frame of the latest lockin_feed, as (re, im) per
+// frame in buf, NaN where its reference was missing. The zoom owns buf; lockin_feed only writes it, and sets n to 0
+// when there is no tap, the demodulator is off or the feed brings more than cap frames.
+struct LockinTap {
+    int32_t demod;          // -1: no tap
+    double* buf;            // 2 cap doubles
+    uint64_t cap;
+    uint64_t first, n;      // the latest feed's frames, n of them written into buf
+    uint64_t offset_phase;  // the demodulator's offset_phase during that feed
+    uint64_t reset_index;   // its reset_index then
+    bool active;            // the demodulator was on during that feed
+};
+
 struct LockinBank {
     double fs;
     uint32_t channels;
@@ -132,7 +146,12 @@ struct LockinBank {
     uint32_t K;               // means before each output, 1 or 2
     bool have_prev;
     uint64_t next_index;
+    LockinTap tap;            // the zoom spectrum's tap (demod -1: none)
 };
+
+// The reference frequency h f_r of demodulator j as far as it is known (a PLL's once it tracks, else its start
+// frequency), Hz; 0 for a demodulator that is off.
+double lockin_ref_hz(const LockinBank* k, uint32_t j);
 
 void lockin_init(LockinBank* k, double fs, uint32_t channels);
 void lockin_free(LockinBank* k);

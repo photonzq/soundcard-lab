@@ -128,6 +128,18 @@ enum CommandCode : uint32_t {
     // readable.
     CMD_REC_TRIGGER_SET = 83,
     CMD_REC_TRIGGER_OFF = 84,
+    // The zoom spectrum (zoom.h; framework_plan.md, Section 99; interfaces.md, Section 40), published in the results
+    // slot "zoom". Code 85 sets it on demodulator `target` (0 to 7): iargs[0] the stages m (1 to 20), [1] the points N (a
+    // power of two from 128 to 16384), [2] the window (WindowKind), [3] the records of a complete average (0: until
+    // Clear); args[0] the updates a second (0.1 to 30), args[1] a tag the results carry back. A setting that differs
+    // from the zoom running only in the update rate, the count or the tag changes those in place; any other starts a
+    // new zoom. Results: [0] the setting's generation, [1] the output rate (Hz), [2] tau (frames, plan Eq. 375), [3] the
+    // lines L. Refused for a setting out of range, no lock-in, or a band outside the input's (Eq. 376) where the
+    // demodulator is on and its centre known. Code 86 switches it off. Code 87 acts on its average: iargs[0] 0 Clear
+    // (it starts again), 1 Stop (no more records added), 2 Continue.
+    CMD_ZOOM_SET = 85,
+    CMD_ZOOM_OFF = 86,
+    CMD_ZOOM_AVERAGE = 87,
     CMD_FILTER_LOAD = 90,  // one second-order section of the input filter into the staging area (input_filter.h)
     CMD_FILTER_APPLY = 91,  // the staged sections (and a Gaussian FIR) become the filter of the channels named
     CMD_FILTER_OFF = 92,    // no filter on the channels named
