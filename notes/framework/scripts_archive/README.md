@@ -1948,3 +1948,9 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `opt_triage/insert_verdicts.py` | Fills the claims table's Verdict and Outcome columns, inserts `verdicts_section.md`, and corrects the FIR section's sentence on the noise bandwidth's linear grid ($k f_s/16\,382$). Argument: the repository root. | Historical |
 | `opt_triage/insert_readme_rows.py` | These rows and the `.gitignore` line. Argument: the repository root. | Historical |
 | `opt_triage/update_c26_zoom.py` | performance_review.md, C26: the zoom remarks' outcome as plan Section 99.13 gives it (the half-band's wording corrected, the record in progress transformed again at every update and left to the user, two remarks already met), in the claims table, its subsection and the decisions paragraph. Argument: the repository root. | Historical |
+
+## The FRA impulse plot's harmonic markers defined in its tip (`fra_ir_markers/`)
+
+| Script | What it did | Status |
+|---|---|---|
+| `fra_ir_markers/fra_ir_markers_tip.py` | The FRA page's Impulse response tip defines the dashed lines marked 2 to 5: the k-th harmonic's response L ln k ahead of the peak, L the sweep's rate constant from Sweep (s), Start (Hz) and Stop (Hz), the harmonics up to K = min(5, floor(f2/f1)) that the program reads, shown for a complete Logarithmic sweep only; in `frontend_edits/info_tips_texts_fra.py`, written into `fra.html` with `info_tips_apply.py --only fra-ir-help`. | Historical |
