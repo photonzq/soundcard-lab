@@ -1,4 +1,4 @@
-"""Maintains gateway/checks/data/gen_messages.json for the rows' modulation (framework_plan.md, Section 100.12;
+"""Maintains gateway/checks/data/gen_messages.json for the rows' modulation (framework_plan.md, Section 105;
 interfaces.md, Section 42): the state's field "generator" gains "modulation" and "modulation_messages", both empty while
 no row is modulated, after "engine_slots", where genmod_state adds them (gateway/src/genmod.cpp). Every step's
 fields.generator gets the two keys; nothing else changes (maintained, not frozen).

@@ -463,7 +463,7 @@ async def run(args, out, received):
                    abs(top["sum"][0] + top["sum"][2] - (top["buses"][-1] + 16))) if top["buses"] else 99
         check("the sum strip spans only the buses, 16 px past the first and the last (largest offset, px)",
               edge <= 1.0, f"{edge:.2f}, strip {top['sum'][0]:.0f}+{top['sum'][2]:.0f}")
-        # The layout (framework_plan.md, Sections 100.11 and 100.12): the diagram's panel across the page above the
+        # The layout (framework_plan.md, Sections 100.11 and 105): the diagram's panel across the page above the
         # preview, a separator between them, the settings and the measurements folded above the two plots, which stand
         # side by side, half the width each, the Snapshot button on the folds' line.
         lay2 = await cdp.js(PAGE_LAYOUT)

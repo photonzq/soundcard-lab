@@ -1,5 +1,5 @@
 """The corrected integrator of frequency modulation by another row or an input (framework_plan.md, Sections 100.10 and
-100.12; Table 237): a symmetric FIR C of 32 taps, applied to the modulating signal before a running sum, so that the
+105; Table 237): a symmetric FIR C of 32 taps, applied to the modulating signal before a running sum, so that the
 two together integrate it.
 
 The running sum acc[n] = acc[n - 1] + x[n] has the response 1 / (1 - exp(-i w)) = exp(i w / 2) / (2 i sin(w / 2)) at
@@ -62,7 +62,7 @@ def main():
     out = root / "engine" / "src" / "gen_mod_coeffs.h"
     lines = [
         "// The corrected integrator of frequency modulation by another row or an input (gen_mod.h; framework_plan.md,",
-        "// Sections 100.10 and 100.12, Table 237): a symmetric FIR of 32 taps applied before a running sum, the two together",
+        "// Sections 100.10 and 105, Table 237): a symmetric FIR of 32 taps applied before a running sum, the two together",
         "// the integral 15 frames late. Written by notes/framework/scripts_archive/modulation/integrator_coefficients.py,",
         f"// a least-squares fit of 2 sin(w / 2) / w from 0 to {TOP} fs; do not edit by hand.",
         "#pragma once",

@@ -1,6 +1,7 @@
-### 100.12 The modulation as built: code 88, a warning band rule, and the diagram above the preview
+## 105. The modulation in the generator as built: code 88, a warning band rule, and the diagram above the preview
 
-This subsection records the build of Section 100.11: the three software settings the user chose while it was built,
+This section records the build of the modulation that Section 100.11 decided: the three software settings the user
+chose while it was built,
 where the build differs from the plan and why, the numbers its checks measured, and the place of the preview's
 measurements, which the user chose during the build.
 The interfaces are in `interfaces.md`, Section 42 (the rows, the parts, codes 88 and 77, the message `genmod`, the

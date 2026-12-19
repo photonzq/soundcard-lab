@@ -1,5 +1,5 @@
 // The corrected integrator of frequency modulation by another row or an input (gen_mod.h; framework_plan.md,
-// Sections 100.10 and 100.12, Table 237): a symmetric FIR of 32 taps applied before a running sum, the two together
+// Sections 100.10 and 105, Table 237): a symmetric FIR of 32 taps applied before a running sum, the two together
 // the integral 15 frames late. Written by notes/framework/scripts_archive/modulation/integrator_coefficients.py,
 // a least-squares fit of 2 sin(w / 2) / w from 0 to 0.3 fs; do not edit by hand.
 #pragma once

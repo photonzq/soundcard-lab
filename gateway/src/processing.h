@@ -61,7 +61,7 @@ double round_half_even(double x);
 // that a user of the history notices that the data no longer follow on. The buffer holds twice the cap and is written
 // forward; when a write would pass its end, the newest frames (at most the cap) move to its start, about once every cap
 // frames, so that a write costs its own frames however long the history is (the Generator page's preview keeps up to
-// 11.2 s for a span of 10 s: framework_plan.md, Section 100.12), and the newest frames always lie together, ending at
+// 11.2 s for a span of 10 s: framework_plan.md, Section 105), and the newest frames always lie together, ending at
 // frame w.
 struct ScopeHistory {
     uint32_t channels;

@@ -33,7 +33,7 @@ add_engine_diagnostic(pass_checks engine_core)
 # The zoom spectrum (zoom.h; framework_plan.md, Section 99.4's checks at 160 dB); --dump DIR writes the chain's stages
 # for zoom_reference_check.py.
 add_engine_diagnostic(zoom_checks engine_core)
-# The modulation on the generator's rows (gen_mod.h; framework_plan.md, Section 100.12).
+# The modulation on the generator's rows (gen_mod.h; framework_plan.md, Section 105).
 add_engine_diagnostic(mod_checks engine_core)
 add_engine_diagnostic(filter_feed_tool engine_core)
 # Floor flicker and phase-noise-like skirts with one tone (framework_plan.md, Section 63).

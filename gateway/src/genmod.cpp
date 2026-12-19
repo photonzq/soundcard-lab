@@ -1,4 +1,4 @@
-// The modulation of the Generator page's rows (genmod.h; framework_plan.md, Sections 100.11 and 100.12; interfaces.md,
+// The modulation of the Generator page's rows (genmod.h; framework_plan.md, Sections 100.11 and 105; interfaces.md,
 // Section 42). Per row the gateway keeps the setting the page sent, the output (mapping, generation, rate) and the
 // carrier frequency it was sent for, whether it was sent as off for a sweep, and the band rule's warning; and the last
 // reply per row. The engine starts every row unmodulated with each new output stream (code 88's rows are emptied with

@@ -6,7 +6,7 @@
    the preview of the output, a movable separator between them (splitter.js; interfaces.md, Section 9.5). The panel
    takes the diagram's height, at most 55 % of the page's, until the separator gives it a height; it scrolls the
    diagram both ways when it is smaller. Below, the preview's settings and its measurements fold above the two plots,
-   which stand side by side, half the width each (the user's choice, framework_plan.md, Section 100.12). */
+   which stand side by side, half the width each (the user's choice, framework_plan.md, Section 105). */
 main.generator {
     flex-direction: column;
 }

@@ -416,7 +416,7 @@ void preview_check() {
 }
 
 // gateway.py, _send_preview: the monitor's trace and spectrum, as kinds 5 and 6 (the layout of kinds 1 and 2). A trace
-// of a span above a second is made at most every hundredth of its span (framework_plan.md, Section 100.12): each
+// of a span above a second is made at most every hundredth of its span (framework_plan.md, Section 105): each
 // takes the min-max of the whole span, and a 10 s span at a high rate would otherwise cost much at every poll.
 static void send_preview(double t) {
     const bool long_span = g_mon.scope.span > 1.0;

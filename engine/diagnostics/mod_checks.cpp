@@ -1,4 +1,4 @@
-// Plain check runner for the modulation on the generator's rows (gen_mod.h; framework_plan.md, Section 100.12). Each
+// Plain check runner for the modulation on the generator's rows (gen_mod.h; framework_plan.md, Section 105). Each
 // check prints its value, its reference or limit, the error and the tolerance; the program returns 1 if any fails.
 //
 // The generator runs at fs = 65536 Hz and every line is read from a 65536-point transform of the output after the

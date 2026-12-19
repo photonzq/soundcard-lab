@@ -2353,7 +2353,7 @@ console.log("outputs 1 and 2 by default in the preview");
     check("  two outputs: the rows shown again (1 = yes)", !elements["pvt-lab"].hidden && !elements["pvf-chs"].hidden ? 1 : 0, 1, 0);
 }
 
-// ---- the rows' modulation (genmod.js; interfaces.md, Section 42.3; framework_plan.md, Section 100.12) -----------------
+// ---- the rows' modulation (genmod.js; interfaces.md, Section 42.3; framework_plan.md, Section 105) -----------------
 {
     console.log("the rows' modulation");
     const srcM = Array.from({length: 8}, (_, k) => source(k));

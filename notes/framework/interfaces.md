@@ -663,7 +663,7 @@ its filter box, in Section 42.4.
 - **Preview.** The time plot and the spectrum of kinds 5 and 6, side by side, half the width each, under one line with
   two folded boxes and the Snapshot button at its right: the `preview` settings, whose summary states them, and the
   Measurements, a table of `out_readout` with a column per output (the user's choice, framework_plan.md, Section
-  100.12). Unfolded, the settings take the line's width, so that they stand in as many columns of a label and its field
+  105). Unfolded, the settings take the line's width, so that they stand in as many columns of a label and its field
   as the page's width holds, and the other two move under them; the Measurements unfold in a column 360 px wide, a
   table of many outputs scrolling across in it. The time span runs from 1 ms to 10 s. While the data are old the table keeps its rows
   and columns with "-", and the headings drop "triggered" or "waiting for a trigger" and the bin width (the time plot
@@ -8678,7 +8678,7 @@ The controls marked `data-persist` keep their values in the browser (Section 8.3
 
 ## 42. Modulation on the generator's rows
 
-The contract of `framework_plan.md`, Section 100, as decided in Sections 100.10 and 100.11 and built in 100.12: each
+The contract of `framework_plan.md`, Section 100, as decided in Sections 100.10 and 100.11 and built as Section 105 records: each
 row of the Generator page but the FRA stimulus can be modulated after its filter, in amplitude and in angle at once,
 each part by a modulating signal of its own. The engine renders it (`engine/src/gen_mod.h`, `gen_mod.cpp`) and takes it
 with code 88; the gateway keeps each row's setting, checks it, sends it again when the output or the row changes, and
@@ -8724,13 +8724,13 @@ borrows (Section 8.1) plays unmodulated while the sweep runs, and its setting co
 integral with zero mean). By another row or an input, the engine integrates the signal by a running sum followed by a
 symmetric FIR of 32 taps fitted from 0 to $0.30\,f_s$ (`engine/src/gen_mod_coeffs.h`), whose whole response is the
 integral to $4.5 \times 10^{-11}$ up to $0.10\,f_s$, $5.7 \times 10^{-11}$ up to $0.20\,f_s$, $4.4 \times 10^{-10}$
-up to $0.30\,f_s$ and $1.5 \times 10^{-2}$ up to $0.40\,f_s$, 15 frames late (framework_plan.md, Section 100.12). A mean in the modulating
+up to $0.30\,f_s$ and $1.5 \times 10^{-2}$ up to $0.40\,f_s$, 15 frames late (framework_plan.md, Section 105). A mean in the modulating
 signal becomes a constant frequency offset.
 
 **Changes.** A new setting fades in from the one playing over the command queue's ramp (`--ramp-ms`, raised cosine);
 FM by the row's own oscillator over at least one period of $f_m$ and at most 10 s, so that the fade's own term adds
 at most a quarter of the deviation set to the instantaneous frequency for a sine, 0.20 for a triangle, 0.26 for a
-sawtooth and 0.39 for a square (framework_plan.md, Section 100.12). A setting that arrives while a fade is under way
+sawtooth and 0.39 for a square (framework_plan.md, Section 105). A setting that arrives while a fade is under way
 waits for its end, only the last one waiting being kept. Every new output stream starts with no row modulated.
 
 ### 42.2 Commands

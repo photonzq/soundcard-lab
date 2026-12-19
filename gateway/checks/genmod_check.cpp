@@ -1,5 +1,5 @@
 // Checks of the gateway's modulation part (genmod.cpp; notes/framework/interfaces.md, Section 42; framework_plan.md,
-// Section 100.12):
+// Section 105):
 //   - a part read from a page's JSON, and the values it refuses;
 //   - a setting checked for a row: a row taking itself, a DC row, PM on a row without a carrier, a modulating frequency
 //     out of range, an input channel out of range, the FRA's row;

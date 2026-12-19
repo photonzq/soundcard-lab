@@ -1,5 +1,5 @@
 // The modulation of a Generator row and its dialog (notes/framework/interfaces.md, Section 42.3; framework_plan.md,
-// Sections 100.11 and 100.12): one dialog, not modal, opened from the modulation boxes of the Generator page's rows (its
+// Sections 100.11 and 105): one dialog, not modal, opened from the modulation boxes of the Generator page's rows (its
 // tones and sources; the FRA stimulus has none), and the two lines of those boxes (box). Each row has an amplitude part
 // (AM, or AM with its carrier suppressed) and an angle part (PM or FM), each with its own modulating signal: the row's
 // own oscillator (a sine, triangle, square or sawtooth at a frequency and a phase at output frame 0), another row (all

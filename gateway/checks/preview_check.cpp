@@ -16,7 +16,7 @@
 //   reference (on a new choice, once a second, after a tone command), the fallback to the level trigger with its note
 //   when code 77 is refused or not answered, the slow tones' held trace and next_trace_s and its release (a change of
 //   the phase, the step or the span), and the validation of the phase trigger's settings;
-// - the modulators as the phase trigger's references (framework_plan.md, Section 100.12; interfaces.md, Section 42.2):
+// - the modulators as the phase trigger's references (framework_plan.md, Section 105; interfaces.md, Section 42.2):
 //   code 77 asked with iargs {3, row, part}, the trace on a modulator's reference, the fallback's note, the settings'
 //   ranges (gen_ref "mod", gen_number 0 to 11, gen_part 0 or 1);
 // - the spans above a second (up to 10 s): the history that grows with the span, the forward-written history against
@@ -1241,7 +1241,7 @@ static void check_history() {
     check_int("history: a reserve below the cap changes nothing (cap)", static_cast<int64_t>(h.cap), 250);
 }
 
-// A span above a second (Section 100.12): the message keeps up to 10 s; the history grows to the span and 1.2 s; a
+// A span above a second (Section 105): the message keeps up to 10 s; the history grows to the span and 1.2 s; a
 // free-running 10 s trace is the newest 480000 frames as min-max pairs; and a long span's traces come at most every
 // hundredth of the span (0.1 s for 10 s) whatever the polls.
 static void check_long_span() {

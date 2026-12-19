@@ -1,5 +1,5 @@
 """Maintains gateway/checks/data/preview_messages.json and preview_monitor.json for the preview's modulator trigger and
-its longer spans (framework_plan.md, Section 100.12; interfaces.md, Sections 8.10 and 42.2):
+its longer spans (framework_plan.md, Section 105; interfaces.md, Sections 8.10 and 42.2):
 
 - every preview record (the state message's field "preview") gains "gen_part": 0, after "gen_number", where
   preview_state adds it (gateway/src/preview.cpp) while no page has set it;
