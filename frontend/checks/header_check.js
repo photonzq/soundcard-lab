@@ -48,6 +48,7 @@ function node(props) {
 const links = ["/", "/generator", "/lockin", "/fra"].map(h => node({href: h}));
 const badge = () => node({className: "small status-error clip-badge off"});  // as in the pages' markup
 const ids = {"hdr-health": node({}), "hdr-health-clear": node({className: "slot-hidden"}), "hdr-rec": node({}), "hdr-rec-stop": node({}),
+             "hdr-remote": node({hidden: true}),  // inserted hidden, as header.js writes it
              "hdr-output": node({}), "hdr-clip-in": badge(), "hdr-clip-out": badge(),
              "status": node({textContent: "connecting to the gateway", className: ""})};
 const stopButton = node({}), stopMessage = node({});
@@ -71,7 +72,7 @@ const sandbox = {
         querySelectorAll: sel => sel === ".page-links a" ? links : sel === "details[id]" ? [fold] : [],
     },
     window: {localStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }}},
-    Date: {now: () => clock},
+    Date: class extends Date { static now() { return clock; } },  // a browser's Date, its now() the check's clock
     setTimeout: (fn, ms) => { timers.push({at: clock + ms, fn, every: 0}); return timers.length; },
     clearTimeout: id => { if (timers[id - 1]) timers[id - 1].fn = null; },
     setInterval: (fn, ms) => { timers.push({at: clock + ms, fn, every: ms}); return timers.length; },
@@ -198,6 +199,23 @@ advance(1000);
 check("  still off a second later, when the header is written again (1 = yes)", off("hdr-clip-in") ? 1 : 0, 1, 0);
 deliver(state({input: stream(4)}));
 check("  a rise after the reset: badge shown again (1 = yes)", off("hdr-clip-in") ? 0 : 1, 1, 0);
+// A program's change over the REST routes (the state's remote; interfaces.md, Section 39.2): the note shows for 5 s
+// after a change, among the messages after Stop output's reply, and not again for the same change.
+const note = ids["hdr-remote"];
+check("no program's change: the note hidden (1 = yes)", note && note.hidden ? 1 : 0, 1, 0);
+deliver(state({remote: {address: "192.0.2.7", type: "tone", time: 1766000000, count: 1}}));
+check(`a program's change: the note shows ("${note.textContent}") (1 = yes)`,
+      !note.hidden && note.textContent === "A program at 192.0.2.7 sent tone" ? 1 : 0, 1, 0);
+advance(4000);
+check("  4 s later: still shown (1 = yes)", note.hidden ? 0 : 1, 1, 0);
+advance(2000);
+check("  6 s later: hidden (1 = yes)", note.hidden ? 1 : 0, 1, 0);
+deliver(state({remote: {address: "192.0.2.7", type: "tone", time: 1766000000, count: 1}}));
+check("  the same change in a later state: not shown again (1 = yes)", note.hidden ? 1 : 0, 1, 0);
+deliver(state({remote: {address: "192.0.2.7", type: "fra", time: 1766000010, count: 2}}));
+check("  the next change: shown again, with its type (1 = yes)",
+      !note.hidden && note.textContent === "A program at 192.0.2.7 sent fra" ? 1 : 0, 1, 0);
+advance(6000);
 deliver(state({output: stream(5)}));
 deliver(state({output: stream(9)}));
 check("output clipped samples rise: output badge shown (1 = yes)", ids["hdr-clip-out"].classList.contains("off") ? 0 : 1,
@@ -394,7 +412,8 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
               .every(d => rule(".header-msgs").includes(d)) ? 1 : 0, 1, 0);
     check("style.css: the status line and the reply at most the messages' width, with an ellipsis (1 = yes)",
           ["max-width: 100%", "overflow: hidden", "text-overflow: ellipsis"]
-              .every(d => rule(".header-msgs > #status, .header-msgs > .stop-message").includes(d)) ? 1 : 0, 1, 0);
+              .every(d => rule(".header-msgs > #status, .header-msgs > .stop-message, .header-msgs > #hdr-remote")
+                  .includes(d)) ? 1 : 0, 1, 0);
     check("style.css: in the header a badge that is off and an empty reply take no room (1 = yes)",
           /display:\s*none/.test(rule(".header-msgs > .stop-message:empty, .header-msgs > .clip-badge.off")) ? 1 : 0,
           1, 0);
