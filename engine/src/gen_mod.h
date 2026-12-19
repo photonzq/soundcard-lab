@@ -36,8 +36,10 @@
 // Changes. A new setting fades in from the one playing over the command queue's ramp (raised cosine): the factor and
 // the phase term are the weighted sums of the two settings' (a part that is off gives 1 and 0). A frequency modulation by
 // the row's own oscillator, whose phase term is a closed form of the index, fades over at least one period of its
-// modulating frequency (at most 10 s), so that the change of the phase term adds at most a quarter of the deviation set
-// to the instantaneous frequency. A setting that arrives while a fade is under way waits for its end (only the last one
+// modulating frequency (at most 10 s): the fade's own term, the weight's slope times the phase term, then adds at most
+// (pi / 2) S_max of the deviation set to the instantaneous frequency on a start or an end, S_max being the largest
+// |S|: a quarter for a sine, 0.20 for a triangle, 0.26 for a sawtooth and 0.39 for a square (framework_plan.md,
+// Section 100.12). A setting that arrives while a fade is under way waits for its end (only the last one
 // waiting is kept). An integrating part that fades out leaves its phase as a constant offset of the row's phase term.
 //
 // Threads. gen_mod_set and the rendering run in the render thread only (gen_commands.cpp, generator.cpp); the block is

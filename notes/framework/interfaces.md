@@ -284,8 +284,9 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 68 | `INPUT_CONTROL_SET` | none (the engine's input) | `iargs[0]`: the control's index in the list; `args[0]`: the gain in dB, the nearest position taken | `results[0]`: the value read back, dB | Sets one control (Section 28.4) |
 | 69 | `INPUT_ROUTE_SET` | none (the engine's input) | `text`: PipeWire's route name | none | Chooses the microphone in shared mode (Section 28.4) |
 | 75 | `INPUT_CHANNELS_SET` | none (the engine's input) | `iargs[0]`: 0 In 1 left and In 2 right, 1 left on both, 2 right on both, 3 swapped | none | Maps the input's channels to In 1 and In 2 (Section 28.5) |
-| 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot, 2 the generator's last applied change (`results[0]` only; framework_plan.md, Section 89.7); `iargs[1]`: its number | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.10); result code 3 when it does not play or keeps no phase |
+| 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot, 2 the generator's last applied change (`results[0]` only; framework_plan.md, Section 89.7), 3 a row's own modulating oscillator (Section 42.2, with `iargs[2]` its part); `iargs[1]`: its number, or the row | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.10); result code 3 when it does not play or keeps no phase |
 | 85 to 87 | the zoom spectrum: `ZOOM_SET`, `ZOOM_OFF`, `ZOOM_AVERAGE` | the demodulator (85) | as in Section 40.2 | as in Section 40.2 | as in Section 40.2 |
+| 88 | `GEN_MOD_SET` | the row (0 to 11) | as in Section 42.2 | as in Section 42.2 | A row's modulation (Section 42) |
 | 99 | `SHUTDOWN` | none | none | none | Stops the streams and ends the engine |
 
 Amplitudes above the output's level limit are held at the limit, and the reply says so; for code 40 this applies to
@@ -490,7 +491,8 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`, `file_seconds` (the seconds of that stream until its sample file reaches the folder's file-size limit, null when the file system has none) and `wav_seconds` (until it passes the WAV export's limit, after which the export writes RF64); `free_bytes` of the folder's disk; `file_limit_bytes` (the largest file the folder's file system holds, $2^{32} - 1$ on FAT, or null) and `file_system` (its name where known: `FAT32` and the other FAT names on Windows, `FAT` or `exFAT` on Linux, or null); `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
-| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone or source, Section 8.10, with `gen_ref`, `gen_number` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536; 32768 at first, the user's choice, 8192 before), `window` (as for the spectrum; `blackmanharris7` at first), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
+| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 10), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `generator`: the phase of a tone, a source or a row's own modulator, Section 8.10, with `gen_ref`, `gen_number`, `gen_part` and `gen_phase_deg`; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536; 32768 at first, the user's choice, 8192 before), `window` (as for the spectrum; `blackmanharris7` at first), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
+| `genmod` | a generator row's modulation (Section 42.3): `slot` (`tone0` to `tone3`, `source0` to `source7`) with `am` and `angle`, each with `type`, `source`, `shape`, `depth`, `freq`, `phase_deg`, `row`, `input` and `ring`; or `action` `off`. Code 88. Section 42 |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s: 10 to 3 600 000, that is up to 1000 h, with the history on disk as the gateway program keeps it, 10 to 3600 in memory alone as the check programs keep it; Section 8.2; may come without `action`); `history_record` (true or false: the page's Start saving or Stop saving, the history written to disk or not; off when the gateway starts; framework_plan.md, Section 56); `history_clear` (true: delete the history behind Save CSV, on disk and in memory, the Lock-in page's Clear CSV after its question; the strip chart is the page's own and is not touched; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
 `lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. `off`, `pll_off`, `fast_off` and `ctl_off` may carry `settings` too: for an item that is off after the command, the gateway keeps them, merged as a `set` merges them, for its next `set`, and sends the engine nothing more (a preset's load, Section 36.5). Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl`. `retune` for demodulator `index` and `fast_retune` for fast demodulator `index`, with `freq_hz`: the fixed oscillator retuned live, code 76 (Section 16.8). `phase` for demodulator `index` and `fast_phase` for fast demodulator `index`, with `phase_deg`: the phase offset set live, code 78 (Section 16.9) |
@@ -605,11 +607,15 @@ earlier versions, which dropped the newest message of any kind when full.
 
 ### 8.1 The generator page
 
-The generator page, `frontend/web/generator.html` with `generator.js`, shows a block diagram of the generator beside a
-preview of what the engine gives the output device, in time and in frequency. It uses only the messages above: the
+The generator page, `frontend/web/generator.html` with `generator.js`, shows a block diagram of the generator in a
+panel across the page above a preview of what the engine gives the output device, in time and in frequency
+(framework_plan.md, Section 100.11). The panel takes the diagram's height up to 55 % of the page's and scrolls the
+diagram beyond it; a separator across the page between the panel and the preview sets the panel's height (Section
+9.5). It uses only the messages above: the
 diagram is drawn from `state` (`tone`, `sources`, `output`), and every change goes out as a `tone` or `source` message,
 so pages open side by side agree. Which rows the diagram shows, each row's filter box, and adding, removing and
-moving rows between a tone slot and a source slot are described in Section 25.5.
+moving rows between a tone slot and a source slot are described in Section 25.5; each row's modulation box, after
+its filter box, in Section 42.4.
 
 - **Blocks.** The gateway's tone and sources 1 to 8 stand in a column, each with an On box (a `tone` or `source` message
   with `on`), a Settings button and two lines under them: what the block plays (its kind, shape, frequency or range) and
@@ -654,8 +660,10 @@ moving rows between a tone slot and a source slot are described in Section 25.5.
   with a reservation, such as "Tone generator: held at the level limit.", and outputs whose factors differ from a
   block's first output), rows with the same text named together. A row with a warning there is drawn in the caution
   colour; plain confirmations are not shown.
-- **Preview.** The time plot and the spectrum of kinds 5 and 6, a folded box with the `preview` settings whose summary
-  states them, and a table of `out_readout` with a column per output. While the data are old the table keeps its rows
+- **Preview.** The time plot and the spectrum of kinds 5 and 6, side by side under a folded box with the `preview`
+  settings whose summary states them, and beside them the Snapshot button and a table of `out_readout` with a
+  column per output. Unfolded, the settings stand in as many columns of a label and its field as the page's width
+  holds. The time span runs from 1 ms to 10 s. While the data are old the table keeps its rows
   and columns with "-", and the headings drop "triggered" or "waiting for a trigger" and the bin width (the time plot
   keeps "free running"). The Output stream box's summary reads "Output stream counters", followed by the counts above
   zero other than packets as the table names them; the device and its format are the diagram's lines.
@@ -1600,21 +1608,28 @@ instead, whatever the outputs carry. The level trigger stays, as a choice of its
 no generator phase: a pass-through or loopback of an input, noise, a sweep.
 
 **The choices.** The preview's Trigger list offers "Free running"; "Output N, rising edge" for each output channel (the
-level trigger, as before); "Tone k, phase" for the tones 1 to 4; and "Source n, phase" for each source row of the
-generator page whose source keeps a phase, a sine or a waveform (square, triangle, sawtooth). With a phase choice the
+level trigger, as before); "Tone k, phase" for the tones 1 to 4; "Source n, phase" for each source row of the
+generator page whose source keeps a phase, a sine or a waveform (square, triangle, sawtooth); and, for each row's own
+modulating oscillator (Section 42.1), "Source n, AM modulator's phase" or "Source n, FM modulator's phase" (PM
+for a phase modulation), 0 degrees being the oscillator's rising zero crossing, a square's rising edge. With a phase choice the
 field "Trigger phase (degrees)" sets the phase at t = 0: 0 is a sine's rising zero crossing and a waveform's start of
 cycle. The phase choices are offered whether or not the tone or source plays; one that does not play falls back.
 
 **The preview's settings.** The `preview` message (Section 8, the message table) takes `trigger`: `free`, `auto` (the
-level trigger) or `generator`; with `generator`, `gen_ref` (`tone` or `source`), `gen_number` (0 to 3 for a tone, 0 to 7
-for a source slot) and `gen_phase_deg` (0 to 360). `channel` and `level` keep their meaning and are the fallback's.
+level trigger) or `generator`; with `generator`, `gen_ref` (`tone`, `source` or `mod`), `gen_number` (0 to 3 for a
+tone, 0 to 7 for a source slot, the row from 0 to 11 for a modulator), `gen_part` (a modulator's part: 0 the
+amplitude part, 1 the angle part; 0 at first) and `gen_phase_deg` (0 to 360). `channel` and `level` keep their
+meaning and are the fallback's. The page sends `gen_part` only with `mod`.
 
 **The phase reference (code 77).** `GEN_REFERENCE` with `iargs[0]` 0 for a tone or 1 for a source slot and `iargs[1]`
 its number returns the output index $n_0$ at which the phase $\phi_0$ holds (`results[0]`), $\phi_0$ in 1/2^64 of a
 cycle as its high and low 32 bits (`results[1]`, `results[2]`), and the phase step $s$ per frame (`results[3]`, a
 double). It refuses with result code 3 ("no phase: not playing") a tone that does not play and a slot that is empty or
 holds a source without a phase. The render thread publishes the sources' references after every batch of commands, as
-it does the tones' (`gen_commands.h`).
+it does the tones' (`gen_commands.h`). For a modulator the gateway asks with `iargs[0]` 3, `iargs[1]` the row and
+`iargs[2]` the part (Section 42.2); the engine refuses with code 3 a part that is off or not an own oscillator, and
+the fallback's note reads "The AM modulator of source 3 is not the row's own oscillator, or is off: level trigger
+on output 1."
 
 **The trigger times.** The preview reads the output stream, whose frame indices are the generator's, so the trigger
 times are those of the engine's generator trigger with no output-to-input offset (`trig_generator_next`,
@@ -1625,26 +1640,37 @@ $$t_m = n_0 + \frac{(\phi - \phi_0) \bmod 2^{64}}{s} + m \frac{2^{64}}{s}, \qqua
 The preview's scope takes the newest $t_m$ with its pre-trigger frames and a full span after it in the stream, starts
 the trace at $\lfloor t_m \rfloor + 1 - P$ and gives it $x_0$ to the fraction of a frame, as the level trigger does. No
 sample is examined. The gateway asks code 77 when the preview's trigger choice changes, after it sends a tone or source
-command, and once a second while the preview shows a phase trigger, and keeps the last answer between.
+command or a modulation (Section 42.3), and once a second while the preview shows a phase trigger, and keeps the
+last answer between.
 
 **The fallback.** When code 77 refuses, or the engine does not answer it, the preview triggers on the rising edge of
 output `channel` at `level`, as the level choice does, and says so. The state's `preview` record gains `trigger_used`
 (`generator`, `level` or `free`) and `trigger_note`, empty with the trigger chosen and otherwise a sentence such as "Tone
 2 does not play: level trigger on output 1." The page shows the note in the preview's status line, whose room is kept.
 
-**Slow tones.** For a tone whose period exceeds the preview's history less its span (about 2.2 s), no trigger time
+**The history and long spans.** The preview's scope keeps the newest 2.2 s of every output for a span up to 1 s, and
+the span and 1.2 s more for a longer one (up to 11.2 s for 10 s), grown when the span is set and given back when the
+monitor closes. Its buffer holds twice that and is written forward, the newest frames moving to its start about once
+per history's length, so that a poll costs the frames it adds however long the history is. A trace of a span above
+a second, the minimum and maximum of each pixel's frames over the whole span, is made at most every hundredth of the
+span (every 0.1 s for 10 s).
+
+**Slow tones.** For a tone whose period exceeds the preview's history less its span (1.2 s or more), no trigger time
 fits most of the time. Once a phase-triggered trace has been taken for the present reference, the preview keeps it until
 the next trigger time yields a full trace, instead of running free; the state's `preview` record gives `next_trace_s`,
 the seconds until then, and `null` otherwise, and the status line shows "next phase crossing in N s". A new reference
 (the tone or source changed, its frequency or phase changed, or the chosen phase changed) releases the held trace; the
 once-a-second reading of the same reference does not.
 
-**Saved with the traces.** The Files page saves `gen_ref`, `gen_number` and `gen_phase_deg` with the preview's other
-settings, and they are in the gateway's default state (`tone`, 0, 0).
+**Saved with the traces.** The Files page saves `gen_ref`, `gen_number`, `gen_part` and `gen_phase_deg` with the
+preview's other settings; the state gives `gen_ref`, `gen_number`, `gen_part` and `gen_phase_deg` as `tone`, 0, 0
+and 0 until a page sets them.
 
 **Checks.** `preview_check` (gateway): the trigger times from a stand-in reference, the trace's first frame and $x_0$
-against the formula, the fallback when code 77 refuses, the held trace and `next_trace_s` of a slow tone, and the
-settings' validation; `files_check`: the saved settings. `generator_page_check.js`: the
+against the formula, for the tones, the sources and the modulators (code 77 asked with `{3, row, part}`), the
+fallback when code 77 refuses, the held trace and `next_trace_s` of a slow tone, the settings' validation, a span of
+10 s (the history grown to 11.2 s, the trace of the newest 480000 frames, at most one every 0.1 s) and the
+forward-written history against the frames written, over its moves; `files_check`: the saved settings. `generator_page_check.js`: the
 Trigger list's entries, the phase field shown for a phase choice, the messages sent and the fallback note.
 
 ### 8.11 The connection's queue, rates and stalls
@@ -2292,8 +2318,8 @@ long for their columns, and reports any cell whose content overflows (none).
 Every page lays out its plots and its side bars in one row, the side bars at fixed widths (320 px, the Impedance
 page's calibration 470 px). The user asked for the boundary to be movable, provided it costs no performance;
 `splitter.js`, loaded on every page before `header.js`, puts a separator between the plots and each side bar of the
-row (the FRA, Impedance, Files and Sweeps pages have one on the left; the Sweeps page one on each side; the Generator
-page none).
+row (the FRA, Impedance, Files and Sweeps pages have one on the left; the Sweeps page one on each side). The Generator
+page, whose block diagram stands in a panel above its plots (Section 8.1), has one across the page instead (item 6).
 
 1. **No cost while dragging.** While the separator is dragged only a guide line, 2 px in the accent colour, moves; the
    side bar takes its new width once, when the button is released, so the plots are laid out and drawn again once, as
@@ -2309,8 +2335,15 @@ page none).
    Impedance page below 1100 px), the separator hides and the side bar takes the page's own width.
 5. **Its look.** The separator lies in the 6 px gap of the row, shows the resize cursor, and a 2 px line in the accent
    colour while it is hovered or has the focus; it has the role `separator` and its width as `aria-valuenow`.
+6. **A panel above the plots.** A page's panel of class `upper-panel` (the Generator page's diagram,
+   framework_plan.md, Section 100.11) gets a separator across the page between it and the plots, in the column's 6 px
+   gap, with the row-resize cursor: the same guide line while it is dragged, the panel's height on release, kept as
+   `scm-ui:<page>:upper-height`, a double click or Home for the panel's own height, the arrow keys up and down by
+   16 px; the panel keeps at least 120 px and the plots at least 240 px. Its role is `separator`, horizontal, with
+   the panel's height as `aria-valuenow`.
 
-`splitter_check.py` (`scripts_archive/splitter`) checks it in a headless Edge with the pages served from disk.
+`splitter_check.py` (`scripts_archive/splitter`) checks it in a headless Edge with the pages served from disk, the
+Generator page's separator across the page included.
 
 ### 9.6 Clipped text shown whole on hover
 
@@ -8630,6 +8663,175 @@ The controls marked `data-persist` keep their values in the browser (Section 8.3
   panel's rows).
 - `frontend/checks/zoomspectrum_render_check.py`: the window in a headless Edge without a gateway, made-up results, the
   3D view's design B against a full repaint, screenshots.
+
+## 42. Modulation on the generator's rows
+
+The contract of `framework_plan.md`, Section 100, as decided in Sections 100.10 and 100.11 and built in 100.12: each
+row of the Generator page but the FRA stimulus can be modulated after its filter, in amplitude and in angle at once,
+each part by a modulating signal of its own. The engine renders it (`engine/src/gen_mod.h`, `gen_mod.cpp`) and takes it
+with code 88; the gateway keeps each row's setting, checks it, sends it again when the output or the row changes, and
+warns where its lines fold (`gateway/src/genmod.cpp`); the page shows it in a box on each row and sets it in a dialog
+(`frontend/web/genmod.js`). The phase references of the tones and sources stay the unmodulated carrier's; each own
+modulating oscillator has a reference of its own, on which the preview can trigger (Section 8.10).
+
+### 42.1 The rows, the parts and the modulating signals
+
+**The rows** are the filter slots of Section 25.1 without the FRA's: tones 0 to 3 are rows 0 to 3, source numbers 0 to
+7 are rows 4 to 11. The gateway names them by their slots, `tone0` to `tone3` and `source0` to `source7`.
+
+**Two parts.** The amplitude part multiplies what the row plays after its slot's filter by a factor $g[n]$: off
+($g = 1$), AM ($g = 1 + m\,s[n]$) or AM with the carrier suppressed ($g = m\,s[n]$, the double-sideband product), with
+$s[n]$ the modulating signal and $m$ the depth. A factor below zero is kept as it is, so the product stays exact and an
+overmodulation reverses the carrier's phase. The angle part adds a phase term $\Phi[n]$ to the carrier's 64-bit phase
+after the filter's response at the carrier: off, PM ($\Phi = \beta\,s[n]$, $\beta$ in rad) or FM ($\Phi$ the integral of
+$2\pi\,\Delta f\,s$, $\Delta f$ in Hz). The level set stays the carrier's.
+
+**The kinds.** The amplitude part acts on every kind but DC, the inputs' pass-through rows included. The angle part
+needs a carrier phase: a tone, a wave (square, triangle or sawtooth, which plays from its harmonics while its row's
+angle part is on, as a filtered wave does, Section 25.2) or a table played as one cycle; on a row of another kind it does
+nothing, and the gateway refuses it or, when the row's kind changes later, warns. A row that a sweep of the Sweeps page
+borrows (Section 8.1) plays unmodulated while the sweep runs, and its setting comes back after it.
+
+**The modulating signals.** Each part takes one of three:
+
+1. **The row's own oscillator**: a sine, triangle, square or sawtooth at the frequency $f_m$, with its phase at output
+   frame 0 as a tone's (Section 8.6), so that a modulation set again repeats exactly. It runs between $-1$ and 1 and
+   rises through 0 at phase 0: the triangle $4x$, $2 - 4x$, $4x - 4$ over the cycle $x$, the square $+1$ then $-1$, the
+   sawtooth $2x$ then $2x - 2$ with its step at half the cycle. Its lines $k\,f_m$ are kept below the band the command
+   gives (the gateway sends $0.45\,f_s - f_c$ for a row with a carrier $f_c$ and $0.45\,f_s$ otherwise; the fundamental
+   is always kept): with fewer than 32 harmonics in the band, the shape is its Fourier series cut at the band; with
+   more, its steps and corners are band-limited by the generator's edge kernel stretched in time by the band over
+   $0.45\,f_s$.
+2. **Another row**: all it plays, after its filter and its own modulation, in units of full scale, so that the depth,
+   the radians and the hertz are per FS. The rows a row takes are rendered first in each block; rows that take one
+   another in a loop are refused. Whether the modulating row is heard is up to its own crossings.
+3. **An input**: an input channel through the pass-through's filtered or raw ring (Section 23), late by the
+   pass-through's offset, in units of full scale; missing frames give 0.
+
+**Frequency modulation.** By the row's own oscillator, the phase term is a closed form of the output index (the shape's
+integral with zero mean). By another row or an input, the engine integrates the signal by a running sum followed by a
+symmetric FIR of 32 taps fitted from 0 to $0.30\,f_s$ (`engine/src/gen_mod_coeffs.h`), whose whole response is the
+integral to $4.5 \times 10^{-11}$ up to $0.10\,f_s$, $5.7 \times 10^{-11}$ up to $0.20\,f_s$, $4.4 \times 10^{-10}$
+up to $0.30\,f_s$ and $1.5 \times 10^{-2}$ up to $0.40\,f_s$, 15 frames late (framework_plan.md, Section 100.12). A mean in the modulating
+signal becomes a constant frequency offset.
+
+**Changes.** A new setting fades in from the one playing over the command queue's ramp (`--ramp-ms`, raised cosine);
+FM by the row's own oscillator over at least one period of $f_m$ and at most 10 s, so that the fade's own term adds
+at most a quarter of the deviation set to the instantaneous frequency for a sine, 0.20 for a triangle, 0.26 for a
+sawtooth and 0.39 for a square (framework_plan.md, Section 100.12). A setting that arrives while a fade is under way
+waits for its end, only the last one waiting being kept. Every new output stream starts with no row modulated.
+
+### 42.2 Commands
+
+| Code | Name | Target | Arguments | Results | Effect |
+|---|---|---|---|---|---|
+| 88 | `GEN_MOD_SET` | the row, 0 to 11 | `args[0]` to `args[3]`: the amplitude part's depth ($m$, or per FS), modulating frequency (Hz), phase at output frame 0 (rad) and band (Hz; 0: $0.45\,f_s$), each of the last three for an own oscillator only; `args[4]` to `args[7]`: the same for the angle part (its depth $\beta$ in rad for PM, $\Delta f$ in Hz for FM); `iargs[0]` and `iargs[1]`: the two parts packed as kind + 16 from + 256 shape + 65536 src + $2^{24}$ ring, with kind 0 off, 1 AM or PM, 2 AM with the carrier suppressed or FM; from 0 the own oscillator, 1 another row, 2 an input; shape 0 sine, 1 triangle, 2 square, 3 sawtooth; src the modulating row or the input channel from 0; ring 0 filtered, 1 raw; `iargs[3]`: a tag | `results[0]`: the output stream's write count when the setting was posted; `results[1]`: 1 when a wave playing in the row was built again from its harmonics; `results[2]`: the tag | Sets the row's modulation; both parts off switch it off. Refused with result code 1 without an output stream, 2 for a row out of range, 3 for a part out of its limits (an AM depth above 1000, a PM deviation above $10^6$ rad, an FM deviation above $f_s/2$, a modulating frequency not between 0 and $f_s/2$, a row taking itself, an input channel from 64, a ring other than 0 and 1), for rows that would take one another in a loop and for a wave that cannot be built again, 4 when the output's queue is full |
+
+Code 77, `GEN_REFERENCE` (Section 8.10), with `iargs[0]` 3 gives the phase reference of a row's own modulating
+oscillator: `iargs[1]` the row, `iargs[2]` the part (0 the amplitude part, 1 the angle part). `results[0]` is 0, the
+output index at which its phase holds; `results[1]` and `results[2]` that phase's high and low 32 bits in 1/2^64 of a
+cycle; `results[3]` its step per frame. It refuses with result code 2 a row or part out of range and with 3 a part that
+is off or not an own oscillator. The render thread publishes the references after every batch of commands.
+
+### 42.3 The gateway
+
+**The message `genmod`.** A page or a program (through `POST /api/v1/message`, Section 39) sends
+`{"type": "genmod", "slot": S, "am": A, "angle": P}` to set row S, or `{"type": "genmod", "slot": S, "action": "off"}`
+to switch its modulation off. Each part is an object with `type` (`off`, `am` or `dsb` for the amplitude part; `off`,
+`pm` or `fm` for the angle part), `source` (`own`, `row` or `input`), `shape` (`sine`, `triangle`, `square` or
+`sawtooth`), `depth` ($m$ as a fraction, $\beta$ in rad or $\Delta f$ in Hz; per FS for a row or an input), `freq` (Hz),
+`phase_deg` (the own oscillator's phase at output frame 0), `row` (the modulating row's slot), `input` (from 1) and
+`ring` (`filtered` or `raw`); a part left out is off. Both parts off switch the row's modulation off.
+
+**What the gateway checks** before it sends: the row exists and is not the FRA's (`fra`); the row does not play DC;
+the angle part is on a row that plays a tone, a wave or a table (any kind while the row plays nothing); each part's
+depth, frequency and phase are numbers in the engine's limits (Section 42.2); a modulating row exists and is not the
+row itself; an input channel lies within the input stream's channels; the rows' settings take one another in no loop.
+A refusal keeps the previous setting.
+
+**The command it sends** is code 88 with the band $0.45\,f_s - f_c$ (at least 1 Hz) for a row whose carrier is $f_c$
+(a tone's frequency, a wave's, or a table's played as one cycle), $0.45\,f_s$ otherwise. It sends a row's setting again
+when the output changes (its mapping, generation or rate), when the row's carrier frequency or kind changes, and when
+the Sweeps page's sweep takes or gives back the row (taken, it sends the row as off). An output for which the engine
+refused a setting is not tried again until the output changes. After a setting reaches the engine, the preview asks for
+its phase trigger's reference again (Section 8.10).
+
+**The band rule** warns and plays (the user's choice, framework_plan.md, Table 235): for a row with a carrier and only
+own oscillators, the gateway finds the highest line at or above $-140$ dBc of the carrier: for the amplitude part, the
+sidebands of the series' harmonics, $\lvert b_k\rvert m/2$; for the angle part, the lines $c_k$ of the complex envelope
+$e^{i\Phi}$ over one period of the modulating signal, from a transform of $M$ points, $M$ doubled from 4096 until the
+lines near $M/2$ lie below the floor (for a sine, $c_k = J_k(\beta)$, which gives the orders of the plan's Table 229).
+A highest line above $0.45\,f_s$ gives the warning "lines above -140 dBc reach F Hz, beyond 0.45 fs (L Hz): they fold
+back". A row of DC, or an angle part on a row without a carrier, is warned of as doing nothing.
+
+**The state.** `generator.modulation` is an object keyed by slot, for each modulated row: `am` and `angle` (the parts
+as the message gives them, every field present), `in_engine` (the setting is in the engine for the present output and
+not held off for a sweep), `held_by_sweep`, `warning` (the band rule's or "a part does nothing" sentence, or empty) and
+`top_hz` (the highest line checked, or null where the gateway cannot check: a row or an input as the signal).
+`generator.modulation_messages` holds the last reply per slot, tagged for the page whose request it answers (Section
+8.3): "set", "off", "kept; sent when the engine has an output stream", "kept; off while the Sweeps page's sweep plays in
+this row", "refused: ..., the previous setting stays", "sent: ..." and "not sent: ..." after a new output, and "not
+switched off: ...".
+
+**Rows that move or go.** A row converted between a tone slot and a source slot (Section 25.4) takes its modulation to
+its new slot; a removed row's modulation is switched off.
+
+**Presets** save and load it (preset_file_format.md, Section 7.4): the generator section's `modulation`, keyed by row
+name, each `{am, angle}` with the message's fields and the modulating row named as the page names it.
+
+### 42.4 The page
+
+**The modulation box.** Each row but the FRA stimulus has a modulation box after its filter box on the row's wire,
+200 px wide and 70 px high, 20 px after the filter box; the output buses move right by 220 px (framework_plan.md, Eq.
+399). Its two lines are those of the filter box: "No modulation", dimmed; or each part in a few words, "AM 30 % · sine
+10 Hz" over "FM ±50 Hz · sine 5 Hz" ("AM-SC" for the suppressed carrier, "/FS" after the depth of a part taken from a
+row or an input, which is named, "Input 2, raw"); with one part on, the second line gives the FM index of the own
+oscillator ("index 10"), "Not in the engine" while the setting waits for an output stream or was refused for this one,
+or "Off while the sweep plays". The box's title gives every part in full with the index. Both lines take the caution
+colour with a warning, while the setting is not in the engine, and while the sweep holds the row; the warning also
+stands on the warnings line under the diagram ("Source 3: modulation: lines above -140 dBc reach ...").
+
+**The peak warning.** The page warns when the row's peak, as its level gives it (before its filter), times the largest
+amplitude factor $1 + m S$ (or $m S$ with the carrier suppressed) passes full scale, where the output's level limit
+clips: "the modulated peak, 1.159 FS (1.279 dBFS), passes full scale: the level limit clips it". $S$ is the modulating
+signal's peak: 1 for a sine and for a shape band-limited by the edge kernel, the series' own peak for a triangle,
+square or sawtooth of fewer than 32 harmonics (a square of one harmonic is $4/\pi$), the modulating row's peak, or 1 FS
+for an input. The row's peak is a tone's $a = 10^{L/20}$; a square or pulse of duty $d$, $2a\max(d, 1 - d)$; a triangle,
+sawtooth, sequence or sweep, $a$; a table, $a$ times its peak; a multitone, its crest factor times its rms. A row of
+noise, an input's row and a played file have no peak the page knows, and are not checked.
+
+**The dialog.** A click on the box opens the modulation's dialog beside it, not modal, titled "Modulation: Source 3";
+Close or Escape shuts it, and it shuts when its row goes. It has the two parts, each in a frame: Type; Modulating
+signal; for the own oscillator Shape, Frequency (Hz) and Phase (degrees); for another row the Row list (the rows shown
+but this one and the FRA stimulus); for an input the Input and its Signal (filtered or raw); and the depth with its unit
+beside it: AM in % or dBc of each sideband, $20\log_{10}(m/2)$; PM in rad or degrees; FM in Hz or in % of the carrier,
+with the index $\Delta f/f_m$ on a line under it. A change of unit shows the same depth in the new unit, and a depth
+not typed again keeps its exact value, not its rounded text. PM and FM are offered only on a row with a carrier. Apply
+sends `genmod` with both parts; Off switches both off. The fields are filled when the dialog opens and are not
+overwritten while it is open. Under the parts, a line for the reply (a refusal in the error colour, a reservation in
+the caution colour, a plain confirmation not shown; a page's own "Not sent: ..." for a field that is not a number)
+and a line for the warnings, each keeping its room when empty. Information icons explain the modulation, the
+modulating signals and the units. The dialog opens beside its box, or clear of the page's other open dialogs, as the
+filter editor (Section 25.5).
+
+**The preview** triggers on a row's own modulator, listed as "Source 3, AM modulator's phase" or "Source 3, FM
+modulator's phase" (Section 8.10), and shows spans of up to 10 s (Section 8.1).
+
+### 42.5 Checks
+
+`engine/diagnostics/mod_checks` (run by `build.ps1 -RunChecks` and `build.sh`, at $f_s$ = 65536 Hz with 1 Hz bins): AM
+and the suppressed carrier by a sine; PM and FM by a sine against $J_n(\beta)$ to $2 \times 10^{-9}$; AM by the shapes
+by the series and by the kernel; FM by the shapes frame by frame against the closed form, and the kernel's integral
+against Simpson's rule; AM on white noise as the product; continuity through changes; the corrected integrator and FM
+and PM by another row; the command's parsing, the loops and the rows' order; a wave in PM from its harmonics; AM by an
+input through the pass block; the modulators' references through the command queue; FM of a sawtooth from its
+harmonics without an alias. `gateway/checks/genmod_check`: the parts read and refused, the checks of a setting, loops,
+code 88's arguments and packing, the band rule's highest line against the plan's Table 229, and the message through
+`gw_handle`. `preview_check`: code 77 asked with `{3, row, part}`, a trace on a modulator's reference, the fallback's
+notes, the settings' ranges, the spans above a second and the history (Section 8.10). `gen_check`: the state's two new
+fields. `frontend/checks/generator_page_check.js`: the boxes, the dialog's fields, units and messages, the replies and
+warnings, the trigger on a modulator and the spans; `generator_render_check.py`: the layout, the boxes and the dialog in
+a headless Edge; `notes/framework/scripts_archive/splitter/splitter_check.py`: the Generator page's separator.
 
 ## References
 
