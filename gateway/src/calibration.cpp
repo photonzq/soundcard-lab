@@ -108,8 +108,17 @@ struct CalReading {
     double f1_hz = 0.0;
     double thdn_db = kNaN;
     bool clipped = false;
+    int averages = 1;  // the blocks of `seconds` each that the reading averages (plan Section 95)
     std::string at;
 };
+
+// The most blocks an averaged reading takes (plan Section 95). The reading takes the newest N blocks of 1 s at once
+// from the engine's ring, which holds at least 10.9 s at the standard rates with the engine's default --ring-seconds
+// 10 (the ring is a power of two of frames: 524 288 at 48 kHz, 2 097 152 at 192 kHz). A longer average would hardly
+// help: the gain-stability record found the level's Allan deviation nearly flat from 1 to 10 s, a flicker floor of
+// the gain of about 1.1 to 1.3 ppm that a longer average does not lower, and rising beyond 10 s as the gain wanders,
+// by tens to hundreds of ppm over minutes to hours (gain_stability.md, Sections 4 and 7).
+constexpr int kReadAveragesMax = 10;
 
 struct CalFile {
     std::string name;
@@ -1096,7 +1105,11 @@ std::string build_view_json() {
 
 // ---- actions --------------------------------------------------------------------------------------------------------
 
-bool do_read(int ch, double freq, double seconds, std::string* say_out, std::string* err) {
+// A reading of input ch: the newest `averages` blocks of `seconds` each, one after the other, every block read as one
+// reading (the largest line within a sixth of an octave of freq), and the blocks' rms values averaged in FS, the
+// amplitude mean of plan Section 95.3 (Eq. 356), as a DMM's statistics average its readings in volts. One block is the
+// reading of Section 29.2.
+bool do_read(int ch, double freq, double seconds, int averages, std::string* say_out, std::string* err) {
     const double fs_now = current_fs();
     const uint32_t nch = current_channels();
     if (!(fs_now > 0.0) || nch == 0) {
@@ -1109,53 +1122,96 @@ bool do_read(int ch, double freq, double seconds, std::string* say_out, std::str
     }
     const double dur = std::min(std::max(seconds, 0.2), 5.0);
     const uint64_t n = static_cast<uint64_t>(std::llrint(dur * fs_now));
+    const int nb = std::min(std::max(averages, 1), kReadAveragesMax);
+    const uint64_t total = n * static_cast<uint64_t>(nb);
+    // All the blocks must be in the ring at once: a ring set shorter than the reading (--ring-seconds) refuses it.
+    if (!g_test_env && G->stream) {
+        const uint64_t c = G->stream->v.ring.capacity, k = G->stream->v.hdr->largest_write_frames;
+        const uint64_t room = c > k ? c - k : 0;
+        if (total > room) {
+            *err = "the engine's ring holds " + fmt_f(static_cast<double>(room) / fs_now, 1) +
+                   " s of the input, less than " + fmt_g(static_cast<double>(nb) * dur) + " s; take fewer averages";
+            return false;
+        }
+    }
     uint64_t end = 0;
-    std::vector<float> x;
-    bool ok_copy = false;
-    if (g_test_env) {
-        end = g_test_env->write_count ? g_test_env->write_count() : 0;
-        if (end >= n && g_test_env->copy_range) ok_copy = g_test_env->copy_range(end - n, end, &x);
-    } else if (G->stream) {
-        end = G->stream->v.ring.counts->write_count.load(std::memory_order_acquire);
-        if (end >= n) ok_copy = stream_copy_range(G->stream, end - n, end, &x);
-    }
-    if (!ok_copy || x.size() < static_cast<size_t>(n * nch)) {
-        *err = "the frames of input " + std::to_string(ch + 1) + " were not available";
-        return false;
-    }
+    if (g_test_env) end = g_test_env->write_count ? g_test_env->write_count() : 0;
+    else if (G->stream) end = G->stream->v.ring.counts->write_count.load(std::memory_order_acquire);
 
-    std::vector<double> y(static_cast<size_t>(n));
+    // The blocks copied oldest first, the oldest being the nearest to being overwritten; each copy checks that its
+    // frames were still intact.
+    std::vector<std::vector<double>> y(static_cast<size_t>(nb));
+    std::vector<float> x;
     bool clipped = false;
-    for (size_t i = 0; i < static_cast<size_t>(n); ++i) {
-        const float v = x[i * nch + static_cast<size_t>(ch)];
-        if (std::fabs(v) >= 0.999f) clipped = true;
-        y[i] = static_cast<double>(v);
+    for (int b = 0; b < nb; ++b) {
+        bool ok_copy = false;
+        if (end >= total) {
+            const uint64_t first = end - total + static_cast<uint64_t>(b) * n;
+            if (g_test_env) ok_copy = g_test_env->copy_range && g_test_env->copy_range(first, first + n, &x);
+            else if (G->stream) ok_copy = stream_copy_range(G->stream, first, first + n, &x);
+        }
+        if (!ok_copy || x.size() < static_cast<size_t>(n * nch)) {
+            *err = "the frames of input " + std::to_string(ch + 1) + " were not available";
+            return false;
+        }
+        std::vector<double>& yb = y[static_cast<size_t>(b)];
+        yb.resize(static_cast<size_t>(n));
+        for (size_t i = 0; i < static_cast<size_t>(n); ++i) {
+            const float v = x[i * nch + static_cast<size_t>(ch)];
+            if (std::fabs(v) >= 0.999f) clipped = true;
+            yb[i] = static_cast<double>(v);
+        }
     }
 
     const double band = std::pow(2.0, 1.0 / 6.0);
     const double f_lo = std::max(freq / band, 1.0);
     const double f_hi = std::min(freq * band, 0.49 * fs_now);
-    MeasSpectrum ms = {};
+    std::vector<MeasSpectrum> ms(static_cast<size_t>(nb));
+    int bad = -1;
     gw_unlock();
-    const bool ok_m = sweep_measure_point(y.data(), y.size(), fs_now, freq, f_lo, f_hi, 1, &ms);
+    for (int b = 0; b < nb && bad < 0; ++b) {
+        MeasSpectrum& mb = ms[static_cast<size_t>(b)];
+        mb = {};
+        const std::vector<double>& yb = y[static_cast<size_t>(b)];
+        if (!sweep_measure_point(yb.data(), yb.size(), fs_now, freq, f_lo, f_hi, 1, &mb) ||
+            !std::isfinite(mb.level_dbfs))
+            bad = b;
+    }
     gw_lock();
-    if (!ok_m || !std::isfinite(ms.level_dbfs)) {
-        *err = "no tone near " + fmt_g(freq) + " Hz on input " + std::to_string(ch + 1);
+    if (bad >= 0) {
+        *err = "no tone near " + fmt_g(freq) + " Hz on input " + std::to_string(ch + 1) +
+               (nb > 1 ? " in reading " + std::to_string(bad + 1) + " of " + std::to_string(nb) : std::string());
         return false;
     }
 
+    // Eq. (356) of the plan: the amplitude mean of the blocks' rms values; the line's frequency as their mean, and the
+    // THD+N as the power mean of the blocks' ratios (null when no block has one).
+    double sum_x = 0.0, sum_f = 0.0, sum_t = 0.0;
+    int n_t = 0;
+    for (const MeasSpectrum& mb : ms) {
+        sum_x += std::pow(10.0, mb.level_dbfs / 20.0) / std::sqrt(2.0);
+        sum_f += mb.f1_hz;
+        if (std::isfinite(mb.thdn_db)) {
+            sum_t += std::pow(10.0, mb.thdn_db / 10.0);
+            ++n_t;
+        }
+    }
+    const double x_mean = sum_x / nb;
     g_reading.valid = true;
     g_reading.input = ch;
     g_reading.freq_hz = freq;
-    g_reading.level_dbfs = ms.level_dbfs;
-    g_reading.x_rms_fs = std::pow(10.0, ms.level_dbfs / 20.0) / std::sqrt(2.0);
-    g_reading.f1_hz = ms.f1_hz;
-    g_reading.thdn_db = ms.thdn_db;
+    g_reading.x_rms_fs = x_mean;
+    g_reading.level_dbfs = 20.0 * std::log10(std::sqrt(2.0) * x_mean);
+    g_reading.f1_hz = sum_f / nb;
+    g_reading.thdn_db = n_t > 0 ? 10.0 * std::log10(sum_t / n_t) : kNaN;
     g_reading.clipped = clipped;
+    g_reading.averages = nb;
     g_reading.at = clock_text();
 
-    *say_out = "input " + std::to_string(ch + 1) + ": " + fmt_f(ms.level_dbfs, 3) + " dBFS at " + fmt_f(ms.f1_hz, 2) +
-               " Hz, rms " + fmt_g(g_reading.x_rms_fs, 6) + " FS" + (clipped ? "; the input clipped" : "");
+    *say_out = "input " + std::to_string(ch + 1) + ": " + fmt_f(g_reading.level_dbfs, 3) + " dBFS at " +
+               fmt_f(g_reading.f1_hz, 2) + " Hz, rms " + fmt_g(g_reading.x_rms_fs, 6) + " FS" +
+               (nb > 1 ? ", the mean of " + std::to_string(nb) + " readings of " + fmt_g(dur) + " s" : std::string()) +
+               (clipped ? "; the input clipped" : "");
     return true;
 }
 
@@ -1591,7 +1647,19 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         double freq = g_cal.f_cal_hz, secs = 1.0, tmp = 0.0;
         if (parse_json_num(mget(m, "freq_hz"), &tmp) && tmp != 0.0) freq = tmp;
         if (parse_json_num(mget(m, "seconds"), &tmp) && tmp != 0.0) secs = tmp;
-        if (!do_read(ch, freq, secs, say_out, err)) return false;
+        // averages: the blocks of `seconds` each that the reading averages, a whole number from 1 to 10 (plan
+        // Section 95); without it, one block
+        int averages = 1;
+        yyjson_val* av = mget(m, "averages");
+        if (av && !yyjson_is_null(av)) {
+            const double a = parse_json_num(av, &tmp) ? tmp : kNaN;
+            if (!(a >= 1.0 && a <= kReadAveragesMax && a == std::floor(a))) {
+                *err = "the averages must be a whole number from 1 to " + std::to_string(kReadAveragesMax);
+                return false;
+            }
+            averages = static_cast<int>(a);
+        }
+        if (!do_read(ch, freq, secs, averages, say_out, err)) return false;
         ans->warning = g_reading.clipped;  // "; the input clipped"
         return true;
     }
@@ -2412,6 +2480,7 @@ void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         jset_num(d, ro, "f1_hz", g_reading.f1_hz);
         jset_num_or_null(d, ro, "thdn_db", g_reading.thdn_db);
         jset_bool(d, ro, "clipped", g_reading.clipped);
+        jset_int(d, ro, "averages", g_reading.averages);
         jset_str(d, ro, "at", g_reading.at);
         jset_val(d, o, "reading", ro);
     }

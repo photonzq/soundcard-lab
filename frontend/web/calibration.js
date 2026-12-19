@@ -23,6 +23,14 @@ try {
     const kept = localStorage.getItem(SHOW_KEY);
     if (kept && [...$("show").options].some(o => o.value === kept)) $("show").value = kept;
 } catch (e) { /* no storage: the default */ }
+// The averages of a reading (plan Section 95), kept in the browser: they describe how a reading is taken, and the
+// calibration file does not hold them.
+const AVG_KEY = "scm-ui:calibration:averages";
+const AVG_MAX = 10;  // calibration.cpp, kReadAveragesMax: the newest 10 s are always in the engine's ring
+try {
+    const kept = Number(localStorage.getItem(AVG_KEY));
+    if (Number.isInteger(kept) && kept >= 1 && kept <= AVG_MAX) $("avg").value = String(kept);
+} catch (e) { /* no storage: the default */ }
 
 // The panels that send requests, each with its own reply line under it (interfaces.md, Sections 8.3 and 22.4;
 // ui_audit.md, CAL-7), and the panel of each action, as the gateway files its reply (calibration.cpp, panel_of). The
@@ -208,6 +216,33 @@ function span(id, cls = "") {
 }
 
 
+// The DMM's value in V rms or in V pp, as a signal generator or an oscilloscope gives it (plan Section 95.6): typing
+// in either writes the other at once, V pp = 2√2 V rms for a sine (Eq. 359), rounded to 6 significant digits, and
+// Set K takes the field typed last, converted exactly, so that the rounding of the field written does not reach K.
+// kind is "out" or "in"; the request still sends V rms.
+const PP_PER_RMS = 2 * Math.SQRT2;
+function dmmFields(kind, c) {
+    const v = input("number", {min: 0, step: "any", id: `cal-${kind}-v-${c}`});
+    const pp = input("number", {min: 0, step: "any", id: `cal-${kind}-vpp-${c}`});
+    const fill = (from, to, factor, typed) => from.addEventListener("input", () => {
+        const x = String(from.value).trim() === "" ? NaN : Number(from.value);
+        to.value = Number.isFinite(x) ? String(+(x * factor).toPrecision(6)) : "";
+        v.dataset.typed = typed;
+    });
+    fill(v, pp, PP_PER_RMS, "rms");
+    fill(pp, v, 1 / PP_PER_RMS, "pp");
+    return {v, pp};
+}
+
+// The DMM's value in V rms from the field typed last, or null after refusing.
+function dmmChecked(panel, f, says) {
+    if (f.v.dataset.typed === "pp") {
+        const pp = checked(panel, f.pp, above0, says);
+        return pp === null ? null : pp / PP_PER_RMS;
+    }
+    return checked(panel, f.v, above0, says);
+}
+
 // The rows are built once per channel count, so that typed values survive the state messages.
 // A table without a stream says so in a row of its own rather than showing its headers alone (ui_audit.md, CAL-25).
 function noStream(body, text, columns) {
@@ -233,7 +268,7 @@ function tonePlaysWhere(tone, c) {
 function buildOutputs(n) {
     const body = $("outputs");
     body.replaceChildren();
-    if (!n) noStream(body, "No output stream.", 7);
+    if (!n) noStream(body, "No output stream.", 8);
     for (let c = 0; c < n; c++) {
         const tr = document.createElement("tr");
         cell(tr, String(c + 1));
@@ -265,12 +300,13 @@ function buildOutputs(n) {
         toggle.id = `cal-out-btn-${c}`;
         toggle.className = "cal-tone-btn";
         td.append(toggle, " ", span(`cal-out-tone-${c}`, "cal-cell-tone"));
-        const v = input("number", {min: 0, step: "any", id: `cal-out-v-${c}`});
-        cell(tr, v);
+        const dmm = dmmFields("out", c);
+        cell(tr, dmm.v);
+        cell(tr, dmm.pp);
         // No level is sent: the gateway takes the peak the tone plays at on this output as the engine applied it (a
         // tone held at the level limit plays below the level typed), and refuses while the tone does not play there.
         cell(tr, button("Set K", () => {
-            const vdmm = checked("outputs", v, above0, `enter output ${c + 1}'s DMM reading, above 0 V rms`);
+            const vdmm = dmmChecked("outputs", dmm, `enter output ${c + 1}'s DMM reading, above 0 V rms or V pp`);
             if (vdmm !== null) send({action: "set_output", output: c, v_dmm: vdmm});
         }));
         cell(tr, span(`cal-out-k-${c}`, "cal-cell-k"));
@@ -282,19 +318,23 @@ function buildOutputs(n) {
 function buildInputs(n) {
     const body = $("inputs");
     body.replaceChildren();
-    if (!n) noStream(body, "No input stream.", 7);
+    if (!n) noStream(body, "No input stream.", 8);
     for (let c = 0; c < n; c++) {
         const tr = document.createElement("tr");
         cell(tr, String(c + 1));
         cell(tr, button("Read", () => {
             const freq = fcalChecked("inputs");
-            if (freq !== null) send({action: "read", input: c, freq_hz: freq, seconds: 1});
-        }, "Measures the tone at the calibration frequency on this input"));
+            if (freq === null) return;
+            const averages = checked("inputs", $("avg"), v => Number.isInteger(v) && v >= 1 && v <= AVG_MAX,
+                `enter the Averages (s) under Input reading, a whole number from 1 to ${AVG_MAX}`);
+            if (averages !== null) send({action: "read", input: c, freq_hz: freq, seconds: 1, averages});
+        }, "Measures the tone at the calibration frequency on this input, over the newest Averages (s) seconds"));
         cell(tr, span(`cal-in-read-${c}`, "cal-cell-read"));
-        const v = input("number", {min: 0, step: "any", id: `cal-in-v-${c}`});
-        cell(tr, v);
+        const dmm = dmmFields("in", c);
+        cell(tr, dmm.v);
+        cell(tr, dmm.pp);
         cell(tr, button("Set K", () => {
-            const vdmm = checked("inputs", v, above0, `enter input ${c + 1}'s DMM reading, above 0 V rms`);
+            const vdmm = dmmChecked("inputs", dmm, `enter input ${c + 1}'s DMM reading, above 0 V rms or V pp`);
             if (vdmm !== null) send({action: "set_input", input: c, v_dmm: vdmm, ...readingOf(c, "x_rms_fs")});
         }));
         cell(tr, span(`cal-in-k-${c}`, "cal-cell-k"));
@@ -561,7 +601,8 @@ function render() {
         // the level in its cell, the rms in FS and the frequency in the title (CAL-1)
         put(readEl, r ? `${r.level_dbfs.toFixed(3)} dBFS` + (r.clipped ? ", clipped" : "") : "-",
             r ? `${r.level_dbfs.toFixed(3)} dBFS, ${r.x_rms_fs.toPrecision(6)} FS rms` +
-                (Number.isFinite(r.freq_hz) ? ` at ${r.freq_hz.toFixed(2)} Hz` : "") + (r.clipped ? ", clipped" : "") : "-");
+                (Number.isFinite(r.freq_hz) ? ` at ${r.freq_hz.toFixed(2)} Hz` : "") + (r.clipped ? ", clipped" : "") +
+                (r.averages > 1 ? `, the mean of ${r.averages} readings of 1 s` : "") : "-");
         // a reading of an input that clipped in the caution colour, as its reply (ui_audit.md, CAL-8)
         readEl.className = "small value cal-cell-read" + (r?.clipped ? " status-warning" : "");
         put(document.getElementById(`cal-in-spl-${c}`), e?.fs_spl_db == null ? "-" : e.fs_spl_db.toFixed(2) + " dB SPL");
@@ -871,6 +912,10 @@ $("comp-apply").addEventListener("click", () => {
     markSent($("comp-tol"), tolerance);
 });
 $("comp-on").addEventListener("change", () => send({action: "compensation", on: $("comp-on").checked}));
+
+$("avg").addEventListener("change", () => {
+    try { localStorage.setItem(AVG_KEY, $("avg").value); } catch (e) { /* not kept */ }
+});
 
 $("show").addEventListener("change", () => {
     try { localStorage.setItem(SHOW_KEY, $("show").value); } catch (e) { /* not kept */ }

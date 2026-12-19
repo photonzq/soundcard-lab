@@ -201,8 +201,8 @@ check("first message is views with calibration true", page.sent[0]?.type === "vi
           PANELS.filter(p => !line(p).kept).length, 0, 0);
 }
 // The explanations sit behind information icons (interfaces.md, Section 9.3), not in paragraphs on the page.
-check("an information icon in each of the eight panels' headings",
-      [...html.matchAll(/<h2>[^<]*<button type="button" class="info" id="cal-[\w-]+-about-i"/g)].length, 8, 0);
+check("an information icon in each of the nine panels' headings",
+      [...html.matchAll(/<h2>[^<]*<button type="button" class="info" id="cal-[\w-]+-about-i"/g)].length, 9, 0);
 check("no explanatory paragraphs left (only the Export line and the live readouts)",
       [...html.matchAll(/<p class="small">/g)].length, 1, 0);
 check("the page's scripts in order: plot.js, calibration.js, header.js",
@@ -302,6 +302,63 @@ check("set_input sends the DMM's reading", last().action === "set_input" ? last(
 // The last reading goes with a factor or an offset only when it is that input's (ui_audit CAL-17); the state's reading
 // is of input 2.
 check("set_input on input 2 sends input 2's reading (x_rms_fs)", last().x_rms_fs, 0.1678, 0);
+
+// Plan Section 95: the reading averaged over the newest N seconds, N from the Input reading panel, kept in the browser
+console.log("4a. The averages of a reading and the DMM's value in V pp (plan Section 95)");
+check("the averages start at 1 (the field's value)", Number(getById("cal-avg").value), 1, 0);
+buttonIn(in1, "Read").fire("click");
+check("Read sends averages 1 and seconds 1", last().action === "read" && last().seconds === 1 ? last().averages : NaN,
+      1, 0);
+getById("cal-avg").value = "5";
+getById("cal-avg").fire("change");
+buttonIn(in1, "Read").fire("click");
+check("Read sends the averages typed (5)", last().action === "read" ? last().averages : NaN, 5, 0);
+check(`the averages kept in the browser (${page.stored["scm-ui:calibration:averages"]}) (1 = "5")`,
+      page.stored["scm-ui:calibration:averages"] === "5" ? 1 : 0, 1, 0);
+for (const bad of ["11", "2.5", "0", ""]) {
+    getById("cal-avg").value = bad;
+    const n = page.sent.length;
+    buttonIn(in1, "Read").fire("click");
+    check(`averages "${bad}": nothing sent, refused under the Inputs panel (1 = yes)`,
+          page.sent.length === n && line("inputs").error && line("inputs").text ===
+          "refused here: enter the Averages (s) under Input reading, a whole number from 1 to 10" ? 1 : 0, 1, 0);
+}
+getById("cal-avg").value = "1";
+deliver(state(Object.assign({}, CAL, {reading: Object.assign({}, CAL.reading, {averages: 5})})));
+check(`an averaged reading's title names its seconds ("${getById("cal-in-read-1").title}") (1 = yes)`,
+      getById("cal-in-read-1").title === "-12.500 dBFS, 0.167800 FS rms, the mean of 5 readings of 1 s" &&
+      getById("cal-in-read-1").textContent === "-12.500 dBFS" ? 1 : 0, 1, 0);
+deliver(state(CAL));
+// The DMM's value in V pp (Eq. 359 of the plan): each field fills the other as it is typed; Set K takes the one typed
+// last, converted exactly.
+{
+    const vr = fieldIn(in1, 0), vp = fieldIn(in1, 1);
+    vr.value = "1";
+    vr.fire("input");
+    check(`1 V rms writes ${vp.value} V pp (1 = "2.82843")`, vp.value === "2.82843" ? 1 : 0, 1, 0);
+    vp.value = "1";
+    vp.fire("input");
+    check(`1 V pp writes ${vr.value} V rms (1 = "0.353553")`, vr.value === "0.353553" ? 1 : 0, 1, 0);
+    buttonIn(in1, "Set K").fire("click");
+    check("Set K after V pp was typed sends 1/(2√2) V rms, not the field's rounded value",
+          last().action === "set_input" ? last().v_dmm : NaN, 1 / (2 * Math.SQRT2), 1e-15);
+    vr.value = "0.2";
+    vr.fire("input");
+    buttonIn(in1, "Set K").fire("click");
+    check("Set K after V rms was typed again sends it as typed", last().action === "set_input" ? last().v_dmm : NaN,
+          0.2, 0);
+    vp.value = "";
+    vp.fire("input");
+    check("clearing V pp clears V rms (1 = yes)", vr.value === "" ? 1 : 0, 1, 0);
+    const o1 = rowsOf("cal-outputs")[0], or = fieldIn(o1, 1), op = fieldIn(o1, 2);
+    op.value = "2";
+    op.fire("input");
+    buttonIn(o1, "Set K").fire("click");
+    check(`an output's 2 V pp writes ${or.value} V rms and Set K sends 2/(2√2)`,
+          last().action === "set_output" && or.value === "0.707107" ? last().v_dmm : NaN, Math.SQRT1_2, 1e-15);
+    vr.value = "0.2";
+    vr.fire("input");
+}
 const spl1 = rowsOf("cal-spl")[1];  // the sound pressure's controls, in their own panel (CAL-1)
 const setButtons = [...spl1.walk()].filter(e => e.tagName === "BUTTON" && e.textContent === "Set");
 setButtons[0].fire("click");
@@ -736,7 +793,11 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     const headers = id => ((new RegExp(`<thead><tr>(.*?)</tr></thead>\\s*<tbody id="${id}">`).exec(html) || [])[1] || "")
         .match(/<th>[^<]*<\/th>/g).map(t => t.replace(/<\/?th>/g, ""));
     check(`CAL-1: the Inputs table holds volts only (${headers("cal-inputs").join(" | ")}) (1 = yes)`,
-          headers("cal-inputs").join("|") === "Input||Reading|DMM (V rms)||Factor|Full-scale sine" ? 1 : 0, 1, 0);
+          headers("cal-inputs").join("|") ===
+          "Input||Reading|DMM (V rms)|Amplitude (V pp)||Factor|Full-scale sine" ? 1 : 0, 1, 0);
+    check(`plan Section 95.6: the Outputs table's DMM value in V rms or V pp (${headers("cal-outputs").join(" | ")}) ` +
+          "(1 = yes)", headers("cal-outputs").join("|") ===
+          "Output|Tone (dBFS peak)||DMM (V rms)|Amplitude (V pp)||Factor|Full-scale sine" ? 1 : 0, 1, 0);
     check(`CAL-1: a Sound pressure panel of its own (${headers("cal-spl").join(" | ")}) (1 = yes)`,
           headers("cal-spl").join("|") === "Input|Calibrator (dB SPL)||Sensitivity (mV/Pa)||Full-scale sine" ? 1 : 0, 1, 0);
     check("CAL-1: the headers may wrap, the cells have fixed widths (1 = yes)",
@@ -859,10 +920,10 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     const o0 = rowsOf("cal-outputs")[0], i0 = rowsOf("cal-inputs")[0], s0 = rowsOf("cal-spl")[0], cr0 = rowsOf("cal-curves")[0];
     fieldIn(o0, 1).value = "";
     refusedHere("an empty output DMM field", () => buttonIn(o0, "Set K").fire("click"), "outputs",
-                "enter output 1's DMM reading, above 0 V rms");
+                "enter output 1's DMM reading, above 0 V rms or V pp");
     fieldIn(i0, 0).value = "0";
     refusedHere("an input DMM reading of 0", () => buttonIn(i0, "Set K").fire("click"), "inputs",
-                "enter input 1's DMM reading, above 0 V rms");
+                "enter input 1's DMM reading, above 0 V rms or V pp");
     fieldIn(s0, 0).value = "150";
     refusedHere("a calibrator of 150 dB SPL", () => [...s0.walk()].find(e => e.textContent === "Set").fire("click"), "spl",
                 "enter input 1's calibrator level, 40 to 140 dB SPL");
