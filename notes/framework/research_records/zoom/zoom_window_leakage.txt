@@ -1,0 +1,3 @@
+hann       noise bandwidth 1.5000 lines; leakage of a component between lines, 10.5 lines away -71.1 dB, 100.5 lines away -130.1 dB
+hft144d    noise bandwidth 4.5386 lines; leakage of a component between lines, 10.5 lines away -144.3 dB, 100.5 lines away -180.6 dB
+albrecht7  noise bandwidth 2.6303 lines; leakage of a component between lines, 10.5 lines away -183.2 dB, 100.5 lines away -183.5 dB

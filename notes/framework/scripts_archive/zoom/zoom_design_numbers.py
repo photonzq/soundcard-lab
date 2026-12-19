@@ -98,9 +98,10 @@ def design_b(r_db=100.0):
     return stages
 
 
-def halfband_equiripple(d, r_db):
+def halfband_equiripple_taps(d, r_db):
     """The equiripple half-band of the stage d from the chain's end (rates in units of the final rate, the input's
-    2^(d+1)): (length, multiplies per real output, passband deviation dB, rejection dB)."""
+    2^(d+1)): (its taps h, length, multiplies per real output, passband deviation dB, rejection dB). The engine's
+    constants come from here (zoom_coefficients.py)."""
     fp = (SPAN / 2) / 2.0 ** (d + 1)  # the pass edge as a share of the stage's input rate
     k = 2
     while True:
@@ -116,8 +117,14 @@ def halfband_equiripple(d, r_db):
         dev = 20 * np.log10(max(passband.max(), 1 / passband.min()))
         att = -20 * np.log10(stopband.max())
         if att >= r_db:
-            return 4 * k - 1, k + 1, dev, att
+            return h, 4 * k - 1, k + 1, dev, att
         k += 1
+
+
+def halfband_equiripple(d, r_db):
+    """The equiripple half-band of the stage d from the chain's end (rates in units of the final rate, the input's
+    2^(d+1)): (length, multiplies per real output, passband deviation dB, rejection dB)."""
+    return halfband_equiripple_taps(d, r_db)[1:]
 
 
 def design_b_equiripple(r_db=100.0):

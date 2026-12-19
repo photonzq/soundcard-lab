@@ -1,0 +1,10 @@
+Output of scripts_archive/zoom/zoom_coefficients.py (the engine's half-band stages at 160 dB)
+d = 0: length 95 (Table 225: 95), K = 24, multiplies per real output 25, passband deviation 5.757e-08 dB, rejection 163.6 dB, taps as written equal to the design's: True
+d = 1: length 31 (Table 225: 31), K = 8, multiplies per real output 9, passband deviation 1.786e-08 dB, rejection 173.7 dB, taps as written equal to the design's: True
+d = 2: length 19 (Table 225: 19), K = 5, multiplies per real output 6, passband deviation 1.671e-08 dB, rejection 174.3 dB, taps as written equal to the design's: True
+d = 3: length 15 (Table 225: 15), K = 4, multiplies per real output 5, passband deviation 2.894e-09 dB, rejection 189.5 dB, taps as written equal to the design's: True
+d = 4: length 11 (Table 225: 11), K = 3, multiplies per real output 4, passband deviation 8.844e-09 dB, rejection 179.8 dB, taps as written equal to the design's: True
+d = 5: length 11 (Table 225: 11), K = 3, multiplies per real output 4, passband deviation 3.461e-09 dB, rejection 188.0 dB, taps as written equal to the design's: True
+d = 6: length 7 (Table 225: 7), K = 2, multiplies per real output 3, passband deviation 2.756e-08 dB, rejection 170.0 dB, taps as written equal to the design's: True
+d = 7: length 7 (Table 225: 7), K = 2, multiplies per real output 3, passband deviation 1.740e-09 dB, rejection 194.0 dB, taps as written equal to the design's: True
+all stages as Table 225 and at least 160 dB: True
