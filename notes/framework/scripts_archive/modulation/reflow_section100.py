@@ -5,7 +5,8 @@ paragraph, an inline mathematics span ($...$) or a code span (`...`) is never br
 characters where one such span alone is longer. A numbered list item keeps its number, its continuation lines indented
 by three spaces.
 
-Run:  python reflow_section100.py      (rewrites section100.md in place and lists any line still over 120)
+Run:  python reflow_section100.py [file]      (rewrites section100.md, or the file named, in place and lists any line
+      still over 120)
 """
 import re
 from pathlib import Path
@@ -95,8 +96,13 @@ def reflow(text):
 
 
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1:
+        PATH = Path(sys.argv[1]).resolve()
     t = PATH.read_text(encoding="utf-8")
     new = reflow(t)
+    if new.split() != t.split():
+        raise SystemExit("the reflow changed the words")
     PATH.write_text(new, encoding="utf-8")
     in_math = False
     for n, ln in enumerate(new.split("\n"), 1):
