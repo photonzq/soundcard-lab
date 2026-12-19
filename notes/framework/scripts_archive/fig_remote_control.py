@@ -1,6 +1,7 @@
 """Figures of the plan's section on remote control (framework_plan.md, Section 50).
   framework_remote_layer: one remote layer in the gateway, under a REST front end on the HTTP server and an SCPI front
-      end on a TCP socket: sessions as pages, commands as page messages, completion and fresh results (chosen).
+      end on a TCP socket: the program as one page, commands as page messages, completion and fresh results
+      (chosen).
   framework_remote_pages: the pages' WebSocket protocol published as it is (limited: works today, but tied to the pages
       and pushed, not asked).
   framework_remote_engine: programs on the engine's command ring (rejected: the measurements live in the gateway).
@@ -35,7 +36,7 @@ def layer():
     d.block("rest", 0, 0, "REST client", ["any language,", "over HTTP"], role="client")
     d.block("scpi", 0, 1, "SCPI client", ["VISA, a socket,", "line by line"], role="client")
     d.block("fe", 1, 0, "Front ends", ["the HTTP routes,", "a TCP listener"], role="gw")
-    d.block("rl", 2, 0, "Remote layer", ["a session as", "a page; waits", "for completion"], role="gw")
+    d.block("rl", 2, 0, "Remote layer", ["the program as", "one page; waits", "for completion"], role="gw")
     d.block("parts", 3, 0, "Gateway parts", ["the same", "handlers as for", "the pages"], role="gw")
     d.block("eng", 4, 0, "Engine", ["commands,", "results with", "their indices"], role="eng")
     d.block("pages", 3, 1, "Pages", ["see the same", "state, and that", "a program rules"], role="gw")

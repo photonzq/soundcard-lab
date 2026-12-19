@@ -9956,9 +9956,9 @@ port shares both with the pages, and one on a port of its own shares neither (Se
 ### 50.2 One remote layer, under a REST and an SCPI front end
 
 The recommended design (Figure 131) adds one layer to the gateway, the remote layer, and puts two front ends on it: a
-REST interface on the HTTP server the gateway already runs, and an SCPI interface on a TCP socket. A program's session
-is a page to the gateway, so its commands go through the same handlers, with the same refusals and replies, and the
-pages show what the program set. Four other designs were weighed. Publishing the pages' own WebSocket protocol as the
+REST interface on the HTTP server the gateway already runs, and an SCPI interface on a TCP socket. The program that
+controls is a page to the gateway, so its commands go through the same handlers, with the same refusals and replies,
+and the pages show what the program set. Four other designs were weighed. Publishing the pages' own WebSocket protocol as the
 interface (Figure 132) needs no code, since the live checks already work this way, but it ties programs to messages
 made for the pages, which change with them, and gives a program results only as they are pushed, not when it asks.
 Driving the engine's command ring (Figure 133) is rejected, because the measurements live in the gateway. HiSLIP with
@@ -9969,7 +9969,7 @@ program does not own (Section 50.6).
 ![Figure 131](figures/framework_remote_layer.png)
 
 *Figure 131. The chosen design: a REST client and an SCPI client reach the gateway through its HTTP routes and a TCP
-listener; the remote layer makes each session a page, waits for completion and for fresh results, and hands the
+listener; the remote layer makes the program one page, waits for completion and for fresh results, and hands the
 commands to the same handlers as the pages'; the pages see the same state, and that a program rules.*
 
 ![Figure 132](figures/framework_remote_pages.png)
@@ -9993,16 +9993,18 @@ clear, service requests and locks.*
 
 ### 50.3 The remote layer turns commands into page messages and waits for their results
 
-**A session is a page without a connection.** Each REST client or SCPI connection gets a number from the same
-counter as the page connections. It asks for views as a page does, so that the parts that work only for a shown view
-work for it; its replies are tagged with its number (`reply.h`), so it reads its own answers and no page shows them; and
-it has no WebSocket queue, since a program asks for results rather than being sent them. The server cannot hold such a
-page today. Its `Page` is a WebSocket connection, with the connection, a writer thread and the send queue
-(`gateway/src/server.cpp`), `handle` drops a `views` message from a page that is not open (`page_open`), and every
-HTTP route's reply carries the one tag `kGwRouteOrigin`, so that two programs would read each other's answers. The
-remote layer therefore adds a second kind of page to the server's list: a number from `g_next_page`, its views, no
-connection and no writer, and, in place of the queue, the newest frame of each view it shows, kept for the session to
-fetch.
+**One program at a time, as one page without a connection.** An instrument serves one controller: the programs that
+reach it share its one state and are not kept apart. The remote layer does the same, by the user's choice: every REST
+request and the SCPI connection act as one remote page, which the gateway keeps from its start. The remote page asks
+for views as a page does, so that the parts that work only for a shown view work for it; its replies are tagged with
+its number (`reply.h`), so that the program reads them and no page shows them; and it has no WebSocket queue, since a
+program asks for results rather than being sent them. A second program that connects acts through the same remote
+page, as a second controller would on a bench instrument; nothing tells them apart, and none is needed. The server
+cannot hold such a page today. Its `Page` is a WebSocket connection, with the connection, a writer thread and the send
+queue (`gateway/src/server.cpp`), and `handle` drops a `views` message from a page that is not open (`page_open`).
+The remote layer therefore adds one page of a second kind to the server's list: a number from `g_next_page`, its
+views, no connection and no writer, and, in place of the queue, the newest frame of each view it shows, kept for the
+program to fetch. The HTTP routes' common tag `kGwRouteOrigin` stays for the routes that are not the remote layer's.
 
 **A command is a page message.** The remote layer builds the same message a page would send and hands it to `handle`
 through `gw_handle`, as the impedance service and the preset loader do. Nothing in the parts changes for that, and a
@@ -10012,11 +10014,15 @@ reopened, an engine command, a table prepared), and returns a report of what was
 (Sections 86.12 and 86.17); a remote command keeps such a report as its reply, and the SCPI front end turns its skipped
 items into entries of the error queue.
 
-**Completion is what instruments call operation complete.** A command is complete when every engine command it caused
-has been answered, and, for the parts that run something (an FRA run, a sweep, an impedance sweep, a recording, a
+**Completion is what instruments call operation complete.** Most of it is there already: `handle` returns only after
+the engine has answered every command the message sent, since `gw_cmd` waits for the answer with the gateway's lock
+released (`gw_core.cpp`), so a request answered when `handle` returns is complete, except for what a part starts as a
+task and leaves running (`gw_spawn`): the FRA's run, a sweep, a recording's start and its export, a preset's load, and
+the impedance service's run. A command is complete when every engine command it caused has been answered, and, for the
+parts that run something (an FRA run, a sweep, an impedance sweep, a recording, a
 calibration step), when that run has reached an end state (`complete`, `cancelled` or `failed` for the FRA, interfaces.md
-Section 8, `fra_status`). The remote layer needs from each such part one question, whether a run of this session is
-still going; the REST front end answers a request when it is complete if asked to wait, and the SCPI front end answers
+Section 8, `fra_status`). The remote layer needs from each such part one question, whether a run the remote page
+started is still going; the REST front end answers a request when it is complete if asked to wait, and the SCPI front end answers
 `*OPC?` then. A wait ends with an error, not a hang, when the stream it waits on is lost or reopened: the engine runs on
 without the device and its results stay until Reopen brings it back (Section 61).
 
@@ -10052,7 +10058,7 @@ $$B = 4\left(\frac{N}{2} + 1\right) = 4 \times 32\,769 = 131\,076\ \mathrm{bytes
 six digits, so its block begins `#6131076` and adds 8 bytes to the data.
 
 **A program can take the instrument.** An instrument under remote control shows it and can lock its front panel. Here
-every page's header would show that a program holds the instrument, and from where, and a session may take an
+every page's header would show that a program holds the instrument, and from where, and the program may take an
 exclusive lock that makes the pages read-only until it ends (HiSLIP's exclusive lock maps onto the same lock,
 Section 50.6). Whether a lock is offered, and whether pages may break it, are choices (Section 50.8).
 
@@ -10069,9 +10075,19 @@ has a blocking mode in which "the API will not respond until the requested actio
 and a result address for asynchronous results, and sends arrays as base64 of 32-bit floats; automated sweep
 measurements need its Pro licence [RC2].
 
-The REST front end here takes REW's shape: resources with JSON bodies under `/api/v1/` on the gateway's own port (the
-`/api/files` routes stay as they are), a description in OpenAPI at `/api/v1/openapi.json`, a choice per request to wait
-for completion, and subscriptions through the WebSocket the pages already use. Table 94 drafts the resources.
+The REST front end can be light or heavy. At its lightest it is three routes over the page protocol that exists:
+`POST /api/v1/message`, whose body is a page message as interfaces.md, Section 8 defines it and which answers with the
+remote page's replies once `handle` returns, or, with `wait=true`, once the run it started has ended; `GET
+/api/v1/state`, the state message, whole or one field of it; and `GET /api/v1/traces/{view}`, the newest frame of a
+view, or with `after=INDEX` the first whose `first_index` is later, as JSON or as the binary frame the pages get. With
+the routes for files, presets and the data folder that exist (Table 93), that covers everything a page does, and its
+cost is the remote page, the three routes and the wait on the runs. Its limit is that a program speaks the pages'
+messages, which change with the pages; they are documented and versioned only as interfaces.md is. At its heaviest
+it is a resource per tool in REW's shape: JSON bodies under `/api/v1/` that name what they set, each turned into the
+page messages by code of its own, with an OpenAPI description at `/api/v1/openapi.json`. It reads better and stays
+stable while the pages change, at the cost of that code, kept in step with every part by hand. The two do not
+exclude each other: the three routes first, and resources over them later for the operations programs use most, each
+a fixed translation into page messages, as the SCPI front end's commands are. Table 94 lists both.
 Since it shares the pages' port, a web server in front of the gateway (Section 79) gives it the pages' encryption and
 password, and Section 79.6's checks apply to it as they would to the pages: a page of another site, whose request
 carries that site's `Origin`, is refused at `/api/v1/` as at the WebSocket, while a program, which sends no `Origin`,
@@ -10092,16 +10108,17 @@ guard today (Section 79.6), so these rules cost the REST front end nothing the p
 
 | Resource | Methods | What it does |
 |---|---|---|
-| `/api/v1/identity` | GET | The program, its version, the engine and its devices |
-| `/api/v1/sessions` | POST, DELETE | Opens a session (its number, the views it asks for) and closes it; takes or releases the lock |
-| `/api/v1/state` | GET | The state message, as the pages get it |
+| `/api/v1/message` | POST | A page message, handled as the remote page's (`wait=true`: after the run it started); the remote page's replies |
+| `/api/v1/state` | GET | The state message, as the pages get it, whole or one field |
+| `/api/v1/traces/{view}` | GET | The newest frame of a view, or with `after=INDEX` the first whose `first_index` is later; JSON or the binary frame |
+| `/api/v1/identity` | GET | Over the three routes, later: the program, its version, the engine and its devices |
+| `/api/v1/lock` | PUT | The pages read-only while the program holds the lock, or not (Section 50.3) |
 | `/api/v1/generator/tones/{n}`, `/api/v1/generator/sources/{n}` | GET, PUT | A tone's or a source's settings, as the Generator page sets them |
 | `/api/v1/spectrum/settings`, `/api/v1/scope/settings` | GET, PUT | The FFT length, window and averaging; the scope's span and trigger |
-| `/api/v1/traces/{view}` | GET | The newest trace of a view, or with `after=INDEX` the first whose `first_index` is later; JSON or 32-bit floats |
 | `/api/v1/measurements` | GET | The measurements of the main page (levels, THD, THD+N, SINAD, intermodulation) on the newest spectrum |
 | `/api/v1/fra/runs` | POST, GET | Starts an FRA run with its settings (`wait=true` answers when it ends); its status and result |
 | `/api/v1/recordings` | POST, GET, DELETE | Starts, lists and stops recordings; the files stay at `/api/files` and `/api/download/...` |
-| `/api/v1/presets`, `/api/v1/presets/{name}` | GET, POST, DELETE | Lists, saves, loads and deletes presets (Section 86): a load runs the preset loader as the session's request and answers with its report |
+| `/api/v1/presets`, `/api/v1/presets/{name}` | GET, POST, DELETE | Lists, saves, loads and deletes presets (Section 86): a load runs the preset loader as the remote page's request and answers with its report |
 | `/api/v1/device` | GET, PUT | The audio interface the engine has open, and opening or reopening one, as the gear's Settings dialog does (Sections 62 and 78) |
 
 ### 50.5 The SCPI front end speaks on a raw socket
@@ -10126,7 +10143,7 @@ SCPI's tree; Table 95 drafts its first branches.
 | `SENSe:FRA:STARt <Hz>`, `:STOP <Hz>`, `:POINts <n>`, `INITiate:FRA`, `FETCh:FRA?` | An FRA run and its response | `POST /api/v1/fra/runs`; `GET /api/v1/fra/runs` |
 | `MMEMory:STORe:STATe <n>,"<name>"`, `MMEMory:LOAD:STATe <n>,"<name>"` | A preset saved and loaded by name, the state number $n$ that of `*SAV` and `*RCL` [RC4, §14.9.3]; a load's skipped items go to the error queue | `POST /api/v1/presets/{name}`, to save or to load |
 | `FORMat:DATA REAL,32` | Arrays as blocks of 32-bit floats [RC4] | A trace's `GET` as 32-bit floats |
-| `SYSTem:ERRor?`, `SYSTem:LOCK ON\|OFF` | The error queue; the lock of Section 50.3 | The refusals of the session's requests; `POST /api/v1/sessions` with the lock |
+| `SYSTem:ERRor?`, `SYSTem:LOCK ON\|OFF` | The error queue; the lock of Section 50.3 | The refusals among the remote page's replies; `PUT /api/v1/lock` |
 
 A parser can be taken or written. The C library `scpi-parser` parses SCPI on the instrument's side, is published under
 the BSD 2-Clause licence, aims at SCPI-99 "as much as possible", handles short and long forms, compound commands,
@@ -10163,7 +10180,7 @@ request returns. What has no REST counterpart is SCPI's own: several commands on
 status registers, and `*WAI`. The translator can run in two places (Table 96). In the gateway, the rows call the
 remote layer's functions directly, with no HTTP between them, and the socket's port is one more option of the one
 program. Outside it, a small program of its own, a bridge, reads SCPI from the socket and makes the REST calls, with
-one REST session per SCPI connection; it needs nothing from the gateway but the REST front end and can be written in
+its requests acting as the one remote page; it needs nothing from the gateway but the REST front end and can be written in
 any language, at the cost of a second program to start, a hop through HTTP for each command, and a port the gateway's
 options do not set.
 
@@ -10221,17 +10238,17 @@ The program can speak the protocols VISA uses, a raw socket and later HiSLIP, wi
 
 ### 50.7 The recommended order
 
-1. **The remote layer and the REST front end.** It serves every language with an HTTP client, needs no new server,
-   since the gateway already runs one, and makes the remote layer's sessions, completion and fresh results concrete.
+1. **The remote page and the three REST routes.** They serve every language with an HTTP client, need no new
+   server, since the gateway already runs one, and make the remote page, completion and fresh results concrete.
 2. **The SCPI front end on port 5025**, on the same layer: a TCP listener, a parser and the command tree's mapping onto
    the REST operations, for users of VISA, LabVIEW and MATLAB's instrument tools; in the gateway or as a bridge of its
    own (Section 50.5).
 3. **HiSLIP and discovery**, when a user needs service requests, locks or encryption over VISA; not for speed, which
    the raw socket matches (Section 50.6).
 
-The first piece of work is the server's page without a connection (Section 50.3); the way in for the commands,
+The first piece of work is the server's one page without a connection (Section 50.3); the way in for the commands,
 `gw_handle`, and the model of a command that sets many things, the preset loader, are there. The parts change in one
-way only: each part that runs something answers whether a run of a given session is still going. The pages gain the
+way only: each part that runs something answers whether a run the remote page started is still going. The pages gain the
 header's note that a program holds the instrument.
 
 ### 50.8 Choices to make when it is built
@@ -10244,9 +10261,10 @@ header's note that a program holds the instrument.
 | The SCPI socket under a password | On this computer only; the password asked before the first command; HiSLIP's encryption, later | The first is safe and keeps VISA's form; the second works over the network but is no part of SCPI-99; the third is the standard's own way |
 | Where the SCPI translator runs | In the gateway, on the remote layer; a bridge program of its own, on the REST front end | The first is one program and one set of options, with no HTTP between the socket and the layer; the second needs nothing of the gateway but REST and can be written in any language, at a second program to start and an HTTP hop per command |
 | The guards against other sites' pages | The `Origin` check and JSON-only changes for REST, the refusal of an HTTP request line on the SCPI socket, always on; the same, switched by an option | Always on costs a program nothing, since a program sends no `Origin`, posts JSON and speaks SCPI; an option exists only for a client that cannot |
-| The lock | None; a session may lock the pages; the pages may break a lock | Without one, a page and a program can change the same setting; with one, a test run is safe from a hand at the pages |
+| The lock | None; the program may lock the pages; the pages may break a lock | Without one, a page and a program can change the same setting; with one, a test run is safe from a hand at the pages |
 | Arrays over REST | 32-bit floats as `application/octet-stream`; base64 in JSON, as REW; both, chosen per request | Raw is the smallest and fastest; base64 fits clients that read JSON only |
-| The REST shape | Resources with JSON bodies, as REW; values in the path, as the QA40x | JSON bodies version and describe well in OpenAPI; path values are quick to type in a browser |
+| The REST front end's weight | The three routes over the page protocol; resources per tool; the routes first and resources over them later | The routes cover every page's operation at little code, in the pages' messages; resources read better and stay stable, at code kept in step with the parts |
+| The REST shape of resources | Resources with JSON bodies, as REW; values in the path, as the QA40x | JSON bodies version and describe well in OpenAPI; path values are quick to type in a browser |
 | The SCPI parser | `scpi-parser`, vendored; one written for the subset needed | The library covers SCPI's syntax; an own parser covers exactly the command tree, with no outside code |
 | Ports | 5025 and 4880, the conventions; others set by option | The conventions are what VISA tools expect |
 | Versions | `/api/v1/` frozen once published, changes as `/api/v2/`; SCPI commands only added | Programs written once keep working |
