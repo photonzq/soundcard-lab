@@ -16,7 +16,10 @@ part's depth, frequency, phase and band in four doubles each and the two parts p
 Code 77 gains kind 3, a row's own modulator's phase reference. While any row is modulated, `gen_render` renders in
 chunks of 256 frames with the rows in the order they take one another, a modulating row before the rows it modulates,
 and keeps what each row plays in a block of its own of about 95 KB, made outside the render thread. A wave whose row is
-modulated in angle plays from its harmonics, as a filtered wave does (Section 25.2 of `interfaces.md`).
+modulated in angle plays from its harmonics, as a filtered wave does (Section 25.2 of `interfaces.md`). A harmonic
+costs about 3.4 ns a frame on the Linux test computer (`performance_review.md`, C14), so that a wave played from its
+up to 2047 harmonics below about 56 Hz at 192 kHz, modulated or filtered, takes that computer's render thread longer
+than a frame; the cap on harmonics is the performance review's open setting.
 
 **The corrected integrator is 15 frames late, not 16.** Sections 100.10 and 100.11 and Table 238 said that the running
 sum followed by a symmetric FIR of even length $L$ integrates $L/2$ frames late. The running sum leads the integral by

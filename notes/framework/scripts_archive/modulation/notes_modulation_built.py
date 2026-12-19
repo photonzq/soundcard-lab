@@ -7,6 +7,8 @@
   Table 238 and Section 100.11, item 6 (Eq. {E1}); in modulation_design_numbers.py, part 9, and its output in
   research_records/modulation/modulation_design_numbers.txt;
 - Section 100.9's code: 88 as built, the zoom spectrum having taken 85 to 87;
+- Section 100.5's cost of a harmonic: about 3.4 ns per frame as measured on the Linux test computer
+  (performance_review.md, C14), not about two;
 - copies the picture of Figure {F1} (generator_render_check.py's generator_4_modulation_dialog.png, given with
   --figure) to figures/framework_mod_page_built.png;
 - the rows of scripts_archive/README.md for the build's scripts, and splitter/README.md's row for splitter_check.py.
@@ -16,6 +18,8 @@ if a chosen number is already used. Paragraphs it changes are reflowed with refl
 are kept as each file has them.
 
 Run:  python notes_modulation_built.py <repository root> --figure <png> [--also <another framework_plan.md>]
+      [--eq-from N] [--table-from N] [--figure-from N]   (the least numbers to take: other sessions' claims that are
+      in no file yet)
 """
 import argparse
 import re
@@ -91,6 +95,9 @@ def main():
     ap.add_argument("root")
     ap.add_argument("--figure", required=True, help="the render check's generator_4_modulation_dialog.png")
     ap.add_argument("--also", action="append", default=[], help="another copy of framework_plan.md to stay clear of")
+    ap.add_argument("--eq-from", type=int, default=0, help="the least equation number to take")
+    ap.add_argument("--table-from", type=int, default=0, help="the least table number to take")
+    ap.add_argument("--figure-from", type=int, default=0, help="the least figure number to take")
     args = ap.parse_args()
     root = Path(args.root)
     fw = root / "notes" / "framework"
@@ -100,9 +107,9 @@ def main():
     texts = [plan] + others
 
     # ---- the numbers ----------------------------------------------------------------------------------------------------
-    e0 = largest(texts, r"\\tag\{(\d+)\}")
-    t0 = max(largest(texts, r"\*Table (\d+)\."), largest(texts, r"Tables? (\d+)"))
-    f0 = max(largest(texts, r"Figure (\d+)"), largest(texts, r"!\[Figure (\d+)\]"))
+    e0 = max(largest(texts, r"\\tag\{(\d+)\}"), args.eq_from - 1)
+    t0 = max(largest(texts, r"\*Table (\d+)\."), largest(texts, r"Tables? (\d+)"), args.table_from - 1)
+    f0 = max(largest(texts, r"Figure (\d+)"), largest(texts, r"!\[Figure (\d+)\]"), args.figure_from - 1)
     nums = {"{E1}": e0 + 1, "{E2}": e0 + 2, "{E3}": e0 + 3, "{E4}": e0 + 4, "{T1}": t0 + 1, "{T2}": t0 + 2,
             "{F1}": f0 + 1}
     for t in texts:
@@ -137,6 +144,12 @@ def main():
         "A command in the free range of codes 85 to 89 sets a slot's modulation (a command record holds eight doubles and "
         "four integers, `engine/src/command_ring.h`); as built it is code 88, the zoom spectrum having taken 85 to 87 "
         "(Section 100.12).")], "100.9")
+    plan = edit_paragraph(plan, "modulator, and for a wave its harmonics, about two nanoseconds each per frame", [(
+        "The cost is one more sine per frame for the modulator, and for a wave its harmonics, about two nanoseconds each "
+        "per frame (`generator.h`, `TABLE_HARMONIC`).",
+        "The cost is one more sine per frame for the modulator, and for a wave its harmonics, about 3.4 ns each per frame "
+        "on the Linux test computer (`generator.h`, `TABLE_HARMONIC`; $5.58\\ \\mathrm{s} / (1\\,920\\,000 \\times 864) "
+        "= 3.36$ ns, measured in `performance_review.md`, C14, where this section first said about two).")], "100.5")
     plan = edit_paragraph(plan, "**Frequency modulation by a row or an input needs a corrected integral.**", [
         ("makes the whole an integrator $L/2$ frames late:",
          f"makes the whole an integrator $L/2 - 1$ frames late, the FIR's $(L - 1)/2$ less the half frame by which the "
@@ -160,7 +173,7 @@ def main():
         "up to $0.30\\,f_s$ and 15 frames late (Table 237; Section 100.12).")], "100.11, item 6")
 
     # ---- the design script and its output ---------------------------------------------------------------------------
-    ds_path = HERE / "modulation_design_numbers.py"
+    ds_path = fw / "scripts_archive" / "modulation" / "modulation_design_numbers.py"
     ds, ds_crlf = read(ds_path)
     ds = once(ds, "   FIR C of even length L, so that the whole is an integrator delayed by L / 2 frames. The sum's response is\n",
               "   FIR C of even length L, so that the whole is an integrator delayed by L / 2 - 1 frames, the FIR's (L - 1) / 2\n"
