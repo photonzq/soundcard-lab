@@ -478,7 +478,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `type` | Fields |
 |---|---|
 | `scope` | `span` (s, 0.0001 to 10; framework_plan.md, Section 57), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `slope` (`rising` or `falling`), `position` (fraction of the span before the trigger, 0 to 1), `holdoff` (s, 0 or more: after an accepted trigger, crossings within this time are ignored; triggers are accepted in time order over all the data), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs), `action` (`run`; `stop`, which keeps the last trace; `single`, which arms the scope, shows the first trigger after the arming and stops; in free-running mode `single` takes the first full span after the arming) |
-| `spectrum` | `nfft` (a power of two from 256 to 524288), `window` (`hft144d`, the default, `hft116d` or `hft90d` (Heinzel's flat tops), `flattop` (SciPy's flat top), `blackmanharris7` (7 terms), `albrecht7` (Albrecht's minimum-sidelobe window, 7 terms), `blackmanharris`, `hann` or `rect`; framework_plan.md, Section 63, Table 123), `overlap` (from 0 up to below 1 of a segment; the page offers 0, 0.5, 0.75, 0.875, 0.9375 and 0.96875), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 2^32 − 1, the engine's 32 bits), `seconds` (above 0), `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `invert` (true: channel b of the pair taken with the opposite sign, for an input that inverts the signal the two share; framework_plan.md, Section 85.6), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
+| `spectrum` | `nfft` (a power of two from 256 to 524288), `window` (`hft144d`, the default, `hft116d` or `hft90d` (Heinzel's flat tops), `flattop` (SciPy's flat top), `blackmanharris7` (7 terms), `albrecht7` (Albrecht's minimum-sidelobe window, 7 terms), `blackmanharris`, `hann` or `rect`; framework_plan.md, Section 63, Table 123), `overlap` (from 0 up to below 1 of a segment; the page offers 0, 0.5, 0.75, 0.875, 0.9375 and 0.96875), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 2^32 − 1, the engine's 32 bits), `seconds` (above 0), `cross` (`off`, `real`, `magnitude` or `real_signed`: the cross-spectrum of the pair, Section 14.1; `real_signed`, the real part with its sign, the engine's alone, comes in linear values, plan Section 96), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `invert` (true: channel b of the pair taken with the opposite sign, for an input that inverts the signal the two share; framework_plan.md, Section 85.6), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
 | `tone` | `index` (absent or 0: the tone generator, tone 1; 1 to 3: tones 2 to 4, Section 8.5, without `lock_fft_bin`), `phase_deg` (the phase at output frame 0, Section 8.6; absent: kept), `on` (true or false), `freq_hz` (the frequency asked for), `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all; 3, outputs 1 and 2, by default for the tone and tones 2 to 4, framework_plan.md, Section 68), `lock_fft_bin` (true: the gateway plays the bin centre nearest to `freq_hz` in the live spectrum, $f = k f_s / N_\mathrm{fft}$ with $k = \mathrm{round}(f_\mathrm{asked} N_\mathrm{fft} / f_s)$ held to $1 \le k \le N_\mathrm{fft}/2 - 1$, so that a rectangular window shows the tone without leakage; when the spectrum's `nfft` changes the gateway snaps again from the frequency asked for and, if the tone plays, sets it again) |
 | `fra_outputs` | `mask`: the outputs the frequency-response excitation plays on (bit $c$ = output $c+1$; 0 is ignored). Section 8.5 |
 | `scope`, further fields | `trigger` (`edge`, `window`, `pulse` or `generator`), `slope` may also be `either`, `hysteresis` (FS), `low` and `high` (the window, FS), `window_when` (`exit` or `enter`), `pulse_negative` (true or false), `pulse_condition` (`shorter`, `longer`, `inside` or `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3), `gen_phase_deg` (the trigger phase in degrees), `delta` (the offset $\Delta$ in frames, code 35; it sets the gateway's one offset, the `delta` record of the state, as set by hand). With the engine's results, `action` `single` in free-running mode takes the first trace and then stops the scope |
@@ -526,7 +526,8 @@ says that page is measuring, and keeps its own result; ui_audit.md, ACT-1) |
 | `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg`, `snr_db` (the SNR in dB on the same frequencies, only when the impulse came with a noise impulse, Section 13) and `revision`; or `error` and `revision` |
 
 With the engine's results, the scope and spectrum messages carry the engine's values unchanged (Section 10: the
-pairs flag, `x0`, `dx`, the cross row with flag bit 1 of the page's header for flag bit 5 of the result), and a
+pairs flag, `x0`, `dx`, the cross row with flag bit 1 of the page's header for flag bit 5 of the result, and flag bit 2 when that row is the
+signed real part, cross form 5, in linear values rather than dB; plan Section 96), and a
 result published before a command that changed the settings is not sent. Scope traces are sent at the gateway's
 update rate (30 per second by default) when a new trace exists; a spectrum is
 sent when a new segment has entered the average, with every bin from 0 Hz to half the sample rate. Spectrogram rows
@@ -761,7 +762,7 @@ The HTTP routes, all answering 404 for a name that is not there:
 | Route | Answer |
 |---|---|
 | `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`, `wav`, true when the WAV export exists, is newer than the sidecar and is at least the samples' length plus its 58-byte header, `wav_exporting` and `h5_exporting`, true while the gateway exports the stream to WAV or HDF5 (a link's export or the Record panel's); `wav_done` and `h5_done`, the share of the samples' length that the export's temporary file (OUT.PID.SERIAL.tmp, renamed when complete) holds while it runs, 1 once the file is written, or null), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
-| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with eleven named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, `snr_db`, the names of the FRA page's Export CSV; a result of ten rows has no `snr_db`), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for (with an `snr_db` column when it has one), `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links. `spectrum.csv?units=density` gives the spectrum in dBFS/sqrt(Hz), each value less $10\log_{10}$ of the window's noise bandwidth in Hz, −300 kept, with `units` and `enbw_hz` in its info (the main page's density view, plan Section 60) |
+| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with eleven named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, `snr_db`, the names of the FRA page's Export CSV; a result of ten rows has no `snr_db`), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for (with an `snr_db` column when it has one), `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links. `spectrum.csv?units=density` gives the spectrum in dBFS/sqrt(Hz), each value less $10\log_{10}$ of the window's noise bandwidth in Hz, −300 kept, with `units` and `enbw_hz` in its info (the main page's density view, plan Section 60); `axis=linear`, alone or with `units=density` (`?units=density&axis=linear`), gives rms amplitudes in FS rms or FS rms/sqrt(Hz), $10^{L/20}/\sqrt{2}$ of each level $L$ and 0 for −300, the signed cross row as $\mathrm{sgn}(x)\sqrt{\lvert x \rvert/2}$, with `level_axis` in its info (the main page's linear Level axis, plan Section 96; `spectrum_csv_value`) |
 | `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
 | `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
 | `GET /api/h5/NAME_STREAM.json` | A finished recording's stream as HDF5 (Section 15.5), exported beside the recording first if it has not been; a second request while an export of the same stream to that format runs is answered 409 |
@@ -2691,7 +2692,7 @@ the stream has channels, for the cross-spectrum. A slot is a 64-byte control blo
 | 112 | `nfft` | 32-bit unsigned | Spectrum: segment length in frames |
 | 116 | `trigger_channel` | 32-bit unsigned | Scope |
 | 120 | `trace_frames` | 64-bit unsigned | Scope: frames in the trace before any reduction to pairs |
-| 128 | `cross_form` | 32-bit unsigned | Spectrum: 0 no cross row, 1 the magnitude $\lvert G_{ab} \rvert$, 2 the real part $\max(\mathrm{Re}\,G_{ab}, 0^+)$ |
+| 128 | `cross_form` | 32-bit unsigned | Spectrum: 0 no cross row, 1 the magnitude $\lvert G_{ab} \rvert$, 2 the real part $\max(\mathrm{Re}\,G_{ab}, 0^+)$, 3 and 4 the correlation against lag (Section 30.1), 5 the real part with its sign, linear (plan Section 96) |
 | 132 | `cross_a` | 32-bit unsigned | Spectrum: channel $a$ of the pair, $G_{ab} = X_a^{*} X_b$ |
 | 136 | `cross_b` | 32-bit unsigned | Spectrum: channel $b$ |
 | 140 | `hop` | 32-bit unsigned | Spectrum: frames between segment starts |
@@ -2721,7 +2722,10 @@ scaling it is the one-sided density $10 \log_{10} S$ in dB relative to FS²/Hz; 
 page's density view converts the power scaling itself (plan, Section 60). A bin with no power reads $-300$. The
 cross row, when flag bit 5 is set, follows the channels' rows in the same scaling: $10 \log_{10}(2\lvert G_{ab}\rvert)$ or
 $10 \log_{10}(2\,\mathrm{Re}\,G_{ab})$ in the power scaling, with $G_{ab}$ one-sided in FS², so that a sine common to both
-channels compares with the channels' rows, and $-300$ where the value is not positive.
+channels compares with the channels' rows, and $-300$ where the value is not positive. Cross form 5 writes the
+real part with its sign as the linear value whose $10 \log_{10}$ form 2 would write, $2\,\mathrm{Re}\,G_{ab}$ in FS² in
+the power scaling ($\mathrm{Re}\,G_{ab}$ in FS²/Hz in the density scaling), so that the main page's linear Level axis can
+draw it below zero (plan Section 96).
 
 **Rates.** The engine's processing thread polls the stream every few milliseconds. It publishes at most one scope trace
 per poll, the earliest that is ready, and a spectrum whenever new segments have entered the average, but not more
@@ -2805,7 +2809,7 @@ first version). Times are given in seconds and converted to frames by the engine
 | 34 | `SPECTRUM_CLEAR` | none | none | Starts the average again |
 | 35 | `DELTA_SET` | `args[0]` the offset $\Delta$ in frames, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, as the loopback probe measures it. For a measurement `iargs[0..3]` give input generation, input session, output generation and output session. Manual settings leave them zero | none | Sets the offset used by the generator trigger and lock-in. Rejects a measurement if either stream changed |
 | 36 | `SPECTRUM_OFF` | none | none | Stops publishing spectra |
-| 37 | `SPECTRUM_CROSS` | `iargs[0]` form (0 off, 1 magnitude, 2 real part), `iargs[1]` channel $a$, `iargs[2]` channel $b$, `iargs[3]` not 0: channel $b$ taken with the opposite sign (framework_plan.md, Section 85.6) | none | Adds the cross-spectrum row (or removes it) and starts the average again; with `iargs[3]` the result carries flag bit 10 |
+| 37 | `SPECTRUM_CROSS` | `iargs[0]` form (0 off, 1 magnitude, 2 real part, 3 and 4 the correlations, 5 the real part with its sign, linear), `iargs[1]` channel $a$, `iargs[2]` channel $b$, `iargs[3]` not 0: channel $b$ taken with the opposite sign (framework_plan.md, Section 85.6) | none | Adds the cross-spectrum row (or removes it) and starts the average again; with `iargs[3]` the result carries flag bit 10 |
 | 38 | `SPECTRUM_HOLD` | `iargs[0]` 1 to hold, 0 to continue | none | Holds or continues the average; holding publishes the current average once with flag bit 6 |
 | 39 | `PERSIST_SET` | the picture's size, flags, length, rate and level ranges | `results[0]`: the generation | Sets the scope's persistence and clears its picture (Section 24.3) |
 
@@ -5461,6 +5465,33 @@ voltages.
 
 Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS and ratios take none. Frequency readouts use Hz or kHz according to context (Section 9.2). Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 
+**The linear Level axis (plan Section 96).** The Spectrum panel's Level axis (`spec-laxis`: `db`, the default, or
+`lin`) and the Spectrogram panel's (`sg-laxis`, the same) are kept in the browser and in the gateway's `spectrum_view`
+(Section 36.1) as `level_axis` and `sg_level_axis` (`"db"` or `"linear"`). On a linear axis a level $L$ in the units
+shown is drawn as its rms amplitude $A = A_\mathrm{ref}\,10^{L/20}$ (plan Eq. 364), $A_\mathrm{ref}$ being
+$1/\sqrt{2}$ FS for dBFS (a full-scale sine reads 0.7071 FS rms), 1 V for dBV, $\sqrt{0.6}$ V for dBu and 20 µPa for
+dB SPL; the unit is the level's base unit followed by "rms" per bin (FS rms, V rms, Pa rms) or its "/√Hz" in the density
+view (`linearOf` in `app.js`). Volts and pascals take their SI prefix (`CalUnits.prefix`); full scale below 0.01 takes a
+power of ten in steps of three in the unit ("×10⁻⁶ FS rms", `linPrefix`). Top of the scale is then a list of its own
+(`ytop-lin`, `sg-top-lin`, not `data-persist` but kept under the same key by `app.js`, since its options depend on the
+units): Auto and 28 steps of 1, 2 and 5 times a power of ten, from the first at or above the full-scale amplitude (the
+dB list's 0 converted) down to $10^{-9}$ of it, labelled in the unit shown. Auto takes the step at or above the largest
+amplitude drawn (the spectrum: the shown channels' bins in the frequency range, or their octave bands, and the cross
+row; the spectrogram: every row kept) and keeps it while the values stay under it and fill at least a third of it
+(`linAutoTop`). Bottom is not used, its list and heading controls hidden; the baseline is zero, or $-$Top while the
+signed cross row is drawn (cross form `real_signed`), which then runs below zero as
+$\mathrm{sgn}(x)\,A_\mathrm{ref}\sqrt{\lvert x \rvert}\,10^{o/20}$, $x$ the row's linear value and $o$ the cross row's
+offset and density shift. The heading's Top and Bottom give way to a linear Top (`spec-ylin-dn`, `-val`, `-up`, `-auto`;
+`sg-ylin-*`, Section 9.2) over the same list. The spectrogram's colour index is $255\,A/A_\mathrm{top}$ (plan Eq. 365),
+its colour bar and slices in the same amplitudes. On the spectrum's linear axis the cursor readouts and the largest tones
+show amplitudes; in the Measurements table the levels (Level, Noise in band, Noise density, Noise A-weighted) show as
+rms amplitudes, the channels of one unit in one prefix and full scale below 0.001 in scientific notation; the harmonics,
+the J-test lines and the crosstalk, ratios below 0 dB, in per cent, $100 \cdot 10^{R/20}$ (plan Eq. 366, scientific
+notation below $10^{-4}$ %); SINAD, SNR, SNR A-weighted and the two dynamic ranges as the plain ratio $10^{R/20}$ in
+scientific notation (Eq. 367); the rows with a per-cent twin (THD, THD+N, IMD, DIM, Multitone TD+N) keep both rows, and
+the waveform table does not change. Save CSV adds `axis=linear` to its query (Section 8). The 3D window opens with the
+spectrogram's Level axis (Section 35).
+
 ### 22.7 Checks
 
 `frontend/checks/calibration_check.py`: the conversions, the CSV readers (REW's example file, each separator and
@@ -7048,9 +7079,9 @@ $-N/4, \ldots, +N/4$ frames (index $i$ at lag $i - N/4$ frames; a positive lag m
 channel $a$), divided by the window's circular autocorrelation clamped below at $10^{-3}$. Bins below $10^{-12}$ of the
 largest $|G_{ab}|$ are zeroed before the phase transform's inverse FFT.
 
-**Gateway and Files.** `state.spectrum.cross` accepts `"off"`, `"magnitude"`, `"real"`, `"correlation"` and
-`"correlation_phat"` (the gateway's fallback spectrum without an engine results mapping treats the correlation forms as
-`"off"`). When `cross_form` is `3` or `4`, `main_readout` adds
+**Gateway and Files.** `state.spectrum.cross` accepts `"off"`, `"magnitude"`, `"real"`, `"correlation"`,
+`"correlation_phat"` and `"real_signed"` (the gateway's fallback spectrum without an engine results mapping treats the
+correlation forms as `"off"` and the signed real part as `"real"`). When `cross_form` is `3` or `4`, `main_readout` adds
 `"correlation": {"form", "lag_frames", "delay_s", "peak", "lag_limit_s", "a", "b", "inverted"}` using
 `meas_correlation_peak` (the value of largest magnitude among the lags within `kCorrLagFraction` = 0.7 of $N/4$,
 `lag_limit_s` being that limit in seconds, framework_plan.md, Section 91; parabolic three-point interpolation around it
@@ -7646,7 +7677,7 @@ hello until an answer with that `seq` comes. The fields of `scm-wf-rows`:
 | `history`, `seq` | False for the rows of a frame as they come; true for an answer, with the request's `seq` |
 | `bins`, `dx`, `rowInterval`, `channel` | The rows' bins, bin width (Hz), time between rows (s) and input channel (0-based), as in the frame (Section 8) |
 | `rows`, `flags`, `data` | The rows in the message; a `Uint8Array` of their flags (bit 0: the data before the row do not follow on); a `Float32Array` of `rows` × `bins` levels in dBFS, the oldest row first; both copies, handed over (transferred) |
-| The context | `rate` (the input's rate, Hz); `off` and `shift` (the offset from dBFS to the unit shown and the shift of the level scale's ends, as the spectrogram's, `sgScale`, Section 22.6); `unit`; `fLo` and `fHi` (the Display panel's lowest and highest frequency, 0 for the defaults; Section 8; the window chooses its axis's kind); `fftWindow` (the spectrogram's window as its list names it); `held` (the main page's display held) |
+| The context | `rate` (the input's rate, Hz); `off` and `shift` (the offset from dBFS to the unit shown and the shift of the level scale's ends, as the spectrogram's, `sgScale`, Section 22.6); `unit`; `fLo` and `fHi` (the Display panel's lowest and highest frequency, 0 for the defaults; Section 8; the window chooses its axis's kind); `fftWindow` (the spectrogram's window as its list names it); `held` (the main page's display held); `laxis` (the spectrogram's Level axis, `db` or `lin`, which the window takes when it opens) |
 
 An answer holds the slices themselves: every `every`-th row the main page keeps, back from the newest, at most `slices`
 of them, the oldest first, each flagged when one of its `every` rows follows a break, the oldest row kept counting
@@ -7670,7 +7701,8 @@ The settings, kept in the browser (`data-persist`, under `scm-ui:/static/waterfa
 0, 20, 30, 45, the default, or 60°); Height (`wf-height`: 30, 40, 55, the default, or 70 %); Draw (`wf-draw`: `filled`,
 the default, or `lines`); Colouring (`wf-colour`: `channel`, the default, or `map`, with `wf-cmap`: viridis, magma,
 inferno, cividis, plasma or turbo); Frequency axis (`wf-faxis`: `log`, the default, or `lin`); Level axis (`wf-laxis`:
-`db`, the default, or `lin`); Floor (`wf-floor`: `none`, the default, or −160 to −60 dBFS in steps of 20 dB); in the
+`db`, the default, or `lin`; set to the main page's spectrogram Level axis, the context's `laxis`, when the window
+opens, and the window's own after that); Floor (`wf-floor`: `none`, the default, or −160 to −60 dBFS in steps of 20 dB); in the
 Ranges panel, X from and to (`wf-xlo`, `wf-xhi`, Hz, empty by default), Z from and to (`wf-zlo`, `wf-zhi`, s, empty by
 default), Top (`wf-top`: 0, the default, −20, −40 or −60 dBFS) and Bottom (`wf-bottom`: −200 to −80 dBFS in steps of 20
 dB, −140 by default). The level lists are labelled in the unit shown, each value plus `shift`, as the spectrogram's
@@ -7709,8 +7741,9 @@ the floor's outline and a line from front to back at each frequency of the axis'
 
 The labels: the frequencies under the front slice, with the axis's unit at its end; the level scale at the front slice's
 left edge, with the unit above it, in dB or, on a linear Level axis, as amplitudes from Y's from to Top's in steps of 1,
-2 or 5 times a power of ten, in FS for dBFS (a sine's peak), V for dBV and dBu and Pa for dB SPL (rms), per √Hz in the
-density view, with the unit's prefix (mV, µPa; FS takes none); the times at the slices' right ends, from the back
+2 or 5 times a power of ten, as rms amplitudes in FS rms for dBFS (a full-scale sine reads 0.7071 FS rms, as on the
+main page, plan Section 96), V rms for dBV and dBu and Pa rms for dB SPL, per √Hz in the density view, with the unit's
+prefix (mV, µPa; FS takes none); the times at the slices' right ends, from the back
 slice's age, 0 while Z starts at the newest, and negative toward the front, in steps of 1, 2 or 5 times a power of ten
 (`niceStep`), each kept 16 px from the last. The plot is marked held as the main page's display is, and "no new row for
 3 s" after $\max(3, 3\,T_\mathrm{row})$ seconds without a row, for rows $T_\mathrm{row}$ apart. The side panel has two
@@ -7747,7 +7780,7 @@ state and writes it back into its own storage, so that an older copy in a browse
 | `fra_settings` | The FRA page's form: `method`, `excitation`, `mode`, `response`, `reference`, `normalize`, `low_hz`, `high_hz`, `points`, `level_dbfs`, `level`, `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `timeout_s`, `trigger_level`, `tail_s`, `filtered`, and `gate`: `{start_ms, end_ms, taper_ms, at_peak}` (`taper_ms` `null` for the page's automatic taper). It has defaults (`state_defaults.inc`), never `null` | `{type: "fra", action: "settings", settings: {...}}`, from any page; each field merged only as the kind the kept one has; nothing is answered and nothing starts | `fra.js` sends each change of its form and follows the state, a field with the focus left alone |
 | `sweep_settings` | The Sweeps page's form as the start message's fields (`stimulus`, `outputs`, `response`, `reference`, `input`, `levels`, `freqs`, `order`, `settle_ms`, `dwell_ms`, `window`, `harmonics`, `thdn_target_pct`), and `stops` with each rule as `{on, value}` plus `load_ohm` | `{type: "sweep", action: "settings", settings: {...}}`; the fields named replace the kept ones whole | `sweeps.js` sends each change after the first state and follows the state |
 | `meters_layout` | The Meters page's `panels`, `trend: {span, traces}` and the harmonic box `harmonics: {on, tone, window}` | `{type: "meters", layout: {...}}`; the fields named replace the kept ones whole | `meters.js` adopts it at the first state or seeds it, then sends the interval, the harmonic fit and the log's traces; it no longer sends them at each connection |
-| `spectrum_view` | The main page's `units` ("power" or "density"), `octave_bands: {on, bands}` and `band_power: {on, lo_hz, hi_hz}`; the page computes all three as before | `{type: "spectrum_view", units, octave_bands, band_power}`; the fields given replace the kept ones whole | `app.js` sends each change of the six controls and follows the state |
+| `spectrum_view` | The main page's `units` ("power" or "density"), `octave_bands: {on, bands}`, `band_power: {on, lo_hz, hi_hz}`, `level_axis` and `sg_level_axis` ("db" or "linear", the spectrum's and the spectrogram's Level axes, plan Section 96); the page computes all of them as before | `{type: "spectrum_view", units, octave_bands, band_power}`; the fields given replace the kept ones whole | `app.js` sends each change of the six controls and follows the state |
 | `histogram` | Its settings as before (Section 30), with `seq` 0 until a page has set them | `histogram` as before | `histogram.js` seeds them at the first state when `seq` is 0 and otherwise follows them |
 
 Two more pages follow the gateway at every state, not only at the first: the main page follows the spectrum's
