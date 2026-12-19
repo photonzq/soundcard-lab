@@ -17,6 +17,7 @@
 #include "defaults.h"
 #include "generator.h"
 #include "genfilter_design.h"
+#include "genmod.h"
 #include "gw.h"
 #include "modules.h"
 
@@ -363,6 +364,7 @@ static void gf_reload_all() {
 // sample rate (Section 25.4). A load the engine refused for this output is not tried again until the output changes;
 // one that met a full queue or no stream is tried again at the next check.
 void genfilter_check() {
+    genmod_check();  // the rows' modulation, sent again where the engine lacks it (genmod.h)
     OutKey key = gf_output();
     if (key.valid) g_rate = static_cast<double>(key.rate);
     if (!same_key(key, g_key)) {
@@ -514,7 +516,9 @@ static std::vector<std::string> gen_rows() {
         if (s != "tone0" && s != "fra" && !contains(inputs, s)) shown.push_back(s);
     for (int i = 0; i < kGfdSlotCount; ++i) {
         std::string slot = kGfdSlotNames[i];
-        if (!contains(shown, slot) && slot != "fra" && (gen_slot_plays(slot.c_str()) || genfilter_slot_filtered(slot)))
+        GmSetting ms;
+        if (!contains(shown, slot) && slot != "fra" &&
+            (gen_slot_plays(slot.c_str()) || genfilter_slot_filtered(slot) || genmod_get(slot, &ms)))
             shown.push_back(slot);
     }
     shown.push_back("fra");
@@ -570,6 +574,7 @@ void genfilter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     } else {
         jset_null(d, g, "engine_slots");
     }
+    genmod_state(d, g);  // generator.modulation and generator.modulation_messages (genmod.h)
     jset_val(d, m, "generator", g);
 }
 
@@ -680,6 +685,8 @@ static RowReply gen_remove(yyjson_mut_doc* d, yyjson_val* sv) {
         return RowReply{false, false, nullptr, value_or_null(d, sv), "an input's row stays; its On box switches it off"};
     bool stopped = gen_stop(slot);
     if (genfilter_slot_filtered(slot)) gf_off(slot);
+    GmSetting ms;
+    if (genmod_get(slot, &ms)) genmod_set(slot, nullptr);  // its modulation goes with the row (genmod.h)
     for (size_t i = 0; i < g_added.size(); ++i)
         if (g_added[i] == slot) {
             g_added.erase(g_added.begin() + i);
@@ -767,6 +774,12 @@ static bool gen_convert(yyjson_mut_doc* d, yyjson_val* sv, yyjson_val* kv, const
     } else if (genfilter_slot_filtered(slot)) {  // a filter the gateway does not know cannot be moved: switched off
         gf_off(slot);
     }
+    GmSetting ms;
+    if (genmod_get(slot, &ms)) {  // the modulation moves with the row (genmod.h)
+        std::string msg = genmod_set(nw, &ms);
+        if (msg.rfind("refused", 0) == 0) notes.push_back("the modulation was not moved (" + msg + ")");
+        genmod_set(slot, nullptr);
+    }
     if (was) gen_start(nw);
     bool replaced = false;
     for (std::string& a : g_added)
@@ -807,6 +820,8 @@ static RowReply gen_set_rows(yyjson_mut_doc* d, yyjson_val* rv) {
         if (s == "tone0" || s == "fra" || contains(inputs, s) || contains(want, s)) continue;
         const bool stopped = gen_stop(s);
         if (genfilter_slot_filtered(s)) gf_off(s);
+        GmSetting ms;
+        if (genmod_get(s, &ms)) genmod_set(s, nullptr);
         if (!stopped) problems.push_back(s + " still plays");
         else if (genfilter_slot_filtered(s)) problems.push_back(s + "'s filter is still on");
     }
@@ -900,6 +915,7 @@ static void genfilter_message(const Msg* m) {
 // ---- the parts the core calls ----------------------------------------------------------------------------------------------
 
 void genfilter_init() {
+    genmod_init();
     g_gf.clear();
     g_messages.clear();
     g_key = OutKey{false, "", 0, 0};
@@ -927,7 +943,7 @@ bool genfilter_handle(const char* kind, const Msg* m) {
     } else if (std::strcmp(kind, "generator_rows") == 0) {
         gen_rows_message(m);
     } else {
-        return false;
+        return genmod_handle(kind, m);  // "genmod" (genmod.h)
     }
     return true;
 }
@@ -935,6 +951,7 @@ bool genfilter_handle(const char* kind, const Msg* m) {
 // The generator filters' part of _disconnect: they are kept here and loaded again into the next engine (interfaces.md,
 // Section 25.4).
 void genfilter_engine_lost() {
+    genmod_engine_lost();
     g_key = OutKey{false, "", 0, 0};
     g_bits_known = false;
     g_bits = 0;

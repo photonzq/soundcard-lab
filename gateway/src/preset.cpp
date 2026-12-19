@@ -324,6 +324,31 @@ V sec_generator(D d, const State& st) {
         }
     }
     jset_val(d, s, "filters", filters);
+    // each row's modulation (genmod.h; interfaces.md, Section 42), the modulating row named as the row
+    V mods = yyjson_mut_obj(d);
+    yyjson_val* ms_ = st("/generator/modulation");
+    if (ms_ && yyjson_is_obj(ms_)) {
+        size_t idx, mx;
+        yyjson_val *k, *m;
+        yyjson_obj_foreach(ms_, idx, mx, k, m) {
+            const std::string nm = row_name(str(k));
+            if (nm.empty()) continue;
+            V o = yyjson_mut_obj(d);
+            for (const char* part : {"am", "angle"}) {
+                yyjson_val* pv = get(m, part);
+                if (!pv) continue;
+                V po = jcopy_imm(d, pv);
+                const std::string row = str(get(pv, "row"));
+                if (!row.empty()) {
+                    const std::string rn = row_name(row);
+                    jset_str(d, po, "row", rn.empty() ? row : rn);
+                }
+                jset_val(d, o, part, po);
+            }
+            jset_val(d, mods, nm.c_str(), o);
+        }
+    }
+    jset_val(d, s, "modulation", mods);
     if (yyjson_val* p = st("/passthrough")) {
         V o = yyjson_mut_obj(d);
         keys(d, o, p, {"margin_ms", "latency_ms", "gain_limit_db"});
@@ -1135,7 +1160,7 @@ private:
     }
 
     void load_generator(yyjson_val* g) {
-        unknown("generator", g, {"rows", "signals", "filters", "passthrough", "fra_outputs"});
+        unknown("generator", g, {"rows", "signals", "filters", "modulation", "passthrough", "fra_outputs"});
         unknown("generator", get(g, "passthrough"), {"margin_ms", "latency_ms", "gain_limit_db"}, "passthrough");
         int set = 0;
         // the rows first, so that the slots named are the rows (Table 203)
@@ -1233,6 +1258,36 @@ private:
                 State st;
                 const std::string msg = str(at(st.root, ("/generator/filter_messages/" + slot).c_str()));
                 if (msg.find("refused") != std::string::npos) skip("generator", str(k) + "'s filter: " + msg);
+                else ++set;
+            }
+        }
+        if (yyjson_val* mods = get(g, "modulation"); mods && yyjson_is_obj(mods)) {  // after the rows and signals
+            size_t idx, mx;
+            yyjson_val *k, *mv;
+            yyjson_obj_foreach(mods, idx, mx, k, mv) {
+                const std::string slot = row_slot(str(k));
+                if (slot.empty()) {
+                    skip("generator", "no row \"" + str(k) + "\" for a modulation");
+                    continue;
+                }
+                unknown("generator", mv, {"am", "angle"}, str(k) + "'s modulation");
+                Out o("genmod");
+                jset_str(o.d, o.o, "slot", slot);
+                for (const char* part : {"am", "angle"}) {
+                    yyjson_val* pv = get(mv, part);
+                    if (!pv) continue;
+                    V po = jcopy_imm(o.d, pv);
+                    const std::string row = str(get(pv, "row"));
+                    if (!row.empty()) {  // the modulating row, named as the row in the file
+                        const std::string rs = row_slot(row);
+                        jset_str(o.d, po, "row", rs.empty() ? row : rs);
+                    }
+                    jset_val(o.d, o.o, part, po);
+                }
+                send(o.d, o.o);
+                State st;
+                const std::string msg = str(at(st.root, ("/generator/modulation_messages/" + slot).c_str()));
+                if (msg.find("refused") != std::string::npos) skip("generator", str(k) + "'s modulation: " + msg);
                 else ++set;
             }
         }

@@ -405,6 +405,13 @@ void gen_set_output_command_hook(void (*sent)()) { g_hooks.output_command = sent
 
 static const char* fra_phase() { return g_hooks.fra_phase ? g_hooks.fra_phase() : "idle"; }
 
+bool gen_sweep_holds(const std::string& slot) {
+    if (slot == "tone0") return g_hooks.sweep_uses_tone0 != nullptr && g_hooks.sweep_uses_tone0();
+    if (slot.size() == 7 && slot.compare(0, 6, "source") == 0 && slot[6] >= '0' && slot[6] <= '7')
+        return g_hooks.sweep_uses_source != nullptr && g_hooks.sweep_uses_source(slot[6] - '0');
+    return false;
+}
+
 bool gen_fra_playing() {
     const char* p = fra_phase();
     return std::strcmp(p, "aligning") == 0 || std::strcmp(p, "measuring") == 0;

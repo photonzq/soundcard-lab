@@ -119,6 +119,9 @@ void gen_set_delta_source_hook(const char* (*delta_source)());
 // preview asks for its phase trigger's reference again (interfaces.md, Section 8.10). Null: nobody is told.
 void gen_set_output_command_hook(void (*sent)());
 bool gen_fra_playing();  // the FRA's excitation plays (aligning or measuring)
+// Whether a Sweeps-page sweep borrows the row of filter slot `slot` ("tone0", "source2", ...): its modulation is then
+// sent as off until the sweep ends (genmod.h; framework_plan.md, Section 100.11).
+bool gen_sweep_holds(const std::string& slot);
 
 // ---- page messages that other parts send too (gateway.py, _tone, _extra_tone, _source) ---------------------------------
 void gen_tone_message(const Msg* m);        // tone 1
