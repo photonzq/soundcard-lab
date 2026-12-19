@@ -701,10 +701,14 @@ header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-
     stroke-width: 1;
 }
 
-/* The generator page's settings dialogs are not modal and float where the script places them. */
+/* The generator page's settings dialogs are not modal and float where the script places them. Opened with show(),
+   a dialog is not in the top layer as a modal one or a popover is: its z-index puts it above the pages' sticky
+   parts, the button bar at a panel's foot (z-index 2) and the measurement table's labels (z-index 1), which
+   would otherwise show through it. */
 dialog.floating {
     max-width: calc(100vw - 16px);
     position: fixed;
+    z-index: 10;
     margin: 0;
     max-height: calc(100vh - 16px);
     overflow-y: auto;
